@@ -1806,7 +1806,10 @@ export default function StackDesigner() {
 
   if (editing) {
     return (
+      // A fresh editor per stack (key): nothing of one stack — its selection, its view — is carried
+      // into the next, nor into the next one's address.
       <StackEditor
+        key={openId}
         stackId={openId}
         focusNodeId={focusNode?.stackId === openId ? focusNode.nodeId : null}
         templates={templates}
@@ -2007,6 +2010,11 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
   const [picked, setPicked] = useState(() => new Set())
   const [busy, setBusy] = useState('')
   const [err, setErr] = useState('')
+  // While the pointer is over the list its rows hold their places: extending a stack moves its
+  // expiry, and a row that jumped away under the pointer would leave the next click on another
+  // stack. The list sorts itself again once the pointer leaves.
+  const [held, setHeld] = useState(null) // stack ids in the order shown when the pointer came in
+  useEffect(() => { setHeld(null) }, [sort.key, sort.dir, only, q])
 
   const now = Date.now()
   const rowsAll = stacks.map((s) => {
@@ -2023,6 +2031,13 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
       ...Object.entries(s.labels || {}).map(([k, v]) => `${k}=${v}`)].some((v) => (v || '').toLowerCase().includes(needle)))
   const key = { name: (r) => (r.s.name || '').toLowerCase(), nodes: (r) => r.s.nodes?.total || 0, expires: (r) => expiresKey(r.s) }[sort.key]
   rows.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || b.s.id - a.s.id })
+  if (held) {
+    const at = (r) => { const i = held.indexOf(r.s.id); return i < 0 ? held.length : i }
+    rows.sort((a, b) => at(a) - at(b))
+  }
+  // Taken on the first move inside, so a sort or filter chosen inside the list (which lets go,
+  // below) is taken up again at once.
+  const hold = { onPointerMove: () => { if (!held) setHeld(rows.map((r) => r.s.id)) }, onPointerLeave: () => setHeld(null) }
 
   const runningN = stacks.filter((s) => s.status === 'deployed').length
   const nodesN = stacks.reduce((n, s) => n + (s.status === 'deployed' ? s.nodes?.total || 0 : 0), 0)
@@ -2158,7 +2173,7 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
             <Button className="mt-4" onClick={() => setShowNew(true)}><Icon.Plus size={15} /> New stack</Button>
           </section>
         ) : view === 'list' ? (
-          <section aria-label="Stacks list" className="overflow-x-auto rounded-2xl border bg-surface shadow-sm">
+          <section aria-label="Stacks list" {...hold} className="overflow-x-auto rounded-2xl border bg-surface shadow-sm">
             <div className="min-w-[860px]">
               <div className={`grid ${cols} h-9 items-center gap-3 border-b px-4 text-[11px] font-semibold tracking-[0.05em] text-muted`}>
                 <input type="checkbox" aria-label="Select all stacks" checked={rows.length > 0 && rows.every((r) => picked.has(r.s.id))}
@@ -2174,7 +2189,7 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
             </div>
           </section>
         ) : (
-          <section aria-label="Stacks" className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+          <section aria-label="Stacks" {...hold} className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
             {rows.length === 0 && <div className="col-span-full py-10 text-center text-sm text-muted">No stacks match.</div>}
             {rows.map((r) => (
               <StackCard key={r.s.id} r={r} busy={busy} onAct={(what) => act(r, what)} onOpen={onOpen} onChanged={onChanged} onDelete={remove} onExport={exportFile} labelOf={labelOf} />
@@ -3145,6 +3160,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const selNode = selected?.kind === 'node' ? selected.id : null
   useEffect(() => {
     if (hashPage() !== 'stack-designer' || parseStackSection(hashSection()).stackId !== stackId) return
+    // Only a node of this stack goes into its address.
+    if (selNode && !designRef.current.nodes.some((n) => n.id === selNode)) return
     const want = pageAddress('stack-designer', stackSection(stackId, selNode))
     if (location.hash !== want) history.replaceState(null, '', want)
   }, [selNode, stackId])
@@ -3580,19 +3597,23 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
   // debounced autosave — only when the design actually differs from the last
   // saved snapshot (so the 3s status poll never triggers a save).
+  // The view (pan and zoom) is saved with the design, so a stack opens where it was left, but a
+  // change of view alone is not an edit: it is saved quietly, without "Saving…" and without
+  // validating a design that did not change.
   useEffect(() => {
     if (!stackRef.current || lockedRef.current) return
     const cur = JSON.stringify({ nodes, edges, frames, view })
     if (cur === lastSaved.current) return
-    setSaveState('saving')
+    const viewOnly = (() => { try { const o = JSON.parse(lastSaved.current || '{}'); return JSON.stringify({ nodes: o.nodes, edges: o.edges, frames: o.frames }) === JSON.stringify({ nodes, edges, frames }) } catch { return false } })()
+    if (!viewOnly) setSaveState('saving')
     const t = setTimeout(async () => {
       try {
         await stackApi.update(stackRef.current.id, stackRef.current.name, { nodes, edges, frames, view })
         lastSaved.current = cur
-        quietValidate()
+        if (!viewOnly) quietValidate()
       } catch { /* keep dirty; will retry on next change */ }
-      setSaveState('saved')
-    }, 600)
+      if (!viewOnly) setSaveState('saved')
+    }, viewOnly ? 1500 : 600)
     return () => clearTimeout(t)
   }, [nodes, edges, frames, view, locked])
 
@@ -5475,6 +5496,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           groups.open.push({ label: 'Pod console', help: MENU_HELP.podConsole, key: `pods:${id}`, empty: 'No pods', items: () => podConsoleMenu(id) })
         }
         groups.open.push({ label: 'Files', help: MENU_HELP.fileManager, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'node' }) })
+        // Beside Files, for whoever does not drag: the same copy as a drop on its card.
+        if (canDrop(id)) groups.open.push({ label: 'Upload files…', help: `Copies files from your machine into ${UPLOAD_DEST} on this node, with the progress in a window. Dropping them on its card does the same.`, fn: () => pickFiles(id) })
         // A SeaweedFS node's buckets are an object store, not a filesystem: they are what you want.
         if (node?.type === 'seaweedfs') {
           const bk = dep.config?.buckets?.length ? dep.config.buckets : [dep.config?.bucket].filter(Boolean)
@@ -5516,8 +5539,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         const client = clientCommand(node, dep)
         if (client) groups.copy.push({ label: 'Client command', help: `Copies ${client} — run it from a node in this stack (a Linux Client, say), which resolves the name.`, fn: () => copyCommand(client) })
         if (system.sshForwarding?.enabled) groups.copy.push({ label: 'SSH tunnel command', help: MENU_HELP.sshTunnel, fn: () => copySSHTunnelCommand(id) })
-        // Copy onto the node, for whoever does not drag: the same copy as a drop on its card.
-        if (canDrop(id)) groups.copy.push({ label: 'Upload files…', help: `Copies files from your machine into ${UPLOAD_DEST} on this node, with the progress in a window. Dropping them on its card does the same.`, fn: () => pickFiles(id) })
         // The cluster's operations, for a member of a replicated cluster.
         const frameType = node?.frameId ? frames.find((f) => f.id === node.frameId)?.type : ''
         if (SWITCHABLE.has(frameType) && node?.role !== 'mongos') {

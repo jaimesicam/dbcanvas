@@ -32,7 +32,9 @@ The row's button is the one action that fits: **Open**, **Investigate** (open al
 nodes), **Deploy** (a draft), **Extend** (by 2 hours, under a quarter of its lifetime left) or
 **Design** (an empty draft). An expired stack has no button; its **⋯** has **Redeploy**, which builds it
 again from its design, without its old data. **⋯** has Open, Extend by 2 or 24 hours, **Export stack file** and
-**Delete…** (asked first). Tick rows to extend or delete several at once.
+**Delete…** (asked first). Tick rows to extend or delete several at once. While the pointer is over
+the list its rows keep their places — an extended stack moves in the expiry order only once the
+pointer leaves — so the next click lands on the stack you meant.
 
 Filter by name, engine or label, or with the chips: **All**, **Running**, **Drafts**, **Needs
 attention**, **Expiring soon**. **List** and **Cards** switch the layout (kept per browser). Under the
@@ -1271,7 +1273,7 @@ of a [working window](#working-windows), and keeps running while you are elsewhe
 node that can take them is outlined, and the one under the pointer says where a drop goes
 ("Drop to copy 2 files → pg-01:/tmp"). Drop, and the copy runs in a [window](#working-windows)
 with its progress; Cancel stops it while it is still uploading, before anything is written to the
-node. **Upload files…** in the node's right-click menu (under **Copy**) does the same without a
+node. **Upload files…** in the node's right-click menu (beside **Files**) does the same without a
 drag. Files land in `/tmp`; when the copy is done, **Open /tmp in Files** shows them in the file
 manager, which moves them on.
 
