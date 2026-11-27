@@ -75,6 +75,12 @@ export function pxOf(win, W, H) {
   return { x: r.x * W, y: r.y * H, w: r.w * W, h: r.h * H }
 }
 
+// insertAt puts tabs into a strip at index at (the end when at is left out).
+export function insertAt(list, tabs, at) {
+  const i = at == null ? list.length : Math.max(0, Math.min(list.length, at))
+  return [...list.slice(0, i), ...tabs, ...list.slice(i)]
+}
+
 let winSeq = 0
 const newWinId = () => `w${++winSeq}`
 
@@ -99,6 +105,7 @@ export function DockProvider({ children }) {
       body.dataset.dockBody = id
       const head = document.createElement('div')
       head.style.cssText = 'position:absolute;display:none;min-width:0'
+      head.dataset.dockHead = id
       s = { body, head }
       slots.current.set(id, s)
     }
@@ -152,6 +159,24 @@ export function DockProvider({ children }) {
   const show = useCallback((id) => {
     setWins((ws) => ws.map((w) => (w.tabs.includes(id) ? { ...w, active: id, min: false, z: ++zTop.current } : w)))
   }, [])
+  // focusSoon gives a surface the keyboard once its holder is on screen (a tab just chosen is
+  // still hidden until the window layer places it): its owner's onFocus, tried for a few frames.
+  const focusSoon = useCallback((id) => {
+    let tries = 0
+    const go = () => {
+      const s = slots.current.get(id)
+      const f = handlers.current.get(id)?.focus
+      if (!s || !f) return
+      if (s.body.style.display !== 'none' && s.body.isConnected) {
+        f()
+        if (s.body.contains(document.activeElement)) return
+      }
+      if (++tries < 12) requestAnimationFrame(go)
+    }
+    requestAnimationFrame(go)
+  }, [])
+  // focusTab is choosing a tab: shown, its window in front, and the keyboard in it.
+  const focusTab = useCallback((id) => { show(id); focusSoon(id) }, [show, focusSoon])
 
   // Window operations, for the window layer.
   const patchWin = useCallback((wid, p) => setWins((ws) => ws.map((w) => (w.id === wid ? { ...w, ...(typeof p === 'function' ? p(w) : p) } : w))), [])
@@ -161,26 +186,36 @@ export function DockProvider({ children }) {
     const z = ++zTop.current
     return ws.map((x) => (x.id === wid ? { ...x, z } : x))
   }), [])
-  // moveTab puts a tab into another window (merging), or, with no target, into a new window at rect.
-  const moveTab = useCallback((tab, toWin, rect) => setWins((ws) => {
+  // moveTab puts a tab elsewhere in its own window's strip, into another window (merging), or,
+  // with no target, into a new window at rect. at is the drop position among the target's tabs as
+  // drawn (the moved tab still counted where it was); left out, the tab goes at the end.
+  const moveTab = useCallback((tab, toWin, rect, at) => setWins((ws) => {
     const from = ws.find((w) => w.tabs.includes(tab))
-    if (!from || from.id === toWin) return ws
+    if (!from) return ws
+    if (from.id === toWin) {
+      const i = from.tabs.indexOf(tab)
+      const to = Math.max(0, Math.min(from.tabs.length - 1, at == null ? from.tabs.length - 1 : at > i ? at - 1 : at))
+      if (to === i) return ws
+      const tabs = from.tabs.filter((t) => t !== tab)
+      tabs.splice(to, 0, tab)
+      return ws.map((w) => (w === from ? { ...w, tabs, active: tab } : w))
+    }
     const z = ++zTop.current
     let out = ws.flatMap((w) => {
       if (w !== from) return [w]
       const tabs = w.tabs.filter((t) => t !== tab)
       return tabs.length ? [{ ...w, tabs, active: w.active === tab ? tabs[0] : w.active, split: w.split && tabs.length > 1 }] : []
     })
-    if (toWin) out = out.map((w) => (w.id === toWin ? { ...w, tabs: [...w.tabs, tab], active: tab, min: false, z } : w))
+    if (toWin) out = out.map((w) => (w.id === toWin ? { ...w, tabs: insertAt(w.tabs, [tab], at), active: tab, min: false, z } : w))
     else out = [...out, { id: newWinId(), kind: from.kind, tabs: [tab], active: tab, split: false, rect, mode: 'free', min: false, z, page: from.page, stackId: from.stackId }]
     return out
   }), [])
-  // mergeWin puts every tab of one window into another.
-  const mergeWin = useCallback((fromWin, toWin) => setWins((ws) => {
+  // mergeWin puts every tab of one window into another, at the drop position (else at the end).
+  const mergeWin = useCallback((fromWin, toWin, at) => setWins((ws) => {
     const from = ws.find((w) => w.id === fromWin)
     if (!from || fromWin === toWin) return ws
     const z = ++zTop.current
-    return ws.filter((w) => w.id !== fromWin).map((w) => (w.id === toWin ? { ...w, tabs: [...w.tabs, ...from.tabs], active: from.active, z } : w))
+    return ws.filter((w) => w.id !== fromWin).map((w) => (w.id === toWin ? { ...w, tabs: insertAt(w.tabs, from.tabs, at), active: from.active, z } : w))
   }), [])
   const rememberRect = useCallback((kind, rect) => saveRect(kind, rect), [])
 
@@ -190,9 +225,9 @@ export function DockProvider({ children }) {
   }), [])
 
   const value = useMemo(() => ({
-    panels, wins, scope, setScope, register, update, unregister, show, slotsFor, slotOf, handlers, extras, setExtra,
+    panels, wins, scope, setScope, register, update, unregister, show, focusSoon, focusTab, slotsFor, slotOf, handlers, extras, setExtra,
     patchWin, front, moveTab, mergeWin, rememberRect,
-  }), [panels, wins, scope, setScope, register, update, unregister, show, slotsFor, slotOf, extras, setExtra, patchWin, front, moveTab, mergeWin, rememberRect])
+  }), [panels, wins, scope, setScope, register, update, unregister, show, focusSoon, focusTab, slotsFor, slotOf, extras, setExtra, patchWin, front, moveTab, mergeWin, rememberRect])
   return <DockCtx.Provider value={value}>{children}</DockCtx.Provider>
 }
 
@@ -205,11 +240,12 @@ export function DockProvider({ children }) {
 //   header     controls for the surface (a browser's address bar), in a row under the tab strip
 //              while its tab is shown
 //   onClose    the tab's close button; canClose false greys it out, closeTitle says why
+//   onFocus    gives the surface the keyboard (a terminal's xterm), when its tab is chosen
 //   page, stackId  where it belongs, when not where the user is now (a shared terminal)
-export function DockPanel({ id, title, icon, status, header, onClose, canClose = true, closeTitle, page, stackId, children }) {
+export function DockPanel({ id, title, icon, status, header, onClose, onFocus, canClose = true, closeTitle, page, stackId, children }) {
   const dock = useDock()
   const slots = dock ? dock.slotsFor(id) : null
-  if (dock) dock.handlers.current.set(id, { onClose, icon, hasHead: !!header })
+  if (dock) dock.handlers.current.set(id, { onClose, icon, hasHead: !!header, focus: onFocus })
   useLayoutEffect(() => {
     if (!dock) return undefined
     dock.register(id, { title, status, canClose, closeTitle, page, stackId })
@@ -293,7 +329,7 @@ export function DockArea() {
         el.style.left = `${box.x}px`; el.style.top = `${box.y}px`; el.style.width = `${box.w}px`; el.style.height = `${box.h}px`
         el.style.zIndex = String(at.z)
         // An iframe under a drag would swallow the pointer: the content ignores it meanwhile.
-        el.style.pointerEvents = drag ? 'none' : 'auto'
+        el.style.pointerEvents = drag && (drag.kind !== 'tab' || drag.moved) ? 'none' : 'auto'
       }
       set(s.body, at?.body, !!at)
       if (at) s.body.style.borderRadius = at.radius
@@ -313,6 +349,18 @@ export function DockArea() {
       const r = pxOf(w, area.w, area.h)
       return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + STRIP
     })
+    // dropAt is where on a window's strip a drop lands: the index among its tabs as drawn (the
+    // first tab whose middle is right of the point), and the marker's place between two tabs.
+    const dropAt = (wid, pt) => {
+      const b = layer.current.getBoundingClientRect()
+      const els = [...layer.current.querySelectorAll(`[data-win-id="${wid}"] [role="tab"]`)].map((el) => el.getBoundingClientRect())
+      if (!els.length) return { at: 0, marker: null }
+      let at = els.findIndex((r) => pt.x < r.left - b.left + r.width / 2)
+      if (at < 0) at = els.length
+      const ref = at < els.length ? els[at] : els[els.length - 1]
+      const x = (at < els.length ? ref.left - 3 : ref.right + 1) - b.left
+      return { at, marker: { x, y: ref.top - b.top, h: ref.height } }
+    }
     // Only the pointer that started the drag moves it: a second finger, or a pointer elsewhere, does not.
     const mine = (e) => dragRef.current && (e.pointerId === dragRef.current.pointer || dragRef.current.pointer == null)
     const move = (e) => {
@@ -322,14 +370,19 @@ export function DockArea() {
       if (d.kind === 'move') {
         const rect = clampRect({ ...d.rect, x: d.rect.x + (pt.x - d.from.x) / area.w, y: d.rect.y + (pt.y - d.from.y) / area.h }, area.w, area.h)
         dock.patchWin(d.win, { rect, mode: 'free' })
-        setDrag({ ...d, rect0: rect, over: stripAt(pt, d.win, d.wkind)?.id || null, pt })
+        const over = stripAt(pt, d.win, d.wkind)?.id || null
+        setDrag({ ...d, rect0: rect, over, pt, ...(over ? dropAt(over, pt) : { at: null, marker: null }) })
       } else if (d.kind === 'resize') {
         const rect = clampRect({ ...d.rect, w: d.rect.w + (pt.x - d.from.x) / area.w, h: d.rect.h + (pt.y - d.from.y) / area.h }, area.w, area.h)
         dock.patchWin(d.win, { rect, mode: 'free' })
         setDrag({ ...d, rect0: rect })
       } else if (d.kind === 'tab') {
-        const moved = Math.hypot(pt.x - d.from.x, pt.y - d.from.y) > 6
-        setDrag({ ...d, moved: d.moved || moved, pt, over: stripAt(pt, d.win, d.wkind)?.id || null })
+        const moved = d.moved || Math.hypot(pt.x - d.from.x, pt.y - d.from.y) > 6
+        if (!moved) return
+        if (!d.moved) document.body.style.userSelect = 'none'
+        // Its own strip counts: dragging a tab along it reorders.
+        const over = stripAt(pt, null, d.wkind)?.id || null
+        setDrag({ ...d, moved, pt, over, ...(over ? dropAt(over, pt) : { at: null, marker: null }) })
       }
     }
     const up = (e) => {
@@ -340,12 +393,15 @@ export function DockArea() {
       if (!d) return
       const pt = rel(e)
       if (d.kind === 'move') {
-        if (d.over) dock.mergeWin(d.win, d.over)
+        if (d.over) dock.mergeWin(d.win, d.over, d.at)
         else if (d.rect0) dock.rememberRect(d.wkind, d.rect0)
       } else if (d.kind === 'resize' && d.rect0) {
         dock.rememberRect(d.wkind, d.rect0)
-      } else if (d.kind === 'tab' && d.moved) {
-        if (d.over) { dock.moveTab(d.tab, d.over); return }
+      } else if (d.kind === 'tab' && !d.moved) {
+        // A press that never moved is a click: the tab is chosen and takes the keyboard.
+        dock.focusTab(d.tab)
+      } else if (d.kind === 'tab') {
+        if (d.over) { dock.moveTab(d.tab, d.over, null, d.at); return }
         const own = here.find((w) => w.id === d.win)
         const r = own ? pxOf(own, area.w, area.h) : null
         const inside = r && pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h
@@ -359,6 +415,32 @@ export function DockArea() {
     addEventListener('pointerup', up)
     return () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up) }
   }, [!!drag, area.w, area.h, here.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Ctrl+PgUp / Ctrl+PgDn (or Ctrl+Shift+[ / ]) move between the tabs of the window that has the
+  // keyboard: in a terminal, on a tab, or in a surface's toolbar. Caught before the terminal
+  // sees the keys, so they do not reach the shell.
+  const winsRef = useRef(null)
+  winsRef.current = dock?.wins
+  useEffect(() => {
+    if (!dock) return undefined
+    const key = (e) => {
+      if (!e.ctrlKey || e.metaKey || e.altKey) return
+      const step = e.key === 'PageUp' || (e.shiftKey && e.code === 'BracketLeft') ? -1
+        : e.key === 'PageDown' || (e.shiftKey && e.code === 'BracketRight') ? 1 : 0
+      if (!step) return
+      const el = e.target instanceof Element ? e.target : document.activeElement
+      const at = el?.closest?.('[data-dock-body],[data-dock-head],[data-tab-id]')
+      const id = at?.dataset.dockBody || at?.dataset.dockHead || at?.dataset.tabId
+      const w = id && winsRef.current?.find((x) => x.tabs.includes(id))
+      if (!w || w.tabs.length < 2) return
+      e.preventDefault()
+      e.stopPropagation()
+      const i = w.tabs.indexOf(w.active)
+      dock.focusTab(w.tabs[(i + step + w.tabs.length) % w.tabs.length])
+    }
+    addEventListener('keydown', key, true)
+    return () => removeEventListener('keydown', key, true)
+  }, [dock?.focusTab]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!snapFor) return undefined
@@ -385,7 +467,7 @@ export function DockArea() {
         const over = drag?.over === w.id
         const name = w.kind === 'term' ? 'Terminals' : w.kind === 'files' ? 'Files' : w.kind === 'upload' ? 'Copies' : 'Web pages'
         return (
-          <section key={w.id} aria-label={`${name}: ${tabs.map((t) => t.title).join(', ')}`} data-window={w.kind}
+          <section key={w.id} aria-label={`${name}: ${tabs.map((t) => t.title).join(', ')}`} data-window={w.kind} data-win-id={w.id}
             onPointerDownCapture={() => dock.front(w.id)}
             className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-[14px] border border-white/10 bg-[#0E0E16]"
             style={{ left: r.x, top: r.y, width: r.w, height: r.h, zIndex: 10 + w.z * 3,
@@ -402,13 +484,13 @@ export function DockArea() {
                   const on = p.id === w.active || p.id === pane2
                   const ic = dock.handlers.current.get(p.id)?.icon
                   return (
-                    <div key={p.id} role="tab" aria-selected={on} tabIndex={0}
-                      onClick={() => dock.patchWin(w.id, { active: p.id })}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dock.patchWin(w.id, { active: p.id }) } }}
+                    <div key={p.id} role="tab" aria-selected={on} tabIndex={0} data-tab-id={p.id}
+                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dock.focusTab(p.id) } }}
                       onPointerDown={(e) => {
                         if (e.button !== 0 || e.target.closest('button')) return
                         e.stopPropagation()
                         const b = layer.current.getBoundingClientRect()
+                        // Pending until it moves past a few pixels: no sheet yet, so a click stays a click.
                         setDrag({ pointer: e.pointerId, kind: 'tab', tab: p.id, win: w.id, wkind: w.kind, from: { x: e.clientX - b.left, y: e.clientY - b.top }, moved: false })
                       }}
                       className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg pl-2.5 pr-1 text-xs ${on ? 'bg-white/[0.09] text-[#EDEBF7]' : 'text-[#8B88A3] hover:text-[#EDEBF7]'}`}>
@@ -471,17 +553,23 @@ export function DockArea() {
             {dock.panels.find((p) => p.id === drag.tab)?.title}
           </div>
           <span className="rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium text-white">
-            {drag.over ? 'Release to merge into this window' : 'Release to open in a window of its own'}
+            {drag.over === drag.win ? 'Release to move the tab here' : drag.over ? 'Release to merge into this window' : 'Release to open in a window of its own'}
           </span>
         </div>
+      )}
+      {/* Where on a strip the tab (or the window's tabs) would land. */}
+      {(drag?.kind === 'tab' ? drag.moved : drag?.kind === 'move') && drag.over && drag.marker && (
+        <div aria-hidden="true" data-drop-marker="" className="pointer-events-none absolute z-[9999] w-0.5 rounded-full bg-[#8B7BFF]"
+          style={{ left: drag.marker.x, top: drag.marker.y, height: drag.marker.h }} />
       )}
       {drag?.kind === 'move' && drag.over && drag.pt && (
         <span className="pointer-events-none absolute z-[9999] rounded-full bg-primary px-2 py-0.5 text-[11px] font-medium text-white" style={{ left: drag.pt.x + 12, top: drag.pt.y + 12 }}>
           Release to merge into this window
         </span>
       )}
-      {/* While a window or a tab is dragged, a sheet over everything keeps the pointer from iframes. */}
-      {drag && <div className="pointer-events-auto absolute inset-0 z-[9998]" style={{ cursor: drag.kind === 'resize' ? 'nwse-resize' : 'grabbing' }} />}
+      {/* While a window or a tab is dragged, a sheet over everything keeps the pointer from iframes.
+          A tab press gets it only once it moves: the sheet would otherwise take the click. */}
+      {drag && (drag.kind !== 'tab' || drag.moved) && <div className="pointer-events-auto absolute inset-0 z-[9998]" style={{ cursor: drag.kind === 'resize' ? 'nwse-resize' : 'grabbing' }} />}
     </div>
   )
 }

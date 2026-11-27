@@ -28,6 +28,13 @@ export const SHORTCUTS = [
     [[MOD, 'Z'], 'Bring back a closed card, cleared board or removed arrow'],
     [['Delete'], 'Close the card in front'],
   ] },
+  { area: 'Windows (terminals, files, web pages)', keys: [
+    [['Ctrl', 'PgDn'], 'Next tab in the window you are typing in'],
+    [['Ctrl', 'PgUp'], 'Previous tab'],
+    [['Ctrl', 'Shift', ']'], 'Next tab (where the browser keeps Ctrl+PgDn)'],
+    [['Ctrl', 'Shift', '['], 'Previous tab'],
+    [['Enter'], 'On a tab: show it and type in it'],
+  ] },
   { area: 'Kanban', keys: [
     [[MOD, 'Enter'], 'Save the card you are editing'],
   ] },

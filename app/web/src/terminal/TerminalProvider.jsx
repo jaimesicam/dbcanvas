@@ -110,7 +110,7 @@ export function TerminalProvider({ children }) {
     // rather than a second one opened. fresh (the tab's "New console") opens another anyway.
     if (!fresh) {
       const open = sessionsRef.current.find((x) => !x.shared && x.stackId === stackId && x.nodeId === nodeId && x.user === (user || '') && x.pod === (pod?.name || ''))
-      if (open) { dockRef.current?.show(`term:${open.id}`); return }
+      if (open) { dockRef.current?.focusTab(`term:${open.id}`); return }
     }
     const sh = shareRef.current
     if (sh.active) {
@@ -140,7 +140,14 @@ export function TerminalProvider({ children }) {
     const qs = params.toString()
     const q = qs ? `?${qs}` : ''
     attach({ id, stackId, nodeId, user, pod, title: `${title || nodeId} · ${n}`, url: `${proto}://${location.host}/api/stacks/${stackId}/nodes/${nodeId}/term${q}` })
+    // Opened here, by this user: typing goes to it straight away.
+    dockRef.current?.focusSoon(`term:${id}`)
   }, [attach])
+
+  // The nodes a console can be opened on, per stack, as the Stacks page last saw them running
+  // ([{ id, label, user }]): the "New console" picker lists them.
+  const consoleNodes = useRef(new Map())
+  const setConsoleNodes = useCallback((stackId, list) => { consoleNodes.current.set(stackId, list) }, [])
 
   // Shared terminals a viewer closed for themselves, so the list below does not
   // reopen them.
@@ -188,24 +195,59 @@ export function TerminalProvider({ children }) {
     }
   }, [share.active, share.sid, share.terms, attach, dropTerminal])
 
-  const value = { sessions, openTerminal, closeTerminal, canClose }
+  const value = { sessions, openTerminal, closeTerminal, canClose, setConsoleNodes }
   return (
     <TermCtx.Provider value={value}>
       {children}
       {sessions.map((s) => (
         <DockPanel key={s.id} id={`term:${s.id}`} title={s.title} status={s.status} stackId={s.stackId}
           icon={<Icon.Terminal size={12} />} onClose={() => closeTerminal(s.id)}
+          onFocus={() => termsRef.current.get(s.id)?.term.focus()}
           header={!s.shared && s.nodeId && !s.pod ? (
-            <button type="button" onClick={() => openTerminal({ stackId: s.stackId, nodeId: s.nodeId, user: s.user || undefined, title: s.title.replace(/ · \d+$/, ''), fresh: true })}
-              className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted hover:bg-surface2 hover:text-fg">
-              <Icon.Plus size={12} /> New console
-            </button>
+            <NewConsole session={s} nodes={() => consoleNodes.current.get(s.stackId) || []} openTerminal={openTerminal} />
           ) : null}
           canClose={canClose(s)} closeTitle="Only whoever has control can close a shared terminal">
           <TermBody term={termsRef.current.get(s.id)} />
         </DockPanel>
       ))}
     </TermCtx.Provider>
+  )
+}
+
+// NewConsole is a terminal's "New console": a menu of the stack's running nodes, the terminal's
+// own node first (as its user), so another session can be on any of them.
+function NewConsole({ session: s, nodes, openTerminal }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const down = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    const key = (e) => { if (e.key === 'Escape') setOpen(false) }
+    addEventListener('pointerdown', down, true)
+    addEventListener('keydown', key)
+    return () => { removeEventListener('pointerdown', down, true); removeEventListener('keydown', key) }
+  }, [open])
+  const here = { id: s.nodeId, title: s.title.replace(/ · \d+$/, ''), user: s.user || undefined }
+  const list = open ? [here, ...nodes().filter((n) => n.id !== s.nodeId).map((n) => ({ id: n.id, title: `${n.label} · ${n.user === '0' || !n.user ? 'root' : n.user}`, user: n.user }))] : []
+  const pick = (n) => { setOpen(false); openTerminal({ stackId: s.stackId, nodeId: n.id, user: n.user, title: n.title, fresh: true }) }
+  return (
+    <div ref={ref} className="relative ml-auto">
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+        className="flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted hover:bg-surface2 hover:text-fg">
+        <Icon.Plus size={12} /> New console <Icon.Chevron size={11} />
+      </button>
+      {open && (
+        <div role="menu" aria-label="Open a console on" className="absolute right-0 top-full z-10 mt-1 max-h-72 w-60 overflow-auto rounded-xl border border-white/10 bg-[#15151F] p-1 text-sm text-[#EDEBF7] shadow-xl">
+          {list.map((n, i) => (
+            <button key={`${n.id}|${n.user || ''}`} type="button" role="menuitem" onClick={() => pick(n)}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-mono text-xs hover:bg-white/10">
+              <span className="min-w-0 flex-1 truncate">{n.title}</span>
+              {i === 0 && <span className="shrink-0 font-sans text-[11px] text-[#8B88A3]">this node</span>}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
   )
 }
 

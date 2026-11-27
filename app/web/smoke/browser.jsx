@@ -872,6 +872,8 @@ async function driveDock() {
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:700px;display:flex;flex-direction:column'
   document.body.appendChild(host)
+  // Presses stay in here: other drives running alongside close their menus on a press elsewhere.
+  host.addEventListener('pointerdown', (e) => e.stopPropagation())
   let loads = 0
   window.__dockLoad = () => { loads++ }
   let api = null
@@ -933,6 +935,9 @@ async function driveDock() {
   if (!shown('term') || !shown('term2') || Math.abs(a.width - b.width) > 2 || (a.right > b.left + 1 && b.right > a.left + 1)) throw new Error(`split does not show both consoles side by side: ${shown('term')} ${shown('term2')} ${Math.round(a.left)}-${Math.round(a.right)} ${Math.round(b.left)}-${Math.round(b.right)}`)
   splitBtn().click()
   await settle()
+  // What follows presses, drags and sends keys page-wide; the drives that close a menu on a press
+  // elsewhere run at the same time, so this waits for them first (as the stack editor's does).
+  for (let i = 0; i < 240 && !(menuDone && finderDone && accountDone && menuTipDone && pickerDone); i++) await new Promise((r) => setTimeout(r, 25))
   // A tab dragged out of its window becomes a window of its own…
   const tabOf = (title) => [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent.includes(title))
   const drag = async (el, to) => {
@@ -958,6 +963,51 @@ async function driveDock() {
   await drag(tabOf('ps-02'), { x: fs.left + fs.width / 2, y: fs.top + 20 })
   await wait(() => host.querySelectorAll('[data-window="term"]').length === 1)
   if (host.querySelectorAll('[data-window="term"]').length !== 1 || winOf('term').querySelectorAll('[role="tab"]').length !== 2) throw new Error('dropping a tab on a tab strip did not merge it')
+  const order = () => [...winOf('term').querySelectorAll('[role="tab"]')].map((t) => t.textContent.match(/ps-0\d/)[0]).join(',')
+  if (order() !== 'ps-01,ps-02') throw new Error(`dropped past the last tab, it did not land last: ${order()}`)
+  // A click on a tab chooses it: the press alone puts no sheet over the strip to swallow it.
+  const selected = (title) => tabOf(title).getAttribute('aria-selected') === 'true'
+  {
+    const r = tabOf('ps-01 · root').getBoundingClientRect()
+    const id = { pointerId: 42, isPrimary: false }
+    tabOf('ps-01 · root').dispatchEvent(new PointerEvent('pointerdown', { ...id, bubbles: true, button: 0, clientX: r.left + 12, clientY: r.top + 8 }))
+    await settle()
+    if (host.querySelector('[data-window-layer] > .z-\\[9998\\]')) throw new Error('pressing a tab put the drag sheet over it')
+    dispatchEvent(new PointerEvent('pointerup', { ...id, bubbles: true, clientX: r.left + 13, clientY: r.top + 8 }))
+    await wait(() => selected('ps-01 · root'))
+    if (!selected('ps-01 · root') || selected('ps-02')) throw new Error('clicking an older tab did not choose it')
+  }
+  // Dragged along its own strip, a tab moves: ps-02 to before ps-01, with a marker on the way.
+  {
+    const t = tabOf('ps-02'); const r = t.getBoundingClientRect(); const to = tabOf('ps-01 · root').getBoundingClientRect()
+    const id = { pointerId: 43, isPrimary: false }
+    t.dispatchEvent(new PointerEvent('pointerdown', { ...id, bubbles: true, button: 0, clientX: r.left + 20, clientY: r.top + 10 }))
+    await settle()
+    dispatchEvent(new PointerEvent('pointermove', { ...id, bubbles: true, clientX: to.left + 4, clientY: to.top + 10 }))
+    await settle()
+    if (!host.querySelector('[data-drop-marker]')) throw new Error('no insertion marker while dragging a tab along its strip')
+    dispatchEvent(new PointerEvent('pointerup', { ...id, bubbles: true, clientX: to.left + 4, clientY: to.top + 10 }))
+    await wait(() => order() === 'ps-02,ps-01')
+    if (order() !== 'ps-02,ps-01') throw new Error(`dragging a tab along its strip did not reorder it: ${order()}`)
+    if (host.querySelectorAll('[data-window="term"]').length !== 1) throw new Error('reordering a tab tore it out')
+  }
+  // Ctrl+PgDn from a tab moves to the next one.
+  tabOf('ps-02').dispatchEvent(new KeyboardEvent('keydown', { key: 'PageDown', ctrlKey: true, bubbles: true }))
+  await wait(() => selected('ps-01 · root') && !selected('ps-02'))
+  if (!selected('ps-01 · root')) throw new Error('Ctrl+PgDn did not move to the next tab')
+  // Torn out and dropped before the first tab of the other window, it lands first.
+  {
+    const tw2 = winOf('term').getBoundingClientRect()
+    await drag(tabOf('ps-01 · root'), { x: Math.min(layer.right - 40, tw2.right + 60), y: Math.max(layer.top + 20, tw2.top - 60) })
+    await wait(() => host.querySelectorAll('[data-window="term"]').length === 2)
+    // Side by side, so neither covers the other's strip.
+    for (const w of api.wins.filter((x) => x.kind === 'term')) api.patchWin(w.id, { mode: w.tabs.includes('term:a') ? 'right' : 'left' })
+    await settle()
+    const lead = tabOf('ps-02').getBoundingClientRect()
+    await drag(tabOf('ps-01 · root'), { x: lead.left + 3, y: lead.top + lead.height / 2 })
+    await wait(() => host.querySelectorAll('[data-window="term"]').length === 1)
+    if (order() !== 'ps-01,ps-02') throw new Error(`a tab merged at the front of a strip did not land first: ${order()} wins=${JSON.stringify(api.wins.map((w) => [w.mode, w.tabs]))} lead=${Math.round(lead.left)},${Math.round(lead.top)}`)
+  }
   // Minimise: gone from the page, in the list as minimised, back from it.
   winOf('web').querySelector('[aria-label="Minimise to the windows list"]').click()
   await wait(() => !winOf('web'))

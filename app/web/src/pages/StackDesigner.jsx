@@ -3318,7 +3318,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [flash, setFlash] = useState(null) // transient bottom toast ({ tone, text })
   const [saveTpl, setSaveTpl] = useState(false)   // "Save as template" dialog
   const [insertTpl, setInsertTpl] = useState(false) // "Insert template" dialog
-  const { openTerminal } = useTerminals()
+  const { openTerminal, setConsoleNodes } = useTerminals()
   const { settings, system } = useSettings() // how the library is offered; the upload ceiling, SSH forwarding, experimental features
   // 'menu' (the default) drops the docked column and adds nodes from the canvas
   // right-click instead. The add menu works in both modes — this only decides
@@ -3510,6 +3510,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
   const depByNode = {}
   for (const d of deployments) depByNode[d.nodeId] = d
+
+  // The running nodes a terminal's "New console" offers, in canvas order (PMM as root, as its
+  // node menu's Console does).
+  const consoleSig = nodes.filter((n) => depByNode[n.id]?.state === 'running' && n.type !== 'pagerpanic')
+    .map((n) => `${n.id}\t${n.label}\t${n.type === 'pmm' ? '0' : ''}`).join('\n')
+  useEffect(() => {
+    if (!stack?.id || !setConsoleNodes) return
+    setConsoleNodes(stack.id, consoleSig ? consoleSig.split('\n').map((l) => { const [id, label, user] = l.split('\t'); return { id, label, user: user || undefined } }) : [])
+  }, [stack?.id, consoleSig, setConsoleNodes])
 
   // While a deployment is in progress the node set is frozen: no adding or removing
   // nodes (the server rejects it too). Option/position edits stay live. Cleared once
