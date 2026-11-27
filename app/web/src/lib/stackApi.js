@@ -109,6 +109,11 @@ export const stackApi = {
   list: () => request('GET', '/api/stacks'),
   // listDetail adds each stack's owner, node counts and node types (the Database Stacks table).
   listDetail: () => request('GET', '/api/stacks?detail=1'),
+  // overview is what the Stacks home page shows beside the list: each stack's last hour of load
+  // and open alerts, and this machine's CPU, memory and disk (app/stacksoverview.go).
+  overview: () => request('GET', '/api/stacks/overview'),
+  // applyFile applies a stack file (YAML or JSON); dryRun answers with the plan and changes nothing.
+  applyFile: (file, dryRun = false) => request('POST', '/api/stacks/apply', { file, dryRun }),
   // templateId seeds the new stack from a deployment template; the server reads
   // that template's design itself rather than taking a copy from here.
   // defaultName stands in for an empty name; the server numbers it to the first free one.

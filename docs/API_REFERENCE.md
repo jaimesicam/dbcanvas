@@ -1305,10 +1305,9 @@ S3 objects.
 
 ## Dashboard
 
-![The dashboard](screenshots/dashboard.png)
-
 | To do this | API |
 | --- | --- |
+| The Stacks page's figures: each stack's last hour of load and open alerts, this machine's CPU, memory and disk | `GET /api/stacks/overview` |
 | Counters: stacks, nodes, engines, jobs, recent activity | `GET /api/dashboard/summary` |
 | Live CPU, memory, network and disk per node | `GET /api/dashboard/stats` |
 | Is a newer DBCanvas available, and what changed | `GET /api/dashboard/updates` |

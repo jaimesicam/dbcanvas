@@ -1,7 +1,7 @@
 import { sendHandoff, nudgeHandoff } from './handoff.js'
 
 // stackNav.js — opening Database Stacks on something from anywhere else (⌘K, a notification,
-// the Dashboard). The page reads a handoff (lib/handoff.js) when it is shown; the nudge covers
+// a node's page). The page reads a handoff (lib/handoff.js) when it is shown; the nudge covers
 // the page being on screen already, when there is no showing to read it on.
 
 // openStackInDesigner opens Database Stacks on a stack. With a nodeId the editor selects that

@@ -402,7 +402,7 @@ the service starts.
 
 Replace the `dbcanvas` file with the new release. A running service switches to it once no
 deploy is running and no browser tab is open; `dbcanvas stop` makes that happen now. Running
-stacks keep running. The dashboard's **Check for updates** says whether a newer release exists
+stacks keep running. **Check for updates**, in your avatar's menu, says whether a newer release exists
 and what changed.
 
 `dbcanvas versions update` refreshes the database versions DBCanvas offers between releases.
@@ -520,7 +520,7 @@ Copyright © 2026 Jaime Sicam. DBCanvas is free software under the
 
 It bundles third-party software, each component under its own licence — all of them
 GPLv3-compatible. [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) lists them. A running
-installation publishes the full texts at `/licenses/` (linked from the Dashboard), and
+installation publishes the full texts at `/licenses/` (linked from your avatar's menu), and
 `~/.dbcanvas/assets/<version>/licenses` holds them on disk.
 
 ---

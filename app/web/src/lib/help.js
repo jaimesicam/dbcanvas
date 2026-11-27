@@ -762,7 +762,6 @@ export const HELP = {
     'Where this node mails its alerts. Read them in the Intranet node\'s webmail.',
 
   // --- designer chrome ------------------------------------------------------
-  uiBack: 'Back to the stack list. The canvas saves as you go.',
   uiPalette: 'Every node type you can add. Right-clicking the canvas offers the same list.',
   uiInsertTemplate: 'Merge a saved template into this canvas. Clashing names are renumbered, and you are told what changed.',
   uiSaveTemplate: 'Save this canvas as a template. Passwords, host paths and pinned ports are left out.',

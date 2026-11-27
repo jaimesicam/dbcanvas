@@ -7,8 +7,9 @@ const currentHash = () => (typeof location === 'undefined' ? '' : location.hash)
 
 // A page's address can be shorter than its id: #stacks is Database Stacks. The id stays
 // what the code calls it; both spellings route there, and the short one is what is written.
-const ALIAS = { stacks: 'stack-designer' }
-const ADDRESS = Object.fromEntries(Object.entries(ALIAS).map(([a, id]) => [id, a]))
+// #dashboard is an old address: the Stacks page took its place as where DBCanvas opens.
+const ALIAS = { stacks: 'stack-designer', dashboard: 'stack-designer' }
+const ADDRESS = { 'stack-designer': 'stacks' }
 
 export function hashPage(hash = currentHash()) {
   const p = hash.replace(/^#/, '').split('/')[0]

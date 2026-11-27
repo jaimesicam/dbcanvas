@@ -1,8 +1,7 @@
 // engines.js — which database engine a node is, and that engine's colour.
 //
-// engineOf mirrors dbEngineOf in app/dashboard.go, which is what the Dashboard's
-// "By engine" counts come from, so a colour here and a count there always agree. Keep
-// the two in step.
+// engineOf mirrors dbEngineOf in app/dashboard.go, which is what the API's "by engine"
+// counts come from, so a colour here and a count there always agree. Keep the two in step.
 //
 // The colours are the Canvas 2.0 role colours:
 // one per engine family, used where a colour says WHICH ENGINE — a dot, a chart series, a

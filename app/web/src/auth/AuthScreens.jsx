@@ -30,7 +30,7 @@ function ThemeSwatches() {
 }
 
 // The engines DBCanvas deploys, in their colours (lib/engines.js) — the same four the
-// Dashboard, the canvas and a stack's folder use, so the first screen already speaks the
+// Stacks page, the canvas and the node tiles use, so the first screen already speaks the
 // app's colour language.
 const LOGIN_ENGINES = [['MySQL', 'mysql'], ['PostgreSQL', 'postgres'], ['MongoDB', 'mongodb'], ['Valkey', 'valkey']]
 

@@ -23,8 +23,9 @@ import { stackApi, templateApi } from './lib/stackApi.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
 import { ProfileDialog } from './components/ProfileFields.jsx'
 import { notifApi, notifStack, relTime } from './lib/notifApi.js'
+import WhatsNew, { useWhatsNew } from './components/WhatsNew.jsx'
+import { UpdateCheckButton } from './components/UpdateCheck.jsx'
 
-import Dashboard from './pages/Dashboard.jsx'
 import OperatorSummary from './pages/OperatorSummary.jsx'
 import K8sStates from './pages/K8sStates.jsx'
 import StackDesigner from './pages/StackDesigner.jsx'
@@ -52,7 +53,6 @@ export const HOME_PAGE = 'stack-designer'
 // Exported for the smoke suite: the tags on these entries are what an installation
 // with EXPERIMENTAL off never sees, and a tag is easy to lose in an edit.
 export const NAV = [
-  { id: 'dashboard', label: 'Dashboard', icon: 'Dashboard', page: Dashboard, hint: 'Widgets & live charts' },
   // fill: the canvas takes the main area's height. bare: it draws to the edges, with no
   // padding round it — a diagram wants all the room there is.
   { id: 'stack-designer', label: 'Database Stacks', icon: 'Stacks', page: StackDesigner, fill: true, bare: true, hint: 'Design & deploy stacks' },
@@ -259,6 +259,10 @@ function Workspace({ onSessionEnded }) {
     icon: <Icon.Chat size={14} />, title: 'Show the shared session', active: false, onClick: () => setPanelOpen(true),
   } : null)
 
+  // Release notes open by themselves once after an upgrade (the server decides), wherever you
+  // land; the account menu opens them on request.
+  const whatsNew = useWhatsNew()
+
   const crumbs = crumbsFor(nav, active, own[active] || {})
   const canRefresh = !!refreshers.current[active]?.size
 
@@ -274,6 +278,7 @@ function Workspace({ onSessionEnded }) {
           user={user}
           onLogout={logout}
           onProfile={() => open('profile')}
+          onWhatsNew={whatsNew.data ? whatsNew.showAll : null}
           guest={guest}
           session={session}
           onShare={guest ? null : session.active ? () => setPanelOpen(true) : () => setShareOpen(true)}
@@ -307,11 +312,12 @@ function Workspace({ onSessionEnded }) {
       </div>
 
       {!guest && <ProfilePrompt user={user} />}
+      {!guest && <WhatsNew data={whatsNew.data} open={whatsNew.open} onClose={whatsNew.close} acknowledging={whatsNew.acknowledging} />}
       {showPanel && panelOpen && <SessionPanel onClose={() => setPanelOpen(false)} />}
       <MirrorRecorder />
       <MirrorView right={showPanel && panelOpen ? '22rem' : 0} onShowPanel={showPanel && !panelOpen ? () => setPanelOpen(true) : null} />
       <WorkspaceDrawing right={showPanel && panelOpen ? 352 : 0} />
-      {shareOpen && <ShareDialog stack={null} onClose={() => setShareOpen(false)} />}
+      {shareOpen && <ShareDialog stack={own[active]?.stack || null} onClose={() => setShareOpen(false)} />}
       {paletteOpen && (
         <CommandPalette
           items={nav}
@@ -372,7 +378,7 @@ export function DefaultSecretsNotice({ names }) {
 // page's Refresh, the ⌘K command bar in the middle, then who is in the session, Share,
 // notifications and the account. Above the window layer (wm/WindowManager.jsx), so its menus
 // open over the floating windows.
-function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, guest, session, onShare }) {
+function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, onWhatsNew, guest, session, onShare }) {
   return (
     <header data-app-header className="relative flex h-[52px] shrink-0 items-center gap-3.5 border-b bg-surface/70 px-4 backdrop-blur-xl" style={{ zIndex: 50 }}>
       <Breadcrumb crumbs={crumbs} />
@@ -417,7 +423,7 @@ function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onPro
               <Avatar avatar={guest.avatar} name={guest.name} size={24} />
               <span className="hidden sm:inline">{guest.name}</span>
             </span>
-          : <AccountMenu user={user} onLogout={onLogout} onProfile={onProfile} />}
+          : <AccountMenu user={user} onLogout={onLogout} onProfile={onProfile} onWhatsNew={onWhatsNew} />}
       </div>
     </header>
   )
@@ -534,10 +540,11 @@ function dotColor(sev) {
   return { info: 'bg-muted', success: 'bg-primary', warning: 'bg-warning', error: 'bg-danger' }[sev] || 'bg-muted'
 }
 
-// AccountMenu is the avatar's menu: who is signed in, the theme, the Profile page and Sign out.
+// AccountMenu is the avatar's menu: who is signed in, the theme, the Profile page and Sign out,
+// and about DBCanvas itself — what's new, whether there is a newer release, the licences.
 // The theme saves as the account's preference (Settings → Theme), applied first so the UI does
 // not wait on the network; a failed save is not worth interrupting for — Settings reports it.
-export function AccountMenu({ user, onLogout, onProfile }) {
+export function AccountMenu({ user, onLogout, onProfile, onWhatsNew }) {
   const [open, setOpen] = useState(false)
   const ref = useOutsideClose(open, setOpen)
   const { theme, setTheme } = useTheme()
@@ -575,6 +582,13 @@ export function AccountMenu({ user, onLogout, onProfile }) {
           <Button variant="subtle" size="sm" className="w-full" onClick={onLogout}>
             <Icon.Logout size={16} /> Sign out
           </Button>
+          <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t px-1 pt-2 text-xs text-muted">
+            {onWhatsNew && <button type="button" onClick={() => { setOpen(false); onWhatsNew() }} className="hover:text-fg">What's new</button>}
+            {/* The licence, its no-warranty notice and the source (app/licenses.go). */}
+            <a href="/licenses/" target="_blank" rel="noreferrer" className="hover:text-fg"
+              title="DBCanvas is free software under the GPL-3.0. Licences of everything it bundles, and its source.">Licences</a>
+            <UpdateCheckButton />
+          </div>
         </div>
       )}
     </div>

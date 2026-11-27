@@ -284,8 +284,11 @@ html[data-wm-drag], html[data-wm-drag] * { cursor: var(--wm-drag-cursor) !import
   100% { box-shadow: 0 0 0 0 transparent; }
 }
 .status-pulse { animation: status-pulse 1.6s ease-out infinite; }
+/* A stack whose nodes are all up: its status dot breathes (components/StacksHome.jsx). */
+@keyframes status-glow { 0%, 100% { opacity: 1 } 50% { opacity: .4 } }
+.status-glow { animation: status-glow 2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .wm-open, .stk-flow, .status-pulse { animation: none; }
+  .wm-open, .stk-flow, .status-pulse, .status-glow { animation: none; }
 }
 
 /* An avatar (components/Avatar.jsx): its colour (--av) as a frosted tint over the theme's

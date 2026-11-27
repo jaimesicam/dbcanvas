@@ -178,7 +178,8 @@ import FTDCSummary, {
 } from '../src/pages/FTDCSummary.jsx'
 import { chartPoints, chartLines, fmtSpan, fmtNum, ADVICE_TEXT, ADVICE_FILL, ADVICE_TONE } from '../src/lib/ftdcApi.js'
 import { Field, InfoRow, EmptyState } from '../src/components/ui.jsx'
-import { Stat, TopBars, Breakdown, Activity } from '../src/pages/Dashboard.jsx'
+import { ActivityCard, AttentionCard, Sparkline, LifeRing, HostFooter, StatusPill } from '../src/components/StacksHome.jsx'
+import { stackState, lifeLeft, lifeText, rowAction, FILTERS, sparkPath, attention, describe, SOON_FRAC } from '../src/lib/stacksHome.js'
 import { notifStack } from '../src/lib/notifApi.js'
 import { Help, Hint, place, barRect } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
@@ -4453,7 +4454,7 @@ check('shell: a page opens once and is kept; the rail reaches every page', () =>
   const onRail = new Set([...RAIL, ...RAIL_BOTTOM].flatMap((r) => r.pages || [r.page]))
   for (const id of onRail) if (!ids.has(id)) throw new Error(`the rail names ${id}, which is no page`)
   const off = NAV.map((n) => n.id).filter((id) => !onRail.has(id))
-  if (off.join() !== 'dashboard,profile') throw new Error(`pages off the rail: ${off.join()}`)
+  if (off.join() !== 'profile') throw new Error(`pages off the rail: ${off.join()}`)
   if (railEntryOf('log-summary')?.group !== 'diagnose' || railEntryOf('benchmark')?.group !== 'data') throw new Error('a tool is in the wrong group')
 
   // The rail names every button, marks the page on screen, and the groups say they open a menu.
@@ -4694,7 +4695,7 @@ check('refresh: every page with server data offers the top-bar Refresh', () => {
       benchmark: 'Benchmark', 'sample-code': 'SampleCode', 'packet-inspector': 'PacketInspector',
       'operator-debugger': 'OperatorDebugger', 'core-dump': 'CoreDumpAnalyzer', 'stalk-summary': 'StalkSummary',
       'log-summary': 'LogSummary', 'ftdc-summary': 'FTDCSummary', 'operator-summary': 'OperatorSummary',
-      'k8s-states': 'K8sStates', api: 'Api', dashboard: 'Dashboard', profile: 'Profile', kanban: 'Kanban' }[n.id]
+      'k8s-states': 'K8sStates', api: 'Api', profile: 'Profile', kanban: 'Kanban' }[n.id]
     if (!file) { missing.push(`${n.id} (no file mapped — add it here)`); continue }
     const text = readFileSync(new URL(`../src/pages/${file}.jsx`, import.meta.url), 'utf8')
     if (!/useRefresh\(/.test(text)) missing.push(file)
@@ -7020,25 +7021,60 @@ check('activity: the end of a deploy is listed, and a notice about a stack opens
   if (notifStack(items[0]) !== 7) throw new Error('a deploy notice does not open its stack')
   if (notifStack(items[1]) !== 0) throw new Error('a data-generation notice should go to the Data Generator')
   if (notifStack(items[2]) !== 0) throw new Error('a notice with no stack opened one')
-  const html = renderToString(<Activity items={items} onOpen={noop} />).replace(/<!-- -->/g, '')
+  const html = renderToString(<ActivityCard items={items} onOpen={noop} />).replace(/<!-- -->/g, '')
   if (!/Deployment complete/.test(html)) throw new Error('the deploy\'s end is missing')
   if ((html.match(/<button/g) || []).length !== 1) throw new Error(`expected one stack row as a button: ${html}`)
-  if (/<button/.test(renderToString(<Activity items={items} />))) throw new Error('rows without onOpen should not be buttons')
+  if (!/Nothing yet/.test(renderToString(<ActivityCard items={[]} onOpen={noop} />))) throw new Error('no activity says nothing')
+  if (/Nothing yet/.test(renderToString(<ActivityCard items={null} onOpen={noop} />))) throw new Error('unread activity claims there is none')
   return 'ok'
 })
 
-check('dashboard: skeletons until the first sample, and no ranking of zeros', () => {
-  const stat = renderToString(<Stat label="CPU" value={null} />)
-  if (/—/.test(stat) || !/Loading/.test(stat)) throw new Error(`an unread counter: ${stat}`)
-  if (!/42%/.test(renderToString(<Stat label="CPU" value="42%" />))) throw new Error('a read counter lost its value')
-  const waiting = renderToString(<TopBars items={[]} />)
-  if (/No running containers/.test(waiting) || !/Waiting for samples/.test(waiting)) throw new Error(`before a sample: ${waiting}`)
-  const zeros = renderToString(<TopBars items={[{ name: 'a', value: 0, display: '0 B/s', frac: 0 }, { name: 'b', value: 0, display: '0 B/s', frac: 0 }]} empty="x" />)
-  if (!/All at 0/.test(zeros) || /0 B\/s/.test(zeros)) throw new Error(`all-zero list: ${zeros}`)
-  const unread = renderToString(<Breakdown data={null} />)
-  if (/Nothing running/.test(unread)) throw new Error('an unread breakdown says nothing is running')
-  if (!/Nothing running/.test(renderToString(<Breakdown data={{}} />))) throw new Error('a read empty breakdown lost its text')
-  return stat
+check('stacks home: state, action, lifetime and filters for each kind of stack', () => {
+  const now = Date.parse('2026-11-27T12:00:00Z')
+  const dep = (over = {}) => ({ id: 1, name: 'lab', status: 'deployed', ttl: '4h', expiresAt: '2026-11-27T15:00:00Z', nodes: { total: 3, running: 3, error: 0 }, types: { ps: 3 }, ...over })
+  // Running, all up: live, Open, three quarters of a 4 h life left.
+  let s = dep(), st = stackState(s, { alerts: [] }), life = lifeLeft(s, now)
+  if (st.kind !== 'running' || !st.live || rowAction(s, st, life) !== 'Open') throw new Error(JSON.stringify(st))
+  if (Math.abs(life.frac - 0.75) > 0.001 || lifeText(life.ms) !== '3h') throw new Error(JSON.stringify(life))
+  // An open alert or a failed node: needs attention, Investigate.
+  st = stackState(s, { alerts: [{ kind: 'lag', title: 'replica behind' }] })
+  if (st.kind !== 'attention' || st.label !== '1 issue' || rowAction(s, st, life) !== 'Investigate') throw new Error(JSON.stringify(st))
+  if (stackState(dep({ nodes: { total: 3, running: 2, error: 1 } }), null).kind !== 'attention') throw new Error('a failed node is not an issue')
+  // Under a quarter of its life left: Extend, and counted as expiring soon.
+  s = dep({ expiresAt: '2026-11-27T12:40:00Z' }); st = stackState(s, null); life = lifeLeft(s, now)
+  if (life.frac >= SOON_FRAC || rowAction(s, st, life) !== 'Extend' || lifeText(life.ms) !== '40m') throw new Error(JSON.stringify(life))
+  if (!FILTERS.find((f) => f.id === 'soon').test(s, st, life)) throw new Error('not listed as expiring soon')
+  // Drafts: Deploy with nodes, Design without; no lifetime.
+  const draft = dep({ status: 'draft', expiresAt: null })
+  if (rowAction(draft, stackState(draft), lifeLeft(draft, now)) !== 'Deploy') throw new Error('a draft with nodes does not offer Deploy')
+  const empty = { ...draft, nodes: { total: 0 }, types: {} }
+  if (rowAction(empty, stackState(empty), null) !== 'Design') throw new Error('an empty draft does not offer Design')
+  if (lifeLeft(draft, now) !== null) throw new Error('a draft has a lifetime')
+  if (describe({}, (t) => t, () => false) !== 'Empty canvas') throw new Error('an empty stack is not described as such')
+  if (describe({ ps: 3, intranet: 1 }, (t) => ({ ps: 'Percona Server', intranet: 'Intranet' })[t], (t) => t === 'ps') !== 'Percona Server ×3 · Intranet') throw new Error('the one line')
+  if (lifeText(50 * 3600e3) !== '2d 2h') throw new Error(lifeText(50 * 3600e3))
+  return 'ok'
+})
+
+check('stacks home: load line, lifetime ring, this machine and what needs attention', () => {
+  if (sparkPath([]) !== '' || sparkPath([5]) !== '') throw new Error('a line from under two points')
+  const flat = sparkPath([0, 0, 0], 110, 26)
+  if (!/^M2\.0 24\.0 L55\.0 24\.0 L108\.0 24\.0$/.test(flat)) throw new Error(`idle should lie along the bottom: ${flat}`)
+  if (!/aria-label="Load over the last hour, peak 80% CPU"/.test(renderToString(<Sparkline load={[10, 80, 20]} />))) throw new Error('the line is not described')
+  if (!/—/.test(renderToString(<Sparkline load={[]} />))) throw new Error('no samples should be a dash')
+  const ring = renderToString(<LifeRing life={{ ms: 40 * 60e3, frac: 0.1 }} />)
+  if (!/var\(--warning\)/.test(ring) || !/40m/.test(ring)) throw new Error(`under a quarter should be amber: ${ring}`)
+  if (!/never/.test(renderToString(<LifeRing life={null} never />))) throw new Error('no expiry should say never')
+  const host = renderToString(<HostFooter host={{ cpuPct: 34, memUsed: 1 << 30, memTotal: 4 << 30, diskUsed: 0, diskTotal: 0 }} />).replace(/<!-- -->/g, '')
+  if (!/This machine/.test(host) || !/34%/.test(host) || /Disk/.test(host)) throw new Error(`host footer: ${host}`)
+  if (!/Running/.test(renderToString(<StatusPill state={{ label: 'Running', tone: 'success' }} />))) throw new Error('pill')
+  const stacks = [{ id: 1, name: 'a', status: 'deployed', nodes: { error: 2 } }, { id: 2, name: 'b', status: 'deployed', nodes: {} }]
+  const items = attention(stacks, { 2: { alerts: [{ kind: 'disk', nodeId: 'n', severity: 'warning', title: 'disk 91% full', openedAt: 5 }] } })
+  if (items.map((i) => i.title).join(' | ') !== 'disk 91% full | 2 nodes failed to deploy') throw new Error(JSON.stringify(items))
+  const card = renderToString(<AttentionCard items={items} onOpen={noop} />)
+  if (!/Investigate/.test(card) || !/disk 91% full/.test(card)) throw new Error(card)
+  if (!/Nothing needs attention/.test(renderToString(<AttentionCard items={[]} onOpen={noop} />))) throw new Error('calm card')
+  return 'ok'
 })
 
 check('profile prompt: "Later" is kept on the account, and nothing shows before it is read', () => {

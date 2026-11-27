@@ -10,7 +10,9 @@ import { useCrumbs } from '../components/Shell.jsx'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../lib/route.js'
 import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
 import { Avatar } from '../components/Avatar.jsx'
-import { relTime } from '../lib/notifApi.js'
+import { relTime, notifApi } from '../lib/notifApi.js'
+import { stackState, lifeLeft, rowAction, FILTERS, attention, describe } from '../lib/stacksHome.js'
+import { StatusPill, StatusDot, Sparkline, LifeRing, HostFooter, AttentionCard, ActivityCard } from '../components/StacksHome.jsx'
 import { dashApi } from '../lib/dashApi.js'
 import { Help, Hint } from '../components/Tooltip.jsx'
 import { HELP, MENU_HELP, nodeHelp } from '../lib/help.js'
@@ -72,7 +74,6 @@ import { useBrowser } from '../browser/BrowserProvider.jsx'
 import { nodeDesktopPages, nodeWebLinks } from '../lib/nodeLinks.js'
 import { stackRelations, relationPorts, bezierMid, RELATION_KINDS } from '../lib/relations.js'
 import { DIST_MDB, DIST_PGDG, isMDB, isPGDG, distTypeLabel, distNamePrefix, mongoShort, repmgrMajors } from '../lib/distribution.js'
-import ShareDialog from '../components/ShareDialog.jsx'
 import { useDialog } from '../components/Dialog.jsx'
 import { ActivityPanel } from '../components/Activity.jsx'
 import { useStackAlerts, HealthButton, StackHistoryPanel, ErrorLogTail, BackupChip } from '../components/StackHistory.jsx'
@@ -1732,7 +1733,8 @@ export default function StackDesigner() {
   // The top bar's breadcrumb: Stacks / <the open stack>, and "Stacks" goes back to the list.
   const editing = openId != null && !stackUnavailable(openId)
   const openName = editing ? stacks.find((s) => s.id === openId)?.name || `Stack ${openId}` : null
-  useCrumbs(editing ? [{ label: openName }] : [], editing ? () => { setOpenId(null); setFocusNode(null); load() } : null)
+  useCrumbs(editing ? [{ label: openName }] : [], editing ? () => { setOpenId(null); setFocusNode(null); load() } : null,
+    editing ? { id: openId, name: openName } : null)
 
   if (editing) {
     return (
@@ -1802,7 +1804,10 @@ export function parseLabels(text) {
 
 // StackLabels shows a stack's labels, sorted, and edits them in place: the same labels the CLI
 // sets with `stack label` and filters on with --label.
-function StackLabels({ stack, onSaved }) {
+// StackLabels is a stack's labels as chips, and the editor for them. editSignal opens the editor
+// from elsewhere (the row's ⋯ menu): each new value is one request to open it. With no labels,
+// nothing shows until it is opened.
+function StackLabels({ stack, onSaved, editSignal = 0 }) {
   const [open, setOpen] = useState(false)
   const [text, setText] = useState('')
   const [busy, setBusy] = useState(false)
@@ -1817,6 +1822,8 @@ function StackLabels({ stack, onSaved }) {
   const labels = stack.labels || {}
   const keys = Object.keys(labels).sort()
   const start = () => { setText(labelsText(labels)); setErr(''); setOpen(true) }
+  useEffect(() => { if (editSignal) start() }, [editSignal]) // eslint-disable-line react-hooks/exhaustive-deps
+  if (!keys.length && !open) return null
   const save = async () => {
     setErr('')
     let next
@@ -1894,44 +1901,267 @@ function ExpiryChip({ stack, onExtended }) {
   )
 }
 
+// StackList is the Stacks home page — where DBCanvas opens. The stacks first, as a list (or
+// cards): each row's state, what is on it, its last hour of load, how long it has left and the
+// one action that fits it; this machine's figures under them; templates to start from below. A
+// side column says what needs attention and what happened lately. The rules are in
+// lib/stacksHome.js, the drawing in components/StacksHome.jsx.
 function StackList({ stacks, templates, newFromTemplate, loading, error, notice, onOpen, onCreated, onChanged, onTemplatesChanged }) {
   const [showNew, setShowNew] = useState(false)
-  // A template handed over by ⌘K search opens New stack with it chosen.
+  // A template handed over by ⌘K search, or picked from a card, opens New stack with it chosen.
   const [newTemplateId, setNewTemplateId] = useState('')
   useEffect(() => {
     if (!newFromTemplate) return
     setNewTemplateId(newFromTemplate.id)
     setShowNew(true)
   }, [newFromTemplate])
+  const [allTemplates, setAllTemplates] = useState(false)
+  const [dialogEl, ask] = useDialog()
+
+  // The overview: load lines, open alerts and this machine (app/stacksoverview.go), and the
+  // latest notifications for the side column.
+  const [overview, setOverview] = useState(null)
+  const [activity, setActivity] = useState(null)
+  const loadOverview = useCallback(() => stackApi.overview().then(setOverview).catch(() => {}), [])
+  const loadActivity = useCallback(() => notifApi.list().then((d) => setActivity(d.items || [])).catch(() => setActivity([])), [])
+  useEffect(() => { loadOverview(); loadActivity() }, [loadOverview, loadActivity])
+  usePolling(loadOverview, 20000)
+  usePolling(loadActivity, 15000)
+  useRefresh(() => Promise.all([loadOverview(), loadActivity()]))
+  const ov = overview?.stacks || {}
+
+  const [view, setViewRaw] = useState(() => { try { return localStorage.getItem('dbcanvas.stacksView') === 'cards' ? 'cards' : 'list' } catch { return 'list' } })
+  const setView = (v) => { setViewRaw(v); try { localStorage.setItem('dbcanvas.stacksView', v) } catch { /* not kept */ } }
+  const [q, setQ] = useState('')
+  const [only, setOnly] = useState('all')
+  const [sort, setSort] = useState({ key: 'expires', dir: 1 })
+  const [picked, setPicked] = useState(() => new Set())
+  const [busy, setBusy] = useState('')
+  const [err, setErr] = useState('')
+
+  const now = Date.now()
+  const rowsAll = stacks.map((s) => {
+    const o = ov[s.id]
+    const state = stackState(s, o)
+    const life = lifeLeft(s, now)
+    return { s, o, state, life, action: rowAction(s, state, life) }
+  })
+  const needle = q.trim().toLowerCase()
+  const filter = FILTERS.find((f) => f.id === only) || FILTERS[0]
+  const rows = rowsAll
+    .filter((r) => filter.test(r.s, r.state, r.life))
+    .filter(({ s }) => !needle || [s.name, ...Object.keys(s.types || {}).map((t) => NODE_TYPES[t]?.label || t),
+      ...Object.entries(s.labels || {}).map(([k, v]) => `${k}=${v}`)].some((v) => (v || '').toLowerCase().includes(needle)))
+  const key = { name: (r) => (r.s.name || '').toLowerCase(), nodes: (r) => r.s.nodes?.total || 0, expires: (r) => expiresKey(r.s) }[sort.key]
+  rows.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || b.s.id - a.s.id })
+
+  const runningN = stacks.filter((s) => s.status === 'deployed').length
+  const nodesN = stacks.reduce((n, s) => n + (s.status === 'deployed' ? s.nodes?.total || 0 : 0), 0)
+  const attentionN = rowsAll.filter((r) => r.state.kind === 'attention').length
+  const draftsN = stacks.filter((s) => s.status === 'draft').length
+  const needs = attention(stacks, ov)
+  const labelOf = (t) => NODE_TYPES[t]?.label || t
+
+  const act = async (r) => {
+    setErr('')
+    try {
+      if (r.action === 'Deploy') { setBusy(`deploy:${r.s.id}`); await stackApi.deploy(r.s.id); onOpen(r.s.id) }
+      else if (r.action === 'Extend') { setBusy(`extend:${r.s.id}`); await stackApi.extend(r.s.id, '2h'); onChanged() }
+      else onOpen(r.s.id)
+    } catch (e) { setErr(`${r.s.name}: ${e.message}`) } finally { setBusy('') }
+  }
+  const remove = async (s) => {
+    const ok = await ask.confirm({ title: `Delete ${s.name}?`, body: 'Its containers and their data are removed, and the design with them. This cannot be undone.', confirmLabel: 'Delete stack', danger: true })
+    if (!ok) return
+    try { await stackApi.remove(s.id) } catch (e) { setErr(`${s.name}: ${e.message}`) }
+    onChanged()
+  }
+  const exportFile = (s) => { window.open(`/api/stacks/${s.id}/stackfile`, '_blank', 'noreferrer') }
+
+  // Import: a dry run first. Over an existing stack of that name the file replaces its design,
+  // and nodes no longer in it lose their containers — so that is asked first, with the count.
+  const fileRef = useRef(null)
+  const importFile = async (f) => {
+    if (!f) return
+    setErr('')
+    try {
+      const file = await f.text()
+      const plan = await stackApi.applyFile(file, true)
+      if (!plan.ok) { setErr(`${f.name}: ${(plan.issues || []).filter((i) => i.level === 'error').map((i) => i.message).join('; ') || 'the design has errors'}`); return }
+      if (plan.action === 'update') {
+        const gone = plan.removed?.length || 0
+        const ok = await ask.confirm({
+          title: `Replace the design of ${plan.name}?`,
+          body: `A stack named ${plan.name} exists. The file adds ${plan.added?.length || 0}, changes ${plan.changed?.length || 0} and removes ${gone} node${gone === 1 ? '' : 's'}${gone ? '; removed nodes lose their containers' : ''}.`,
+          confirmLabel: 'Replace', danger: gone > 0,
+        })
+        if (!ok) return
+      }
+      const done = plan.action === 'unchanged' ? plan : await stackApi.applyFile(file, false)
+      onChanged()
+      if (done.stackId) onOpen(done.stackId)
+    } catch (e) { setErr(`${f.name}: ${e.message}`) } finally { if (fileRef.current) fileRef.current.value = '' }
+  }
+
+  const sel = rows.filter((r) => picked.has(r.s.id)).map((r) => r.s)
+  const toggle = (id) => setPicked((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const runBulk = async (what, fn) => {
+    if (what === 'delete') {
+      const ok = await ask.confirm({ title: `Delete ${sel.length} stack${sel.length === 1 ? '' : 's'}?`, body: `${sel.map((s) => s.name).join(', ')}. Their containers and data are removed. This cannot be undone.`, confirmLabel: 'Delete', danger: true })
+      if (!ok) return
+      sel.forEach((s) => markStackDeleting(s.id))
+    }
+    setBusy(what)
+    for (const s of sel) { try { await fn(s) } catch { /* the reload shows what stuck */ } }
+    setBusy('')
+    if (what === 'delete') setPicked(new Set())
+    onChanged()
+  }
+
+  const shown = templates.filter((t) => t.builtin).slice(0, 4)
+  const builtinN = templates.filter((t) => t.builtin).length
+  const cols = 'grid-cols-[20px_minmax(0,2.2fr)_110px_70px_120px_120px_150px]'
+  const Head = ({ k, children }) => k
+    ? <button type="button" onClick={() => setSort((x) => ({ key: k, dir: x.key === k ? -x.dir : 1 }))}
+        className={`text-left uppercase hover:text-fg ${sort.key === k ? 'text-fg' : ''}`} aria-label={`Sort by ${children.toLowerCase()}`}>
+        {children}{sort.key === k && <span aria-hidden="true"> {sort.dir > 0 ? '↑' : '↓'}</span>}
+      </button>
+    : <span className="uppercase">{children}</span>
 
   return (
-    <div className="space-y-4">
-      <div className="flex items-center justify-between">
-        <div>
-          <h2 className="text-lg font-semibold">Database Stacks</h2>
-          <p className="text-sm text-muted">Design, deploy, and manage container stacks.</p>
+    // Padded here: the stack page draws to its edges for the canvas (its `bare` entry in App.jsx).
+    <div className="grid gap-[22px] px-7 py-6 xl:grid-cols-[minmax(0,1fr)_300px]">
+      {dialogEl}
+      <div className="flex min-w-0 flex-col gap-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex-1">
+            <h1 className="text-[26px] font-semibold tracking-[-0.02em]">Stacks</h1>
+            <p className="mt-1 text-[13.5px] text-muted">
+              {runningN} running · {nodesN} node{nodesN === 1 ? '' : 's'}
+              {attentionN > 0 && <> · <span className="text-warning">{attentionN} need{attentionN === 1 ? 's' : ''} attention</span></>}
+              {' · '}{draftsN} draft{draftsN === 1 ? '' : 's'}
+            </p>
+          </div>
+          <input ref={fileRef} type="file" accept=".yaml,.yml,.json" className="hidden" aria-hidden="true" tabIndex={-1}
+            onChange={(e) => importFile(e.target.files?.[0])} />
+          <Button variant="outline" className="h-[38px] rounded-[11px] px-3.5" onClick={() => fileRef.current?.click()}>Import stack file</Button>
+          <Button className="h-[38px] gap-2 rounded-[11px] px-4" onClick={() => setShowNew(true)}><Icon.Plus size={15} /> New stack</Button>
         </div>
-        <Button onClick={() => setShowNew(true)}>
-          <Icon.Plus size={16} /> New stack
-        </Button>
+
+        {error && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-sm text-danger">{error}</div>}
+        {err && <div role="alert" className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-sm text-danger">{err}</div>}
+        {notice && <div className="rounded-lg border bg-surface2 px-3 py-2 text-sm text-muted">{notice}</div>}
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="flex h-[34px] w-[260px] items-center gap-2 rounded-[10px] border bg-fg/[0.03] px-[11px] text-muted">
+            <Icon.Search size={13} />
+            <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name, engine or label"
+              aria-label="Filter stacks" className="min-w-0 flex-1 bg-transparent text-[13px] text-fg outline-none" />
+          </label>
+          {FILTERS.map((f) => {
+            const n = rowsAll.filter((r) => f.test(r.s, r.state, r.life)).length
+            const on = only === f.id
+            return (
+              <button key={f.id} type="button" aria-pressed={on} onClick={() => setOnly(f.id)}
+                className={`h-[30px] rounded-full border px-[11px] text-xs font-medium ${on ? 'border-transparent bg-primary-soft text-primary' : 'text-fg hover:bg-surface2'}`}>
+                {f.label} <span className="font-mono opacity-70">{n}</span>
+              </button>
+            )
+          })}
+          <div className="flex-1" />
+          <div role="group" aria-label="View" className="inline-flex rounded-[10px] border bg-fg/[0.03] p-[3px]">
+            {['list', 'cards'].map((v) => (
+              <button key={v} type="button" aria-pressed={view === v} onClick={() => setView(v)}
+                className={`h-[26px] rounded-[7px] px-2.5 text-xs ${view === v ? 'bg-primary-soft font-semibold text-primary' : 'text-muted hover:text-fg'}`}>
+                {v === 'list' ? 'List' : 'Cards'}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {loading ? (
+          <div className="space-y-2" aria-label="Loading stacks">{[0, 1, 2].map((i) => <div key={i} className="h-16 animate-pulse rounded-2xl bg-surface2" />)}</div>
+        ) : stacks.length === 0 ? (
+          <section className="rounded-2xl border bg-surface px-6 py-10 text-center shadow-sm">
+            <h2 className="text-base font-semibold">No stacks yet</h2>
+            <p className="mt-1 text-sm text-muted">Start from a template below, or design one from an empty canvas.</p>
+            <Button className="mt-4" onClick={() => setShowNew(true)}><Icon.Plus size={15} /> New stack</Button>
+          </section>
+        ) : view === 'list' ? (
+          <section aria-label="Stacks list" className="overflow-x-auto rounded-2xl border bg-surface shadow-sm">
+            <div className="min-w-[860px]">
+              <div className={`grid ${cols} h-9 items-center gap-3 border-b px-4 text-[11px] font-semibold tracking-[0.05em] text-muted`}>
+                <input type="checkbox" aria-label="Select all stacks" checked={rows.length > 0 && rows.every((r) => picked.has(r.s.id))}
+                  onChange={(e) => setPicked(e.target.checked ? new Set(rows.map((r) => r.s.id)) : new Set())} />
+                <Head k="name">Stack</Head><Head>Engines</Head><Head k="nodes">Nodes</Head><Head>Load · 1h</Head><Head k="expires">Expires</Head><span />
+              </div>
+              {rows.length === 0 && <div className="py-10 text-center text-sm text-muted">No stacks match.</div>}
+              {rows.map((r) => (
+                <StackRow key={r.s.id} r={r} cols={cols} picked={picked.has(r.s.id)} onPick={() => toggle(r.s.id)}
+                  busy={busy} onAct={() => act(r)} onOpen={onOpen} onChanged={onChanged} onDelete={remove} onExport={exportFile} labelOf={labelOf} />
+              ))}
+              <HostFooter host={overview?.host} />
+            </div>
+          </section>
+        ) : (
+          <section aria-label="Stacks" className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
+            {rows.length === 0 && <div className="col-span-full py-10 text-center text-sm text-muted">No stacks match.</div>}
+            {rows.map((r) => (
+              <StackCard key={r.s.id} r={r} busy={busy} onAct={() => act(r)} onOpen={onOpen} onChanged={onChanged} onDelete={remove} onExport={exportFile} labelOf={labelOf} />
+            ))}
+            <div className="col-span-full rounded-2xl border bg-surface shadow-sm"><HostFooter host={overview?.host} /></div>
+          </section>
+        )}
+
+        {sel.length > 0 && (
+          <div className="sticky bottom-3 z-20 flex justify-center">
+            <div className="flex flex-wrap items-center gap-2 rounded-full border bg-surface/95 px-4 py-1.5 text-sm shadow-xl backdrop-blur-xl">
+              <span className="font-semibold">{sel.length} selected</span>
+              <Button size="sm" variant="outline" disabled={!!busy} onClick={() => runBulk('extend', (s) => stackApi.extend(s.id, '2h'))}>
+                {busy === 'extend' ? 'Extending…' : 'Extend by 2 hours'}
+              </Button>
+              <Button size="sm" variant="danger" disabled={!!busy} onClick={() => runBulk('delete', (s) => stackApi.remove(s.id))}>
+                {busy === 'delete' ? 'Deleting…' : `Delete ${sel.length}…`}
+              </Button>
+              <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>Clear</Button>
+            </div>
+          </div>
+        )}
+
+        <section aria-label="Start from a template">
+          <div className="mb-2.5 flex items-baseline gap-2.5">
+            <h2 className="text-sm font-semibold">Start from a template</h2>
+            <span className="text-xs text-muted">{builtinN} built-in{templates.length > builtinN ? ` · ${templates.length - builtinN} saved` : ''}</span>
+            <button type="button" onClick={() => setAllTemplates((v) => !v)} aria-expanded={allTemplates}
+              className="ml-auto text-[12.5px] text-primary hover:underline">{allTemplates ? 'Hide templates' : 'All templates →'}</button>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {shown.map((t) => (
+              <button key={t.id} type="button" onClick={() => { setNewTemplateId(t.id); setShowNew(true) }}
+                className="flex flex-col gap-2.5 rounded-[14px] border bg-surface p-3.5 text-left shadow-sm hover:border-primary/40">
+                <span className="flex gap-1">
+                  {stackEngines(t.types).slice(0, 4).map((e) => (
+                    <span key={e.code} data-engine-tile={tileGradient(e.type) ? '' : undefined} role="img" aria-label={[...e.labels][0]}
+                      className="flex h-[22px] min-w-[22px] items-center justify-center rounded-md border px-0.5" style={tileStyle(e.type)}>
+                      <NodeCode type={e.type} label={[...e.labels][0]} size={22} />
+                    </span>
+                  ))}
+                </span>
+                <span>
+                  <span className="block text-[13px] font-semibold">{t.name}</span>
+                  <span className="block text-[11.5px] text-muted">{t.nodes} node{t.nodes === 1 ? '' : 's'}{t.category ? ` · ${t.category}` : ''}</span>
+                </span>
+              </button>
+            ))}
+          </div>
+          {allTemplates && <div className="mt-3"><TemplatesPanel templates={templates} onChanged={onTemplatesChanged} /></div>}
+        </section>
       </div>
 
-      {error && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-sm text-danger">{error}</div>}
-      {notice && <div className="rounded-lg border bg-surface2 px-3 py-2 text-sm text-muted">{notice}</div>}
-
-      {loading ? (
-        <div className="py-10 text-center text-muted">Loading…</div>
-      ) : stacks.length === 0 ? (
-        <Card>
-          <div className="py-10 text-center text-muted">
-            No stacks yet. Create one to start designing.
-          </div>
-        </Card>
-      ) : (
-        <StackTable stacks={stacks} onOpen={onOpen} onChanged={onChanged} />
-      )}
-
-      <TemplatesPanel templates={templates} onChanged={onTemplatesChanged} />
+      <aside className="flex min-w-0 flex-col gap-3.5">
+        <AttentionCard items={needs} onOpen={onOpen} />
+        <ActivityCard items={activity} onOpen={onOpen} />
+      </aside>
 
       {showNew && (
         <NewStackModal
@@ -1944,10 +2174,6 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
     </div>
   )
 }
-
-// SOON is how close to its end a deployed stack counts as expiring soon: the last hour, when
-// ExpiryChip turns amber.
-const SOON = 60 * 60e3
 
 // stackEngines is a stack's node types as tiles: one per code (all Percona Server types are one
 // Ps), databases first, then the rest by how many there are.
@@ -1963,221 +2189,124 @@ function stackEngines(types) {
   return [...by.values()].sort((a, b) => (engineOf(b.type) ? 1 : 0) - (engineOf(a.type) ? 1 : 0) || b.n - a.n)
 }
 
-// WARN_CHIP spells the classes out: Tailwind only generates the ones it can find written whole.
-const WARN_CHIP = { warning: 'border-warning/40 bg-warning/10 text-warning', danger: 'border-danger/40 bg-danger/10 text-danger' }
-
 // expiresKey orders stacks by how soon they go: the soonest first, never-expiring after every
 // stack with a deadline, expired ones (already gone) last.
 const expiresKey = (s) => (s.status === 'expired' ? Number.MAX_SAFE_INTEGER : s.expiresAt ? Date.parse(s.expiresAt) : Number.MAX_SAFE_INTEGER - 1)
 
-// StackTable is the Database Stacks list: one row per stack with how many of its nodes run, what
-// they are, what they use now (the dashboard's sample, app/dashboard.go) and how long they have
-// left — sorted by that last one by default, so what is about to be torn down is at the top.
-function StackTable({ stacks, onOpen, onChanged }) {
-  const [q, setQ] = useState('')
-  const [only, setOnly] = useState('all') // all | deployed | draft | expired | soon | errors
-  const [sort, setSort] = useState({ key: 'expires', dir: 1 })
-  const [picked, setPicked] = useState(() => new Set())
-  const [bulk, setBulk] = useState('')
-  const [delErr, setDelErr] = useState('')
-  const [usage, setUsage] = useState({}) // stack id → { cpu, mem }
-
-  const loadUsage = useCallback(() => dashApi.stats().then((d) => {
-    const u = {}
-    for (const n of d.nodes || []) {
-      const x = u[n.stackId] || (u[n.stackId] = { cpu: 0, mem: 0 })
-      x.cpu += n.cpuPercent || 0
-      x.mem += n.memUsed || 0
-    }
-    setUsage(u)
-  }).catch(() => {}), [])
-  useEffect(() => { loadUsage() }, [loadUsage])
-  usePolling(loadUsage, 10000)
-
-  const now = Date.now()
-  const soon = (s) => s.status === 'deployed' && s.expiresAt && Date.parse(s.expiresAt) - now < SOON
-  const errs = (s) => (s.nodes?.error || 0) > 0
-  const scoped = stacks
-  const test = { all: () => true, deployed: (s) => s.status === 'deployed', draft: (s) => s.status === 'draft', expired: (s) => s.status === 'expired', soon, errors: errs }
-  const needle = q.trim().toLowerCase()
-  const rows = scoped
-    .filter(test[only])
-    .filter((s) => !needle || [s.name, ...Object.keys(s.types || {}).map((t) => NODE_TYPES[t]?.label || t),
-      ...Object.entries(s.labels || {}).map(([k, v]) => `${k}=${v}`)].some((v) => (v || '').toLowerCase().includes(needle)))
-  const key = {
-    name: (s) => (s.name || '').toLowerCase(),
-    nodes: (s) => s.nodes?.total || 0,
-    cpu: (s) => usage[s.id]?.cpu || 0,
-    mem: (s) => usage[s.id]?.mem || 0,
-    created: (s) => Date.parse(s.createdAt) || 0,
-    expires: expiresKey,
-  }[sort.key]
-  rows.sort((a, b) => { const x = key(a), y = key(b); return (x < y ? -1 : x > y ? 1 : 0) * sort.dir || b.id - a.id })
-
-  const count = (id) => scoped.filter(test[id]).length
-  const sel = rows.filter((s) => picked.has(s.id))
-  const toggle = (id) => setPicked((p) => { const n = new Set(p); n.has(id) ? n.delete(id) : n.add(id); return n })
-  const allOn = rows.length > 0 && rows.every((s) => picked.has(s.id))
-  const runBulk = async (what, fn) => {
-    setBulk(what)
-    if (what === 'delete') sel.forEach((s) => markStackDeleting(s.id))
-    for (const s of sel) { try { await fn(s) } catch { /* the reload shows what stuck */ } }
-    setBulk('')
-    if (what === 'delete') setPicked(new Set())
-    onChanged()
-  }
-
-  const Head = ({ k, children, right }) => (
-    <th className={`whitespace-nowrap px-3 py-2 text-xs font-medium ${right ? 'text-right' : 'text-left'}`}>
-      {k ? (
-        <button type="button" onClick={() => setSort((s) => ({ key: k, dir: s.key === k ? -s.dir : 1 }))}
-          className={`inline-flex items-center gap-1 hover:text-fg ${sort.key === k ? 'text-fg' : 'text-muted'}`}>
-          {children}{sort.key === k && <span aria-label={sort.dir > 0 ? 'ascending' : 'descending'}>{sort.dir > 0 ? '↑' : '↓'}</span>}
-        </button>
-      ) : <span className="text-muted">{children}</span>}
-    </th>
-  )
-  const chip = (id, label, warn) => {
-    const n = count(id)
-    return (
-      <button key={id} type="button" aria-pressed={only === id} onClick={() => setOnly(id)}
-        className={`ui-btn rounded-full border px-3 py-1 text-xs ${only === id ? 'border-primary/40 bg-primary/10 font-medium text-primary'
-          : warn && n ? WARN_CHIP[warn] : 'bg-surface text-fg hover:bg-surface2'}`}>
-        {label} {n}
-      </button>
-    )
-  }
-
-  const deployed = scoped.filter((s) => s.status === 'deployed').length
-  const running = scoped.reduce((a, s) => a + (s.nodes?.running || 0), 0)
-  const total = scoped.reduce((a, s) => a + (s.status === 'deployed' ? s.nodes?.total || 0 : 0), 0)
-  const soonN = scoped.filter(soon).length
-
+function EngineTiles({ types, size = 24 }) {
+  const eng = stackEngines(types)
+  if (!eng.length) return <span className="text-xs text-muted">—</span>
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-muted">
-        {scoped.length} stack{scoped.length === 1 ? '' : 's'} · {deployed} deployed{deployed ? ` · ${running} of ${total} nodes running` : ''}
-        {soonN > 0 && <> · <span className="font-medium text-warning">{soonN} expire{soonN === 1 ? 's' : ''} within the hour</span></>}
-      </p>
-      <div className="flex flex-wrap items-center gap-2">
-        <label className="ui-input flex h-8 min-w-[220px] items-center gap-2 rounded-full border bg-surface px-3 text-sm text-muted">
-          <Icon.Search size={14} />
-          <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Filter by name or engine"
-            aria-label="Filter stacks" className="w-full bg-transparent text-fg outline-none" />
-        </label>
-        {chip('all', 'All')}
-        {chip('deployed', 'Deployed')}
-        {chip('draft', 'Draft')}
-        {chip('expired', 'Expired')}
-        {chip('soon', 'Expiring soon', 'warning')}
-        {chip('errors', 'With errors', 'danger')}
-      </div>
+    <span className="flex items-center gap-1">
+      {eng.slice(0, 3).map((e) => (
+        <span key={e.code} title={`${[...e.labels].join(', ')} ×${e.n}`} data-engine-tile={tileGradient(e.type) ? '' : undefined}
+          role="img" aria-label={`${[...e.labels].join(', ')}, ${e.n}`}
+          className="flex items-center justify-center rounded-[7px] border px-0.5" style={{ ...tileStyle(e.type), height: size, minWidth: size }}>
+          <NodeCode type={e.type} label={[...e.labels][0]} size={size} />
+        </span>
+      ))}
+      {eng.length > 3 && <span className="text-xs text-muted" title={eng.slice(3).map((e) => [...e.labels].join(', ')).join(', ')}>+{eng.length - 3}</span>}
+    </span>
+  )
+}
 
-      {delErr && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-sm text-danger">Delete failed — {delErr}</div>}
-      <div className="ui-card overflow-x-auto rounded-2xl border bg-surface">
-        <table className="w-full border-collapse whitespace-nowrap text-sm">
-          <thead>
-            <tr className="border-b">
-              <th className="w-8 px-3 py-2"><input type="checkbox" aria-label="Select all stacks" checked={allOn}
-                onChange={() => setPicked(allOn ? new Set() : new Set(rows.map((s) => s.id)))} /></th>
-              <Head k="name">Name</Head>
-              <Head>Status</Head>
-              <Head k="nodes" right>Nodes</Head>
-              <Head>Engines</Head>
-              <Head k="cpu" right>CPU</Head>
-              <Head k="mem" right>Memory</Head>
-              <Head k="created">Created</Head>
-              <Head k="expires">Expires</Head>
-              <th className="px-3 py-2"><span className="sr-only">Actions</span></th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.length === 0 && (
-              <tr><td colSpan={11} className="py-10 text-center text-sm text-muted">No stacks match.</td></tr>
-            )}
-            {rows.map((s) => {
-              const use = usage[s.id]
-              const eng = stackEngines(s.types)
-              const on = picked.has(s.id)
-              // Being torn down: still listed, so the delete is seen to happen, but not openable.
-              const dying = stackGoneState(s.id) === 'deleting'
-              return (
-                <tr key={s.id} onDoubleClick={() => { if (!dying) onOpen(s.id) }} aria-disabled={dying || undefined}
-                  className={`border-t ${dying ? 'opacity-50' : on ? 'bg-primary/10' : errs(s) ? 'bg-danger/5 hover:bg-danger/10' : 'hover:bg-surface2/70'}`}>
-                  <td className="px-3 py-2"><input type="checkbox" aria-label={`Select ${s.name}`} checked={on} onChange={() => toggle(s.id)} /></td>
-                  <td className="px-3 py-2">
-                    <button type="button" disabled={dying} onClick={() => onOpen(s.id)} className="text-left disabled:cursor-default">
-                      <span className="block font-semibold text-fg hover:text-primary">{s.name}</span>
-                      <span className="block text-xs text-muted">{ttlLabel(s.ttl)} lifetime</span>
-                    </button>
-                    <StackLabels stack={s} onSaved={onChanged} />
-                  </td>
-                  <td className="px-3 py-2">{dying ? <Badge tone="muted">deleting…</Badge> : <Badge tone={STATUS_TONE[s.status] || 'muted'}>{s.status}</Badge>}</td>
-                  <td className="px-3 py-2 text-right tabular-nums">
-                    <span className="font-medium">{s.status === 'draft' ? s.nodes?.total ?? 0 : `${s.nodes?.running ?? 0}/${s.nodes?.total ?? 0}`}</span>
-                    {errs(s) && <span className="block text-xs font-medium text-danger">{s.nodes.error} error{s.nodes.error === 1 ? '' : 's'}</span>}
-                  </td>
-                  <td className="px-3 py-2">
-                    <span className="flex items-center gap-1">
-                      {eng.slice(0, 4).map((e) => (
-                        <span key={e.code} title={`${[...e.labels].join(', ')} ×${e.n}`} data-engine-tile={tileGradient(e.type) ? '' : undefined}
-                          className="flex h-6 min-w-[26px] items-center justify-center rounded-md border px-1" style={tileStyle(e.type)}>
-                          <NodeCode type={e.type} label={[...e.labels][0]} size={24} />
-                        </span>
-                      ))}
-                      {eng.length > 4 && <span className="text-xs text-muted" title={eng.slice(4).map((e) => [...e.labels].join(', ')).join(', ')}>+{eng.length - 4}</span>}
-                      {eng.length === 0 && <span className="text-xs text-muted">empty</span>}
-                    </span>
-                  </td>
-                  <td className="px-3 py-2 text-right" title="Docker's figure: 100% is one full core">
-                    {use ? (
-                      <span className="inline-flex flex-col items-end gap-1">
-                        <span className="font-mono text-xs tabular-nums">{use.cpu.toFixed(0)}%</span>
-                        <span className="w-14"><Track pct={Math.min(100, use.cpu)} h={4} /></span>
-                      </span>
-                    ) : <span className="text-muted">—</span>}
-                  </td>
-                  <td className="px-3 py-2 text-right font-mono text-xs tabular-nums">{use ? fmtBytes(use.mem) : <span className="text-muted">—</span>}</td>
-                  <td className="px-3 py-2 text-xs text-muted" title={new Date(s.createdAt).toLocaleString()}>{relTime(s.createdAt)}</td>
-                  <td className="px-3 py-2">
-                    {s.status === 'expired'
-                      ? <span className="text-xs text-danger">Expired</span>
-                      : <ExpiryChip stack={s} onExtended={onChanged} />}
-                  </td>
-                  <td className="px-2 py-1">
-                    <span className="flex items-center justify-end gap-1">
-                      <Button size="sm" variant="outline" disabled={dying} onClick={() => onOpen(s.id)}>Open</Button>
-                      <ConfirmButton size="sm" variant="ghost" disabled={dying} title="Delete stack (tears down containers)" confirmLabel="Delete?"
-                        onConfirm={async () => {
-                          try { await stackApi.remove(s.id) } catch (e) { setDelErr(`${s.name}: ${e.message}`) }
-                          onChanged()
-                        }}>
-                        <Icon.Trash size={16} />
-                      </ConfirmButton>
-                    </span>
-                  </td>
-                </tr>
-              )
-            })}
-          </tbody>
-        </table>
-      </div>
-
-      {sel.length > 0 && (
-        <div className="sticky bottom-3 z-20 flex justify-center">
-          <div className="ui-card flex flex-wrap items-center gap-2 rounded-full border bg-surface px-4 py-1.5 text-sm shadow-xl">
-            <span className="font-semibold">{sel.length} selected</span>
-            <Button size="sm" variant="outline" disabled={!!bulk} onClick={() => runBulk('extend', (s) => stackApi.extend(s.id, '2h'))}>
-              {bulk === 'extend' ? 'Extending…' : 'Extend by 2 hours'}
-            </Button>
-            <ConfirmButton size="sm" variant="danger" disabled={!!bulk} confirmLabel={`Delete ${sel.length}? Tears down containers`}
-              onConfirm={() => runBulk('delete', (s) => stackApi.remove(s.id))}>
-              {bulk === 'delete' ? 'Deleting…' : `Delete ${sel.length} stack${sel.length === 1 ? '' : 's'}`}
-            </ConfirmButton>
-            <Button size="sm" variant="ghost" onClick={() => setPicked(new Set())}>Clear</Button>
-          </div>
+// RowActions is the row's one action — the gradient for Deploy, plain for the rest — and the
+// ⋯ menu with everything else: Open, Extend, Export stack file, Delete (asked first).
+function RowActions({ r, busy, onAct, onOpen, onChanged, onDelete, onExport, onLabels }) {
+  const [menu, setMenu] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!menu) return undefined
+    const away = (e) => { if (!ref.current?.contains(e.target)) setMenu(false) }
+    const key = (e) => { if (e.key === 'Escape') setMenu(false) }
+    addEventListener('pointerdown', away, true)
+    addEventListener('keydown', key)
+    return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key) }
+  }, [menu])
+  const { s, action } = r
+  const dying = stackGoneState(s.id) === 'deleting'
+  const working = busy === `deploy:${s.id}` || busy === `extend:${s.id}`
+  const extend = async (by) => { setMenu(false); try { await stackApi.extend(s.id, by); onChanged() } catch { /* the reload shows it */ } }
+  return (
+    <span ref={ref} className="relative flex justify-end gap-1.5">
+      <button type="button" disabled={dying || working} onClick={onAct}
+        className={`ui-btn inline-flex h-[30px] items-center rounded-[9px] px-3 text-[12.5px] font-medium disabled:opacity-50 ${action === 'Deploy' ? 'bg-primary text-primary-fg' : 'border bg-fg/[0.03] text-fg hover:bg-surface2'}`}>
+        {working ? (action === 'Deploy' ? 'Deploying…' : 'Extending…') : action}
+      </button>
+      <button type="button" aria-label={`More actions for ${s.name}`} aria-haspopup="menu" aria-expanded={menu} disabled={dying}
+        onClick={() => setMenu((v) => !v)} className="h-[30px] w-[30px] rounded-[9px] border text-muted hover:bg-surface2 hover:text-fg">⋯</button>
+      {menu && (
+        <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-52 rounded-[14px] border bg-surface/95 p-1 text-sm shadow-xl backdrop-blur-xl">
+          <button role="menuitem" type="button" onClick={() => { setMenu(false); onOpen(s.id) }} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">Open</button>
+          {s.status === 'deployed' && s.expiresAt && ['2h', '24h'].map((by) => (
+            <button key={by} role="menuitem" type="button" onClick={() => extend(by)} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">Extend by {ttlLabel(by)}</button>
+          ))}
+          <button role="menuitem" type="button" onClick={() => { setMenu(false); onLabels() }} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">Edit labels…</button>
+          <button role="menuitem" type="button" onClick={() => { setMenu(false); onExport(s) }} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">Export stack file</button>
+          <div className="my-1 border-t" />
+          <button role="menuitem" type="button" onClick={() => { setMenu(false); onDelete(s) }} className="block w-full rounded-lg px-2.5 py-1.5 text-left text-danger hover:bg-danger/10">Delete…</button>
         </div>
       )}
+    </span>
+  )
+}
+
+function StackRow({ r, cols, picked, onPick, busy, onAct, onOpen, onChanged, onDelete, onExport, labelOf }) {
+  const { s, o, state, life } = r
+  const [labelsAsk, setLabelsAsk] = useState(0)
+  const dying = stackGoneState(s.id) === 'deleting'
+  const nodes = s.status === 'draft' ? `${s.nodes?.total ?? 0}` : `${s.nodes?.running ?? 0}/${s.nodes?.total ?? 0}`
+  return (
+    <div className={`grid ${cols} min-h-16 items-center gap-3 border-b px-4 py-2 ${dying ? 'opacity-50' : picked ? 'bg-primary/[0.06] shadow-[inset_3px_0_0_var(--primary)]' : 'hover:bg-primary/[0.04]'}`}
+      onDoubleClick={() => { if (!dying) onOpen(s.id) }}>
+      <input type="checkbox" aria-label={`Select ${s.name}`} checked={picked} onChange={onPick} />
+      <div className="flex min-w-0 items-center gap-[11px]">
+        <StatusDot state={state} />
+        <div className="min-w-0">
+          <div className="flex items-center gap-2">
+            <button type="button" disabled={dying} onClick={() => onOpen(s.id)} className="truncate text-[13.5px] font-semibold hover:text-primary">{s.name}</button>
+            {dying ? <span className="text-[10.5px] text-muted">deleting…</span> : <StatusPill state={state} />}
+          </div>
+          <div className="truncate text-xs text-muted">{describe(s.types, labelOf, (t) => !!engineOf(t))}</div>
+          <StackLabels stack={s} onSaved={onChanged} editSignal={labelsAsk} />
+        </div>
+      </div>
+      <EngineTiles types={s.types} />
+      <span className="font-mono text-[12.5px] tabular-nums">
+        {nodes}{s.nodes?.error ? <span className="block text-[11px] text-danger">{s.nodes.error} failed</span> : null}
+      </span>
+      <Sparkline load={o?.load} tone={state.tone === 'primary' ? 'muted' : state.tone} />
+      <LifeRing life={life} never={s.status === 'deployed' && !s.expiresAt} />
+      <RowActions r={r} busy={busy} onAct={onAct} onOpen={onOpen} onChanged={onChanged} onDelete={onDelete} onExport={onExport} onLabels={() => setLabelsAsk((n) => n + 1)} />
+    </div>
+  )
+}
+
+function StackCard({ r, busy, onAct, onOpen, onChanged, onDelete, onExport, labelOf }) {
+  const { s, o, state, life } = r
+  const [labelsAsk, setLabelsAsk] = useState(0)
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border bg-surface p-4 shadow-sm">
+      <div className="flex items-start gap-2.5">
+        <span className="mt-1.5 flex"><StatusDot state={state} /></span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center gap-2">
+            <button type="button" onClick={() => onOpen(s.id)} className="truncate text-sm font-semibold hover:text-primary">{s.name}</button>
+            <StatusPill state={state} />
+          </div>
+          <div className="truncate text-xs text-muted">{describe(s.types, labelOf, (t) => !!engineOf(t))}</div>
+          <StackLabels stack={s} onSaved={onChanged} editSignal={labelsAsk} />
+        </div>
+        <LifeRing life={life} never={s.status === 'deployed' && !s.expiresAt} />
+      </div>
+      <div className="flex items-center justify-between gap-3">
+        <EngineTiles types={s.types} />
+        <Sparkline load={o?.load} tone={state.tone === 'primary' ? 'muted' : state.tone} w={120} />
+      </div>
+      <div className="flex items-center justify-between gap-2 border-t pt-3">
+        <span className="font-mono text-xs text-muted">{s.status === 'draft' ? s.nodes?.total ?? 0 : `${s.nodes?.running ?? 0}/${s.nodes?.total ?? 0}`} nodes</span>
+        <RowActions r={r} busy={busy} onAct={onAct} onOpen={onOpen} onChanged={onChanged} onDelete={onDelete} onExport={onExport} onLabels={() => setLabelsAsk((n) => n + 1)} />
+      </div>
     </div>
   )
 }
@@ -2825,7 +2954,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const lockedRef = useRef(locked)
   lockedRef.current = locked
   const [reloadKey, setReloadKey] = useState(0)
-  const [shareOpen, setShareOpen] = useState(false)
   const [stack, setStack] = useState(null)
   const [error, setError] = useState('')
   const [nodes, setNodesRaw] = useState([])
@@ -5547,21 +5675,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
   return (
     <div ref={designerRoot} className="relative h-full min-h-[520px] overflow-hidden">
-      {shareOpen && <ShareDialog stack={stack} onClose={() => setShareOpen(false)} />}
       <div className="absolute inset-0 flex min-w-0 flex-col">
         {/* toolbar — a container: narrow (a small window, or the browser zoomed in), the secondary
             buttons drop their labels so Validate and Deploy stay on the first rows instead of
             being wrapped out of sight. */}
         <div ref={barRef} data-tip-avoid className={`ui-card @container flex flex-wrap items-center gap-2 border bg-surface px-3 py-2 absolute left-3 right-3 top-3 z-30 rounded-2xl`}>
-          <BarHint text={HELP.uiBack}><Button size="sm" variant="ghost" onClick={onBack}><Icon.ArrowLeft size={16} /> <span className="@max-3xl:hidden">Stacks</span></Button></BarHint>
-          <div className="mx-1 h-5 w-px bg-border" />
+          {/* No back link and no Share here: the top bar's breadcrumb goes back to the list, and
+              its Share starts a session on this stack (useCrumbs below). */}
           <span className="text-sm font-semibold">{stack.name}</span>
           <BarHint text={HELP.uiTTL}><span><ExpiryChip stack={stack} onExtended={(r) => setStack((p) => ({ ...p, ttl: r.ttl, expiresAt: r.expiresAt }))} /></span></BarHint>
-          {!session.isGuest && (
-            <Button size="sm" variant={session.active ? 'subtle' : 'outline'} onClick={() => setShareOpen(true)}>
-              <Icon.Share size={15} /> <span className="@max-3xl:hidden">{session.active ? 'Sharing' : 'Share'}</span>
-            </Button>
-          )}
           {locked && <Badge tone="muted">Following {session.controllerName || 'the driver'} — view only</Badge>}
           <BarHint text={HELP.uiStackStatus}><Badge tone={statusChip.tone}>{statusChip.label}</Badge></BarHint>
           <div role="group" aria-label="Show the stack as" className="inline-flex overflow-hidden rounded-full border text-xs">

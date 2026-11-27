@@ -134,6 +134,10 @@ func templateSummary(t *StackTemplate) {
 	}
 	t.Nodes = len(doc.Nodes)
 	t.Frames = len(doc.Frames)
+	t.Types = map[string]int{}
+	for _, n := range doc.Nodes {
+		t.Types[n.Type]++
+	}
 }
 
 // loadTemplate resolves a wire id to a template — a built-in by slug, or a row by

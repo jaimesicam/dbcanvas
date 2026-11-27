@@ -12,6 +12,36 @@ credentials, certificates, users and backups.
 New to DBCanvas? [Getting started](GETTING_STARTED.md) walks through install, first stack,
 deploy and connect. This page is the reference behind it.
 
+## The Stacks page
+DBCanvas opens on **Stacks** (`#stacks`). The summary line counts the running stacks, their nodes,
+those that need attention and the drafts. **New stack** starts one, empty or from a template;
+**Import stack file** reads a stack file (YAML or JSON, as `dbcanvas up -f` takes) and asks
+before it replaces the design of a stack of the same name.
+
+Each row is one stack:
+
+| Column | What it shows |
+| --- | --- |
+| **Stack** | A status dot (it pulses while every node is up), the name, a status pill (*Running*, *n/m running*, *n issues*, *Draft*, *Expired*), what is on it and its labels (click the pencil to edit them) |
+| **Engines** | A tile per product on it |
+| **Nodes** | Running of total, and how many failed |
+| **Load · 1h** | Summed CPU over the last hour, from the history sampler (a dash when it is off or the stack is not running) |
+| **Expires** | A ring of the lifetime left and the time; amber under a quarter |
+
+The row's button is the one action that fits: **Open**, **Investigate** (open alerts or failed
+nodes), **Deploy** (a draft), **Extend** (by 2 hours, under a quarter of its lifetime left) or
+**Design** (an empty draft). **⋯** has Open, Extend by 2 or 24 hours, **Export stack file** and
+**Delete…** (asked first). Tick rows to extend or delete several at once.
+
+Filter by name, engine or label, or with the chips: **All**, **Running**, **Drafts**, **Needs
+attention**, **Expiring soon**. **List** and **Cards** switch the layout (kept per browser). Under the
+list, **This machine** shows the containers' CPU and memory against the Docker host, and the disk the
+data folder is on. **Start from a template** offers four built-in templates; **All templates** lists
+every one, with import, export and delete.
+
+The side column lists what **needs attention** (open alerts and failed nodes, each with
+**Investigate**) and **Recent activity** (the latest notifications; one about a stack opens it).
+
 ## Build and deploy a stack
 
 1. **Add an Intranet node first.** Right-click the canvas and pick **Core → Intranet**. Everything
@@ -1117,8 +1147,7 @@ MongoDB after `db.adminCommand({ rotateCertificates: 1 })` or a restart.
 node, grouped by cluster with the primary first, with its role, status, address, what it connects
 to and, with Live on, its CPU, memory, disk, QPS/TPS, connections and lag. **Columns** chooses
 what is shown. Click a row to show it in Properties; double-click to find it on the canvas.
-The Database Stacks list is a table too: owner,
-status, nodes running, engines, CPU, memory and lifetime, sortable and filterable.
+The [Stacks page](#the-stacks-page) lists every stack with its state, load and lifetime.
 
 **Addresses.** With **Live** on, each Docker node shows the IP address Docker gave its container on
 the stack network, on its card and in the table. A K3D cluster lists, under its frame, the
@@ -1203,12 +1232,6 @@ passwords and auto-assigned ports.
 **Share:** any template can be **exported** to `.json` and **imported** into another installation.
 
 ## Around the stacks
-
-### Dashboard
-An overview of stacks, nodes and containers,
-plus live CPU, memory, network and disk charts. It samples only while visible.
-
-![The live Dashboard](screenshots/dashboard.png)
 
 ### Scratchboard
 Boards of cards for notes, conversions and reading pasted output. Paste or drop text on a board

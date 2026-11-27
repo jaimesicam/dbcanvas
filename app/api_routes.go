@@ -284,6 +284,8 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Set the stack's alert thresholds (lagSec, diskPct, connPct; 0 switches one off), which alerts are on (down, replication, failover) and whether they reach the notification bell."},
 		{Method: "GET", Path: "/api/alerts/summary", Group: gStacks, Handler: m((*App).handleAlertSummary),
 			Summary: "Open alerts by severity for every stack you can see."},
+		{Method: "GET", Path: "/api/stacks/overview", Group: gStacks, Handler: m((*App).handleStacksOverview),
+			Summary: "For the Stacks home page: each stack's load over the last hour (summed CPU %, 30 points, from the watcher's samples) and open alerts, and this machine's CPU, memory and disk use."},
 		{Method: "GET", Path: "/api/stacks/{id}/deploy/preview", Group: gStacks, Handler: m((*App).handleDeployPreview),
 			Summary: "What Deploy would do to this stack now: nodes removed (deleted from the canvas), created, provisioned again from scratch (deployed but not running), running members recreated because their cluster is provisioned as a whole, and how many are left alone."},
 		{Method: "POST", Path: "/api/stacks/{id}/extend", Group: gStacks, Handler: m((*App).handleExtendStack),

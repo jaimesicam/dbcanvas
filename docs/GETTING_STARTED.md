@@ -110,7 +110,7 @@ a menu of their pages. ⌘K (Ctrl+K) finds any page, stack, node or template.
 
 | Section | Pages |
 | --- | --- |
-| **Workspace** | **Dashboard** (what is running), **Database Stacks** (design, deploy and operate stacks — the main page), **Kanban** |
+| **Workspace** | **Stacks** (design, deploy and operate stacks — where DBCanvas opens), **Scratchboard**, **Kanban** |
 | **Data and queries** | **Data Generator**, **Database Explorer**, **Query Runner**, **Benchmark**, **Sample Client Code** |
 | **Diagnose** | **Packet Inspector**, **Operator Debugger**, **Core Dump Analyzer**, **Stalk Summary**, **Log Summary**, **FTDC Summary**, **Operator Summary**, **Kubernetes States** |
 | **System** | **Profile**, **API**, **Settings** |
@@ -246,7 +246,7 @@ unless the setting names a fixed `user@`.
 | Tool | What it shows |
 | --- | --- |
 | **PMM** | Add a PMM node and set **Monitored by (PMM)** on your databases; they register at deploy. Open PMM from the VNC desktop, or from your browser if you exported its port. |
-| **Dashboard** | Containers, CPU, memory and recent activity across your stacks. |
+| **Stacks** | Each stack's state, last hour of load and lifetime, what needs attention, recent activity, and this machine's CPU, memory and disk. |
 | [**Log Summary**](LOG_SUMMARY.md) | Several nodes' logs on one timeline, sorted by severity. |
 | [**Packet Inspector**](PACKET_INSPECTOR.md) | Captures traffic on a node and decodes MySQL, PostgreSQL, MongoDB or Valkey. |
 | [**Stalk Summary**](STALK_SUMMARY.md) / [**FTDC Summary**](FTDC_SUMMARY.md) | Charts and findings from a pt-stalk archive or MongoDB diagnostic data. |
@@ -268,11 +268,11 @@ Details: [Templates](STACKS.md#templates--save-a-topology-deploy-it-again).
 
 - **Destroy** (designer toolbar) removes every container and volume but keeps the design, so you
   can deploy again. Data is lost.
-- **Delete** (bin icon in the stack list) removes the stack and its containers. Tick several rows
-  to delete them together.
+- **Delete** (**⋯ → Delete…** on the Stacks page) removes the stack and its containers. Tick several
+  rows to delete them together.
 - **Lifetime** — a stack is torn down automatically when it expires.
 
-If the Dashboard shows more running than you expect, look there first.
+If the Stacks page shows more running than you expect, look there first.
 
 ## When something goes wrong
 

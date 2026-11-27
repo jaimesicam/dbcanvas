@@ -681,6 +681,8 @@ type StackTemplate struct {
 	// light (no design) and still say how big each template is.
 	Nodes  int `json:"nodes"`
 	Frames int `json:"frames"`
+	// Types counts the node types in it, for the tiles on a template's card.
+	Types map[string]int `json:"types,omitempty"`
 }
 
 const templateCols = "id, name, description, category, created_at, updated_at"

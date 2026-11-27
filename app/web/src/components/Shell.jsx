@@ -9,8 +9,8 @@ import { Avatar } from './Avatar.jsx'
 // are no page windows and no tabs: a page is opened once and kept (App.jsx).
 
 // RAIL is the rail, top to bottom. An entry is a page, or a group whose pages open from a
-// flyout menu beside the rail (Data tools, Diagnose). Pages not named here — the Dashboard,
-// Profile — are reached from ⌘K and the account menu.
+// flyout menu beside the rail (Data tools, Diagnose). Profile, not named here, is reached from
+// the account menu and ⌘K.
 export const RAIL = [
   { page: 'stack-designer', label: 'Stacks', icon: 'Stacks' },
   { page: 'database-explorer', label: 'Database Explorer', icon: 'Explorer' },
@@ -47,17 +47,19 @@ export function crumbsFor(nav, pageId, own = {}) {
 
 // A page says what it has open with useCrumbs: items after the page's name, and onRoot, which
 // makes the page's name a link back to its first screen (Stacks › a stack → the stack list).
+// stack, when the page has one open ({ id, name }), is what the top bar's Share starts a
+// session on.
 const CrumbCtx = createContext(null)
 export const CrumbProvider = CrumbCtx.Provider
-export function useCrumbs(items, onRoot) {
+export function useCrumbs(items, onRoot, stack = null) {
   const set = useContext(CrumbCtx)
-  const key = JSON.stringify((items || []).map((c) => c.label))
+  const key = JSON.stringify([(items || []).map((c) => c.label), stack?.id ?? null, stack?.name ?? null])
   const rootRef = useRef(onRoot)
   rootRef.current = onRoot
   const hasRoot = !!onRoot
   useEffect(() => {
     if (!set) return
-    set({ items: items || [], onRoot: hasRoot ? () => rootRef.current?.() : null })
+    set({ items: items || [], onRoot: hasRoot ? () => rootRef.current?.() : null, stack })
     return () => set(null)
   }, [set, key, hasRoot]) // eslint-disable-line react-hooks/exhaustive-deps
 }

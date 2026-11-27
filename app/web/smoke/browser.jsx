@@ -27,7 +27,7 @@ import PacketInspector from '../src/pages/PacketInspector.jsx'
 import K8sStates from '../src/pages/K8sStates.jsx'
 import DatabaseExplorer from '../src/pages/DatabaseExplorer.jsx'
 import Scratchboard from '../src/pages/Scratchboard.jsx'
-import { ContextMenu, podMenuEntries, StackEditor } from '../src/pages/StackDesigner.jsx'
+import StackDesigner, { ContextMenu, podMenuEntries, StackEditor } from '../src/pages/StackDesigner.jsx'
 import { AuthContext } from '../src/auth/AuthProvider.jsx'
 import stackDesign from './stack-design.json'
 import { Help } from '../src/components/Tooltip.jsx'
@@ -183,6 +183,13 @@ const payloadFor = (url) => {
     return { id: 77, name: 'smoke-stack', ownerId: 1, status: 'deployed', ttl: '4h', expiresAt: '2099-01-01T00:00:00Z',
       design: stackDesign, deployments: stackDesign.nodes.map((n) => ({ stackId: 77, nodeId: n.id, state: 'running', config: {} })) }
   }
+  // The Stacks home page: a running stack, one with an open alert and a failed node, a draft.
+  if (url.includes('/api/stacks?detail=1')) return homeStacks
+  if (url.includes('/api/stacks/overview')) {
+    return { minutes: 60, host: { cpuPct: 34, memUsed: 9.7 * 2 ** 30, memTotal: 76 * 2 ** 30, diskUsed: 118 * 2 ** 30, diskTotal: 460 * 2 ** 30 },
+      stacks: { 1: { load: [10, 14, 12, 30, 22, 18], alerts: [] }, 2: { load: [40, 60, 55], alerts: [{ nodeId: 'ps1', kind: 'lag', severity: 'warning', title: 'ps-02 is 41 s behind', openedAt: 5 }] }, 3: { load: [], alerts: [] } } }
+  }
+  if (url.includes('/api/notifications')) return { items: [{ id: 1, type: 'stack.deployed', severity: 'success', title: 'Deployment complete', body: 'lab: 3 nodes running.', stackId: 1, createdAt: '2026-11-27T10:00:00Z' }], unread: 1 }
   if (url.includes('/stacks')) return { stacks: [] }
   if (url.includes('/bundles')) return { bundles: [] }
   if (url.includes('/archives')) return { archives: [] }
@@ -218,6 +225,12 @@ class Boundary extends Component {
   render() { return this.state.err ? null : this.props.children }
 }
 
+const soon = new Date(Date.now() + 30 * 60e3).toISOString()
+const homeStacks = [
+  { id: 1, name: 'lab', status: 'deployed', ttl: '4h', expiresAt: soon, createdAt: '2026-11-27T09:00:00Z', labels: { team: 'dba' }, nodes: { total: 3, running: 3, error: 0 }, types: { ps: 2, intranet: 1 } },
+  { id: 2, name: 'repl', status: 'deployed', ttl: '24h', expiresAt: '2099-01-01T00:00:00Z', createdAt: '2026-11-27T09:00:00Z', nodes: { total: 4, running: 3, error: 1 }, types: { psmdb: 3, intranet: 1 } },
+  { id: 3, name: 'draft', status: 'draft', ttl: '24h', createdAt: '2026-11-27T09:00:00Z', nodes: { total: 0, running: 0, error: 0 }, types: {} },
+]
 const PAGES = [
   ['Scratchboard', Scratchboard],
   ['OperatorDebugger', OperatorDebugger],
@@ -239,6 +252,8 @@ const PAGES = [
   // list, then a connection's databases, then that database's schemas and objects,
   // each fetched from an effect that SSR never runs.
   ['DatabaseExplorer', DatabaseExplorer],
+  // The Stacks home page: the list, the overview's load lines and alerts, the side column.
+  ['StackDesigner', StackDesigner],
 ]
 
 // Mounted the way App mounts a tab: inside the terminal + page-visible providers,
@@ -525,8 +540,10 @@ async function driveScratchboard() {
 
   // Right-click the board: the card menu opens at the pointer, and the card picked lands there.
   board.dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: r.left + 200, clientY: r.top + 150 }))
-  await tick()
-  const note = [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Quick Note' && !host.contains(b))
+  const findNote = () => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Quick Note' && !host.contains(b))
+  // Polled: with every page mounted beside it the menu can take more than one short tick.
+  for (let i = 0; i < 25 && !findNote(); i++) await tick()
+  const note = findNote()
   if (!note) throw new Error('right-click opened no card menu')
   // At the pointer, moved in only as far as it takes to stay in the window.
   const mr = note.closest('.grid').getBoundingClientRect()
@@ -616,7 +633,7 @@ async function driveScratchboard() {
   if (cards().length !== kinds.length) throw new Error(`opened ${cards().length} of ${kinds.length} kinds of card`)
   scratchDone = true
 }
-driveScratchboard().catch((err) => record('scratchboard', err))
+const scratchRun = driveScratchboard().catch((err) => record('scratchboard', err))
 
 // The icon rail: a group (Diagnose) opens its menu beside the rail with the first page focused,
 // the arrow keys move through it, a pick opens that page and closes the menu, and Escape closes
@@ -651,7 +668,9 @@ async function driveRailMenu() {
   host.remove()
   finderDone = true
 }
-driveRailMenu().catch((err) => record('rail menu', err))
+// After the Scratchboard check: this one presses Escape on the window, which closes any open
+// menu — the Scratchboard's card menu too, when the two overlapped.
+scratchRun.finally(() => driveRailMenu().catch((err) => record('rail menu', err)))
 
 // The account menu: the avatar opens it, and Light / Dark / System are in it and apply at once.
 let accountDone = false

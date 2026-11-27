@@ -1,4 +1,5 @@
-// Dashboard API. Same-origin JSON; cookies ride along.
+// The dashboard endpoints (app/dashboard.go): the counters and the live container sample. Same-
+// origin JSON; cookies ride along.
 // summary() is cheap (store counters); stats() is the focus-gated live OS sample.
 
 async function request(method, path) {
