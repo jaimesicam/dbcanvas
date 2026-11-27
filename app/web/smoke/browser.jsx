@@ -611,6 +611,18 @@ async function driveStackEditor() {
   ;[...results.querySelectorAll('button')].find((b) => b.textContent === 'Dismiss')?.click()
   await settle()
   if (host.querySelector('[data-validation]')) throw new Error('Dismiss left the validation results')
+  // Table view: the same toolbar — View and the canvas pill stay, canvas-only items greyed.
+  const barBtn = (label) => [...host.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(label))
+  if (!barBtn('Export')) throw new Error('the stack toolbar has no Export')
+  barBtn('Table').click()
+  await settle()
+  if (!barBtn('View')) throw new Error('the Table view lost the View menu')
+  const pill = host.querySelector('[role="toolbar"][aria-label="Canvas tools"]')
+  if (!pill || pill.offsetParent === null) throw new Error('the Table view lost the canvas tools')
+  if (!pill.querySelector('[aria-label="Zoom in"]').disabled) throw new Error('zoom is offered in the Table view')
+  if (pill.querySelector('[aria-label="Add a node"]').disabled) throw new Error('Add is not offered in the Table view')
+  barBtn('Canvas').click()
+  await settle()
   for (const u of unnamedIn(host, 'StackEditor')) record('unnamed control', new Error(u))
   for (const u of unlabelledIn(host, 'StackEditor')) record('unlabelled field', new Error(u))
   editorDone = true

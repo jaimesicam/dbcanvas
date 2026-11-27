@@ -437,7 +437,7 @@ Compose does not deploy; call `POST /api/stacks/{id}/deploy` afterwards.
 
 ## Templates
 
-**UI:** **New stack → Start from**, and **Save as template** on the canvas.
+**UI:** **New stack → Start from**, and **Export → Save as template…** on the canvas.
 
 | To do this | API |
 | --- | --- |

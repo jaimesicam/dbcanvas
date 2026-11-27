@@ -257,9 +257,10 @@ unless the setting names a fixed `user@`.
 
 ## Saving a topology for next time
 
-- **Save as template** (designer toolbar) saves the canvas as a reusable template. Passwords,
+- **Export → Save as template…** (designer toolbar) saves the canvas as a reusable template. Passwords,
   host paths and fixed host ports are not saved, so a template can be shared as a `.json` file.
-- **Insert template** adds a saved topology to the current canvas. Nodes you can only have one
+- **Export → Stack file** downloads the whole stack as one file, to import elsewhere.
+- **More → Insert template** adds a saved topology to the current canvas. Nodes you can only have one
   of (Intranet, Keycloak, VNC desktop) are reused, clashing hostnames are renumbered, and the
   changes are reported.
 

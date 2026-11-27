@@ -86,7 +86,7 @@ import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../src/lib/route.js'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
-import { clientCommand } from '../src/pages/StackDesigner.jsx'
+import { clientCommand, minimapCrowded } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
 import { uploadSummary } from '../src/dock/Uploads.jsx'
 import { relationFor } from '../src/lib/relationDrop.js'
@@ -4658,6 +4658,17 @@ check('cluster settings: each section says in one line what it holds', () => {
   if (backupSummary({ seaweedfsNodeId: 's' }, nodes) !== 'None') throw new Error('a store with backups off is not a backup')
   if (backupSummary({ useXtraBackup: true, xbPitr: true, seaweedfsNodeId: 's' }, nodes) !== 'XtraBackup · PITR · to sw-01') throw new Error('backup')
   if (replicationSummary({ id: 'f', type: 'mysql', replMode: 'semisync' }, nodes) !== '3 members · semi-sync · GTID') throw new Error(replicationSummary({ id: 'f', type: 'mysql', replMode: 'semisync' }, nodes))
+  return 'ok'
+})
+
+check('minimap: it folds while a card or cluster is under its corner', () => {
+  const view = { x: 0, y: 0, z: 1 }
+  // An 800 × 600 canvas: the map's corner is x 12..196, y 464..588.
+  if (minimapCrowded([{ x: 400, y: 100, w: 212, h: 56 }], view, 800, 600)) throw new Error('a card far away crowds the map')
+  if (!minimapCrowded([{ x: 100, y: 500, w: 212, h: 56 }], view, 800, 600)) throw new Error('a card under the map does not crowd it')
+  // Zoomed and panned: the same card, moved on screen.
+  if (minimapCrowded([{ x: 100, y: 500, w: 212, h: 56 }], { x: 0, y: -300, z: 1 }, 800, 600)) throw new Error('panning the card away leaves it crowded')
+  if (!minimapCrowded([{ x: 700, y: 500, w: 60, h: 60 }], view, 800, 600, 'right')) throw new Error('the right corner')
   return 'ok'
 })
 

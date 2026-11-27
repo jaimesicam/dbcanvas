@@ -1184,6 +1184,16 @@ the refresh interval, card detail (strips, or strips and a table per cluster), i
 The fitted view follows the canvas when the dock opens or is resized under it; once you pan or zoom,
 the view stays where you put it. The legend at the bottom left explains the line styles.
 
+**Minimap.** The map at the bottom left shows the whole canvas; click or drag in it to move the
+view. It never covers the design: while a card or cluster is under its corner it folds to a
+**Map** button by itself and opens again once the view moves them clear (click **Map** to see it
+anyway). Its **−** folds it on purpose, remembered in this browser.
+
+**One toolbar.** The stack toolbar and the canvas tools along the bottom are the same in Canvas
+and Table: in the table, what only the canvas has (card detail, re-arranging, zoom) stays where it
+is, greyed. **Export** takes the stack out as a **Stack file** or a template; sharing the live
+session is **Share** in the top bar.
+
 **The side panel.** Everything about the selection is in the column on the right, and nothing about
 a node opens over the canvas; the canvas ends where the column begins. A running node has up to
 three tabs there: **Node** (its settings and management), **Live details** (its role, problems, CPU,
@@ -1285,7 +1295,8 @@ Built-in templates can be applied and exported but not edited or deleted.
   suffix (`pxc-1` → `pxc-1-2`), and the block is placed clear of existing nodes. Any change is
   reported.
 
-**Save a template:** **Save as template** in the designer toolbar. Passwords and secrets, host
+**Save a template:** **Export → Save as template…** in the designer toolbar (**Export → Stack
+file** downloads the stack itself instead). Passwords and secrets, host
 paths and fixed host ports are not saved; they fall back to this installation's node
 passwords and auto-assigned ports.
 

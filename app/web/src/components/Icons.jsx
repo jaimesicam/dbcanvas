@@ -380,6 +380,12 @@ export const Icon = {
       <polyline points="14 6 20 12 14 18" />
     </Svg>
   ),
+  // Map: a folded paper map — the canvas's minimap, folded away.
+  Map: (p) => (
+    <Svg {...p}>
+      <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14" />
+    </Svg>
+  ),
   // Upload: an arrow up out of a tray — files copied onto a node.
   Upload: (p) => (
     <Svg {...p}>

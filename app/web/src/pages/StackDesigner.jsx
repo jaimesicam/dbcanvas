@@ -4990,6 +4990,18 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     })
   }
 
+  // exportStackFile saves first, so the file is the design on screen, then downloads it — a link
+  // rather than a new window, which a browser would block after the save's wait.
+  async function exportStackFile() {
+    try { await saveNow() } catch { /* the file is what the server has; the save error shows itself */ }
+    const a = document.createElement('a')
+    a.href = `/api/stacks/${stack.id}/stackfile`
+    a.download = ''
+    document.body.appendChild(a)
+    a.click()
+    a.remove()
+  }
+
   async function runValidate() {
     setBusy('validate')
     try {
@@ -5895,29 +5907,34 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             )}
             {liveError && liveOn && <span className="text-warning" title={liveError}>Live figures unavailable</span>}
             <span className="ml-auto flex items-center gap-1">
-              {!tableView && (
-                <BarMenu label="View" items={[
-                  { heading: 'Refresh every' },
-                  ...LIVE_INTERVALS.map((ms) => ({ label: `${ms / 1000} seconds`, checked: liveMs === ms, onClick: () => setLiveMs(ms), keepOpen: true })),
-                  { heading: 'Card detail' },
-                  { label: 'Strips', checked: !liveTables, onClick: () => setLiveTables(false), keepOpen: true },
-                  { label: 'Strips + tables', checked: liveTables, onClick: () => setLiveTables(true), keepOpen: true },
-                  { sep: true },
-                  { label: 'Show implied lines', checked: showImplied, onClick: () => setShowImplied((v) => !v), keepOpen: true, hint: 'Monitored by, installs from, Intranet' },
-                  { label: 'Re-arrange', onClick: () => rearrange(), disabled: locked, hint: 'Lay every card out by role again' },
-                  { label: 'Unpin all', onClick: unpinAll, disabled: locked || !hasPins, hint: 'Let dragged cards rejoin their lanes' },
-                  { label: 'Reset view', onClick: resetView },
-                ]} />
-              )}
+              {/* The same menus in Canvas and Table, in the same places: what only the canvas has
+                  stays listed, greyed, rather than the toolbar changing shape under the pointer. */}
+              <BarMenu label="View" items={[
+                { heading: 'Refresh every' },
+                ...LIVE_INTERVALS.map((ms) => ({ label: `${ms / 1000} seconds`, checked: liveMs === ms, onClick: () => setLiveMs(ms), keepOpen: true })),
+                { heading: 'Card detail' },
+                { label: 'Strips', checked: !liveTables, onClick: () => setLiveTables(false), keepOpen: true, disabled: tableView, hint: tableView ? CANVAS_ONLY : undefined },
+                { label: 'Strips + tables', checked: liveTables, onClick: () => setLiveTables(true), keepOpen: true, disabled: tableView, hint: tableView ? CANVAS_ONLY : undefined },
+                { sep: true },
+                { label: 'Show implied lines', checked: showImplied, onClick: () => setShowImplied((v) => !v), keepOpen: true, disabled: tableView, hint: tableView ? CANVAS_ONLY : 'Monitored by, installs from, Intranet' },
+                { label: 'Re-arrange', onClick: () => rearrange(), disabled: locked || tableView, hint: tableView ? CANVAS_ONLY : 'Lay every card out by role again' },
+                { label: 'Unpin all', onClick: unpinAll, disabled: locked || !hasPins || tableView, hint: tableView ? CANVAS_ONLY : 'Let dragged cards rejoin their lanes' },
+                { label: 'Reset view', onClick: resetView, disabled: tableView, hint: tableView ? CANVAS_ONLY : undefined },
+              ]} />
               <BarHint text={HELP.uiUndo}>
                 <span className="inline-flex">
                   <Button size="sm" variant="ghost" aria-label="Undo" disabled={!hist.current.undo.length && !hist.current.timer} onClick={undo}>↶</Button>
                   <Button size="sm" variant="ghost" aria-label="Redo" disabled={!hist.current.redo.length} onClick={redo}>↷</Button>
                 </span>
               </BarHint>
+              {/* Export takes the stack out of this canvas: as a file, or as a template to start
+                  others from. Sharing the live session is the top bar's Share. */}
+              <BarMenu label="Export" items={[
+                { label: 'Stack file', onClick: exportStackFile, disabled: !!busy || nodes.length === 0, hint: 'The whole stack as one file, to import elsewhere' },
+                { label: 'Save as template…', onClick: () => setSaveTpl(true), disabled: !!busy || nodes.length === 0, hint: 'Passwords, host paths and ports left out' },
+              ]} />
               <BarMenu label="More" items={[
                 { label: 'Insert template', onClick: () => setInsertTpl(true), disabled: !!busy || deploying || locked, hint: 'Merge a saved template into this canvas' },
-                { label: 'Save as template', onClick: () => setSaveTpl(true), disabled: !!busy || nodes.length === 0, hint: 'Passwords, host paths and ports left out' },
               ]} />
             </span>
           </div>
@@ -5927,7 +5944,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             wrapped toolbar; the window scrolls instead. */}
         <div className="relative flex min-h-0 flex-1">
         {tableView && (
-          <div className="absolute inset-0 z-20 flex flex-col px-3 pb-3"
+          <div className="absolute inset-0 z-20 flex flex-col px-3 pb-16"
             style={{ paddingTop: topInset || 12, paddingRight: propsW ? propsW + 24 : 12 }}>
             <NodeTable
               nodes={nodes} frames={frames} edges={edges} depByNode={depByNode}
@@ -6313,32 +6330,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             </div>
           )}
 
-          {/* The canvas's own tools as one floating pill, bottom centre — add a node, zoom and
-              reset. The legend is this pill's ? tooltip. */}
-          {(
-            <div role="toolbar" aria-label="Canvas tools"
-              className="ui-card absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-surface p-1 shadow-xl"
-              onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
-              <button type="button" aria-label="Add a node" title="Add a node here (or right-click the canvas)"
-                disabled={locked || deploying}
-                onClick={() => { const r = wrapRef.current?.getBoundingClientRect(); if (r) openAddMenuAt(r.left + r.width / 2, r.top + r.height / 2) }}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40">
-                <Icon.Plus size={17} />
-              </button>
-              <span className="mx-1 h-5 w-px bg-border" />
-              <button type="button" aria-label="Zoom out" onClick={() => zoomBy(-1)}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg"><Icon.Minus size={16} /></button>
-              <span className="w-12 text-center font-mono text-xs tabular-nums text-fg">{Math.round(view.z * 100)}%</span>
-              <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1)}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg"><Icon.Plus size={16} /></button>
-              <button type="button" aria-label="Reset view" title={HELP.uiResetView} onClick={resetView}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg"><Icon.Move size={16} /></button>
-              <span className="mx-1 h-5 w-px bg-border" />
-              <span title="Drag canvas to pan · scroll to zoom · drag a port to connect · right-click for actions"
-                className="flex h-9 w-9 cursor-help items-center justify-center rounded-full text-muted"><Icon.Help size={16} /></span>
-            </div>
-          )}
-
           {/* Top-centre: the bottom of the canvas already holds the legend on
               the left and the minimap on the right, and they collide there. */}
           {flash && (
@@ -6348,7 +6339,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             </div>
           )}
 
-          <Minimap nodes={nodes} view={view} setView={setView} wrapRef={wrapRef} selectedId={selected?.kind === 'node' ? selected.id : null} corner="left" />
+          <Minimap nodes={nodes} frames={frames} nodeH={nodeH} view={view} setView={setView} wrapRef={wrapRef} selectedId={selected?.kind === 'node' ? selected.id : null} corner="left" />
           {/* The legend: what a connection's line says. Bottom left, beside the minimap. */}
           {!tableView && (
             <div aria-label="Connection legend" style={{ left: MINI_W + 24 }} className="pointer-events-none absolute bottom-3 z-20 flex flex-col gap-1 rounded-xl border bg-surface/90 px-3 py-2 text-[11px] text-muted backdrop-blur">
@@ -6360,6 +6351,39 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             </div>
           )}
         </div>
+        {/* The canvas's own tools as one floating pill, bottom centre of the canvas — add a node,
+            zoom and reset. Outside the canvas so the Table view has the same pill: there Add works
+            and zoom has nothing to zoom, so it is greyed rather than gone. */}
+        {(
+            <div role="toolbar" aria-label="Canvas tools"
+              className="ui-card absolute bottom-3 z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-surface p-1 shadow-xl"
+              style={{ left: `calc((100% - ${propsW ? propsW + 24 : 0}px) / 2)` }}
+              onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
+              <button type="button" aria-label="Add a node" title="Add a node here (or right-click the canvas)"
+                disabled={locked || deploying}
+                onClick={(e) => {
+                  const r = wrapRef.current?.getBoundingClientRect()
+                  // In the Table view the canvas is hidden: open the menu above the pill instead.
+                  if (r?.width) openAddMenuAt(r.left + r.width / 2, r.top + r.height / 2)
+                  else { const b = e.currentTarget.getBoundingClientRect(); openAddMenuAt(b.left, b.top - 8) }
+                }}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40">
+                <Icon.Plus size={17} />
+              </button>
+              <span className="mx-1 h-5 w-px bg-border" />
+              <button type="button" aria-label="Zoom out" onClick={() => zoomBy(-1)} disabled={tableView}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"><Icon.Minus size={16} /></button>
+              <span className="w-12 text-center font-mono text-xs tabular-nums text-fg">{Math.round(view.z * 100)}%</span>
+              <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1)} disabled={tableView}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"><Icon.Plus size={16} /></button>
+              <button type="button" aria-label="Reset view" title={HELP.uiResetView} onClick={resetView} disabled={tableView}
+                className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"><Icon.Move size={16} /></button>
+              <span className="mx-1 h-5 w-px bg-border" />
+              <span title="Drag canvas to pan · scroll to zoom · drag a port to connect · right-click for actions"
+                className="flex h-9 w-9 cursor-help items-center justify-center rounded-full text-muted"><Icon.Help size={16} /></span>
+            </div>
+          )}
+
         </div>
       </div>
 
@@ -15882,18 +15906,57 @@ function PSMStandaloneForm({ node: n, nodes, patchNode, deleteNode, dep, deploye
   )
 }
 
-// Minimap: a scaled overview of the canvas in the bottom-right corner showing
-// every node (colored by type) and the current viewport. Click or drag inside it
-// to recenter the main view on that point.
+// Minimap: a scaled overview of the canvas in a bottom corner showing every node (colored by
+// type) and the current viewport. Click or drag inside it to recenter the main view on that point.
+//
+// It never covers the design: while any card or cluster is under its corner it folds to a small
+// Map button by itself (minimapCrowded), and opens again once the view moves them clear. The
+// button also folds it on purpose, remembered in this browser; clicking it while crowded shows the
+// map until the view next moves.
 const MINI_W = 184
 const MINI_H = 124
 const MINI_PAD = 8
+const MINI_KEY = 'dbcanvas-minimap-folded'
+// CANVAS_ONLY is why a View item is greyed in the Table view.
+const CANVAS_ONLY = 'On the canvas only'
 
-function Minimap({ nodes, view, setView, wrapRef, selectedId, corner = 'right' }) {
+// minimapCrowded reports whether any unit (a free card or a cluster frame) lies, on screen, under
+// the minimap's corner of a canvas vw × vh seen through view.
+export function minimapCrowded(units, view, vw, vh, corner = 'left') {
+  const m = { x: corner === 'left' ? 12 : vw - 12 - MINI_W, y: vh - 12 - MINI_H, w: MINI_W, h: MINI_H }
+  return units.some((u) => {
+    const x = view.x + u.x * view.z, y = view.y + u.y * view.z, w = u.w * view.z, h = u.h * view.z
+    return x < m.x + m.w && x + w > m.x && y < m.y + m.h && y + h > m.y
+  })
+}
+
+function Minimap({ nodes, frames = [], nodeH = NODE_H, view, setView, wrapRef, selectedId, corner = 'right' }) {
   const drag = useRef(false)
   const rect = wrapRef.current?.getBoundingClientRect()
   const vw = rect?.width || 800
   const vh = rect?.height || 600
+  const [folded, setFolded] = useState(() => { try { return localStorage.getItem(MINI_KEY) === '1' } catch { return false } })
+  const [peek, setPeek] = useState(false)
+  useEffect(() => { setPeek(false) }, [view.x, view.y, view.z])
+  const units = [...nodes.filter((n) => !n.frameId).map((n) => ({ x: n.x, y: n.y, w: NODE_W, h: nodeH })), ...frames.map((f) => ({ x: f.x, y: f.y, w: f.w, h: f.h }))]
+  const crowded = !!rect?.width && minimapCrowded(units, view, vw, vh, corner)
+  const shown = !folded && (!crowded || peek)
+  const toggle = () => {
+    if (crowded && !folded && !peek) { setPeek(true); return }
+    const next = shown
+    setPeek(false)
+    setFolded(next)
+    try { localStorage.setItem(MINI_KEY, next ? '1' : '0') } catch { /* not kept */ }
+  }
+  if (!shown) {
+    return (
+      <button type="button" onClick={toggle} aria-expanded="false" data-minimap-toggle=""
+        title={crowded && !folded ? 'The map is folded while a node is under it — show it anyway' : 'Show the map of the whole canvas'}
+        className={`absolute bottom-3 ${corner === 'left' ? 'left-3' : 'right-3'} z-20 flex h-8 items-center gap-1.5 rounded-lg border bg-surface/90 px-2.5 text-xs text-muted shadow backdrop-blur hover:text-fg`}>
+        <Icon.Map size={13} /> Map
+      </button>
+    )
+  }
 
   // Current viewport expressed in world coordinates.
   const viewWorld = { x: -view.x / view.z, y: -view.y / view.z, w: vw / view.z, h: vh / view.z }
@@ -15925,10 +15988,13 @@ function Minimap({ nodes, view, setView, wrapRef, selectedId, corner = 'right' }
 
   return (
     <div
+      data-minimap=""
       className={`absolute bottom-3 ${corner === 'left' ? 'left-3' : 'right-3'} z-20 overflow-hidden rounded-lg border bg-surface/90 shadow backdrop-blur`}
       style={{ width: MINI_W, height: MINI_H }}
       title={HELP.uiMinimap}
     >
+      <button type="button" onClick={toggle} aria-expanded="true" aria-label="Fold the map" data-minimap-toggle=""
+        className="absolute right-1 top-1 z-10 rounded p-0.5 text-muted hover:bg-surface2 hover:text-fg"><Icon.Minus size={12} /></button>
       <svg
         width={MINI_W}
         height={MINI_H}
