@@ -7,12 +7,13 @@ import { Card, Button, Badge, Field, ConfirmButton, InfoRow, inputCls, toneTile,
 import { ArchField, archFacts, archCardLabel } from '../components/ArchField.jsx'
 import { RuntimeField, SELinuxField, isVMNode, limaShellCommand, nodeHandle, nodeHandleLabel } from '../components/RuntimeField.jsx'
 import { useCrumbs } from '../components/Shell.jsx'
+import { LANES, LANE_TOP, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState } from '../lib/lanes.js'
 import { StatusPill as SharedPill, deployStatus } from '../components/StatusPill.jsx'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../lib/route.js'
 import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { relTime, notifApi } from '../lib/notifApi.js'
-import { stackState, lifeLeft, rowAction, FILTERS, attention, describe } from '../lib/stacksHome.js'
+import { stackState, lifeLeft, lifeText, rowAction, FILTERS, attention, describe } from '../lib/stacksHome.js'
 import { StatusPill, StatusDot, Sparkline, LifeRing, HostFooter, AttentionCard, ActivityCard } from '../components/StacksHome.jsx'
 import { dashApi } from '../lib/dashApi.js'
 import { Help, Hint } from '../components/Tooltip.jsx'
@@ -1613,6 +1614,69 @@ export function moreMenuPos(button, vw = typeof innerWidth === 'number' ? innerW
   return { top: Math.round(r.bottom + 4), right: Math.max(8, Math.round(vw - r.right)) }
 }
 
+// BarMenu is a toolbar menu (View, More): a button and, portalled above the panels, its items —
+// actions, checkable choices ({ checked }, which keep the menu open with keepOpen), headings and
+// separators. It closes on Escape, a press outside it, a resize or a scroll, and on navigation.
+export function BarMenu({ label, items }) {
+  const [open, setOpen] = useState(false)
+  const btn = useRef(null)
+  const menu = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    menu.current?.querySelector('[role^="menuitem"]:not([disabled])')?.focus()
+    const down = (e) => { if (!btn.current?.contains(e.target) && !menu.current?.contains(e.target)) setOpen(false) }
+    const key = (e) => {
+      if (e.key === 'Escape') { setOpen(false); btn.current?.focus() }
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault()
+        const els = [...(menu.current?.querySelectorAll('[role^="menuitem"]:not([disabled])') || [])]
+        const i = els.indexOf(document.activeElement)
+        els[(i + (e.key === 'ArrowDown' ? 1 : -1) + els.length) % els.length]?.focus()
+      }
+    }
+    const away = (e) => { if (!menu.current?.contains(e.target)) setOpen(false) }
+    document.addEventListener('pointerdown', down, true)
+    document.addEventListener('keydown', key)
+    addEventListener('resize', away)
+    addEventListener('hashchange', away)
+    document.addEventListener('scroll', away, true)
+    return () => {
+      document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key)
+      removeEventListener('resize', away); removeEventListener('hashchange', away); document.removeEventListener('scroll', away, true)
+    }
+  }, [open])
+  return (
+    <span className="relative">
+      <Button ref={btn} size="sm" variant={open ? 'subtle' : 'ghost'} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
+        {label} <Icon.Chevron size={14} />
+      </Button>
+      {open && createPortal(
+        // Above the toolbar's layer and the Properties panel, below the app's own context menus.
+        <div ref={menu} role="menu" aria-label={label} style={moreMenuPos(btn.current)}
+          className="fixed z-[70] min-w-[220px] rounded-[14px] border bg-surface/95 p-1 text-sm shadow-xl backdrop-blur-xl">
+          {items.map((it, i) => {
+            if (it.sep) return <div key={i} className="my-1 border-t" />
+            if (it.heading) return <div key={i} className="px-2.5 pb-0.5 pt-1.5 text-[10.5px] font-semibold uppercase tracking-wide text-muted">{it.heading}</div>
+            const checkable = it.checked !== undefined
+            return (
+              <button key={i} type="button" role={checkable ? 'menuitemcheckbox' : 'menuitem'} aria-checked={checkable ? !!it.checked : undefined}
+                disabled={it.disabled} onClick={() => { if (!it.keepOpen) setOpen(false); it.onClick() }}
+                className="flex w-full items-start gap-2 rounded-lg px-2.5 py-1.5 text-left text-fg hover:bg-surface2 focus:bg-surface2 focus:outline-none disabled:cursor-not-allowed disabled:opacity-40">
+                <span className="mt-0.5 w-3.5 shrink-0 text-primary">{it.checked ? <Icon.Check size={14} /> : null}</span>
+                <span className="min-w-0">
+                  <span className="block">{it.label}</span>
+                  {it.hint && <span className="block text-[11px] text-muted">{it.hint}</span>}
+                </span>
+              </button>
+            )
+          })}
+        </div>,
+        document.body,
+      )}
+    </span>
+  )
+}
+
 // stackStatusChip is what the toolbar's status chip says. The server marks a stack "deployed"
 // as soon as a deploy starts, so while one runs the stored status is ahead of the nodes; the
 // chip says "deploying" with how many nodes are ready (running and no longer being configured)
@@ -1877,7 +1941,8 @@ function ExpiryChip({ stack, onExtended }) {
     <span ref={ref} className="relative inline-flex">
       <button type="button" onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium" style={style}
         aria-haspopup="menu" aria-expanded={open}>
-        {ttlLabel(stack.ttl)}{left != null && <span className="opacity-80">· {expiresIn(stack.expiresAt)}</span>}
+        {/* "TTL 8h · 7h left": the lifetime it was given, and what is left of it. */}
+        TTL {stack.ttl}{left != null && <span className="opacity-80">· {lifeText(Math.max(0, left))} left</span>}
         {tone !== 'primary' && <span className="font-semibold">· Extend</span>}
       </button>
       {open && (
@@ -2988,7 +3053,23 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     insetApplied.current = true
     setView((v) => (v.y < topInset ? { ...v, y: v.y + topInset } : v))
   }, [topInset])
-  const resetView = () => setView({ x: 40, y: 20 + topInset, z: 1 })
+  // fitView shows the whole stack — every lane — in the canvas, at 100% or smaller, below the
+  // floating toolbar. It runs once when a stack opens (after its first layout), and is Reset view.
+  const lanesRef = useRef([])
+  const fitView = () => {
+    const el = wrapRef.current
+    const ls = lanesRef.current
+    if (!el || !ls.length) { setView({ x: 40, y: 20 + topInset, z: 1 }); return }
+    const minX = Math.min(...ls.map((l) => l.x)) - 40, maxX = Math.max(...ls.map((l) => l.x + l.w)) + 40
+    const minY = Math.min(...ls.map((l) => l.top)) - 30, maxY = Math.max(...ls.map((l) => l.bottom)) + 70
+    const w = el.clientWidth - 24, h = el.clientHeight - topInset - 24
+    // Never below 70%: a wide stack is read by panning, not squinting. Centred when it fits,
+    // from its left edge (Access & Infra) when it does not.
+    const z = Math.max(0.7, Math.min(1, w / (maxX - minX), h / (maxY - minY)))
+    const spare = w - (maxX - minX) * z
+    setView({ x: 12 + Math.max(0, spare / 2) - minX * z, y: topInset + 12 - minY * z, z })
+  }
+  const resetView = () => fitView()
   // While someone else drives, the design is theirs: this canvas only shows it. The
   // save is off (below), and so is every edit — each one goes through these three
   // setters, so a drag, a delete, a menu action or a field in Properties that would
@@ -3080,6 +3161,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [collapsed, setCollapsed] = useState(() => loadPalettePrefs().collapsed)
   const [recent, setRecent] = useState(() => loadPalettePrefs().recent)
   const [selected, setSelected] = useState(null)
+  const [hoverId, setHoverId] = useState(null) // the card or cluster under the pointer, for lighting its connections
   // The selected node is part of the stack's address (#stacks/6/<node>), so a link can point at
   // it. Replaced, not pushed: every click is not a step for Back to walk through.
   const selNode = selected?.kind === 'node' ? selected.id : null
@@ -3088,17 +3170,20 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const want = pageAddress('stack-designer', stackSection(stackId, selNode))
     if (location.hash !== want) history.replaceState(null, '', want)
   }, [selNode, stackId])
-  // Relationship lines: the picker settings (PMM, repository, OpenBao, …) drawn as
-  // labelled lines. Off by default — a viewer preference, so it lives in this browser.
-  const [showRelations, setShowRelations] = useState(() => { try { return localStorage.getItem(RELATIONS_KEY) === '1' } catch { return false } })
-  useEffect(() => { try { localStorage.setItem(RELATIONS_KEY, showRelations ? '1' : '0') } catch { /* */ } }, [showRelations])
-  // Live view: every card grows a strip with its role, health and bars, clusters can carry a
-  // table, and the selected or pinned cards open their full figures beside them
-  // (components/LiveCard.jsx, LiveOverlay.jsx). A viewer preference, like the lines above.
-  const [liveOn, setLiveOn] = useState(() => { try { return localStorage.getItem(LIVE_KEY) === '1' } catch { return false } })
+  // Relationships (the picker settings: PMM, repository, OpenBao, …) are always drawn. The
+  // fan-out ones — monitored by, installs from, the Intranet — are chips on the cards, and their
+  // lines are drawn on hover or selection, or always with View › Show implied lines (a viewer
+  // preference, so it lives in this browser).
+  const [showImplied, setShowImplied] = useState(() => { try { return localStorage.getItem(RELATIONS_KEY) === '1' } catch { return false } })
+  useEffect(() => { try { localStorage.setItem(RELATIONS_KEY, showImplied ? '1' : '0') } catch { /* */ } }, [showImplied])
+  // Live view is on whenever the stack is deployed or deploying (set below, once deploying is
+  // known): every card grows a strip with its role, health and bars, clusters can carry a table,
+  // and the selected or pinned cards open their full figures (components/LiveCard.jsx). A draft
+  // shows design cards.
+  const [liveOn, setLiveOn] = useState(false)
   const [liveMs, setLiveMs] = useState(() => { try { const v = Number(localStorage.getItem(LIVE_MS_KEY)); return LIVE_INTERVALS.includes(v) ? v : 5000 } catch { return 5000 } })
   const [liveTables, setLiveTables] = useState(() => { try { return localStorage.getItem(LIVE_TABLES_KEY) === '1' } catch { return false } })
-  useEffect(() => { try { localStorage.setItem(LIVE_KEY, liveOn ? '1' : '0'); localStorage.setItem(LIVE_MS_KEY, String(liveMs)); localStorage.setItem(LIVE_TABLES_KEY, liveTables ? '1' : '0') } catch { /* */ } }, [liveOn, liveMs, liveTables])
+  useEffect(() => { try { localStorage.setItem(LIVE_MS_KEY, String(liveMs)); localStorage.setItem(LIVE_TABLES_KEY, liveTables ? '1' : '0') } catch { /* */ } }, [liveMs, liveTables])
   const [livePinned, setLivePinned] = useState(() => new Set())
   const [liveDismissed, setLiveDismissed] = useState(null) // the selected card whose details were closed
   const [liveOffsets, setLiveOffsets] = useState({})
@@ -3111,11 +3196,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [propsW, setPropsW] = useState(0) // the docked Properties column's width, which the table leaves clear
   // Health: the server watcher's open alerts, timeline and trends (components/StackHistory.jsx).
   const [healthTab, setHealthTab] = useState(null) // null = closed, else the open tab
-  const [{ alerts: stackAlerts, rules: alertRules, intervalSec: watchSec }, reloadAlerts] = useStackAlerts(stackId, stack?.status === 'deployed')
-  const toggleLive = () => {
-    if (!liveOn) { setLiveOffsets({}); setLiveDismissed(null) }
-    setLiveOn(!liveOn)
-  }
+  const [{ alerts: stackAlerts, rules: alertRules, intervalSec: watchSec }, reloadAlerts] = useStackAlerts(stackId, stack?.status === 'deployed' || liveOn)
   const togglePin = (id) => setLivePinned((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   // Card sizes follow the Live mode: strips make every card taller, except cluster members while
   // their cluster's table carries the figures instead.
@@ -3155,23 +3236,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     .concat(frames.filter((f) => lbCount(f) > 0)
       .map((f) => ({ x: f.x, y: f.y + f.h + TABLE_GAP, w: Math.max(f.w, LB_MIN_W), h: lbHeight(lbCount(f)) })))
   // What Live made overlap: taller cards, tables and address lists run into whatever was placed under them.
-  const liveBoxes = liveOn ? footprints(nodes, frames, { node: [NODE_W, nodeH] }, tableMembers, lbCount) : []
-  const liveOverlaps = liveOn ? countOverlaps(liveBoxes) : 0
-  // runFixLayout pulls overlapping cards, clusters and tables apart (components/LiveCard.jsx
-  // fixLayout) and saves the result: an edit of the design, so not while someone else has control.
-  function runFixLayout(auto = false) {
-    if (auto ? lockedRef.current : refuseLocked()) return
-    const moves = fixLayout(liveOn ? liveBoxes : footprints(nodes, frames, { node: [NODE_W, nodeH] }, () => 0))
-    const n = Object.keys(moves).length
-    if (!n) { if (!auto) setFlash({ tone: 'success', text: 'Nothing overlaps.' }); return }
-    const moveOf = (key) => moves[key]
-    setFrames((fs) => fs.map((f) => { const m = moveOf(`frame:${f.id}`); return m ? { ...f, x: f.x + m.dx, y: f.y + m.dy } : f }))
-    setNodes((ns) => ns.map((nd) => {
-      const m = nd.frameId ? moveOf(`frame:${nd.frameId}`) : moveOf(`node:${nd.id}`)
-      return m ? { ...nd, x: nd.x + m.dx, y: nd.y + m.dy } : nd
-    }))
-    setFlash({ tone: 'success', text: `${auto ? 'Live made cards larger: moved' : 'Moved'} ${n} item${n === 1 ? '' : 's'} so nothing overlaps.` })
-  }
   const [menu, setMenu] = useState(null)
   const [addMenu, setAddMenu] = useState(null) // right-click on empty canvas: add a node here
   const [connect, setConnect] = useState(null)
@@ -3237,27 +3301,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const xferAbort = useRef(null)
   const [flash, setFlash] = useState(null) // transient bottom toast ({ tone, text })
   const [saveTpl, setSaveTpl] = useState(false)   // "Save as template" dialog
-  const [moreOpen, setMoreOpen] = useState(false)  // the toolbar's More menu
-  const moreRef = useRef(null)
-  const moreMenuRef = useRef(null)
-  // Closed by Escape or a press anywhere outside it — a document listener rather than a
-  // backdrop, because a backdrop inside this window cannot see a click on the top bar or
-  // another window. The menu itself is portalled (moreMenuPos), so a press on it counts as
-  // inside too. A resize or a scroll moves the button away from it, so those close it.
-  useEffect(() => {
-    if (!moreOpen) return undefined
-    const down = (e) => { if (!moreRef.current?.contains(e.target) && !moreMenuRef.current?.contains(e.target)) setMoreOpen(false) }
-    const key = (e) => { if (e.key === 'Escape') setMoreOpen(false) }
-    const away = (e) => { if (!moreMenuRef.current?.contains(e.target)) setMoreOpen(false) }
-    document.addEventListener('pointerdown', down, true)
-    document.addEventListener('keydown', key)
-    addEventListener('resize', away)
-    document.addEventListener('scroll', away, true)
-    return () => {
-      document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key)
-      removeEventListener('resize', away); document.removeEventListener('scroll', away, true)
-    }
-  }, [moreOpen])
   const [insertTpl, setInsertTpl] = useState(false) // "Insert template" dialog
   const { openTerminal } = useTerminals()
   const { settings, system } = useSettings() // how the library is offered; the upload ceiling, SSH forwarding, experimental features
@@ -3268,22 +3311,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
   const wrapRef = useRef(null)
   const dragRef = useRef(null)
-  // With Live on, cards, tables and address lists grow as samples arrive, and grown ones run
-  // into whatever was placed under them. When their sizes change (not their positions, so a
-  // card somebody is placing stays where they put it) and something overlaps, Fix layout runs
-  // by itself, once the sizes have held for a moment and not in the middle of a drag.
-  const liveSizes = liveOn ? sizeSignature(liveBoxes) : ''
-  const liveSizesSeen = useRef('')
-  useEffect(() => {
-    if (!liveOn) { liveSizesSeen.current = ''; return undefined }
-    if (liveSizes === liveSizesSeen.current) return undefined
-    const t = setTimeout(() => {
-      if (dragRef.current) return
-      liveSizesSeen.current = liveSizes
-      if (liveOverlaps > 0) runFixLayout(true)
-    }, 800)
-    return () => clearTimeout(t)
-  }, [liveOn, liveSizes]) // eslint-disable-line react-hooks/exhaustive-deps
   // Where the next node or cluster should land, in canvas coordinates. The add
   // menu sets it to the point that was right-clicked so a node appears under the
   // cursor; the Infrastructure Library leaves it null, and everything falls back
@@ -3294,6 +3321,63 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const sshFwd = useRef({})
   const counter = useRef(0)
   const uid = (p) => `${p}-${Date.now().toString(36)}-${++counter.current}`
+
+  // Auto layout by role (lib/lanes.js): free cards and whole clusters stand in lanes ordered by
+  // dependency; one the user dragged is pinned and stays put. The layout runs whenever the set of
+  // units, their sizes (Live makes cards taller, clusters grow tables) or a pinned unit's place
+  // changes — not their own positions, which are its output — so nothing ends up overlapping and
+  // there is no "Fix layout" to press. It moves things with the raw setters and outside the undo
+  // history: it is the canvas arranging itself, not an edit; the next save keeps the result.
+  const [lanes, setLanes] = useState([])
+  const fitted = useRef(false)
+  const unitsOf = (ns, fs) => {
+    const out = []
+    for (const f of fs) {
+      const extra = (tableMembers(f) ? TABLE_GAP + tableHeight(tableMembers(f)) : 0) + (lbCount(f) ? TABLE_GAP + lbHeight(lbCount(f)) : 0)
+      out.push({ key: `frame:${f.id}`, lane: laneOf(f.type), x: f.x, y: f.y, w: f.w, h: f.h + extra, pinned: !!f.pinned })
+    }
+    for (const n of ns) {
+      if (n.frameId) continue
+      out.push({ key: `node:${n.id}`, lane: laneOf(n.type), x: n.x, y: n.y, w: NODE_W, h: nodeH, pinned: !!n.pinned })
+    }
+    return out
+  }
+  const layoutSig = unitsOf(nodes, frames)
+    .map((u) => `${u.key}:${u.lane}:${Math.round(u.w)}x${Math.round(u.h)}${u.pinned ? `@${Math.round(u.x)},${Math.round(u.y)}` : ''}`).join('|')
+  const applyLayout = () => {
+    const { nodes: ns, frames: fs } = designRef.current
+    const { pos, lanes: ls } = layoutLanes(unitsOf(ns, fs))
+    setLanes(ls)
+    lanesRef.current = ls
+    // The first layout of a stack opened here also fits it to the canvas.
+    if (!fitted.current && ls.length) { fitted.current = true; requestAnimationFrame(fitView) }
+    const move = {}
+    for (const f of fs) { const p = pos[`frame:${f.id}`]; if (p && (p.x !== f.x || p.y !== f.y)) move[f.id] = { dx: p.x - f.x, dy: p.y - f.y } }
+    let changed = Object.keys(move).length > 0
+    const nextNodes = ns.map((n) => {
+      if (n.frameId) { const m = move[n.frameId]; return m ? { ...n, x: n.x + m.dx, y: n.y + m.dy } : n }
+      const p = pos[`node:${n.id}`]
+      if (!p || (p.x === n.x && p.y === n.y)) return n
+      changed = true
+      return { ...n, x: p.x, y: p.y }
+    })
+    if (!changed) return
+    histSkip()
+    setFramesRaw(fs.map((f) => (move[f.id] ? { ...f, x: f.x + move[f.id].dx, y: f.y + move[f.id].dy } : f)))
+    setNodesRaw(nextNodes)
+  }
+  useEffect(() => {
+    if (!stack) return undefined
+    const t = setTimeout(() => { if (!dragRef.current) applyLayout() }, 200)
+    return () => clearTimeout(t)
+  }, [layoutSig, stack?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const rearrange = () => applyLayout()
+  const hasPins = nodes.some((n) => n.pinned) || frames.some((f) => f.pinned)
+  const unpinAll = () => {
+    if (refuseLocked()) return
+    setNodes((ns) => ns.map((n) => (n.pinned ? { ...n, pinned: false } : n)))
+    setFrames((fs) => fs.map((f) => (f.pinned ? { ...f, pinned: false } : f)))
+  }
 
   useEffect(() => {
     try { localStorage.setItem(PALETTE_KEY, JSON.stringify({ collapsed, recent })) } catch { /* */ }
@@ -3397,6 +3481,22 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // nodes (the server rejects it too). Option/position edits stay live. Cleared once
   // every node finishes provisioning.
   const deploying = busy === 'deploy' || deployments.some((d) => d.state === 'pending' || d.state === 'provisioning')
+  // A deploy that starts — here, from the CLI, or in another tab — opens the Deployment panel
+  // (Properties folds while it runs), unless it was minimised during this deploy.
+  const wasDeploying = useRef(false)
+  useEffect(() => {
+    if (deploying && !wasDeploying.current) setDeployPanel((p) => (p === 'min' ? p : 'open'))
+    wasDeploying.current = deploying
+  }, [deploying])
+  // Live view follows the stack: on while it is deployed or deploying.
+  const liveWanted = stack?.status === 'deployed' || deploying
+  useEffect(() => {
+    setLiveOn((cur) => {
+      if (cur === liveWanted) return cur
+      if (liveWanted) { setLiveOffsets({}); setLiveDismissed(null) }
+      return liveWanted
+    })
+  }, [liveWanted])
   const statusChip = stackStatusChip(stack?.status, deploying, deployments, nodes.length)
   const expired = stack?.status === 'expired'
 
@@ -3562,7 +3662,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       }
       const w = getWorld(e.clientX, e.clientY)
       if (d.kind === 'node') {
-        setNodes((ns) => ns.map((n) => (n.id === d.id ? { ...n, x: w.x + d.offx, y: w.y + d.offy } : n)))
+        // A dragged card is pinned: the lane layout leaves it where it is dropped.
+        setNodes((ns) => ns.map((n) => (n.id === d.id ? { ...n, x: w.x + d.offx, y: w.y + d.offy, pinned: true } : n)))
       } else if (d.kind === 'frame') {
         const nx = w.x + d.offx, ny = w.y + d.offy
         const frame = refs.current.frames.find((f) => f.id === d.id)
@@ -3573,7 +3674,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           const mine = refs.current.nodes.filter((n) => n.frameId === d.id)
           const r = relayoutFrame({ ...frame, x: nx, y: ny }, mine, undefined, sizeRef.current.memberH)
           const laid = new Map(r.nodes.map((n) => [n.id, n]))
-          setFrames((fs) => fs.map((f) => (f.id === d.id ? r.frame : f)))
+          setFrames((fs) => fs.map((f) => (f.id === d.id ? { ...r.frame, pinned: true } : f)))
           setNodes((ns) => ns.map((n) => laid.get(n.id) || n))
         } else {
           setFrames((fs) => fs.map((f) => (f.id === d.id ? { ...f, x: nx, y: ny } : f)))
@@ -5156,9 +5257,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         items: [
           pinned
             ? { label: 'Unpin details', fn: () => togglePin(id) }
-            : { label: 'Pin details', fn: () => { setLivePinned((ps) => new Set(ps).add(id)); setLiveOn(true) } },
+            : { label: 'Pin details', fn: () => setLivePinned((ps) => new Set(ps).add(id)) },
           { label: 'Unpin all', disabled: !livePinned.size, fn: () => setLivePinned(new Set()) },
-          { label: liveTables ? 'Hide cluster tables' : 'Show cluster tables', fn: () => { setLiveTables(!liveTables); setLiveOn(true) } },
+          { label: liveTables ? 'Hide cluster tables' : 'Show cluster tables', fn: () => setLiveTables(!liveTables) },
         ],
       })
       if (dep.state === 'running') {
@@ -5585,93 +5686,184 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     </div>
   )
 
-  // drawEdges draws the relationship and link lines (part 'lines') or their labels (part
-  // 'labels'). The two are separate layers: the lines go under the cluster frames, and the
-  // labels over them, because a frame's tinted fill and title bar would otherwise cut a label
-  // that crosses its border. The labels stay under the unframed cards.
+  // ---- Connections -----------------------------------------------------------------------
+  // One list of what connects to what: the links drawn on the canvas and the relationships set in
+  // properties, counted together as "connections". Each runs in the request direction, client →
+  // server (a proxy → its cluster, a simulator → its database, a cluster → its Keycloak); PMM is
+  // the exception the other way round, PMM → what it monitors. An end that is a cluster member
+  // attaches to its cluster.
+  //
+  // Fan-out relationships — monitored by PMM, installs from a Repository, the Intranet's DNS and CA
+  // for everything — would draw a fan of lines across the canvas. They are chips on the cards
+  // instead, and their lines (dotted) show only when an end is hovered or selected, or with
+  // View › Show implied lines.
+  const unitOf = (id) => nodes.find((x) => x.id === id)?.frameId || id
+  const depOfUnit = (id) => {
+    if (depByNode[id]) return depByNode[id]
+    const kids = nodes.filter((n) => n.frameId === id).map((n) => depByNode[n.id]).filter(Boolean)
+    if (!kids.length) return null
+    if (kids.some((d) => d.state === 'error')) return { state: 'error' }
+    const busy = kids.find((d) => d.state === 'pending' || d.state === 'provisioning')
+    if (busy) return busy
+    const conf = kids.find((d) => d.progress?.configuring)
+    if (conf) return conf
+    return kids.every((d) => d.state === 'running') ? { state: 'running' } : kids[0]
+  }
+  const intranet = nodes.find((n) => n.type === 'intranet')
+  const connections = (() => {
+    const out = []
+    for (const ed of edges) {
+      const ends = [ed.from.node, ed.to.node]
+      const isType = (id, set) => nodes.some((n) => n.id === id && set.has(n.type))
+      const PROXY = new Set(['proxysql', 'haproxy', 'pgbouncer'])
+      const repl = isReplEdge(ed)
+      // The client end: an application simulator, else a proxy (or a ProxySQL cluster), else as drawn.
+      let client = ed.from.node
+      if (!repl) {
+        const sim = ends.find((id) => isType(id, SIM_NODE_TYPES))
+        const proxy = ends.find((id) => isType(id, PROXY) || frames.some((f) => f.id === id && f.type === 'proxysql'))
+        client = sim || proxy || ed.from.node
+      }
+      const server = client === ed.from.node ? ed.to.node : ed.from.node
+      const rl = repl && liveOn ? replLive(ed) : null
+      const label = repl
+        ? (ed.type === 'bidir' ? 'bidirectional replication' : 'async replication') + (rl?.text ? ` · ${rl.text}` : '')
+        : ends.some((id) => isType(id, SIM_NODE_TYPES)) ? 'app connection'
+          : ends.some((id) => isType(id, PROXY) || frames.some((f) => f.id === id && f.type === 'proxysql')) ? 'SQL traffic' : ''
+      out.push({ id: ed.id, kind: 'link', a: unitOf(client), b: unitOf(server), label, both: ed.type === 'bidir', repl, rl, ed,
+        detail: repl ? 'Replication between two clusters, drawn on the canvas.' : 'A link drawn on the canvas.' })
+    }
+    for (const rl of relations) {
+      const fan = rl.kind === 'monitor' || rl.kind === 'repository'
+      const monitor = rl.kind === 'monitor'
+      out.push({ id: rl.id, kind: 'relation', a: monitor ? rl.to : rl.from, b: monitor ? rl.from : rl.to,
+        label: monitor ? rl.label.replace(/^monitored by\b/, 'monitors') : rl.label, detail: rl.detail, fanout: fan, rel: rl })
+    }
+    if (intranet) {
+      const seen = new Set()
+      for (const n of nodes) {
+        const u = n.frameId || n.id
+        if (n.id === intranet.id || seen.has(u)) continue
+        seen.add(u)
+        out.push({ id: `intranet:${u}`, kind: 'relation', a: u, b: intranet.id, label: 'DNS · CA', fanout: true,
+          detail: 'Every node resolves names through the Intranet\'s DNS and trusts its certificate authority.' })
+      }
+    }
+    const deployedish = stack?.status === 'deployed' || deploying
+    for (const c of out) c.state = edgeState(depOfUnit(c.a), depOfUnit(c.b), deployedish)
+    return out
+  })()
+  const focusUnit = hoverId || (selected?.kind === 'node' ? unitOf(selected.id) : selected?.kind === 'frame' ? selected.id : null)
+  const selConn = selected && (selected.kind === 'edge' || selected.kind === 'relation') ? selected.id : null
+  const shownConns = connections.filter((c) => !c.fanout || showImplied || c.a === focusUnit || c.b === focusUnit || c.id === selConn)
+  // Hovering (or selecting) a card lights its connections and dims what they do not touch.
+  const litUnits = focusUnit ? new Set([focusUnit, ...shownConns.filter((c) => c.a === focusUnit || c.b === focusUnit).flatMap((c) => [c.a, c.b])]) : null
+  const dimUnit = (id) => !!litUnits && !litUnits.has(id)
+  // Fan-out chips: on each card, what it is monitored by and installs from; on the provider, how
+  // many it serves.
+  const unitName = (id) => nodes.find((n) => n.id === id)?.label || frames.find((f) => f.id === id)?.label || id
+  const chipsOf = (id) => {
+    const chips = []
+    for (const c of connections) {
+      if (!c.fanout || c.id.startsWith('intranet:')) continue
+      if (c.rel?.kind === 'monitor' && c.b === id) chips.push(`◔ monitored by ${unitName(c.a)}`)
+      if (c.rel?.kind === 'repository' && c.a === id) chips.push(`⇣ installs from ${unitName(c.b)}`)
+    }
+    const monitors = connections.filter((c) => c.rel?.kind === 'monitor' && c.a === id).length
+    const serves = connections.filter((c) => c.rel?.kind === 'repository' && c.b === id).length
+    if (monitors) chips.push(`monitors ${monitors} target${monitors === 1 ? '' : 's'}`)
+    if (serves) chips.push(`serves ${serves} node${serves === 1 ? '' : 's'}`)
+    if (intranet && id === intranet.id) {
+      const n = connections.filter((c) => c.id.startsWith('intranet:')).length
+      if (n) chips.push(`DNS · CA for ${n}`)
+    }
+    return chips
+  }
+  const EDGE_STYLE = {
+    design: { stroke: 'var(--muted)' },
+    waiting: { stroke: 'var(--muted)', dash: '6 5' },
+    configuring: { stroke: 'var(--warning)', dash: '6 4', march: true },
+    ready: { stroke: 'var(--success)' },
+    failed: { stroke: 'var(--danger)' },
+  }
+  // The routes, computed once per render for both layers: orthogonal, between the lanes, over them
+  // when a connection skips one (each such connection in a channel slot of its own).
+  const routes = (() => {
+    const out = new Map()
+    let slot = 0
+    for (const c of shownConns) {
+      const r0 = rectOf(c.a), r1 = rectOf(c.b)
+      if (!r0 || !r1) continue
+      let pts
+      if (lanes.length) {
+        const li = (r) => lanes.findIndex((l) => r.x + r.w / 2 >= l.x - 30 && r.x + r.w / 2 <= l.x + l.w + 30)
+        const skip = Math.abs(li(r0) - li(r1)) > 1
+        pts = routeEdge(r0, r1, lanes, skip ? slot++ : 0)
+      } else {
+        const [s0, s1] = relationPorts(r0, r1)
+        pts = [portPoint(r0, s0), portPoint(r1, s1)]
+      }
+      out.set(c.id, pts)
+    }
+    return out
+  })()
+  // A connection's click: select it (Properties shows what it is); a failed one opens the failing
+  // node's deployment log instead.
+  const pickConn = (c) => {
+    if (c.state === 'failed') {
+      const failing = [c.a, c.b].find((u) => depOfUnit(u)?.state === 'error')
+      const node = nodes.find((n) => n.id === failing) || nodes.find((n) => n.frameId === failing && depByNode[n.id]?.state === 'error')
+      if (node) { setSelected({ kind: 'node', id: node.id }); setDeployPanel('open'); return }
+    }
+    setSelected({ kind: c.kind === 'link' ? 'edge' : 'relation', id: c.id })
+  }
+
+  // drawEdges draws the connections (part 'lines') or their labels (part 'labels'). The two are
+  // separate layers: the lines go under the cluster frames, and the labels — pills on a solid
+  // ground — over them, so a frame's border never cuts one.
   const drawEdges = (part) => (
     <>
-              {showRelations && relations.map((rl) => {
-                const r0 = rectOf(rl.from)
-                const r1 = rectOf(rl.to)
-                if (!r0 || !r1) return null
-                const [s0, s1] = relationPorts(r0, r1)
-                const p0 = portPoint(r0, s0)
-                const p1 = portPoint(r1, s1)
-                const mid = bezierMid(p0, s0, p1, s1)
-                const col = RELATION_KINDS[rl.kind]?.color || 'var(--muted)'
-                return (
-                  <g key={rl.id} opacity={0.9}>
-                    {part === 'lines' && <path d={edgePath(p0, s0, p1, s1)} fill="none" stroke={col} strokeWidth="1.5"
-                      strokeDasharray="2 4" strokeLinecap="round" markerEnd="url(#stk-rel-arrow)" />}
-                    {part === 'labels' && <text x={mid.x} y={mid.y - 4} textAnchor="middle" className="pointer-events-auto cursor-help"
-                      style={{ fill: col, fontSize: '11px', fontWeight: 600, paintOrder: 'stroke', stroke: 'var(--bg)', strokeWidth: 4, strokeLinejoin: 'round' }}>
-                      <title>{rl.detail}</title>
-                      {rl.label}
-                    </text>}
-                  </g>
-                )
-              })}
-              {edges.map((ed) => {
-                const r0 = rectOf(ed.from.node)
-                const r1 = rectOf(ed.to.node)
-                if (!r0 || !r1) return null
-                const p0 = portPoint(r0, ed.from.port)
-                const p1 = portPoint(r1, ed.to.port)
-                const d = edgePath(p0, ed.from.port, p1, ed.to.port)
-                const on = selected?.kind === 'edge' && selected.id === ed.id
-                const repl = isReplEdge(ed)
-                // Caption: a cross-cluster replication link, or an association line
-                // (any link involving a ProxySQL, HAProxy or PgBouncer node, or a ProxySQL cluster frame).
-                // The association caption names what crosses the line, not who initiates:
-                // these edges are read undirected everywhere that consumes them, so a verb
-                // with a direction in it ("forwards SQL traffic to") had no true reading —
-                // the proxy sits at the arrowhead against a cluster and at the tail against
-                // a simulator, so the same phrase pointed both ways.
-                const proxyNodeEnd = nodes.some((n) => (n.id === ed.from.node || n.id === ed.to.node) && (n.type === 'proxysql' || n.type === 'haproxy' || n.type === 'pgbouncer'))
-                const proxyFrameEnd = frames.some((fr) => (fr.id === ed.from.node || fr.id === ed.to.node) && fr.type === 'proxysql')
-                // An application simulator's line was the one association line with no
-                // caption at all, which left the longest line on most canvases unlabelled.
-                // "app connection" and not "SQL traffic": these applications drive MongoDB
-                // and Valkey as readily as MySQL, and the sim end is checked first so a
-                // sim → proxy line reads as the application's connection rather than as
-                // the proxy's SQL — which is the same traffic, named from the wrong end.
-                const simEnd = nodes.some((n) => (n.id === ed.from.node || n.id === ed.to.node) && SIM_NODE_TYPES.has(n.type))
-                const rl = repl && liveOn ? replLive(ed) : null
-                const caption = repl
-                  ? (ed.type === 'bidir' ? 'bidirectional replication' : 'async replication') + (rl?.text ? ` · ${rl.text}` : '')
-                  : simEnd ? 'app connection'
-                  : (proxyNodeEnd || proxyFrameEnd ? 'SQL traffic' : null)
-                const replColor = rl ? `var(--${rl.tone})` : 'var(--success)'
-                return (
-                  <g key={ed.id}>
-                    {part === 'lines' && <>
-                    <path d={d} fill="none" stroke="transparent" strokeWidth="16" className="pointer-events-auto cursor-pointer"
-                      onPointerDown={(e) => { e.stopPropagation(); setSelected({ kind: 'edge', id: ed.id }) }} />
-                    <path d={d} fill="none" stroke={on ? 'var(--primary)' : repl ? replColor : 'var(--muted)'} strokeWidth={on ? 3.5 : 2.5}
-                      strokeDasharray={repl && (!rl || rl.tone !== 'success') ? '7 4' : undefined}
-                      markerEnd={repl ? 'url(#stk-arrow)' : undefined}
-                      markerStart={ed.type === 'bidir' ? 'url(#stk-arrow)' : undefined} />
-                    {/* Live and healthy: traffic travelling the line (index.css .stk-flow).
-                        Not on a replication link Live has found lagging or broken — that
-                        one stays dashed and coloured, and motion would make it look fine. */}
-                    {liveOn && (!repl || rl?.tone === 'success') && (
-                      <path d={d} fill="none" className="stk-flow" strokeLinecap="round" strokeWidth={2.5}
-                        stroke={repl ? 'var(--bg)' : 'var(--surface)'} opacity={0.9} />
-                    )}
-                    </>}
-                    {part === 'labels' && caption && (
-                      <text x={(p0.x + p1.x) / 2} y={(p0.y + p1.y) / 2 - 5} textAnchor="middle" className={rl?.title ? 'pointer-events-auto cursor-help' : undefined}
-                        style={{ fill: rl && rl.tone !== 'success' ? `var(--${rl.tone})` : 'var(--muted)', fontSize: '11px', fontWeight: rl && rl.tone !== 'success' ? 600 : 500, paintOrder: 'stroke', stroke: 'var(--bg)', strokeWidth: 4, strokeLinejoin: 'round' }}>
-                        {rl?.title && <title>{rl.title}</title>}
-                        {caption}
-                      </text>
-                    )}
-                  </g>
-                )
-              })}
+      {shownConns.map((c) => {
+        const pts = routes.get(c.id)
+        if (!pts) return null
+        const st = c.fanout ? { stroke: 'var(--muted)', dash: '1.5 5' } : EDGE_STYLE[c.state] || EDGE_STYLE.design
+        const on = selConn === c.id
+        const dim = litUnits && !(litUnits.has(c.a) && litUnits.has(c.b))
+        const d = roundedPath(pts)
+        const mid = labelPoint(pts)
+        const tone = c.rl && c.rl.tone !== 'success' ? `var(--${c.rl.tone})` : st.stroke
+        return (
+          <g key={c.id} opacity={dim ? 0.18 : 1}>
+            {part === 'lines' && <>
+              <path d={d} fill="none" stroke="transparent" strokeWidth="14" className="pointer-events-auto cursor-pointer"
+                onPointerDown={(e) => { e.stopPropagation(); pickConn(c) }} />
+              <path d={d} fill="none" stroke={on ? 'var(--primary)' : tone} strokeWidth={on ? 3 : c.fanout ? 1.5 : 2}
+                strokeDasharray={st.dash} strokeLinecap="round" className={st.march ? 'stk-march' : undefined}
+                markerEnd="url(#stk-arrow)" markerStart={c.both ? 'url(#stk-arrow)' : undefined} />
+            </>}
+            {part === 'labels' && c.label && mid && (() => {
+              const w = c.label.length * 6.1 + 14
+              return (
+                <g className="pointer-events-auto cursor-pointer" onPointerDown={(e) => { e.stopPropagation(); pickConn(c) }}>
+                  <title>{c.detail}</title>
+                  <rect x={mid.x - w / 2} y={mid.y - 9} width={w} height={18} rx={9} fill="var(--surface)" stroke={on ? 'var(--primary)' : 'var(--border)'} />
+                  <text x={mid.x} y={mid.y + 4} textAnchor="middle" style={{ fill: on ? 'var(--primary)' : tone === 'var(--muted)' ? 'var(--muted)' : tone, fontSize: '11px', fontWeight: 500 }}>{c.label}</text>
+                </g>
+              )
+            })()}
+          </g>
+        )
+      })}
     </>
   )
+  // The selected connection, for Properties: what it is, where it comes from and how it stands.
+  const STATE_WORD = { design: 'Not deployed', waiting: 'Waiting', configuring: 'Configuring', ready: 'Ready', failed: 'Failed' }
+  const connInfo = (() => {
+    const c = connections.find((x) => x.id === selConn)
+    if (!c) return null
+    return { title: c.label || (c.kind === 'link' ? 'Link' : 'Relationship'), kind: c.kind === 'link' ? 'Link (drawn on the canvas)' : c.fanout ? 'Relationship (implied, shown as a chip)' : 'Relationship (set in properties)',
+      from: unitName(c.a), to: unitName(c.b), detail: c.detail, state: STATE_WORD[c.state] || c.state, tone: { ready: 'success', failed: 'danger', configuring: 'progress', waiting: 'muted', design: 'muted' }[c.state] }
+  })()
 
   return (
     <div ref={designerRoot} className="relative h-full min-h-[520px] overflow-hidden">
@@ -5679,139 +5871,95 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         {/* toolbar — a container: narrow (a small window, or the browser zoomed in), the secondary
             buttons drop their labels so Validate and Deploy stay on the first rows instead of
             being wrapped out of sight. */}
-        <div ref={barRef} data-tip-avoid className={`ui-card @container flex flex-wrap items-center gap-2 border bg-surface px-3 py-2 absolute left-3 right-3 top-3 z-30 rounded-2xl`}>
-          {/* No back link and no Share here: the top bar's breadcrumb goes back to the list, and
-              its Share starts a session on this stack (useCrumbs below). */}
-          <span className="text-sm font-semibold">{stack.name}</span>
-          <BarHint text={HELP.uiTTL}><span><ExpiryChip stack={stack} onExtended={(r) => setStack((p) => ({ ...p, ttl: r.ttl, expiresAt: r.expiresAt }))} /></span></BarHint>
-          {locked && <Badge tone="muted">Following {session.controllerName || 'the driver'} — view only</Badge>}
-          <BarHint text={HELP.uiStackStatus}><Badge tone={statusChip.tone}>{statusChip.label}</Badge></BarHint>
-          <div role="group" aria-label="Show the stack as" className="inline-flex overflow-hidden rounded-full border text-xs">
-            {[['canvas', 'Canvas', Icon.Nodes, HELP.uiLayoutCanvas], ['table', 'Table', Icon.Table, HELP.uiLayoutTable]].map(([id, label, Ico, help], i) => (
-              <BarHint key={id} text={help}>
-                <button type="button" aria-pressed={layout === id} onClick={() => setLayout(id)}
-                  className={`flex items-center gap-1 px-2.5 py-1 ${i ? 'border-l' : ''} ${layout === id ? 'bg-primary text-primary-fg' : 'bg-surface text-fg hover:bg-surface2'}`}>
-                  <Ico size={13} /> <span className="@max-3xl:hidden">{label}</span>
-                </button>
-              </BarHint>
-            ))}
-          </div>
-          <div className="mx-1 h-5 w-px bg-border @max-3xl:hidden" />
-          {/* How to add a node is said while there is nothing on the canvas — after the
-              first node it is known, and the line only pushed the actions onto a third row. */}
-          {nodes.length === 0 && !libraryColumn && <span className="text-xs text-muted @max-3xl:hidden">Right-click the canvas to add a node</span>}
-          {nodes.length === 0 && libraryColumn && paletteDocked && <span className="text-xs text-muted @max-3xl:hidden">Add nodes from the Infrastructure Library →</span>}
-          {/* No Palette button here: one appearing shifted every control after it, and the
-              floating library, kept on the canvas, docks from its own title bar. */}
-          <div className="mx-1 h-5 w-px bg-border @max-3xl:hidden" />
-          <BarHint text={HELP.uiValidate}>
-            <Button size="sm" variant="outline" disabled={!!busy} onClick={runValidate}>
-              <Icon.Check size={15} /> {busy === 'validate' ? 'Validating…' : 'Validate'}
-            </Button>
-          </BarHint>
-          {/* deploying, not just busy: a deploy started from the CLI or another tab, or one whose
-              POST has returned, is still provisioning — and the server refuses a second with a 409. */}
-          {/* An expired stack was torn down at the end of its lifetime; deploying it builds it afresh and
-              starts that lifetime over (app/intranet.go renewExpiredStack). The poll flips this when it is reaped. */}
-          <BarHint text={expired ? `Expired and torn down. Deploying rebuilds it, without its old data, for a new ${ttlLabel(stack.ttl).toLowerCase()}.` : deploying ? 'Locked while deploying' : pendingChanges === 0 ? HELP.uiDeployUpToDate : HELP.uiDeploy}>
-            <Button size="sm" variant={pendingChanges === 0 && !expired ? 'outline' : undefined} disabled={!!busy || deploying || nodes.length === 0 || locked || (pendingChanges === 0 && !expired)} onClick={() => runDeploy(false)}>
-              <Icon.Arrow size={15} /> {expired ? `Redeploy (restarts ${ttlLabel(stack.ttl)})` : deploying ? 'Deploying…' : pendingChanges === 0 ? 'Up to date' : pendingChanges > 0 ? `Deploy ${pendingChanges} change${pendingChanges === 1 ? '' : 's'}` : 'Deploy'}
-            </Button>
-          </BarHint>
-          {(deployments.length > 0 || stack.status === 'deployed') && (
-            <BarHint text={HELP.uiDestroy}>
-              <ConfirmButton size="sm" variant="outline" disabled={!!busy || locked} confirmLabel="Destroy — sure?" onConfirm={runDestroy}>
-                <Icon.Trash size={15} /> <span className="@max-3xl:hidden">{busy === 'destroy' ? 'Destroying…' : 'Destroy'}</span>
-              </ConfirmButton>
-            </BarHint>
-          )}
-          <div className="ml-auto flex items-center gap-3">
-            <span className="flex items-center gap-1 whitespace-nowrap text-xs text-muted">
-              <BarHint text={HELP.uiSaveState}><span>{saveState === 'saving' ? 'Saving…' : 'Saved'}</span></BarHint>
-              <BarHint text={HELP.uiCounts}><span className="@max-3xl:hidden">· {nodes.length} nodes · {edges.length} links</span></BarHint>
-            </span>
-            {!tableView && <BarHint text={HELP.uiRelations}>
-              <Button size="sm" variant={showRelations ? 'subtle' : 'ghost'} aria-pressed={showRelations}
-                className={showRelations ? 'text-primary' : ''} onClick={() => setShowRelations((v) => !v)}>
-                <Icon.Link size={15} /> <span className="@max-3xl:hidden">Relationships</span>{showRelations && relations.length ? ` (${relations.length})` : ''}
-              </Button>
-            </BarHint>}
-            {stack.status === 'deployed' && (
-              <BarHint text={HELP.uiHealth}>
-                <HealthButton alerts={stackAlerts} watching={watchSec > 0}
-                  onClick={() => setHealthTab((t) => (t ? null : stackAlerts.length ? 'alerts' : 'timeline'))} />
-              </BarHint>
-            )}
-            <BarHint text={liveError ? `${HELP.uiLive} ${liveError}` : HELP.uiLive}>
-              <Button size="sm" variant={liveOn ? 'subtle' : 'ghost'} aria-pressed={liveOn}
-                className={liveOn ? 'text-primary' : ''} onClick={toggleLive}>
-                <Icon.Pulse size={15} /> <span className="@max-3xl:hidden">Live view</span>
-              </Button>
-            </BarHint>
-            {liveOn && (
-              <select aria-label="Live refresh interval" value={liveMs} onChange={(e) => setLiveMs(Number(e.target.value))}
-                className="rounded-md border bg-surface px-1.5 py-1 text-xs text-fg">
-                {LIVE_INTERVALS.map((ms) => <option key={ms} value={ms}>{ms / 1000}s</option>)}
-              </select>
-            )}
-            {liveOn && !tableView && (
-              <div role="group" aria-label="What Live shows" className="inline-flex overflow-hidden rounded-md border text-xs">
-                <BarHint text={HELP.uiLiveStrips}>
-                  <button type="button" aria-pressed={!liveTables} onClick={() => setLiveTables(false)}
-                    className={`px-2 py-1 ${!liveTables ? 'bg-primary text-primary-fg' : 'bg-surface text-fg hover:bg-surface2'}`}>Strips</button>
+        <div ref={barRef} data-tip-avoid className="ui-card @container absolute left-3 right-3 top-3 z-30 flex flex-col gap-1.5 rounded-2xl border bg-surface px-3 py-2">
+          {/* Row 1: what the stack is and the actions that change it. No back link and no Share:
+              the top bar's breadcrumb goes back to the list, and its Share starts a session on this
+              stack (useCrumbs). */}
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-sm font-semibold">{stack.name}</span>
+            <BarHint text={HELP.uiTTL}><span><ExpiryChip stack={stack} onExtended={(r) => setStack((p) => ({ ...p, ttl: r.ttl, expiresAt: r.expiresAt }))} /></span></BarHint>
+            {locked && <Badge tone="muted">Following {session.controllerName || 'the driver'} — view only</Badge>}
+            <BarHint text={HELP.uiStackStatus}><span><SharedPill tone={statusChip.tone === 'warning' ? 'progress' : statusChip.tone} label={statusChip.label} /></span></BarHint>
+            <div role="group" aria-label="Show the stack as" className="inline-flex overflow-hidden rounded-full border text-xs">
+              {[['canvas', 'Canvas', Icon.Nodes, HELP.uiLayoutCanvas], ['table', 'Table', Icon.Table, HELP.uiLayoutTable]].map(([id, label, Ico, help], i) => (
+                <BarHint key={id} text={help}>
+                  <button type="button" aria-pressed={layout === id} onClick={() => setLayout(id)}
+                    className={`flex items-center gap-1 px-2.5 py-1 ${i ? 'border-l' : ''} ${layout === id ? 'bg-primary text-primary-fg' : 'bg-surface text-fg hover:bg-surface2'}`}>
+                    <Ico size={13} /> <span className="@max-3xl:hidden">{label}</span>
+                  </button>
                 </BarHint>
-                <BarHint text={HELP.uiLiveTables}>
-                  <button type="button" aria-pressed={liveTables} onClick={() => setLiveTables(true)}
-                    className={`border-l px-2 py-1 ${liveTables ? 'bg-primary text-primary-fg' : 'bg-surface text-fg hover:bg-surface2'}`}>+ Tables</button>
-                </BarHint>
-              </div>
-            )}
-            {liveOn && !tableView && (
-              <BarHint text={HELP.uiFixLayout}>
-                <Button size="sm" variant="ghost" onClick={() => runFixLayout()} disabled={locked}>
-                  <Icon.Grid size={15} /> <span className="@max-3xl:hidden">Fix layout</span>
-                  {liveOverlaps > 0 && <span className="rounded bg-warning/20 px-1 text-[10px] font-bold text-warning">{liveOverlaps}</span>}
+              ))}
+            </div>
+            {nodes.length === 0 && !libraryColumn && <span className="text-xs text-muted @max-3xl:hidden">Right-click the canvas to add a node</span>}
+            <span className="ml-auto flex items-center gap-2">
+              <BarHint text={HELP.uiValidate}>
+                <Button size="sm" variant="outline" disabled={!!busy} onClick={runValidate}>
+                  <Icon.Check size={15} /> {busy === 'validate' ? 'Validating…' : 'Validate'}
                 </Button>
               </BarHint>
-            )}
-            <BarHint text={HELP.uiUndo}>
-              <span className="inline-flex">
-                <Button size="sm" variant="ghost" aria-label="Undo" disabled={!hist.current.undo.length && !hist.current.timer} onClick={undo}>↶</Button>
-                <Button size="sm" variant="ghost" aria-label="Redo" disabled={!hist.current.redo.length} onClick={redo}>↷</Button>
+              {/* deploying, not just busy: a deploy started from the CLI or another tab, or one whose
+                  POST has returned, is still provisioning — and the server refuses a second with a 409.
+                  An expired stack was torn down at the end of its lifetime; deploying it builds it
+                  afresh and starts that lifetime over (app/intranet.go renewExpiredStack). */}
+              <BarHint text={expired ? `Expired and torn down. Deploying rebuilds it, without its old data, for a new ${ttlLabel(stack.ttl).toLowerCase()}.` : deploying ? 'Locked while deploying' : pendingChanges === 0 ? HELP.uiDeployUpToDate : HELP.uiDeploy}>
+                <Button size="sm" variant={pendingChanges === 0 && !expired ? 'outline' : undefined} disabled={!!busy || deploying || nodes.length === 0 || locked || (pendingChanges === 0 && !expired)} onClick={() => runDeploy(false)}>
+                  <Icon.Arrow size={15} /> {expired ? `Redeploy (restarts ${ttlLabel(stack.ttl)})` : deploying ? 'Deploying…' : pendingChanges === 0 ? 'Up to date' : pendingChanges > 0 ? `Deploy ${pendingChanges} change${pendingChanges === 1 ? '' : 's'}` : 'Deploy'}
+                </Button>
+              </BarHint>
+              {(deployments.length > 0 || stack.status === 'deployed') && (
+                <BarHint text={HELP.uiDestroy}>
+                  <ConfirmButton size="sm" variant="outline" disabled={!!busy || locked} confirmLabel="Destroy — sure?" onConfirm={runDestroy}>
+                    <Icon.Trash size={15} /> <span className="@max-3xl:hidden">{busy === 'destroy' ? 'Destroying…' : 'Destroy'}</span>
+                  </ConfirmButton>
+                </BarHint>
+              )}
+            </span>
+          </div>
+          {/* Row 2: how it is doing, and how it is shown. Relationships, Live and Health are always
+              on: what there is to choose about them is in View. */}
+          <div className="flex flex-wrap items-center gap-2 text-xs">
+            <BarHint text={`${HELP.uiSaveState} ${edges.length} link${edges.length === 1 ? '' : 's'} · ${relations.length} relationship${relations.length === 1 ? '' : 's'}.`}>
+              <span className="whitespace-nowrap text-muted">
+                {saveState === 'saving' ? 'Saving…' : 'Saved'} · {nodes.length} node{nodes.length === 1 ? '' : 's'} · {edges.length + relations.length} connection{edges.length + relations.length === 1 ? '' : 's'}
               </span>
             </BarHint>
-            {/* The occasional actions, behind one button: templates are a once-a-stack
-                thing and Reset view a recovery, and as three more buttons they were what
-                wrapped the toolbar onto a third row. Each keeps its explanation as the
-                entry's tooltip. */}
-            <div ref={moreRef} className="relative">
-              <Button size="sm" variant={moreOpen ? 'subtle' : 'ghost'} aria-haspopup="menu" aria-expanded={moreOpen} onClick={() => setMoreOpen((v) => !v)}>
-                <span className="@max-3xl:hidden">More</span> <Icon.Chevron size={14} />
-              </Button>
-              {moreOpen && (
-                // Portalled to <body> at the button's place: inside the toolbar its z-index only
-                // ranks it within the toolbar (z-30 on the Glass look), and the Properties panel
-                // (z-40) and the desktop's window layer (z-45) are drawn over that. Above them,
-                // below the app's own context menus (z-80).
-                createPortal(
-                  <div ref={moreMenuRef} role="menu" style={moreMenuPos(moreRef.current)}
-                    className="fixed z-[70] min-w-[200px] rounded-lg border bg-surface py-1 text-sm shadow-xl">
-                    {[
-                      { label: 'Insert template', icon: Icon.Copy, help: HELP.uiInsertTemplate, disabled: !!busy || deploying || locked, onClick: () => setInsertTpl(true) },
-                      { label: 'Save as template', icon: Icon.File, help: HELP.uiSaveTemplate, disabled: !!busy || nodes.length === 0, onClick: () => setSaveTpl(true) },
-                      { label: 'Reset view', icon: Icon.Move, help: HELP.uiResetView, onClick: resetView },
-                    ].map((it) => (
-                      <button key={it.label} role="menuitem" type="button" disabled={it.disabled}
-                        onClick={() => { setMoreOpen(false); it.onClick() }}
-                        className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-fg hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40">
-                        <it.icon size={15} className="text-muted" /> {it.label}
-                      </button>
-                    ))}
-                  </div>,
-                  document.body,
-                )
+            {(stack.status === 'deployed' || deploying) && (
+              <BarHint text={HELP.uiHealth}>
+                <button type="button" onClick={() => setHealthTab((t) => (t ? null : stackAlerts.length ? 'alerts' : 'trends'))}
+                  aria-label={`Health: ${stackAlerts.length ? `${stackAlerts.length} alert${stackAlerts.length === 1 ? '' : 's'}` : 'no alerts'}`} aria-expanded={!!healthTab}
+                  className="rounded-full hover:opacity-80">
+                  <SharedPill tone={stackAlerts.some((a) => a.severity === 'error') ? 'danger' : stackAlerts.length ? 'warning' : 'success'}
+                    label={stackAlerts.length ? `${stackAlerts.length} alert${stackAlerts.length === 1 ? '' : 's'}` : 'No alerts'} />
+                </button>
+              </BarHint>
+            )}
+            {liveError && liveOn && <span className="text-warning" title={liveError}>Live figures unavailable</span>}
+            <span className="ml-auto flex items-center gap-1">
+              {!tableView && (
+                <BarMenu label="View" items={[
+                  { heading: 'Refresh every' },
+                  ...LIVE_INTERVALS.map((ms) => ({ label: `${ms / 1000} seconds`, checked: liveMs === ms, onClick: () => setLiveMs(ms), keepOpen: true })),
+                  { heading: 'Card detail' },
+                  { label: 'Strips', checked: !liveTables, onClick: () => setLiveTables(false), keepOpen: true },
+                  { label: 'Strips + tables', checked: liveTables, onClick: () => setLiveTables(true), keepOpen: true },
+                  { sep: true },
+                  { label: 'Show implied lines', checked: showImplied, onClick: () => setShowImplied((v) => !v), keepOpen: true, hint: 'Monitored by, installs from, Intranet' },
+                  { label: 'Re-arrange', onClick: () => rearrange(), disabled: locked, hint: 'Lay every card out by role again' },
+                  { label: 'Unpin all', onClick: unpinAll, disabled: locked || !hasPins, hint: 'Let dragged cards rejoin their lanes' },
+                  { label: 'Reset view', onClick: resetView },
+                ]} />
               )}
-            </div>
+              <BarHint text={HELP.uiUndo}>
+                <span className="inline-flex">
+                  <Button size="sm" variant="ghost" aria-label="Undo" disabled={!hist.current.undo.length && !hist.current.timer} onClick={undo}>↶</Button>
+                  <Button size="sm" variant="ghost" aria-label="Redo" disabled={!hist.current.redo.length} onClick={redo}>↷</Button>
+                </span>
+              </BarHint>
+              <BarMenu label="More" items={[
+                { label: 'Insert template', onClick: () => setInsertTpl(true), disabled: !!busy || deploying || locked, hint: 'Merge a saved template into this canvas' },
+                { label: 'Save as template', onClick: () => setSaveTpl(true), disabled: !!busy || nodes.length === 0, hint: 'Passwords, host paths and ports left out' },
+              ]} />
+            </span>
           </div>
         </div>
 
@@ -5847,7 +5995,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             style={{ paddingTop: topInset || 12, paddingRight: propsW ? propsW + 24 : 12 }}>
             <NodeTable
               nodes={nodes} frames={frames} edges={edges} depByNode={depByNode}
-              live={liveOn ? live : null} lbs={liveOn ? liveLbs : null} liveOn={liveOn} onLiveOn={() => setLiveOn(true)}
+              live={liveOn ? live : null} lbs={liveOn ? liveLbs : null} liveOn={liveOn}
               selectedId={selected?.kind === 'node' ? selected.id : null}
               typeLabel={(t) => NODE_TYPES[t]?.label || t}
               versionOf={(n) => deployedLabel(n.type, depByNode[n.id])}
@@ -5883,7 +6031,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setFileDrag(false); setDropNode(null) } }}
           onDrop={(e) => { if (isFileDrag(e)) { e.preventDefault(); setFileDrag(false); setDropNode(null) } }}
           className={`relative flex-1 overflow-hidden bg-bg ${tableView ? 'hidden' : ''}`}
-          style={{ touchAction: 'none' }}
+          // The docked Properties and Deployment column is the canvas's right edge, not drawn over
+          // it: nothing on the canvas sits under a panel.
+          style={{ touchAction: 'none', marginRight: propsW ? propsW + 24 : 0 }}
         >
           {multi.size > 0 && (
             <div className={`absolute bottom-20 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-surface px-3 py-1.5 text-sm shadow-lg`}
@@ -5967,6 +6117,17 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               )}
             </svg>
 
+            {/* The lanes (lib/lanes.js): a faint band per role, behind everything, with its name at
+                the top. Only the lanes in use are drawn. */}
+            {!tableView && lanes.map((l) => (
+              <div key={l.id} aria-hidden="true" className="pointer-events-none absolute rounded-2xl"
+                style={{ left: l.x - 20, top: l.top, width: l.w + 40, height: l.bottom - l.top + 24, background: `color-mix(in srgb, ${l.color} 5%, transparent)` }}>
+                <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border bg-surface/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted backdrop-blur">
+                  <span className="h-2 w-2 rounded-sm" style={{ background: l.color }} />{l.label}
+                </span>
+              </div>
+            ))}
+
             {/* Cluster frames (PXC / ProxySQL), rendered behind nodes with their members */}
             {frames.map((f) => {
               const fdef = NODE_TYPES[f.type] || {}
@@ -5974,7 +6135,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               const kids = nodes.filter((n) => n.frameId === f.id)
               const col = frameColor(f)
               return (
-                <div key={f.id} className="group absolute" style={{ left: f.x, top: f.y, width: f.w, height: f.h }}>
+                <div key={f.id} className="group absolute transition-opacity" style={{ left: f.x, top: f.y, width: f.w, height: f.h, opacity: dimUnit(f.id) ? 0.35 : 1 }}
+                  onPointerEnter={() => setHoverId(f.id)} onPointerLeave={() => setHoverId((h) => (h === f.id ? null : h))}>
                   <div className="absolute inset-0 rounded-xl border-2 border-dashed"
                     style={{ borderColor: on ? 'var(--primary)' : col, background: `color-mix(in srgb, ${col} 7%, transparent)` }} />
                   <div
@@ -6113,9 +6275,20 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               )
             })}
 
-            <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
-              {drawEdges('labels')}
-            </svg>
+
+            {/* Fan-out chips under each card and cluster: what it is monitored by and installs
+                from, or how many it serves. Under the card, not on it, so a card stays one row. */}
+            {!tableView && [...frames.map((f) => ({ id: f.id, x: f.x, y: f.y, w: f.w, h: (unitsOf([], [f])[0]?.h) || f.h })),
+              ...nodes.filter((n) => !n.frameId).map((n) => ({ id: n.id, x: n.x, y: n.y, w: NODE_W, h: nodeH }))].map((u) => {
+              const chips = chipsOf(u.id)
+              if (!chips.length) return null
+              return (
+                <div key={`chips:${u.id}`} className="pointer-events-none absolute flex flex-wrap gap-1 transition-opacity"
+                  style={{ left: u.x, top: u.y + u.h + 4, width: Math.max(u.w, 220), opacity: dimUnit(u.id) ? 0.35 : 1 }}>
+                  {chips.map((c) => <span key={c} className="whitespace-nowrap rounded-full border bg-surface px-1.5 py-px text-[10px] text-muted">{c}</span>)}
+                </div>
+              )
+            })}
 
             {nodes.filter((n) => !n.frameId).map((n) => {
               const def = NODE_TYPES[n.type] || NODE_TYPES.intranet
@@ -6128,8 +6301,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   onDragOver={(e) => nodeDragOver(e, n.id)}
                   onDragLeave={(e) => nodeDragLeave(e, n.id)}
                   onDrop={(e) => nodeDrop(e, n.id)}
-                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm active:cursor-grabbing ${on ? 'ring-2 ring-primary' : ''} ${dropNode === n.id ? 'ring-2 ring-success' : ''}`}
-                  style={{ left: n.x, top: n.y, width: NODE_W, height: nodeH, boxShadow: multi.has(n.id) ? '0 0 0 3px var(--primary)' : findSet.has(n.id) && !on ? '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' : liveOn && !on ? healthRing(live[n.id]) || undefined : undefined }}
+                  onPointerEnter={() => setHoverId(n.id)} onPointerLeave={() => setHoverId((h) => (h === n.id ? null : h))}
+                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm transition-opacity active:cursor-grabbing ${on ? 'ring-2 ring-primary' : ''} ${dropNode === n.id ? 'ring-2 ring-success' : ''}`}
+                  style={{ opacity: dimUnit(n.id) ? 0.35 : 1, left: n.x, top: n.y, width: NODE_W, height: nodeH, boxShadow: multi.has(n.id) ? '0 0 0 3px var(--primary)' : findSet.has(n.id) && !on ? '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' : liveOn && !on ? healthRing(live[n.id]) || undefined : undefined }}
                 >
                   <div className="h-1 w-full shrink-0" style={{ background: def.color }} />
                   {/* One row: icon, name (and its type), status. Everything else is in the tooltip
@@ -6158,6 +6332,12 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 </div>
               )
             })}
+
+            {/* The connection labels, over everything in the drawing: a pill is never cut by a
+                cluster's border or a card. */}
+            <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
+              {drawEdges('labels')}
+            </svg>
 
             {/* Live replication that is not as designed: a replica following another member than
                 its cluster's designed primary, or a source no replication line draws. What matches
@@ -6199,17 +6379,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               onMove={(id, off) => setLiveOffsets((o) => ({ ...o, [id]: off }))} />
           )}
 
-          {/* What Live made overlap, and the way out of it. */}
-          {liveOn && liveOverlaps > 0 && (
-            <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-surface/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur"
-              style={{ top: topInset }}
-              onPointerDown={(e) => e.stopPropagation()}>
-              <span className="text-warning">⚠</span>
-              <span className="text-fg">With Live on, {liveOverlaps} {liveOverlaps === 1 ? 'pair of things overlaps' : 'pairs of things overlap'}.</span>
-              <Button size="sm" variant="primary" disabled={locked} onClick={() => runFixLayout()}>Fix layout</Button>
-            </div>
-          )}
-
           {/* The legend swaps to the drop hint while files are being dragged over
               the canvas — saying it permanently pushes the line under the minimap. */}
           {fileDrag && (
@@ -6220,8 +6389,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             </div>
           )}
 
-          {/* The canvas's own tools as one floating pill, bottom centre — add a node,
-              Live, zoom and reset. The legend is this pill's ? tooltip. */}
+          {/* The canvas's own tools as one floating pill, bottom centre — add a node, zoom and
+              reset. The legend is this pill's ? tooltip. */}
           {(
             <div role="toolbar" aria-label="Canvas tools"
               className="ui-card absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-surface p-1 shadow-xl"
@@ -6231,12 +6400,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 onClick={() => { const r = wrapRef.current?.getBoundingClientRect(); if (r) openAddMenuAt(r.left + r.width / 2, r.top + r.height / 2) }}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40">
                 <Icon.Plus size={17} />
-              </button>
-              <span className="mx-1 h-5 w-px bg-border" />
-              <button type="button" aria-pressed={liveOn} onClick={toggleLive} title={liveError ? `${HELP.uiLive} — ${liveError}` : HELP.uiLive}
-                className={`flex h-9 items-center gap-2 rounded-full px-3 text-sm font-medium ${liveOn ? 'bg-success/15 text-success' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
-                <span className={`h-1.5 w-1.5 rounded-full ${liveOn ? 'bg-success' : 'bg-muted'}`} style={liveOn ? { boxShadow: '0 0 8px var(--success)' } : undefined} />
-                Live
               </button>
               <span className="mx-1 h-5 w-px bg-border" />
               <button type="button" aria-label="Zoom out" onClick={() => zoomBy(-1)}
@@ -6256,17 +6419,29 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               the left and the minimap on the right, and they collide there. */}
           {flash && (
             <div className={`pointer-events-none absolute top-3 left-1/2 max-w-[80%] -translate-x-1/2 rounded-lg border px-3 py-2 text-xs backdrop-blur ${flash.tone === 'err' ? 'border-danger/30 bg-danger/15 text-danger' : 'bg-surface/90 text-fg'}`}
-              style={{ top: topInset + (liveOn && liveOverlaps > 0 ? 44 : 0) }}>
+              style={{ top: topInset }}>
               {flash.text}
             </div>
           )}
 
           <Minimap nodes={nodes} view={view} setView={setView} wrapRef={wrapRef} selectedId={selected?.kind === 'node' ? selected.id : null} corner="left" />
+          {/* The legend: what a connection's line says. Bottom left, beside the minimap. */}
+          {!tableView && (
+            <div aria-label="Connection legend" style={{ left: MINI_W + 24 }} className="pointer-events-none absolute bottom-3 z-20 flex flex-col gap-1 rounded-xl border bg-surface/90 px-3 py-2 text-[11px] text-muted backdrop-blur">
+              {[['Waiting', 'var(--muted)', '6 5'], ['Configuring', 'var(--warning)', '6 4'], ['Ready', 'var(--success)', ''], ['Failed', 'var(--danger)', ''], ['Implied', 'var(--muted)', '1.5 5']].map(([w, c, dash]) => (
+                <span key={w} className="flex items-center gap-2">
+                  <svg aria-hidden="true" width="26" height="6"><line x1="1" y1="3" x2="25" y2="3" stroke={c} strokeWidth="2" strokeDasharray={dash || undefined} strokeLinecap="round" /></svg>{w}
+                </span>
+              ))}
+            </div>
+          )}
         </div>
         </div>
       </div>
 
+      <ConnCtx.Provider value={connInfo}>
       <StackProperties
+        deployingNow={deploying}
         liveIssues={liveIssues}
         overlay
         top={topInset}
@@ -6293,6 +6468,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         onDeployMinimize={() => setDeployPanel('min')}
         onWidth={setPropsW}
       />
+      </ConnCtx.Provider>
 
       {menu && (
         <ContextMenu menu={menu} onClose={() => setMenu(null)} actions={nodeMenuActions(menu.id)} />
@@ -6439,6 +6615,9 @@ function loadDeployLayout() {
 // Properties column: `inline` renders it as an in-flow flex child of that column;
 // if Properties is detached it falls back to a fixed panel pinned to the right
 // edge bottom (`columnWidth` wide). Detached, it floats freely via a portal.
+// busyRank orders a deployment console: what is being built now first, then what failed.
+const busyRank = (d) => (d.state === 'provisioning' || nodeConfiguring(d) ? 2 : d.state === 'error' ? 1 : 0)
+
 function DeploymentConsole({ deployments, nodes, onMinimize, inline = false, columnWidth = 320, host = null }) {
   const [layout, setLayout] = useState(loadDeployLayout)
   const drag = useRef(null)
@@ -6505,7 +6684,9 @@ function DeploymentConsole({ deployments, nodes, onMinimize, inline = false, col
       </div>
       <div className="flex-1 space-y-3 overflow-auto p-3">
         {deployments.length === 0 && <div className="text-sm text-muted">No nodes deployed.</div>}
-        {deployments.map((d) => {
+        {/* The node being worked on now comes first, its progress bar at the top of the log; the
+            rest keep their order. */}
+        {[...deployments].sort((x, y) => (busyRank(y) - busyRank(x))).map((d) => {
           const p = d.progress || {}
           return (
             <div key={d.nodeId} className="rounded-lg border bg-bg p-2">
@@ -16356,7 +16537,7 @@ function loadProps() {
   try { return JSON.parse(localStorage.getItem(PROPS_KEY) || '{}') } catch { return {} }
 }
 
-function StackProperties({ liveIssues = [], overlay = false, top = 0, host, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth }) {
+function StackProperties({ deployingNow = false, liveIssues = [], overlay = false, top = 0, host, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth }) {
   // The Live tab sits above whatever the node's own panel is, so every node type has it without
   // each manager growing a tab of its own. Shown while Live is on and the node has figures.
   const [propTab, setPropTab] = useState('node')
@@ -16366,6 +16547,9 @@ function StackProperties({ liveIssues = [], overlay = false, top = 0, host, lock
   const selDep = selNode ? depByNode[selNode.id] : null
   const wide = (selDep && selDep.state === 'running' && (selNode.type === 'intranet' || selNode.type === 'pmm' || selNode.type === 'pxc' || selNode.type === 'proxysql' || selNode.type === 'mysql' || selNode.type === 'ps' || selNode.type === 'innodb' || selNode.type === 'psmdb' || selNode.type === 'psmrs' || selNode.type === 'psm' || selNode.type === 'seaweedfs' || selNode.type === 'patroni' || selNode.type === 'haproxy' || selNode.type === 'pgbouncer' || selNode.type === 'repository' || selNode.type === 'pg' || selNode.type === 'repmgr' || selNode.type === 'pgstream' || selNode.type === 'spock' || selNode.type === 'aio' || selNode.type === 'mariadb' || selNode.type === 'mariadbrepl' || selNode.type === 'mariadbgalera' || selNode.type === 'mysqlce' || selNode.type === 'mysqlcerepl' || selNode.type === 'mysqlceinnodb')) || selected?.kind === 'frame'
 
+  const [showDuringDeploy, setShowDuringDeploy] = useState(false)
+  useEffect(() => { if (!deployingNow) setShowDuringDeploy(false) }, [deployingNow])
+  const squeezed = deployingNow && deployOpen && !showDuringDeploy
   const saved = useRef(loadProps()).current
   const [docked, setDocked] = useState(saved.docked !== false)
   const [width, setWidth] = useState(saved.width || 288)
@@ -16452,9 +16636,13 @@ function StackProperties({ liveIssues = [], overlay = false, top = 0, host, lock
           className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1 cursor-ew-resize hover:bg-primary"
           title={HELP.uiDragToResize}
         />
-        <div className={`min-h-0 overflow-auto border bg-surface p-4 ${overlay ? 'rounded-2xl shadow-2xl' : 'flex-1 rounded-xl'}`}>
+        <div className={`min-h-0 overflow-auto border bg-surface p-4 ${overlay ? 'rounded-2xl shadow-2xl' : 'flex-1 rounded-xl'} ${squeezed ? 'shrink-0' : ''}`}>
           <Header move={false} />
-          {body}
+          {/* While a deploy runs the Deployment panel takes the column and Properties folds to
+              its header; Show brings it back for this deploy. */}
+          {squeezed
+            ? <button type="button" onClick={() => setShowDuringDeploy(true)} className="text-xs text-primary hover:underline">Show properties</button>
+            : body}
         </div>
         {deployConsole}
       </div>
@@ -16491,6 +16679,25 @@ function StackProperties({ liveIssues = [], overlay = false, top = 0, host, lock
 // RunsAsVMCtx says whether the selected node or cluster runs as a VM, for the forms that size or
 // describe it differently then (VMSizeFields). Body provides it.
 const RunsAsVMCtx = createContext(false)
+
+// ConnCtx is the selected connection, described (StackEditor connInfo): what it is, its ends, why
+// it exists and its deploy state. Shown in Properties for a relationship, and above a link's form.
+const ConnCtx = createContext(null)
+function ConnectionSummary() {
+  const c = useContext(ConnCtx)
+  if (!c) return null
+  return (
+    <section aria-label="Connection" className="mb-3 space-y-1.5 rounded-lg border bg-surface2/50 p-3 text-sm">
+      <div className="flex items-center gap-2">
+        <span className="min-w-0 flex-1 truncate font-semibold">{c.title}</span>
+        <SharedPill tone={c.tone} label={c.state} />
+      </div>
+      <div className="text-xs text-muted">{c.kind}</div>
+      <div className="font-mono text-xs">{c.from} → {c.to}</div>
+      {c.detail && <p className="text-xs text-muted">{c.detail}</p>}
+    </section>
+  )
+}
 
 // Body is the selected item's form, under the architecture it runs on (components/ArchField.jsx)
 // and, for the types that may run as a VM, where it runs (components/RuntimeField.jsx) — which
@@ -16551,6 +16758,15 @@ function IssueDot() {
 }
 
 function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster }) {
+  // A relationship is a setting on one of its ends: what it is, and where to change it.
+  if (selected?.kind === 'relation') {
+    return (
+      <>
+        <ConnectionSummary />
+        <p className="text-xs text-muted">Change it in the properties of the node that has the setting.</p>
+      </>
+    )
+  }
   // "or cluster" rather than a list: this component edits fourteen frame types now, and
   // the empty state named only the first one for a long time after that stopped being true.
   if (!selected) return <p className="text-sm text-muted">Select a node, link or cluster to edit it. Right-click the canvas to add one.</p>
@@ -17001,14 +17217,20 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
   const ed = edges.find((x) => x.id === selected.id)
   if (!ed) return null
   if (isReplEdge(ed)) {
-    return <ReplicationLinkForm ed={ed} nodes={nodes} frames={frames} patchEdge={patchEdge} deleteEdge={deleteEdge}
-      stackId={stackId} depByNode={depByNode} />
+    return (
+      <>
+        <ConnectionSummary />
+        <ReplicationLinkForm ed={ed} nodes={nodes} frames={frames} patchEdge={patchEdge} deleteEdge={deleteEdge}
+          stackId={stackId} depByNode={depByNode} />
+      </>
+    )
   }
   // An association line, and the separator says so: ↔, not →. Which end was drawn
   // first is an artifact of the gesture — everything that reads these edges walks
   // them undirected — so an arrow here would assert an order that means nothing.
   return (
     <div className="space-y-3">
+      <ConnectionSummary />
       <div className="text-sm font-semibold">Association link</div>
       <div className="rounded-lg bg-surface2 px-3 py-2 text-sm">
         <span className="font-mono text-xs">{ed.from.node}.{ed.from.port}</span>

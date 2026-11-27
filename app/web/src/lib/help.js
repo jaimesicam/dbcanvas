@@ -762,22 +762,16 @@ export const HELP = {
     'Where this node mails its alerts. Read them in the Intranet node\'s webmail.',
 
   // --- designer chrome ------------------------------------------------------
-  uiPalette: 'Every node type you can add. Right-clicking the canvas offers the same list.',
   uiInsertTemplate: 'Merge a saved template into this canvas. Clashing names are renumbered, and you are told what changed.',
   uiSaveTemplate: 'Save this canvas as a template. Passwords, host paths and pinned ports are left out.',
   uiValidate: 'Check the design without deploying anything.',
   uiDeployUpToDate: 'Nothing to deploy: every node is built and nothing changed. Settings of a running node are changed in its panel.',
   uiDeploy: 'Build the stack, in dependency order. A failed node leaves the rest running.',
   uiDestroy: 'Remove every container and its data. The design stays.',
-  uiRelations: 'Show which PMM, repository, key store, backup target and directory each node uses.',
   uiUndo: 'Undo (Ctrl/⌘+Z) and redo (Ctrl/⌘+Shift+Z) design changes. Deployed nodes are not touched.',
   uiHealth: 'Open alerts, failovers, trends and alert rules for this stack.',
   uiLayoutCanvas: 'Show the stack as its canvas.',
   uiLayoutTable: 'Show the stack as a table, one row per node.',
-  uiLive: 'Show each node\'s role, replication, CPU, memory and disk on its card.',
-  uiLiveStrips: 'Figures on every card.',
-  uiLiveTables: 'A table of members under each cluster.',
-  uiFixLayout: 'Move apart cards that Live made overlap, and save.',
   uiResetView: 'Recentre the canvas at 100%, for when you have panned or zoomed somewhere you cannot find your way back from.',
   // --- Kubernetes States ---------------------------------------------------
   k8sStates:
@@ -798,7 +792,6 @@ export const HELP = {
   uiSaveState: 'The canvas saves itself after every change.',
   uiTTL: 'When this stack is torn down automatically. Click to extend.',
   uiStackStatus: 'Whether this design is deployed and its containers are up.',
-  uiCounts: 'Nodes and links on the canvas.',
   uiMinimap: 'The whole canvas at a glance. Click or drag inside it to jump the view.',
   // Two, one per state: one tooltip for both never said which way the click would go.
   uiDetachPanel: 'Detach into a floating panel you can move and resize. The choice is remembered.',

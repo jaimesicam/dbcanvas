@@ -266,6 +266,8 @@ body, .stk-ambient {
    stack looks like one. Drawn over the static line, not instead of it. */
 @keyframes stk-flow { to { stroke-dashoffset: -20 } }
 .stk-flow { stroke-dasharray: 2 8; animation: stk-flow 1s linear infinite; }
+/* A connection whose end is still being configured: its dashes march (lib/lanes.js edgeState). */
+.stk-march { animation: stk-flow .9s linear infinite; }
 /* A node still being provisioned breathes, so "in progress" is not only a colour. */
 @keyframes status-pulse {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--warning) 60%, transparent); }
@@ -277,7 +279,7 @@ body, .stk-ambient {
 @keyframes status-glow { 0%, 100% { opacity: 1 } 50% { opacity: .4 } }
 .status-glow { animation: status-glow 2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .stk-flow, .status-pulse, .status-glow { animation: none; }
+  .stk-flow, .stk-march, .status-pulse, .status-glow { animation: none; }
 }
 
 /* An avatar (components/Avatar.jsx): its colour (--av) as a frosted tint over the theme's

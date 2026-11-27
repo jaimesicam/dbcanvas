@@ -1144,13 +1144,43 @@ keeps running. MySQL-family servers serve the new certificate after `ALTER INSTA
 (`FLUSH SSL` on MariaDB) or a restart, PostgreSQL after `SELECT pg_reload_conf()` or a restart,
 MongoDB after `db.adminCommand({ rotateCertificates: 1 })` or a restart.
 
+### The canvas
+**Lanes.** The canvas arranges itself by role, in lanes from left to right: **Access & Infra**
+(Intranet, VNC, Linux Client, Repository), **Identity & Secrets**, **Apps & Clients** (simulators,
+MClusterAdmin), **Proxies & HA**, **Data** (databases, clusters, Kubernetes), **Storage & Backup**
+and **Observability** (PMM). A cluster is one block in its lane; a lane with more than four blocks
+wraps into another column. It re-arranges whenever a card changes size, so nothing overlaps. Drag a
+card or a cluster to **pin** it where you drop it; the rest flow round it.
+
+**Connections.** Links you draw and relationships set in properties are drawn the same way and
+counted together ("Saved · 10 nodes · 6 connections"; hover for links and relationships apart).
+Lines run between the lanes, never under a card, in the direction of the request (client → server;
+PMM → what it monitors), and attach to a cluster rather than one member. Once the stack is
+deploying, each line shows its state: grey dashed **waiting**, orange moving **configuring**, green
+**ready**, red **failed** (click a failed line for its node's deployment log). Click a line for what
+it is in Properties. Hover a card to light its connections and dim the rest.
+
+Monitored by PMM, installs from a Repository, and the Intranet's DNS and CA are chips under the
+cards ("◔ monitored by pmm-01", "monitors 4 targets"); their dotted lines show when you hover or
+select an end, or always with **View → Show implied lines**.
+
+**Live and Health.** Once a stack is deployed (or deploying) its cards show their live figures, and
+the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and trends. **View** sets
+the refresh interval, card detail (strips, or strips and a table per cluster), implied lines,
+**Re-arrange**, **Unpin all** and **Reset view** (fit the stack to the canvas). The legend at the
+bottom left explains the line styles.
+
+**Panels.** Properties and Deployment have a column of their own on the right; the canvas ends where
+it begins. While a deploy runs, the Deployment panel opens with the node being built at the top,
+and Properties folds to its header.
+
 **Canvas or Table.** The switch in a stack's toolbar shows the same stack as a table: one row per
 node, grouped by cluster with the primary first, with its role, status, address, what it connects
-to and, with Live on, its CPU, memory, disk, QPS/TPS, connections and lag. **Columns** chooses
+to and, once deployed, its CPU, memory, disk, QPS/TPS, connections and lag. **Columns** chooses
 what is shown. Click a row to show it in Properties; double-click to find it on the canvas.
 The [Stacks page](#the-stacks-page) lists every stack with its state, load and lifetime.
 
-**Addresses.** With **Live** on, each Docker node shows the IP address Docker gave its container on
+**Addresses.** Once deployed, each Docker node shows the IP address Docker gave its container on
 the stack network, on its card and in the table. A K3D cluster lists, under its frame, the
 LoadBalancer addresses its Services took from the cluster's pool, with their ports.
 

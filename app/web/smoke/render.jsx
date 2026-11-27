@@ -86,6 +86,7 @@ import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../src/lib/route.js'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
+import { LANES, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
 import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.jsx'
 import { StatusPill as Pill, deployStatus, runStatus, severityStatus, STATUS_TONES } from '../src/components/StatusPill.jsx'
@@ -4592,6 +4593,62 @@ check('shared: run history compares two runs, in words and arrows', () => {
   return 'ok'
 })
 
+check('canvas lanes: each node type has its role lane, in dependency order', () => {
+  const want = { intranet: 'access', vnc: 'access', keycloak: 'identity', supportsim: 'apps', proxysql: 'proxies', pxc: 'data', k3d: 'data', psmrs: 'data', seaweedfs: 'storage', pmm: 'observability' }
+  for (const [t, l] of Object.entries(want)) if (laneOf(t) !== l) throw new Error(`${t} is in ${laneOf(t)}, want ${l}`)
+  if (LANES.map((l) => l.id).join() !== 'access,identity,apps,proxies,data,storage,observability') throw new Error('lane order')
+  return 'ok'
+})
+
+check('canvas lanes: layout by role, wrapping, pins kept, and connections never under a card', () => {
+  const u = (key, lane, o = {}) => ({ key, lane, x: 0, y: 0, w: 212, h: 56, ...o })
+  // pxc-oidc-pmm: Intranet, Keycloak, VNC, PMM, a PXC cluster.
+  const units = [u('intranet', 'access'), u('vnc', 'access', { y: 100 }), u('keycloak', 'identity'), u('pxc', 'data', { w: 380, h: 220 }), u('pmm', 'observability')]
+  const { pos, lanes } = layoutLanes(units)
+  if (lanes.map((l) => l.id).join() !== 'access,identity,data,observability') throw new Error(`lanes ${lanes.map((l) => l.id)}`)
+  if (!(pos.intranet.x < pos.keycloak.x && pos.keycloak.x < pos.pxc.x && pos.pxc.x < pos.pmm.x)) throw new Error('not left to right by role')
+  if (pos.vnc.x !== pos.intranet.x || pos.vnc.y <= pos.intranet.y) throw new Error('a lane does not stack its units')
+  // Keycloak → PMM skips the Data lane: it goes over it, and no segment crosses a card.
+  const rect = (k) => ({ ...pos[k], w: units.find((x) => x.key === k).w, h: units.find((x) => x.key === k).h })
+  const pts = routeEdge(rect('keycloak'), rect('pmm'), lanes, 0)
+  const top = Math.min(...pts.map((p) => p.y))
+  if (top >= rect('pxc').y) throw new Error('Keycloak → PMM does not route above the Data lane')
+  const crosses = (a, b, r) => {
+    // Orthogonal segment against a rectangle, ends excluded (they sit on their own cards).
+    const [x1, x2] = [Math.min(a.x, b.x), Math.max(a.x, b.x)], [y1, y2] = [Math.min(a.y, b.y), Math.max(a.y, b.y)]
+    return x1 < r.x + r.w - 1 && x2 > r.x + 1 && y1 < r.y + r.h - 1 && y2 > r.y + 1
+  }
+  for (const [a, b] of [['keycloak', 'pmm'], ['intranet', 'pxc'], ['keycloak', 'pxc'], ['vnc', 'pmm']]) {
+    const p = routeEdge(rect(a), rect(b), lanes, 1)
+    for (let i = 1; i < p.length; i++) for (const k of Object.keys(pos)) {
+      if (k === a || k === b) continue
+      if (crosses(p[i - 1], p[i], rect(k))) throw new Error(`${a} → ${b} crosses ${k}`)
+    }
+  }
+  // A lane of six wraps into a second column; a pinned unit stays and the others flow past it.
+  const many = Array.from({ length: PER_COLUMN + 2 }, (_, i) => u(`p${i}`, 'proxies', { y: i }))
+  const w = layoutLanes(many)
+  if (new Set(Object.values(w.pos).map((p) => p.x)).size !== 2) throw new Error('a long lane did not wrap')
+  const pin = { ...u('pinned', 'data'), pinned: true, x: 500, y: 56 }
+  const r2 = layoutLanes([u('a', 'data'), pin])
+  if (r2.pos.pinned.x !== 500 || r2.pos.pinned.y !== 56) throw new Error('a pinned unit moved')
+  if (r2.pos.a.y < 56 + 56 && r2.pos.a.x + 212 > 500) throw new Error('a free unit landed on the pinned one')
+  if (!/Q/.test(roundedPath(pts)) || !labelPoint(pts)) throw new Error('rounded path or label point')
+  return 'ok'
+})
+
+check('canvas connections: the deploy state of a line comes from its ends', () => {
+  const run = { state: 'running', progress: {} }
+  if (edgeState(run, run, false) !== 'design') throw new Error('a draft line has a state')
+  if (edgeState(run, run, true) !== 'ready') throw new Error('both up is ready')
+  if (edgeState(run, { state: 'provisioning', progress: { phase: 'Waiting for backend cluster' } }, true) !== 'waiting') throw new Error('waiting')
+  if (edgeState(run, { state: 'provisioning', progress: { phase: 'Configuring Keycloak OIDC' } }, true) !== 'configuring') throw new Error('configuring')
+  if (edgeState(run, { state: 'running', progress: { configuring: true } }, true) !== 'configuring') throw new Error('marked configuring')
+  if (edgeState(run, { state: 'running', progress: { phase: 'Configured' } }, true) !== 'ready') throw new Error('a finished phase is not configuring')
+  if (edgeState({ state: 'error' }, run, true) !== 'failed') throw new Error('failed')
+  return 'ok'
+})
+
 check('tooltip: right placement sits beside a rail button, clamped', () => {
   globalThis.window = { innerWidth: 1000, innerHeight: 800 }
   const btn = { top: 100, bottom: 140, left: 10, right: 50, width: 40, height: 40 }
@@ -5071,7 +5128,7 @@ check('toolbar tooltips: they wait, stay short and open below the whole toolbar'
   const bar2 = src.slice(a, src.indexOf('{issues && (', a))
   if (/<Hint\b/.test(bar2)) throw new Error('a toolbar button still uses a plain Hint (opens at once, over the toolbar)')
   const keys = [...bar2.matchAll(/HELP\.(ui\w+)/g)].map((m) => m[1])
-  if (keys.length < 15) throw new Error(`expected the toolbar's help keys, found ${keys.length}`)
+  if (keys.length < 8) throw new Error(`expected the toolbar's help keys, found ${keys.length}`)
   const long = [...new Set(keys)].filter((k) => typeof HELP[k] === 'string' && HELP[k].length > 120)
   if (long.length) throw new Error(`toolbar tooltips over 120 characters: ${long.join(', ')}`)
   return `${new Set(keys).size} toolbar tooltips`
