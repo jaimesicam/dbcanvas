@@ -68,6 +68,8 @@ import { useUploads, UPLOAD_DEST } from '../dock/Uploads.jsx'
 import { relationFor, RELATION_TARGETS } from '../lib/relationDrop.js'
 import { AddNodeMenu } from '../components/AddNodeMenu.jsx'
 import { nextInDirection, firstItem, ARROWS } from '../lib/canvasKeys.js'
+import { dbPods, podsHeight } from '../lib/k8sMembers.js'
+import { PodStrip } from '../components/PodStrip.jsx'
 import { SecretInline, SecretValue, CopyButton as CopyBtn } from '../components/Secret.jsx'
 import {
   PORTS, dist, portPoint, edgePath, screenToWorld, zoomAt,
@@ -3234,6 +3236,32 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // from the canvas.
   const [pendingChanges, setPendingChanges] = useState(null)
   const [deployments, setDeployments] = useState([])
+  // A Kubernetes frame's database pods (lib/k8sMembers.js), read through its running server node
+  // at the Live interval while Live is on. A read that fails keeps the last list rather than
+  // emptying the strip for one bad poll.
+  const [k8sPodsBy, setK8sPodsBy] = useState({})
+  const k3dServers = frames.filter((f) => f.type === 'k3d').map((f) => {
+    const dep = (id) => deployments.find((d) => d.nodeId === id)
+    const srv = nodes.find((n) => n.frameId === f.id && dep(n.id)?.state === 'running' && dep(n.id)?.config?.role === 'server')
+    return srv ? `${f.id}:${srv.id}:${f.k3dNamespace || 'default'}` : ''
+  }).filter(Boolean).join('|')
+  useEffect(() => {
+    if (!liveOn || !k3dServers || !stackId) { setK8sPodsBy({}); return undefined }
+    let alive = true
+    const read = () => {
+      for (const t of k3dServers.split('|')) {
+        const [fid, sid, ns] = t.split(':')
+        k8sPods(stackId, sid).then((r) => { if (alive) setK8sPodsBy((m) => ({ ...m, [fid]: dbPods(r?.pods, ns) })) }).catch(() => { /* keep the last list */ })
+      }
+    }
+    read()
+    const t = setInterval(read, Math.max(liveMs, 5000))
+    return () => { alive = false; clearInterval(t) }
+  }, [liveOn, k3dServers, stackId, liveMs])
+  const podCount = (f) => (liveOn && f.type === 'k3d' ? (k8sPodsBy[f.id]?.length || 0) : 0)
+  // What hangs under a frame, top to bottom: its Live table, its database pods, its addresses.
+  const podsTop = (f) => f.h + (tableMembers(f) ? TABLE_GAP + tableHeight(tableMembers(f)) : 0) + TABLE_GAP
+  const lbTop = (f) => podsTop(f) + (podCount(f) ? podsHeight(podCount(f), f.w) + TABLE_GAP : 0)
   const [issues, setIssues] = useState(null) // validate results panel
   // The server's issues for the design as last saved, re-asked quietly after every save
   // (app/issuesubject.go attributes each to its node or frame), so each form shows its own
@@ -3308,7 +3336,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const unitsOf = (ns, fs) => {
     const out = []
     for (const f of fs) {
-      const extra = (tableMembers(f) ? TABLE_GAP + tableHeight(tableMembers(f)) : 0) + (lbCount(f) ? TABLE_GAP + lbHeight(lbCount(f)) : 0)
+      const extra = (tableMembers(f) ? TABLE_GAP + tableHeight(tableMembers(f)) : 0) + (podCount(f) ? TABLE_GAP + podsHeight(podCount(f), f.w) : 0) + (lbCount(f) ? TABLE_GAP + lbHeight(lbCount(f)) : 0)
       out.push({ key: `frame:${f.id}`, lane: laneOf(f.type), x: f.x, y: f.y, w: f.w, h: f.h + extra, pinned: !!f.pinned })
     }
     for (const n of ns) {
@@ -6342,8 +6370,14 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                         onSelect={(id) => setSelected({ kind: 'node', id })} />
                     </div>
                   )}
+                  {podCount(f) > 0 && (
+                    <div className="absolute left-0" style={{ top: podsTop(f) }}>
+                      <PodStrip pods={k8sPodsBy[f.id]} frame={f} namespace={f.k3dNamespace || 'default'}
+                        onOpen={() => { sendHandoff('dbcanvas.statesTarget', `${stack.id}/${f.id}`); location.hash = 'k8s-states' }} />
+                    </div>
+                  )}
                   {lbCount(f) > 0 && (
-                    <div className="absolute left-0" style={{ top: f.h + TABLE_GAP }}>
+                    <div className="absolute left-0" style={{ top: lbTop(f) }}>
                       <LBList lbs={liveLbs[f.id]} frame={f} />
                     </div>
                   )}

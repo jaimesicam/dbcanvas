@@ -92,6 +92,8 @@ import { uploadSummary } from '../src/dock/Uploads.jsx'
 import { relationFor } from '../src/lib/relationDrop.js'
 import { addMenuSections } from '../src/lib/addMenu.js'
 import { nextInDirection, firstItem } from '../src/lib/canvasKeys.js'
+import { dbPods, podsHeight } from '../src/lib/k8sMembers.js'
+import { PodStrip } from '../src/components/PodStrip.jsx'
 import { securitySummary, backupSummary, monitoringSummary, replicationSummary } from '../src/components/SettingsSection.jsx'
 import { LANES, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
@@ -4682,6 +4684,26 @@ check('canvas keyboard: an arrow goes to the nearest card that way, straight ahe
   if (nextInDirection(items, at('a'), 'left') !== null) throw new Error('nothing to the left')
   if (nextInDirection(items, at('below'), 'up').id !== 'a') throw new Error('up')
   if (firstItem(items).id !== 'a') throw new Error('the top-left card starts')
+  return 'ok'
+})
+
+check('kubernetes frame: the operator\'s database pods, by health, without the operator or finished jobs', () => {
+  const c = (name, ready, state = 'running', init) => ({ name, ready, state, init })
+  const pods = dbPods([
+    { namespace: 'pxc', name: 'cluster1-pxc-0', phase: 'Running', containers: [c('pxc', true), c('logs', true), c('pxc-init', false, 'terminated', true)] },
+    { namespace: 'pxc', name: 'cluster1-pxc-1', phase: 'Running', containers: [c('pxc', false, 'waiting'), c('logs', true)] },
+    { namespace: 'pxc', name: 'cluster1-pxc-2', phase: 'Pending', containers: [c('pxc', false, '')] },
+    { namespace: 'pxc', name: 'percona-xtradb-cluster-operator-7d9', phase: 'Running', containers: [c('operator', true)] },
+    { namespace: 'pxc', name: 'cluster1-backup-xyz', phase: 'Succeeded', containers: [c('xtrabackup', false, 'terminated')] },
+    { namespace: 'kube-system', name: 'coredns-1', phase: 'Running', containers: [c('coredns', true)] },
+  ], 'pxc')
+  if (pods.map((p) => p.name).join() !== 'cluster1-pxc-0,cluster1-pxc-1,cluster1-pxc-2') throw new Error(pods.map((p) => p.name).join())
+  if (pods.map((p) => p.health).join() !== 'ok,down,warn') throw new Error(pods.map((p) => p.health).join())
+  if (pods[0].ready !== '2/2') throw new Error('init containers are not counted as ready ones')
+  if (podsHeight(0, 400) !== 0 || podsHeight(3, 400) <= podsHeight(2, 400) - 1) throw new Error('height')
+  const html = renderToString(<PodStrip pods={pods} frame={{ w: 460 }} namespace="pxc" onOpen={() => {}} />)
+  if (!html.includes('Kubernetes States') || (html.match(/data-pod-health/g) || []).length !== 3) throw new Error('the strip')
+  if (!html.includes('cluster1-pxc-1: Running, 1/2 containers ready')) throw new Error('health is said in words as well as colour')
   return 'ok'
 })
 

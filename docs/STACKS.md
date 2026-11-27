@@ -1231,6 +1231,14 @@ The [Stacks page](#the-stacks-page) lists every stack with its state, load and l
 the stack network, on its card and in the table. A K3D cluster lists, under its frame, the
 LoadBalancer addresses its Services took from the cluster's pool, with their ports.
 
+**Kubernetes clusters show their database.** A K3D cluster's members on the canvas are its k3s
+nodes; once it is deployed, the database the operator runs on them is listed under the frame as
+**Database pods**, one per pod in the operator's namespace (the operator's own pod and finished
+backup jobs left out). Each says its name and how many of its containers are ready, and is
+coloured by its health: green ready, amber starting or not ready, red failed. Click any of them,
+or the strip's header, to open the cluster in Kubernetes States. The list follows the Live
+refresh interval.
+
 **Deployed versions.** A running node records the exact version it deployed (`PS 8.4.10-10`,
 `PMM 3.3.1`). It is in the node's properties and in the card's tooltip.
 
