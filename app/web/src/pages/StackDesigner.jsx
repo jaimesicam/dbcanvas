@@ -128,7 +128,9 @@ export const NODE_TYPES = {
     singleton: false,
     ports: false,
     osOptions: [{ id: 'pmm', label: 'percona/pmm-server' }],
-    defaults: { version: '', adminPassword: '', generateCert: false },
+    // HTTPS from the Intranet CA, which every node and the stack's desktop browser trust: PMM's own
+    // certificate is self-signed, and a browser on the desktop would stop at a warning page.
+    defaults: { version: '', adminPassword: '', generateCert: true },
   },
   // PMM 2 — end of life, offered only where EOL is on (app/eol.go, app/pmm2.go). Its own
   // type rather than a version of PMM3 because nothing about the two is shared past the

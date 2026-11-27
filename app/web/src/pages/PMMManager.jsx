@@ -118,7 +118,7 @@ function Overview({ cfg, dep, onDeleteNode, onRootConsole, onPmmConsole }) {
       <KV k="Arch" help={DEP_HELP.Arch} v={cfg.arch} />
       <KV k="Network alias" help={DEP_HELP['Network alias']} v={cfg.alias} mono />
       <KV k="Grafana SMTP" help={DEP_HELP['Grafana SMTP']} v={cfg.smtpHost} mono />
-      <KV k="TLS certificate" help={DEP_HELP['TLS certificate']} v={cfg.generateCert ? 'Intranet CA-signed' : 'self-signed (default)'} />
+      <KV k="TLS certificate" help={DEP_HELP['TLS certificate']} v={cfg.generateCert ? 'Intranet CA-signed' : "self-signed (PMM's own)"} />
       <KV k={nodeHandleLabel(dep)} help={isVMNode(dep) ? DEP_HELP.VM : DEP_HELP.Container} v={nodeHandle(dep)} mono />
       {Array.isArray(cfg.services) && (
         <div className="flex flex-wrap gap-1 pt-1">

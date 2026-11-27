@@ -96,7 +96,7 @@ var catalogInfra = []catalogEntry{
 		Options: []catalogOption{
 			{Field: "version", Desc: "percona/pmm-server image tag; \"\" is the rolling latest. GET /api/catalog/pmm lists the tags."},
 			{Field: "adminPassword", Desc: "Password for PMM's admin account; \"\" uses PMM_ADMIN_PASSWORD (dbcanvas passwords)."},
-			{Field: "generateCert", Default: false, Desc: "Serve PMM's HTTPS (nginx) with a 365-day certificate from the Intranet CA."},
+			{Field: "generateCert", Default: true, Desc: "Serve PMM's HTTPS (nginx) with a 365-day certificate from the Intranet CA, which every node and the stack's desktop browser trust; off is PMM's own self-signed certificate."},
 			{Field: "ldapAuth", Desc: "Grafana sign-in against an LDAP directory, chosen with the ldap relation."},
 			{Field: "enableOIDC", Desc: "Grafana sign-in through Keycloak (OAuth), chosen with the oidc relation; the Keycloak node must use Intranet CA SSL."},
 			{Field: "oidcRealm", When: "enableOIDC is on", Desc: "Keycloak realm holding PMM's client; \"\" is \"dbcanvas\"."},
