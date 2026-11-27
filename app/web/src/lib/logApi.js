@@ -75,8 +75,8 @@ export const logApi = {
 // [Note] records and no [ERROR] at all.
 //
 // Colour is never the only signal. The palette (--status-ok / --status-warn /
-// --status-crit) was validated for colour-vision deficiency — see the note in index.css —
-// and every row that uses it also carries the word.
+// --status-crit, the theme's success / warning / danger — see the note in index.css) is
+// not separable for every reader on its own, so every row that uses it also carries the word.
 
 export const SEVS = ['bad', 'warn', 'ok', 'info']
 

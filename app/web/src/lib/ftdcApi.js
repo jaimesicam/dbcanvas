@@ -49,8 +49,7 @@ export const ftdcApi = {
 //
 // The same four levels the Stalk Summary's advisors use, and the same colours, because a
 // reader moving between the two pages should not have to relearn what amber means. They
-// map onto the validated status triad rather than the theme's success/warning/danger,
-// which are decorative and fail a colour-vision check against each other.
+// map onto the status palette (index.css), and each level is also a word (ADVICE_TEXT).
 
 export const ADVICE_TEXT = {
   ok: 'Nothing to do',

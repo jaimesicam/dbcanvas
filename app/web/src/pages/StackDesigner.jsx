@@ -6,7 +6,7 @@ import { MySQLTuningFields } from '../components/MySQLTuning.jsx'
 import { Card, Button, Badge, Field, ConfirmButton, InfoRow, inputCls, toneTile, NodeCode } from '../components/ui.jsx'
 import { ArchField, archFacts, archCardLabel } from '../components/ArchField.jsx'
 import { RuntimeField, SELinuxField, isVMNode, limaShellCommand, nodeHandle, nodeHandleLabel } from '../components/RuntimeField.jsx'
-import { engineOf, engineTone, nodeCode } from '../lib/engines.js'
+import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { relTime } from '../lib/notifApi.js'
 import { dashApi } from '../lib/dashApi.js'
@@ -2083,8 +2083,8 @@ function StackTable({ stacks, onOpen, onChanged }) {
                   <td className="px-3 py-2">
                     <span className="flex items-center gap-1">
                       {eng.slice(0, 4).map((e) => (
-                        <span key={e.code} title={`${[...e.labels].join(', ')} ×${e.n}`} data-engine-tile={engineOf(e.type) ? '' : undefined}
-                          className="flex h-6 min-w-[26px] items-center justify-center rounded-md border px-1" style={toneTile(engineTone(e.type))}>
+                        <span key={e.code} title={`${[...e.labels].join(', ')} ×${e.n}`} data-engine-tile={tileGradient(e.type) ? '' : undefined}
+                          className="flex h-6 min-w-[26px] items-center justify-center rounded-md border px-1" style={tileStyle(e.type)}>
                           <NodeCode type={e.type} label={[...e.labels][0]} size={24} />
                         </span>
                       ))}
@@ -5896,8 +5896,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                             placement="bottom" delay={CARD_TIP_DELAY} avoid={CARD_TIP_AVOID} display="flex" className={liveOn ? 'shrink-0' : 'min-h-0 flex-1'}
                           >
                             <div className="flex w-full items-center gap-1.5 px-2" style={liveOn ? { height: PXC_NODE_H - 4 } : undefined}>
-                              <span data-engine-tile={engineOf(n.type) ? '' : undefined} role="img" aria-label={NODE_TYPES[n.type]?.label || n.type}
-                                className="flex h-5 min-w-[22px] shrink-0 items-center justify-center rounded-md border px-1" style={toneTile(engineTone(n.type))}>
+                              <span data-engine-tile={tileGradient(n.type) ? '' : undefined} role="img" aria-label={NODE_TYPES[n.type]?.label || n.type}
+                                className="flex h-5 min-w-[22px] shrink-0 items-center justify-center rounded-md border px-1" style={tileStyle(n.type)}>
                                 <NodeCode type={n.type} label={NODE_TYPES[n.type]?.label} size={20} />
                               </span>
                               <span className="min-w-0 flex-1 truncate text-xs font-semibold text-fg">{n.label}</span>
@@ -5973,8 +5973,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                     <div className="flex w-full items-center gap-2.5 px-3" style={liveOn ? { height: NODE_H - 6 } : undefined}>
                       {/* The tile says which ENGINE (lib/engines.js, a validated set);
                           the stripe above keeps the catalogue's per-type colour. */}
-                      <span data-engine-tile={engineOf(n.type) ? '' : undefined} role="img" aria-label={def.label}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border" style={toneTile(engineTone(n.type))}>
+                      <span data-engine-tile={tileGradient(n.type) ? '' : undefined} role="img" aria-label={def.label}
+                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border" style={tileStyle(n.type)}>
                         <NodeCode type={n.type} label={def.label} size={32} />
                       </span>
                       <span className="min-w-0 flex-1 leading-tight">

@@ -140,6 +140,7 @@ import WhatsNew, { WhatsNewLink } from '../src/components/WhatsNew.jsx'
 import { TabLimit, TooltipOptions, TOOLTIP_MODES, TerminalOnTopOptions, TERMINAL_ON_TOP_MODES } from '../src/pages/Settings.jsx'
 import { windowZ } from '../src/wm/WindowManager.jsx'
 import { THEMES, themeId, resolveTheme } from '../src/theme/ThemeProvider.jsx'
+import { tileGradient, tileStyle } from '../src/lib/engines.js'
 import {
   curlFor, matches as epMatches, samplePath, expiryText, relDate,
   METHOD_TONE, SCOPE_TEXT, MEDIA_TEXT, MEDIA_LABEL, TOKEN_STATE_TONE, EXPIRY_CHOICES,
@@ -5299,6 +5300,17 @@ check('settings: the tab limit', () => {
   return html
 })
 
+check('node tiles: each product its spec gradient (MongoDB green), neutral types tinted', () => {
+  const want = { psmdb: '#3FB27F', psmrs: '#3FB27F', ps: '#1E9BD7', pxc: '#1E9BD7', patroni: '#5B7BD9', valkey: '#E4572E',
+    pmm: '#F59E0B', sambaad: '#E0559B', seaweedfs: '#17C3B2', intranet: '#8B95A7', proxysql: '#9B7BFF', k3d: '#326CE5', linuxclient: '#64748B' }
+  for (const [type, from] of Object.entries(want)) {
+    if (tileGradient(type)?.[0] !== from) throw new Error(`${type} tile starts ${tileGradient(type)?.[0]}, want ${from}`)
+    if (tileStyle(type)['--tile-from'] !== from) throw new Error(`${type} tile style lacks its gradient`)
+  }
+  if (tileGradient('keycloak') !== null || tileStyle('keycloak')['--tile-from']) throw new Error('a type with no gradient got one')
+  return 'ok'
+})
+
 check('theme: Canvas in Light, Dark or System, and the old themes keep their mode', () => {
   const ids = THEMES.map((t) => t.id).join(',')
   if (ids !== 'system,light,dark') throw new Error(`themes offered: ${ids}`)
@@ -5319,11 +5331,15 @@ check('theme: Canvas in Light, Dark or System, and the old themes keep their mod
   }
   const dark = block(':root, [data-theme="dark"] {'), light = block('[data-theme="light"] {')
   for (const tok of ['--bg', '--surface', '--surface2', '--border', '--fg', '--muted', '--primary', '--primary-fg', '--primary-soft',
-    '--accent', '--success', '--warning', '--danger', '--info', '--grid', '--grad-from', '--grad-to', '--grad-fg', '--status-ok', '--node-5']) {
+    '--accent', '--success', '--warning', '--danger', '--info', '--grid', '--grad-from', '--grad-to', '--grad-fg', '--node-5']) {
     if (!dark.includes(`${tok}:`)) throw new Error(`dark lacks ${tok}`)
     if (!light.includes(`${tok}:`)) throw new Error(`light lacks ${tok}`)
   }
   if (/data-look|glass-(dark|light)|midnight|synthwave/.test(css.replace(/\/\*[\s\S]*?\*\//g, ''))) throw new Error('a Look or an old theme is still styled')
+  // One status palette: the status-* names alias success / warning / danger, and the old
+  // separate triad (its yellow above all) is gone.
+  if (!/--status-ok:var\(--success\); --status-warn:var\(--warning\); --status-crit:var\(--danger\)/.test(css)) throw new Error('status-* do not alias the spec tokens')
+  if (/#fde047|#34d399|#f43f5e/i.test(css)) throw new Error('the old status triad is still defined')
   if (!/"Geist Variable"/.test(css) || !/"Geist Mono Variable"/.test(css)) throw new Error('the type is not Geist')
   return ids
 })

@@ -30,29 +30,17 @@
 
 /* Status colours: good / warning / critical, and reserved for exactly that.
  *
- * They are separate tokens from --success/--warning/--danger, which are UI chrome
- * (button intents, badges) tuned per theme for looks. These three are a *reading*
- * — a verdict on a chart — so they are chosen for separability rather than for
- * fitting the theme, and they are the same two triads in both modes so
- * that "green means good" does not shift meaning when somebody switches theme.
+ * One palette, the spec's success / warning / danger (spec.md › "Theme"); the --status-*
+ * names that the Log, Stalk and FTDC verdicts read are aliases of them (the :root block
+ * below). Measured with OKLab ΔE ×100 and Machado-Oliveira-Fernandes 2009 at severity 1.0:
  *
- * Both triads were checked with the dataviz skill's validate_palette.js rather
- * than picked by eye, against every surface they render on:
+ *   dark   #3DDC97 #F7B955 #FF6B7A   worst pair normal 19.6, protan 7.8, deutan 7.3
+ *   light  #13865A #A15F00 #D33B4C   worst pair (amber/red) normal 13.9, deutan 5.5
  *
- *   light surfaces (#ffffff, #fbf1d3)   #047857 #ca8a04 #b91c1c
- *                                       worst pair deutan ΔE 8.4, normal 22.6
- *   dark surfaces (#161b24 … #122019)   #34d399 #fde047 #f43f5e
- *                                       worst pair deutan ΔE 12.0, normal 21.7
- *
- * The naive triad these replace — success/warning/danger as themed — failed:
- * amber↔red scored ΔE 14.4 to *normal* vision on the light theme, below the 15
- * floor, and green↔amber scored 5.7 protan on dark. Two states a reader cannot
- * separate are worse than one state, because they look like information.
- *
- * The light amber sits just under 3:1 against its surface, which obliges the
- * visible text label that ships beside it — see VERDICT_LABEL in
- * StalkSummary.jsx. Colour is never the only signal: every verdict carries an
- * icon and a word as well, so it survives greyscale and colour-blind readers.
+ * That is under the gates the earlier, separate status triad met (CVD >= 8, normal >= 15),
+ * light amber against red most of all. Colour is never the only signal: every verdict
+ * carries an icon and a word (VERDICT_LABEL in StalkSummary.jsx and its kin), so it
+ * survives greyscale and colour-blind readers.
  */
 /* Node identity colours: which node, never how it is doing.
  *
@@ -102,8 +90,8 @@
  * gradient (light: its blue end a step darker than the mockup's #2F7BEA, which is 4.1:1
  * under white); --primary-soft and the *-soft tints are the pill and chip grounds.
  *
- * The status and node triads are the validated ones (see the notes below): they stay the
- * same across the two modes' redesign because they were chosen for separability, not looks.
+ * Status has one palette, success / warning / danger; --status-ok/-warn/-crit alias them.
+ * The node identity slots (--node-*) are the validated set described below.
  */
 :root, [data-theme="dark"] {
   color-scheme: dark;
@@ -113,7 +101,6 @@
   --success-soft:#173326; --warning-soft:#3A2C12; --danger-soft:#3D1C1F; --info-soft:#1A2744;
   --grad-from:#8B7BFF; --grad-to:#5EA8FF; --grad-fg:#0F0E14;
   --glow-a:rgb(124 92 255 / .22); --glow-b:rgb(34 211 238 / .12);
-  --status-ok:#34d399; --status-warn:#fde047; --status-crit:#f43f5e;
   --node-1:#26a2bf; --node-2:#0f6ac3; --node-3:#887efb; --node-4:#9f13fd; --node-5:#c4039e;
   --glass-hi:rgb(255 255 255 / .05); --glass-shadow:rgb(0 0 0 / .55);
 }
@@ -125,7 +112,6 @@
   --success-soft:#E6F4EC; --warning-soft:#FBF1E3; --danger-soft:#FBEAEA; --info-soft:#E8EFFD;
   --grad-from:#6246EA; --grad-to:#2A6BD3; --grad-fg:#FFFFFF;
   --glow-a:rgb(124 92 255 / .14); --glow-b:rgb(34 211 238 / .10);
-  --status-ok:#047857; --status-warn:#ca8a04; --status-crit:#b91c1c;
   --node-1:#0e97b4; --node-2:#03539e; --node-3:#8273ff; --node-4:#8708d9; --node-5:#910574;
   --glass-hi:rgb(255 255 255 / .9); --glass-shadow:rgb(20 18 40 / .12);
 }
@@ -137,6 +123,9 @@
  * Radii (spec): controls 10, cards 12, clusters and menus 16, dialogs 20.
  */
 :root {
+  /* One status palette. The status-* names are kept for the pages that read them (Log,
+     Stalk and FTDC verdicts), as aliases of the spec's success / warning / danger. */
+  --status-ok:var(--success); --status-warn:var(--warning); --status-crit:var(--danger);
   --ui-text:"Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --ui-mono:"Geist Mono Variable", ui-monospace, "SFMono-Regular", monospace;
   --ui-display:var(--ui-text); --ui-control:var(--ui-text);
@@ -218,13 +207,13 @@ body, :is([data-wm-window] > .bg-bg, .stk-ambient) {
   color: var(--grad-fg);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 8px 24px -10px var(--grad-from);
 }
-/* An engine's tile (lib/engines.js, data-engine-tile): the engine's colour as a lit
- * gradient square with a white glyph. */
+/* A node's tile (lib/engines.js tileStyle, data-engine-tile): the product's gradient square
+ * (spec.md › "Engine tile") with a white code. */
 [data-engine-tile] {
-  background: linear-gradient(135deg, color-mix(in srgb, var(--tone) 72%, white), var(--tone) 75%) !important;
+  background: linear-gradient(135deg, var(--tile-from, var(--tone)), var(--tile-to, var(--tone))) !important;
   border-color: transparent !important;
   color: #fff !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 6px 16px -8px var(--tone);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 6px 16px -8px var(--tile-to, var(--tone));
 }
 /* The desktop wallpaper: the canvas's dot grid over the same light. */
 .desk-wallpaper {

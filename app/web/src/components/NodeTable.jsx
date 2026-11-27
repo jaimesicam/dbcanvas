@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react'
 import { Icon } from './Icons.jsx'
 import { toneTile, NodeCode } from './ui.jsx'
-import { engineOf, engineTone } from '../lib/engines.js'
+import { engineOf, engineTone, tileGradient, tileStyle } from '../lib/engines.js'
 import { metaOf, figures, Track, pctText, problemCount } from './LiveCard.jsx'
 import { health, ROLE_LABEL, NOT_RUNNING, perSec, connText } from './LiveOverlay.jsx'
 
@@ -178,8 +178,8 @@ export default function NodeTable({
         </td>
         <td className="px-3 py-2">
           <div className="flex items-center gap-2">
-            <span data-engine-tile={engineOf(n.type) ? '' : undefined} role="img" aria-label={typeLabel(n.type)}
-              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border" style={toneTile(engineTone(n.type))}>
+            <span data-engine-tile={tileGradient(n.type) ? '' : undefined} role="img" aria-label={typeLabel(n.type)}
+              className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border" style={tileStyle(n.type)}>
               <NodeCode type={n.type} label={typeLabel(n.type)} size={28} />
             </span>
             <span className="flex flex-col leading-tight">

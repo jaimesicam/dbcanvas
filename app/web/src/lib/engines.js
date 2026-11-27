@@ -4,23 +4,15 @@
 // "By engine" counts come from, so a colour here and a count there always agree. Keep
 // the two in step.
 //
-// The colours are not new: they are four of the five node-identity slots (--node-*,
-// index.css), which were already searched and validated per theme surface. Checked
-// again for this use with the dataviz skill's validate_palette.js --pairs all, as a
-// four-slot set, on every surface the app draws on:
-//
-//   light  #ffffff #fbf1d3                        CVD ΔE 9.6, normal 16.6, all >= 3:1
-//   dark   #161b24 #0e1530 #241546 #122019        all checks pass
-//
-// They replace the catalogue colours (NODE_TYPES[].color) wherever a colour is meant to
-// say WHICH ENGINE: those were picked one type at a time and failed as a set — MySQL's
-// #2563eb against Valkey's #7c3aed was ΔE 0.4 to a deuteranope (the same colour), 12.4
-// to normal vision, and PostgreSQL's #336791 sat under the chroma floor and read grey.
-//
-// Anything that is not a database (proxies, monitoring, the Intranet) is neutral: on a
-// stack the databases are what you are looking for, so they carry the colour and the
-// supporting cast recedes. The engine is never only a colour — its name or the node's
+// The colours are the Canvas 2.0 role colours (docs/overhaul/spec.md › "Role colours"):
+// one per engine family, used where a colour says WHICH ENGINE — a dot, a chart series, a
+// tile's tint. Anything that is not a database is neutral here: on a stack the databases
+// are what you are looking for. The engine is never only a colour — its name or the node's
 // label is always printed beside it.
+//
+// A node's tile is drawn from TILE_GRADIENT instead (spec.md › "Engine tile"): a lit
+// gradient square per product, which also covers the supporting nodes the mockups give a
+// colour (PMM, Samba AD, SeaweedFS, the Intranet, the proxies, k3d, the Linux Client).
 
 const ENGINE_OF = {
   pg: 'postgres', patroni: 'postgres', repmgr: 'postgres', spock: 'postgres',
@@ -32,15 +24,45 @@ const ENGINE_OF = {
 }
 
 export const ENGINE_TONE = {
-  mysql: 'var(--node-2)',
-  postgres: 'var(--node-1)',
-  mongodb: 'var(--node-4)',
-  valkey: 'var(--node-5)',
+  mysql: '#1E7FA8',
+  postgres: '#4256B8',
+  mongodb: '#2E8B57',
+  valkey: '#C2410C',
 }
 export const NEUTRAL_TONE = 'var(--muted)'
 
 export const engineOf = (type) => ENGINE_OF[type] || ''
 export const engineTone = (type) => ENGINE_TONE[engineOf(type)] || NEUTRAL_TONE
+
+// TILE_GRADIENT is a node tile's [from, to], by product (spec.md and the mockups' tiles).
+// MariaDB has none in the mockups; its pair is drawn from its role colour (#8A5A3C).
+const G = {
+  mysql: ['#1E9BD7', '#0E6FA8'], mariadb: ['#B07A55', '#7A4B2E'], mongodb: ['#3FB27F', '#1F7A55'],
+  postgres: ['#5B7BD9', '#3550A8'], valkey: ['#E4572E', '#B23A1B'], proxy: ['#9B7BFF', '#6A4BD6'],
+  pmm: ['#F59E0B', '#D9480F'], seaweedfs: ['#17C3B2', '#0E8C8C'], intranet: ['#8B95A7', '#5B6475'],
+  sambaad: ['#E0559B', '#A3267A'], k3d: ['#326CE5', '#1B47A8'], linuxclient: ['#64748B', '#334155'],
+}
+const TILE_OF = {
+  mariadb: 'mariadb', mariadbrepl: 'mariadb', mariadbgalera: 'mariadb',
+  proxysql: 'proxy', haproxy: 'proxy', pgbouncer: 'proxy',
+  pmm: 'pmm', pmm2: 'pmm', seaweedfs: 'seaweedfs', intranet: 'intranet', sambaad: 'sambaad',
+  k3d: 'k3d', linuxclient: 'linuxclient',
+}
+export const tileGradient = (type) => G[TILE_OF[type] || engineOf(type)] || null
+
+// tileStyle is the inline style a node tile wears: the tinted tile (toneTile) for every
+// type, plus the gradient ends for the types that have one — [data-engine-tile] in index.css
+// paints those as a lit gradient with a white code.
+export function tileStyle(type, tone = engineTone(type)) {
+  const g = tileGradient(type)
+  const st = {
+    '--tone': tone, color: tone,
+    background: `color-mix(in srgb, ${tone} 14%, var(--surface))`,
+    borderColor: `color-mix(in srgb, ${tone} 30%, transparent)`,
+  }
+  if (g) { st['--tile-from'] = g[0]; st['--tile-to'] = g[1] }
+  return st
+}
 
 // NODE_CODE is the short code a node's tile shows in place of a drawn icon (desktop stack
 // folders, canvas cards, cluster-member cards and cluster headers). A drawn icon could not
