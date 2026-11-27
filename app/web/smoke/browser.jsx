@@ -888,7 +888,7 @@ async function driveDock() {
   function Surfaces({ open }) {
     return (
       <>
-        {open.includes('t') && <DockPanel id="term:a" title="ps-01 · root" status="connected" stackId={6} onClose={() => {}}><div data-probe="term">shell</div></DockPanel>}
+        {open.includes('t') && <DockPanel id="term:a" title="ps-01 · root" status="connected" stackId={6} onClose={() => {}} onFocus={() => host.querySelector('[data-probe="term-input"]')?.focus()}><div data-probe="term">shell<input aria-label="shell input" data-probe="term-input" /></div></DockPanel>}
         {open.includes('t2') && <DockPanel id="term:b" title="ps-02 · root" status="connected" stackId={6} onClose={() => {}}><div data-probe="term2">shell 2</div></DockPanel>}
         {open.includes('w') && (
           <DockPanel id="browser:w" title="PMM" stackId={6} onClose={() => {}} header={<span data-probe="toolbar">address</span>}>
@@ -929,7 +929,8 @@ async function driveDock() {
   await wait(() => wins().length === 0)
   if (wins().length) throw new Error('the windows show on a page they do not belong to')
   const listBtn = () => host.querySelector('button[aria-label^="Open windows"]')
-  if (!listBtn() || !/4/.test(listBtn().getAttribute('aria-label'))) throw new Error('the top bar list does not count all four')
+  // It counts windows (two consoles share one), not tabs.
+  if (!listBtn() || !/: 3$/.test(listBtn().getAttribute('aria-label'))) throw new Error(`the top bar list counts ${listBtn()?.getAttribute('aria-label')}, want 3 windows`)
   api.setScope({ page: 'stack-designer', stackId: 6 })
   await wait(() => wins().length === 3)
   await new Promise((r) => setTimeout(r, 120))
@@ -1041,6 +1042,25 @@ async function driveDock() {
   item.click()
   await wait(() => winOf('web'))
   if (!winOf('web')) throw new Error('picking it from the list did not bring it back')
+  // The terminal window minimised: a pill at the bottom ("ps-01 +1"), one row with its two tabs under
+  // it in the list, and a click on the pill brings it back.
+  winOf('term').querySelector('[aria-label="Minimise to the windows list"]').click()
+  await wait(() => !winOf('term') && host.querySelector('[data-min-pill]'))
+  const pill = host.querySelector('[data-min-pill]')
+  if (!pill || !/\+1/.test(pill.textContent)) throw new Error(`no pill for the minimised terminal window: ${pill?.textContent}`)
+  const layerBox = host.querySelector('[data-window-layer]').getBoundingClientRect()
+  if (pill.getBoundingClientRect().bottom < layerBox.bottom - 40) throw new Error('the pill is not at the bottom of the page')
+  listBtn().click()
+  await settle()
+  const grp = host.querySelector('[role="menu"][aria-label="Open windows"] [role="group"]')
+  if (!grp || !/Terminals · 2 tabs/.test(grp.textContent) || !/minimised/.test(grp.textContent) || grp.querySelectorAll('[role="menuitem"]').length !== 3) throw new Error(`the list does not group the window's tabs: ${grp?.textContent}`)
+  listBtn().click()
+  await settle()
+  pill.click()
+  await wait(() => winOf('term'))
+  if (!winOf('term') || host.querySelector('[data-min-pill]')) throw new Error('clicking the pill did not restore the window')
+  await wait(() => document.activeElement === host.querySelector('[data-probe="term-input"]'))
+  if (document.activeElement !== host.querySelector('[data-probe="term-input"]')) throw new Error(`restoring did not focus the terminal (focus on ${document.activeElement?.outerHTML?.slice(0, 80)})`)
   await new Promise((r) => setTimeout(r, 120))
   if (loads !== 1) throw new Error(`moving windows around reloaded the iframe (${loads} loads)`)
   // Another stack: not its windows.

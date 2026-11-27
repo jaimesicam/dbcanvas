@@ -204,7 +204,7 @@ export function DockProvider({ children }) {
         f()
         if (s.body.contains(document.activeElement)) return
       }
-      if (++tries < 12) requestAnimationFrame(go)
+      if (++tries < 40) requestAnimationFrame(go)
     }
     requestAnimationFrame(go)
   }, [])
@@ -602,6 +602,12 @@ export function DockArea() {
           </section>
         )
       })}
+      {/* Minimised windows: a pill each at the bottom of the page; a click brings the window back. */}
+      {here.some((w) => w.min) && (
+        <div aria-label="Minimised windows" data-min-pills="" className="pointer-events-auto absolute bottom-3 left-1/2 z-[60] flex max-w-[90%] -translate-x-1/2 flex-wrap justify-center gap-2">
+          {here.filter((w) => w.min).map((w) => <MinPill key={w.id} w={w} dock={dock} />)}
+        </div>
+      )}
       {/* A tab on its way: its name follows the pointer, and over another window says what a release does. */}
       {drag?.kind === 'tab' && drag.moved && drag.pt && (
         <div className="pointer-events-none absolute z-[9999] flex -rotate-2 flex-col items-start gap-1.5" style={{ left: drag.pt.x + 8, top: drag.pt.y - 10 }}>
@@ -626,6 +632,42 @@ export function DockArea() {
       {/* While a window or a tab is dragged, a sheet over everything keeps the pointer from iframes.
           A tab press gets it only once it moves: the sheet would otherwise take the click. */}
       {drag && (drag.kind !== 'tab' || drag.moved) && <div className="pointer-events-auto absolute inset-0 z-[9998]" style={{ cursor: drag.kind === 'resize' ? 'nwse-resize' : 'grabbing' }} />}
+    </div>
+  )
+}
+
+// windowName is what a window is called in the lists: its kind, or its only tab.
+const KIND_NAME = { term: 'Terminals', files: 'Files', upload: 'Copies', web: 'Web pages' }
+export const windowName = (w, panels) => (w.tabs.length > 1 ? KIND_NAME[w.kind] || 'Window' : panels.find((p) => p.id === w.tabs[0])?.title || KIND_NAME[w.kind])
+
+// MinPill is a minimised window at the bottom of the page: its active tab's name and how many
+// more it holds ("galera02 +5"); hovering lists them, a click restores it with the keyboard in it.
+function MinPill({ w, dock }) {
+  const [tip, setTip] = useState(false)
+  const tabs = w.tabs.map((id) => dock.panels.find((p) => p.id === id)).filter(Boolean)
+  const lead = tabs.find((p) => p.id === w.active) || tabs[0]
+  if (!lead) return null
+  const dark = w.kind === 'term'
+  const ic = dock.handlers.current.get(lead.id)?.icon
+  return (
+    <div className="relative" data-theme={dark ? 'dark' : undefined} onPointerEnter={() => setTip(true)} onPointerLeave={() => setTip(false)}>
+      <button type="button" data-min-pill={w.id} onClick={() => dock.focusTab(lead.id)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
+        aria-label={`Restore ${windowName(w, dock.panels)}: ${tabs.map((p) => p.tab || p.title).join(', ')}`}
+        className={`flex h-9 items-center gap-2 rounded-[11px] border pl-2.5 pr-3 text-xs shadow-lg ${dark ? 'border-[#8B7BFF]/50 bg-[#15151F] text-[#EDEBF7]' : 'border-border bg-surface text-fg'}`}>
+        {dark ? <span aria-hidden="true" className="font-mono text-[#8B7BFF]">&gt;_</span> : ic && <span aria-hidden="true" className="text-primary">{ic}</span>}
+        <span className="max-w-[180px] truncate font-mono">{lead.tab || lead.title}</span>
+        {tabs.length > 1 && <span className={`rounded-full px-1.5 text-[10.5px] ${dark ? 'bg-white/10 text-[#C9C1FF]' : 'bg-primary-soft text-primary'}`}>+{tabs.length - 1}</span>}
+      </button>
+      {tip && (
+        <div role="tooltip" className={`absolute bottom-full left-1/2 mb-2 w-60 -translate-x-1/2 rounded-[11px] border p-2 text-[11.5px] shadow-xl ${dark ? 'border-white/10 bg-[#1B1B27] text-[#EDEBF7]' : 'border-border bg-surface text-fg'}`}>
+          <div className={`px-1.5 pb-1 text-[10.5px] ${dark ? 'text-[#8B88A3]' : 'text-muted'}`}>{windowName(w, dock.panels)}{tabs.length > 1 ? ` · ${tabs.length} tabs` : ''} · click to restore</div>
+          {tabs.map((p) => (
+            <div key={p.id} className={`truncate px-1.5 py-0.5 font-mono ${p.id === lead.id ? (dark ? 'text-[#C9C1FF]' : 'text-primary') : (dark ? 'text-[#A19DB8]' : 'text-muted')}`}>
+              {p.id === lead.id ? '● ' : ''}{p.tab || p.title}{p.id === lead.id && tabs.length > 1 ? ' (last used)' : ''}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -721,9 +763,11 @@ function TabStrip({ w, tabs, shown, c, name, handlers, onChoose, onClose, onTabD
   )
 }
 
-// DockMenu is the top bar's "Open windows" list: everything open, the ones here first (a
-// minimised one says so), then the ones that belong elsewhere (picking one goes there), and what
-// other providers add (the hidden session panel). Nothing while there is nothing to list.
+// DockMenu is the top bar's "Open windows" list: every window, the ones here first, then the ones
+// that belong elsewhere under where they belong (picking one goes there), and what other
+// providers add (the hidden session panel). A window of several tabs is one row with its tabs
+// under it; a minimised one says so. The count is of windows, not tabs. Picking brings the window
+// back with the keyboard in the tab picked. Nothing while there is nothing to list.
 export function DockMenu({ labelOf }) {
   const dock = useDock()
   const [open, setOpen] = useState(false)
@@ -740,24 +784,48 @@ export function DockMenu({ labelOf }) {
   }, [open])
   if (!dock) return null
   const extras = Object.entries(dock.extras)
-  const n = dock.panels.length + extras.length
+  const wins = dock.wins.filter((w) => w.tabs.some((id) => dock.panels.some((p) => p.id === id)))
+  const n = wins.length + extras.length
   if (!n) return null
-  const here = dock.panels.filter((p) => inScope(p, dock.scope))
-  const away = dock.panels.filter((p) => !inScope(p, dock.scope))
-  const minimised = (p) => dock.wins.find((w) => w.tabs.includes(p.id))?.min
-  const pick = (p) => {
+  const here = wins.filter((w) => inScope(w, dock.scope))
+  const away = wins.filter((w) => !inScope(w, dock.scope))
+  const pick = (w, id) => {
     setOpen(false)
-    if (!inScope(p, dock.scope)) location.hash = addressOf(p)
-    dock.show(p.id)
+    if (!inScope(w, dock.scope)) location.hash = addressOf(w)
+    dock.focusTab(id)
   }
-  const row = (p) => (
-    <button key={p.id} role="menuitem" type="button" onClick={() => pick(p)}
-      className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-surface2">
-      <span className="shrink-0 text-muted">{dock.handlers.current.get(p.id)?.icon}</span>
-      <span className="min-w-0 flex-1 truncate">{p.title}</span>
-      {minimised(p) && <span className="shrink-0 text-[11px] text-muted">minimised</span>}
-    </button>
-  )
+  const icon = (id) => dock.handlers.current.get(id)?.icon
+  const win = (w) => {
+    const tabs = w.tabs.map((id) => dock.panels.find((p) => p.id === id)).filter(Boolean)
+    if (tabs.length === 1) {
+      const p = tabs[0]
+      return (
+        <button key={w.id} role="menuitem" type="button" onClick={() => pick(w, p.id)}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-surface2">
+          <span className="shrink-0 text-muted">{icon(p.id)}</span>
+          <span className="min-w-0 flex-1 truncate">{p.title}</span>
+          {w.min && <span className="shrink-0 text-[11px] text-muted">minimised</span>}
+        </button>
+      )
+    }
+    return (
+      <div key={w.id} role="group" aria-label={`${windowName(w, dock.panels)}, ${tabs.length} tabs`}>
+        <button role="menuitem" type="button" onClick={() => pick(w, w.active)}
+          className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm font-medium hover:bg-surface2">
+          <span className="shrink-0 text-muted">{icon(w.active)}</span>
+          <span className="min-w-0 flex-1 truncate">{windowName(w, dock.panels)} · {tabs.length} tabs</span>
+          {w.min && <span className="shrink-0 text-[11px] font-normal text-muted">minimised</span>}
+        </button>
+        {tabs.map((p) => (
+          <button key={p.id} role="menuitem" type="button" onClick={() => pick(w, p.id)} title={p.tip || p.title}
+            className="flex w-full items-center gap-2 rounded-lg py-1 pl-8 pr-2.5 text-left text-xs hover:bg-surface2">
+            <span className="min-w-0 flex-1 truncate font-mono">{p.tab || p.title}</span>
+            {p.id === w.active && <span className="shrink-0 text-[11px] text-muted">last used</span>}
+          </button>
+        ))}
+      </div>
+    )
+  }
   return (
     <div ref={ref} className="relative">
       <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="menu" aria-label={`Open windows: ${n}`}
@@ -766,7 +834,7 @@ export function DockMenu({ labelOf }) {
         <Icon.Terminal size={14} /> <span className="tabular-nums">{n}</span>
       </button>
       {open && (
-        <div role="menu" aria-label="Open windows" className="absolute right-0 z-20 mt-2 w-80 rounded-[14px] border bg-surface/95 p-1.5 shadow-xl backdrop-blur-xl">
+        <div role="menu" aria-label="Open windows" className="absolute right-0 z-20 mt-2 max-h-[70vh] w-80 overflow-auto rounded-[14px] border bg-surface/95 p-1.5 shadow-xl backdrop-blur-xl">
           {extras.map(([k, x]) => (
             <button key={k} role="menuitem" type="button" onClick={() => { x.onClick(); setOpen(false) }}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-surface2">
@@ -774,11 +842,11 @@ export function DockMenu({ labelOf }) {
             </button>
           ))}
           {here.length > 0 && <div className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">Here</div>}
-          {here.map(row)}
+          {here.map(win)}
           {groups(away, labelOf).map(([label, list]) => (
             <div key={label}>
               <div className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{label}</div>
-              {list.map(row)}
+              {list.map(win)}
             </div>
           ))}
         </div>
@@ -787,7 +855,7 @@ export function DockMenu({ labelOf }) {
   )
 }
 
-// groups puts the surfaces that belong elsewhere under where they belong: "Stack lab", or a
+// groups puts the windows that belong elsewhere under where they belong: "Stack lab", or a
 // page's name.
 function groups(list, labelOf) {
   const out = new Map()
