@@ -18,7 +18,7 @@ import { StatusPill, StatusDot, Sparkline, LifeRing, HostFooter, AttentionCard, 
 import { dashApi } from '../lib/dashApi.js'
 import { Help, Hint } from '../components/Tooltip.jsx'
 import { HELP, MENU_HELP, nodeHelp } from '../lib/help.js'
-import { usePolling } from '../lib/usePolling.jsx'
+import { usePolling, usePageVisible } from '../lib/usePolling.jsx'
 import { usePPGComponents, ppgComponents, ppgAvailable } from '../lib/ppgComponents.js'
 import { useMySQLFeatures, mysqlHas } from '../lib/mysqlFeatures.js'
 import { useLiveStates, LIVE_INTERVALS } from '../lib/useLiveStates.js'
@@ -3779,9 +3779,14 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     return () => { removeEventListener('dragend', end); removeEventListener('drop', end) }
   }, [])
 
-  // delete key, and Ctrl/⌘+F for find
+  // delete key, and Ctrl/⌘+F for find — only while this stack's page is the one shown: pages stay
+  // mounted when you leave them, and a key pressed on another page is not meant for this canvas.
+  const pageShown = usePageVisible()
+  const pageShownRef = useRef(pageShown)
+  pageShownRef.current = pageShown
   useEffect(() => {
     function onKey(e) {
+      if (!pageShownRef.current) return
       const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)
       if ((e.metaKey || e.ctrlKey) && !e.altKey && !typing && (e.key === 'z' || e.key === 'Z' || e.key === 'y')) {
         e.preventDefault()
@@ -3794,6 +3799,17 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         e.preventDefault()
         setFindQ((q) => (q == null ? '' : q))
         return
+      }
+      // A opens the add-node menu, at the canvas's centre (spec: "Right-click empty canvas, or A").
+      if ((e.key === 'a' || e.key === 'A') && !e.metaKey && !e.ctrlKey && !e.altKey && !menu && !addMenu && !locked && !deploying) {
+        const tgt = e.target
+        const typingHere = tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT' || tgt.isContentEditable)
+        const r = wrapRef.current?.getBoundingClientRect()
+        if (!typingHere && r?.width && !document.querySelector('[role="dialog"],[role="alertdialog"]')) {
+          e.preventDefault()
+          openAddMenuAt(r.left + r.width / 2 - 190, r.top + Math.min(120, r.height / 4))
+          return
+        }
       }
       if (e.key === 'Escape') {
         // Esc closes what is open, one thing per press: a menu first, then the side panel (the
@@ -3878,20 +3894,19 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // stop propagation before this, so it only ever fires on bare canvas.
   function openAddMenu(e) {
     e.preventDefault()
-    openAddMenuAt(e.clientX, e.clientY)
+    openAddMenuAt(e.clientX, e.clientY, true)
   }
   // openAddMenuAt opens the add-node menu at a screen point, placing the node there —
   // the right-click on the canvas, and the Glass pill toolbar's Add (at the centre).
-  function openAddMenuAt(clientX, clientY) {
+  // inLane, when true, opens the menu on the lane under the point (a right-click inside a lane).
+  function openAddMenuAt(clientX, clientY, inLane = false) {
     const r = wrapRef.current?.getBoundingClientRect()
     if (!r) return
     const v = refs.current.view
+    const at = { x: (clientX - r.left - v.x) / v.z, y: (clientY - r.top - v.y) / v.z }
+    const lane = inLane ? lanesRef.current.find((l) => at.x >= l.x && at.x <= l.x + l.w && at.y >= l.top && at.y <= l.bottom + 40) : null
     setMenu(null)
-    setAddMenu({
-      x: clientX,
-      y: clientY,
-      at: { x: (clientX - r.left - v.x) / v.z, y: (clientY - r.top - v.y) / v.z },
-    })
+    setAddMenu({ x: clientX, y: clientY, at, lane: lane?.id || null })
   }
   // Zoom about the canvas's centre, for the Glass pill toolbar's − and +.
   const zoomBy = (dir) => {
@@ -5576,6 +5591,23 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     return actions
   }
 
+  // A cluster added from the add-node menu's options gets its size and version once the builder
+  // has put it on the canvas (addPick). Here, above the early returns, as hooks must be.
+  const pendingAdd = useRef(null)
+  useEffect(() => {
+    const p = pendingAdd.current
+    if (!p) return
+    const f = frames.find((x) => !p.frames.has(x.id) && x.type === p.type)
+    const n = !f && nodes.find((x) => !p.nodes.has(x.id) && !x.frameId && x.type === p.type)
+    if (!f && !n) return
+    pendingAdd.current = null
+    if (f) {
+      if (p.patch) patchFrame(f.id, p.patch)
+      if (p.nodes != null && nodes.filter((x) => x.frameId === f.id).length !== p.nodes) resizeFrameMembers(f.id, p.nodes)
+    } else if (p.patch) patchNode(n.id, p.patch)
+    if (p.open) { setPanelTab('node'); setSelected(f ? { kind: 'frame', id: f.id } : { kind: 'node', id: n.id }) }
+  }, [frames, nodes]) // eslint-disable-line react-hooks/exhaustive-deps
+
   if (error) {
     return (
       <div className="space-y-3">
@@ -5696,10 +5728,44 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // opened. dropAt is what turns "add" into "add here" — placeAt reads it, every builder goes
   // through placeAt, and it is cleared straight after so a later add from the library column
   // lands at the usual offset.
-  const addPick = (it, at) => {
+  // addPick adds an entry from the add-node menu where the menu was opened. opts, from its options
+  // step: nodes (a cluster's size), patch (its version, "same as psrepl-00"), open (then show its
+  // settings). The builders take no options, so these are applied to what the builder made, once
+  // it is on the canvas (the effect below).
+  const addPick = (it, at, opts = {}) => {
+    if (opts.nodes != null || opts.patch || opts.open) {
+      pendingAdd.current = { type: it.type, frames: new Set(frames.map((f) => f.id)), nodes: new Set(nodes.map((n) => n.id)), ...opts }
+    }
     dropAt.current = at
     remember(it.label)
     try { it.onClick() } finally { dropAt.current = null }
+  }
+
+  // addDefaults are an entry's options in the add-node menu, from what the stack already has: the
+  // size and version of a cluster of the same kind on the canvas ("Matches psrepl-00").
+  const SIZED = new Set(['pxc', 'mysql', 'innodb', 'mariadbrepl', 'mariadbgalera', 'mysqlcerepl', 'mysqlceinnodb', 'psmrs', 'patroni', 'pgstream', 'repmgr', 'spock', 'k3d', 'kubeadm', 'proxysql'])
+  const versionPatch = (o) => Object.fromEntries(Object.entries(o).filter(([k, v]) => v && (/(Major|Version)$/.test(k) || k === 'os')))
+  const versionText = (o) => Object.entries(o).filter(([k, v]) => v && /Major$/.test(k)).map(([, v]) => v)[0]
+  const addDefaults = (label) => {
+    const it = paletteItems.find((x) => x.label === label)
+    const same = [...frames.filter((f) => f.type === it?.type), ...nodes.filter((n) => !n.frameId && n.type === it?.type)]
+    const sized = SIZED.has(it?.type)
+    const count = (u) => nodes.filter((n) => n.frameId === u.id).length
+    return {
+      nodes: sized ? (same[0] && count(same[0])) || 3 : null,
+      min: 1,
+      versions: [...same.map((u) => ({ label: `Same as ${u.label}${versionText(u) ? ` (${versionText(u)})` : ''}`, patch: versionPatch(u) })), { label: 'Latest', patch: null }],
+      like: same.length ? same.map((u) => u.label).join(' and ') : '',
+    }
+  }
+  // addAgain is "Add again: like psrepl-00": another of the last database cluster on the canvas,
+  // the same size and version.
+  const addAgainOf = () => {
+    const f = [...frames].reverse().find((x) => SIZED.has(x.type) && !['k3d', 'kubeadm', 'proxysql'].includes(x.type))
+    const it = f && paletteItems.find((x) => x.type === f.type)
+    if (!it) return null
+    const n = nodes.filter((x) => x.frameId === f.id).length
+    return { label: `Like ${f.label}`, sub: `${it.label}${versionText(f) ? ` ${versionText(f)}` : ''} · ${n} node${n === 1 ? '' : 's'}`, item: it, opts: { nodes: n, patch: versionPatch(f) } }
   }
 
   // Flat index for the search box and the recents lookup. Labels are unique across
@@ -6629,9 +6695,12 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       )}
 
       {addMenu && (
-        <AddNodeMenu x={addMenu.x} y={addMenu.y} recent={recent} state={entryState}
+        <AddNodeMenu x={addMenu.x} y={addMenu.y} state={entryState} startLane={addMenu.lane}
           items={paletteItems.map((it) => ({ ...it, aliases: PALETTE_ALIASES[it.type] }))}
-          onPick={(it) => addPick(it, addMenu.at)} onClose={() => setAddMenu(null)} />
+          templates={templates} design={{ nodes, frames }} defaults={addDefaults} addAgain={addAgainOf()}
+          onAdd={(it, opts) => addPick(it, addMenu.at, opts)}
+          onTemplate={(t) => { setAddMenu(null); applyTemplate(t.id) }}
+          onClose={() => setAddMenu(null)} />
       )}
 
       {drop && <NodeDropMenu drop={drop} onClose={() => setDrop(null)} />}

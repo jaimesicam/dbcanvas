@@ -90,7 +90,7 @@ import { clientCommand, minimapCrowded } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
 import { uploadSummary } from '../src/dock/Uploads.jsx'
 import { relationFor } from '../src/lib/relationDrop.js'
-import { addMenuSections } from '../src/lib/addMenu.js'
+import { laneRows, search as addSearch, suggestFor, placeOf, pathOf } from '../src/lib/addMenu.js'
 import { nextInDirection, firstItem } from '../src/lib/canvasKeys.js'
 import { dbPods, podsHeight } from '../src/lib/k8sMembers.js'
 import { PodStrip } from '../src/components/PodStrip.jsx'
@@ -4223,30 +4223,40 @@ check('menu: a panel is as wide as its longest label, and nothing truncates', ()
   return `short 208, pods ${w}, capped 340`
 })
 
-check('add menu: one searchable list, by canvas lane, recent first, reasons on the row', () => {
+check('add menu: suggestions for this stack, lanes, engines, and one flat search with paths', () => {
   const items = [
-    { label: 'Intranet', type: 'intranet', group: 'Core' },
-    { label: 'PXC', type: 'pxc', group: 'MySQL (Percona)', role: 'Galera · synchronous' },
-    { label: 'Percona Server', type: 'ps', group: 'MySQL (Percona)' },
-    { label: 'PMM', type: 'pmm', group: 'Observability' },
-    { label: 'Keycloak', type: 'keycloak', group: 'Identity & Secrets', aliases: 'sso oidc' },
+    { label: 'Intranet', type: 'intranet', off: true },
+    { label: 'Percona Server Replication', type: 'mysql', role: 'async or semi-sync' },
+    { label: 'PXC', type: 'pxc', role: 'Galera · synchronous' },
+    { label: 'MariaDB Galera', type: 'mariadbgalera' },
+    { label: 'ProxySQL', type: 'proxysql' },
+    { label: 'Orchestrator', type: 'orchestrator' },
+    { label: 'PMM 3', type: 'pmm' },
+    { label: 'Linux Client', type: 'linuxclient' },
+    { label: 'Stock Market Sim', type: 'stocksim' },
   ]
-  const state = (it) => (it.label === 'Intranet' ? { disabled: true, reason: 'Already on the canvas: a stack has one Intranet' } : { disabled: false, reason: '' })
-  const plain = addMenuSections(items, { state })
-  // In the canvas's lane order, every entry once.
-  if (plain.map((x) => x.title).join('|') !== 'Access & Infra|Identity & Secrets|Data|Observability') throw new Error(plain.map((x) => x.title).join('|'))
-  if (plain.flatMap((x) => x.items).length !== items.length) throw new Error('an entry was lost or doubled')
-  const intra = plain[0].items[0]
-  if (!intra.disabled || !/Already on the canvas/.test(intra.reason)) throw new Error('a greyed singleton carries its reason')
-  // Recent first, as a block of its own; the lanes below keep their order.
-  const rec = addMenuSections(items, { recent: ['PMM', 'Gone'], state })
-  if (rec[0].title !== 'Recent' || rec[0].items.map((i) => i.label).join() !== 'PMM') throw new Error('recent block')
-  if (rec.slice(1).map((x) => x.title).join('|') !== plain.map((x) => x.title).join('|')) throw new Error('the lanes reordered under the recent block')
-  // Typing searches labels, roles, groups and aliases.
-  const sso = addMenuSections(items, { query: 'sso', state })
-  if (sso.length !== 1 || sso[0].items[0].label !== 'Keycloak') throw new Error('alias search')
-  if (addMenuSections(items, { query: 'galera', state })[0].items[0].label !== 'PXC') throw new Error('role search')
-  if (addMenuSections(items, { query: 'nothing-like-this', state }).length) throw new Error('no match should be empty')
+  const state = (it) => (it.off ? { disabled: true, reason: 'Already on the canvas' } : { disabled: false, reason: '' })
+  const design = { nodes: [{ id: 'i', type: 'intranet' }, { id: 'm1', type: 'mysql', frameId: 'f1' }], frames: [{ id: 'f1', type: 'mysql', label: 'psrepl-00' }] }
+  const sug = suggestFor(design, items, state)
+  if (sug.length < 2 || sug.length > 3) throw new Error(`${sug.length} suggestions`)
+  if (sug[0].it.label !== 'ProxySQL' || !/psrepl-00/.test(sug[0].why)) throw new Error(`first suggestion: ${sug[0].it.label} — ${sug[0].why}`)
+  if (!sug.some((x) => x.it.label === 'Orchestrator')) throw new Error('a replication cluster without failover suggests Orchestrator')
+  // Lanes in canvas order; Data counts engines; the test workloads are a lane of their own.
+  const lanes = laneRows(items, state)
+  if (lanes.find((l) => l.id === 'data')?.count !== '1 engine') throw new Error(JSON.stringify(lanes.find((l) => l.id === 'data')))
+  if (!lanes.some((l) => l.label === 'Apps & test workloads')) throw new Error('no Apps & test workloads lane')
+  const access = lanes.find((l) => l.id === 'access')
+  if (!access || !access.empty || !/Intranet is on the canvas/.test(access.count)) throw new Error(`access lane: ${JSON.stringify(access)}`)
+  // The Data entries sit under engine › topology, with their distribution.
+  const p = placeOf('MariaDB Galera')
+  if (p.engine.name !== 'MySQL family' || p.topology.name !== 'Galera' || p.dist !== 'MariaDB') throw new Error('placeOf')
+  if (pathOf({ label: 'PXC', type: 'pxc' }) !== 'Data › MySQL family › Galera') throw new Error(pathOf({ label: 'PXC', type: 'pxc' }))
+  // Typing finds entries and templates in one list, each with its path; what cannot be added goes last.
+  const hits = addSearch(items, [{ name: 'PXC + ProxySQL + PMM', nodeCount: 6 }], 'pxc', state)
+  if (hits[0].name !== 'PXC' || hits[0].path !== 'Data › MySQL family › Galera') throw new Error(JSON.stringify(hits[0]))
+  if (!hits.some((h) => h.kind === 'template' && h.path === 'Template · 6 nodes')) throw new Error('templates are not searched')
+  const intra = addSearch(items, [], 'intranet', state)
+  if (!intra[0]?.disabled) throw new Error('a placed singleton is still found, greyed')
   return 'ok'
 })
 

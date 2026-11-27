@@ -161,10 +161,10 @@ with **Use Intranet proxy** left on, which caches packages.
 because it provides DNS, the certificate authority, OpenLDAP, mail and a package proxy for the
 whole stack.
 
-1. **Add nodes:** right-click the canvas (or use **+** in the canvas toolbar) and type or pick
-   from the add menu; the node lands where you clicked. Entries are grouped by the lane they land
-   in, with your recent ones first; one that cannot be added now is greyed with the reason on its
-   row. (For a column you can keep open: **Settings → Adding nodes → Docked library**.)
+1. **Add nodes:** right-click the canvas (or press **A**, or use **+** in the canvas toolbar). The
+   menu suggests what this stack is missing, then lists the lanes; a database is picked as engine,
+   topology and distribution, with defaults matching the stack. Type to search everything, templates
+   too. (For a column you can keep open: **Settings → Adding nodes → Docked library**.)
 2. **Connect them:** drag from one node's port to another — a database to a PMM server, a
    cluster to the ProxySQL in front of it, a backup tool to a SeaweedFS S3 node.
 3. **Set options** in the **Properties** panel: OS and version, port export, TLS certificate,

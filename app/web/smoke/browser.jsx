@@ -591,18 +591,26 @@ async function driveStackEditor() {
   if (!menu) throw new Error('right-click on the canvas opened no add-node menu')
   const r0 = menu.getBoundingClientRect()
   if (r0.bottom > innerHeight + 1 || r0.right > innerWidth + 1) throw new Error('the add-node menu runs off the window')
-  const intranetRow = [...menu.querySelectorAll('[role="option"]')].find((o) => o.textContent.startsWith('Intranet'))
-  if (!intranetRow || intranetRow.getAttribute('aria-disabled') !== 'true' || !/Already on the canvas/.test(intranetRow.textContent)) throw new Error('the Intranet, already placed, is not greyed with its reason')
+  if (!menu.textContent.includes('Suggested for this stack')) throw new Error('the add-node menu suggests nothing for this stack')
+  if (!/1 on the canvas already/.test(menu.textContent)) throw new Error('the placed Intranet is not folded into "1 on the canvas already"')
   const box = menu.querySelector('input')
   if (document.activeElement !== box) throw new Error('the add-node menu does not take typing at once')
   Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(box, 'patroni')
   box.dispatchEvent(new Event('input', { bubbles: true }))
   await settle()
   const opts = [...menu.querySelectorAll('[role="option"]')].map((o) => o.textContent)
-  // Matches by name, role, category or alias (a simulator that runs against Patroni is one).
-  if (!opts.some((t) => t.startsWith('Patroni Cluster')) || opts.length > 6) throw new Error(`searching "patroni" shows: ${opts.join(' / ')}`)
-  box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  if (!opts.some((t) => t.startsWith('Patroni Cluster') && t.includes('Data › PostgreSQL › Patroni'))) throw new Error(`searching "patroni" shows: ${opts.join(' / ')}`)
+  // → on a Data result opens its options: topology, distribution, size, a preview, Add to canvas.
+  box.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
   await settle()
+  const optsView = document.querySelector('[data-add-options]')
+  if (!optsView) throw new Error('→ on a database did not open its options')
+  if (!/Patroni/.test(optsView.textContent) || !optsView.querySelector('[data-add-preview]') || !/Add to canvas/.test(optsView.textContent)) throw new Error('the options view is missing its parts')
+  // Esc goes back a step (options › Data › home), then closes.
+  for (let k = 0; k < 4 && document.querySelector('[data-add-node-menu]'); k++) {
+    document.querySelector('[data-add-node-menu]').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await settle()
+  }
   if (document.querySelector('[data-add-node-menu]')) throw new Error('Escape did not close the add-node menu')
   // Validate: the results are in the side panel, and one about a node selects it there.
   const validateBtn = [...host.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Validate')

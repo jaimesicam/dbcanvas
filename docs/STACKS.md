@@ -49,14 +49,21 @@ The side column lists what **needs attention** (open alerts and failed nodes, ea
    else stays greyed out until it is there: it provides the stack's DNS, a certificate authority
    (CA) every node trusts, OpenLDAP, mail (Roundcube webmail) and a Squid proxy that caches
    package downloads.
-2. **Add nodes.** Right-click the canvas where you want a node (or use **+** in the canvas
-   toolbar) and the add menu opens, ready for typing: the search matches names, what each entry is
-   for (*S3 store for backups*, *block volumes for Kubernetes*) and aliases such as `redis`, `k8s`
-   or `vault`. Without a search it lists your recent entries first, then every entry grouped by
-   the lane it lands in, Access & Infra to Observability. An entry that cannot be added now stays
-   in the list, greyed, with the reason on its row (*Already on the canvas: a stack has one
-   Intranet*, *Add an Intranet node first*). Arrows move, Enter adds, Escape closes. For the same
-   catalog as a column you can keep open, set **Settings → Adding nodes** to *Docked library*.
+2. **Add nodes.** Right-click empty canvas (or press **A**) and the add menu opens, ready for
+   typing. It starts with **Suggested for this stack** — two or three entries, each with the reason
+   this stack wants it (ProxySQL when replication clusters have no proxy, Orchestrator for their
+   failover, PMM for their metrics) — then the lanes with how much each has to offer. Entries a
+   stack holds once that are already placed fold into one **N on the canvas already** line.
+   Right-clicking inside a lane opens that lane directly. **Data** asks for the engine first
+   (MySQL family, MongoDB, PostgreSQL, Valkey, Kubernetes, All in One), then its topology and
+   distribution, the number of nodes and the version, with defaults matching what the stack already
+   has ("Matches psrepl-00"), a one-line preview, **Add to canvas** (↵) and **More options** (adds
+   it and opens its settings). **Add again: like psrepl-00** adds another of the last database
+   cluster, the same size and version. Typing searches everything, templates too, as one flat list
+   with each result's path (*Data › MySQL family › Galera*); a result's description shows on the
+   highlighted row; ↵ adds it with defaults and → opens its options. Simulators and demos are under
+   **Apps & test workloads**. For the same catalog as a column you can keep open, set **Settings →
+   Adding nodes** to *Docked library*.
 3. **Add clusters.** A cluster is a **frame**: a dashed box that owns its members. The frame's
    panel sets what is true of the whole cluster (name, version, replication mode); each member's
    panel sets what is true of that node.
