@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../components/Icons.jsx'
-import { Window } from '../wm/WindowManager.jsx'
+import { DockPanel } from '../dock/Dock.jsx'
 import { Button, inputCls } from '../components/ui.jsx'
 import { fsApi, fsNodes } from '../lib/stackApi.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
@@ -214,11 +214,11 @@ export default function FileManager({ stackId, nodeId, nodeLabel, onClose }) {
     })
   }
 
-  // A window (wm/WindowManager.jsx), not a modal: the page behind stays usable, and
-  // it moves, snaps and minimizes like the terminals and browser windows.
+  // A dock tab (dock/Dock.jsx), not a modal: the page above stays usable, and it belongs to
+  // its stack like the terminals and node web UIs.
   return (
-    <Window id={`files:${stackId}:${nodeId}`} title={`File Manager · ${nodeLabel || nodeId}`}
-      icon={<Icon.Folder size={14} />} size={{ w: 1280, h: 760 }} onClose={onClose} onTop
+    <DockPanel id={`files:${stackId}:${nodeId}`} title={`Files · ${nodeLabel || nodeId}`} stackId={stackId}
+      icon={<Icon.Folder size={12} />} onClose={onClose}
       header={
         <div className="flex min-w-0 flex-1 items-center gap-2">
           <span className="text-xs text-muted">{nodes.length} running node{nodes.length === 1 ? '' : 's'} in this stack</span>
@@ -310,7 +310,7 @@ export default function FileManager({ stackId, nodeId, nodeLabel, onClose }) {
           onApply={(fn, msg) => run('props', async () => { await fn(); return msg }, [dialog.pane])}
         />
       )}
-    </Window>
+    </DockPanel>
   )
 }
 

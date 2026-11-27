@@ -34,6 +34,7 @@ import { Help } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import { ThemeProvider } from '../src/theme/ThemeProvider.jsx'
 import { IconRail } from '../src/components/Shell.jsx'
+import { DockProvider, DockArea, DockPanel, DockMenu, useDock } from '../src/dock/Dock.jsx'
 import { NAV, AccountMenu } from '../src/App.jsx'
 
 const failures = []
@@ -195,7 +196,7 @@ const payloadFor = (url) => {
   if (url.includes('/archives')) return { archives: [] }
   if (url.includes('/dumps')) return { dumps: [] }
   if (url.includes('/captures')) return { captures: [] }
-  if (url.includes('/settings')) return { terminalMode: 'docked', theme: 'dark' }
+  if (url.includes('/settings')) return { theme: 'dark' }
   // Default to an ARRAY. Most list endpoints return a bare JSON array, and an
   // object here invents crashes the app does not have: /api/ftdc/targets returns
   // [] and a {} stub made FTDCSummary's nodes.map throw. A check that cries wolf
@@ -701,10 +702,76 @@ async function driveAccountMenu() {
 }
 driveAccountMenu().catch((err) => record('account menu', err))
 
+// The dock: a surface shows only where it was opened (its page, and on Stacks its stack), its
+// content stays mounted while hidden — an iframe in it loads once, not on every return — the
+// top bar's list has it everywhere, and closing it closes it.
+let dockDone = false
+async function driveDock() {
+  const host = document.createElement('div')
+  host.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:600px;display:flex;flex-direction:column'
+  document.body.appendChild(host)
+  let loads = 0
+  window.__dockLoad = () => { loads++ }
+  let api = null
+  const Grab = () => { api = useDock(); return null }
+  function Surfaces({ open }) {
+    return (
+      <>
+        {open.includes('t') && <DockPanel id="t" title="ps-01 · root" status="connected" stackId={6} onClose={() => {}}><div data-probe="term">shell</div></DockPanel>}
+        {open.includes('w') && (
+          <DockPanel id="w" title="PMM" stackId={6} onClose={() => {}} header={<span data-probe="toolbar">address</span>}>
+            <iframe title="probe" srcDoc="<p>page</p>" onLoad={() => window.__dockLoad()} />
+          </DockPanel>
+        )}
+      </>
+    )
+  }
+  const root = createRoot(host)
+  const draw = (open) => root.render(
+    <DockProvider><Grab /><DockMenu labelOf={(p) => `Stacks / #${p.stackId}`} /><div style={{ flex: 1 }} /><DockArea /><Surfaces open={open} /></DockProvider>,
+  )
+  const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)) }
+  draw([])
+  await wait(() => api)
+  api.setScope({ page: 'stack-designer', stackId: 6 })
+  draw(['t', 'w'])
+  const dockEl = () => host.querySelector('[aria-label="Dock"]')
+  const tabs = () => [...host.querySelectorAll('[role="tab"]')].map((t) => t.textContent)
+  await wait(() => tabs().length === 2 && loads === 1)
+  if (tabs().length !== 2) throw new Error(`tabs on stack 6: ${tabs().join(', ')}`)
+  if (loads !== 1) throw new Error(`the iframe loaded ${loads} times on opening`)
+  const shown = (probe) => { const el = host.querySelector(`[data-probe="${probe}"]`); return !!el && el.offsetParent !== null }
+  if (!shown('toolbar')) throw new Error('the shown surface has no toolbar')
+  // Somewhere else: the dock hides, nothing is unmounted, the list still has both.
+  api.setScope({ page: 'benchmark', stackId: null })
+  await wait(() => getComputedStyle(dockEl()).display === 'none')
+  if (getComputedStyle(dockEl()).display !== 'none') throw new Error('the dock shows on a page its surfaces do not belong to')
+  const listBtn = () => host.querySelector('button[aria-label^="Open surfaces"]')
+  if (!listBtn() || !/2/.test(listBtn().getAttribute('aria-label'))) throw new Error('the top bar list does not count both')
+  // Back: the same iframe, not reloaded.
+  api.setScope({ page: 'stack-designer', stackId: 6 })
+  await wait(() => getComputedStyle(dockEl()).display !== 'none')
+  await new Promise((r) => setTimeout(r, 120))
+  if (loads !== 1) throw new Error(`the iframe reloaded on return (${loads} loads)`)
+  // Another stack: not its surfaces.
+  api.setScope({ page: 'stack-designer', stackId: 7 })
+  await wait(() => getComputedStyle(dockEl()).display === 'none')
+  if (getComputedStyle(dockEl()).display !== 'none') throw new Error('stack 6\'s surfaces show on stack 7')
+  // Closing one (the owner unmounts it): one left, its holder gone.
+  api.setScope({ page: 'stack-designer', stackId: 6 })
+  draw(['t'])
+  await wait(() => tabs().length === 1)
+  if (tabs().length !== 1 || host.querySelector('[data-dock-body="w"]')) throw new Error('a closed surface left its tab or its holder')
+  root.unmount()
+  host.remove()
+  dockDone = true
+}
+driveDock().catch((err) => record('dock', err))
+
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
 // driven check has finished, or at 8 s (inside browser.mjs's 10 s virtual-time budget). A
 // fixed 2.5 s report cut short a check whose timers ran late on a busy machine.
-const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone
+const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone
 const reportAt = (t) => setTimeout(() => (allDone() || t >= 8000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
 function report() {
@@ -726,6 +793,9 @@ function report() {
   }
   if (!fillDone && !failures.some((f) => f.startsWith('states board fill'))) {
     record('states board fill', new Error('never finished — did the page stop rendering?'))
+  }
+  if (!dockDone && !failures.some((f) => f.startsWith('dock'))) {
+    record('dock', new Error('never finished'))
   }
   if (!accountDone && !failures.some((f) => f.startsWith('account menu'))) {
     record('account menu', new Error('never finished'))

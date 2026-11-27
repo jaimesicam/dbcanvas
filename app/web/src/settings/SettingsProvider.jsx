@@ -11,8 +11,8 @@ import { useTheme, DEFAULT_THEME } from '../theme/ThemeProvider.jsx'
 // fallback, which is what paints the login screen and avoids a flash before this fetch lands.
 
 const DEFAULTS = {
-  terminalMode: 'docked', theme: DEFAULT_THEME,
-  deploymentBackend: 'docker', nodeLibrary: 'menu', tooltips: 'on', terminalsOnTop: 'on',
+  theme: DEFAULT_THEME,
+  deploymentBackend: 'docker', nodeLibrary: 'menu', tooltips: 'on',
   // Off until the account says otherwise (app/scratchboard.go): no board is kept by default.
   scratchboard: 'off',
 }

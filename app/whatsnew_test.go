@@ -157,7 +157,7 @@ func TestNotesNewerThan(t *testing.T) {
 // next edit — and it would re-open the dialog for everybody on every save.
 func TestNormalizePreservesWhatsNewSeen(t *testing.T) {
 	for _, seen := range []string{"0.2.0", "dev", "99.99.99", ""} {
-		in := UserSettings{TerminalMode: "nonsense", Theme: "nonsense", WhatsNewSeen: seen}
+		in := UserSettings{NodeLibrary: "nonsense", Theme: "nonsense", WhatsNewSeen: seen}
 		if got := in.normalize().WhatsNewSeen; got != seen {
 			t.Errorf("normalize() turned whatsNewSeen %q into %q", seen, got)
 		}
@@ -169,11 +169,11 @@ func TestNormalizePreservesWhatsNewSeen(t *testing.T) {
 func TestSettingsPutCannotBlankWhatsNewSeen(t *testing.T) {
 	app := newTestApp(t)
 	u, _ := app.store.CreateUser("testuser01")
-	app.saveUserSettings(u.ID, UserSettings{TerminalMode: TerminalDocked, Theme: "dark",
+	app.saveUserSettings(u.ID, UserSettings{Theme: "dark",
 		DeploymentBackend: BackendDocker, WhatsNewSeen: "0.2.0"})
 
 	r := httptest.NewRequest("PUT", "/api/me/settings",
-		strings.NewReader(`{"terminalMode":"undocked","theme":"light","deploymentBackend":"docker"}`))
+		strings.NewReader(`{"nodeLibrary":"docked","theme":"light","deploymentBackend":"docker"}`))
 	r = withPrincipal(r, principal{User: u})
 	w := httptest.NewRecorder()
 	app.handleUpdateSettings(w, r)

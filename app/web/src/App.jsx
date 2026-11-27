@@ -14,9 +14,10 @@ import ShareDialog from './components/ShareDialog.jsx'
 import { MirrorRecorder, MirrorView } from './session/Mirror.jsx'
 import { WorkspaceDrawing } from './session/DrawLayer.jsx'
 import { BrowserProvider } from './browser/BrowserProvider.jsx'
-import { WindowManagerProvider, useWindowApi, useTaskbarItem, WindowsMenu } from './wm/WindowManager.jsx'
+import { DockProvider, DockArea, DockMenu, useDock, useDockExtra } from './dock/Dock.jsx'
+import { FilesProvider } from './dock/Files.jsx'
 import { pageMeta, NotFoundPage } from './components/NotFound.jsx'
-import { IconRail, Breadcrumb, CrumbProvider, Presence, crumbsFor, RAIL_W } from './components/Shell.jsx'
+import { IconRail, Breadcrumb, CrumbProvider, Presence, crumbsFor } from './components/Shell.jsx'
 import { openStackInDesigner, newStackFromTemplate } from './lib/stackNav.js'
 import { searchItems, stackNodes } from './lib/search.js'
 import { stackApi, templateApi } from './lib/stackApi.js'
@@ -95,16 +96,18 @@ export default function App({ onSessionEnded }) {
   return (
     <SettingsProvider>
       <SessionProvider>
-        {/* The floating windows that remain — terminals, node web UIs, file managers
-            (wm/WindowManager.jsx), listed in the top bar. Pages are never windows. */}
-        <WindowManagerProvider>
+        {/* The working surfaces — terminals, node web UIs, file managers — are tabs of the
+            dock under the page (dock/Dock.jsx), listed in the top bar. Nothing floats. */}
+        <DockProvider>
           <TerminalProvider>
-            {/* Node web UIs in a window, through this port (browser/BrowserProvider.jsx). */}
+            {/* Node web UIs, through this port (browser/BrowserProvider.jsx). */}
             <BrowserProvider>
-              <Workspace onSessionEnded={onSessionEnded} />
+              <FilesProvider>
+                <Workspace onSessionEnded={onSessionEnded} />
+              </FilesProvider>
             </BrowserProvider>
           </TerminalProvider>
-        </WindowManagerProvider>
+        </DockProvider>
       </SessionProvider>
     </SettingsProvider>
   )
@@ -134,7 +137,7 @@ function Workspace({ onSessionEnded }) {
   const nav = visible(NAV, showExperimental(system))
     .filter((n) => !guest || !GUEST_HIDDEN.has(n.id))
 
-  const wmApi = useWindowApi()
+  const dock = useDock()
   const [active, setActive] = useState(() => hashPage() || HOME_PAGE)
   const [opened, setOpened] = useState(() => [hashPage() || HOME_PAGE])
   const [paletteOpen, setPaletteOpen] = useState(false)
@@ -247,14 +250,19 @@ function Workspace({ onSessionEnded }) {
     return () => removeEventListener('keydown', onKey)
   }, [])
 
-  // The floating windows that remain (terminals, node web UIs, file managers) live in the
-  // main area: right of the rail, below the top bar and clear of the session panel.
-  useLayoutEffect(() => {
-    wmApi?.setShell({ inset: { top: 52, left: RAIL_W, right: showPanel && panelOpen ? 352 : 0 } })
-  }, [showPanel, panelOpen, wmApi])
+  // Where the user is, for the dock: a working surface belongs to the page — and on Database
+  // Stacks the stack — it was opened from, and shows only there.
+  const openStack = active === 'stack-designer' ? own['stack-designer']?.stack ?? null : null
+  useLayoutEffect(() => { dock?.setScope({ page: active, stackId: openStack?.id ?? null }) }, [active, openStack?.id, dock])
+  // The stacks seen this visit, by id, so the top bar's list can say whose surfaces they are.
+  const stackNames = useRef({})
+  if (openStack) stackNames.current[openStack.id] = openStack.name
+  const placeLabel = (p) => (p.page === 'stack-designer'
+    ? `Stacks / ${stackNames.current[p.stackId] || (p.stackId != null ? `#${p.stackId}` : 'list')}`
+    : pageMeta(nav, p.page).label)
 
-  // The hidden session panel comes back from the top bar's windows list.
-  useTaskbarItem('session', showPanel && !panelOpen ? {
+  // The hidden session panel comes back from the top bar's list.
+  useDockExtra('session', showPanel && !panelOpen ? {
     label: session.unread > 0 ? `Session (${session.unread > 99 ? '99+' : session.unread})` : 'Session',
     icon: <Icon.Chat size={14} />, title: 'Show the shared session', active: false, onClick: () => setPanelOpen(true),
   } : null)
@@ -284,6 +292,7 @@ function Workspace({ onSessionEnded }) {
           guest={guest}
           session={session}
           onShare={guest ? null : session.active ? () => setPanelOpen(true) : () => setShareOpen(true)}
+          placeLabel={placeLabel}
         />
         <DefaultSecretsNotice names={system?.defaultSecrets} />
         <main className="relative min-h-0 flex-1 overflow-auto">
@@ -311,6 +320,7 @@ function Workspace({ onSessionEnded }) {
             )
           })}
         </main>
+        <DockArea />
       </div>
 
       {!guest && <ProfilePrompt user={user} />}
@@ -378,9 +388,9 @@ export function DefaultSecretsNotice({ names }) {
 
 // TopBar is the 52 px bar over the main area: the breadcrumb, the
 // page's Refresh, the ⌘K command bar in the middle, then who is in the session, Share,
-// notifications and the account. Above the window layer (wm/WindowManager.jsx), so its menus
-// open over the floating windows.
-function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, onWhatsNew, guest, session, onShare }) {
+// notifications and the account. Above the page and the dock, so its menus
+// open over both.
+function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, onWhatsNew, guest, session, onShare, placeLabel }) {
   return (
     <header data-app-header className="relative flex h-[52px] shrink-0 items-center gap-3.5 border-b bg-surface/70 px-4 backdrop-blur-xl" style={{ zIndex: 50 }}>
       <Breadcrumb crumbs={crumbs} />
@@ -418,7 +428,7 @@ function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onPro
             <Icon.Share size={14} /> <span className="hidden sm:inline">{session?.active ? 'Sharing' : 'Share'}</span>
           </button>
         )}
-        <WindowsMenu />
+        <DockMenu labelOf={placeLabel} />
         {!guest && <NotificationBell />}
         {guest
           ? <span className="flex items-center gap-2 rounded-lg border px-2.5 py-1 text-sm" title={guest.email}>

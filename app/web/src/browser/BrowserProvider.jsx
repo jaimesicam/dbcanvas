@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState } f
 import { Icon } from '../components/Icons.jsx'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { useSession } from '../session/SessionProvider.jsx'
-import { Window, useWindowManager } from '../wm/WindowManager.jsx'
+import { DockPanel, useDock } from '../dock/Dock.jsx'
 import { useTerminals } from '../terminal/TerminalProvider.jsx'
 import { shareApi } from '../lib/shareApi.js'
 import { claimTerms } from '../lib/termClaims.js'
@@ -97,10 +97,8 @@ function srcOf(w, viewOnly) {
   return `${u.pathname}?${q.toString()}${u.hash}`
 }
 
-// A browser window's first size; the window manager (wm/WindowManager.jsx) places,
-// stacks, snaps and minimizes it like any other window.
-const WIN_SIZE = { w: 1100, h: 720 }
-const wmId = (id) => `browser:${id}`
+// A node web UI is a tab of the dock (dock/Dock.jsx), belonging to where it was opened.
+const dockId = (id) => `browser:${id}`
 
 export function BrowserProvider({ children }) {
   const { guest } = useAuth()
@@ -111,13 +109,13 @@ export function BrowserProvider({ children }) {
   const viewOnly = session.active && session.isGuest && !session.isDriver
   const [wins, setWins] = useState([]) // {id, title, base, kind, link, error, pageTitle}
   const [menu, setMenu] = useState(null) // {x, y, href}
-  const wm = useWindowManager()
-  const wmRef = useRef(wm)
-  wmRef.current = wm
+  const dock = useDock()
+  const dockRef = useRef(dock)
+  dockRef.current = dock
   const winsRef = useRef(wins)
   winsRef.current = wins
 
-  const focus = useCallback((id) => wmRef.current.focus(wmId(id)), [])
+  const focus = useCallback((id) => dockRef.current?.show(dockId(id)), [])
 
   // A Pager Panic page asks for a terminal on one of its cluster's nodes, or for its stack,
   // with postMessage. Only a Pager Panic window is heard, and only about its own stack;
@@ -483,8 +481,8 @@ function MenuItem({ icon, onClick, hint, children }) {
   )
 }
 
-// BrowserWindow is one proxied page in a floating frame. The frame is same-origin, so
-// its history and address are readable for the toolbar.
+// BrowserWindow is one proxied page in a dock tab. The frame is same-origin, so its history
+// and address are readable for the toolbar.
 function BrowserWindow({ win, src, viewOnly, driving, following, canClose, onNav, onClose, onPatch }) {
   const frame = useRef(null)
   const [path, setPath] = useState('')
@@ -535,25 +533,25 @@ function BrowserWindow({ win, src, viewOnly, driving, following, canClose, onNav
     <>
       {win.shared && <span className="shrink-0 rounded bg-primary/15 px-1.5 text-[10px] text-primary">shared</span>}
       {viewOnly && <span className="shrink-0 rounded bg-surface px-1.5 text-[10px] text-muted">view only</span>}
-      <button className={btn} title="Back" disabled={!src} onClick={() => go((w) => w.history.back())}><Icon.ArrowLeft size={13} /></button>
-      <button className={btn} title="Forward" disabled={!src} onClick={() => go((w) => w.history.forward())}><Icon.Arrow size={13} /></button>
-      <button className={btn} title="Reload" disabled={!src} onClick={() => go((w) => w.location.reload())}><Icon.Refresh size={13} /></button>
+      <button className={btn} title="Back" aria-label="Back" disabled={!src} onClick={() => go((w) => w.history.back())}><Icon.ArrowLeft size={13} /></button>
+      <button className={btn} title="Forward" aria-label="Forward" disabled={!src} onClick={() => go((w) => w.history.forward())}><Icon.Arrow size={13} /></button>
+      <button className={btn} title="Reload" aria-label="Reload" disabled={!src} onClick={() => go((w) => w.location.reload())}><Icon.Refresh size={13} /></button>
       <form className="min-w-0 flex-1" onSubmit={(e) => {
         e.preventDefault()
         const p = (edit ?? path).trim()
         go((w) => { w.location.href = prefix + (p.startsWith('/') ? p : `/${p}`) })
         setEdit(null)
       }}>
-        <input value={edit ?? path} onChange={(e) => setEdit(e.target.value)} onBlur={() => setEdit(null)} disabled={!src}
+        <input aria-label="Address" value={edit ?? path} onChange={(e) => setEdit(e.target.value)} onBlur={() => setEdit(null)} disabled={!src}
           title={win.link} className="w-full rounded border bg-bg px-2 py-0.5 font-mono text-[11px]" />
       </form>
-      <button className={btn} title="Open in a browser tab (still through DBCanvas)" disabled={!src}
+      <button className={btn} title="Open in a browser tab (still through DBCanvas)" aria-label="Open in a browser tab" disabled={!src}
         onClick={() => window.open(prefix + path, '_blank')}><Icon.External size={13} /></button>
     </>
   )
   return (
-    <Window id={wmId(win.id)} title={win.pageTitle || win.title} size={WIN_SIZE}
-      icon={<Icon.Monitor size={14} />} header={toolbar}
+    <DockPanel id={dockId(win.id)} title={win.pageTitle || win.title}
+      icon={<Icon.Monitor size={12} />} header={toolbar}
       onClose={onClose} canClose={canClose} closeTitle="Only whoever has control can close a shared window">
       <div data-browser-window className="absolute inset-0 bg-white">
         {win.error ? (
@@ -567,6 +565,6 @@ function BrowserWindow({ win, src, viewOnly, driving, following, canClose, onNav
           <div className="flex h-full items-center justify-center bg-bg"><div className="h-6 w-6 animate-spin rounded-full border-2 border-surface2 border-t-primary" /></div>
         )}
       </div>
-    </Window>
+    </DockPanel>
   )
 }

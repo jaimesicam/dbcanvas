@@ -1157,8 +1157,8 @@ LoadBalancer addresses its Services took from the cluster's pool, with their por
 **Deployed versions.** A running node records the exact version it deployed (`PS 8.4.10-10`,
 `PMM 3.3.1`). It is in the node's properties and in the card's tooltip.
 
-**Web terminals.** Open a root (or service) shell on any node in the browser. Sessions survive
-navigation and open docked or undocked (set in **Settings**).
+**Web terminals.** Open a root (or service) shell on any node in the browser. Each opens as a tab
+of the [dock](#the-dock), and keeps running while you are elsewhere.
 
 ![A live per-node web terminal, querying the cluster it is running on](screenshots/terminal.png)
 
@@ -1310,32 +1310,22 @@ A stack has an address of its own, `#stacks/6`, and a selected node adds its id
 (`#stacks/6/ps-01`): copy it to share or bookmark exactly what you are looking at. `#stacks` (and
 the rail's **Stacks** button) is always the list.
 
-### Windows
-Undocked terminals, node web UIs and file managers open as **windows** over the page. Drag the
-title bar to move; drag any edge or corner to resize; double-click the title bar to maximize. Drag
-to the left or right edge to snap to half the screen, to a corner for a quarter, or to the top to
-maximize. Right-click a title bar for Maximize, Minimize, Snap left, Snap right and Close (and Dock
-for a terminal).
+### The dock
+Terminals, node web UIs and file managers open as **tabs of the dock** along the bottom of the main
+area; the page shrinks above it, and nothing is drawn over it. Drag its top edge (or focus it and
+use the arrow keys) to resize it; the chevron collapses it to its tab strip.
 
-Terminals can share a window as tabs. Drag a terminal window by its title bar, or drag a tab, onto
-another terminal window to add it there as a tab, or onto the terminal dock to dock it. Drag a tab
-along a tab strip to rearrange the tabs, or onto another strip to put it at that position. To detach a
-tab into a window of its own, drag it off onto the page, click its detach icon, or right-click it
-and choose **Detach into a window**. **Dock all tabs** docks every tab in the window, and closing
-the window closes all of its tabs.
-
-Windows stay inside the main area, right of the icon rail and under the top bar. While any is
-open, a **windows** button in the top bar shows how many, and lists each one (click to bring it
-forward, or to minimize the one in front), the terminal dock toggle and the session panel when it
-is hidden. Minimized windows keep running.
+A tab belongs to where it was opened: the page, and on Stacks the stack. Leaving a stack hides its
+terminals and file managers, and coming back shows them as you left them — the sessions keep
+running and a web UI keeps its page. The **open surfaces** button in the top bar counts every open
+tab and lists them: the ones here first, then the rest under the stack or page they belong to; pick
+one to go there. It also brings back the session panel when it is hidden.
 
 ### Settings
 Preferences, saved in DBCanvas:
 
 | Setting | Choices |
 | --- | --- |
-| Terminal | Docked (default) or undocked |
-| Terminal stacking | Keep terminals and file managers on top (default), or stack normally |
 | Adding nodes | Canvas menu or docked library |
 | Tooltips | Shown (default) or hidden |
 | Scratchboard | Temporary only (default) or allow keeping boards |

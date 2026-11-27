@@ -234,7 +234,7 @@ export default function SessionPanel({ onClose }) {
   }
 
   return (
-    // Above the window layer (wm/WindowManager.jsx): a window is never dragged over the chat.
+    // Above the page and the dock: nothing is drawn over the chat.
     <aside data-mirror-private className="relative flex w-[22rem] shrink-0 flex-col border-l bg-surface" style={{ zIndex: 50 }} aria-label="Shared session">
       {/* header */}
       <div className="flex items-center gap-2 border-b px-3 py-2">

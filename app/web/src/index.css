@@ -191,8 +191,8 @@ body { margin:0; background:var(--bg); color:var(--fg); font-family:var(--ui-tex
 
 /* The ground: the background with two washes of light — violet from the top left, cyan
  * from the bottom right — that the solid cards sit on. On the page body, and on the
- * surfaces that paint their own ground over it (a page window's body, the canvas). */
-body, :is([data-wm-window] > .bg-bg, .stk-ambient) {
+ * canvas, which paints its own ground over it. */
+body, .stk-ambient {
   background:
     radial-gradient(1000px 640px at 12% 0%, var(--glow-a), transparent 65%),
     radial-gradient(800px 560px at 96% 100%, var(--glow-b), transparent 65%),
@@ -235,12 +235,6 @@ body, :is([data-wm-window] > .bg-bg, .stk-ambient) {
 
 @keyframes fade-in { from { opacity:0; transform:translateY(6px) } to { opacity:1; transform:translateY(0) } }
 .animate-fade-in { animation: fade-in .25s ease both; }
-/* While a window moves or resizes (wm/WindowManager.jsx), an iframe under the pointer
-   would swallow the pointer events and strand the drag. */
-.wm-dragging iframe { pointer-events: none; }
-/* One cursor for the whole page while a window is moved (grabbing) or resized (the
-   edge's arrow) — see dragCursor in wm/WindowManager.jsx. */
-html[data-wm-drag], html[data-wm-drag] * { cursor: var(--wm-drag-cursor) !important; }
 @keyframes pulse-ring {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); }
   70% { box-shadow: 0 0 0 10px transparent; }
@@ -268,11 +262,6 @@ html[data-wm-drag], html[data-wm-drag] * { cursor: var(--wm-drag-cursor) !import
 @media (prefers-reduced-motion: reduce) { .pcsm-flow-v { animation: none; } }
 
 /* ---- Depth and motion ------------------------------------------------------------ */
-/* A window opening grows out of a slightly smaller self rather than popping in. */
-@keyframes wm-open { from { opacity: 0; transform: scale(.97) translateY(6px) } to { opacity: 1; transform: none } }
-.wm-open { animation: wm-open .16s ease-out both; }
-/* The front window (wm/WindowManager.jsx): the deepest shadow and a primary rim. */
-.wm-front { box-shadow: 0 24px 48px -12px rgb(0 0 0 / .35), 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent); }
 /* A link on the canvas while Live is on: dashes travelling the line, so a running
    stack looks like one. Drawn over the static line, not instead of it. */
 @keyframes stk-flow { to { stroke-dashoffset: -20 } }
@@ -288,7 +277,7 @@ html[data-wm-drag], html[data-wm-drag] * { cursor: var(--wm-drag-cursor) !import
 @keyframes status-glow { 0%, 100% { opacity: 1 } 50% { opacity: .4 } }
 .status-glow { animation: status-glow 2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) {
-  .wm-open, .stk-flow, .status-pulse, .status-glow { animation: none; }
+  .stk-flow, .status-pulse, .status-glow { animation: none; }
 }
 
 /* An avatar (components/Avatar.jsx): its colour (--av) as a frosted tint over the theme's

@@ -95,8 +95,6 @@ to the default):
 | --- | --- |
 | `theme` | `dark` (default), `light`, `system` (follows the operating system). An older theme name (`glass-light`, `midnight`, …) is read as its nearest mode. |
 | `profileLater` | `true` once **Later** was chosen on the first-run profile dialog; it is not shown again |
-| `terminalMode` | `docked`, `undocked` |
-| `terminalsOnTop` | `on` unless exactly `off` |
 | `tooltips` | `on` unless exactly `off` |
 | `deploymentBackend` | `docker` |
 | `nodeLibrary` | `menu`, `docked` |

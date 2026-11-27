@@ -60,8 +60,7 @@ import {
   UpstreamMemberForm,
 } from './UpstreamForms.jsx'
 import { useTerminals } from '../terminal/TerminalProvider.jsx'
-import FileManager from './FileManager.jsx'
-import SeaweedFileManager from './SeaweedFileManager.jsx'
+import { useFiles } from '../dock/Files.jsx'
 import { SecretInline, SecretValue, CopyButton as CopyBtn } from '../components/Secret.jsx'
 import {
   PORTS, dist, portPoint, edgePath, screenToWorld, zoomAt,
@@ -3219,10 +3218,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [busy, setBusy] = useState('') // 'validate' | 'deploy' | ''
   const [configNode, setConfigNode] = useState(null) // node whose profile is shown
   const [deployPanel, setDeployPanel] = useState('hidden') // 'open' | 'min' | 'hidden'
-  // The window this designer is drawn in, if any (pages are not windows, so normally null).
-  // The minimized Deployment button belongs to it when there is one.
+  // The designer's own box: the minimized Deployment button is placed in it (its bottom left),
+  // so it stays on the canvas and never sits on the dock under the page.
   const [deployHost, setDeployHost] = useState(null)
-  const designerRoot = useCallback((el) => { if (el) setDeployHost(el.closest('[data-wm-window]')) }, [])
+  const designerRoot = useCallback((el) => { if (el) setDeployHost(el) }, [])
   // The architecture this installation targets. Nodes no longer carry one — an
   // installation builds images for a single DOCKER_PLATFORM — so the canvas cards
   // label them from the catalogue instead of from the design.
@@ -3231,8 +3230,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [dropNode, setDropNode] = useState(null) // node id currently under a file drag
   const [drop, setDrop] = useState(null) // dropped files awaiting a destination choice
   const [xfer, setXfer] = useState(null) // the transfer dialog, once a destination is picked
-  const [fileMgr, setFileMgr] = useState(null) // { nodeId, label } while the file manager is open
-  const [bucketMgr, setBucketMgr] = useState(null) // { nodeId, label, buckets } — the SeaweedFS one
+  // The file managers open in the dock and outlive this canvas (dock/Files.jsx).
+  const { openFiles } = useFiles()
   const xferAbort = useRef(null)
   const [flash, setFlash] = useState(null) // transient bottom toast ({ tone, text })
   const [saveTpl, setSaveTpl] = useState(false)   // "Save as template" dialog
@@ -5241,7 +5240,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             items: () => switchoverMenu(id),
           })
         }
-        actions.push({ label: 'File manager', help: MENU_HELP.fileManager, fn: () => setFileMgr({ nodeId: id, label: node?.label || 'node' }) })
+        actions.push({ label: 'File manager', help: MENU_HELP.fileManager, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'node' }) })
         // Sample Client Code is a Linux Client action: it writes a project onto the node and
         // installs runtimes on it, which is a thing to do to a disposable jump box and
         // not to a database server. The page itself is where the choosing happens, so
@@ -5265,7 +5264,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           actions.push({
             label: 'Bucket file manager',
             help: MENU_HELP.bucketManager,
-            fn: () => setBucketMgr({ nodeId: id, label: node?.label || 'SeaweedFS', buckets: bk }),
+            fn: () => openFiles({ kind: 'buckets', stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'SeaweedFS', buckets: bk }),
           })
         }
         // The thing you always end up wanting off a MongoDB node: its FTDC and the
@@ -6330,25 +6329,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           templates={templates}
           onClose={() => setInsertTpl(false)}
           onInsert={async (id) => { setInsertTpl(false); await applyTemplate(id) }}
-        />
-      )}
-
-      {fileMgr && (
-        <FileManager
-          stackId={stack.id}
-          nodeId={fileMgr.nodeId}
-          nodeLabel={fileMgr.label}
-          onClose={() => setFileMgr(null)}
-        />
-      )}
-
-      {bucketMgr && (
-        <SeaweedFileManager
-          stackId={stack.id}
-          nodeId={bucketMgr.nodeId}
-          nodeLabel={bucketMgr.label}
-          buckets={bucketMgr.buckets}
-          onClose={() => setBucketMgr(null)}
         />
       )}
 

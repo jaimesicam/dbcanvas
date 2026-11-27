@@ -9,21 +9,7 @@ import { THEMES } from '../theme/ThemeProvider.jsx'
 import { hashPage, hashSection } from '../lib/route.js'
 
 // Settings — preferences, saved on the server (not in the browser) as soon as they are
-// changed. Terminal mode applies to consoles opened from here on; existing sessions keep their
-// place (right-click a session to dock/undock it).
-
-const TERMINAL_MODES = [
-  { id: 'docked', label: 'Docked', hint: 'Opens as a tab in the bottom terminal dock.' },
-  { id: 'undocked', label: 'Undocked', hint: 'Opens in its own floating, movable window.' },
-]
-
-// Terminals stay in front by default: a console you are typing into should not vanish
-// because you clicked a page or a file manager to read something off it. Exported for
-// the render checks.
-export const TERMINAL_ON_TOP_MODES = [
-  { id: 'on', label: 'Keep terminals and file managers on top', hint: 'Terminal windows, the terminal dock and file managers stay in front of every other window, even while another one is selected. Minimize one (or hide the dock) to get it out of the way.' },
-  { id: 'off', label: 'Stack normally', hint: 'Whichever window you touch comes to the front, terminals and file managers included.' },
-]
+// changed.
 
 // Tooltips are on for everybody who has not said otherwise: DBCanvas asks for a lot of
 // decisions before anything deploys, and the bubbles are where most of the answers live.
@@ -382,38 +368,8 @@ export function LiveWatch() {
 
 
 
-// LookOptions is the look grid. Exported for the render smoke test, which is the
-// only thing that renders all four at once outside this page.
-
-// TerminalOnTopOptions is the Terminal stacking choice, exported for the render checks.
-export function TerminalOnTopOptions({ value, onPick }) {
-  return (
-    <div className="grid gap-2 sm:grid-cols-2">
-      {TERMINAL_ON_TOP_MODES.map((m) => {
-        const on = value === m.id
-        return (
-          <button key={m.id} onClick={() => onPick(m.id)} aria-pressed={on}
-            className={`flex items-start gap-2.5 rounded-lg border p-3 text-left transition ${on ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
-            <span className={`mt-0.5 ${on ? 'text-primary' : 'text-muted'}`}>
-              <Icon.Terminal size={16} />
-            </span>
-            <span className="min-w-0">
-              <span className="flex items-center gap-1.5 text-sm font-medium">
-                {m.label}
-                {m.id === 'on' && <span className="text-[10px] font-normal text-muted">(default)</span>}
-                {on && <Icon.Check size={14} />}
-              </span>
-              <span className="block text-xs text-muted">{m.hint}</span>
-            </span>
-          </button>
-        )
-      })}
-    </div>
-  )
-}
-
-// TooltipOptions is the Tooltips row. Exported like LookOptions, and for the same
-// reason: the page itself needs an authenticated session to render, so a row worth a
+// TooltipOptions is the Tooltips row. Exported for the render checks: the page itself
+// needs an authenticated session to render, so a row worth a
 // render check has to be reachable without one.
 export function TooltipOptions({ value, onPick }) {
   return (
@@ -579,34 +535,6 @@ export default function Settings() {
       {tab === 'workspace' && (
         <div className={two}>
           <div className="space-y-4">
-          <Row title="Terminal" hint="Where a node console opens when you launch one.">
-            <div className="grid gap-2 sm:grid-cols-2">
-              {TERMINAL_MODES.map((m) => {
-                const on = settings.terminalMode === m.id
-                return (
-                  <button key={m.id} onClick={() => set({ terminalMode: m.id })}
-                    className={`flex items-start gap-2.5 rounded-lg border p-3 text-left transition ${on ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
-                    <span className={`mt-0.5 ${on ? 'text-primary' : 'text-muted'}`}>
-                      <Icon.Nodes size={16} />
-                    </span>
-                    <span className="min-w-0">
-                      <span className="flex items-center gap-1.5 text-sm font-medium">
-                        {m.label}
-                        {m.id === 'docked' && <span className="text-[10px] font-normal text-muted">(default)</span>}
-                        {on && <Icon.Check size={14} />}
-                      </span>
-                      <span className="block text-xs text-muted">{m.hint}</span>
-                    </span>
-                  </button>
-                )
-              })}
-            </div>
-          </Row>
-
-          <Row title="Terminal stacking" hint="Whether terminals and file managers stay in front when you select another window.">
-            <TerminalOnTopOptions value={settings.terminalsOnTop || 'on'} onPick={(id) => set({ terminalsOnTop: id })} />
-          </Row>
-
           <Row title="Adding nodes" hint="How the Stack Designer offers the Infrastructure Library.">
             <div className="grid gap-2 sm:grid-cols-2">
               {NODE_LIBRARIES.map((m) => {

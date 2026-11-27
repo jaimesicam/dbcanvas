@@ -86,7 +86,6 @@ import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../src/lib/route.js'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
-import { clampRect } from '../src/wm/WindowManager.jsx'
 import { RAIL, RAIL_BOTTOM, railEntryOf, crumbsFor, IconRail, Presence } from '../src/components/Shell.jsx'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
 import { DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue, openPage, AccountMenu } from '../src/App.jsx'
@@ -140,8 +139,7 @@ import Api, {
   CliCommands as ApiCliCommands, CliHelpText as ApiCliHelpText,
 } from '../src/pages/Api.jsx'
 import WhatsNew, { WhatsNewLink } from '../src/components/WhatsNew.jsx'
-import { TooltipOptions, TOOLTIP_MODES, TerminalOnTopOptions, TERMINAL_ON_TOP_MODES } from '../src/pages/Settings.jsx'
-import { windowZ } from '../src/wm/WindowManager.jsx'
+import { TooltipOptions, TOOLTIP_MODES } from '../src/pages/Settings.jsx'
 import { THEMES, themeId, resolveTheme } from '../src/theme/ThemeProvider.jsx'
 import { tileGradient, tileStyle } from '../src/lib/engines.js'
 import {
@@ -4498,15 +4496,6 @@ check('addresses: a stack and a node on it have links of their own', () => {
   return 'ok'
 })
 
-check('windows: kept right of the rail and under the top bar', () => {
-  const area = { x: 60, y: 52, w: 1380, h: 848 }
-  const r = clampRect({ x: -200, y: 0, w: 700, h: 400 }, area)
-  if (r.x < 60 || r.y < 52) throw new Error(`window at ${r.x},${r.y} is under the rail or the top bar`)
-  const far = clampRect({ x: 5000, y: 5000, w: 700, h: 400 }, area)
-  if (far.x > 60 + 1380 - 80 || far.y > 52 + 848 - 32) throw new Error('a window left the area')
-  return 'ok'
-})
-
 check('account menu: the theme is one click from the avatar', () => {
   // The menu is closed until clicked, so render it open by checking its source instead of
   // driving state: the theme group lives in AccountMenu.
@@ -5000,26 +4989,6 @@ check('toolbar tooltips: they wait, stay short and open below the whole toolbar'
   const long = [...new Set(keys)].filter((k) => typeof HELP[k] === 'string' && HELP[k].length > 120)
   if (long.length) throw new Error(`toolbar tooltips over 120 characters: ${long.join(', ')}`)
   return `${new Set(keys).size} toolbar tooltips`
-})
-
-check('terminals on top: a terminal or file manager outranks every other window until minimized', () => {
-  // Window draws nothing without a provider and a layer to portal into, so the rule is
-  // checked where it lives: windowZ. A page window touched long after a terminal (a far
-  // higher order) still sits under it; terminals among themselves follow order.
-  const page = windowZ(5000, false), term = windowZ(3, true), term2 = windowZ(4, true)
-  if (!(term > page)) throw new Error(`terminal z ${term} not above a later-focused page window z ${page}`)
-  if (!(term2 > term)) throw new Error('terminals no longer stack by focus among themselves')
-  if (windowZ(7, false) !== 7) throw new Error('an ordinary window lost its plain order z')
-  // The settings row offers both, with "on" marked as the default.
-  const html = renderToString(<TerminalOnTopOptions value="on" onPick={noop} />)
-  for (const m of TERMINAL_ON_TOP_MODES) if (!html.includes(m.label)) throw new Error(`missing option ${m.label}`)
-  if (!/Keep terminals and file managers on top.*\(default\)/s.test(html)) throw new Error('"Keep terminals and file managers on top" is not marked as the default')
-  // Both file managers join the terminals' band; the flag on <Window> is all it takes.
-  for (const file of ['FileManager.jsx', 'SeaweedFileManager.jsx']) {
-    const text = nodeFs.readFileSync(new URL(`../src/pages/${file}`, import.meta.url), 'utf8')
-    if (!/<Window id=\{`files:[\s\S]*?\bonTop\b[\s\S]*?header=/.test(text)) throw new Error(`${file}: its <Window> no longer passes onTop`)
-  }
-  return 'pinned band, order within it, default on, file managers in it'
 })
 
 check('tooltips: switching them off takes the "?" with them', () => {

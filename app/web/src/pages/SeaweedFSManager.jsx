@@ -6,7 +6,7 @@ import { DEPLOY_TONE, seaweedApi } from '../lib/stackApi.js'
 import { SecretValue } from '../components/Secret.jsx'
 import { Help } from '../components/Tooltip.jsx'
 import { HELP, DEP_HELP } from '../lib/help.js'
-import SeaweedFileManager from './SeaweedFileManager.jsx'
+import { useFiles } from '../dock/Files.jsx'
 import { useFollowedState } from '../session/SessionProvider.jsx'
 
 const TABS = [
@@ -84,7 +84,7 @@ export default function SeaweedFSManager({ stackId, nodeId, dep, onDeleteNode })
 function BucketsTab({ cfg, stackId, nodeId, nodeLabel }) {
   const buckets = (cfg.buckets && cfg.buckets.length ? cfg.buckets : [cfg.bucket]).filter(Boolean)
   const [bucket, setBucket] = useState(buckets[0] || '')
-  const [fileMgr, setFileMgr] = useState(false)
+  const { openFiles } = useFiles()
   const [path, setPath] = useState('')
   const [objects, setObjects] = useState([])
   const [more, setMore] = useState(false)
@@ -144,7 +144,7 @@ function BucketsTab({ cfg, stackId, nodeId, nodeLabel }) {
         <Button variant="outline" size="sm" onClick={load} disabled={busy}>
           {busy ? 'Loading…' : 'Refresh'}
         </Button>
-        <Button variant="outline" size="sm" onClick={() => setFileMgr(true)} disabled={!buckets.length}>
+        <Button variant="outline" size="sm" onClick={() => openFiles({ kind: 'buckets', stackId, nodeId, nodeLabel, buckets })} disabled={!buckets.length}>
           Files…
         </Button>
       </div>
@@ -207,12 +207,6 @@ function BucketsTab({ cfg, stackId, nodeId, nodeLabel }) {
         can download an object, upload into a folder, and copy objects between buckets.
       </div>
 
-      {fileMgr && (
-        <SeaweedFileManager
-          stackId={stackId} nodeId={nodeId} nodeLabel={nodeLabel} buckets={buckets}
-          onClose={() => setFileMgr(false)}
-        />
-      )}
     </div>
   )
 }

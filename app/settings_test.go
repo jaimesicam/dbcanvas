@@ -11,10 +11,10 @@ func TestUserSettingsNormalize(t *testing.T) {
 	if got := (UserSettings{}).normalize(); got != def {
 		t.Fatalf("empty settings = %+v, want defaults %+v", got, def)
 	}
-	if got := (UserSettings{TerminalMode: "floaty", Theme: "chartreuse"}).normalize(); got != def {
+	if got := (UserSettings{Theme: "chartreuse", NodeLibrary: "floaty"}).normalize(); got != def {
 		t.Fatalf("junk settings = %+v, want defaults %+v", got, def)
 	}
-	want := UserSettings{TerminalMode: TerminalUndocked, Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, TerminalsOnTop: TerminalsOnTopOff, Scratchboard: ScratchboardStoreOn}
+	want := UserSettings{Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, Scratchboard: ScratchboardStoreOn}
 	if got := want.normalize(); got != want {
 		t.Fatalf("valid settings = %+v, want %+v (unchanged)", got, want)
 	}
@@ -53,7 +53,7 @@ func TestTooltipsDefaultOn(t *testing.T) {
 	if err != nil {
 		t.Fatalf("create user: %v", err)
 	}
-	if err := app.store.SetUserSettings(u.ID, `{"terminalMode":"undocked"}`); err != nil {
+	if err := app.store.SetUserSettings(u.ID, `{"nodeLibrary":"docked"}`); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
 	if got := app.userSettingsFor(u.ID).Tooltips; got != TooltipsOn {
@@ -63,37 +63,6 @@ func TestTooltipsDefaultOn(t *testing.T) {
 		t.Fatalf("save settings: %v", err)
 	}
 	if got := app.userSettingsFor(u.ID).Tooltips; got != TooltipsOff {
-		t.Errorf("a stored off reads back as %q", got)
-	}
-}
-
-// Terminals stay in front by default, and — like tooltips — every way of not saying
-// otherwise (a client that predates the field, an old row, junk) has to read as on.
-func TestTerminalsOnTopDefaultOn(t *testing.T) {
-	for _, stored := range []string{"", "off ", "no", "false", "ON"} {
-		if got := (UserSettings{TerminalsOnTop: stored}).normalize().TerminalsOnTop; got != TerminalsOnTopOn {
-			t.Errorf("terminalsOnTop %q normalised to %q, want %q", stored, got, TerminalsOnTopOn)
-		}
-	}
-	if got := (UserSettings{TerminalsOnTop: TerminalsOnTopOff}).normalize().TerminalsOnTop; got != TerminalsOnTopOff {
-		t.Errorf("terminalsOnTop off normalised to %q", got)
-	}
-
-	app := newTestApp(t)
-	u, err := app.store.CreateUser("ontop")
-	if err != nil {
-		t.Fatalf("create user: %v", err)
-	}
-	if err := app.store.SetUserSettings(u.ID, `{"terminalMode":"undocked"}`); err != nil {
-		t.Fatalf("save settings: %v", err)
-	}
-	if got := app.userSettingsFor(u.ID).TerminalsOnTop; got != TerminalsOnTopOn {
-		t.Errorf("a row without the field reads as %q, want %q", got, TerminalsOnTopOn)
-	}
-	if err := app.store.SetUserSettings(u.ID, `{"terminalsOnTop":"off"}`); err != nil {
-		t.Fatalf("save settings: %v", err)
-	}
-	if got := app.userSettingsFor(u.ID).TerminalsOnTop; got != TerminalsOnTopOff {
 		t.Errorf("a stored off reads back as %q", got)
 	}
 }
@@ -114,14 +83,14 @@ func TestUserSettingsRoundTrip(t *testing.T) {
 		t.Fatalf("new user settings = %q, want empty", js)
 	}
 
-	if err := app.store.SetUserSettings(u.ID, `{"terminalMode":"undocked","theme":"forest"}`); err != nil {
+	if err := app.store.SetUserSettings(u.ID, `{"nodeLibrary":"docked","theme":"forest"}`); err != nil {
 		t.Fatalf("save settings: %v", err)
 	}
 	js, err = app.store.UserSettings(u.ID)
 	if err != nil {
 		t.Fatalf("re-read settings: %v", err)
 	}
-	if js != `{"terminalMode":"undocked","theme":"forest"}` {
+	if js != `{"nodeLibrary":"docked","theme":"forest"}` {
 		t.Fatalf("settings = %q, want the saved JSON", js)
 	}
 }

@@ -9,12 +9,6 @@ import (
 // signed-in account (not the browser): they follow the user across browsers and machines.
 // Unknown/invalid values fall back to the defaults, so a hand-edited row can never wedge the UI.
 
-// terminalMode values: where a node console opens.
-const (
-	TerminalDocked   = "docked"   // a tab in the bottom dock (default)
-	TerminalUndocked = "undocked" // its own floating window
-)
-
 // deploymentBackend values: how a stack's nodes are provisioned when the user deploys.
 const (
 	BackendDocker = "docker" // Docker containers on the local daemon (default)
@@ -37,21 +31,6 @@ const (
 const (
 	TooltipsOn  = "on"  // the "?" bubbles explain each control (default)
 	TooltipsOff = "off" // no bubbles, and no "?" buttons left behind either
-)
-
-// terminalsOnTop values: whether terminal and file manager windows stay in front of
-// every other window. The name predates the file managers joining in; it is kept so a
-// stored setting carries over.
-//
-// A string for the same reason as tooltips: the default is ON, so an empty value (an
-// older client, a row written before the field existed) has to mean on, not off.
-// While on, touching a page or browser window gives it focus but does not raise it over
-// a terminal or a file manager — those, and the terminal dock, only leave the front when
-// they are minimized (or the dock is hidden). Among themselves they still stack by
-// whichever was touched last.
-const (
-	TerminalsOnTopOn  = "on"  // terminals and file managers stay above other windows (default)
-	TerminalsOnTopOff = "off" // they stack like every other window
 )
 
 // scratchboard values: whether the Scratchboard may keep boards on the server
@@ -89,12 +68,10 @@ func normalizeTheme(v string) string {
 // UserSettings is a user's UI preferences. Defaults apply to every field that is missing or
 // invalid, so the zero value is never served.
 type UserSettings struct {
-	TerminalMode      string `json:"terminalMode"`      // docked | undocked
 	Theme             string `json:"theme"`             // one of validThemes
 	DeploymentBackend string `json:"deploymentBackend"` // docker (the only backend)
 	NodeLibrary       string `json:"nodeLibrary"`       // menu | docked
 	Tooltips          string `json:"tooltips"`          // on | off
-	TerminalsOnTop    string `json:"terminalsOnTop"`    // on | off
 	Scratchboard      string `json:"scratchboard"`      // off | on
 	// WhatsNewSeen is the highest release whose notes this account has dismissed
 	// (see whatsnew.go). Free-form on purpose: it holds whatever appVersion was,
@@ -108,9 +85,9 @@ type UserSettings struct {
 
 func defaultSettings() UserSettings {
 	return UserSettings{
-		TerminalMode: TerminalDocked, Theme: defaultTheme,
+		Theme:             defaultTheme,
 		DeploymentBackend: BackendDocker, NodeLibrary: LibraryMenu,
-		Tooltips: TooltipsOn, TerminalsOnTop: TerminalsOnTopOn,
+		Tooltips:     TooltipsOn,
 		Scratchboard: ScratchboardStoreOff,
 	}
 }
@@ -118,9 +95,6 @@ func defaultSettings() UserSettings {
 // normalize replaces unrecognised values with the defaults.
 func (s UserSettings) normalize() UserSettings {
 	def := defaultSettings()
-	if s.TerminalMode != TerminalDocked && s.TerminalMode != TerminalUndocked {
-		s.TerminalMode = def.TerminalMode
-	}
 	s.Theme = normalizeTheme(s.Theme)
 	if s.DeploymentBackend != BackendDocker {
 		s.DeploymentBackend = def.DeploymentBackend
@@ -130,9 +104,6 @@ func (s UserSettings) normalize() UserSettings {
 	}
 	if s.Tooltips != TooltipsOn && s.Tooltips != TooltipsOff {
 		s.Tooltips = def.Tooltips
-	}
-	if s.TerminalsOnTop != TerminalsOnTopOn && s.TerminalsOnTop != TerminalsOnTopOff {
-		s.TerminalsOnTop = def.TerminalsOnTop
 	}
 	if s.Scratchboard != ScratchboardStoreOn {
 		s.Scratchboard = ScratchboardStoreOff
