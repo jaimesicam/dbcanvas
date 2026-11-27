@@ -100,15 +100,7 @@ func (run *benchRun) executeMongo(ctx context.Context) {
 		}
 	}
 
-	run.mu.Lock()
-	run.phase = "running"
-	run.message = ""
-	run.measureAt = time.Now()
-	run.mu.Unlock()
-	run.driveMongo(ctx, mc, time.Duration(run.cfg.DurationS)*time.Second, true)
-	run.mu.Lock()
-	run.measureEnd = time.Now()
-	run.mu.Unlock()
+	run.measure(func() { run.driveMongo(ctx, mc, time.Duration(run.cfg.DurationS)*time.Second, true) })
 
 	if !run.cfg.KeepData && run.cfg.Workload != "crud" {
 		cctx, ccancel := context.WithTimeout(context.Background(), 60*time.Second)

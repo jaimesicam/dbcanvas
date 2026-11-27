@@ -76,7 +76,11 @@ const isBytes = (unit) => unit === 'B' || unit === 'B/s'
 // re-reads the source for exactly that window. Optional, and only the FTDC Summary passes
 // it — a chart that silently changes what it shows when you drag across it would be a
 // surprise everywhere else.
-export default function TimeChart({ points, lines, unit = '', kind = 'line', height = 168, onZoom = null }) {
+// `xLabel(t)` replaces the clock on the axis and in the hover, for a chart whose x is not a
+// moment but a distance into something (seconds into a benchmark run).
+// `skipMissing` leaves a line out where a point has no value for it, rather than drawing 0:
+// for lines of different lengths on one axis, like two runs of different durations.
+export default function TimeChart({ points, lines, unit = '', kind = 'line', height = 168, onZoom = null, xLabel = null, skipMissing = false }) {
   const wrapRef = useRef(null)
   const [w, setW] = useState(560)
   const [hover, setHover] = useState(null)
@@ -165,8 +169,14 @@ export default function TimeChart({ points, lines, unit = '', kind = 'line', hei
       for (const s of segments) {
         if (s.length === 0) continue
         let d = ''
-        s.forEach((idx, j) => { d += `${j === 0 ? 'M' : 'L'}${x(points[idx].t)},${y(points[idx].v[ln.key] || 0)} ` })
-        linePaths.push({ d, color: colorOf(ln.color) })
+        let pen = false
+        s.forEach((idx) => {
+          const v = points[idx].v[ln.key]
+          if (skipMissing && v == null) { pen = false; return }
+          d += `${pen ? 'L' : 'M'}${x(points[idx].t)},${y(v || 0)} `
+          pen = true
+        })
+        if (d) linePaths.push({ d, color: colorOf(ln.color) })
       }
     }
   }
@@ -235,7 +245,7 @@ export default function TimeChart({ points, lines, unit = '', kind = 'line', hei
         {/* x labels */}
         {xTicks.map((t, i) => (
           <text key={i} x={x(t)} y={H - 6} textAnchor={i === 0 ? 'start' : i === xTicks.length - 1 ? 'end' : 'middle'}
-            fontSize="10" fill="var(--muted)">{fmtAxis(t, i, i > 0 ? xTicks[i - 1] : null)}</text>
+            fontSize="10" fill="var(--muted)">{xLabel ? xLabel(t) : fmtAxis(t, i, i > 0 ? xTicks[i - 1] : null)}</text>
         ))}
         {/* areas (stacked) with a 2px surface gap between fills */}
         {areaPaths.map((p, i) => (
@@ -258,12 +268,12 @@ export default function TimeChart({ points, lines, unit = '', kind = 'line', hei
       {hv && (
         <div className="pointer-events-none absolute z-10 rounded-lg border bg-surface px-2 py-1.5 text-[11px] shadow-lg"
           style={{ left: Math.min(Math.max(x(hv.t) / w * 100, 4), 74) + '%', top: 4 }}>
-          <div className="mb-0.5 font-medium text-fg">{`${fmtDay(hv.t)} ${fmtTime(hv.t)}`}</div>
+          <div className="mb-0.5 font-medium text-fg">{xLabel ? xLabel(hv.t) : `${fmtDay(hv.t)} ${fmtTime(hv.t)}`}</div>
           {lines.map((ln) => (
             <div key={ln.key} className="flex items-center gap-1.5 whitespace-nowrap">
               <span className="inline-block h-2 w-2 rounded-sm" style={{ background: colorOf(ln.color) }} />
               <span className="text-muted">{ln.label}</span>
-              <span className="ml-auto font-mono text-fg">{suffix(fmtV(hv.v[ln.key] || 0))}</span>
+              <span className="ml-auto font-mono text-fg">{skipMissing && hv.v[ln.key] == null ? '—' : suffix(fmtV(hv.v[ln.key] || 0))}</span>
             </div>
           ))}
         </div>

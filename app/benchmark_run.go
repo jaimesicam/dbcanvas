@@ -8,6 +8,8 @@ package main
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"log"
 	"math/rand"
 	"strconv"
 	"sync"
@@ -97,7 +99,22 @@ type benchRun struct {
 
 	crud   *crudPlan   // CRUD workload only
 	sample *crudSample // CRUD workload only — sampled filter-key pool
+
+	stackName string       // for the run's label once the stack is gone
+	series    []benchPoint // throughput each second of the measured window
 }
+
+// benchPoint is one second of a run's measured window: T seconds in, and the rates
+// over the second that ended there.
+type benchPoint struct {
+	T   float64 `json:"t"`
+	TPS float64 `json:"tps"`
+	QPS float64 `json:"qps"`
+}
+
+// benchSeriesMax is how many points a run's series is shown and kept as: a long run's
+// seconds are averaged into this many, which is still more than a chart can draw.
+const benchSeriesMax = 300
 
 func newBenchRun(a *App, cfg benchConfig, engine, containerID, label, user, pass string) *benchRun {
 	driver := "pgx"
@@ -139,6 +156,35 @@ func benchGet(id string) *benchRun {
 	benchRuns.Lock()
 	defer benchRuns.Unlock()
 	return benchRuns.m[id]
+}
+
+// save keeps a finished run, so it is still listed after a reload or a restart. A run
+// that never reached its measured window has no figures worth keeping.
+func (run *benchRun) save() {
+	if run.app == nil || run.app.store == nil {
+		return
+	}
+	d := run.snapshot()
+	if d.ElapsedS <= 0 {
+		return
+	}
+	d.Saved = true
+	run.mu.Lock()
+	end := run.end
+	run.mu.Unlock()
+	if err := run.app.store.SaveToolRun("bench", d.ID, d.StackID, end, d); err != nil {
+		log.Printf("benchmark: keep run %s: %v", d.ID, err)
+	}
+}
+
+// benchHistory is this session's runs and the saved ones, newest first.
+func (a *App) benchHistory() []benchRunDTO {
+	var stored []json.RawMessage
+	if a != nil && a.store != nil {
+		stored, _ = a.store.ToolRuns("bench")
+	}
+	return mergeRuns(benchHistoryFor(), func(r benchRunDTO) string { return r.ID },
+		func(r benchRunDTO) string { return r.Start }, stored)
 }
 
 func benchHistoryFor() []benchRunDTO {
@@ -185,6 +231,87 @@ func (run *benchRun) launch(ctx context.Context) {
 	go run.execute(ctx)
 }
 
+// measure runs the measured window: it marks when it starts and ends, and samples the
+// throughput each second while drive runs.
+func (run *benchRun) measure(drive func()) {
+	run.mu.Lock()
+	run.phase = "running"
+	run.message = ""
+	run.measureAt = time.Now()
+	run.series = nil
+	run.mu.Unlock()
+	stop, sampled := make(chan struct{}), make(chan struct{})
+	go func() {
+		defer close(sampled)
+		run.sampleSeries(stop, time.Second)
+	}()
+	drive()
+	close(stop)
+	<-sampled
+	run.mu.Lock()
+	run.measureEnd = time.Now()
+	run.mu.Unlock()
+}
+
+// queryCount is the statements counted so far across every type.
+func (run *benchRun) queryCount() int64 {
+	var n int64
+	for _, typ := range benchStmtTypes {
+		if l := run.stmts[typ]; l != nil {
+			l.mu.Lock()
+			n += l.count
+			l.mu.Unlock()
+		}
+	}
+	return n
+}
+
+// sampleSeries appends a point every interval until stop is closed.
+func (run *benchRun) sampleSeries(stop <-chan struct{}, every time.Duration) {
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	start := time.Now()
+	prev, prevT, prevQ := start, atomic.LoadInt64(&run.txns), run.queryCount()
+	for {
+		select {
+		case <-stop:
+			return
+		case now := <-tick.C:
+			t, q := atomic.LoadInt64(&run.txns), run.queryCount()
+			dt := now.Sub(prev).Seconds()
+			if dt <= 0 {
+				continue
+			}
+			p := benchPoint{T: round2(now.Sub(start).Seconds()), TPS: round2(float64(t-prevT) / dt), QPS: round2(float64(q-prevQ) / dt)}
+			run.mu.Lock()
+			if len(run.series) < 4*3600 {
+				run.series = append(run.series, p)
+			}
+			run.mu.Unlock()
+			prev, prevT, prevQ = now, t, q
+		}
+	}
+}
+
+// thinSeries averages a series down to at most max points.
+func thinSeries(s []benchPoint, max int) []benchPoint {
+	if len(s) <= max {
+		return append([]benchPoint(nil), s...)
+	}
+	out := make([]benchPoint, 0, max)
+	for i := 0; i < max; i++ {
+		lo, hi := i*len(s)/max, (i+1)*len(s)/max
+		var p benchPoint
+		for _, x := range s[lo:hi] {
+			p.TPS += x.TPS
+			p.QPS += x.QPS
+		}
+		n := float64(hi - lo)
+		out = append(out, benchPoint{T: s[hi-1].T, TPS: round2(p.TPS / n), QPS: round2(p.QPS / n)})
+	}
+	return out
+}
+
 func (run *benchRun) execute(ctx context.Context) {
 	defer func() {
 		run.mu.Lock()
@@ -197,6 +324,7 @@ func (run *benchRun) execute(ctx context.Context) {
 		}
 		run.end = time.Now()
 		run.mu.Unlock()
+		run.save()
 	}()
 
 	if run.cfg.Workload != "crud" {
@@ -268,15 +396,7 @@ func (run *benchRun) execute(ctx context.Context) {
 		}
 	}
 
-	run.mu.Lock()
-	run.phase = "running"
-	run.message = ""
-	run.measureAt = time.Now()
-	run.mu.Unlock()
-	run.drive(ctx, db, s, time.Duration(run.cfg.DurationS)*time.Second, true)
-	run.mu.Lock()
-	run.measureEnd = time.Now()
-	run.mu.Unlock()
+	run.measure(func() { run.drive(ctx, db, s, time.Duration(run.cfg.DurationS)*time.Second, true) })
 
 	if !run.cfg.KeepData && run.cfg.Workload != "crud" {
 		// Fresh context so a stopped/expired run still cleans up its tables. CRUD never
@@ -605,6 +725,12 @@ type benchRunDTO struct {
 	Stmts      []benchStmtDTO `json:"stmts"`
 	Start      string         `json:"start"`
 	End        string         `json:"end,omitempty"`
+	StackID    int64          `json:"stackId,omitempty"`
+	StackName  string         `json:"stackName,omitempty"`
+	NodeID     string         `json:"nodeId,omitempty"`
+	Series     []benchPoint   `json:"series,omitempty"`
+	// Saved is set on a run read back from the database rather than this session's.
+	Saved bool `json:"saved,omitempty"`
 }
 
 func (l *latAcc) stmtDTO(typ string) benchStmtDTO {
@@ -631,6 +757,10 @@ func (run *benchRun) snapshot() benchRunDTO {
 		RowsTarget: run.nCust + run.nProd + run.nOrd*3,
 		Txns:       atomic.LoadInt64(&run.txns),
 		Start:      run.start.Format(time.RFC3339),
+		StackID:    run.cfg.StackID,
+		StackName:  run.stackName,
+		NodeID:     run.cfg.NodeID,
+		Series:     thinSeries(run.series, benchSeriesMax),
 	}
 	if !run.end.IsZero() {
 		dto.End = run.end.Format(time.RFC3339)

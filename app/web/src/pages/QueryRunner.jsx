@@ -5,7 +5,7 @@ import { queryrunApi, targetKey } from '../lib/queryrunApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { TOOL_HELP } from '../lib/help.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
-import { Time } from '../lib/time.js'
+import { RunHistory } from '../components/RunHistory.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 
 // Query Runner — define one or more queries, each pointed at a canvas-provisioned DB
@@ -137,14 +137,9 @@ export default function QueryRunner() {
         </div>
       </Card>
 
-      <Card title="History" subtitle="Recent runs (this session)">
-        {history.length === 0 ? (
-          <EmptyState icon={<Icon.Timeline size={18} />} title="No runs yet" text="Each run you start is kept here for this session, with every query's outcome against its server — run it again after a change to compare." />
-        ) : (
-          <div className="space-y-2">
-            {history.map((h) => <HistoryRow key={h.id} run={h} />)}
-          </div>
-        )}
+      <Card title="History" subtitle="Every run, kept across restarts — tick two to compare">
+        <RunHistory runs={history.map(qrHistoryRun)} metrics={QR_METRICS}
+          empty={<EmptyState icon={<Icon.Timeline size={18} />} title="No runs yet" text="Each run you start is kept here with every query's outcome against its server, even after DBCanvas restarts — run it again after a change and tick both to compare." />} />
       </Card>
     </div>
   )
@@ -242,19 +237,34 @@ function StatusBadge({ status }) {
   return <Badge tone={tone}>{status}</Badge>
 }
 
-function HistoryRow({ run }) {
-  const totals = (run.queries || []).reduce((a, q) => ({ executed: a.executed + q.executed, errors: a.errors + q.errors }), { executed: 0, errors: 0 })
-  return (
-    <div className="flex items-center justify-between rounded-lg border bg-bg px-3 py-2 text-sm">
-      <div className="flex items-center gap-2">
-        <StatusBadge status={run.status} />
-        <span className="text-muted">{(run.queries || []).length} queries</span>
-      </div>
-      <div className="flex items-center gap-4 text-xs text-muted">
-        <span><span className="font-semibold text-fg">{totals.executed}</span> executed</span>
-        <span className={totals.errors ? 'text-danger' : ''}>{totals.errors} errors</span>
-        <Time at={run.start} format="time" />
-      </div>
-    </div>
-  )
+// QR_METRICS are what two Query Runner runs are compared on (components/RunHistory.jsx).
+const QR_METRICS = [
+  { key: 'executed', label: 'Executed', better: 'higher', digits: 0 },
+  { key: 'errors', label: 'Errors', better: 'lower', digits: 0 },
+  { key: 'avg', label: 'Average latency', unit: 'ms', better: 'lower', digits: 1 },
+  { key: 'p95', label: 'Worst p95 latency', unit: 'ms', better: 'lower', digits: 1 },
+  { key: 'max', label: 'Slowest query', unit: 'ms', better: 'lower', digits: 1 },
+]
+
+// qrHistoryRun is one Query Runner run as a RunHistory row: its first query is the title, and
+// where the queries ran is the line under it.
+export function qrHistoryRun(h) {
+  const qs = h.queries || []
+  const sum = (f) => qs.reduce((a, q) => a + (f(q) || 0), 0)
+  const executed = sum((q) => q.executed)
+  const first = (qs[0]?.sql || '').replace(/\s+/g, ' ').trim()
+  const where = [...new Set(qs.map((q) => `${q.stackName ? `${q.stackName} › ` : ''}${q.label}`))]
+  return {
+    id: h.id, at: h.start, status: h.status,
+    title: first ? (first.length > 48 ? `${first.slice(0, 47)}…` : first) : `${qs.length} queries`,
+    sub: `${qs.length} ${qs.length === 1 ? 'query' : 'queries'} · ${where.join(', ')}`,
+    stack: qs[0]?.stackId ? { id: qs[0].stackId, name: qs[0].stackName } : null,
+    metrics: {
+      executed, errors: sum((q) => q.errors),
+      avg: executed ? sum((q) => q.latAvgMs * q.executed) / executed : null,
+      p95: qs.length ? Math.max(...qs.map((q) => q.latP95Ms || 0)) : null,
+      max: qs.length ? Math.max(...qs.map((q) => q.latMaxMs || 0)) : null,
+    },
+    raw: h,
+  }
 }

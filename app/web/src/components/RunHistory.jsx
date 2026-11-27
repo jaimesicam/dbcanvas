@@ -2,14 +2,19 @@ import { useState } from 'react'
 import { StatusPill, runStatus } from './StatusPill.jsx'
 import { Time } from '../lib/time.js'
 import { EmptyState } from './ui.jsx'
+import { getSharedTarget } from '../lib/sharedTarget.js'
 
 // RunHistory — the runs of a tool (Benchmark, Query Runner) as a list, and two of them compared:
 // pick two and every figure is set side by side with how it moved, in words and an arrow as well
 // as colour. The same list in every tool that runs something repeatable, because "did that change
 // help?" is the question all of them get asked.
 //
-// runs: [{ id, at, title, sub, status, metrics: { key: number } }], newest first.
+// runs: [{ id, at, title, sub, status, stack: { id, name }, metrics: { key: number } }], newest first.
 // metrics: [{ key, label, unit, better: 'higher' | 'lower', digits }], what to compare.
+// compareExtra(a, b): more to show under the two runs' figures (Benchmark's throughput chart).
+//
+// Runs are kept across restarts, so the list soon holds more than one stack's: with two or
+// more it can be narrowed to one, and starts on the stack of the node being worked on.
 
 // change is how b moved from a, for a metric: { pct, dir: 'better' | 'worse' | 'same' }.
 export function change(a, b, better = 'higher') {
@@ -22,15 +27,41 @@ export function change(a, b, better = 'higher') {
 
 const fmt = (v, m) => (v == null || !isFinite(v) ? '—' : `${Number(v).toFixed(m.digits ?? (Math.abs(v) >= 100 ? 0 : 1))}${m.unit ? ` ${m.unit}` : ''}`)
 
-export function RunHistory({ runs, metrics, empty }) {
+// runStacks is the stacks a list of runs was made on, each once, with how many runs.
+export function runStacks(runs) {
+  const by = new Map()
+  for (const r of runs) {
+    if (!r.stack?.id) continue
+    const s = by.get(r.stack.id) || { id: r.stack.id, name: r.stack.name || `Stack ${r.stack.id}`, n: 0 }
+    s.n++
+    by.set(r.stack.id, s)
+  }
+  return [...by.values()]
+}
+
+export function RunHistory({ runs, metrics, empty, compareExtra }) {
   const [picked, setPicked] = useState([]) // ids, at most two, in the order picked
+  const [stack, setStack] = useState(() => getSharedTarget()?.stackId ?? 'all')
   const toggle = (id) => setPicked((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id].slice(-2)))
   if (!runs.length) return empty || <EmptyState title="No runs yet" />
+  const stacks = runStacks(runs)
+  const on = stacks.length > 1 && stacks.some((s) => s.id === stack) ? stack : 'all'
+  const shown = on === 'all' ? runs : runs.filter((r) => r.stack?.id === on)
   const [a, b] = picked.map((id) => runs.find((r) => r.id === id)).filter(Boolean)
   return (
     <div className="space-y-3">
+      {stacks.length > 1 && (
+        <div role="radiogroup" aria-label="Runs on" className="flex flex-wrap items-center gap-1.5 text-xs">
+          {[{ id: 'all', name: 'All stacks', n: runs.length }, ...stacks].map((s) => (
+            <button key={s.id} type="button" role="radio" aria-checked={on === s.id} onClick={() => setStack(s.id)}
+              className={`rounded-full border px-2.5 py-1 ${on === s.id ? 'border-primary/50 bg-primary/10 text-fg' : 'text-muted hover:text-fg'}`}>
+              {s.name} <span className="font-mono">{s.n}</span>
+            </button>
+          ))}
+        </div>
+      )}
       <ul className="space-y-1.5">
-        {runs.map((r) => {
+        {shown.map((r) => {
           const st = runStatus(r.status)
           const on = picked.includes(r.id)
           return (
@@ -49,6 +80,7 @@ export function RunHistory({ runs, metrics, empty }) {
       </ul>
       {picked.length === 1 && <p className="text-xs text-muted">Pick one more run to compare it with.</p>}
       {a && b && <RunCompare a={a} b={b} metrics={metrics} />}
+      {a && b && compareExtra?.(a, b)}
     </div>
   )
 }

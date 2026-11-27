@@ -304,6 +304,7 @@ func (a *App) handleQueryRunStart(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, fmt.Sprintf("query %d: %v", i+1, err))
 			return
 		}
+		q.stackName = a.stackNameOf(q.spec.StackID)
 		run.queries = append(run.queries, q)
 	}
 
@@ -446,7 +447,7 @@ func (a *App) handleQueryRunStop(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, run.snapshot())
 }
 
-// handleQueryRunHistory lists finished runs the caller owns (in-memory, this session).
+// handleQueryRunHistory lists this session's runs and the saved ones, newest first.
 func (a *App) handleQueryRunHistory(w http.ResponseWriter, r *http.Request) {
 	_, ok := a.currentUser(r)
 	if !ok {
@@ -462,11 +463,16 @@ func (a *App) handleQueryRunHistory(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	qrRuns.Unlock()
-	out := make([]qrRunDTO, 0, len(runs))
+	live := make([]qrRunDTO, 0, len(runs))
 	for _, run := range runs {
-		out = append(out, run.snapshot())
+		live = append(live, run.snapshot())
 	}
-	writeJSON(w, http.StatusOK, out)
+	var stored []json.RawMessage
+	if a.store != nil {
+		stored, _ = a.store.ToolRuns("queryrun")
+	}
+	writeJSON(w, http.StatusOK, mergeRuns(live, func(r qrRunDTO) string { return r.ID },
+		func(r qrRunDTO) string { return r.Start }, stored))
 }
 
 func (a *App) qrOwnedRun(w http.ResponseWriter, r *http.Request) (*qrRun, bool) {

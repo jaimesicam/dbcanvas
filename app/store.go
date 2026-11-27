@@ -234,7 +234,7 @@ CREATE TABLE IF NOT EXISTS node_passwords (
   value TEXT NOT NULL
 );`
 	// The features' own tables, kept beside their code.
-	for _, q := range []string{schema, shareSchema, hostPortsSchema, kanbanSchema, scratchboardSchema, watchSchema,
+	for _, q := range []string{schema, shareSchema, hostPortsSchema, kanbanSchema, scratchboardSchema, watchSchema, toolRunsSchema,
 		fmt.Sprintf("PRAGMA user_version = %d", schemaVersion)} {
 		if _, err := db.Exec(q); err != nil {
 			db.Close()

@@ -105,7 +105,7 @@ import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.
 import { StatusPill as Pill, deployStatus, runStatus, severityStatus, STATUS_TONES } from '../src/components/StatusPill.jsx'
 import { TargetPicker, targetLabel, groupTargets } from '../src/components/TargetPicker.jsx'
 import { SourceBar } from '../src/components/SourceBar.jsx'
-import { RunHistory, RunCompare, change } from '../src/components/RunHistory.jsx'
+import { RunHistory, RunCompare, change, runStacks } from '../src/components/RunHistory.jsx'
 import { RAIL, RAIL_BOTTOM, railEntryOf, crumbsFor, IconRail, Presence } from '../src/components/Shell.jsx'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
 import { DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue, openPage, AccountMenu } from '../src/App.jsx'
@@ -213,6 +213,8 @@ import DatabaseExplorer, {
   highlightSQL as dbxHighlight, coerce as dbxCoerce, ReadOnlyBanner as DbxBanner, planText,
 } from '../src/pages/DatabaseExplorer.jsx'
 import { viewRowsFn } from '../src/pages/DataGenerator.jsx'
+import { historyRun as benchHistoryRun, seriesPoints as benchSeriesPoints, ThroughputChart } from '../src/pages/Benchmark.jsx'
+import { qrHistoryRun } from '../src/pages/QueryRunner.jsx'
 import { DbxGrid, ValueViewer as DbxValueViewer } from '../src/components/DbxGrid.jsx'
 import { DbxChart, XYChart as DbxXY, PieChart as DbxPie, niceTicks as dbxTicks } from '../src/components/DbxChart.jsx'
 import {
@@ -7470,6 +7472,32 @@ check('⌘K search: stacks, nodes and templates as well as pages', () => {
   if (searchItems('', { nav: NAV, stacks, nodes, templates }).some((r) => r.kind !== 'page')) throw new Error('an empty query lists more than pages')
   if (searchItems('pxc-1 proxysql', { nav: NAV, stacks, nodes, templates }).length) throw new Error('every word must match')
   return renderToString(<CommandPalette items={NAV} onClose={noop} onPick={noop} onPickItem={noop} />)
+})
+
+check('Run history: saved runs name their stack, line up from their start, and narrow to one stack', () => {
+  const a = { id: 'a', status: 'done', workload: 'oltp', label: 'ps-01', engine: 'mysql', scale: 1, threads: 8, start: '2026-11-01T10:00:00Z',
+    stackId: 1, stackName: 'ui-review-3e', tps: 100, qps: 2000, series: [{ t: 1, tps: 90, qps: 1800 }, { t: 2, tps: 110, qps: 2200 }] }
+  const b = { ...a, id: 'b', start: '2026-11-08T09:00:00Z', stackId: 3, stackName: 'ui-review-fit', series: [{ t: 1, tps: 50 }, { t: 2, tps: 60 }, { t: 3, tps: 70 }] }
+  const ra = benchHistoryRun(a)
+  if (!ra.sub.startsWith('ui-review-3e › ps-01')) throw new Error(`sub: ${ra.sub}`)
+  if (ra.stack?.id !== 1 || ra.raw !== a) throw new Error('row lost its stack or run')
+  const pts = benchSeriesPoints([{ run: a }, { run: b }], 'tps')
+  if (pts.length !== 3 || pts[0].v.r0 !== 90 || pts[0].v.r1 !== 50 || pts[2].v.r0 !== undefined) throw new Error(`points: ${JSON.stringify(pts)}`)
+  const stacks = runStacks([ra, benchHistoryRun(b), benchHistoryRun({ ...b, id: 'c' })])
+  if (stacks.length !== 2 || stacks.find((s) => s.id === 3).n !== 2) throw new Error(`stacks: ${JSON.stringify(stacks)}`)
+  const one = renderToString(<RunHistory runs={[ra]} metrics={[{ key: 'tps', label: 'TPS' }]} />)
+  if (one.includes('All stacks')) throw new Error('a one-stack list offers a stack filter')
+  const two = renderToString(<RunHistory runs={[ra, benchHistoryRun(b)]} metrics={[{ key: 'tps', label: 'TPS' }]} />)
+  if (!two.includes('All stacks') || !two.includes('ui-review-fit')) throw new Error('two stacks, no filter')
+  const chart = renderToString(<ThroughputChart runs={[{ name: 'A', run: a }, { name: 'B', run: b }]} />)
+  if (!chart.includes('TPS each second')) throw new Error('no throughput chart')
+  if (renderToString(<ThroughputChart runs={[{ name: 'A', run: { ...a, series: [] } }]} />) !== '') throw new Error('a chart with nothing to draw')
+  const q = qrHistoryRun({ id: 'q', status: 'done', start: a.start, queries: [
+    { label: 'ps-01', stackId: 1, stackName: 'ui-review-3e', sql: 'SELECT  *\n FROM t', executed: 10, errors: 1, latAvgMs: 2, latP95Ms: 5, latMaxMs: 9 },
+    { label: 'ps-02', stackId: 1, stackName: 'ui-review-3e', sql: 'SELECT 1', executed: 30, errors: 0, latAvgMs: 4, latP95Ms: 7, latMaxMs: 8 }] })
+  if (q.title !== 'SELECT * FROM t' || q.metrics.executed !== 40 || q.metrics.errors !== 1 || q.metrics.avg !== 3.5 || q.metrics.p95 !== 7 || q.metrics.max !== 9) throw new Error(`qr row: ${JSON.stringify(q)}`)
+  if (!q.sub.includes('ui-review-3e › ps-01, ui-review-3e › ps-02')) throw new Error(`qr sub: ${q.sub}`)
+  return one + two + chart
 })
 
 if (failures > 0) {

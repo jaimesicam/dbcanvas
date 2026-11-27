@@ -220,6 +220,7 @@ func (a *App) handleBenchStart(w http.ResponseWriter, r *http.Request) {
 		// Non-zero only for an All-in-One instance, which never uses a default port.
 		run.dbPort = port
 	}
+	run.stackName = a.stackNameOf(cfg.StackID)
 	ctx, cancel := context.WithCancel(context.Background())
 	run.cancel = cancel
 	benchRegister(run)
@@ -257,7 +258,7 @@ func (a *App) handleBenchHistory(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "authentication required")
 		return
 	}
-	writeJSON(w, http.StatusOK, benchHistoryFor())
+	writeJSON(w, http.StatusOK, a.benchHistory())
 }
 
 func (a *App) benchOwnedRun(w http.ResponseWriter, r *http.Request) (*benchRun, bool) {

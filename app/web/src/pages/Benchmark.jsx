@@ -10,6 +10,7 @@ import { Time } from '../lib/time.js'
 import { StatusPill, runStatus } from '../components/StatusPill.jsx'
 import { RunHistory } from '../components/RunHistory.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
+import TimeChart from '../components/TimeChart.jsx'
 
 // Benchmark — load a purpose-built star schema into a chosen database and drive it with
 // one of four workload profiles (OLTP / OLAP / read-write / read-only), reporting
@@ -230,9 +231,10 @@ export default function Benchmark() {
 
       {run && <Results run={run} />}
 
-      <Card title="History" subtitle="Recent runs (this session) — tick two to compare">
+      <Card title="History" subtitle="Every run, kept across restarts — tick two to compare">
         <RunHistory runs={history.map(historyRun)} metrics={BENCH_METRICS}
-          empty={<EmptyState icon={<Icon.Timeline size={18} />} title="No runs yet" text="Each benchmark you run is kept here for this session with its throughput and latency percentiles; tick two to compare a run after a configuration change with the one before." />} />
+          compareExtra={(a, b) => <ThroughputChart runs={[{ name: 'A', run: a.raw }, { name: 'B', run: b.raw }]} />}
+          empty={<EmptyState icon={<Icon.Timeline size={18} />} title="No runs yet" text="Each benchmark you run is kept here with its throughput over time and latency percentiles, even after DBCanvas restarts; tick two to compare a run after a configuration change with the one before." />} />
       </Card>
     </div>
   )
@@ -251,11 +253,46 @@ const BENCH_METRICS = [
   { key: 'p95', label: 'p95 latency', unit: 'ms', better: 'lower', digits: 1 },
   { key: 'p99', label: 'p99 latency', unit: 'ms', better: 'lower', digits: 1 },
 ]
-const historyRun = (h) => ({
+export const historyRun = (h) => ({
   id: h.id, at: h.start, status: h.status, title: h.workload.toUpperCase(),
-  sub: `${h.label} · ${h.engine} · scale ${h.scale} · ${h.threads} threads`,
+  sub: `${h.stackName ? `${h.stackName} › ` : ''}${h.label} · ${h.engine} · scale ${h.scale} · ${h.threads} threads`,
+  stack: h.stackId ? { id: h.stackId, name: h.stackName } : null,
   metrics: { tps: h.tps, qps: h.qps, p50: h.txnP50Ms, p95: h.txnP95Ms, p99: h.txnP99Ms },
+  raw: h,
 })
+
+// seriesPoints lays runs' per-second throughput on one x axis, seconds into each run, so two
+// runs made on different days line up from their start. Each run is its own line.
+export function seriesPoints(runs, key) {
+  const byT = new Map()
+  runs.forEach(({ run }, i) => {
+    for (const p of run?.series || []) {
+      const t = Math.round(p.t)
+      const row = byT.get(t) || { t, v: {} }
+      row.v[`r${i}`] = p[key]
+      byT.set(t, row)
+    }
+  })
+  return [...byT.values()].sort((x, y) => x.t - y.t)
+}
+
+const secs = (t) => `${Math.round(t)}s`
+
+// ThroughputChart is TPS (or QPS for the read-only and OLAP runs) each second of the measured
+// window: one run, or two to compare.
+export function ThroughputChart({ runs }) {
+  const shown = runs.filter((r) => r.run?.series?.length)
+  if (!shown.length) return null
+  const qps = shown.every((r) => r.run.workload === 'ro' || r.run.workload === 'olap')
+  const key = qps ? 'qps' : 'tps'
+  const lines = shown.map((r, i) => ({ key: `r${i}`, label: shown.length > 1 ? `${r.name} · ${r.run.workload.toUpperCase()}` : key.toUpperCase(), color: i }))
+  return (
+    <figure className="mt-1" aria-label={`${key.toUpperCase()} each second`}>
+      <figcaption className="mb-1 text-xs text-muted">{key.toUpperCase()} each second of the measured window</figcaption>
+      <TimeChart points={seriesPoints(shown, key)} lines={lines} unit={key} height={150} xLabel={secs} skipMissing />
+    </figure>
+  )
+}
 
 function primaryMetric(run) {
   return run.workload === 'ro' || run.workload === 'olap'
@@ -286,6 +323,8 @@ function Results({ run }) {
         <Metric label="Txn p99 (ms)" value={run.txnP99Ms} />
         <Metric label="Other QPS/TPS" value={pm.label === 'TPS' ? `${run.qps} qps` : `${run.tps} tps`} />
       </div>
+
+      {run.series?.length > 1 && <div className="mt-4"><ThroughputChart runs={[{ name: 'This run', run }]} /></div>}
 
       {run.stmts?.length > 0 && (
         <div className="mt-4 overflow-x-auto">

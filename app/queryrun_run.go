@@ -11,6 +11,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"log"
 	"math/rand"
 	"net/url"
 	"regexp"
@@ -58,13 +59,14 @@ type qrQuerySpec struct {
 // ---- live run state ----
 
 type qrQuery struct {
-	spec   qrQuerySpec
-	label  string
-	engine string
-	driver string
-	dsn    string
-	token  string // per-query marker; the gate ignores only THIS query's own statements
-	re     *regexp.Regexp
+	spec      qrQuerySpec
+	label     string
+	stackName string
+	engine    string
+	driver    string
+	dsn       string
+	token     string // per-query marker; the gate ignores only THIS query's own statements
+	re        *regexp.Regexp
 
 	// Resolution inputs — the stack-network join + node-IP dial happen at run start
 	// (off the request path), so the first run after the app boots doesn't disrupt its
@@ -153,7 +155,27 @@ func (run *qrRun) launch(ctx context.Context) {
 		}
 		run.end = time.Now()
 		run.mu.Unlock()
+		run.save()
 	}()
+}
+
+// save keeps a finished run, so it is still listed after a reload or a restart.
+func (run *qrRun) save() {
+	if run.app == nil || run.app.store == nil {
+		return
+	}
+	d := run.snapshot()
+	d.Saved = true
+	var stackID int64
+	if len(d.Queries) > 0 {
+		stackID = d.Queries[0].StackID
+	}
+	run.mu.Lock()
+	end := run.end
+	run.mu.Unlock()
+	if err := run.app.store.SaveToolRun("queryrun", d.ID, stackID, end, d); err != nil {
+		log.Printf("query runner: keep run %s: %v", d.ID, err)
+	}
 }
 
 // dialNodeDSN resolves the node's address on its own engine and builds a native driver
@@ -489,6 +511,11 @@ type qrQueryDTO struct {
 	LatAvgMs  float64 `json:"latAvgMs"`
 	LatMaxMs  float64 `json:"latMaxMs"`
 	LatP95Ms  float64 `json:"latP95Ms"`
+	StackID   int64   `json:"stackId,omitempty"`
+	StackName string  `json:"stackName,omitempty"`
+	NodeID    string  `json:"nodeId,omitempty"`
+	Database  string  `json:"database,omitempty"`
+	SQL       string  `json:"sql,omitempty"`
 }
 
 type qrRunDTO struct {
@@ -497,6 +524,8 @@ type qrRunDTO struct {
 	Start   string       `json:"start"`
 	End     string       `json:"end,omitempty"`
 	Queries []qrQueryDTO `json:"queries"`
+	// Saved is set on a run read back from the database rather than this session's.
+	Saved bool `json:"saved,omitempty"`
 }
 
 func (q *qrQuery) snapshot(i int) qrQueryDTO {
@@ -507,6 +536,8 @@ func (q *qrQuery) snapshot(i int) qrQueryDTO {
 		Executed: atomic.LoadInt64(&q.executed), Errors: atomic.LoadInt64(&q.errs),
 		LastError: q.lastError, Gated: q.spec.Gate.Enabled,
 		GateOpen: q.gateOpen.Load(), GateWaits: atomic.LoadInt64(&q.gateWaits),
+		StackID: q.spec.StackID, StackName: q.stackName, NodeID: q.spec.NodeID,
+		Database: q.spec.Database, SQL: q.spec.SQL,
 	}
 	if q.latCount > 0 {
 		d.LatMinMs = round2(q.latMin)
