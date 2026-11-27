@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../components/Icons.jsx'
 import { DockPanel } from '../dock/Dock.jsx'
+import { shortcutCandidates } from '../lib/fileShortcuts.js'
 import { Button, inputCls } from '../components/ui.jsx'
 import { fsApi, fsNodes } from '../lib/stackApi.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
@@ -313,6 +314,32 @@ export default function FileManager({ stackId, nodeId, nodeLabel, onClose }) {
   )
 }
 
+// Shortcuts is "Go to…": the engine's data, log and configuration directories that exist on this
+// node (lib/fileShortcuts.js), probed once per node.
+function Shortcuts({ pane, type }) {
+  const [have, setHave] = useState([])
+  useEffect(() => {
+    let live = true
+    const cands = shortcutCandidates(type)
+    Promise.all(cands.map((c) => pane.api.list(c.path).then(() => c, () => null))).then((r) => {
+      if (!live) return
+      const seen = new Set()
+      setHave(r.filter((c) => c && !seen.has(c.path) && seen.add(c.path)))
+    })
+    return () => { live = false }
+  }, [pane.api, type])
+  if (!have.length) return null
+  return (
+    <div className="w-36 shrink-0">
+      <select aria-label="Go to a directory" className={`${inputCls} h-7 py-0 text-xs`} value=""
+        onChange={(e) => { if (e.target.value) pane.load(e.target.value) }}>
+        <option value="">Go to…</option>
+        {have.map((c) => <option key={c.path} value={c.path}>{c.label} — {c.path}</option>)}
+      </select>
+    </div>
+  )
+}
+
 // Toolbar acts on the focused pane. Upload takes a file input and a drop on the
 // listing, both landing in that pane's current directory.
 function Toolbar({ pane, split, busy, dst, labelOf, onUp, onRefresh, onNewFolder, onNewFile, onRename, onProps, onDelete, onDownload, onUpload, onTransfer, onEdit, maxUpload, onError }) {
@@ -434,6 +461,7 @@ function Pane({ pane, nodes, active, onFocus, split, onAction }) {
             {nodes.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
           </select>
         </div>
+        <Shortcuts pane={pane} type={nodes.find((n) => n.id === pane.nodeId)?.type} />
         <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap text-xs">
           <button aria-label="The root directory" className="rounded px-1 py-0.5 font-mono hover:bg-surface2" onClick={() => pane.load('/')}>/</button>
           {crumbs.map((c, i) => (

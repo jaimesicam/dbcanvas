@@ -1199,7 +1199,8 @@ which directory to copy it into.
 
 **File manager.** Right-click a running node and choose **Files** to browse, upload,
 download, create, rename, change permissions, delete and edit files. **Split** opens a second
-pane on another node for copying between them.
+pane on another node for copying between them. **Go to…** beside the node lists the engine's
+data, log and configuration directories that exist on that node, plus `/var/log` and `/etc`.
 
 ![The File Manager browsing a node's filesystem](screenshots/file-manager.png)
 
@@ -1344,6 +1345,11 @@ the rail's **Stacks** button) is always the list.
 Terminals, node web UIs and file managers open as **tabs of the dock** along the bottom of the main
 area; the page shrinks above it, and nothing is drawn over it. Drag its top edge (or focus it and
 use the arrow keys) to resize it; the chevron collapses it to its tab strip.
+
+A node has one console tab: opening its console again goes back to that tab instead of starting
+another session. For a second session on the same node, use **New console** in the tab's header.
+With two or more tabs open, **Split** shows two side by side — the tab you were on at the left;
+click another tab to put it at the right. Click **Split** again for one at a time.
 
 A tab belongs to where it was opened: the page, and on Stacks the stack. Leaving a stack hides its
 terminals and file managers, and coming back shows them as you left them — the sessions keep

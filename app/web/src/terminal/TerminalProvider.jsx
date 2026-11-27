@@ -6,7 +6,7 @@ import { Icon } from '../components/Icons.jsx'
 import { useSession } from '../session/SessionProvider.jsx'
 import { shareApi } from '../lib/shareApi.js'
 import { termClaimed } from '../lib/termClaims.js'
-import { DockPanel } from '../dock/Dock.jsx'
+import { DockPanel, useDock } from '../dock/Dock.jsx'
 import { stackUnavailable } from '../lib/stackGone.js'
 
 // A top-level terminal manager. Because the provider lives above the page switch, xterm
@@ -38,7 +38,12 @@ const XTERM_THEME = {
 }
 
 export function TerminalProvider({ children }) {
-  const [sessions, setSessions] = useState([]) // [{ id, title, status, shared, stackId }]
+  const [sessions, setSessions] = useState([]) // [{ id, title, status, shared, stackId, nodeId, user }]
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
+  const dock = useDock()
+  const dockRef = useRef(dock)
+  dockRef.current = dock
   const termsRef = useRef(new Map()) // id -> { term, fit, ws, host, opened, shared }
   const counter = useRef(0)
 
@@ -55,7 +60,7 @@ export function TerminalProvider({ children }) {
   shareRef.current = share
 
   // attach creates a session from a socket URL: the xterm, its host div, the dock tab.
-  const attach = useCallback(({ id, title, url, shared, stackId }) => {
+  const attach = useCallback(({ id, title, url, shared, stackId, nodeId, user, pod }) => {
     const term = new Terminal({
       fontSize: 13, cursorBlink: true, convertEol: false,
       fontFamily: TERM_FONT, theme: XTERM_THEME,
@@ -91,16 +96,22 @@ export function TerminalProvider({ children }) {
     host.style.cssText = 'position:absolute;inset:0;padding:4px'
 
     termsRef.current.set(id, { term, fit, ws, host, opened: false, shared })
-    setSessions((ss) => [...ss, { id, title, status: 'connecting', shared: !!shared, stackId }])
+    setSessions((ss) => [...ss, { id, title, status: 'connecting', shared: !!shared, stackId, nodeId, user: user || '', pod: pod?.name || '' }])
   }, [setStatus])
 
   // pod, when given, opens the console one layer further in: inside a container of a
   // pod in the Kubernetes cluster this node runs, rather than in the node itself
   // ({ namespace, name, container, shell } — see app/k3dpods.go). Same socket, same
   // protocol; the server decides what to exec.
-  const openTerminal = useCallback(({ stackId, nodeId, title, user, pod }) => {
+  const openTerminal = useCallback(({ stackId, nodeId, title, user, pod, fresh }) => {
     // A stack being deleted, or already gone, has no node to open a console on (lib/stackGone.js).
     if (stackUnavailable(stackId)) return
+    // One tab per node: a console already open on this node (as this user, in this pod) is shown
+    // rather than a second one opened. fresh (the tab's "New console") opens another anyway.
+    if (!fresh) {
+      const open = sessionsRef.current.find((x) => !x.shared && x.stackId === stackId && x.nodeId === nodeId && x.user === (user || '') && x.pod === (pod?.name || ''))
+      if (open) { dockRef.current?.show(`term:${open.id}`); return }
+    }
     const sh = shareRef.current
     if (sh.active) {
       if (!sh.isDriver && !sh.isHost) {
@@ -128,7 +139,7 @@ export function TerminalProvider({ children }) {
     }
     const qs = params.toString()
     const q = qs ? `?${qs}` : ''
-    attach({ id, stackId, title: `${title || nodeId} · ${n}`, url: `${proto}://${location.host}/api/stacks/${stackId}/nodes/${nodeId}/term${q}` })
+    attach({ id, stackId, nodeId, user, pod, title: `${title || nodeId} · ${n}`, url: `${proto}://${location.host}/api/stacks/${stackId}/nodes/${nodeId}/term${q}` })
   }, [attach])
 
   // Shared terminals a viewer closed for themselves, so the list below does not
@@ -184,6 +195,12 @@ export function TerminalProvider({ children }) {
       {sessions.map((s) => (
         <DockPanel key={s.id} id={`term:${s.id}`} title={s.title} status={s.status} stackId={s.stackId}
           icon={<Icon.Terminal size={12} />} onClose={() => closeTerminal(s.id)}
+          header={!s.shared && s.nodeId && !s.pod ? (
+            <button type="button" onClick={() => openTerminal({ stackId: s.stackId, nodeId: s.nodeId, user: s.user || undefined, title: s.title.replace(/ · \d+$/, ''), fresh: true })}
+              className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted hover:bg-surface2 hover:text-fg">
+              <Icon.Plus size={12} /> New console
+            </button>
+          ) : null}
           canClose={canClose(s)} closeTitle="Only whoever has control can close a shared terminal">
           <TermBody term={termsRef.current.get(s.id)} />
         </DockPanel>

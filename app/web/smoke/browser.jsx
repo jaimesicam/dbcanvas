@@ -759,6 +759,21 @@ async function driveDock() {
   await wait(() => getComputedStyle(dockEl()).display !== 'none')
   await new Promise((r) => setTimeout(r, 120))
   if (loads !== 1) throw new Error(`the iframe reloaded on return (${loads} loads)`)
+  // Split: both surfaces show, side by side, each half the width.
+  const splitBtn = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Split')
+  if (!splitBtn()) throw new Error('no Split button with two tabs open')
+  splitBtn().click()
+  await wait(() => shown('term') && shown('toolbar'))
+  if (!shown('term') || !shown('toolbar')) throw new Error('split does not show both surfaces')
+  const bt = host.querySelector('[data-dock-body="t"]'), bw = host.querySelector('[data-dock-body="w"]')
+  const rt = bt.getBoundingClientRect(), rw = bw.getBoundingClientRect()
+  if (Math.abs(rt.width - rw.width) > 2 || Math.abs(rt.width * 2 - host.getBoundingClientRect().width) > 4 || (rt.left < rw.left ? rt.right > rw.left + 1 : rw.right > rt.left + 1)) {
+    throw new Error(`split halves overlap or differ: ${Math.round(rt.left)}–${Math.round(rt.right)} and ${Math.round(rw.left)}–${Math.round(rw.right)}`)
+  }
+  splitBtn().click()
+  await wait(() => !(shown('term') && shown('toolbar')))
+  if (shown('term') && shown('toolbar')) throw new Error('both surfaces still show after leaving split')
+  if (loads !== 1) throw new Error(`splitting reloaded the iframe (${loads} loads)`)
   // Another stack: not its surfaces.
   api.setScope({ page: 'stack-designer', stackId: 7 })
   await wait(() => getComputedStyle(dockEl()).display === 'none')

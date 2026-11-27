@@ -87,6 +87,7 @@ import { guestURL } from '../src/lib/guest.js'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../src/lib/route.js'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
 import { clientCommand } from '../src/pages/StackDesigner.jsx'
+import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
 import { LANES, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
 import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.jsx'
@@ -4645,6 +4646,16 @@ check('node actions: the client command for each engine, by the node\'s name on 
   if (!/^mongosh --host rs-1 -u dbadmin -p/.test(clientCommand({ type: 'psmrs', label: 'rs-1' }, dep({}, { adminUser: 'dbadmin' })))) throw new Error('mongosh')
   if (clientCommand({ type: 'valkey', label: 'vk' }, dep()) !== 'valkey-cli -h vk') throw new Error('valkey')
   if (clientCommand({ type: 'intranet', label: 'in' }, dep()) !== '' || clientCommand({ type: 'ps', label: 'x' }, null) !== '') throw new Error('no client for a non-database or an undeployed node')
+  return 'ok'
+})
+
+check('file manager: "Go to…" offers the engine directories first, then the common ones', () => {
+  const ps = shortcutCandidates('ps').map((c) => c.path)
+  if (ps[0] !== '/var/lib/mysql' || !ps.includes('/var/log') || !ps.includes('/etc')) throw new Error(ps.join(' '))
+  const pg = shortcutCandidates('pg').map((c) => c.path)
+  if (!pg.includes('/var/lib/pgsql') || !pg.includes('/var/lib/postgresql')) throw new Error('postgres: both distributions\' data directories')
+  const other = shortcutCandidates('intranet').map((c) => c.path)
+  if (other.join(' ') !== '/var/log /etc') throw new Error(`a non-database node: ${other.join(' ')}`)
   return 'ok'
 })
 

@@ -161,6 +161,13 @@ export function DockArea() {
   const key = dock ? scopeKey(dock.scope) : ''
   const activeId = here.find((p) => p.id === dock?.active[key])?.id ?? here.at(-1)?.id ?? null
   const expanded = !!dock?.open && here.length > 0
+  // Split: two tabs side by side — the active one on the left, a second on the right (two
+  // terminals, a console beside its node's files). A click on another tab puts it on the right.
+  const [split, setSplit] = useState(false)
+  const [rightPick, setRightPick] = useState(null)
+  const rightId = split && here.length > 1
+    ? (here.find((p) => p.id === rightPick && p.id !== activeId)?.id ?? here.filter((p) => p.id !== activeId).at(-1)?.id)
+    : null
 
   // Every holder goes into the dock once; which one shows is a matter of display.
   useLayoutEffect(() => {
@@ -169,14 +176,22 @@ export function DockArea() {
       if (!s) continue
       if (s.body.parentElement !== body.current) body.current.appendChild(s.body)
       if (s.head.parentElement !== head.current) head.current.appendChild(s.head)
-      const shown = expanded && id === activeId
-      s.body.style.display = shown ? 'block' : 'none'
-      s.head.style.display = shown ? 'flex' : 'none'
+      const left = expanded && id === activeId
+      const right = expanded && id === rightId
+      s.body.style.display = left || right ? 'block' : 'none'
+      s.body.style.left = right ? '50%' : '0'
+      s.body.style.right = left && rightId ? '50%' : '0'
+      s.body.style.borderLeft = right ? '1px solid var(--border)' : ''
+      s.head.style.display = left || right ? 'flex' : 'none'
     }
   })
 
   if (!dock) return null
-  const select = (id) => { dock.setActive((a) => ({ ...a, [key]: id })); dock.setOpen(true) }
+  const select = (id) => {
+    if (rightId && id !== activeId) { setRightPick(id); return }
+    dock.setActive((a) => ({ ...a, [key]: id }))
+    dock.setOpen(true)
+  }
   const close = (p) => dock.handlers.current.get(p.id)?.onClose?.()
   return (
     // Always dark: a terminal, a log or a file listing reads as a working surface in either theme.
@@ -195,7 +210,7 @@ export function DockArea() {
       <div className="flex shrink-0 items-center gap-1 border-b bg-surface px-2 py-1">
         <div role="tablist" aria-label="Open here" className="flex min-w-0 flex-1 gap-1 overflow-x-auto">
           {here.map((p) => {
-            const on = expanded && p.id === activeId
+            const on = expanded && (p.id === activeId || p.id === rightId)
             const ic = dock.handlers.current.get(p.id)?.icon
             return (
               <div key={p.id} className={`flex shrink-0 items-center gap-1.5 rounded-md px-2 py-1 text-xs ${on ? 'bg-surface2 text-fg' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
@@ -210,6 +225,10 @@ export function DockArea() {
             )
           })}
         </div>
+        {here.length > 1 && expanded && (
+          <button type="button" aria-pressed={split} onClick={() => setSplit((v) => !v)} title={split ? 'One tab at a time' : 'Two tabs side by side'}
+            className={`rounded px-1.5 py-0.5 text-xs ${split ? 'bg-surface2 text-fg' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>Split</button>
+        )}
         <button type="button" onClick={() => dock.setOpen(!dock.open)} aria-expanded={expanded}
           aria-label={expanded ? 'Collapse the dock' : 'Expand the dock'} title={expanded ? 'Collapse' : 'Expand'}
           className="rounded px-1.5 py-0.5 text-muted hover:bg-surface2 hover:text-fg">
