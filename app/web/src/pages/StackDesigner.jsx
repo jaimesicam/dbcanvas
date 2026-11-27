@@ -3562,10 +3562,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // The running nodes a terminal's "New console" offers, in canvas order (PMM as root, as its
   // node menu's Console does).
   const consoleSig = nodes.filter((n) => depByNode[n.id]?.state === 'running' && n.type !== 'pagerpanic')
-    .map((n) => `${n.id}\t${n.label}\t${n.type === 'pmm' ? '0' : ''}`).join('\n')
+    .map((n) => `${n.id}\t${n.label}\t${n.type === 'pmm' ? '0' : ''}\t${n.frameId || ''}`).join('\n')
   useEffect(() => {
     if (!stack?.id || !setConsoleNodes) return
-    setConsoleNodes(stack.id, consoleSig ? consoleSig.split('\n').map((l) => { const [id, label, user] = l.split('\t'); return { id, label, user: user || undefined } }) : [])
+    setConsoleNodes(stack.id, consoleSig ? consoleSig.split('\n').map((l) => { const [id, label, user, frameId] = l.split('\t'); return { id, label, user: user || undefined, frameId: frameId || undefined } }) : [])
   }, [stack?.id, consoleSig, setConsoleNodes])
 
   // While a deployment is in progress the node set is frozen: no adding or removing
@@ -6534,7 +6534,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                               ) : null}
                             </div>
                           </Hint>
-                          {liveOn && !liveTables && <LiveStrip member data={live[n.id]} node={n} frame={f} />}
+                          {liveOn && !liveTables && <LiveStrip member data={live[n.id]} node={n} frame={f} state={depByNode[n.id]?.state} />}
                         </div>
                         {canRepl && (
                           <PortHandles ownerId={n.id} connecting={!!connect} snapPort={connect?.targetId === n.id ? connect.targetPort : null} onStart={startConnect} />
@@ -6552,7 +6552,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   )}
                   {tableMembers(f) > 0 && (
                     <div className="absolute left-0" style={{ top: f.h + TABLE_GAP }}>
-                      <ClusterTable frame={f} members={kids} live={live}
+                      <ClusterTable frame={f} members={kids} live={live} states={Object.fromEntries(kids.map((k) => [k.id, depByNode[k.id]?.state]))}
                         selectedId={selected?.kind === 'node' ? selected.id : null}
                         onSelect={(id) => setSelected({ kind: 'node', id })} />
                     </div>
@@ -6623,7 +6623,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                       <span className="shrink-0"><NodeStatus dep={depByNode[n.id]} /></span>
                     </div>
                   </Hint>
-                  {liveOn && <LiveStrip data={live[n.id]} node={n} frame={null} />}
+                  {liveOn && <LiveStrip data={live[n.id]} node={n} frame={null} state={depByNode[n.id]?.state} />}
                   {def.ports && (
                     <PortHandles ownerId={n.id} connecting={!!connect} snapPort={connect?.targetId === n.id ? connect.targetPort : null} onStart={startConnect} />
                   )}

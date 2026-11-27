@@ -214,8 +214,19 @@ export function TerminalProvider({ children }) {
   )
 }
 
+// consoleChoices is the New console menu for session s, from the stack's running nodes
+// ([{ id, label, user, frameId }]): [{ id, title, user }], its own node first.
+export function consoleChoices(s, all) {
+  const here = { id: s.nodeId, title: s.title.replace(/ · \d+$/, ''), user: s.user || undefined }
+  const cluster = all.find((n) => n.id === s.nodeId)?.frameId
+  const others = all.filter((n) => n.id !== s.nodeId)
+  const ordered = cluster ? [...others.filter((n) => n.frameId === cluster), ...others.filter((n) => n.frameId !== cluster)] : others
+  return [here, ...ordered.map((n) => ({ id: n.id, title: `${n.label} · ${n.user === '0' || !n.user ? 'root' : n.user}`, user: n.user }))]
+}
+
 // NewConsole is a terminal's "New console": a menu of the stack's running nodes, the terminal's
-// own node first (as its user), so another session can be on any of them.
+// own node first (as its user), then the other members of its cluster, then the rest in canvas
+// order, so another session can be on any of them.
 function NewConsole({ session: s, nodes, openTerminal }) {
   const [open, setOpen] = useState(false)
   const ref = useRef(null)
@@ -227,8 +238,7 @@ function NewConsole({ session: s, nodes, openTerminal }) {
     addEventListener('keydown', key)
     return () => { removeEventListener('pointerdown', down, true); removeEventListener('keydown', key) }
   }, [open])
-  const here = { id: s.nodeId, title: s.title.replace(/ · \d+$/, ''), user: s.user || undefined }
-  const list = open ? [here, ...nodes().filter((n) => n.id !== s.nodeId).map((n) => ({ id: n.id, title: `${n.label} · ${n.user === '0' || !n.user ? 'root' : n.user}`, user: n.user }))] : []
+  const list = open ? consoleChoices(s, nodes()) : []
   const pick = (n) => { setOpen(false); openTerminal({ stackId: s.stackId, nodeId: n.id, user: n.user, title: n.title, fresh: true }) }
   return (
     <div ref={ref} className="relative ml-auto">

@@ -114,13 +114,24 @@ export function Track({ pct, h = 4 }) {
   )
 }
 
+// noSample is what a card or a table row says before Live has a sample of the node: "not running"
+// only when its deployment says so (state, from the API), else a quiet "…" until the first sample
+// lands — a running node's first few seconds, or a state not read yet.
+export function noSample(state) {
+  return state && state !== 'running'
+    ? { text: 'not running', title: `The node is ${state === 'error' ? 'failed' : state}` }
+    : { text: '…', title: 'Waiting for the first live sample' }
+}
+
 // LiveStrip is the card's strip. member: the narrow cluster-member card (bars stacked); otherwise
-// the standalone card (bars side by side). data is absent for a node Live has nothing on yet.
-export function LiveStrip({ data, node, frame, member }) {
+// the standalone card (bars side by side). data is absent for a node Live has nothing on yet;
+// state is its deployment's state.
+export function LiveStrip({ data, node, frame, member, state }) {
   if (!data) {
+    const ns = noSample(state)
     return (
-      <div className="flex items-center px-2 text-[10px] text-muted" style={{ height: member ? LIVE_MEMBER_EXTRA : LIVE_NODE_EXTRA }}>
-        not running
+      <div className="flex items-center px-2 text-[10px] text-muted" title={ns.title} style={{ height: member ? LIVE_MEMBER_EXTRA : LIVE_NODE_EXTRA }}>
+        {ns.text}
       </div>
     )
   }
@@ -196,7 +207,7 @@ const ROLE_ORDER = { primary: 0, standalone: 1, secondary: 2, replica: 2, member
 // ClusterTable is a cluster's members as rows, placed under its frame by the canvas: role and
 // source, lag, the three bars, read and write IOPS, the database's QPS / TPS and connections, and
 // what is wrong.
-export function ClusterTable({ frame, members, live, onSelect, selectedId }) {
+export function ClusterTable({ frame, members, live, states = {}, onSelect, selectedId }) {
   const rows = members.map((n) => ({ n, d: live[n.id] }))
     .sort((a, b) => (ROLE_ORDER[a.d?.role?.role] ?? 5) - (ROLE_ORDER[b.d?.role?.role] ?? 5) || a.n.label.localeCompare(b.n.label))
   const th = 'px-1.5 text-left font-semibold'
@@ -215,7 +226,7 @@ export function ClusterTable({ frame, members, live, onSelect, selectedId }) {
         </thead>
         <tbody>
           {rows.map(({ n, d }) => {
-            const meta = d ? metaOf(d) : { text: 'not running', tone: '' }
+            const meta = d ? metaOf(d) : { ...noSample(states[n.id]), tone: '' }
             const bars = d ? figures(d) : []
             const sick = d && health(d) !== 'ok'
             return (
@@ -242,7 +253,7 @@ export function ClusterTable({ frame, members, live, onSelect, selectedId }) {
                 <td className="px-1.5 font-mono tabular-nums">{d ? `${iops(d.readIops)} / ${iops(d.writeIops)}` : '—'}</td>
                 <td className="px-1.5 font-mono tabular-nums">{d?.role?.load ? `${perSec(d.qps)} / ${perSec(d.tps)}` : '—'}</td>
                 <td className="px-1.5 font-mono tabular-nums" title={d?.role?.load?.active != null ? `${d.role.load.active} running something now` : undefined}>{d?.role?.load ? connText(d.role.load) : '—'}</td>
-                <td className="max-w-[160px] truncate px-1.5" title={meta.all || meta.text}
+                <td className="max-w-[160px] truncate px-1.5" title={meta.all || meta.title || meta.text}
                   style={meta.tone ? { color: `var(--${meta.tone})` } : undefined}>
                   {meta.tone === 'warning' ? '⚠ ' : ''}{meta.text || 'ok'}
                 </td>

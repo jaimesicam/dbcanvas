@@ -46,7 +46,7 @@ import { DnsTab, DnsRecordForm } from '../src/pages/IntranetManager.jsx'
 import { stackRelations, relationPorts } from '../src/lib/relations.js'
 import { Icon } from '../src/components/Icons.jsx'
 import { AllInOneForm, AllInOneManager, connectString, credRows, __tabsForTest } from '../src/pages/AllInOne.jsx'
-import { TerminalProvider } from '../src/terminal/TerminalProvider.jsx'
+import { TerminalProvider, consoleChoices } from '../src/terminal/TerminalProvider.jsx'
 import { AIO_KINDS, kindOf } from '../src/lib/aioPorts.js'
 import {
   MariaDBNodeForm, MariaDBFrameForm, MariaDBGaleraFrameForm,
@@ -2093,6 +2093,14 @@ check('Live: footprints add a cluster\'s table under its frame', () => {
   return 'ok'
 })
 
+check('New console: the terminal\'s node, then its cluster, then the rest', () => {
+  const nodes = [{ id: 'i', label: 'Intranet' }, { id: 'g1', label: 'galera01', frameId: 'f' }, { id: 'v', label: 'VNC' },
+    { id: 'g2', label: 'galera02', frameId: 'f' }, { id: 'g3', label: 'galera03', frameId: 'f' }, { id: 'p', label: 'pmm-01', user: '0' }]
+  const got = consoleChoices({ nodeId: 'g2', title: 'galera02 · root · 3', user: '' }, nodes).map((c) => c.title).join(', ')
+  if (got !== 'galera02 · root, galera01 · root, galera03 · root, Intranet · root, VNC · root, pmm-01 · root') throw new Error(got)
+  return 'ok'
+})
+
 check('Live strip: healthy member, member with a problem, down node, no data', () => {
   const ok = { state: 'running', cpuPercent: 4, memPercent: 1, disk: { path: '/var/lib/mysql', dataBytes: 1, fsUsed: 53, fsTotal: 100 }, role: { role: 'replica', access: 'ro', lagSec: 0 } }
   const node = { id: 'a', label: 'a' }
@@ -2100,6 +2108,11 @@ check('Live strip: healthy member, member with a problem, down node, no data', (
   if (!/receiver cannot connect/.test(warn)) throw new Error('a member\'s strip does not say what is wrong')
   const down = renderToString(<LiveStrip data={{ ...ok, role: { down: true, error: "Can't connect" } }} node={node} frame={null} />)
   if (!/DB DOWN/.test(down)) throw new Error('a down database is not called down')
+  // Before the first sample: "not running" only when the deployment says so, else a quiet "…".
+  const early = renderToString(<LiveStrip data={null} node={node} frame={null} state="running" />)
+  if (/not running/.test(early) || !/…/.test(early)) throw new Error('a running node with no sample yet says "not running"')
+  if (!/not running/.test(renderToString(<LiveStrip data={null} node={node} frame={null} state="stopped" />))) throw new Error('a stopped node does not say "not running"')
+  if (/not running/.test(renderToString(<ClusterTable frame={{ id: 'f', type: 'mysql', w: 400 }} members={[{ id: 'a', label: 'db-1' }]} live={{}} states={{ a: 'running' }} />))) throw new Error('a running member row with no sample says "not running"')
   return renderToString(<LiveStrip member data={ok} node={node} frame={null} />) + warn + down
     + renderToString(<LiveStrip data={{ state: 'stopped' }} node={node} frame={null} />)
     + renderToString(<LiveStrip data={null} node={node} frame={null} />)
