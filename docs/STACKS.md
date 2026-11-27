@@ -1180,9 +1180,23 @@ deployed cluster's settings are changed in its panel.
 **Live and Health.** Once a stack is deployed (or deploying) its cards show their live figures, and
 the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and trends. **View** sets
 the refresh interval, card detail (strips, or strips and a table per cluster), implied lines,
-**Re-arrange**, **Unpin all** and **Reset view** (fit the stack to the canvas, above the minimap).
+**Re-arrange**, **Unpin all** and **Fit stack** (the whole stack in the canvas, above the minimap;
+double-clicking empty canvas does the same).
 The fitted view follows the canvas when the dock opens or is resized under it; once you pan or zoom,
 the view stays where you put it. The legend at the bottom left explains the line styles.
+
+**Keyboard.** Tab reaches the canvas like any control; it starts on the top-left card. The arrow
+keys move to the nearest card in that direction, Enter (or the menu key) opens the selected
+node's or cluster's menu, and **]** and **[** step through the selected node's connections, each
+shown in the side panel. Escape goes from a connection back to its node, from a cluster member to
+its cluster, then clears the selection. Delete asks first, naming what goes, for a node, a
+cluster or a connection alike. A screen reader hears each card as it is reached: its name, type
+and state.
+
+**Clusters have a menu too.** Right-click a cluster's title bar for the same kind of menu as a
+node's: its name and type, **Settings** (its panel), **Console** on any running member, the
+cluster's own operations (switchover, rebuild, rolling restart and the rest, as a member's
+**Cluster** group has them) and **Delete cluster…**, which asks first.
 
 **Minimap.** The map at the bottom left shows the whole canvas; click or drag in it to move the
 view. It never covers the design: while a card or cluster is under its corner it folds to a

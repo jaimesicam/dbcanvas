@@ -67,6 +67,7 @@ import { SettingsSection, generalSummary, replicationSummary, securitySummary, b
 import { useUploads, UPLOAD_DEST } from '../dock/Uploads.jsx'
 import { relationFor, RELATION_TARGETS } from '../lib/relationDrop.js'
 import { AddNodeMenu } from '../components/AddNodeMenu.jsx'
+import { nextInDirection, firstItem, ARROWS } from '../lib/canvasKeys.js'
 import { SecretInline, SecretValue, CopyButton as CopyBtn } from '../components/Secret.jsx'
 import {
   PORTS, dist, portPoint, edgePath, screenToWorld, zoomAt,
@@ -4292,14 +4293,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   }
   function deleteFrame(id) {
     if (deploying || refuseLocked()) return
-    // Confirm when the cluster has deployed members (their containers + volumes go).
+    // Always asked, naming the cluster, like a node: the dialog says whether deployed members'
+    // containers and volumes go with it, or only the design changes.
     const deployedMembers = nodes.filter((n) => n.frameId === id && depByNode[n.id]).length
-    if (deployedMembers > 0) {
-      const label = frames.find((f) => f.id === id)?.label || 'cluster'
-      askDelete('frame', label, () => doDeleteFrame(id), deployedMembers)
-      return
-    }
-    doDeleteFrame(id)
+    const label = frames.find((f) => f.id === id)?.label || 'cluster'
+    askDelete('frame', label, () => doDeleteFrame(id), deployedMembers, deployedMembers > 0)
   }
   function doDeleteFrame(id) {
     const memberIds = new Set(nodes.filter((n) => n.frameId === id).map((n) => n.id))
@@ -4309,11 +4307,16 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setEdges((es) => es.filter((e) => e.from.node !== id && e.to.node !== id && !memberIds.has(e.from.node) && !memberIds.has(e.to.node)))
     setSelected((s) => (s && (s.id === id) ? null : s))
   }
+  // deleteSelected is the Delete key. Every kind asks first, naming what goes: a key press is
+  // easier to make by accident than a menu pick.
   function deleteSelected() {
     if (refuseLocked()) return
     if (selected?.kind === 'node') deleteNode(selected.id)
-    else if (selected?.kind === 'edge') deleteEdge(selected.id)
     else if (selected?.kind === 'frame') deleteFrame(selected.id)
+    else if (selected?.kind === 'edge') {
+      const id = selected.id
+      askDelete('link', connInfo?.title || 'this connection', () => deleteEdge(id), 0, false)
+    }
   }
 
   // --- PXC cluster frame operations ---
@@ -5141,6 +5144,96 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setView((v) => ({ ...v, x: r.width / 2 - wx * v.z, y: r.height / 2 - wy * v.z }))
   }
 
+  // ---- Canvas keyboard (lib/canvasKeys.js) ----
+  // keyItems are what the arrows move between: every card, members included, at its size.
+  const keyItems = () => nodes.map((n) => (n.frameId
+    ? { id: n.id, x: n.x, y: n.y, w: PXC_NODE_W, h: memberH }
+    : { id: n.id, x: n.x, y: n.y, w: NODE_W, h: nodeH }))
+  const rectOfSel = (sel) => {
+    if (sel?.kind === 'frame') { const f = frames.find((x) => x.id === sel.id); return f && { id: f.id, x: f.x, y: f.y, w: f.w, h: f.h } }
+    if (sel?.kind === 'node') return keyItems().find((it) => it.id === sel.id)
+    return null
+  }
+  // showRect pans just enough to bring a world rectangle onto the canvas, with a margin.
+  const showRect = (r) => {
+    const el = wrapRef.current
+    if (!r || !el) return
+    setView((v) => {
+      const pad = 40, sx = v.x + r.x * v.z, sy = v.y + r.y * v.z, w = r.w * v.z, h = r.h * v.z
+      let x = v.x, y = v.y
+      if (sx < pad) x += pad - sx; else if (sx + w > el.clientWidth - pad) x -= sx + w - (el.clientWidth - pad)
+      if (sy < topInset + pad) y += topInset + pad - sy; else if (sy + h > el.clientHeight - pad) y -= sy + h - (el.clientHeight - pad)
+      return x === v.x && y === v.y ? v : { ...v, x, y }
+    })
+  }
+  const keySelect = (sel) => { setSelected(sel); showRect(rectOfSel(sel)) }
+  // linksOf are the connections at a node or cluster (a member's links are its cluster's too).
+  const linksOf = (id) => {
+    const n = nodes.find((x) => x.id === id)
+    const ends = new Set([id, n?.frameId].filter(Boolean))
+    return edges.filter((e) => ends.has(e.from.node) || ends.has(e.to.node))
+  }
+  const linkFrom = useRef(null) // the node [ and ] started from, for Escape to go back to
+  function canvasFocus(e) {
+    // Reached by Tab (not a click, which has already chosen): start at the top-left card.
+    if (e.target !== e.currentTarget || selected || !e.currentTarget.matches(':focus-visible')) return
+    const first = firstItem(keyItems())
+    if (first) keySelect({ kind: 'node', id: first.id })
+  }
+  function canvasKey(e) {
+    if (e.target !== e.currentTarget || menu || addMenu) return
+    const dir = ARROWS[e.key]
+    if (dir) {
+      e.preventDefault()
+      const from = rectOfSel(selected) || (selected?.kind === 'edge' ? rectOfSel({ kind: 'node', id: linkFrom.current }) : null)
+      const next = from ? nextInDirection(keyItems(), from, dir) : firstItem(keyItems())
+      if (next) keySelect({ kind: 'node', id: next.id })
+      return
+    }
+    if (e.key === 'Enter' || e.key === 'ContextMenu' || (e.key === 'F10' && e.shiftKey)) {
+      const r = rectOfSel(selected)
+      const box = wrapRef.current?.getBoundingClientRect()
+      if (!r || !box) return
+      e.preventDefault()
+      setMenu({ x: box.left + view.x + (r.x + r.w / 2) * view.z, y: box.top + view.y + (r.y + r.h / 2) * view.z, id: r.id, frame: selected.kind === 'frame' })
+      return
+    }
+    if (e.key === ']' || e.key === '[') {
+      const at = selected?.kind === 'edge' ? linkFrom.current : selected?.id
+      const list = at ? linksOf(at) : []
+      if (!list.length) return
+      e.preventDefault()
+      const i = selected?.kind === 'edge' ? list.findIndex((x) => x.id === selected.id) : -1
+      const step = e.key === ']' ? 1 : list.length - 1
+      const next = i < 0 ? (e.key === ']' ? list[0] : list[list.length - 1]) : list[(i + step) % list.length]
+      linkFrom.current = at
+      setSelected({ kind: 'edge', id: next.id })
+      return
+    }
+    if (e.key === 'Escape') {
+      if (selected?.kind === 'edge' && linkFrom.current) keySelect({ kind: 'node', id: linkFrom.current })
+      else if (selected?.kind === 'node' && nodes.find((n) => n.id === selected.id)?.frameId) keySelect({ kind: 'frame', id: nodes.find((n) => n.id === selected.id).frameId })
+      else setSelected(null)
+    }
+  }
+  // A double-click on empty canvas fits the whole stack; on a card it is the card's.
+  function canvasDoubleClick(e) {
+    if (e.target.closest('[data-canvas-item], [role="toolbar"], [data-minimap], [data-minimap-toggle], path, button, input')) return
+    fitView()
+  }
+  // announce is what a screen reader hears as the selection moves.
+  const announce = (() => {
+    if (selected?.kind === 'node') {
+      const n = nodes.find((x) => x.id === selected.id)
+      return n ? `${n.label}, ${NODE_TYPES[n.type]?.label || n.type}, ${depByNode[n.id]?.state || 'not deployed'}` : ''
+    }
+    if (selected?.kind === 'frame') {
+      const f = frames.find((x) => x.id === selected.id)
+      return f ? `Cluster ${f.label}, ${nodes.filter((n) => n.frameId === f.id).length} members` : ''
+    }
+    return selected?.kind === 'edge' ? 'Connection selected: its details are in the side panel' : ''
+  })()
+
   // focusIssue shows what a validation result is about: its link, else its cluster or node,
   // selected, brought to the middle of the canvas and pulsed once so the eye finds it.
   const [pulseId, setPulseId] = useState(null)
@@ -5411,6 +5504,36 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     if (nodes.find((n) => n.id === id)?.type !== 'psmdb') {
       actions.push({ label: 'Delete…', danger: true, help: MENU_HELP.deleteNode, fn: () => deleteNode(id) })
     }
+    return actions
+  }
+
+  // frameMenuActions is a cluster's right-click menu, in the same pattern as a node's: its name
+  // and type first, then Open, the cluster's own operations (those a member's menu has under
+  // Cluster, run against the primary or first member), and Delete… last, asked first.
+  function frameMenuActions(fid) {
+    const f = frames.find((x) => x.id === fid)
+    if (!f) return []
+    const members = nodes.filter((n) => n.frameId === fid)
+    // The same words as the frame's own header ("Percona XtraDB Cluster · 3 nodes").
+    const actions = [{ heading: `${f.label} · ${frameSubLabel(f, members, depByNode) || f.type}` }]
+    actions.push({ heading: 'Open' })
+    actions.push({ label: 'Settings', help: 'The cluster\'s settings, in the side panel', fn: () => { setPanelPin(null); setPanelTab('node'); setSelected({ kind: 'frame', id: fid }) } })
+    const running = members.filter((n) => depByNode[n.id]?.state === 'running')
+    if (running.length) {
+      actions.push({ label: 'Console', help: MENU_HELP.rootConsole, items: running.map((n) => ({ label: n.label, fn: () => openTerminal({ stackId: stack.id, nodeId: n.id, title: `${n.label} · root` }) })) })
+    }
+    // The member menu's Cluster group, from the member it acts through.
+    const lead = members.find((n) => n.role === 'primary') || members[0]
+    if (lead && depByNode[lead.id]) {
+      const all = nodeMenuActions(lead.id)
+      const at = all.findIndex((a) => a.heading === 'Cluster')
+      if (at >= 0) {
+        const end = all.findIndex((a, i) => i > at && (a.heading || a.sep))
+        actions.push({ heading: 'Cluster' }, ...all.slice(at + 1, end < 0 ? undefined : end))
+      }
+    }
+    actions.push({ sep: true })
+    actions.push({ label: 'Delete cluster…', danger: true, help: 'Asks first, naming the cluster; a deployed cluster\'s containers and volumes go with it.', fn: () => deleteFrame(fid) })
     return actions
   }
 
@@ -5919,7 +6042,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 { label: 'Show implied lines', checked: showImplied, onClick: () => setShowImplied((v) => !v), keepOpen: true, disabled: tableView, hint: tableView ? CANVAS_ONLY : 'Monitored by, installs from, Intranet' },
                 { label: 'Re-arrange', onClick: () => rearrange(), disabled: locked || tableView, hint: tableView ? CANVAS_ONLY : 'Lay every card out by role again' },
                 { label: 'Unpin all', onClick: unpinAll, disabled: locked || !hasPins || tableView, hint: tableView ? CANVAS_ONLY : 'Let dragged cards rejoin their lanes' },
-                { label: 'Reset view', onClick: resetView, disabled: tableView, hint: tableView ? CANVAS_ONLY : undefined },
+                { label: 'Fit stack', onClick: resetView, disabled: tableView, hint: tableView ? CANVAS_ONLY : 'Or double-click empty canvas' },
               ]} />
               <BarHint text={HELP.uiUndo}>
                 <span className="inline-flex">
@@ -5983,11 +6106,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           onDragOver={(e) => { if (isFileDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; if (!fileDrag) setFileDrag(true) } }}
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setFileDrag(false); setDropNode(null) } }}
           onDrop={(e) => { if (isFileDrag(e)) { e.preventDefault(); setFileDrag(false); setDropNode(null) } }}
-          className={`relative flex-1 overflow-hidden bg-bg ${tableView ? 'hidden' : ''}`}
+          tabIndex={0} role="group" aria-roledescription="stack canvas" aria-label={`Stack canvas, ${nodes.length} nodes`} aria-describedby="stk-canvas-keys"
+          onKeyDown={canvasKey} onFocus={canvasFocus} onDoubleClick={canvasDoubleClick}
+          className={`relative flex-1 overflow-hidden bg-bg outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-primary ${tableView ? 'hidden' : ''}`}
           // The docked Properties and Deployment column is the canvas's right edge, not drawn over
           // it: nothing on the canvas sits under a panel.
           style={{ touchAction: 'none', marginRight: propsW ? propsW + 24 : 0 }}
         >
+          <p id="stk-canvas-keys" className="sr-only">Arrow keys move between nodes. Enter opens the menu of the selected node or cluster. Left and right square brackets step through its connections. Escape goes from a member to its cluster. Delete asks to delete. Double-click empty canvas to fit the stack.</p>
+          <div aria-live="polite" className="sr-only">{announce}</div>
           {multi.size > 0 && (
             <div className={`absolute bottom-20 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-surface px-3 py-1.5 text-sm shadow-lg`}
               onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
@@ -6082,13 +6209,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               const kids = nodes.filter((n) => n.frameId === f.id)
               const col = frameColor(f)
               return (
-                <div key={f.id} className="group absolute transition-opacity" style={{ left: f.x, top: f.y, width: f.w, height: f.h, opacity: dimUnit(f.id) ? 0.35 : 1 }}
+                <div key={f.id} data-canvas-item="" className="group absolute transition-opacity" style={{ left: f.x, top: f.y, width: f.w, height: f.h, opacity: dimUnit(f.id) ? 0.35 : 1 }}
                   onPointerEnter={() => setHoverId(f.id)} onPointerLeave={() => setHoverId((h) => (h === f.id ? null : h))}>
                   <div className={`absolute inset-0 rounded-xl border-2 border-dashed ${pulseId === f.id ? 'stk-found' : ''}`}
                     style={{ borderColor: on ? 'var(--primary)' : col, background: `color-mix(in srgb, ${col} 7%, transparent)` }} />
                   <div
                     onPointerDown={(e) => startFrame(e, f.id)}
-                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setSelected({ kind: 'frame', id: f.id }) }}
+                    onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); setSelected({ kind: 'frame', id: f.id }); setMenu({ x: e.clientX, y: e.clientY, id: f.id, frame: true }) }}
                     className="absolute inset-x-0 top-0 flex cursor-grab items-center gap-2 rounded-t-xl px-2 active:cursor-grabbing"
                     style={{ height: FRAME_TITLE, background: `color-mix(in srgb, ${col} 18%, transparent)` }}
                   >
@@ -6151,6 +6278,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                           onDragOver={(e) => nodeDragOver(e, n.id)}
                           onDragLeave={(e) => nodeDragLeave(e, n.id)}
                           onDrop={(e) => nodeDrop(e, n.id)}
+                          data-canvas-item=""
                           className={`stk-node absolute inset-0 flex cursor-pointer flex-col overflow-hidden rounded-lg border shadow-sm ${non ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)} ${pulseId === n.id ? 'stk-found' : ''}`}
                           style={{
                             // A faint wash of the member's engine (lib/engines.js), so a cluster
@@ -6250,6 +6378,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   onDragLeave={(e) => nodeDragLeave(e, n.id)}
                   onDrop={(e) => nodeDrop(e, n.id)}
                   onPointerEnter={() => setHoverId(n.id)} onPointerLeave={() => setHoverId((h) => (h === n.id ? null : h))}
+                  data-canvas-item=""
                   className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm transition-opacity active:cursor-grabbing ${on || (connect?.rel && connect.targetId === n.id) ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)} ${pulseId === n.id ? 'stk-found' : ''}`}
                   style={{ opacity: dimUnit(n.id) ? 0.35 : 1, left: n.x, top: n.y, width: NODE_W, height: nodeH, boxShadow: multi.has(n.id) ? '0 0 0 3px var(--primary)' : findSet.has(n.id) && !on ? '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' : liveOn && !on ? healthRing(live[n.id]) || undefined : undefined }}
                 >
@@ -6376,10 +6505,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               <span className="w-12 text-center font-mono text-xs tabular-nums text-fg">{Math.round(view.z * 100)}%</span>
               <button type="button" aria-label="Zoom in" onClick={() => zoomBy(1)} disabled={tableView}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"><Icon.Plus size={16} /></button>
-              <button type="button" aria-label="Reset view" title={HELP.uiResetView} onClick={resetView} disabled={tableView}
+              <button type="button" aria-label="Fit stack" title={HELP.uiResetView} onClick={resetView} disabled={tableView}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"><Icon.Move size={16} /></button>
               <span className="mx-1 h-5 w-px bg-border" />
-              <span title="Drag canvas to pan · scroll to zoom · drag a port to connect · right-click for actions"
+              <span title="Drag canvas to pan · scroll to zoom · drag a port to connect · right-click for actions · double-click to fit · Tab in, then arrows, Enter, [ ] and Delete"
                 className="flex h-9 w-9 cursor-help items-center justify-center rounded-full text-muted"><Icon.Help size={16} /></span>
             </div>
           )}
@@ -6428,7 +6557,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       </ConnCtx.Provider>
 
       {menu && (
-        <ContextMenu menu={menu} onClose={() => setMenu(null)} actions={nodeMenuActions(menu.id)} />
+        <ContextMenu menu={menu} onClose={() => setMenu(null)} actions={menu.frame ? frameMenuActions(menu.id) : nodeMenuActions(menu.id)} />
       )}
 
       {addMenu && (
@@ -7169,11 +7298,12 @@ function SwitchoverModal({ dlg, onConfirm, onClose }) {
 }
 
 function DeleteConfirmModal({ info, onCancel, onConfirm }) {
-  const isFrame = info.kind === 'frame'
+  const isFrame = info.kind === 'frame' && info.deployed !== false
+  const what = info.kind === 'frame' ? 'cluster' : info.kind === 'link' ? 'connection' : 'node'
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={onCancel}>
       <div role="alertdialog" aria-modal="true" aria-labelledby="del-title" aria-describedby="del-body" className="w-full max-w-sm rounded-[20px] border bg-surface p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
-        <h3 id="del-title" className="mb-1 text-sm font-semibold">Delete {isFrame ? 'cluster' : 'node'} “{info.label}”?</h3>
+        <h3 id="del-title" className="mb-1 text-sm font-semibold">Delete {what} “{info.label}”?</h3>
         <p id="del-body" className="mb-4 text-xs text-muted">
           {isFrame
             ? <>This cluster has {info.count} deployed node{info.count === 1 ? '' : 's'}. Deleting it will <span className="font-semibold text-danger">permanently remove</span> their containers and volumes. This can’t be undone.</>

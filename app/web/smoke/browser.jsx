@@ -623,6 +623,23 @@ async function driveStackEditor() {
   if (pill.querySelector('[aria-label="Add a node"]').disabled) throw new Error('Add is not offered in the Table view')
   barBtn('Canvas').click()
   await settle()
+  // The canvas from the keyboard: arrows move the selection between cards, Enter opens its menu.
+  const canvasBox = host.querySelector('[aria-roledescription="stack canvas"]')
+  if (!canvasBox || canvasBox.tabIndex !== 0) throw new Error('the canvas cannot take focus')
+  press(card('pg-01'))
+  await settle()
+  canvasBox.focus()
+  const key = (k) => canvasBox.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true }))
+  key('ArrowLeft'); await settle()
+  const said = () => canvasBox.querySelector('[aria-live]')?.textContent || ''
+  const leftOf = said()
+  key('ArrowRight'); await settle()
+  if (!/^pg-01,/.test(said())) throw new Error(`ArrowRight did not come back to pg-01 (hears "${said()}", before "${leftOf}")`)
+  if (/^pg-01,/.test(leftOf)) throw new Error('ArrowLeft did not move off pg-01')
+  key('Enter'); await settle()
+  if (![...document.querySelectorAll('[role="menuitem"]')].length) throw new Error('Enter opened no menu')
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await settle()
   for (const u of unnamedIn(host, 'StackEditor')) record('unnamed control', new Error(u))
   for (const u of unlabelledIn(host, 'StackEditor')) record('unlabelled field', new Error(u))
   editorDone = true

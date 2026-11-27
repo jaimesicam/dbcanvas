@@ -772,7 +772,7 @@ export const HELP = {
   uiHealth: 'Open alerts, failovers, trends and alert rules for this stack.',
   uiLayoutCanvas: 'Show the stack as its canvas.',
   uiLayoutTable: 'Show the stack as a table, one row per node.',
-  uiResetView: 'Recentre the canvas at 100%, for when you have panned or zoomed somewhere you cannot find your way back from.',
+  uiResetView: 'Fit the whole stack in the canvas (or double-click empty canvas), for when you have panned or zoomed somewhere you cannot find your way back from.',
   // --- Kubernetes States ---------------------------------------------------
   k8sStates:
     'A live board of every object in a Kubernetes cluster, sampled on a timer. A card is red when the object itself ' +

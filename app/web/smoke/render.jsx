@@ -91,6 +91,7 @@ import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
 import { uploadSummary } from '../src/dock/Uploads.jsx'
 import { relationFor } from '../src/lib/relationDrop.js'
 import { addMenuSections } from '../src/lib/addMenu.js'
+import { nextInDirection, firstItem } from '../src/lib/canvasKeys.js'
 import { securitySummary, backupSummary, monitoringSummary, replicationSummary } from '../src/components/SettingsSection.jsx'
 import { LANES, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
@@ -4669,6 +4670,18 @@ check('minimap: it folds while a card or cluster is under its corner', () => {
   // Zoomed and panned: the same card, moved on screen.
   if (minimapCrowded([{ x: 100, y: 500, w: 212, h: 56 }], { x: 0, y: -300, z: 1 }, 800, 600)) throw new Error('panning the card away leaves it crowded')
   if (!minimapCrowded([{ x: 700, y: 500, w: 60, h: 60 }], view, 800, 600, 'right')) throw new Error('the right corner')
+  return 'ok'
+})
+
+check('canvas keyboard: an arrow goes to the nearest card that way, straight ahead first', () => {
+  const r = (id, x, y) => ({ id, x, y, w: 200, h: 56 })
+  const items = [r('a', 0, 0), r('below', 0, 120), r('right', 300, 0), r('diag', 260, 90), r('far', 0, 600)]
+  const at = (id) => items.find((i) => i.id === id)
+  if (nextInDirection(items, at('a'), 'down').id !== 'below') throw new Error('down')
+  if (nextInDirection(items, at('a'), 'right').id !== 'right') throw new Error('right should prefer straight ahead over the nearer diagonal')
+  if (nextInDirection(items, at('a'), 'left') !== null) throw new Error('nothing to the left')
+  if (nextInDirection(items, at('below'), 'up').id !== 'a') throw new Error('up')
+  if (firstItem(items).id !== 'a') throw new Error('the top-left card starts')
   return 'ok'
 })
 

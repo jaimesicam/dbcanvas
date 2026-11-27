@@ -71,7 +71,7 @@ function statusOf(dep, data) {
 
 export default function NodeTable({
   nodes, frames, edges, depByNode, live, lbs, liveOn, selectedId, typeLabel, versionOf, memberSub, frameSub,
-  onSelect, onMenu, onConsole, webLinks, onOpenWeb, onShowOnCanvas, onLiveOn,
+  onSelect, onMenu, onConsole, webLinks, onOpenWeb, onShowOnCanvas,
 }) {
   const [q, setQ] = useState('')
   const [only, setOnly] = useState('all') // all | db | attention
@@ -243,11 +243,9 @@ export default function NodeTable({
         {chip('all', 'All', counts.all)}
         {chip('db', 'Databases', counts.db)}
         {chip('attention', 'Needs attention', counts.attention, true)}
-        {!liveOn && (
-          <button type="button" onClick={onLiveOn} className="text-xs text-primary hover:underline">
-            Turn on Live view for roles, addresses and load
-          </button>
-        )}
+        {/* Live follows the stack (on while it is deployed or deploying), so there is nothing to
+            switch on here: a draft says when the figures come. */}
+        {!liveOn && <span className="text-xs text-muted">Roles, addresses and load appear once the stack is deployed</span>}
         <div className="ml-auto flex items-center gap-2">
           <button type="button" aria-pressed={grouped} onClick={() => setGrouped((g) => { saveJSON(GROUP_KEY, !g); return !g })}
             className={`ui-btn rounded-full border px-3 py-1 text-xs ${grouped ? 'bg-surface2 text-fg' : 'bg-surface text-muted hover:bg-surface2'}`}>
