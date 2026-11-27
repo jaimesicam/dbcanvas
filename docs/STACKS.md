@@ -30,7 +30,8 @@ Each row is one stack:
 
 The row's button is the one action that fits: **Open**, **Investigate** (open alerts or failed
 nodes), **Deploy** (a draft), **Extend** (by 2 hours, under a quarter of its lifetime left) or
-**Design** (an empty draft). **⋯** has Open, Extend by 2 or 24 hours, **Export stack file** and
+**Design** (an empty draft). An expired stack has no button; its **⋯** has **Redeploy**, which builds it
+again from its design, without its old data. **⋯** has Open, Extend by 2 or 24 hours, **Export stack file** and
 **Delete…** (asked first). Tick rows to extend or delete several at once.
 
 Filter by name, engine or label, or with the chips: **All**, **Running**, **Drafts**, **Needs
@@ -1306,7 +1307,8 @@ The Dashboard is reached from ⌘K.
 A page you leave keeps its state (scroll position, filters, a run in progress) and stops polling
 while it is not on screen. The address names the page (`#benchmark`), so a link or a reload opens it.
 A stack has an address of its own, `#stacks/6`, and a selected node adds its id
-(`#stacks/6/ps-01`): copy it to share or bookmark exactly what you are looking at.
+(`#stacks/6/ps-01`): copy it to share or bookmark exactly what you are looking at. `#stacks` (and
+the rail's **Stacks** button) is always the list.
 
 ### Windows
 Undocked terminals, node web UIs and file managers open as **windows** over the page. Drag the

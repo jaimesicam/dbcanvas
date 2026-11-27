@@ -268,7 +268,9 @@ function Workspace({ onSessionEnded }) {
 
   return (
     <div className="flex h-full text-fg">
-      <IconRail nav={nav} active={active} onOpen={open} />
+      {/* A rail button goes to its page's first screen — #stacks is the list even while a stack
+          is open — so it sets the address, which the page follows. */}
+      <IconRail nav={nav} active={active} onOpen={(id) => { location.hash = pageAddress(id); open(id) }} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
           crumbs={crumbs}
@@ -429,6 +431,8 @@ function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onPro
   )
 }
 
+// useOutsideClose closes a top-bar menu on a press outside it, on Escape, and on any
+// navigation: a menu left open over the next page is a menu about the last one.
 function useOutsideClose(open, setOpen) {
   const ref = useRef(null)
   useEffect(() => {
@@ -436,8 +440,16 @@ function useOutsideClose(open, setOpen) {
     const onClick = (e) => {
       if (ref.current && !ref.current.contains(e.target)) setOpen(false)
     }
-    addEventListener('mousedown', onClick)
-    return () => removeEventListener('mousedown', onClick)
+    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
+    const away = () => setOpen(false)
+    addEventListener('pointerdown', onClick, true)
+    addEventListener('keydown', onKey)
+    addEventListener('hashchange', away)
+    return () => {
+      removeEventListener('pointerdown', onClick, true)
+      removeEventListener('keydown', onKey)
+      removeEventListener('hashchange', away)
+    }
   }, [open, setOpen])
   return ref
 }

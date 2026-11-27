@@ -45,8 +45,10 @@ export function lifeText(ms) {
   return h % 24 ? `${d}d ${h % 24}h` : `${d}d`
 }
 
-// rowAction is the one action a row offers, for the state it is in.
+// rowAction is the one action a row offers, for the state it is in. An expired stack offers
+// none on the row: what it can do — Redeploy, Delete — is in its ⋯ menu.
 export function rowAction(s, state, life) {
+  if (state.kind === 'expired') return null
   if (state.kind === 'draft') return (s.nodes?.total || 0) === 0 ? 'Design' : 'Deploy'
   if (state.kind === 'attention') return 'Investigate'
   if (life && life.frac < SOON_FRAC) return 'Extend'

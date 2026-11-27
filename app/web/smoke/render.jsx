@@ -85,6 +85,7 @@ import { SessionContext, useFollowedState } from '../src/session/SessionProvider
 import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../src/lib/route.js'
+import { openStackInDesigner } from '../src/lib/stackNav.js'
 import { clampRect } from '../src/wm/WindowManager.jsx'
 import { RAIL, RAIL_BOTTOM, railEntryOf, crumbsFor, IconRail, Presence } from '../src/components/Shell.jsx'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
@@ -4485,6 +4486,15 @@ check('addresses: a stack and a node on it have links of their own', () => {
   const a = parseStackSection(hashSection(pageAddress('stack-designer', stackSection(6, 'ps 01/x'))))
   if (a.stackId !== 6 || a.nodeId !== 'ps 01/x') throw new Error(JSON.stringify(a))
   if (parseStackSection('').stackId !== null || parseStackSection('abc').stackId !== null) throw new Error('a stack id from nothing')
+  // Opening a stack from elsewhere goes through its address, which the page follows; #stacks
+  // alone is the list.
+  const saved = globalThis.location
+  globalThis.location = { hash: '#benchmark' }
+  const shown = []
+  openStackInDesigner((id) => shown.push(id), 6, 'ps-01')
+  if (globalThis.location.hash !== '#stacks/6/ps-01' || shown[0] !== 'stack-designer') throw new Error(`${globalThis.location.hash} ${shown}`)
+  globalThis.location = saved
+  if (parseStackSection(hashSection('#stacks')).stackId !== null) throw new Error('#stacks names a stack')
   return 'ok'
 })
 
@@ -7053,6 +7063,9 @@ check('stacks home: state, action, lifetime and filters for each kind of stack',
   if (describe({}, (t) => t, () => false) !== 'Empty canvas') throw new Error('an empty stack is not described as such')
   if (describe({ ps: 3, intranet: 1 }, (t) => ({ ps: 'Percona Server', intranet: 'Intranet' })[t], (t) => t === 'ps') !== 'Percona Server ×3 · Intranet') throw new Error('the one line')
   if (lifeText(50 * 3600e3) !== '2d 2h') throw new Error(lifeText(50 * 3600e3))
+  // An expired stack: no row button, only ⋯ (Redeploy and Delete are in it).
+  const gone = dep({ status: 'expired' })
+  if (rowAction(gone, stackState(gone), lifeLeft(gone, now)) !== null) throw new Error('an expired row offers a button')
   return 'ok'
 })
 

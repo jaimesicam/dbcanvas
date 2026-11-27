@@ -1675,22 +1675,15 @@ export default function StackDesigner() {
   const session = useSession()
   useEffect(() => { session.publishFollow({ stackId: openId }) }, [openId]) // eslint-disable-line react-hooks/exhaustive-deps
   const followStack = session.following && session.follow?.page === 'stack-designer' ? session.follow.stackId : undefined
-  // A stack opened from elsewhere — ⌘K, a notification, the Dashboard (lib/stackNav.js).
-  // "<stack>" or "<stack>/<node>": with a node, the editor selects and centres it (⌘K search).
+  // A node to select and centre once its stack is open: from the address (#stacks/<id>/<node>),
+  // which ⌘K and notifications set too (lib/stackNav.js).
   const [focusNode, setFocusNode] = useState(() => {
     const a = hashPage() === 'stack-designer' ? parseStackSection(hashSection()) : {}
     return a.nodeId ? { stackId: a.stackId, nodeId: a.nodeId } : null
   }) // { stackId, nodeId }
-  useHandoff('dbcanvas.openStack', (raw) => {
-    const [sid, ...rest] = String(raw).split('/')
-    const id = Number(sid)
-    if (!id) return
-    setFocusNode(rest.length ? { stackId: id, nodeId: rest.join('/') } : null)
-    setOpenId(id)
-  })
-  // The address: an edited or followed link opens what it names. An address with no stack
-  // (#stacks, written when you come back from another page) keeps the stack that is open and
-  // puts it back in the address; going back to the list is the breadcrumb's or the editor's.
+  // The address is what the page shows: #stacks is the list, always — the rail's Stacks
+  // button, a typed address, Back — and #stacks/<id> opens that stack (#stacks/<id>/<node>
+  // selects and centres a node on it).
   const openIdRef = useRef(openId)
   openIdRef.current = openId
   useEffect(() => {
@@ -1698,7 +1691,7 @@ export default function StackDesigner() {
       if (hashPage() !== 'stack-designer') return
       const a = parseStackSection(hashSection())
       if (a.stackId == null) {
-        if (openIdRef.current != null) history.replaceState(null, '', pageAddress('stack-designer', stackSection(openIdRef.current)))
+        if (openIdRef.current != null) { setFocusNode(null); setOpenId(null) }
         return
       }
       if (a.nodeId) setFocusNode({ stackId: a.stackId, nodeId: a.nodeId })
@@ -1962,10 +1955,11 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
   const needs = attention(stacks, ov)
   const labelOf = (t) => NODE_TYPES[t]?.label || t
 
-  const act = async (r) => {
+  const act = async (r, what = r.action) => {
+    r = { ...r, action: what }
     setErr('')
     try {
-      if (r.action === 'Deploy') { setBusy(`deploy:${r.s.id}`); await stackApi.deploy(r.s.id); onOpen(r.s.id) }
+      if (r.action === 'Deploy' || r.action === 'Redeploy') { setBusy(`deploy:${r.s.id}`); await stackApi.deploy(r.s.id); onOpen(r.s.id) }
       else if (r.action === 'Extend') { setBusy(`extend:${r.s.id}`); await stackApi.extend(r.s.id, '2h'); onChanged() }
       else onOpen(r.s.id)
     } catch (e) { setErr(`${r.s.name}: ${e.message}`) } finally { setBusy('') }
@@ -2098,7 +2092,7 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
               {rows.length === 0 && <div className="py-10 text-center text-sm text-muted">No stacks match.</div>}
               {rows.map((r) => (
                 <StackRow key={r.s.id} r={r} cols={cols} picked={picked.has(r.s.id)} onPick={() => toggle(r.s.id)}
-                  busy={busy} onAct={() => act(r)} onOpen={onOpen} onChanged={onChanged} onDelete={remove} onExport={exportFile} labelOf={labelOf} />
+                  busy={busy} onAct={(what) => act(r, what)} onOpen={onOpen} onChanged={onChanged} onDelete={remove} onExport={exportFile} labelOf={labelOf} />
               ))}
               <HostFooter host={overview?.host} />
             </div>
@@ -2107,7 +2101,7 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
           <section aria-label="Stacks" className="grid gap-3 sm:grid-cols-2 2xl:grid-cols-3">
             {rows.length === 0 && <div className="col-span-full py-10 text-center text-sm text-muted">No stacks match.</div>}
             {rows.map((r) => (
-              <StackCard key={r.s.id} r={r} busy={busy} onAct={() => act(r)} onOpen={onOpen} onChanged={onChanged} onDelete={remove} onExport={exportFile} labelOf={labelOf} />
+              <StackCard key={r.s.id} r={r} busy={busy} onAct={(what) => act(r, what)} onOpen={onOpen} onChanged={onChanged} onDelete={remove} onExport={exportFile} labelOf={labelOf} />
             ))}
             <div className="col-span-full rounded-2xl border bg-surface shadow-sm"><HostFooter host={overview?.host} /></div>
           </section>
@@ -2229,15 +2223,20 @@ function RowActions({ r, busy, onAct, onOpen, onChanged, onDelete, onExport, onL
   const extend = async (by) => { setMenu(false); try { await stackApi.extend(s.id, by); onChanged() } catch { /* the reload shows it */ } }
   return (
     <span ref={ref} className="relative flex justify-end gap-1.5">
-      <button type="button" disabled={dying || working} onClick={onAct}
-        className={`ui-btn inline-flex h-[30px] items-center rounded-[9px] px-3 text-[12.5px] font-medium disabled:opacity-50 ${action === 'Deploy' ? 'bg-primary text-primary-fg' : 'border bg-fg/[0.03] text-fg hover:bg-surface2'}`}>
-        {working ? (action === 'Deploy' ? 'Deploying…' : 'Extending…') : action}
-      </button>
+      {action && (
+        <button type="button" disabled={dying || working} onClick={() => onAct(action)}
+          className={`ui-btn inline-flex h-[30px] items-center rounded-[9px] px-3 text-[12.5px] font-medium disabled:opacity-50 ${action === 'Deploy' ? 'bg-primary text-primary-fg' : 'border bg-fg/[0.03] text-fg hover:bg-surface2'}`}>
+          {working ? (action === 'Deploy' ? 'Deploying…' : 'Extending…') : action}
+        </button>
+      )}
       <button type="button" aria-label={`More actions for ${s.name}`} aria-haspopup="menu" aria-expanded={menu} disabled={dying}
         onClick={() => setMenu((v) => !v)} className="h-[30px] w-[30px] rounded-[9px] border text-muted hover:bg-surface2 hover:text-fg">⋯</button>
       {menu && (
         <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-52 rounded-[14px] border bg-surface/95 p-1 text-sm shadow-xl backdrop-blur-xl">
-          <button role="menuitem" type="button" onClick={() => { setMenu(false); onOpen(s.id) }} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">Open</button>
+          {s.status === 'expired'
+            ? <button role="menuitem" type="button" onClick={() => { setMenu(false); onAct('Redeploy') }} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2"
+                title={`Build it again from its design, without its old data, for a new ${ttlLabel(s.ttl).toLowerCase()}`}>Redeploy</button>
+            : <button role="menuitem" type="button" onClick={() => { setMenu(false); onOpen(s.id) }} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">Open</button>}
           {s.status === 'deployed' && s.expiresAt && ['2h', '24h'].map((by) => (
             <button key={by} role="menuitem" type="button" onClick={() => extend(by)} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">Extend by {ttlLabel(by)}</button>
           ))}
