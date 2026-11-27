@@ -1164,6 +1164,14 @@ Monitored by PMM, installs from a Repository, and the Intranet's DNS and CA are 
 cards ("◔ monitored by pmm-01", "monitors 4 targets"); their dotted lines show when you hover or
 select an end, or always with **View → Show implied lines**.
 
+**Relationships by dragging.** Drag a line from a cluster's handle onto a service's card to set
+the cluster's matching setting, the same one its panel has: PMM (monitored by), Orchestrator
+(topology managed by), Keycloak (SSO), Samba AD (LDAP logins), OpenBao (encryption keys), a
+Repository (installs from), SeaweedFS (backs up to; this also turns on the cluster's backup
+engine) and Ceph (a K3D cluster's volumes). The line names what the drop will do before you let
+go ("pxc-01 monitored by pmm-01"). A cluster without that setting does not take the drop, and a
+deployed cluster's settings are changed in its panel.
+
 **Live and Health.** Once a stack is deployed (or deploying) its cards show their live figures, and
 the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and trends. **View** sets
 the refresh interval, card detail (strips, or strips and a table per cluster), implied lines,
@@ -1173,12 +1181,16 @@ the view stays where you put it. The legend at the bottom left explains the line
 
 **The side panel.** Everything about the selection is in the column on the right, and nothing about
 a node opens over the canvas; the canvas ends where the column begins. A running node has up to
-three tabs there: **Node** (its settings and management), **Live details** (its role, problems,
-CPU, memory, disk, I/O and network, with links into PMM and the tail of its error log) and, for a
+three tabs there: **Node** (its settings and management), **Live details** (its role, problems, CPU,
+memory, disk, I/O and network, with links into PMM and the tail of its error log) and, for a
 database or proxy, **Activity**. The pin in the panel's header keeps it on that node while you
 select others; click it again to follow the selection. The column is as wide as you drag its left
-edge. The **Deployment** panel is the bottom of the same column: while a deploy runs it opens with
-the node being built at the top, and Properties folds to its header.
+edge. A cluster's settings are in sections, in the same order for every engine: **General**,
+**Replication**, **Security**, **Backup**, **Monitoring** and **Tuning**. Each heading says what the
+section holds now ("PMM: pmm-01", "Certificates · LDAP", "Defaults"); click it to fold the section,
+which stays folded for every cluster in this browser. The **Deployment** panel is the bottom of the
+same column: while a deploy runs it opens with the node being built at the top, and Properties folds
+to its header.
 
 **Canvas or Table.** The switch in a stack's toolbar shows the same stack as a table: one row per
 node, grouped by cluster with the primary first, with its role, status, address, what it connects

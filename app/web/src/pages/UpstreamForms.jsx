@@ -1,3 +1,4 @@
+import { SettingsSection, generalSummary, replicationSummary, securitySummary, backupSummary, monitoringSummary, tuningSummary } from '../components/SettingsSection.jsx'
 import { useEffect, useState } from 'react'
 import { stackApi, frameApi } from '../lib/stackApi'
 import { Badge, Button, Field, inputCls } from '../components/ui'
@@ -122,11 +123,15 @@ function DeleteButton({ onClick, children }) {
 // Shared tail: PMM, package proxy, file tools, InnoDB settings, TLS. Kept together because every form offers
 // the same set and they behave identically across all six types. galera adds gcache-inspector
 // to the file tools; cluster says they go on every member.
-function CommonOptions({ obj, patch, nodes, deployed, showGtid, showRepl, galera, cluster }) {
+// CommonOptions are the settings every upstream MySQL-family node and cluster has. part, on a
+// cluster, draws only the ones of one settings section ('general', 'replication', 'security',
+// 'monitoring' or 'tuning'), so each lands in its section of the panel; a node draws them all.
+function CommonOptions({ obj, patch, nodes, deployed, showGtid, showRepl, galera, cluster, part }) {
   const pmmNodes = nodes.filter((x) => x.type === 'pmm')
+  const show = (k) => !part || part === k
   return (
     <>
-      {showRepl && (
+      {show('replication') && showRepl && (
         <Field label="Replication mode" help={HELP.replMode} hint="Semi-sync makes the primary wait for one replica to acknowledge.">
           <select className={inputCls} value={obj.replMode || 'async'} disabled={deployed} onChange={(e) => patch({ replMode: e.target.value })}>
             <option value="async">async</option>
@@ -134,20 +139,22 @@ function CommonOptions({ obj, patch, nodes, deployed, showGtid, showRepl, galera
           </select>
         </Field>
       )}
-      <Field label="Monitored by" help={HELP.pmm}>
-        <select className={inputCls} value={obj.pmmNodeId || ''} disabled={deployed} onChange={(e) => patch({ pmmNodeId: e.target.value })}>
-          <option value="">not monitored</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-      {showGtid && (
+      {show('monitoring') && (
+        <Field label="Monitored by" help={HELP.pmm}>
+          <select className={inputCls} value={obj.pmmNodeId || ''} disabled={deployed} onChange={(e) => patch({ pmmNodeId: e.target.value })}>
+            <option value="">not monitored</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </Field>
+      )}
+      {show('replication') && showGtid && (
         <Check disabled={deployed} checked={obj.gtid !== false} onChange={(v) => patch({ gtid: v })} label="Enable GTID" help={HELP.gtid} />
       )}
-      <Check disabled={deployed} checked={!!obj.useProxy} onChange={(v) => patch({ useProxy: v })} label="Install packages via the Intranet proxy" help={HELP.proxy} />
-      <DBFileToolChecks obj={obj} onPatch={patch} galera={galera} cluster={cluster} deployed={deployed} />
-      <MySQLTuningFields obj={obj} onPatch={patch} deployed={deployed} cluster={cluster} />
-      <Check disabled={deployed} checked={!!obj.generateCert} onChange={(v) => patch({ generateCert: v })} label="Issue a TLS certificate from the Intranet CA" help={HELP.generateCert} />
-      {obj.generateCert && (
+      {show('general') && <Check disabled={deployed} checked={!!obj.useProxy} onChange={(v) => patch({ useProxy: v })} label="Install packages via the Intranet proxy" help={HELP.proxy} />}
+      {show('general') && <DBFileToolChecks obj={obj} onPatch={patch} galera={galera} cluster={cluster} deployed={deployed} />}
+      {show('tuning') && <MySQLTuningFields obj={obj} onPatch={patch} deployed={deployed} cluster={cluster} />}
+      {show('security') && <Check disabled={deployed} checked={!!obj.generateCert} onChange={(v) => patch({ generateCert: v })} label="Issue a TLS certificate from the Intranet CA" help={HELP.generateCert} />}
+      {show('security') && obj.generateCert && (
         <div className="grid grid-cols-2 gap-2">
           <Field label="Certificate TTL" help={HELP.certTTL}>
             <input type="number" min="1" className={inputCls} value={obj.certTtlValue ?? 365} disabled={deployed} onChange={(e) => patch({ certTtlValue: Number(e.target.value) })} />
@@ -265,27 +272,42 @@ export function MariaDBFrameForm({ frame: f, stackId, nodes, patchFrame, deleteF
         <span className="text-sm font-semibold">MariaDB Replication</span>
         <Badge tone="primary">{members.length} node{members.length === 1 ? '' : 's'}</Badge>
       </div>
-      <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} />
-      </Field>
-      <VersionPickers obj={f} patch={patch} deployed={deployed} majorKey="mariadbMajor" versionKey="mariadbVersion" majorLabel="MariaDB" cat={cat} />
-      <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} showGtid showRepl cluster />
-      <OrchestratorPicker frame={f} stackId={stackId} nodes={nodes} patch={patch} running={running} />
-      {/* MariaDB GTIDs are domain-server-seq; the domain is derived from the cluster
-          name so every member shares it and two clusters never collide. */}
-      {f.gtid !== false && (
-        <p className="text-xs text-muted">
-          GTID positions are <code>domain-server-seq</code>; the domain is derived from the cluster name.
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} />
+        </Field>
+        <VersionPickers obj={f} patch={patch} deployed={deployed} majorKey="mariadbMajor" versionKey="mariadbVersion" majorLabel="MariaDB" cat={cat} />
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} showGtid showRepl cluster part="general" />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} showGtid showRepl cluster part="replication" />
+        {/* MariaDB GTIDs are domain-server-seq; the domain is derived from the cluster
+            name so every member shares it and two clusters never collide. */}
+        {f.gtid !== false && (
+          <p className="text-xs text-muted">
+            GTID positions are <code>domain-server-seq</code>; the domain is derived from the cluster name.
+          </p>
+        )}
+        <p className="text-xs text-warning">
+          Secondaries are <code>read_only</code>, but MariaDB has no <code>super_read_only</code>, so a
+          SUPER account (admin, app) can still write to one. Use the app credentials against the primary,
+          or a non-SUPER user, if you need that guarantee — MySQL and Percona replicas set both.
         </p>
-      )}
-      <p className="text-xs text-warning">
-        Secondaries are <code>read_only</code>, but MariaDB has no <code>super_read_only</code>, so a
-        SUPER account (admin, app) can still write to one. Use the app credentials against the primary,
-        or a non-SUPER user, if you need that guarantee — MySQL and Percona replicas set both.
-      </p>
-      {primaries !== 1 && (
-        <p className="text-xs text-danger">Needs exactly one primary (has {primaries}).</p>
-      )}
+        {primaries !== 1 && (
+          <p className="text-xs text-danger">Needs exactly one primary (has {primaries}).</p>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} showGtid showRepl cluster part="security" />
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} showGtid showRepl cluster part="monitoring" />
+        <OrchestratorPicker frame={f} stackId={stackId} nodes={nodes} patch={patch} running={running} />
+      </SettingsSection>
+      <SettingsSection title="Tuning" summary={tuningSummary(f)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} showGtid showRepl cluster part="tuning" />
+      </SettingsSection>
+
       <DeleteButton onClick={() => deleteFrame(f.id)}>Delete cluster</DeleteButton>
     </div>
   )
@@ -304,23 +326,37 @@ export function MariaDBGaleraFrameForm({ frame: f, nodes, patchFrame, deleteFram
         <span className="text-sm font-semibold">MariaDB Galera</span>
         <Badge tone="primary">{members.length} node{members.length === 1 ? '' : 's'}</Badge>
       </div>
-      <Field label="Cluster name" help={HELP.clusterName} hint="Also the wsrep_cluster_name.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} />
-      </Field>
-      <VersionPickers obj={f} patch={patch} deployed={deployed} majorKey="mariadbMajor" versionKey="mariadbVersion" majorLabel="MariaDB" cat={cat} />
-      <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} galera cluster />
-      <p className="text-xs text-muted">
-        State transfer uses <code>mariabackup</code>. The seed is bootstrapped first, then each
-        joiner starts in turn — Galera services one state transfer per donor at a time.
-      </p>
-      {members.length < 3 && (
-        <p className="text-xs text-danger">Needs at least 3 members (has {members.length}).</p>
-      )}
-      {members.length >= 3 && members.length % 2 === 0 && (
-        <p className="text-xs text-warning">
-          An even member count cannot break a tie — use an odd number.
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Also the wsrep_cluster_name.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} />
+        </Field>
+        <VersionPickers obj={f} patch={patch} deployed={deployed} majorKey="mariadbMajor" versionKey="mariadbVersion" majorLabel="MariaDB" cat={cat} />
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} galera cluster part="general" />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        <p className="text-xs text-muted">
+          State transfer uses <code>mariabackup</code>. The seed is bootstrapped first, then each
+          joiner starts in turn — Galera services one state transfer per donor at a time.
         </p>
-      )}
+        {members.length < 3 && (
+          <p className="text-xs text-danger">Needs at least 3 members (has {members.length}).</p>
+        )}
+        {members.length >= 3 && members.length % 2 === 0 && (
+          <p className="text-xs text-warning">
+            An even member count cannot break a tie — use an odd number.
+          </p>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} galera cluster part="security" />
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} galera cluster part="monitoring" />
+      </SettingsSection>
+      <SettingsSection title="Tuning" summary={tuningSummary(f)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} galera cluster part="tuning" />
+      </SettingsSection>
+
       <DeleteButton onClick={() => deleteFrame(f.id)}>Delete cluster</DeleteButton>
     </div>
   )
@@ -367,17 +403,34 @@ export function MySQLCEFrameForm({ frame: f, stackId, nodes, patchFrame, deleteF
         <span className="text-sm font-semibold">MySQL Replication</span>
         <Badge tone="primary">{members.length} node{members.length === 1 ? '' : 's'}</Badge>
       </div>
-      <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} />
-      </Field>
-      <VersionPickers obj={f} patch={patch} deployed={deployed} majorKey="mysqlceMajor" versionKey="mysqlceVersion" majorLabel="MySQL" cat={cat} />
-      <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster showGtid showRepl />
-      <OrchestratorPicker frame={f} stackId={stackId} nodes={nodes} patch={patch} running={running} />
-      {encryption}
-      {backup}
-      {primaries !== 1 && (
-        <p className="text-xs text-danger">Needs exactly one primary (has {primaries}).</p>
-      )}
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} />
+        </Field>
+        <VersionPickers obj={f} patch={patch} deployed={deployed} majorKey="mysqlceMajor" versionKey="mysqlceVersion" majorLabel="MySQL" cat={cat} />
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster showGtid showRepl part="general" />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster showGtid showRepl part="replication" />
+        {primaries !== 1 && (
+          <p className="text-xs text-danger">Needs exactly one primary (has {primaries}).</p>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster showGtid showRepl part="security" />
+        {encryption}
+      </SettingsSection>
+      <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
+        {backup}
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster showGtid showRepl part="monitoring" />
+        <OrchestratorPicker frame={f} stackId={stackId} nodes={nodes} patch={patch} running={running} />
+      </SettingsSection>
+      <SettingsSection title="Tuning" summary={tuningSummary(f)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster showGtid showRepl part="tuning" />
+      </SettingsSection>
+
       <DeleteButton onClick={() => deleteFrame(f.id)}>Delete cluster</DeleteButton>
     </div>
   )
@@ -397,26 +450,40 @@ export function MySQLCEInnoDBFrameForm({ frame: f, nodes, patchFrame, deleteFram
         <span className="text-sm font-semibold">MySQL InnoDB Cluster / GR</span>
         <Badge tone="primary">{members.length} node{members.length === 1 ? '' : 's'}</Badge>
       </div>
-      <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} />
-      </Field>
-      <VersionPickers obj={f} patch={patch} deployed={deployed} majorKey="mysqlceMajor" versionKey="mysqlceVersion" majorLabel="MySQL" cat={cat} />
-      <Field label="Mode" help={HELP.k8sPsReplication} hint="InnoDB Cluster adds MySQL Shell orchestration and cluster metadata on top of Group Replication.">
-        <select className={inputCls} value={mode} disabled={deployed} onChange={(e) => patch({ replMode: e.target.value })}>
-          <option value="innodbcluster">InnoDB Cluster (MySQL Shell)</option>
-          <option value="groupreplication">Group Replication (raw)</option>
-        </select>
-      </Field>
-      <Check disabled={deployed} checked={!!f.mysqlRouter} onChange={(v) => patch({ mysqlRouter: v })} label="Install MySQL Router on each member" />
-      <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster />
-      {members.length < 3 && (
-        <p className="text-xs text-danger">Needs at least 3 members (has {members.length}).</p>
-      )}
-      {members.length >= 3 && members.length % 2 === 0 && (
-        <p className="text-xs text-warning">
-          Group Replication needs an odd member count to reach quorum.
-        </p>
-      )}
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} />
+        </Field>
+        <VersionPickers obj={f} patch={patch} deployed={deployed} majorKey="mysqlceMajor" versionKey="mysqlceVersion" majorLabel="MySQL" cat={cat} />
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster part="general" />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        <Field label="Mode" help={HELP.k8sPsReplication} hint="InnoDB Cluster adds MySQL Shell orchestration and cluster metadata on top of Group Replication.">
+          <select className={inputCls} value={mode} disabled={deployed} onChange={(e) => patch({ replMode: e.target.value })}>
+            <option value="innodbcluster">InnoDB Cluster (MySQL Shell)</option>
+            <option value="groupreplication">Group Replication (raw)</option>
+          </select>
+        </Field>
+        <Check disabled={deployed} checked={!!f.mysqlRouter} onChange={(v) => patch({ mysqlRouter: v })} label="Install MySQL Router on each member" />
+        {members.length < 3 && (
+          <p className="text-xs text-danger">Needs at least 3 members (has {members.length}).</p>
+        )}
+        {members.length >= 3 && members.length % 2 === 0 && (
+          <p className="text-xs text-warning">
+            Group Replication needs an odd member count to reach quorum.
+          </p>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster part="security" />
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster part="monitoring" />
+      </SettingsSection>
+      <SettingsSection title="Tuning" summary={tuningSummary(f)}>
+        <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster part="tuning" />
+      </SettingsSection>
+
       <DeleteButton onClick={() => deleteFrame(f.id)}>Delete cluster</DeleteButton>
     </div>
   )

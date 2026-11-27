@@ -63,7 +63,9 @@ import {
 } from './UpstreamForms.jsx'
 import { useTerminals } from '../terminal/TerminalProvider.jsx'
 import { useFiles } from '../dock/Files.jsx'
+import { SettingsSection, generalSummary, replicationSummary, securitySummary, backupSummary, monitoringSummary, tuningSummary } from '../components/SettingsSection.jsx'
 import { useUploads, UPLOAD_DEST } from '../dock/Uploads.jsx'
+import { relationFor, RELATION_TARGETS } from '../lib/relationDrop.js'
 import { SecretInline, SecretValue, CopyButton as CopyBtn } from '../components/Secret.jsx'
 import {
   PORTS, dist, portPoint, edgePath, screenToWorld, zoomAt,
@@ -3634,6 +3636,39 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // Endpoints that expose connection ports: free nodes whose type opts in
   // (def.ports), and the cluster frames in CONNECTABLE_FRAMES. Cluster member
   // nodes connect via their frame, not individually.
+  // relationAt is the service card under the pointer that the cluster fromId can be related to by
+  // a drop: { id, sentence } or null.
+  function relationAt(world, fromId) {
+    const f = refs.current.frames.find((x) => x.id === fromId)
+    if (!f) return null
+    const { nodeH } = sizeRef.current
+    for (const n of refs.current.nodes) {
+      if (n.frameId || !RELATION_TARGETS.has(n.type)) continue
+      if (world.x < n.x || world.x > n.x + NODE_W || world.y < n.y || world.y > n.y + nodeH) continue
+      const r = relationFor(f, n)
+      return r ? { id: n.id, sentence: r.sentence } : null
+    }
+    return null
+  }
+  // relDropRef applies a relationship drop. A ref, because the pointer-up handler that calls it
+  // was set up once and must see this render's design and deployments.
+  const relDropRef = useRef(null)
+  relDropRef.current = (fid, nid) => {
+    const f = refs.current.frames.find((x) => x.id === fid)
+    const n = refs.current.nodes.find((x) => x.id === nid)
+    const r = relationFor(f, n)
+    if (!r) return
+    setSelected({ kind: 'frame', id: fid })
+    if (r.already) { setFlash({ tone: 'ok', text: `${r.sentence} already.` }); return }
+    // A deployed cluster's settings are changed in its panel, where each says whether it can be
+    // applied to the running cluster; a drop would change the design behind the deployment's back.
+    if (refs.current.nodes.some((x) => x.frameId === fid && depByNode[x.id])) {
+      setFlash({ tone: 'err', text: `${f.label} is deployed: change this in its properties.` })
+      return
+    }
+    patchFrame(fid, r.patch)
+    setFlash({ tone: 'ok', text: `${r.sentence}.` })
+  }
   function hitPort(world, excludeId) {
     let best = null
     let bestD = SNAP
@@ -3691,9 +3726,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       } else if (d.kind === 'connect') {
         const tgt = hitPort(w, d.fromId)
         const src = portPoint(rectOf(d.fromId), d.fromPort)
-        const to = tgt ? portPoint(rectOf(tgt.id), tgt.port) : w
+        // From a cluster, a service's card (PMM, Keycloak, a Repository, …) is a target as well:
+        // the drop sets the cluster's setting for it (lib/relationDrop.js), not a link.
+        const rel = !tgt ? relationAt(w, d.fromId) : null
+        const to = tgt ? portPoint(rectOf(tgt.id), tgt.port) : rel ? portPoint(rectOf(rel.id), 'left') : w
         d.lastTarget = tgt
-        setConnect({ from: src, to, targetId: tgt?.id ?? null, targetPort: tgt?.port ?? null })
+        d.relTarget = rel?.id ?? null
+        setConnect({ from: src, to, targetId: tgt?.id ?? rel?.id ?? null, targetPort: tgt?.port ?? null, rel: rel?.sentence ?? null })
       }
     }
     function onUp() {
@@ -3702,6 +3741,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         const t = d.lastTarget
         if (t && t.id !== d.fromId) {
           tryConnect({ node: d.fromId, port: d.fromPort }, { node: t.id, port: t.port })
+        } else if (d.relTarget) {
+          relDropRef.current(d.fromId, d.relTarget)
         }
       }
       dragRef.current = null
@@ -6042,6 +6083,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 </marker>
               </defs>
               {drawEdges('lines')}
+              {connect?.rel && (
+                <text x={(connect.from.x + connect.to.x) / 2} y={(connect.from.y + connect.to.y) / 2 - 8} textAnchor="middle" fontSize="12" fill="var(--primary)" data-relation-preview="">{connect.rel}</text>
+              )}
               {connect && (
                 <path d={edgePath(connect.from, 'right', connect.to, 'left')} fill="none" stroke="var(--primary)" strokeWidth="2" strokeDasharray="6 5" />
               )}
@@ -6233,7 +6277,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   onDragLeave={(e) => nodeDragLeave(e, n.id)}
                   onDrop={(e) => nodeDrop(e, n.id)}
                   onPointerEnter={() => setHoverId(n.id)} onPointerLeave={() => setHoverId((h) => (h === n.id ? null : h))}
-                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm transition-opacity active:cursor-grabbing ${on ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)}`}
+                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm transition-opacity active:cursor-grabbing ${on || (connect?.rel && connect.targetId === n.id) ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)}`}
                   style={{ opacity: dimUnit(n.id) ? 0.35 : 1, left: n.x, top: n.y, width: NODE_W, height: nodeH, boxShadow: multi.has(n.id) ? '0 0 0 3px var(--primary)' : findSet.has(n.id) && !on ? '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' : liveOn && !on ? healthRing(live[n.id]) || undefined : undefined }}
                 >
                   <div className="h-1 w-full shrink-0" style={{ background: def.color }} />
@@ -7285,109 +7329,115 @@ function PXCFrameForm({ frame: f, stackId, nodes, frameNodes, patchFrame, delete
         <Badge tone="primary">{total} node{total === 1 ? '' : 's'}</Badge>
       </div>
 
-      <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
+        </Field>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+            <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
+              {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="OS version" help={HELP.osVersion}>
+            <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
+              {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="PXC major" help={HELP.major('PXC')}>
+            <select className={`${inputCls} ${lock}`} value={f.pxcMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { pxcMajor: e.target.value, pxcVersion: '' })}>
+              {majors.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+        </div>
 
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
-          <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
-            {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+        <Field label="PXC minor version" help={HELP.minor('PXC')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+          <select className={`${inputCls} ${lock}`} value={f.pxcVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pxcVersion: e.target.value })}>
+            <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
+            {minors.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </Field>
-        <Field label="OS version" help={HELP.osVersion}>
-          <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
-            {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for egress</span><Help text={HELP.proxy} />
+        </label>
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+        <DBFileToolChecks obj={f} onPatch={(p) => patchFrame(f.id, p)} galera cluster deployed={deployed} />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={`Galera · ${replicationSummary(f, nodes)}`}>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={f.gtid !== false} disabled={deployed} onChange={(e) => patchFrame(f.id, { gtid: e.target.checked })} />
+          <span>Enable GTID</span><Help text={HELP.gtid} />
+        </label>
+        {(regulars < 3 || total % 2 === 0) && (
+          <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            {regulars < 3 && <div>For HA, use at least 3 regular nodes ({regulars} now).</div>}
+            {total % 2 === 0 && <div>An odd number of nodes keeps quorum on a split network ({total} now).</div>}
+          </div>
+        )}
+        {regulars === 0 && (
+          <div className="rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">At least one regular (data) node is required.</div>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
+          <span>Generate per-node certificates from Intranet CA</span><Help text={HELP.generateCert} />
+        </label>
+        {f.generateCert && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">Cert TTL</span>
+            <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+            <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </select>
+          </div>
+        )}
+
+        {/* Logins are a cluster setting: every member gets the plugins (clusterauth.go). */}
+        <DirectoryAuthFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed} kerberos={false} />
+        <KeycloakOidcFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed}
+          label="Token login with Keycloak (auth_openid_connect)" pin={PXC_OIDC_PIN} />
+        <FrameVaultFields frame={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
+      </SettingsSection>
+      <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
+        <XtraBackupOptions v={f} nodes={nodes} patch={(p) => patchFrame(f.id, p)} />
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint={running ? 'Pick a PMM node (or none), then apply to the running cluster.' : 'Optional — registers the cluster with a PMM node.'}>
+          <select className={inputCls} value={f.pmmNodeId || ''} onChange={(e) => { patchFrame(f.id, { pmmNodeId: e.target.value }); setMonMsg(''); setMonErr('') }}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </Field>
-        <Field label="PXC major" help={HELP.major('PXC')}>
-          <select className={`${inputCls} ${lock}`} value={f.pxcMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { pxcMajor: e.target.value, pxcVersion: '' })}>
-            {majors.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-      </div>
-
-      <Field label="PXC minor version" help={HELP.minor('PXC')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
-        <select className={`${inputCls} ${lock}`} value={f.pxcVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pxcVersion: e.target.value })}>
-          <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
-          {minors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </Field>
-
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint={running ? 'Pick a PMM node (or none), then apply to the running cluster.' : 'Optional — registers the cluster with a PMM node.'}>
-        <select className={inputCls} value={f.pmmNodeId || ''} onChange={(e) => { patchFrame(f.id, { pmmNodeId: e.target.value }); setMonMsg(''); setMonErr('') }}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-      {running && (
-        <div className="space-y-1.5 rounded-lg border border-dashed p-2">
-          <div className="text-xs text-muted">Applies PMM monitoring to the running data nodes now (installs pmm-client and registers, or deregisters when set to none).</div>
-          {monErr && <div className="rounded border border-danger/30 bg-danger/15 px-2 py-1 text-xs text-danger">{monErr}</div>}
-          {monMsg && <div className="rounded border border-success/30 bg-success/15 px-2 py-1 text-xs text-success">{monMsg}</div>}
-          <Button size="sm" className="w-full" disabled={monBusy}
-            onClick={async () => {
-              setMonBusy(true); setMonErr(''); setMonMsg('')
-              try {
-                const r = await frameApi(stackId, f.id).setMonitoring(f.pmmNodeId || '')
-                setMonMsg(f.pmmNodeId ? `Monitoring enabled (${r.updated} node${r.updated === 1 ? '' : 's'}).` : `Monitoring disabled (${r.updated} node${r.updated === 1 ? '' : 's'}).`)
-              } catch (e) { setMonErr(e.message) } finally { setMonBusy(false) }
-            }}>
-            {monBusy ? 'Applying…' : (f.pmmNodeId ? 'Apply PMM monitoring' : 'Disable PMM monitoring')}
-          </Button>
-        </div>
-      )}
-
-      {/* No "Monitored by (Orchestrator)" picker here, unlike the replication frames.
-          Orchestrator discovers a replication tree and fails it over; a PXC cluster
-          elects its own primary, so it had nothing to manage — see orchestratableFrame
-          in app/orchestrator.go, which no longer accepts this frame type. */}
-
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for egress</span><Help text={HELP.proxy} />
-      </label>
-      <DBFileToolChecks obj={f} onPatch={(p) => patchFrame(f.id, p)} galera cluster deployed={deployed} />
-      <MySQLTuningFields obj={f} onPatch={(p) => patchFrame(f.id, p)} deployed={deployed} cluster />
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={f.gtid !== false} disabled={deployed} onChange={(e) => patchFrame(f.id, { gtid: e.target.checked })} />
-        <span>Enable GTID</span><Help text={HELP.gtid} />
-      </label>
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
-        <span>Generate per-node certificates from Intranet CA</span><Help text={HELP.generateCert} />
-      </label>
-      {f.generateCert && (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">Cert TTL</span>
-          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-            <option value="days">days</option>
-          </select>
-        </div>
-      )}
-
-      {/* Logins are a cluster setting: every member gets the plugins (clusterauth.go). */}
-      <DirectoryAuthFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed} kerberos={false} />
-      <KeycloakOidcFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed}
-        label="Token login with Keycloak (auth_openid_connect)" pin={PXC_OIDC_PIN} />
-
-      <XtraBackupOptions v={f} nodes={nodes} patch={(p) => patchFrame(f.id, p)} />
-      <FrameVaultFields frame={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
-
-      {(regulars < 3 || total % 2 === 0) && (
-        <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-          {regulars < 3 && <div>For HA, use at least 3 regular nodes ({regulars} now).</div>}
-          {total % 2 === 0 && <div>An odd number of nodes keeps quorum on a split network ({total} now).</div>}
-        </div>
-      )}
-      {regulars === 0 && (
-        <div className="rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">At least one regular (data) node is required.</div>
-      )}
+        {running && (
+          <div className="space-y-1.5 rounded-lg border border-dashed p-2">
+            <div className="text-xs text-muted">Applies PMM monitoring to the running data nodes now (installs pmm-client and registers, or deregisters when set to none).</div>
+            {monErr && <div className="rounded border border-danger/30 bg-danger/15 px-2 py-1 text-xs text-danger">{monErr}</div>}
+            {monMsg && <div className="rounded border border-success/30 bg-success/15 px-2 py-1 text-xs text-success">{monMsg}</div>}
+            <Button size="sm" className="w-full" disabled={monBusy}
+              onClick={async () => {
+                setMonBusy(true); setMonErr(''); setMonMsg('')
+                try {
+                  const r = await frameApi(stackId, f.id).setMonitoring(f.pmmNodeId || '')
+                  setMonMsg(f.pmmNodeId ? `Monitoring enabled (${r.updated} node${r.updated === 1 ? '' : 's'}).` : `Monitoring disabled (${r.updated} node${r.updated === 1 ? '' : 's'}).`)
+                } catch (e) { setMonErr(e.message) } finally { setMonBusy(false) }
+              }}>
+              {monBusy ? 'Applying…' : (f.pmmNodeId ? 'Apply PMM monitoring' : 'Disable PMM monitoring')}
+            </Button>
+          </div>
+        )}
+        {/* No "Monitored by (Orchestrator)" picker here, unlike the replication frames.
+            Orchestrator discovers a replication tree and fails it over; a PXC cluster
+            elects its own primary, so it had nothing to manage — see orchestratableFrame
+            in app/orchestrator.go, which no longer accepts this frame type. */}
+      </SettingsSection>
+      <SettingsSection title="Tuning" summary={tuningSummary(f)}>
+        <MySQLTuningFields obj={f} onPatch={(p) => patchFrame(f.id, p)} deployed={deployed} cluster />
+      </SettingsSection>
 
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
@@ -7479,116 +7529,126 @@ function MySQLFrameForm({ frame: f, stackId, nodes, frames, edges, patchFrame, d
         <Badge tone="primary">{members.length} node{members.length === 1 ? '' : 's'}</Badge>
       </div>
 
-      <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
+        </Field>
 
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
-          <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
-            {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+            <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
+              {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="OS version" help={HELP.osVersion}>
+            <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
+              {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="Percona Server major" help={HELP.major('Percona Server')}>
+            <select className={`${inputCls} ${lock}`} value={f.psMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { psMajor: e.target.value, psVersion: '' })}>
+              {majors.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+        </div>
+
+        <Field label="Percona Server minor version" help={HELP.minor('Percona Server')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+          <select className={`${inputCls} ${lock}`} value={f.psVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { psVersion: e.target.value })}>
+            <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
+            {minors.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </Field>
-        <Field label="OS version" help={HELP.osVersion}>
-          <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
-            {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
+        </label>
+        <DBFileToolChecks obj={f} onPatch={(p) => patchFrame(f.id, p)} cluster deployed={deployed} />
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        <Field label="Replication mode" help={HELP.replMode} hint={deployed ? 'Locked.' : 'Semi-sync waits for a replica ack on commit.'}>
+          <select className={`${inputCls} ${lock}`} value={f.replMode || 'async'} disabled={deployed} onChange={(e) => patchFrame(f.id, { replMode: e.target.value })}>
+            <option value="async">normal (asynchronous)</option>
+            <option value="semisync">semi-synchronous</option>
           </select>
         </Field>
-        <Field label="Percona Server major" help={HELP.major('Percona Server')}>
-          <select className={`${inputCls} ${lock}`} value={f.psMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { psMajor: e.target.value, psVersion: '' })}>
-            {majors.map((o) => <option key={o} value={o}>{o}</option>)}
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={f.gtid !== false} disabled={deployed} onChange={(e) => patchFrame(f.id, { gtid: e.target.checked })} />
+          <span>Enable GTID (required for auto-positioning)</span><Help text={HELP.gtid} />
+        </label>
+        {(primaries !== 1 || secondaries === 0) && (
+          <div className="rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">
+            {primaries !== 1 && <div>Exactly one node must be the primary ({primaries} now).</div>}
+            {secondaries === 0 && <div>At least one secondary is required.</div>}
+          </div>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
+          <span>Generate per-node certificates from Intranet CA</span><Help text={HELP.generateCert} />
+        </label>
+        {f.generateCert && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">Cert TTL</span>
+            <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+            <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </select>
+          </div>
+        )}
+
+        {/* Logins are a cluster setting: every member gets the plugins (clusterauth.go). */}
+        <DirectoryAuthFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed} kerberos={false}
+          ldapBlocked={(f.psMajor || '8.0') === '5.7' ? 'Percona Server 5.7 has no authentication_ldap_simple — choose 8.0 or newer for LDAP.' : ''} />
+        <KeycloakOidcFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed}
+          label="Token login with Keycloak (auth_openid_connect)" pin={PS_REPL_OIDC_PIN} />
+
+        <FrameVaultFields frame={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
+      </SettingsSection>
+      <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
+        <XtraBackupOptions v={f} nodes={nodes} patch={(p) => patchFrame(f.id, p)} />
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each node with a PMM node.">
+          <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </Field>
-      </div>
 
-      <Field label="Percona Server minor version" help={HELP.minor('Percona Server')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
-        <select className={`${inputCls} ${lock}`} value={f.psVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { psVersion: e.target.value })}>
-          <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
-          {minors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </Field>
-
-      <Field label="Replication mode" help={HELP.replMode} hint={deployed ? 'Locked.' : 'Semi-sync waits for a replica ack on commit.'}>
-        <select className={`${inputCls} ${lock}`} value={f.replMode || 'async'} disabled={deployed} onChange={(e) => patchFrame(f.id, { replMode: e.target.value })}>
-          <option value="async">normal (asynchronous)</option>
-          <option value="semisync">semi-synchronous</option>
-        </select>
-      </Field>
-
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each node with a PMM node.">
-        <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-
-      <Field label="Monitored by (Orchestrator)" help={HELP.orchestrator} hint={running ? 'Pick an Orchestrator node (or none), then apply to the running cluster.' : 'Optional — seeds topology discovery on an Orchestrator node.'}>
-        <select className={inputCls} value={f.orchestratorNodeId || ''} onChange={(e) => { patchFrame(f.id, { orchestratorNodeId: e.target.value }); setOrchMsg(''); setOrchErr('') }}>
-          <option value="">none</option>
-          {orchestratorNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-      {running && (
-        <div className="space-y-1.5 rounded-lg border border-dashed p-2">
-          <div className="text-xs text-muted">Seeds/refreshes topology discovery on the Orchestrator node now (clearing it just stops re-seeding — Orchestrator itself isn't asked to forget the cluster).</div>
-          {orchErr && <div className="rounded border border-danger/30 bg-danger/15 px-2 py-1 text-xs text-danger">{orchErr}</div>}
-          {orchMsg && <div className="rounded border border-success/30 bg-success/15 px-2 py-1 text-xs text-success">{orchMsg}</div>}
-          <Button size="sm" className="w-full" disabled={orchBusy}
-            onClick={async () => {
-              setOrchBusy(true); setOrchErr(''); setOrchMsg('')
-              try {
-                const r = await frameApi(stackId, f.id).setOrchestrator(f.orchestratorNodeId || '')
-                setOrchMsg(f.orchestratorNodeId ? `Discovery seeded (${r.updated} node${r.updated === 1 ? '' : 's'}).` : `Link cleared (${r.updated} node${r.updated === 1 ? '' : 's'}).`)
-              } catch (e) { setOrchErr(e.message) } finally { setOrchBusy(false) }
-            }}>
-            {orchBusy ? 'Applying…' : (f.orchestratorNodeId ? 'Apply Orchestrator discovery' : 'Clear Orchestrator link')}
-          </Button>
-        </div>
-      )}
-
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
-      </label>
-      <DBFileToolChecks obj={f} onPatch={(p) => patchFrame(f.id, p)} cluster deployed={deployed} />
-      <MySQLTuningFields obj={f} onPatch={(p) => patchFrame(f.id, p)} deployed={deployed} cluster />
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={f.gtid !== false} disabled={deployed} onChange={(e) => patchFrame(f.id, { gtid: e.target.checked })} />
-        <span>Enable GTID (required for auto-positioning)</span><Help text={HELP.gtid} />
-      </label>
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
-        <span>Generate per-node certificates from Intranet CA</span><Help text={HELP.generateCert} />
-      </label>
-      {f.generateCert && (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">Cert TTL</span>
-          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-            <option value="days">days</option>
+        <Field label="Monitored by (Orchestrator)" help={HELP.orchestrator} hint={running ? 'Pick an Orchestrator node (or none), then apply to the running cluster.' : 'Optional — seeds topology discovery on an Orchestrator node.'}>
+          <select className={inputCls} value={f.orchestratorNodeId || ''} onChange={(e) => { patchFrame(f.id, { orchestratorNodeId: e.target.value }); setOrchMsg(''); setOrchErr('') }}>
+            <option value="">none</option>
+            {orchestratorNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
-        </div>
-      )}
-
-      {/* Logins are a cluster setting: every member gets the plugins (clusterauth.go). */}
-      <DirectoryAuthFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed} kerberos={false}
-        ldapBlocked={(f.psMajor || '8.0') === '5.7' ? 'Percona Server 5.7 has no authentication_ldap_simple — choose 8.0 or newer for LDAP.' : ''} />
-      <KeycloakOidcFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed}
-        label="Token login with Keycloak (auth_openid_connect)" pin={PS_REPL_OIDC_PIN} />
-
-      <XtraBackupOptions v={f} nodes={nodes} patch={(p) => patchFrame(f.id, p)} />
-      <FrameVaultFields frame={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
-
-      {(primaries !== 1 || secondaries === 0) && (
-        <div className="rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">
-          {primaries !== 1 && <div>Exactly one node must be the primary ({primaries} now).</div>}
-          {secondaries === 0 && <div>At least one secondary is required.</div>}
-        </div>
-      )}
+        </Field>
+        {running && (
+          <div className="space-y-1.5 rounded-lg border border-dashed p-2">
+            <div className="text-xs text-muted">Seeds/refreshes topology discovery on the Orchestrator node now (clearing it just stops re-seeding — Orchestrator itself isn't asked to forget the cluster).</div>
+            {orchErr && <div className="rounded border border-danger/30 bg-danger/15 px-2 py-1 text-xs text-danger">{orchErr}</div>}
+            {orchMsg && <div className="rounded border border-success/30 bg-success/15 px-2 py-1 text-xs text-success">{orchMsg}</div>}
+            <Button size="sm" className="w-full" disabled={orchBusy}
+              onClick={async () => {
+                setOrchBusy(true); setOrchErr(''); setOrchMsg('')
+                try {
+                  const r = await frameApi(stackId, f.id).setOrchestrator(f.orchestratorNodeId || '')
+                  setOrchMsg(f.orchestratorNodeId ? `Discovery seeded (${r.updated} node${r.updated === 1 ? '' : 's'}).` : `Link cleared (${r.updated} node${r.updated === 1 ? '' : 's'}).`)
+                } catch (e) { setOrchErr(e.message) } finally { setOrchBusy(false) }
+              }}>
+              {orchBusy ? 'Applying…' : (f.orchestratorNodeId ? 'Apply Orchestrator discovery' : 'Clear Orchestrator link')}
+            </Button>
+          </div>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Tuning" summary={tuningSummary(f)}>
+        <MySQLTuningFields obj={f} onPatch={(p) => patchFrame(f.id, p)} deployed={deployed} cluster />
+      </SettingsSection>
 
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
@@ -11938,824 +11998,830 @@ function K3DFrameForm({ frame: f, nodes, frames = [], frameNodes, patchFrame, de
         <span className="text-sm font-semibold">K3D Cluster</span>
         <Badge tone="muted">{count} node{count === 1 ? '' : 's'}</Badge>
       </div>
-      <p className="text-xs text-muted">
-        A k3s cluster created by <span className="font-mono">k3d</span> on the stack network — so pods reach the
-        Intranet DNS, PMM and SeaweedFS like any other node. MetalLB provides LoadBalancer addresses from the
-        stack subnet. Use the frame +/- to resize (1–3 nodes; the first is the server).
-      </p>
-
-      <Field label="Cluster name" help={HELP.clusterName} hint="Frame label; becomes the k3d cluster name.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
-
-      <Field label="Kubernetes (k3s)" help={HELP.k3sVersion} hint="The k3s image the nodes run, from the version catalogue.">
-        <select className={`${inputCls} ${lock}`} value={f.k3dK3sVersion || ''} disabled={deployed}
-          onChange={(e) => patchFrame(f.id, { k3dK3sVersion: e.target.value })}>
-          <option value="">latest{k3s?.latest ? ` (${k3s.latest})` : ''}</option>
-          {(k3s?.versions || []).map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </Field>
-      <RepositoryPicker k3d value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="CPUs (whole cluster)" help={HELP.cpuLimit}>
-          <input type="number" min="1" max="64" className={`${inputCls} ${lock}`} value={cpus} disabled={deployed}
-            onChange={(e) => patchFrame(f.id, { k3dCpus: Number(e.target.value) })} />
-        </Field>
-        <Field label="Memory GiB (whole cluster)" help={HELP.memLimit}>
-          <input type="number" min="1" max="256" className={`${inputCls} ${lock}`} value={memGb} disabled={deployed}
-            onChange={(e) => patchFrame(f.id, { k3dMemoryGb: Number(e.target.value) })} />
-        </Field>
-      </div>
-      <p className="text-xs text-muted">Split evenly across the {count} node{count === 1 ? '' : 's'} ({Math.max(1, Math.floor(memGb / count))} GiB each).</p>
-
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="Disk read (MB/s, per node)" help={HELP.diskBps} hint="Blank = unlimited.">
-          <input type="number" min="1" max="16384" className={`${inputCls} ${lock}`} disabled={deployed}
-            placeholder="unlimited" value={f.k3dDiskReadMbps || ''}
-            onChange={(e) => patchFrame(f.id, { k3dDiskReadMbps: e.target.value === '' ? 0 : Number(e.target.value) })} />
-        </Field>
-        <Field label="Disk write (MB/s, per node)" help={HELP.diskBps} hint="Blank = unlimited.">
-          <input type="number" min="1" max="16384" className={`${inputCls} ${lock}`} disabled={deployed}
-            placeholder="unlimited" value={f.k3dDiskWriteMbps || ''}
-            onChange={(e) => patchFrame(f.id, { k3dDiskWriteMbps: e.target.value === '' ? 0 : Number(e.target.value) })} />
-        </Field>
-      </div>
-      {k3dThrottled && (
-        <>
-          <Field label="Block device" help={HELP.blockDevice} hint="Host device the disk limits apply to. Blank = auto-detect the disk backing Docker's data root.">
-            <input className={`${inputCls} ${lock}`} disabled={deployed} placeholder="auto-detect (e.g. /dev/sda)"
-              value={f.k3dDevicePath ?? ''} onChange={(e) => patchFrame(f.id, { k3dDevicePath: e.target.value })} />
-          </Field>
-          <p className="text-xs text-muted">
-            Unlike CPU and memory these are <em>per node</em>, not a cluster total split up — the kernel throttles
-            per cgroup, so a shared cluster-wide ceiling isn’t something it can enforce. Applied to each k3s node’s
-            cgroup after k3d creates it, which covers the pods running on it.
-          </p>
-        </>
-      )}
-      {tooSmall && (
-        <p className="text-xs text-amber-500">
-          Below 4 CPU / 6 GiB a database cluster (3 pods plus a proxy or router) is unlikely to schedule. Validation
-          warns, it does not block.
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <p className="text-xs text-muted">
+          A k3s cluster created by <span className="font-mono">k3d</span> on the stack network — so pods reach the
+          Intranet DNS, PMM and SeaweedFS like any other node. MetalLB provides LoadBalancer addresses from the
+          stack subnet. Use the frame +/- to resize (1–3 nodes; the first is the server).
         </p>
-      )}
-      {shardedTooSmall && (
-        <p className="text-xs text-amber-500">
-          {psAsync
-            ? 'An async cluster is 9 pods (3 MySQL + 3 Orchestrator + 3 HAProxy). Below 8 CPU / 12 GiB, use group replication instead.'
-            : 'A sharded MongoDB cluster is 9 pods (replica set + config servers + mongos). Below 8 CPU / 12 GiB, deploy it as a replica set instead.'}
-        </p>
-      )}
 
-      {/* Cluster add-ons — installed before the operator, because what they change is what the
-          operator does when it first reconciles. MetalLB is not here: every frame gets it, since
-          a LoadBalancer Service with no address is a cluster half the canvas cannot reach. */}
-      <div className="space-y-2 rounded-lg border border-dashed p-2">
-        <div className="text-xs font-medium text-muted">Cluster add-ons</div>
-        <label className="flex items-start gap-2 text-sm">
-          <input type="checkbox" className="mt-1" disabled={deployed}
-            checked={!!f.k3dCertManager}
-            onChange={(e) => patchFrame(f.id, { k3dCertManager: e.target.checked })} />
-          <span>
-            Install cert-manager
-            <span className="block text-xs text-muted">
-              Applied and waited for <em>before</em> the operator, which is the only order that works: an
-              operator that reconciles first finds no cert-manager and issues its own self-signed
-              certificates instead. Adds three pods.
-            </span>
-          </span>
-        </label>
-        {/* Only once it is ticked: an untickable version is a control that answers a question
-            nobody asked. Same shape as the operator picker below — blank means the catalog's
-            newest, resolved at deploy (certManagerResolveVersion in app/k3dcertmanager.go), and
-            named here so "latest" is never the only thing you know about a lab. */}
-        {f.k3dCertManager && (
-          <Field label="cert-manager version" help={HELP.k8sCertManagerVersion}
-            hint="From the version catalogue, which lists the releases charts.jetstack.io publishes. Pick one to reproduce a cluster that runs it.">
-            {cmVersions.length ? (
-              <select className={`${inputCls} ${lock}`} value={f.k3dCertManagerVer || ''} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dCertManagerVer: e.target.value })}>
-                <option value="">latest{cmLatest ? ` (${cmLatest})` : ''}</option>
-                {cmVersions.map((v) => <option key={v} value={v}>{v}</option>)}
-              </select>
-            ) : (
-              /* No catalogue entry. The deploy still has a fallback, so
-                 a blank here installs something rather than failing. */
-              <input className={`${inputCls} ${lock}`} value={f.k3dCertManagerVer || ''} disabled={deployed}
-                placeholder="latest — dbcanvas versions update lists them"
-                onChange={(e) => patchFrame(f.id, { k3dCertManagerVer: e.target.value })} />
-            )}
-          </Field>
-        )}
-        {f.k3dCertManager && <K3DIssuerField f={f} op={op} ver={f.k3dOperatorVer || latest} baoNode={baoNode}
-          patchFrame={patchFrame} deployed={deployed} lock={lock} />}
-        {f.k3dCertManager && <K3DTLSHostsField f={f} op={op} ver={f.k3dOperatorVer || latest}
-          patchFrame={patchFrame} deployed={deployed} />}
-      </div>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Frame label; becomes the k3d cluster name.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
+        </Field>
 
-      <div className="space-y-2 rounded-lg border border-dashed p-2">
-        <div className="text-xs font-medium text-muted">Database operator</div>
-        <Field label="Operator" help={HELP.k8sOperator}>
-          <select className={`${inputCls} ${lock}`} value={op} disabled={deployed}
-            onChange={(e) => patchFrame(f.id, {
-              k3dOperator: e.target.value, k3dOperatorVer: '',
-              k3dNamespace: e.target.value || 'default',
-            })}>
-            <option value="">none (plain Kubernetes)</option>
-            <option value="pxc">Percona Operator for MySQL (PXC)</option>
-            <option value="ps">Percona Operator for MySQL (Percona Server)</option>
-            <option value="psmdb">Percona Operator for MongoDB (PSMDB)</option>
-            <option value="pg">Percona Operator for PostgreSQL (PGO)</option>
-            <option value="cnpg">CloudNativePG (PostgreSQL)</option>
-            <option value="pgo">Crunchy Postgres for Kubernetes (PGO)</option>
-            <option value="everest">OpenEverest (installs Percona operators)</option>
+        <Field label="Kubernetes (k3s)" help={HELP.k3sVersion} hint="The k3s image the nodes run, from the version catalogue.">
+          <select className={`${inputCls} ${lock}`} value={f.k3dK3sVersion || ''} disabled={deployed}
+            onChange={(e) => patchFrame(f.id, { k3dK3sVersion: e.target.value })}>
+            <option value="">latest{k3s?.latest ? ` (${k3s.latest})` : ''}</option>
+            {(k3s?.versions || []).map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </Field>
-        {op && (
-          <>
-            {helmOp ? (
-              <Field label="Chart version" help={HELP.k8sChartVersion} hint={pgo
-                ? 'PGO Helm chart version, from the version catalogue — the tags Crunchy publishes to their OCI registry. Not the GitHub tags: some of those have no published image.'
-                : everest ? 'OpenEverest Helm chart version, from the version catalogue. Each release pins the catalog its operators come from, so the operator versions follow from this one.'
-                : 'CloudNativePG Helm chart version, from the version catalogue. Not the operator version it ships \u2014 chart 0.29.0 carries operator 1.30.x.'}>
-                {chartVersions.length ? (
-                  <select className={`${inputCls} ${lock}`} value={f.k3dOperatorVer || ''} disabled={deployed}
-                    onChange={(e) => patchFrame(f.id, { k3dOperatorVer: e.target.value })}>
-                    <option value="">latest{chartLatest ? ` (${chartLatest})` : ''}</option>
-                    {chartVersions.map((v) => <option key={v} value={v}>{v}</option>)}
-                  </select>
-                ) : (
-                  /* No catalogue entry: helm still resolves a blank to latest. */
-                  <input className={`${inputCls} ${lock}`} value={f.k3dOperatorVer || ''} disabled={deployed}
-                    placeholder="latest — dbcanvas versions update lists them"
-                    onChange={(e) => patchFrame(f.id, { k3dOperatorVer: e.target.value })} />
-                )}
-              </Field>
-            ) : (
-              <Field label="Operator version" help={HELP.k8sChartVersion} hint="From the version catalogue. The source is unpacked into /root on the first node.">
-                <select className={`${inputCls} ${lock}`} value={f.k3dOperatorVer || ''} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dOperatorVer: e.target.value })}>
-                  <option value="">latest{latest ? ` (${latest})` : ''}</option>
-                  {versions.map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
-              </Field>
-            )}
-            <Field label="Namespace" help={HELP.k8sNamespace} hint={cnpg ? 'The Cluster CR is created here; the operator itself runs in cnpg-system.'
-              : everest ? 'Everest\u2019s database namespace: the operators ticked below, and every database created from the UI, go here. Everest itself runs in everest-system.'
-              : pgo ? 'The operator and the PostgresCluster both run here.'
-                : 'The operator and its cr.yaml are installed here.'}>
-              <input className={`${inputCls} ${lock}`} value={f.k3dNamespace ?? op} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dNamespace: e.target.value })} />
-            </Field>
-          </>
-        )}
-        {everest && (
-          <EverestOperatorsField f={f} patchFrame={patchFrame} deployed={deployed} />
-        )}
-        {cnpg && (
-          <>
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Instances" help={HELP.instances} hint="Postgres pods (1 primary + replicas).">
-                <input type="number" min="1" max="5" className={`${inputCls} ${lock}`} disabled={deployed}
-                  value={f.k3dCnpgInstances || 3}
-                  onChange={(e) => patchFrame(f.id, { k3dCnpgInstances: Number(e.target.value) })} />
-              </Field>
-              <Field label="Storage (GiB per instance)" help={HELP.storageGiB}>
-                <input type="number" min="1" max="512" className={`${inputCls} ${lock}`} disabled={deployed}
-                  value={f.k3dCnpgStorageGb || 1}
-                  onChange={(e) => patchFrame(f.id, { k3dCnpgStorageGb: Number(e.target.value) })} />
-              </Field>
-            </div>
-            <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')} hint="Blank = the operator's default. Pins imageName to ghcr.io/cloudnative-pg/postgresql:<major>.">
-              {pgMajors.length ? (
-                <select className={`${inputCls} ${lock}`} value={f.k3dCnpgVersion || ''} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dCnpgVersion: e.target.value })}>
-                  <option value="">operator default</option>
-                  {pgMajors.map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
-              ) : (
-                <input className={`${inputCls} ${lock}`} value={f.k3dCnpgVersion ?? ''} disabled={deployed}
-                  placeholder="operator default (e.g. 17)"
-                  onChange={(e) => patchFrame(f.id, { k3dCnpgVersion: e.target.value })} />
-              )}
-            </Field>
-            <label className={`flex items-center gap-2 text-sm ${lock}`}>
-              <input type="checkbox" checked={!!f.k3dPgVector} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dPgVector: e.target.checked })} />
-              <span>pgvector (vector similarity search)</span><Help text={HELP.k3dPgVectorCnpg} />
-            </label>
-            <Field label="Expose · Postgres primary" help={HELP.k8sExpose} hint="CloudNativePG's own services are all ClusterIP. A LoadBalancer address makes the primary reachable from outside the cluster, and follows failover.">
-              <select className={`${inputCls} ${lock}`} value={f.k3dCnpgExpose || 'clusterip'} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dCnpgExpose: e.target.value })}>
-                <option value="clusterip">ClusterIP (in-cluster only)</option>
-                <option value="loadbalancer">LoadBalancer (MetalLB address)</option>
-              </select>
-            </Field>
-            {/* PgBouncer is a Pooler CR of CloudNativePG's own, with its own Service — so it is a
-                separate toggle with a separate expose, not a section of the Cluster. */}
-            <div className="space-y-2 rounded-lg border border-dashed p-2">
-              <label className="flex items-start gap-2 text-sm">
-                <input type="checkbox" className="mt-1" disabled={deployed}
-                  checked={!!f.k3dCnpgPooler}
-                  onChange={(e) => patchFrame(f.id, { k3dCnpgPooler: e.target.checked })} />
-                <span>
-                  Connection pooling with PgBouncer
-                  <span className="block text-xs text-muted">
-                    Adds a <span className="font-mono">Pooler</span> of type <span className="font-mono">rw</span>, so the
-                    pool follows the primary across a failover. CloudNativePG wires it to the cluster's own
-                    credentials — the app role connects through it with the same password as direct.
-                  </span>
-                </span>
-              </label>
-              {f.k3dCnpgPooler && (
-                <>
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field label="PgBouncer pods" help={HELP.k8sPgBouncerPods}>
-                      <input type="number" min="1" max="5" className={`${inputCls} ${lock}`} disabled={deployed}
-                        value={f.k3dCnpgPoolerInstances || 2}
-                        onChange={(e) => patchFrame(f.id, { k3dCnpgPoolerInstances: Number(e.target.value) })} />
-                    </Field>
-                    <Field label="Pool mode" help={HELP.k8sPoolMode} hint="Transaction pooling shares a backend between statements — much better reuse, but the client cannot rely on session state.">
-                      <select className={`${inputCls} ${lock}`} value={f.k3dCnpgPoolerMode || 'session'} disabled={deployed}
-                        onChange={(e) => patchFrame(f.id, { k3dCnpgPoolerMode: e.target.value })}>
-                        <option value="session">session (CNPG default)</option>
-                        <option value="transaction">transaction</option>
-                      </select>
-                    </Field>
-                  </div>
-                  <Field label="Expose · PgBouncer" help={HELP.k8sExpose} hint="Independent of the Postgres setting above — pooling the primary while Postgres itself stays in-cluster is the usual arrangement.">
-                    <select className={`${inputCls} ${lock}`} value={f.k3dCnpgPoolerExpose || 'clusterip'} disabled={deployed}
-                      onChange={(e) => patchFrame(f.id, { k3dCnpgPoolerExpose: e.target.value })}>
-                      <option value="clusterip">ClusterIP (in-cluster only)</option>
-                      <option value="loadbalancer">LoadBalancer (MetalLB address)</option>
-                    </select>
-                  </Field>
-                </>
-              )}
-            </div>
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-1" disabled={deployed}
-                checked={!!f.k3dCnpgMonitoring}
-                onChange={(e) => patchFrame(f.id, { k3dCnpgMonitoring: e.target.checked })} />
-              <span>
-                Monitor with Prometheus + Grafana
-                <span className="block text-xs text-muted">
-                  Installs kube-prometheus-stack via Helm into <span className="font-mono">monitoring</span>, then a
-                  PodMonitor for this cluster and CloudNativePG's alerting rules. Grafana gets a LoadBalancer
-                  address; its admin password comes from <span className="font-mono">GRAFANA_PASSWORD</span>.
-                </span>
-              </span>
-            </label>
-            {f.seaweedfsNodeId && (
-              <p className="text-xs text-muted">
-                Backups go to the selected SeaweedFS bucket with barman-cloud, via the CloudNativePG barman-cloud
-                plugin (an ObjectStore resource plus a nightly ScheduledBackup, WAL archiving continuous). That
-                plugin needs cert-manager, which is installed alongside it. Unlike the Percona PostgreSQL
-                operator, barman-cloud does not require S3 over TLS, so a plain-HTTP SeaweedFS node works.
-              </p>
-            )}
-          </>
-        )}
-        {/* Expose is per cr.yaml section: the database tier and its front end are independent, so the
-            pods can stay in-cluster while the proxy/router takes a LoadBalancer address. */}
-        {op === 'pxc' && (
-          <>
-            <Field label="Proxy" help={HELP.k8sPxcProxy} hint="cr.yaml runs one front end — they are mutually exclusive.">
-              <select className={`${inputCls} ${lock}`} value={f.k3dProxy || 'haproxy'} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dProxy: e.target.value })}>
-                <option value="haproxy">HAProxy (default)</option>
-                <option value="proxysql">ProxySQL</option>
-              </select>
-            </Field>
-            {/* A replication source's pods are dialled from the other cluster, so the
-                choice is not the frame's to make — it is held at LoadBalancer and said
-                so, rather than offering two options the deploy would override. */}
-            <Field label="Expose · database (pxc)" help={HELP.k8sExpose}
-              hint={replRole === 'source'
-                ? 'Held at LoadBalancer: this cluster is a replication source, and its replica dials these per-pod addresses from outside Kubernetes.'
-                : 'Per-pod Services for the database itself.'}>
-              <select className={`${inputCls} ${replRole === 'source' ? 'opacity-70' : lock}`}
-                value={replRole === 'source' ? K3D_SOURCE_EXPOSE : (f.k3dExposePxc || 'clusterip')}
-                disabled={deployed || replRole === 'source'}
-                onChange={(e) => patchFrame(f.id, { k3dExposePxc: e.target.value })}>
-                {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-            </Field>
-            {(f.k3dProxy || 'haproxy') === 'haproxy' ? (
-              <Field label="Expose · HAProxy" help={HELP.k8sExpose} hint="The cluster's front door (primary + replicas).">
-                <select className={`${inputCls} ${lock}`} value={f.k3dExposeHaproxy || 'loadbalancer'} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dExposeHaproxy: e.target.value })}>
-                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                </select>
-              </Field>
-            ) : (
-              <Field label="Expose · ProxySQL" help={HELP.k8sExpose} hint="The cluster's front door.">
-                <select className={`${inputCls} ${lock}`} value={f.k3dExposeProxysql || 'loadbalancer'} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dExposeProxysql: e.target.value })}>
-                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                </select>
-              </Field>
-            )}
-            {encryptionAtRest}
-          </>
-        )}
-        {op === 'ps' && (
-          <>
-            <Field label="Replication" help={HELP.k8sPsReplication} hint="Async replication is managed by Orchestrator, which adds 3 more pods.">
-              <select className={`${inputCls} ${lock}`} value={f.k3dClusterType || 'group-replication'} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dClusterType: e.target.value })}>
-                <option value="group-replication">Group Replication — 3 MySQL pods (default)</option>
-                <option value="async">Async (Orchestrator) — 3 MySQL + 3 Orchestrator pods</option>
-              </select>
-            </Field>
-            <Field label="Proxy" help={HELP.k8sPsProxy} hint="MySQL Router speaks group replication only; HAProxy serves both.">
-              <select className={`${inputCls} ${lock}`} value={psFrontEnd} disabled={deployed || psAsync}
-                onChange={(e) => patchFrame(f.id, { k3dProxy: e.target.value })}>
-                <option value="haproxy">HAProxy (default)</option>
-                <option value="router">MySQL Router</option>
-              </select>
-            </Field>
-            <Field label="Expose · database (mysql)" help={HELP.k8sExpose} hint="The primary's Service.">
-              <select className={`${inputCls} ${lock}`} value={f.k3dExposeMysql || 'clusterip'} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dExposeMysql: e.target.value })}>
-                {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-            </Field>
-            {psFrontEnd === 'router' ? (
-              <Field label="Expose · MySQL Router" help={HELP.k8sExpose} hint="The cluster's front door.">
-                <select className={`${inputCls} ${lock}`} value={f.k3dExposeRouter || 'loadbalancer'} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dExposeRouter: e.target.value })}>
-                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                </select>
-              </Field>
-            ) : (
-              <Field label="Expose · HAProxy" help={HELP.k8sExpose} hint="The cluster's front door.">
-                <select className={`${inputCls} ${lock}`} value={f.k3dExposeHaproxy || 'loadbalancer'} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dExposeHaproxy: e.target.value })}>
-                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                </select>
-              </Field>
-            )}
-          </>
-        )}
-        {op === 'psmdb' && (
-          <>
-            <Field label="Topology" help={HELP.k8sTopology} hint="Sharding adds 3 config servers + 3 mongos routers on top of the replica set.">
-              <select className={`${inputCls} ${lock}`} value={f.k3dSharding ? 'sharded' : 'replicaset'} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dSharding: e.target.value === 'sharded' })}>
-                <option value="replicaset">Replica set — rs0, 3 pods (default)</option>
-                <option value="sharded">Sharded — rs0 + config servers + mongos, 9 pods</option>
-              </select>
-            </Field>
-            <Field label="Expose · replica set" help={HELP.k8sExpose} hint="Per-pod Services for the mongod pods.">
-              <select className={`${inputCls} ${lock}`} value={f.k3dExposeReplset || 'clusterip'} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dExposeReplset: e.target.value })}>
-                {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-            </Field>
-            {f.k3dSharding && (
-              <Field label="Expose · mongos" help={HELP.k8sExpose} hint="The routers — a sharded cluster's front door.">
-                <select className={`${inputCls} ${lock}`} value={f.k3dExposeMongos || 'loadbalancer'} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dExposeMongos: e.target.value })}>
-                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-                </select>
-              </Field>
-            )}
-            {canSearch && (
-              <label className={`flex items-start gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-                <input type="checkbox" className="mt-1" disabled={deployed}
-                  checked={!!f.k3dVectorSearch}
-                  onChange={(e) => patchFrame(f.id, { k3dVectorSearch: e.target.checked })} />
-                <span>
-                  Vector search <Help text={HELP.k3dVectorSearch} />
-                  <span className="block text-xs text-muted">
-                    <span className="font-mono">spec.search</span> — Percona Search for MongoDB (mongot), one pod per replica set,
-                    and a PSMDB 8.3 server image. Enables <span className="font-mono">$vectorSearch</span> and{' '}
-                    <span className="font-mono">$search</span>. Tech preview.
-                  </span>
-                </span>
-              </label>
-            )}
-            {canSync && <K3DClusterSyncOption f={f} frames={frames} patchFrame={patchFrame} deployed={deployed} />}
-            {encryptionAtRest}
-          </>
-        )}
-        {op === 'pg' && (
-          <>
-            <Field label="Expose · PostgreSQL" help={HELP.k8sExpose}
-              hint={replRole === 'source'
-                ? 'Held at LoadBalancer: this cluster is the source of a standby cluster, which dials its primary from another Kubernetes cluster.'
-                : replRole === 'replica'
-                  ? `A standby cluster of ${replSource?.label || 'its source'}: read-only, streaming from its primary.`
-                  : "The primary's Service (the read/write endpoint)."}>
-              <select className={`${inputCls} ${replRole === 'source' ? 'opacity-70' : lock}`}
-                value={replRole === 'source' ? K3D_SOURCE_EXPOSE : (f.k3dExposePg || 'clusterip')}
-                disabled={deployed || replRole === 'source'}
-                onChange={(e) => patchFrame(f.id, { k3dExposePg: e.target.value })}>
-                {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-            </Field>
-            <Field label="Expose · pgBouncer" help={HELP.k8sExpose} hint="The connection pooler — a PGO cluster's front door.">
-              <select className={`${inputCls} ${lock}`} value={f.k3dExposePgbouncer || 'loadbalancer'} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dExposePgbouncer: e.target.value })}>
-                {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-            </Field>
-            {pg260 && (
-              <label className={`flex items-center gap-2 text-sm ${lock}`}>
-                <input type="checkbox" checked={!!f.k3dPgVector} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dPgVector: e.target.checked })} />
-                <span>pgvector (vector similarity search)</span><Help text={HELP.k3dPgVector} />
-              </label>
-            )}
-            {/* The three features the operator grew in 3.1.0. Hidden rather than disabled on an
-                older release: the CRD has no such field, so writing one makes the API server
-                reject the whole cr.yaml and create no cluster at all. */}
-            {pg310 ? (
-              <div className="space-y-2 rounded-lg border border-dashed p-2">
-                <div className="text-xs font-medium text-muted">Operator 3.1.0 features</div>
+        <RepositoryPicker k3d value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
 
-                {/* The operator mounts the pg_tde credentials into the instance pods but not into
-                    the logical-replica bootstrap job, so the restored replica cannot start. Said
-                    here as well as in validation because the failure is late and expensive: the
-                    cluster comes up healthy and only the replicas are broken. */}
-                {(f.k3dPgLogicalReplicas || 0) > 0 && !!f.k3dPgTde && (
-                  <p className="text-xs text-danger">
-                    Logical replicas and transparent data encryption cannot be used together on this operator: the
-                    pg_tde credentials are not mounted into the logical-replica bootstrap job, so the restored replica
-                    dies on <span className="font-mono">could not open file &quot;/pgconf/tde/token&quot;</span> and the
-                    operator marks it broken. The cluster itself is unaffected — turn one of the two off.
-                  </p>
-                )}
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="CPUs (whole cluster)" help={HELP.cpuLimit}>
+            <input type="number" min="1" max="64" className={`${inputCls} ${lock}`} value={cpus} disabled={deployed}
+              onChange={(e) => patchFrame(f.id, { k3dCpus: Number(e.target.value) })} />
+          </Field>
+          <Field label="Memory GiB (whole cluster)" help={HELP.memLimit}>
+            <input type="number" min="1" max="256" className={`${inputCls} ${lock}`} value={memGb} disabled={deployed}
+              onChange={(e) => patchFrame(f.id, { k3dMemoryGb: Number(e.target.value) })} />
+          </Field>
+        </div>
+        <p className="text-xs text-muted">Split evenly across the {count} node{count === 1 ? '' : 's'} ({Math.max(1, Math.floor(memGb / count))} GiB each).</p>
 
-                <Field label="Logical replicas" help={HELP.k8sLogicalReplicas}
-                  hint="spec.logicalReplicas — read-only replicas fed by logical replication rather than by Patroni&rsquo;s streaming, each its own pod and PVC. 0 = none.">
-                  <input type="number" min="0" max="3" className={`${inputCls} ${lock}`} disabled={deployed}
-                    value={f.k3dPgLogicalReplicas || 0}
-                    onChange={(e) => patchFrame(f.id, { k3dPgLogicalReplicas: Number(e.target.value) })} />
-                </Field>
-                {(f.k3dPgLogicalReplicas || 0) > 0 && (
-                  <div className="grid grid-cols-2 gap-2">
-                    <Field label="Storage (GiB per replica)" help={HELP.storageGiB}>
-                      <input type="number" min="1" max="512" className={`${inputCls} ${lock}`} disabled={deployed}
-                        value={f.k3dPgLogicalStorageGb || 1}
-                        onChange={(e) => patchFrame(f.id, { k3dPgLogicalStorageGb: Number(e.target.value) })} />
-                    </Field>
-                    <Field label="Seeded by" help={HELP.k8sLogicalBootstrap}
-                      hint="How a replica gets its first copy before it starts streaming.">
-                      <select className={`${inputCls} ${lock}`} value={f.k3dPgLogicalBootstrap || 'pgbackrest'} disabled={deployed}
-                        onChange={(e) => patchFrame(f.id, { k3dPgLogicalBootstrap: e.target.value })}>
-                        <option value="pgbackrest">pgBackRest — from the backup repository (default)</option>
-                        <option value="pg_basebackup">pg_basebackup — straight off the primary</option>
-                      </select>
-                    </Field>
-                  </div>
-                )}
-                {(f.k3dPgLogicalReplicas || 0) > 0 && (
-                  <Field label="Databases" help={HELP.k8sLogicalDatabases}
-                    hint="Comma-separated. Leave it blank for every non-template database except postgres, resolved when the replica bootstraps.">
-                    <input className={`${inputCls} ${lock}`} value={f.k3dPgLogicalDatabases ?? ''} disabled={deployed}
-                      placeholder="all databases"
-                      onChange={(e) => patchFrame(f.id, { k3dPgLogicalDatabases: e.target.value })} />
-                  </Field>
-                )}
-                {(f.k3dPgLogicalReplicas || 0) > 0 && !!(f.k3dPgLogicalDatabases || '').trim() && (
-                  <p className="text-xs text-muted">
-                    Every database named here must already exist when the replica bootstraps — the operator does not
-                    create one, and a replica pointed at a database that is not there stays unready. Blank is safer on
-                    a frame you are designing before the application has run.
-                  </p>
-                )}
-
-                <label className="flex items-start gap-2 text-sm">
-                  <input type="checkbox" className="mt-1" disabled={deployed}
-                    checked={!f.k3dPgNoLogCollector}
-                    onChange={(e) => patchFrame(f.id, { k3dPgNoLogCollector: !e.target.checked })} />
-                  <span>
-                    Persistent logging
-                    <span className="block text-xs text-muted">
-                      <span className="font-mono">spec.logcollector</span> — a fluent-bit sidecar and logrotate that
-                      keep PostgreSQL&rsquo;s server log and pgBackRest&rsquo;s client log as rotated files on the data
-                      volume. Off, the log lives only in the pod&rsquo;s stdout, where a restart loses it. On by
-                      default, which is what the operator ships.
-                    </span>
-                  </span>
-                </label>
-
-                <label className={`flex items-start gap-2 text-sm ${baoNode ? '' : 'opacity-70'}`}>
-                  <input type="checkbox" className="mt-1" disabled={deployed || !baoNode}
-                    checked={!!f.k3dPgTde}
-                    onChange={(e) => patchFrame(f.id, {
-                      k3dPgTde: e.target.checked,
-                      k3dPgTdeWal: e.target.checked ? f.k3dPgTdeWal : false,
-                      openbaoNodeId: e.target.checked ? (baoNode?.id ?? '') : '',
-                    })} />
-                  <span>
-                    Transparent data encryption (pg_tde)
-                    <span className="block text-xs text-muted">
-                      <span className="font-mono">spec.extensions.pg_tde</span>, keyed to{' '}
-                      {baoNode
-                        ? <>the <span className="font-mono">{baoNode.label}</span> node</>
-                        : <>an OpenBao node</>}. The cluster gets its own KV v2 mount and a token scoped to it, and
-                      verifies OpenBao with the Intranet CA. pg_tde has no local keyring, so without an OpenBao node
-                      the CRD refuses the cluster outright — and it cannot be turned on later without re-creating
-                      the data.
-                    </span>
-                  </span>
-                </label>
-                {!baoNode && <p className="text-xs text-muted">Add an OpenBao node to key encryption to it.</p>}
-                {!!f.k3dPgTde && baoNode && (
-                  <label className="flex items-start gap-2 pl-6 text-sm">
-                    <input type="checkbox" className="mt-1" disabled={deployed}
-                      checked={!!f.k3dPgTdeWal}
-                      onChange={(e) => patchFrame(f.id, { k3dPgTdeWal: e.target.checked })} />
-                    <span>
-                      Encrypt the write-ahead log too
-                      <span className="block text-xs text-muted">
-                        <span className="font-mono">walEncryption</span>. Without it the tables are encrypted but the
-                        WAL that carries their changes — and the pgBackRest archive built from it — is not.
-                      </span>
-                    </span>
-                  </label>
-                )}
-              </div>
-            ) : (
-              <p className="text-xs text-muted">
-                Logical replicas, persistent logging and transparent data encryption need operator{' '}
-                <span className="font-mono">3.1.0</span> or newer{pgVer ? <> — this frame pins <span className="font-mono">{pgVer}</span></> : ''}.
-                Their <span className="font-mono">cr.yaml</span> sections do not exist on an older CRD, so asking for
-                one there is rejected outright rather than ignored.
-              </p>
-            )}
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="Disk read (MB/s, per node)" help={HELP.diskBps} hint="Blank = unlimited.">
+            <input type="number" min="1" max="16384" className={`${inputCls} ${lock}`} disabled={deployed}
+              placeholder="unlimited" value={f.k3dDiskReadMbps || ''}
+              onChange={(e) => patchFrame(f.id, { k3dDiskReadMbps: e.target.value === '' ? 0 : Number(e.target.value) })} />
+          </Field>
+          <Field label="Disk write (MB/s, per node)" help={HELP.diskBps} hint="Blank = unlimited.">
+            <input type="number" min="1" max="16384" className={`${inputCls} ${lock}`} disabled={deployed}
+              placeholder="unlimited" value={f.k3dDiskWriteMbps || ''}
+              onChange={(e) => patchFrame(f.id, { k3dDiskWriteMbps: e.target.value === '' ? 0 : Number(e.target.value) })} />
+          </Field>
+        </div>
+        {k3dThrottled && (
+          <>
+            <Field label="Block device" help={HELP.blockDevice} hint="Host device the disk limits apply to. Blank = auto-detect the disk backing Docker's data root.">
+              <input className={`${inputCls} ${lock}`} disabled={deployed} placeholder="auto-detect (e.g. /dev/sda)"
+                value={f.k3dDevicePath ?? ''} onChange={(e) => patchFrame(f.id, { k3dDevicePath: e.target.value })} />
+            </Field>
             <p className="text-xs text-muted">
-              pgBackRest speaks S3 only over TLS, so backups need a SeaweedFS node with <span className="font-medium">TLS
-              on</span>. Without one the cluster keeps the operator's own PVC backup repo.
+              Unlike CPU and memory these are <em>per node</em>, not a cluster total split up — the kernel throttles
+              per cgroup, so a shared cluster-wide ceiling isn’t something it can enforce. Applied to each k3s node’s
+              cgroup after k3d creates it, which covers the pods running on it.
             </p>
           </>
         )}
-        {pgo && (
-          <>
-            <div className="grid grid-cols-2 gap-2">
-              <Field label="Instances" help={HELP.instances} hint="Postgres pods (1 primary + replicas). Each is a 4-container pod, on top of a pgBackRest repo host and pgBouncer.">
-                <input type="number" min="1" max="5" className={`${inputCls} ${lock}`} disabled={deployed}
-                  value={f.k3dPgoInstances || 2}
-                  onChange={(e) => patchFrame(f.id, { k3dPgoInstances: Number(e.target.value) })} />
-              </Field>
-              <Field label="Storage (GiB per instance)" help={HELP.storageGiB}>
-                <input type="number" min="1" max="512" className={`${inputCls} ${lock}`} disabled={deployed}
-                  value={f.k3dPgoStorageGb || 1}
-                  onChange={(e) => patchFrame(f.id, { k3dPgoStorageGb: Number(e.target.value) })} />
-              </Field>
-            </div>
-            <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')} hint={f.k3dPgoMonitoring
-              ? 'spec.postgresVersion. Crunchy\'s pgMonitor exporter stops at 17 — on 18 the sidecar runs but the operator never creates its monitoring role, so the dashboards stay empty. Blank takes the newest that still works.'
-              : 'spec.postgresVersion. Required by the CRD, so blank takes the newest the chart ships an image for.'}>
-              {pgMajors.length ? (
-                <select className={`${inputCls} ${lock}`} value={f.k3dPgoVersion || ''} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dPgoVersion: e.target.value })}>
-                  <option value="">newest{pgMajors[0] ? ` (${pgMajors[0]})` : ''}</option>
-                  {pgMajors.map((v) => <option key={v} value={v}>{v}</option>)}
-                </select>
-              ) : (
-                <input className={`${inputCls} ${lock}`} value={f.k3dPgoVersion ?? ''} disabled={deployed}
-                  placeholder="newest (e.g. 18)"
-                  onChange={(e) => patchFrame(f.id, { k3dPgoVersion: e.target.value })} />
-              )}
-            </Field>
-            <label className={`flex items-center gap-2 text-sm ${lock}`}>
-              <input type="checkbox" checked={!!f.k3dPgVector} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dPgVector: e.target.checked })} />
-              <span>pgvector (vector similarity search)</span><Help text={HELP.k3dPgVectorPgo} />
-            </label>
-            <Field label="Expose · PostgreSQL" help={HELP.k8sExpose} hint="The HA Service in front of the primary (the read/write endpoint).">
-              <select className={`${inputCls} ${lock}`} value={f.k3dExposePg || 'clusterip'} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dExposePg: e.target.value })}>
-                {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-            </Field>
-            <Field label="Expose · pgBouncer" help={HELP.k8sExpose} hint="The connection pooler — a PGO cluster's front door.">
-              <select className={`${inputCls} ${lock}`} value={f.k3dExposePgbouncer || 'loadbalancer'} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { k3dExposePgbouncer: e.target.value })}>
-                {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
-              </select>
-            </Field>
-            <label className="flex items-start gap-2 text-sm">
-              <input type="checkbox" className="mt-1" disabled={deployed}
-                checked={!!f.k3dPgoMonitoring}
-                onChange={(e) => patchFrame(f.id, { k3dPgoMonitoring: e.target.checked })} />
-              <span>
-                Monitor with Prometheus + Grafana
-                <span className="block text-xs text-muted">
-                  Sets <span className="font-mono">spec.monitoring.pgmonitor.exporter</span>, so the operator adds its
-                  own crunchy-postgres-exporter sidecar to every instance pod, and installs kube-prometheus-stack
-                  into <span className="font-mono">monitoring</span> with a PodMonitor and pgMonitor's PostgreSQL and
-                  pgBackRest dashboards. Grafana gets a LoadBalancer address; its admin password comes from{' '}
-                  <span className="font-mono">GRAFANA_PASSWORD</span>. Needs PostgreSQL 17 or older — the exporter is
-                  not built for 18.
-                </span>
-              </span>
-            </label>
-            <p className="text-xs text-muted">
-              The cluster gets a <span className="font-mono">postgres</span> superuser and an application user named
-              after it, both with <span className="font-mono">POSTGRES_PASSWORD</span> from{' '}
-              <span className="font-mono">dbcanvas passwords</span>. Connections need{' '}
-              <span className="font-mono">sslmode=require</span> — PGO's PostgreSQL and pgBouncer both refuse
-              plaintext. Backups use the same pgBackRest as the Percona operator, so S3 needs a SeaweedFS node with
-              TLS on; without one the cluster keeps a PVC repo.
-            </p>
-          </>
-        )}
-        {op && !pgo && !everest && (
-          <p className="text-xs text-muted">
-            Before <span className="font-mono">cr.yaml</span> is applied, every section's CPU/memory requests are
-            commented out{op === 'pg'
-              ? ' — the shipped requests do not fit a cluster this size (PostgreSQL\u2019s anti-affinity is already soft, so it needs no change).'
-              : ' and anti-affinity is set to none — otherwise the pods never schedule on a cluster this size.'}
+        {tooSmall && (
+          <p className="text-xs text-amber-500">
+            Below 4 CPU / 6 GiB a database cluster (3 pods plus a proxy or router) is unlikely to schedule. Validation
+            warns, it does not block.
           </p>
         )}
-      </div>
+        {shardedTooSmall && (
+          <p className="text-xs text-amber-500">
+            {psAsync
+              ? 'An async cluster is 9 pods (3 MySQL + 3 Orchestrator + 3 HAProxy). Below 8 CPU / 12 GiB, use group replication instead.'
+              : 'A sharded MongoDB cluster is 9 pods (replica set + config servers + mongos). Below 8 CPU / 12 GiB, deploy it as a replica set instead.'}
+          </p>
+        )}
 
-      {/* Volumes. Where the cluster keeps its PVCs is a create-time choice: a Ceph-backed cluster
-          is created with the host's /dev and without k3s's local-path provisioner (app/ceph.go). */}
-      {op && !everest && (
-        <div className="space-y-2 rounded-lg border p-2.5">
-          <div className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted">
-            <Icon.Disk size={13} /> Volumes <Help text={HELP.k8sVolumes} />
-          </div>
-          <div className="flex gap-1 rounded-lg bg-surface2 p-1 text-sm">
-            {[{ id: '', label: 'Local (local-path)' }, { id: 'ceph', label: 'Ceph RBD' }].map((o) => (
-              <button key={o.id || 'local'} disabled={deployed}
-                onClick={() => patchFrame(f.id, { k3dStorage: o.id, cephNodeId: o.id === 'ceph' ? (f.cephNodeId || cephNodes[0]?.id || '') : '' })}
-                className={`flex-1 rounded-md px-2 py-1 ${(f.k3dStorage || '') === o.id ? 'bg-surface font-medium shadow-sm' : 'text-muted hover:text-fg'} ${lock}`}>
-                {o.label}
-              </button>
-            ))}
-          </div>
-          {f.k3dStorage === 'ceph' ? (
-            <Field label="Ceph node" help={HELP.k8sVolumes}
-              hint={cephNodes.length ? 'The cluster\u2019s volumes are RBD images on this node.' : 'Add a Ceph node to the stack first (Storage & Clients).'}>
-              <select className={`${inputCls} ${lock}`} value={f.cephNodeId || ''} disabled={deployed}
-                onChange={(e) => patchFrame(f.id, { cephNodeId: e.target.value })}>
-                <option value="">— pick a Ceph node —</option>
-                {cephNodes.map((c) => <option key={c.id} value={c.id}>{c.label} ({c.cephOsdSizeGb || 20} GB)</option>)}
-              </select>
-            </Field>
-          ) : (
-            <p className="text-xs text-muted">A directory on the node a pod lands on. Kubernetes cannot resize these volumes.</p>
-          )}
-          {PERCONA_K8S_OPS.has(op) && (
-            <Field label="Database volume (GiB per pod)" help={HELP.k8sVolumeSize}
-              hint={`Blank = the operator\u2019s default (${{ pxc: '6 GB', ps: '2 GiB', psmdb: '3 GiB', pg: '1 GiB' }[op]}).`}>
-              <input type="number" min="1" max="1000" className={`${inputCls} ${lock}`} disabled={deployed}
-                value={f.k3dStorageGb || ''} placeholder="default"
-                onChange={(e) => patchFrame(f.id, { k3dStorageGb: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />
-            </Field>
-          )}
-          {f.k3dStorage === 'ceph' && PERCONA_K8S_OPS.has(op) && (() => {
-            const ver = f.k3dOperatorVer || latest
-            const mode = volumeScalingOf(op, ver)
-            return mode
-              ? <p className="text-xs text-success">Volumes can grow after deploy, from the cluster\u2019s Storage tab — {mode === 'pvc' ? 'the operator resizes when the instance asks for more' : `operator ${ver} has ${mode === 'storageScaling' ? 'storageScaling' : 'enableVolumeExpansion'}, which is switched on`}. They cannot shrink: Kubernetes does not.</p>
-              : <p className="text-xs text-warning">Operator {ver || '(unknown)'} cannot grow volumes — that came in {VOLUME_SCALING_SINCE[op]?.[0]}. They will be on Ceph at a fixed size.</p>
-          })()}
-        </div>
-      )}
-
-      {/* Debugging the operator is a deploy-time decision twice over: the debug binary is compiled
-          from the operator's own source tarball, and k3d fixes a cluster's published ports when it
-          creates it. Both are why this cannot be switched on after the fact. */}
-      {K3D_DEBUGGABLE.has(op) && (
-        <div className="space-y-2 rounded-lg bg-surface2 p-2">
+        {/* Cluster add-ons — installed before the operator, because what they change is what the
+            operator does when it first reconciles. MetalLB is not here: every frame gets it, since
+            a LoadBalancer Service with no address is a cluster half the canvas cannot reach. */}
+        <div className="space-y-2 rounded-lg border border-dashed p-2">
+          <div className="text-xs font-medium text-muted">Cluster add-ons</div>
           <label className="flex items-start gap-2 text-sm">
             <input type="checkbox" className="mt-1" disabled={deployed}
-              checked={!!f.k3dDebug}
-              onChange={(e) => patchFrame(f.id, { k3dDebug: e.target.checked })} />
+              checked={!!f.k3dCertManager}
+              onChange={(e) => patchFrame(f.id, { k3dCertManager: e.target.checked })} />
             <span>
-              Run the operator under Delve
+              Install cert-manager
               <span className="block text-xs text-muted">
-                Compiles the operator from the tag's source with the optimiser off
-                (<span className="font-mono">-gcflags=all=-N -l</span>), runs that binary under
-                <span className="font-mono"> dlv</span>, and publishes the debugger's port to the host so an IDE
-                can attach — no <span className="font-mono">kubectl port-forward</span> to keep alive. The pod
-                keeps the released image; only its command changes. Adds a few minutes for the build.
+                Applied and waited for <em>before</em> the operator, which is the only order that works: an
+                operator that reconciles first finds no cert-manager and issues its own self-signed
+                certificates instead. Adds three pods.
               </span>
             </span>
           </label>
-          {f.k3dDebug && (
+          {/* Only once it is ticked: an untickable version is a control that answers a question
+              nobody asked. Same shape as the operator picker below — blank means the catalog's
+              newest, resolved at deploy (certManagerResolveVersion in app/k3dcertmanager.go), and
+              named here so "latest" is never the only thing you know about a lab. */}
+          {f.k3dCertManager && (
+            <Field label="cert-manager version" help={HELP.k8sCertManagerVersion}
+              hint="From the version catalogue, which lists the releases charts.jetstack.io publishes. Pick one to reproduce a cluster that runs it.">
+              {cmVersions.length ? (
+                <select className={`${inputCls} ${lock}`} value={f.k3dCertManagerVer || ''} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dCertManagerVer: e.target.value })}>
+                  <option value="">latest{cmLatest ? ` (${cmLatest})` : ''}</option>
+                  {cmVersions.map((v) => <option key={v} value={v}>{v}</option>)}
+                </select>
+              ) : (
+                /* No catalogue entry. The deploy still has a fallback, so
+                   a blank here installs something rather than failing. */
+                <input className={`${inputCls} ${lock}`} value={f.k3dCertManagerVer || ''} disabled={deployed}
+                  placeholder="latest — dbcanvas versions update lists them"
+                  onChange={(e) => patchFrame(f.id, { k3dCertManagerVer: e.target.value })} />
+              )}
+            </Field>
+          )}
+          {f.k3dCertManager && <K3DIssuerField f={f} op={op} ver={f.k3dOperatorVer || latest} baoNode={baoNode}
+            patchFrame={patchFrame} deployed={deployed} lock={lock} />}
+          {f.k3dCertManager && <K3DTLSHostsField f={f} op={op} ver={f.k3dOperatorVer || latest}
+            patchFrame={patchFrame} deployed={deployed} />}
+        </div>
+
+        <div className="space-y-2 rounded-lg border border-dashed p-2">
+          <div className="text-xs font-medium text-muted">Database operator</div>
+          <Field label="Operator" help={HELP.k8sOperator}>
+            <select className={`${inputCls} ${lock}`} value={op} disabled={deployed}
+              onChange={(e) => patchFrame(f.id, {
+                k3dOperator: e.target.value, k3dOperatorVer: '',
+                k3dNamespace: e.target.value || 'default',
+              })}>
+              <option value="">none (plain Kubernetes)</option>
+              <option value="pxc">Percona Operator for MySQL (PXC)</option>
+              <option value="ps">Percona Operator for MySQL (Percona Server)</option>
+              <option value="psmdb">Percona Operator for MongoDB (PSMDB)</option>
+              <option value="pg">Percona Operator for PostgreSQL (PGO)</option>
+              <option value="cnpg">CloudNativePG (PostgreSQL)</option>
+              <option value="pgo">Crunchy Postgres for Kubernetes (PGO)</option>
+              <option value="everest">OpenEverest (installs Percona operators)</option>
+            </select>
+          </Field>
+          {op && (
             <>
+              {helmOp ? (
+                <Field label="Chart version" help={HELP.k8sChartVersion} hint={pgo
+                  ? 'PGO Helm chart version, from the version catalogue — the tags Crunchy publishes to their OCI registry. Not the GitHub tags: some of those have no published image.'
+                  : everest ? 'OpenEverest Helm chart version, from the version catalogue. Each release pins the catalog its operators come from, so the operator versions follow from this one.'
+                  : 'CloudNativePG Helm chart version, from the version catalogue. Not the operator version it ships \u2014 chart 0.29.0 carries operator 1.30.x.'}>
+                  {chartVersions.length ? (
+                    <select className={`${inputCls} ${lock}`} value={f.k3dOperatorVer || ''} disabled={deployed}
+                      onChange={(e) => patchFrame(f.id, { k3dOperatorVer: e.target.value })}>
+                      <option value="">latest{chartLatest ? ` (${chartLatest})` : ''}</option>
+                      {chartVersions.map((v) => <option key={v} value={v}>{v}</option>)}
+                    </select>
+                  ) : (
+                    /* No catalogue entry: helm still resolves a blank to latest. */
+                    <input className={`${inputCls} ${lock}`} value={f.k3dOperatorVer || ''} disabled={deployed}
+                      placeholder="latest — dbcanvas versions update lists them"
+                      onChange={(e) => patchFrame(f.id, { k3dOperatorVer: e.target.value })} />
+                  )}
+                </Field>
+              ) : (
+                <Field label="Operator version" help={HELP.k8sChartVersion} hint="From the version catalogue. The source is unpacked into /root on the first node.">
+                  <select className={`${inputCls} ${lock}`} value={f.k3dOperatorVer || ''} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dOperatorVer: e.target.value })}>
+                    <option value="">latest{latest ? ` (${latest})` : ''}</option>
+                    {versions.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </select>
+                </Field>
+              )}
+              <Field label="Namespace" help={HELP.k8sNamespace} hint={cnpg ? 'The Cluster CR is created here; the operator itself runs in cnpg-system.'
+                : everest ? 'Everest\u2019s database namespace: the operators ticked below, and every database created from the UI, go here. Everest itself runs in everest-system.'
+                : pgo ? 'The operator and the PostgresCluster both run here.'
+                  : 'The operator and its cr.yaml are installed here.'}>
+                <input className={`${inputCls} ${lock}`} value={f.k3dNamespace ?? op} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dNamespace: e.target.value })} />
+              </Field>
+            </>
+          )}
+          {everest && (
+            <EverestOperatorsField f={f} patchFrame={patchFrame} deployed={deployed} />
+          )}
+          {cnpg && (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Instances" help={HELP.instances} hint="Postgres pods (1 primary + replicas).">
+                  <input type="number" min="1" max="5" className={`${inputCls} ${lock}`} disabled={deployed}
+                    value={f.k3dCnpgInstances || 3}
+                    onChange={(e) => patchFrame(f.id, { k3dCnpgInstances: Number(e.target.value) })} />
+                </Field>
+                <Field label="Storage (GiB per instance)" help={HELP.storageGiB}>
+                  <input type="number" min="1" max="512" className={`${inputCls} ${lock}`} disabled={deployed}
+                    value={f.k3dCnpgStorageGb || 1}
+                    onChange={(e) => patchFrame(f.id, { k3dCnpgStorageGb: Number(e.target.value) })} />
+                </Field>
+              </div>
+              <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')} hint="Blank = the operator's default. Pins imageName to ghcr.io/cloudnative-pg/postgresql:<major>.">
+                {pgMajors.length ? (
+                  <select className={`${inputCls} ${lock}`} value={f.k3dCnpgVersion || ''} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dCnpgVersion: e.target.value })}>
+                    <option value="">operator default</option>
+                    {pgMajors.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </select>
+                ) : (
+                  <input className={`${inputCls} ${lock}`} value={f.k3dCnpgVersion ?? ''} disabled={deployed}
+                    placeholder="operator default (e.g. 17)"
+                    onChange={(e) => patchFrame(f.id, { k3dCnpgVersion: e.target.value })} />
+                )}
+              </Field>
+              <label className={`flex items-center gap-2 text-sm ${lock}`}>
+                <input type="checkbox" checked={!!f.k3dPgVector} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dPgVector: e.target.checked })} />
+                <span>pgvector (vector similarity search)</span><Help text={HELP.k3dPgVectorCnpg} />
+              </label>
+              <Field label="Expose · Postgres primary" help={HELP.k8sExpose} hint="CloudNativePG's own services are all ClusterIP. A LoadBalancer address makes the primary reachable from outside the cluster, and follows failover.">
+                <select className={`${inputCls} ${lock}`} value={f.k3dCnpgExpose || 'clusterip'} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dCnpgExpose: e.target.value })}>
+                  <option value="clusterip">ClusterIP (in-cluster only)</option>
+                  <option value="loadbalancer">LoadBalancer (MetalLB address)</option>
+                </select>
+              </Field>
+              {/* PgBouncer is a Pooler CR of CloudNativePG's own, with its own Service — so it is a
+                  separate toggle with a separate expose, not a section of the Cluster. */}
+              <div className="space-y-2 rounded-lg border border-dashed p-2">
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" disabled={deployed}
+                    checked={!!f.k3dCnpgPooler}
+                    onChange={(e) => patchFrame(f.id, { k3dCnpgPooler: e.target.checked })} />
+                  <span>
+                    Connection pooling with PgBouncer
+                    <span className="block text-xs text-muted">
+                      Adds a <span className="font-mono">Pooler</span> of type <span className="font-mono">rw</span>, so the
+                      pool follows the primary across a failover. CloudNativePG wires it to the cluster's own
+                      credentials — the app role connects through it with the same password as direct.
+                    </span>
+                  </span>
+                </label>
+                {f.k3dCnpgPooler && (
+                  <>
+                    <div className="grid grid-cols-2 gap-2">
+                      <Field label="PgBouncer pods" help={HELP.k8sPgBouncerPods}>
+                        <input type="number" min="1" max="5" className={`${inputCls} ${lock}`} disabled={deployed}
+                          value={f.k3dCnpgPoolerInstances || 2}
+                          onChange={(e) => patchFrame(f.id, { k3dCnpgPoolerInstances: Number(e.target.value) })} />
+                      </Field>
+                      <Field label="Pool mode" help={HELP.k8sPoolMode} hint="Transaction pooling shares a backend between statements — much better reuse, but the client cannot rely on session state.">
+                        <select className={`${inputCls} ${lock}`} value={f.k3dCnpgPoolerMode || 'session'} disabled={deployed}
+                          onChange={(e) => patchFrame(f.id, { k3dCnpgPoolerMode: e.target.value })}>
+                          <option value="session">session (CNPG default)</option>
+                          <option value="transaction">transaction</option>
+                        </select>
+                      </Field>
+                    </div>
+                    <Field label="Expose · PgBouncer" help={HELP.k8sExpose} hint="Independent of the Postgres setting above — pooling the primary while Postgres itself stays in-cluster is the usual arrangement.">
+                      <select className={`${inputCls} ${lock}`} value={f.k3dCnpgPoolerExpose || 'clusterip'} disabled={deployed}
+                        onChange={(e) => patchFrame(f.id, { k3dCnpgPoolerExpose: e.target.value })}>
+                        <option value="clusterip">ClusterIP (in-cluster only)</option>
+                        <option value="loadbalancer">LoadBalancer (MetalLB address)</option>
+                      </select>
+                    </Field>
+                  </>
+                )}
+              </div>
               <label className="flex items-start gap-2 text-sm">
                 <input type="checkbox" className="mt-1" disabled={deployed}
-                  checked={!f.k3dDebugNoPublish}
-                  onChange={(e) => patchFrame(f.id, { k3dDebugNoPublish: !e.target.checked })} />
+                  checked={!!f.k3dCnpgMonitoring}
+                  onChange={(e) => patchFrame(f.id, { k3dCnpgMonitoring: e.target.checked })} />
                 <span>
-                  Also publish the debugger to the host, for an external IDE
+                  Monitor with Prometheus + Grafana
                   <span className="block text-xs text-muted">
-                    Only needed for VS Code or another editor outside DBCanvas. The built-in
-                    <span className="font-medium text-fg"> Operator Debugger</span> reaches Delve over the stack
-                    network and needs no host port — and the port is fixed, so two clusters debugged at once
-                    would collide on it.
+                    Installs kube-prometheus-stack via Helm into <span className="font-mono">monitoring</span>, then a
+                    PodMonitor for this cluster and CloudNativePG's alerting rules. Grafana gets a LoadBalancer
+                    address; its admin password comes from <span className="font-mono">GRAFANA_PASSWORD</span>.
                   </span>
                 </span>
               </label>
-              {!f.k3dDebugNoPublish && (
-                <Field label="Debugger port (host)" help={HELP.debugPort}
-                  hint="Fixed rather than auto-assigned — it goes in your IDE's launch.json, and k3d can only publish it while the cluster is being created.">
-                  <input type="number" min="1024" max="65535" className={`${inputCls} w-28`} disabled={deployed}
-                    value={f.k3dDebugPort || 40000}
-                    onChange={(e) => patchFrame(f.id, { k3dDebugPort: Number(e.target.value) })} />
+              {f.seaweedfsNodeId && (
+                <p className="text-xs text-muted">
+                  Backups go to the selected SeaweedFS bucket with barman-cloud, via the CloudNativePG barman-cloud
+                  plugin (an ObjectStore resource plus a nightly ScheduledBackup, WAL archiving continuous). That
+                  plugin needs cert-manager, which is installed alongside it. Unlike the Percona PostgreSQL
+                  operator, barman-cloud does not require S3 over TLS, so a plain-HTTP SeaweedFS node works.
+                </p>
+              )}
+            </>
+          )}
+          {/* Expose is per cr.yaml section: the database tier and its front end are independent, so the
+              pods can stay in-cluster while the proxy/router takes a LoadBalancer address. */}
+          {op === 'pxc' && (
+            <>
+              <Field label="Proxy" help={HELP.k8sPxcProxy} hint="cr.yaml runs one front end — they are mutually exclusive.">
+                <select className={`${inputCls} ${lock}`} value={f.k3dProxy || 'haproxy'} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dProxy: e.target.value })}>
+                  <option value="haproxy">HAProxy (default)</option>
+                  <option value="proxysql">ProxySQL</option>
+                </select>
+              </Field>
+              {/* A replication source's pods are dialled from the other cluster, so the
+                  choice is not the frame's to make — it is held at LoadBalancer and said
+                  so, rather than offering two options the deploy would override. */}
+              <Field label="Expose · database (pxc)" help={HELP.k8sExpose}
+                hint={replRole === 'source'
+                  ? 'Held at LoadBalancer: this cluster is a replication source, and its replica dials these per-pod addresses from outside Kubernetes.'
+                  : 'Per-pod Services for the database itself.'}>
+                <select className={`${inputCls} ${replRole === 'source' ? 'opacity-70' : lock}`}
+                  value={replRole === 'source' ? K3D_SOURCE_EXPOSE : (f.k3dExposePxc || 'clusterip')}
+                  disabled={deployed || replRole === 'source'}
+                  onChange={(e) => patchFrame(f.id, { k3dExposePxc: e.target.value })}>
+                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </select>
+              </Field>
+              {(f.k3dProxy || 'haproxy') === 'haproxy' ? (
+                <Field label="Expose · HAProxy" help={HELP.k8sExpose} hint="The cluster's front door (primary + replicas).">
+                  <select className={`${inputCls} ${lock}`} value={f.k3dExposeHaproxy || 'loadbalancer'} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dExposeHaproxy: e.target.value })}>
+                    {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  </select>
+                </Field>
+              ) : (
+                <Field label="Expose · ProxySQL" help={HELP.k8sExpose} hint="The cluster's front door.">
+                  <select className={`${inputCls} ${lock}`} value={f.k3dExposeProxysql || 'loadbalancer'} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dExposeProxysql: e.target.value })}>
+                    {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  </select>
                 </Field>
               )}
+              {encryptionAtRest}
+            </>
+          )}
+          {op === 'ps' && (
+            <>
+              <Field label="Replication" help={HELP.k8sPsReplication} hint="Async replication is managed by Orchestrator, which adds 3 more pods.">
+                <select className={`${inputCls} ${lock}`} value={f.k3dClusterType || 'group-replication'} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dClusterType: e.target.value })}>
+                  <option value="group-replication">Group Replication — 3 MySQL pods (default)</option>
+                  <option value="async">Async (Orchestrator) — 3 MySQL + 3 Orchestrator pods</option>
+                </select>
+              </Field>
+              <Field label="Proxy" help={HELP.k8sPsProxy} hint="MySQL Router speaks group replication only; HAProxy serves both.">
+                <select className={`${inputCls} ${lock}`} value={psFrontEnd} disabled={deployed || psAsync}
+                  onChange={(e) => patchFrame(f.id, { k3dProxy: e.target.value })}>
+                  <option value="haproxy">HAProxy (default)</option>
+                  <option value="router">MySQL Router</option>
+                </select>
+              </Field>
+              <Field label="Expose · database (mysql)" help={HELP.k8sExpose} hint="The primary's Service.">
+                <select className={`${inputCls} ${lock}`} value={f.k3dExposeMysql || 'clusterip'} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dExposeMysql: e.target.value })}>
+                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </select>
+              </Field>
+              {psFrontEnd === 'router' ? (
+                <Field label="Expose · MySQL Router" help={HELP.k8sExpose} hint="The cluster's front door.">
+                  <select className={`${inputCls} ${lock}`} value={f.k3dExposeRouter || 'loadbalancer'} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dExposeRouter: e.target.value })}>
+                    {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  </select>
+                </Field>
+              ) : (
+                <Field label="Expose · HAProxy" help={HELP.k8sExpose} hint="The cluster's front door.">
+                  <select className={`${inputCls} ${lock}`} value={f.k3dExposeHaproxy || 'loadbalancer'} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dExposeHaproxy: e.target.value })}>
+                    {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  </select>
+                </Field>
+              )}
+            </>
+          )}
+          {op === 'psmdb' && (
+            <>
+              <Field label="Topology" help={HELP.k8sTopology} hint="Sharding adds 3 config servers + 3 mongos routers on top of the replica set.">
+                <select className={`${inputCls} ${lock}`} value={f.k3dSharding ? 'sharded' : 'replicaset'} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dSharding: e.target.value === 'sharded' })}>
+                  <option value="replicaset">Replica set — rs0, 3 pods (default)</option>
+                  <option value="sharded">Sharded — rs0 + config servers + mongos, 9 pods</option>
+                </select>
+              </Field>
+              <Field label="Expose · replica set" help={HELP.k8sExpose} hint="Per-pod Services for the mongod pods.">
+                <select className={`${inputCls} ${lock}`} value={f.k3dExposeReplset || 'clusterip'} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dExposeReplset: e.target.value })}>
+                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </select>
+              </Field>
+              {f.k3dSharding && (
+                <Field label="Expose · mongos" help={HELP.k8sExpose} hint="The routers — a sharded cluster's front door.">
+                  <select className={`${inputCls} ${lock}`} value={f.k3dExposeMongos || 'loadbalancer'} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dExposeMongos: e.target.value })}>
+                    {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                  </select>
+                </Field>
+              )}
+              {canSearch && (
+                <label className={`flex items-start gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+                  <input type="checkbox" className="mt-1" disabled={deployed}
+                    checked={!!f.k3dVectorSearch}
+                    onChange={(e) => patchFrame(f.id, { k3dVectorSearch: e.target.checked })} />
+                  <span>
+                    Vector search <Help text={HELP.k3dVectorSearch} />
+                    <span className="block text-xs text-muted">
+                      <span className="font-mono">spec.search</span> — Percona Search for MongoDB (mongot), one pod per replica set,
+                      and a PSMDB 8.3 server image. Enables <span className="font-mono">$vectorSearch</span> and{' '}
+                      <span className="font-mono">$search</span>. Tech preview.
+                    </span>
+                  </span>
+                </label>
+              )}
+              {canSync && <K3DClusterSyncOption f={f} frames={frames} patchFrame={patchFrame} deployed={deployed} />}
+              {encryptionAtRest}
+            </>
+          )}
+          {op === 'pg' && (
+            <>
+              <Field label="Expose · PostgreSQL" help={HELP.k8sExpose}
+                hint={replRole === 'source'
+                  ? 'Held at LoadBalancer: this cluster is the source of a standby cluster, which dials its primary from another Kubernetes cluster.'
+                  : replRole === 'replica'
+                    ? `A standby cluster of ${replSource?.label || 'its source'}: read-only, streaming from its primary.`
+                    : "The primary's Service (the read/write endpoint)."}>
+                <select className={`${inputCls} ${replRole === 'source' ? 'opacity-70' : lock}`}
+                  value={replRole === 'source' ? K3D_SOURCE_EXPOSE : (f.k3dExposePg || 'clusterip')}
+                  disabled={deployed || replRole === 'source'}
+                  onChange={(e) => patchFrame(f.id, { k3dExposePg: e.target.value })}>
+                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </select>
+              </Field>
+              <Field label="Expose · pgBouncer" help={HELP.k8sExpose} hint="The connection pooler — a PGO cluster's front door.">
+                <select className={`${inputCls} ${lock}`} value={f.k3dExposePgbouncer || 'loadbalancer'} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dExposePgbouncer: e.target.value })}>
+                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </select>
+              </Field>
+              {pg260 && (
+                <label className={`flex items-center gap-2 text-sm ${lock}`}>
+                  <input type="checkbox" checked={!!f.k3dPgVector} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dPgVector: e.target.checked })} />
+                  <span>pgvector (vector similarity search)</span><Help text={HELP.k3dPgVector} />
+                </label>
+              )}
+              {/* The three features the operator grew in 3.1.0. Hidden rather than disabled on an
+                  older release: the CRD has no such field, so writing one makes the API server
+                  reject the whole cr.yaml and create no cluster at all. */}
+              {pg310 ? (
+                <div className="space-y-2 rounded-lg border border-dashed p-2">
+                  <div className="text-xs font-medium text-muted">Operator 3.1.0 features</div>
+
+                  {/* The operator mounts the pg_tde credentials into the instance pods but not into
+                      the logical-replica bootstrap job, so the restored replica cannot start. Said
+                      here as well as in validation because the failure is late and expensive: the
+                      cluster comes up healthy and only the replicas are broken. */}
+                  {(f.k3dPgLogicalReplicas || 0) > 0 && !!f.k3dPgTde && (
+                    <p className="text-xs text-danger">
+                      Logical replicas and transparent data encryption cannot be used together on this operator: the
+                      pg_tde credentials are not mounted into the logical-replica bootstrap job, so the restored replica
+                      dies on <span className="font-mono">could not open file &quot;/pgconf/tde/token&quot;</span> and the
+                      operator marks it broken. The cluster itself is unaffected — turn one of the two off.
+                    </p>
+                  )}
+
+                  <Field label="Logical replicas" help={HELP.k8sLogicalReplicas}
+                    hint="spec.logicalReplicas — read-only replicas fed by logical replication rather than by Patroni&rsquo;s streaming, each its own pod and PVC. 0 = none.">
+                    <input type="number" min="0" max="3" className={`${inputCls} ${lock}`} disabled={deployed}
+                      value={f.k3dPgLogicalReplicas || 0}
+                      onChange={(e) => patchFrame(f.id, { k3dPgLogicalReplicas: Number(e.target.value) })} />
+                  </Field>
+                  {(f.k3dPgLogicalReplicas || 0) > 0 && (
+                    <div className="grid grid-cols-2 gap-2">
+                      <Field label="Storage (GiB per replica)" help={HELP.storageGiB}>
+                        <input type="number" min="1" max="512" className={`${inputCls} ${lock}`} disabled={deployed}
+                          value={f.k3dPgLogicalStorageGb || 1}
+                          onChange={(e) => patchFrame(f.id, { k3dPgLogicalStorageGb: Number(e.target.value) })} />
+                      </Field>
+                      <Field label="Seeded by" help={HELP.k8sLogicalBootstrap}
+                        hint="How a replica gets its first copy before it starts streaming.">
+                        <select className={`${inputCls} ${lock}`} value={f.k3dPgLogicalBootstrap || 'pgbackrest'} disabled={deployed}
+                          onChange={(e) => patchFrame(f.id, { k3dPgLogicalBootstrap: e.target.value })}>
+                          <option value="pgbackrest">pgBackRest — from the backup repository (default)</option>
+                          <option value="pg_basebackup">pg_basebackup — straight off the primary</option>
+                        </select>
+                      </Field>
+                    </div>
+                  )}
+                  {(f.k3dPgLogicalReplicas || 0) > 0 && (
+                    <Field label="Databases" help={HELP.k8sLogicalDatabases}
+                      hint="Comma-separated. Leave it blank for every non-template database except postgres, resolved when the replica bootstraps.">
+                      <input className={`${inputCls} ${lock}`} value={f.k3dPgLogicalDatabases ?? ''} disabled={deployed}
+                        placeholder="all databases"
+                        onChange={(e) => patchFrame(f.id, { k3dPgLogicalDatabases: e.target.value })} />
+                    </Field>
+                  )}
+                  {(f.k3dPgLogicalReplicas || 0) > 0 && !!(f.k3dPgLogicalDatabases || '').trim() && (
+                    <p className="text-xs text-muted">
+                      Every database named here must already exist when the replica bootstraps — the operator does not
+                      create one, and a replica pointed at a database that is not there stays unready. Blank is safer on
+                      a frame you are designing before the application has run.
+                    </p>
+                  )}
+
+                  <label className="flex items-start gap-2 text-sm">
+                    <input type="checkbox" className="mt-1" disabled={deployed}
+                      checked={!f.k3dPgNoLogCollector}
+                      onChange={(e) => patchFrame(f.id, { k3dPgNoLogCollector: !e.target.checked })} />
+                    <span>
+                      Persistent logging
+                      <span className="block text-xs text-muted">
+                        <span className="font-mono">spec.logcollector</span> — a fluent-bit sidecar and logrotate that
+                        keep PostgreSQL&rsquo;s server log and pgBackRest&rsquo;s client log as rotated files on the data
+                        volume. Off, the log lives only in the pod&rsquo;s stdout, where a restart loses it. On by
+                        default, which is what the operator ships.
+                      </span>
+                    </span>
+                  </label>
+
+                  <label className={`flex items-start gap-2 text-sm ${baoNode ? '' : 'opacity-70'}`}>
+                    <input type="checkbox" className="mt-1" disabled={deployed || !baoNode}
+                      checked={!!f.k3dPgTde}
+                      onChange={(e) => patchFrame(f.id, {
+                        k3dPgTde: e.target.checked,
+                        k3dPgTdeWal: e.target.checked ? f.k3dPgTdeWal : false,
+                        openbaoNodeId: e.target.checked ? (baoNode?.id ?? '') : '',
+                      })} />
+                    <span>
+                      Transparent data encryption (pg_tde)
+                      <span className="block text-xs text-muted">
+                        <span className="font-mono">spec.extensions.pg_tde</span>, keyed to{' '}
+                        {baoNode
+                          ? <>the <span className="font-mono">{baoNode.label}</span> node</>
+                          : <>an OpenBao node</>}. The cluster gets its own KV v2 mount and a token scoped to it, and
+                        verifies OpenBao with the Intranet CA. pg_tde has no local keyring, so without an OpenBao node
+                        the CRD refuses the cluster outright — and it cannot be turned on later without re-creating
+                        the data.
+                      </span>
+                    </span>
+                  </label>
+                  {!baoNode && <p className="text-xs text-muted">Add an OpenBao node to key encryption to it.</p>}
+                  {!!f.k3dPgTde && baoNode && (
+                    <label className="flex items-start gap-2 pl-6 text-sm">
+                      <input type="checkbox" className="mt-1" disabled={deployed}
+                        checked={!!f.k3dPgTdeWal}
+                        onChange={(e) => patchFrame(f.id, { k3dPgTdeWal: e.target.checked })} />
+                      <span>
+                        Encrypt the write-ahead log too
+                        <span className="block text-xs text-muted">
+                          <span className="font-mono">walEncryption</span>. Without it the tables are encrypted but the
+                          WAL that carries their changes — and the pgBackRest archive built from it — is not.
+                        </span>
+                      </span>
+                    </label>
+                  )}
+                </div>
+              ) : (
+                <p className="text-xs text-muted">
+                  Logical replicas, persistent logging and transparent data encryption need operator{' '}
+                  <span className="font-mono">3.1.0</span> or newer{pgVer ? <> — this frame pins <span className="font-mono">{pgVer}</span></> : ''}.
+                  Their <span className="font-mono">cr.yaml</span> sections do not exist on an older CRD, so asking for
+                  one there is rejected outright rather than ignored.
+                </p>
+              )}
               <p className="text-xs text-muted">
-                Once the cluster is up, open <span className="font-medium text-fg">Operator Debugger</span> in the
-                sidebar — breakpoints, call stack and variables, with no IDE to set up.
-                {!f.k3dDebugNoPublish && (
-                  <> An IDE can attach to <span className="font-mono">127.0.0.1:{f.k3dDebugPort || 40000}</span>{' '}
-                  instead; the server node's panel carries the <span className="font-mono">launch.json</span> and the
-                  matching <span className="font-mono">git clone</span>.</>
-                )}{' '}
-                Delve starts with <span className="font-mono">--continue</span>, so the cluster deploys normally
-                whether or not anyone ever attaches.
+                pgBackRest speaks S3 only over TLS, so backups need a SeaweedFS node with <span className="font-medium">TLS
+                on</span>. Without one the cluster keeps the operator's own PVC backup repo.
               </p>
             </>
+          )}
+          {pgo && (
+            <>
+              <div className="grid grid-cols-2 gap-2">
+                <Field label="Instances" help={HELP.instances} hint="Postgres pods (1 primary + replicas). Each is a 4-container pod, on top of a pgBackRest repo host and pgBouncer.">
+                  <input type="number" min="1" max="5" className={`${inputCls} ${lock}`} disabled={deployed}
+                    value={f.k3dPgoInstances || 2}
+                    onChange={(e) => patchFrame(f.id, { k3dPgoInstances: Number(e.target.value) })} />
+                </Field>
+                <Field label="Storage (GiB per instance)" help={HELP.storageGiB}>
+                  <input type="number" min="1" max="512" className={`${inputCls} ${lock}`} disabled={deployed}
+                    value={f.k3dPgoStorageGb || 1}
+                    onChange={(e) => patchFrame(f.id, { k3dPgoStorageGb: Number(e.target.value) })} />
+                </Field>
+              </div>
+              <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')} hint={f.k3dPgoMonitoring
+                ? 'spec.postgresVersion. Crunchy\'s pgMonitor exporter stops at 17 — on 18 the sidecar runs but the operator never creates its monitoring role, so the dashboards stay empty. Blank takes the newest that still works.'
+                : 'spec.postgresVersion. Required by the CRD, so blank takes the newest the chart ships an image for.'}>
+                {pgMajors.length ? (
+                  <select className={`${inputCls} ${lock}`} value={f.k3dPgoVersion || ''} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dPgoVersion: e.target.value })}>
+                    <option value="">newest{pgMajors[0] ? ` (${pgMajors[0]})` : ''}</option>
+                    {pgMajors.map((v) => <option key={v} value={v}>{v}</option>)}
+                  </select>
+                ) : (
+                  <input className={`${inputCls} ${lock}`} value={f.k3dPgoVersion ?? ''} disabled={deployed}
+                    placeholder="newest (e.g. 18)"
+                    onChange={(e) => patchFrame(f.id, { k3dPgoVersion: e.target.value })} />
+                )}
+              </Field>
+              <label className={`flex items-center gap-2 text-sm ${lock}`}>
+                <input type="checkbox" checked={!!f.k3dPgVector} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dPgVector: e.target.checked })} />
+                <span>pgvector (vector similarity search)</span><Help text={HELP.k3dPgVectorPgo} />
+              </label>
+              <Field label="Expose · PostgreSQL" help={HELP.k8sExpose} hint="The HA Service in front of the primary (the read/write endpoint).">
+                <select className={`${inputCls} ${lock}`} value={f.k3dExposePg || 'clusterip'} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dExposePg: e.target.value })}>
+                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </select>
+              </Field>
+              <Field label="Expose · pgBouncer" help={HELP.k8sExpose} hint="The connection pooler — a PGO cluster's front door.">
+                <select className={`${inputCls} ${lock}`} value={f.k3dExposePgbouncer || 'loadbalancer'} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { k3dExposePgbouncer: e.target.value })}>
+                  {K3D_EXPOSE_OPTIONS.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+                </select>
+              </Field>
+              <label className="flex items-start gap-2 text-sm">
+                <input type="checkbox" className="mt-1" disabled={deployed}
+                  checked={!!f.k3dPgoMonitoring}
+                  onChange={(e) => patchFrame(f.id, { k3dPgoMonitoring: e.target.checked })} />
+                <span>
+                  Monitor with Prometheus + Grafana
+                  <span className="block text-xs text-muted">
+                    Sets <span className="font-mono">spec.monitoring.pgmonitor.exporter</span>, so the operator adds its
+                    own crunchy-postgres-exporter sidecar to every instance pod, and installs kube-prometheus-stack
+                    into <span className="font-mono">monitoring</span> with a PodMonitor and pgMonitor's PostgreSQL and
+                    pgBackRest dashboards. Grafana gets a LoadBalancer address; its admin password comes from{' '}
+                    <span className="font-mono">GRAFANA_PASSWORD</span>. Needs PostgreSQL 17 or older — the exporter is
+                    not built for 18.
+                  </span>
+                </span>
+              </label>
+              <p className="text-xs text-muted">
+                The cluster gets a <span className="font-mono">postgres</span> superuser and an application user named
+                after it, both with <span className="font-mono">POSTGRES_PASSWORD</span> from{' '}
+                <span className="font-mono">dbcanvas passwords</span>. Connections need{' '}
+                <span className="font-mono">sslmode=require</span> — PGO's PostgreSQL and pgBouncer both refuse
+                plaintext. Backups use the same pgBackRest as the Percona operator, so S3 needs a SeaweedFS node with
+                TLS on; without one the cluster keeps a PVC repo.
+              </p>
+            </>
+          )}
+          {op && !pgo && !everest && (
+            <p className="text-xs text-muted">
+              Before <span className="font-mono">cr.yaml</span> is applied, every section's CPU/memory requests are
+              commented out{op === 'pg'
+                ? ' — the shipped requests do not fit a cluster this size (PostgreSQL\u2019s anti-affinity is already soft, so it needs no change).'
+                : ' and anti-affinity is set to none — otherwise the pods never schedule on a cluster this size.'}
+            </p>
           )}
         </div>
-      )}
 
-      {/* Everest keeps its own backup storages and monitoring endpoints, set up in its UI, so
-          neither picker applies. A design saved with one is caught by everestFrameIssues. */}
-      {everest ? (
-        <p className="text-xs text-muted">
-          Backups and monitoring are configured inside OpenEverest — add a SeaweedFS node as a{' '}
-          <span className="font-medium">backup storage</span> (its S3 endpoint is{' '}
-          <span className="font-mono">&lt;fqdn&gt;:8333</span>) and a PMM node as a{' '}
-          <span className="font-medium">monitoring endpoint</span> under Settings in the Everest UI.
-        </p>
-      ) : (
-        <>
-          <Field label="Backups (SeaweedFS)" help={HELP.seaweedfsBackup} hint="Optional — sets the operator's S3 backup storage.">
-            <select className={`${inputCls} ${lock}`} value={f.seaweedfsNodeId || ''} disabled={deployed}
-              onChange={(e) => patchFrame(f.id, { seaweedfsNodeId: e.target.value })}>
-              <option value="">none</option>
-              {swNodes.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
-            </select>
-          </Field>
-          <SeaweedBucketField nodes={nodes} nodeId={f.seaweedfsNodeId} value={f.seaweedfsBucket} deployed={deployed}
-            onChange={(v) => patchFrame(f.id, { seaweedfsBucket: v })} />
-        </>
-      )}
-      {/* Point-in-time recovery is `backup.pitr` in cr.yaml — a binlog collector Deployment
-          that uploads binary logs continuously, so a restore can land between backups. PXC
-          operator only: it is the only one of the six with this in its custom resource. */}
-      {op === 'pxc' && (
-        <PITRFields f={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} replRole={replRole} />
-      )}
-      {op === 'pxc' && (
-        <ReplSSLFields f={f} source={replSource} sslReplicas={replSslReplicas} patchFrame={patchFrame} deployed={deployed} />
-      )}
-      {/* PMM monitors a Percona operator's cluster through a pmm-client sidecar that the
-          operator's own CR configures. CloudNativePG is not a Percona product and ships no
-          such sidecar, so the picker is hidden for it rather than offering monitoring that
-          would never arrive — CNPG's monitoring is the Prometheus/Grafana option above.
-          A design saved before this was hidden is caught by k3dFrameIssues. */}
-      {everest ? null : helmOp ? (
-        <p className="text-xs text-muted">
-          {cnpg
-            ? "CloudNativePG has no PMM integration — it isn't a Percona product and ships no pmm-client sidecar. Use the Prometheus + Grafana option above, which installs kube-prometheus-stack with a PostgreSQL dashboard."
-            : "Crunchy PGO has no PMM integration — it isn't a Percona product and ships no pmm-client sidecar. Use the Prometheus + Grafana option above, which turns on the operator's own crunchy-postgres-exporter and loads pgMonitor's dashboards."}
-        </p>
-      ) : (
-        <>
-          <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — sets spec.pmm.serverHost and wires a service token.">
-            <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed}
-              onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-              <option value="">none</option>
-              {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-            </select>
-          </Field>
-          {f.pmmNodeId && (
-            <>
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted">Service token expires in</span>
-                <input aria-label="Service token lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.k3dPmmTokenTtlValue || 365} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dPmmTokenTtlValue: Number(e.target.value) })} />
-                <select aria-label="Service token lifetime unit" className={`${inputCls} ${lock}`} value={f.k3dPmmTokenTtlUnit || 'days'} disabled={deployed}
-                  onChange={(e) => patchFrame(f.id, { k3dPmmTokenTtlUnit: e.target.value })}>
-                  <option value="minutes">minutes</option>
-                  <option value="hours">hours</option>
-                  <option value="days">days</option>
+        {/* Volumes. Where the cluster keeps its PVCs is a create-time choice: a Ceph-backed cluster
+            is created with the host's /dev and without k3s's local-path provisioner (app/ceph.go). */}
+        {op && !everest && (
+          <div className="space-y-2 rounded-lg border p-2.5">
+            <div className="flex items-center gap-1 text-xs font-semibold uppercase tracking-wide text-muted">
+              <Icon.Disk size={13} /> Volumes <Help text={HELP.k8sVolumes} />
+            </div>
+            <div className="flex gap-1 rounded-lg bg-surface2 p-1 text-sm">
+              {[{ id: '', label: 'Local (local-path)' }, { id: 'ceph', label: 'Ceph RBD' }].map((o) => (
+                <button key={o.id || 'local'} disabled={deployed}
+                  onClick={() => patchFrame(f.id, { k3dStorage: o.id, cephNodeId: o.id === 'ceph' ? (f.cephNodeId || cephNodes[0]?.id || '') : '' })}
+                  className={`flex-1 rounded-md px-2 py-1 ${(f.k3dStorage || '') === o.id ? 'bg-surface font-medium shadow-sm' : 'text-muted hover:text-fg'} ${lock}`}>
+                  {o.label}
+                </button>
+              ))}
+            </div>
+            {f.k3dStorage === 'ceph' ? (
+              <Field label="Ceph node" help={HELP.k8sVolumes}
+                hint={cephNodes.length ? 'The cluster\u2019s volumes are RBD images on this node.' : 'Add a Ceph node to the stack first (Storage & Clients).'}>
+                <select className={`${inputCls} ${lock}`} value={f.cephNodeId || ''} disabled={deployed}
+                  onChange={(e) => patchFrame(f.id, { cephNodeId: e.target.value })}>
+                  <option value="">— pick a Ceph node —</option>
+                  {cephNodes.map((c) => <option key={c.id} value={c.id}>{c.label} ({c.cephOsdSizeGb || 20} GB)</option>)}
                 </select>
-              </div>
-              <p className="text-xs text-muted">
-                PMM 3 authenticates the pmm-client sidecars with a <span className="font-medium">service token</span>, not a
-                password. One is minted on the PMM server at deploy and patched into the cluster's secret; when it expires
-                the pods stop reporting until a new one is patched in.
-              </p>
-            </>
-          )}
-        </>
-      )}
+              </Field>
+            ) : (
+              <p className="text-xs text-muted">A directory on the node a pod lands on. Kubernetes cannot resize these volumes.</p>
+            )}
+            {PERCONA_K8S_OPS.has(op) && (
+              <Field label="Database volume (GiB per pod)" help={HELP.k8sVolumeSize}
+                hint={`Blank = the operator\u2019s default (${{ pxc: '6 GB', ps: '2 GiB', psmdb: '3 GiB', pg: '1 GiB' }[op]}).`}>
+                <input type="number" min="1" max="1000" className={`${inputCls} ${lock}`} disabled={deployed}
+                  value={f.k3dStorageGb || ''} placeholder="default"
+                  onChange={(e) => patchFrame(f.id, { k3dStorageGb: Math.max(0, Math.round(Number(e.target.value) || 0)) })} />
+              </Field>
+            )}
+            {f.k3dStorage === 'ceph' && PERCONA_K8S_OPS.has(op) && (() => {
+              const ver = f.k3dOperatorVer || latest
+              const mode = volumeScalingOf(op, ver)
+              return mode
+                ? <p className="text-xs text-success">Volumes can grow after deploy, from the cluster\u2019s Storage tab — {mode === 'pvc' ? 'the operator resizes when the instance asks for more' : `operator ${ver} has ${mode === 'storageScaling' ? 'storageScaling' : 'enableVolumeExpansion'}, which is switched on`}. They cannot shrink: Kubernetes does not.</p>
+                : <p className="text-xs text-warning">Operator {ver || '(unknown)'} cannot grow volumes — that came in {VOLUME_SCALING_SINCE[op]?.[0]}. They will be on Ceph at a fixed size.</p>
+            })()}
+          </div>
+        )}
+
+        {/* Debugging the operator is a deploy-time decision twice over: the debug binary is compiled
+            from the operator's own source tarball, and k3d fixes a cluster's published ports when it
+            creates it. Both are why this cannot be switched on after the fact. */}
+        {K3D_DEBUGGABLE.has(op) && (
+          <div className="space-y-2 rounded-lg bg-surface2 p-2">
+            <label className="flex items-start gap-2 text-sm">
+              <input type="checkbox" className="mt-1" disabled={deployed}
+                checked={!!f.k3dDebug}
+                onChange={(e) => patchFrame(f.id, { k3dDebug: e.target.checked })} />
+              <span>
+                Run the operator under Delve
+                <span className="block text-xs text-muted">
+                  Compiles the operator from the tag's source with the optimiser off
+                  (<span className="font-mono">-gcflags=all=-N -l</span>), runs that binary under
+                  <span className="font-mono"> dlv</span>, and publishes the debugger's port to the host so an IDE
+                  can attach — no <span className="font-mono">kubectl port-forward</span> to keep alive. The pod
+                  keeps the released image; only its command changes. Adds a few minutes for the build.
+                </span>
+              </span>
+            </label>
+            {f.k3dDebug && (
+              <>
+                <label className="flex items-start gap-2 text-sm">
+                  <input type="checkbox" className="mt-1" disabled={deployed}
+                    checked={!f.k3dDebugNoPublish}
+                    onChange={(e) => patchFrame(f.id, { k3dDebugNoPublish: !e.target.checked })} />
+                  <span>
+                    Also publish the debugger to the host, for an external IDE
+                    <span className="block text-xs text-muted">
+                      Only needed for VS Code or another editor outside DBCanvas. The built-in
+                      <span className="font-medium text-fg"> Operator Debugger</span> reaches Delve over the stack
+                      network and needs no host port — and the port is fixed, so two clusters debugged at once
+                      would collide on it.
+                    </span>
+                  </span>
+                </label>
+                {!f.k3dDebugNoPublish && (
+                  <Field label="Debugger port (host)" help={HELP.debugPort}
+                    hint="Fixed rather than auto-assigned — it goes in your IDE's launch.json, and k3d can only publish it while the cluster is being created.">
+                    <input type="number" min="1024" max="65535" className={`${inputCls} w-28`} disabled={deployed}
+                      value={f.k3dDebugPort || 40000}
+                      onChange={(e) => patchFrame(f.id, { k3dDebugPort: Number(e.target.value) })} />
+                  </Field>
+                )}
+                <p className="text-xs text-muted">
+                  Once the cluster is up, open <span className="font-medium text-fg">Operator Debugger</span> in the
+                  sidebar — breakpoints, call stack and variables, with no IDE to set up.
+                  {!f.k3dDebugNoPublish && (
+                    <> An IDE can attach to <span className="font-mono">127.0.0.1:{f.k3dDebugPort || 40000}</span>{' '}
+                    instead; the server node's panel carries the <span className="font-mono">launch.json</span> and the
+                    matching <span className="font-mono">git clone</span>.</>
+                  )}{' '}
+                  Delve starts with <span className="font-mono">--continue</span>, so the cluster deploys normally
+                  whether or not anyone ever attaches.
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
+        {op === 'pxc' && (
+          <ReplSSLFields f={f} source={replSource} sslReplicas={replSslReplicas} patchFrame={patchFrame} deployed={deployed} />
+        )}
+      </SettingsSection>
+      <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
+        {/* Everest keeps its own backup storages and monitoring endpoints, set up in its UI, so
+            neither picker applies. A design saved with one is caught by everestFrameIssues. */}
+        {everest ? (
+          <p className="text-xs text-muted">
+            Backups and monitoring are configured inside OpenEverest — add a SeaweedFS node as a{' '}
+            <span className="font-medium">backup storage</span> (its S3 endpoint is{' '}
+            <span className="font-mono">&lt;fqdn&gt;:8333</span>) and a PMM node as a{' '}
+            <span className="font-medium">monitoring endpoint</span> under Settings in the Everest UI.
+          </p>
+        ) : (
+          <>
+            <Field label="Backups (SeaweedFS)" help={HELP.seaweedfsBackup} hint="Optional — sets the operator's S3 backup storage.">
+              <select className={`${inputCls} ${lock}`} value={f.seaweedfsNodeId || ''} disabled={deployed}
+                onChange={(e) => patchFrame(f.id, { seaweedfsNodeId: e.target.value })}>
+                <option value="">none</option>
+                {swNodes.map((x) => <option key={x.id} value={x.id}>{x.label}</option>)}
+              </select>
+            </Field>
+            <SeaweedBucketField nodes={nodes} nodeId={f.seaweedfsNodeId} value={f.seaweedfsBucket} deployed={deployed}
+              onChange={(v) => patchFrame(f.id, { seaweedfsBucket: v })} />
+          </>
+        )}
+        {/* Point-in-time recovery is `backup.pitr` in cr.yaml — a binlog collector Deployment
+            that uploads binary logs continuously, so a restore can land between backups. PXC
+            operator only: it is the only one of the six with this in its custom resource. */}
+        {op === 'pxc' && (
+          <PITRFields f={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} replRole={replRole} />
+        )}
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        {/* PMM monitors a Percona operator's cluster through a pmm-client sidecar that the
+            operator's own CR configures. CloudNativePG is not a Percona product and ships no
+            such sidecar, so the picker is hidden for it rather than offering monitoring that
+            would never arrive — CNPG's monitoring is the Prometheus/Grafana option above.
+            A design saved before this was hidden is caught by k3dFrameIssues. */}
+        {everest ? null : helmOp ? (
+          <p className="text-xs text-muted">
+            {cnpg
+              ? "CloudNativePG has no PMM integration — it isn't a Percona product and ships no pmm-client sidecar. Use the Prometheus + Grafana option above, which installs kube-prometheus-stack with a PostgreSQL dashboard."
+              : "Crunchy PGO has no PMM integration — it isn't a Percona product and ships no pmm-client sidecar. Use the Prometheus + Grafana option above, which turns on the operator's own crunchy-postgres-exporter and loads pgMonitor's dashboards."}
+          </p>
+        ) : (
+          <>
+            <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — sets spec.pmm.serverHost and wires a service token.">
+              <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed}
+                onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+                <option value="">none</option>
+                {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+              </select>
+            </Field>
+            {f.pmmNodeId && (
+              <>
+                <div className="flex items-center gap-2">
+                  <span className="text-xs text-muted">Service token expires in</span>
+                  <input aria-label="Service token lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.k3dPmmTokenTtlValue || 365} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dPmmTokenTtlValue: Number(e.target.value) })} />
+                  <select aria-label="Service token lifetime unit" className={`${inputCls} ${lock}`} value={f.k3dPmmTokenTtlUnit || 'days'} disabled={deployed}
+                    onChange={(e) => patchFrame(f.id, { k3dPmmTokenTtlUnit: e.target.value })}>
+                    <option value="minutes">minutes</option>
+                    <option value="hours">hours</option>
+                    <option value="days">days</option>
+                  </select>
+                </div>
+                <p className="text-xs text-muted">
+                  PMM 3 authenticates the pmm-client sidecars with a <span className="font-medium">service token</span>, not a
+                  password. One is minted on the PMM server at deploy and patched into the cluster's secret; when it expires
+                  the pods stop reporting until a new one is patched in.
+                </p>
+              </>
+            )}
+          </>
+        )}
+      </SettingsSection>
 
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
@@ -12820,83 +12886,89 @@ function ValkeyClusterFrameForm({ frame: f, nodes, frameNodes, patchFrame, delet
         <span className="text-sm font-semibold">{sentinel ? 'Valkey Sentinel' : 'Valkey Cluster'}</span>
         <Badge tone="muted">{count} node{count === 1 ? '' : 's'}</Badge>
       </div>
-      {sentinel ? (
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Frame label; must be unique.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
+        </Field>
+
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+            <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
+              {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="OS version" help={HELP.osVersion}>
+            <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
+              {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="Valkey major" help={HELP.major('Valkey')}>
+            <select className={`${inputCls} ${lock}`} value={f.valkeyMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { valkeyMajor: e.target.value, valkeyVersion: '' })}>
+              {majors.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+        </div>
+
+        <Field label="Valkey minor version" help={HELP.minor('Valkey')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+          <select className={`${inputCls} ${lock}`} value={f.valkeyVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { valkeyVersion: e.target.value })}>
+            <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
+            {minors.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </Field>
+
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
+        </label>
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        {sentinel ? (
+          <p className="text-xs text-muted">
+            One primary ({frameNodes[0]?.label || 'the first member'}) and {Math.max(0, count - 1)} replica{count - 1 === 1 ? '' : 's'}, with
+            Valkey Sentinel on every member (port 26379). If the primary fails, a majority of the Sentinels
+            ({Math.floor(count / 2) + 1} of {count}) agree on it and promote a replica. Use the frame +/- to resize (3–9).
+          </p>
+        ) : (
         <p className="text-xs text-muted">
-          One primary ({frameNodes[0]?.label || 'the first member'}) and {Math.max(0, count - 1)} replica{count - 1 === 1 ? '' : 's'}, with
-          Valkey Sentinel on every member (port 26379). If the primary fails, a majority of the Sentinels
-          ({Math.floor(count / 2) + 1} of {count}) agree on it and promote a replica. Use the frame +/- to resize (3–9).
+          {replicas === 0
+            ? <>{count} shards, each a primary,</>
+            : <>{shards} shard{shards === 1 ? '' : 's'}, each a primary with {replicas} replica{replicas === 1 ? '' : 's'},</>}
+          {' '}Valkey installed via percona-release, formed with
+          <span className="font-mono"> valkey-cli --cluster create</span>. Use the frame +/- to resize
+          {replicas === 0 ? ' (3–7).' : ' a whole shard at a time (at most 9 nodes).'}
         </p>
-      ) : (
-      <p className="text-xs text-muted">
-        {replicas === 0
-          ? <>{count} shards, each a primary,</>
-          : <>{shards} shard{shards === 1 ? '' : 's'}, each a primary with {replicas} replica{replicas === 1 ? '' : 's'},</>}
-        {' '}Valkey installed via percona-release, formed with
-        <span className="font-mono"> valkey-cli --cluster create</span>. Use the frame +/- to resize
-        {replicas === 0 ? ' (3–7).' : ' a whole shard at a time (at most 9 nodes).'}
-      </p>
-      )}
+        )}
 
-      {!sentinel && <Field label="Replicas per shard" help={HELP.valkeyReplicas} hint={deployed ? 'Locked.' : ''}>
-        <select className={`${inputCls} ${lock}`} value={replicas} disabled={deployed} onChange={(e) => setReplicas(Number(e.target.value))}>
-          <option value={0}>0 — every member a primary (3–7 nodes)</option>
-          <option value={1}>1 — a primary and a replica per shard (6 or 8 nodes)</option>
-          <option value={2}>2 — a primary and two replicas per shard (9 nodes)</option>
-        </select>
-      </Field>}
+        {!sentinel && <Field label="Replicas per shard" help={HELP.valkeyReplicas} hint={deployed ? 'Locked.' : ''}>
+          <select className={`${inputCls} ${lock}`} value={replicas} disabled={deployed} onChange={(e) => setReplicas(Number(e.target.value))}>
+            <option value={0}>0 — every member a primary (3–7 nodes)</option>
+            <option value={1}>1 — a primary and a replica per shard (6 or 8 nodes)</option>
+            <option value={2}>2 — a primary and two replicas per shard (9 nodes)</option>
+          </select>
+        </Field>}
 
-      <Field label="Cluster name" help={HELP.clusterName} hint="Frame label; must be unique.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
-
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
-          <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
-            {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+        {!shapeOK && <p className="text-xs text-amber-500">
+          {sentinel ? 'Valkey with Sentinel needs 3 to 9 nodes, so a majority of Sentinels can agree.' : replicas === 0 ? 'A Valkey cluster needs 3 to 7 nodes.' : `With ${replicas} replica${replicas === 1 ? '' : 's'} per shard the node count must be a multiple of ${per}, with at least 3 shards and at most 9 nodes.`}
+        </p>}
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.useLdap} disabled={deployed || debian} onChange={(e) => patchFrame(f.id, { useLdap: e.target.checked })} />
+          <span>Enable LDAP auth (Intranet OpenLDAP)</span><Help text={HELP.ldap} />
+        </label>
+        {debian && <p className="text-xs text-muted">percona-valkey-ldap isn't published for Ubuntu yet — pick Oracle Linux for LDAP auth.</p>}
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — installs/registers pmm-client on each member.">
+          <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </Field>
-        <Field label="OS version" help={HELP.osVersion}>
-          <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
-            {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-        <Field label="Valkey major" help={HELP.major('Valkey')}>
-          <select className={`${inputCls} ${lock}`} value={f.valkeyMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { valkeyMajor: e.target.value, valkeyVersion: '' })}>
-            {majors.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-      </div>
+      </SettingsSection>
 
-      <Field label="Valkey minor version" help={HELP.minor('Valkey')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
-        <select className={`${inputCls} ${lock}`} value={f.valkeyVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { valkeyVersion: e.target.value })}>
-          <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
-          {minors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </Field>
-
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.useLdap} disabled={deployed || debian} onChange={(e) => patchFrame(f.id, { useLdap: e.target.checked })} />
-        <span>Enable LDAP auth (Intranet OpenLDAP)</span><Help text={HELP.ldap} />
-      </label>
-      {debian && <p className="text-xs text-muted">percona-valkey-ldap isn't published for Ubuntu yet — pick Oracle Linux for LDAP auth.</p>}
-
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
-      </label>
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — installs/registers pmm-client on each member.">
-        <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-
-      {!shapeOK && <p className="text-xs text-amber-500">
-        {sentinel ? 'Valkey with Sentinel needs 3 to 9 nodes, so a majority of Sentinels can agree.' : replicas === 0 ? 'A Valkey cluster needs 3 to 7 nodes.' : `With ${replicas} replica${replicas === 1 ? '' : 's'} per shard the node count must be a multiple of ${per}, with at least 3 shards and at most 9 nodes.`}
-      </p>}
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
       </Button>
@@ -13337,67 +13409,72 @@ function ProxySQLFrameForm({ frame: f, nodes, frames, edges, patchFrame, deleteF
         <Badge tone="primary">{memberCount} node{memberCount === 1 ? '' : 's'}</Badge>
       </div>
 
-      <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
+        </Field>
 
-      {linkedFrame ? (
-        <div className="rounded-lg border border-success/30 bg-success/10 px-2.5 py-1.5 text-xs text-success">
-          Linked to {proxyBackendLabel(linkedFrame)} cluster <span className="font-semibold">{linkedFrame.label}</span> (data flows cluster → ProxySQL).
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+            <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
+              {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="OS version" help={HELP.osVersion}>
+            <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
+              {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="ProxySQL major" help={HELP.major('ProxySQL')}>
+            <select className={`${inputCls} ${lock}`} value={f.proxysqlMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { proxysqlMajor: e.target.value, proxysqlVersion: '' })}>
+              {majors.map((o) => <option key={o} value={o}>{src ? `ProxySQL ${o}` : `proxysql${o}`}</option>)}
+            </select>
+          </Field>
         </div>
-      ) : (
-        <div className="rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">
-          Not linked — drag an association line from a PXC, Percona Server replication or MySQL replication cluster frame to this cluster.
-        </div>
-      )}
 
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
-          <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
-            {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+        <ProxySQLSourceField value={src} deployed={deployed} lock={lock} onChange={(v) => patchFrame(f.id, { proxysqlSource: v, proxysqlVersion: '' })} />
+        <Field label="ProxySQL minor version" help={HELP.minor('ProxySQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+          <select className={`${inputCls} ${lock}`} value={f.proxysqlVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { proxysqlVersion: e.target.value })}>
+            <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
+            {minors.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </Field>
-        <Field label="OS version" help={HELP.osVersion}>
-          <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
-            {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+
+        <Field label="Implementation mode" help={HELP.proxysqlMode} hint={deployed ? 'Locked.' : (modeOpts === PROXY_MODE_OPTS.mysql ? 'How ProxySQL routes traffic to the MySQL primary/replicas.' : 'MODE for proxysql-admin.')}>
+          <select className={`${inputCls} ${lock}`} value={modeOpts.some((m) => m.id === f.mode) ? f.mode : modeOpts[0].id} disabled={deployed} onChange={(e) => patchFrame(f.id, { mode: e.target.value })}>
+            {modeOpts.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
         </Field>
-        <Field label="ProxySQL major" help={HELP.major('ProxySQL')}>
-          <select className={`${inputCls} ${lock}`} value={f.proxysqlMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { proxysqlMajor: e.target.value, proxysqlVersion: '' })}>
-            {majors.map((o) => <option key={o} value={o}>{src ? `ProxySQL ${o}` : `proxysql${o}`}</option>)}
+
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
+        </label>
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+
+        <p className="text-xs text-muted">Add/remove ProxySQL nodes with the +/- on the frame. Per-node host-port export is set on each node.</p>
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        {linkedFrame ? (
+          <div className="rounded-lg border border-success/30 bg-success/10 px-2.5 py-1.5 text-xs text-success">
+            Linked to {proxyBackendLabel(linkedFrame)} cluster <span className="font-semibold">{linkedFrame.label}</span> (data flows cluster → ProxySQL).
+          </div>
+        ) : (
+          <div className="rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">
+            Not linked — drag an association line from a PXC, Percona Server replication or MySQL replication cluster frame to this cluster.
+          </div>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member with a PMM node.">
+          <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </Field>
-      </div>
+      </SettingsSection>
 
-      <ProxySQLSourceField value={src} deployed={deployed} lock={lock} onChange={(v) => patchFrame(f.id, { proxysqlSource: v, proxysqlVersion: '' })} />
-      <Field label="ProxySQL minor version" help={HELP.minor('ProxySQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
-        <select className={`${inputCls} ${lock}`} value={f.proxysqlVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { proxysqlVersion: e.target.value })}>
-          <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
-          {minors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </Field>
-
-      <Field label="Implementation mode" help={HELP.proxysqlMode} hint={deployed ? 'Locked.' : (modeOpts === PROXY_MODE_OPTS.mysql ? 'How ProxySQL routes traffic to the MySQL primary/replicas.' : 'MODE for proxysql-admin.')}>
-        <select className={`${inputCls} ${lock}`} value={modeOpts.some((m) => m.id === f.mode) ? f.mode : modeOpts[0].id} disabled={deployed} onChange={(e) => patchFrame(f.id, { mode: e.target.value })}>
-          {modeOpts.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-        </select>
-      </Field>
-
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member with a PMM node.">
-        <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
-      </label>
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-
-      <p className="text-xs text-muted">Add/remove ProxySQL nodes with the +/- on the frame. Per-node host-port export is set on each node.</p>
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
       </Button>
@@ -13477,77 +13554,86 @@ function InnoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, deployed })
         <Badge tone="primary">{members} node{members === 1 ? '' : 's'}</Badge>
       </div>
 
-      <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
-
-      <Field label="Replication mode" help={HELP.replMode} hint={deployed ? 'Locked.' : 'InnoDB Cluster adds MySQL Shell management + Router metadata.'}>
-        <select className={`${inputCls} ${lock}`} value={f.replMode || 'innodbcluster'} disabled={deployed} onChange={(e) => patchFrame(f.id, { replMode: e.target.value })}>
-          <option value="innodbcluster">InnoDB Cluster</option>
-          <option value="groupreplication">Group Replication</option>
-        </select>
-      </Field>
-
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
-          <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
-            {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
         </Field>
-        <Field label="OS version" help={HELP.osVersion}>
-          <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
-            {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-        <Field label="PDPS repository" help={HELP.pdpsRepo} hint={deployed ? 'Locked.' : 'Sets the Percona Server version.'}>
-          <select className={`${inputCls} ${lock}`} value={f.pdpsRepo} disabled={deployed} onChange={(e) => patchFrame(f.id, { pdpsRepo: e.target.value })}>
-            {repos.length === 0 && <option value="">(run dbcanvas versions update)</option>}
-            {repos.map((r) => <option key={r} value={r}>{r}</option>)}
-          </select>
-        </Field>
-      </div>
 
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each node with a PMM node.">
-        <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={f.mysqlRouter !== false} disabled={deployed} onChange={(e) => patchFrame(f.id, { mysqlRouter: e.target.checked })} />
-        <span>Install MySQL Router on each node (6446 RW / 6447 RO)</span><Help text={HELP.exportPort} />
-      </label>
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
-      </label>
-      <DBFileToolChecks obj={f} onPatch={(p) => patchFrame(f.id, p)} cluster deployed={deployed} />
-      <MySQLTuningFields obj={f} onPatch={(p) => patchFrame(f.id, p)} deployed={deployed} cluster />
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
-        <span>Generate per-node certificates from Intranet CA</span><Help text={HELP.generateCert} />
-      </label>
-      {f.generateCert && (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">Cert TTL</span>
-          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-            <option value="days">days</option>
-          </select>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+            <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
+              {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="OS version" help={HELP.osVersion}>
+            <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
+              {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="PDPS repository" help={HELP.pdpsRepo} hint={deployed ? 'Locked.' : 'Sets the Percona Server version.'}>
+            <select className={`${inputCls} ${lock}`} value={f.pdpsRepo} disabled={deployed} onChange={(e) => patchFrame(f.id, { pdpsRepo: e.target.value })}>
+              {repos.length === 0 && <option value="">(run dbcanvas versions update)</option>}
+              {repos.map((r) => <option key={r} value={r}>{r}</option>)}
+            </select>
+          </Field>
         </div>
-      )}
 
-      {members < 3 && (
-        <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-          At least 3 nodes are recommended for Group Replication quorum ({members} now).
-        </div>
-      )}
-      <p className="text-xs text-muted">No association line — MySQL Router is built in. Per-node host-port export is set on each node.</p>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
+        </label>
+        <DBFileToolChecks obj={f} onPatch={(p) => patchFrame(f.id, p)} cluster deployed={deployed} />
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        <Field label="Replication mode" help={HELP.replMode} hint={deployed ? 'Locked.' : 'InnoDB Cluster adds MySQL Shell management + Router metadata.'}>
+          <select className={`${inputCls} ${lock}`} value={f.replMode || 'innodbcluster'} disabled={deployed} onChange={(e) => patchFrame(f.id, { replMode: e.target.value })}>
+            <option value="innodbcluster">InnoDB Cluster</option>
+            <option value="groupreplication">Group Replication</option>
+          </select>
+        </Field>
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={f.mysqlRouter !== false} disabled={deployed} onChange={(e) => patchFrame(f.id, { mysqlRouter: e.target.checked })} />
+          <span>Install MySQL Router on each node (6446 RW / 6447 RO)</span><Help text={HELP.exportPort} />
+        </label>
+        {members < 3 && (
+          <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            At least 3 nodes are recommended for Group Replication quorum ({members} now).
+          </div>
+        )}
+        <p className="text-xs text-muted">No association line — MySQL Router is built in. Per-node host-port export is set on each node.</p>
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
+          <span>Generate per-node certificates from Intranet CA</span><Help text={HELP.generateCert} />
+        </label>
+        {f.generateCert && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">Cert TTL</span>
+            <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+            <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </select>
+          </div>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each node with a PMM node.">
+          <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </Field>
+      </SettingsSection>
+      <SettingsSection title="Tuning" summary={tuningSummary(f)}>
+        <MySQLTuningFields obj={f} onPatch={(p) => patchFrame(f.id, p)} deployed={deployed} cluster />
+      </SettingsSection>
+
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
       </Button>
@@ -13824,90 +13910,98 @@ function MongoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, rebuildClu
         <Badge tone="primary">{total} node{total === 1 ? '' : 's'}</Badge>
       </div>
 
-      <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
-
-      <Field label="Setup" help={HELP.psmdbSetup} hint={deployed ? 'Locked.' : 'Standard is HA; minimum is the smallest working sharded cluster.'}>
-        <select className={`${inputCls} ${lock}`} value={f.psmdbSetup || 'standard'} disabled={deployed}
-          onChange={(e) => rebuildCluster?.(f.id, e.target.value)}>
-          <option value="standard">standard — 3 shards × 3-node RS + 3-node config RS (13 nodes)</option>
-          <option value="minimum">minimum — 3 single-node shards + 1 config server (5 nodes)</option>
-        </select>
-      </Field>
-
-      <div className="rounded-lg border border-dashed px-2.5 py-1.5 text-xs text-muted">
-        {(f.psmdbSetup || 'standard') === 'minimum'
-          ? '3 single-node shards + 1 config server + 1 mongos router. Nodes can\'t be added or removed.'
-          : '3 shards × 3-node replica set (9 mongod) + 3-node config-server replica set + 1 mongos router. Nodes can\'t be added or removed.'}
-      </div>
-
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
-          <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
-            {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
         </Field>
-        <Field label="OS version" help={HELP.osVersion}>
-          <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
-            {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-        <Field label={`${mongoShort(dist)} major`} help={HELP.major(mongoShort(dist))}>
-          <select className={`${inputCls} ${lock}`} value={f.psmdbMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { psmdbMajor: e.target.value, psmdbVersion: '' })}>
-            {majors.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-      </div>
 
-      <Field label={`${mongoShort(dist)} minor version`} help={HELP.minor(mongoShort(dist))} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
-        <select className={`${inputCls} ${lock}`} value={f.psmdbVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { psmdbVersion: e.target.value })}>
-          <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
-          {minors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </Field>
-
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each node with a PMM node.">
-        <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-
-      <PBMOptions f={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
-
-      {isMDB(f)
-        ? <CommunityNote what="Vector search" why="it runs Percona's mongot, which needs PSMDB 8.3" />
-        : <VectorSearchOption f={f} majors={majors} patchFrame={patchFrame} deployed={deployed} />}
-
-      <MCACredentialsOption value={f.mcaCredentials} deployed={deployed}
-        onChange={(v) => patchFrame(f.id, { mcaCredentials: v })} />
-      <BigHoleOption value={f.bigHole} deployed={deployed} where="every mongod member (not mongos)"
-        onChange={(v) => patchFrame(f.id, { bigHole: v })} />
-
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
-      </label>
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
-        <span>Generate per-node certificates from Intranet CA (TLS on)</span><Help text={HELP.mongoTLS} />
-      </label>
-      {f.generateCert && (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">Cert TTL</span>
-          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-            <option value="days">days</option>
-          </select>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+            <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
+              {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="OS version" help={HELP.osVersion}>
+            <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
+              {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label={`${mongoShort(dist)} major`} help={HELP.major(mongoShort(dist))}>
+            <select className={`${inputCls} ${lock}`} value={f.psmdbMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { psmdbMajor: e.target.value, psmdbVersion: '' })}>
+              {majors.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
         </div>
-      )}
 
-      <p className="text-xs text-muted">Apps connect through the mongos router; enable host-port export on the mongos node to reach it from the host.</p>
+        <Field label={`${mongoShort(dist)} minor version`} help={HELP.minor(mongoShort(dist))} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+          <select className={`${inputCls} ${lock}`} value={f.psmdbVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { psmdbVersion: e.target.value })}>
+            <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
+            {minors.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </Field>
+
+        {isMDB(f)
+          ? <CommunityNote what="Vector search" why="it runs Percona's mongot, which needs PSMDB 8.3" />
+          : <VectorSearchOption f={f} majors={majors} patchFrame={patchFrame} deployed={deployed} />}
+
+        <MCACredentialsOption value={f.mcaCredentials} deployed={deployed}
+          onChange={(v) => patchFrame(f.id, { mcaCredentials: v })} />
+        <BigHoleOption value={f.bigHole} deployed={deployed} where="every mongod member (not mongos)"
+          onChange={(v) => patchFrame(f.id, { bigHole: v })} />
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
+        </label>
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        <Field label="Setup" help={HELP.psmdbSetup} hint={deployed ? 'Locked.' : 'Standard is HA; minimum is the smallest working sharded cluster.'}>
+          <select className={`${inputCls} ${lock}`} value={f.psmdbSetup || 'standard'} disabled={deployed}
+            onChange={(e) => rebuildCluster?.(f.id, e.target.value)}>
+            <option value="standard">standard — 3 shards × 3-node RS + 3-node config RS (13 nodes)</option>
+            <option value="minimum">minimum — 3 single-node shards + 1 config server (5 nodes)</option>
+          </select>
+        </Field>
+
+        <div className="rounded-lg border border-dashed px-2.5 py-1.5 text-xs text-muted">
+          {(f.psmdbSetup || 'standard') === 'minimum'
+            ? '3 single-node shards + 1 config server + 1 mongos router. Nodes can\'t be added or removed.'
+            : '3 shards × 3-node replica set (9 mongod) + 3-node config-server replica set + 1 mongos router. Nodes can\'t be added or removed.'}
+        </div>
+
+        <p className="text-xs text-muted">Apps connect through the mongos router; enable host-port export on the mongos node to reach it from the host.</p>
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
+          <span>Generate per-node certificates from Intranet CA (TLS on)</span><Help text={HELP.mongoTLS} />
+        </label>
+        {f.generateCert && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">Cert TTL</span>
+            <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+            <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </select>
+          </div>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
+        <PBMOptions f={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each node with a PMM node.">
+          <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </Field>
+      </SettingsSection>
+
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
       </Button>
@@ -14034,59 +14128,67 @@ function PSMRSFrameForm({ frame: f, nodes, patchFrame, deleteFrame, deployed }) 
         <Badge tone="primary">{members} node{members === 1 ? '' : 's'}</Badge>
       </div>
 
-      <Field label="Replica-set name" help={HELP.clusterName} hint="Becomes the replica-set name; must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Replica-set name" help={HELP.clusterName} hint="Becomes the replica-set name; must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
+        </Field>
 
-      <MongoCatalogFields obj={f} imgs={imgs} deployed={deployed} patch={patchFrame} />
+        <MongoCatalogFields obj={f} imgs={imgs} deployed={deployed} patch={patchFrame} />
 
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member with a PMM node.">
-        <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
+        {isMDB(f)
+          ? <CommunityNote what="Vector search" why="it runs Percona's mongot, which needs PSMDB 8.3" />
+          : <VectorSearchOption f={f} majors={majors} patchFrame={patchFrame} deployed={deployed} />}
 
-      <PBMOptions f={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
+        <MCACredentialsOption value={f.mcaCredentials} deployed={deployed}
+          onChange={(v) => patchFrame(f.id, { mcaCredentials: v })} />
+        <BigHoleOption value={f.bigHole} deployed={deployed} where="every mongod member (not mongos)"
+          onChange={(v) => patchFrame(f.id, { bigHole: v })} />
 
-      {isMDB(f)
-        ? <CommunityNote what="Vector search" why="it runs Percona's mongot, which needs PSMDB 8.3" />
-        : <VectorSearchOption f={f} majors={majors} patchFrame={patchFrame} deployed={deployed} />}
-
-      <MCACredentialsOption value={f.mcaCredentials} deployed={deployed}
-        onChange={(v) => patchFrame(f.id, { mcaCredentials: v })} />
-      <BigHoleOption value={f.bigHole} deployed={deployed} where="every mongod member (not mongos)"
-        onChange={(v) => patchFrame(f.id, { bigHole: v })} />
-
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
-      </label>
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
-        <span>Generate per-node certificates from Intranet CA (TLS on)</span><Help text={HELP.mongoTLS} />
-      </label>
-      {f.generateCert && (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">Cert TTL</span>
-          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-            <option value="days">days</option>
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
+        </label>
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        {(members < 3 || members % 2 === 0) && (
+          <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            {members < 3 && <div>At least 3 members are recommended for election quorum ({members} now).</div>}
+            {members % 2 === 0 && <div>An odd number of members keeps quorum on a split network ({members} now).</div>}
+          </div>
+        )}
+        <p className="text-xs text-muted">Use the +/− buttons on the frame to resize the replica set (1–9 members).</p>
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
+          <span>Generate per-node certificates from Intranet CA (TLS on)</span><Help text={HELP.mongoTLS} />
+        </label>
+        {f.generateCert && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">Cert TTL</span>
+            <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+            <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </select>
+          </div>
+        )}
+      </SettingsSection>
+      <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
+        <PBMOptions f={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member with a PMM node.">
+          <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
-        </div>
-      )}
+        </Field>
+      </SettingsSection>
 
-      {(members < 3 || members % 2 === 0) && (
-        <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-          {members < 3 && <div>At least 3 members are recommended for election quorum ({members} now).</div>}
-          {members % 2 === 0 && <div>An odd number of members keeps quorum on a split network ({members} now).</div>}
-        </div>
-      )}
-      <p className="text-xs text-muted">Use the +/− buttons on the frame to resize the replica set (1–9 members).</p>
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete replica set
       </Button>
@@ -14398,108 +14500,117 @@ function PatroniFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame
         <Badge tone="primary">{members} node{members === 1 ? '' : 's'}</Badge>
       </div>
 
-      {(standbyOf || standbys.length > 0) && (
-        <div className="rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs">
-          {standbyOf && (
-            <p>Standby cluster of <span className="font-semibold">{standbyOf.label}</span>: read-only, following it. Its PostgreSQL
-              major and build must match, and it takes no pgBackRest backups of its own.</p>
-          )}
-          {standbys.length > 0 && (
-            <p>Source of the standby cluster{standbys.length === 1 ? '' : 's'} <span className="font-semibold">{standbys.map((x) => x.label).join(', ')}</span>.</p>
-          )}
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Becomes the Patroni scope + pgBackRest stanza; must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
+        </Field>
+
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+            <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
+              {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="OS version" help={HELP.osVersion}>
+            <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
+              {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')}>
+            <select className={`${inputCls} ${lock}`} value={f.pgMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgMajor: e.target.value, pgVersion: '' })}>
+              {majors.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
         </div>
-      )}
-
-      <Field label="Cluster name" help={HELP.clusterName} hint="Becomes the Patroni scope + pgBackRest stanza; must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
-
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
-          <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
-            {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+          <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
+            <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
+            {minors.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </Field>
-        <Field label="OS version" help={HELP.osVersion}>
-          <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
-            {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+
+        <PGQuerySourceField obj={f} patch={patchFrame} deployed={deployed} />
+        <PGVectorOption obj={f} patch={patchFrame} deployed={deployed} />
+        <PGBenchOption obj={f} patch={patchFrame} deployed={deployed} />
+        {isPGDG(f)
+          ? <CommunityNote what="pg_tde encryption" why="it needs Percona's server" />
+          : <PatroniVaultFields frame={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />}
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
+        </label>
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        {(standbyOf || standbys.length > 0) && (
+          <div className="rounded-lg border border-primary/30 bg-primary/5 px-2.5 py-1.5 text-xs">
+            {standbyOf && (
+              <p>Standby cluster of <span className="font-semibold">{standbyOf.label}</span>: read-only, following it. Its PostgreSQL
+                major and build must match, and it takes no pgBackRest backups of its own.</p>
+            )}
+            {standbys.length > 0 && (
+              <p>Source of the standby cluster{standbys.length === 1 ? '' : 's'} <span className="font-semibold">{standbys.map((x) => x.label).join(', ')}</span>.</p>
+            )}
+          </div>
+        )}
+
+        {(members < 3 || members > 7 || members % 2 === 0) && (
+          <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            {members < 3 && <div>At least 3 members are required for etcd quorum ({members} now).</div>}
+            {members > 7 && <div>At most 7 members are allowed ({members} now).</div>}
+            {members % 2 === 0 && members >= 3 && members <= 7 && <div>An odd number of members keeps etcd quorum on a split network ({members} now).</div>}
+          </div>
+        )}
+        <p className="text-xs text-muted">Each member runs PostgreSQL + Patroni + an etcd member. Use the +/− buttons on the frame to resize (3–7 members). Link an HAProxy node to route writes → leader and reads → replicas.</p>
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <PGSecurityOptions obj={f} patch={patchFrame} deployed={deployed} />
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
+          <span>Generate per-node certificates from Intranet CA (PostgreSQL TLS)</span><Help text={HELP.generateCert} />
+        </label>
+        {f.generateCert && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">Cert TTL</span>
+            <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+            <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </select>
+          </div>
+        )}
+        <PGHostAuthFields obj={f} patch={patchFrame} deployed={deployed} tls={!!f.generateCert} />
+      </SettingsSection>
+      <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.usePgBackRest} disabled={deployed} onChange={(e) => patchFrame(f.id, { usePgBackRest: e.target.checked })} />
+          <span>Use pgBackRest (SeaweedFS S3) for cloning + backup</span><Help text={HELP.seaweedfsBackup} />
+        </label>
+        {f.usePgBackRest && (
+          <Field label="SeaweedFS node (S3 repository)" help={HELP.seaweedfsBackup} hint={seaweedNodes.length ? 'WAL archive + initial full backup land here; replicas clone via pgBackRest. The node must have S3 TLS enabled (pgBackRest needs HTTPS).' : 'Add a SeaweedFS node (with S3 TLS enabled) to the stack first.'}>
+            <select className={`${inputCls} ${lock}`} value={f.seaweedfsNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { seaweedfsNodeId: e.target.value })}>
+              <option value="">select a SeaweedFS node…</option>
+              {seaweedNodes.map((s) => <option key={s.id} value={s.id}>{s.label}{s.tls ? '' : ' — needs S3 TLS'}</option>)}
+            </select>
+          </Field>
+        )}
+        {!!f.seaweedfsNodeId && (
+          <SeaweedBucketField nodes={nodes} nodeId={f.seaweedfsNodeId} value={f.seaweedfsBucket} deployed={deployed}
+            onChange={(v) => patchFrame(f.id, { seaweedfsBucket: v })} />
+        )}
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member's PostgreSQL with a PMM node.">
+          <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
           </select>
         </Field>
-        <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')}>
-          <select className={`${inputCls} ${lock}`} value={f.pgMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgMajor: e.target.value, pgVersion: '' })}>
-            {majors.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-      </div>
-      <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
-        <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
-          <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
-          {minors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </Field>
+      </SettingsSection>
 
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.usePgBackRest} disabled={deployed} onChange={(e) => patchFrame(f.id, { usePgBackRest: e.target.checked })} />
-        <span>Use pgBackRest (SeaweedFS S3) for cloning + backup</span><Help text={HELP.seaweedfsBackup} />
-      </label>
-      {f.usePgBackRest && (
-        <Field label="SeaweedFS node (S3 repository)" help={HELP.seaweedfsBackup} hint={seaweedNodes.length ? 'WAL archive + initial full backup land here; replicas clone via pgBackRest. The node must have S3 TLS enabled (pgBackRest needs HTTPS).' : 'Add a SeaweedFS node (with S3 TLS enabled) to the stack first.'}>
-          <select className={`${inputCls} ${lock}`} value={f.seaweedfsNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { seaweedfsNodeId: e.target.value })}>
-            <option value="">select a SeaweedFS node…</option>
-            {seaweedNodes.map((s) => <option key={s.id} value={s.id}>{s.label}{s.tls ? '' : ' — needs S3 TLS'}</option>)}
-          </select>
-        </Field>
-      )}
-      {!!f.seaweedfsNodeId && (
-        <SeaweedBucketField nodes={nodes} nodeId={f.seaweedfsNodeId} value={f.seaweedfsBucket} deployed={deployed}
-          onChange={(v) => patchFrame(f.id, { seaweedfsBucket: v })} />
-      )}
-
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member's PostgreSQL with a PMM node.">
-        <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-      <PGQuerySourceField obj={f} patch={patchFrame} deployed={deployed} />
-      <PGVectorOption obj={f} patch={patchFrame} deployed={deployed} />
-      <PGSecurityOptions obj={f} patch={patchFrame} deployed={deployed} />
-      <PGBenchOption obj={f} patch={patchFrame} deployed={deployed} />
-      {isPGDG(f)
-        ? <CommunityNote what="pg_tde encryption" why="it needs Percona's server" />
-        : <PatroniVaultFields frame={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />}
-
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
-      </label>
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
-        <span>Generate per-node certificates from Intranet CA (PostgreSQL TLS)</span><Help text={HELP.generateCert} />
-      </label>
-      {f.generateCert && (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">Cert TTL</span>
-          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-            <option value="days">days</option>
-          </select>
-        </div>
-      )}
-      <PGHostAuthFields obj={f} patch={patchFrame} deployed={deployed} tls={!!f.generateCert} />
-
-      {(members < 3 || members > 7 || members % 2 === 0) && (
-        <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-          {members < 3 && <div>At least 3 members are required for etcd quorum ({members} now).</div>}
-          {members > 7 && <div>At most 7 members are allowed ({members} now).</div>}
-          {members % 2 === 0 && members >= 3 && members <= 7 && <div>An odd number of members keeps etcd quorum on a split network ({members} now).</div>}
-        </div>
-      )}
-      <p className="text-xs text-muted">Each member runs PostgreSQL + Patroni + an etcd member. Use the +/− buttons on the frame to resize (3–7 members). Link an HAProxy node to route writes → leader and reads → replicas.</p>
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
       </Button>
@@ -14559,108 +14670,117 @@ function RepmgrFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame,
         <Badge tone="primary">{members} node{members === 1 ? '' : 's'}</Badge>
       </div>
 
-      <Field label="Cluster name" help={HELP.clusterName} hint="Becomes the Barman server name; must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
-
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
-          <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
-            {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Becomes the Barman server name; must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
         </Field>
-        <Field label="OS version" help={HELP.osVersion}>
-          <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
-            {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-        <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')}>
-          <select className={`${inputCls} ${lock}`} value={f.pgMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgMajor: e.target.value, pgVersion: '' })}>
-            {majors.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-      </div>
-      <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
-        <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
-          <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
-          {minors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </Field>
 
-      {/* One engine, not two checkboxes: PostgreSQL has a single archive_command, so the two
-          are genuinely exclusive and a select says so better than a pair that can both be on. */}
-      <Field label="Backups" help={HELP.repmgrBackupEngine}
-        hint="WAL archiving plus base backups to a SeaweedFS S3 node. pgBackRest is what the standalone and Patroni clusters use; barman-cloud is the alternative, and the only one that works over plain HTTP.">
-        <select className={`${inputCls} ${lock}`} disabled={deployed}
-          value={f.usePgBackRest ? 'pgbackrest' : (f.useBarman ? 'barman' : 'none')}
-          onChange={(e) => patchFrame(f.id, {
-            usePgBackRest: e.target.value === 'pgbackrest',
-            useBarman: e.target.value === 'barman',
-            seaweedfsNodeId: e.target.value === 'none' ? '' : f.seaweedfsNodeId,
-          })}>
-          <option value="none">none</option>
-          <option value="pgbackrest">pgBackRest — needs S3 TLS</option>
-          <option value="barman">Barman cloud — works over HTTP</option>
-        </select>
-      </Field>
-      {(f.useBarman || f.usePgBackRest) && (
-        <Field label="SeaweedFS node (S3 backup storage)" help={HELP.seaweedfsBackup}
-          hint={seaweedNodes.length
-            ? (f.usePgBackRest
-              ? 'WAL archive + base backups land here via pgBackRest. Its S3 client is HTTPS-only, so this node needs S3 TLS on.'
-              : 'WAL archive + base backups land here via barman-cloud (works over HTTP or HTTPS).')
-            : 'Add a SeaweedFS node to the stack first.'}>
-          <select className={`${inputCls} ${lock}`} value={f.seaweedfsNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { seaweedfsNodeId: e.target.value })}>
-            <option value="">select a SeaweedFS node…</option>
-            {seaweedNodes.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
-          </select>
-        </Field>
-      )}
-      {!!f.seaweedfsNodeId && (
-        <SeaweedBucketField nodes={nodes} nodeId={f.seaweedfsNodeId} value={f.seaweedfsBucket} deployed={deployed}
-          onChange={(v) => patchFrame(f.id, { seaweedfsBucket: v })} />
-      )}
-
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member's PostgreSQL with a PMM node.">
-        <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-      <PGStatStatementsOption obj={f} patch={patchFrame} deployed={deployed} />
-      <PGVectorOption obj={f} patch={patchFrame} deployed={deployed} />
-
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
-      </label>
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
-        <span>Generate per-node certificates from Intranet CA (PostgreSQL TLS)</span><Help text={HELP.generateCert} />
-      </label>
-      {f.generateCert && (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">Cert TTL</span>
-          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-            <option value="days">days</option>
-          </select>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+            <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
+              {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="OS version" help={HELP.osVersion}>
+            <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
+              {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')}>
+            <select className={`${inputCls} ${lock}`} value={f.pgMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgMajor: e.target.value, pgVersion: '' })}>
+              {majors.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
         </div>
-      )}
-      <PGHostAuthFields obj={f} patch={patchFrame} deployed={deployed} tls={!!f.generateCert} />
+        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+          <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
+            <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
+            {minors.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </Field>
 
-      {(members < 3 || members > 7 || members % 2 === 0) && (
-        <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-          {members < 3 && <div>At least 3 members are required ({members} now).</div>}
-          {members > 7 && <div>At most 7 members are allowed ({members} now).</div>}
-          {members % 2 === 0 && members >= 3 && members <= 7 && <div>An odd number of members keeps a clear quorum on a split network ({members} now).</div>}
-        </div>
-      )}
-      <p className="text-xs text-muted">Each member runs PostgreSQL + repmgr; member 1 starts as the primary and the rest stream as standbys. repmgrd handles automatic failover. Use the +/− buttons on the frame to resize (3–7 members).</p>
+        <PGStatStatementsOption obj={f} patch={patchFrame} deployed={deployed} />
+        <PGVectorOption obj={f} patch={patchFrame} deployed={deployed} />
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
+        </label>
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        {(members < 3 || members > 7 || members % 2 === 0) && (
+          <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            {members < 3 && <div>At least 3 members are required ({members} now).</div>}
+            {members > 7 && <div>At most 7 members are allowed ({members} now).</div>}
+            {members % 2 === 0 && members >= 3 && members <= 7 && <div>An odd number of members keeps a clear quorum on a split network ({members} now).</div>}
+          </div>
+        )}
+        <p className="text-xs text-muted">Each member runs PostgreSQL + repmgr; member 1 starts as the primary and the rest stream as standbys. repmgrd handles automatic failover. Use the +/− buttons on the frame to resize (3–7 members).</p>
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
+          <span>Generate per-node certificates from Intranet CA (PostgreSQL TLS)</span><Help text={HELP.generateCert} />
+        </label>
+        {f.generateCert && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">Cert TTL</span>
+            <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+            <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </select>
+          </div>
+        )}
+        <PGHostAuthFields obj={f} patch={patchFrame} deployed={deployed} tls={!!f.generateCert} />
+      </SettingsSection>
+      <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
+        {/* One engine, not two checkboxes: PostgreSQL has a single archive_command, so the two
+            are genuinely exclusive and a select says so better than a pair that can both be on. */}
+        <Field label="Backups" help={HELP.repmgrBackupEngine}
+          hint="WAL archiving plus base backups to a SeaweedFS S3 node. pgBackRest is what the standalone and Patroni clusters use; barman-cloud is the alternative, and the only one that works over plain HTTP.">
+          <select className={`${inputCls} ${lock}`} disabled={deployed}
+            value={f.usePgBackRest ? 'pgbackrest' : (f.useBarman ? 'barman' : 'none')}
+            onChange={(e) => patchFrame(f.id, {
+              usePgBackRest: e.target.value === 'pgbackrest',
+              useBarman: e.target.value === 'barman',
+              seaweedfsNodeId: e.target.value === 'none' ? '' : f.seaweedfsNodeId,
+            })}>
+            <option value="none">none</option>
+            <option value="pgbackrest">pgBackRest — needs S3 TLS</option>
+            <option value="barman">Barman cloud — works over HTTP</option>
+          </select>
+        </Field>
+        {(f.useBarman || f.usePgBackRest) && (
+          <Field label="SeaweedFS node (S3 backup storage)" help={HELP.seaweedfsBackup}
+            hint={seaweedNodes.length
+              ? (f.usePgBackRest
+                ? 'WAL archive + base backups land here via pgBackRest. Its S3 client is HTTPS-only, so this node needs S3 TLS on.'
+                : 'WAL archive + base backups land here via barman-cloud (works over HTTP or HTTPS).')
+              : 'Add a SeaweedFS node to the stack first.'}>
+            <select className={`${inputCls} ${lock}`} value={f.seaweedfsNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { seaweedfsNodeId: e.target.value })}>
+              <option value="">select a SeaweedFS node…</option>
+              {seaweedNodes.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
+            </select>
+          </Field>
+        )}
+        {!!f.seaweedfsNodeId && (
+          <SeaweedBucketField nodes={nodes} nodeId={f.seaweedfsNodeId} value={f.seaweedfsBucket} deployed={deployed}
+            onChange={(v) => patchFrame(f.id, { seaweedfsBucket: v })} />
+        )}
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member's PostgreSQL with a PMM node.">
+          <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </Field>
+      </SettingsSection>
+
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
       </Button>
@@ -14696,120 +14816,129 @@ export function PGStreamFrameForm({ frame: f, nodes, frameNodes, patchFrame, del
         <Badge tone="primary">{members} node{members === 1 ? '' : 's'}</Badge>
       </div>
 
-      <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
-
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
-          <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
-            {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
         </Field>
-        <Field label="OS version" help={HELP.osVersion}>
-          <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
-            {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-        <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')}>
-          <select className={`${inputCls} ${lock}`} value={f.pgMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgMajor: e.target.value, pgVersion: '' })}>
-            {majors.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-      </div>
-      <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
-        <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
-          <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
-          {minors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </Field>
 
-      <Field label="Synchronous standbys" help={HELP.pgSyncStandbys}
-        hint={sync === 0
-          ? 'Asynchronous: a commit returns once the primary has flushed it.'
-          : `A commit waits until ${sync} of the ${standbys} standby${standbys === 1 ? '' : 's'} confirm${sync === 1 ? 's' : ''} it (synchronous_standby_names = ANY ${sync} (…)).`}>
-        <select className={`${inputCls} ${lock}`} value={sync} disabled={deployed}
-          onChange={(e) => patchFrame(f.id, { pgSyncStandbys: Number(e.target.value) })}>
-          <option value={0}>none (asynchronous)</option>
-          {Array.from({ length: Math.max(standbys, sync) }, (_, i) => i + 1).map((k) => <option key={k} value={k}>{k}</option>)}
-        </select>
-      </Field>
-      {sync > 0 && (
-        <Field label="Commit waits until the standby has" help={HELP.pgSyncCommit}>
-          <select className={`${inputCls} ${lock}`} value={f.pgSyncCommit || ''} disabled={deployed}
-            onChange={(e) => patchFrame(f.id, { pgSyncCommit: e.target.value })}>
-            <option value="">flushed the WAL (on)</option>
-            <option value="remote_write">written the WAL (remote_write)</option>
-            <option value="remote_apply">replayed it (remote_apply)</option>
-          </select>
-        </Field>
-      )}
-      <label className={`flex items-center gap-2 text-sm ${lock}`}>
-        <input type="checkbox" checked={!f.pgNoSlots} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgNoSlots: !e.target.checked })} />
-        <span>A replication slot for every standby</span><Help text={HELP.pgReplicationSlots} />
-      </label>
-
-      <label className={`flex items-center gap-2 text-sm ${lock}`}>
-        <input type="checkbox" checked={!!f.usePgBackRest} disabled={deployed}
-          onChange={(e) => patchFrame(f.id, { usePgBackRest: e.target.checked, seaweedfsNodeId: e.target.checked ? f.seaweedfsNodeId : '' })} />
-        <span>Back up with pgBackRest (SeaweedFS S3)</span><Help text={HELP.seaweedfsBackup} />
-      </label>
-      {f.usePgBackRest && (
-        <Field label="SeaweedFS node (S3 repository)" help={HELP.seaweedfsBackup}
-          hint={seaweedNodes.length ? 'WAL archive and the initial full backup land here; every member is configured, so the primary archives whichever member it is. The node must serve S3 over TLS (pgBackRest needs HTTPS). Barman is not offered: this frame runs Percona\'s packages.' : 'Add a SeaweedFS node (with S3 TLS enabled) to the stack first.'}>
-          <select className={`${inputCls} ${lock}`} value={f.seaweedfsNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { seaweedfsNodeId: e.target.value })}>
-            <option value="">select a SeaweedFS node…</option>
-            {seaweedNodes.map((s) => <option key={s.id} value={s.id}>{s.label}{s.tls ? '' : ' — needs S3 TLS'}</option>)}
-          </select>
-        </Field>
-      )}
-      {f.usePgBackRest && !!f.seaweedfsNodeId && (
-        <SeaweedBucketField nodes={nodes} nodeId={f.seaweedfsNodeId} value={f.seaweedfsBucket} deployed={deployed}
-          onChange={(v) => patchFrame(f.id, { seaweedfsBucket: v })} />
-      )}
-
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member's PostgreSQL with a PMM node.">
-        <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-      <PGQuerySourceField obj={f} patch={patchFrame} deployed={deployed} />
-      <PGVectorOption obj={f} patch={patchFrame} deployed={deployed} />
-      <PGBenchOption obj={f} patch={patchFrame} deployed={deployed} />
-
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
-      </label>
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-      <label className={`flex items-center gap-2 text-sm ${lock}`}>
-        <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
-        <span>Generate per-node certificates from Intranet CA (PostgreSQL TLS)</span><Help text={HELP.generateCert} />
-      </label>
-      {f.generateCert && (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">Cert TTL</span>
-          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-            <option value="days">days</option>
-          </select>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+            <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
+              {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="OS version" help={HELP.osVersion}>
+            <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
+              {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')}>
+            <select className={`${inputCls} ${lock}`} value={f.pgMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgMajor: e.target.value, pgVersion: '' })}>
+              {majors.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
         </div>
-      )}
-      <PGHostAuthFields obj={f} patch={patchFrame} deployed={deployed} tls={!!f.generateCert} />
+        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+          <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
+            <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
+            {minors.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </Field>
 
-      {(members < 2 || members > 9 || sync > standbys || (sync > 0 && sync === standbys)) && (
-        <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-          {members < 2 && <div>At least 2 members are required: a primary and a standby ({members} now).</div>}
-          {members > 9 && <div>At most 9 members are allowed ({members} now).</div>}
-          {sync > standbys && <div>Waiting for {sync} synchronous standbys with only {standbys} would hang every commit.</div>}
-          {sync > 0 && sync === standbys && <div>Every standby must confirm each commit, so writes stop while any one of them is down.</div>}
-        </div>
-      )}
-      <p className="text-xs text-muted">Member 1 is the primary; the others are hot standbys copied from it with pg_basebackup. There is no failover manager: if the primary stops, nothing is promoted until you switch over from a standby's right-click menu. Use the +/− buttons on the frame to resize (2–9 members); a member added to a running cluster joins it as a standby.</p>
+        <PGQuerySourceField obj={f} patch={patchFrame} deployed={deployed} />
+        <PGVectorOption obj={f} patch={patchFrame} deployed={deployed} />
+        <PGBenchOption obj={f} patch={patchFrame} deployed={deployed} />
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
+        </label>
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        <Field label="Synchronous standbys" help={HELP.pgSyncStandbys}
+          hint={sync === 0
+            ? 'Asynchronous: a commit returns once the primary has flushed it.'
+            : `A commit waits until ${sync} of the ${standbys} standby${standbys === 1 ? '' : 's'} confirm${sync === 1 ? 's' : ''} it (synchronous_standby_names = ANY ${sync} (…)).`}>
+          <select className={`${inputCls} ${lock}`} value={sync} disabled={deployed}
+            onChange={(e) => patchFrame(f.id, { pgSyncStandbys: Number(e.target.value) })}>
+            <option value={0}>none (asynchronous)</option>
+            {Array.from({ length: Math.max(standbys, sync) }, (_, i) => i + 1).map((k) => <option key={k} value={k}>{k}</option>)}
+          </select>
+        </Field>
+        {sync > 0 && (
+          <Field label="Commit waits until the standby has" help={HELP.pgSyncCommit}>
+            <select className={`${inputCls} ${lock}`} value={f.pgSyncCommit || ''} disabled={deployed}
+              onChange={(e) => patchFrame(f.id, { pgSyncCommit: e.target.value })}>
+              <option value="">flushed the WAL (on)</option>
+              <option value="remote_write">written the WAL (remote_write)</option>
+              <option value="remote_apply">replayed it (remote_apply)</option>
+            </select>
+          </Field>
+        )}
+        <label className={`flex items-center gap-2 text-sm ${lock}`}>
+          <input type="checkbox" checked={!f.pgNoSlots} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgNoSlots: !e.target.checked })} />
+          <span>A replication slot for every standby</span><Help text={HELP.pgReplicationSlots} />
+        </label>
+
+        {(members < 2 || members > 9 || sync > standbys || (sync > 0 && sync === standbys)) && (
+          <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            {members < 2 && <div>At least 2 members are required: a primary and a standby ({members} now).</div>}
+            {members > 9 && <div>At most 9 members are allowed ({members} now).</div>}
+            {sync > standbys && <div>Waiting for {sync} synchronous standbys with only {standbys} would hang every commit.</div>}
+            {sync > 0 && sync === standbys && <div>Every standby must confirm each commit, so writes stop while any one of them is down.</div>}
+          </div>
+        )}
+        <p className="text-xs text-muted">Member 1 is the primary; the others are hot standbys copied from it with pg_basebackup. There is no failover manager: if the primary stops, nothing is promoted until you switch over from a standby's right-click menu. Use the +/− buttons on the frame to resize (2–9 members); a member added to a running cluster joins it as a standby.</p>
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <label className={`flex items-center gap-2 text-sm ${lock}`}>
+          <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
+          <span>Generate per-node certificates from Intranet CA (PostgreSQL TLS)</span><Help text={HELP.generateCert} />
+        </label>
+        {f.generateCert && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">Cert TTL</span>
+            <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+            <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </select>
+          </div>
+        )}
+        <PGHostAuthFields obj={f} patch={patchFrame} deployed={deployed} tls={!!f.generateCert} />
+      </SettingsSection>
+      <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
+        <label className={`flex items-center gap-2 text-sm ${lock}`}>
+          <input type="checkbox" checked={!!f.usePgBackRest} disabled={deployed}
+            onChange={(e) => patchFrame(f.id, { usePgBackRest: e.target.checked, seaweedfsNodeId: e.target.checked ? f.seaweedfsNodeId : '' })} />
+          <span>Back up with pgBackRest (SeaweedFS S3)</span><Help text={HELP.seaweedfsBackup} />
+        </label>
+        {f.usePgBackRest && (
+          <Field label="SeaweedFS node (S3 repository)" help={HELP.seaweedfsBackup}
+            hint={seaweedNodes.length ? 'WAL archive and the initial full backup land here; every member is configured, so the primary archives whichever member it is. The node must serve S3 over TLS (pgBackRest needs HTTPS). Barman is not offered: this frame runs Percona\'s packages.' : 'Add a SeaweedFS node (with S3 TLS enabled) to the stack first.'}>
+            <select className={`${inputCls} ${lock}`} value={f.seaweedfsNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { seaweedfsNodeId: e.target.value })}>
+              <option value="">select a SeaweedFS node…</option>
+              {seaweedNodes.map((s) => <option key={s.id} value={s.id}>{s.label}{s.tls ? '' : ' — needs S3 TLS'}</option>)}
+            </select>
+          </Field>
+        )}
+        {f.usePgBackRest && !!f.seaweedfsNodeId && (
+          <SeaweedBucketField nodes={nodes} nodeId={f.seaweedfsNodeId} value={f.seaweedfsBucket} deployed={deployed}
+            onChange={(v) => patchFrame(f.id, { seaweedfsBucket: v })} />
+        )}
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member's PostgreSQL with a PMM node.">
+          <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </Field>
+      </SettingsSection>
+
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
       </Button>
@@ -14897,73 +15026,81 @@ function SpockFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame, 
         <Badge tone="primary">{members} node{members === 1 ? '' : 's'}</Badge>
       </div>
 
-      <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
-        <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
-      </Field>
-
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
-          <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
-            {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
+      <SettingsSection title="General" summary={generalSummary(f)}>
+        <Field label="Cluster name" help={HELP.clusterName} hint="Must be unique across the stack.">
+          <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
         </Field>
-        <Field label="OS version" help={HELP.osVersion}>
-          <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
-            {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-        <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')} hint="Spock supports 15–18.">
-          <select className={`${inputCls} ${lock}`} value={f.pgMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgMajor: e.target.value, pgVersion: '' })}>
-            {majors.map((o) => <option key={o} value={o}>{o}</option>)}
-          </select>
-        </Field>
-      </div>
-      <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
-        <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
-          <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
-          {minors.map((v) => <option key={v} value={v}>{v}</option>)}
-        </select>
-      </Field>
 
-      <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member's PostgreSQL with a PMM node.">
-        <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
-          <option value="">none</option>
-          {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
-        </select>
-      </Field>
-      <PGStatStatementsOption obj={f} patch={patchFrame} deployed={deployed} />
-      <PGVectorOption obj={f} patch={patchFrame} deployed={deployed} />
-
-      <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
-        <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
-      </label>
-      <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
-        onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-        <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
-        <span>Generate per-node certificates from Intranet CA (PostgreSQL TLS)</span><Help text={HELP.generateCert} />
-      </label>
-      {f.generateCert && (
-        <div className="flex items-center gap-2">
-          <span className="text-xs text-muted">Cert TTL</span>
-          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
-            <option value="minutes">minutes</option>
-            <option value="hours">hours</option>
-            <option value="days">days</option>
-          </select>
+        <div className="grid grid-cols-2 gap-2">
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+            <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
+              {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="OS version" help={HELP.osVersion}>
+            <select className={`${inputCls} ${lock}`} value={f.osVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { osVersion: e.target.value })}>
+              {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
+          <Field label="PostgreSQL major" help={HELP.major('PostgreSQL')} hint="Spock supports 15–18.">
+            <select className={`${inputCls} ${lock}`} value={f.pgMajor} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgMajor: e.target.value, pgVersion: '' })}>
+              {majors.map((o) => <option key={o} value={o}>{o}</option>)}
+            </select>
+          </Field>
         </div>
-      )}
-      <PGHostAuthFields obj={f} patch={patchFrame} deployed={deployed} tls={!!f.generateCert} />
+        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+          <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
+            <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
+            {minors.map((v) => <option key={v} value={v}>{v}</option>)}
+          </select>
+        </Field>
 
-      {(members < 2 || members > 7) && (
-        <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-          {members < 2 && <div>At least 2 members are required ({members} now).</div>}
-          {members > 7 && <div>At most 7 members are allowed ({members} now).</div>}
-        </div>
-      )}
-      <p className="text-xs text-muted">Every member compiles a <span className="text-fg/80">patched PostgreSQL from source</span> (Spock's patches) plus the pgEdge Spock extension — a full-mesh active-active cluster where any node is writable and changes replicate to all others (last-update-wins conflicts). A demo database <span className="font-mono">spockdemo</span> is set up for replication. Oracle Linux only; the source build adds several minutes per node. Use the +/− buttons to resize (2–7 members).</p>
+        <PGStatStatementsOption obj={f} patch={patchFrame} deployed={deployed} />
+        <PGVectorOption obj={f} patch={patchFrame} deployed={deployed} />
+
+        <label className="flex items-center gap-2 text-sm">
+          <input type="checkbox" checked={!!f.useProxy} disabled={deployed} onChange={(e) => patchFrame(f.id, { useProxy: e.target.checked })} />
+          <span>Use Intranet proxy (Squid) for downloads</span><Help text={HELP.proxy} />
+        </label>
+        <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
+          onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+      </SettingsSection>
+      <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
+        {(members < 2 || members > 7) && (
+          <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
+            {members < 2 && <div>At least 2 members are required ({members} now).</div>}
+            {members > 7 && <div>At most 7 members are allowed ({members} now).</div>}
+          </div>
+        )}
+        <p className="text-xs text-muted">Every member compiles a <span className="text-fg/80">patched PostgreSQL from source</span> (Spock's patches) plus the pgEdge Spock extension — a full-mesh active-active cluster where any node is writable and changes replicate to all others (last-update-wins conflicts). A demo database <span className="font-mono">spockdemo</span> is set up for replication. Oracle Linux only; the source build adds several minutes per node. Use the +/− buttons to resize (2–7 members).</p>
+      </SettingsSection>
+      <SettingsSection title="Security" summary={securitySummary(f)}>
+        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!f.generateCert} disabled={deployed} onChange={(e) => patchFrame(f.id, { generateCert: e.target.checked })} />
+          <span>Generate per-node certificates from Intranet CA (PostgreSQL TLS)</span><Help text={HELP.generateCert} />
+        </label>
+        {f.generateCert && (
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-muted">Cert TTL</span>
+            <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+            <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+              <option value="minutes">minutes</option>
+              <option value="hours">hours</option>
+              <option value="days">days</option>
+            </select>
+          </div>
+        )}
+        <PGHostAuthFields obj={f} patch={patchFrame} deployed={deployed} tls={!!f.generateCert} />
+      </SettingsSection>
+      <SettingsSection title="Monitoring" summary={monitoringSummary(f, nodes)}>
+        <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — registers each member's PostgreSQL with a PMM node.">
+          <select className={`${inputCls} ${lock}`} value={f.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { pmmNodeId: e.target.value })}>
+            <option value="">none</option>
+            {pmmNodes.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+          </select>
+        </Field>
+      </SettingsSection>
+
       <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
         <Icon.Trash size={16} /> Delete cluster
       </Button>

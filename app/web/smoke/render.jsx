@@ -89,6 +89,8 @@ import { openStackInDesigner } from '../src/lib/stackNav.js'
 import { clientCommand } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
 import { uploadSummary } from '../src/dock/Uploads.jsx'
+import { relationFor } from '../src/lib/relationDrop.js'
+import { securitySummary, backupSummary, monitoringSummary, replicationSummary } from '../src/components/SettingsSection.jsx'
 import { LANES, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
 import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.jsx'
@@ -4668,6 +4670,33 @@ check('uploads: a copy onto a node says how far it got, in words', () => {
   if (!/^Unpacking/.test(uploadSummary({ ...u, phase: 'extracting' }))) throw new Error('extracting')
   if (!/nothing was written/.test(uploadSummary({ ...u, phase: 'cancelled' }))) throw new Error('cancelled')
   if (!/failed: disk full$/.test(uploadSummary({ ...u, phase: 'error', message: 'disk full' }))) throw new Error('error')
+  return 'ok'
+})
+
+check('cluster to node: a line dropped on a service sets the cluster\'s matching setting', () => {
+  const pxc = { id: 'f1', type: 'pxc', label: 'pxc-01' }
+  const pmm = { id: 'm', type: 'pmm', label: 'pmm-01' }
+  const r = relationFor(pxc, pmm)
+  if (!r || r.patch.pmmNodeId !== 'm' || r.sentence !== 'pxc-01 monitored by pmm-01') throw new Error(JSON.stringify(r))
+  // A store for backups switches the cluster's own backup engine on with it.
+  if (!relationFor(pxc, { id: 's', type: 'seaweedfs', label: 'sw' }).patch.useXtraBackup) throw new Error('xtrabackup')
+  if (!relationFor({ ...pxc, type: 'psmrs' }, { id: 's', type: 'seaweedfs', label: 'sw' }).patch.enablePBM) throw new Error('pbm')
+  if (!relationFor({ ...pxc, type: 'patroni' }, { id: 's', type: 'seaweedfs', label: 'sw' }).patch.usePgBackRest) throw new Error('pgbackrest')
+  if (!relationFor(pxc, { id: 'k', type: 'keycloak', label: 'kc' }).patch.enableOIDC) throw new Error('keycloak')
+  // No such setting on that cluster: refused, not written.
+  if (relationFor({ ...pxc, type: 'valkeycluster' }, { id: 'k', type: 'keycloak', label: 'kc' })) throw new Error('valkey has no keycloak setting')
+  if (relationFor(pxc, { id: 'i', type: 'intranet', label: 'intranet' })) throw new Error('the intranet is not a relationship target')
+  if (!relationFor({ ...pxc, pmmNodeId: 'm' }, pmm).already) throw new Error('already set')
+  return 'ok'
+})
+
+check('cluster settings: each section says in one line what it holds', () => {
+  const nodes = [{ id: 'm', label: 'pmm-01' }, { id: 's', label: 'sw-01' }, { id: 'a', frameId: 'f' }, { id: 'b', frameId: 'f' }, { id: 'c', frameId: 'f' }]
+  if (monitoringSummary({ pmmNodeId: 'm' }, nodes) !== 'PMM: pmm-01' || monitoringSummary({}, nodes) !== 'Not monitored') throw new Error('monitoring')
+  if (securitySummary({ generateCert: true, ldapAuth: true }) !== 'Certificates · LDAP' || securitySummary({}) !== 'Defaults') throw new Error('security')
+  if (backupSummary({ seaweedfsNodeId: 's' }, nodes) !== 'None') throw new Error('a store with backups off is not a backup')
+  if (backupSummary({ useXtraBackup: true, xbPitr: true, seaweedfsNodeId: 's' }, nodes) !== 'XtraBackup · PITR · to sw-01') throw new Error('backup')
+  if (replicationSummary({ id: 'f', type: 'mysql', replMode: 'semisync' }, nodes) !== '3 members · semi-sync · GTID') throw new Error(replicationSummary({ id: 'f', type: 'mysql', replMode: 'semisync' }, nodes))
   return 'ok'
 })
 
