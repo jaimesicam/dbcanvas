@@ -4,14 +4,14 @@
 // "By engine" counts come from, so a colour here and a count there always agree. Keep
 // the two in step.
 //
-// The colours are the Canvas 2.0 role colours (docs/overhaul/spec.md › "Role colours"):
+// The colours are the Canvas 2.0 role colours:
 // one per engine family, used where a colour says WHICH ENGINE — a dot, a chart series, a
 // tile's tint. Anything that is not a database is neutral here: on a stack the databases
 // are what you are looking for. The engine is never only a colour — its name or the node's
 // label is always printed beside it.
 //
-// A node's tile is drawn from TILE_GRADIENT instead (spec.md › "Engine tile"): a lit
-// gradient square per product, which also covers the supporting nodes the mockups give a
+// A node's tile is drawn from TILE_GRADIENT instead: a lit
+// gradient square per product, which also covers the supporting nodes the design gives a
 // colour (PMM, Samba AD, SeaweedFS, the Intranet, the proxies, k3d, the Linux Client).
 
 const ENGINE_OF = {
@@ -34,8 +34,8 @@ export const NEUTRAL_TONE = 'var(--muted)'
 export const engineOf = (type) => ENGINE_OF[type] || ''
 export const engineTone = (type) => ENGINE_TONE[engineOf(type)] || NEUTRAL_TONE
 
-// TILE_GRADIENT is a node tile's [from, to], by product (spec.md and the mockups' tiles).
-// MariaDB has none in the mockups; its pair is drawn from its role colour (#8A5A3C).
+// TILE_GRADIENT is a node tile's [from, to], by product.
+// MariaDB has no tile of its own in the design; its pair is drawn from its role colour (#8A5A3C).
 const G = {
   mysql: ['#1E9BD7', '#0E6FA8'], mariadb: ['#B07A55', '#7A4B2E'], mongodb: ['#3FB27F', '#1F7A55'],
   postgres: ['#5B7BD9', '#3550A8'], valkey: ['#E4572E', '#B23A1B'], proxy: ['#9B7BFF', '#6A4BD6'],

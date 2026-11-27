@@ -30,7 +30,7 @@
 
 /* Status colours: good / warning / critical, and reserved for exactly that.
  *
- * One palette, the spec's success / warning / danger (spec.md › "Theme"); the --status-*
+ * One palette: success / warning / danger; the --status-*
  * names that the Log, Stalk and FTDC verdicts read are aliases of them (the :root block
  * below). Measured with OKLab ΔE ×100 and Machado-Oliveira-Fernandes 2009 at severity 1.0:
  *
@@ -79,8 +79,7 @@
  * only because the colour is never the sole signal — the node's NAME is printed
  * beside every chip, everywhere.
  */
-/* Canvas 2.0 — the one theme, in Light and Dark (docs/overhaul/spec.md › "Theme" and
- * "Canvas 2.0 look"; the token objects are in docs/overhaul/mockups/*.dc.html renderVals()).
+/* Canvas 2.0 — the one theme, in Light and Dark.
  * ThemeProvider sets data-theme to "light" or "dark" on <html>; "System" resolves to one of
  * the two there, so these are the only two palettes.
  *
@@ -208,7 +207,7 @@ body, :is([data-wm-window] > .bg-bg, .stk-ambient) {
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 8px 24px -10px var(--grad-from);
 }
 /* A node's tile (lib/engines.js tileStyle, data-engine-tile): the product's gradient square
- * (spec.md › "Engine tile") with a white code. */
+ * with a white code. */
 [data-engine-tile] {
   background: linear-gradient(135deg, var(--tile-from, var(--tone)), var(--tile-to, var(--tone))) !important;
   border-color: transparent !important;

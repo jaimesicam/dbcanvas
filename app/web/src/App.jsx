@@ -116,7 +116,7 @@ export default function App({ onSessionEnded }) {
 const GUEST_HIDDEN = new Set(['settings', 'api', 'profile'])
 
 // openPage is the one navigation rule: show the page, and keep it. A page is opened once and
-// reused (spec.md › "Layout"); the list is the pages opened so far, in the order they were
+// reused; the list is the pages opened so far, in the order they were
 // first opened, so every one stays mounted — its scroll position, filters and work in flight
 // survive going elsewhere — and there is never a second copy of one. Exported for the render
 // checks.
@@ -369,7 +369,7 @@ export function DefaultSecretsNotice({ names }) {
   )
 }
 
-// TopBar is the 52 px bar over the main area (mockups/top-bar.dc.html): the breadcrumb, the
+// TopBar is the 52 px bar over the main area: the breadcrumb, the
 // page's Refresh, the ⌘K command bar in the middle, then who is in the session, Share,
 // notifications and the account. Above the window layer (wm/WindowManager.jsx), so its menus
 // open over the floating windows.

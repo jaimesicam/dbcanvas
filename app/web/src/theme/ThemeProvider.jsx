@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 
-// Appearance is one theme, Canvas, in a light and a dark mode (index.css,
-// docs/overhaul/spec.md › "Theme"). The choice is Light, Dark or System; System follows the
+// Appearance is one theme, Canvas, in a light and a dark mode (index.css).
+// The choice is Light, Dark or System; System follows the
 // operating system's setting and changes with it. data-theme on <html> is always the
 // resolved mode, "light" or "dark", so the stylesheet has exactly two palettes to know.
 

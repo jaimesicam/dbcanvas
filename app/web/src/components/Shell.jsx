@@ -4,8 +4,7 @@ import { Icon } from './Icons.jsx'
 import { Hint } from './Tooltip.jsx'
 import { Avatar } from './Avatar.jsx'
 
-// Shell.jsx — the frame every page sits in (docs/overhaul/spec.md › "Canvas 2.0 look",
-// mockups/icon-rail.dc.html and top-bar.dc.html): a 60 px icon rail on the left, a 52 px top
+// Shell.jsx — the frame every page sits in: a 60 px icon rail on the left, a 52 px top
 // bar with the breadcrumb, ⌘K, presence, Share and notifications, and one main area. There
 // are no page windows and no tabs: a page is opened once and kept (App.jsx).
 
