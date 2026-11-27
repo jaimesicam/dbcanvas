@@ -3067,20 +3067,23 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // still the fitted one — a view the user panned or zoomed is theirs and stays.
   const lanesRef = useRef([])
   const fittedView = useRef(null)
+  // fitArea is the part of the canvas a fitted stack fills: FIT_MARGIN in from every side, below
+  // the toolbar, above the minimap's band.
+  const fitArea = (el) => ({ left: FIT_MARGIN, right: el.clientWidth - FIT_MARGIN, top: topInset + FIT_MARGIN, bottom: el.clientHeight - (MINI_H + 12) })
   const fitView = () => {
     const el = wrapRef.current
-    const ls = lanesRef.current
+    const b = laneBoxes(lanesRef.current)
     let v
-    if (!el || !ls.length) v = { x: 40, y: 20 + topInset, z: 1 }
+    if (!el || !b) v = { x: 40, y: 20 + topInset, z: 1 }
     else {
-      const minX = Math.min(...ls.map((l) => l.x)) - 40, maxX = Math.max(...ls.map((l) => l.x + l.w)) + 40
-      const minY = Math.min(...ls.map((l) => l.top)) - 30, maxY = Math.max(...ls.map((l) => l.bottom)) + 70
-      const w = el.clientWidth - 24, h = el.clientHeight - topInset - 24 - (MINI_H + 12)
-      // Never below 50%, where card names are still read: every lane of a usual stack fits (its
-      // clusters grow down, not across). Centred when it fits, from its left edge when it does not.
-      const z = Math.max(0.5, Math.min(1, w / (maxX - minX), h / (maxY - minY)))
-      const spare = w - (maxX - minX) * z
-      v = { x: 12 + Math.max(0, spare / 2) - minX * z, y: topInset + 12 - minY * z, z }
+      const a = fitArea(el)
+      const w = a.right - a.left, h = a.bottom - a.top
+      // Never above 100%, nor below 50%, where card names are still read: every lane of a usual
+      // stack fits (its clusters grow down, not across). Centred when it fits, from its left edge
+      // when it does not.
+      const z = Math.max(0.5, Math.min(1, w / (b.maxX - b.minX), h / (b.maxY - b.minY)))
+      const spare = w - (b.maxX - b.minX) * z
+      v = { x: a.left + Math.max(0, spare / 2) - b.minX * z, y: a.top - b.minY * z, z }
     }
     fittedView.current = v
     setView(v)
@@ -3092,12 +3095,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // minimap's band — the same area fitView fills.
   const showsAll = (v) => {
     const el = wrapRef.current
-    const ls = lanesRef.current
-    if (!el || !ls.length || !v) return false
-    const minX = Math.min(...ls.map((l) => l.x)), maxX = Math.max(...ls.map((l) => l.x + l.w))
-    const minY = Math.min(...ls.map((l) => l.top)), maxY = Math.max(...ls.map((l) => l.bottom))
-    return minX * v.z + v.x >= 0 && maxX * v.z + v.x <= el.clientWidth
-      && minY * v.z + v.y >= topInset && maxY * v.z + v.y <= el.clientHeight - (MINI_H + 12)
+    const b = laneBoxes(lanesRef.current)
+    if (!el || !b || !v) return false
+    const a = fitArea(el)
+    return b.minX * v.z + v.x >= a.left - 1 && b.maxX * v.z + v.x <= a.right + 1
+      && b.minY * v.z + v.y >= a.top - 1 && b.maxY * v.z + v.y <= a.bottom + 1
   }
   // openView is a stack's first view once it is laid out: the saved one when it shows every node,
   // else the stack fitted to the canvas.
@@ -6468,8 +6470,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             {/* The lanes (lib/lanes.js): a faint band per role, behind everything, with its name at
                 the top. Only the lanes in use are drawn. */}
             {!tableView && lanes.map((l) => (
-              <div key={l.id} aria-hidden="true" className="pointer-events-none absolute rounded-2xl"
-                style={{ left: l.x - 20, top: l.top, width: l.w + 40, height: l.bottom - l.top + 24, background: `color-mix(in srgb, ${l.color} 5%, transparent)` }}>
+              <div key={l.id} aria-hidden="true" data-lane-box={l.id} className="pointer-events-none absolute rounded-2xl"
+                style={{ left: l.x - LANE_BOX_PAD, top: l.top, width: l.w + 2 * LANE_BOX_PAD, height: l.bottom - l.top + LANE_BOX_FOOT, background: `color-mix(in srgb, ${l.color} 5%, transparent)` }}>
                 <span className="absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full border bg-surface/85 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-muted backdrop-blur">
                   <span className="h-2 w-2 rounded-sm" style={{ background: l.color }} />{l.label}
                 </span>
@@ -17157,6 +17159,20 @@ function SubjectIssues({ issues }) {
 // the layout's, until Tidy layout puts it back.
 function PinMark() {
   return <span role="img" aria-label="Placed by hand" title="Placed by hand in its lane — Tidy layout puts it back in order" className="shrink-0 text-muted"><Icon.Pin size={11} /></span>
+}
+
+// A lane's box (its faint band) reaches LANE_BOX_PAD past its cards on either side and
+// LANE_BOX_FOOT below its last one; a fitted stack keeps FIT_MARGIN clear round those boxes.
+const LANE_BOX_PAD = 20
+const LANE_BOX_FOOT = 24
+const FIT_MARGIN = 32
+// laneBoxes is the extent of the lanes' boxes, as drawn, or null with no lanes.
+function laneBoxes(ls) {
+  if (!ls?.length) return null
+  return {
+    minX: Math.min(...ls.map((l) => l.x)) - LANE_BOX_PAD, maxX: Math.max(...ls.map((l) => l.x + l.w)) + LANE_BOX_PAD,
+    minY: Math.min(...ls.map((l) => l.top)), maxY: Math.max(...ls.map((l) => l.bottom)) + LANE_BOX_FOOT,
+  }
 }
 
 function IssueDot() {

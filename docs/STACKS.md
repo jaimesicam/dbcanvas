@@ -1208,8 +1208,9 @@ the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and tr
 when any are open, else on **Trends**. Each deploy is on the **Timeline**, its start (and who asked
 for it) and how it ended, among the failovers and alerts it may explain, and marked under the Trends
 charts. **View** sets the refresh interval, card detail (strips, or strips and a table per cluster),
-**Tidy layout** and **Fit stack** (the whole stack in the free area — below the
-stack's header, beside the side panel when it is open, above the minimap — at 50% or larger;
+**Tidy layout** and **Fit stack** (every lane, its whole band, with a margin all round in the free
+area — below the stack's header, beside the side panel when it is open, above the minimap —
+zoomed out from 100% as far as 50% when it needs to be;
 double-clicking empty canvas does the same). Opening a stack fits it the same way. The fitted view
 follows the canvas when the browser window is resized or the side panel opens or closes; once you
 pan or zoom, the view stays where you put it, with the selection kept in it. The legend at the

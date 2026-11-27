@@ -30,6 +30,7 @@ import Scratchboard from '../src/pages/Scratchboard.jsx'
 import StackDesigner, { ContextMenu, podMenuEntries, StackEditor } from '../src/pages/StackDesigner.jsx'
 import { AuthContext } from '../src/auth/AuthProvider.jsx'
 import stackDesign from './stack-design.json'
+import pxcDesign from './stack-pxc-proxysql-pmm.json'
 import { Help, Hint } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import { ThemeProvider } from '../src/theme/ThemeProvider.jsx'
@@ -185,6 +186,9 @@ const payloadFor = (url) => {
   if (url.includes('/api/stacks/77/history')) return { alerts: [], events: [], intervalSec: 30, minutes: 60, samples: {} }
   if (url.includes('/api/stacks/77/live')) return { nodes: {} }
   if (url.includes('/api/stacks/77/nodes/n-pg-01/activity')) return { engine: 'postgres', atMs: Date.now(), costMs: 3, sessions: [], waits: [] }
+  // A draft made from the "PXC + ProxySQL + PMM" template: wider than the canvas at 100%.
+  if (/\/api\/stacks\/78$/.test(url)) return { id: 78, name: 'fit-check', ownerId: 1, status: 'draft', ttl: '4h', design: pxcDesign, deployments: [] }
+  if (url.includes('/api/stacks/78/')) return url.includes('validate') ? { ok: true, issues: [] } : {}
   if (/\/api\/stacks\/77$/.test(url)) {
     return { id: 77, name: 'smoke-stack', ownerId: 1, status: 'deployed', ttl: '4h', expiresAt: '2099-01-01T00:00:00Z',
       design: stackDesign, deployments: stackDesign.nodes.map((n) => ({ stackId: 77, nodeId: n.id, state: 'running', config: {} })) }
@@ -835,6 +839,49 @@ async function driveScratchboard() {
 }
 const scratchRun = driveScratchboard().catch((err) => record('scratchboard', err))
 
+// Fit: a stack wider than the canvas at 100% opens with every lane box on screen, ~32 px clear of
+// every edge, below the toolbar and above the minimap's band — zoomed out to get there — and
+// "Fit stack" gives the same.
+let fitDone = false
+async function driveFit() {
+  for (const width of [1100, 1300, 1440]) await fitAt(width)
+  fitDone = true
+}
+async function fitAt(width) {
+  const host = document.createElement('div')
+  host.style.cssText = `position:fixed;left:0;top:0;width:${width}px;height:760px;visibility:hidden`
+  document.body.appendChild(host)
+  const auth = { phase: 'authed', user: { id: 1, username: 'owner' }, guest: null, refresh: async () => {}, logout: async () => {}, setUser: () => {} }
+  createRoot(host).render(
+    <ThemeProvider><AuthContext.Provider value={auth}><TerminalProvider><PageVisibleProvider visible>
+      <Boundary name="StackEditor fit"><StackEditor stackId={78} templates={[]} onBack={() => {}} /></Boundary>
+    </PageVisibleProvider></TerminalProvider></AuthContext.Provider></ThemeProvider>,
+  )
+  const boxes = () => [...host.querySelectorAll('[data-lane-box]')]
+  for (let i = 0; i < 60 && boxes().length < 4; i++) await new Promise((r) => setTimeout(r, 50))
+  await new Promise((r) => setTimeout(r, 600))
+  const check = (when) => {
+    const wrap = host.querySelector('[aria-roledescription="stack canvas"]')?.getBoundingClientRect()
+    const bar = host.querySelector('[data-tip-avoid].ui-card')?.getBoundingClientRect()
+    if (!wrap || !bar) throw new Error(`${when}: no canvas or toolbar`)
+    const ls = boxes().map((b) => b.getBoundingClientRect())
+    if (ls.length < 4) throw new Error(`${when}: ${ls.length} lane boxes`)
+    const left = Math.min(...ls.map((r) => r.left)) - wrap.left, right = wrap.right - Math.max(...ls.map((r) => r.right))
+    const top = Math.min(...ls.map((r) => r.top)) - bar.bottom, bottom = wrap.bottom - Math.max(...ls.map((r) => r.bottom))
+    const z = host.querySelector('[role="toolbar"][aria-label="Canvas tools"]')?.textContent.match(/(\d+)%/)?.[1]
+    if (left < 28 || right < 28 || top < 28 || bottom < 28) throw new Error(`${when}: lane boxes not clear of the edges (left ${Math.round(left)}, right ${Math.round(right)}, below the toolbar ${Math.round(top)}, bottom ${Math.round(bottom)}) at ${z}%`)
+    // The 1100 px canvas is narrower than this stack at 100%: it has to zoom out.
+    if (/^1100 /.test(when) && !(Number(z) < 100)) throw new Error(`${when}: a stack wider than the canvas did not zoom out (${z}%)`)
+  }
+  check(`${width} px, on open`)
+  const fitBtn = host.querySelector('[aria-label="Fit stack"]')
+  fitBtn.click()
+  await new Promise((r) => setTimeout(r, 300))
+  check(`${width} px, after Fit stack`)
+  host.remove()
+}
+driveFit().catch((err) => record('fit', err))
+
 // The icon rail: a group (Diagnose) opens its menu beside the rail with the first page focused,
 // the arrow keys move through it, a pick opens that page and closes the menu, and Escape closes
 // it and gives focus back to the rail button.
@@ -1322,7 +1369,7 @@ drivePanelTabs().catch((err) => record('panel tabs', err))
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
 // driven check has finished, or at 8 s (inside browser.mjs's 10 s virtual-time budget). A
 // fixed 2.5 s report cut short a check whose timers ran late on a busy machine.
-const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone
+const allDone = () => fitDone && menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone
 const reportAt = (t) => setTimeout(() => (allDone() || t >= 8000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
 // unnamed lists the buttons and links on the mounted pages that a screen reader would announce
@@ -1384,6 +1431,9 @@ function report() {
   }
   if (!menuTipDone && !failures.some((f) => f.startsWith('menu tooltip'))) {
     record('menu tooltip', new Error('never finished'))
+  }
+  if (!fitDone && !failures.some((f) => f.startsWith('fit'))) {
+    record('fit', new Error('never finished'))
   }
   if (!dockDone && !failures.some((f) => f.startsWith('dock'))) {
     record('dock', new Error('never finished'))
