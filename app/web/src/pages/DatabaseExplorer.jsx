@@ -1,3 +1,4 @@
+import { sendToScratchboard } from '../lib/scratch/bus.js'
 import { Time } from '../lib/time.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
@@ -1261,16 +1262,24 @@ export function planText(set) {
   if (!set) return ''
   if (set.payload) return typeof set.payload === 'string' ? set.payload : JSON.stringify(set.payload, null, 2)
   const rows = set.rows || []
+  // One cell is the plan whole: FORMAT=TREE, EXPLAIN ANALYZE, a JSON plan as text.
   if (rows.length === 1 && rows[0].length === 1) return String(rows[0][0] ?? '')
-  const head = (set.columns || []).map((c) => c.name).join('\t')
-  return [head, ...rows.map((r) => r.map((v) => (v == null ? 'NULL' : String(v))).join('\t'))].join('\n')
+  const cols = (set.columns || []).map((c) => c.name)
+  // PostgreSQL's text plan is one QUERY PLAN column, a line per row.
+  if (cols.length === 1) return [cols[0], ...rows.map((r) => String(r[0] ?? ''))].join('\n')
+  // A tabular EXPLAIN goes as the mysql client prints it, | bordered: the form the EXPLAIN
+  // reader recognises (tab-separated, it is just text).
+  const cell = (v) => (v == null ? 'NULL' : String(v).replace(/\|/g, '/'))
+  return [cols, ...rows.map((r) => r.map(cell))].map((r) => `| ${r.join(' | ')} |`).join('\n')
 }
 
 function ExplainView({ set }) {
-  // The next step for a plan: Scratchboard's EXPLAIN reader, which says what each step costs.
+  // The next step for a plan: Scratchboard's EXPLAIN reader, which draws it as a tree and says
+  // what in it is worth a look. Handed over in memory (lib/scratch/bus.js), never through
+  // browser storage, like everything else that goes onto the board.
   const toScratch = () => {
-    sendHandoff('scratch.open', JSON.stringify({ text: planText(set), from: 'Database Explorer' }))
-    location.hash = 'scratchboard'
+    const stmt = String(set.statement || '').replace(/\s+/g, ' ').trim()
+    sendToScratchboard({ type: 'explain', title: stmt ? `EXPLAIN ${stmt.length > 60 ? `${stmt.slice(0, 59)}…` : stmt}` : 'EXPLAIN', input: planText(set) })
   }
   return (
     <div className="flex h-full min-h-0 flex-col">

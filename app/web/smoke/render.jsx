@@ -215,6 +215,9 @@ import DatabaseExplorer, {
 import { viewRowsFn } from '../src/pages/DataGenerator.jsx'
 import { historyRun as benchHistoryRun, seriesPoints as benchSeriesPoints, ThroughputChart } from '../src/pages/Benchmark.jsx'
 import { qrHistoryRun } from '../src/pages/QueryRunner.jsx'
+import { parseExplain as parseExplainPlan } from '../src/lib/scratch/explain.js'
+import { linkAddress, linkOptions, captureLabel, linkKey } from '../src/lib/kanbanLinks.js'
+import { LinkChips } from '../src/pages/Kanban.jsx'
 import { DbxGrid, ValueViewer as DbxValueViewer } from '../src/components/DbxGrid.jsx'
 import { DbxChart, XYChart as DbxXY, PieChart as DbxPie, niceTicks as dbxTicks } from '../src/components/DbxChart.jsx'
 import {
@@ -3504,13 +3507,23 @@ check('CoreDumpAnalyzer page (before the socket opens)', () => renderToString(<C
 
 // Next steps: a plan goes to Scratchboard as the text a person would paste; a finished fill opens
 // its rows in Explorer on the same node, for the SQL engines.
-check('next steps: an EXPLAIN as text, and the rows of a fill in Explorer', () => {
-  const json = planText({ payload: { query_block: { select_id: 1 } } })
-  if (!json.includes('"query_block"')) throw new Error(json)
-  const tree = planText({ columns: [{ name: 'EXPLAIN' }], rows: [['-> Table scan on t']] })
-  if (tree !== '-> Table scan on t') throw new Error(tree)
-  const tab = planText({ columns: [{ name: 'id' }, { name: 'type' }], rows: [[1, 'ALL'], [2, null]] })
-  if (tab !== 'id\ttype\n1\tALL\n2\tNULL') throw new Error(JSON.stringify(tab))
+check('next steps: an EXPLAIN as text the EXPLAIN reader reads, and the rows of a fill in Explorer', () => {
+  // Every form Explorer can come back with has to be one the reader (lib/scratch/explain.js)
+  // parses, or "Read it in Scratchboard" opens a card that says it cannot.
+  const reads = (what, text) => {
+    const r = parseExplainPlan(text)
+    if (r.error) throw new Error(`${what}: ${r.error}\n${text}`)
+    return text
+  }
+  const json = reads('MySQL JSON', planText({ payload: { query_block: { select_id: 1, table: { table_name: 't', access_type: 'ALL', rows_examined_per_scan: 5000 } } } }))
+  reads('PostgreSQL JSON', planText({ payload: [{ Plan: { 'Node Type': 'Seq Scan', 'Relation Name': 't', 'Total Cost': 100, 'Plan Rows': 5000, 'Plan Width': 4 } }] }))
+  const tree = reads('FORMAT=TREE', planText({ columns: [{ name: 'EXPLAIN' }], rows: [['-> Table scan on t  (cost=505 rows=5000)']] }))
+  const tab = reads('tabular EXPLAIN', planText({
+    columns: ['id', 'select_type', 'table', 'partitions', 'type', 'possible_keys', 'key', 'key_len', 'ref', 'rows', 'filtered', 'Extra'].map((name) => ({ name })),
+    rows: [[1, 'SIMPLE', 't', null, 'ALL', null, null, null, null, 5000, '100.00', 'Using where']],
+  }))
+  if (!tab.startsWith('| id | select_type |') || !tab.includes('| NULL |')) throw new Error(tab)
+  reads('PostgreSQL text', planText({ columns: [{ name: 'QUERY PLAN' }], rows: [['Seq Scan on t  (cost=0.00..100.00 rows=5000 width=4)'], ['  Filter: (a > 1)']] }))
   if (viewRowsFn({ engine: 'mongodb', stackId: 1, nodeId: 'rs' }, 'db', { table: 'c' })) throw new Error('a MongoDB fill offers SQL rows')
   sessionStorage.clear?.()
   const go = viewRowsFn({ engine: 'mysql', stackId: 3, nodeId: 'ps-01' }, 'shop', { table: 'orders' })
@@ -7498,6 +7511,27 @@ check('Run history: saved runs name their stack, line up from their start, and n
   if (q.title !== 'SELECT * FROM t' || q.metrics.executed !== 40 || q.metrics.errors !== 1 || q.metrics.avg !== 3.5 || q.metrics.p95 !== 7 || q.metrics.max !== 9) throw new Error(`qr row: ${JSON.stringify(q)}`)
   if (!q.sub.includes('ui-review-3e › ps-01, ui-review-3e › ps-02')) throw new Error(`qr sub: ${q.sub}`)
   return one + two + chart
+})
+
+check('Kanban links: each kind opens its place, and the picker groups what can be linked', () => {
+  if (linkAddress({ kind: 'stack', ref: '1' }) !== '#stacks/1') throw new Error(linkAddress({ kind: 'stack', ref: '1' }))
+  if (linkAddress({ kind: 'node', ref: '1/tpl-ps' }) !== '#stacks/1/tpl-ps') throw new Error(linkAddress({ kind: 'node', ref: '1/tpl-ps' }))
+  if (linkAddress({ kind: 'capture', ref: 'c1' }) !== '#diagnose/packets') throw new Error('capture')
+  if (linkAddress({ kind: 'board', ref: '4' }) !== '#scratchboard') throw new Error('board')
+  const groups = linkOptions({
+    stacks: [{ id: 1, name: 'ui-review-3e', design: { nodes: [{ id: 'tpl-ps', label: 'ps-01' }] } }, { id: 3, name: 'empty' }],
+    captures: [{ id: 'c1', stackName: 'ui-review-3e', label: 'ps-01', start: '2026-11-28T01:02:03Z' }],
+    boards: [{ id: 4, data: { name: 'Notes' } }],
+  })
+  const names = groups.map((g) => g.label).join('|')
+  if (names !== 'Stacks|Nodes on ui-review-3e|Packet captures|Scratchboard boards') throw new Error(names)
+  if (groups[1].items[0].ref !== '1/tpl-ps' || groups[1].items[0].label !== 'ui-review-3e › ps-01') throw new Error('node option')
+  if (captureLabel({ id: 'c1', stackName: 's', label: 'n', start: '2026-11-28T01:02:03Z' }) !== 's › n · 2026-11-28 01:02') throw new Error('capture label')
+  if (groups[3].items[0].label !== 'Notes' || linkKey(groups[0].items[0]) !== 'stack:1') throw new Error('board option')
+  if (linkOptions({}).length) throw new Error('nothing to link, still a group')
+  const html = renderToString(<LinkChips links={[{ kind: 'stack', ref: '1', label: 'ui-review-3e' }]} onRemove={noop} />)
+  if (!html.includes('Open stack ui-review-3e') || !html.includes('Unlink ui-review-3e')) throw new Error('chip')
+  return html
 })
 
 if (failures > 0) {

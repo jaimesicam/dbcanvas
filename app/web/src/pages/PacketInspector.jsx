@@ -1,3 +1,4 @@
+import { useHandoff } from '../lib/handoff.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
 import { Card, Button, Badge, Field, inputCls, EngineChip } from '../components/ui.jsx'
@@ -152,6 +153,9 @@ export default function PacketInspector() {
     setCapId(id)
     try { setCap(await pktApi.get(id)) } catch (e) { setErr(e.message) }
   }
+  // A Kanban card's capture chip (lib/kanbanLinks.js) opens its capture here.
+  useHandoff('pkt.open', (id) => { if (id) openCapture(id) })
+
 
   async function upload() {
     if (!capFile) { setErr('choose a capture file to upload'); return }

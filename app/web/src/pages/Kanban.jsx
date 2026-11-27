@@ -6,6 +6,11 @@ import { useDialog } from '../components/Dialog.jsx'
 import { useRefresh } from '../lib/useRefresh.jsx'
 import { usePageVisible } from '../lib/usePolling.jsx'
 import { kanbanApi, LABEL_COLORS, labelHex, tint, BOARD_TEMPLATES, moveLocal, cardsIn } from '../lib/kanbanApi.js'
+import { LINK_KINDS, openLink, linkKey, linkOptions } from '../lib/kanbanLinks.js'
+import { useHandoff } from '../lib/handoff.js'
+import { stackApi } from '../lib/stackApi.js'
+import { pktApi } from '../lib/pktApi.js'
+import { scratchboardApi } from '../lib/scratchboardApi.js'
 
 // Kanban — boards of columns of cards (app/kanban.go).
 //
@@ -90,6 +95,13 @@ export default function Kanban() {
     })
   }, [loadBoards])
   useEffect(() => { writeLast(boardId); setOpenCard(null); loadBoard(boardId) }, [boardId, loadBoard])
+  // A board made somewhere else to be looked at now: a stack's "New repro board".
+  useHandoff('kanban.open', (raw) => {
+    const id = Number(raw)
+    if (!id) return
+    loadBoards()
+    setBoardId(id)
+  })
   useRefresh(() => Promise.all([loadBoards(), loadBoard(boardId)]))
 
   // Follow changes made elsewhere: a cheap "anything since rev N?" now and then.
@@ -813,6 +825,7 @@ function CardFace({ card, lifted }) {
         </div>
       )}
       <div className="whitespace-pre-wrap break-words leading-snug">{card.title}</div>
+      {!lifted && card.links?.length > 0 && <LinkChips links={card.links} />}
       {(due || card.description) && (
         <div className="mt-2 flex items-center gap-2 text-[11px] text-muted">
           {due && <span className={`rounded px-1.5 py-px ${due.tone}`} title={due.title}>{due.label}</span>}
@@ -823,9 +836,70 @@ function CardFace({ card, lifted }) {
   )
 }
 
+// LinkChips are what a card is about, each a button that opens it (lib/kanbanLinks.js). A
+// click on one does not open the card under it.
+export function LinkChips({ links, onRemove }) {
+  return (
+    <div className="mt-1.5 flex flex-wrap gap-1">
+      {links.map((l) => {
+        const k = LINK_KINDS[l.kind] || { noun: l.kind, icon: 'Link' }
+        const Ico = Icon[k.icon] || Icon.Link
+        return (
+          <span key={linkKey(l)} className="inline-flex max-w-full items-center rounded-full border bg-bg text-[11px]">
+            <button type="button" data-no-drag onClick={(e) => { e.stopPropagation(); openLink(l) }}
+              title={`Open ${k.noun.toLowerCase()} ${l.label}`} aria-label={`Open ${k.noun.toLowerCase()} ${l.label}`}
+              className="inline-flex min-w-0 items-center gap-1 rounded-full px-2 py-0.5 text-fg hover:bg-primary/10">
+              <Ico size={11} /><span className="truncate">{l.label}</span>
+            </button>
+            {onRemove && (
+              <button type="button" onClick={() => onRemove(l)} aria-label={`Unlink ${l.label}`} className="rounded-full pr-1.5 text-muted hover:text-danger">✕</button>
+            )}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+// LinkPicker adds a link to a card: every stack, node, capture and kept Scratchboard board, in
+// one list grouped by kind. What it lists is read when it is first opened.
+function LinkPicker({ have, onAdd }) {
+  const [groups, setGroups] = useState(null)
+  const load = async () => {
+    if (groups) return
+    const [stacks, captures, boards] = await Promise.all([
+      stackApi.list().then(async (l) => {
+        const list = Array.isArray(l) ? l.slice(0, 40) : []
+        const full = await Promise.all(list.map((s) => stackApi.get(s.id).catch(() => s)))
+        return full.filter(Boolean)
+      }).catch(() => []),
+      pktApi.list().catch(() => []),
+      scratchboardApi.list().then((r) => r?.boards || []).catch(() => []),
+    ])
+    setGroups(linkOptions({ stacks, captures: Array.isArray(captures) ? captures : [], boards }))
+  }
+  const taken = new Set(have.map(linkKey))
+  return (
+    <select aria-label="Link to" value="" onFocus={load} onMouseDown={load}
+      onChange={(e) => {
+        const [g, i] = e.target.value.split(':').map(Number)
+        const l = groups?.[g]?.items?.[i]
+        if (l) onAdd(l)
+      }}
+      className={`${inputCls} h-8 text-xs`}>
+      <option value="">{groups ? 'Link a stack, node, capture or board…' : 'Link…'}</option>
+      {(groups || []).map((g, gi) => (
+        <optgroup key={g.label} label={g.label}>
+          {g.items.map((l, i) => <option key={linkKey(l)} value={`${gi}:${i}`} disabled={taken.has(linkKey(l))}>{l.label}</option>)}
+        </optgroup>
+      ))}
+    </select>
+  )
+}
+
 function CardDialog({ card, columns, onClose, onSave, onDelete, onMove }) {
-  const [c, setC] = useState(() => ({ ...card, labels: card.labels || [] }))
-  const dirty = JSON.stringify([c.title, c.description, c.labels, c.due, c.color || '']) !== JSON.stringify([card.title, card.description, card.labels || [], card.due, card.color || ''])
+  const [c, setC] = useState(() => ({ ...card, labels: card.labels || [], links: card.links || [] }))
+  const dirty = JSON.stringify([c.title, c.description, c.labels, c.due, c.color || '', c.links]) !== JSON.stringify([card.title, card.description, card.labels || [], card.due, card.color || '', card.links || []])
   const save = () => { if (c.title.trim()) { onSave({ ...c, title: c.title.trim() }); onClose() } }
   const close = () => { if (dirty && c.title.trim()) onSave({ ...c, title: c.title.trim() }); onClose() }
   const setLabel = (i, patch) => setC((x) => ({ ...x, labels: x.labels.map((l, n) => (n === i ? { ...l, ...patch } : l)) }))
@@ -863,6 +937,11 @@ function CardDialog({ card, columns, onClose, onSave, onDelete, onMove }) {
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-muted">Card colour</div>
               <Swatches value={c.color || ''} onPick={(color) => setC({ ...c, color })} size={20} />
+            </div>
+            <div className="space-y-1.5">
+              <div className="text-xs font-medium text-muted">Linked to</div>
+              {c.links.length > 0 && <LinkChips links={c.links} onRemove={(l) => setC((x) => ({ ...x, links: x.links.filter((y) => linkKey(y) !== linkKey(l)) }))} />}
+              {c.links.length < 8 && <LinkPicker have={c.links} onAdd={(l) => setC((x) => ({ ...x, links: [...x.links, l] }))} />}
             </div>
             <div className="space-y-1.5">
               <div className="text-xs font-medium text-muted">Labels</div>

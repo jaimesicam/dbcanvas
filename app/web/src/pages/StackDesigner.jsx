@@ -30,6 +30,7 @@ import {
   LIVE_MEMBER_EXTRA, LIVE_NODE_EXTRA, TABLE_GAP, tableHeight, tableWidth, lbHeight, LB_MIN_W, footprints, countOverlaps, fixLayout, sizeSignature,
 } from '../components/LiveCard.jsx'
 import { sendHandoff, useHandoff } from '../lib/handoff.js'
+import { newReproBoard } from '../lib/kanbanLinks.js'
 import { investigate } from '../lib/sharedTarget.js'
 import { stackGoneState, stackUnavailable, markStackDeleting, useStacksGone, unavailableNotice } from '../lib/stackGone.js'
 import { stackApi, templateApi, imageApi, mongoDownloadURL, k8sPods, isBuiltinTemplate, frameApi, patroniApi, k3dPGPromote, TTL_OPTIONS, DEPLOY_TONE, PRODUCT_OS_FAMILIES } from '../lib/stackApi.js'
@@ -2341,6 +2342,8 @@ function RowActions({ r, busy, onAct, onOpen, onChanged, onDelete, onExport, onL
           ))}
           <button role="menuitem" type="button" onClick={() => { setMenu(false); onLabels() }} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">Edit labels…</button>
           <button role="menuitem" type="button" onClick={() => { setMenu(false); onExport(s) }} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">Export stack file</button>
+          <button role="menuitem" type="button" onClick={() => { setMenu(false); newReproBoard(s).catch(() => {}) }} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2"
+            title={`A Kanban board named ${s.name}, with a card that links this stack`}>New repro board</button>
           <div className="my-1 border-t" />
           <button role="menuitem" type="button" onClick={() => { setMenu(false); onDelete(s) }} className="block w-full rounded-lg px-2.5 py-1.5 text-left text-danger hover:bg-danger/10">Delete…</button>
         </div>

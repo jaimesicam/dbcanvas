@@ -49,6 +49,7 @@ var sealedColumns = []sealedColumn{
 	{"kanban_columns", "name", `'kanban_columns.name:' || board_id`},
 	{"kanban_cards", "title", `'kanban_cards.title:' || board_id`},
 	{"kanban_cards", "description", `'kanban_cards.description:' || board_id`},
+	{"kanban_card_links", "links", `'kanban_card_links.links:' || board_id`},
 	{"scratchboards", "data", `'scratchboards.data:' || board_id`},
 	{"node_passwords", "value", `'node_passwords.value:' || name`},
 }

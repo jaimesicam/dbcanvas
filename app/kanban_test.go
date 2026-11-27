@@ -215,3 +215,63 @@ func TestCardsAndColumnsHaveColours(t *testing.T) {
 		t.Errorf("colours: card %q, column %+v", cards[0].Color, cols[1])
 	}
 }
+
+func TestACardLinksStacksNodesCapturesAndBoards(t *testing.T) {
+	f := newKanbanFixture(t)
+	add := f.do(f.ann, "POST", "/", map[string]string{"cid": id(f.cols[0])},
+		`{"title":"Reproduce on ui-review-3e","links":[{"kind":"stack","ref":"1","label":"ui-review-3e"},{"kind":"node","ref":"1/tpl-ps","label":"ps-01"},{"kind":"stack","ref":"1"}]}`,
+		m((*App).handleKanbanAddCard))
+	if add.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", add.Code, add.Body)
+	}
+	var out struct{ ID int64 }
+	json.Unmarshal(add.Body.Bytes(), &out)
+	links := func() []KanbanLink {
+		_, cards, err := f.app.store.KanbanContents(f.boardID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range cards {
+			if c.ID == out.ID {
+				return c.Links
+			}
+		}
+		t.Fatal("card gone")
+		return nil
+	}
+	if l := links(); len(l) != 2 || l[0].Label != "ui-review-3e" || l[1].Ref != "1/tpl-ps" {
+		t.Fatalf("links = %+v (the repeated stack should be dropped)", l)
+	}
+	// Sealed at rest, like the rest of the card.
+	var raw string
+	f.app.store.db.QueryRow(`SELECT links FROM kanban_card_links WHERE card_id = ?`, out.ID).Scan(&raw)
+	if strings.Contains(raw, "ui-review-3e") {
+		t.Fatalf("links are stored in the clear: %s", raw)
+	}
+	put := func(body string) int {
+		return f.do(f.ann, "PUT", "/", map[string]string{"kid": id(out.ID)}, body, m((*App).handleKanbanUpdateCard)).Code
+	}
+	if put(`{"title":"Renamed"}`) != http.StatusOK || len(links()) != 2 {
+		t.Fatal("an update without links should keep them")
+	}
+	if put(`{"title":"x","links":[{"kind":"pod","ref":"1"}]}`) != http.StatusBadRequest {
+		t.Fatal("an unknown kind was accepted")
+	}
+	if put(`{"title":"x","links":[{"kind":"node","ref":"tpl-ps"}]}`) != http.StatusBadRequest {
+		t.Fatal("a node without its stack was accepted")
+	}
+	if put(`{"title":"x","links":[{"kind":"capture","ref":"c9","label":"capture c9"},{"kind":"board","ref":"4"}]}`) != http.StatusOK {
+		t.Fatal("capture and board links refused")
+	}
+	if l := links(); len(l) != 2 || l[0].Kind != "capture" || l[1].Label != "board 4" {
+		t.Fatalf("links = %+v", l)
+	}
+	if put(`{"title":"x","links":[]}`) != http.StatusOK || len(links()) != 0 {
+		t.Fatal("an empty list should clear the links")
+	}
+	var n int
+	f.app.store.db.QueryRow(`SELECT COUNT(*) FROM kanban_card_links`).Scan(&n)
+	if n != 0 {
+		t.Fatalf("%d link rows left for a card with none", n)
+	}
+}

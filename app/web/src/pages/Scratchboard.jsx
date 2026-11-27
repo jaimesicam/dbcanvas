@@ -323,12 +323,10 @@ export default function Scratchboard() {
   const [menu, setMenu] = useState(null) // { text, x, y, title, at, from }
   // Another page's "Open in Scratchboard" (Explorer's EXPLAIN): the text arrives like a paste, with
   // the cards that fit it offered in the middle of the board.
-  useHandoff('scratch.open', (raw) => {
-    try {
-      const { text, from } = JSON.parse(raw)
-      if (text) setMenu({ text, x: innerWidth / 2, y: innerHeight / 3, title: `From ${from || 'another page'} — open as` })
-    } catch { /* a malformed hand-off is not worth an error banner */ }
-  })
+  // A Kanban card's board chip (lib/kanbanLinks.js) opens a kept board here, once kept boards
+  // have loaded; until then it waits in pendingBoard.
+  const [pendingBoard, setPendingBoard] = useState(null)
+  useHandoff('scratch.board', (id) => { if (id) setPendingBoard(id) })
   const [addMenu, setAddMenu] = useState(null) // { button } or { x, y, at } for a right-click
   const [fileMenu, setFileMenu] = useState(false)
   const [notice, setNotice] = useState('')
@@ -486,6 +484,12 @@ export default function Scratchboard() {
     }
     setConflicts(({ [id]: _, ...rest }) => rest)
   }
+
+  useEffect(() => {
+    if (!pendingBoard) return
+    const b = boards.find((x) => String(x.id) === String(pendingBoard))
+    if (b) { setActiveId(b.id); setPendingBoard(null) }
+  }, [pendingBoard, boards])
 
   const forget = (id) => {
     if (!lastSaved.current.has(id) && !revs.current.has(id)) return

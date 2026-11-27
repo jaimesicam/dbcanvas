@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -60,7 +61,14 @@ CREATE TABLE IF NOT EXISTS kanban_cards (
   created_at  TEXT NOT NULL,
   updated_at  TEXT NOT NULL
 );
-CREATE INDEX IF NOT EXISTS idx_kanban_cards_column ON kanban_cards(column_id, position);`
+CREATE INDEX IF NOT EXISTS idx_kanban_cards_column ON kanban_cards(column_id, position);
+-- What a card is about: a stack, a node, a packet capture or a kept Scratchboard board, as
+-- one sealed JSON list per card (KanbanLink). A card with none has no row.
+CREATE TABLE IF NOT EXISTS kanban_card_links (
+  card_id  INTEGER PRIMARY KEY REFERENCES kanban_cards(id) ON DELETE CASCADE,
+  board_id INTEGER NOT NULL REFERENCES kanban_boards(id) ON DELETE CASCADE,
+  links    TEXT NOT NULL
+);`
 
 const (
 	kanbanNameMax  = 120
@@ -70,7 +78,24 @@ const (
 	kanbanLabelLen = 32
 	kanbanColsMax  = 30
 	kanbanCardsMax = 2000 // per board
+	kanbanLinksMax = 8    // per card
 )
+
+// KanbanLink is something a card is about, shown as a chip that opens it.
+//
+//	stack    Ref "<stack id>"            opens #stacks/<id>
+//	node     Ref "<stack id>/<node id>"  opens #stacks/<id>/<node>
+//	capture  Ref "<capture id>"          opens the capture in Diagnose › Packets
+//	board    Ref "<board id>"            opens a kept Scratchboard board
+//
+// Label is what the chip says, kept so a link still reads after what it names is gone.
+type KanbanLink struct {
+	Kind  string `json:"kind"`
+	Ref   string `json:"ref"`
+	Label string `json:"label"`
+}
+
+var kanbanLinkKinds = map[string]bool{"stack": true, "node": true, "capture": true, "board": true}
 
 // kanbanLabelColors is the palette a label is drawn in (Kanban.jsx has the same).
 var kanbanLabelColors = map[string]bool{
@@ -110,6 +135,7 @@ type KanbanCard struct {
 	Position    int           `json:"position"`
 	CreatedAt   string        `json:"createdAt"`
 	UpdatedAt   string        `json:"updatedAt"`
+	Links       []KanbanLink  `json:"links"`
 }
 
 var errKanbanNotFound = errors.New("board not found")
@@ -258,7 +284,60 @@ func (s *Store) KanbanContents(boardID int64) ([]KanbanColumn, []KanbanCard, err
 		}
 		cards = append(cards, c)
 	}
-	return cols, cards, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	links, err := s.kanbanLinks(boardID)
+	if err != nil {
+		return nil, nil, err
+	}
+	for i := range cards {
+		if l := links[cards[i].ID]; l != nil {
+			cards[i].Links = l
+		}
+	}
+	return cols, cards, nil
+}
+
+// kanbanLinks is every card's links on a board, by card.
+func (s *Store) kanbanLinks(boardID int64) (map[int64][]KanbanLink, error) {
+	rows, err := s.db.Query(`SELECT card_id, links FROM kanban_card_links WHERE board_id = ?`, boardID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64][]KanbanLink{}
+	for rows.Next() {
+		var id int64
+		var raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		if raw, err = s.kanbanOpen("kanban_card_links", "links", boardID, raw); err != nil {
+			return nil, err
+		}
+		var l []KanbanLink
+		if json.Unmarshal([]byte(raw), &l) == nil && len(l) > 0 {
+			out[id] = l
+		}
+	}
+	return out, rows.Err()
+}
+
+// setKanbanLinks replaces a card's links; none removes its row.
+func (s *Store) setKanbanLinks(tx *sql.Tx, boardID, cardID int64, links []KanbanLink) error {
+	if len(links) == 0 {
+		_, err := tx.Exec(`DELETE FROM kanban_card_links WHERE card_id = ?`, cardID)
+		return err
+	}
+	b, _ := json.Marshal(links)
+	v, err := s.kanbanSeal("kanban_card_links", "links", boardID, string(b))
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(`INSERT INTO kanban_card_links (card_id, board_id, links) VALUES (?,?,?)
+	  ON CONFLICT(card_id) DO UPDATE SET links = excluded.links`, cardID, boardID, v)
+	return err
 }
 
 func (s *Store) scanKanbanCard(row interface{ Scan(...any) error }, boardID int64) (KanbanCard, error) {
@@ -280,6 +359,7 @@ func (s *Store) scanKanbanCard(row interface{ Scan(...any) error }, boardID int6
 	}
 	c.Labels = []KanbanLabel{}
 	json.Unmarshal([]byte(labels), &c.Labels)
+	c.Links = []KanbanLink{}
 	return c, nil
 }
 
@@ -477,6 +557,9 @@ func (s *Store) AddKanbanCard(boardID, colID int64, c KanbanCard, index int) (in
 			return 0, err
 		}
 	}
+	if err := s.setKanbanLinks(tx, boardID, id, c.Links); err != nil {
+		return 0, err
+	}
 	if err := bumpBoard(tx, boardID); err != nil {
 		return 0, err
 	}
@@ -510,6 +593,12 @@ func (s *Store) UpdateKanbanCard(boardID, cardID int64, c KanbanCard) error {
 	if _, err := tx.Exec(`UPDATE kanban_cards SET title = ?, description = ?, labels = ?, due = ?, color = ?, updated_at = ? WHERE id = ?`,
 		title, desc, labels, c.Due, c.Color, nowRFC3339(), cardID); err != nil {
 		return err
+	}
+	// nil leaves the links as they are: a client that does not know about them keeps them.
+	if c.Links != nil {
+		if err := s.setKanbanLinks(tx, boardID, cardID, c.Links); err != nil {
+			return err
+		}
 	}
 	if err := bumpBoard(tx, boardID); err != nil {
 		return err
@@ -841,6 +930,7 @@ type cardInput struct {
 	Due         string        `json:"due"`
 	Color       string        `json:"color"`
 	Index       *int          `json:"index"`
+	Links       *[]KanbanLink `json:"links"`
 }
 
 func (a *App) checkCard(in cardInput) (KanbanCard, error) {
@@ -871,7 +961,56 @@ func (a *App) checkCard(in cardInput) (KanbanCard, error) {
 	if in.Color != "" && !kanbanLabelColors[in.Color] {
 		return KanbanCard{}, errors.New("a colour is one of the palette's, or empty for none")
 	}
-	return KanbanCard{Title: title, Description: strings.TrimRight(in.Description, " \n\t"), Labels: labels, Due: due, Color: in.Color}, nil
+	var links []KanbanLink
+	if in.Links != nil {
+		if links, err = checkLinks(*in.Links); err != nil {
+			return KanbanCard{}, err
+		}
+	}
+	return KanbanCard{Title: title, Description: strings.TrimRight(in.Description, " \n\t"), Labels: labels, Due: due, Color: in.Color, Links: links}, nil
+}
+
+// checkLinks validates a card's links: known kinds, a ref of the kind's shape, each once.
+// An empty list (not nil) clears them.
+func checkLinks(in []KanbanLink) ([]KanbanLink, error) {
+	if len(in) > kanbanLinksMax {
+		return nil, errors.New("a card links at most 8 things")
+	}
+	out := []KanbanLink{}
+	seen := map[string]bool{}
+	for _, l := range in {
+		l.Ref = strings.TrimSpace(l.Ref)
+		l.Label = strings.TrimSpace(l.Label)
+		if !kanbanLinkKinds[l.Kind] {
+			return nil, fmt.Errorf("a card cannot link a %q", l.Kind)
+		}
+		ok := l.Ref != "" && len(l.Ref) <= 200 && !strings.ContainsAny(l.Ref, " \t\n#?")
+		switch l.Kind {
+		case "stack", "board":
+			_, err := strconv.ParseInt(l.Ref, 10, 64)
+			ok = ok && err == nil
+		case "node":
+			st, node, cut := strings.Cut(l.Ref, "/")
+			_, err := strconv.ParseInt(st, 10, 64)
+			ok = ok && cut && err == nil && node != ""
+		}
+		if !ok {
+			return nil, fmt.Errorf("a %s link's reference %q is not one", l.Kind, l.Ref)
+		}
+		if utf8.RuneCountInString(l.Label) > kanbanNameMax {
+			return nil, errors.New("a link's label is at most 120 characters")
+		}
+		if l.Label == "" {
+			l.Label = l.Kind + " " + l.Ref
+		}
+		key := l.Kind + ":" + l.Ref
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, l)
+	}
+	return out, nil
 }
 
 func (a *App) handleKanbanAddCard(w http.ResponseWriter, r *http.Request) {
