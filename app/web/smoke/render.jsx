@@ -96,7 +96,7 @@ import { dbPods, podsHeight } from '../src/lib/k8sMembers.js'
 import { PodStrip } from '../src/components/PodStrip.jsx'
 import { nodeWebLinks } from '../src/lib/nodeLinks.js'
 import { securitySummary, backupSummary, monitoringSummary, replicationSummary } from '../src/components/SettingsSection.jsx'
-import { LANES, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
+import { LANES, laneOf, layoutLanes, routeEdge, straightBetween, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
 import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.jsx'
 import { StatusPill as Pill, deployStatus, runStatus, severityStatus, STATUS_TONES } from '../src/components/StatusPill.jsx'
@@ -4622,6 +4622,28 @@ check('canvas lanes: layout by role, wrapping, pins kept, and connections never 
   return 'ok'
 })
 
+check('canvas lanes: a lane stands level with what it links to, and a lane\'s two clusters join straight', () => {
+  const u = (key, lane, o = {}) => ({ key, lane, x: 0, y: 0, w: 212, h: 56, ...o })
+  // psrepl-00 above psrepl-01; their backups were placed the other way round.
+  const units = [u('psrepl-00', 'data', { y: 0, h: 200 }), u('psrepl-01', 'data', { y: 300, h: 200 }),
+    u('seaweedfs-02', 'storage', { y: 0 }), u('seaweedfs-01', 'storage', { y: 100 }), u('minio', 'storage', { y: 200 })]
+  const links = [['psrepl-00', 'seaweedfs-01'], ['psrepl-01', 'seaweedfs-02'], ['psrepl-00', 'psrepl-01']]
+  const { pos } = layoutLanes(units, { links })
+  if (!(pos['psrepl-00'].y < pos['psrepl-01'].y)) throw new Error('the Data lane lost its order')
+  if (!(pos['seaweedfs-01'].y < pos['seaweedfs-02'].y)) throw new Error('the backups do not stand level with their clusters')
+  // Without links, the order is where they stand.
+  const plain = layoutLanes(units).pos
+  if (!(plain['seaweedfs-02'].y < plain['seaweedfs-01'].y)) throw new Error('with no links a lane was reordered')
+  // Replication between the two clusters: straight down the gap between them.
+  const r = (k) => ({ ...pos[k], w: 212, h: 200 })
+  const st = straightBetween(r('psrepl-00'), r('psrepl-01'))
+  if (!st || st.length !== 2 || st[0].x !== st[1].x || st[0].y !== pos['psrepl-00'].y + 200 || st[1].y !== pos['psrepl-01'].y) throw new Error(`straight: ${JSON.stringify(st)}`)
+  // Something in between: no straight line.
+  const mid = { x: pos['psrepl-00'].x, y: pos['psrepl-00'].y + 210, w: 212, h: 10 }
+  if (pos['psrepl-01'].y - (pos['psrepl-00'].y + 200) > 30 && straightBetween(r('psrepl-00'), r('psrepl-01'), [mid])) throw new Error('a straight line through another unit')
+  return 'ok'
+})
+
 check('node actions: the client command for each engine, by the node\'s name on the stack network', () => {
   const dep = (config = {}, secrets) => ({ state: 'running', config, secrets })
   if (clientCommand({ type: 'ps', label: 'ps-01' }, dep({ fqdn: 'ps-01.example.net' })) !== 'mysql -h ps-01.example.net -u root -p') throw new Error('mysql')
@@ -6501,6 +6523,8 @@ check('explorer: JSON export disambiguates duplicate column names', () => {
     if (!find('ps', 'pmm')?.label.includes('monitored by')) throw new Error('no ps → pmm line')
     if (!find('ps', 'repo')?.label.includes('installs from')) throw new Error('no ps → repo line')
     if (!find('ps', 'bao')?.detail.includes('encryption keys')) throw new Error('no ps → bao line')
+    // On the canvas, a word: what several lines in one channel can share.
+    if (find('ps', 'bao')?.short !== 'keys' || find('ps', 'pmm')?.short !== 'PMM · packages' && find('ps', 'pmm')?.short !== 'PMM') throw new Error(`short captions: ${find('ps', 'bao')?.short} / ${find('ps', 'pmm')?.short}`)
     return 'ok'
   })
   check('relations: a setting whose checkbox is off draws nothing', () => {

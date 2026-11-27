@@ -7,9 +7,10 @@ import { edgeControls } from './canvas.js'
 // "SeaweedFS node", … — and was invisible on the canvas. This reads those pickers back
 // out of the design so the canvas can show them as labelled lines.
 //
-// Each relation is { id, from, to, kind, label, detail }: from is the node or frame that
+// Each relation is { id, from, to, kind, label, short, detail }: from is the node or frame that
 // holds the setting (a cluster member is folded into its frame), to is the node it
-// points at, label is the short caption and detail the sentence its tooltip shows.
+// points at, label is the caption ("LDAP auth via"), short the word on the canvas's line
+// ("LDAP", where several lines share a channel), and detail the sentence its tooltip shows.
 // A picker whose enabling checkbox is off (enableVault, ldapAuth, enablePBM, …) keeps
 // its old value in the design, so those are checked here rather than drawn stale.
 
@@ -31,16 +32,19 @@ const RULES = [
   {
     field: 'pmmNodeId', kind: 'monitor',
     label: () => 'monitored by',
+    short: () => 'PMM',
     detail: (s, t) => `${s} runs a PMM client that sends its metrics and query analytics to ${t}.`,
   },
   {
     field: 'orchestratorNodeId', kind: 'orchestrate',
     label: () => 'topology managed by',
+    short: () => 'failover',
     detail: (s, t) => `${t} discovers ${s}'s replication topology and handles its failover.`,
   },
   {
     field: 'repositoryNodeId', kind: 'repository',
     label: (o) => (o.type === 'k3d' ? 'pulls images from' : 'installs from'),
+    short: (o) => (o.type === 'k3d' ? 'images' : 'packages'),
     detail: (s, t, o) => (o.type === 'k3d'
       ? `${s} pulls its operator images and charts from the ${t} mirror instead of upstream.`
       : `${s} installs its packages from the ${t} mirror instead of upstream repositories.`),
@@ -49,6 +53,7 @@ const RULES = [
     field: 'openbaoNodeId', kind: 'encryption',
     when: (o) => o.enableVault !== false,
     label: () => 'encryption keys from',
+    short: () => 'keys',
     detail: (s, t) => `${s} keeps its data-at-rest encryption keys in ${t}.`,
   },
   {
@@ -58,30 +63,35 @@ const RULES = [
       return gates.length === 0 || gates.some((k) => o[k])
     },
     label: () => 'backs up to',
+    short: () => 'backup',
     detail: (s, t) => `${s} stores its backups (and WAL/oplog archive, where enabled) in ${t}'s S3 bucket.`,
   },
   {
     field: 'cephNodeId', kind: 'storage',
     when: (o) => o.k3dStorage === 'ceph',
     label: () => 'volumes on',
+    short: () => 'volumes',
     detail: (s, t) => `${s} keeps its volumes as RBD images on ${t}, through Ceph CSI — volumes that can grow.`,
   },
   {
     field: 'keycloakNodeId', kind: 'auth',
     when: (o) => o.enableOIDC !== false,
     label: () => 'SSO (OIDC) via',
+    short: () => 'SSO',
     detail: (s, t) => `${s} accepts single sign-on tokens issued by ${t}.`,
   },
   {
     field: 'ldapDirNodeId', kind: 'auth',
     when: (o) => !!o.ldapAuth,
     label: (o) => (o.kerberosAuth ? 'LDAP + Kerberos via' : 'LDAP auth via'),
+    short: (o) => (o.kerberosAuth ? 'LDAP + Kerberos' : 'LDAP'),
     detail: (s, t, o) => `${s} authenticates its users against the ${t} directory${o.kerberosAuth ? ', with Kerberos single sign-on' : ''}.`,
   },
   {
     field: 'ssAIONode', kind: 'app',
     when: (o) => o.ssMode === 'aio',
     label: () => 'app connection',
+    short: () => 'app',
     detail: (s, t, o) => `${s} drives its workload against ${o.ssAIOInstance ? `the ${o.ssAIOInstance} instance on ` : ''}${t}.`,
   },
 ]
@@ -101,12 +111,14 @@ export function stackRelations(nodes = [], frames = []) {
     if (!target || toId === fromId) return
     const key = `${fromId}>${toId}`
     const label = rule.label(obj, target)
+    const short = rule.short(obj, target)
     const detail = rule.detail(who, nameOf(target), obj)
     const cur = out.get(key)
     if (!cur) {
-      out.set(key, { id: `rel:${key}`, from: fromId, to: toId, kind: rule.kind, labels: [label], details: [detail] })
+      out.set(key, { id: `rel:${key}`, from: fromId, to: toId, kind: rule.kind, labels: [label], shorts: [short], details: [detail] })
     } else {
       if (!cur.labels.includes(label)) cur.labels.push(label)
+      if (!cur.shorts.includes(short)) cur.shorts.push(short)
       if (!cur.details.includes(detail)) cur.details.push(detail)
     }
   }
@@ -132,21 +144,21 @@ export function stackRelations(nodes = [], frames = []) {
       for (const rule of RULES) {
         const to = inst[rule.field]
         if (!to || (rule.when && !rule.when(inst))) continue
-        add(n.id, to, { ...rule, label: (o, t) => `${inst.name}: ${rule.label(o, t)}` }, inst, who)
+        add(n.id, to, { ...rule, label: (o, t) => `${inst.name}: ${rule.label(o, t)}`, short: (o, t) => `${inst.name}: ${rule.short(o, t)}` }, inst, who)
       }
       // orchestratorRef is "<nodeId>" or "inst:<id>" (an Orchestrator on this same
       // node, which has no line to draw).
       const ref = inst.orchestratorRef || ''
       if (ref && !ref.startsWith('inst:')) {
         const rule = RULES.find((r) => r.field === 'orchestratorNodeId')
-        add(n.id, ref, { ...rule, label: () => `${inst.name}: ${rule.label()}` }, inst, who)
+        add(n.id, ref, { ...rule, label: () => `${inst.name}: ${rule.label()}`, short: () => `${inst.name}: ${rule.short()}` }, inst, who)
       }
     }
   }
 
   return [...out.values()].map((r) => ({
     id: r.id, from: r.from, to: r.to, kind: r.kind,
-    label: r.labels.join(' · '), detail: r.details.join(' '),
+    label: r.labels.join(' · '), short: r.shorts.join(' · '), detail: r.details.join(' '),
   }))
 }
 

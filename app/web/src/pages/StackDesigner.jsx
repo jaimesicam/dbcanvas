@@ -7,7 +7,7 @@ import { Card, Button, Badge, Field, ConfirmButton, InfoRow, inputCls, toneTile,
 import { ArchField, archFacts, archCardLabel } from '../components/ArchField.jsx'
 import { RuntimeField, SELinuxField, isVMNode, limaShellCommand, nodeHandle, nodeHandleLabel } from '../components/RuntimeField.jsx'
 import { useCrumbs } from '../components/Shell.jsx'
-import { LANES, LANE_TOP, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState } from '../lib/lanes.js'
+import { LANES, LANE_TOP, laneOf, layoutLanes, routeEdge, straightBetween, roundedPath, labelPoint, edgeState } from '../lib/lanes.js'
 import { StatusPill as SharedPill, deployStatus } from '../components/StatusPill.jsx'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../lib/route.js'
 import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
@@ -3390,11 +3390,24 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     }
     return out
   }
+  // laneLinks is the drawn connections as pairs of unit keys — the links and the relationships set in
+  // properties, not the implied ones every node has (PMM, Repository) — that order a lane.
+  const laneLinks = (ns, fs, es) => {
+    const keyOf = (id) => {
+      if (fs.some((f) => f.id === id)) return `frame:${id}`
+      const n = ns.find((x) => x.id === id)
+      return n?.frameId ? `frame:${n.frameId}` : `node:${id}`
+    }
+    const out = (es || []).map((e) => [keyOf(e.from.node), keyOf(e.to.node)])
+    for (const r of stackRelations(ns, fs)) if (r.kind !== 'monitor' && r.kind !== 'repository') out.push([keyOf(r.from), keyOf(r.to)])
+    return out.filter(([a, b]) => a !== b)
+  }
   const layoutSig = unitsOf(nodes, frames)
     .map((u) => `${u.key}:${u.lane}:${Math.round(u.w)}x${Math.round(u.h)}${u.pinned ? `@${Math.round(u.x)},${Math.round(u.y)}` : ''}`).join('|')
+    + `#${laneLinks(nodes, frames, edges).map((l) => l.join('-')).sort().join(',')}`
   const applyLayout = () => {
-    const { nodes: ns, frames: fs } = designRef.current
-    const { pos, lanes: ls } = layoutLanes(unitsOf(ns, fs))
+    const { nodes: ns, frames: fs, edges: es } = designRef.current
+    const { pos, lanes: ls } = layoutLanes(unitsOf(ns, fs), { links: laneLinks(ns, fs, es) })
     setLanes(ls)
     lanesRef.current = ls
     // The first layout of a stack opened here also fits it to the canvas.
@@ -6001,7 +6014,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       const fan = rl.kind === 'monitor' || rl.kind === 'repository'
       const monitor = rl.kind === 'monitor'
       out.push({ id: rl.id, kind: 'relation', a: monitor ? rl.to : rl.from, b: monitor ? rl.from : rl.to,
-        label: monitor ? rl.label.replace(/^monitored by\b/, 'monitors') : rl.label, detail: rl.detail, fanout: fan, rel: rl })
+        label: monitor ? rl.label.replace(/^monitored by\b/, 'monitors') : rl.label, pill: rl.short, detail: rl.detail, fanout: fan, rel: rl })
     }
     if (intranet) {
       const seen = new Set()
@@ -6051,6 +6064,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   }
   // The routes, computed once per render for both layers: orthogonal, between the lanes, over them
   // when a connection skips one (each such connection in a channel slot of its own).
+  // Each unit's whole rectangle — a cluster with the tables under it — for straight lines in a lane.
+  const unitRects = new Map(unitsOf(nodes, frames).map((u) => [u.key.slice(u.key.indexOf(':') + 1), { x: u.x, y: u.y, w: u.w, h: u.h }]))
   const routes = (() => {
     const out = new Map()
     let slot = 0
@@ -6061,7 +6076,12 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if (lanes.length) {
         const li = (r) => lanes.findIndex((l) => r.x + r.w / 2 >= l.x - 30 && r.x + r.w / 2 <= l.x + l.w + 30)
         const skip = Math.abs(li(r0) - li(r1)) > 1
-        pts = routeEdge(r0, r1, lanes, skip ? slot++ : 0)
+        // Two units of one lane facing each other (replication between two clusters): straight
+        // across the gap between them, its label there, when no other unit is in the way.
+        const ua = unitRects.get(c.a), ub = unitRects.get(c.b)
+        const straight = li(r0) === li(r1) && ua && ub
+          ? straightBetween(ua, ub, [...unitRects].filter(([id]) => id !== c.a && id !== c.b).map(([, r]) => r)) : null
+        pts = straight || routeEdge(r0, r1, lanes, skip ? slot++ : 0)
       } else {
         const [s0, s1] = relationPorts(r0, r1)
         pts = [portPoint(r0, s0), portPoint(r1, s1)]
@@ -6084,15 +6104,19 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // drawEdges draws the connections (part 'lines') or their labels (part 'labels'). The two are
   // separate layers: the lines go under the cluster frames, and the labels — pills on a solid
   // ground — over them, so a frame's border never cuts one.
-  // One label per relationship kind on a route: when several lines from one end say the same
-  // thing ("backs up to", "SQL traffic"), only the first carries it; an implied (dotted) line
-  // carries none — the badge says it.
+  // A line's pill says it in a word where one fits ("LDAP", "keys", "backup"; the full wording is
+  // its tooltip and the side panel's). One pill per word on a route: when several lines from one
+  // end, or into one end — the same channel — say the same thing, only the first carries it; an
+  // implied (dotted) line carries none — the badge says it.
+  const pillOf = (c) => c.pill || c.label
   const labelled = new Set()
   const labelOn = new Set()
   for (const c of shownConns) {
     if (!c.label || c.fanout) continue
-    const k = `${c.a}|${c.label}`
-    if (!labelled.has(k)) { labelled.add(k); labelOn.add(c.id) }
+    const ka = `${c.a}>|${pillOf(c)}`, kb = `>${c.b}|${pillOf(c)}`
+    if (!labelled.has(ka) && !labelled.has(kb)) labelOn.add(c.id)
+    labelled.add(ka)
+    labelled.add(kb)
   }
   const drawEdges = (part) => (
     <>
@@ -6115,12 +6139,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 markerEnd="url(#stk-arrow)" markerStart={c.both ? 'url(#stk-arrow)' : undefined} />
             </>}
             {part === 'labels' && labelOn.has(c.id) && mid && (() => {
-              const w = c.label.length * 6.1 + 14
+              const text = pillOf(c)
+              const w = text.length * 6.1 + 14
               return (
                 <g className="pointer-events-auto cursor-pointer" onPointerDown={(e) => { e.stopPropagation(); pickConn(c) }}>
-                  <title>{c.detail}</title>
+                  <title>{text === c.label ? c.detail : `${c.label[0].toUpperCase()}${c.label.slice(1)} — ${c.detail}`}</title>
                   <rect x={mid.x - w / 2} y={mid.y - 9} width={w} height={18} rx={9} fill="var(--surface)" stroke={on ? 'var(--primary)' : 'var(--border)'} />
-                  <text x={mid.x} y={mid.y + 4} textAnchor="middle" style={{ fill: on ? 'var(--primary)' : tone === 'var(--muted)' ? 'var(--muted)' : tone, fontSize: '11px', fontWeight: 500 }}>{c.label}</text>
+                  <text x={mid.x} y={mid.y + 4} textAnchor="middle" style={{ fill: on ? 'var(--primary)' : tone === 'var(--muted)' ? 'var(--muted)' : tone, fontSize: '11px', fontWeight: 500 }}>{text}</text>
                 </g>
               )
             })()}

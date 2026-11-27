@@ -54,7 +54,9 @@ The side column lists what **needs attention** (open alerts and failed nodes, ea
 2. **Add nodes.** Right-click empty canvas (or press **A**) and the add menu opens, ready for
    typing. It starts with **Suggested for this stack** — two or three entries, each with the reason
    this stack wants it (ProxySQL when replication clusters have no proxy, Orchestrator for their
-   failover, PMM for their metrics) — then the lanes with how much each has to offer. Entries a
+   failover, PMM for their metrics) — then the lanes with how much each has to offer: Access &
+   Infra, Identity & Secrets, Data, Storage & Backup, Observability, then Proxies & HA and Apps &
+   test workloads. Entries a
    stack holds once that are already placed fold into one **N on the canvas already** line.
    Right-clicking inside a lane opens that lane directly. **Data** asks for the engine first
    (MySQL family, MongoDB, PostgreSQL, Valkey, Kubernetes, All in One), then its topology and
@@ -1164,8 +1166,11 @@ MongoDB after `db.adminCommand({ rotateCertificates: 1 })` or a restart.
 MClusterAdmin), **Proxies & HA**, **Data** (databases, clusters, Kubernetes), **Storage & Backup**
 and **Observability** (PMM). A cluster is one block in its lane, its members rows one under another
 (name, role, state), so a cluster grows down rather than across and every lane fits; a lane with
-more than four blocks wraps into another column. It re-arranges whenever a card changes size, so
-nothing overlaps. Drag a card or a cluster to **pin** it where you drop it; the rest flow round it.
+more than four blocks wraps into another column. Within a lane, a card linked to cards in the next
+lane stands level with them (a cluster's SeaweedFS beside that cluster), so the lines between two
+lanes do not cross. It re-arranges whenever a card changes size, so nothing overlaps. Drag a card or
+a cluster to **pin** it where you drop it; the rest flow round it. A stack opens fitted to the
+canvas, or where you left it if that view shows every node.
 
 **Connections.** Only real relationships are lines. Links you draw and relationships set in
 properties are drawn the same way and counted together ("Saved · 10 nodes · 6 connections"; hover
@@ -1173,8 +1178,11 @@ for links and relationships apart). Lines run between the lanes, never under a c
 direction of the request (client → server; PMM → what it monitors), and attach to a cluster rather
 than one member. Once the stack is deploying, each line shows its state: grey dashed **waiting**,
 orange moving **configuring**, green **ready**, red **failed** (click a failed line for its node's
-deployment log). Click a line for what it is in the side panel. When several lines from one card say
-the same thing, only the first carries the label. Selecting a card or a cluster lights its
+deployment log). Click a line for what it is in the side panel. A line's label is a word (**LDAP**,
+**keys**, **backup**, **SSO**); hover it for the whole sentence. When several lines from one card, or
+into one card, say the same thing, only the first carries the label. Two clusters in one lane, one
+above the other, are joined straight across the gap between them (replication between them, with its
+label there). Selecting a card or a cluster lights its
 connections and fades the lines and cards they do not touch.
 
 The implied relationships are badges, not lines: the Intranet's **DNS · CA for all N nodes**, a
@@ -1433,11 +1441,16 @@ one, in this browser: a file manager first opens at about 70% of the page, a web
 about 90%.
 
 Consoles share a window: a new one joins the front terminal window as a tab. A node has one console
-tab, and opening its console again goes back to it; **New console** in the tab's header opens a
-second session. Drag a tab out of the strip to give it a window of its own; drag a tab, or a whole
-window, onto another window's tab strip to merge them ("Release to merge into this window"). **Split**
-shows two tabs side by side. Web pages and desktops share a window the same way; each file manager
-has its own.
+tab, and opening its console again goes back to it; **New console** in the tab's header opens
+another session, on the same node or any other running node of the stack. A console takes the
+keyboard when it opens and when you choose its tab. Drag a tab along the strip to reorder it, or out
+of the strip to give it a window of its own; drag a tab, or a whole window, onto another window's tab
+strip to merge them where you drop it ("Release to merge into this window"). **Ctrl+PgUp** /
+**Ctrl+PgDn** (or **Ctrl+Shift+[** / **]**) move between the tabs of the window you are typing in.
+**Split** shows two tabs side by side in the strip's order, each under its name, the one with the
+keyboard marked; click in a pane to type there. Web pages and desktops share a window the same way;
+each file manager has its own. Terminals are dark in either theme; file managers, web pages and
+copies follow the theme.
 
 A window belongs to where it was opened: the page, and on Stacks the stack. Leaving a stack hides its
 windows, and coming back shows them as you left them — the sessions keep running and a web page

@@ -42,18 +42,22 @@ const overlaps = (a, b, pad = 12) => a.x < b.x + b.w + pad && a.x + a.w + pad > 
 // extent (what the canvas draws behind them and routes connections round).
 //
 // A free unit keeps its order in its lane (by where it is now, top to bottom), so a re-layout does
-// not shuffle a stack someone has read. A pinned unit keeps its position; a free one that would
-// land on it moves down past it.
-export function layoutLanes(units, { x0 = 0, y0 = 0 } = {}) {
+// not shuffle a stack someone has read — except that a unit linked to units of another lane
+// (links: [[key, key]], the drawn connections) stands level with them: the Data lane keeps its
+// order, and each lane out from it, either side, is ordered by where its links land in the lane
+// before it, so the lines between two lanes do not cross. A pinned unit keeps its position; a
+// free one that would land on it moves down past it.
+export function layoutLanes(units, { x0 = 0, y0 = 0, links = [] } = {}) {
   const pos = {}
   const pinned = units.filter((u) => u.pinned)
   for (const u of pinned) pos[u.key] = { x: u.x, y: u.y }
+  const order = laneOrder(units, links)
   const lanes = []
   let x = x0
   for (const lane of LANES) {
     const mine = units.filter((u) => u.lane === lane.id)
     if (!mine.length) continue
-    const free = mine.filter((u) => !u.pinned).sort((a, b) => (a.y - b.y) || (a.x - b.x) || String(a.key).localeCompare(String(b.key)))
+    const free = order.get(lane.id).filter((u) => !u.pinned)
     const cols = []
     for (let i = 0; i < free.length; i += PER_COLUMN) cols.push(free.slice(i, i + PER_COLUMN))
     let cx = x
@@ -87,6 +91,45 @@ export function layoutLanes(units, { x0 = 0, y0 = 0 } = {}) {
   return { pos, lanes }
 }
 
+// laneOrder is each lane's units in the order they stand, top to bottom (see layoutLanes).
+function laneOrder(units, links) {
+  const byPlace = (a, b) => (a.y - b.y) || (a.x - b.x) || String(a.key).localeCompare(String(b.key))
+  const out = new Map()
+  for (const lane of LANES) out.set(lane.id, units.filter((u) => u.lane === lane.id).sort(byPlace))
+  const near = new Map()
+  for (const [a, b] of links) {
+    if (a === b) continue
+    if (!near.has(a)) near.set(a, [])
+    if (!near.has(b)) near.set(b, [])
+    near.get(a).push(b)
+    near.get(b).push(a)
+  }
+  const used = LANES.map((l) => l.id).filter((id) => out.get(id).length)
+  const anchor = used.includes('data') ? used.indexOf('data') : 0
+  // Where a unit stands in its lane, 0 (top) to 1 (bottom), once its lane is ordered.
+  const rank = new Map()
+  const rankLane = (id) => {
+    const list = out.get(id)
+    list.forEach((u, i) => rank.set(u.key, list.length > 1 ? i / (list.length - 1) : 0.5))
+  }
+  rankLane(used[anchor])
+  const sortBy = (id, prev) => {
+    const list = out.get(id)
+    const own = new Map(list.map((u, i) => [u.key, list.length > 1 ? i / (list.length - 1) : 0.5]))
+    const keyOf = (u) => {
+      const there = (near.get(u.key) || []).filter((k) => rank.has(k) && units.find((v) => v.key === k)?.lane === prev)
+      return there.length ? there.reduce((s, k) => s + rank.get(k), 0) / there.length : own.get(u.key)
+    }
+    const keyed = list.map((u) => ({ u, k: keyOf(u), o: own.get(u.key) }))
+    keyed.sort((a, b) => (a.k - b.k) || (a.o - b.o))
+    out.set(id, keyed.map((x) => x.u))
+    rankLane(id)
+  }
+  for (let i = anchor + 1; i < used.length; i++) sortBy(used[i], used[i - 1])
+  for (let i = anchor - 1; i >= 0; i--) sortBy(used[i], used[i + 1])
+  return out
+}
+
 // laneAt is the lane whose band holds x, or the nearest one.
 export function laneAt(lanes, x) {
   let best = null
@@ -102,6 +145,7 @@ export function laneAt(lanes, x) {
 // out of the side facing the other, down the channel between lanes, and in. A connection that
 // would cross a lane in between goes over the lanes instead, through the channel above them
 // (slot spreads several such connections apart). Returns the points; roundedPath draws them.
+// (Two units of one lane that face each other can be joined straight instead: straightBetween.)
 export function routeEdge(a, b, lanes, slot = 0) {
   const la = laneAt(lanes, a.x + a.w / 2)
   const lb = laneAt(lanes, b.x + b.w / 2)
@@ -127,6 +171,32 @@ export function routeEdge(a, b, lanes, slot = 0) {
     return [from, { x: cx, y: ay }, { x: cx, y: by }, to]
   }
   return [from, { x: gapOut, y: ay }, { x: gapOut, y: top }, { x: gapIn, y: top }, { x: gapIn, y: by }, to]
+}
+
+// straightBetween is a straight segment from a to b across the gap between them, when they overlap
+// enough on the other axis and nothing in obstacles (the other units, not a or b) is in the way;
+// else null.
+export function straightBetween(a, b, obstacles = []) {
+  const clear = (seg) => !obstacles.some((o) => seg.x0 < o.x + o.w && seg.x1 > o.x && seg.y0 < o.y + o.h && seg.y1 > o.y)
+  const ox0 = Math.max(a.x, b.x), ox1 = Math.min(a.x + a.w, b.x + b.w)
+  if (ox1 - ox0 >= 40) {
+    const x = (ox0 + ox1) / 2
+    const [up, down] = a.y < b.y ? [a, b] : [b, a]
+    const y0 = up.y + up.h, y1 = down.y
+    if (y1 - y0 >= 24 && clear({ x0: x - 1, x1: x + 1, y0, y1 })) {
+      return a === up ? [{ x, y: y0 }, { x, y: y1 }] : [{ x, y: a.y }, { x, y: b.y + b.h }]
+    }
+  }
+  const oy0 = Math.max(a.y, b.y), oy1 = Math.min(a.y + a.h, b.y + b.h)
+  if (oy1 - oy0 >= 24) {
+    const y = (oy0 + oy1) / 2
+    const [l, r] = a.x < b.x ? [a, b] : [b, a]
+    const x0 = l.x + l.w, x1 = r.x
+    if (x1 - x0 >= 24 && clear({ x0, x1, y0: y - 1, y1: y + 1 })) {
+      return a === l ? [{ x: x0, y }, { x: x1, y }] : [{ x: a.x, y }, { x: b.x + b.w, y }]
+    }
+  }
+  return null
 }
 
 // roundedPath draws points as an SVG path with rounded corners.
