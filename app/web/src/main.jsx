@@ -19,7 +19,12 @@ import { ThemeProvider } from './theme/ThemeProvider.jsx'
 import { AuthProvider } from './auth/AuthProvider.jsx'
 import { GuestGate } from './auth/GuestScreens.jsx'
 import { installGuestTransport, isGuestMode } from './lib/guest.js'
+import { installFreshApiTransport } from './lib/freshApi.js'
 import Root from './Root.jsx'
+
+// Before anything fetches: API answers come from the server, never the HTTP cache
+// (lib/freshApi.js). Installed first, so the guest transport wraps it.
+installFreshApiTransport()
 
 // A tab on /join/<token> is a shared-session guest's: every API call it makes is
 // marked as a guest's before anything renders (lib/guest.js), and the join screens

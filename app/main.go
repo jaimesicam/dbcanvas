@@ -158,6 +158,8 @@ func runServer(o serveOpts) error {
 	mux.HandleFunc("POST /api/solo/stop", app.handleSoloStop)
 	mux.HandleFunc("GET /api/solo/passwords", app.handleNodePasswords)
 	handler := app.browseFallback(mux)
+	// No /api/ answer may be kept by a browser: ids repeat across data folders (nostore.go).
+	handler = noStoreAPI(handler)
 	app.activity = &soloActivity{}
 	app.activity.last.Store(time.Now().UnixNano())
 	app.soloStop = o.stop
