@@ -445,7 +445,7 @@ Ways to connect:
 
 | From | How |
 | --- | --- |
-| **The browser** | Right-click → *Enter root console*. The database client is already installed. |
+| **The browser** | Right-click → *Console*. The database client is already installed. |
 | **Another node** | Nodes reach each other by name, for example `mysql -h ps-01.example.net -u root -p`. The **VNC** node gives you a desktop with a browser inside the stack. |
 | **Your machine** | Tick *Export … port to the host* before deploying. The node's panel shows the host port. |
 | **An SSH tunnel** | When DBCanvas runs on another machine, set `SSH_FORWARDING_HOST` under `env:` in `config.yaml` and copy the command from the node's menu. |

@@ -86,6 +86,7 @@ import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../src/lib/route.js'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
+import { clientCommand } from '../src/pages/StackDesigner.jsx'
 import { LANES, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
 import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.jsx'
@@ -4634,6 +4635,16 @@ check('canvas lanes: layout by role, wrapping, pins kept, and connections never 
   if (r2.pos.pinned.x !== 500 || r2.pos.pinned.y !== 56) throw new Error('a pinned unit moved')
   if (r2.pos.a.y < 56 + 56 && r2.pos.a.x + 212 > 500) throw new Error('a free unit landed on the pinned one')
   if (!/Q/.test(roundedPath(pts)) || !labelPoint(pts)) throw new Error('rounded path or label point')
+  return 'ok'
+})
+
+check('node actions: the client command for each engine, by the node\'s name on the stack network', () => {
+  const dep = (config = {}, secrets) => ({ state: 'running', config, secrets })
+  if (clientCommand({ type: 'ps', label: 'ps-01' }, dep({ fqdn: 'ps-01.example.net' })) !== 'mysql -h ps-01.example.net -u root -p') throw new Error('mysql')
+  if (clientCommand({ type: 'pg', label: 'pg-01' }, dep()) !== 'psql -h pg-01 -U postgres') throw new Error('psql')
+  if (!/^mongosh --host rs-1 -u dbadmin -p/.test(clientCommand({ type: 'psmrs', label: 'rs-1' }, dep({}, { adminUser: 'dbadmin' })))) throw new Error('mongosh')
+  if (clientCommand({ type: 'valkey', label: 'vk' }, dep()) !== 'valkey-cli -h vk') throw new Error('valkey')
+  if (clientCommand({ type: 'intranet', label: 'in' }, dep()) !== '' || clientCommand({ type: 'ps', label: 'x' }, null) !== '') throw new Error('no client for a non-database or an undeployed node')
   return 'ok'
 })
 

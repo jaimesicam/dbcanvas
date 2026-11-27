@@ -180,16 +180,18 @@ options.
 
 ![The right-click menu on a running node](screenshots/getting-started-node-menu.png)
 
-| Action | What it does |
+The menu is in groups, headed by the node's name. The same actions are icons in the header of the
+node's Properties panel.
+
+| Group | Actions |
 | --- | --- |
-| **View config / profile** | Image, version, credentials, certificate and the provisioning steps that ran. |
-| **Enter root console** | A root shell inside the node, in the browser. |
-| **File manager** | Browse files — upload, download, edit, change permissions. |
-| **Copy docker exec command** | The command for a shell from your own terminal. |
-| **Copy limactl shell command** | On a node that runs as a VM, in place of the docker exec command: a root shell on the VM from your own terminal. See [VM nodes](VM_NODES.md). |
-| **Copy SSH tunnel command** | Only when `SSH_FORWARDING_HOST` is set under `env:` in `config.yaml` — see [Connecting](#connecting-to-your-databases). |
-| **Stop** / **Restart** / **Start** | Lifecycle. Data survives a stop. |
-| **Delete node** | Removes the node and its container, and its data. |
+| **Open** | **Console** (a root shell in the browser), **Files** (browse, upload, download, edit, permissions), **Activity…**, the node's web UI in a new tab or the VNC Browser |
+| **Copy** | **docker exec command** (a shell from your own terminal; **limactl shell command** on a [VM node](VM_NODES.md)), **Client command** (for example `mysql -h ps-01.example.net -u root -p`, to run from another node in the stack), **SSH tunnel command** when `SSH_FORWARDING_HOST` is set under `env:` in `config.yaml` — see [Connecting](#connecting-to-your-databases) |
+| **Cluster** | On a cluster member: replication role, rebuild, rolling restart, failure drill, configuration compare, database users |
+| **Lifecycle** | **Stop** / **Restart** / **Start**. Data survives a stop. |
+| **Delete…** | Asks first, naming the node; a deployed node's container and data go with it. |
+
+The node's image, version, credentials, certificate and provisioning steps are in its Properties panel.
 
 **Click a node** to open its panel:
 
@@ -206,7 +208,7 @@ certificate with a lifetime you choose (see [Stacks](STACKS.md#work-with-deploye
 
 ## Connecting to your databases
 
-**1. Web terminal.** Right-click → **Enter root console**. The database client is already
+**1. Web terminal.** Right-click → **Console**. The database client is already
 installed. **Settings → Terminal** chooses whether consoles open docked or in their own window.
 
 **2. From another node.** Nodes resolve each other by name, so from any shell in the stack
@@ -279,7 +281,7 @@ If the Stacks page shows more running than you expect, look there first.
 | Problem | What to do |
 | --- | --- |
 | **A deploy failed** | Open the deployment console and read the step that failed. The rest of the stack keeps running so you can investigate. |
-| **A node shows `error`** | Right-click → **Enter root console** and check the service (`systemctl status`, then its log). **View config / profile** shows how far provisioning got. |
+| **A node shows `error`** | Right-click → **Console** and check the service (`systemctl status`, then its log). The Deployment panel shows how far provisioning got. |
 | **"Add an Intranet node first"** | Add the Intranet node; the rest of the library becomes available. |
 | **A port is already taken** | A fixed **Host port** clashes with something else. Set it back to `0`. |
 | **A version is missing from a picker** | Run `dbcanvas versions update`. See [Troubleshooting](CONFIGURATION.md#troubleshooting). |

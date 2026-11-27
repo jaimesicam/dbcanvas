@@ -96,7 +96,7 @@ The node's manager panel has four tabs: **Instances** (state, start/stop/restart
 **Connect** (a copyable connection string per instance, from inside the stack and from the host
 when published), **Credentials** and **Ports**.
 
-From the node's root console (**Open root console** in the panel, or **Enter root console** on the
+From the node's root console (**Open root console** in the panel, or **Console** on the
 canvas node menu) use `aioctl`:
 
 | Command | What it does |

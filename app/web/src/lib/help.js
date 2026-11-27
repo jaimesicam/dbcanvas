@@ -986,7 +986,6 @@ export const nodeHelp = (type) => NODE_BLURB[type] || ''
 // node is already running and they want to get *into* it, which is exactly the moment
 // the labels are shortest and the consequences least obvious.
 export const MENU_HELP = {
-  config: 'Everything DBCanvas recorded about this node: the image and version it was built from, its generated credentials, its certificate, and the provisioning steps it ran.',
   rootConsole: 'A root shell inside the node, in the browser. The same thing you would get from docker exec, without leaving the page.',
   pmmConsole: 'A shell as the unprivileged pmm user — the account PMM\'s own tooling expects. Use the root console for anything that needs to write outside PMM\'s directories.',
   downloadMongoDiag: 'Download this node\'s diagnostic.data and its mongod.log (mongos.log on a router) as one .tar.gz, holding a single ' +

@@ -808,7 +808,7 @@ The k3s server node's panel has these tabs (some depend on the operator):
 
 Also:
 
-- **Enter pod console** (right-click the k3s server node): pick a namespace, pod and container,
+- **Pod console** (right-click the k3s server node, **Open**): pick a namespace, pod and container,
   then a shell or the database client (`mysql`, `psql` or `mongosh`) already logged in as an
   administrator. The list is read live each time. From a terminal:
   `docker exec -it <k3s server container> kubectl exec -it -n <namespace> <pod> -- bash`.
@@ -1197,7 +1197,7 @@ which directory to copy it into.
 
 ![Dropping a file on a node — DBCanvas asks which directory to copy it into](screenshots/file-drop.png)
 
-**File manager.** Right-click a running node and choose **File manager** to browse, upload,
+**File manager.** Right-click a running node and choose **Files** to browse, upload,
 download, create, rename, change permissions, delete and edit files. **Split** opens a second
 pane on another node for copying between them.
 

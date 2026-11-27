@@ -3282,7 +3282,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const { guest } = useAuth()
   const { openBrowser, openInDesktop } = useBrowser()
   const [busy, setBusy] = useState('') // 'validate' | 'deploy' | ''
-  const [configNode, setConfigNode] = useState(null) // node whose profile is shown
   const [deployPanel, setDeployPanel] = useState('hidden') // 'open' | 'min' | 'hidden'
   // The designer's own box: the minimized Deployment button is placed in it (its bottom left),
   // so it stays on the canvas and never sits on the dock under the page.
@@ -3872,6 +3871,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // flashes what happened — a menu item that copies silently gives the operator
   // no way to tell a success from a browser that refused the clipboard. A k3s node
   // (k3d names its containers k3d-…) is the rancher/k3s image, busybox with no bash.
+  // copyCommand copies a command and says so (or shows it, when the clipboard is out of reach).
+  async function copyCommand(cmd) {
+    setFlash(await copyText(cmd) ? { tone: 'ok', text: `Copied: ${cmd}` } : { tone: 'err', text: `Could not reach the clipboard. Command: ${cmd}` })
+  }
+
   async function copyExecCommand(name) {
     const cmd = `docker exec -it ${name} ${name.startsWith('k3d-') ? 'sh' : 'bash'}`
     setFlash(await copyText(cmd) ? { tone: 'ok', text: `Copied: ${cmd}` } : { tone: 'err', text: `Could not reach the clipboard. Command: ${cmd}` })
@@ -4255,9 +4259,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const patchEdge = (id, patch) => setEdges((es) => es.map((e) => (e.id === id ? { ...e, ...patch } : e)))
   // askDelete opens the confirmation modal (used before destroying a *deployed*
   // node/cluster, whose containers + volumes get torn down in real time).
-  function askDelete(kind, label, onConfirm, count) {
-    if (refuseLocked()) return // every "delete this deployed thing?" dialog comes through here
-    setConfirmDel({ kind, label, count, onConfirm })
+  function askDelete(kind, label, onConfirm, count, deployed = true) {
+    if (refuseLocked()) return // every "delete this?" dialog comes through here
+    setConfirmDel({ kind, label, count, onConfirm, deployed })
   }
   function deleteNode(id) {
     if (deploying || refuseLocked()) return
@@ -4265,9 +4269,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     // PS MongoDB sharded-cluster topology is fixed: members can't be removed
     // individually (delete the whole frame to remove the cluster).
     if (node?.type === 'psmdb') return
-    // A deployed node has live containers/volumes — confirm before deleting.
-    if (depByNode[id]) { askDelete('node', node?.label || 'node', () => doDeleteNode(id)); return }
-    doDeleteNode(id)
+    // Always asked, naming the node: a deployed one takes its container and volumes with it.
+    askDelete('node', node?.label || 'node', () => doDeleteNode(id), undefined, !!depByNode[id])
   }
   function doDeleteNode(id) {
     // A PXC member belongs to a frame: re-lay the frame after removing it (and
@@ -5222,17 +5225,37 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     }))
   }
 
-  async function showConfig(nid) {
-    try {
-      setConfigNode(await stackApi.getNode(stack.id, nid))
-    } catch (err) {
-      setError(err.message)
+
+
+  // nodeQuickActions is the Properties header's icon bar for a node: the same actions as its
+  // right-click menu's Open, Copy and Lifecycle groups and Delete, as named icon buttons.
+  function nodeQuickActions(id) {
+    const node = nodes.find((n) => n.id === id)
+    const dep = depByNode[id]
+    if (!node) return []
+    const out = []
+    const running = dep?.state === 'running'
+    if (running && node.type !== 'pagerpanic') {
+      out.push({ label: 'Console', icon: Icon.Terminal, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: node.type === 'pmm' ? '0' : undefined }) })
+      out.push({ label: 'Files', icon: Icon.Folder, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node.label }) })
+      if (ACTIVITY_TYPES.has(node.type) && node.role !== 'arbiter') out.push({ label: 'Activity', icon: Icon.Pulse, fn: () => setActivityDlg({ nodeId: id }) })
+      if (dep.containerName && !isVMNode(dep)) out.push({ label: 'Copy docker exec command', icon: Icon.Copy, fn: () => copyExecCommand(dep.containerName) })
+      const client = clientCommand(node, dep)
+      if (client) out.push({ label: 'Copy client command', icon: Icon.Code, fn: () => copyCommand(client) })
+      out.push({ label: 'Stop', icon: Icon.Pause, fn: () => nodeAction(id, 'stop') })
+      out.push({ label: 'Restart', icon: Icon.Refresh, fn: () => nodeAction(id, 'restart') })
+    } else if (dep?.state === 'stopped' || dep?.state === 'error') {
+      out.push({ label: 'Start', icon: Icon.Play, fn: () => nodeAction(id, 'start') })
     }
+    if (node.type !== 'psmdb') out.push({ label: 'Delete…', icon: Icon.Trash, danger: true, fn: () => deleteNode(id) })
+    return out
   }
 
   function nodeMenuActions(id) {
     const dep = depByNode[id]
-    const actions = []
+    // The menu says what it is for: the node's name and type, first.
+    const me = nodes.find((n) => n.id === id)
+    const actions = [{ heading: `${me?.label || id} · ${NODE_TYPES[me?.type]?.label || me?.type || ''}` }]
     // Pager Panic is a game, not a server: its image has no shell or files worth opening,
     // no Live figures, and its terminals work only inside a DBCanvas window. So its menu
     // is Play, and starting and stopping it.
@@ -5247,165 +5270,104 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       }
       actions.push({ sep: true })
     } else if (dep) {
-      actions.push({ label: 'View config / profile', help: MENU_HELP.config, fn: () => showConfig(id) })
-      // The Live view's details, from the node: pin them so they stay open while other cards are
-      // selected. Pinning switches Live on if it was off.
-      const pinned = liveOn && livePinned.has(id)
-      actions.push({
-        label: 'Live view',
-        help: MENU_HELP.liveMenu,
-        items: [
-          pinned
-            ? { label: 'Unpin details', fn: () => togglePin(id) }
-            : { label: 'Pin details', fn: () => setLivePinned((ps) => new Set(ps).add(id)) },
-          { label: 'Unpin all', disabled: !livePinned.size, fn: () => setLivePinned(new Set()) },
-          { label: liveTables ? 'Hide cluster tables' : 'Show cluster tables', fn: () => setLiveTables(!liveTables) },
-        ],
-      })
-      if (dep.state === 'running') {
-        const node = nodes.find((n) => n.id === id)
+      // The menu, in groups: Open, Copy, the cluster's operations, Live, Download, Lifecycle, and
+      // Delete after a separator. The node's settings and profile are in Properties (Overview).
+      const node = nodes.find((n) => n.id === id)
+      const running = dep.state === 'running'
+      const groups = { open: [], copy: [], cluster: [], live: [], download: [], life: [] }
+      if (running) {
         if (node?.type === 'pmm') {
           // The PMM image runs as the unprivileged pmm user, so a plain exec is the pmm
           // console; root needs -u 0.
-          actions.push({ label: 'Enter root console', help: MENU_HELP.rootConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: '0' }) })
-          actions.push({ label: 'Enter PMM console', help: MENU_HELP.pmmConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · pmm` }) })
+          groups.open.push({ label: 'Root console', help: MENU_HELP.rootConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: '0' }) })
+          groups.open.push({ label: 'PMM console', help: MENU_HELP.pmmConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · pmm` }) })
         } else {
-          actions.push({ label: 'Enter root console', help: MENU_HELP.rootConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node?.label || 'node'} · root` }) })
+          groups.open.push({ label: 'Console', help: MENU_HELP.rootConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node?.label || 'node'} · root` }) })
         }
-        // A Kubernetes server node has a second console, one layer in: a shell inside
-        // a container of a pod. The tree under it is fetched when the submenu opens
-        // rather than built from anything on the canvas (see MenuPanel's async items
-        // and podMenuEntries) — the canvas knows the cluster's shape, and the pods are
-        // the operator's business, changing without it.
+        // A Kubernetes server node has a second console, one layer in: a shell inside a
+        // container of a pod, the tree fetched when the submenu opens (podMenuEntries).
         if (node?.type === 'k3d' && dep.config?.role === 'server') {
-          actions.push({
-            label: 'Enter pod console',
-            help: MENU_HELP.podConsole,
-            key: `pods:${id}`,
-            empty: 'No pods',
-            items: () => podConsoleMenu(id),
-          })
+          groups.open.push({ label: 'Pod console', help: MENU_HELP.podConsole, key: `pods:${id}`, empty: 'No pods', items: () => podConsoleMenu(id) })
         }
-        // A node with a web UI opens it from here too, the two ways its properties
-        // panel's links do. A guest cannot reach the raw port, so no new tab for them
-        // (the panel's links open a browser window instead), and a VNC node is the
-        // desktop itself. A page only the stack network reaches (Keycloak's console)
-        // has no tab to open, only the desktop.
+        groups.open.push({ label: 'Files', help: MENU_HELP.fileManager, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'node' }) })
+        // A SeaweedFS node's buckets are an object store, not a filesystem: they are what you want.
+        if (node?.type === 'seaweedfs') {
+          const bk = dep.config?.buckets?.length ? dep.config.buckets : [dep.config?.bucket].filter(Boolean)
+          groups.open.push({ label: 'Buckets', help: MENU_HELP.bucketManager, fn: () => openFiles({ kind: 'buckets', stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'SeaweedFS', buckets: bk }) })
+        }
+        if (ACTIVITY_TYPES.has(node?.type) && node?.role !== 'arbiter') {
+          groups.open.push({ label: 'Activity…', help: MENU_HELP.activity, fn: () => setActivityDlg({ nodeId: id }) })
+        }
+        // A node with a web UI opens it from here too, the two ways its properties panel's links
+        // do. A guest cannot reach the raw port, so no new tab for them; a VNC node is the desktop.
         const links = nodeWebLinks(node?.type, dep)
         const pages = nodeDesktopPages(node?.type, dep)
         if (links.length && !guest) {
           const tab = (l) => () => window.open(l.url, '_blank', 'noreferrer')
-          actions.push(links.length === 1
-            ? { label: 'Open in new tab', help: MENU_HELP.openNewTab, fn: tab(links[0]) }
-            : { label: 'Open in new tab', help: MENU_HELP.openNewTab, items: links.map((l) => ({ label: l.label, fn: tab(l) })) })
+          groups.open.push(links.length === 1
+            ? { label: `Open ${links[0].label} in a new tab`, help: MENU_HELP.openNewTab, fn: tab(links[0]) }
+            : { label: 'Open in a new tab', help: MENU_HELP.openNewTab, items: links.map((l) => ({ label: l.label, fn: tab(l) })) })
         }
         const onDesk = [...links.map((l) => ({ label: l.label, target: l.url })), ...pages.map((p) => ({ label: p.label, target: p.page }))]
         if (onDesk.length && node?.type !== 'vnc' && !(session.active && session.isGuest && !session.isDriver)) {
           const vncUp = nodes.some((v) => v.type === 'vnc' && depByNode[v.id]?.state === 'running')
           const desk = (d) => () => openInDesktop(d.target)
           const help = vncUp ? MENU_HELP.openVncBrowser : 'Add and deploy a VNC node in this stack first.'
-          actions.push(onDesk.length === 1 || !vncUp
+          groups.open.push(onDesk.length === 1 || !vncUp
             ? { label: 'Open in VNC Browser', help, disabled: !vncUp, fn: desk(onDesk[0]) }
             : { label: 'Open in VNC Browser', help, items: onDesk.map((d) => ({ label: d.label, fn: desk(d) })) })
         }
-        // A replicated cluster's member can take over as primary, or — on the primary — hand the
-        // role to a replica the user picks. Who is primary is asked of the servers when the submenu
-        // opens (app/switchover.go), not read from the design.
-        const frameType = node?.frameId ? frames.find((f) => f.id === node.frameId)?.type : ''
-        if (REBUILDABLE.has(frameType) && node?.role !== 'mongos' && node?.role !== 'arbiter' && deployments.some((d) => d.nodeId === id && d.state === 'running')) {
-          actions.push({
-            label: frameType === 'pxc' || frameType === 'mariadbgalera' ? 'Rebuild (full state transfer)…' : 'Rebuild from primary…',
-            help: MENU_HELP.rebuild,
-            fn: () => setRebuildDlg({ nodeId: id, label: node?.label || id }),
-          })
-        }
-        if (ACTIVITY_TYPES.has(node?.type) && node?.role !== 'arbiter' && deployments.some((d) => d.nodeId === id && d.state === 'running')) {
-          actions.push({ label: 'Activity…', help: MENU_HELP.activity, fn: () => setActivityDlg({ nodeId: id }) })
-        }
-        if (DRIFT_FRAMES.has(frameType) && node?.role !== 'mongos') {
-          actions.push({ label: 'Compare configuration…', help: MENU_HELP.configDrift, fn: () => setDriftDlg(id) })
-        }
-        if (REBUILDABLE.has(frameType) && frameType !== 'psmdb' && node?.role !== 'mongos') {
-          actions.push({ label: 'Database users…', help: MENU_HELP.dbUsers, fn: () => setUsersDlg(id) })
-        }
-        if (['patroni', 'psmrs', 'innodb', 'mysqlceinnodb', 'pxc', 'mariadbgalera', 'mysql', 'mysqlcerepl', 'mariadbrepl'].includes(frameType)) {
-          actions.push({ label: 'Failure drill…', help: MENU_HELP.drill, fn: () => setDrillDlg(id) })
-        }
-        if (REBUILDABLE.has(frameType) && node?.role !== 'mongos') {
-          actions.push({ label: 'Rolling restart of the cluster…', help: MENU_HELP.rollingRestart, fn: () => setRollingDlg(id) })
-        }
-        if (SWITCHABLE.has(frameType) && node?.role !== 'mongos') {
-          actions.push({
-            label: 'Replication role',
-            help: MENU_HELP.replicationRole,
-            key: `switch:${id}`,
-            empty: 'Nothing to switch',
-            items: () => switchoverMenu(id),
-          })
-        }
-        actions.push({ label: 'File manager', help: MENU_HELP.fileManager, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'node' }) })
-        // Sample Client Code is a Linux Client action: it writes a project onto the node and
-        // installs runtimes on it, which is a thing to do to a disposable jump box and
-        // not to a database server. The page itself is where the choosing happens, so
-        // this hands it the node and switches to it — the same handoff the Core Dump
-        // Analyzer's button uses.
+        // Sample Client Code writes a project onto a Linux Client and runs it; the page does the choosing.
         if (node?.type === 'linuxclient') {
-          actions.push({
-            label: 'Sample Client Code',
-            help: MENU_HELP.sampleCode,
-            fn: () => {
-              sendHandoff('dbcanvas.sampleCodeNode', `${stack.id}/${id}`)
-              location.hash = 'sample-code'
-            },
-          })
+          groups.open.push({ label: 'Sample Client Code', help: MENU_HELP.sampleCode, fn: () => { sendHandoff('dbcanvas.sampleCodeNode', `${stack.id}/${id}`); location.hash = 'sample-code' } })
         }
-        // A SeaweedFS node has a second one, a layer up: its buckets are an object store,
-        // not a filesystem, so the node's own files (volume needles) are never what you
-        // want from it. The buckets are.
-        if (node?.type === 'seaweedfs') {
-          const bk = dep.config?.buckets?.length ? dep.config.buckets : [dep.config?.bucket].filter(Boolean)
-          actions.push({
-            label: 'Bucket file manager',
-            help: MENU_HELP.bucketManager,
-            fn: () => openFiles({ kind: 'buckets', stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'SeaweedFS', buckets: bk }),
-          })
+        // Copy: the same shell from your own terminal, a client command for the database, a tunnel.
+        if (isVMNode(dep)) groups.copy.push({ label: 'limactl shell command', help: MENU_HELP.copyLimaShell, fn: () => copyLimaShellCommand(dep.containerId) })
+        else if (dep.containerName) groups.copy.push({ label: 'docker exec command', help: MENU_HELP.copyExec, fn: () => copyExecCommand(dep.containerName) })
+        const client = clientCommand(node, dep)
+        if (client) groups.copy.push({ label: 'Client command', help: `Copies ${client} — run it from a node in this stack (a Linux Client, say), which resolves the name.`, fn: () => copyCommand(client) })
+        if (system.sshForwarding?.enabled) groups.copy.push({ label: 'SSH tunnel command', help: MENU_HELP.sshTunnel, fn: () => copySSHTunnelCommand(id) })
+        // The cluster's operations, for a member of a replicated cluster.
+        const frameType = node?.frameId ? frames.find((f) => f.id === node.frameId)?.type : ''
+        if (SWITCHABLE.has(frameType) && node?.role !== 'mongos') {
+          groups.cluster.push({ label: 'Replication role', help: MENU_HELP.replicationRole, key: `switch:${id}`, empty: 'Nothing to switch', items: () => switchoverMenu(id) })
         }
-        // The thing you always end up wanting off a MongoDB node: its FTDC and the
-        // log that explains it, in one archive. Both are reachable through the File
-        // manager, but only if you know where mongod keeps them — and the server
-        // knows (app/mongodl.go), so this asks it.
+        if (REBUILDABLE.has(frameType) && node?.role !== 'mongos' && node?.role !== 'arbiter') {
+          groups.cluster.push({ label: frameType === 'pxc' || frameType === 'mariadbgalera' ? 'Rebuild (full state transfer)…' : 'Rebuild from primary…', help: MENU_HELP.rebuild, fn: () => setRebuildDlg({ nodeId: id, label: node?.label || id }) })
+        }
+        if (REBUILDABLE.has(frameType) && node?.role !== 'mongos') groups.cluster.push({ label: 'Rolling restart of the cluster…', help: MENU_HELP.rollingRestart, fn: () => setRollingDlg(id) })
+        if (['patroni', 'psmrs', 'innodb', 'mysqlceinnodb', 'pxc', 'mariadbgalera', 'mysql', 'mysqlcerepl', 'mariadbrepl'].includes(frameType)) {
+          groups.cluster.push({ label: 'Failure drill…', help: MENU_HELP.drill, fn: () => setDrillDlg(id) })
+        }
+        if (DRIFT_FRAMES.has(frameType) && node?.role !== 'mongos') groups.cluster.push({ label: 'Compare configuration…', help: MENU_HELP.configDrift, fn: () => setDriftDlg(id) })
+        if (REBUILDABLE.has(frameType) && frameType !== 'psmdb' && node?.role !== 'mongos') groups.cluster.push({ label: 'Database users…', help: MENU_HELP.dbUsers, fn: () => setUsersDlg(id) })
+        // The thing you always end up wanting off a MongoDB node: its FTDC and the log that
+        // explains it, in one archive the server builds (app/mongodl.go).
         if (node && ['psm', 'psmrs', 'psmdb'].includes(node.type)) {
-          const isMongos = node.role === 'mongos'
-          actions.push({
-            label: `Download diagnostic.data with ${isMongos ? 'mongos' : 'mongod'}.log`,
-            help: MENU_HELP.downloadMongoDiag,
-            // A plain navigation, so the browser's own download machinery takes a
-            // multi-gigabyte archive rather than a fetch buffering it.
-            fn: () => { window.location.href = mongoDownloadURL(stack.id, id) },
-          })
+          groups.download.push({ label: `diagnostic.data with ${node.role === 'mongos' ? 'mongos' : 'mongod'}.log`, help: MENU_HELP.downloadMongoDiag, fn: () => { window.location.href = mongoDownloadURL(stack.id, id) } })
         }
-        // The same shell, but from the operator's own terminal: hand them the
-        // exact `docker exec` line for this node's container.
-        if (isVMNode(dep)) {
-          actions.push({ label: 'Copy limactl shell command', help: MENU_HELP.copyLimaShell, fn: () => copyLimaShellCommand(dep.containerId) })
-        } else if (dep.containerName) {
-          actions.push({ label: 'Copy docker exec command', help: MENU_HELP.copyExec, fn: () => copyExecCommand(dep.containerName) })
-        }
-        // Only when this installation says where it is reachable over SSH; on a
-        // laptop install the ports are already local and a tunnel is noise.
-        if (system.sshForwarding?.enabled) {
-          actions.push({ label: 'Copy SSH tunnel command', help: MENU_HELP.sshTunnel, fn: () => copySSHTunnelCommand(id) })
-        }
-        actions.push({ label: 'Stop', help: MENU_HELP.stop, fn: () => nodeAction(id, 'stop') })
-        actions.push({ label: 'Restart', help: MENU_HELP.restart, fn: () => nodeAction(id, 'restart') })
+        groups.life.push({ label: 'Stop', help: MENU_HELP.stop, fn: () => nodeAction(id, 'stop') })
+        groups.life.push({ label: 'Restart', help: MENU_HELP.restart, fn: () => nodeAction(id, 'restart') })
       } else if (dep.state === 'stopped' || dep.state === 'error') {
-        actions.push({ label: 'Start', help: MENU_HELP.start, fn: () => nodeAction(id, 'start') })
+        groups.life.push({ label: 'Start', help: MENU_HELP.start, fn: () => nodeAction(id, 'start') })
+      }
+      // Live details for this card: pinned, they stay open while other cards are selected.
+      if (liveOn) {
+        const pinned = livePinned.has(id)
+        groups.live.push(pinned ? { label: 'Unpin details', fn: () => togglePin(id) } : { label: 'Pin details', fn: () => setLivePinned((ps) => new Set(ps).add(id)) })
+        if (livePinned.size) groups.live.push({ label: 'Unpin all details', fn: () => setLivePinned(new Set()) })
+      }
+      const titled = [['open', 'Open'], ['copy', 'Copy'], ['cluster', 'Cluster'], ['live', 'Live'], ['download', 'Download'], ['life', 'Lifecycle']]
+      for (const [k, heading] of titled) {
+        if (!groups[k].length) continue
+        actions.push({ heading })
+        actions.push(...groups[k])
       }
       actions.push({ sep: true })
     }
     // PS MongoDB members are part of a fixed topology — no individual delete.
     if (nodes.find((n) => n.id === id)?.type !== 'psmdb') {
-      actions.push({ label: 'Delete node', danger: true, help: MENU_HELP.deleteNode, fn: () => deleteNode(id) })
+      actions.push({ label: 'Delete…', danger: true, help: MENU_HELP.deleteNode, fn: () => deleteNode(id) })
     }
     return actions
   }
@@ -6442,6 +6404,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       <ConnCtx.Provider value={connInfo}>
       <StackProperties
         deployingNow={deploying}
+        nodeActions={selected?.kind === 'node' && !locked ? nodeQuickActions(selected.id) : null}
         liveIssues={liveIssues}
         overlay
         top={topInset}
@@ -6510,7 +6473,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         />
       )}
 
-      {configNode && <ConfigModal dep={configNode} onClose={() => setConfigNode(null)} />}
 
       {replPrompt && (
         <ReplicationLinkModal
@@ -6615,6 +6577,21 @@ function loadDeployLayout() {
 // Properties column: `inline` renders it as an in-flow flex child of that column;
 // if Properties is detached it falls back to a fixed panel pinned to the right
 // edge bottom (`columnWidth` wide). Detached, it floats freely via a portal.
+// clientCommand is the command-line client for a node's database, pointed at it by its name on
+// the stack network — what to run from another node in the stack (a Linux Client). The user is the
+// one DBCanvas creates for each engine; the password is asked for.
+export function clientCommand(node, dep) {
+  const eng = engineOf(node?.type)
+  if (!eng || !dep) return ''
+  const cfg = dep.config || {}
+  const host = cfg.fqdn || cfg.hostname || node.label
+  if (eng === 'mysql') return `mysql -h ${host} -u root -p`
+  if (eng === 'postgres') return `psql -h ${host} -U postgres`
+  if (eng === 'mongodb') return `mongosh --host ${host} -u ${dep.secrets?.adminUser || 'admin'} -p --authenticationDatabase admin`
+  if (eng === 'valkey') return `valkey-cli -h ${host}`
+  return ''
+}
+
 // busyRank orders a deployment console: what is being built now first, then what failed.
 const busyRank = (d) => (d.state === 'provisioning' || nodeConfiguring(d) ? 2 : d.state === 'error' ? 1 : 0)
 
@@ -7272,17 +7249,18 @@ function DeleteConfirmModal({ info, onCancel, onConfirm }) {
   const isFrame = info.kind === 'frame'
   return createPortal(
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={onCancel}>
-      <div className="w-full max-w-sm rounded-xl border bg-surface p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
-        <h3 className="mb-1 text-sm font-semibold">Delete {isFrame ? 'cluster' : 'node'} “{info.label}”?</h3>
-        <p className="mb-4 text-xs text-muted">
+      <div role="alertdialog" aria-modal="true" aria-labelledby="del-title" aria-describedby="del-body" className="w-full max-w-sm rounded-[20px] border bg-surface p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
+        <h3 id="del-title" className="mb-1 text-sm font-semibold">Delete {isFrame ? 'cluster' : 'node'} “{info.label}”?</h3>
+        <p id="del-body" className="mb-4 text-xs text-muted">
           {isFrame
-            ? <>This cluster has {info.count} deployed node{info.count === 1 ? '' : 's'}. Deleting it will <span className="font-semibold text-danger">permanently remove</span> their containers and volumes.</>
-            : <>This node is deployed. Deleting it will <span className="font-semibold text-danger">permanently remove</span> its container and volumes.</>}
-          {' '}This can’t be undone.
+            ? <>This cluster has {info.count} deployed node{info.count === 1 ? '' : 's'}. Deleting it will <span className="font-semibold text-danger">permanently remove</span> their containers and volumes. This can’t be undone.</>
+            : info.deployed === false
+              ? <>It was never deployed, so only the design changes; Undo brings it back.</>
+              : <>This node is deployed. Deleting it will <span className="font-semibold text-danger">permanently remove</span> its container and volumes. This can’t be undone.</>}
         </p>
         <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>
-          <Button variant="danger" size="sm" onClick={onConfirm}>Delete</Button>
+          <Button variant="ghost" size="sm" onClick={onCancel} autoFocus>Cancel</Button>
+          <Button variant="danger" size="sm" onClick={onConfirm}>Delete {info.label}</Button>
         </div>
       </div>
     </div>,
@@ -7290,38 +7268,6 @@ function DeleteConfirmModal({ info, onCancel, onConfirm }) {
   )
 }
 
-function ConfigModal({ dep, onClose }) {
-  let cfg = {}
-  try { cfg = typeof dep.config === 'string' ? JSON.parse(dep.config) : dep.config || {} } catch { cfg = {} }
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={onClose}>
-      <div className="w-full max-w-md rounded-xl border bg-surface p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="mb-3 flex items-center justify-between">
-          <h3 className="text-sm font-semibold">Node profile</h3>
-          <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
-        </div>
-        <dl className="space-y-1.5 text-sm">
-          <Row k="FQDN" v={cfg.fqdn} />
-          <Row k="Domain" v={cfg.domain} />
-          <Row k="Base DN" v={cfg.baseDN} />
-          <Row k="LDAP admin" v={cfg.ldapAdminDN} />
-          <Row k="OS / arch" v={cfg.os ? `${cfg.os} · ${cfg.arch || ''}` : ''} />
-          <Row k="Network alias" v={cfg.alias} />
-          <Row k={nodeHandleLabel(dep)} v={nodeHandle(dep)} />
-        </dl>
-        {Array.isArray(cfg.services) && (
-          <div className="mt-3">
-            <div className="mb-1 text-xs font-medium text-muted">Services</div>
-            <div className="flex flex-wrap gap-1">
-              {cfg.services.map((s) => <Badge key={s} tone="primary">{s}</Badge>)}
-            </div>
-          </div>
-        )}
-      </div>
-    </div>,
-    document.body,
-  )
-}
 
 function Row({ k, v }) {
   return (
@@ -16537,7 +16483,7 @@ function loadProps() {
   try { return JSON.parse(localStorage.getItem(PROPS_KEY) || '{}') } catch { return {} }
 }
 
-function StackProperties({ deployingNow = false, liveIssues = [], overlay = false, top = 0, host, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth }) {
+function StackProperties({ nodeActions = null, deployingNow = false, liveIssues = [], overlay = false, top = 0, host, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth }) {
   // The Live tab sits above whatever the node's own panel is, so every node type has it without
   // each manager growing a tab of its own. Shown while Live is on and the node has figures.
   const [propTab, setPropTab] = useState('node')
@@ -16584,6 +16530,17 @@ function StackProperties({ deployingNow = false, liveIssues = [], overlay = fals
       style={move ? { cursor: 'move' } : undefined}
     >
       <h3 className="text-sm font-semibold">Properties</h3>
+      {/* The selected node's actions, the same as its right-click menu's. */}
+      {nodeActions?.length > 0 && (
+        <span role="toolbar" aria-label="Node actions" className="ml-auto mr-1 flex items-center gap-0.5">
+          {nodeActions.map((a) => (
+            <button key={a.label} type="button" aria-label={a.label} title={a.label} onClick={a.fn}
+              className={`rounded-md p-1 ${a.danger ? 'text-muted hover:bg-danger/10 hover:text-danger' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
+              <a.icon size={14} />
+            </button>
+          ))}
+        </span>
+      )}
       <button onClick={() => setDocked((d) => !d)} title={docked ? HELP.uiDetachPanel : HELP.uiDockPanel} className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg">
         {docked ? <Icon.PopOut size={14} /> : <Icon.DockIn size={14} />}
       </button>
