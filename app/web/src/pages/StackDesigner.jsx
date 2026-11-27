@@ -1592,6 +1592,18 @@ export const configPhaseOf = (dep) => (nodeConfiguring(dep) ? (dep.progress.conf
 
 const STATUS_TONE = { draft: 'muted', deployed: 'success', expired: 'danger' }
 
+// stackStatusChip is what the toolbar's status chip says. The server marks a stack "deployed"
+// as soon as a deploy starts, so while one runs the stored status is ahead of the nodes; the
+// chip says "deploying" with how many nodes are ready (running and no longer being configured)
+// until every one is, and the stored status after that.
+export function stackStatusChip(status, deploying, deployments, nodeCount = 0) {
+  if (!deploying) return { label: status, tone: STATUS_TONE[status] || 'muted' }
+  // The deployments are the nodes being built; before the first one is recorded, the canvas count.
+  const total = deployments.length || nodeCount
+  const ready = deployments.filter((d) => d.state === 'running' && !nodeConfiguring(d)).length
+  return { label: total ? `deploying · ${Math.min(ready, total)}/${total} ready` : 'deploying', tone: 'warning' }
+}
+
 export default function StackDesigner() {
   const [stacks, setStacks] = useState([])
   const [templates, setTemplates] = useState([])
@@ -3155,6 +3167,7 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
   // nodes (the server rejects it too). Option/position edits stay live. Cleared once
   // every node finishes provisioning.
   const deploying = busy === 'deploy' || deployments.some((d) => d.state === 'pending' || d.state === 'provisioning')
+  const statusChip = stackStatusChip(stack?.status, deploying, deployments, nodes.length)
   const expired = stack?.status === 'expired'
 
   // A redeploy leaves running and stopped nodes alone (app/deploypreview.go), so on a built stack
@@ -5353,7 +5366,7 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
             </Button>
           )}
           {locked && <Badge tone="muted">Following {session.controllerName || 'the driver'} — view only</Badge>}
-          <Hint text={HELP.uiStackStatus}><Badge tone={STATUS_TONE[stack.status] || 'muted'}>{stack.status}</Badge></Hint>
+          <Hint text={HELP.uiStackStatus}><Badge tone={statusChip.tone}>{statusChip.label}</Badge></Hint>
           <div role="group" aria-label="Show the stack as" className="inline-flex overflow-hidden rounded-full border text-xs">
             {[['canvas', 'Canvas', Icon.Nodes, HELP.uiLayoutCanvas], ['table', 'Table', Icon.Table, HELP.uiLayoutTable]].map(([id, label, Ico, help], i) => (
               <Hint key={id} text={help}>

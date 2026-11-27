@@ -68,7 +68,7 @@ import {
   podMenuEntries, POD_SHELLS, POD_CLIENTS,
   Spinner, NodeStatus, nodeConfiguring, configPhaseOf, PITRFields,
   FrameVaultFields, KeyringFileFields, EncryptionExtras, PgBouncerForm, PGHostAuthFields, PGStreamFrameForm, PaletteEntry, loadPalettePrefs,
-  KubeadmFrameForm, KubeadmMemberForm, PGQuerySourceField, PGSecurityOptions, labelsText, parseLabels } from '../src/pages/StackDesigner.jsx'
+  KubeadmFrameForm, KubeadmMemberForm, PGQuerySourceField, PGSecurityOptions, labelsText, parseLabels, stackStatusChip } from '../src/pages/StackDesigner.jsx'
 import { AIO_MENU, instanceKindLabel, addBlockedReason as aioAddBlocked } from '../src/lib/aioPorts.js'
 import PGStreamManager from '../src/pages/PGStreamManager.jsx'
 import PgBouncerManager from '../src/pages/PgBouncerManager.jsx'
@@ -6935,6 +6935,16 @@ check('stack lifetimes: every one expires, the longest is 30 days', () => {
   if (ids.includes('infinity')) throw new Error('a lifetime that never expires is offered')
   if (ids[ids.length - 1] !== '30d') throw new Error('the longest lifetime is not 30 days: ' + ids.join(','))
   return ids.join(' ')
+})
+
+check('status chip: deploying with n/m ready until every node is, then the stored status', () => {
+  const deps = [{ state: 'running' }, { state: 'running', progress: { configuring: true } }, { state: 'provisioning' }]
+  const during = stackStatusChip('deployed', true, deps, 3)
+  if (during.label !== 'deploying · 1/3 ready') throw new Error(`during a deploy: ${during.label}`)
+  if (stackStatusChip('draft', true, [], 4).label !== 'deploying · 0/4 ready') throw new Error('before any deployment is recorded')
+  const done = stackStatusChip('deployed', false, deps.map(() => ({ state: 'running' })), 3)
+  if (done.label !== 'deployed' || done.tone !== 'success') throw new Error(`after: ${done.label}`)
+  return during.label
 })
 
 if (failures > 0) {
