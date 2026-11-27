@@ -33,6 +33,7 @@ import stackDesign from './stack-design.json'
 import { Help } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import { ThemeProvider } from '../src/theme/ThemeProvider.jsx'
+import { MenuButton } from '../src/desktop/Desktop.jsx'
 
 const failures = []
 const record = (what, err) => failures.push(`${what}: ${err?.message || err}\n${(err?.stack || '').split('\n').slice(1, 4).join('\n')}`)
@@ -609,6 +610,34 @@ async function driveScratchboard() {
 }
 driveScratchboard().catch((err) => record('scratchboard', err))
 
+// The desktop Menu: its "Find a page" field has focus once the menu is open, and gets it back
+// on the next printable key when something else took it.
+let finderDone = false
+async function driveMenuFinder() {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  const navRef = { current: [{ id: 'dashboard', label: 'Dashboard', icon: 'Dashboard', hint: 'Widgets' }] }
+  const openRef = { current: () => {} }
+  createRoot(host).render(<StrictMode><MenuButton navRef={navRef} openRef={openRef} /></StrictMode>)
+  for (let i = 0; i < 100 && !host.querySelector('button'); i++) await new Promise((r) => setTimeout(r, 20))
+  const button = host.querySelector('button')
+  button.focus()
+  button.click()
+  const finder = () => document.querySelector('input[placeholder="Find a page…"]')
+  for (let i = 0; i < 100 && !finder(); i++) await new Promise((r) => setTimeout(r, 20))
+  await new Promise((r) => setTimeout(r, 120))
+  if (!finder()) throw new Error('the menu did not open')
+  if (document.activeElement !== finder()) throw new Error(`focus is on ${document.activeElement?.tagName}, not the finder`)
+  button.focus()
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }))
+  if (document.activeElement !== finder()) throw new Error('a typed key did not bring focus back to the finder')
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+  await new Promise((r) => setTimeout(r, 30))
+  host.remove()
+  finderDone = true
+}
+driveMenuFinder().catch((err) => record('menu finder', err))
+
 // Give effects, their microtasks and the stubbed fetches a turn, then report.
 setTimeout(() => {
   const blank = PAGES.filter(([name]) => (document.getElementById(`page-${name}`)?.textContent || '').trim() === '')
@@ -629,6 +658,9 @@ setTimeout(() => {
   }
   if (!fillDone && !failures.some((f) => f.startsWith('states board fill'))) {
     record('states board fill', new Error('never finished — did the page stop rendering?'))
+  }
+  if (!finderDone && !failures.some((f) => f.startsWith('menu finder'))) {
+    record('menu finder', new Error('never finished'))
   }
   if (failures.length === 0 && blank.length === 0) {
     out.textContent = 'ALL PAGES MOUNTED'

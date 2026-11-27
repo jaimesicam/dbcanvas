@@ -60,13 +60,22 @@ export function MenuButton({ navRef, openRef }) {
   const [q, setQ] = useState('')
   const btn = useRef(null)
   const input = useRef(null)
+  // The finder takes focus as the menu opens (autoFocus), again a frame later in case
+  // whatever handled the click moved it on, and on any printable key typed while the menu
+  // is open and focus is elsewhere: focusing during keydown sends that key's character to
+  // the finder, so typing a page name works however the menu was opened.
   useEffect(() => {
     if (!open) return undefined
     setQ('')
-    const t = setTimeout(() => input.current?.focus(), 0)
-    const onKey = (e) => { if (e.key === 'Escape') setOpen(false) }
-    addEventListener('keydown', onKey)
-    return () => { clearTimeout(t); removeEventListener('keydown', onKey) }
+    const focus = () => { if (document.activeElement !== input.current) input.current?.focus() }
+    const raf = requestAnimationFrame(focus)
+    const t = setTimeout(focus, 50)
+    const onKey = (e) => {
+      if (e.key === 'Escape') { setOpen(false); return }
+      if (e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) focus()
+    }
+    addEventListener('keydown', onKey, true)
+    return () => { cancelAnimationFrame(raf); clearTimeout(t); removeEventListener('keydown', onKey, true) }
   }, [open])
   const nav = navRef.current || []
   const groups = groupNav(nav)
@@ -99,7 +108,7 @@ export function MenuButton({ navRef, openRef }) {
           <div data-desktop-menu className="fixed bottom-10 left-2 z-[81] flex max-h-[min(640px,80vh)] w-[min(560px,94vw)] flex-col overflow-hidden rounded-xl border bg-surface shadow-2xl">
             <div className="flex items-center gap-2 border-b px-3 py-2">
               <Icon.Search size={15} className="text-muted" />
-              <input ref={input} value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a page…"
+              <input ref={input} autoFocus aria-label="Find a page" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a page…"
                 onKeyDown={(e) => { if (e.key === 'Enter' && hits?.[0]) pick(hits[0].id) }}
                 className="min-w-0 flex-1 bg-transparent text-sm outline-none" />
               <kbd className="rounded bg-surface2 px-1.5 text-[10px] text-muted">Esc</kbd>
