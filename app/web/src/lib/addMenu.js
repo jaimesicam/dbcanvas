@@ -14,43 +14,48 @@ import { LANES, laneOf } from './lanes.js'
 // says whether one can be added now and why not.
 
 // The menu's lanes are the canvas's, except that the simulators and demos are "Apps & test
-// workloads", kept apart from infrastructure.
-export const MENU_LANES = LANES.map((l) => (l.id === 'apps' ? { ...l, label: 'Apps & test workloads' } : l))
+// workloads", kept apart from infrastructure. They are listed as a stack is read on the canvas —
+// what everything stands on, then the data and what keeps and watches it — with the lanes that
+// sit in front of the data (proxies, then the workloads) last.
+const MENU_ORDER = ['access', 'identity', 'data', 'storage', 'observability', 'proxies', 'apps']
+export const MENU_LANES = MENU_ORDER.map((id) => LANES.find((l) => l.id === id)).filter(Boolean)
+  .map((l) => (l.id === 'apps' ? { ...l, label: 'Apps & test workloads' } : l))
 // laneOfItem is the lane an entry is added to (the Linux Client is a test workload's tool).
 export const laneOfItem = (it) => (it.type === 'linuxclient' ? 'apps' : laneOf(it.type))
 
-// ENGINES are the Data lane's engines, each a list of topologies, each a list of distributions:
+// ENGINES are the Data lane's engines (tile: the two colours of the engine's icon), each a list
+// of topologies, each a list of distributions:
 // [distribution name, the catalog entry's label]. An entry this installation does not offer is
 // left out where it is shown.
 export const ENGINES = [
-  { id: 'mysql', name: 'MySQL family', ab: 'My', sub: 'Percona Server · MySQL · MariaDB · PXC', topologies: [
+  { id: 'mysql', tile: ['#1E9BD7', '#0E6FA8'], name: 'MySQL family', ab: 'My', sub: 'Percona Server · MySQL · MariaDB · PXC', topologies: [
     { id: 'single', name: 'Standalone', sub: 'one server', dists: [['Percona Server', 'Percona Server'], ['MySQL', 'MySQL'], ['MariaDB', 'MariaDB']] },
     { id: 'repl', name: 'Replication', sub: 'async or semi-sync', dists: [['Percona Server', 'Percona Server Replication'], ['MySQL', 'MySQL Replication'], ['MariaDB', 'MariaDB Replication']] },
     { id: 'gr', name: 'Group Replication', sub: 'InnoDB Cluster · Router', dists: [['Percona Server', 'Percona Server InnoDB / GR'], ['MySQL', 'MySQL InnoDB / GR']] },
     { id: 'galera', name: 'Galera', sub: 'PXC or MariaDB Galera', dists: [['PXC', 'PXC'], ['MariaDB', 'MariaDB Galera']] },
   ] },
-  { id: 'mongo', name: 'MongoDB', ab: 'Mo', sub: 'PSMDB · Community · sharded', topologies: [
+  { id: 'mongo', tile: ['#3DBE6C', '#13864A'], name: 'MongoDB', ab: 'Mo', sub: 'PSMDB · Community · sharded', topologies: [
     { id: 'single', name: 'Standalone', sub: 'one server', dists: [['Percona', 'PSMDB'], ['Community', 'MDB']] },
     { id: 'rs', name: 'Replica set', sub: 'a primary and secondaries', dists: [['Percona', 'PSMDB Replica Set'], ['Community', 'MDB Replica Set']] },
     { id: 'sharded', name: 'Sharded', sub: 'mongos, config servers, shards', dists: [['Percona', 'PSMDB Sharded'], ['Community', 'MDB Sharded']] },
   ] },
-  { id: 'pg', name: 'PostgreSQL', ab: 'Pg', sub: 'Percona · PGDG · Patroni · repmgr', topologies: [
+  { id: 'pg', tile: ['#4F7BD9', '#2B4F9E'], name: 'PostgreSQL', ab: 'Pg', sub: 'Percona · PGDG · Patroni · repmgr', topologies: [
     { id: 'single', name: 'Standalone', sub: 'one server', dists: [['Percona', 'PostgreSQL'], ['PGDG', 'PostgreSQL (PGDG)']] },
     { id: 'stream', name: 'Streaming replication', sub: 'a primary and hot standbys', dists: [['Percona', 'PostgreSQL Replication'], ['PGDG', 'PostgreSQL Replication (PGDG)']] },
     { id: 'patroni', name: 'Patroni', sub: 'automatic failover · etcd', dists: [['Percona', 'Patroni Cluster'], ['PGDG', 'Patroni Cluster (PGDG)']] },
     { id: 'repmgr', name: 'repmgr', sub: 'replication manager', dists: [['PGDG', 'repmgr Cluster']] },
     { id: 'spock', name: 'Multi-master', sub: 'Spock logical replication', dists: [['PGDG', 'Spock Cluster']] },
   ] },
-  { id: 'valkey', name: 'Valkey', ab: 'Vk', sub: 'standalone · Sentinel · cluster', topologies: [
+  { id: 'valkey', tile: ['#E5484D', '#A8262B'], name: 'Valkey', ab: 'Vk', sub: 'standalone · Sentinel · cluster', topologies: [
     { id: 'single', name: 'Standalone', sub: 'one server', dists: [['Valkey', 'Valkey']] },
     { id: 'sentinel', name: 'Sentinel', sub: 'failover by Sentinel', dists: [['Valkey', 'Valkey Sentinel']] },
     { id: 'cluster', name: 'Cluster', sub: 'sharded', dists: [['Valkey', 'Valkey Cluster']] },
   ] },
-  { id: 'k8s', name: 'Kubernetes', ab: 'K8', sub: 'K3D · Kubeadm · Percona operators', topologies: [
+  { id: 'k8s', tile: ['#4A7BE0', '#2650A8'], name: 'Kubernetes', ab: 'K8', sub: 'K3D · Kubeadm · Percona operators', topologies: [
     { id: 'k3d', name: 'K3D', sub: 'k3s in Docker, with an operator', dists: [['K3D', 'K3D Cluster']] },
     { id: 'kubeadm', name: 'Kubeadm', sub: 'upstream Kubernetes on VMs or containers', dists: [['Kubeadm', 'Kubeadm Cluster']] },
   ] },
-  { id: 'aio', name: 'All in One', ab: 'A1', sub: 'many servers, one container', topologies: [
+  { id: 'aio', tile: ['#8B95A7', '#5B6475'], name: 'All in One', ab: 'A1', sub: 'many servers, one container', topologies: [
     { id: 'single', name: 'All in One', sub: 'many servers, one container', dists: [['All in One', 'All in One']] },
   ] },
 ]
@@ -68,7 +73,7 @@ export function pathOf(it) {
   return MENU_LANES.find((l) => l.id === laneOfItem(it))?.label || ''
 }
 
-// laneRows are the home view's lanes, in canvas order: each with how many entries can be added
+// laneRows are the home view's lanes, in the menu's order (MENU_LANES): each with how many entries can be added
 // now ("5", or the Data lane's engines), greyed with a note when none can.
 export function laneRows(items, state) {
   return MENU_LANES.map((lane) => {

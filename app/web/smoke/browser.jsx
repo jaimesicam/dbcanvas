@@ -511,6 +511,13 @@ async function driveStackEditor() {
   if (!text.includes('smoke-stack')) throw new Error('the editor did not show the stack it opened')
   if (!text.includes('pg-01')) throw new Error('the canvas did not show the stack\'s nodes')
   if (!text.includes('Up to date')) throw new Error('a deployed stack with nothing to redeploy did not say "Up to date"')
+  // Its saved view (0,0) leaves the top row under the toolbar: it opens fitted instead.
+  {
+    const bar = host.querySelector('[data-tip-avoid].ui-card')
+    const pgCard = () => [...host.querySelectorAll('span, div')].find((el) => el.childElementCount === 0 && el.textContent === 'pg-01')
+    for (let i = 0; i < 40 && !(bar && pgCard() && pgCard().getBoundingClientRect().top > bar.getBoundingClientRect().bottom); i++) await new Promise((r) => setTimeout(r, 25))
+    if (bar && pgCard() && pgCard().getBoundingClientRect().top <= bar.getBoundingClientRect().bottom) throw new Error(`the stack opened with its top row under the toolbar (card ${Math.round(pgCard().getBoundingClientRect().top)}, bar ${Math.round(bar.getBoundingClientRect().bottom)})`)
+  }
   // Nothing on the designer comes off into a floating panel.
   const detach = [...host.querySelectorAll('button[title]')].find((b) => /detach|floating panel/i.test(b.title))
   if (detach) throw new Error(`a panel still offers to float: "${detach.title}"`)
@@ -928,16 +935,30 @@ async function driveDock() {
   if (loads !== 1) throw new Error(`the iframe reloaded on return (${loads} loads)`)
   // Split: both consoles side by side, each half the window.
   const splitBtn = () => [...winOf('term').querySelectorAll('button')].find((b) => b.textContent.trim() === 'Split')
+  // What follows presses, drags and sends keys page-wide; the drives that close a menu on a press
+  // elsewhere run at the same time, so this waits for them first (as the stack editor's does).
+  for (let i = 0; i < 240 && !(menuDone && finderDone && accountDone && menuTipDone && pickerDone); i++) await new Promise((r) => setTimeout(r, 25))
   splitBtn().click()
   await wait(() => shown('term') && shown('term2'))
   const a = host.querySelector('[data-dock-body="term:a"]').getBoundingClientRect()
   const b = host.querySelector('[data-dock-body="term:b"]').getBoundingClientRect()
   if (!shown('term') || !shown('term2') || Math.abs(a.width - b.width) > 2 || (a.right > b.left + 1 && b.right > a.left + 1)) throw new Error(`split does not show both consoles side by side: ${shown('term')} ${shown('term2')} ${Math.round(a.left)}-${Math.round(a.right)} ${Math.round(b.left)}-${Math.round(b.right)}`)
+  // …in the strip's order (ps-01's tab is first, though ps-02 is the active one), each under its
+  // tab's name, the pane with the keyboard marked; a press in the other pane moves the mark.
+  if (a.left > b.left) throw new Error('split shows the second tab on the left')
+  const labels = () => [...winOf('term').querySelectorAll('[data-pane-label]')]
+  if (labels().map((l) => l.textContent.trim()).join('|') !== 'ps-01 · root|ps-02 · root') throw new Error(`split pane names: ${labels().map((l) => l.textContent).join('|')}`)
+  const marked = () => labels().find((l) => l.getAttribute('aria-current') === 'true')?.textContent.trim()
+  if (marked() !== 'ps-02 · root') throw new Error(`the pane with the keyboard is not marked: ${marked()}`)
+  host.querySelector('[data-dock-body="term:a"]').dispatchEvent(new PointerEvent('pointerdown', { pointerId: 45, isPrimary: false, bubbles: true, button: 0 }))
+  await wait(() => marked() === 'ps-01 · root')
+  if (marked() !== 'ps-01 · root') throw new Error('a press in the left pane did not give it the mark')
+  if (host.querySelector('[data-dock-body="term:a"]').getBoundingClientRect().left > host.querySelector('[data-dock-body="term:b"]').getBoundingClientRect().left) throw new Error('choosing a pane swapped the panes')
+  // Terminals are dark in either theme; a file manager follows the page.
+  if (winOf('term').dataset.theme !== 'dark' || host.querySelector('[data-dock-body="term:a"]').dataset.theme !== 'dark') throw new Error('a terminal window is not dark')
+  if (winOf('files').dataset.theme || host.querySelector('[data-window-layer]').dataset.theme || host.querySelector('[data-dock-body="files:6:n1"]').dataset.theme) throw new Error('the file manager window is dark whatever the theme')
   splitBtn().click()
   await settle()
-  // What follows presses, drags and sends keys page-wide; the drives that close a menu on a press
-  // elsewhere run at the same time, so this waits for them first (as the stack editor's does).
-  for (let i = 0; i < 240 && !(menuDone && finderDone && accountDone && menuTipDone && pickerDone); i++) await new Promise((r) => setTimeout(r, 25))
   // A tab dragged out of its window becomes a window of its own…
   const tabOf = (title) => [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent.includes(title))
   const drag = async (el, to) => {

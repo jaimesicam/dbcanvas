@@ -55,6 +55,7 @@ const saveRect = (kind, r) => { try { localStorage.setItem(RECT_KEY, JSON.string
 
 const STRIP = 40 // the window's tab strip
 const HEAD = 32 // a surface's own toolbar row (a browser's address bar), under the strip
+const PANE_LABEL = 26 // split, each pane's name row
 const MIN_W = 320
 const MIN_H = 200
 
@@ -75,6 +76,25 @@ export function pxOf(win, W, H) {
   return { x: r.x * W, y: r.y * H, w: r.w * W, h: r.h * H }
 }
 
+// shownOf is the tabs a window shows: its active one, and when split a second one beside it —
+// the one shown with it before (other), else its neighbour — the two in the strip's order.
+export function shownOf(win) {
+  if (!(win.split && win.tabs.length > 1)) return [win.active]
+  const i = win.tabs.indexOf(win.active)
+  const other = win.other && win.other !== win.active && win.tabs.includes(win.other)
+    ? win.other : win.tabs[i + 1 < win.tabs.length ? i + 1 : i - 1]
+  return [win.active, other].sort((a, b) => win.tabs.indexOf(a) - win.tabs.indexOf(b))
+}
+
+// choose makes id a window's active tab. Split, a tab already in a pane keeps the pair as it is;
+// another one takes the place of the pane that was not active, beside the one that was.
+export function choose(win, id) {
+  if (win.active === id) return win
+  const shown = shownOf(win)
+  const other = shown.includes(id) ? shown.find((t) => t !== id) : win.active
+  return { ...win, active: id, other }
+}
+
 // insertAt puts tabs into a strip at index at (the end when at is left out).
 export function insertAt(list, tabs, at) {
   const i = at == null ? list.length : Math.max(0, Math.min(list.length, at))
@@ -86,7 +106,7 @@ const newWinId = () => `w${++winSeq}`
 
 export function DockProvider({ children }) {
   const [panels, setPanels] = useState([]) // [{ id, kind, title, status, canClose, closeTitle, page, stackId }]
-  const [wins, setWins] = useState([]) // [{ id, kind, tabs: [ids], active, split, rect, mode, min, z, page, stackId }]
+  const [wins, setWins] = useState([]) // [{ id, kind, tabs: [ids], active, other, split, rect, mode, min, z, page, stackId }]
   const [scope, setScopeState] = useState({ page: '', stackId: null })
   const scopeRef = useRef(scope)
   scopeRef.current = scope
@@ -103,9 +123,12 @@ export function DockProvider({ children }) {
       const body = document.createElement('div')
       body.style.cssText = 'position:absolute;display:none;overflow:hidden'
       body.dataset.dockBody = id
+      body.addEventListener('pointerdown', () => pressRef.current?.(id), true)
       const head = document.createElement('div')
       head.style.cssText = 'position:absolute;display:none;min-width:0'
       head.dataset.dockHead = id
+      // A terminal is dark in either theme; everything else follows it.
+      if (kindOf(id) === 'term') { body.dataset.theme = 'dark'; head.dataset.theme = 'dark' }
       s = { body, head }
       slots.current.set(id, s)
     }
@@ -128,7 +151,7 @@ export function DockProvider({ children }) {
       const sameScope = (w) => inScope(w, { page: place.page, stackId: place.stackId })
       if (JOINS.has(kind)) {
         const front = ws.filter((w) => w.kind === kind && !w.min && sameScope(w)).sort((a, b) => b.z - a.z)[0]
-        if (front) return ws.map((w) => (w === front ? { ...w, tabs: [...w.tabs, id], active: id, z } : w))
+        if (front) return ws.map((w) => (w === front ? { ...choose({ ...w, tabs: [...w.tabs, id] }, id), z } : w))
       }
       // A file manager beside another one is offset, so the two are not exactly on top of each other.
       const others = ws.filter((w) => w.kind === kind && sameScope(w)).length
@@ -148,7 +171,7 @@ export function DockProvider({ children }) {
       if (!w.tabs.includes(id)) return [w]
       const tabs = w.tabs.filter((t) => t !== id)
       if (!tabs.length) return []
-      return [{ ...w, tabs, active: w.active === id ? tabs[Math.max(0, w.tabs.indexOf(id) - 1)] : w.active, split: w.split && tabs.length > 1 }]
+      return [{ ...w, tabs, active: w.active === id ? (w.other && tabs.includes(w.other) ? w.other : tabs[Math.max(0, w.tabs.indexOf(id) - 1)]) : w.active, split: w.split && tabs.length > 1 }]
     }))
     const s = slots.current.get(id)
     if (s) { s.body.remove(); s.head.remove(); slots.current.delete(id) }
@@ -157,8 +180,18 @@ export function DockProvider({ children }) {
 
   // show brings a surface's tab forward in its window, the window to the front and out of the list.
   const show = useCallback((id) => {
-    setWins((ws) => ws.map((w) => (w.tabs.includes(id) ? { ...w, active: id, min: false, z: ++zTop.current } : w)))
+    setWins((ws) => ws.map((w) => (w.tabs.includes(id) ? { ...choose(w, id), min: false, z: ++zTop.current } : w)))
   }, [])
+  // press is a pointer going down in a surface: split, the pane pressed becomes the active one
+  // (the keyboard is there now), and its window comes to the front.
+  const press = useCallback((id) => setWins((ws) => {
+    const w = ws.find((x) => x.tabs.includes(id))
+    if (!w || (w.active === id && w.z === zTop.current)) return ws
+    const z = w.z === zTop.current ? w.z : ++zTop.current
+    return ws.map((x) => (x === w ? { ...choose(x, id), z } : x))
+  }), [])
+  const pressRef = useRef(press)
+  pressRef.current = press
   // focusSoon gives a surface the keyboard once its holder is on screen (a tab just chosen is
   // still hidden until the window layer places it): its owner's onFocus, tried for a few frames.
   const focusSoon = useCallback((id) => {
@@ -198,7 +231,7 @@ export function DockProvider({ children }) {
       if (to === i) return ws
       const tabs = from.tabs.filter((t) => t !== tab)
       tabs.splice(to, 0, tab)
-      return ws.map((w) => (w === from ? { ...w, tabs, active: tab } : w))
+      return ws.map((w) => (w === from ? choose({ ...w, tabs }, tab) : w))
     }
     const z = ++zTop.current
     let out = ws.flatMap((w) => {
@@ -206,7 +239,7 @@ export function DockProvider({ children }) {
       const tabs = w.tabs.filter((t) => t !== tab)
       return tabs.length ? [{ ...w, tabs, active: w.active === tab ? tabs[0] : w.active, split: w.split && tabs.length > 1 }] : []
     })
-    if (toWin) out = out.map((w) => (w.id === toWin ? { ...w, tabs: insertAt(w.tabs, [tab], at), active: tab, min: false, z } : w))
+    if (toWin) out = out.map((w) => (w.id === toWin ? { ...choose({ ...w, tabs: insertAt(w.tabs, [tab], at) }, tab), min: false, z } : w))
     else out = [...out, { id: newWinId(), kind: from.kind, tabs: [tab], active: tab, split: false, rect, mode: 'free', min: false, z, page: from.page, stackId: from.stackId }]
     return out
   }), [])
@@ -215,7 +248,7 @@ export function DockProvider({ children }) {
     const from = ws.find((w) => w.id === fromWin)
     if (!from || fromWin === toWin) return ws
     const z = ++zTop.current
-    return ws.filter((w) => w.id !== fromWin).map((w) => (w.id === toWin ? { ...w, tabs: insertAt(w.tabs, from.tabs, at), active: from.active, z } : w))
+    return ws.filter((w) => w.id !== fromWin).map((w) => (w.id === toWin ? { ...choose({ ...w, tabs: insertAt(w.tabs, from.tabs, at) }, from.active), z } : w))
   }), [])
   const rememberRect = useCallback((kind, rect) => saveRect(kind, rect), [])
 
@@ -256,27 +289,45 @@ export function DockPanel({ id, title, icon, status, header, onClose, onFocus, c
   return (
     <>
       {createPortal(children, slots.body)}
-      {header ? createPortal(<div className="flex h-full min-w-0 items-center gap-1 border-b border-white/10 bg-[#15151F] px-2">{header}</div>, slots.head) : null}
+      {header ? createPortal(<div className={`flex h-full min-w-0 items-center gap-1 border-b px-2 ${kindOf(id) === 'term' ? 'border-white/10 bg-[#15151F]' : 'bg-surface2 text-fg'}`}>{header}</div>, slots.head) : null}
     </>
   )
 }
 
 const DOT = { connected: 'bg-success', error: 'bg-danger', closed: 'bg-danger', connecting: 'bg-warning' }
 
+// A window's chrome: DARK for terminals in either theme, THEMED (the page's tokens) for the rest.
+const DARK = {
+  win: 'border-white/10 bg-[#0E0E16]', strip: 'border-white/[0.07] bg-[#15151F]',
+  tabOn: 'bg-white/[0.09] text-[#EDEBF7]', tabOff: 'text-[#8B88A3] hover:text-[#EDEBF7]', faint: 'text-[#7C7994]',
+  btn: 'flex h-7 w-7 items-center justify-center rounded-lg text-[#A19DB8] hover:bg-white/10 hover:text-white',
+  btnTone: 'text-[#A19DB8] hover:bg-white/10', on: 'bg-[#8B7BFF]/20 text-[#C9C1FF]',
+  menu: 'border-white/10 bg-[#15151F] text-[#EDEBF7]', hover: 'hover:bg-white/10', rule: 'bg-white/10',
+  paneRow: 'border-white/[0.05] bg-white/[0.03]', paneOn: 'text-[#C9C1FF] shadow-[inset_0_2px_0_#8B7BFF]', paneOff: 'text-[#8B88A3] hover:text-[#EDEBF7]',
+}
+const THEMED = {
+  win: 'border-border bg-surface', strip: 'border-border bg-surface2',
+  tabOn: 'bg-fg/[0.07] text-fg', tabOff: 'text-muted hover:text-fg', faint: 'text-muted',
+  btn: 'flex h-7 w-7 items-center justify-center rounded-lg text-muted hover:bg-fg/[0.07] hover:text-fg',
+  btnTone: 'text-muted hover:bg-fg/[0.07]', on: 'bg-primary-soft text-primary',
+  menu: 'border-border bg-surface text-fg', hover: 'hover:bg-surface2', rule: 'bg-border',
+  paneRow: 'border-border bg-fg/[0.02]', paneOn: 'text-primary shadow-[inset_0_2px_0_var(--primary)]', paneOff: 'text-muted hover:text-fg',
+}
+
 // panesOf is where a window's shown tabs go inside it (px, relative to the page area): one pane,
-// or two side by side when split — the active tab on the left, the next one on the right.
+// or two side by side when split, in the strip's order, each under a row with its tab's name.
 export function panesOf(win, r, hasHead) {
-  const shown = win.split && win.tabs.length > 1
-    ? [win.active, win.tabs[(win.tabs.indexOf(win.active) + 1) % win.tabs.length]]
-    : [win.active]
+  const shown = shownOf(win)
+  const label = shown.length > 1 ? PANE_LABEL : 0
   // Inside the window's 1px border, with the window's rounded corners at the bottom.
   const x0 = r.x + 1
   const w = (r.w - 2) / shown.length
   const R = '13px'
   return shown.map((id, i) => {
     const head = hasHead(id) ? HEAD : 0
+    const top = r.y + STRIP + label
     const radius = shown.length === 1 ? `0 0 ${R} ${R}` : i === 0 ? `0 0 0 ${R}` : `0 0 ${R} 0`
-    return { id, radius, head: { x: x0 + i * w, y: r.y + STRIP, w, h: head }, body: { x: x0 + i * w, y: r.y + STRIP + head, w, h: r.h - STRIP - head - 1 } }
+    return { id, radius, head: { x: x0 + i * w, y: top, w, h: head }, body: { x: x0 + i * w, y: top + head, w, h: r.h - STRIP - label - head - 1 } }
   })
 }
 
@@ -454,25 +505,27 @@ export function DockArea() {
   const closeWin = (w) => {
     for (const id of w.tabs) if (dock.panels.find((p) => p.id === id)?.canClose !== false) closeTab(id)
   }
-  const btn = 'flex h-7 w-7 items-center justify-center rounded-lg text-[#A19DB8] hover:bg-white/10 hover:text-white'
 
   return (
-    // Always dark: a terminal, a log or a file listing reads as a working surface in either theme.
-    <div ref={layer} data-theme="dark" aria-label="Windows" data-window-layer=""
+    <div ref={layer} aria-label="Windows" data-window-layer=""
       className="pointer-events-none absolute inset-0 z-40 overflow-hidden text-fg">
       {shownWins.map((w) => {
         const r = pxOf(w, area.w, area.h)
         const tabs = w.tabs.map((id) => dock.panels.find((p) => p.id === id)).filter(Boolean)
-        const pane2 = w.split && w.tabs.length > 1 ? w.tabs[(w.tabs.indexOf(w.active) + 1) % w.tabs.length] : null
+        const shown = shownOf(w)
+        const pane2 = shown.length > 1
         const over = drag?.over === w.id
         const name = w.kind === 'term' ? 'Terminals' : w.kind === 'files' ? 'Files' : w.kind === 'upload' ? 'Copies' : 'Web pages'
+        // A terminal window is dark in either theme; a file manager, a web page or a copy follows it.
+        const c = w.kind === 'term' ? DARK : THEMED
         return (
           <section key={w.id} aria-label={`${name}: ${tabs.map((t) => t.title).join(', ')}`} data-window={w.kind} data-win-id={w.id}
+            data-theme={w.kind === 'term' ? 'dark' : undefined}
             onPointerDownCapture={() => dock.front(w.id)}
-            className="pointer-events-auto absolute flex flex-col overflow-hidden rounded-[14px] border border-white/10 bg-[#0E0E16]"
+            className={`pointer-events-auto absolute flex flex-col overflow-hidden rounded-[14px] border ${c.win}`}
             style={{ left: r.x, top: r.y, width: r.w, height: r.h, zIndex: 10 + w.z * 3,
               boxShadow: over ? '0 0 0 2px #8B7BFF, 0 24px 64px rgba(15,12,40,.45)' : '0 24px 64px rgba(15,12,40,.38), 0 0 0 1px rgba(98,70,234,.18)' }}>
-            <div className="flex shrink-0 cursor-grab items-center gap-1 border-b border-white/[0.07] bg-[#15151F] px-2 active:cursor-grabbing" style={{ height: STRIP }}
+            <div className={`flex shrink-0 cursor-grab items-center gap-1 border-b px-2 active:cursor-grabbing ${c.strip}`} style={{ height: STRIP }}
               onPointerDown={(e) => {
                 if (e.button !== 0 || e.target.closest('button,[role="tab"]')) return
                 document.body.style.userSelect = 'none'
@@ -493,43 +546,57 @@ export function DockArea() {
                         // Pending until it moves past a few pixels: no sheet yet, so a click stays a click.
                         setDrag({ pointer: e.pointerId, kind: 'tab', tab: p.id, win: w.id, wkind: w.kind, from: { x: e.clientX - b.left, y: e.clientY - b.top }, moved: false })
                       }}
-                      className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg pl-2.5 pr-1 text-xs ${on ? 'bg-white/[0.09] text-[#EDEBF7]' : 'text-[#8B88A3] hover:text-[#EDEBF7]'}`}>
+                      className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg pl-2.5 pr-1 text-xs ${on ? c.tabOn : c.tabOff}`}>
                       {p.status && <span aria-label={p.status} className={`h-1.5 w-1.5 rounded-full ${DOT[p.status] || 'bg-muted'}`} />}
-                      {ic && <span aria-hidden="true" className="text-[#7C7994]">{ic}</span>}
+                      {ic && <span aria-hidden="true" className={c.faint}>{ic}</span>}
                       <span className="max-w-[200px] truncate font-mono">{p.title}</span>
                       <button type="button" aria-label={`Close ${p.title}`} title={p.canClose === false ? p.closeTitle : 'Close'} disabled={p.canClose === false}
-                        onClick={(e) => { e.stopPropagation(); closeTab(p.id) }} className="flex h-[18px] w-[18px] items-center justify-center rounded text-[#7C7994] hover:text-danger disabled:opacity-30"><Icon.Close size={11} /></button>
+                        onClick={(e) => { e.stopPropagation(); closeTab(p.id) }} className={`flex h-[18px] w-[18px] items-center justify-center rounded hover:text-danger disabled:opacity-30 ${c.faint}`}><Icon.Close size={11} /></button>
                     </div>
                   )
                 })}
               </div>
               {w.tabs.length > 1 && (
                 <button type="button" aria-pressed={!!w.split} onClick={() => dock.patchWin(w.id, { split: !w.split })} title={w.split ? 'One tab at a time' : 'Two tabs side by side'}
-                  className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11.5px] ${w.split ? 'bg-[#8B7BFF]/20 text-[#C9C1FF]' : 'text-[#A19DB8] hover:bg-white/10'}`}>
+                  className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11.5px] ${w.split ? c.on : c.btnTone}`}>
                   <Icon.Split size={13} /> Split
                 </button>
               )}
               <div className="relative" data-snap-menu="">
                 <button type="button" aria-label="Snap: left, right, bottom or full page" aria-haspopup="menu" aria-expanded={snapFor === w.id}
-                  onClick={() => setSnapFor(snapFor === w.id ? null : w.id)} className={btn}><Icon.Snap size={14} /></button>
+                  onClick={() => setSnapFor(snapFor === w.id ? null : w.id)} className={c.btn}><Icon.Snap size={14} /></button>
                 {snapFor === w.id && (
-                  <div role="menu" aria-label="Snap" className="absolute right-0 top-full z-10 mt-1 w-40 rounded-xl border border-white/10 bg-[#15151F] p-1 text-sm text-[#EDEBF7] shadow-xl">
+                  <div role="menu" aria-label="Snap" className={`absolute right-0 top-full z-10 mt-1 w-40 rounded-xl border p-1 text-sm shadow-xl ${c.menu}`}>
                     {[['left', 'Left half'], ['right', 'Right half'], ['bottom', 'Bottom half'], ['full', 'Full page'], ['free', 'Where it was']].map(([m, label]) => (
                       <button key={m} type="button" role="menuitemradio" aria-checked={w.mode === m}
                         onClick={() => { dock.patchWin(w.id, { mode: m }); setSnapFor(null) }}
-                        className={`block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-white/10 ${w.mode === m ? 'font-semibold' : ''}`}>{label}</button>
+                        className={`block w-full rounded-lg px-2.5 py-1.5 text-left ${c.hover} ${w.mode === m ? 'font-semibold' : ''}`}>{label}</button>
                     ))}
                   </div>
                 )}
               </div>
-              <button type="button" aria-label="Minimise to the windows list" title="Minimise to the windows list" onClick={() => dock.patchWin(w.id, { min: true })} className={btn}>–</button>
+              <button type="button" aria-label="Minimise to the windows list" title="Minimise to the windows list" onClick={() => dock.patchWin(w.id, { min: true })} className={c.btn}>–</button>
               <button type="button" aria-label={w.mode === 'full' ? 'Restore the window' : 'Fill the page'} title={w.mode === 'full' ? 'Restore' : 'Fill the page'}
-                onClick={() => dock.patchWin(w.id, { mode: w.mode === 'full' ? 'free' : 'full' })} className={btn}>□</button>
-              <button type="button" aria-label={`Close ${tabs.length > 1 ? `all ${tabs.length} tabs in this window` : 'this window'}`} onClick={() => closeWin(w)} className={btn}><Icon.Close size={13} /></button>
+                onClick={() => dock.patchWin(w.id, { mode: w.mode === 'full' ? 'free' : 'full' })} className={c.btn}>□</button>
+              <button type="button" aria-label={`Close ${tabs.length > 1 ? `all ${tabs.length} tabs in this window` : 'this window'}`} onClick={() => closeWin(w)} className={c.btn}><Icon.Close size={13} /></button>
             </div>
             {/* The holders are positioned over this area (they live in the layer, see above). */}
             <div className="relative min-h-0 flex-1">
-              {pane2 && <div aria-hidden="true" className="absolute inset-y-0 left-1/2 w-px bg-white/10" />}
+              {pane2 && <div aria-hidden="true" className={`absolute inset-y-0 left-1/2 w-px ${c.rule}`} />}
+              {/* Split: each pane under its tab's name; the one with the keyboard is marked. */}
+              {pane2 && shown.map((id, i) => {
+                const t = tabs.find((p) => p.id === id)
+                const on = id === w.active
+                return (
+                  <button key={id} type="button" data-pane-label={id} aria-current={on ? 'true' : undefined} onClick={() => dock.focusTab(id)}
+                    title={on ? 'This pane has the keyboard' : 'Type in this pane'}
+                    className={`absolute top-0 flex items-center gap-1.5 truncate border-b px-3 text-left font-mono text-[11px] ${c.paneRow} ${on ? c.paneOn : c.paneOff}`}
+                    style={{ left: i === 0 ? 0 : '50%', width: '50%', height: PANE_LABEL }}>
+                    {t?.status && <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[t.status] || 'bg-muted'}`} />}
+                    <span className="truncate">{t?.title}</span>
+                  </button>
+                )
+              })}
             </div>
             {w.mode === 'free' && (
               <div role="separator" aria-label="Resize the window" title="Drag to resize"

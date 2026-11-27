@@ -65,7 +65,7 @@ export function AddNodeMenu({ x, y, items, state, templates = [], design, startL
     if (view.kind === 'engines') {
       const out = ENGINES.filter((e) => e.topologies.some((t) => t.dists.some(([, l]) => has(l)))).map((e) => {
         const here = (design.frames || []).some((f) => placeOf(itemLabelOfType(f.type))?.engine.id === e.id) || (design.nodes || []).some((n) => !n.frameId && placeOf(itemLabelOfType(n.type))?.engine.id === e.id)
-        return { key: `eng:${e.id}`, label: e.name, sub: e.sub, right: here ? 'IN STACK' : '', ab: e.ab, more: true, run: () => goEngine(e.id), open: () => goEngine(e.id) }
+        return { key: `eng:${e.id}`, label: e.name, sub: e.sub, right: here ? 'IN STACK' : '', ab: e.ab, tile: e.tile, more: true, run: () => goEngine(e.id), open: () => goEngine(e.id) }
       })
       if (addAgain) out.push({ key: 'again', group: 'Add again', label: addAgain.label, sub: addAgain.sub, run: () => onAdd(addAgain.item, addAgain.opts) })
       return out
@@ -238,7 +238,10 @@ export function AddNodeMenu({ x, y, items, state, templates = [], design, startL
                     onPointerEnter={() => move(k)} onClick={() => !r.disabled && r.run()}
                     className={`flex items-center gap-2.5 rounded-xl px-2.5 ${r.quiet ? 'mt-1 border-t py-1.5 text-xs text-muted' : 'py-1.5'} ${on ? 'bg-primary/10' : ''} ${r.disabled ? 'cursor-not-allowed' : 'cursor-pointer'}`}>
                     {r.color && <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full" style={{ background: r.color }} />}
-                    {r.ab && <span aria-hidden="true" className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-surface2 text-[11px] font-semibold">{r.ab}</span>}
+                    {r.ab && (
+                      <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold ${r.tile ? 'text-white' : 'bg-surface2'}`}
+                        style={r.tile ? { background: `linear-gradient(135deg, ${r.tile[0]}, ${r.tile[1]})` } : undefined}>{r.ab}</span>
+                    )}
                     <span className="min-w-0 flex-1">
                       <span className={`flex items-baseline gap-2 ${r.disabled || r.dim ? 'text-muted' : 'text-fg'}`}>
                         <span className={`truncate ${r.quiet ? '' : 'text-sm font-medium'}`}>{r.label}</span>

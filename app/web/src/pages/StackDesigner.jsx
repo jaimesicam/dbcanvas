@@ -3033,11 +3033,21 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const topInset = barH ? barH + 24 : 0
   // Once per editor: a view that would start under the floating toolbar is moved down
   // by its height, so the first thing on screen is the design rather than the bar.
+  // The bar's height changes after a stack opens (it wraps to more rows as its status and
+  // checks arrive): a view still as it opened — fitted, or the saved one kept — is opened again
+  // for the new height, so the top row never ends up under the bar.
   const insetApplied = useRef(false)
   useEffect(() => {
-    if (!topInset || insetApplied.current) return
+    if (!topInset) return
+    const v = refs.current.view
+    if ((fittedView.current && v === fittedView.current) || (keptView.current && v === keptView.current)) {
+      insetApplied.current = true
+      openViewRef.current()
+      return
+    }
+    if (insetApplied.current) return
     insetApplied.current = true
-    setView((v) => (v.y < topInset ? { ...v, y: v.y + topInset } : v))
+    setView((cur) => (cur.y < topInset ? { ...cur, y: cur.y + topInset } : cur))
   }, [topInset])
   // fitView shows the whole stack — every lane — in the canvas, at 100% or smaller, below the
   // floating toolbar and above the minimap's band, so the minimap is never over a node of a stack
@@ -3067,6 +3077,28 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const fitRef = useRef(fitView)
   const keepSelRef = useRef(null)
   fitRef.current = fitView
+  // showsAll reports whether view v shows every lane whole, below the toolbar and above the
+  // minimap's band — the same area fitView fills.
+  const showsAll = (v) => {
+    const el = wrapRef.current
+    const ls = lanesRef.current
+    if (!el || !ls.length || !v) return false
+    const minX = Math.min(...ls.map((l) => l.x)), maxX = Math.max(...ls.map((l) => l.x + l.w))
+    const minY = Math.min(...ls.map((l) => l.top)), maxY = Math.max(...ls.map((l) => l.bottom))
+    return minX * v.z + v.x >= 0 && maxX * v.z + v.x <= el.clientWidth
+      && minY * v.z + v.y >= topInset && maxY * v.z + v.y <= el.clientHeight - (MINI_H + 12)
+  }
+  // openView is a stack's first view once it is laid out: the saved one when it shows every node,
+  // else the stack fitted to the canvas.
+  const savedView = useRef(null)
+  const keptView = useRef(null)
+  const openViewRef = useRef(null)
+  openViewRef.current = () => {
+    const v = refs.current.view
+    if (savedView.current && showsAll(v)) { keptView.current = v; return }
+    keptView.current = null
+    fitView()
+  }
   const resetView = () => fitView()
   // While someone else drives, the design is theirs: this canvas only shows it. The
   // save is off (below), and so is every edit — each one goes through these three
@@ -3366,7 +3398,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setLanes(ls)
     lanesRef.current = ls
     // The first layout of a stack opened here also fits it to the canvas.
-    if (!fitted.current && ls.length) { fitted.current = true; requestAnimationFrame(fitView) }
+    if (!fitted.current && ls.length) { fitted.current = true; requestAnimationFrame(() => openViewRef.current()) }
     const move = {}
     for (const f of fs) { const p = pos[`frame:${f.id}`]; if (p && (p.x !== f.x || p.y !== f.y)) move[f.id] = { dx: p.x - f.x, dy: p.y - f.y } }
     let changed = Object.keys(move).length > 0
@@ -3436,6 +3468,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       const d = s.design || {}
       const ez = d.edges || []
       const vw = d.view || { x: 40, y: 20, z: 1 }
+      savedView.current = d.view ? vw : null
       // Re-lay every frame on load. A design saved before frames were sized to fit
       // their own title carries the old member-derived width, and nothing would
       // recompute it until somebody happened to add or remove a member — so the

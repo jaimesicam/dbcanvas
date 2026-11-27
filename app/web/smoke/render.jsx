@@ -4241,10 +4241,13 @@ check('add menu: suggestions for this stack, lanes, engines, and one flat search
   if (sug.length < 2 || sug.length > 3) throw new Error(`${sug.length} suggestions`)
   if (sug[0].it.label !== 'ProxySQL' || !/psrepl-00/.test(sug[0].why)) throw new Error(`first suggestion: ${sug[0].it.label} — ${sug[0].why}`)
   if (!sug.some((x) => x.it.label === 'Orchestrator')) throw new Error('a replication cluster without failover suggests Orchestrator')
-  // Lanes in canvas order; Data counts engines; the test workloads are a lane of their own.
+  // Lanes in the menu's order; Data counts engines; the test workloads are a lane of their own.
   const lanes = laneRows(items, state)
   if (lanes.find((l) => l.id === 'data')?.count !== '1 engine') throw new Error(JSON.stringify(lanes.find((l) => l.id === 'data')))
   if (!lanes.some((l) => l.label === 'Apps & test workloads')) throw new Error('no Apps & test workloads lane')
+  const ids = lanes.map((l) => l.id).join(',')
+  const want = ['access', 'identity', 'data', 'storage', 'observability', 'proxies', 'apps'].filter((x) => lanes.some((l) => l.id === x)).join(',')
+  if (ids !== want) throw new Error(`lane order: ${ids}`)
   const access = lanes.find((l) => l.id === 'access')
   if (!access || !access.empty || !/Intranet is on the canvas/.test(access.count)) throw new Error(`access lane: ${JSON.stringify(access)}`)
   // The Data entries sit under engine › topology, with their distribution.
