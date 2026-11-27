@@ -115,29 +115,29 @@ export default function Dashboard() {
 
       {/* Counters */}
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
-        <Stat label="Stacks deployed" value={sum ? `${sum.stacks.deployed}/${sum.stacks.total}` : '—'}
+        <Stat label="Stacks deployed" value={sum ? `${sum.stacks.deployed}/${sum.stacks.total}` : null}
           sub={sum ? [sum.stacks.draft ? `${sum.stacks.draft} draft` : '', sum.stacks.expired ? `${sum.stacks.expired} expired` : ''].filter(Boolean).join(' · ') || 'all deployed' : ''} />
-        <Stat label="Nodes running" value={sum ? `${sum.nodes.running}/${sum.nodes.total}` : '—'}
-          sub={sum?.nodes.error ? `${sum.nodes.error} error` : (sum?.nodes.other ? `${sum.nodes.other} provisioning` : 'all healthy')}
+        <Stat label="Nodes running" value={sum ? `${sum.nodes.running}/${sum.nodes.total}` : null}
+          sub={!sum ? '' : sum.nodes.error ? `${sum.nodes.error} error` : (sum.nodes.other ? `${sum.nodes.other} provisioning` : 'all healthy')}
           tone={sum?.nodes.error ? 'danger' : 'primary'} />
-        <Stat label="Containers" value={stats?.containers ?? '—'} sub="live" trend={hist.containers} />
-        <Stat label="CPU" value={stats ? `${stats.cpuPercent.toFixed(0)}%` : '—'} sub="aggregate" trend={hist.cpu} />
-        <Stat label="Memory" value={stats ? fmtBytes(stats.memUsed) : '—'} sub={stats ? `of ${fmtBytes(stats.memLimit)}` : ''} trend={hist.mem} />
-        <Stat label="Data-gen jobs" value={sum ? sum.dataGen.active + sum.dataGen.done + sum.dataGen.error : '—'} sub={`${sum?.dataGen.active ?? 0} active`} />
+        <Stat label="Containers" value={stats ? stats.containers ?? 0 : null} sub="live" trend={hist.containers} />
+        <Stat label="CPU" value={stats ? `${stats.cpuPercent.toFixed(0)}%` : null} sub="aggregate" trend={hist.cpu} />
+        <Stat label="Memory" value={stats ? fmtBytes(stats.memUsed) : null} sub={stats ? `of ${fmtBytes(stats.memLimit)}` : ''} trend={hist.mem} />
+        <Stat label="Data-gen jobs" value={sum ? sum.dataGen.active + sum.dataGen.done + sum.dataGen.error : null} sub={sum ? `${sum.dataGen.active} active` : ''} />
       </div>
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Card title="Top containers" subtitle="By CPU — a full bar is one core">
-          <TopBars items={bars(stats?.nodes, 'cpuPercent', pct, cpuFrac)} empty="No running containers" accent="var(--color-primary)" onOpen={openStack} />
+          <TopBars items={bars(stats?.nodes, 'cpuPercent', pct, cpuFrac)} empty={stats ? 'No running containers' : undefined} accent="var(--color-primary)" onOpen={openStack} />
         </Card>
         <Card title="Top containers" subtitle="By memory — a full bar is the container's limit">
-          <TopBars items={bars(stats?.nodes, 'memUsed', fmtBytes, memFrac)} empty="No running containers" accent="var(--color-accent)" onOpen={openStack} />
+          <TopBars items={bars(stats?.nodes, 'memUsed', fmtBytes, memFrac)} empty={stats ? 'No running containers' : undefined} accent="var(--color-accent)" onOpen={openStack} />
         </Card>
         <Card title="By engine" subtitle="Running DB nodes">
           {/* Empty while a deploy is still bringing its databases up said "Nothing running"
               beside a taskbar counting running nodes — true (those were not databases) but
               it read as a contradiction. */}
-          <Breakdown data={sum?.byEngine} labels={{ postgres: 'PostgreSQL', mysql: 'MySQL/PXC', mongodb: 'MongoDB', valkey: 'Valkey' }} colors={ENGINE_TONE}
+          <Breakdown data={sum ? sum.byEngine || {} : null} labels={{ postgres: 'PostgreSQL', mysql: 'MySQL/PXC', mongodb: 'MongoDB', valkey: 'Valkey' }} colors={ENGINE_TONE}
             empty={sum?.nodes.other ? 'No database running yet — nodes are still provisioning' : 'No database nodes running'} />
         </Card>
       </div>
@@ -152,7 +152,7 @@ export default function Dashboard() {
 
       <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <Card title="Node types">
-          <Breakdown data={sum?.byType} colorOf={engineTone} />
+          <Breakdown data={sum ? sum.byType || {} : null} colorOf={engineTone} />
         </Card>
         <Card title="Recent activity" subtitle="Notifications" className="lg:col-span-2">
           <Activity items={sum?.activity || []} />
@@ -162,12 +162,16 @@ export default function Dashboard() {
   )
 }
 
-function Stat({ label, value, sub, tone = 'muted', trend }) {
+// Stat is one counter. A null value has not been read yet: it is drawn as a faint block of
+// the number's size, not as "—", which reads as a value (nothing) beside counters that have one.
+export function Stat({ label, value, sub, tone = 'muted', trend }) {
   const color = { primary: 'text-primary', danger: 'text-danger', warning: 'text-warning', muted: 'text-fg' }[tone]
   return (
     <Card className="relative overflow-hidden">
       <div className="text-xs text-muted">{label}</div>
-      <div className={`mt-1 text-[1.65rem] font-semibold leading-none tracking-tight tabular-nums ${color}`}>{value}</div>
+      {value == null
+        ? <div className="mt-1 h-[1.65rem] w-16 rounded bg-surface2" aria-label="Loading" />
+        : <div className={`mt-1 text-[1.65rem] font-semibold leading-none tracking-tight tabular-nums ${color}`}>{value}</div>}
       {sub && <div className="mt-1.5 text-xs text-muted">{sub}</div>}
       {trend && <Sparkline values={trend} />}
     </Card>
@@ -207,8 +211,13 @@ const shortName = (n) => n.replace(/^(?!k3d-)[a-z][a-z0-9-]*?-(?=\d+-)/, '').rep
 // TopBars renders a ranked horizontal bar chart (top-N). HTML/CSS bars keep the app's
 // font crisp and animate smoothly — no distorted SVG text. Each item carries its own frac
 // (see bars() in Dashboard); a row with a known stack opens it in Database Stacks.
-function TopBars({ items, empty, accent = 'var(--color-primary)', onOpen }) {
+//
+// Without an `empty` text there is no sample to rank yet, and it draws the chart's shape
+// (Pending). A list whose every value is 0 is five empty bars that rank nothing, so it is
+// one line instead.
+export function TopBars({ items, empty, accent = 'var(--color-primary)', onOpen }) {
   if (!items || !items.length) return empty ? <div className="py-6 text-center text-sm text-muted">{empty}</div> : <Pending />
+  if (items.every((it) => !(it.value > 0))) return <div className="py-6 text-center text-sm text-muted">All at 0 right now</div>
   return (
     <div className="space-y-2">
       {items.map((it) => {
@@ -240,7 +249,7 @@ function TopBars({ items, empty, accent = 'var(--color-primary)', onOpen }) {
 // Pending stands in for a live chart until its second sample arrives (a rate needs two):
 // the chart's own shape, faint and still, so the page keeps its layout and does not
 // read as four empty boxes.
-function Pending() {
+export function Pending() {
   return (
     <div className="space-y-2" aria-label="Waiting for samples">
       {[72, 55, 40, 28, 18].map((w) => (
@@ -254,7 +263,15 @@ function Pending() {
   )
 }
 
-function Breakdown({ data, labels = {}, colors = {}, colorOf, empty = 'Nothing running' }) {
+// A null `data` has not been read yet: the chart's shape until it is, like Pending.
+export function Breakdown({ data, labels = {}, colors = {}, colorOf, empty = 'Nothing running' }) {
+  if (data == null) {
+    return (
+      <div className="space-y-2" aria-label="Loading">
+        {[80, 55, 35].map((w) => <div key={w}><div className="mb-1 h-2.5 rounded bg-surface2" style={{ width: `${w}%` }} /><div className="h-2 rounded-full bg-surface2/70" /></div>)}
+      </div>
+    )
+  }
   const entries = Object.entries(data || {}).sort((a, b) => b[1] - a[1])
   if (!entries.length) return <div className="py-6 text-center text-sm text-muted">{empty}</div>
   const max = Math.max(...entries.map(([, v]) => v))

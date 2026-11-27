@@ -174,6 +174,7 @@ import FTDCSummary, {
 } from '../src/pages/FTDCSummary.jsx'
 import { chartPoints, chartLines, fmtSpan, fmtNum, ADVICE_TEXT, ADVICE_FILL, ADVICE_TONE } from '../src/lib/ftdcApi.js'
 import { Field, InfoRow, EmptyState } from '../src/components/ui.jsx'
+import { Stat, TopBars, Breakdown } from '../src/pages/Dashboard.jsx'
 import { Help, Hint, place } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import * as nodeFs from 'node:fs'
@@ -6982,6 +6983,20 @@ check('empty state: one line and the action that fills it', () => {
   if (!/No databases on this node yet/.test(html) || !/Create a sample schema/.test(html)) throw new Error(html)
   if (/mt-3/.test(renderToString(<EmptyState title="x" />))) throw new Error('an empty state without an action draws a button row')
   return html
+})
+
+check('dashboard: skeletons until the first sample, and no ranking of zeros', () => {
+  const stat = renderToString(<Stat label="CPU" value={null} />)
+  if (/—/.test(stat) || !/Loading/.test(stat)) throw new Error(`an unread counter: ${stat}`)
+  if (!/42%/.test(renderToString(<Stat label="CPU" value="42%" />))) throw new Error('a read counter lost its value')
+  const waiting = renderToString(<TopBars items={[]} />)
+  if (/No running containers/.test(waiting) || !/Waiting for samples/.test(waiting)) throw new Error(`before a sample: ${waiting}`)
+  const zeros = renderToString(<TopBars items={[{ name: 'a', value: 0, display: '0 B/s', frac: 0 }, { name: 'b', value: 0, display: '0 B/s', frac: 0 }]} empty="x" />)
+  if (!/All at 0/.test(zeros) || /0 B\/s/.test(zeros)) throw new Error(`all-zero list: ${zeros}`)
+  const unread = renderToString(<Breakdown data={null} />)
+  if (/Nothing running/.test(unread)) throw new Error('an unread breakdown says nothing is running')
+  if (!/Nothing running/.test(renderToString(<Breakdown data={{}} />))) throw new Error('a read empty breakdown lost its text')
+  return stat
 })
 
 if (failures > 0) {
