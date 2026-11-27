@@ -47,6 +47,8 @@ export const datagenApi = {
   tables: (sid, nid, db) => request('GET', `${base(sid, nid)}/tables?db=${encodeURIComponent(db)}`),
   columns: (sid, nid, db, schema, table) =>
     request('GET', `${base(sid, nid)}/columns?db=${encodeURIComponent(db)}&schema=${encodeURIComponent(schema)}&table=${encodeURIComponent(table)}`),
+  // Creates dbcanvas_sample (customers, orders) on a node with nothing to fill; idempotent.
+  sampleSchema: (sid, nid) => request('POST', `${base(sid, nid)}/sample-schema`),
   preview: (sid, nid, cfg) => request('POST', `${base(sid, nid)}/preview`, cfg),
   generate: (sid, nid, cfg) => request('POST', `${base(sid, nid)}/generate`, cfg),
   job: (jobId) => request('GET', `/api/datagen/jobs/${jobId}`),

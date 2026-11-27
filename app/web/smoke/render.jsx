@@ -173,7 +173,7 @@ import FTDCSummary, {
   Findings as FtdcFindings, ConfigAdvice as FtdcConfig,
 } from '../src/pages/FTDCSummary.jsx'
 import { chartPoints, chartLines, fmtSpan, fmtNum, ADVICE_TEXT, ADVICE_FILL, ADVICE_TONE } from '../src/lib/ftdcApi.js'
-import { Field, InfoRow } from '../src/components/ui.jsx'
+import { Field, InfoRow, EmptyState } from '../src/components/ui.jsx'
 import { Help, Hint, place } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import * as nodeFs from 'node:fs'
@@ -6975,6 +6975,13 @@ check('live layout: the size signature follows growth, not moves', () => {
   if (sizeSignature(a) === sizeSignature(grown)) throw new Error('a taller card did not change it')
   if (sizeSignature(a) !== sizeSignature([...a].reverse())) throw new Error('order matters')
   return sizeSignature(a)
+})
+
+check('empty state: one line and the action that fills it', () => {
+  const html = renderToString(<EmptyState title="No databases on this node yet" action={<button>Create a sample schema</button>} />)
+  if (!/No databases on this node yet/.test(html) || !/Create a sample schema/.test(html)) throw new Error(html)
+  if (/mt-3/.test(renderToString(<EmptyState title="x" />))) throw new Error('an empty state without an action draws a button row')
+  return html
 })
 
 if (failures > 0) {

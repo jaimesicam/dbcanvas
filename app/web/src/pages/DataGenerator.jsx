@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
-import { Card, Button, Badge, Field, inputCls, EngineDot, FirstUse } from '../components/ui.jsx'
+import { Card, Button, Badge, Field, inputCls, EngineDot, FirstUse, EmptyState } from '../components/ui.jsx'
 import { datagenApi, genLabel, BSON_TYPES, mongoChoices, defaultGenFor } from '../lib/datagenApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { TOOL_HELP } from '../lib/help.js'
@@ -34,7 +34,8 @@ const mfieldToCfg = (f) => ({
 export default function DataGenerator() {
   const [conns, setConns] = useState(null)
   const [conn, setConn] = useState(null)
-  const [dbs, setDbs] = useState([])
+  const [dbs, setDbs] = useState([]) // null while a connection's databases are being read
+  const [sampling, setSampling] = useState(false)
   const [db, setDb] = useState('')
   const [tables, setTables] = useState([])
   const [tableFilter, setTableFilter] = useState('')
@@ -70,12 +71,28 @@ export default function DataGenerator() {
   })
 
   async function pickConn(c) {
-    setConn(c); setDb(''); setTables([]); setSel(null); setMeta(null); setPreview(null); setJob(null); setErr('')
+    setConn(c); setDb(''); setDbs(null); setTables([]); setSel(null); setMeta(null); setPreview(null); setJob(null); setErr('')
     try {
       const list = await datagenApi.databases(c.stackId, c.nodeId)
       setDbs(list || [])
-    } catch (e) { setErr(e.message) }
+    } catch (e) { setDbs([]); setErr(e.message) }
   }
+
+  // A fresh server has nothing to fill: this creates dbcanvas_sample (customers and orders,
+  // app/datagen_sample.go) and opens it, so step 2 always has a way forward.
+  async function createSample() {
+    setSampling(true); setErr('')
+    try {
+      const out = await datagenApi.sampleSchema(conn.stackId, conn.nodeId)
+      setDbs((await datagenApi.databases(conn.stackId, conn.nodeId)) || [])
+      await pickDb(out.database)
+    } catch (e) { setErr(e.message) } finally { setSampling(false) }
+  }
+  const sampleButton = (
+    <Button size="sm" onClick={createSample} disabled={sampling}>
+      {sampling ? 'Creating…' : 'Create a sample schema'}
+    </Button>
+  )
 
   async function pickDb(name) {
     setDb(name); setSel(null); setMeta(null); setPreview(null); setErr('')
@@ -192,8 +209,14 @@ export default function DataGenerator() {
       {/* Step 2 — database + table */}
       {conn && (
         <Card title={`2 · Database & ${isMongo ? 'collection' : 'table'}`} subtitle={`Browse databases, then pick a target ${isMongo ? 'collection' : 'table'}`}>
+          {dbs === null && <div className="mb-3 text-sm text-muted">Reading databases…</div>}
+          {dbs?.length === 0 && (
+            <EmptyState icon={<Icon.Database size={18} />} title="No databases on this node yet"
+              text={`Create dbcanvas_sample with a customers and an orders ${isMongo ? 'collection' : 'table'} to fill, or create your own and press Refresh.`}
+              action={sampleButton} />
+          )}
           <div className="mb-3 flex flex-wrap gap-2">
-            {dbs.map((d) => (
+            {(dbs || []).map((d) => (
               <button key={d} onClick={() => pickDb(d)}
                 className={`rounded-md border px-2.5 py-1 text-sm ${db === d ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
                 {d}
@@ -204,7 +227,11 @@ export default function DataGenerator() {
             <>
               <input value={tableFilter} onChange={(e) => setTableFilter(e.target.value)} placeholder={`Filter ${isMongo ? 'collections' : 'tables'}…`} className={`${inputCls} mb-2`} />
               <div className="max-h-56 overflow-auto rounded-lg border">
-                {filteredTables.length === 0 && <div className="px-3 py-4 text-center text-sm text-muted">No {isMongo ? 'collections' : 'tables'}</div>}
+                {filteredTables.length === 0 && (tables.length === 0
+                  ? <EmptyState title={`No ${isMongo ? 'collections' : 'tables'} in ${db}`}
+                      text={`The generator fills an existing ${isMongo ? 'collection' : 'table'}. Create the sample schema to start from one, or create your own and press Refresh.`}
+                      action={sampleButton} />
+                  : <div className="px-3 py-4 text-center text-sm text-muted">No {isMongo ? 'collections' : 'tables'} match</div>)}
                 {filteredTables.map((t) => {
                   const on = sel && sel.schema === t.schema && sel.table === t.table
                   return (

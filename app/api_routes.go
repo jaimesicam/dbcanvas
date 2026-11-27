@@ -589,6 +589,8 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "The databases on a node, as the generator sees them."},
 		{Method: "GET", Path: "/api/datagen/stacks/{id}/nodes/{nid}/tables", Group: gDataGen, Handler: m((*App).handleDataGenTables),
 			Summary: "The tables or collections in a database, with their current row counts."},
+		{Method: "POST", Path: "/api/datagen/stacks/{id}/nodes/{nid}/sample-schema", Group: gDataGen, Handler: m((*App).handleDataGenSampleSchema),
+			Summary: "Create the dbcanvas_sample database with a customers and an orders table (collections on MongoDB), for a node with nothing to fill yet. Running it again changes nothing."},
 		{Method: "GET", Path: "/api/datagen/stacks/{id}/nodes/{nid}/columns", Group: gDataGen, Handler: m((*App).handleDataGenColumns),
 			Summary: "A table's columns and inferred generators, which is what the form is built from."},
 		{Method: "POST", Path: "/api/datagen/stacks/{id}/nodes/{nid}/preview", Group: gDataGen, ReadOnly: true, Handler: m((*App).handleDataGenPreview),

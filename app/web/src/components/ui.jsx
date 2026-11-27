@@ -100,13 +100,14 @@ export function FirstUse({ title, steps, footer }) {
 }
 
 // EmptyState is an empty list that says what will be in it and how it gets there, rather
-// than "nothing yet" alone.
-export function EmptyState({ icon, title, text }) {
+// than "nothing yet" alone. `action` is the one button that fills it, when there is one.
+export function EmptyState({ icon, title, text, action }) {
   return (
     <div className="flex flex-col items-center px-4 py-7 text-center">
       {icon && <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-xl bg-surface2 text-muted">{icon}</span>}
       <div className="text-sm font-medium text-fg">{title}</div>
       {text && <div className="mt-1 max-w-md text-xs leading-relaxed text-muted">{text}</div>}
+      {action && <div className="mt-3">{action}</div>}
     </div>
   )
 }
