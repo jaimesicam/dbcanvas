@@ -5,7 +5,7 @@ import SeaweedFileManager from '../pages/SeaweedFileManager.jsx'
 
 // Files.jsx — the file managers as working surfaces. They are opened from a stack's canvas or a
 // node's panel, but they live here, above the pages, like the terminals: a file manager is a
-// dock tab of its stack (dock/Dock.jsx) and stays open — listed in the top bar — when you leave
+// window of its stack (dock/Dock.jsx) and stays open — listed in the top bar — when you leave
 // the stack, rather than closing with the canvas that opened it.
 
 const FilesCtx = createContext(null)

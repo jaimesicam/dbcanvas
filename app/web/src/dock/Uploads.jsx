@@ -7,7 +7,7 @@ import { fmtBytes } from '../lib/dashApi.js'
 import { useFiles } from './Files.jsx'
 
 // Uploads.jsx — files copied onto a node (dropped on its card, or "Upload files…" in its menu),
-// each as a dock tab of its stack that shows the copy's progress and how it ended. It lives above
+// each as a tab of a window of its stack that shows the copy's progress and how it ended. It lives above
 // the pages, like the file managers, so leaving the stack does not lose a copy that is running.
 //
 // A copy has two halves, and they differ in kind:
@@ -41,7 +41,7 @@ export function UploadsProvider({ children }) {
   const seq = useRef(0)
   const patch = (id, p) => setList((l) => l.map((u) => (u.id === id ? { ...u, ...(typeof p === 'function' ? p(u) : p) } : u)))
 
-  // startUpload copies files ([{ path, file }]) into a node, and opens its tab in the dock.
+  // startUpload copies files ([{ path, file }]) into a node, and opens its tab in a window.
   const startUpload = useCallback(async ({ stackId, nodeId, label, files, dest = UPLOAD_DEST }) => {
     const id = `upload:${stackId}:${nodeId}:${++seq.current}`
     const total = files.reduce((n, f) => n + f.file.size, 0)

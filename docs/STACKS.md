@@ -385,7 +385,7 @@ The version lists come from the version catalogue.
 | --- | --- |
 | **SeaweedFS** | S3-compatible backup store with 1–10 buckets, optional HTTPS (**S3 TLS**). See [S3 backups](#browse-and-manage-s3-backups-seaweedfs). |
 | **Ceph** | Block storage for K3D volumes (RBD images that can grow). OSD size 5–1000 GB, default 20. |
-| **VNC** | XFCE desktop over web VNC with Firefox and Percona clients (MySQL client 8.4 with the OpenID Connect plugin). **Open the desktop** (its menu or its panel) shows it in a dock tab, connected, without noVNC's own control bar; **Copy VNC password** is in the tab's header and the password is under the button in its panel. **Open the desktop in a new tab** is beside it. |
+| **VNC** | XFCE desktop over web VNC with Firefox and Percona clients (MySQL client 8.4 with the OpenID Connect plugin). **Open the desktop** (its menu or its panel) shows it in a window at about 90% of the page (one click fills the page), connected, with the remote desktop resized to the window rather than scaled down, and without noVNC's own control bar; **Copy VNC password** is in the window's header and the password is under the button in its panel. **Open the desktop in a new tab** is beside it. |
 | **Linux Client** | A bare host with nothing installed. Optional database clients, Kubernetes tools and core-dump analysis. See [Linux Client](#linux-client). |
 | **Repository** | A yum/apt mirror of Percona repositories plus a container registry. See [Repository](#mirror-packages-and-images-with-a-repository-node). |
 
@@ -1183,8 +1183,7 @@ when any are open, else on **Trends**. Each deploy is on the **Timeline**, its s
 for it) and how it ended, among the failovers and alerts it may explain, and marked under the Trends
 charts. **View** sets the refresh interval, card detail (strips, or strips and a table per cluster),
 implied lines, **Re-arrange**, **Unpin all** and **Fit stack** (the whole stack in the canvas, above
-the minimap; double-clicking empty canvas does the same). The fitted view follows the canvas when
-the dock opens or is resized under it; once you pan or zoom, the view stays where you put it. The
+the minimap; double-clicking empty canvas does the same). The fitted view follows the canvas when the browser window is resized; once you pan or zoom, the view stays where you put it. The
 legend at the bottom left explains the line styles.
 
 **Keyboard.** Tab reaches the canvas like any control; it starts on the top-left card. The arrow
@@ -1246,13 +1245,13 @@ refresh interval.
 `PMM 3.3.1`). It is in the node's properties and in the card's tooltip.
 
 **Web terminals.** Open a root (or service) shell on any node in the browser. Each opens as a tab
-of the [dock](#the-dock), and keeps running while you are elsewhere.
+of a [working window](#working-windows), and keeps running while you are elsewhere.
 
 ![A live per-node web terminal, querying the cluster it is running on](screenshots/terminal.png)
 
 **Copy files onto a node.** Drag files or a folder from your desktop over the canvas: every running
 node that can take them is outlined, and the one under the pointer says where a drop goes
-("Drop to copy 2 files → pg-01:/tmp"). Drop, and the copy runs as a tab of the [dock](#the-dock)
+("Drop to copy 2 files → pg-01:/tmp"). Drop, and the copy runs in a [window](#working-windows)
 with its progress; Cancel stops it while it is still uploading, before anything is written to the
 node. **Upload files…** in the node's right-click menu (under **Copy**) does the same without a
 drag. Files land in `/tmp`; when the copy is done, **Open /tmp in Files** shows them in the file
@@ -1405,21 +1404,27 @@ A stack has an address of its own, `#stacks/6`, and a selected node adds its id
 (`#stacks/6/ps-01`): copy it to share or bookmark exactly what you are looking at. `#stacks` (and
 the rail's **Stacks** button) is always the list.
 
-### The dock
-Terminals, node web UIs and file managers open as **tabs of the dock** along the bottom of the main
-area; the page shrinks above it, and nothing is drawn over it. Drag its top edge (or focus it and
-use the arrow keys) to resize it; the chevron collapses it to its tab strip.
+### Working windows
+Terminals, file managers, node web UIs and VNC desktops open in **windows** that float inside the
+page, right of the rail and below the top bar. Drag a window by its tab strip; drag its corner to
+resize it; double-click the strip (or **□**) to fill the page. **Snap** puts it on the left or right
+half, the bottom half or the whole page. Each kind of window opens where and as big as you last left
+one, in this browser: a file manager first opens at about 70% of the page, a web page or a desktop at
+about 90%.
 
-A node has one console tab: opening its console again goes back to that tab instead of starting
-another session. For a second session on the same node, use **New console** in the tab's header.
-With two or more tabs open, **Split** shows two side by side — the tab you were on at the left;
-click another tab to put it at the right. Click **Split** again for one at a time.
+Consoles share a window: a new one joins the front terminal window as a tab. A node has one console
+tab, and opening its console again goes back to it; **New console** in the tab's header opens a
+second session. Drag a tab out of the strip to give it a window of its own; drag a tab, or a whole
+window, onto another window's tab strip to merge them ("Release to merge into this window"). **Split**
+shows two tabs side by side. Web pages and desktops share a window the same way; each file manager
+has its own.
 
-A tab belongs to where it was opened: the page, and on Stacks the stack. Leaving a stack hides its
-terminals and file managers, and coming back shows them as you left them — the sessions keep
-running and a web UI keeps its page. The **open surfaces** button in the top bar counts every open
-tab and lists them: the ones here first, then the rest under the stack or page they belong to; pick
-one to go there. It also brings back the session panel when it is hidden.
+A window belongs to where it was opened: the page, and on Stacks the stack. Leaving a stack hides its
+windows, and coming back shows them as you left them — the sessions keep running and a web page
+keeps its page. **–** minimises a window into the top bar's **Open windows** list, which counts and
+lists everything open — here first, then the rest under the stack or page they belong to, a
+minimised one marked so — and brings back whichever you pick. It also brings back the session panel
+when it is hidden.
 
 ### Settings
 Preferences, saved in DBCanvas:

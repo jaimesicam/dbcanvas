@@ -121,13 +121,13 @@ output for late arrivals. Only the driver can type in it or close it.
 
 Node web UIs (VNC desktop, PMM, webmail, HAProxy stats, SeaweedFS, OpenEverest and so on) each have
 their own port, which guests cannot reach. For a guest, clicking such a link opens it in a
-**browser** tab of the dock inside DBCanvas, through DBCanvas's port. Right-clicking the link or node offers
+**browser** window inside DBCanvas, through DBCanvas's port. Right-clicking the link or node offers
 **Open in VNC Browser** and, for non-guests, **Open in new tab**.
 
 ![Right-clicking a node's web link: open it in the stack's VNC Browser, in a new tab, or copy it](screenshots/browser-window-menu.png)
 
 A browser window has **Back**, **Forward**, **Reload**, an editable address, **Open in a browser
-tab** (still through DBCanvas) and a close button ([The dock](STACKS.md#the-dock)). It also works outside a session. In a session, a
+tab** (still through DBCanvas) and a close button ([Working windows](STACKS.md#working-windows)). It also works outside a session. In a session, a
 window opened by the driver or host opens on every screen and follows the driver's navigation; only
 the driver can close it. A VNC desktop connects by itself in shared mode; watchers' keyboard,
 pointer, clipboard and resize input is dropped by the server.

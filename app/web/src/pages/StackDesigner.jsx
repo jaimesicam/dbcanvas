@@ -3025,7 +3025,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // fitView shows the whole stack — every lane — in the canvas, at 100% or smaller, below the
   // floating toolbar and above the minimap's band, so the minimap is never over a node of a stack
   // that fits. It runs when a stack opens (after its first layout), is Reset view, and runs again
-  // when the canvas changes height (the dock opening or being resized under it) while the view is
+  // when the canvas changes height (the browser window resized) while the view is
   // still the fitted one — a view the user panned or zoomed is theirs and stays.
   const lanesRef = useRef([])
   const fittedView = useRef(null)
@@ -3285,7 +3285,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [busy, setBusy] = useState('') // 'validate' | 'deploy' | ''
   const [deployPanel, setDeployPanel] = useState('hidden') // 'open' | 'min' | 'hidden'
   // The designer's own box: the minimized Deployment button is placed in it (its bottom left),
-  // so it stays on the canvas and never sits on the dock under the page.
+  // so it stays on the canvas.
   const [deployHost, setDeployHost] = useState(null)
   const designerRoot = useCallback((el) => { if (el) setDeployHost(el) }, [])
   // The architecture this installation targets. Nodes no longer carry one — an
@@ -3388,7 +3388,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
   const refs = useRef({})
   refs.current = { nodes, edges, frames, view }
-  // The canvas's height follows the dock under the page: refit an untouched view when it changes.
+  // The canvas's height follows the browser window: refit an untouched view when it changes.
   const canvasShown = !!stack && !tableView
   useEffect(() => {
     const el = wrapRef.current
@@ -4003,7 +4003,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     sendFiles(id, files, at)
   }
 
-  // sendFiles copies files onto a node, into UPLOAD_DEST, its progress a tab in the dock. at is
+  // sendFiles copies files onto a node, into UPLOAD_DEST, its progress a tab of a window. at is
   // where to say why, when it refuses.
   function sendFiles(id, files, at) {
     if (files.length === 0) {
@@ -5466,9 +5466,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         const links = nodeWebLinks(node?.type, dep)
         const pages = nodeDesktopPages(node?.type, dep)
         // Each page by what it is ("Open webmail", "Open the stats page"), in a new tab; a VNC
-        // desktop opens in the dock, where its password is one click away, and in a tab as well.
+        // desktop opens in a window, where its password is one click away, and in a browser tab as well.
         if (node?.type === 'vnc' && links[0]) {
-          groups.open.push({ label: 'Open the desktop', help: 'The desktop in a tab of the dock, connected, with its password one click away in the tab\'s header.', fn: () => openBrowser(links[0].url) })
+          groups.open.push({ label: 'Open the desktop', help: 'The desktop in a window at nearly the size of the page, connected, with its password one click away in the window\'s header.', fn: () => openBrowser(links[0].url) })
         }
         if (links.length && !guest) {
           const tab = (l) => () => window.open(l.url, '_blank', 'noreferrer')
@@ -5495,7 +5495,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         if (client) groups.copy.push({ label: 'Client command', help: `Copies ${client} — run it from a node in this stack (a Linux Client, say), which resolves the name.`, fn: () => copyCommand(client) })
         if (system.sshForwarding?.enabled) groups.copy.push({ label: 'SSH tunnel command', help: MENU_HELP.sshTunnel, fn: () => copySSHTunnelCommand(id) })
         // Copy onto the node, for whoever does not drag: the same copy as a drop on its card.
-        if (canDrop(id)) groups.copy.push({ label: 'Upload files…', help: `Copies files from your machine into ${UPLOAD_DEST} on this node, with the progress in the dock. Dropping them on its card does the same.`, fn: () => pickFiles(id) })
+        if (canDrop(id)) groups.copy.push({ label: 'Upload files…', help: `Copies files from your machine into ${UPLOAD_DEST} on this node, with the progress in a window. Dropping them on its card does the same.`, fn: () => pickFiles(id) })
         // The cluster's operations, for a member of a replicated cluster.
         const frameType = node?.frameId ? frames.find((f) => f.id === node.frameId)?.type : ''
         if (SWITCHABLE.has(frameType) && node?.role !== 'mongos') {
@@ -9418,7 +9418,7 @@ function VNCForm({ node: n, patchNode, deleteNode, dep, deployed }) {
 }
 
 // VNCManager shows a deployed VNC node's web desktop URL + credentials.
-// VNCManager is a VNC node's panel. The desktop opens in the dock, connected and without noVNC's
+// VNCManager is a VNC node's panel. The desktop opens in a window, connected and without noVNC's
 // own bar (browser/BrowserProvider.jsx); its password sits right under the button, to copy.
 function VNCManager({ dep, onDeleteNode }) {
   const cfg = dep?.config || {}
@@ -16312,7 +16312,7 @@ async function collectDroppedFiles(dt) {
 }
 
 // NodeDropMenu says, where files were dropped, why they were not copied. A copy that starts is a
-// tab in the dock (dock/Uploads.jsx), not something here.
+// tab of a window (dock/Uploads.jsx), not something here.
 function NodeDropMenu({ drop, onClose }) {
   const x = Math.max(8, Math.min(drop.x, window.innerWidth - 248))
   const y = Math.max(8, Math.min(drop.y, window.innerHeight - 228))

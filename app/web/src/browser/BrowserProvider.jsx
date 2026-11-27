@@ -80,7 +80,7 @@ const portOf = (href) => { try { return new URL(href, location.href).port } catc
 
 let seq = 0
 
-// srcOf is the address a window loads. A VNC desktop connects by itself, shared (so a
+// srcOf is the address a window loads. A VNC desktop connects by itself, at the window's size, shared (so a
 // second viewer never disconnects the first), with its password when this browser
 // may know it, and view-only for a watcher — which the server enforces regardless.
 function srcOf(w, viewOnly) {
@@ -90,14 +90,16 @@ function srcOf(w, viewOnly) {
   const q = u.searchParams
   q.set('autoconnect', '1')
   q.set('shared', '1')
-  if (!q.get('resize')) q.set('resize', 'scale')
+  // The remote desktop takes the window's size (noVNC resize=remote), so its pages are shown 1:1
+  // rather than a whole screen scaled down into the window.
+  q.set('resize', 'remote')
   if (w.vncPassword) q.set('password', w.vncPassword)
   if (viewOnly) q.set('view_only', '1')
   else q.delete('view_only')
   return `${u.pathname}?${q.toString()}${u.hash}`
 }
 
-// hideNoVNCBar hides noVNC's own control bar inside a desktop the dock shows. The dock's header
+// hideNoVNCBar hides noVNC's own control bar inside a desktop a window shows. The window's header
 // already has what a user reaches for there (reload, the password, a tab of its own), and the bar
 // sat over the desktop's left edge. The page comes through DBCanvas's origin (/_p/…), so its
 // document can be styled; the ids are noVNC's own and have been the same since its 1.0.
@@ -109,7 +111,7 @@ export function hideNoVNCBar(doc) {
   doc.head.appendChild(st)
 }
 
-// A node web UI is a tab of the dock (dock/Dock.jsx), belonging to where it was opened.
+// A node web UI is a tab of a working window (dock/Dock.jsx), belonging to where it was opened.
 const dockId = (id) => `browser:${id}`
 
 export function BrowserProvider({ children }) {
@@ -493,7 +495,7 @@ function MenuItem({ icon, onClick, hint, children }) {
   )
 }
 
-// BrowserWindow is one proxied page in a dock tab. The frame is same-origin, so its history
+// BrowserWindow is one proxied page in a window's tab. The frame is same-origin, so its history
 // and address are readable for the toolbar.
 function BrowserWindow({ win, src, viewOnly, driving, following, canClose, onNav, onClose, onPatch }) {
   const frame = useRef(null)

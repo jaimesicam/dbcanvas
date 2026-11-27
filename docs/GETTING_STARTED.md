@@ -186,7 +186,7 @@ node's Properties panel.
 
 | Group | Actions |
 | --- | --- |
-| **Open** | **Console** (a root shell in the browser), **Files** (browse, upload, download, edit, permissions), **Activity…**, each web page by name (**Open webmail**, **Open the stats page**, **Open PMM**) in a new tab or the VNC Browser; on a VNC node, **Open the desktop** in the dock |
+| **Open** | **Console** (a root shell in the browser), **Files** (browse, upload, download, edit, permissions), **Activity…**, each web page by name (**Open webmail**, **Open the stats page**, **Open PMM**) in a new tab or the VNC Browser; on a VNC node, **Open the desktop** in a window |
 | **Copy** | **docker exec command** (a shell from your own terminal; **limactl shell command** on a [VM node](VM_NODES.md)), **Client command** (for example `mysql -h ps-01.example.net -u root -p`, to run from another node in the stack), **SSH tunnel command** when `SSH_FORWARDING_HOST` is set under `env:` in `config.yaml` — see [Connecting](#connecting-to-your-databases); **Upload files…** (into `/tmp` on the node, like dropping files on its card) |
 | **Cluster** | On a cluster member: replication role, rebuild, rolling restart, failure drill, configuration compare, database users |
 | **Lifecycle** | **Stop** / **Restart** / **Start**. Data survives a stop. |
@@ -210,7 +210,7 @@ certificate with a lifetime you choose (see [Stacks](STACKS.md#work-with-deploye
 ## Connecting to your databases
 
 **1. Web terminal.** Right-click → **Console**. The database client is already
-installed. **Settings → Terminal** chooses whether consoles open docked or in their own window.
+installed. The console opens in a [working window](STACKS.md#working-windows); a second console joins it as a tab.
 
 **2. From another node.** Nodes resolve each other by name, so from any shell in the stack
 `mysql -h ps-01.example.net -u root -p` works. The **VNC** node is a desktop with a

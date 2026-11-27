@@ -380,6 +380,18 @@ export const Icon = {
       <polyline points="14 6 20 12 14 18" />
     </Svg>
   ),
+  // Split: a window divided down the middle — two tabs side by side.
+  Split: (p) => (
+    <Svg {...p}>
+      <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M12 5v14" />
+    </Svg>
+  ),
+  // Snap: a window with its lower half marked — put it on a half or the whole page.
+  Snap: (p) => (
+    <Svg {...p}>
+      <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M3 13h18" />
+    </Svg>
+  ),
   // Map: a folded paper map — the canvas's minimap, folded away.
   Map: (p) => (
     <Svg {...p}>

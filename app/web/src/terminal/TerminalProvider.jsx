@@ -13,7 +13,7 @@ import { stackUnavailable } from '../lib/stackGone.js'
 // instances and their WebSockets stay mounted across navigation — a session is not reset when
 // you leave and come back.
 //
-// Each session is a tab of the dock (dock/Dock.jsx), belonging to the page — and on Database
+// Each session is a tab of a terminal window (dock/Dock.jsx), belonging to the page — and on Database
 // Stacks the stack — it was opened from: it shows there, and is listed in the top bar
 // everywhere else. The xterm is opened into a host <div> of its own, made once, so scrollback
 // and the live socket survive the tab being hidden.
@@ -59,7 +59,7 @@ export function TerminalProvider({ children }) {
   const shareRef = useRef(share)
   shareRef.current = share
 
-  // attach creates a session from a socket URL: the xterm, its host div, the dock tab.
+  // attach creates a session from a socket URL: the xterm, its host div, its window tab.
   const attach = useCallback(({ id, title, url, shared, stackId, nodeId, user, pod }) => {
     const term = new Terminal({
       fontSize: 13, cursorBlink: true, convertEol: false,
@@ -210,7 +210,7 @@ export function TerminalProvider({ children }) {
 }
 
 // TermBody is a terminal's tab: it adopts the session's host div, opens the xterm into it the
-// first time, and fits the grid to the tab whenever its size changes (shown, the dock resized).
+// first time, and fits the grid to the tab whenever its size changes (shown, its window resized or split).
 function TermBody({ term: t }) {
   const ref = useRef(null)
   useEffect(() => {

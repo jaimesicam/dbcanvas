@@ -261,7 +261,7 @@ function Workspace({ onSessionEnded }) {
     return () => removeEventListener('keydown', onKey)
   }, [])
 
-  // Where the user is, for the dock: a working surface belongs to the page — and on Database
+  // Where the user is, for the working windows: a working surface belongs to the page — and on Database
   // Stacks the stack — it was opened from, and shows only there.
   const openStack = active === 'stack-designer' ? own['stack-designer']?.stack ?? null : null
   useLayoutEffect(() => { dock?.setScope({ page: active, stackId: openStack?.id ?? null }) }, [active, openStack?.id, dock])
@@ -307,6 +307,8 @@ function Workspace({ onSessionEnded }) {
           placeLabel={placeLabel}
         />
         <DefaultSecretsNotice names={system?.defaultSecrets} />
+        {/* The page, and over it the working windows (dock/Dock.jsx): they stay inside it. */}
+        <div className="relative flex min-h-0 flex-1 flex-col">
         <main className="relative min-h-0 flex-1 overflow-auto">
           {/* Every page opened so far stays mounted and is hidden rather than unmounted, so
               it keeps its scroll position, its filters and its in-flight view.
@@ -333,6 +335,7 @@ function Workspace({ onSessionEnded }) {
           })}
         </main>
         <DockArea />
+        </div>
       </div>
 
       {!guest && <ProfilePrompt user={user} />}
@@ -401,7 +404,7 @@ export function DefaultSecretsNotice({ names }) {
 
 // TopBar is the 52 px bar over the main area: the breadcrumb, the
 // page's Refresh, the ⌘K command bar in the middle, then who is in the session, Share,
-// notifications and the account. Above the page and the dock, so its menus
+// notifications and the account. Above the page and its windows, so its menus
 // open over both.
 function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, onWhatsNew, onShortcuts, guest, session, onShare, placeLabel }) {
   return (

@@ -849,7 +849,7 @@ driveAccountMenu().catch((err) => record('account menu', err))
 let dockDone = false
 async function driveDock() {
   const host = document.createElement('div')
-  host.style.cssText = 'position:fixed;left:0;top:0;width:900px;height:600px;display:flex;flex-direction:column'
+  host.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:700px;display:flex;flex-direction:column'
   document.body.appendChild(host)
   let loads = 0
   window.__dockLoad = () => { loads++ }
@@ -858,66 +858,107 @@ async function driveDock() {
   function Surfaces({ open }) {
     return (
       <>
-        {open.includes('t') && <DockPanel id="t" title="ps-01 · root" status="connected" stackId={6} onClose={() => {}}><div data-probe="term">shell</div></DockPanel>}
+        {open.includes('t') && <DockPanel id="term:a" title="ps-01 · root" status="connected" stackId={6} onClose={() => {}}><div data-probe="term">shell</div></DockPanel>}
+        {open.includes('t2') && <DockPanel id="term:b" title="ps-02 · root" status="connected" stackId={6} onClose={() => {}}><div data-probe="term2">shell 2</div></DockPanel>}
         {open.includes('w') && (
-          <DockPanel id="w" title="PMM" stackId={6} onClose={() => {}} header={<span data-probe="toolbar">address</span>}>
+          <DockPanel id="browser:w" title="PMM" stackId={6} onClose={() => {}} header={<span data-probe="toolbar">address</span>}>
             <iframe title="probe" srcDoc="<p>page</p>" onLoad={() => window.__dockLoad()} />
           </DockPanel>
         )}
+        {open.includes('f') && <DockPanel id="files:6:n1" title="Files · ps-01" stackId={6} onClose={() => {}}><div data-probe="files">files</div></DockPanel>}
       </>
     )
   }
   const root = createRoot(host)
   const draw = (open) => root.render(
-    <DockProvider><Grab /><DockMenu labelOf={(p) => `Stacks / #${p.stackId}`} /><div style={{ flex: 1 }} /><DockArea /><Surfaces open={open} /></DockProvider>,
+    <DockProvider><Grab /><DockMenu labelOf={(p) => `Stacks / #${p.stackId}`} /><div style={{ position: 'relative', flex: 1 }}><DockArea /></div><Surfaces open={open} /></DockProvider>,
   )
   const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)) }
+  const settle = () => new Promise((r) => setTimeout(r, 60))
   draw([])
   await wait(() => api)
   api.setScope({ page: 'stack-designer', stackId: 6 })
-  draw(['t', 'w'])
-  const dockEl = () => host.querySelector('[aria-label="Dock"]')
-  const tabs = () => [...host.querySelectorAll('[role="tab"]')].map((t) => t.textContent)
-  await wait(() => tabs().length === 2 && loads === 1)
-  if (tabs().length !== 2) throw new Error(`tabs on stack 6: ${tabs().join(', ')}`)
+  draw(['t', 't2', 'w', 'f'])
+  const wins = () => [...host.querySelectorAll('[data-window]')]
+  const winOf = (kind) => host.querySelector(`[data-window="${kind}"]`)
+  await wait(() => wins().length === 3 && loads === 1)
+  // Two consoles share one window; the web page and the file manager have their own.
+  if (wins().length !== 3) throw new Error(`windows: ${wins().map((w) => w.dataset.window).join(', ')}`)
+  if (winOf('term').querySelectorAll('[role="tab"]').length !== 2) throw new Error('the second console did not join the terminal window')
   if (loads !== 1) throw new Error(`the iframe loaded ${loads} times on opening`)
+  const layer = host.querySelector('[data-window-layer]').getBoundingClientRect()
+  const fr = winOf('files').getBoundingClientRect()
+  if (fr.width < layer.width * 0.6 || fr.height < layer.height * 0.6) throw new Error(`the file manager opened small: ${Math.round(fr.width)}×${Math.round(fr.height)} of ${Math.round(layer.width)}×${Math.round(layer.height)}`)
+  const wr = winOf('web').getBoundingClientRect()
+  if (wr.width < layer.width * 0.85) throw new Error('a web page did not open at about 90% of the page')
   const shown = (probe) => { const el = host.querySelector(`[data-probe="${probe}"]`); return !!el && el.offsetParent !== null }
-  if (!shown('toolbar')) throw new Error('the shown surface has no toolbar')
-  // Somewhere else: the dock hides, nothing is unmounted, the list still has both.
+  if (!shown('toolbar')) throw new Error('the web window shows no toolbar')
+  // Somewhere else: the windows hide, nothing is unmounted, the list still has them all.
   api.setScope({ page: 'benchmark', stackId: null })
-  await wait(() => getComputedStyle(dockEl()).display === 'none')
-  if (getComputedStyle(dockEl()).display !== 'none') throw new Error('the dock shows on a page its surfaces do not belong to')
-  const listBtn = () => host.querySelector('button[aria-label^="Open surfaces"]')
-  if (!listBtn() || !/2/.test(listBtn().getAttribute('aria-label'))) throw new Error('the top bar list does not count both')
-  // Back: the same iframe, not reloaded.
+  await wait(() => wins().length === 0)
+  if (wins().length) throw new Error('the windows show on a page they do not belong to')
+  const listBtn = () => host.querySelector('button[aria-label^="Open windows"]')
+  if (!listBtn() || !/4/.test(listBtn().getAttribute('aria-label'))) throw new Error('the top bar list does not count all four')
   api.setScope({ page: 'stack-designer', stackId: 6 })
-  await wait(() => getComputedStyle(dockEl()).display !== 'none')
+  await wait(() => wins().length === 3)
   await new Promise((r) => setTimeout(r, 120))
   if (loads !== 1) throw new Error(`the iframe reloaded on return (${loads} loads)`)
-  // Split: both surfaces show, side by side, each half the width.
-  const splitBtn = () => [...host.querySelectorAll('button')].find((b) => b.textContent === 'Split')
-  if (!splitBtn()) throw new Error('no Split button with two tabs open')
+  // Split: both consoles side by side, each half the window.
+  const splitBtn = () => [...winOf('term').querySelectorAll('button')].find((b) => b.textContent.trim() === 'Split')
   splitBtn().click()
-  await wait(() => shown('term') && shown('toolbar'))
-  if (!shown('term') || !shown('toolbar')) throw new Error('split does not show both surfaces')
-  const bt = host.querySelector('[data-dock-body="t"]'), bw = host.querySelector('[data-dock-body="w"]')
-  const rt = bt.getBoundingClientRect(), rw = bw.getBoundingClientRect()
-  if (Math.abs(rt.width - rw.width) > 2 || Math.abs(rt.width * 2 - host.getBoundingClientRect().width) > 4 || (rt.left < rw.left ? rt.right > rw.left + 1 : rw.right > rt.left + 1)) {
-    throw new Error(`split halves overlap or differ: ${Math.round(rt.left)}–${Math.round(rt.right)} and ${Math.round(rw.left)}–${Math.round(rw.right)}`)
+  await wait(() => shown('term') && shown('term2'))
+  const a = host.querySelector('[data-dock-body="term:a"]').getBoundingClientRect()
+  const b = host.querySelector('[data-dock-body="term:b"]').getBoundingClientRect()
+  if (!shown('term') || !shown('term2') || Math.abs(a.width - b.width) > 2 || (a.right > b.left + 1 && b.right > a.left + 1)) throw new Error(`split does not show both consoles side by side: ${shown('term')} ${shown('term2')} ${Math.round(a.left)}-${Math.round(a.right)} ${Math.round(b.left)}-${Math.round(b.right)}`)
+  splitBtn().click()
+  await settle()
+  // A tab dragged out of its window becomes a window of its own…
+  const tabOf = (title) => [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent.includes(title))
+  const drag = async (el, to) => {
+    const r = el.getBoundingClientRect()
+    // A pointer of its own: other drives send window-wide pointer events at the same time.
+    const id = { pointerId: 41, isPrimary: false }
+    el.dispatchEvent(new PointerEvent('pointerdown', { ...id, bubbles: true, button: 0, clientX: r.left + 20, clientY: r.top + 10 }))
+    await settle()
+    dispatchEvent(new PointerEvent('pointermove', { ...id, bubbles: true, clientX: r.left + 30, clientY: r.top + 20 }))
+    await settle()
+    dispatchEvent(new PointerEvent('pointermove', { ...id, bubbles: true, clientX: to.x, clientY: to.y }))
+    await settle()
+    dispatchEvent(new PointerEvent('pointerup', { ...id, bubbles: true, clientX: to.x, clientY: to.y }))
+    await settle()
   }
-  splitBtn().click()
-  await wait(() => !(shown('term') && shown('toolbar')))
-  if (shown('term') && shown('toolbar')) throw new Error('both surfaces still show after leaving split')
-  if (loads !== 1) throw new Error(`splitting reloaded the iframe (${loads} loads)`)
-  // Another stack: not its surfaces.
+  const tw = winOf('term').getBoundingClientRect()
+  await drag(tabOf('ps-02'), { x: Math.min(layer.right - 40, tw.right + 60), y: Math.max(layer.top + 20, tw.top - 60) })
+  await wait(() => host.querySelectorAll('[data-window="term"]').length === 2)
+  if (host.querySelectorAll('[data-window="term"]').length !== 2) throw new Error(`a tab dragged out did not become a window of its own: ${wins().map((w) => w.dataset.window + ':' + w.querySelectorAll('[role="tab"]').length).join(' ')} tw=${Math.round(tw.left)},${Math.round(tw.top)},${Math.round(tw.right)},${Math.round(tw.bottom)} layer=${Math.round(layer.top)}`)
+  // …and dropped on another window's tab strip, merges into it.
+  const first = [...host.querySelectorAll('[data-window="term"]')].find((w) => w.textContent.includes('ps-01'))
+  const fs = first.getBoundingClientRect()
+  await drag(tabOf('ps-02'), { x: fs.left + fs.width / 2, y: fs.top + 20 })
+  await wait(() => host.querySelectorAll('[data-window="term"]').length === 1)
+  if (host.querySelectorAll('[data-window="term"]').length !== 1 || winOf('term').querySelectorAll('[role="tab"]').length !== 2) throw new Error('dropping a tab on a tab strip did not merge it')
+  // Minimise: gone from the page, in the list as minimised, back from it.
+  winOf('web').querySelector('[aria-label="Minimise to the windows list"]').click()
+  await wait(() => !winOf('web'))
+  if (winOf('web') || shown('toolbar')) throw new Error('minimising left the web window on the page')
+  listBtn().click()
+  await settle()
+  const item = [...host.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.includes('PMM'))
+  if (!item || !/minimised/.test(item.textContent)) throw new Error('the list does not say the web window is minimised')
+  item.click()
+  await wait(() => winOf('web'))
+  if (!winOf('web')) throw new Error('picking it from the list did not bring it back')
+  await new Promise((r) => setTimeout(r, 120))
+  if (loads !== 1) throw new Error(`moving windows around reloaded the iframe (${loads} loads)`)
+  // Another stack: not its windows.
   api.setScope({ page: 'stack-designer', stackId: 7 })
-  await wait(() => getComputedStyle(dockEl()).display === 'none')
-  if (getComputedStyle(dockEl()).display !== 'none') throw new Error('stack 6\'s surfaces show on stack 7')
-  // Closing one (the owner unmounts it): one left, its holder gone.
+  await wait(() => wins().length === 0)
+  if (wins().length) throw new Error('stack 6\'s windows show on stack 7')
+  // Closing one (the owner unmounts it): its tab and its holder go.
   api.setScope({ page: 'stack-designer', stackId: 6 })
-  draw(['t'])
-  await wait(() => tabs().length === 1)
-  if (tabs().length !== 1 || host.querySelector('[data-dock-body="w"]')) throw new Error('a closed surface left its tab or its holder')
+  draw(['t', 't2', 'f'])
+  await wait(() => !host.querySelector('[data-dock-body="browser:w"]') && wins().length === 2)
+  if (winOf('web') || host.querySelector('[data-dock-body="browser:w"]')) throw new Error(`a closed surface left its window or its holder: win=${!!winOf('web')} holder=${!!host.querySelector('[data-dock-body="browser:w"]')} wins=${JSON.stringify(api.wins.map((w) => w.tabs))}`)
   root.unmount()
   host.remove()
   dockDone = true
