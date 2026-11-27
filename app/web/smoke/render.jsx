@@ -4884,6 +4884,10 @@ check('kubernetes frame: the operator\'s database pods, by health, without the o
   const html = renderToString(<PodStrip pods={pods} frame={{ w: 460 }} namespace="pxc" onOpen={() => {}} />)
   if (!html.includes('Kubernetes States') || (html.match(/data-pod-health/g) || []).length !== 3) throw new Error('the strip')
   if (!html.includes('cluster1-pxc-1: Running, 1/2 containers ready')) throw new Error('health is said in words as well as colour')
+  // The header stays one line on a one-node frame: the count is with its label, the link never wraps.
+  if (!/DATABASE PODS · (<!-- -->)?3/.test(html) || (html.match(/whitespace-nowrap/g) || []).length < 2) throw new Error('the strip header can wrap')
+  const narrow = renderToString(<PodStrip pods={pods} frame={{ w: 264 }} namespace="pxc" onOpen={() => {}} />)
+  if (!narrow.includes('>States →<') || !narrow.includes('Open this cluster in Kubernetes States')) throw new Error('a one-node frame keeps the long link')
   return 'ok'
 })
 

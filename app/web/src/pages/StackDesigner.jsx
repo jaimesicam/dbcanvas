@@ -3412,7 +3412,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const out = []
     for (const f of fs) {
       const extra = (tableMembers(f) ? TABLE_GAP + tableHeight(tableMembers(f)) : 0) + (podCount(f) ? TABLE_GAP + podsHeight(podCount(f), f.w) : 0) + (lbCount(f) ? TABLE_GAP + lbHeight(lbCount(f)) : 0)
-      out.push({ key: `frame:${f.id}`, lane: laneOf(f.type), type: f.type, x: f.x, y: f.y, w: f.w, h: f.h + extra, pinned: !!f.pinned })
+      // What hangs under it can be wider than the frame (a Live table, a K3D frame's addresses):
+      // the lane is as wide as the widest, or the next lane's cards sit under it.
+      const w = Math.max(f.w, tableMembers(f) ? tableWidth(f) : 0, lbCount(f) ? LB_MIN_W : 0)
+      out.push({ key: `frame:${f.id}`, lane: laneOf(f.type), type: f.type, x: f.x, y: f.y, w, h: f.h + extra, pinned: !!f.pinned })
     }
     for (const n of ns) {
       if (n.frameId) continue

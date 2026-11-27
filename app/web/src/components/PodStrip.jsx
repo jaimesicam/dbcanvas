@@ -13,12 +13,14 @@ export function PodStrip({ pods, frame, namespace, onOpen }) {
   return (
     <div className="overflow-hidden rounded-lg border bg-surface text-[11px] shadow-sm" style={{ width: Math.max(frame.w, POD_W) }}
       onPointerDown={(e) => e.stopPropagation()} data-pod-strip="">
-      <button type="button" onClick={onOpen} title="Open this cluster in Kubernetes States"
+      <button type="button" onClick={onOpen} title={`Open this cluster in Kubernetes States (namespace ${namespace})`}
         className="flex w-full items-center gap-2 bg-surface2 px-2 text-left font-semibold text-muted hover:text-fg" style={{ height: POD_HEAD }}>
-        <Icon.Kubernetes size={12} />
-        <span className="text-[10px] tracking-wide">DATABASE PODS</span>
-        <span className="font-normal">· {namespace} · {pods.length}</span>
-        <span className="ml-auto font-normal">Kubernetes States →</span>
+        <span className="shrink-0"><Icon.Kubernetes size={12} /></span>
+        {/* One line at any frame width: the count stays with its label, the namespace gives
+            way first (it is in the tooltip too), and on a one-node frame the link is short. */}
+        <span className="shrink-0 whitespace-nowrap text-[10px] tracking-wide">DATABASE PODS · {pods.length}</span>
+        <span className="min-w-0 truncate font-normal" title={`namespace ${namespace}`}>{namespace}</span>
+        <span className="ml-auto shrink-0 whitespace-nowrap font-normal">{frame.w < 360 ? 'States →' : 'Kubernetes States →'}</span>
       </button>
       <div className="grid gap-1 p-1" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
         {pods.map((p) => (
