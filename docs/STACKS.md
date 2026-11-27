@@ -1153,21 +1153,26 @@ MongoDB after `db.adminCommand({ rotateCertificates: 1 })` or a restart.
 **Lanes.** The canvas arranges itself by role, in lanes from left to right: **Access & Infra**
 (Intranet, VNC, Linux Client, Repository), **Identity & Secrets**, **Apps & Clients** (simulators,
 MClusterAdmin), **Proxies & HA**, **Data** (databases, clusters, Kubernetes), **Storage & Backup**
-and **Observability** (PMM). A cluster is one block in its lane; a lane with more than four blocks
-wraps into another column. It re-arranges whenever a card changes size, so nothing overlaps. Drag a
-card or a cluster to **pin** it where you drop it; the rest flow round it.
+and **Observability** (PMM). A cluster is one block in its lane, its members rows one under another
+(name, role, state), so a cluster grows down rather than across and every lane fits; a lane with
+more than four blocks wraps into another column. It re-arranges whenever a card changes size, so
+nothing overlaps. Drag a card or a cluster to **pin** it where you drop it; the rest flow round it.
 
-**Connections.** Links you draw and relationships set in properties are drawn the same way and
-counted together ("Saved · 10 nodes · 6 connections"; hover for links and relationships apart).
-Lines run between the lanes, never under a card, in the direction of the request (client → server;
-PMM → what it monitors), and attach to a cluster rather than one member. Once the stack is
-deploying, each line shows its state: grey dashed **waiting**, orange moving **configuring**, green
-**ready**, red **failed** (click a failed line for its node's deployment log). Click a line for what
-it is in Properties. Hover a card to light its connections and dim the rest.
+**Connections.** Only real relationships are lines. Links you draw and relationships set in
+properties are drawn the same way and counted together ("Saved · 10 nodes · 6 connections"; hover
+for links and relationships apart). Lines run between the lanes, never under a card, in the
+direction of the request (client → server; PMM → what it monitors), and attach to a cluster rather
+than one member. Once the stack is deploying, each line shows its state: grey dashed **waiting**,
+orange moving **configuring**, green **ready**, red **failed** (click a failed line for its node's
+deployment log). Click a line for what it is in the side panel. When several lines from one card say
+the same thing, only the first carries the label. Selecting a card or a cluster lights its
+connections and fades the lines and cards they do not touch.
 
-Monitored by PMM, installs from a Repository, and the Intranet's DNS and CA are chips under the
-cards ("◔ monitored by pmm-01", "monitors 4 targets"); their dotted lines show when you hover or
-select an end, or always with **View → Show implied lines**.
+The implied relationships are badges, not lines: the Intranet's **DNS · CA for all N nodes**, a
+**PMM** badge on each monitored cluster's title bar (and under a monitored card), **Repo** under a
+card that installs from a Repository, and "monitors 2 targets" under PMM; hover a badge for the
+whole sentence. Their lines are drawn, dotted and without a label, only for the selected node or
+cluster.
 
 **Relationships by dragging.** Drag a line from a cluster's handle onto a service's card to set
 the cluster's matching setting, the same one its panel has: PMM (monitored by), Orchestrator
@@ -1182,9 +1187,12 @@ the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and tr
 when any are open, else on **Trends**. Each deploy is on the **Timeline**, its start (and who asked
 for it) and how it ended, among the failovers and alerts it may explain, and marked under the Trends
 charts. **View** sets the refresh interval, card detail (strips, or strips and a table per cluster),
-implied lines, **Re-arrange**, **Unpin all** and **Fit stack** (the whole stack in the canvas, above
-the minimap; double-clicking empty canvas does the same). The fitted view follows the canvas when the browser window is resized; once you pan or zoom, the view stays where you put it. The
-legend at the bottom left explains the line styles.
+**Re-arrange**, **Unpin all** and **Fit stack** (the whole stack in the free area — below the
+stack's header, beside the side panel when it is open, above the minimap — at 50% or larger;
+double-clicking empty canvas does the same). Opening a stack fits it the same way. The fitted view
+follows the canvas when the browser window is resized or the side panel opens or closes; once you
+pan or zoom, the view stays where you put it, with the selection kept in it. The legend at the
+bottom left explains the line styles.
 
 **Keyboard.** Tab reaches the canvas like any control; it starts on the top-left card. The arrow
 keys move to the nearest card in that direction, Enter (or the menu key) opens the selected
@@ -1210,18 +1218,21 @@ is, greyed. **Export** takes the stack out as a **Stack file** or a template; sh
 session is **Share** in the top bar.
 
 **The side panel.** Everything about the selection is in the column on the right, and nothing about
-a node opens over the canvas; the canvas ends where the column begins. A running node has up to
-three tabs there: **Node** (its settings and management), **Live details** (its role, problems, CPU,
-memory, disk, I/O and network, with links into PMM and the tail of its error log) and, for a
-database or proxy, **Activity**. The pin in the panel's header keeps it on that node while you
-select others; click it again to follow the selection. The column is as wide as you drag its left
-edge. A node's own tabs (Overview, Credentials, Backup, …) stay on one row; those that do not fit
-are under **More**, which shows the open tab's name when it is one of them. A cluster's settings are
-in sections, in the same order for every engine: **General**, **Replication**, **Security**,
-**Backup**, **Monitoring** and **Tuning**. Each heading says what the section holds now ("PMM:
-pmm-01", "Certificates · LDAP", "Defaults"); click it to fold the section, which stays folded for
-every cluster in this browser. The **Deployment** panel is the bottom of the same column: while a
-deploy runs it opens with the node being built at the top, and Properties folds to its header.
+a node opens over the canvas. It is there only while something is selected: click a card, a cluster
+or a line, and **✕** or Esc closes it; the canvas ends where it begins and refits to the space left.
+A node or a cluster opens on **Connections** — what it is connected to, the drawn lines first and
+then the implied ones, each one a click away — then **Settings** (its settings and management); a
+running node also has **Live details** (its role, problems, CPU, memory, disk, I/O and network, with
+links into PMM and the tail of its error log) and, for a database or proxy, **Activity**. The pin in
+the panel's header keeps it on that node while you select others; click it again to follow the
+selection. The column is as wide as you drag its left edge. A node's own tabs (Overview,
+Credentials, Backup, …) stay on one row; those that do not fit are under **More**, which shows the
+open tab's name when it is one of them. A cluster's settings are in sections, in the same order for
+every engine: **General**, **Replication**, **Security**, **Backup**, **Monitoring** and **Tuning**.
+Each heading says what the section holds now ("PMM: pmm-01", "Certificates · LDAP", "Defaults");
+click it to fold the section, which stays folded for every cluster in this browser. The
+**Deployment** panel is the bottom of the same column: while a deploy runs it opens with the node
+being built at the top, and Properties folds to its header.
 
 **Canvas or Table.** The switch in a stack's toolbar shows the same stack as a table: one row per
 node, grouped by cluster with the primary first, with its role, status, address, what it connects

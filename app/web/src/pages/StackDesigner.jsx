@@ -791,7 +791,7 @@ export function associationBlocked(edges, fromId, toId, opts = {}) {
 const PXC_NODE_W = 116
 // Same for a cluster member, which had even less room for it: name and status, with
 // the role and version in the tooltip.
-const PXC_NODE_H = 48
+const PXC_NODE_H = 36
 const FRAME_TITLE = 32
 const FRAME_PAD = 14
 const FRAME_GAP = 12
@@ -842,23 +842,26 @@ export function frameSubLabel(frame, members, depByNode) {
   return `${built || frameVersionLabel(frame)} · ${n} node${n === 1 ? '' : 's'}`
 }
 
-// layoutFrame derives a frame's size and lays its member nodes out in a row.
-// memberH is the member card's height — taller while Live draws its strips (components/LiveCard.jsx).
+// layoutFrame derives a frame's size and lays its members out as rows, one under another, each
+// as wide as the frame: a cluster grows down, not across, so the Data lane stays narrow and every
+// lane fits. memberH is a row's height — taller while Live draws its strips (components/LiveCard.jsx).
+export const MEMBER_ROW_W = 236
+const ROW_GAP = 6
 export function layoutFrame(frame, frameNodes, sub, memberH = PXC_NODE_H) {
   const n = Math.max(1, frameNodes.length)
-  const contentW = FRAME_PAD * 2 + n * PXC_NODE_W + (n - 1) * FRAME_GAP
-  const w = Math.max(contentW, frameHeaderW(frame, frameNodes.length, sub))
-  const h = FRAME_TITLE + FRAME_PAD * 2 + memberH
-  // Members stay centred when the title is what set the width, so a one-node frame
-  // does not read as a wide box with something forgotten in the corner.
-  const ox = frame.x + Math.round((w - contentW) / 2) + FRAME_PAD
+  const w = Math.max(FRAME_PAD * 2 + MEMBER_ROW_W, frameHeaderW(frame, frameNodes.length, sub))
+  const h = FRAME_TITLE + FRAME_PAD * 2 + n * memberH + (n - 1) * ROW_GAP
   const positioned = frameNodes.map((nd, i) => ({
     ...nd,
-    x: ox + i * (PXC_NODE_W + FRAME_GAP),
-    y: frame.y + FRAME_TITLE + FRAME_PAD,
+    x: frame.x + FRAME_PAD,
+    y: frame.y + FRAME_TITLE + FRAME_PAD + i * (memberH + ROW_GAP),
   }))
   return { frame: { ...frame, w, h }, nodes: positioned }
 }
+
+// memberWidth is a member's width in its frame: a row across the frame, except in a sharded
+// MongoDB cluster, which keeps its grid of shard columns (layoutPSMDBFrame).
+export const memberWidth = (f) => (f?.type === 'psmdb' ? PXC_NODE_W : Math.max(PXC_NODE_W, (f?.w || 0) - FRAME_PAD * 2))
 
 // FRAME_SEPARATION is the gap left between two frames that had to be pushed apart.
 const FRAME_SEPARATION = 24
@@ -1458,7 +1461,7 @@ function boundsOf(nodes, frames) {
     minX = Math.min(minX, x); minY = Math.min(minY, y)
     maxX = Math.max(maxX, x + w); maxY = Math.max(maxY, y + h)
   }
-  for (const n of nodes) add(n.x, n.y, n.frameId ? PXC_NODE_W : NODE_W, n.frameId ? PXC_NODE_H : NODE_H)
+  for (const n of nodes) add(n.x, n.y, n.frameId ? memberWidth(frames.find((f) => f.id === n.frameId)) : NODE_W, n.frameId ? PXC_NODE_H : NODE_H)
   for (const f of frames) add(f.x, f.y, f.w || 0, f.h || 0)
   return minX === Infinity ? null : { minX, minY, maxX, maxY }
 }
@@ -2746,7 +2749,6 @@ function TemplateMetaModal({ template, onClose, onSaved }) {
 // palette persists which categories you collapsed and the handful of entries you
 // actually reach for, per browser.
 const PALETTE_KEY = 'dbcanvas-palette'
-const RELATIONS_KEY = 'dbcanvas-relations'
 const LIVE_KEY = 'dbcanvas-live'
 // LAYOUT_KEY: the stack is shown as its canvas or as a table of its nodes (components/NodeTable.jsx).
 // A viewer preference, like Live, kept per browser rather than per stack.
@@ -3038,9 +3040,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       const minX = Math.min(...ls.map((l) => l.x)) - 40, maxX = Math.max(...ls.map((l) => l.x + l.w)) + 40
       const minY = Math.min(...ls.map((l) => l.top)) - 30, maxY = Math.max(...ls.map((l) => l.bottom)) + 70
       const w = el.clientWidth - 24, h = el.clientHeight - topInset - 24 - (MINI_H + 12)
-      // Never below 70%: a wide stack is read by panning, not squinting. Centred when it fits,
-      // from its left edge (Access & Infra) when it does not.
-      const z = Math.max(0.7, Math.min(1, w / (maxX - minX), h / (maxY - minY)))
+      // Never below 50%, where card names are still read: every lane of a usual stack fits (its
+      // clusters grow down, not across). Centred when it fits, from its left edge when it does not.
+      const z = Math.max(0.5, Math.min(1, w / (maxX - minX), h / (maxY - minY)))
       const spare = w - (maxX - minX) * z
       v = { x: 12 + Math.max(0, spare / 2) - minX * z, y: topInset + 12 - minY * z, z }
     }
@@ -3048,6 +3050,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setView(v)
   }
   const fitRef = useRef(fitView)
+  const keepSelRef = useRef(null)
   fitRef.current = fitView
   const resetView = () => fitView()
   // While someone else drives, the design is theirs: this canvas only shows it. The
@@ -3137,7 +3140,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [collapsed, setCollapsed] = useState(() => loadPalettePrefs().collapsed)
   const [recent, setRecent] = useState(() => loadPalettePrefs().recent)
   const [selected, setSelected] = useState(null)
-  const [hoverId, setHoverId] = useState(null) // the card or cluster under the pointer, for lighting its connections
   // The selected node is part of the stack's address (#stacks/6/<node>), so a link can point at
   // it. Replaced, not pushed: every click is not a step for Back to walk through.
   const selNode = selected?.kind === 'node' ? selected.id : null
@@ -3146,12 +3148,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const want = pageAddress('stack-designer', stackSection(stackId, selNode))
     if (location.hash !== want) history.replaceState(null, '', want)
   }, [selNode, stackId])
-  // Relationships (the picker settings: PMM, repository, OpenBao, …) are always drawn. The
-  // fan-out ones — monitored by, installs from, the Intranet — are chips on the cards, and their
-  // lines are drawn on hover or selection, or always with View › Show implied lines (a viewer
-  // preference, so it lives in this browser).
-  const [showImplied, setShowImplied] = useState(() => { try { return localStorage.getItem(RELATIONS_KEY) === '1' } catch { return false } })
-  useEffect(() => { try { localStorage.setItem(RELATIONS_KEY, showImplied ? '1' : '0') } catch { /* */ } }, [showImplied])
   // Live view is on whenever the stack is deployed or deploying (set below, once deploying is
   // known): every card grows a strip with its role, health and bars, clusters can carry a table,
   // and the selected or pinned cards open their full figures (components/LiveCard.jsx). A draft
@@ -3211,7 +3207,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [drillDlg, setDrillDlg] = useState(null) // node id
   // The side panel's tab (Node, Live details, Activity), the node it is pinned to, and the session
   // Activity was asked to show (a blocker reached from another member's Activity).
-  const [panelTab, setPanelTab] = useState('node')
+  const [panelTab, setPanelTab] = useState('connections')
   const [panelPin, setPanelPin] = useState(null)
   const [activityFocus, setActivityFocus] = useState('')
   // openActivity shows a node's Activity in the side panel, selecting it (and moving a pin to it).
@@ -3388,16 +3384,20 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
   const refs = useRef({})
   refs.current = { nodes, edges, frames, view }
-  // The canvas's height follows the browser window: refit an untouched view when it changes.
+  // The canvas's size follows the browser window and the side panel: refit an untouched view when it changes.
   const canvasShown = !!stack && !tableView
   useEffect(() => {
     const el = wrapRef.current
     if (!el || typeof ResizeObserver === 'undefined') return undefined
+    // Width too: the side panel opening (a selection) or closing changes the free area beside it.
     let h = el.clientHeight
+    let w = el.clientWidth
     const ro = new ResizeObserver(() => {
-      if (!el.clientHeight || el.clientHeight === h) return
+      if (!el.clientHeight || (el.clientHeight === h && el.clientWidth === w)) return
       h = el.clientHeight
+      w = el.clientWidth
       if (refs.current.view === fittedView.current) fitRef.current()
+      else keepSelRef.current?.() // a view the user moved stays, but the selection stays in it
     })
     ro.observe(el)
     return () => ro.disconnect()
@@ -3619,7 +3619,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const n = refs.current.nodes.find((x) => x.id === id)
     // A cluster member (inside a frame) uses the small member-card geometry; a free
     // node uses the full node size.
-    if (n) return n.frameId ? { x: n.x, y: n.y, w: PXC_NODE_W, h: sizeRef.current.memberH } : { x: n.x, y: n.y, w: NODE_W, h: sizeRef.current.nodeH }
+    if (n) return n.frameId ? { x: n.x, y: n.y, w: memberWidth(refs.current.frames.find((f) => f.id === n.frameId)), h: sizeRef.current.memberH } : { x: n.x, y: n.y, w: NODE_W, h: sizeRef.current.nodeH }
     const f = refs.current.frames.find((x) => x.id === id)
     if (f) return { x: f.x, y: f.y, w: f.w, h: f.h }
     return null
@@ -3675,7 +3675,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if (n.frameId) {
         // PXC and Percona Server replication members expose ports for cross-cluster
         // replication links; other members (ProxySQL, InnoDB) do not.
-        if (n.type === 'pxc' || n.type === 'mysql') consider(n.id, { x: n.x, y: n.y, w: PXC_NODE_W, h: sizeRef.current.memberH })
+        if (n.type === 'pxc' || n.type === 'mysql') consider(n.id, { x: n.x, y: n.y, w: memberWidth(refs.current.frames.find((f) => f.id === n.frameId)), h: sizeRef.current.memberH })
         continue
       }
       if (!NODE_TYPES[n.type]?.ports) continue
@@ -3796,10 +3796,16 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         return
       }
       if (e.key === 'Escape') {
+        // Esc closes what is open, one thing per press: a menu first, then the side panel (the
+        // selection). On the focused canvas the canvas's own keys decide (canvasKey).
+        const onCanvas = e.target?.getAttribute?.('aria-roledescription') === 'stack canvas'
+        const typing = e.target && (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT' || e.target.isContentEditable)
+        const closing = menu || addMenu || multi.size || drop
         setMenu(null)
         setAddMenu(null)
         setMulti((m) => (m.size ? new Set() : m))
         setDrop(null)
+        if (!closing && !onCanvas && !typing && !e.defaultPrevented && !document.querySelector('[role="dialog"],[role="alertdialog"]')) { setPanelPin(null); setSelected(null) }
       }
       if (e.key !== 'Delete') return
       const t = e.target
@@ -5175,7 +5181,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // ---- Canvas keyboard (lib/canvasKeys.js) ----
   // keyItems are what the arrows move between: every card, members included, at its size.
   const keyItems = () => nodes.map((n) => (n.frameId
-    ? { id: n.id, x: n.x, y: n.y, w: PXC_NODE_W, h: memberH }
+    ? { id: n.id, x: n.x, y: n.y, w: memberWidth(frames.find((f) => f.id === n.frameId)), h: memberH }
     : { id: n.id, x: n.x, y: n.y, w: NODE_W, h: nodeH }))
   const rectOfSel = (sel) => {
     if (sel?.kind === 'frame') { const f = frames.find((x) => x.id === sel.id); return f && { id: f.id, x: f.x, y: f.y, w: f.w, h: f.h } }
@@ -5195,6 +5201,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     })
   }
   const keySelect = (sel) => { setSelected(sel); showRect(rectOfSel(sel)) }
+  keepSelRef.current = () => { if (selected) showRect(rectOfSel(selected)) }
   // linksOf are the connections at a node or cluster (a member's links are its cluster's too).
   const linksOf = (id) => {
     const n = nodes.find((x) => x.id === id)
@@ -5820,10 +5827,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // the exception the other way round, PMM → what it monitors. An end that is a cluster member
   // attaches to its cluster.
   //
-  // Fan-out relationships — monitored by PMM, installs from a Repository, the Intranet's DNS and CA
-  // for everything — would draw a fan of lines across the canvas. They are chips on the cards
-  // instead, and their lines (dotted) show only when an end is hovered or selected, or with
-  // View › Show implied lines.
+  // Only real relationships are drawn as lines (LDAP, keys, backups, replication, proxy routes…).
+  // The implied ones — monitored by PMM, installs from a Repository, the Intranet's DNS and CA for
+  // everything — would draw a fan across the canvas: they are badges instead ("PMM" on a
+  // monitored cluster, "DNS · CA for all N nodes" on the Intranet), and their lines are drawn,
+  // dotted and unlabelled, only for the selected node or cluster.
   const unitOf = (id) => nodes.find((x) => x.id === id)?.frameId || id
   const depOfUnit = (id) => {
     if (depByNode[id]) return depByNode[id]
@@ -5880,30 +5888,29 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     for (const c of out) c.state = edgeState(depOfUnit(c.a), depOfUnit(c.b), deployedish)
     return out
   })()
-  const focusUnit = hoverId || (selected?.kind === 'node' ? unitOf(selected.id) : selected?.kind === 'frame' ? selected.id : null)
+  const focusUnit = selected?.kind === 'node' ? unitOf(selected.id) : selected?.kind === 'frame' ? selected.id : null
   const selConn = selected && (selected.kind === 'edge' || selected.kind === 'relation') ? selected.id : null
-  const shownConns = connections.filter((c) => !c.fanout || showImplied || c.a === focusUnit || c.b === focusUnit || c.id === selConn)
-  // Hovering (or selecting) a card lights its connections and dims what they do not touch.
+  const shownConns = connections.filter((c) => !c.fanout || c.a === focusUnit || c.b === focusUnit || c.id === selConn)
+  // Selecting a card lights its connections and fades the lines and cards they do not touch.
   const litUnits = focusUnit ? new Set([focusUnit, ...shownConns.filter((c) => c.a === focusUnit || c.b === focusUnit).flatMap((c) => [c.a, c.b])]) : null
   const dimUnit = (id) => !!litUnits && !litUnits.has(id)
-  // Fan-out chips: on each card, what it is monitored by and installs from; on the provider, how
-  // many it serves.
+  // The implied relationships as badges: { text, title }. A monitored cluster's "PMM" is in its
+  // title bar (monitorOf); a monitored card's, and the rest, are under the card.
   const unitName = (id) => nodes.find((n) => n.id === id)?.label || frames.find((f) => f.id === id)?.label || id
+  const monitorOf = (id) => connections.find((c) => c.rel?.kind === 'monitor' && c.b === id)?.a || null
   const chipsOf = (id) => {
     const chips = []
+    const isFrame = frames.some((f) => f.id === id)
     for (const c of connections) {
       if (!c.fanout || c.id.startsWith('intranet:')) continue
-      if (c.rel?.kind === 'monitor' && c.b === id) chips.push(`◔ monitored by ${unitName(c.a)}`)
-      if (c.rel?.kind === 'repository' && c.a === id) chips.push(`⇣ installs from ${unitName(c.b)}`)
+      if (c.rel?.kind === 'monitor' && c.b === id && !isFrame) chips.push({ text: 'PMM', title: `Monitored by ${unitName(c.a)}` })
+      if (c.rel?.kind === 'repository' && c.a === id) chips.push({ text: 'Repo', title: `Installs from ${unitName(c.b)}` })
     }
     const monitors = connections.filter((c) => c.rel?.kind === 'monitor' && c.a === id).length
     const serves = connections.filter((c) => c.rel?.kind === 'repository' && c.b === id).length
-    if (monitors) chips.push(`monitors ${monitors} target${monitors === 1 ? '' : 's'}`)
-    if (serves) chips.push(`serves ${serves} node${serves === 1 ? '' : 's'}`)
-    if (intranet && id === intranet.id) {
-      const n = connections.filter((c) => c.id.startsWith('intranet:')).length
-      if (n) chips.push(`DNS · CA for ${n}`)
-    }
+    if (monitors) chips.push({ text: `monitors ${monitors} target${monitors === 1 ? '' : 's'}` })
+    if (serves) chips.push({ text: `serves ${serves} node${serves === 1 ? '' : 's'}` })
+    if (intranet && id === intranet.id) chips.push({ text: `DNS · CA for all ${nodes.length} nodes`, title: 'Every node resolves names through the Intranet and trusts its certificate authority' })
     return chips
   }
   const EDGE_STYLE = {
@@ -5948,6 +5955,16 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // drawEdges draws the connections (part 'lines') or their labels (part 'labels'). The two are
   // separate layers: the lines go under the cluster frames, and the labels — pills on a solid
   // ground — over them, so a frame's border never cuts one.
+  // One label per relationship kind on a route: when several lines from one end say the same
+  // thing ("backs up to", "SQL traffic"), only the first carries it; an implied (dotted) line
+  // carries none — the badge says it.
+  const labelled = new Set()
+  const labelOn = new Set()
+  for (const c of shownConns) {
+    if (!c.label || c.fanout) continue
+    const k = `${c.a}|${c.label}`
+    if (!labelled.has(k)) { labelled.add(k); labelOn.add(c.id) }
+  }
   const drawEdges = (part) => (
     <>
       {shownConns.map((c) => {
@@ -5968,7 +5985,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 strokeDasharray={st.dash} strokeLinecap="round" className={st.march ? 'stk-march' : undefined}
                 markerEnd="url(#stk-arrow)" markerStart={c.both ? 'url(#stk-arrow)' : undefined} />
             </>}
-            {part === 'labels' && c.label && mid && (() => {
+            {part === 'labels' && labelOn.has(c.id) && mid && (() => {
               const w = c.label.length * 6.1 + 14
               return (
                 <g className="pointer-events-auto cursor-pointer" onPointerDown={(e) => { e.stopPropagation(); pickConn(c) }}>
@@ -5991,6 +6008,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     return { title: c.label || (c.kind === 'link' ? 'Link' : 'Relationship'), kind: c.kind === 'link' ? 'Link (drawn on the canvas)' : c.fanout ? 'Relationship (implied, shown as a chip)' : 'Relationship (set in properties)',
       from: unitName(c.a), to: unitName(c.b), detail: c.detail, state: STATE_WORD[c.state] || c.state, tone: { ready: 'success', failed: 'danger', configuring: 'progress', waiting: 'muted', design: 'muted' }[c.state] }
   })()
+  // The selected node's or cluster's connections, for the side panel's Connections tab: the
+  // drawn ones first, then the implied ones its badges stand for.
+  const panelUnit = panelSel?.kind === 'node' ? unitOf(panelSel.id) : panelSel?.kind === 'frame' ? panelSel.id : null
+  const panelConns = !panelUnit ? [] : connections.filter((c) => c.a === panelUnit || c.b === panelUnit).map((c) => {
+    const what = c.rel?.kind === 'monitor' ? (c.a === panelUnit ? 'Monitors' : 'Monitored by')
+      : c.id.startsWith('intranet:') ? 'DNS · certificates'
+      : c.label ? c.label[0].toUpperCase() + c.label.slice(1) : 'Link'
+    return { id: c.id, c, what, other: unitName(c.a === panelUnit ? c.b : c.a), implied: !!c.fanout, stateWord: STATE_WORD[c.state] || '' }
+  }).sort((x, y) => Number(x.implied) - Number(y.implied))
 
   return (
     <div ref={designerRoot} className="relative h-full min-h-[520px] overflow-hidden">
@@ -6071,7 +6097,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 { label: 'Strips', checked: !liveTables, onClick: () => setLiveTables(false), keepOpen: true, disabled: tableView, hint: tableView ? CANVAS_ONLY : undefined },
                 { label: 'Strips + tables', checked: liveTables, onClick: () => setLiveTables(true), keepOpen: true, disabled: tableView, hint: tableView ? CANVAS_ONLY : undefined },
                 { sep: true },
-                { label: 'Show implied lines', checked: showImplied, onClick: () => setShowImplied((v) => !v), keepOpen: true, disabled: tableView, hint: tableView ? CANVAS_ONLY : 'Monitored by, installs from, Intranet' },
                 { label: 'Re-arrange', onClick: () => rearrange(), disabled: locked || tableView, hint: tableView ? CANVAS_ONLY : 'Lay every card out by role again' },
                 { label: 'Unpin all', onClick: unpinAll, disabled: locked || !hasPins || tableView, hint: tableView ? CANVAS_ONLY : 'Let dragged cards rejoin their lanes' },
                 { label: 'Fit stack', onClick: resetView, disabled: tableView, hint: tableView ? CANVAS_ONLY : 'Or double-click empty canvas' },
@@ -6242,7 +6267,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               const col = frameColor(f)
               return (
                 <div key={f.id} data-canvas-item="" className="group absolute transition-opacity" style={{ left: f.x, top: f.y, width: f.w, height: f.h, opacity: dimUnit(f.id) ? 0.35 : 1 }}
-                  onPointerEnter={() => setHoverId(f.id)} onPointerLeave={() => setHoverId((h) => (h === f.id ? null : h))}>
+>
                   <div className={`absolute inset-0 rounded-xl border-2 border-dashed ${pulseId === f.id ? 'stk-found' : ''}`}
                     style={{ borderColor: on ? 'var(--primary)' : col, background: `color-mix(in srgb, ${col} 7%, transparent)` }} />
                   <div
@@ -6273,6 +6298,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                       <div className="flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-fg">{f.label}{errorSubjects.has(f.id) && <IssueDot />}</div>
                       <div className="truncate text-[10px] text-muted">{frameSubLabel(f, kids, depByNode)}</div>
                     </div>
+                    {monitorOf(f.id) && (
+                      <span title={`Monitored by ${unitName(monitorOf(f.id))}`} className="shrink-0 rounded-full border border-dashed px-1.5 text-[10px] font-medium" style={{ color: '#D97706', borderColor: 'color-mix(in srgb, #D97706 45%, transparent)' }}>PMM</span>
+                    )}
                     {kids.some((n) => depByNode[n.id]?.state === 'running') && <BackupChip stackId={stackId} frame={f} />}
                     {liveOn && (() => {
                       const sick = kids.filter((n) => problemCount(live[n.id]) > 0)
@@ -6303,7 +6331,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                     const canRepl = f.type === 'pxc' || f.type === 'mysql'
                     return (
                       <div key={n.id} className="group absolute"
-                        style={{ left: n.x - f.x, top: n.y - f.y, width: PXC_NODE_W, height: memberH }}>
+                        style={{ left: n.x - f.x, top: n.y - f.y, width: memberWidth(f), height: memberH }}>
                         <div
                           onPointerDown={(e) => selectFrameNode(e, n.id)}
                           onContextMenu={(e) => openMenu(e, n.id)}
@@ -6321,10 +6349,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                         >
                           <div className="h-1 w-full shrink-0" style={{ background: barCol }} />
                           {dropOverlay(n)}
-                          {/* Name and status. The role and the version are in the
-                              tooltip (memberCardTip): they were 9 and 10px here,
-                              which is small enough to be decoration rather than
-                              information. */}
+                          {/* Name, role and status on one row; the version is in the tooltip (memberCardTip). */}
                           <Hint
                             text={memberCardTip(f, n, dep, sub,
                               deployedLabel(n.type, dep) || (f.type === 'k3d' ? 'rancher/k3s' : ''),
@@ -6336,7 +6361,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                                 className="flex h-5 min-w-[22px] shrink-0 items-center justify-center rounded-md border px-1" style={tileStyle(n.type)}>
                                 <NodeCode type={n.type} label={NODE_TYPES[n.type]?.label} size={20} />
                               </span>
-                              <span className="min-w-0 flex-1 truncate text-xs font-semibold text-fg">{n.label}</span>
+                              <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold text-fg">{n.label}</span>
+                              {/* A row has room for the member's role, which the narrow card kept in its tooltip. */}
+                              {f.type !== 'psmdb' && <span className="max-w-[45%] shrink-0 truncate text-[10px] uppercase tracking-wide" style={{ color: isPrimary ? 'var(--primary)' : 'var(--muted)' }}>{sub}</span>}
                               {liveOn && <ProblemBadge count={problemCount(live[n.id])} title={(live[n.id]?.role?.problems || []).join('\n')} />}
                               {dep?.state === 'provisioning' ? (
                                 <ProgressRing percent={dep.progress?.percent || 0} size={15} />
@@ -6399,7 +6426,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               return (
                 <div key={`chips:${u.id}`} className="pointer-events-none absolute flex flex-wrap gap-1 transition-opacity"
                   style={{ left: u.x, top: u.y + u.h + 4, width: Math.max(u.w, 220), opacity: dimUnit(u.id) ? 0.35 : 1 }}>
-                  {chips.map((c) => <span key={c} className="whitespace-nowrap rounded-full border bg-surface px-1.5 py-px text-[10px] text-muted">{c}</span>)}
+                  {chips.map((c) => <span key={c.text} title={c.title} className="pointer-events-auto whitespace-nowrap rounded-full border border-dashed bg-surface px-1.5 py-px text-[10px] text-muted">{c.text}</span>)}
                 </div>
               )
             })}
@@ -6415,7 +6442,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   onDragOver={(e) => nodeDragOver(e, n.id)}
                   onDragLeave={(e) => nodeDragLeave(e, n.id)}
                   onDrop={(e) => nodeDrop(e, n.id)}
-                  onPointerEnter={() => setHoverId(n.id)} onPointerLeave={() => setHoverId((h) => (h === n.id ? null : h))}
                   data-canvas-item=""
                   className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm transition-opacity active:cursor-grabbing ${on || (connect?.rel && connect.targetId === n.id) ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)} ${pulseId === n.id ? 'stk-found' : ''}`}
                   style={{ opacity: dimUnit(n.id) ? 0.35 : 1, left: n.x, top: n.y, width: NODE_W, height: nodeH, boxShadow: multi.has(n.id) ? '0 0 0 3px var(--primary)' : findSet.has(n.id) && !on ? '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' : liveOn && !on ? healthRing(live[n.id]) || undefined : undefined }}
@@ -6510,7 +6536,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           {/* The legend: what a connection's line says. Bottom left, beside the minimap. */}
           {!tableView && (
             <div aria-label="Connection legend" style={{ left: MINI_W + 24 }} className="pointer-events-none absolute bottom-3 z-20 flex flex-col gap-1 rounded-xl border bg-surface/90 px-3 py-2 text-[11px] text-muted backdrop-blur">
-              {[['Waiting', 'var(--muted)', '6 5'], ['Configuring', 'var(--warning)', '6 4'], ['Ready', 'var(--success)', ''], ['Failed', 'var(--danger)', ''], ['Implied', 'var(--muted)', '1.5 5']].map(([w, c, dash]) => (
+              {[['Waiting', 'var(--muted)', '6 5'], ['Configuring', 'var(--warning)', '6 4'], ['Ready', 'var(--success)', ''], ['Failed', 'var(--danger)', ''], ['Implied · for the selection', 'var(--muted)', '1.5 5']].map(([w, c, dash]) => (
                 <span key={w} className="flex items-center gap-2">
                   <svg aria-hidden="true" width="26" height="6"><line x1="1" y1="3" x2="25" y2="3" stroke={c} strokeWidth="2" strokeDasharray={dash || undefined} strokeLinecap="round" /></svg>{w}
                 </span>
@@ -6524,7 +6550,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         {(
             <div role="toolbar" aria-label="Canvas tools"
               className="ui-card absolute bottom-3 z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-surface p-1 shadow-xl"
-              style={{ left: `calc((100% - ${propsW ? propsW + 24 : 0}px) / 2)` }}
+              // Centred on the canvas, but never over the legend at the bottom left.
+              style={{ left: `max(calc((100% - ${propsW ? propsW + 24 : 0}px) / 2), ${MINI_W + 24 + 190 + 16 + 140}px)` }}
               onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
               <button type="button" aria-label="Add a node" title="Add a node here (or right-click the canvas)"
                 disabled={locked || deploying}
@@ -6564,6 +6591,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         locked={locked}
         lockedBy={session.controllerName}
         selected={panelSel}
+        conns={panelConns}
+        onPickConn={pickConn}
+        onClose={() => { setPanelPin(null); setSelected(null) }}
         tab={panelTab}
         onTab={(t) => { setActivityFocus(''); setPanelTab(t) }}
         pinned={!!panelPin}
@@ -16615,7 +16645,7 @@ function loadProps() {
 // the node has figures) and Activity (its sessions, for the engines app/activity.go reads). Pin
 // keeps the panel on one node while others are selected — what a pinned card on the canvas did
 // before; nothing about a node is drawn over the canvas.
-function StackProperties({ nodeActions = null, deployingNow = false, liveIssues = [], overlay = false, top = 0, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth, tab = 'node', onTab, pinned = false, onPin, activity, issues = null, onIssue, onDismissIssues, revalidate }) {
+function StackProperties({ nodeActions = null, deployingNow = false, liveIssues = [], overlay = false, top = 0, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth, tab = 'node', onTab, pinned = false, onPin, activity, issues = null, onIssue, onDismissIssues, revalidate, conns = [], onPickConn, onClose }) {
   const liveNode = selected?.kind === 'node' ? nodes.find((x) => x.id === selected.id) : null
   const liveData = live && liveNode ? live[liveNode.id] : null
   const selNode = selected?.kind === 'node' ? nodes.find((n) => n.id === selected.id) : null
@@ -16626,7 +16656,9 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
   useEffect(() => { if (!deployingNow) setShowDuringDeploy(false) }, [deployingNow])
   const squeezed = deployingNow && deployOpen && !showDuringDeploy
   const canActivity = !!selNode && ACTIVITY_TYPES.has(selNode.type) && selNode.role !== 'arbiter' && selDep?.state === 'running'
-  const tabs = [['node', 'Node'], liveData && ['live', 'Live details'], canActivity && ['activity', 'Activity']].filter(Boolean)
+  // A node or a cluster first says what it is connected to; its settings are the next tab.
+  const isUnit = selected?.kind === 'node' || selected?.kind === 'frame'
+  const tabs = [isUnit && ['connections', 'Connections'], ['node', 'Settings'], liveData && ['live', 'Live details'], canActivity && ['activity', 'Activity']].filter(Boolean)
   // A tab the selection does not have (Activity on a proxy-less PMM, Live on a stopped node) reads as Node.
   const propTab = tabs.some(([id]) => id === tab) ? tab : 'node'
   const saved = useRef(loadProps()).current
@@ -16637,8 +16669,10 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
   useEffect(() => { if (wide && width < 440) setWidth(440) }, [wide, width])
   useEffect(() => { if (propTab === 'activity' && width < 600) setWidth(600) }, [propTab, width])
   useEffect(() => { try { localStorage.setItem(PROPS_KEY, JSON.stringify({ width })) } catch { /* */ } }, [width])
-  // The table view leaves the column's width clear rather than running under it.
-  useEffect(() => { onWidth?.(overlay ? width : 0) }, [overlay, width, onWidth])
+  // The panel is there only while something is selected (or Validate or a deploy has something
+  // to say): the canvas has the whole width otherwise, and refits to what is left beside it.
+  const shownAtAll = !!selected || !!issues || deployOpen
+  useEffect(() => { onWidth?.(overlay && shownAtAll ? width : 0) }, [overlay, width, onWidth, shownAtAll])
 
   useEffect(() => {
     const onMove = (e) => {
@@ -16654,7 +16688,7 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
 
   const header = (
     <div className="mb-3 flex items-center justify-between">
-      <h3 className="text-sm font-semibold">Properties</h3>
+      <h3 className="min-w-0 truncate text-sm font-semibold">{selNode?.label || (selected?.kind === 'frame' && frames.find((f) => f.id === selected.id)?.label) || 'Properties'}</h3>
       {/* The selected node's actions, the same as its right-click menu's. */}
       {nodeActions?.length > 0 && (
         <span role="toolbar" aria-label="Node actions" className="ml-auto mr-1 flex items-center gap-0.5">
@@ -16672,6 +16706,10 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
           className={`rounded p-1 ${pinned ? 'bg-primary-soft text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
           <Icon.Pin size={14} />
         </button>
+      )}
+      {onClose && (
+        <button type="button" aria-label="Close the side panel" title="Close (Esc)" onClick={onClose}
+          className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg"><Icon.Close size={14} /></button>
       )}
     </div>
   )
@@ -16692,7 +16730,9 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
           ))}
         </div>
       )}
-      {propTab === 'activity' ? (
+      {propTab === 'connections' ? (
+        <ConnectionList rows={conns} onPick={onPickConn} />
+      ) : propTab === 'activity' ? (
         // Keyed by node and the session asked for, so a jump to another member's session starts it afresh.
         <ActivityPanel key={selNode.id + (activity?.focus || '')} stackId={stackId} node={selNode}
           members={selNode.frameId ? nodes.filter((n) => n.frameId === selNode.frameId && n.type === selNode.type && n.role !== 'mongos') : [selNode]}
@@ -16711,11 +16751,11 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
     </fieldset>
   )
 
+  if (!shownAtAll) return null
   return (
     // Glass floats the column over the canvas's right edge, below the toolbar. It sizes to its
-    // content there, up to the canvas's height, so an empty Properties is a small card and not a
-    // column hiding the right of the design. The Deployment panel is its bottom.
-    <div className={overlay ? 'absolute right-3 z-30 flex flex-col gap-3' : 'relative flex shrink-0 flex-col gap-4'}
+    // content there, up to the canvas's height. The Deployment panel is its bottom.
+    <div data-side-panel="" className={overlay ? 'absolute right-3 z-30 flex flex-col gap-3' : 'relative flex shrink-0 flex-col gap-4'}
       style={overlay ? { width, top: top || 12, maxHeight: `calc(100% - ${(top || 12) + 12}px)` } : { width }}>
       <div
         onPointerDown={(e) => { drag.current = { x0: e.clientX, w0: width } }}
@@ -16723,16 +16763,39 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
         title={HELP.uiDragToResize}
       />
       {issues && <ValidationResults issues={issues} onIssue={onIssue} onDismiss={onDismissIssues} revalidate={revalidate} />}
-      <div className={`min-h-0 overflow-auto border bg-surface p-4 ${overlay ? 'rounded-2xl shadow-2xl' : 'flex-1 rounded-xl'} ${squeezed ? 'shrink-0' : ''}`}>
+      {selected && <div className={`min-h-0 overflow-auto border bg-surface p-4 ${overlay ? 'rounded-2xl shadow-2xl' : 'flex-1 rounded-xl'} ${squeezed ? 'shrink-0' : ''}`}>
         {header}
         {/* While a deploy runs the Deployment panel takes the column and Properties folds to
             its header; Show brings it back for this deploy. */}
         {squeezed
           ? <button type="button" onClick={() => setShowDuringDeploy(true)} className="text-xs text-primary hover:underline">Show properties</button>
           : body}
-      </div>
+      </div>}
       {deployOpen && <DeploymentConsole deployments={deployments} nodes={nodes} onMinimize={onDeployMinimize} />}
     </div>
+  )
+}
+
+// ConnectionList is the side panel's Connections tab: what the selected node or cluster is
+// connected to — the lines drawn on the canvas, and the implied ones its badges stand for — each
+// row selecting that connection.
+function ConnectionList({ rows, onPick }) {
+  if (!rows.length) return <p className="text-sm text-muted">Not connected to anything yet. Drag from one of its handles to another node, or set a relationship in Settings.</p>
+  return (
+    <ul className="space-y-1" aria-label="Connections">
+      {rows.map((r) => (
+        <li key={r.id}>
+          <button type="button" onClick={() => onPick?.(r.c)} className="flex w-full items-center gap-2.5 rounded-lg px-2 py-1.5 text-left hover:bg-surface2">
+            <span aria-hidden="true" className="h-4 w-0.5 shrink-0 rounded" style={{ background: r.implied ? 'transparent' : 'var(--primary)', borderLeft: r.implied ? '2px dotted var(--primary)' : undefined }} />
+            <span className="min-w-0 flex-1">
+              <span className="block truncate text-sm text-fg">{r.what}</span>
+              <span className="block truncate text-xs text-muted">{r.other}</span>
+            </span>
+            <span className="shrink-0 text-[11px] text-muted">{r.implied ? 'implied' : r.stateWord}</span>
+          </button>
+        </li>
+      ))}
+    </ul>
   )
 }
 

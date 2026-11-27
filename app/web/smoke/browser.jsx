@@ -523,15 +523,31 @@ async function driveStackEditor() {
     el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.left + 10, clientY: r.top + 10 }))
     dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
   }
+  // What follows sends page-wide pointer and key events and takes focus; the drives that watch for
+  // outside clicks or check where focus goes run at the same time, so this waits for them first.
+  for (let i = 0; i < 240 && !(menuDone && finderDone && accountDone && menuTipDone && pickerDone && scratchDone); i++) await new Promise((r) => setTimeout(r, 25))
+  // The side panel is there only with a selection; the Intranet's DNS · CA is a badge, not lines.
+  if (host.querySelector('[data-side-panel]')) throw new Error('the side panel shows with nothing selected')
+  if (!host.textContent.includes('DNS · CA for all 2 nodes')) throw new Error('the Intranet has no "DNS · CA for all N nodes" badge')
   const pg = card('pg-01')
   if (!pg) throw new Error('no pg-01 card to select')
+  press(pg)
+  await settle()
+  if (!host.querySelector('[data-side-panel]')) throw new Error('selecting a node did not open the side panel')
+  const tabNames = [...host.querySelectorAll('[data-side-panel] [role="tab"]')].map((t) => t.textContent)
+  if (tabNames[0] !== 'Connections') throw new Error(`the side panel's first tab is ${tabNames[0]}`)
+  if (!host.querySelector('[data-side-panel] [aria-label="Connections"]')?.textContent.includes('DNS · certificates')) throw new Error('Connections does not list the implied DNS · certificates')
+  // (✕ rather than Esc here: a page-wide Escape would close the other drives' menus mid-check.)
+  host.querySelector('[aria-label="Close the side panel"]').click()
+  await settle()
+  if (host.querySelector('[data-side-panel]')) throw new Error('✕ did not close the side panel')
   press(pg)
   await settle()
   const tab = (name) => [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === name)
   if (!tab('Activity')) throw new Error('a running PostgreSQL node has no Activity tab in the side panel')
   tab('Activity').click()
   await settle()
-  const column = [...host.querySelectorAll('h3')].find((h) => h.textContent === 'Properties')?.closest('[style]')
+  const column = host.querySelector('[data-side-panel]')
   const act = [...host.querySelectorAll('h3')].find((h) => h.textContent === 'Activity')
   if (!act) throw new Error('the Activity tab shows nothing')
   if (!column?.contains(act)) throw new Error('Activity opened outside the side panel')
@@ -565,9 +581,6 @@ async function driveStackEditor() {
   if (!up) throw new Error('a running node\'s menu has no "Upload files…"')
   dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await settle()
-  // The add-node menu takes focus when it opens; the drives that check where focus goes run at the
-  // same time, so this waits for them rather than move focus out from under them.
-  for (let i = 0; i < 200 && !(menuDone && finderDone && accountDone && menuTipDone && pickerDone); i++) await new Promise((r) => setTimeout(r, 25))
   // Right-click on empty canvas: the one add-node menu, searchable, a singleton greyed with its reason.
   const canvasEl = host.querySelector('.stk-ambient')?.parentElement
   if (!canvasEl) throw new Error('no canvas to right-click')
@@ -598,7 +611,7 @@ async function driveStackEditor() {
   await new Promise((r) => setTimeout(r, 300))
   const results = host.querySelector('[data-validation]')
   if (!results) throw new Error('Validate showed no results in the side panel')
-  const propsCol = [...host.querySelectorAll('h3')].find((h) => h.textContent === 'Properties')?.closest('[style]')
+  const propsCol = host.querySelector('[data-side-panel]')
   if (!propsCol?.contains(results)) throw new Error('the validation results are not in the side panel')
   const row = [...results.querySelectorAll('button')].find((b) => b.textContent.includes('pg-01 keeps its WAL'))
   if (!row) throw new Error('a result about a node is not a button')

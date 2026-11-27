@@ -1999,9 +1999,11 @@ check('a frame fits its own header text', () => {
   // Members stay inside, and centred.
   const [m] = one.nodes
   if (m.x < one.frame.x || m.x + 116 > one.frame.x + one.frame.w) throw new Error('the member fell outside its frame')
-  // Three members are wider than any title, so the members set the width there.
+  // Members are rows: three of them make the frame taller, not wider, each row under the last.
   const three = layoutFrame(f, [{ id: 'n1' }, { id: 'n2' }, { id: 'n3' }])
-  if (three.frame.w !== 14 * 2 + 3 * 116 + 2 * 12) throw new Error('a full frame must keep its member-derived width')
+  if (three.frame.w > one.frame.w + 12) throw new Error('more members must not widen the frame (beyond its longer "3 nodes")')
+  if (three.frame.h <= one.frame.h) throw new Error('more members must make the frame taller')
+  if (!(three.nodes[0].y < three.nodes[1].y && three.nodes[1].y < three.nodes[2].y) || new Set(three.nodes.map((m) => m.x)).size !== 1) throw new Error('members are not rows')
   // A pathological name is bounded rather than dragging a 900px box across the canvas.
   const long = layoutFrame({ ...f, label: 'x'.repeat(400) }, [{ id: 'n1' }])
   if (long.frame.w > 380) throw new Error('the frame width is unbounded')
