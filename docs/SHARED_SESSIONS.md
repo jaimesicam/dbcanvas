@@ -71,8 +71,9 @@ Everyone who is not driving **follows** the driver: the page, the open stack, th
 and zoom, the selected node, and the pointer on the canvas. Following cannot be turned off; to look
 around on their own, a guest asks for control.
 
-On the desktop shell, a page the driver opens also opens on every follower's desktop. A guest's
-**Menu** and desktop leave out your own pages (Settings, API tokens), and guests never see your notifications. The top bar always shows who has control.
+A page the driver opens also opens on every follower's screen. A guest's rail leaves out your own
+pages (Settings, API tokens), and guests never see your notifications. The top bar shows who is in
+the session and who has control.
 
 ![The same session from a guest's side with Mirror everything on: the host's screen, right-click menu and all, beside the guest's own session panel](screenshots/shared-session-guest.png)
 

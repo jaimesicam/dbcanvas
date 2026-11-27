@@ -854,13 +854,6 @@ export const HELP = {
   mcaViewOnly: 'Start the panel with every write disabled — no balancer toggle, no replica-set reconfigure, no kill-op, no index drop, no user management. ' +
     'This is the panel refusing, which is worth having even when the MongoDB account is read-only too: the button is not there to click, rather than there and ' +
     'answered with an authorization error.',
-  maxTabs:
-    'How many pages the tabbed main window will hold open at once. Raise it if you work across many ' +
-    'pages and keep hitting the limit; lower it on a machine where the browser is already short of ' +
-    'memory, because a hidden tab is still a mounted page — it keeps its scroll position, its ' +
-    'filters and its half-built canvas, which is the whole reason switching tabs is instant. At the ' +
-    'limit a page does not open and the window tells you, rather than closing one of yours to make ' +
-    'room: a tab can be running a benchmark. Lowering it does not close anything already open.',
   internalWrites:
     'DBCanvas exposes PMM Server\u2019s own PostgreSQL (its inventory) and ClickHouse (Query Analytics) ' +
     'read-only, and the databases enforce that themselves \u2014 PostgreSQL inside a READ ONLY transaction, ' +

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Icon } from './Icons.jsx'
 
 // NotFound.jsx — what an address that names no page opens. The hash picks the page
-// (lib/tabs.js hashPage), and anything can be typed or linked there: a page that was
+// (lib/route.js hashPage), and anything can be typed or linked there: a page that was
 // renamed, one hidden from this account, a typo. Falling back to the first page would make such
 // an address open a second copy of that page under a title that does not match, so an
 // unknown id gets a page of its own that says so and offers the page finder.

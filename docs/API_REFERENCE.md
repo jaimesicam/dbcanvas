@@ -85,7 +85,7 @@ API page or `GET /api/meta/endpoints`:
 
 ```sh
 curl -s -X PUT -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"theme":"light","maxTabs":20}' $API/me/settings
+  -d '{"theme":"light","tooltips":"off"}' $API/me/settings
 ```
 
 Preference fields (`PUT` changes only the fields you send; an unknown value falls back
@@ -95,7 +95,6 @@ to the default):
 | --- | --- |
 | `theme` | `dark` (default), `light`, `system` (follows the operating system). An older theme name (`glass-light`, `midnight`, …) is read as its nearest mode. |
 | `profileLater` | `true` once **Later** was chosen on the first-run profile dialog; it is not shown again |
-| `maxTabs` | 2–40 (default 20) |
 | `terminalMode` | `docked`, `undocked` |
 | `terminalsOnTop` | `on` unless exactly `off` |
 | `tooltips` | `on` unless exactly `off` |

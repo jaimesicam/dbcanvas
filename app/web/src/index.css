@@ -215,7 +215,7 @@ body, :is([data-wm-window] > .bg-bg, .stk-ambient) {
   color: #fff !important;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 6px 16px -8px var(--tile-to, var(--tone));
 }
-/* The desktop wallpaper: the canvas's dot grid over the same light. */
+/* The sign-in screen's ground (auth/AuthScreens.jsx): the canvas's dot grid over the same light. */
 .desk-wallpaper {
   background:
     radial-gradient(circle, color-mix(in srgb, var(--fg) 7%, transparent) 1px, transparent 1.4px) 0 0 / 22px 22px,
@@ -277,9 +277,6 @@ html[data-mirroring] [data-wm-taskbar] { display: none; }
 .wm-open { animation: wm-open .16s ease-out both; }
 /* The front window (wm/WindowManager.jsx): the deepest shadow and a primary rim. */
 .wm-front { box-shadow: 0 24px 48px -12px rgb(0 0 0 / .35), 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent); }
-/* A desktop tile or folder node lifts under the pointer. */
-.lift { transition: transform .12s ease, box-shadow .12s ease; }
-.lift:hover { transform: translateY(-2px); box-shadow: var(--ui-shadow-lg); }
 /* A link on the canvas while Live is on: dashes travelling the line, so a running
    stack looks like one. Drawn over the static line, not instead of it. */
 @keyframes stk-flow { to { stroke-dashoffset: -20 } }
@@ -293,7 +290,6 @@ html[data-mirroring] [data-wm-taskbar] { display: none; }
 .status-pulse { animation: status-pulse 1.6s ease-out infinite; }
 @media (prefers-reduced-motion: reduce) {
   .wm-open, .stk-flow, .status-pulse { animation: none; }
-  .lift, .lift:hover { transition: none; transform: none; }
 }
 
 /* An avatar (components/Avatar.jsx): its colour (--av) as a frosted tint over the theme's

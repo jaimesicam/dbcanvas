@@ -11,27 +11,14 @@ func TestUserSettingsNormalize(t *testing.T) {
 	if got := (UserSettings{}).normalize(); got != def {
 		t.Fatalf("empty settings = %+v, want defaults %+v", got, def)
 	}
-	if got := (UserSettings{TerminalMode: "floaty", Theme: "chartreuse", MaxTabs: 0}).normalize(); got != def {
+	if got := (UserSettings{TerminalMode: "floaty", Theme: "chartreuse"}).normalize(); got != def {
 		t.Fatalf("junk settings = %+v, want defaults %+v", got, def)
 	}
-	want := UserSettings{TerminalMode: TerminalUndocked, Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, TerminalsOnTop: TerminalsOnTopOff, MaxTabs: 12, Scratchboard: ScratchboardStoreOn}
+	want := UserSettings{TerminalMode: TerminalUndocked, Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, TerminalsOnTop: TerminalsOnTopOff, Scratchboard: ScratchboardStoreOn}
 	if got := want.normalize(); got != want {
 		t.Fatalf("valid settings = %+v, want %+v (unchanged)", got, want)
 	}
 
-	// A tab count out of range is clamped to the nearest bound rather than reset:
-	// asking for 500 tabs means "as many as I can have", not "give me the default".
-	if got := (UserSettings{MaxTabs: 500}).normalize().MaxTabs; got != maxMaxTabs {
-		t.Errorf("MaxTabs 500 normalised to %d, want the ceiling %d", got, maxMaxTabs)
-	}
-	if got := (UserSettings{MaxTabs: 1}).normalize().MaxTabs; got != minMaxTabs {
-		t.Errorf("MaxTabs 1 normalised to %d, want the floor %d", got, minMaxTabs)
-	}
-	// Zero is a client that does not know the field — it gets the default, and a
-	// PUT without the field keeps what is stored (handleUpdateSettings seeds it).
-	if got := (UserSettings{}).normalize().MaxTabs; got != defaultMaxTabs {
-		t.Errorf("MaxTabs 0 normalised to %d, want the default %d", got, defaultMaxTabs)
-	}
 }
 
 // Keeping Scratchboard boards is off unless the account explicitly said "on".

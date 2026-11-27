@@ -2,7 +2,7 @@
 
 The **Benchmark** page loads a test dataset into a database and drives it with a workload,
 reporting throughput and latency. It can also run a CRUD mix against one of your own tables or
-collections. Open **Benchmark** from **Menu → Data and queries** (or the sidebar), or at `#benchmark`.
+collections. Open **Benchmark** from the rail's **Data tools** menu, or at `#benchmark`.
 
 ![An OLTP benchmark mid-run, with live throughput and per-statement latency](screenshots/benchmark.png)
 

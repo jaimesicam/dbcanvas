@@ -104,9 +104,9 @@ Settings live in `~/.dbcanvas/config.yaml`; every one has a working default. See
 
 ## Where things are
 
-Every page opens from the **Menu** button on the taskbar, or by double-clicking its desktop
-icon. (Prefer a sidebar and tabs? Open **Appearance**, the sun icon at the top right, and choose
-**Layout → Classic**.)
+Every page opens from the **icon rail** on the left: Stacks, Database Explorer, Data tools,
+Diagnose, Scratchboard and Kanban, with API and Settings at the bottom. Data tools and Diagnose open
+a menu of their pages. ⌘K (Ctrl+K) finds any page, stack, node or template.
 
 | Section | Pages |
 | --- | --- |

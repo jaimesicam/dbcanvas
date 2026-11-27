@@ -6,7 +6,7 @@ and online-DDL experiments — for example, "run SELECTs only while an `ALTER TA
 It is not a result browser (use the [Database Explorer](DATABASE_EXPLORER.md)) or a benchmark (use
 [Benchmark](BENCHMARK.md)).
 
-Open **Query Runner** from **Menu → Data and queries** (or the sidebar), or at `#queryrun`.
+Open **Query Runner** from the rail's **Data tools** menu, or at `#queryrun`.
 
 ![The Query Runner — parallel SQL across a stack, gated on the processlist](screenshots/query-runner.png)
 

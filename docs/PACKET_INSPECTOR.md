@@ -5,7 +5,7 @@ statements, the responses, the response times and the network problems underneat
 retransmissions, gaps, resets and zero windows. Use it to find out what actually crossed the
 wire and what the server sent back, which the slow log and `SHOW PROCESSLIST` cannot tell you.
 
-Open it from the sidebar (**Packet Inspector**), from **Menu → Diagnose** on the desktop, or at
+Open it from the rail's **Diagnose** menu, or at
 `#packet-inspector`.
 
 ![A finished capture, summarised, and clear about what TLS hides](screenshots/packet-inspector.png)

@@ -6,7 +6,7 @@ import { HELP } from '../lib/help.js'
 import { api } from '../lib/api.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
 import { THEMES } from '../theme/ThemeProvider.jsx'
-import { TABS_DEFAULT, TABS_MAX, TABS_MIN, clampTabs, hashPage, hashSection } from '../lib/tabs.js'
+import { hashPage, hashSection } from '../lib/route.js'
 
 // Settings — preferences, saved on the server (not in the browser) as soon as they are
 // changed. Terminal mode applies to consoles opened from here on; existing sessions keep their
@@ -380,74 +380,6 @@ export function LiveWatch() {
   )
 }
 
-// TabLimit is how many pages the main window will keep open at once.
-//
-// A draft plus an explicit Save, like the two system rows below, rather
-// than the instant apply the pick-one rows use: a number field commits a value on
-// every keystroke, so typing 12 would save 1 first — and a 1 the server clamps to
-// the floor is a worse answer than the one still being typed.
-export function TabLimit({ value, onSave }) {
-  const [draft, setDraft] = useState(value)
-  const [busy, setBusy] = useState(false)
-  const [saved, setSaved] = useState(false)
-  const [err, setErr] = useState('')
-
-  // Re-seed when the account's value arrives (the provider starts on a default).
-  useEffect(() => { setDraft(value) }, [value])
-
-  const next = clampTabs(draft)
-  const dirty = next !== value
-
-  // The save is taken raw rather than through the page's set(), which swallows the
-  // error into the banner at the top: a row with its own Save button should report
-  // its own failure, and not claim "Saved" for a write that did not land.
-  const apply = async () => {
-    setErr(''); setBusy(true); setSaved(false)
-    try {
-      await onSave(next)
-      setDraft(next)
-      setSaved(true)
-      setTimeout(() => setSaved(false), 2000)
-    } catch (e) {
-      setErr(e.message)
-      setDraft(value)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  return (
-    <Row
-      title="Tabs"
-      hint="How many pages the main window keeps open at once. Applies to the next page you open."
-    >
-      <div className="flex flex-wrap items-center gap-2">
-        {/* inputCls carries w-full, so the width has to come from a wrapper. */}
-        <div className="w-24">
-          <input
-            type="number" min={TABS_MIN} max={TABS_MAX} step="1" disabled={busy}
-            className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-55`}
-            value={draft}
-            onChange={(e) => setDraft(e.target.value)}
-            onBlur={() => setDraft(next)}
-          />
-        </div>
-        <span className="text-sm text-muted">tabs</span>
-        <Help text={HELP.maxTabs} />
-        <Button onClick={apply} disabled={!dirty || busy}>{busy ? 'Saving…' : 'Save'}</Button>
-        {saved && <span className="flex items-center gap-1 text-xs text-success"><Icon.Check size={14} /> Saved</span>}
-      </div>
-      {err && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-xs text-danger">{err}</div>}
-      <div className="text-xs text-muted">
-        Default {TABS_DEFAULT}, between {TABS_MIN} and {TABS_MAX}. Every open tab stays mounted so it
-        keeps its scroll position, its filters and whatever it was in the middle of — which is why
-        there is a ceiling at all: it is a memory budget, not a preference. At the limit a page
-        simply does not open, and the main window says so rather than evicting a tab that might be
-        running something. Lowering it never closes a tab you already have open.
-      </div>
-    </Row>
-  )
-}
 
 
 // LookOptions is the look grid. Exported for the render smoke test, which is the
@@ -701,7 +633,6 @@ export default function Settings() {
 
           </div>
           <div className="space-y-4">
-          <TabLimit value={clampTabs(settings.maxTabs)} onSave={(n) => save({ maxTabs: n })} />
 
           <ScratchboardOptions value={settings.scratchboard || 'off'} onPick={(id) => set({ scratchboard: id })} />
           </div>

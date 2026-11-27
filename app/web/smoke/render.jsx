@@ -84,9 +84,10 @@ import SessionPanel from '../src/components/SessionPanel.jsx'
 import { SessionContext, useFollowedState } from '../src/session/SessionProvider.jsx'
 import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
-import { openTab, closeTab, tabCounts, clampTabs, hashPage, hashSection, TABS_DEFAULT, TABS_MIN, TABS_MAX } from '../src/lib/tabs.js'
+import { hashPage, hashSection } from '../src/lib/route.js'
+import { RAIL, RAIL_BOTTOM, railEntryOf, crumbsFor, IconRail, Presence } from '../src/components/Shell.jsx'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
-import { TabCount, TabCapNotice, DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue } from '../src/App.jsx'
+import { DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue, openPage } from '../src/App.jsx'
 import { searchItems, stackNodes } from '../src/lib/search.js'
 import { pageMeta, NotFoundPage } from '../src/components/NotFound.jsx'
 import { showEOL, showExperimental, visible, visibleGroups } from '../src/lib/experimental.js'
@@ -137,7 +138,7 @@ import Api, {
   CliCommands as ApiCliCommands, CliHelpText as ApiCliHelpText,
 } from '../src/pages/Api.jsx'
 import WhatsNew, { WhatsNewLink } from '../src/components/WhatsNew.jsx'
-import { TabLimit, TooltipOptions, TOOLTIP_MODES, TerminalOnTopOptions, TERMINAL_ON_TOP_MODES } from '../src/pages/Settings.jsx'
+import { TooltipOptions, TOOLTIP_MODES, TerminalOnTopOptions, TERMINAL_ON_TOP_MODES } from '../src/pages/Settings.jsx'
 import { windowZ } from '../src/wm/WindowManager.jsx'
 import { THEMES, themeId, resolveTheme } from '../src/theme/ThemeProvider.jsx'
 import { tileGradient, tileStyle } from '../src/lib/engines.js'
@@ -4439,25 +4440,51 @@ check('mclusteradmin: the panel owns the credentials, not a connection string', 
   return 'credentials, a URI template, and no line'
 })
 
-check('tabs: clicking a page you already have focuses it rather than opening another', () => {
-  const one = [{ key: 'a', id: 'dashboard' }]
-  const same = openTab(one, 'a', 'dashboard', 'b')
-  if (same.tabs !== one) throw new Error('focus-or-open opened a second tab of the same page')
-  if (same.activeKey !== 'a') throw new Error(`activeKey = ${same.activeKey}, want the existing tab`)
+check('shell: a page opens once and is kept; the rail reaches every page', () => {
+  // One copy of a page, ever: opening it again shows the one already mounted.
+  let o = openPage(['stack-designer'], 'benchmark')
+  if (o.join() !== 'stack-designer,benchmark') throw new Error(o.join())
+  if (openPage(o, 'stack-designer') !== o) throw new Error('opening an open page made a second copy')
 
-  // A different page opens a new tab and takes focus.
-  const two = openTab(one, 'a', 'benchmark', 'b')
-  if (two.tabs.length !== 2 || two.activeKey !== 'b') throw new Error(`got ${JSON.stringify(two)}`)
+  // Every page is on the rail (directly or in a group) except the ones reached from ⌘K and
+  // the account menu, and every rail entry names a page that exists.
+  const ids = new Set(NAV.map((n) => n.id))
+  const onRail = new Set([...RAIL, ...RAIL_BOTTOM].flatMap((r) => r.pages || [r.page]))
+  for (const id of onRail) if (!ids.has(id)) throw new Error(`the rail names ${id}, which is no page`)
+  const off = NAV.map((n) => n.id).filter((id) => !onRail.has(id))
+  if (off.join() !== 'dashboard,profile') throw new Error(`pages off the rail: ${off.join()}`)
+  if (railEntryOf('log-summary')?.group !== 'diagnose' || railEntryOf('benchmark')?.group !== 'data') throw new Error('a tool is in the wrong group')
 
-  // force is what the right-click gesture passes: three benchmarks at once was
-  // the case this whole thing exists for.
-  let t = { tabs: one, activeKey: 'a' }
-  for (const k of ['b', 'c', 'd']) t = openTab(t.tabs, t.activeKey, 'benchmark', k, true)
-  if (t.tabs.filter((x) => x.id === 'benchmark').length !== 3) {
-    throw new Error(`force did not open three benchmark tabs: ${JSON.stringify(t.tabs)}`)
-  }
-  if (tabCounts(t.tabs).benchmark !== 3) throw new Error('the nav badge count is wrong')
-  return 'focus, open, and three of the same'
+  // The rail names every button, marks the page on screen, and the groups say they open a menu.
+  const html = renderToString(<IconRail nav={NAV} active="log-summary" onOpen={noop} />)
+  for (const r of [...RAIL, ...RAIL_BOTTOM]) if (!html.includes(`aria-label="${r.label}"`)) throw new Error(`the rail button ${r.label} is unnamed`)
+  if (!/aria-label="Diagnose"[^>]*aria-current="page"|aria-current="page"[^>]*aria-label="Diagnose"/.test(html)) throw new Error('Diagnose is not marked while a Diagnose page is on screen')
+  if ((html.match(/aria-haspopup="menu"/g) || []).length !== 2) throw new Error('the two groups do not open menus')
+
+  // The breadcrumb: group / page / what the page has open, and the page's name links back.
+  const back = () => {}
+  const c = crumbsFor(NAV, 'stack-designer', { items: [{ label: 'ui-review' }], onRoot: back })
+  if (c.map((x) => x.label).join(' / ') !== 'Stacks / ui-review' || c[0].onClick !== back) throw new Error(JSON.stringify(c))
+  if (crumbsFor(NAV, 'ftdc-summary').map((x) => x.label).join(' / ') !== 'Diagnose / FTDC Summary') throw new Error('group crumb missing')
+  if (crumbsFor(NAV, 'nope').at(-1).label !== 'Page not found') throw new Error('an unknown page has a name')
+
+  // Presence: the host and the guests let in, not the ones still waiting.
+  const pres = renderToString(<Presence presence={{ host: { name: 'testuser01' }, guests: [
+    { id: 1, name: 'testuser02', state: 'admitted' }, { id: 2, name: 'testuser03', state: 'waiting' }] }} />)
+  if (!/In this session: testuser01, testuser02"/.test(pres)) throw new Error(pres)
+  if (renderToString(<Presence presence={null} />) !== '') throw new Error('presence with no session')
+  return `${onRail.size} pages on the rail`
+})
+
+check('tooltip: right placement sits beside a rail button, clamped', () => {
+  globalThis.window = { innerWidth: 1000, innerHeight: 800 }
+  const btn = { top: 100, bottom: 140, left: 10, right: 50, width: 40, height: 40 }
+  const p = place(btn, { width: 120, height: 30 }, 'right')
+  if (p.left !== 58 || p.top !== 105) throw new Error(JSON.stringify(p))
+  const low = place({ ...btn, top: 780, bottom: 820 }, { width: 120, height: 30 }, 'right')
+  if (low.top + 30 > 800 - 6) throw new Error('ran off the bottom')
+  delete globalThis.window
+  return 'ok'
 })
 
 check('stack labels: the editor\'s text round-trips, and a line without = is refused', () => {
@@ -4482,45 +4509,6 @@ check('URL hash: the page routes, the section is the page\'s own', () => {
   return 'ok'
 })
 
-check('tabs: the cap refuses rather than evicting, and says that it did', () => {
-  // A tab can hold a running benchmark. Closing one to make room is not a
-  // decision to make on someone's behalf, so a capped open changes nothing —
-  // except to focus that page if it is already open.
-  const full = Array.from({ length: TABS_DEFAULT }, (_, i) => ({ key: `k${i}`, id: i === 3 ? 'labs' : `page${i}` }))
-  const blocked = openTab(full, 'k0', 'benchmark', 'new', false, TABS_DEFAULT)
-  if (blocked.tabs !== full) throw new Error('the cap evicted or grew past the limit')
-  if (blocked.activeKey !== 'k0') throw new Error('a refused open moved focus somewhere unrelated')
-  // Refusing in silence reads as a broken sidebar: you click a page and nothing
-  // happens. The rule has to tell the caller, or App has nothing to show.
-  if (!blocked.capped) throw new Error('a refused open did not report that it was capped')
-
-  const focused = openTab(full, 'k0', 'labs', 'new', false, TABS_DEFAULT)
-  if (focused.tabs !== full) throw new Error('at the cap, an already-open page should focus not grow')
-  if (focused.activeKey !== 'k3') throw new Error(`want focus on the existing labs tab, got ${focused.activeKey}`)
-  if (focused.capped) throw new Error('focusing a page that was already open is not a refusal')
-
-  // Even force cannot exceed the cap — and a forced open at the cap IS a refusal,
-  // because a second tab of that page is what was asked for and did not happen.
-  const forced = openTab(full, 'k0', 'labs', 'new', true, TABS_DEFAULT)
-  if (forced.tabs.length > TABS_DEFAULT) throw new Error('force exceeded the cap')
-  if (!forced.capped) throw new Error('a forced open at the cap did not report a refusal')
-
-  // The cap is a per-user setting, so it is an argument rather than a constant:
-  // the same tab set is full at one limit and not at another.
-  const room = openTab(full, 'k0', 'benchmark', 'new', false, TABS_DEFAULT + 1)
-  if (room.tabs.length !== TABS_DEFAULT + 1 || room.capped) throw new Error('a raised limit still refused')
-  const lowered = openTab(full.slice(0, 3), 'k0', 'benchmark', 'new', false, 3)
-  if (!lowered.capped) throw new Error('a lowered limit did not take effect')
-
-  // Below the floor and above the ceiling are clamped, not rejected, and junk
-  // falls back to the default — the input is a number field somebody is mid-edit.
-  if (clampTabs(500) !== TABS_MAX) throw new Error('over the ceiling was not clamped')
-  if (clampTabs(1) !== TABS_MIN) throw new Error('under the floor was not clamped')
-  if (clampTabs(undefined) !== TABS_DEFAULT) throw new Error('a missing setting is not the default')
-  if (clampTabs('') !== TABS_DEFAULT) throw new Error('an empty field is not the default')
-  return `capped at ${TABS_DEFAULT} by default, ${TABS_MIN}-${TABS_MAX} by setting`
-})
-
 check('default passwords: the owner is told which and how to change them', () => {
   const one = renderToString(<DefaultSecretsNotice names={['APP_PASSWORD']} />).replaceAll('<!-- -->', '')
   if (!/1 password is still/.test(one) || !/APP_PASSWORD/.test(one)) throw new Error('one name: ' + one)
@@ -4531,55 +4519,6 @@ check('default passwords: the owner is told which and how to change them', () =>
     throw new Error('the notice shows with nothing to report')
   }
   return one
-})
-
-check('tabs: the window tells you when the cap refused a click', () => {
-  // React's server renderer separates adjacent text nodes with <!-- -->, so the
-  // interpolated number lands mid-sentence as "All <!-- -->20<!-- --> tabs".
-  const notice = renderToString(<TabCapNotice max={20} onDismiss={noop} />).replaceAll('<!-- -->', '')
-  // The three things a dead click needs answering: what happened, what to do, and
-  // where the number that caused it lives.
-  if (!/All 20 tabs/.test(notice)) throw new Error('the notice does not say what the limit is')
-  if (!/Close a tab/.test(notice)) throw new Error('the notice does not say how to get out of it')
-  if (!/Settings › Workspace › Tabs/.test(notice)) throw new Error('the notice does not say where the limit is set')
-  // A toast, fixed above the desktop's window layer (z-index 45), or windows hide it.
-  if (!/fixed/.test(notice) || !/z-\[60\]/.test(notice)) throw new Error('the notice is not a toast above the windows')
-  const winNotice = renderToString(<TabCapNotice max={20} noun="window" onDismiss={noop} />).replaceAll('<!-- -->', '')
-  if (!/All 20 windows/.test(winNotice) || !/Close a window/.test(winNotice)) throw new Error('the desktop notice does not speak of windows')
-
-  // The counter earns its place only near the cap.
-  if (renderToString(<TabCount open={5} max={20} />) !== '') {
-    throw new Error('the tab counter shows when nowhere near the limit')
-  }
-  const near = renderToString(<TabCount open={18} max={20} />).replaceAll('<!-- -->', '')
-  if (!/18\/20/.test(near)) throw new Error(`the counter does not read n/max: ${near}`)
-  const at = renderToString(<TabCount open={20} max={20} />)
-  if (!/text-warning/.test(at)) throw new Error('at the cap the counter is not marked')
-  return 'notice, and a counter that appears near the limit'
-})
-
-check('tabs: closing focuses the neighbour, and the last tab never closes', () => {
-  const three = [{ key: 'a', id: 'dashboard' }, { key: 'b', id: 'benchmark' }, { key: 'c', id: 'labs' }]
-
-  // Closing the active middle tab lands on what took its place.
-  const mid = closeTab(three, 'b', 'b')
-  if (mid.tabs.length !== 2 || mid.activeKey !== 'c') throw new Error(`got ${JSON.stringify(mid)}`)
-
-  // Closing the active last tab lands on the new last.
-  const last = closeTab(three, 'c', 'c')
-  if (last.activeKey !== 'b') throw new Error(`closing the last tab should focus ${'b'}, got ${last.activeKey}`)
-
-  // Closing an inactive tab must not move focus.
-  const other = closeTab(three, 'a', 'c')
-  if (other.activeKey !== 'a') throw new Error('closing an inactive tab moved focus')
-
-  // The window is never left empty.
-  const one = [{ key: 'a', id: 'dashboard' }]
-  if (closeTab(one, 'a', 'a').tabs.length !== 1) throw new Error('the last tab was closed')
-
-  // Closing something that is not there changes nothing.
-  if (closeTab(three, 'a', 'nope').tabs !== three) throw new Error('closing an unknown key mutated the set')
-  return 'neighbour focus, inactive close, last tab kept'
 })
 
 check('polling: a page that is not on screen never starts a timer', () => {
@@ -5286,18 +5225,6 @@ check('api page: every method, scope and media kind has a label', () => {
   }
   if (!EXPIRY_CHOICES.some((c) => c.days === 0)) throw new Error('no "never" choice')
   return 'ok'
-})
-
-check('settings: the tab limit', () => {
-  const html = renderToString(<TabLimit value={20} onSave={noop} />).replaceAll('<!-- -->', '')
-  if (!/value="20"/.test(html)) throw new Error('the field does not show the current limit')
-  if (!new RegExp(`min="${TABS_MIN}"`).test(html) || !new RegExp(`max="${TABS_MAX}"`).test(html)) {
-    throw new Error('the field does not bound itself to the range the server enforces')
-  }
-  // The row has to say the cost, or a limit of 40 looks like free money.
-  if (!/memory budget/.test(html)) throw new Error('the row does not say why there is a ceiling')
-  if (!/never closes a tab/.test(html)) throw new Error('the row does not say what lowering it does')
-  return html
 })
 
 check('node tiles: each product its spec gradient (MongoDB green), neutral types tinted', () => {

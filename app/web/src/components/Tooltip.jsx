@@ -53,6 +53,12 @@ const MARGIN = 6   // keeps the bubble off the viewport edge
 export function place(rect, bubble, prefer, avoid = []) {
   const vw = window.innerWidth
   const vh = window.innerHeight
+  // 'right' is for a control in a vertical strip (the icon rail): beside it, centred on it,
+  // clamped to the viewport — above or below it would cover its neighbours.
+  if (prefer === 'right') {
+    const top = Math.max(MARGIN, Math.min(rect.top + rect.height / 2 - bubble.height / 2, vh - bubble.height - MARGIN))
+    return { top, left: Math.min(rect.right + GAP, vw - bubble.width - MARGIN) }
+  }
   const fitsAbove = rect.top - bubble.height - GAP >= MARGIN
   const fitsBelow = rect.bottom + bubble.height + GAP <= vh - MARGIN
   let left = rect.left + rect.width / 2 - bubble.width / 2

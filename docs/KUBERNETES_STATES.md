@@ -9,7 +9,7 @@ the fact, see [Operator Summary](OPERATOR_SUMMARY.md).
 
 ## Open it
 
-- **Kubernetes States** in the sidebar (`#k8s-states`), then pick a source.
+- **Kubernetes States** in the rail's **Diagnose** menu (`#k8s-states`), then pick a source.
 - **Watch Kubernetes states** on a K3D cluster's **server** node panel, or a Kubeadm cluster's
   **control plane** panel, opens it on that cluster.
 

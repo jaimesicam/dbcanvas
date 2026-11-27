@@ -86,16 +86,6 @@ func normalizeTheme(v string) string {
 	return defaultTheme
 }
 
-// maxTabs bounds how many pages the tabbed main window keeps open at once. Every
-// open tab is a live component tree in the browser, so this is a memory budget
-// rather than a preference — hence a ceiling on what anyone may ask for, not a
-// free number. Mirrored in web/src/lib/tabs.js; keep the three in sync.
-const (
-	defaultMaxTabs = 20
-	minMaxTabs     = 2
-	maxMaxTabs     = 40
-)
-
 // UserSettings is a user's UI preferences. Defaults apply to every field that is missing or
 // invalid, so the zero value is never served.
 type UserSettings struct {
@@ -105,7 +95,6 @@ type UserSettings struct {
 	NodeLibrary       string `json:"nodeLibrary"`       // menu | docked
 	Tooltips          string `json:"tooltips"`          // on | off
 	TerminalsOnTop    string `json:"terminalsOnTop"`    // on | off
-	MaxTabs           int    `json:"maxTabs"`           // between minMaxTabs and maxMaxTabs
 	Scratchboard      string `json:"scratchboard"`      // off | on
 	// WhatsNewSeen is the highest release whose notes this account has dismissed
 	// (see whatsnew.go). Free-form on purpose: it holds whatever appVersion was,
@@ -121,7 +110,7 @@ func defaultSettings() UserSettings {
 	return UserSettings{
 		TerminalMode: TerminalDocked, Theme: defaultTheme,
 		DeploymentBackend: BackendDocker, NodeLibrary: LibraryMenu,
-		Tooltips: TooltipsOn, TerminalsOnTop: TerminalsOnTopOn, MaxTabs: defaultMaxTabs,
+		Tooltips: TooltipsOn, TerminalsOnTop: TerminalsOnTopOn,
 		Scratchboard: ScratchboardStoreOff,
 	}
 }
@@ -147,18 +136,6 @@ func (s UserSettings) normalize() UserSettings {
 	}
 	if s.Scratchboard != ScratchboardStoreOn {
 		s.Scratchboard = ScratchboardStoreOff
-	}
-	// Clamped rather than reset, unlike the fields above: those are values from a
-	// fixed set, where anything else is meaningless, but a number slightly out of
-	// range still says what the user meant. Zero is the exception — that is a
-	// client that does not know the field, not somebody asking for no tabs.
-	switch {
-	case s.MaxTabs <= 0:
-		s.MaxTabs = def.MaxTabs
-	case s.MaxTabs < minMaxTabs:
-		s.MaxTabs = minMaxTabs
-	case s.MaxTabs > maxMaxTabs:
-		s.MaxTabs = maxMaxTabs
 	}
 	// WhatsNewSeen is deliberately not normalized. It is a version string, not a
 	// value from a fixed set, and every other field in here is clamped to one — so

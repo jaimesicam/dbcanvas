@@ -6,6 +6,7 @@ import { MySQLTuningFields } from '../components/MySQLTuning.jsx'
 import { Card, Button, Badge, Field, ConfirmButton, InfoRow, inputCls, toneTile, NodeCode } from '../components/ui.jsx'
 import { ArchField, archFacts, archCardLabel } from '../components/ArchField.jsx'
 import { RuntimeField, SELinuxField, isVMNode, limaShellCommand, nodeHandle, nodeHandleLabel } from '../components/RuntimeField.jsx'
+import { useCrumbs } from '../components/Shell.jsx'
 import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { relTime } from '../lib/notifApi.js'
@@ -1671,7 +1672,7 @@ export default function StackDesigner() {
   const session = useSession()
   useEffect(() => { session.publishFollow({ stackId: openId }) }, [openId]) // eslint-disable-line react-hooks/exhaustive-deps
   const followStack = session.following && session.follow?.page === 'stack-designer' ? session.follow.stackId : undefined
-  // A stack opened from elsewhere — the desktop's stack icons (desktop/Desktop.jsx).
+  // A stack opened from elsewhere — ⌘K, a notification, the Dashboard (lib/stackNav.js).
   // "<stack>" or "<stack>/<node>": with a node, the editor selects and centres it (⌘K search).
   const [focusNode, setFocusNode] = useState(null) // { stackId, nodeId }
   useHandoff('dbcanvas.openStack', (raw) => {
@@ -1696,8 +1697,12 @@ export default function StackDesigner() {
     load()
   }, [openId, gone, load])
   const listed = useMemo(() => stacks.filter((s) => stackGoneState(s.id) !== 'gone'), [stacks, gone])
+  // The top bar's breadcrumb: Stacks / <the open stack>, and "Stacks" goes back to the list.
+  const editing = openId != null && !stackUnavailable(openId)
+  const openName = editing ? stacks.find((s) => s.id === openId)?.name || `Stack ${openId}` : null
+  useCrumbs(editing ? [{ label: openName }] : [], editing ? () => { setOpenId(null); setFocusNode(null); load() } : null)
 
-  if (openId != null && !stackUnavailable(openId)) {
+  if (editing) {
     return (
       <StackEditor
         stackId={openId}

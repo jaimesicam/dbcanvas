@@ -33,7 +33,8 @@ import stackDesign from './stack-design.json'
 import { Help } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import { ThemeProvider } from '../src/theme/ThemeProvider.jsx'
-import { MenuButton } from '../src/desktop/Desktop.jsx'
+import { IconRail } from '../src/components/Shell.jsx'
+import { NAV } from '../src/App.jsx'
 
 const failures = []
 const record = (what, err) => failures.push(`${what}: ${err?.message || err}\n${(err?.stack || '').split('\n').slice(1, 4).join('\n')}`)
@@ -187,7 +188,7 @@ const payloadFor = (url) => {
   if (url.includes('/archives')) return { archives: [] }
   if (url.includes('/dumps')) return { dumps: [] }
   if (url.includes('/captures')) return { captures: [] }
-  if (url.includes('/settings')) return { terminalMode: 'docked', theme: 'dark', maxTabs: 20 }
+  if (url.includes('/settings')) return { terminalMode: 'docked', theme: 'dark' }
   // Default to an ARRAY. Most list endpoints return a bare JSON array, and an
   // object here invents crashes the app does not have: /api/ftdc/targets returns
   // [] and a {} stub made FTDCSummary's nodes.map throw. A check that cries wolf
@@ -617,33 +618,40 @@ async function driveScratchboard() {
 }
 driveScratchboard().catch((err) => record('scratchboard', err))
 
-// The desktop Menu: its "Find a page" field has focus once the menu is open, and gets it back
-// on the next printable key when something else took it.
+// The icon rail: a group (Diagnose) opens its menu beside the rail with the first page focused,
+// the arrow keys move through it, a pick opens that page and closes the menu, and Escape closes
+// it and gives focus back to the rail button.
 let finderDone = false
-async function driveMenuFinder() {
+async function driveRailMenu() {
   const host = document.createElement('div')
   document.body.appendChild(host)
-  const navRef = { current: [{ id: 'dashboard', label: 'Dashboard', icon: 'Dashboard', hint: 'Widgets' }] }
-  const openRef = { current: () => {} }
-  createRoot(host).render(<StrictMode><MenuButton navRef={navRef} openRef={openRef} /></StrictMode>)
-  for (let i = 0; i < 100 && !host.querySelector('button'); i++) await new Promise((r) => setTimeout(r, 20))
-  const button = host.querySelector('button')
-  button.focus()
-  button.click()
-  const finder = () => document.querySelector('input[placeholder="Find a page…"]')
-  for (let i = 0; i < 100 && !finder(); i++) await new Promise((r) => setTimeout(r, 20))
-  await new Promise((r) => setTimeout(r, 120))
-  if (!finder()) throw new Error('the menu did not open')
-  if (document.activeElement !== finder()) throw new Error(`focus is on ${document.activeElement?.tagName}, not the finder`)
-  button.focus()
-  dispatchEvent(new KeyboardEvent('keydown', { key: 'd', bubbles: true }))
-  if (document.activeElement !== finder()) throw new Error('a typed key did not bring focus back to the finder')
+  const opened = []
+  createRoot(host).render(<StrictMode><IconRail nav={NAV} active="stack-designer" onOpen={(id) => opened.push(id)} /></StrictMode>)
+  const btn = () => host.querySelector('button[aria-label="Diagnose"]')
+  for (let i = 0; i < 100 && !btn(); i++) await new Promise((r) => setTimeout(r, 20))
+  const menu = () => document.querySelector('[role="menu"][aria-label="Diagnose"]')
+  const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)) }
+  btn().click()
+  await wait(() => menu() && document.activeElement?.getAttribute('role') === 'menuitem')
+  if (!menu()) throw new Error('the Diagnose menu did not open')
+  const items = [...menu().querySelectorAll('[role="menuitem"]')]
+  if (document.activeElement !== items[0]) throw new Error(`focus is on ${document.activeElement?.textContent}, not the first page`)
+  menu().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+  if (document.activeElement !== items[1]) throw new Error('ArrowDown did not move to the next page')
+  items[1].click()
+  await wait(() => !menu())
+  if (menu()) throw new Error('picking a page left the menu open')
+  if (opened[0] !== 'stalk-summary') throw new Error(`opened ${opened[0]}, want stalk-summary`)
+  btn().click()
+  await wait(() => menu())
   dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
-  await new Promise((r) => setTimeout(r, 30))
+  await wait(() => !menu())
+  if (menu()) throw new Error('Escape did not close the menu')
+  if (document.activeElement !== btn()) throw new Error('Escape did not give focus back to the rail')
   host.remove()
   finderDone = true
 }
-driveMenuFinder().catch((err) => record('menu finder', err))
+driveRailMenu().catch((err) => record('rail menu', err))
 
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
 // driven check has finished, or at 8 s (inside browser.mjs's 10 s virtual-time budget). A
@@ -671,8 +679,8 @@ function report() {
   if (!fillDone && !failures.some((f) => f.startsWith('states board fill'))) {
     record('states board fill', new Error('never finished — did the page stop rendering?'))
   }
-  if (!finderDone && !failures.some((f) => f.startsWith('menu finder'))) {
-    record('menu finder', new Error('never finished'))
+  if (!finderDone && !failures.some((f) => f.startsWith('rail menu'))) {
+    record('rail menu', new Error('never finished'))
   }
   if (failures.length === 0 && blank.length === 0) {
     out.textContent = 'ALL PAGES MOUNTED'

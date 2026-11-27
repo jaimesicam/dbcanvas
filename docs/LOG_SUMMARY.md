@@ -6,7 +6,7 @@ the logs add up to. Use it when one node's log is not enough to explain what a c
 
 ![A node's log read and classified — verdict, state timeline and events](screenshots/log-summary.png)
 
-Open it from the sidebar (**Log Summary**), from **Menu → Diagnose** on the desktop, or at
+Open it from the rail's **Diagnose** menu, or at
 `#log-summary`. It complements the [Packet Inspector](PACKET_INSPECTOR.md): that page shows
 what crossed the wire; this one shows what the servers said about themselves.
 

@@ -5,7 +5,7 @@ test data. It reads the table's structure, picks a generator for each column, le
 them, previews the result, and then inserts as many rows as you ask for.
 
 Engines: **PostgreSQL**, **MySQL** (including PXC, MariaDB and MySQL Community) and **MongoDB**.
-Open **Data Generator** from **Menu → Data and queries** (or the sidebar), or at `#data-generator`.
+Open **Data Generator** from the rail's **Data tools** menu, or at `#data-generator`.
 
 ![The Data Generator with a table chosen and its column template ready](screenshots/data-generator.png)
 

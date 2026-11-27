@@ -5,7 +5,7 @@ collections and keys; run SQL, MongoDB queries and Valkey commands; view results
 documents or charts. There is nothing to configure: DBCanvas already knows every node's address
 and credentials, and no port has to be published to your host.
 
-Open **Database Explorer** from **Menu → Data and queries** (or the sidebar), or at `#database-explorer`.
+Open **Database Explorer** from the rail's **Data tools** menu, or at `#database-explorer`.
 
 ![The Database Explorer — every database on the canvas in one tree, with an editor and results beside it](screenshots/database-explorer.png)
 

@@ -1,8 +1,8 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAuth } from './auth/AuthProvider.jsx'
 import { PageVisibleProvider } from './lib/usePolling.jsx'
 import { RefreshProvider, runAll } from './lib/useRefresh.jsx'
-import { openTab as openTabRule, closeTab as closeTabRule, tabCounts, clampTabs, hashPage } from './lib/tabs.js'
+import { hashPage } from './lib/route.js'
 import { useTheme, THEMES } from './theme/ThemeProvider.jsx'
 import { SettingsProvider, useSettings } from './settings/SettingsProvider.jsx'
 import { Icon } from './components/Icons.jsx'
@@ -15,12 +15,11 @@ import { MirrorRecorder, MirrorView } from './session/Mirror.jsx'
 import { WorkspaceDrawing } from './session/DrawLayer.jsx'
 import { BrowserProvider } from './browser/BrowserProvider.jsx'
 import { WindowManagerProvider, useWindowApi, useTaskbarItem } from './wm/WindowManager.jsx'
-import { MenuButton, DesktopSurface, PageWindows, pageWindowId } from './desktop/Desktop.jsx'
 import { pageMeta, NotFoundPage } from './components/NotFound.jsx'
-import { DesktopStatus, openStackInDesigner, newStackFromTemplate } from './desktop/Stacks.jsx'
+import { IconRail, Breadcrumb, CrumbProvider, Presence, crumbsFor } from './components/Shell.jsx'
+import { openStackInDesigner, newStackFromTemplate } from './lib/stackNav.js'
 import { searchItems, stackNodes } from './lib/search.js'
 import { stackApi, templateApi } from './lib/stackApi.js'
-import { useShellMode, SHELL_MODES } from './lib/shellMode.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
 import { ProfileDialog } from './components/ProfileFields.jsx'
 import { notifApi, notifStack, relTime } from './lib/notifApi.js'
@@ -47,43 +46,41 @@ import Kanban from './pages/Kanban.jsx'
 import Scratchboard from './pages/Scratchboard.jsx'
 import { showExperimental, visible } from './lib/experimental.js'
 
-// The page a plain link to DBCanvas opens on, and the classic shell's fallback when
-// every tab is closed: the stacks, which are what most visits are for.
+// The page a plain link to DBCanvas opens on: the stacks, which are what most visits are for.
 export const HOME_PAGE = 'stack-designer'
 
 // Exported for the smoke suite: the tags on these entries are what an installation
 // with EXPERIMENTAL off never sees, and a tag is easy to lose in an edit.
 export const NAV = [
   { id: 'dashboard', label: 'Dashboard', icon: 'Dashboard', page: Dashboard, hint: 'Widgets & live charts' },
-  // fill: the canvas takes the window's height (it was 78vh, which overflowed any window
-  // shorter than the browser and cut the minimap off). max: it opens maximized — it is
-  // the page the app is for, and a diagram wants all the room there is.
-  { id: 'stack-designer', label: 'Database Stacks', icon: 'Stacks', page: StackDesigner, fill: true, max: true, hint: 'Design & deploy stacks' },
+  // fill: the canvas takes the main area's height. bare: it draws to the edges, with no
+  // padding round it — a diagram wants all the room there is.
+  { id: 'stack-designer', label: 'Database Stacks', icon: 'Stacks', page: StackDesigner, fill: true, bare: true, hint: 'Design & deploy stacks' },
   // fill: a board is columns side by side, as tall as the window (pages/Kanban.jsx).
   { id: 'kanban', label: 'Kanban', icon: 'Kanban', page: Kanban, fill: true, hint: 'Boards of cards — plan and track the work' },
   // fill: a canvas, as tall as the window. Nothing on it is saved — see pages/Scratchboard.jsx.
   { id: 'scratchboard', label: 'Scratchboard', icon: 'Pencil', page: Scratchboard, fill: true, hint: 'A disposable canvas for notes, conversions and inspecting what you paste — certificates, Secrets, JSON/YAML, GTID sets, timestamps. Temporary unless you choose to keep a board' },
-  { id: 'data-generator', label: 'Data Generator', icon: 'Table', page: DataGenerator, hint: 'Generate test data for stack tables' },
+  { id: 'data-generator', label: 'Data Generator', icon: 'Table', page: DataGenerator, short: 'Fill a table with realistic test data', hint: 'Generate test data for stack tables' },
   // Beside the Query Runner deliberately, and doing the opposite job: that page runs
   // one statement many times to see what contention does, this one runs many
   // statements once to see what the data says. fill: an IDE layout wants the height
   // of the workspace rather than the height of its own content — see <main> below.
   { id: 'database-explorer', label: 'Database Explorer', icon: 'Explorer', page: DatabaseExplorer, fill: true, hint: 'Browse schemas, collections and keys; run SQL, MongoDB queries and Valkey commands; inspect results as tables, documents or charts' },
-  { id: 'queryrun', label: 'Query Runner', icon: 'Database', page: QueryRunner, hint: 'Run parallel queries with processlist gating' },
-  { id: 'benchmark', label: 'Benchmark', icon: 'Monitor', page: Benchmark, hint: 'OLTP/OLAP/RW/RO throughput + latency' },
-  { id: 'sample-code', label: 'Sample Client Code', icon: 'Terminal', page: SampleCode, hint: 'Runnable client code for a deployment on your canvas — pick an endpoint, a language and a driver, and DBCanvas installs what it needs and runs it' },
-  { id: 'packet-inspector', label: 'Packet Inspector', icon: 'Packet', page: PacketInspector, hint: 'tcpdump on a database node, decoded packet by packet — MySQL, PostgreSQL, MongoDB, Valkey' },
-  { id: 'operator-debugger', label: 'Operator Debugger', icon: 'Bug', page: OperatorDebugger, hint: 'Step through a Kubernetes operator under Delve — breakpoints, stack, variables' },
-  { id: 'core-dump', label: 'Core Dump Analyzer', icon: 'CoreDump', page: CoreDumpAnalyzer, hint: "Read a crashed server's core dump — threads, stack and arguments, without touching the server" },
-  { id: 'stalk-summary', label: 'Stalk Summary', icon: 'Trigger', page: StalkSummary, hint: 'Charts from a pt-stalk archive' },
-  { id: 'log-summary', label: 'Log Summary', icon: 'Logs', page: LogSummary, hint: "Several nodes' logs on one timeline — the good, the warning and the bad" },
-  { id: 'ftdc-summary', label: 'FTDC Summary', icon: 'Timeline', page: FTDCSummary, hint: "MongoDB's diagnostic.data — the black box every mongod already writes" },
-  { id: 'operator-summary', label: 'Operator Summary', icon: 'Kubernetes', page: OperatorSummary, hint: 'A pt-k8s-debug-collector cluster-dump, distilled — what is not running, and what the operator says about it' },
+  { id: 'queryrun', label: 'Query Runner', icon: 'Database', page: QueryRunner, short: 'Run queries in parallel and watch contention', hint: 'Run parallel queries with processlist gating' },
+  { id: 'benchmark', label: 'Benchmark', icon: 'Monitor', page: Benchmark, short: 'OLTP and OLAP throughput and latency', hint: 'OLTP/OLAP/RW/RO throughput + latency' },
+  { id: 'sample-code', label: 'Sample Client Code', icon: 'Terminal', page: SampleCode, short: 'Runnable client code for a deployment', hint: 'Runnable client code for a deployment on your canvas — pick an endpoint, a language and a driver, and DBCanvas installs what it needs and runs it' },
+  { id: 'packet-inspector', label: 'Packet Inspector', icon: 'Packet', page: PacketInspector, short: 'tcpdump on a node, decoded', hint: 'tcpdump on a database node, decoded packet by packet — MySQL, PostgreSQL, MongoDB, Valkey' },
+  { id: 'operator-debugger', label: 'Operator Debugger', icon: 'Bug', page: OperatorDebugger, short: 'Step through an operator under Delve', hint: 'Step through a Kubernetes operator under Delve — breakpoints, stack, variables' },
+  { id: 'core-dump', label: 'Core Dump Analyzer', icon: 'CoreDump', page: CoreDumpAnalyzer, short: 'Threads and stacks from a core dump', hint: "Read a crashed server's core dump — threads, stack and arguments, without touching the server" },
+  { id: 'stalk-summary', label: 'Stalk Summary', icon: 'Trigger', page: StalkSummary, short: 'Charts from a pt-stalk archive', hint: 'Charts from a pt-stalk archive' },
+  { id: 'log-summary', label: 'Log Summary', icon: 'Logs', page: LogSummary, short: 'Several nodes\' logs on one timeline', hint: "Several nodes' logs on one timeline — the good, the warning and the bad" },
+  { id: 'ftdc-summary', label: 'FTDC Summary', icon: 'Timeline', page: FTDCSummary, short: 'MongoDB\'s diagnostic.data', hint: "MongoDB's diagnostic.data — the black box every mongod already writes" },
+  { id: 'operator-summary', label: 'Operator Summary', icon: 'Kubernetes', page: OperatorSummary, short: 'A cluster-dump, distilled', hint: 'A pt-k8s-debug-collector cluster-dump, distilled — what is not running, and what the operator says about it' },
   // Beside Operator Summary deliberately: that page reads a capture of a cluster after the
   // fact, this one watches a live one. Same subject, opposite tense.
   // fill: this page is a board with a rail beside it, so it wants the height of the
   // workspace rather than the height of its own content — see <main> below.
-  { id: 'k8s-states', label: 'Kubernetes States', icon: 'K8sStates', page: K8sStates, fill: true, hint: 'A live board of every object in a Kubernetes cluster — red for what is broken, lit for what just changed' },
+  { id: 'k8s-states', label: 'Kubernetes States', icon: 'K8sStates', page: K8sStates, short: 'Every object in a cluster, live', fill: true, hint: 'A live board of every object in a Kubernetes cluster — red for what is broken, lit for what just changed' },
   { id: 'api', label: 'API', icon: 'Code', page: Api, hint: 'Every endpoint, and the tokens that authenticate against them' },
   // You: name and avatar (what a shared session's guests see), and API tokens. Settings is how the app behaves.
   { id: 'profile', label: 'Profile', icon: 'User', page: Profile, hint: 'Your name, avatar and API tokens' },
@@ -91,17 +88,15 @@ export const NAV = [
 ]
 
 // App mounts the providers and Workspace is what lives inside them. They are two
-// components rather than one because a component cannot use a context it renders
-// itself: the tab cap is a per-user setting, and the tab state that enforces it
-// is here.
+// components rather than one because a component cannot use a context it renders itself.
 export default function App({ onSessionEnded }) {
   // SessionProvider sits above the terminals: in a shared session a terminal is the
   // session's, not this browser's (terminal/TerminalProvider.jsx).
   return (
     <SettingsProvider>
       <SessionProvider>
-        {/* Every floating window — terminals, browser windows, file managers — and
-            the taskbar (wm/WindowManager.jsx). */}
+        {/* The floating windows that remain — terminals, node web UIs, file managers — and
+            their taskbar (wm/WindowManager.jsx). Pages are never windows. */}
         <WindowManagerProvider>
           <TerminalProvider>
             {/* Node web UIs in a window, through this port (browser/BrowserProvider.jsx). */}
@@ -120,70 +115,43 @@ export default function App({ onSessionEnded }) {
 // server refuses what they would do (app/share.go), so they are not offered.
 const GUEST_HIDDEN = new Set(['settings', 'api', 'profile'])
 
+// openPage is the one navigation rule: show the page, and keep it. A page is opened once and
+// reused (spec.md › "Layout"); the list is the pages opened so far, in the order they were
+// first opened, so every one stays mounted — its scroll position, filters and work in flight
+// survive going elsewhere — and there is never a second copy of one. Exported for the render
+// checks.
+export function openPage(opened, id) {
+  return opened.includes(id) ? opened : [...opened, id]
+}
+
 function Workspace({ onSessionEnded }) {
   const { user, logout, guest } = useAuth()
   const session = useSession()
-  const { settings, system } = useSettings()
-  // One filtered list, and everything downstream reads it: the sidebar, the tab
-  // strip's labels, the pages the tabs mount, and the command palette. A hidden
-  // page is therefore not reachable by #hash either — the lookup falls through to
-  // the dashboard — which is the point of hiding it.
+  const { system } = useSettings()
+  // One filtered list, and everything downstream reads it: the rail, the breadcrumb, the
+  // pages that mount, and the command palette. A hidden page is therefore not reachable by
+  // #hash either — it is a not-found page — which is the point of hiding it.
   const nav = visible(NAV, showExperimental(system))
     .filter((n) => !guest || !GUEST_HIDDEN.has(n.id))
 
-  // Tabs. A tab is { key, id }: the id says which page, the key is what makes two
-  // tabs of the *same* page possible — three benchmarks at once was the case that
-  // asked for this, and it needs the key to be identity rather than the page name.
-  //
-  // Open tabs stay mounted and are hidden rather than unmounted, which is the
-  // whole point: a page keeps its scroll position, its filters and its in-flight
-  // view. That is also why lib/usePolling.jsx exists — a kept-alive page would
-  // otherwise keep its timer running behind a tab nobody is looking at.
-  // The shell: the desktop (every page a window — desktop/Desktop.jsx) or the
-  // classic sidebar and tab strip. Either way a tab is an open page; on the desktop
-  // it is drawn as a window, and closing the last one leaves the bare desktop.
-  const [shellMode] = useShellMode()
-  const desktop = shellMode === 'desktop'
   const wmApi = useWindowApi()
-  const [tabs, setTabs] = useState(() => [{ key: 'tab-1', id: hashPage() || HOME_PAGE }])
-  const [activeKey, setActiveKey] = useState('tab-1')
-  const [collapsed, setCollapsed] = useState(false)
+  const [active, setActive] = useState(() => hashPage() || HOME_PAGE)
+  const [opened, setOpened] = useState(() => [hashPage() || HOME_PAGE])
   const [paletteOpen, setPaletteOpen] = useState(false)
-  // What the cap refused, or null. Held as an object rather than a boolean so a
-  // second refusal re-arms the auto-dismiss timer instead of being swallowed as
-  // "already showing" — clicking twice should not look like the app ignored you.
-  const [capped, setCapped] = useState(null)
-  const tabSeq = useRef(1)
+  // What each page says it has open, for the breadcrumb (components/Shell.jsx useCrumbs).
+  const [own, setOwn] = useState({})
+  const crumbSetters = useRef({})
+  const crumbSetterFor = (id) => (crumbSetters.current[id] ??= (v) => setOwn((o) => ({ ...o, [id]: v })))
 
-  // The cap is the user's (Settings → Tabs), clamped here as well as on the
-  // server: this reads a value that may still be the provider's default while the
-  // account's settings are in flight.
-  const maxTabs = clampTabs(settings.maxTabs)
+  const open = useCallback((id) => {
+    setOpened((o) => openPage(o, id))
+    setActive(id)
+  }, [])
 
-  const activeTab = tabs.find((t) => t.key === activeKey) ?? tabs[0]
-  const active = activeTab?.id ?? (desktop ? null : HOME_PAGE)
-
-  // The rules live in lib/tabs.js so they can be tested; this wires them to state.
-  // Updaters stay pure: React may call a setState updater twice, so the key is
-  // allocated here rather than inside one.
-  const openTab = useCallback((id, force = false) => {
-    const key = `tab-${tabSeq.current + 1}`
-    const next = openTabRule(tabs, activeKey, id, key, force, maxTabs)
-    if (next.tabs !== tabs) {
-      tabSeq.current += 1
-      setTabs(next.tabs)
-    }
-    setActiveKey(next.activeKey)
-    setCapped(next.capped ? { at: Date.now(), max: maxTabs } : null)
-    // On the desktop, opening a page that is already open brings its window forward
-    // (and back from the taskbar) — once it is registered, for a new one.
-    if (desktop && next.activeKey) setTimeout(() => wmApi?.focus(pageWindowId(next.activeKey)), 0)
-  }, [tabs, activeKey, maxTabs, desktop, wmApi])
-
-  // Refresh. Each tab's page registers what "read it again" means for it (see
-  // lib/useRefresh.jsx); the top bar shows one button, for the tab on screen.
-  // The sets live in a ref because registering is not a render; regs is only
-  // there so the button appears and disappears as pages register and withdraw.
+  // Refresh. Each page registers what "read it again" means for it (see lib/useRefresh.jsx);
+  // the top bar shows one button, for the page on screen. The sets live in a ref because
+  // registering is not a render; regs is only there so the button appears and disappears as
+  // pages register and withdraw.
   const refreshers = useRef({})
   const registerFns = useRef({})
   const [, setRegs] = useState(0)
@@ -202,7 +170,7 @@ function Workspace({ onSessionEnded }) {
     }
     return registerFns.current[key]
   }
-  const refreshTab = useCallback(async (key) => {
+  const refreshPage = useCallback(async (key) => {
     const fns = refreshers.current[key]
     if (!fns?.size) return
     setRefreshing((r) => ({ ...r, [key]: true }))
@@ -213,48 +181,32 @@ function Workspace({ onSessionEnded }) {
     })
   }, [])
 
-  const closeTab = useCallback((key) => {
-    // The desktop lets the last window go; the classic shell always keeps one tab.
-    const rest = tabs.filter((t) => t.key !== key)
-    const next = desktop
-      ? { tabs: rest, activeKey: activeKey === key ? (rest.at(-1)?.key ?? null) : activeKey }
-      : closeTabRule(tabs, activeKey, key)
-    delete registerFns.current[key]
-    setTabs(next.tabs)
-    setActiveKey(next.activeKey)
-    // Closing one is the answer to the warning, so it takes the warning with it.
-    setCapped(null)
-  }, [tabs, activeKey, desktop])
-
-  // Back to the classic shell with every window closed: it needs a tab to show.
-  useEffect(() => { if (!desktop && tabs.length === 0) openTab(HOME_PAGE) }, [desktop, tabs.length]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Follow mode (session/SessionProvider.jsx). The driver says which page they are
-  // on; everyone following goes there — the same tab if one is open, a new one if not.
+  // Follow mode (session/SessionProvider.jsx). The driver says which page they are on;
+  // everyone following goes there.
   useEffect(() => { if (active) session.publishFollow({ page: active }) }, [active]) // eslint-disable-line react-hooks/exhaustive-deps
   const followPage = session.following ? session.follow?.page : null
   useEffect(() => {
-    if (followPage && followPage !== active && nav.some((n) => n.id === followPage)) openTab(followPage)
+    if (followPage && followPage !== active && nav.some((n) => n.id === followPage)) open(followPage)
   }, [followPage]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // When the driver changes something on the server, the tab on screen re-reads it,
+  // When the driver changes something on the server, the page on screen re-reads it,
   // through the same Refresh its button runs. Debounced: a deploy is several writes.
   useEffect(() => {
     let t = null
     const on = () => {
       clearTimeout(t)
-      t = setTimeout(() => { if (activeTab) refreshTab(activeTab.key) }, 400)
+      t = setTimeout(() => refreshPage(active), 400)
     }
     addEventListener('dbcanvas:invalidate', on)
     return () => { clearTimeout(t); removeEventListener('dbcanvas:invalidate', on) }
-  }, [activeTab, refreshTab])
+  }, [active, refreshPage])
 
   // A Pager Panic page asked for its stack (BrowserProvider passes it on).
   useEffect(() => {
-    const on = (e) => { if (e.detail) openStackInDesigner(openTab, e.detail) }
+    const on = (e) => { if (e.detail) openStackInDesigner(open, e.detail) }
     addEventListener('dbcanvas:open-stack', on)
     return () => removeEventListener('dbcanvas:open-stack', on)
-  }, [openTab])
+  }, [open])
 
   // A guest's session ending hands the tab back to the closed screen.
   useEffect(() => {
@@ -265,36 +217,22 @@ function Workspace({ onSessionEnded }) {
   const showPanel = session.active || (session.ended && session.isHost)
   useEffect(() => { if (session.active) setPanelOpen(true) }, [session.active])
 
-  // The notice is transient: it explains one refused click, and a banner that
-  // outlives what it is about becomes furniture nobody reads.
-  useEffect(() => {
-    if (!capped) return
-    const t = setTimeout(() => setCapped(null), 8000)
-    return () => clearTimeout(t)
-  }, [capped])
-
-  // The hash carries the *active* page, not the tab set: existing links keep
-  // working, a refresh gives you one tab of what you were looking at, and the
-  // arrangement stays ephemeral the way an editor's does.
+  // The hash carries the page on screen, so links work and a refresh comes back to it.
   useEffect(() => {
     if (active && hashPage() !== active) location.hash = active
   }, [active])
-
-  // A hash that names the active page is the effect above writing it — the browser
-  // fires hashchange for our own write too. Treating that echo as navigation used to
-  // call openTab, whose deferred focus raised the page's window again a moment later:
-  // over the terminal just opened from that page, when it was opened quickly enough.
+  // A hash that names the page on screen is the effect above writing it — the browser fires
+  // hashchange for our own write too — so it is not navigation.
   const activeRef = useRef(active)
   activeRef.current = active
   useEffect(() => {
     const onHash = () => {
       const id = hashPage() || HOME_PAGE
-      if (id === activeRef.current) return
-      openTab(id)
+      if (id !== activeRef.current) open(id)
     }
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
-  }, [openTab])
+  }, [open])
 
   useEffect(() => {
     const onKey = (e) => {
@@ -309,57 +247,66 @@ function Workspace({ onSessionEnded }) {
     return () => removeEventListener('keydown', onKey)
   }, [])
 
-  // An id that names no page (a typed or stale address) is its own not-found page, never nav[0].
-  const current = active ? pageMeta(nav, active) : (desktop ? null : nav[0])
-
-  // The desktop's claims on the window manager: the Menu button on the taskbar, the
-  // taskbar always up, and the top bar and the session panel kept clear of windows.
-  const navRef = useRef(nav)
-  navRef.current = nav
-  const openRef = useRef(openTab)
-  openRef.current = openTab
-  const startEl = useMemo(() => <MenuButton navRef={navRef} openRef={openRef} />, [])
-  const statusEl = useMemo(() => <DesktopStatus />, [])
+  // The floating windows that remain (terminals, node web UIs, file managers) live below the
+  // top bar and clear of the session panel; their taskbar shows only while there are some.
   useLayoutEffect(() => {
-    wmApi?.setShell(desktop
-      ? { always: true, start: startEl, status: statusEl, inset: { top: 56, right: showPanel && panelOpen ? 352 : 0 } }
-      : { always: false, start: null, status: null, inset: { top: 0, right: 0 } })
-  }, [desktop, showPanel, panelOpen, wmApi, startEl, statusEl])
+    wmApi?.setShell({ always: false, start: null, status: null, inset: { top: 52, right: showPanel && panelOpen ? 352 : 0 } })
+  }, [showPanel, panelOpen, wmApi])
 
-  // The hidden session panel comes back from the taskbar, in either shell.
+  // The hidden session panel comes back from the taskbar.
   useTaskbarItem('session', showPanel && !panelOpen ? {
     label: session.unread > 0 ? `Session (${session.unread > 99 ? '99+' : session.unread})` : 'Session',
     icon: <Icon.Chat size={14} />, title: 'Show the shared session', active: false, onClick: () => setPanelOpen(true),
   } : null)
 
-  // A page with what the shell gives every page, for whichever shell draws it.
-  const renderPage = (t, visible) => {
-    const meta = pageMeta(nav, t.id)
-    return (
-      <PageVisibleProvider visible={visible}>
-        <RefreshProvider register={registerFor(t.key)}>
-          {meta.notFound ? <NotFoundPage id={t.id} nav={nav} /> : <TabPage Page={meta.page} />}
-        </RefreshProvider>
-      </PageVisibleProvider>
-    )
-  }
-  const topbar = (
-    <Topbar
-      title={current?.label ?? 'Desktop'}
-      hint={current?.hint ?? 'Open a page from the Menu, or double-click its icon'}
-      onRefresh={refreshers.current[activeTab?.key]?.size ? () => refreshTab(activeTab.key) : null}
-      refreshing={!!refreshing[activeTab?.key]}
-      onSearch={() => setPaletteOpen(true)}
-      user={user}
-      onLogout={logout}
-      guest={guest}
-      session={session}
-      onShare={!guest && !session.active ? () => setShareOpen(true) : null}
-      brand={desktop}
-    />
-  )
-  const around = (
-    <>
+  const crumbs = crumbsFor(nav, active, own[active] || {})
+  const canRefresh = !!refreshers.current[active]?.size
+
+  return (
+    // The taskbar (wm/WindowManager.jsx) takes the bottom strip while it shows.
+    <div className="flex h-full text-fg" style={{ paddingBottom: 'var(--wm-taskbar, 0px)' }}>
+      <IconRail nav={nav} active={active} onOpen={open} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <TopBar
+          crumbs={crumbs}
+          onRefresh={canRefresh ? () => refreshPage(active) : null}
+          refreshing={!!refreshing[active]}
+          onSearch={() => setPaletteOpen(true)}
+          user={user}
+          onLogout={logout}
+          onProfile={() => open('profile')}
+          guest={guest}
+          session={session}
+          onShare={guest ? null : session.active ? () => setPanelOpen(true) : () => setShareOpen(true)}
+        />
+        <DefaultSecretsNotice names={system?.defaultSecrets} />
+        <main className="relative min-h-0 flex-1 overflow-auto">
+          {/* Every page opened so far stays mounted and is hidden rather than unmounted, so
+              it keeps its scroll position, its filters and its in-flight view.
+              PageVisibleProvider is what stops a hidden one from polling. */}
+          {opened.map((id) => {
+            const meta = pageMeta(nav, id)
+            const on = id === active
+            return (
+              // A page opts into filling the main area with `fill` on its NAV entry, and into
+              // drawing to its edges with `bare`. Only opt-in: `h-full` is an exact height, so
+              // imposing it on every page would cap the long ones instead of letting <main>
+              // scroll them. A host-only page is an empty box in the mirror (session/Mirror.jsx).
+              <div key={id} className={`${on ? 'animate-fade-in' : 'hidden'}${meta.fill ? ' h-full' : ''}${meta.bare ? '' : ' p-5'}`} aria-hidden={!on}
+                data-mirror-private={GUEST_HIDDEN.has(id) ? '' : undefined}>
+                <PageVisibleProvider visible={on}>
+                  <RefreshProvider register={registerFor(id)}>
+                    <CrumbProvider value={crumbSetterFor(id)}>
+                      {meta.notFound ? <NotFoundPage id={id} nav={nav} /> : <PageBody Page={meta.page} />}
+                    </CrumbProvider>
+                  </RefreshProvider>
+                </PageVisibleProvider>
+              </div>
+            )
+          })}
+        </main>
+      </div>
+
       {!guest && <ProfilePrompt user={user} />}
       {showPanel && panelOpen && <SessionPanel onClose={() => setPanelOpen(false)} />}
       <MirrorRecorder />
@@ -371,231 +318,27 @@ function Workspace({ onSessionEnded }) {
           items={nav}
           onClose={() => setPaletteOpen(false)}
           onPick={(id) => {
-            openTab(id)
+            open(id)
             setPaletteOpen(false)
           }}
           onPickItem={(row) => {
-            if (row.kind === 'template') newStackFromTemplate(openTab, row.templateId)
-            else openStackInDesigner(openTab, row.stackId, row.kind === 'node' ? row.nodeId : undefined)
+            if (row.kind === 'template') newStackFromTemplate(open, row.templateId)
+            else openStackInDesigner(open, row.stackId, row.kind === 'node' ? row.nodeId : undefined)
             setPaletteOpen(false)
           }}
         />
       )}
-    </>
-  )
-
-  if (desktop) {
-    return (
-      <div className="flex h-full bg-bg text-fg" style={{ paddingBottom: 'var(--wm-taskbar, 0px)' }}>
-        <div className="flex min-w-0 flex-1 flex-col">
-          {topbar}
-          {capped && <TabCapNotice max={capped.max} noun="window" onDismiss={() => setCapped(null)} />}
-          <DefaultSecretsNotice names={system?.defaultSecrets} />
-          <DesktopSurface nav={nav} onOpen={openTab} />
-        </div>
-        <PageWindows tabs={tabs} nav={nav} activeKey={activeKey} setActiveKey={setActiveKey} closeTab={closeTab}
-          renderPage={renderPage} privateIds={GUEST_HIDDEN} />
-        {around}
-      </div>
-    )
-  }
-  // How many tabs each page has open, for the count badge on the nav item.
-  const openCount = tabCounts(tabs)
-
-  return (
-    // The taskbar (wm/WindowManager.jsx) takes the bottom strip while it shows.
-    <div className="flex h-full bg-bg text-fg" style={{ paddingBottom: 'var(--wm-taskbar, 0px)' }}>
-      <aside className={`flex flex-col border-r bg-surface transition-all ${collapsed ? 'w-[68px]' : 'w-60'}`}>
-        <div className="flex items-center gap-2.5 border-b px-4 h-14">
-          <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary text-primary-fg">
-            <Icon.Brand size={19} />
-          </div>
-          {!collapsed && (
-            <div className="leading-tight">
-              <div className="text-sm font-semibold">DBCanvas</div>
-              <div className="text-xs text-muted">Database Interaction Lab</div>
-            </div>
-          )}
-        </div>
-
-        <nav className="flex-1 space-y-1 overflow-y-auto p-2">
-          {nav.map((n) => {
-            const Ico = Icon[n.icon]
-            const on = n.id === active
-            return (
-              <button
-                key={n.id}
-                onClick={() => openTab(n.id)}
-                // Right-click opens another tab of the same page. Three benchmarks
-                // side by side is the case; the browser menu is not what anyone
-                // wants from a nav item.
-                onContextMenu={(e) => { e.preventDefault(); openTab(n.id, true) }}
-                title={collapsed ? `${n.label} — right-click to open another` : 'Right-click to open another tab'}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm transition ${
-                  on ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'
-                }`}
-              >
-                <Ico size={18} />
-                {!collapsed && <span className="font-medium">{n.label}</span>}
-                {!collapsed && openCount[n.id] > 1 && (
-                  <span className="ml-auto rounded bg-surface2 px-1.5 text-[10px] tabular-nums text-muted">{openCount[n.id]}</span>
-                )}
-              </button>
-            )
-          })}
-        </nav>
-
-        <button
-          onClick={() => setCollapsed((v) => !v)}
-          className="flex items-center gap-3 border-t px-4 py-3 text-sm text-muted hover:text-fg"
-        >
-          <span className={`transition-transform ${collapsed ? 'rotate-90' : '-rotate-90'}`}>
-            <Icon.Chevron size={18} />
-          </span>
-          {!collapsed && <span>Collapse</span>}
-        </button>
-      </aside>
-
-      <div className="flex min-w-0 flex-1 flex-col">
-        {topbar}
-        {tabs.length > 1 && (
-          // The tabs WRAP onto further rows rather than scrolling sideways. With a
-          // cap of twenty a single row always overflows, and a tab scrolled off
-          // the edge is a tab you forget is running a benchmark — the point of the
-          // strip is that the whole set is there at a glance.
-          //
-          // And it grows rather than capping its height: a max-height would put
-          // the rows behind a scrollbar, which is the problem again one axis over,
-          // and it sliced the last visible row through the middle of the tabs. The
-          // height is already bounded by something better — the tab limit itself,
-          // which is the user's own setting and is what the counter reports.
-          //
-          // Two boxes rather than one: the tabs wrap, the counter does not — inside,
-          // it would be carried off by the wrapping exactly when it has something
-          // to say.
-          <div className="flex shrink-0 items-stretch border-b bg-surface">
-          <div className="flex min-w-0 flex-1 flex-wrap content-start items-stretch gap-1 px-2 pt-1.5">
-            {tabs.map((t) => {
-              const meta = pageMeta(nav, t.id)
-              const Ico = Icon[meta.icon]
-              const on = t.key === activeKey
-              return (
-                <div
-                  key={t.key}
-                  onClick={() => setActiveKey(t.key)}
-                  // Middle-click closes, the way every tab strip does.
-                  onAuxClick={(e) => { if (e.button === 1) { e.preventDefault(); closeTab(t.key) } }}
-                  className={`group flex cursor-pointer items-center gap-1.5 rounded-t-lg border-b-2 px-2.5 py-1.5 text-xs transition ${
-                    on ? 'border-primary bg-bg font-medium text-fg' : 'border-transparent text-muted hover:bg-surface2 hover:text-fg'
-                  }`}
-                >
-                  <Ico size={14} />
-                  <span className="max-w-[9rem] truncate">{meta.label}</span>
-                  <button
-                    onClick={(e) => { e.stopPropagation(); closeTab(t.key) }}
-                    title="Close tab"
-                    className="ml-0.5 rounded px-1 text-muted opacity-0 transition group-hover:opacity-100 hover:bg-surface2 hover:text-fg"
-                  >
-                    ✕
-                  </button>
-                </div>
-              )
-            })}
-          </div>
-          <TabCount open={tabs.length} max={maxTabs} />
-          </div>
-        )}
-
-        {capped && <TabCapNotice max={capped.max} onDismiss={() => setCapped(null)} />}
-        <DefaultSecretsNotice names={system?.defaultSecrets} />
-        <main className="flex-1 overflow-auto p-5">
-          {/* Every open tab stays mounted and is hidden rather than unmounted, so a
-              page keeps its scroll position, its filters and its in-flight view.
-              PageVisibleProvider is what stops a hidden one from polling. */}
-          {tabs.map((t) => {
-            const meta = pageMeta(nav, t.id)
-            const on = t.key === activeKey
-            return (
-              // A page opts into filling the workspace with `fill` on its NAV entry. Only
-              // opt-in: `h-full` is an exact height, so imposing it on every page would cap
-              // the long ones (Log Summary, the API reference) instead of letting <main>
-              // scroll them.
-              // A host-only page is an empty box in the mirror (session/Mirror.jsx), as
-              // it is out of a guest's reach everywhere else.
-              <div key={t.key} className={`${on ? 'animate-fade-in' : 'hidden'}${meta.fill ? ' h-full' : ''}`} aria-hidden={!on}
-                data-mirror-private={GUEST_HIDDEN.has(t.id) ? '' : undefined}>
-                {renderPage(t, on)}
-              </div>
-            )
-          })}
-        </main>
-      </div>
-
-      {around}
     </div>
   )
 }
 
-// TabPage renders a page once per change of its own, not once per change of the
-// shell's. Pages take no props, so a tab switch, a refresh spinner or a notice
-// in Workspace has nothing to tell the twenty pages mounted behind it — and
-// re-rendering them anyway re-ran any effect keyed on a fresh closure.
-const TabPage = memo(function TabPage({ Page }) {
+// PageBody renders a page once per change of its own, not once per change of the shell's.
+// Pages take no props, so a page switch, a refresh spinner or a notice in Workspace has
+// nothing to tell the pages mounted behind it — and re-rendering them anyway re-ran any
+// effect keyed on a fresh closure.
+const PageBody = memo(function PageBody({ Page }) {
   return <Page />
 })
-
-// TabCount is the running total, shown only once it is close enough to matter.
-// Always on, it would be noise at two tabs; the job is to warn BEFORE a click
-// goes nowhere, so the last few are the ones worth counting.
-export function TabCount({ open, max }) {
-  if (open < max - 2) return null
-  return (
-    <span
-      title={`${open} of ${max} tabs open. The limit is in Settings → Tabs.`}
-      className={`flex shrink-0 items-center whitespace-nowrap border-l px-2.5 text-[10px] tabular-nums ${
-        open >= max ? 'font-medium text-warning' : 'text-muted'
-      }`}
-    >
-      {open}/{max} tabs
-    </span>
-  )
-}
-
-// TabCapNotice explains a click that did nothing. Refusing in silence was the
-// earlier behaviour and it reads as a broken sidebar — you click a page, nothing
-// happens, and nothing on screen says why. So it gives the number, the way out,
-// and where the number lives. It is transient (App clears it after a few seconds,
-// and closing a tab clears it at once), because a banner that outlives what it is
-// about becomes furniture nobody reads.
-//
-// It is a toast, fixed over everything the page draws: on the desktop the windows live
-// in their own layer (z-index 45, wm/WindowManager.jsx) and cover anything placed in
-// the page flow, a notice under the top bar included. It sits above the taskbar and
-// below menus (z-index 80). `noun` is "window" on the desktop and "tab" otherwise.
-export function TabCapNotice({ max, onDismiss, noun = 'tab' }) {
-  return (
-    <div
-      role="status"
-      aria-live="polite"
-      className="fixed right-4 z-[60] flex w-[min(420px,calc(100vw-32px))] items-start gap-2 rounded-lg border border-warning/40 bg-surface px-3 py-2.5 text-xs text-fg shadow-xl"
-      style={{ bottom: 'calc(var(--wm-taskbar, 0px) + 16px)' }}
-    >
-      <span className="mt-px shrink-0 text-warning"><Icon.StatusWarn size={14} /></span>
-      <span className="min-w-0">
-        All {max} {noun}s are already open, so that page did not open. Close a {noun} first, or raise
-        the limit in <b>Settings › Workspace › Tabs</b>.
-      </span>
-      <button
-        onClick={onDismiss}
-        title="Dismiss"
-        aria-label="Dismiss"
-        className="ml-auto shrink-0 rounded px-1.5 text-muted hover:bg-surface2"
-      >
-        ✕
-      </button>
-    </div>
-  )
-}
 
 // DefaultSecretsNotice says that some node passwords are at a published example
 // value (doctor.go). They are normally generated
@@ -626,68 +369,55 @@ export function DefaultSecretsNotice({ names }) {
   )
 }
 
-// The Refresh button sits beside the title because it acts on the page the title
-// names, and only appears for a page that has something to re-read.
-function Topbar({ title, hint, onRefresh, refreshing, onSearch, user, onLogout, guest, session, onShare, brand }) {
+// TopBar is the 52 px bar over the main area (mockups/top-bar.dc.html): the breadcrumb, the
+// page's Refresh, the ⌘K command bar in the middle, then who is in the session, Share,
+// notifications and the account. Above the window layer (wm/WindowManager.jsx), so its menus
+// open over the floating windows.
+function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, guest, session, onShare }) {
   return (
-    // Above the window layer (wm/WindowManager.jsx), so its menus open over windows.
-    <header data-app-header className="relative flex h-14 items-center gap-3 border-b bg-surface px-4" style={{ zIndex: 50 }}>
-      {brand && (
-        // The desktop has no sidebar to carry the name, so the top bar does.
-        <div className="flex shrink-0 items-center gap-2 border-r pr-3" title="DBCanvas — Database Interaction Lab">
-          <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-primary text-primary-fg"><Icon.Brand size={19} /></div>
-          <span className="hidden text-sm font-semibold lg:inline">DBCanvas</span>
-        </div>
-      )}
-      <div className="min-w-0">
-        <h2 className="truncate text-sm font-semibold">{title}</h2>
-        <p className="truncate text-xs text-muted">{hint}</p>
-      </div>
+    <header data-app-header className="relative flex h-[52px] shrink-0 items-center gap-3.5 border-b bg-surface/70 px-4 backdrop-blur-xl" style={{ zIndex: 50 }}>
+      <Breadcrumb crumbs={crumbs} />
       {onRefresh && (
-        <button
-          onClick={onRefresh}
-          disabled={refreshing}
+        <button type="button" onClick={onRefresh} disabled={refreshing} aria-label="Refresh this page"
           title="Re-read this page's data from the server — its filters, selections and inputs stay as they are"
-          className="flex shrink-0 items-center gap-1.5 rounded-lg border bg-bg px-2.5 py-1.5 text-xs text-muted hover:text-fg disabled:opacity-60"
-        >
-          <Icon.Refresh size={14} className={refreshing ? 'animate-spin' : ''} />
-          <span className="hidden sm:inline">Refresh</span>
+          className="flex shrink-0 items-center justify-center rounded-lg p-1.5 text-muted hover:bg-surface2 hover:text-fg disabled:opacity-60">
+          <Icon.Refresh size={15} className={refreshing ? 'animate-spin' : ''} />
         </button>
       )}
-      <div className="ml-auto flex items-center gap-2">
-        <button
-          onClick={onSearch}
-          className="flex items-center gap-2 rounded-lg border bg-bg px-3 py-1.5 text-sm text-muted hover:text-fg"
-        >
-          <Icon.Search size={16} />
-          <span className="hidden sm:inline">Search</span>
-          <kbd className="hidden rounded bg-surface2 px-1.5 text-xs sm:inline">⌘K</kbd>
+      <div className="flex min-w-0 flex-1 justify-center">
+        <button type="button" onClick={onSearch} aria-label="Search or run a command (⌘K)"
+          className="flex h-[34px] w-full max-w-[380px] items-center gap-2.5 rounded-[10px] border bg-fg/[0.03] px-3 text-[13px] text-muted hover:text-fg">
+          <Icon.Search size={14} />
+          <span className="hidden truncate sm:inline">Search or run a command</span>
+          <kbd className="ml-auto hidden rounded-md border px-1.5 font-mono text-[11px] sm:inline">⌘K</kbd>
         </button>
-        <AppearancePicker />
-        {onShare && (
-          // A session covers the whole workspace, so it starts from here — any page.
-          <button onClick={onShare} title="Share a live session of your workspace"
-            className="flex items-center gap-1.5 rounded-lg bg-primary px-3 py-1.5 text-sm font-medium text-primary-fg hover:opacity-90">
-            <Icon.Share size={15} /> <span className="hidden sm:inline">Share</span>
-          </button>
-        )}
+      </div>
+      <div className="flex shrink-0 items-center gap-2.5">
+        {session?.active && <Presence presence={session.presence} />}
         {session?.active && (
           // Who is driving, always in view: in a shared session that is the one fact
           // everybody needs before they click anything.
-          <span className={`hidden items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs md:flex ${
+          <span className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-xs lg:flex ${
             session.isDriver ? 'bg-success/15 text-success' : 'bg-primary/15 text-primary'}`}>
-            <Icon.Share size={14} />
-            {guest ? `Guest of ${session.presence?.host?.name || 'the host'} · ` : 'Shared · '}
+            {guest ? `Guest of ${session.presence?.host?.name || 'the host'} · ` : ''}
             {session.isDriver ? 'you have control' : `${session.controllerName || '…'} has control`}
           </span>
         )}
+        {onShare && (
+          // A session covers the whole workspace, so it starts from here, on any page. While one
+          // is running the button shows its panel.
+          <button type="button" onClick={onShare} title={session?.active ? 'Show the shared session' : 'Share a live session of your workspace'}
+            className="ui-btn flex h-8 items-center gap-1.5 rounded-[9px] bg-primary px-3 text-[13px] font-semibold text-primary-fg">
+            <Icon.Share size={14} /> <span className="hidden sm:inline">{session?.active ? 'Sharing' : 'Share'}</span>
+          </button>
+        )}
         {!guest && <NotificationBell />}
         {guest
-          ? <span className="flex items-center gap-2 rounded-lg border bg-bg px-2.5 py-1.5 text-sm" title={guest.email}>
+          ? <span className="flex items-center gap-2 rounded-lg border px-2.5 py-1 text-sm" title={guest.email}>
               <Avatar avatar={guest.avatar} name={guest.name} size={24} />
               <span className="hidden sm:inline">{guest.name}</span>
             </span>
-          : <AccountMenu user={user} onLogout={onLogout} />}
+          : <AccountMenu user={user} onLogout={onLogout} onProfile={onProfile} />}
       </div>
     </header>
   )
@@ -704,61 +434,6 @@ function useOutsideClose(open, setOpen) {
     return () => removeEventListener('mousedown', onClick)
   }, [open, setOpen])
   return ref
-}
-
-// AppearancePicker is the quick switch for the theme: Light, Dark or System. It saves as
-// the account's preference (Settings → Theme), so this menu and the Settings page can't
-// disagree. A failed save is not worth interrupting the user for: the
-// choice still applies locally, and the Settings page reports save errors.
-function AppearancePicker() {
-  const { theme, setTheme } = useTheme()
-  const [shell, setShell] = useShellMode()
-  const { save } = useSettings()
-  const [open, setOpen] = useState(false)
-  const ref = useOutsideClose(open, setOpen)
-
-  // Apply first, then persist — the UI must not wait on the network to repaint.
-  const pick = (apply, patch) => {
-    apply()
-    save(patch).catch(() => { /* applied locally; Settings surfaces failures */ })
-    setOpen(false)
-  }
-
-  return (
-    <div className="relative" ref={ref}>
-      <button onClick={() => setOpen((v) => !v)} title="Appearance"
-        className="rounded-lg p-2 text-muted hover:bg-surface2 hover:text-fg">
-        <Icon.Sun size={18} />
-      </button>
-      {open && (
-        <div className="absolute right-0 z-20 mt-2 w-48 rounded-lg border bg-surface p-1 shadow-xl">
-          <div className="px-2.5 pt-1.5 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Theme</div>
-          {THEMES.map((t) => (
-            <button
-              key={t.id}
-              onClick={() => pick(() => setTheme(t.id), { theme: t.id })}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm hover:bg-surface2"
-            >
-              <span className="h-4 w-4 rounded-full border" style={{ background: t.swatch }} />
-              <span className="flex-1 text-left">{t.label}</span>
-              {theme === t.id && <Icon.Check size={16} />}
-            </button>
-          ))}
-          {/* The shell is this browser's choice (lib/shellMode.js), not the account's. */}
-          <div className="mt-1 border-t px-2.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Layout</div>
-          {SHELL_MODES.map((m) => (
-            <button key={m.id} onClick={() => { setShell(m.id); setOpen(false) }}
-              title={m.id === 'desktop' ? 'Every page in a window over a desktop, with a Menu and a taskbar' : 'A sidebar and a tab strip'}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm hover:bg-surface2">
-              {m.id === 'desktop' ? <Icon.Monitor size={16} /> : <Icon.Dashboard size={16} />}
-              <span className="flex-1 text-left">{m.label}</span>
-              {shell === m.id && <Icon.Check size={16} />}
-            </button>
-          ))}
-        </div>
-      )}
-    </div>
-  )
 }
 
 function NotificationBell() {
@@ -809,13 +484,15 @@ function NotificationBell() {
   return (
     <div className="relative" ref={ref}>
       <button
+        type="button"
         onClick={() => setOpen((v) => !v)}
-        className="relative rounded-lg p-2 text-muted hover:bg-surface2 hover:text-fg"
-        title="Notifications"
+        aria-label={unread > 0 ? `Notifications, ${unread} unread` : 'Notifications'}
+        aria-expanded={open}
+        className="relative flex h-8 w-8 items-center justify-center rounded-[9px] border bg-fg/[0.03] text-fg hover:bg-surface2"
       >
-        <Icon.Bell size={18} />
+        <Icon.Bell size={15} />
         {unread > 0 && (
-          <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">
+          <span aria-hidden="true" className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">
             {unread > 99 ? '99+' : unread}
           </span>
         )}
@@ -857,16 +534,26 @@ function dotColor(sev) {
   return { info: 'bg-muted', success: 'bg-primary', warning: 'bg-warning', error: 'bg-danger' }[sev] || 'bg-muted'
 }
 
-function AccountMenu({ user, onLogout }) {
+// AccountMenu is the avatar's menu: who is signed in, the theme, the Profile page and Sign out.
+// The theme saves as the account's preference (Settings → Theme), applied first so the UI does
+// not wait on the network; a failed save is not worth interrupting for — Settings reports it.
+function AccountMenu({ user, onLogout, onProfile }) {
   const [open, setOpen] = useState(false)
   const ref = useOutsideClose(open, setOpen)
+  const { theme, setTheme } = useTheme()
+  const { save } = useSettings()
+  const pickTheme = (id) => {
+    setTheme(id)
+    save({ theme: id }).catch(() => { /* applied locally; Settings surfaces failures */ })
+  }
   return (
     <div className="relative" ref={ref}>
-      <button onClick={() => setOpen((v) => !v)} title={fullName(user)} className="flex h-9 w-9 items-center justify-center rounded-full">
-        <Avatar avatar={user?.avatar} name={fullName(user)} size={34} />
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-label={`Account: ${fullName(user)}`} aria-expanded={open}
+        className="flex h-[30px] w-[30px] items-center justify-center rounded-full">
+        <Avatar avatar={user?.avatar} name={fullName(user)} size={30} />
       </button>
       {open && (
-        <div data-mirror-private className="absolute right-0 z-20 mt-2 w-60 rounded-lg border bg-surface p-2 shadow-xl">
+        <div data-mirror-private className="absolute right-0 z-20 mt-2 w-64 rounded-[14px] border bg-surface/95 p-2 shadow-xl backdrop-blur-xl">
           <div className="flex items-center gap-2.5 px-1 pb-2">
             <Avatar avatar={user?.avatar} name={fullName(user)} size={36} />
             <div className="min-w-0 flex-1">
@@ -874,7 +561,15 @@ function AccountMenu({ user, onLogout }) {
               <div className="truncate text-xs text-muted">{user?.username}</div>
             </div>
           </div>
-          <Button variant="subtle" size="sm" className="mb-1 w-full" onClick={() => { setOpen(false); location.hash = 'profile' }}>
+          <div role="group" aria-label="Theme" className="mb-2 grid grid-cols-3 gap-1 rounded-lg bg-surface2 p-1">
+            {THEMES.map((t) => (
+              <button key={t.id} type="button" aria-pressed={theme === t.id} onClick={() => pickTheme(t.id)}
+                className={`rounded-md px-2 py-1 text-xs font-medium ${theme === t.id ? 'bg-surface text-fg shadow-sm' : 'text-muted hover:text-fg'}`}>
+                {t.label}
+              </button>
+            ))}
+          </div>
+          <Button variant="subtle" size="sm" className="mb-1 w-full" onClick={() => { setOpen(false); onProfile() }}>
             <Icon.User size={16} /> Profile
           </Button>
           <Button variant="subtle" size="sm" className="w-full" onClick={onLogout}>

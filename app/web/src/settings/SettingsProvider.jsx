@@ -1,7 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { useTheme, DEFAULT_THEME } from '../theme/ThemeProvider.jsx'
-import { TABS_DEFAULT } from '../lib/tabs.js'
 
 // Per-user UI preferences, stored server-side (see app/settings.go) so they follow the account
 // rather than the browser. Mounted inside App — i.e. only once authenticated.
@@ -13,7 +12,7 @@ import { TABS_DEFAULT } from '../lib/tabs.js'
 
 const DEFAULTS = {
   terminalMode: 'docked', theme: DEFAULT_THEME,
-  deploymentBackend: 'docker', nodeLibrary: 'menu', tooltips: 'on', terminalsOnTop: 'on', maxTabs: TABS_DEFAULT,
+  deploymentBackend: 'docker', nodeLibrary: 'menu', tooltips: 'on', terminalsOnTop: 'on',
   // Off until the account says otherwise (app/scratchboard.go): no board is kept by default.
   scratchboard: 'off',
 }

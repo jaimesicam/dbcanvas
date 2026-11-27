@@ -1,7 +1,7 @@
 # Kanban
 
 **Kanban** keeps boards of work: a column for each stage, a card for each piece of work. Open
-it from **Menu → Workspace → Kanban**.
+it from **Kanban** on the rail.
 
 ![A Kanban board: four columns, two of them coloured, cards with labels, colours and due dates](screenshots/kanban.png)
 

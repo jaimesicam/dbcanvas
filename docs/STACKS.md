@@ -1264,46 +1264,42 @@ generation results, stacks destroyed or **expiring soon**, completed backups and
 usage. Click a notice about a stack to open that stack. The Dashboard's **Recent activity** lists
 the same notices, with the same links.
 
-### The desktop
-![The DBCanvas desktop: a stack on the canvas in a window, the stack's nodes in a folder window, the stacks down the right, and the taskbar](screenshots/desktop.png)
+### The workspace
+DBCanvas is one window: an **icon rail** down the left, a **top bar**, and the page you are on.
 
-DBCanvas opens as a desktop. Every page opens in its own window; double-click a desktop icon to
-open one. The **Menu** button at the left of the taskbar lists every page in groups (Workspace,
-Data and queries, Diagnose, System, and Other for the rest, such as Scratchboard) with a search box. Right-click a page in the Menu, or
-its icon, to open another window of it. ⌘K (Ctrl+K) finds a page, a stack, a node or a deployment
-template from anywhere: Enter opens a page or a stack, a node opens its stack with the node
-selected, and a template opens **New stack** with it chosen.
+The rail has **Stacks**, **Database Explorer**, **Data tools** (Data Generator, Query Runner,
+Benchmark, Sample Client Code), **Diagnose** (Log, Stalk and FTDC Summary, Packet Inspector, Core
+Dump Analyzer, Operator Summary, Kubernetes States, Operator Debugger), **Scratchboard** and
+**Kanban**, with **API** and **Settings** at the bottom. Data tools and Diagnose open a menu of
+their pages; the arrow keys move through it and Escape closes it. Hover a rail icon for its name.
 
-The front window sets the top bar's title, **Refresh** and address (`#benchmark`). A minimized
-page keeps its state and stops polling. **Settings → Tabs** limits how many pages can be open.
+The top bar shows where you are (**Stacks / my-stack**; click **Stacks** to go back to the list),
+**Refresh** for pages that read from the server, the **search** box, who is in a shared session,
+**Share**, notifications, and your avatar's menu (theme, Profile, Sign out). ⌘K (Ctrl+K) finds a
+page, a stack, a node or a deployment template from anywhere: Enter opens a page or a stack, a
+node opens its stack with the node selected, and a template opens **New stack** with it chosen.
+The Dashboard is reached from ⌘K.
 
-Your **stacks** are icons down the right, each with a state dot (green deployed, grey draft, red
-expired). Double-click one for a folder of its nodes, grouped by cluster. Double-click a node to
-open its web UI or root console; right-click for consoles, web UIs (in a new tab or the stack's
-VNC browser) and **Open in Database Stacks**. The taskbar's right end shows running, starting
-and failed node counts, the shared-session driver and time left, and the clock.
-
-To use the sidebar and tab strip instead, choose **Layout → Classic** in the Appearance menu (the
-sun icon in the top bar); **Desktop** switches back. This is saved per browser.
+A page you leave keeps its state (scroll position, filters, a run in progress) and stops polling
+while it is not on screen. The address names the page (`#benchmark`), so a link or a reload opens it.
 
 ### Windows and the taskbar
-Pages, undocked terminals, node web UIs and file managers open as **windows**. Drag the title bar
-to move; drag any edge or corner to resize; double-click the title bar to maximize. Drag to the
-left or right edge to snap to half the screen, to a corner for a quarter, or to the top to
+Undocked terminals, node web UIs and file managers open as **windows** over the page. Drag the
+title bar to move; drag any edge or corner to resize; double-click the title bar to maximize. Drag
+to the left or right edge to snap to half the screen, to a corner for a quarter, or to the top to
 maximize. Right-click a title bar for Maximize, Minimize, Snap left, Snap right and Close (and Dock
 for a terminal).
 
 Terminals can share a window as tabs. Drag a terminal window by its title bar, or drag a tab, onto
 another terminal window to add it there as a tab, or onto the terminal dock to dock it. Drag a tab
 along a tab strip to rearrange the tabs, or onto another strip to put it at that position. To detach a
-tab into a window of its own, drag it off onto the desktop, click its detach icon, or right-click it
+tab into a window of its own, drag it off onto the page, click its detach icon, or right-click it
 and choose **Detach into a window**. **Dock all tabs** docks every tab in the window, and closing
 the window closes all of its tabs.
 
-The **taskbar** has **Menu**, a button per window (click to raise, again to minimize), the
-terminal dock toggle, the session panel when hidden, and **Tile**, **Cascade** and **Show
-desktop**. Right-click the desktop for **Tile windows** and **Cascade windows**. Minimized windows
-keep running.
+While any window is open, a **taskbar** along the bottom has a button per window (click to raise,
+again to minimize), the terminal dock toggle, the session panel when hidden, and **Tile** and
+**Cascade**. Minimized windows keep running.
 
 ### Settings
 Preferences, saved in DBCanvas:
@@ -1312,13 +1308,12 @@ Preferences, saved in DBCanvas:
 | --- | --- |
 | Terminal | Docked (default) or undocked |
 | Terminal stacking | Keep terminals and file managers on top (default), or stack normally |
-| Tabs | How many pages can be open at once; 2–40, default 20 |
 | Adding nodes | Canvas menu or docked library |
 | Tooltips | Shown (default) or hidden |
 | Scratchboard | Temporary only (default) or allow keeping boards |
 | Theme | Canvas, Dark (default), Light, or System (follows your computer's setting) |
 
-Theme and Layout can also be changed from the Appearance menu in the top bar. The typefaces
+The theme can also be changed from your avatar's menu in the top bar. The typefaces
 (Geist and Geist Mono) ship with DBCanvas, so a lab with no internet access looks the same.
 
 ---

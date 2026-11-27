@@ -5,7 +5,7 @@ wrong with the Kubernetes cluster it came from. It shows which workloads are sho
 replicas, which pods are not running and why, what the operator's custom resources say,
 and what the operator has been logging.
 
-Open it from the sidebar (**Operator Summary**).
+Open it from the rail's **Diagnose** menu.
 
 To see the same capture as a board of cards, with broken objects in red and a diff between
 two captures, use [Kubernetes States](KUBERNETES_STATES.md).

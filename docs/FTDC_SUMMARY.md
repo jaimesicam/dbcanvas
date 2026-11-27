@@ -7,7 +7,7 @@ no setup needed. FTDC Summary decodes that directory and charts it, so you can s
 server was doing at any moment in the recorded period. Most of these numbers, including
 replication lag, never appear in the server log.
 
-Open it from the sidebar (**FTDC Summary**), from **Menu → Diagnose** on the desktop, or at
+Open it from the rail's **Diagnose** menu, or at
 `#ftdc-summary`.
 
 ![FTDC Summary: a decoded capture, with the charts worth looking at called out](screenshots/ftdc-summary.png)

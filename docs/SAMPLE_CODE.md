@@ -10,7 +10,7 @@ come from the real deployment, so the program works without edits.
 
 1. Deploy a database, and a **Linux Client** in the same stack (designer group **Storage &
    Clients**).
-2. Open **Sample Client Code** — from **Menu → Data and queries** (or the sidebar), at `#sample-code`, or with the
+2. Open **Sample Client Code** — from the rail's **Data tools** menu, at `#sample-code`, or with the
    **Sample Client Code** button in a deployed Linux Client's panel or right-click menu (this
    opens the page on that node).
 3. Pick the **Linux Client**, the **Target**, the **Client** and the **Example**. Adjust **TLS** and

@@ -6,7 +6,7 @@ import { dashApi, fmtBytes } from '../lib/dashApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { notifStack, relTime } from '../lib/notifApi.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
-import { openStackInDesigner } from '../desktop/Stacks.jsx'
+import { openStackInDesigner } from '../lib/stackNav.js'
 import { ENGINE_TONE, engineTone } from '../lib/engines.js'
 
 // HISTORY is how many live samples a stat tile's trend line keeps: at the 4 s poll,
