@@ -80,7 +80,8 @@ The database itself is never dropped.
 
 While a run is active the page shows the headline metric (TPS or QPS), transaction and query
 counts, elapsed time, transaction latency p50/p95/p99, and a per-operation table (count, errors,
-avg/p95/p99 ms). Finished runs are listed under **History** until DBCanvas restarts.
+avg/p95/p99 ms). Finished runs are listed under **History** until DBCanvas restarts. Tick two to compare them:
+each figure side by side, with how it moved (▲ better, ▼ worse, = about the same).
 
 ## Targets
 

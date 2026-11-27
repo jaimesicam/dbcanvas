@@ -88,6 +88,10 @@ import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } f
 import { openStackInDesigner } from '../src/lib/stackNav.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
 import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.jsx'
+import { StatusPill as Pill, deployStatus, runStatus, severityStatus, STATUS_TONES } from '../src/components/StatusPill.jsx'
+import { TargetPicker, targetLabel, groupTargets } from '../src/components/TargetPicker.jsx'
+import { SourceBar } from '../src/components/SourceBar.jsx'
+import { RunHistory, RunCompare, change } from '../src/components/RunHistory.jsx'
 import { RAIL, RAIL_BOTTOM, railEntryOf, crumbsFor, IconRail, Presence } from '../src/components/Shell.jsx'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
 import { DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue, openPage, AccountMenu } from '../src/App.jsx'
@@ -1947,7 +1951,7 @@ check('a node still being configured spins instead of showing ready', () => {
   if (!spin.includes('animate-spin')) throw new Error('a configuring node must show a spinner')
   if (renderToString(<NodeStatus dep={ready} />).includes('animate-spin')) throw new Error('a ready node must not spin')
   if (renderToString(<NodeStatus dep={ring} />).includes('animate-spin')) throw new Error('provisioning must keep the ring')
-  if (!renderToString(<NodeStatus dep={stopped} />).includes('stopped')) throw new Error('a stopped node keeps its word')
+  if (!/stopped/i.test(renderToString(<NodeStatus dep={stopped} />))) throw new Error('a stopped node keeps its word')
   return renderToString(<Spinner size={16} />)
 })
 
@@ -4534,6 +4538,57 @@ check('shortcuts: "?" opens the sheet outside a field, and the sheet lists what 
   const asEl = (o) => Object.setPrototypeOf(o, globalThis.Element.prototype)
   if (!typingIn(asEl(fake('input'))) || !typingIn(asEl(fake('textarea'))) || typingIn(asEl(fake('div')))) throw new Error('typingIn')
   delete globalThis.Element
+  return 'ok'
+})
+
+check('shared: the status pill is never colour alone', () => {
+  for (const tone of ['success', 'warning', 'danger', 'info']) {
+    const html = renderToString(<Pill tone={tone} label="Word" />)
+    if (!/<svg/.test(html) || !/Word/.test(html)) throw new Error(`${tone} pill lacks its icon or word`)
+  }
+  if (!/animate-spin/.test(renderToString(<Pill tone="progress" label="Running" />))) throw new Error('progress has no spinner')
+  if (deployStatus('error').label !== 'Failed' || deployStatus('error').tone !== 'danger') throw new Error('deploy error')
+  if (deployStatus('provisioning').tone !== 'progress' || runStatus('done').tone !== 'success' || severityStatus('warning').tone !== 'warning') throw new Error('state map')
+  if (!STATUS_TONES.includes(runStatus('nonsense').tone) || runStatus('nonsense').label !== 'Nonsense') throw new Error('unknown state')
+  return 'ok'
+})
+
+check('shared: one target label everywhere, proxies and whole clusters included', () => {
+  const t = (o) => ({ stackName: 'lab', kind: 'node', ...o })
+  const targets = [
+    t({ key: 'n2', cluster: 'pxc-01', node: { label: 'pxc-01-2' } }),
+    t({ key: 'px', kind: 'proxy', node: { label: 'proxysql-1' }, endpoint: '6033' }),
+    t({ key: 'c', kind: 'cluster', cluster: 'pxc-01' }),
+    t({ key: 'n1', cluster: 'pxc-01', node: { label: 'pxc-01-1' }, endpoint: '3306' }),
+    { key: 'o', stackName: 'other', kind: 'node', node: { label: 'pg-1' } },
+  ]
+  if (targetLabel(targets[3]) !== 'lab › pxc-01 › pxc-01-1 › 3306') throw new Error(targetLabel(targets[3]))
+  if (targetLabel(targets[2]) !== 'lab › pxc-01 › whole cluster') throw new Error(targetLabel(targets[2]))
+  const order = groupTargets(targets).map(([s, l]) => `${s}: ${l.map((x) => x.key).join(',')}`).join(' | ')
+  if (order !== 'lab: c,n1,n2,px | other: o') throw new Error(order)
+  const html = renderToString(<TargetPicker targets={targets} value="n1" onChange={noop} label="Target" />).replace(/<!-- -->/g, '')
+  if (!/aria-haspopup="listbox"/.test(html) || !/Target: lab › pxc-01 › pxc-01-1 › 3306/.test(html)) throw new Error(html.slice(0, 300))
+  return 'ok'
+})
+
+check('shared: the Diagnose source bar is a radio group with only the sources a tool takes', () => {
+  const html = renderToString(<SourceBar sources={['node', 'upload']} value="upload" onChange={noop}><span>picker</span></SourceBar>)
+  if (!/role="radiogroup"/.test(html) || (html.match(/role="radio"/g) || []).length !== 2) throw new Error('not two radios')
+  if (/>Stack</.test(html)) throw new Error('offered a source the tool does not take')
+  if (!/aria-checked="true"[^>]*>Upload|Upload/.test(html) || !/picker/.test(html)) throw new Error(html)
+  return 'ok'
+})
+
+check('shared: run history compares two runs, in words and arrows', () => {
+  if (change(100, 120, 'higher').dir !== 'better' || change(10, 12, 'lower').dir !== 'worse' || change(100, 100.5).dir !== 'same') throw new Error('direction')
+  if (Math.round(change(100, 120).pct) !== 20 || change(null, 3) !== null) throw new Error('percentage')
+  const metrics = [{ key: 'tps', label: 'TPS' }, { key: 'p95', label: 'p95 latency', unit: 'ms', better: 'lower', digits: 1 }]
+  const a = { id: 'a', title: 'OLTP', metrics: { tps: 100, p95: 10 } }, b = { id: 'b', title: 'OLTP', metrics: { tps: 150, p95: 12 } }
+  const html = renderToString(<RunCompare a={a} b={b} metrics={metrics} />).replace(/<!-- -->/g, '')
+  if (!/\+50\.0% · better/.test(html) || !/\+20\.0% · worse/.test(html)) throw new Error(html)
+  const list = renderToString(<RunHistory runs={[{ ...a, at: Date.now(), status: 'done' }, { ...b, at: Date.now(), status: 'error' }]} metrics={metrics} />)
+  if ((list.match(/type="checkbox"/g) || []).length !== 2 || !/Failed/.test(list)) throw new Error('list')
+  if (!/No runs yet/.test(renderToString(<RunHistory runs={[]} metrics={metrics} />))) throw new Error('empty')
   return 'ok'
 })
 

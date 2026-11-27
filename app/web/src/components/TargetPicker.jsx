@@ -1,0 +1,121 @@
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Icon } from './Icons.jsx'
+import { EngineDot } from './ui.jsx'
+
+// TargetPicker — what a tool runs against, picked the same way everywhere: stack › cluster ›
+// node › endpoint, with whole clusters and proxies as targets in their own right. Every tool that
+// talks to a database (Data Generator, Query Runner, Benchmark, Explorer, Sample Client Code)
+// names its target with targetLabel, so a target reads the same in all of them.
+//
+// A target is { key, stackId, stackName, cluster?, node?: { id, label, type }, endpoint?, kind,
+// engine?, hint?, disabled?, reason? }: kind is 'node', 'cluster' (the whole cluster, through
+// whatever it offers for that) or 'proxy'. key is the tool's own identity for it.
+
+// targetLabel is the one way a target is written: "lab › pxc-01 › pxc-01-2 › 3306".
+export function targetLabel(t) {
+  if (!t) return ''
+  const node = t.kind === 'cluster' ? 'whole cluster' : t.node?.label || t.node?.id
+  return [t.stackName, t.cluster, node, t.endpoint].filter(Boolean).join(' › ')
+}
+
+// groupTargets orders targets for the list: by stack, then cluster (whole cluster first, then
+// its members), then the ones outside a cluster; proxies after databases.
+export function groupTargets(targets) {
+  const byStack = new Map()
+  for (const t of targets) {
+    if (!byStack.has(t.stackName)) byStack.set(t.stackName, [])
+    byStack.get(t.stackName).push(t)
+  }
+  const rank = (t) => (t.kind === 'proxy' ? 2 : t.kind === 'cluster' ? 0 : 1)
+  return [...byStack].map(([stack, list]) => [stack, list.slice().sort((a, b) =>
+    (a.cluster || '￿').localeCompare(b.cluster || '￿') || rank(a) - rank(b) || targetLabel(a).localeCompare(targetLabel(b)))])
+}
+
+export function TargetPicker({ targets, value, onChange, label = 'Target', placeholder = 'Pick a target', empty = 'Nothing to pick yet.' }) {
+  const [open, setOpen] = useState(false)
+  const [q, setQ] = useState('')
+  const [at, setAtState] = useState(0)
+  // The highlight is read from a ref as well, so Enter right after an arrow key (one tick, no
+  // render between) picks the row the arrow moved to.
+  const atRef = useRef(0)
+  const setAt = (f) => setAtState((cur) => { const n = typeof f === 'function' ? f(cur) : f; atRef.current = n; return n })
+  const root = useRef(null)
+  const search = useRef(null)
+  const listId = useRef(`tp-${Math.random().toString(36).slice(2)}`).current
+  const chosen = (targets || []).find((t) => t.key === value) || null
+
+  const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
+  const shown = useMemo(() => (targets || []).filter((t) => {
+    const text = `${targetLabel(t)} ${t.engine || ''} ${t.node?.type || ''} ${t.kind}`.toLowerCase()
+    return words.every((w) => text.includes(w))
+  }), [targets, q]) // eslint-disable-line react-hooks/exhaustive-deps
+  const flat = groupTargets(shown).flatMap(([, list]) => list)
+
+  useEffect(() => {
+    if (!open) return undefined
+    search.current?.focus()
+    const away = (e) => { if (!root.current?.contains(e.target)) setOpen(false) }
+    addEventListener('pointerdown', away, true)
+    return () => removeEventListener('pointerdown', away, true)
+  }, [open])
+  useEffect(() => { setAt(0) }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const pick = (t) => {
+    if (!t || t.disabled) return
+    onChange(t)
+    setOpen(false)
+    setQ('')
+  }
+  const onKey = (e) => {
+    if (e.key === 'ArrowDown') { e.preventDefault(); atRef.current = Math.min(flat.length - 1, atRef.current + 1); setAt(atRef.current) }
+    else if (e.key === 'ArrowUp') { e.preventDefault(); atRef.current = Math.max(0, atRef.current - 1); setAt(atRef.current) }
+    else if (e.key === 'Enter') { e.preventDefault(); pick(flat[atRef.current]) }
+    else if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) }
+  }
+
+  return (
+    <div ref={root} className="relative">
+      <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${chosen ? targetLabel(chosen) : 'none chosen'}`}
+        onClick={() => setOpen((v) => !v)}
+        className="ui-input flex w-full items-center gap-2 rounded-lg border bg-bg px-3 py-2 text-left text-sm hover:bg-surface2">
+        {chosen?.engine && <EngineDot engine={chosen.engine} />}
+        <span className={`min-w-0 flex-1 truncate ${chosen ? 'text-fg' : 'text-muted'}`}>{chosen ? targetLabel(chosen) : placeholder}</span>
+        <Icon.Chevron size={14} className="shrink-0 text-muted" />
+      </button>
+      {open && (
+        <div className="absolute left-0 right-0 z-30 mt-1 rounded-[14px] border bg-surface/95 p-1.5 shadow-xl backdrop-blur-xl">
+          <label className="mb-1 flex items-center gap-2 rounded-lg border bg-bg px-2.5 py-1.5 text-muted">
+            <Icon.Search size={13} />
+            <input ref={search} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={onKey} aria-label={`Find a ${label.toLowerCase()}`}
+              aria-controls={listId} aria-activedescendant={flat[at] ? `${listId}-${at}` : undefined}
+              placeholder="Stack, cluster, node or engine" className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none" />
+          </label>
+          <div id={listId} role="listbox" aria-label={label} className="max-h-72 overflow-auto">
+            {!flat.length && <div className="px-2.5 py-3 text-sm text-muted">{(targets || []).length ? 'Nothing matches.' : empty}</div>}
+            {groupTargets(shown).map(([stack, list]) => (
+              <div key={stack} role="group" aria-label={stack}>
+                <div className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{stack}</div>
+                {list.map((t) => {
+                  const i = flat.indexOf(t)
+                  return (
+                    <div key={t.key} id={`${listId}-${i}`} role="option" aria-selected={t.key === value} aria-disabled={t.disabled || undefined}
+                      onPointerEnter={() => setAt(i)} onClick={() => pick(t)}
+                      className={`flex cursor-pointer items-start gap-2 rounded-lg px-2.5 py-1.5 text-sm ${i === at ? 'bg-surface2' : ''} ${t.disabled ? 'cursor-not-allowed opacity-60' : ''}`}>
+                      <span className="mt-1.5">{t.engine ? <EngineDot engine={t.engine} /> : <span className="block h-2 w-2" />}</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block truncate">{[t.cluster, t.kind === 'cluster' ? 'whole cluster' : t.node?.label || t.node?.id, t.endpoint].filter(Boolean).join(' › ')}</span>
+                        {(t.reason || t.hint) && <span className="block truncate text-xs text-muted">{t.disabled ? t.reason : t.hint}</span>}
+                      </span>
+                      {t.kind !== 'node' && <span className="shrink-0 rounded-full bg-surface2 px-1.5 text-[10px] text-muted">{t.kind === 'cluster' ? 'cluster' : 'proxy'}</span>}
+                      {t.key === value && <Icon.Check size={14} className="mt-0.5 shrink-0 text-primary" />}
+                    </div>
+                  )
+                })}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}

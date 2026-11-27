@@ -2,8 +2,8 @@ import { createElement, useSyncExternalStore } from 'react'
 
 // time.js — one rule for every time the app shows: in the zone the account chose (Settings ›
 // Appearance › Times: Local, the default, or UTC), with the other one on hover. A time on a
-// screen gets compared with a server log, an incident report or a colleague's clock, so whichever zone is
-// shown, the hover answers "and in UTC?" (or, set to UTC, "and here?").
+// screen gets compared with a server log, an incident report or a colleague's clock, so
+// whichever zone is shown, the hover answers "and in UTC?" (or, set to UTC, "and here?").
 //
 // The choice lives here, module-wide, rather than in each component: the formatters are plain
 // functions called from table cells, chart axes and log lines, far from any React context.

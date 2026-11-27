@@ -7,6 +7,8 @@ import { datagenApi } from '../lib/datagenApi.js'
 import { TOOL_HELP, MORE_HELP } from '../lib/help.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
 import { Time } from '../lib/time.js'
+import { StatusPill, runStatus } from '../components/StatusPill.jsx'
+import { RunHistory } from '../components/RunHistory.jsx'
 
 // Benchmark — load a purpose-built star schema into a chosen database and drive it with
 // one of four workload profiles (OLTP / OLAP / read-write / read-only), reporting
@@ -230,21 +232,32 @@ export default function Benchmark() {
 
       {run && <Results run={run} />}
 
-      <Card title="History" subtitle="Recent runs (this session)">
-        {history.length === 0 ? (
-          <EmptyState icon={<Icon.Timeline size={18} />} title="No runs yet" text="Each benchmark you run is kept here for this session with its throughput and latency percentiles, so a run after a configuration change can be read against the one before." />
-        ) : (
-          <div className="space-y-2">{history.map((h) => <HistoryRow key={h.id} run={h} />)}</div>
-        )}
+      <Card title="History" subtitle="Recent runs (this session) — tick two to compare">
+        <RunHistory runs={history.map(historyRun)} metrics={BENCH_METRICS}
+          empty={<EmptyState icon={<Icon.Timeline size={18} />} title="No runs yet" text="Each benchmark you run is kept here for this session with its throughput and latency percentiles; tick two to compare a run after a configuration change with the one before." />} />
       </Card>
     </div>
   )
 }
 
 function StatusBadge({ status }) {
-  const tone = { running: 'primary', done: 'success', error: 'danger', stopped: 'warning', preparing: 'muted', loading: 'muted', warmup: 'muted' }[status] || 'muted'
-  return <Badge tone={tone}>{status}</Badge>
+  const st = runStatus(status)
+  return <StatusPill tone={st.tone} label={st.label} />
 }
+
+// BENCH_METRICS are the figures two runs are compared on (components/RunHistory.jsx).
+const BENCH_METRICS = [
+  { key: 'tps', label: 'TPS', better: 'higher' },
+  { key: 'qps', label: 'QPS', better: 'higher' },
+  { key: 'p50', label: 'p50 latency', unit: 'ms', better: 'lower', digits: 1 },
+  { key: 'p95', label: 'p95 latency', unit: 'ms', better: 'lower', digits: 1 },
+  { key: 'p99', label: 'p99 latency', unit: 'ms', better: 'lower', digits: 1 },
+]
+const historyRun = (h) => ({
+  id: h.id, at: h.start, status: h.status, title: h.workload.toUpperCase(),
+  sub: `${h.label} · ${h.engine} · scale ${h.scale} · ${h.threads} threads`,
+  metrics: { tps: h.tps, qps: h.qps, p50: h.txnP50Ms, p95: h.txnP95Ms, p99: h.txnP99Ms },
+})
 
 function primaryMetric(run) {
   return run.workload === 'ro' || run.workload === 'olap'
@@ -310,20 +323,3 @@ function Metric({ label, value, big }) {
   )
 }
 
-function HistoryRow({ run }) {
-  const pm = primaryMetric(run)
-  return (
-    <div className="flex items-center justify-between rounded-lg border bg-bg px-3 py-2 text-sm">
-      <div className="flex items-center gap-2">
-        <StatusBadge status={run.status} />
-        <span className="font-medium">{run.workload.toUpperCase()}</span>
-        <span className="flex items-center gap-1.5 text-muted"><EngineDot engine={run.engine} />{run.label} · {run.engine} · scale {run.scale} · {run.threads}t</span>
-      </div>
-      <div className="flex items-center gap-4 text-xs text-muted">
-        <span><span className="font-semibold text-fg">{pm.value ?? 0}</span> {pm.label.toLowerCase()}</span>
-        <span>p95 {run.txnP95Ms} ms</span>
-        <Time at={run.start} format="time" />
-      </div>
-    </div>
-  )
-}

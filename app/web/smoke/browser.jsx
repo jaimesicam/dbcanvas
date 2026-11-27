@@ -34,6 +34,7 @@ import { Help, Hint } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import { ThemeProvider } from '../src/theme/ThemeProvider.jsx'
 import { IconRail } from '../src/components/Shell.jsx'
+import { TargetPicker } from '../src/components/TargetPicker.jsx'
 import { DockProvider, DockArea, DockPanel, DockMenu, useDock } from '../src/dock/Dock.jsx'
 import { NAV, AccountMenu } from '../src/App.jsx'
 
@@ -673,7 +674,10 @@ async function driveRailMenu() {
 }
 // After the Scratchboard check: this one presses Escape on the window, which closes any open
 // menu — the Scratchboard's card menu too, when the two overlapped.
+// The checks that move focus or press keys on the window run one after another: side by side,
+// one's Escape or focus closes another's menu or tooltip.
 scratchRun.finally(() => driveRailMenu().catch((err) => record('rail menu', err)))
+  .then(() => menuTipRun()).then(() => pickerRun())
 
 // The account menu: the avatar opens it, and Light / Dark / System are in it and apply at once.
 let accountDone = false
@@ -787,19 +791,59 @@ async function driveMenuTooltip() {
   btn('in').focus()
   await wait(60)
   if ([...document.querySelectorAll('[role="tooltip"]')].some((t) => t.textContent.includes('inside a menu'))) throw new Error('a tooltip opened inside a menu')
-  btn('out').focus()
-  for (let i = 0; i < 25 && ![...document.querySelectorAll('[role="tooltip"]')].some((t) => t.textContent.includes('outside a menu')); i++) await wait(20)
+  // Retried: the other checks still mounting pages scroll and press, and any of those closes an
+  // open tooltip — the rule this check is not about.
+  const outOpen = () => [...document.querySelectorAll('[role="tooltip"]')].some((t) => t.textContent.includes('outside a menu'))
+  for (let i = 0; i < 8 && !outOpen(); i++) {
+    btn('out').blur()
+    btn('out').focus()
+    await wait(40)
+  }
   if (![...document.querySelectorAll('[role="tooltip"]')].some((t) => t.textContent.includes('outside a menu'))) throw new Error('the tooltip outside a menu did not open')
   btn('out').blur()
   host.remove()
   menuTipDone = true
 }
-driveMenuTooltip().catch((err) => record('menu tooltip', err))
+const menuTipRun = () => driveMenuTooltip().catch((err) => record('menu tooltip', err))
+
+// The target picker by keyboard: open it, type to narrow, arrow to an option, Enter picks it.
+let pickerDone = false
+async function driveTargetPicker() {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  let picked = null
+  const targets = [
+    { key: 'a', stackName: 'lab', kind: 'node', node: { label: 'pg-01' }, engine: 'postgres' },
+    { key: 'b', stackName: 'lab', kind: 'node', node: { label: 'ps-01' }, engine: 'mysql' },
+    { key: 'c', stackName: 'lab', kind: 'node', node: { label: 'ps-02' }, engine: 'mysql' },
+  ]
+  createRoot(host).render(<TargetPicker targets={targets} value={null} onChange={(t) => { picked = t }} label="Target" />)
+  const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)) }
+  const btn = () => host.querySelector('button[aria-haspopup="listbox"]')
+  await wait(btn)
+  btn().click()
+  const search = () => host.querySelector('input[aria-label="Find a target"]')
+  await wait(() => search() && document.activeElement === search())
+  if (document.activeElement !== search()) throw new Error('the search box did not take focus')
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set
+  setter.call(search(), 'ps')
+  search().dispatchEvent(new Event('input', { bubbles: true }))
+  await wait(() => host.querySelectorAll('[role="option"]').length === 2)
+  if (host.querySelectorAll('[role="option"]').length !== 2) throw new Error('typing "ps" did not narrow to the two MySQL nodes')
+  search().dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+  search().dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }))
+  await wait(() => picked)
+  if (picked?.key !== 'c') throw new Error(`Enter after one ArrowDown picked ${picked?.key}, want c`)
+  if (host.querySelector('[role="listbox"]')) throw new Error('the list stayed open after a pick')
+  host.remove()
+  pickerDone = true
+}
+const pickerRun = () => driveTargetPicker().catch((err) => record('target picker', err))
 
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
 // driven check has finished, or at 8 s (inside browser.mjs's 10 s virtual-time budget). A
 // fixed 2.5 s report cut short a check whose timers ran late on a busy machine.
-const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone
+const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone
 const reportAt = (t) => setTimeout(() => (allDone() || t >= 8000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
 // unnamed lists the buttons and links on the mounted pages that a screen reader would announce
@@ -855,6 +899,9 @@ function report() {
   }
   if (!fillDone && !failures.some((f) => f.startsWith('states board fill'))) {
     record('states board fill', new Error('never finished — did the page stop rendering?'))
+  }
+  if (!pickerDone && !failures.some((f) => f.startsWith('target picker'))) {
+    record('target picker', new Error('never finished'))
   }
   if (!menuTipDone && !failures.some((f) => f.startsWith('menu tooltip'))) {
     record('menu tooltip', new Error('never finished'))

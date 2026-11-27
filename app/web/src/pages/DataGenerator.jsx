@@ -5,6 +5,7 @@ import { datagenApi, genLabel, BSON_TYPES, mongoChoices, defaultGenFor } from '.
 import { usePolling } from '../lib/usePolling.jsx'
 import { TOOL_HELP } from '../lib/help.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
+import { TargetPicker } from '../components/TargetPicker.jsx'
 
 // Data Generator — pick a running PostgreSQL/MySQL/MongoDB connection provisioned by Database
 // Stacks, browse to a table (or MongoDB collection), configure a generator per column/field
@@ -29,6 +30,12 @@ const mfieldToCfg = (f) => ({
   name: f.name, udt: f.udt, generator: f.generator, skip: !!f.skip, options: f.options || {},
   fields: f.fields ? f.fields.map(mfieldToCfg) : undefined,
   elem: f.elem ? mfieldToCfg(f.elem) : undefined,
+})
+
+// connTarget is a connection as a target of the shared picker.
+const connTarget = (c) => ({
+  key: `${c.stackId}:${c.nodeId}`, stackId: c.stackId, stackName: c.stackName, kind: 'node', engine: c.engine,
+  node: { id: c.nodeId, label: c.label || c.nodeId, type: c.type }, hint: `${c.type} · ${engineLabel(c.engine)}`, conn: c,
 })
 
 export default function DataGenerator() {
@@ -183,17 +190,12 @@ export default function DataGenerator() {
         ) : conns.length === 0 ? (
           <p className="text-sm text-muted">No running database nodes. Deploy a stack with a PostgreSQL (pg / Patroni / repmgr), MySQL (PXC / Percona Server / InnoDB) or MongoDB (replica set / mongos) node first.</p>
         ) : (
-          <div className="flex flex-wrap gap-2">
-            {conns.map((c) => {
-              const on = conn && conn.stackId === c.stackId && conn.nodeId === c.nodeId
-              return (
-                <button key={`${c.stackId}:${c.nodeId}`} onClick={() => pickConn(c)}
-                  className={`rounded-lg border px-3 py-2 text-left text-sm transition ${on ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
-                  <div className="flex items-center gap-1.5 font-medium"><EngineDot engine={c.engine} />{c.label || c.nodeId}</div>
-                  <div className="text-xs text-muted">{c.stackName} · {c.type} · {engineLabel(c.engine)}</div>
-                </button>
-              )
-            })}
+          // The shared target picker (components/TargetPicker.jsx): the node, named as every tool
+          // names a target — stack › node.
+          <div className="max-w-xl">
+            <TargetPicker label="Connection" targets={conns.map(connTarget)}
+              value={conn ? `${conn.stackId}:${conn.nodeId}` : null}
+              onChange={(t) => pickConn(t.conn)} placeholder="Pick a running database node" />
           </div>
         )}
       </Card>

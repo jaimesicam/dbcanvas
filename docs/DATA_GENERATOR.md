@@ -11,7 +11,8 @@ Open **Data Generator** from the rail's **Data tools** menu, or at `#data-genera
 
 ## Generate data
 
-1. **Connection** — pick a running database node. Connections come from your stacks; you never
+1. **Connection** — pick a running database node from the list (type to narrow it by stack, node or
+   engine). Connections come from your stacks; you never
    enter a host or password.
 2. **Database & table** — pick a database, then a table (or collection). Use the filter box to
    narrow a long list; each entry shows its estimated row count.

@@ -7,6 +7,7 @@ import { Card, Button, Badge, Field, ConfirmButton, InfoRow, inputCls, toneTile,
 import { ArchField, archFacts, archCardLabel } from '../components/ArchField.jsx'
 import { RuntimeField, SELinuxField, isVMNode, limaShellCommand, nodeHandle, nodeHandleLabel } from '../components/RuntimeField.jsx'
 import { useCrumbs } from '../components/Shell.jsx'
+import { StatusPill as SharedPill, deployStatus } from '../components/StatusPill.jsx'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../lib/route.js'
 import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
 import { Avatar } from '../components/Avatar.jsx'
@@ -1128,7 +1129,8 @@ export function NodeStatus({ dep }) {
   if (dep.state === 'running') {
     return <span className="block h-2.5 w-2.5 rounded-full" style={{ background: 'var(--success)' }} />
   }
-  return <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
+  const st = deployStatus(dep.state)
+  return <SharedPill tone={st.tone} label={st.label} />
 }
 
 // nodeCardTip is what a node card no longer prints: the type, what it is, and what
