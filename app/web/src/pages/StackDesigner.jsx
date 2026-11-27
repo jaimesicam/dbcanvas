@@ -1136,20 +1136,25 @@ export function NodeStatus({ dep }) {
 //
 // Exported so the render smoke test can assert a card still ANSWERS for itself: the
 // risk in trimming a card down is that the detail is not moved but lost.
+//
+// Short on purpose: a line each for the name, what it is and runs on, and its state, plus
+// what only the tooltip can say (still configuring, a port exported). The status shows on
+// the card, so a running node's state is its build; the right-click line is a pointer.
+export const CARD_TIP_DELAY = 600
+export const CARD_TIP_AVOID = '[data-tip-avoid]'
+const cardState = (dep, built) => (built ? `Running ${built}` : dep ? `Deployment: ${dep.state}` : '')
 export function nodeCardTip(n, def, dep, arch) {
-  const built = deployedLabel(n.type, dep)
+  const state = cardState(dep, deployedLabel(n.type, dep))
   return (
     <span className="block space-y-0.5">
       <span className="block font-semibold">{n.label}</span>
-      <span className="block text-muted">{def.label}{def.sub ? ` — ${def.sub}` : ''}</span>
-      {built && <span className="block">Running {built}</span>}
-      <span className="block text-muted">{nodeOSLabel(n)}{arch ? ` · ${arch}` : ''}</span>
-      {dep && <span className="block text-muted">Deployment: {dep.state}</span>}
+      <span className="block text-muted">{def.label} · {nodeOSLabel(n)}{arch ? ` · ${arch}` : ''}</span>
+      {state && <span className="block">{state}</span>}
       {/* The spinner's own sentence: what is still being done, so the state is never
           only a moving graphic. */}
       {nodeConfiguring(dep) && <span className="block text-warning">Still configuring — {configPhaseOf(dep)}</span>}
       {n.exportEnabled && <span className="block text-primary">Port exported to the host</span>}
-      <span className="mt-1 block border-t pt-1 text-muted">{HELP.uiNodeContext}</span>
+      <span className="block text-[11px] text-muted">Right-click for actions</span>
     </span>
   )
 }
@@ -1158,17 +1163,16 @@ export function nodeCardTip(n, def, dep, arch) {
 // role is the part worth reading — arbitrator, mongos, config server, shard member,
 // primary or secondary — and it is what the card used to squeeze into 10px text.
 export function memberCardTip(f, n, dep, sub, built, arch) {
+  const state = cardState(dep, built)
   return (
     <span className="block space-y-0.5">
       <span className="block font-semibold">{n.label}</span>
-      {sub && <span className="block text-muted">{sub}</span>}
-      {built && <span className="block">Running {built}</span>}
+      <span className="block text-muted">{sub ? `${sub} in ${f.label}` : `In ${f.label}`}</span>
       {!built && <span className="block text-muted">{pxcOSLabel(f)}{arch ? ` · ${arch}` : ''}</span>}
-      <span className="block text-muted">In {f.label}</span>
-      {dep && <span className="block text-muted">Deployment: {dep.state}</span>}
+      {state && <span className="block">{state}</span>}
       {nodeConfiguring(dep) && <span className="block text-warning">Still configuring — {configPhaseOf(dep)}</span>}
       {n.exportEnabled && <span className="block text-primary">Port exported to the host</span>}
-      <span className="mt-1 block border-t pt-1 text-muted">{HELP.uiNodeContext}</span>
+      <span className="block text-[11px] text-muted">Right-click for actions</span>
     </span>
   )
 }
@@ -5502,7 +5506,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         {/* toolbar — a container: narrow (a small window, or the browser zoomed in), the secondary
             buttons drop their labels so Validate and Deploy stay on the first rows instead of
             being wrapped out of sight. */}
-        <div ref={barRef} className={`ui-card @container flex flex-wrap items-center gap-2 border bg-surface px-3 py-2 ${glass ? 'absolute left-3 right-3 top-3 z-30 rounded-2xl' : 'rounded-xl'}`}>
+        <div ref={barRef} data-tip-avoid className={`ui-card @container flex flex-wrap items-center gap-2 border bg-surface px-3 py-2 ${glass ? 'absolute left-3 right-3 top-3 z-30 rounded-2xl' : 'rounded-xl'}`}>
           <Hint text={HELP.uiBack}><Button size="sm" variant="ghost" onClick={onBack}><Icon.ArrowLeft size={16} /> <span className="@max-3xl:hidden">Stacks</span></Button></Hint>
           <div className="mx-1 h-5 w-px bg-border" />
           <span className="text-sm font-semibold">{stack.name}</span>
@@ -5890,7 +5894,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                             text={memberCardTip(f, n, dep, sub,
                               deployedLabel(n.type, dep) || (f.type === 'k3d' ? 'rancher/k3s' : ''),
                               archCardLabel(archFacts(n, system, f.arch || '')) || platform)}
-                            placement="top" display="flex" className={liveOn ? 'shrink-0' : 'min-h-0 flex-1'}
+                            placement="bottom" delay={CARD_TIP_DELAY} avoid={CARD_TIP_AVOID} display="flex" className={liveOn ? 'shrink-0' : 'min-h-0 flex-1'}
                           >
                             <div className="flex w-full items-center gap-1.5 px-2" style={liveOn ? { height: PXC_NODE_H - 4 } : undefined}>
                               <span data-engine-tile={engineOf(n.type) ? '' : undefined} role="img" aria-label={NODE_TYPES[n.type]?.label || n.type}
@@ -5966,7 +5970,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   {/* One row: icon, name (and its type), status. Everything else is in the tooltip
                       — see nodeCardTip. A card is a thing on a diagram, and the
                       moment it carries three lines of prose it stops being one. */}
-                  <Hint text={nodeCardTip(n, def, depByNode[n.id], archCardLabel(archFacts(n, system)) || platform)} placement="top" display="flex" className={liveOn ? 'shrink-0' : 'min-h-0 flex-1'}>
+                  <Hint text={nodeCardTip(n, def, depByNode[n.id], archCardLabel(archFacts(n, system)) || platform)} placement="bottom" delay={CARD_TIP_DELAY} avoid={CARD_TIP_AVOID} display="flex" className={liveOn ? 'shrink-0' : 'min-h-0 flex-1'}>
                     <div className="flex w-full items-center gap-2.5 px-3" style={liveOn ? { height: NODE_H - 6 } : undefined}>
                       {/* The tile says which ENGINE (lib/engines.js, a validated set);
                           the stripe above keeps the catalogue's per-type colour. */}

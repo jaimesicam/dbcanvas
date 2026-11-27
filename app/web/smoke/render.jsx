@@ -4359,7 +4359,7 @@ check('canvas: a node card is one row, and its tooltip still answers for it', ()
   const n = { id: 'n1', type: 'pmm', label: 'pmm-01', os: 'oraclelinux', osVersion: '9', exportEnabled: true }
   const def = { label: 'PMM3', sub: 'Percona Monitoring & Management' }
   const tip = renderToString(nodeCardTip(n, def, { state: 'running', config: { serverVersion: '3.4.0' } }, 'amd64'))
-  for (const want of ['pmm-01', 'PMM3', 'Percona Monitoring', '3.4.0', 'amd64', 'running', 'exported']) {
+  for (const want of ['pmm-01', 'PMM3', 'Running', '3.4.0', 'amd64', 'exported', 'Right-click']) {
     if (!tip.includes(want)) throw new Error(`the card tooltip does not carry ${want}: ${tip}`)
   }
   // Not yet deployed: no version and no state, but still the type and the OS.
@@ -4372,13 +4372,16 @@ check('canvas: a node card is one row, and its tooltip still answers for it', ()
   const m = { id: 'm1', type: 'psmrs', label: 'psmrs01' }
   const mem = renderToString(memberCardTip({ label: 'psmrs-00', type: 'psmrs', arch: 'amd64' }, m,
     { state: 'running' }, 'replica-set member', 'PSMDB 8.0.29-13', 'amd64'))
-  for (const want of ['psmrs01', 'replica-set member', 'PSMDB 8.0.29-13', 'psmrs-00', 'running']) {
+  for (const want of ['psmrs01', 'replica-set member', 'PSMDB 8.0.29-13', 'psmrs-00']) {
     if (!mem.includes(want)) throw new Error(`the member tooltip does not carry ${want}: ${mem}`)
   }
   // Undeployed member: the frame's own image line stands in for the version.
   const memDesign = renderToString(memberCardTip({ label: 'pxc-01', type: 'pxc', os: 'oraclelinux', osVersion: '9' }, m, null, 'Galera data node', '', 'amd64'))
   if (!/Galera data node/.test(memDesign)) throw new Error('the member role is missing')
   if (!/amd64/.test(memDesign)) throw new Error('the member tooltip drops the image line when undeployed')
+  // Short: no paragraph of help in a bubble that opens over the canvas.
+  if (/root console|file browser/.test(tip) || /root console/.test(mem)) throw new Error('a card tooltip still carries the long help text')
+  if (!/Deployment: provisioning/.test(renderToString(nodeCardTip(n, def, { state: 'provisioning' }, 'amd64')))) throw new Error('a node being built does not say so')
   return 'both tooltips carry what the cards stopped printing'
 })
 
@@ -4978,6 +4981,16 @@ check('tooltip: placement flips and clamps to stay on screen', () => {
   // Taller than the viewport in both directions: still fully on screen.
   const tall = place(r(400, 500), { width: 300, height: 900 }, 'top')
   if (tall.top < 0 || tall.top + 900 > 800 + 900) throw new Error(`unclamped vertical: ${tall.top}`)
+
+  // A card near the top of the canvas, under the toolbar: placed above it would cover the
+  // toolbar, so it goes below; with nothing to avoid it keeps the preferred side.
+  const toolbar = { top: 60, bottom: 140, left: 0, right: 1000 }
+  const card = r(200, 500)
+  const clear = place(card, bubble, 'top', [toolbar])
+  if (clear.top !== 200 + 20 + 8) throw new Error(`expected below the card, clear of the toolbar, got top ${clear.top}`)
+  if (place(card, bubble, 'top').top !== 200 - 100 - 8) throw new Error('without an avoid list the preferred side changed')
+  // Preferring below, with room below, it stays below.
+  if (place(card, bubble, 'bottom', [toolbar]).top !== 228) throw new Error('bottom placement moved')
   delete globalThis.window
   return 'ok'
 })

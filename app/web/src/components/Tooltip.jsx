@@ -47,17 +47,21 @@ const MARGIN = 6   // keeps the bubble off the viewport edge
 // which is what keeps a tooltip on a field at the very right edge of a docked panel
 // fully on screen. Exported because this flip-and-clamp is the only real logic in the
 // file, and the one part a render check can reach.
-export function place(rect, bubble, prefer) {
+//
+// `avoid` is a list of rects the bubble must not cover (a toolbar). When the side picked
+// above would cover one, the other side is used if it fits and covers none.
+export function place(rect, bubble, prefer, avoid = []) {
   const vw = window.innerWidth
   const vh = window.innerHeight
   const fitsAbove = rect.top - bubble.height - GAP >= MARGIN
   const fitsBelow = rect.bottom + bubble.height + GAP <= vh - MARGIN
-  const above = prefer === 'top' ? fitsAbove || !fitsBelow : !(fitsBelow || !fitsAbove)
-  let top = above ? rect.top - bubble.height - GAP : rect.bottom + GAP
   let left = rect.left + rect.width / 2 - bubble.width / 2
   left = Math.max(MARGIN, Math.min(left, vw - bubble.width - MARGIN))
-  top = Math.max(MARGIN, Math.min(top, vh - bubble.height - MARGIN))
-  return { top, left }
+  const at = (above) => Math.max(MARGIN, Math.min(above ? rect.top - bubble.height - GAP : rect.bottom + GAP, vh - bubble.height - MARGIN))
+  const covers = (top) => avoid.some((r) => left < r.right && left + bubble.width > r.left && top < r.bottom && top + bubble.height > r.top)
+  let above = prefer === 'top' ? fitsAbove || !fitsBelow : !(fitsBelow || !fitsAbove)
+  if (covers(at(above)) && (above ? fitsBelow : fitsAbove) && !covers(at(!above))) above = !above
+  return { top: at(above), left }
 }
 
 // `display` is a prop rather than something to pass through className because the two
@@ -65,7 +69,11 @@ export function place(rect, bubble, prefer) {
 // Tailwind happened to emit them in. It matters: the wrapper is inline-flex by default
 // so a "?" sits on the label's baseline, but in a vertical list (the node palette, the
 // context menu) an inline-level box picks up line-height gaps and breaks the spacing.
-export function Tooltip({ content, children, placement = 'top', className = '', display = 'inline-flex' }) {
+//
+// `delay` overrides the open delay (a canvas card waits longer: the pointer crosses cards on
+// its way to everything else), and `avoid` is a CSS selector for what the bubble must not
+// cover (see place).
+export function Tooltip({ content, children, placement = 'top', className = '', display = 'inline-flex', delay = OPEN_DELAY, avoid }) {
   const { settings } = useSettings()
   const [rect, setRect] = useState(null)      // trigger rect while open; null = closed
   const [pos, setPos] = useState(null)        // final placement, once measured
@@ -86,16 +94,17 @@ export function Tooltip({ content, children, placement = 'top', className = '', 
     clearTimeout(timer.current)
     const show = () => setRect(el.getBoundingClientRect())
     if (immediate) show()
-    else timer.current = setTimeout(show, OPEN_DELAY)
-  }, [content])
+    else timer.current = setTimeout(show, delay)
+  }, [content, delay])
 
   // Measure the bubble once it exists, then place it. Two passes rather than an
   // estimate: the text wraps, so the height is not knowable in advance.
   useLayoutEffect(() => {
     if (!rect || !bubbleRef.current) return
     const b = bubbleRef.current.getBoundingClientRect()
-    setPos(place(rect, b, placement))
-  }, [rect, placement])
+    const keepClear = avoid ? [...document.querySelectorAll(avoid)].map((el) => el.getBoundingClientRect()) : []
+    setPos(place(rect, b, placement, keepClear))
+  }, [rect, placement, avoid])
 
   // Anything that moves the trigger out from under the bubble dismisses it. Scroll is
   // captured because the panel it lives in scrolls, not the window.
@@ -185,7 +194,7 @@ export function Help({ text, size = 13, className = '' }) {
 // Unlike Help, what Hint wraps is content — a version string, a port, a badge — so it
 // stays on screen with tooltips off; only the explanation goes. Tooltip handles that
 // itself, which is why there is no check for the preference here.
-export function Hint({ text, children, placement = 'top', className = '', display }) {
+export function Hint({ text, children, placement = 'top', className = '', display, delay, avoid }) {
   if (!text) return children
-  return <Tooltip content={text} placement={placement} className={className} display={display}>{children}</Tooltip>
+  return <Tooltip content={text} placement={placement} className={className} display={display} delay={delay} avoid={avoid}>{children}</Tooltip>
 }
