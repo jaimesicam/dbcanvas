@@ -302,3 +302,8 @@ body, .stk-ambient {
     inset 0 0 0 1px color-mix(in oklch, var(--av) 45%, transparent),
     0 4px 12px -6px color-mix(in oklch, var(--av) 60%, transparent);
 }
+
+/* The stack canvas with a card selected: the cards its connections do not touch fade — their
+   frame, tile and name, not their status dot or live figures, which still answer "is it up?". */
+.stk-dim { border-color: color-mix(in srgb, var(--border) 60%, transparent); }
+.stk-dim .stk-fade { opacity: 0.6; }

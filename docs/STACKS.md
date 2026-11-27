@@ -1169,7 +1169,10 @@ and **Observability** (PMM). A cluster is one block in its lane, its members row
 more than four blocks wraps into another column. Within a lane, a card linked to cards in the next
 lane stands level with them (a cluster's SeaweedFS beside that cluster), so the lines between two
 lanes do not cross. It re-arranges whenever a card changes size, so nothing overlaps. Drag a card or
-a cluster to **pin** it where you drop it; the rest flow round it. A stack opens fitted to the
+a cluster up or down its own lane to change its place there (it cannot leave its lane, and it drops
+into the slot nearest where you let go); it then shows a pin, and **Tidy layout** — in the canvas
+tools while any card is placed by hand, and under **View** — puts every card back in order by role
+and fits the stack. Undo puts the hand-placed order back. A stack opens fitted to the
 canvas, or where you left it if that view shows every node.
 
 **Connections.** Only real relationships are lines. Links you draw and relationships set in
@@ -1183,7 +1186,8 @@ deployment log). Click a line for what it is in the side panel. A line's label i
 into one card, say the same thing, only the first carries the label. Two clusters in one lane, one
 above the other, are joined straight across the gap between them (replication between them, with its
 label there). Selecting a card or a cluster lights its
-connections and fades the lines and cards they do not touch.
+connections and fades the lines and cards they do not touch (a faded card keeps its status dot and
+live figures); "Showing pg-01's connections · Esc shows all" says so on the canvas.
 
 The implied relationships are badges, not lines: the Intranet's **DNS · CA for all N nodes**, a
 **PMM** badge on each monitored cluster's title bar (and under a monitored card), **Repo** under a
@@ -1204,7 +1208,7 @@ the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and tr
 when any are open, else on **Trends**. Each deploy is on the **Timeline**, its start (and who asked
 for it) and how it ended, among the failovers and alerts it may explain, and marked under the Trends
 charts. **View** sets the refresh interval, card detail (strips, or strips and a table per cluster),
-**Re-arrange**, **Unpin all** and **Fit stack** (the whole stack in the free area — below the
+**Tidy layout** and **Fit stack** (the whole stack in the free area — below the
 stack's header, beside the side panel when it is open, above the minimap — at 50% or larger;
 double-clicking empty canvas does the same). Opening a stack fits it the same way. The fitted view
 follows the canvas when the browser window is resized or the side panel opens or closes; once you
@@ -1459,7 +1463,8 @@ copies follow the theme.
 
 A window belongs to where it was opened: the page, and on Stacks the stack. Leaving a stack hides its
 windows, and coming back shows them as you left them — the sessions keep running and a web page
-keeps its page. **–** minimises a window to a pill at the bottom of the page (its last tab's name and
+keeps its page. Closing a window of several tabs asks first, naming them; one tab closes at once.
+**–** minimises a window to a pill at the bottom of the page (its last tab's name and
 how many more it holds, "galera02 +5"; hover to list them, click to bring it back). The top bar's
 **Open windows** list counts windows and lists every one — here first, then the rest under the stack
 or page they belong to, a window of several tabs as one row with its tabs under it, a minimised one

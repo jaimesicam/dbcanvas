@@ -3409,7 +3409,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     return out.filter(([a, b]) => a !== b)
   }
   const layoutSig = unitsOf(nodes, frames)
-    .map((u) => `${u.key}:${u.lane}:${Math.round(u.w)}x${Math.round(u.h)}${u.pinned ? `@${Math.round(u.x)},${Math.round(u.y)}` : ''}`).join('|')
+    .map((u) => `${u.key}:${u.lane}:${Math.round(u.w)}x${Math.round(u.h)}${u.pinned ? `@${Math.round(u.y)}` : ''}`).join('|')
     + `#${laneLinks(nodes, frames, edges).map((l) => l.join('-')).sort().join(',')}`
   const applyLayout = () => {
     const { nodes: ns, frames: fs, edges: es } = designRef.current
@@ -3418,6 +3418,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     lanesRef.current = ls
     // The first layout of a stack opened here also fits it to the canvas.
     if (!fitted.current && ls.length) { fitted.current = true; requestAnimationFrame(() => openViewRef.current()) }
+    // Tidy layout ends fitted: the cards it moved back may be anywhere.
+    if (tidyFit.current) { tidyFit.current = false; requestAnimationFrame(() => fitRef.current()) }
     const move = {}
     for (const f of fs) { const p = pos[`frame:${f.id}`]; if (p && (p.x !== f.x || p.y !== f.y)) move[f.id] = { dx: p.x - f.x, dy: p.y - f.y } }
     let changed = Object.keys(move).length > 0
@@ -3438,12 +3440,26 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const t = setTimeout(() => { if (!dragRef.current) applyLayout() }, 200)
     return () => clearTimeout(t)
   }, [layoutSig, stack?.id]) // eslint-disable-line react-hooks/exhaustive-deps
-  const rearrange = () => applyLayout()
+  // Tidy layout: every card placed by hand goes back to the order by role and links, and the view
+  // fits the stack. One step of Undo puts the hand-placed order back.
   const hasPins = nodes.some((n) => n.pinned) || frames.some((f) => f.pinned)
-  const unpinAll = () => {
+  const tidyFit = useRef(false)
+  const tidyLayout = () => {
     if (refuseLocked()) return
-    setNodes((ns) => ns.map((n) => (n.pinned ? { ...n, pinned: false } : n)))
-    setFrames((fs) => fs.map((f) => (f.pinned ? { ...f, pinned: false } : f)))
+    const { nodes: ns, frames: fs } = designRef.current
+    if (!ns.some((n) => n.pinned) && !fs.some((f) => f.pinned)) { applyLayout(); requestAnimationFrame(() => fitRef.current()); return }
+    // The step is recorded here: the layout pass that follows is not a step, and would drop a
+    // change still settling into one.
+    const h = hist.current
+    clearTimeout(h.timer)
+    h.timer = null
+    h.undo.push(designRef.current)
+    h.redo = []
+    histSkip()
+    tidyFit.current = true
+    setNodesRaw(ns.map((n) => (n.pinned ? { ...n, pinned: false } : n)))
+    setFramesRaw(fs.map((f) => (f.pinned ? { ...f, pinned: false } : f)))
+    setHistTick((t) => t + 1)
   }
 
   useEffect(() => {
@@ -3769,6 +3785,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     return best
   }
 
+  // inLane keeps x for a unit w wide inside its lane's band, so a drag never takes a card out of
+  // its lane (and the lane never stretches round a loose card).
+  const inLane = (laneId, x, w) => {
+    const l = lanesRef.current.find((ln) => ln.id === laneId)
+    return l ? Math.max(l.x, Math.min(x, l.x + Math.max(0, l.w - w))) : x
+  }
+
   // global pointer move/up
   useEffect(() => {
     function onMove(e) {
@@ -3778,13 +3801,21 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         setView((v) => ({ ...v, x: d.ox + (e.clientX - d.sx), y: d.oy + (e.clientY - d.sy) }))
         return
       }
+      // A card or a cluster moves once the pointer travels a few pixels: a click that jitters is
+      // not a drag, and does not place the card by hand.
+      if ((d.kind === 'node' || d.kind === 'frame') && !d.moved) {
+        if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return
+        d.moved = true
+      }
       const w = getWorld(e.clientX, e.clientY)
       if (d.kind === 'node') {
-        // A dragged card is pinned: the lane layout leaves it where it is dropped.
-        setNodes((ns) => ns.map((n) => (n.id === d.id ? { ...n, x: w.x + d.offx, y: w.y + d.offy, pinned: true } : n)))
+        // A dragged card stays in its own lane (sideways, it moves only within the lane's band) and
+        // is pinned: it drops into the slot nearest where it is let go, and keeps that order.
+        setNodes((ns) => ns.map((n) => (n.id === d.id ? { ...n, x: inLane(laneOf(n.type), w.x + d.offx, NODE_W), y: w.y + d.offy, pinned: true } : n)))
       } else if (d.kind === 'frame') {
-        const nx = w.x + d.offx, ny = w.y + d.offy
-        const frame = refs.current.frames.find((f) => f.id === d.id)
+        const frame0 = refs.current.frames.find((f) => f.id === d.id)
+        const nx = frame0 ? inLane(laneOf(frame0.type), w.x + d.offx, frame0.w) : w.x + d.offx, ny = w.y + d.offy
+        const frame = frame0
         if (frame) {
           // Take the size from the same layout pass as the positions, rather than
           // moving the box and leaving its width behind: a frame renamed to something
@@ -3945,7 +3976,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setMenu(null)
     const w = getWorld(e.clientX, e.clientY)
     const n = nodes.find((x) => x.id === id)
-    dragRef.current = { kind: 'node', id, offx: n.x - w.x, offy: n.y - w.y }
+    dragRef.current = { kind: 'node', id, offx: n.x - w.x, offy: n.y - w.y, sx: e.clientX, sy: e.clientY }
   }
   function startFrame(e, id) {
     if (e.button !== 0) return
@@ -3954,7 +3985,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setMenu(null)
     const w = getWorld(e.clientX, e.clientY)
     const f = frames.find((x) => x.id === id)
-    dragRef.current = { kind: 'frame', id, offx: f.x - w.x, offy: f.y - w.y }
+    dragRef.current = { kind: 'frame', id, offx: f.x - w.x, offy: f.y - w.y, sx: e.clientX, sy: e.clientY }
   }
   function selectFrameNode(e, id) {
     if (e.button !== 0) return
@@ -6257,8 +6288,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 { label: 'Strips', checked: !liveTables, onClick: () => setLiveTables(false), keepOpen: true, disabled: tableView, hint: tableView ? CANVAS_ONLY : undefined },
                 { label: 'Strips + tables', checked: liveTables, onClick: () => setLiveTables(true), keepOpen: true, disabled: tableView, hint: tableView ? CANVAS_ONLY : undefined },
                 { sep: true },
-                { label: 'Re-arrange', onClick: () => rearrange(), disabled: locked || tableView, hint: tableView ? CANVAS_ONLY : 'Lay every card out by role again' },
-                { label: 'Unpin all', onClick: unpinAll, disabled: locked || !hasPins || tableView, hint: tableView ? CANVAS_ONLY : 'Let dragged cards rejoin their lanes' },
+                { label: 'Tidy layout', onClick: tidyLayout, disabled: locked || tableView, hint: tableView ? CANVAS_ONLY : 'Put cards placed by hand back in order by role, and fit the stack (Undo puts them back)' },
                 { label: 'Fit stack', onClick: resetView, disabled: tableView, hint: tableView ? CANVAS_ONLY : 'Or double-click empty canvas' },
               ]} />
               <BarHint text={HELP.uiUndo}>
@@ -6426,9 +6456,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               const kids = nodes.filter((n) => n.frameId === f.id)
               const col = frameColor(f)
               return (
-                <div key={f.id} data-canvas-item="" className="group absolute transition-opacity" style={{ left: f.x, top: f.y, width: f.w, height: f.h, opacity: dimUnit(f.id) ? 0.35 : 1 }}
+                <div key={f.id} data-canvas-item="" className={`group absolute ${dimUnit(f.id) ? 'stk-dim' : ''}`} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}
 >
-                  <div className={`absolute inset-0 rounded-xl border-2 border-dashed ${pulseId === f.id ? 'stk-found' : ''}`}
+                  <div className={`stk-fade absolute inset-0 rounded-xl border-2 border-dashed ${pulseId === f.id ? 'stk-found' : ''}`}
                     style={{ borderColor: on ? 'var(--primary)' : col, background: `color-mix(in srgb, ${col} 7%, transparent)` }} />
                   <div
                     onPointerDown={(e) => startFrame(e, f.id)}
@@ -6445,17 +6475,17 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                       : (
                         // The cluster's code, in the frame's colour, like its members' tiles.
                         <span role="img" aria-label={fdef.label || f.type}
-                          className="flex h-5 min-w-[24px] shrink-0 items-center justify-center rounded-md px-1"
+                          className="stk-fade flex h-5 min-w-[24px] shrink-0 items-center justify-center rounded-md px-1"
                           style={{ color: col, background: `color-mix(in srgb, ${col} 18%, transparent)` }}>
                           <NodeCode type={f.type} label={fdef.label} size={20} />
                         </span>
                       )}
-                    <div className="min-w-0 flex-1 leading-tight">
+                    <div className="stk-fade min-w-0 flex-1 leading-tight">
                       {/* The frame is sized to fit both these lines (frameHeaderW), so the
                           name is never abbreviated: a name is what you are looking for, and
                           "clust…" answers nothing. Only the description truncates, and only
                           past FRAME_MAX_W — it is also in the frame's own form. */}
-                      <div className="flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-fg">{f.label}{errorSubjects.has(f.id) && <IssueDot />}</div>
+                      <div className="flex items-center gap-1 whitespace-nowrap text-xs font-semibold text-fg">{f.label}{errorSubjects.has(f.id) && <IssueDot />}{f.pinned && <PinMark />}</div>
                       <div className="truncate text-[10px] text-muted">{frameSubLabel(f, kids, depByNode)}</div>
                     </div>
                     {monitorOf(f.id) && (
@@ -6507,7 +6537,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                             ...(multi.has(n.id) ? { boxShadow: '0 0 0 3px var(--primary)' } : findSet.has(n.id) && !non ? { boxShadow: '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' } : liveOn && !non ? { boxShadow: healthRing(live[n.id]) || undefined } : {}),
                           }}
                         >
-                          <div className="h-1 w-full shrink-0" style={{ background: barCol }} />
+                          <div className="stk-fade h-1 w-full shrink-0" style={{ background: barCol }} />
                           {dropOverlay(n)}
                           {/* Name, role and status on one row; the version is in the tooltip (memberCardTip). */}
                           <Hint
@@ -6518,12 +6548,12 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                           >
                             <div className="flex w-full items-center gap-1.5 px-2" style={liveOn ? { height: PXC_NODE_H - 4 } : undefined}>
                               <span data-engine-tile={tileGradient(n.type) ? '' : undefined} role="img" aria-label={NODE_TYPES[n.type]?.label || n.type}
-                                className="flex h-5 min-w-[22px] shrink-0 items-center justify-center rounded-md border px-1" style={tileStyle(n.type)}>
+                                className="stk-fade flex h-5 min-w-[22px] shrink-0 items-center justify-center rounded-md border px-1" style={tileStyle(n.type)}>
                                 <NodeCode type={n.type} label={NODE_TYPES[n.type]?.label} size={20} />
                               </span>
-                              <span className="min-w-0 flex-1 truncate font-mono text-xs font-semibold text-fg">{n.label}</span>
+                              <span className="stk-fade min-w-0 flex-1 truncate font-mono text-xs font-semibold text-fg">{n.label}</span>
                               {/* A row has room for the member's role, which the narrow card kept in its tooltip. */}
-                              {f.type !== 'psmdb' && <span className="max-w-[45%] shrink-0 truncate text-[10px] uppercase tracking-wide" style={{ color: isPrimary ? 'var(--primary)' : 'var(--muted)' }}>{sub}</span>}
+                              {f.type !== 'psmdb' && <span className="stk-fade max-w-[45%] shrink-0 truncate text-[10px] uppercase tracking-wide" style={{ color: isPrimary ? 'var(--primary)' : 'var(--muted)' }}>{sub}</span>}
                               {liveOn && <ProblemBadge count={problemCount(live[n.id])} title={(live[n.id]?.role?.problems || []).join('\n')} />}
                               {dep?.state === 'provisioning' ? (
                                 <ProgressRing percent={dep.progress?.percent || 0} size={15} />
@@ -6585,7 +6615,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               if (!chips.length) return null
               return (
                 <div key={`chips:${u.id}`} className="pointer-events-none absolute flex flex-wrap gap-1 transition-opacity"
-                  style={{ left: u.x, top: u.y + u.h + 4, width: Math.max(u.w, 220), opacity: dimUnit(u.id) ? 0.35 : 1 }}>
+                  style={{ left: u.x, top: u.y + u.h + 4, width: Math.max(u.w, 220), opacity: dimUnit(u.id) ? 0.6 : 1 }}>
                   {chips.map((c) => <span key={c.text} title={c.title} className="pointer-events-auto whitespace-nowrap rounded-full border border-dashed bg-surface px-1.5 py-px text-[10px] text-muted">{c.text}</span>)}
                 </div>
               )
@@ -6603,10 +6633,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   onDragLeave={(e) => nodeDragLeave(e, n.id)}
                   onDrop={(e) => nodeDrop(e, n.id)}
                   data-canvas-item=""
-                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm transition-opacity active:cursor-grabbing ${on || (connect?.rel && connect.targetId === n.id) ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)} ${pulseId === n.id ? 'stk-found' : ''}`}
-                  style={{ opacity: dimUnit(n.id) ? 0.35 : 1, left: n.x, top: n.y, width: NODE_W, height: nodeH, boxShadow: multi.has(n.id) ? '0 0 0 3px var(--primary)' : findSet.has(n.id) && !on ? '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' : liveOn && !on ? healthRing(live[n.id]) || undefined : undefined }}
+                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm active:cursor-grabbing ${dimUnit(n.id) ? 'stk-dim' : ''} ${on || (connect?.rel && connect.targetId === n.id) ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)} ${pulseId === n.id ? 'stk-found' : ''}`}
+                  style={{ left: n.x, top: n.y, width: NODE_W, height: nodeH, boxShadow: multi.has(n.id) ? '0 0 0 3px var(--primary)' : findSet.has(n.id) && !on ? '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' : liveOn && !on ? healthRing(live[n.id]) || undefined : undefined }}
                 >
-                  <div className="h-1 w-full shrink-0" style={{ background: def.color }} />
+                  <div className="stk-fade h-1 w-full shrink-0" style={{ background: def.color }} />
                   {dropOverlay(n)}
                   {/* One row: icon, name (and its type), status. Everything else is in the tooltip
                       — see nodeCardTip. A card is a thing on a diagram, and the
@@ -6616,11 +6646,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                       {/* The tile says which ENGINE (lib/engines.js, a validated set);
                           the stripe above keeps the catalogue's per-type colour. */}
                       <span data-engine-tile={tileGradient(n.type) ? '' : undefined} role="img" aria-label={def.label}
-                        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border" style={tileStyle(n.type)}>
+                        className="stk-fade flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border" style={tileStyle(n.type)}>
                         <NodeCode type={n.type} label={def.label} size={32} />
                       </span>
-                      <span className="min-w-0 flex-1 leading-tight">
-                        <span className="flex items-center gap-1 truncate text-sm font-semibold text-fg"><span className="truncate">{n.label}</span>{errorSubjects.has(n.id) && <IssueDot />}</span>
+                      <span className="stk-fade min-w-0 flex-1 leading-tight">
+                        <span className="flex items-center gap-1 truncate text-sm font-semibold text-fg"><span className="truncate">{n.label}</span>{errorSubjects.has(n.id) && <IssueDot />}{n.pinned && <PinMark />}</span>
                         <span className="block truncate text-[11px] text-muted">{deployedLabel(n.type, depByNode[n.id]) || distTypeLabel(n.type, n.distribution) || def.label}</span>
                       </span>
                       {liveOn && <ProblemBadge count={problemCount(live[n.id])} title={(live[n.id]?.role?.problems || []).join('\n')} />}
@@ -6704,6 +6734,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             </div>
           )}
         </div>
+        {/* While a selection fades what it does not touch, say so, and how to see everything again. */}
+        {litUnits && !tableView && (
+          <div role="status" data-focus-chip="" className="ui-card absolute z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border bg-surface py-1 pl-3 pr-1 text-xs text-muted shadow-lg"
+            style={{ left: `max(calc((100% - ${propsW ? propsW + 24 : 0}px) / 2), ${MINI_W + 24 + 190 + 16 + 140}px)`, bottom: (pillsHere ? 60 : 12) + 54 }}
+            onPointerDown={(e) => e.stopPropagation()}>
+            <span>Showing <span className="font-semibold text-fg">{unitName(focusUnit)}</span>'s connections · Esc shows all</span>
+            <button type="button" onClick={() => setSelected(null)} className="rounded-full px-2 py-0.5 font-medium text-primary hover:bg-primary/10">Show all</button>
+          </div>
+        )}
         {/* The canvas's own tools as one floating pill, bottom centre of the canvas — add a node,
             zoom and reset. Outside the canvas so the Table view has the same pill: there Add works
             and zoom has nothing to zoom, so it is greyed rather than gone. */}
@@ -6733,6 +6772,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"><Icon.Plus size={16} /></button>
               <button type="button" aria-label="Fit stack" title={HELP.uiResetView} onClick={resetView} disabled={tableView}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"><Icon.Move size={16} /></button>
+              {hasPins && !tableView && (
+                <button type="button" onClick={tidyLayout} disabled={locked} data-tidy-layout=""
+                  title="Some cards are placed by hand (they show a pin). Put them back in order by role and fit the stack; Undo puts them back."
+                  className="ml-0.5 flex h-9 items-center gap-1.5 rounded-full bg-primary/10 px-3 text-xs font-medium text-primary hover:bg-primary/15 disabled:opacity-40">
+                  <Icon.Pin size={13} /> Tidy layout
+                </button>
+              )}
               <span className="mx-1 h-5 w-px bg-border" />
               <span title="Drag canvas to pan · scroll to zoom · drag a port to connect · right-click for actions · double-click to fit · Tab in, then arrows, Enter, [ ] and Delete"
                 className="flex h-9 w-9 cursor-help items-center justify-center rounded-full text-muted"><Icon.Help size={16} /></span>
@@ -17080,6 +17126,12 @@ function SubjectIssues({ issues }) {
 }
 
 // IssueDot marks a canvas item the server's validation has an error for.
+// PinMark marks a card or cluster placed by hand in its lane: its order there is the user's, not
+// the layout's, until Tidy layout puts it back.
+function PinMark() {
+  return <span role="img" aria-label="Placed by hand" title="Placed by hand in its lane — Tidy layout puts it back in order" className="shrink-0 text-muted"><Icon.Pin size={11} /></span>
+}
+
 function IssueDot() {
   return <span aria-label="Has validation errors" title="Has validation errors — select it to see them" className="inline-block h-2 w-2 shrink-0 rounded-full bg-danger" />
 }

@@ -541,6 +541,9 @@ async function driveStackEditor() {
   press(pg)
   await settle()
   if (!host.querySelector('[data-side-panel]')) throw new Error('selecting a node did not open the side panel')
+  // The selection's fade says so on the canvas, with the way back.
+  const chip = host.querySelector('[data-focus-chip]')
+  if (!chip || !/Showing pg-01's connections · Esc shows all/.test(chip.textContent)) throw new Error(`no "Showing pg-01's connections" chip: ${chip?.textContent}`)
   const tabNames = [...host.querySelectorAll('[data-side-panel] [role="tab"]')].map((t) => t.textContent)
   if (tabNames[0] !== 'Connections') throw new Error(`the side panel's first tab is ${tabNames[0]}`)
   if (!host.querySelector('[data-side-panel] [aria-label="Connections"]')?.textContent.includes('DNS · certificates')) throw new Error('Connections does not list the implied DNS · certificates')
@@ -670,6 +673,34 @@ async function driveStackEditor() {
   if (![...document.querySelectorAll('[role="menuitem"]')].length) throw new Error('Enter opened no menu')
   dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await settle()
+  // Dragging a card places it by hand in its own lane: a pin shows, and "Tidy layout" in the
+  // canvas tools puts it back; Undo brings the hand-placed order back.
+  {
+    const cardEl = () => [...host.querySelectorAll('.stk-node')].find((el) => el.textContent.includes('pg-01'))
+    const pinned = () => !!cardEl()?.querySelector('[aria-label="Placed by hand"]')
+    const r = cardEl().getBoundingClientRect()
+    const id = { pointerId: 61, isPrimary: false }
+    cardEl().dispatchEvent(new PointerEvent('pointerdown', { ...id, bubbles: true, button: 0, clientX: r.left + 30, clientY: r.top + 12 }))
+    dispatchEvent(new PointerEvent('pointermove', { ...id, bubbles: true, clientX: r.left + 31, clientY: r.top + 13 }))
+    await settle()
+    if (pinned()) throw new Error('a one-pixel jitter placed the card by hand')
+    dispatchEvent(new PointerEvent('pointermove', { ...id, bubbles: true, clientX: r.left + 400, clientY: r.top + 90 }))
+    await settle()
+    const lane = () => [...host.querySelectorAll('span')].find((el) => el.textContent === 'Data')?.parentElement?.getBoundingClientRect()
+    dispatchEvent(new PointerEvent('pointerup', { ...id, bubbles: true, clientX: r.left + 400, clientY: r.top + 90 }))
+    await new Promise((res) => setTimeout(res, 400))
+    if (!pinned()) throw new Error('a dragged card shows no pin')
+    const c = cardEl().getBoundingClientRect(), l = lane()
+    if (l && (c.left < l.left - 1 || c.right > l.right + 1)) throw new Error(`the card left its lane: card ${Math.round(c.left)}-${Math.round(c.right)}, lane ${Math.round(l.left)}-${Math.round(l.right)}`)
+    const tidy = host.querySelector('[data-tidy-layout]')
+    if (!tidy) throw new Error('no "Tidy layout" in the canvas tools while a card is placed by hand')
+    tidy.click()
+    await new Promise((res) => setTimeout(res, 400))
+    if (pinned() || host.querySelector('[data-tidy-layout]')) throw new Error('Tidy layout left the card placed by hand')
+    dispatchEvent(new KeyboardEvent('keydown', { key: 'z', ctrlKey: true, metaKey: true, bubbles: true }))
+    await new Promise((res) => setTimeout(res, 400))
+    if (!pinned()) throw new Error('Undo did not bring back the hand-placed card')
+  }
   for (const u of unnamedIn(host, 'StackEditor')) record('unnamed control', new Error(u))
   for (const u of unlabelledIn(host, 'StackEditor')) record('unlabelled field', new Error(u))
   editorDone = true

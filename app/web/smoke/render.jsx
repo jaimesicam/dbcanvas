@@ -4664,10 +4664,13 @@ check('canvas lanes: layout by role, wrapping, pins kept, and connections never 
   const many = Array.from({ length: PER_COLUMN + 2 }, (_, i) => u(`p${i}`, 'proxies', { y: i }))
   const w = layoutLanes(many)
   if (new Set(Object.values(w.pos).map((p) => p.x)).size !== 2) throw new Error('a long lane did not wrap')
-  const pin = { ...u('pinned', 'data'), pinned: true, x: 500, y: 56 }
-  const r2 = layoutLanes([u('a', 'data'), pin])
-  if (r2.pos.pinned.x !== 500 || r2.pos.pinned.y !== 56) throw new Error('a pinned unit moved')
-  if (r2.pos.a.y < 56 + 56 && r2.pos.a.x + 212 > 500) throw new Error('a free unit landed on the pinned one')
+  // A pinned unit keeps the order it was dropped in, in its own lane: never a place of its own, so
+  // the lane does not stretch to wherever it was let go.
+  const pin = { ...u('pinned', 'data'), pinned: true, x: 900, y: 10 }
+  const r2 = layoutLanes([u('a', 'data', { y: 50 }), u('b', 'data', { y: 300 }), pin], { links: [['b', 'x']] })
+  if (!(r2.pos.pinned.y < r2.pos.a.y && r2.pos.a.y < r2.pos.b.y)) throw new Error(`pinned order: ${JSON.stringify(r2.pos)}`)
+  if (r2.pos.pinned.x !== r2.pos.a.x) throw new Error('a pinned unit kept its own x')
+  if (r2.lanes[0].w !== 212) throw new Error(`the lane stretched to ${r2.lanes[0].w}`)
   if (!/Q/.test(roundedPath(pts)) || !labelPoint(pts)) throw new Error('rounded path or label point')
   return 'ok'
 })

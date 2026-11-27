@@ -4,7 +4,9 @@
 //   Access & Infra · Identity & Secrets · Apps & Clients · Proxies & HA · Data · Storage & Backup · Observability
 //
 // A cluster is one unit of its lane, its members stacked inside it. A unit the user dragged is
-// pinned: it stays where it was dropped, and the rest flow round it. Everything here is pure —
+// pinned, which fixes only its order in its own lane (it drops into the slot nearest where it was
+// let go); no unit ever has a place of its own on the canvas, so a lane never stretches across
+// another. Everything here is pure —
 // positions in, positions out — so the editor can run it whenever a card's size changes (Live
 // makes cards taller) and the tests can check it without a browser.
 
@@ -35,29 +37,25 @@ const UNIT_GAP = 44 // between units in a lane: room for the chips under a card
 const COL_GAP = 40 // between the sub-columns of a wrapped lane
 export const PER_COLUMN = 4 // a lane with more units than this wraps into another column
 
-const overlaps = (a, b, pad = 12) => a.x < b.x + b.w + pad && a.x + a.w + pad > b.x && a.y < b.y + b.h + pad && a.y + a.h + pad > b.y
-
 // layoutLanes places units: [{ key, lane, w, h, x, y, pinned }]. It returns { pos: key → { x, y },
 // lanes: [{ id, label, color, x, w, top, bottom }] } — the lanes in use, left to right, with their
 // extent (what the canvas draws behind them and routes connections round).
 //
-// A free unit keeps its order in its lane (by where it is now, top to bottom), so a re-layout does
-// not shuffle a stack someone has read — except that a unit linked to units of another lane
-// (links: [[key, key]], the drawn connections) stands level with them: the Data lane keeps its
-// order, and each lane out from it, either side, is ordered by where its links land in the lane
-// before it, so the lines between two lanes do not cross. A pinned unit keeps its position; a
-// free one that would land on it moves down past it.
+// A unit keeps its order in its lane (by where it is now, top to bottom), so a re-layout does not
+// shuffle a stack someone has read — except that a unit linked to units of another lane (links:
+// [[key, key]], the drawn connections) stands level with them: the Data lane keeps its order, and
+// each lane out from it, either side, is ordered by where its links land in the lane before it, so
+// the lines between two lanes do not cross. A pinned unit (one the user dragged) keeps the order
+// it was dropped in instead.
 export function layoutLanes(units, { x0 = 0, y0 = 0, links = [] } = {}) {
   const pos = {}
-  const pinned = units.filter((u) => u.pinned)
-  for (const u of pinned) pos[u.key] = { x: u.x, y: u.y }
   const order = laneOrder(units, links)
   const lanes = []
   let x = x0
   for (const lane of LANES) {
     const mine = units.filter((u) => u.lane === lane.id)
     if (!mine.length) continue
-    const free = order.get(lane.id).filter((u) => !u.pinned)
+    const free = order.get(lane.id)
     const cols = []
     for (let i = 0; i < free.length; i += PER_COLUMN) cols.push(free.slice(i, i + PER_COLUMN))
     let cx = x
@@ -66,27 +64,15 @@ export function layoutLanes(units, { x0 = 0, y0 = 0, links = [] } = {}) {
       const w = Math.max(...col.map((u) => u.w))
       let y = y0 + LANE_TOP
       for (const u of col) {
-        let r = { x: cx, y, w: u.w, h: u.h }
-        // Past any pinned unit it would land on, however many there are in a row.
-        for (let guard = 0; guard < 50; guard++) {
-          const hit = pinned.find((p) => overlaps(r, { x: p.x, y: p.y, w: p.w, h: p.h }))
-          if (!hit) break
-          r = { ...r, y: hit.y + hit.h + UNIT_GAP }
-        }
-        pos[u.key] = { x: r.x, y: r.y }
-        y = r.y + u.h + UNIT_GAP
-        bottom = Math.max(bottom, r.y + u.h)
+        pos[u.key] = { x: cx, y }
+        bottom = Math.max(bottom, y + u.h)
+        y += u.h + UNIT_GAP
       }
       cx += w + COL_GAP
     }
     const colsW = cols.length ? cx - COL_GAP - x : 0
-    // The lane's extent also covers its pinned units, wherever they were dropped.
-    const mp = mine.filter((u) => u.pinned)
-    const left = Math.min(x, ...mp.map((u) => u.x))
-    const right = Math.max(x + colsW, ...mp.map((u) => u.x + u.w))
-    for (const u of mp) bottom = Math.max(bottom, u.y + u.h)
-    lanes.push({ ...lane, x: left, w: Math.max(right - left, 120), top: y0, bottom })
-    x = Math.max(x + colsW, right) + LANE_GAP
+    lanes.push({ ...lane, x, w: Math.max(colsW, 120), top: y0, bottom })
+    x += colsW + LANE_GAP
   }
   return { pos, lanes }
 }
@@ -117,6 +103,7 @@ function laneOrder(units, links) {
     const list = out.get(id)
     const own = new Map(list.map((u, i) => [u.key, list.length > 1 ? i / (list.length - 1) : 0.5]))
     const keyOf = (u) => {
+      if (u.pinned) return own.get(u.key) // dropped there by hand: its order stands
       const there = (near.get(u.key) || []).filter((k) => rank.has(k) && units.find((v) => v.key === k)?.lane === prev)
       return there.length ? there.reduce((s, k) => s + rank.get(k), 0) / there.length : own.get(u.key)
     }
