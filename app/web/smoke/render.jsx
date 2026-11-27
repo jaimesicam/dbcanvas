@@ -86,7 +86,7 @@ import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { openTab, closeTab, tabCounts, clampTabs, hashPage, hashSection, TABS_DEFAULT, TABS_MIN, TABS_MAX } from '../src/lib/tabs.js'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
-import { TabCount, TabCapNotice, DefaultSecretsNotice, NAV, CommandPalette } from '../src/App.jsx'
+import { TabCount, TabCapNotice, DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue } from '../src/App.jsx'
 import { searchItems, stackNodes } from '../src/lib/search.js'
 import { pageMeta, NotFoundPage } from '../src/components/NotFound.jsx'
 import { showEOL, showExperimental, visible, visibleGroups } from '../src/lib/experimental.js'
@@ -7054,6 +7054,15 @@ check('dashboard: skeletons until the first sample, and no ranking of zeros', ()
   if (/Nothing running/.test(unread)) throw new Error('an unread breakdown says nothing is running')
   if (!/Nothing running/.test(renderToString(<Breakdown data={{}} />))) throw new Error('a read empty breakdown lost its text')
   return stat
+})
+
+check('profile prompt: "Later" is kept on the account, and nothing shows before it is read', () => {
+  const blank = { id: 1, username: 'testuser01' }
+  if (!profilePromptDue(blank, {}, true)) throw new Error('an account with no profile is not asked')
+  if (profilePromptDue(blank, {}, false)) throw new Error('asked before the account settings were read')
+  if (profilePromptDue(blank, { profileLater: true }, true)) throw new Error('asked again after Later')
+  if (profilePromptDue({ ...blank, firstName: 'Test', email: 'testuser01@example.com' }, {}, true)) throw new Error('asked with a profile filled in')
+  return 'ok'
 })
 
 check('⌘K search: stacks, nodes and templates as well as pages', () => {

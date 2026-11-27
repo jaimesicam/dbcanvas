@@ -105,6 +105,10 @@ type UserSettings struct {
 	// (see whatsnew.go). Free-form on purpose: it holds whatever appVersion was,
 	// including "dev", and normalize() must leave it exactly as it found it.
 	WhatsNewSeen string `json:"whatsNewSeen,omitempty"`
+	// ProfileLater is "Later" on the first-run profile dialog (App.jsx ProfilePrompt): the
+	// account asked not to be asked again. On the account rather than in the browser, so
+	// it holds across restarts, browsers and machines; the Profile page still edits it all.
+	ProfileLater bool `json:"profileLater,omitempty"`
 }
 
 func defaultSettings() UserSettings {

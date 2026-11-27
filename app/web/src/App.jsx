@@ -904,19 +904,26 @@ function AccountMenu({ user, onLogout }) {
 }
 
 // ProfilePrompt asks for a name, email and avatar (app/profile.go) until they are filled
-// in, once per browser session: "Later" means later, not every page load.
+// in or the account says "Later". Later is kept on the account (settings.profileLater,
+// app/settings.go), not in the browser: a browser-session flag brought the dialog back on
+// every new session. It waits for the account's settings, so it never flashes up before
+// they say it was dismissed.
+export function profilePromptDue(user, settings, loaded) {
+  return !!(user && loaded && !settings?.profileLater && !(user.firstName && user.email))
+}
+
 function ProfilePrompt({ user }) {
   const { setUser } = useAuth()
-  const [open, setOpen] = useState(() => {
-    if (!user || (user.firstName && user.email)) return false
-    try { return sessionStorage.getItem('dbcanvas-profile-asked') !== String(user.id) } catch { return true }
-  })
-  if (!open) return null
-  const close = () => {
-    try { sessionStorage.setItem('dbcanvas-profile-asked', String(user.id)) } catch { /* */ }
-    setOpen(false)
+  const { settings, save, loaded } = useSettings()
+  const [closed, setClosed] = useState(false)
+  const saved = useRef(false) // ProfileDialog closes after a save too; that is not "Later"
+  if (closed || !profilePromptDue(user, settings, loaded)) return null
+  const later = () => {
+    setClosed(true)
+    if (saved.current) return
+    save({ profileLater: true }).catch(() => { /* asked again next time; nothing else to do */ })
   }
-  return <ProfileDialog user={user} firstTime onSaved={setUser} onClose={close} />
+  return <ProfileDialog user={user} firstTime onSaved={(u) => { saved.current = true; setUser(u) }} onClose={later} />
 }
 
 // CommandPalette is ⌘K: pages by name, and the stacks, their nodes and the deployment templates

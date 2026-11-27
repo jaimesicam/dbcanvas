@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestUserSettingsNormalize(t *testing.T) {
 	def := defaultSettings()
@@ -133,5 +136,35 @@ func TestUserSettingsRoundTrip(t *testing.T) {
 	}
 	if js != `{"terminalMode":"undocked","theme":"forest"}` {
 		t.Fatalf("settings = %q, want the saved JSON", js)
+	}
+}
+
+// "Later" on the first-run profile dialog is kept on the account: it survives a reload of
+// the settings, normalize leaves it alone, and a later PUT that does not mention it (the
+// Settings page saving a theme) does not clear it.
+func TestProfileLaterIsRemembered(t *testing.T) {
+	app := newTestApp(t)
+	u, err := app.store.CreateUser("jane")
+	if err != nil {
+		t.Fatalf("create user: %v", err)
+	}
+	if app.userSettingsFor(u.ID).ProfileLater {
+		t.Fatal("a new account starts with Later already chosen")
+	}
+	s := app.userSettingsFor(u.ID)
+	s.ProfileLater = true
+	if err := app.saveUserSettings(u.ID, s); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	got := app.userSettingsFor(u.ID)
+	if !got.ProfileLater {
+		t.Fatal("Later was not remembered")
+	}
+	// handleUpdateSettings decodes the body over what is stored.
+	if err := json.Unmarshal([]byte(`{"theme":"dark"}`), &got); err != nil {
+		t.Fatal(err)
+	}
+	if !got.normalize().ProfileLater {
+		t.Fatal("a PUT without profileLater cleared it")
 	}
 }
