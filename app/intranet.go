@@ -2877,6 +2877,9 @@ func (a *App) handleDeployStack(w http.ResponseWriter, r *http.Request) {
 	a.store.SetStackStatus(st.ID, StackDeployed)
 	a.notifyStack(st.ID, "stack.deploying", "info", "Deployment started",
 		"Provisioning "+st.Name+" — you'll be notified when it completes or fails.", "")
+	// And on the stack's own timeline (Health), where it sits among the failovers and alerts it
+	// may explain; its end is recorded beside its notification (reportDeployOutcome).
+	a.recordStackEvent(st.ID, "", "deploy", "info", "Deployment started", "", u.Username)
 
 	// Every provisioner has registered with the run by now; release it once they
 	// all return so a later deploy (or a destroy) is not blocked forever. Called after

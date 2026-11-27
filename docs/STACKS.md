@@ -1178,12 +1178,14 @@ go ("pxc-01 monitored by pmm-01"). A cluster without that setting does not take 
 deployed cluster's settings are changed in its panel.
 
 **Live and Health.** Once a stack is deployed (or deploying) its cards show their live figures, and
-the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and trends. **View** sets
-the refresh interval, card detail (strips, or strips and a table per cluster), implied lines,
-**Re-arrange**, **Unpin all** and **Fit stack** (the whole stack in the canvas, above the minimap;
-double-clicking empty canvas does the same).
-The fitted view follows the canvas when the dock opens or is resized under it; once you pan or zoom,
-the view stays where you put it. The legend at the bottom left explains the line styles.
+the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and trends: on **Alerts**
+when any are open, else on **Trends**. Each deploy is on the **Timeline**, its start (and who asked
+for it) and how it ended, among the failovers and alerts it may explain, and marked under the Trends
+charts. **View** sets the refresh interval, card detail (strips, or strips and a table per cluster),
+implied lines, **Re-arrange**, **Unpin all** and **Fit stack** (the whole stack in the canvas, above
+the minimap; double-clicking empty canvas does the same). The fitted view follows the canvas when
+the dock opens or is resized under it; once you pan or zoom, the view stays where you put it. The
+legend at the bottom left explains the line styles.
 
 **Keyboard.** Tab reaches the canvas like any control; it starts on the top-left card. The arrow
 keys move to the nearest card in that direction, Enter (or the menu key) opens the selected

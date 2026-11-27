@@ -20,7 +20,7 @@ const SEV_STYLE = {
 }
 
 const KIND_LABEL = {
-  role: 'role', failover: 'failover', switchover: 'switchover', alert: 'alert', resolved: 'resolved', action: 'action', deadlock: 'deadlock', drill: 'drill',
+  role: 'role', failover: 'failover', switchover: 'switchover', alert: 'alert', resolved: 'resolved', action: 'action', deadlock: 'deadlock', drill: 'drill', deploy: 'deploy',
 }
 
 export const ago = (sec) => {
@@ -217,8 +217,8 @@ function Timeline({ events, label, onSelectNode }) {
 }
 
 // Trends draws one chart per metric with a line per node (the first eight — the palette's size),
-// skipping a metric no node has a value for. Failovers and alerts in the window are listed under
-// the charts' common time axis.
+// skipping a metric no node has a value for. Failovers, alerts and deploys in the window are listed
+// under the charts' common time axis.
 function Trends({ samples, events, label, nodeFilter, setNodeFilter, nodes }) {
   const ids = Object.keys(samples).filter((id) => !nodeFilter || id === nodeFilter)
     .sort((a, b) => label(a).localeCompare(label(b))).slice(0, 8)
@@ -238,7 +238,8 @@ function Trends({ samples, events, label, nodeFilter, setNodeFilter, nodes }) {
     const points = [...byT.values()].sort((a, b) => a.t - b.t)
     return { m, points, lines: ids.filter((id) => samples[id].some((s) => s[m.key] != null)).map((id) => ({ key: id, label: label(id), color: ids.indexOf(id) })) }
   }).filter(Boolean)
-  const marks = events.filter((e) => e.kind === 'failover' || e.kind === 'switchover' || e.kind === 'alert' || e.kind === 'role')
+  // A deploy is marked too: a load or lag change right after one is usually the deploy.
+  const marks = events.filter((e) => e.kind === 'failover' || e.kind === 'switchover' || e.kind === 'alert' || e.kind === 'role' || e.kind === 'deploy')
   return (
     <div className="space-y-4">
       <div className="flex items-center gap-2 text-xs">

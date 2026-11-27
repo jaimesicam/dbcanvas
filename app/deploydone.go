@@ -95,6 +95,7 @@ func (a *App) reportDeployOutcome(stackID int64) {
 				typ = "stack.deployfailed"
 			}
 			a.notifyStack(stackID, typ, sev, title, body, "")
+			a.recordStackEvent(stackID, "", "deploy", sev, title, body, "")
 			return
 		}
 	}

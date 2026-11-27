@@ -613,8 +613,8 @@ history and alerts**). The canvas's **Health** button shows:
   lock wait, a deadlock. Each opens after two bad samples (database down: one),
   closes after two good ones, and reaches the notification bell. A node stopped or
   restarted by DBCanvas raises nothing.
-- **Timeline**: role changes, unplanned failovers, switchovers, rebuilds, restarts and
-  lifetime changes.
+- **Timeline**: role changes, unplanned failovers, switchovers, rebuilds, restarts,
+  lifetime changes, and each deploy's start and outcome (kind `deploy`).
 - **Trends**: a day of CPU, memory, lag, QPS, TPS, connections, IOPS and filesystem
   use per node.
 - **Rules**: the stack's thresholds.

@@ -90,3 +90,24 @@ func TestFinishDeployReportsTheEnd(t *testing.T) {
 		t.Fatalf("a cancelled run reported: %+v", got)
 	}
 }
+
+// A settled deploy is on the stack's own timeline as well as in the notifications, so Health shows
+// it among the failovers and alerts it may explain.
+func TestDeployOutcomeOnTimeline(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.store.CreateUser("admin"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := app.store.CreateStack("lab", "2h", nil, []byte(`{"nodes":[{"id":"a","type":"ps","label":"ps-01"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: "a", State: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	app.reportDeployOutcome(st.ID)
+	ev, _ := app.store.LiveEvents(st.ID, 0, 10)
+	if len(ev) != 1 || ev[0].Kind != "deploy" || ev[0].Title != "Deployment complete" || ev[0].Severity != "success" {
+		t.Fatalf("timeline = %+v", ev)
+	}
+}
