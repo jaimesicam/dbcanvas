@@ -323,6 +323,11 @@ $ dbcanvas passwords PMM_ADMIN_PASSWORD
 A value set under `env:` in `config.yaml` takes precedence over the generated one. A node keeps
 the password it was deployed with. See [Configuration](CONFIGURATION.md#node-passwords).
 
+PMM 3 requires an admin password of at least 12 characters, with upper and lower case, a digit
+and a symbol. The generated `PMM_ADMIN_PASSWORD` already meets this requirement. When a value set in
+`config.yaml` does not, the deploy adds the missing characters, and `dbcanvas passwords` marks
+the setting with † and prints the password PMM 3 servers get.
+
 ## Maintenance
 
 ### `dbcanvas versions [update|reset]`

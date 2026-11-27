@@ -886,7 +886,7 @@ func cliPasswords(args []string) error {
 		}
 		tw := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
 		fmt.Fprintln(tw, "SETTING\tPASSWORD\tFROM")
-		replaced := false
+		replaced, pmm3 := false, ""
 		for _, p := range out.Passwords {
 			from := "generated"
 			if p.Source == "config" {
@@ -896,9 +896,16 @@ func cliPasswords(args []string) error {
 					replaced = true
 				}
 			}
+			if p.PMM3 != "" {
+				from += " †"
+				pmm3 = p.PMM3
+			}
 			fmt.Fprintf(tw, "%s\t%s\t%s\n", p.Name, p.Value, from)
 		}
 		tw.Flush()
+		if pmm3 != "" {
+			fmt.Printf("\n† PMM 3 servers get %s: their password policy needs 12 characters, upper and lower case, a digit and a symbol.\n", pmm3)
+		}
 		if replaced {
 			fmt.Println("\n* Replaces the generated one: nodes built before keep the generated password until they are rebuilt.")
 		}

@@ -112,3 +112,57 @@ func TestNodePasswordsAreGeneratedOnce(t *testing.T) {
 		t.Errorf("without the socket: %d", w.Code)
 	}
 }
+
+// The generated PMM admin password is kept in the form PMM 3 accepts, so the one shown is the
+// one the PMM servers get; one generated before without a symbol is updated to that form, and
+// a value set in the environment that fails the policy is reported with the PMM 3 form.
+func TestPMMAdminPasswordShownAsPMMUsesIt(t *testing.T) {
+	for _, name := range nodePasswordNames() {
+		t.Setenv(name, "")
+		os.Unsetenv(name)
+	}
+	passwordsSet = map[string]bool{}
+	st, err := OpenStore(filepath.Join(t.TempDir(), "test.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { st.Close() })
+	app := &App{store: st}
+	if err := app.applyNodePasswords(); err != nil {
+		t.Fatal(err)
+	}
+	pw := os.Getenv("PMM_ADMIN_PASSWORD")
+	if pmmPolicyPassword(pw) != pw {
+		t.Fatalf("generated %q fails PMM 3's policy", pw)
+	}
+	if got, _ := st.NodePassword("PMM_ADMIN_PASSWORD"); got != pw {
+		t.Fatalf("stored %q, set %q", got, pw)
+	}
+
+	// One generated before, letters and digits only: updated to what PMM 3 servers got.
+	st.SetNodePassword("PMM_ADMIN_PASSWORD", "Ab3dEf5gHk7mNp9qRs2t")
+	os.Unsetenv("PMM_ADMIN_PASSWORD")
+	if err := app.applyNodePasswords(); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := st.NodePassword("PMM_ADMIN_PASSWORD"); got != "Ab3dEf5gHk7mNp9qRs2t_" || os.Getenv("PMM_ADMIN_PASSWORD") != got {
+		t.Fatalf("stored %q, set %q", got, os.Getenv("PMM_ADMIN_PASSWORD"))
+	}
+
+	// A value from the environment is used as it is, and the PMM 3 form is reported.
+	os.Setenv("PMM_ADMIN_PASSWORD", "mine")
+	if err := app.applyNodePasswords(); err != nil {
+		t.Fatal(err)
+	}
+	w := httptest.NewRecorder()
+	app.handleNodePasswords(w, withPrincipal(httptest.NewRequest("GET", "/api/solo/passwords", nil), principal{Socket: true}))
+	var out struct {
+		Passwords []nodePasswordInfo `json:"passwords"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &out)
+	for _, p := range out.Passwords {
+		if p.Name == "PMM_ADMIN_PASSWORD" && (p.Value != "mine" || p.PMM3 != pmmPolicyPassword("mine")) {
+			t.Errorf("pmm: %+v", p)
+		}
+	}
+}

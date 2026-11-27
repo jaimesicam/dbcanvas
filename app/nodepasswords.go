@@ -97,6 +97,15 @@ func (a *App) applyNodePasswords() error {
 		pw, ok := a.store.NodePassword(name)
 		if !ok {
 			pw = newNodePassword(nodePasswordLen(name))
+		}
+		// PMM 3's password policy wants a symbol, which the deploy adds (pmmPolicyPassword):
+		// keep the generated one in the form the PMM servers get, so it is the one shown.
+		if name == "PMM_ADMIN_PASSWORD" {
+			if fixed := pmmPolicyPassword(pw); fixed != pw {
+				pw, ok = fixed, false
+			}
+		}
+		if !ok {
 			if err := a.store.SetNodePassword(name, pw); err != nil {
 				return err
 			}
@@ -112,6 +121,8 @@ type nodePasswordInfo struct {
 	Value    string `json:"value"`
 	Source   string `json:"source"` // generated | config (config.yaml or the environment)
 	Replaced bool   `json:"replaced,omitempty"`
+	// PMM3 is the password a PMM 3 server gets when Value fails its policy (pmmPolicyPassword).
+	PMM3 string `json:"pmm3,omitempty"`
 }
 
 // handleNodePasswords answers `dbcanvas passwords` on the control socket.
@@ -128,6 +139,11 @@ func (a *App) handleNodePasswords(w http.ResponseWriter, r *http.Request) {
 			// A generated one that nodes may have been built with before the override.
 			if gen, ok := a.store.NodePassword(name); ok && gen != info.Value {
 				info.Replaced = true
+			}
+		}
+		if name == "PMM_ADMIN_PASSWORD" {
+			if fixed := pmmPolicyPassword(info.Value); fixed != info.Value {
+				info.PMM3 = fixed
 			}
 		}
 		out = append(out, info)
