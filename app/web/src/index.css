@@ -278,8 +278,14 @@ body, .stk-ambient {
 /* A stack whose nodes are all up: its status dot breathes (components/StacksHome.jsx). */
 @keyframes status-glow { 0%, 100% { opacity: 1 } 50% { opacity: .4 } }
 .status-glow { animation: status-glow 2s ease-in-out infinite; }
+/* What a validation result is about, found on the canvas: two rings out from it, then still. */
+@keyframes stk-found {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 70%, transparent); }
+  100% { box-shadow: 0 0 0 14px transparent; }
+}
+.stk-found { animation: stk-found .8s ease-out 2; }
 @media (prefers-reduced-motion: reduce) {
-  .stk-flow, .stk-march, .status-pulse, .status-glow { animation: none; }
+  .stk-flow, .stk-march, .status-pulse, .status-glow, .stk-found { animation: none; }
 }
 
 /* An avatar (components/Avatar.jsx): its colour (--av) as a frosted tint over the theme's

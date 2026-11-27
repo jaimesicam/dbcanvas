@@ -176,6 +176,7 @@ const payloadFor = (url) => {
   if (url.includes('/breakpoints')) return { breakpoints: [] }
   // The stack the editor opens (driveStackEditor below): a deployed Intranet + PostgreSQL, the
   // design saved from a real stack, with nothing for a redeploy to do.
+  if (url.includes('/api/stacks/77/validate')) return { ok: true, issues: [{ level: 'warning', message: 'pg-01 keeps its WAL for a day', subject: 'n-pg-01' }, { level: 'info', message: 'The stack has no PMM' }] }
   if (url.includes('/api/stacks/77/deploy/preview')) return { remove: [], create: [], recreate: [], rebuild: [], join: [], refused: [], unchanged: 2 }
   // Shapes copied from a live server, so the editor's panels get what they really get.
   if (url.includes('/api/stacks/77/alerts')) return { alerts: [], intervalSec: 30, rules: { down: true, replication: true, failover: true, lagSec: 30, diskPct: 85, connPct: 90, trxSec: 600, lockWaitSec: 30, deadlock: true, notify: true } }
@@ -562,6 +563,9 @@ async function driveStackEditor() {
   if (!up) throw new Error('a running node\'s menu has no "Upload files…"')
   dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await settle()
+  // The add-node menu takes focus when it opens; the drives that check where focus goes run at the
+  // same time, so this waits for them rather than move focus out from under them.
+  for (let i = 0; i < 200 && !(menuDone && finderDone && accountDone && menuTipDone && pickerDone); i++) await new Promise((r) => setTimeout(r, 25))
   // Right-click on empty canvas: the one add-node menu, searchable, a singleton greyed with its reason.
   const canvasEl = host.querySelector('.stk-ambient')?.parentElement
   if (!canvasEl) throw new Error('no canvas to right-click')
@@ -585,6 +589,28 @@ async function driveStackEditor() {
   box.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   await settle()
   if (document.querySelector('[data-add-node-menu]')) throw new Error('Escape did not close the add-node menu')
+  // Validate: the results are in the side panel, and one about a node selects it there.
+  const validateBtn = [...host.querySelectorAll('button')].find((b) => b.textContent.trim() === 'Validate')
+  if (!validateBtn) throw new Error('no Validate button')
+  validateBtn.click()
+  await new Promise((r) => setTimeout(r, 300))
+  const results = host.querySelector('[data-validation]')
+  if (!results) throw new Error('Validate showed no results in the side panel')
+  const propsCol = [...host.querySelectorAll('h3')].find((h) => h.textContent === 'Properties')?.closest('[style]')
+  if (!propsCol?.contains(results)) throw new Error('the validation results are not in the side panel')
+  const row = [...results.querySelectorAll('button')].find((b) => b.textContent.includes('pg-01 keeps its WAL'))
+  if (!row) throw new Error('a result about a node is not a button')
+  if ([...results.querySelectorAll('button')].some((b) => b.textContent.includes('The stack has no PMM'))) throw new Error('a stack-wide result pretends to point somewhere')
+  host.querySelector('button[aria-pressed="true"][title^="Pinned to"]')?.click()
+  intra && press(intra)
+  await settle()
+  row.click()
+  await settle()
+  if (!tab('Activity')) throw new Error('clicking a result about pg-01 did not select pg-01')
+  if (!host.querySelector('.stk-found')) throw new Error('the node a result is about is not highlighted')
+  ;[...results.querySelectorAll('button')].find((b) => b.textContent === 'Dismiss')?.click()
+  await settle()
+  if (host.querySelector('[data-validation]')) throw new Error('Dismiss left the validation results')
   for (const u of unnamedIn(host, 'StackEditor')) record('unnamed control', new Error(u))
   for (const u of unlabelledIn(host, 'StackEditor')) record('unlabelled field', new Error(u))
   editorDone = true

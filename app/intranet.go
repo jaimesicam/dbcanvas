@@ -1140,6 +1140,9 @@ type issue struct {
 	// Subject is the id of the node or frame the issue is about, when one can be told from its
 	// message (issueSubjects), so the designer can show it on that node's form.
 	Subject string `json:"subject,omitempty"`
+	// Link is the id of the canvas link the issue is about, when its message names both of the
+	// link's ends (issueSubjects), so the designer can select the link rather than one end.
+	Link string `json:"link,omitempty"`
 }
 
 // missingImageIssue is the one place a "you have not built this image" error is

@@ -5149,7 +5149,7 @@ check('toolbar tooltips: they wait, stay short and open below the whole toolbar'
   // Every tooltip in the designer's toolbar is a BarHint, and none of their texts runs long.
   const src = nodeFs.readFileSync(new URL('../src/pages/StackDesigner.jsx', import.meta.url), 'utf8')
   const a = src.indexOf('<div ref={barRef} data-tip-avoid')
-  const bar2 = src.slice(a, src.indexOf('{issues && (', a))
+  const bar2 = src.slice(a, src.indexOf('{/* canvas + node palette (at the left)', a))
   if (/<Hint\b/.test(bar2)) throw new Error('a toolbar button still uses a plain Hint (opens at once, over the toolbar)')
   const keys = [...bar2.matchAll(/HELP\.(ui\w+)/g)].map((m) => m[1])
   if (keys.length < 8) throw new Error(`expected the toolbar's help keys, found ${keys.length}`)

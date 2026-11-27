@@ -71,7 +71,9 @@ The side column lists what **needs attention** (open alerts and failed nodes, ea
 5. **Set options** in the **Properties** panel on the right. Every field has a **?** that says
    what it does and when to change it.
 6. Click **Validate** — a dry run that reports missing links, impossible topologies and host-port
-   clashes without building anything.
+   clashes without building anything. The results are listed at the top of the side panel; click
+   one to select the node, cluster or connection it is about, which the canvas brings into view
+   and outlines. A result about the whole stack has nothing to show and is plain text.
 7. Click **Deploy**. Nodes are provisioned in dependency order, with every step in the deployment
    console. A node that fails leaves the others running so you can get into it and look.
 

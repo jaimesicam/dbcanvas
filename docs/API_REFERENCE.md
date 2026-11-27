@@ -193,6 +193,11 @@ A stack is a design on the canvas plus the containers it deployed.
 | Delete both (`dbcanvas rm STACK`) | `DELETE /api/stacks/{id}` |
 | Follow your stacks' lifecycle | `GET /api/stacks/events` *(SSE)* |
 
+`validate` answers `{ "ok": bool, "issues": [{ "level", "message", "subject", "link", "image" }] }`.
+`level` is `error`, `warning` or `info`; `ok` is false while any issue is an error. `subject` is
+the id of the node or cluster an issue names, and `link` the id of the line between two things it
+names, when the message makes either clear; `image` is a node image Validate can build.
+
 ![The New stack dialog with a template selected](screenshots/getting-started-new-stack.png)
 
 **Deploy returns at once.** Progress is each node's `state` in `GET /api/stacks/{id}`:

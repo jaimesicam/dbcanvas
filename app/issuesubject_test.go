@@ -27,3 +27,29 @@ func TestIssueSubjects(t *testing.T) {
 		}
 	}
 }
+
+func TestIssueLinks(t *testing.T) {
+	doc := designDoc{
+		Nodes: []designNode{
+			{ID: "px", Label: "proxysql-1"}, {ID: "m1", Label: "pxc-01-1", FrameID: "f1"}, {ID: "sim", Label: "support-sim"},
+		},
+		Frames: []designFrame{{ID: "f1", Label: "pxc-01"}},
+		Edges: []designEdge{
+			{ID: "e1", From: edgeEnd{Node: "f1"}, To: edgeEnd{Node: "px"}},
+			{ID: "e2", From: edgeEnd{Node: "sim"}, To: edgeEnd{Node: "px"}},
+		},
+	}
+	got := issueSubjects(doc, []issue{
+		{Message: "ProxySQL proxysql-1 cannot front pxc-01: the versions differ"},
+		{Message: "support-sim needs proxysql-1 to run first"},
+		{Message: "pxc-01-1 and proxysql-1 disagree"}, // a member stands for its cluster's link
+		{Message: "proxysql-1 is set to Debian"},      // one end only: no link
+		{Message: "support-sim and pxc-01 are not linked"},
+	})
+	want := []string{"e1", "e2", "e1", "", ""}
+	for i, w := range want {
+		if got[i].Link != w {
+			t.Errorf("%q → link %q, want %q", got[i].Message, got[i].Link, w)
+		}
+	}
+}

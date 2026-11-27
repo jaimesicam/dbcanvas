@@ -5129,6 +5129,42 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setView((v) => ({ ...v, x: r.width / 2 - wx * v.z, y: r.height / 2 - wy * v.z }))
   }
 
+  // focusIssue shows what a validation result is about: its link, else its cluster or node,
+  // selected, brought to the middle of the canvas and pulsed once so the eye finds it.
+  const [pulseId, setPulseId] = useState(null)
+  const pulseT = useRef(0)
+  function focusIssue(it) {
+    const r = wrapRef.current?.getBoundingClientRect()
+    const centre = (u) => {
+      const n = nodes.find((x) => x.id === u)
+      const f = frames.find((x) => x.id === (n?.frameId || u))
+      return f ? { x: f.x + f.w / 2, y: f.y + f.h / 2, id: f.id } : n ? { x: n.x + NODE_W / 2, y: n.y + NODE_H / 2, id: n.id } : null
+    }
+    let at = null
+    let pulse = null
+    const e = it.link && edges.find((x) => x.id === it.link)
+    if (e) {
+      const a = centre(e.from.node), b = centre(e.to.node)
+      if (a && b) at = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }
+      setSelected({ kind: 'edge', id: e.id })
+    } else if (it.subject && frames.some((f) => f.id === it.subject)) {
+      at = centre(it.subject)
+      pulse = it.subject
+      setSelected({ kind: 'frame', id: it.subject })
+    } else if (it.subject && nodes.some((n) => n.id === it.subject)) {
+      at = centre(it.subject)
+      pulse = it.subject
+      setSelected({ kind: 'node', id: it.subject })
+    } else return
+    setPanelPin(null) // the panel shows what was picked, not a node pinned before
+    if (layout === 'table') setLayout('canvas')
+    if (r && at) setView((v) => ({ ...v, x: r.width / 2 - at.x * v.z, y: r.height / 2 - at.y * v.z }))
+    clearTimeout(pulseT.current)
+    setPulseId(pulse)
+    pulseT.current = setTimeout(() => setPulseId(null), 1600)
+  }
+  useEffect(() => () => clearTimeout(pulseT.current), [])
+
   // findHits are the nodes a find matches: by name, hostname-ish label, type, or their cluster's
   // name — the order they sit on the canvas, top to bottom.
   const findHits = useMemo(() => {
@@ -5887,30 +5923,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           </div>
         </div>
 
-        {issues && (
-          <div className="ui-card absolute left-3 z-30 max-h-[45%] w-[min(560px,calc(100%-24px))] overflow-auto rounded-xl border bg-surface p-3"
-            style={{ top: topInset }}>
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-semibold text-muted">Validation</span>
-              <button onClick={() => setIssues(null)} className="text-xs text-muted hover:text-fg">dismiss</button>
-            </div>
-            <ul className="space-y-1.5">
-              {issues.map((it, i) => (
-                <li key={i} className="flex items-start gap-2 text-sm">
-                  <Badge tone={it.level === 'error' ? 'danger' : it.level === 'warning' ? 'warning' : 'success'}>{it.level}</Badge>
-                  <span className="min-w-0 flex-1 text-fg">
-                    {it.message}
-                    {/* A missing image DBCanvas can build itself. The server put the
-                        catalogue id on the issue (see missingImageIssue), so this is
-                        not the front end guessing from the message. */}
-                    {it.image && <BuildImageRow id={it.image} onBuilt={runValidate} />}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
-
         {/* canvas + node palette (at the left) — never squeezed to nothing by a
             wrapped toolbar; the window scrolls instead. */}
         <div className="relative flex min-h-0 flex-1">
@@ -6055,7 +6067,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               return (
                 <div key={f.id} className="group absolute transition-opacity" style={{ left: f.x, top: f.y, width: f.w, height: f.h, opacity: dimUnit(f.id) ? 0.35 : 1 }}
                   onPointerEnter={() => setHoverId(f.id)} onPointerLeave={() => setHoverId((h) => (h === f.id ? null : h))}>
-                  <div className="absolute inset-0 rounded-xl border-2 border-dashed"
+                  <div className={`absolute inset-0 rounded-xl border-2 border-dashed ${pulseId === f.id ? 'stk-found' : ''}`}
                     style={{ borderColor: on ? 'var(--primary)' : col, background: `color-mix(in srgb, ${col} 7%, transparent)` }} />
                   <div
                     onPointerDown={(e) => startFrame(e, f.id)}
@@ -6122,7 +6134,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                           onDragOver={(e) => nodeDragOver(e, n.id)}
                           onDragLeave={(e) => nodeDragLeave(e, n.id)}
                           onDrop={(e) => nodeDrop(e, n.id)}
-                          className={`stk-node absolute inset-0 flex cursor-pointer flex-col overflow-hidden rounded-lg border shadow-sm ${non ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)}`}
+                          className={`stk-node absolute inset-0 flex cursor-pointer flex-col overflow-hidden rounded-lg border shadow-sm ${non ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)} ${pulseId === n.id ? 'stk-found' : ''}`}
                           style={{
                             // A faint wash of the member's engine (lib/engines.js), so a cluster
                             // reads as MySQL or MongoDB before any name is read.
@@ -6221,7 +6233,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   onDragLeave={(e) => nodeDragLeave(e, n.id)}
                   onDrop={(e) => nodeDrop(e, n.id)}
                   onPointerEnter={() => setHoverId(n.id)} onPointerLeave={() => setHoverId((h) => (h === n.id ? null : h))}
-                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm transition-opacity active:cursor-grabbing ${on || (connect?.rel && connect.targetId === n.id) ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)}`}
+                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm transition-opacity active:cursor-grabbing ${on || (connect?.rel && connect.targetId === n.id) ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)} ${pulseId === n.id ? 'stk-found' : ''}`}
                   style={{ opacity: dimUnit(n.id) ? 0.35 : 1, left: n.x, top: n.y, width: NODE_W, height: nodeH, boxShadow: multi.has(n.id) ? '0 0 0 3px var(--primary)' : findSet.has(n.id) && !on ? '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' : liveOn && !on ? healthRing(live[n.id]) || undefined : undefined }}
                 >
                   <div className="h-1 w-full shrink-0" style={{ background: def.color }} />
@@ -6366,6 +6378,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         pinned={!!panelPin}
         onPin={() => setPanelPin((p) => (p ? null : panelSel?.id))}
         activity={{ focus: activityFocus, onOpenNode: (nid, focus) => openActivity(nid, focus) }}
+        issues={issues}
+        onIssue={focusIssue}
+        onDismissIssues={() => setIssues(null)}
+        revalidate={runValidate}
         stackId={stack.id}
         nodes={nodes}
         edges={edges}
@@ -16358,7 +16374,7 @@ function loadProps() {
 // the node has figures) and Activity (its sessions, for the engines app/activity.go reads). Pin
 // keeps the panel on one node while others are selected — what a pinned card on the canvas did
 // before; nothing about a node is drawn over the canvas.
-function StackProperties({ nodeActions = null, deployingNow = false, liveIssues = [], overlay = false, top = 0, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth, tab = 'node', onTab, pinned = false, onPin, activity }) {
+function StackProperties({ nodeActions = null, deployingNow = false, liveIssues = [], overlay = false, top = 0, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth, tab = 'node', onTab, pinned = false, onPin, activity, issues = null, onIssue, onDismissIssues, revalidate }) {
   const liveNode = selected?.kind === 'node' ? nodes.find((x) => x.id === selected.id) : null
   const liveData = live && liveNode ? live[liveNode.id] : null
   const selNode = selected?.kind === 'node' ? nodes.find((n) => n.id === selected.id) : null
@@ -16465,6 +16481,7 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
         className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1 cursor-ew-resize hover:bg-primary"
         title={HELP.uiDragToResize}
       />
+      {issues && <ValidationResults issues={issues} onIssue={onIssue} onDismiss={onDismissIssues} revalidate={revalidate} />}
       <div className={`min-h-0 overflow-auto border bg-surface p-4 ${overlay ? 'rounded-2xl shadow-2xl' : 'flex-1 rounded-xl'} ${squeezed ? 'shrink-0' : ''}`}>
         {header}
         {/* While a deploy runs the Deployment panel takes the column and Properties folds to
@@ -16475,6 +16492,46 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
       </div>
       {deployOpen && <DeploymentConsole deployments={deployments} nodes={nodes} onMinimize={onDeployMinimize} />}
     </div>
+  )
+}
+
+// ValidationResults is what Validate found, at the top of the side panel: a count, then each
+// result as a row that selects and shows what it is about (the canvas finds it, StackEditor
+// focusIssue). A result about the stack as a whole has nothing to show and is not a button.
+const ISSUE_TONE = { error: 'danger', warning: 'warning', info: 'success' }
+export function ValidationResults({ issues, onIssue, onDismiss, revalidate }) {
+  const n = (lv) => issues.filter((it) => it.level === lv).length
+  const counts = [[n('error'), 'error'], [n('warning'), 'warning']].filter(([c]) => c).map(([c, w]) => `${c} ${w}${c === 1 ? '' : 's'}`)
+  return (
+    <section aria-label="Validation" data-validation="" className="flex max-h-[45%] shrink-0 flex-col rounded-2xl border bg-surface p-3 shadow-2xl">
+      <div className="mb-2 flex items-center gap-2">
+        <h3 className="text-sm font-semibold">Validation</h3>
+        <span className="min-w-0 flex-1 truncate text-xs text-muted">{counts.join(' · ') || 'Nothing to fix'}</span>
+        <button type="button" onClick={onDismiss} className="rounded px-1.5 py-0.5 text-xs text-muted hover:bg-surface2 hover:text-fg">Dismiss</button>
+      </div>
+      <ul className="min-h-0 space-y-1 overflow-auto">
+        {issues.map((it, i) => {
+          const where = it.link || it.subject
+          const body = (
+            <>
+              <Badge tone={ISSUE_TONE[it.level] || 'muted'}>{it.level}</Badge>
+              <span className="min-w-0 flex-1 text-left text-sm text-fg">{it.message}</span>
+            </>
+          )
+          return (
+            <li key={i}>
+              {where
+                ? <button type="button" onClick={() => onIssue?.(it)} title={it.link ? 'Show this connection' : 'Show it on the canvas'}
+                    className="flex w-full items-start gap-2 rounded-lg px-1.5 py-1 hover:bg-surface2">{body}</button>
+                : <div className="flex items-start gap-2 px-1.5 py-1">{body}</div>}
+              {/* A missing image DBCanvas can build itself: the server put the catalogue id on the
+                  issue (missingImageIssue), so this is not the front end guessing from the message. */}
+              {it.image && <div className="pl-1.5"><BuildImageRow id={it.image} onBuilt={revalidate} /></div>}
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }
 
