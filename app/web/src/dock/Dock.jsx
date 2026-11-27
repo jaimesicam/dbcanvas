@@ -1,6 +1,7 @@
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../components/Icons.jsx'
+import { useDialog } from '../components/Dialog.jsx'
 import { pageAddress, stackSection } from '../lib/route.js'
 
 // Dock.jsx — working windows: node terminals, the file managers, node web UIs and VNC desktops,
@@ -387,6 +388,8 @@ export function DockArea() {
   const dragRef = useRef(null)
   dragRef.current = drag
   const [snapFor, setSnapFor] = useState(null) // the window whose Snap menu is open
+  const snapBtn = useRef(null)
+  const [dialog, ask] = useDialog()
   const [hoverEdge, setHoverEdge] = useState(null) // the window whose edge the pointer is on
   // A tab or a window press is pending until it moves; a resize is a drag from the start.
   const dragging = !!drag && (drag.kind === 'resize' || drag.moved)
@@ -554,15 +557,28 @@ export function DockArea() {
 
   useEffect(() => {
     if (!snapFor) return undefined
-    const away = (e) => { if (!e.target.closest?.('[data-snap-menu]')) setSnapFor(null) }
+    const away = (e) => { if (!e.target.closest?.('[data-snap-menu],[data-float-menu]')) setSnapFor(null) }
     addEventListener('pointerdown', away, true)
     return () => removeEventListener('pointerdown', away, true)
   }, [snapFor])
 
   if (!dock) return null
   const closeTab = (id) => dock.handlers.current.get(id)?.onClose?.()
-  const closeWin = (w) => {
-    for (const id of w.tabs) if (dock.panels.find((p) => p.id === id)?.canClose !== false) closeTab(id)
+  // Closing a window of several tabs asks first, naming what goes; one tab closes at once.
+  const closeWin = async (w) => {
+    const tabs = w.tabs.map((id) => dock.panels.find((p) => p.id === id)).filter((p) => p && p.canClose !== false)
+    if (!tabs.length) return
+    if (tabs.length > 1) {
+      const what = { term: 'terminal sessions', files: 'file managers', upload: 'copies', web: 'web pages' }[w.kind] || 'tabs'
+      const names = tabs.slice(0, 5).map((p) => p.tab || p.title).join(', ') + (tabs.length > 5 ? ', …' : '')
+      const ok = await ask.confirm({
+        title: `Close ${tabs.length} ${what}?`,
+        body: `${names}.${w.kind === 'term' ? ' Running commands stop.' : ''}`,
+        confirmLabel: 'Close', danger: true,
+      })
+      if (!ok) return
+    }
+    for (const p of tabs) closeTab(p.id)
   }
 
   return (
@@ -610,15 +626,16 @@ export function DockArea() {
               )}
               <div className="relative" data-snap-menu="">
                 <button type="button" aria-label="Snap: left, right, bottom or full page" aria-haspopup="menu" aria-expanded={snapFor === w.id}
+                  ref={snapFor === w.id ? snapBtn : undefined}
                   onClick={() => setSnapFor(snapFor === w.id ? null : w.id)} className={c.btn}><Icon.Snap size={14} /></button>
                 {snapFor === w.id && (
-                  <div role="menu" aria-label="Snap" className={`absolute right-0 top-full z-10 mt-1 w-40 rounded-xl border p-1 text-sm shadow-xl ${c.menu}`}>
+                  <FloatMenu anchor={snapBtn} label="Snap" className={`w-40 rounded-xl border p-1 text-sm shadow-xl ${c.menu}`}>
                     {[['left', 'Left half'], ['right', 'Right half'], ['bottom', 'Bottom half'], ['full', 'Full page'], ['free', 'Where it was']].map(([m, label]) => (
                       <button key={m} type="button" role="menuitemradio" aria-checked={w.mode === m}
                         onClick={() => { dock.patchWin(w.id, { mode: m }); setSnapFor(null) }}
                         className={`block w-full rounded-lg px-2.5 py-1.5 text-left ${c.hover} ${w.mode === m ? 'font-semibold' : ''}`}>{label}</button>
                     ))}
-                  </div>
+                  </FloatMenu>
                 )}
               </div>
               <button type="button" aria-label="Minimise to the windows list" title="Minimise to the windows list" onClick={() => dock.patchWin(w.id, { min: true })} className={c.btn}>–</button>
@@ -667,6 +684,7 @@ export function DockArea() {
           </Fragment>
         )
       })}
+      {dialog}
       {/* Minimised windows: a pill each at the bottom of the page; a click brings the window back. */}
       {here.some((w) => w.min) && (
         <div aria-label="Minimised windows" data-min-pills="" className="pointer-events-auto absolute bottom-3 left-1/2 z-[60] flex max-w-[90%] -translate-x-1/2 flex-wrap justify-center gap-2">
@@ -698,6 +716,26 @@ export function DockArea() {
           A tab press gets it only once it moves: the sheet would otherwise take the click. */}
       {dragging && <div className="pointer-events-auto absolute inset-0 z-[9998]" style={{ cursor: drag.kind === 'resize' ? drag.cursor : 'grabbing' }} />}
     </div>
+  )
+}
+
+// FloatMenu is a menu a window's strip opens ("N more", Snap), drawn at the top of the page under
+// its button: inside the window it would be under the window's own content (a terminal's text
+// area sits above the window box). data-float-menu marks it, so a press in it is not "elsewhere".
+function FloatMenu({ anchor, className, label, children }) {
+  const [at, setAt] = useState(null)
+  useLayoutEffect(() => {
+    const el = anchor.current
+    if (!el) return
+    const r = el.getBoundingClientRect()
+    setAt({ top: r.bottom + 4, right: Math.max(8, window.innerWidth - r.right) })
+  }, [anchor])
+  if (!at || typeof document === 'undefined') return null
+  return createPortal(
+    <div role="menu" aria-label={label} data-float-menu="" className={`fixed z-[110] ${className}`} style={{ top: at.top, right: at.right }}>
+      {children}
+    </div>,
+    document.body,
   )
 }
 
@@ -762,6 +800,7 @@ export function visibleTabs(ids, shown, width) {
 
 function TabStrip({ w, tabs, shown, c, name, handlers, onChoose, onClose, onTabDown }) {
   const ref = useRef(null)
+  const moreRef = useRef(null)
   const [width, setWidth] = useState(0)
   const [more, setMore] = useState(false)
   useLayoutEffect(() => {
@@ -775,7 +814,7 @@ function TabStrip({ w, tabs, shown, c, name, handlers, onChoose, onClose, onTabD
   }, [])
   useEffect(() => {
     if (!more) return undefined
-    const away = (e) => { if (!ref.current?.contains(e.target)) setMore(false) }
+    const away = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.('[data-float-menu]')) setMore(false) }
     const key = (e) => { if (e.key === 'Escape') setMore(false) }
     addEventListener('pointerdown', away, true)
     addEventListener('keydown', key)
@@ -806,14 +845,14 @@ function TabStrip({ w, tabs, shown, c, name, handlers, onChoose, onClose, onTabD
         })}
       </div>
       {hidden > 0 && (
-        <button type="button" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((v) => !v)} data-more-tabs=""
+        <button ref={moreRef} type="button" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((v) => !v)} data-more-tabs=""
           title={`Every tab in this window (${tabs.length})`}
           className={`flex h-7 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-[11.5px] font-medium ${more ? c.on : c.btnTone}`}>
           {hidden} more ▾
         </button>
       )}
-      {more && (
-        <div role="menu" aria-label="All tabs" className={`absolute right-0 top-full z-20 mt-1 max-h-64 w-56 overflow-auto rounded-xl border p-1 shadow-xl ${c.menu}`}>
+      {more && hidden > 0 && (
+        <FloatMenu anchor={moreRef} label="All tabs" className={`max-h-64 w-56 overflow-auto rounded-xl border p-1 shadow-xl ${c.menu}`}>
           {tabs.map((p) => (
             <button key={p.id} type="button" role="menuitem" title={p.tip || p.title} onClick={() => { setMore(false); onChoose(p.id) }}
               className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${c.hover} ${shown.includes(p.id) ? 'font-semibold' : ''}`}>
@@ -822,7 +861,7 @@ function TabStrip({ w, tabs, shown, c, name, handlers, onChoose, onClose, onTabD
               {shown.includes(p.id) && <span className={`shrink-0 text-[10.5px] ${c.faint}`}>showing</span>}
             </button>
           ))}
-        </div>
+        </FloatMenu>
       )}
     </div>
   )

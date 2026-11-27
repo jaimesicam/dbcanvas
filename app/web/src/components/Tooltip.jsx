@@ -124,7 +124,13 @@ export function Tooltip({ content, children, placement = 'top', className = '', 
     if (!rect || !bubbleRef.current) return
     const b = bubbleRef.current.getBoundingClientRect()
     const keepClear = avoid ? [...document.querySelectorAll(avoid)].map((el) => el.getBoundingClientRect()) : []
-    setPos(place(rect, b, placement, keepClear))
+    // A bubble from the page (a canvas card) stays off the working windows floating over it: it
+    // takes the other side when that clears them, and does not open when neither does.
+    const inWindow = wrapRef.current?.closest('[data-window],[data-dock-body],[data-dock-head]')
+    const wins = inWindow ? [] : [...document.querySelectorAll('[data-window]')].map((el) => el.getBoundingClientRect())
+    const p = place(rect, b, placement, [...keepClear, ...wins])
+    if (wins.some((r) => p.left < r.right && p.left + b.width > r.left && p.top < r.bottom && p.top + b.height > r.top)) { setRect(null); return }
+    setPos(p)
   }, [rect, placement, avoid])
 
   // Anything that moves the trigger out from under the bubble dismisses it. Scroll is

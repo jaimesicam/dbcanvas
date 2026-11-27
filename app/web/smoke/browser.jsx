@@ -876,6 +876,10 @@ driveAccountMenu().catch((err) => record('account menu', err))
 // top bar's list has it everywhere, and closing it closes it.
 let dockDone = false
 async function driveDock() {
+  // A tooltip from the page does not draw over a window: the tooltip drives go first, so these
+  // windows are not over the bubbles they check.
+  await new Promise((r) => setTimeout(r, 0)) // the drives declared further down exist by then
+  for (let i = 0; i < 200 && !(menuTipDone && tipsDone); i++) await new Promise((r) => setTimeout(r, 25))
   const host = document.createElement('div')
   host.style.cssText = 'position:fixed;left:0;top:0;width:1000px;height:700px;display:flex;flex-direction:column'
   document.body.appendChild(host)
@@ -1139,12 +1143,30 @@ async function driveDock() {
     if (!seen.some((t) => t.textContent.includes('node-f'))) throw new Error('the newest (active) tab is not in view')
     if (strip.scrollWidth > strip.clientWidth + 1) throw new Error('the tab strip scrolls')
     more.click()
-    await wait(() => winOf('term').querySelectorAll('[role="menu"][aria-label="All tabs"] [role="menuitem"]').length === 6)
-    const item = [...winOf('term').querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.includes('ps-01'))
+    await wait(() => document.querySelectorAll('[role="menu"][aria-label="All tabs"] [role="menuitem"]').length === 6)
+    const item = [...document.querySelectorAll('[role="menu"][aria-label="All tabs"] [role="menuitem"]')].find((m) => m.textContent.includes('ps-01'))
     if (!item) throw new Error('"N more" does not list every tab')
+    // Drawn above the terminal's own content, not under it: a click where the row is lands on it.
+    const ir = item.getBoundingClientRect()
+    // (Other drives' pages share this document: only the window layer counts as covering it.)
+    const hit = document.elementsFromPoint(ir.left + ir.width / 2, ir.top + ir.height / 2).find((el) => item.contains(el) || host.contains(el))
+    if (!hit || !item.contains(hit)) throw new Error(`the "N more" menu is covered by ${hit?.outerHTML?.slice(0, 80)}`)
     item.click()
     await wait(() => [...strip.querySelectorAll('[role="tab"]')].some((t) => t.textContent.includes('ps-01') && t.getAttribute('aria-selected') === 'true'))
     if (![...winOf('term').querySelectorAll('[role="tab"]')].some((t) => t.textContent.includes('ps-01') && t.getAttribute('aria-selected') === 'true')) throw new Error('a tab chosen from "N more" did not come into view')
+  }
+  // "Close all" on a window of several tabs asks first, Cancel focused; Cancel keeps them all.
+  {
+    const tw = api.wins.find((w) => w.kind === 'term')
+    const n = tw.tabs.length
+    winOf('term').querySelector(`[aria-label^="Close all ${n} tabs"]`).click()
+    await wait(() => document.querySelector('[role="alertdialog"]'))
+    const dlg = document.querySelector('[role="alertdialog"]')
+    if (!dlg || !new RegExp(`Close ${n} terminal sessions`).test(dlg.textContent) || !/ps-01/.test(dlg.textContent)) throw new Error(`no confirmation naming the sessions: ${dlg?.textContent}`)
+    if (document.activeElement?.textContent.trim() !== 'Cancel') throw new Error(`Cancel is not focused: ${document.activeElement?.textContent}`)
+    document.activeElement.click()
+    await wait(() => !document.querySelector('[role="alertdialog"]'))
+    if (api.wins.find((w) => w.kind === 'term')?.tabs.length !== n) throw new Error('Cancel closed tabs')
   }
   // Closing one (the owner unmounts it): its tab and its holder go.
   api.setScope({ page: 'stack-designer', stackId: 6 })

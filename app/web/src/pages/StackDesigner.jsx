@@ -1,5 +1,6 @@
 import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
+import { useDock, inScope } from '../dock/Dock.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { FileToolChecks, DBFileToolChecks } from '../components/FileTools.jsx'
 import { MySQLTuningFields } from '../components/MySQLTuning.jsx'
@@ -3353,6 +3354,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [saveTpl, setSaveTpl] = useState(false)   // "Save as template" dialog
   const [insertTpl, setInsertTpl] = useState(false) // "Insert template" dialog
   const { openTerminal, setConsoleNodes } = useTerminals()
+  // Minimised windows here are pills at the bottom of the page: the canvas tools move up over them.
+  const dock = useDock()
+  const pillsHere = !!dock?.wins.some((w) => w.min && inScope(w, dock.scope))
   const { settings, system } = useSettings() // how the library is offered; the upload ceiling, SSH forwarding, experimental features
   // 'menu' (the default) drops the docked column and adds nodes from the canvas
   // right-click instead. The add menu works in both modes — this only decides
@@ -6705,9 +6709,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             and zoom has nothing to zoom, so it is greyed rather than gone. */}
         {(
             <div role="toolbar" aria-label="Canvas tools"
-              className="ui-card absolute bottom-3 z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-surface p-1 shadow-xl"
-              // Centred on the canvas, but never over the legend at the bottom left.
-              style={{ left: `max(calc((100% - ${propsW ? propsW + 24 : 0}px) / 2), ${MINI_W + 24 + 190 + 16 + 140}px)` }}
+              className="ui-card absolute z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-surface p-1 shadow-xl"
+              // Centred on the canvas, but never over the legend at the bottom left; lifted above
+              // the minimised windows' pills while there are any (dock/Dock.jsx).
+              style={{ left: `max(calc((100% - ${propsW ? propsW + 24 : 0}px) / 2), ${MINI_W + 24 + 190 + 16 + 140}px)`, bottom: pillsHere ? 60 : 12 }}
               onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
               <button type="button" aria-label="Add a node" title="Add a node here (or right-click the canvas)"
                 disabled={locked || deploying}
