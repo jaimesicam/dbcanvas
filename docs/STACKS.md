@@ -49,11 +49,14 @@ The side column lists what **needs attention** (open alerts and failed nodes, ea
    else stays greyed out until it is there: it provides the stack's DNS, a certificate authority
    (CA) every node trusts, OpenLDAP, mail (Roundcube webmail) and a Squid proxy that caches
    package downloads.
-2. **Add nodes.** Right-click the canvas where you want a node and pick it from the
-   **Infrastructure Library**. Each entry says under its name what it is for (*S3 store for
-   backups*, *block volumes for Kubernetes*); hover it for more, or for why it is unavailable.
-   To browse the whole catalog with search (it matches those descriptions and aliases such as
-   `redis`, `k8s` or `vault`) and a recently-used list, set **Settings → Adding nodes** to *Docked library*.
+2. **Add nodes.** Right-click the canvas where you want a node (or use **+** in the canvas
+   toolbar) and the add menu opens, ready for typing: the search matches names, what each entry is
+   for (*S3 store for backups*, *block volumes for Kubernetes*) and aliases such as `redis`, `k8s`
+   or `vault`. Without a search it lists your recent entries first, then every entry grouped by
+   the lane it lands in, Access & Infra to Observability. An entry that cannot be added now stays
+   in the list, greyed, with the reason on its row (*Already on the canvas: a stack has one
+   Intranet*, *Add an Intranet node first*). Arrows move, Enter adds, Escape closes. For the same
+   catalog as a column you can keep open, set **Settings → Adding nodes** to *Docked library*.
 3. **Add clusters.** A cluster is a **frame**: a dashed box that owns its members. The frame's
    panel sets what is true of the whole cluster (name, version, replication mode); each member's
    panel sets what is true of that node.

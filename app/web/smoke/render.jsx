@@ -58,7 +58,7 @@ import {
   frameMemberSub, REPL_FRAME_TYPES,
   NODE_TYPES, CONNECTABLE_FRAMES, SS_LINK_TYPES, SS_LINK_ENGINE,
   K3D_OPERATOR_LABEL, K3D_NO_DATABASE, ssLinkEngine,
-  insertTemplateDesign, groupTemplates, templateSizeLabel, menuEntriesFor, submenuPos, menuPos, menuWidth,
+  insertTemplateDesign, groupTemplates, templateSizeLabel, submenuPos, menuPos, menuWidth,
   MClusterAdminForm, MClusterAdminManager, MCA_DEFAULT_ADMIN_PW, MCA_DEFAULT_RO_PW,
   BuildImageRow,
   nodeCardTip, memberCardTip,
@@ -90,6 +90,7 @@ import { clientCommand } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
 import { uploadSummary } from '../src/dock/Uploads.jsx'
 import { relationFor } from '../src/lib/relationDrop.js'
+import { addMenuSections } from '../src/lib/addMenu.js'
 import { securitySummary, backupSummary, monitoringSummary, replicationSummary } from '../src/components/SettingsSection.jsx'
 import { LANES, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
@@ -3949,42 +3950,6 @@ check('tooltip: the node palette explains every type it can add', () => {
   return `${Object.keys(NODE_TYPES).length} node types`
 })
 
-check('add menu: a category with nothing available is itself disabled', () => {
-  // Before the Intranet is on the canvas every other entry is unavailable, so
-  // every category would open onto nothing but greyed rows. The category row is
-  // disabled instead, and carries the children's reason when they agree on one.
-  const groups = [
-    { title: 'Core', items: [{ label: 'Intranet' }] },
-    { title: 'MySQL (Percona)', items: [{ label: 'PXC Cluster' }, { label: 'Percona Server' }] },
-    { title: 'Identity & Secrets', items: [{ label: 'Keycloak' }, { label: 'OpenBao' }] },
-  ]
-  // No Intranet yet: everything but the Intranet itself is blocked, one shared reason.
-  const noIntranet = (it) => it.label === 'Intranet'
-    ? { label: it.label, disabled: false }
-    : { label: it.label, disabled: true, help: 'Add an Intranet node first' }
-  const before = menuEntriesFor(groups, noIntranet)
-  const cats = before.filter((e) => e.items)
-  if (!cats.length) throw new Error('expected submenu categories')
-  for (const c of cats) {
-    if (!c.disabled) throw new Error(`${c.label} should be disabled with no Intranet`)
-    if (c.help !== 'Add an Intranet node first') throw new Error(`${c.label} help = ${c.help}`)
-  }
-  if (before.find((e) => e.label === 'Intranet').disabled) throw new Error('Intranet must stay available')
-
-  // One usable entry is enough to keep its category open.
-  const oneLeft = (it) => ({ label: it.label, disabled: it.label !== 'Percona Server', help: 'nope' })
-  const mysql = menuEntriesFor(groups, oneLeft).find((e) => e.label === 'MySQL (Percona)')
-  if (mysql.disabled) throw new Error('a category with one available entry must stay enabled')
-  if (mysql.help !== undefined) throw new Error('an enabled category should carry no reason')
-
-  // Children blocked for different reasons get the generic line, not one of theirs.
-  const mixed = (it) => ({ label: it.label, disabled: true, help: `${it.label} is already on the canvas` })
-  const ident = menuEntriesFor(groups, mixed).find((e) => e.label === 'Identity & Secrets')
-  if (!ident.disabled) throw new Error('all-disabled category should be disabled')
-  if (ident.help !== 'Nothing in this category can be added right now') throw new Error(`mixed help = ${ident.help}`)
-  return 'blocked, partly available, mixed reasons'
-})
-
 check('pod console: the menu is namespace \u2192 pod \u2192 container \u2192 client or shell', () => {
   // The four levels are the address of a shell in Kubernetes, and this is the tree
   // built from what the cluster answered — not from anything on the canvas.
@@ -4252,35 +4217,31 @@ check('menu: a panel is as wide as its longest label, and nothing truncates', ()
   return `short 208, pods ${w}, capped 340`
 })
 
-check('add menu: the canvas menu offers the whole catalog, once each', () => {
-  // The right-click add menu and the docked library are two front ends onto one
-  // array. This asserts the shaping rule rather than the catalog: nothing is lost
-  // to the flattening, nothing is offered twice, and a one-entry category becomes
-  // a direct action instead of a submenu you have to open to find a single row.
-  const groups = [
-    { title: 'Core', items: [{ label: 'Intranet' }] },
-    { title: 'MySQL (Percona)', items: [{ label: 'PXC Cluster' }, { label: 'Percona Server' }] },
-    { title: 'Kubernetes', items: [{ label: 'K3D Cluster' }] },
+check('add menu: one searchable list, by canvas lane, recent first, reasons on the row', () => {
+  const items = [
+    { label: 'Intranet', type: 'intranet', group: 'Core' },
+    { label: 'PXC', type: 'pxc', group: 'MySQL (Percona)', role: 'Galera · synchronous' },
+    { label: 'Percona Server', type: 'ps', group: 'MySQL (Percona)' },
+    { label: 'PMM', type: 'pmm', group: 'Observability' },
+    { label: 'Keycloak', type: 'keycloak', group: 'Identity & Secrets', aliases: 'sso oidc' },
   ]
-  const id = (it) => ({ label: it.label })
-  const flat = menuEntriesFor(groups, id)
-
-  const singles = flat.filter((e) => !e.items && !e.sep && !e.heading).map((e) => e.label)
-  const subs = flat.filter((e) => e.items)
-  if (singles.join(',') !== 'Intranet,K3D Cluster') throw new Error(`singletons not flattened: ${singles.join(',')}`)
-  if (subs.length !== 1 || subs[0].label !== 'MySQL (Percona)') throw new Error('multi-item category should be a submenu')
-  if (subs[0].items.length !== 2) throw new Error('submenu lost an entry')
-
-  // Every catalog entry reachable exactly once.
-  const reachable = [...singles, ...subs.flatMap((g) => g.items.map((i) => i.label))].sort()
-  const all = groups.flatMap((g) => g.items.map((i) => i.label)).sort()
-  if (reachable.join('|') !== all.join('|')) throw new Error(`reachable ${reachable.join(',')} != catalog ${all.join(',')}`)
-
-  // No recently-used block: the menu is opened and closed in one gesture, so a
-  // list that reorders itself between openings moves the row you were reaching
-  // for. Recents stay in the docked library, where the panel holds still.
-  if (flat.some((e) => e.heading || e.sep)) throw new Error('menu should be categories only')
-  return `${all.length} entries, ${subs.length} submenu, ${singles.length} flattened`
+  const state = (it) => (it.label === 'Intranet' ? { disabled: true, reason: 'Already on the canvas: a stack has one Intranet' } : { disabled: false, reason: '' })
+  const plain = addMenuSections(items, { state })
+  // In the canvas's lane order, every entry once.
+  if (plain.map((x) => x.title).join('|') !== 'Access & Infra|Identity & Secrets|Data|Observability') throw new Error(plain.map((x) => x.title).join('|'))
+  if (plain.flatMap((x) => x.items).length !== items.length) throw new Error('an entry was lost or doubled')
+  const intra = plain[0].items[0]
+  if (!intra.disabled || !/Already on the canvas/.test(intra.reason)) throw new Error('a greyed singleton carries its reason')
+  // Recent first, as a block of its own; the lanes below keep their order.
+  const rec = addMenuSections(items, { recent: ['PMM', 'Gone'], state })
+  if (rec[0].title !== 'Recent' || rec[0].items.map((i) => i.label).join() !== 'PMM') throw new Error('recent block')
+  if (rec.slice(1).map((x) => x.title).join('|') !== plain.map((x) => x.title).join('|')) throw new Error('the lanes reordered under the recent block')
+  // Typing searches labels, roles, groups and aliases.
+  const sso = addMenuSections(items, { query: 'sso', state })
+  if (sso.length !== 1 || sso[0].items[0].label !== 'Keycloak') throw new Error('alias search')
+  if (addMenuSections(items, { query: 'galera', state })[0].items[0].label !== 'PXC') throw new Error('role search')
+  if (addMenuSections(items, { query: 'nothing-like-this', state }).length) throw new Error('no match should be empty')
+  return 'ok'
 })
 
 // A model shaped exactly like app/opsummary.go emits, taken from what the Go
@@ -6968,9 +6929,6 @@ check('menu: a note under a label is counted in the panel width', () => {
   const noted = [{ label: 'Ceph', note: 'block volumes for Kubernetes, and a little more' }]
   if (menuWidth(plain) !== 208) throw new Error(`a short label should keep the 208px panel, got ${menuWidth(plain)}`)
   if (menuWidth(noted) <= 208) throw new Error(`a long note should widen the panel, got ${menuWidth(noted)}`)
-  const add = menuEntriesFor([{ title: 'Storage & Clients', items: [{ label: 'SeaweedFS', role: 'S3 store for backups' }, { label: 'Ceph', role: 'block volumes for Kubernetes' }] }],
-    (it) => ({ label: it.label, note: it.role }))
-  if (add[0].items.map((i) => i.note).join('|') !== 'S3 store for backups|block volumes for Kubernetes') throw new Error('the roles did not reach the menu entries')
   return 'ok'
 })
 

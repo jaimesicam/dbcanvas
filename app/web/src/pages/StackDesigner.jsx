@@ -66,6 +66,7 @@ import { useFiles } from '../dock/Files.jsx'
 import { SettingsSection, generalSummary, replicationSummary, securitySummary, backupSummary, monitoringSummary, tuningSummary } from '../components/SettingsSection.jsx'
 import { useUploads, UPLOAD_DEST } from '../dock/Uploads.jsx'
 import { relationFor, RELATION_TARGETS } from '../lib/relationDrop.js'
+import { AddNodeMenu } from '../components/AddNodeMenu.jsx'
 import { SecretInline, SecretValue, CopyButton as CopyBtn } from '../components/Secret.jsx'
 import {
   PORTS, dist, portPoint, edgePath, screenToWorld, zoomAt,
@@ -2778,44 +2779,6 @@ const PALETTE_ALIASES = {
   mclusteradmin: 'mongodb admin panel administration mca mclusteradmin gui web ui manage replica set sharding balancer oplog users roles',
   stocksim: 'demo simulation stock market portfolio trading crud report dashboard external mysql postgres mongodb valkey',
 }
-// menuEntriesFor shapes the library catalog into context-menu entries: one per
-// category, flattened to a direct action when the category holds a single item,
-// because a submenu with one row in it is a wasted hop. Deliberately no
-// recently-used block — the menu is opened at a point on the canvas and closed
-// again in one gesture, so a list that reorders itself between openings moves the
-// row you were reaching for. The docked library keeps its recents, where the panel
-// stays put and the list is worth scanning. `toAction` turns a catalog entry into
-// a menu action; kept a parameter so this stays pure and the smoke suite can
-// assert the shape without a canvas to click on.
-export function menuEntriesFor(groups, toAction) {
-  const out = []
-  for (const g of groups) {
-    if (g.items.length === 1) {
-      out.push(toAction(g.items[0]))
-      continue
-    }
-    const items = g.items.map(toAction)
-    // A category whose every entry is unavailable is itself unavailable. Opening
-    // it to find nothing but greyed rows tells you nothing the closed row could
-    // not, and before the Intranet goes on that is *every* category — which would
-    // make a first right-click eleven submenus of dead ends. The reason comes from
-    // the children when they agree on one, which they do in the cases that matter:
-    // "Add an Intranet node first" before anything exists, "Locked while deploying"
-    // during a deploy.
-    const disabled = items.every((it) => it.disabled)
-    const reasons = new Set(items.map((it) => it.help))
-    out.push({
-      label: g.title,
-      items,
-      disabled,
-      help: disabled
-        ? (reasons.size === 1 ? [...reasons][0] : 'Nothing in this category can be added right now')
-        : undefined,
-    })
-  }
-  return out
-}
-
 // POD_SHELLS — the last hop of the pod console, and the only part of that menu that
 // is not read off the cluster. "Auto" is what the node console already does (try
 // bash, fall back to sh) and is right for nearly every database image; the explicit
@@ -5519,33 +5482,14 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     ] },
   ], showExperimental(system), showEOL(system))
 
-  // addMenuActions builds the canvas right-click menu from the same paletteGroups
-  // the docked library renders, so the two can never drift. Shape: recents first
-  // (the reason recents exist is to be one click away), then one entry per
-  // category — flattened to a direct action when the category holds a single item,
-  // since a submenu with one row in it is a wasted hop.
-  const addMenuActions = (at) => {
-    const add = (it) => {
-      const { disabled, reason } = entryState(it)
-      return {
-        label: it.label,
-        note: it.role,
-        help: reason,
-        disabled,
-        // dropAt is what turns "add" into "add here" — placeAt reads it, every
-        // builder goes through placeAt, and it is cleared straight after so a
-        // later add from the palette lands at the usual offset.
-        fn: () => {
-          dropAt.current = at
-          // The menu shows no recents, but it still feeds them: the list belongs to
-          // the library, not to one front end, so switching to the docked column
-          // finds a recents list of what this account has actually been adding.
-          remember(it.label)
-          try { it.onClick() } finally { dropAt.current = null }
-        },
-      }
-    }
-    return menuEntriesFor(paletteGroups, add)
+  // addPick adds an entry from the add-node menu (components/AddNodeMenu.jsx) where the menu was
+  // opened. dropAt is what turns "add" into "add here" — placeAt reads it, every builder goes
+  // through placeAt, and it is cleared straight after so a later add from the library column
+  // lands at the usual offset.
+  const addPick = (it, at) => {
+    dropAt.current = at
+    remember(it.label)
+    try { it.onClick() } finally { dropAt.current = null }
   }
 
   // Flat index for the search box and the recents lookup. Labels are unique across
@@ -5569,7 +5513,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     disabled: it.off || (it.type !== 'intranet' && !hasIntranet) || deploying,
     reason: deploying
       ? 'Locked while deploying'
-      : it.off ? `${it.label} is already on the canvas`
+      : it.off ? `Already on the canvas: a stack has one ${it.label}`
       : !hasIntranet && it.type !== 'intranet' ? 'Add an Intranet node first'
       : it.blurb || nodeHelp(it.type) || NODE_TYPES[it.type]?.sub || it.label,
   })
@@ -6448,7 +6392,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       )}
 
       {addMenu && (
-        <ContextMenu menu={addMenu} onClose={() => setAddMenu(null)} actions={addMenuActions(addMenu.at)} />
+        <AddNodeMenu x={addMenu.x} y={addMenu.y} recent={recent} state={entryState}
+          items={paletteItems.map((it) => ({ ...it, aliases: PALETTE_ALIASES[it.type] }))}
+          onPick={(it) => addPick(it, addMenu.at)} onClose={() => setAddMenu(null)} />
       )}
 
       {drop && <NodeDropMenu drop={drop} onClose={() => setDrop(null)} />}
