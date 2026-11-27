@@ -85,7 +85,7 @@ import { SessionContext, useFollowedState } from '../src/session/SessionProvider
 import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection, isCanonicalHash, DIAGNOSE_TABS } from '../src/lib/route.js'
-import DiagnoseTabs from '../src/components/DiagnoseTabs.jsx'
+import DiagnoseTabs, { whyNotFor } from '../src/components/DiagnoseTabs.jsx'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
 import { clientCommand, minimapCrowded } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
@@ -4527,6 +4527,12 @@ check('shell: a page opens once and is kept; the rail reaches every page', () =>
   if ((tabsHtml.match(/role="tab"/g) || []).length !== DIAGNOSE_TABS.length) throw new Error('the Diagnose workspace does not show a tab per tool')
   if (!/aria-selected="true"[^>]*>FTDC<|data-tab="ftdc-summary" aria-selected="true"/.test(tabsHtml)) throw new Error('the open tool is not the selected tab')
   if ((tabsHtml.match(/<h1/g) || []).length !== 1) throw new Error('the Diagnose head has no single h1')
+  // A tab that cannot read the node being worked on says why (and stays open for uploads).
+  const ps = { stackId: 1, nodeId: 'ps', label: 'ps-01', engine: 'mysql' }
+  const mongo = { stackId: 1, nodeId: 'rs', label: 'rs-1', engine: 'mongodb' }
+  if (!/MongoDB/.test(whyNotFor('ftdc-summary', ps)) || whyNotFor('ftdc-summary', mongo)) throw new Error('FTDC is not greyed for a MySQL node only')
+  if (!/MySQL and PXC/.test(whyNotFor('stalk-summary', mongo)) || whyNotFor('stalk-summary', ps)) throw new Error('pt-stalk is not greyed for a MongoDB node only')
+  if (whyNotFor('log-summary', ps) || whyNotFor('packet-inspector', mongo) || whyNotFor('ftdc-summary', null)) throw new Error('a tab is greyed that can read the node, or with no node chosen')
 
   // The breadcrumb: group / page / what the page has open, and the page's name links back.
   const back = () => {}

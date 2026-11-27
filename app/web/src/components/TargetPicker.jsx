@@ -83,7 +83,7 @@ export function TargetPicker({ targets, value, onChange, label = 'Target', place
 
   const pick = (t) => {
     if (!t || t.disabled) return
-    if (t.kind === 'node' && t.node?.id) setSharedTarget({ stackId: t.stackId, nodeId: t.node.id })
+    if (t.kind === 'node' && t.node?.id) setSharedTarget({ stackId: t.stackId, nodeId: t.node.id, label: t.node.label, engine: t.engine })
     onChange(t)
     setOpen(false)
     setQ('')

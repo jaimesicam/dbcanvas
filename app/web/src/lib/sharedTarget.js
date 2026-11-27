@@ -3,7 +3,9 @@
 // Diagnose tabs and the rest start on ps-01 too, as long as they can use it. Kept for the browser
 // session (sessionStorage), so a reload keeps it and a new window starts fresh.
 //
-// The value is { stackId, nodeId }: what identifies a node in every tool's own target list.
+// The value is { stackId, nodeId, label?, engine? }: stackId and nodeId identify the node in
+// every tool's own target list; label and engine let a page say what it cannot do with it (the
+// Diagnose tabs: FTDC reads MongoDB only).
 const KEY = 'dbcanvas.target'
 const listeners = new Set()
 let current = null
@@ -14,7 +16,9 @@ export function getSharedTarget() {
 }
 
 export function setSharedTarget(t) {
-  const next = t && t.stackId != null && t.nodeId ? { stackId: Number(t.stackId), nodeId: String(t.nodeId) } : null
+  const next = t && t.stackId != null && t.nodeId
+    ? { stackId: Number(t.stackId), nodeId: String(t.nodeId), ...(t.label ? { label: String(t.label) } : {}), ...(t.engine ? { engine: String(t.engine) } : {}) }
+    : null
   if (JSON.stringify(next) === JSON.stringify(current)) return
   current = next
   try { next ? sessionStorage.setItem(KEY, JSON.stringify(next)) : sessionStorage.removeItem(KEY) } catch { /* storage off */ }
