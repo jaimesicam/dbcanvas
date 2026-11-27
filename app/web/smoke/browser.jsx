@@ -882,18 +882,23 @@ async function fitAt(width) {
 }
 driveFit().catch((err) => record('fit', err))
 
-// The icon rail: a group (Diagnose) opens its menu beside the rail with the first page focused,
+// The icon rail: a group (Data tools) opens its menu beside the rail with the first page focused,
 // the arrow keys move through it, a pick opens that page and closes the menu, and Escape closes
-// it and gives focus back to the rail button.
+// it and gives focus back to the rail button. Diagnose is one workspace: its button opens it.
 let finderDone = false
 async function driveRailMenu() {
   const host = document.createElement('div')
   document.body.appendChild(host)
   const opened = []
   createRoot(host).render(<StrictMode><IconRail nav={NAV} active="stack-designer" onOpen={(id) => opened.push(id)} /></StrictMode>)
-  const btn = () => host.querySelector('button[aria-label="Diagnose"]')
-  for (let i = 0; i < 100 && !btn(); i++) await new Promise((r) => setTimeout(r, 20))
-  const menu = () => document.querySelector('[role="menu"][aria-label="Diagnose"]')
+  const diag = () => host.querySelector('button[aria-label="Diagnose"]')
+  for (let i = 0; i < 100 && !diag(); i++) await new Promise((r) => setTimeout(r, 20))
+  diag().click()
+  if (opened[0] !== 'log-summary') throw new Error(`Diagnose opened ${opened[0]}, want its workspace (log-summary)`)
+  if (document.querySelector('[role="menu"][aria-label="Diagnose"]')) throw new Error('Diagnose opened a menu')
+  opened.length = 0
+  const btn = () => host.querySelector('button[aria-label="Data tools"]')
+  const menu = () => document.querySelector('[role="menu"][aria-label="Data tools"]')
   const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)) }
   btn().click()
   await wait(() => menu() && document.activeElement?.getAttribute('role') === 'menuitem')
@@ -905,7 +910,7 @@ async function driveRailMenu() {
   items[1].click()
   await wait(() => !menu())
   if (menu()) throw new Error('picking a page left the menu open')
-  if (opened[0] !== 'stalk-summary') throw new Error(`opened ${opened[0]}, want stalk-summary`)
+  if (opened[0] !== 'queryrun') throw new Error(`opened ${opened[0]}, want queryrun`)
   btn().click()
   await wait(() => menu())
   dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))

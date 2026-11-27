@@ -2,7 +2,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { useAuth } from './auth/AuthProvider.jsx'
 import { PageVisibleProvider } from './lib/usePolling.jsx'
 import { RefreshProvider, runAll } from './lib/useRefresh.jsx'
-import { hashPage, pageAddress } from './lib/route.js'
+import { hashPage, pageAddress, isCanonicalHash, DIAGNOSE_PAGES, rememberDiagnosePage } from './lib/route.js'
+import DiagnoseTabs from './components/DiagnoseTabs.jsx'
 import { useTheme, THEMES } from './theme/ThemeProvider.jsx'
 import { SettingsProvider, useSettings } from './settings/SettingsProvider.jsx'
 import { Icon } from './components/Icons.jsx'
@@ -229,6 +230,10 @@ function Workspace({ onSessionEnded }) {
   // The hash carries the page on screen, so links work and a refresh comes back to it.
   useEffect(() => {
     if (active && hashPage() !== active) location.hash = pageAddress(active)
+    // An old spelling of the page on screen (#log-summary for #diagnose/logs) is rewritten in
+    // place: the same page, so no new history entry.
+    else if (active && !isCanonicalHash(active)) history.replaceState(null, '', pageAddress(active))
+    rememberDiagnosePage(active)
   }, [active])
   // A hash that names the page on screen is the effect above writing it — the browser fires
   // hashchange for our own write too — so it is not navigation.
@@ -326,7 +331,17 @@ function Workspace({ onSessionEnded }) {
                 <PageVisibleProvider visible={on}>
                   <RefreshProvider register={registerFor(id)}>
                     <CrumbProvider value={crumbSetterFor(id)}>
-                      {meta.notFound ? <NotFoundPage id={id} nav={nav} /> : <PageBody Page={meta.page} />}
+                      {meta.notFound ? <NotFoundPage id={id} nav={nav} />
+                        : DIAGNOSE_PAGES.includes(id)
+                          // A Diagnose tool is a tab of one workspace: the shared head, then the
+                          // tool. A tool that fills the main area fills what the head leaves.
+                          ? (
+                            <div className={meta.fill ? 'flex h-full flex-col' : ''}>
+                              <DiagnoseTabs active={id} nav={nav} onOpen={open} />
+                              <div className={meta.fill ? 'min-h-0 flex-1' : ''}><PageBody Page={meta.page} /></div>
+                            </div>
+                          )
+                          : <PageBody Page={meta.page} />}
                     </CrumbProvider>
                   </RefreshProvider>
                 </PageVisibleProvider>

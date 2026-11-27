@@ -84,7 +84,8 @@ import SessionPanel from '../src/components/SessionPanel.jsx'
 import { SessionContext, useFollowedState } from '../src/session/SessionProvider.jsx'
 import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
-import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../src/lib/route.js'
+import { hashPage, hashSection, pageAddress, stackSection, parseStackSection, isCanonicalHash, DIAGNOSE_TABS } from '../src/lib/route.js'
+import DiagnoseTabs from '../src/components/DiagnoseTabs.jsx'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
 import { clientCommand, minimapCrowded } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
@@ -4514,7 +4515,18 @@ check('shell: a page opens once and is kept; the rail reaches every page', () =>
   const html = renderToString(<IconRail nav={NAV} active="log-summary" onOpen={noop} />)
   for (const r of [...RAIL, ...RAIL_BOTTOM]) if (!html.includes(`aria-label="${r.label}"`)) throw new Error(`the rail button ${r.label} is unnamed`)
   if (!/aria-label="Diagnose"[^>]*aria-current="page"|aria-current="page"[^>]*aria-label="Diagnose"/.test(html)) throw new Error('Diagnose is not marked while a Diagnose page is on screen')
-  if ((html.match(/aria-haspopup="menu"/g) || []).length !== 2) throw new Error('the two groups do not open menus')
+  if ((html.match(/aria-haspopup="menu"/g) || []).length !== 1) throw new Error('Data tools should be the one group with a menu (Diagnose opens its workspace)')
+
+  // Diagnose is one workspace at #diagnose/<tab>; the tools' old addresses still open them.
+  if (pageAddress('log-summary') !== '#diagnose/logs' || pageAddress('k8s-states') !== '#diagnose/k8s') throw new Error(`diagnose addresses: ${pageAddress('log-summary')} ${pageAddress('k8s-states')}`)
+  if (hashPage('#diagnose/ftdc') !== 'ftdc-summary' || hashPage('#diagnose/packets') !== 'packet-inspector') throw new Error('a diagnose tab does not route to its tool')
+  if (hashPage('#log-summary') !== 'log-summary' || isCanonicalHash('log-summary', '#log-summary') || !isCanonicalHash('log-summary', '#diagnose/logs')) throw new Error('an old diagnose address is not recognised and rewritten')
+  if (!DIAGNOSE_TABS.map(([id]) => id).includes(hashPage('#diagnose'))) throw new Error('#diagnose alone opens no tab')
+  if (!isCanonicalHash('stack-designer', '#stacks/6')) throw new Error('a stack address counts as an old spelling')
+  const tabsHtml = renderToString(<DiagnoseTabs active="ftdc-summary" nav={NAV} onOpen={noop} />)
+  if ((tabsHtml.match(/role="tab"/g) || []).length !== DIAGNOSE_TABS.length) throw new Error('the Diagnose workspace does not show a tab per tool')
+  if (!/aria-selected="true"[^>]*>FTDC<|data-tab="ftdc-summary" aria-selected="true"/.test(tabsHtml)) throw new Error('the open tool is not the selected tab')
+  if ((tabsHtml.match(/<h1/g) || []).length !== 1) throw new Error('the Diagnose head has no single h1')
 
   // The breadcrumb: group / page / what the page has open, and the page's name links back.
   const back = () => {}

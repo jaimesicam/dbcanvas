@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Icon } from './Icons.jsx'
 import { Hint } from './Tooltip.jsx'
 import { Avatar } from './Avatar.jsx'
+import { DIAGNOSE_PAGES, lastDiagnosePage } from '../lib/route.js'
 
 // Shell.jsx — the frame every page sits in: a 60 px icon rail on the left, a 52 px top
 // bar with the breadcrumb, ⌘K, presence, Share and notifications, and one main area. There
@@ -15,10 +16,9 @@ export const RAIL = [
   { page: 'stack-designer', label: 'Stacks', icon: 'Stacks' },
   { page: 'database-explorer', label: 'Database Explorer', icon: 'Explorer' },
   { group: 'data', label: 'Data tools', icon: 'Database', pages: ['data-generator', 'queryrun', 'benchmark', 'sample-code'] },
-  {
-    group: 'diagnose', label: 'Diagnose', icon: 'Pulse',
-    pages: ['log-summary', 'stalk-summary', 'ftdc-summary', 'packet-inspector', 'core-dump', 'operator-summary', 'k8s-states', 'operator-debugger'],
-  },
+  // Diagnose is one workspace with its tools as tabs (components/DiagnoseTabs.jsx), so its rail
+  // button opens it — on the tab used last — rather than a menu of eight pages.
+  { group: 'diagnose', label: 'Diagnose', icon: 'Pulse', pages: DIAGNOSE_PAGES, direct: true },
   { page: 'scratchboard', label: 'Scratchboard', icon: 'Pencil' },
   { page: 'kanban', label: 'Kanban', icon: 'Kanban' },
 ]
@@ -164,7 +164,13 @@ export const RAIL_W = 60
 
 export function IconRail({ nav, active, onOpen }) {
   const has = (id) => nav.some((n) => n.id === id)
-  const item = (r) => r.group
+  const directTo = (r) => {
+    const last = lastDiagnosePage()
+    return r.pages.includes(last) && has(last) ? last : r.pages.find(has)
+  }
+  const item = (r) => r.direct
+    ? r.pages.some(has) && <RailButton key={r.group} label={r.label} icon={r.icon} active={r.pages.includes(active)} onClick={() => onOpen(directTo(r))} />
+    : r.group
     ? <RailGroup key={r.group} entry={r} nav={nav} active={active} onOpen={onOpen} />
     : has(r.page) && <RailButton key={r.page} label={r.label} icon={r.icon} active={active === r.page} onClick={() => onOpen(r.page)} />
   return (

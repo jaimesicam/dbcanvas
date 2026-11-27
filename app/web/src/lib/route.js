@@ -11,9 +11,50 @@ const currentHash = () => (typeof location === 'undefined' ? '' : location.hash)
 const ALIAS = { stacks: 'stack-designer', dashboard: 'stack-designer' }
 const ADDRESS = { 'stack-designer': 'stacks' }
 
+// Diagnose is one workspace with a tab per tool, at #diagnose/<tab>. Each tab is still a page
+// of its own, so it keeps its work while another tab is shown; the tools' old addresses
+// (#log-summary, #k8s-states, …) still open them, and are rewritten to the new one.
+// [page id, tab address, tab label]
+export const DIAGNOSE_TABS = [
+  ['log-summary', 'logs', 'Logs'],
+  ['stalk-summary', 'pt-stalk', 'pt-stalk'],
+  ['ftdc-summary', 'ftdc', 'FTDC'],
+  ['packet-inspector', 'packets', 'Packets'],
+  ['core-dump', 'core-dump', 'Core dump'],
+  ['k8s-states', 'k8s', 'Kubernetes'],
+  ['operator-summary', 'k8s-dump', 'Cluster dump'],
+  ['operator-debugger', 'k8s-debugger', 'Operator debugger'],
+]
+export const DIAGNOSE_PAGES = DIAGNOSE_TABS.map(([id]) => id)
+const DIAGNOSE_BY_TAB = Object.fromEntries(DIAGNOSE_TABS.map(([id, tab]) => [tab, id]))
+for (const [id, tab] of DIAGNOSE_TABS) ADDRESS[id] = `diagnose/${tab}`
+
+// The Diagnose tab #diagnose alone opens: the one used last in this browser, else Logs.
+const LAST_DIAGNOSE = 'dbcanvas.diagnose.last'
+export function lastDiagnosePage() {
+  try {
+    const id = sessionStorage.getItem(LAST_DIAGNOSE)
+    if (DIAGNOSE_PAGES.includes(id)) return id
+  } catch { /* storage off */ }
+  return DIAGNOSE_PAGES[0]
+}
+export function rememberDiagnosePage(id) {
+  if (!DIAGNOSE_PAGES.includes(id)) return
+  try { sessionStorage.setItem(LAST_DIAGNOSE, id) } catch { /* storage off */ }
+}
+
 export function hashPage(hash = currentHash()) {
-  const p = hash.replace(/^#/, '').split('/')[0]
+  const [p, sub] = hash.replace(/^#/, '').split('/')
+  if (p === 'diagnose') return DIAGNOSE_BY_TAB[sub] || lastDiagnosePage()
   return ALIAS[p] || p
+}
+
+// isCanonicalHash says whether the address already spells the page the way pageAddress does,
+// so an old spelling (#log-summary) can be rewritten in place without a new history entry.
+export function isCanonicalHash(id, hash = currentHash()) {
+  const want = ADDRESS[id]
+  if (!want || !want.includes('/')) return true
+  return hash.replace(/^#/, '').startsWith(want)
 }
 
 export function hashSection(hash = currentHash()) {
