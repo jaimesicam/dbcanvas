@@ -187,7 +187,7 @@ const payloadFor = (url) => {
   if (url.includes('/archives')) return { archives: [] }
   if (url.includes('/dumps')) return { dumps: [] }
   if (url.includes('/captures')) return { captures: [] }
-  if (url.includes('/settings')) return { terminalMode: 'docked', theme: 'dark', look: 'modern', maxTabs: 20 }
+  if (url.includes('/settings')) return { terminalMode: 'docked', theme: 'dark', maxTabs: 20 }
   // Default to an ARRAY. Most list endpoints return a bare JSON array, and an
   // object here invents crashes the app does not have: /api/ftdc/targets returns
   // [] and a {} stub made FTDCSummary's nodes.map throw. A check that cries wolf
@@ -396,7 +396,14 @@ async function driveTooltipSwitch() {
   await settle()
   const onBtn = await hover(onHost)
   if (!onBtn) throw new Error('tooltips on: no "?" to hover')
-  const bubble = document.querySelector('[role="tooltip"]')
+  // Hovered again if there is no bubble: the checks run side by side, and the menu finder's
+  // Escape on the window closes any open tooltip (Tooltip.jsx), sometimes this one.
+  let bubble = document.querySelector('[role="tooltip"]')
+  for (let i = 0; !bubble && i < 5; i++) {
+    onBtn.dispatchEvent(new PointerEvent('pointerout', { bubbles: true, pointerType: 'mouse' }))
+    await hover(onHost)
+    bubble = document.querySelector('[role="tooltip"]')
+  }
   if (!bubble) throw new Error('tooltips on: hovering the "?" produced no bubble')
   if (!bubble.textContent.includes('what this control is for')) {
     throw new Error(`the bubble says ${bubble.textContent}`)
@@ -638,8 +645,13 @@ async function driveMenuFinder() {
 }
 driveMenuFinder().catch((err) => record('menu finder', err))
 
-// Give effects, their microtasks and the stubbed fetches a turn, then report.
-setTimeout(() => {
+// Give effects, their microtasks and the stubbed fetches a turn, then report: once every
+// driven check has finished, or at 8 s (inside browser.mjs's 10 s virtual-time budget). A
+// fixed 2.5 s report cut short a check whose timers ran late on a busy machine.
+const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone
+const reportAt = (t) => setTimeout(() => (allDone() || t >= 8000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
+reportAt(2500)
+function report() {
   const blank = PAGES.filter(([name]) => (document.getElementById(`page-${name}`)?.textContent || '').trim() === '')
     .map(([name]) => name)
   const out = document.createElement('pre')
@@ -673,4 +685,4 @@ setTimeout(() => {
     document.title = `FAIL(${blank.length + failures.length})`
   }
   document.body.appendChild(out)
-}, 2500)
+}
