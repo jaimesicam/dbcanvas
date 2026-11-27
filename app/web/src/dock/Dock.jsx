@@ -267,7 +267,8 @@ export function DockProvider({ children }) {
 // DockPanel is one working surface: a tab of a window while it is mounted.
 //
 //   id         stable for the surface's life; its prefix (term:, files:, upload:) is its kind
-//   title      the tab's label (and the top bar list's)
+//   title      the surface's name: the top bar list's, and the tab's unless tab is given
+//   tab, tip   a shorter label for the tab ("galera02 (2)") and the tooltip that names it in full
 //   icon       an element for the tab
 //   status     'connected' | 'connecting' | 'error' | 'closed', drawn as a dot (terminals)
 //   header     controls for the surface (a browser's address bar), in a row under the tab strip
@@ -275,16 +276,16 @@ export function DockProvider({ children }) {
 //   onClose    the tab's close button; canClose false greys it out, closeTitle says why
 //   onFocus    gives the surface the keyboard (a terminal's xterm), when its tab is chosen
 //   page, stackId  where it belongs, when not where the user is now (a shared terminal)
-export function DockPanel({ id, title, icon, status, header, onClose, onFocus, canClose = true, closeTitle, page, stackId, children }) {
+export function DockPanel({ id, title, tab, tip, icon, status, header, onClose, onFocus, canClose = true, closeTitle, page, stackId, children }) {
   const dock = useDock()
   const slots = dock ? dock.slotsFor(id) : null
   if (dock) dock.handlers.current.set(id, { onClose, icon, hasHead: !!header, focus: onFocus })
   useLayoutEffect(() => {
     if (!dock) return undefined
-    dock.register(id, { title, status, canClose, closeTitle, page, stackId })
+    dock.register(id, { title, tab, tip, status, canClose, closeTitle, page, stackId })
     return () => dock.unregister(id)
   }, [id]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => { dock?.update(id, { title, status, canClose, closeTitle }) }, [id, title, status, canClose, closeTitle]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { dock?.update(id, { title, tab, tip, status, canClose, closeTitle }) }, [id, title, tab, tip, status, canClose, closeTitle]) // eslint-disable-line react-hooks/exhaustive-deps
   if (!dock) return null // outside the provider (a render check) it draws nothing
   return (
     <>
@@ -402,15 +403,18 @@ export function DockArea() {
     })
     // dropAt is where on a window's strip a drop lands: the index among its tabs as drawn (the
     // first tab whose middle is right of the point), and the marker's place between two tabs.
+    // Only the tabs in view are on the strip (the rest are under "N more"), so the index is the
+    // drawn tab's place among all of the window's tabs.
     const dropAt = (wid, pt) => {
       const b = layer.current.getBoundingClientRect()
-      const els = [...layer.current.querySelectorAll(`[data-win-id="${wid}"] [role="tab"]`)].map((el) => el.getBoundingClientRect())
+      const order = winsRef.current?.find((x) => x.id === wid)?.tabs || []
+      const els = [...layer.current.querySelectorAll(`[data-win-id="${wid}"] [role="tab"]`)].map((el) => ({ id: el.dataset.tabId, r: el.getBoundingClientRect() }))
       if (!els.length) return { at: 0, marker: null }
-      let at = els.findIndex((r) => pt.x < r.left - b.left + r.width / 2)
-      if (at < 0) at = els.length
-      const ref = at < els.length ? els[at] : els[els.length - 1]
-      const x = (at < els.length ? ref.left - 3 : ref.right + 1) - b.left
-      return { at, marker: { x, y: ref.top - b.top, h: ref.height } }
+      const i = els.findIndex((e) => pt.x < e.r.left - b.left + e.r.width / 2)
+      const ref = i >= 0 ? els[i].r : els[els.length - 1].r
+      const at = i >= 0 ? order.indexOf(els[i].id) : order.indexOf(els[els.length - 1].id) + 1
+      const x = (i >= 0 ? ref.left - 3 : ref.right + 1) - b.left
+      return { at: at < 0 ? order.length : at, marker: { x, y: ref.top - b.top, h: ref.height } }
     }
     // Only the pointer that started the drag moves it: a second finger, or a pointer elsewhere, does not.
     const mine = (e) => dragRef.current && (e.pointerId === dragRef.current.pointer || dragRef.current.pointer == null)
@@ -532,30 +536,15 @@ export function DockArea() {
                 setDrag({ pointer: e.pointerId, kind: 'move', win: w.id, wkind: w.kind, from: { x: e.clientX - layer.current.getBoundingClientRect().left, y: e.clientY - layer.current.getBoundingClientRect().top }, rect: w.mode === 'free' ? w.rect : clampRect({ x: r.x / area.w, y: r.y / area.h, w: r.w / area.w, h: r.h / area.h }, area.w, area.h) })
               }}
               onDoubleClick={(e) => { if (!e.target.closest('button,[role="tab"]')) dock.patchWin(w.id, { mode: w.mode === 'full' ? 'free' : 'full' }) }}>
-              <div role="tablist" aria-label={`${name} tabs`} className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-                {tabs.map((p) => {
-                  const on = p.id === w.active || p.id === pane2
-                  const ic = dock.handlers.current.get(p.id)?.icon
-                  return (
-                    <div key={p.id} role="tab" aria-selected={on} tabIndex={0} data-tab-id={p.id}
-                      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); dock.focusTab(p.id) } }}
-                      onPointerDown={(e) => {
-                        if (e.button !== 0 || e.target.closest('button')) return
-                        e.stopPropagation()
-                        const b = layer.current.getBoundingClientRect()
-                        // Pending until it moves past a few pixels: no sheet yet, so a click stays a click.
-                        setDrag({ pointer: e.pointerId, kind: 'tab', tab: p.id, win: w.id, wkind: w.kind, from: { x: e.clientX - b.left, y: e.clientY - b.top }, moved: false })
-                      }}
-                      className={`flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg pl-2.5 pr-1 text-xs ${on ? c.tabOn : c.tabOff}`}>
-                      {p.status && <span aria-label={p.status} className={`h-1.5 w-1.5 rounded-full ${DOT[p.status] || 'bg-muted'}`} />}
-                      {ic && <span aria-hidden="true" className={c.faint}>{ic}</span>}
-                      <span className="max-w-[200px] truncate font-mono">{p.title}</span>
-                      <button type="button" aria-label={`Close ${p.title}`} title={p.canClose === false ? p.closeTitle : 'Close'} disabled={p.canClose === false}
-                        onClick={(e) => { e.stopPropagation(); closeTab(p.id) }} className={`flex h-[18px] w-[18px] items-center justify-center rounded hover:text-danger disabled:opacity-30 ${c.faint}`}><Icon.Close size={11} /></button>
-                    </div>
-                  )
-                })}
-              </div>
+              <TabStrip w={w} tabs={tabs} shown={shown} c={c} name={name} handlers={dock.handlers}
+                onChoose={(id) => dock.focusTab(id)} onClose={closeTab}
+                onTabDown={(e, p) => {
+                  if (e.button !== 0 || e.target.closest('button')) return
+                  e.stopPropagation()
+                  const b = layer.current.getBoundingClientRect()
+                  // Pending until it moves past a few pixels: no sheet yet, so a click stays a click.
+                  setDrag({ pointer: e.pointerId, kind: 'tab', tab: p.id, win: w.id, wkind: w.kind, from: { x: e.clientX - b.left, y: e.clientY - b.top }, moved: false })
+                }} />
               {w.tabs.length > 1 && (
                 <button type="button" aria-pressed={!!w.split} onClick={() => dock.patchWin(w.id, { split: !w.split })} title={w.split ? 'One tab at a time' : 'Two tabs side by side'}
                   className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11.5px] ${w.split ? c.on : c.btnTone}`}>
@@ -637,6 +626,97 @@ export function DockArea() {
       {/* While a window or a tab is dragged, a sheet over everything keeps the pointer from iframes.
           A tab press gets it only once it moves: the sheet would otherwise take the click. */}
       {drag && (drag.kind !== 'tab' || drag.moved) && <div className="pointer-events-auto absolute inset-0 z-[9998]" style={{ cursor: drag.kind === 'resize' ? 'nwse-resize' : 'grabbing' }} />}
+    </div>
+  )
+}
+
+// TabStrip is a window's tabs: each the surface's short label and its status dot, as wide as
+// there is room for (76–150 px), never a scrollbar. Tabs that do not fit are under "N more ▾",
+// which lists every tab; the tabs shown (the active one, and its split partner) are always among
+// those in view, so choosing, opening or switching to a tab brings it onto the strip.
+const TAB_MIN = 76
+const TAB_GAP = 3
+const MORE_W = 84
+export function visibleTabs(ids, shown, width) {
+  const n = ids.length
+  if (!width || n * (TAB_MIN + TAB_GAP) <= width) return ids
+  const k = Math.max(1, Math.floor((width - MORE_W) / (TAB_MIN + TAB_GAP)))
+  const must = ids.filter((id) => shown.includes(id))
+  const vis = ids.slice(0, k)
+  for (const m of must) {
+    if (vis.includes(m)) continue
+    let j = vis.length - 1
+    while (j >= 0 && must.includes(vis[j])) j--
+    if (j >= 0) vis.splice(j, 1)
+    vis.push(m)
+  }
+  return ids.filter((id) => vis.includes(id))
+}
+
+function TabStrip({ w, tabs, shown, c, name, handlers, onChoose, onClose, onTabDown }) {
+  const ref = useRef(null)
+  const [width, setWidth] = useState(0)
+  const [more, setMore] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (!el) return undefined
+    setWidth(el.clientWidth)
+    if (typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(() => setWidth(el.clientWidth))
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [])
+  useEffect(() => {
+    if (!more) return undefined
+    const away = (e) => { if (!ref.current?.contains(e.target)) setMore(false) }
+    const key = (e) => { if (e.key === 'Escape') setMore(false) }
+    addEventListener('pointerdown', away, true)
+    addEventListener('keydown', key)
+    return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key) }
+  }, [more])
+  const vis = visibleTabs(tabs.map((p) => p.id), shown, width)
+  const hidden = tabs.length - vis.length
+  return (
+    <div ref={ref} className="relative flex min-w-0 flex-1 items-center" style={{ gap: TAB_GAP }}>
+      <div role="tablist" aria-label={`${name} tabs`} className="flex min-w-0 flex-1 items-center overflow-hidden" style={{ gap: TAB_GAP }}>
+        {tabs.filter((p) => vis.includes(p.id)).map((p) => {
+          const on = shown.includes(p.id)
+          const ic = handlers.current.get(p.id)?.icon
+          const label = p.tab || p.title
+          return (
+            <div key={p.id} role="tab" aria-selected={on} tabIndex={0} data-tab-id={p.id} title={p.tip || p.title}
+              onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onChoose(p.id) } }}
+              onPointerDown={(e) => onTabDown(e, p)}
+              style={{ flex: '1 1 110px', minWidth: TAB_MIN, maxWidth: 150 }}
+              className={`flex h-7 cursor-pointer items-center gap-1.5 rounded-lg pl-2 pr-0.5 text-xs ${on ? c.tabOn : c.tabOff}`}>
+              {p.status && <span aria-label={p.status} className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[p.status] || 'bg-muted'}`} />}
+              {ic && !p.status && <span aria-hidden="true" className={`shrink-0 ${c.faint}`}>{ic}</span>}
+              <span className="min-w-0 flex-1 truncate font-mono">{label}</span>
+              <button type="button" aria-label={`Close ${p.title}`} title={p.canClose === false ? p.closeTitle : 'Close'} disabled={p.canClose === false}
+                onClick={(e) => { e.stopPropagation(); onClose(p.id) }} className={`flex h-4 w-4 shrink-0 items-center justify-center rounded hover:text-danger disabled:opacity-30 ${c.faint}`}><Icon.Close size={10} /></button>
+            </div>
+          )
+        })}
+      </div>
+      {hidden > 0 && (
+        <button type="button" aria-haspopup="menu" aria-expanded={more} onClick={() => setMore((v) => !v)} data-more-tabs=""
+          title={`Every tab in this window (${tabs.length})`}
+          className={`flex h-7 shrink-0 items-center whitespace-nowrap rounded-lg px-2 text-[11.5px] font-medium ${more ? c.on : c.btnTone}`}>
+          {hidden} more ▾
+        </button>
+      )}
+      {more && (
+        <div role="menu" aria-label="All tabs" className={`absolute right-0 top-full z-20 mt-1 max-h-64 w-56 overflow-auto rounded-xl border p-1 shadow-xl ${c.menu}`}>
+          {tabs.map((p) => (
+            <button key={p.id} type="button" role="menuitem" title={p.tip || p.title} onClick={() => { setMore(false); onChoose(p.id) }}
+              className={`flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs ${c.hover} ${shown.includes(p.id) ? 'font-semibold' : ''}`}>
+              <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${DOT[p.status] || 'bg-muted'}`} />
+              <span className="min-w-0 flex-1 truncate font-mono">{p.tab || p.title}</span>
+              {shown.includes(p.id) && <span className={`shrink-0 text-[10.5px] ${c.faint}`}>showing</span>}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }

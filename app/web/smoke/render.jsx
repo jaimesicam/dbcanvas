@@ -46,7 +46,7 @@ import { DnsTab, DnsRecordForm } from '../src/pages/IntranetManager.jsx'
 import { stackRelations, relationPorts } from '../src/lib/relations.js'
 import { Icon } from '../src/components/Icons.jsx'
 import { AllInOneForm, AllInOneManager, connectString, credRows, __tabsForTest } from '../src/pages/AllInOne.jsx'
-import { TerminalProvider, consoleChoices } from '../src/terminal/TerminalProvider.jsx'
+import { TerminalProvider, consoleChoices, tabLabels } from '../src/terminal/TerminalProvider.jsx'
 import { AIO_KINDS, kindOf } from '../src/lib/aioPorts.js'
 import {
   MariaDBNodeForm, MariaDBFrameForm, MariaDBGaleraFrameForm,
@@ -222,6 +222,7 @@ import { withEmoji, onlyEmoji } from '../src/lib/emoji.js'
 import { DialogBox } from '../src/components/Dialog.jsx'
 import { UpdateDialog } from '../src/components/UpdateCheck.jsx'
 import { TTL_OPTIONS as STACK_TTLS } from '../src/lib/stackApi.js'
+import { visibleTabs } from '../src/dock/Dock.jsx'
 
 const noop = () => {}
 let failures = 0
@@ -2090,6 +2091,27 @@ check('Live: footprints add a cluster\'s table under its frame', () => {
   const f = fp.find((b) => b.kind === 'frame')
   if (f.h !== 100 + 8 + tableHeight(2)) throw new Error(`frame footprint ${f.h} does not include its table`)
   if (fp.filter((b) => b.kind === 'node').length !== 1) throw new Error('members are part of their frame, not separate boxes')
+  return 'ok'
+})
+
+check('terminal tabs: the node\'s name, a second session numbered, the rest in the tooltip', () => {
+  const l = tabLabels([
+    { id: 'a', stackId: 1, nodeId: 'g2', title: 'galera02 · root · 4' },
+    { id: 'b', stackId: 1, nodeId: 'g1', title: 'galera01 · root · 5' },
+    { id: 'c', stackId: 1, nodeId: 'g2', title: 'galera02 · root · 6' },
+  ])
+  if (l.get('a').tab !== 'galera02' || l.get('c').tab !== 'galera02 (2)' || l.get('b').tab !== 'galera01') throw new Error(JSON.stringify([...l]))
+  if (l.get('c').tip !== 'galera02 · root · session 6') throw new Error(l.get('c').tip)
+  return 'ok'
+})
+
+check('window tabs: what fits is shown, the active tab always among them', () => {
+  const ids = ['t1', 't2', 't3', 't4', 't5', 't6']
+  if (visibleTabs(ids, ['t6'], 1000).length !== 6) throw new Error('six tabs in 1000 px should all show')
+  const v = visibleTabs(ids, ['t6'], 340)
+  if (v.length !== 3 || !v.includes('t6') || v[v.length - 1] !== 't6') throw new Error(`narrow: ${v}`)
+  const sp = visibleTabs(ids, ['t2', 't5'], 260)
+  if (!sp.includes('t2') || !sp.includes('t5')) throw new Error(`split pair out of view: ${sp}`)
   return 'ok'
 })
 

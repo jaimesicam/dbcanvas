@@ -895,6 +895,7 @@ async function driveDock() {
             <iframe title="probe" srcDoc="<p>page</p>" onLoad={() => window.__dockLoad()} />
           </DockPanel>
         )}
+        {open.includes('many') && ['c', 'd', 'e', 'f'].map((k) => <DockPanel key={k} id={`term:${k}`} title={`node-${k} · root`} tab={`node-${k}`} status="connected" stackId={6} onClose={() => {}}><div>shell {k}</div></DockPanel>)}
         {open.includes('f') && <DockPanel id="files:6:n1" title="Files · ps-01" stackId={6} onClose={() => {}}><div data-probe="files">files</div></DockPanel>}
       </>
     )
@@ -1046,6 +1047,30 @@ async function driveDock() {
   api.setScope({ page: 'stack-designer', stackId: 7 })
   await wait(() => wins().length === 0)
   if (wins().length) throw new Error('stack 6\'s windows show on stack 7')
+  // Six consoles in a narrow window: tabs that fit, the newest (active) among them, the rest under
+  // "N more", and no scrollbar under the strip.
+  api.setScope({ page: 'stack-designer', stackId: 6 })
+  draw(['t', 't2', 'w', 'f', 'many'])
+  await wait(() => winOf('term')?.querySelectorAll('[role="tab"]').length >= 1 && api.wins.find((w) => w.kind === 'term')?.tabs.length === 6)
+  {
+    const tw = api.wins.find((w) => w.kind === 'term')
+    api.patchWin(tw.id, { mode: 'free', rect: { x: 0.05, y: 0.3, w: 0.47, h: 0.5 } })
+    await wait(() => winOf('term').querySelector('[data-more-tabs]'))
+    const strip = winOf('term').querySelector('[role="tablist"]')
+    const more = winOf('term').querySelector('[data-more-tabs]')
+    const seen = [...strip.querySelectorAll('[role="tab"]')]
+    if (!more || seen.length >= 6) throw new Error(`six tabs in a narrow window: ${seen.length} shown, more=${!!more}`)
+    if (!/\d more/.test(more.textContent) || Number(more.textContent.match(/\d+/)[0]) + seen.length !== 6) throw new Error(`"${more.textContent}" with ${seen.length} shown`)
+    if (!seen.some((t) => t.textContent.includes('node-f'))) throw new Error('the newest (active) tab is not in view')
+    if (strip.scrollWidth > strip.clientWidth + 1) throw new Error('the tab strip scrolls')
+    more.click()
+    await wait(() => winOf('term').querySelectorAll('[role="menu"][aria-label="All tabs"] [role="menuitem"]').length === 6)
+    const item = [...winOf('term').querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.includes('ps-01'))
+    if (!item) throw new Error('"N more" does not list every tab')
+    item.click()
+    await wait(() => [...strip.querySelectorAll('[role="tab"]')].some((t) => t.textContent.includes('ps-01') && t.getAttribute('aria-selected') === 'true'))
+    if (![...winOf('term').querySelectorAll('[role="tab"]')].some((t) => t.textContent.includes('ps-01') && t.getAttribute('aria-selected') === 'true')) throw new Error('a tab chosen from "N more" did not come into view')
+  }
   // Closing one (the owner unmounts it): its tab and its holder go.
   api.setScope({ page: 'stack-designer', stackId: 6 })
   draw(['t', 't2', 'f'])

@@ -196,11 +196,12 @@ export function TerminalProvider({ children }) {
   }, [share.active, share.sid, share.terms, attach, dropTerminal])
 
   const value = { sessions, openTerminal, closeTerminal, canClose, setConsoleNodes }
+  const labels = tabLabels(sessions)
   return (
     <TermCtx.Provider value={value}>
       {children}
       {sessions.map((s) => (
-        <DockPanel key={s.id} id={`term:${s.id}`} title={s.title} status={s.status} stackId={s.stackId}
+        <DockPanel key={s.id} id={`term:${s.id}`} title={s.title} tab={labels.get(s.id)?.tab} tip={labels.get(s.id)?.tip} status={s.status} stackId={s.stackId}
           icon={<Icon.Terminal size={12} />} onClose={() => closeTerminal(s.id)}
           onFocus={() => termsRef.current.get(s.id)?.term.focus()}
           header={!s.shared && s.nodeId && !s.pod ? (
@@ -212,6 +213,25 @@ export function TerminalProvider({ children }) {
       ))}
     </TermCtx.Provider>
   )
+}
+
+// tabLabels is each session's tab: the node's name ("galera02"), a later session on the same node
+// numbered ("galera02 (2)"); the user and the session number are in the tooltip
+// ("galera02 · root · session 5"). A shared terminal keeps its whole title.
+export function tabLabels(sessions) {
+  const out = new Map()
+  const seen = new Map()
+  for (const s of sessions) {
+    if (s.shared || !s.nodeId) { out.set(s.id, { tab: s.title, tip: s.title }); continue }
+    const m = / · (\d+)$/.exec(s.title)
+    const base = m ? s.title.slice(0, m.index) : s.title
+    const name = base.split(' · ')[0]
+    const key = `${s.stackId}|${s.nodeId}|${s.pod || ''}`
+    const k = (seen.get(key) || 0) + 1
+    seen.set(key, k)
+    out.set(s.id, { tab: k > 1 ? `${name} (${k})` : name, tip: m ? `${base} · session ${m[1]}` : base })
+  }
+  return out
 }
 
 // consoleChoices is the New console menu for session s, from the stack's running nodes
