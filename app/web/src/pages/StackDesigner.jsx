@@ -1142,6 +1142,13 @@ export function NodeStatus({ dep }) {
 // the card, so a running node's state is its build; the right-click line is a pointer.
 export const CARD_TIP_DELAY = 600
 export const CARD_TIP_AVOID = '[data-tip-avoid]'
+
+// BarHint is a toolbar button's tooltip, on the cards' rules: it waits CARD_TIP_DELAY (the
+// pointer crosses the toolbar on its way to the canvas), and opens below the whole toolbar
+// rather than against its button, so it never covers a wrapped second row (see barRect).
+export function BarHint(props) {
+  return <Hint delay={CARD_TIP_DELAY} placement="bottom" anchor={CARD_TIP_AVOID} {...props} />
+}
 const cardState = (dep, built) => (built ? `Running ${built}` : dep ? `Deployment: ${dep.state}` : '')
 export function nodeCardTip(n, def, dep, arch) {
   const state = cardState(dep, deployedLabel(n.type, dep))
@@ -5507,25 +5514,25 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             buttons drop their labels so Validate and Deploy stay on the first rows instead of
             being wrapped out of sight. */}
         <div ref={barRef} data-tip-avoid className={`ui-card @container flex flex-wrap items-center gap-2 border bg-surface px-3 py-2 ${glass ? 'absolute left-3 right-3 top-3 z-30 rounded-2xl' : 'rounded-xl'}`}>
-          <Hint text={HELP.uiBack}><Button size="sm" variant="ghost" onClick={onBack}><Icon.ArrowLeft size={16} /> <span className="@max-3xl:hidden">Stacks</span></Button></Hint>
+          <BarHint text={HELP.uiBack}><Button size="sm" variant="ghost" onClick={onBack}><Icon.ArrowLeft size={16} /> <span className="@max-3xl:hidden">Stacks</span></Button></BarHint>
           <div className="mx-1 h-5 w-px bg-border" />
           <span className="text-sm font-semibold">{stack.name}</span>
-          <Hint text={HELP.uiTTL}><span><ExpiryChip stack={stack} onExtended={(r) => setStack((p) => ({ ...p, ttl: r.ttl, expiresAt: r.expiresAt }))} /></span></Hint>
+          <BarHint text={HELP.uiTTL}><span><ExpiryChip stack={stack} onExtended={(r) => setStack((p) => ({ ...p, ttl: r.ttl, expiresAt: r.expiresAt }))} /></span></BarHint>
           {!session.isGuest && (
             <Button size="sm" variant={session.active ? 'subtle' : 'outline'} onClick={() => setShareOpen(true)}>
               <Icon.Share size={15} /> <span className="@max-3xl:hidden">{session.active ? 'Sharing' : 'Share'}</span>
             </Button>
           )}
           {locked && <Badge tone="muted">Following {session.controllerName || 'the driver'} — view only</Badge>}
-          <Hint text={HELP.uiStackStatus}><Badge tone={statusChip.tone}>{statusChip.label}</Badge></Hint>
+          <BarHint text={HELP.uiStackStatus}><Badge tone={statusChip.tone}>{statusChip.label}</Badge></BarHint>
           <div role="group" aria-label="Show the stack as" className="inline-flex overflow-hidden rounded-full border text-xs">
             {[['canvas', 'Canvas', Icon.Nodes, HELP.uiLayoutCanvas], ['table', 'Table', Icon.Table, HELP.uiLayoutTable]].map(([id, label, Ico, help], i) => (
-              <Hint key={id} text={help}>
+              <BarHint key={id} text={help}>
                 <button type="button" aria-pressed={layout === id} onClick={() => setLayout(id)}
                   className={`flex items-center gap-1 px-2.5 py-1 ${i ? 'border-l' : ''} ${layout === id ? 'bg-primary text-primary-fg' : 'bg-surface text-fg hover:bg-surface2'}`}>
                   <Ico size={13} /> <span className="@max-3xl:hidden">{label}</span>
                 </button>
-              </Hint>
+              </BarHint>
             ))}
           </div>
           <div className="mx-1 h-5 w-px bg-border @max-3xl:hidden" />
@@ -5536,53 +5543,53 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           {/* Glass leaves the toolbar alone: the button appearing shifted every control after
               it, and the floating library, kept on the canvas, docks from its own title bar. */}
           {libraryColumn && !paletteDocked && !glass && (
-            <Hint text={HELP.uiPalette}><Button size="sm" variant="outline" onClick={() => setPaletteDocked(true)}><Icon.Plus size={15} /> <span className="@max-3xl:hidden">Palette</span></Button></Hint>
+            <BarHint text={HELP.uiPalette}><Button size="sm" variant="outline" onClick={() => setPaletteDocked(true)}><Icon.Plus size={15} /> <span className="@max-3xl:hidden">Palette</span></Button></BarHint>
           )}
           <div className="mx-1 h-5 w-px bg-border @max-3xl:hidden" />
-          <Hint text={HELP.uiValidate}>
+          <BarHint text={HELP.uiValidate}>
             <Button size="sm" variant="outline" disabled={!!busy} onClick={runValidate}>
               <Icon.Check size={15} /> {busy === 'validate' ? 'Validating…' : 'Validate'}
             </Button>
-          </Hint>
+          </BarHint>
           {/* deploying, not just busy: a deploy started from the CLI or another tab, or one whose
               POST has returned, is still provisioning — and the server refuses a second with a 409. */}
           {/* An expired stack was torn down at the end of its lifetime; deploying it builds it afresh and
               starts that lifetime over (app/intranet.go renewExpiredStack). The poll flips this when it is reaped. */}
-          <Hint text={expired ? `This stack expired and was torn down. Deploying builds it again from this design, with no data from before, and starts a new ${ttlLabel(stack.ttl).toLowerCase()} lifetime.` : deploying ? 'Locked while deploying' : pendingChanges === 0 ? HELP.uiDeployUpToDate : HELP.uiDeploy}>
+          <BarHint text={expired ? `Expired and torn down. Deploying rebuilds it, without its old data, for a new ${ttlLabel(stack.ttl).toLowerCase()}.` : deploying ? 'Locked while deploying' : pendingChanges === 0 ? HELP.uiDeployUpToDate : HELP.uiDeploy}>
             <Button size="sm" variant={pendingChanges === 0 && !expired ? 'outline' : undefined} disabled={!!busy || deploying || nodes.length === 0 || locked || (pendingChanges === 0 && !expired)} onClick={() => runDeploy(false)}>
               <Icon.Arrow size={15} /> {expired ? `Redeploy (restarts ${ttlLabel(stack.ttl)})` : deploying ? 'Deploying…' : pendingChanges === 0 ? 'Up to date' : pendingChanges > 0 ? `Deploy ${pendingChanges} change${pendingChanges === 1 ? '' : 's'}` : 'Deploy'}
             </Button>
-          </Hint>
+          </BarHint>
           {(deployments.length > 0 || stack.status === 'deployed') && (
-            <Hint text={HELP.uiDestroy}>
+            <BarHint text={HELP.uiDestroy}>
               <ConfirmButton size="sm" variant="outline" disabled={!!busy || locked} confirmLabel="Destroy — sure?" onConfirm={runDestroy}>
                 <Icon.Trash size={15} /> <span className="@max-3xl:hidden">{busy === 'destroy' ? 'Destroying…' : 'Destroy'}</span>
               </ConfirmButton>
-            </Hint>
+            </BarHint>
           )}
           <div className="ml-auto flex items-center gap-3">
             <span className="flex items-center gap-1 whitespace-nowrap text-xs text-muted">
-              <Hint text={HELP.uiSaveState}><span>{saveState === 'saving' ? 'Saving…' : 'Saved'}</span></Hint>
-              <Hint text={HELP.uiCounts}><span className="@max-3xl:hidden">· {nodes.length} nodes · {edges.length} links</span></Hint>
+              <BarHint text={HELP.uiSaveState}><span>{saveState === 'saving' ? 'Saving…' : 'Saved'}</span></BarHint>
+              <BarHint text={HELP.uiCounts}><span className="@max-3xl:hidden">· {nodes.length} nodes · {edges.length} links</span></BarHint>
             </span>
-            {!tableView && <Hint text={HELP.uiRelations}>
+            {!tableView && <BarHint text={HELP.uiRelations}>
               <Button size="sm" variant={showRelations ? 'subtle' : 'ghost'} aria-pressed={showRelations}
                 className={showRelations ? 'text-primary' : ''} onClick={() => setShowRelations((v) => !v)}>
                 <Icon.Link size={15} /> <span className="@max-3xl:hidden">Relationships</span>{showRelations && relations.length ? ` (${relations.length})` : ''}
               </Button>
-            </Hint>}
+            </BarHint>}
             {stack.status === 'deployed' && (
-              <Hint text={HELP.uiHealth}>
+              <BarHint text={HELP.uiHealth}>
                 <HealthButton alerts={stackAlerts} watching={watchSec > 0}
                   onClick={() => setHealthTab((t) => (t ? null : stackAlerts.length ? 'alerts' : 'timeline'))} />
-              </Hint>
+              </BarHint>
             )}
-            <Hint text={liveError ? `${HELP.uiLive} — ${liveError}` : HELP.uiLive}>
+            <BarHint text={liveError ? `${HELP.uiLive} ${liveError}` : HELP.uiLive}>
               <Button size="sm" variant={liveOn ? 'subtle' : 'ghost'} aria-pressed={liveOn}
                 className={liveOn ? 'text-primary' : ''} onClick={toggleLive}>
                 <Icon.Pulse size={15} /> <span className="@max-3xl:hidden">Live view</span>
               </Button>
-            </Hint>
+            </BarHint>
             {liveOn && (
               <select aria-label="Live refresh interval" value={liveMs} onChange={(e) => setLiveMs(Number(e.target.value))}
                 className="rounded-md border bg-surface px-1.5 py-1 text-xs text-fg">
@@ -5591,30 +5598,30 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             )}
             {liveOn && !tableView && (
               <div role="group" aria-label="What Live shows" className="inline-flex overflow-hidden rounded-md border text-xs">
-                <Hint text={HELP.uiLiveStrips}>
+                <BarHint text={HELP.uiLiveStrips}>
                   <button type="button" aria-pressed={!liveTables} onClick={() => setLiveTables(false)}
                     className={`px-2 py-1 ${!liveTables ? 'bg-primary text-primary-fg' : 'bg-surface text-fg hover:bg-surface2'}`}>Strips</button>
-                </Hint>
-                <Hint text={HELP.uiLiveTables}>
+                </BarHint>
+                <BarHint text={HELP.uiLiveTables}>
                   <button type="button" aria-pressed={liveTables} onClick={() => setLiveTables(true)}
                     className={`border-l px-2 py-1 ${liveTables ? 'bg-primary text-primary-fg' : 'bg-surface text-fg hover:bg-surface2'}`}>+ Tables</button>
-                </Hint>
+                </BarHint>
               </div>
             )}
             {liveOn && !tableView && (
-              <Hint text={HELP.uiFixLayout}>
+              <BarHint text={HELP.uiFixLayout}>
                 <Button size="sm" variant="ghost" onClick={() => runFixLayout()} disabled={locked}>
                   <Icon.Grid size={15} /> <span className="@max-3xl:hidden">Fix layout</span>
                   {liveOverlaps > 0 && <span className="rounded bg-warning/20 px-1 text-[10px] font-bold text-warning">{liveOverlaps}</span>}
                 </Button>
-              </Hint>
+              </BarHint>
             )}
-            <Hint text={HELP.uiUndo}>
+            <BarHint text={HELP.uiUndo}>
               <span className="inline-flex">
                 <Button size="sm" variant="ghost" aria-label="Undo" disabled={!hist.current.undo.length && !hist.current.timer} onClick={undo}>↶</Button>
                 <Button size="sm" variant="ghost" aria-label="Redo" disabled={!hist.current.redo.length} onClick={redo}>↷</Button>
               </span>
-            </Hint>
+            </BarHint>
             {/* The occasional actions, behind one button: templates are a once-a-stack
                 thing and Reset view a recovery, and as three more buttons they were what
                 wrapped the toolbar onto a third row. Each keeps its explanation as the

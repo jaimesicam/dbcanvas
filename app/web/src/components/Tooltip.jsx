@@ -64,6 +64,14 @@ export function place(rect, bubble, prefer, avoid = []) {
   return { top: at(above), left }
 }
 
+// barRect widens a trigger's rect to the full height of the bar it sits in: still centred on
+// the trigger, but placed above or below the whole bar. A toolbar wraps onto two or three
+// rows, and a bubble placed against one button would cover the row beneath it.
+export function barRect(trigger, bar) {
+  if (!bar) return trigger
+  return { left: trigger.left, right: trigger.right, width: trigger.width, top: bar.top, bottom: bar.bottom, height: bar.bottom - bar.top }
+}
+
 // `display` is a prop rather than something to pass through className because the two
 // would be the same Tailwind specificity and which one won would come down to the order
 // Tailwind happened to emit them in. It matters: the wrapper is inline-flex by default
@@ -72,8 +80,9 @@ export function place(rect, bubble, prefer, avoid = []) {
 //
 // `delay` overrides the open delay (a canvas card waits longer: the pointer crosses cards on
 // its way to everything else), and `avoid` is a CSS selector for what the bubble must not
-// cover (see place).
-export function Tooltip({ content, children, placement = 'top', className = '', display = 'inline-flex', delay = OPEN_DELAY, avoid }) {
+// cover (see place). `anchor` is a selector for an ancestor (a toolbar) the bubble is placed
+// clear of, rather than against the trigger alone (see barRect).
+export function Tooltip({ content, children, placement = 'top', className = '', display = 'inline-flex', delay = OPEN_DELAY, avoid, anchor }) {
   const { settings } = useSettings()
   const [rect, setRect] = useState(null)      // trigger rect while open; null = closed
   const [pos, setPos] = useState(null)        // final placement, once measured
@@ -92,10 +101,11 @@ export function Tooltip({ content, children, placement = 'top', className = '', 
     const el = wrapRef.current
     if (!el || !content) return
     clearTimeout(timer.current)
-    const show = () => setRect(el.getBoundingClientRect())
+    const bar = anchor ? el.closest(anchor) : null
+    const show = () => setRect(barRect(el.getBoundingClientRect(), bar?.getBoundingClientRect()))
     if (immediate) show()
     else timer.current = setTimeout(show, delay)
-  }, [content, delay])
+  }, [content, delay, anchor])
 
   // Measure the bubble once it exists, then place it. Two passes rather than an
   // estimate: the text wraps, so the height is not knowable in advance.
@@ -194,7 +204,7 @@ export function Help({ text, size = 13, className = '' }) {
 // Unlike Help, what Hint wraps is content — a version string, a port, a badge — so it
 // stays on screen with tooltips off; only the explanation goes. Tooltip handles that
 // itself, which is why there is no check for the preference here.
-export function Hint({ text, children, placement = 'top', className = '', display, delay, avoid }) {
+export function Hint({ text, children, placement = 'top', className = '', display, delay, avoid, anchor }) {
   if (!text) return children
-  return <Tooltip content={text} placement={placement} className={className} display={display} delay={delay} avoid={avoid}>{children}</Tooltip>
+  return <Tooltip content={text} placement={placement} className={className} display={display} delay={delay} avoid={avoid} anchor={anchor}>{children}</Tooltip>
 }

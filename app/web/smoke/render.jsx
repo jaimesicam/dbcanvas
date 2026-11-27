@@ -176,7 +176,7 @@ import FTDCSummary, {
 import { chartPoints, chartLines, fmtSpan, fmtNum, ADVICE_TEXT, ADVICE_FILL, ADVICE_TONE } from '../src/lib/ftdcApi.js'
 import { Field, InfoRow, EmptyState } from '../src/components/ui.jsx'
 import { Stat, TopBars, Breakdown } from '../src/pages/Dashboard.jsx'
-import { Help, Hint, place } from '../src/components/Tooltip.jsx'
+import { Help, Hint, place, barRect } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import * as nodeFs from 'node:fs'
 import { HELP, MENU_HELP, TOOL_HELP, DEP_HELP, MORE_HELP, FTDC_HELP, nodeHelp } from '../src/lib/help.js'
@@ -4993,6 +4993,31 @@ check('tooltip: placement flips and clamps to stay on screen', () => {
   if (place(card, bubble, 'bottom', [toolbar]).top !== 228) throw new Error('bottom placement moved')
   delete globalThis.window
   return 'ok'
+})
+
+check('toolbar tooltips: they wait, stay short and open below the whole toolbar', () => {
+  globalThis.window = { innerWidth: 1000, innerHeight: 800 }
+  // A toolbar wrapped onto two rows; a button on the first. Placed against the button the
+  // bubble covers the second row; placed against the bar it starts below it.
+  const bar = { top: 60, bottom: 140, left: 0, right: 1000 }
+  const button = { top: 66, bottom: 94, left: 480, right: 520, width: 40, height: 28 }
+  const bubble = { width: 240, height: 60 }
+  const pos = place(barRect(button, bar), bubble, 'bottom')
+  if (pos.top < bar.bottom) throw new Error(`bubble at ${pos.top} covers the toolbar (ends at ${bar.bottom})`)
+  if (pos.left !== 500 - 120) throw new Error(`expected centred on the button, got left ${pos.left}`)
+  if (barRect(button, null) !== button) throw new Error('no bar should leave the trigger rect as it is')
+  delete globalThis.window
+
+  // Every tooltip in the designer's toolbar is a BarHint, and none of their texts runs long.
+  const src = nodeFs.readFileSync(new URL('../src/pages/StackDesigner.jsx', import.meta.url), 'utf8')
+  const a = src.indexOf('<div ref={barRef} data-tip-avoid')
+  const bar2 = src.slice(a, src.indexOf('{issues && (', a))
+  if (/<Hint\b/.test(bar2)) throw new Error('a toolbar button still uses a plain Hint (opens at once, over the toolbar)')
+  const keys = [...bar2.matchAll(/HELP\.(ui\w+)/g)].map((m) => m[1])
+  if (keys.length < 15) throw new Error(`expected the toolbar's help keys, found ${keys.length}`)
+  const long = [...new Set(keys)].filter((k) => typeof HELP[k] === 'string' && HELP[k].length > 120)
+  if (long.length) throw new Error(`toolbar tooltips over 120 characters: ${long.join(', ')}`)
+  return `${new Set(keys).size} toolbar tooltips`
 })
 
 check('terminals on top: a terminal or file manager outranks every other window until minimized', () => {
