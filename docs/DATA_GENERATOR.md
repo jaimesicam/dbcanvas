@@ -15,6 +15,9 @@ Open **Data Generator** from **Menu → Data and queries** (or the sidebar), or 
    enter a host or password.
 2. **Database & table** — pick a database, then a table (or collection). Use the filter box to
    narrow a long list; each entry shows its estimated row count.
+   A node with no database of its own, or a database with no tables, offers **Create a sample
+   schema**: it creates `dbcanvas_sample` with a `customers` and an `orders` table (`orders.customer_id`
+   references `customers`; collections on MongoDB) and opens it. It never changes what exists.
 3. **Column template** (or **Field template** on MongoDB) — review the generator chosen for each
    column, change any of them, set options, or tick **skip**.
 4. **Generate** — set the options below, press **Preview** to see sample rows (nothing is
@@ -138,6 +141,7 @@ Replication or a MongoDB replica set, pick the primary (a MongoDB secondary reje
 | GET | `/api/datagen/stacks/{id}/nodes/{nid}/databases` | Databases on a node |
 | GET | `/api/datagen/stacks/{id}/nodes/{nid}/tables?db=` | Tables or collections, with estimated rows |
 | GET | `/api/datagen/stacks/{id}/nodes/{nid}/columns?db=&schema=&table=` | Column template |
+| POST | `/api/datagen/stacks/{id}/nodes/{nid}/sample-schema` | Create `dbcanvas_sample` (customers, orders); changes nothing if it exists |
 | POST | `/api/datagen/stacks/{id}/nodes/{nid}/preview` | Sample rows (no writes) |
 | POST | `/api/datagen/stacks/{id}/nodes/{nid}/generate` | Start a job; returns `{jobId}` |
 | GET | `/api/datagen/jobs/{job}` | Job progress |
