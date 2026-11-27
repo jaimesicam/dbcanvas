@@ -930,7 +930,8 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say }) {
       <select
         value={tab.limit}
         onChange={(e) => patch({ limit: Number(e.target.value) })}
-        className={`${inputCls} w-auto py-1 text-xs`}
+        className={`${inputCls} w-auto max-w-[120px] py-1 text-xs`}
+        aria-label="Rows per result"
         title="The server caps every result at this many rows. Nothing here ever fetches a whole table."
       >
         {LIMITS.map((n) => <option key={n} value={n}>{fmtNumber(n)} rows</option>)}

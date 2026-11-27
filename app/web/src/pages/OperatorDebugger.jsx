@@ -345,7 +345,6 @@ export function Header({ targets, value, onChange, state, busy, onAttach, onDeta
   return (
     <div className="flex flex-wrap items-center gap-3">
       <div>
-        <h1 className="text-lg font-semibold text-fg">Operator Debugger</h1>
         <p className="text-xs text-muted">
           Step through the Kubernetes operator itself — no IDE, no clone, no Go toolchain.
         </p>

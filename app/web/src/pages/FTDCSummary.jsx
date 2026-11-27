@@ -128,9 +128,8 @@ export default function FTDCSummary() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4">
+    <div className="space-y-4">
       <header>
-        <h1 className="text-lg font-semibold text-fg">FTDC Summary</h1>
         <p className="text-sm text-muted">
           MongoDB's <code className="rounded bg-surface2 px-1">diagnostic.data</code> — the per-second black box every
           mongod writes without being asked — decoded and charted. Replication lag, the oplog window, tickets, queues

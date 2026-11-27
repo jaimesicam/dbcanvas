@@ -988,7 +988,6 @@ export function Header({ targets, value, onChange, state, busy, onClose, onRefre
   return (
     <div className="flex flex-wrap items-center gap-3">
       <div>
-        <h1 className="text-lg font-semibold text-fg">Core Dump Analyzer</h1>
         <p className="text-xs text-muted">
           Read a crashed server's core dump — threads, stack, arguments — without touching the server.
         </p>

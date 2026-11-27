@@ -78,9 +78,8 @@ export default function StalkSummary() {
   }
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 p-4">
+    <div className="space-y-4">
       <header>
-        <h1 className="text-lg font-semibold text-fg">Stalk Summary</h1>
         <p className="text-sm text-muted">Turn a pt-stalk archive into timeline charts — CPU, memory, swap, disk, and MySQL/InnoDB internals at a glance.</p>
       </header>
 

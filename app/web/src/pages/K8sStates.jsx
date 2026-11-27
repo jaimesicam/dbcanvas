@@ -864,10 +864,8 @@ export default function K8sStates() {
       ? 'fixed inset-0 z-40 flex flex-col gap-2 bg-bg p-3'
       : 'flex h-full min-h-[40rem] flex-col gap-2'}>
       <div className="flex flex-wrap items-center gap-2">
-        <h1 className="flex items-center gap-2 text-base font-semibold text-fg">
-          <Icon.K8sStates size={18} /> Kubernetes States
-          <Help text={HELP.k8sStates} />
-        </h1>
+        {/* The workspace head names the page (components/DiagnoseTabs.jsx); the help stays. */}
+        <Help text={HELP.k8sStates} />
         <select className={selectCls} value={key} onChange={(e) => setKey(e.target.value)}
           title="A live cluster, a kept capture, or an archive you uploaded">
           {targets === null && <option value="">Loading…</option>}

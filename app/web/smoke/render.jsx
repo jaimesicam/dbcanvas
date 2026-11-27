@@ -86,6 +86,8 @@ import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection, isCanonicalHash, DIAGNOSE_TABS } from '../src/lib/route.js'
 import DiagnoseTabs, { whyNotFor } from '../src/components/DiagnoseTabs.jsx'
+import PageHead from '../src/components/PageHead.jsx'
+import StalkSummaryPage from '../src/pages/StalkSummary.jsx'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
 import { clientCommand, minimapCrowded } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
@@ -3496,6 +3498,19 @@ check('SampleCode: a job that exited non-zero', () =>
     ],
   }} />))
 check('CoreDumpAnalyzer page (before the socket opens)', () => renderToString(<CoreDumpAnalyzer />))
+
+// One title per page. The Diagnose tools sit under the workspace's h1 and draw none of their own;
+// a page without its own title gets PageHead — drawn, or for a canvas page read by screen readers.
+check('page titles: the Diagnose tools draw no h1, PageHead draws exactly one', () => {
+  for (const [name, Page] of [['Core dump', CoreDumpAnalyzer], ['FTDC', FTDCSummary], ['Kubernetes', K8sStates], ['Operator debugger', OperatorDebugger], ['pt-stalk', StalkSummaryPage]]) {
+    if (/<h1/.test(renderToString(<Page />))) throw new Error(`${name} still draws its own h1 under the Diagnose head`)
+  }
+  const shown = renderToString(<PageHead title="Benchmark" subtitle="OLTP and OLAP throughput and latency" />)
+  if ((shown.match(/<h1/g) || []).length !== 1 || !shown.includes('OLTP and OLAP')) throw new Error(shown)
+  const hidden = renderToString(<PageHead title="Kanban" srOnly />)
+  if (!/<h1 class="sr-only">Kanban<\/h1>/.test(hidden)) throw new Error(hidden)
+  return shown + hidden
+})
 check('core dump: header', () =>
   renderToString(<GdbHeader targets={[gdbTargetFx]} value="1/lc1" onChange={noop}
     state={gdbStateFx} busy="" onClose={noop} onRefresh={noop} />))

@@ -4,6 +4,7 @@ import { PageVisibleProvider } from './lib/usePolling.jsx'
 import { RefreshProvider, runAll } from './lib/useRefresh.jsx'
 import { hashPage, pageAddress, isCanonicalHash, DIAGNOSE_PAGES, rememberDiagnosePage } from './lib/route.js'
 import DiagnoseTabs from './components/DiagnoseTabs.jsx'
+import PageHead from './components/PageHead.jsx'
 import { useTheme, THEMES } from './theme/ThemeProvider.jsx'
 import { SettingsProvider, useSettings } from './settings/SettingsProvider.jsx'
 import { Icon } from './components/Icons.jsx'
@@ -51,6 +52,10 @@ import Profile from './pages/Profile.jsx'
 import Kanban from './pages/Kanban.jsx'
 import Scratchboard from './pages/Scratchboard.jsx'
 import { showExperimental, visible } from './lib/experimental.js'
+
+// Pages that draw their own title (an h1): the rest get PageHead from their NAV entry, so every
+// page has exactly one. The Diagnose tools share the workspace's (components/DiagnoseTabs.jsx).
+const OWN_TITLE = new Set(['stack-designer', ...DIAGNOSE_PAGES])
 
 // The page a plain link to DBCanvas opens on: the stacks, which are what most visits are for.
 export const HOME_PAGE = 'stack-designer'
@@ -341,7 +346,13 @@ function Workspace({ onSessionEnded }) {
                               <div className={meta.fill ? 'min-h-0 flex-1' : ''}><PageBody Page={meta.page} /></div>
                             </div>
                           )
-                          : <PageBody Page={meta.page} />}
+                          : OWN_TITLE.has(id) ? <PageBody Page={meta.page} />
+                            : (
+                              <div className={meta.fill ? 'flex h-full flex-col' : ''}>
+                                <PageHead title={meta.label} subtitle={meta.short || meta.hint} srOnly={meta.fill} />
+                                <div className={meta.fill ? 'min-h-0 flex-1' : ''}><PageBody Page={meta.page} /></div>
+                              </div>
+                            )}
                     </CrumbProvider>
                   </RefreshProvider>
                 </PageVisibleProvider>
