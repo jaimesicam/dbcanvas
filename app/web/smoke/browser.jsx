@@ -690,6 +690,8 @@ async function driveStackEditor() {
     dispatchEvent(new PointerEvent('pointerup', { ...id, bubbles: true, clientX: r.left + 400, clientY: r.top + 90 }))
     await new Promise((res) => setTimeout(res, 400))
     if (!pinned()) throw new Error('a dragged card shows no pin')
+    if (getSelection()?.toString()) throw new Error(`dragging a card left text selected: "${getSelection().toString().slice(0, 40)}"`)
+    if (document.body.style.userSelect) throw new Error('text selection stayed off after the drop')
     const c = cardEl().getBoundingClientRect(), l = lane()
     if (l && (c.left < l.left - 1 || c.right > l.right + 1)) throw new Error(`the card left its lane: card ${Math.round(c.left)}-${Math.round(c.right)}, lane ${Math.round(l.left)}-${Math.round(l.right)}`)
     const tidy = host.querySelector('[data-tidy-layout]')

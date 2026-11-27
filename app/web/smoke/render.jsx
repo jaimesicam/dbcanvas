@@ -222,6 +222,7 @@ import { withEmoji, onlyEmoji } from '../src/lib/emoji.js'
 import { DialogBox } from '../src/components/Dialog.jsx'
 import { UpdateDialog } from '../src/components/UpdateCheck.jsx'
 import { TTL_OPTIONS as STACK_TTLS } from '../src/lib/stackApi.js'
+import { noteStackError, unavailableNotice, markStackGone } from '../src/lib/stackGone.js'
 import { visibleTabs, resizeRect, handlesOf, pxOf, sharedEdge } from '../src/dock/Dock.jsx'
 
 const noop = () => {}
@@ -2102,6 +2103,17 @@ check('terminal tabs: the node\'s name, a second session numbered, the rest in t
   ])
   if (l.get('a').tab !== 'galera02' || l.get('c').tab !== 'galera02 (2)' || l.get('b').tab !== 'galera01') throw new Error(JSON.stringify([...l]))
   if (l.get('c').tip !== 'galera02 · root · session 6') throw new Error(l.get('c').tip)
+  return 'ok'
+})
+
+check('stacks: "deleted" only for a stack known to be deleted', () => {
+  noteStackError(9010, { status: 404 })
+  if (!/^There is no stack 9010 here — it may have been deleted, or this DBCanvas's data was reset\.$/.test(unavailableNotice(9010))) throw new Error(unavailableNotice(9010))
+  noteStackError(9011, { status: 410 })
+  if (unavailableNotice(9011) !== 'That stack has been deleted.') throw new Error(unavailableNotice(9011))
+  markStackGone(9012)
+  noteStackError(9012, { status: 404 })
+  if (unavailableNotice(9012) !== 'That stack has been deleted.') throw new Error('a stack deleted here became "no stack here"')
   return 'ok'
 })
 
@@ -4684,9 +4696,18 @@ check('canvas lanes: a lane stands level with what it links to, and a lane\'s tw
   const { pos } = layoutLanes(units, { links })
   if (!(pos['psrepl-00'].y < pos['psrepl-01'].y)) throw new Error('the Data lane lost its order')
   if (!(pos['seaweedfs-01'].y < pos['seaweedfs-02'].y)) throw new Error('the backups do not stand level with their clusters')
-  // Without links, the order is where they stand.
+  // Without links, the order is by type, then as listed — not where the cards happen to stand.
   const plain = layoutLanes(units).pos
-  if (!(plain['seaweedfs-02'].y < plain['seaweedfs-01'].y)) throw new Error('with no links a lane was reordered')
+  if (!(plain['seaweedfs-02'].y < plain['seaweedfs-01'].y)) throw new Error('with no links the lane is not in listed order')
+  const moved = layoutLanes([u('vnc', 'access', { type: 'vnc', y: 0 }), u('intranet', 'access', { type: 'intranet', y: 400 })]).pos
+  if (!(moved.intranet.y < moved.vnc.y)) throw new Error('Intranet should stand above VNC whatever their places')
+  // Tidy layout (the pins cleared) gives what a fresh stack gives, whatever the drags left behind.
+  const fresh = [u('intranet', 'access', { type: 'intranet' }), u('vnc', 'access', { type: 'vnc' }), u('a', 'data'), u('b', 'data')]
+  const dragged = fresh.map((x) => (x.key === 'vnc' ? { ...x, y: -100 } : x.key === 'b' ? { ...x, y: -50 } : x))
+  if (JSON.stringify(layoutLanes(fresh).pos) !== JSON.stringify(layoutLanes(dragged).pos)) throw new Error('a tidied layout differs from a fresh one')
+  // While pinned, the dragged unit keeps the place it was dropped in.
+  const pinnedVnc = layoutLanes(dragged.map((x) => (x.key === 'vnc' ? { ...x, pinned: true } : x))).pos
+  if (!(pinnedVnc.vnc.y < pinnedVnc.intranet.y)) throw new Error('a pinned VNC dropped above Intranet did not stay there')
   // Replication between the two clusters: straight down the gap between them.
   const r = (k) => ({ ...pos[k], w: 212, h: 200 })
   const st = straightBetween(r('psrepl-00'), r('psrepl-01'))

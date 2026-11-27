@@ -30,7 +30,7 @@ import {
   LIVE_MEMBER_EXTRA, LIVE_NODE_EXTRA, TABLE_GAP, tableHeight, tableWidth, lbHeight, LB_MIN_W, footprints, countOverlaps, fixLayout, sizeSignature,
 } from '../components/LiveCard.jsx'
 import { sendHandoff, useHandoff } from '../lib/handoff.js'
-import { stackGoneState, stackUnavailable, markStackDeleting, useStacksGone } from '../lib/stackGone.js'
+import { stackGoneState, stackUnavailable, markStackDeleting, useStacksGone, unavailableNotice } from '../lib/stackGone.js'
 import { stackApi, templateApi, imageApi, mongoDownloadURL, k8sPods, isBuiltinTemplate, frameApi, patroniApi, k3dPGPromote, TTL_OPTIONS, DEPLOY_TONE, PRODUCT_OS_FAMILIES } from '../lib/stackApi.js'
 import { kindOf as aioKindOf, familyOf as aioFamilyOf } from '../lib/aioPorts.js'
 import { showEOL, showExperimental, visibleGroups } from '../lib/experimental.js'
@@ -1713,7 +1713,7 @@ export default function StackDesigner() {
   // A stack being deleted, or found gone (lib/stackGone.js), cannot be opened: not from a
   // row, a desktop icon's handoff, a Pager Panic page or a session being followed.
   const setOpenId = useCallback((id) => {
-    if (id != null && stackUnavailable(id)) { setNotice('That stack has been deleted.'); return }
+    if (id != null && stackUnavailable(id)) { setNotice(unavailableNotice(id)); return }
     setNotice('')
     setOpenIdRaw(id)
   }, [])
@@ -1796,14 +1796,17 @@ export default function StackDesigner() {
   // The open stack was deleted (here, in another tab, by the CLI or at expiry): back to the list.
   useEffect(() => {
     if (openId == null || !stackUnavailable(openId)) return
+    setNotice(unavailableNotice(openId))
     setOpenIdRaw(null)
-    setNotice('That stack has been deleted.')
     load()
   }, [openId, gone, load])
-  const listed = useMemo(() => stacks.filter((s) => stackGoneState(s.id) !== 'gone'), [stacks, gone])
+  const listed = useMemo(() => stacks.filter((s) => !['gone', 'missing'].includes(stackGoneState(s.id))), [stacks, gone])
   // The top bar's breadcrumb: Stacks / <the open stack>, and "Stacks" goes back to the list.
   const editing = openId != null && !stackUnavailable(openId)
-  const openName = editing ? stacks.find((s) => s.id === openId)?.name || `Stack ${openId}` : null
+  // The editor's own copy of the name comes first: a stack just made (from a template, say) is not
+  // in the list yet, and a rename shows at once.
+  const [editorName, setEditorName] = useState(null) // { id, name }
+  const openName = editing ? (editorName?.id === openId && editorName.name) || stacks.find((s) => s.id === openId)?.name || `Stack ${openId}` : null
   useCrumbs(editing ? [{ label: openName }] : [], editing ? () => { setOpenId(null); setFocusNode(null); load() } : null,
     editing ? { id: openId, name: openName } : null)
 
@@ -1818,6 +1821,7 @@ export default function StackDesigner() {
         templates={templates}
         onTemplatesChanged={loadTemplates}
         onBack={() => { setOpenId(null); setFocusNode(null); load() }}
+        onName={(name) => setEditorName({ id: openId, name })}
       />
     )
   }
@@ -2998,7 +3002,7 @@ export function loadPalettePrefs() {
 
 // Exported for the browser smoke check, which opens a stack in it — the page-level mount
 // never gets this far, and that is where an editor that blanks on open hides.
-export function StackEditor({ stackId, focusNodeId = null, templates = [], onTemplatesChanged, onBack }) {
+export function StackEditor({ stackId, focusNodeId = null, templates = [], onTemplatesChanged, onBack, onName }) {
   // In a shared session only the driver's canvas saves. Everyone else's — the host's
   // too, while a guest drives — is a view of the design that reloads when the driver
   // changes it: a stale copy that autosaved would take nodes the driver just added
@@ -3009,6 +3013,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   lockedRef.current = locked
   const [reloadKey, setReloadKey] = useState(0)
   const [stack, setStack] = useState(null)
+  // The top bar's breadcrumb names the stack: as loaded, and as renamed.
+  const onNameRef = useRef(onName)
+  onNameRef.current = onName
+  useEffect(() => { if (stack?.name) onNameRef.current?.(stack.name) }, [stack?.name])
   const [error, setError] = useState('')
   const [nodes, setNodesRaw] = useState([])
   const [edges, setEdgesRaw] = useState([])
@@ -3096,11 +3104,21 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const savedView = useRef(null)
   const keptView = useRef(null)
   const openViewRef = useRef(null)
+  const openPending = useRef(false)
   openViewRef.current = () => {
+    // Not measured yet (the canvas not on screen): open once it has a size (the observer below).
+    if (!wrapRef.current?.clientWidth) { openPending.current = true; return }
+    openPending.current = false
     const v = refs.current.view
     if (savedView.current && showsAll(v)) { keptView.current = v; return }
     keptView.current = null
     fitView()
+  }
+  // untouchedView is true while the view is still as the stack opened (fitted, or the saved one
+  // kept): a later layout or size change opens it again rather than leaving lanes off screen.
+  const untouchedView = () => {
+    const v = refs.current.view
+    return (fittedView.current && v === fittedView.current) || (keptView.current && v === keptView.current)
   }
   const resetView = () => fitView()
   // While someone else drives, the design is theirs: this canvas only shows it. The
@@ -3388,11 +3406,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const out = []
     for (const f of fs) {
       const extra = (tableMembers(f) ? TABLE_GAP + tableHeight(tableMembers(f)) : 0) + (podCount(f) ? TABLE_GAP + podsHeight(podCount(f), f.w) : 0) + (lbCount(f) ? TABLE_GAP + lbHeight(lbCount(f)) : 0)
-      out.push({ key: `frame:${f.id}`, lane: laneOf(f.type), x: f.x, y: f.y, w: f.w, h: f.h + extra, pinned: !!f.pinned })
+      out.push({ key: `frame:${f.id}`, lane: laneOf(f.type), type: f.type, x: f.x, y: f.y, w: f.w, h: f.h + extra, pinned: !!f.pinned })
     }
     for (const n of ns) {
       if (n.frameId) continue
-      out.push({ key: `node:${n.id}`, lane: laneOf(n.type), x: n.x, y: n.y, w: NODE_W, h: nodeH, pinned: !!n.pinned })
+      out.push({ key: `node:${n.id}`, lane: laneOf(n.type), type: n.type, x: n.x, y: n.y, w: NODE_W, h: nodeH, pinned: !!n.pinned })
     }
     return out
   }
@@ -3420,6 +3438,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     if (!fitted.current && ls.length) { fitted.current = true; requestAnimationFrame(() => openViewRef.current()) }
     // Tidy layout ends fitted: the cards it moved back may be anywhere.
     if (tidyFit.current) { tidyFit.current = false; requestAnimationFrame(() => fitRef.current()) }
+    // A later pass (cards that grew, a cluster that changed) on a view nobody has moved: still
+    // every lane on screen.
+    else if (fitted.current) requestAnimationFrame(() => { if (untouchedView() && !showsAll(refs.current.view)) openViewRef.current() })
     const move = {}
     for (const f of fs) { const p = pos[`frame:${f.id}`]; if (p && (p.x !== f.x || p.y !== f.y)) move[f.id] = { dx: p.x - f.x, dy: p.y - f.y } }
     let changed = Object.keys(move).length > 0
@@ -3480,7 +3501,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if (!el.clientHeight || (el.clientHeight === h && el.clientWidth === w)) return
       h = el.clientHeight
       w = el.clientWidth
-      if (refs.current.view === fittedView.current) fitRef.current()
+      if (openPending.current) openViewRef.current()
+      else if (refs.current.view === fittedView.current) fitRef.current()
       else keepSelRef.current?.() // a view the user moved stays, but the selection stays in it
     })
     ro.observe(el)
@@ -3566,7 +3588,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     try {
       const s = await stackApi.get(stackId)
       setDeployments(s.deployments || [])
-      setStack((prev) => (prev ? { ...prev, status: s.status } : prev))
+      // The status, and the name (renamed in the list, another tab or the CLI) for the breadcrumb.
+      setStack((prev) => (prev ? { ...prev, status: s.status, name: s.name || prev.name } : prev))
     } catch {
       // ignore transient errors
     }
@@ -3806,6 +3829,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if ((d.kind === 'node' || d.kind === 'frame') && !d.moved) {
         if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) < 4) return
         d.moved = true
+        // A drag is not a text selection: card names and badges are not highlighted on the way.
+        document.body.style.userSelect = 'none'
+        getSelection()?.removeAllRanges()
       }
       const w = getWorld(e.clientX, e.clientY)
       if (d.kind === 'node') {
@@ -3842,6 +3868,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     }
     function onUp() {
       const d = dragRef.current
+      if (d?.moved) { document.body.style.userSelect = ''; getSelection()?.removeAllRanges() }
       if (d?.kind === 'connect') {
         const t = d.lastTarget
         if (t && t.id !== d.fromId) {

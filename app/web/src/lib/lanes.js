@@ -37,12 +37,12 @@ const UNIT_GAP = 44 // between units in a lane: room for the chips under a card
 const COL_GAP = 40 // between the sub-columns of a wrapped lane
 export const PER_COLUMN = 4 // a lane with more units than this wraps into another column
 
-// layoutLanes places units: [{ key, lane, w, h, x, y, pinned }]. It returns { pos: key → { x, y },
+// layoutLanes places units: [{ key, lane, type, w, h, x, y, pinned }]. It returns { pos: key → { x, y },
 // lanes: [{ id, label, color, x, w, top, bottom }] } — the lanes in use, left to right, with their
 // extent (what the canvas draws behind them and routes connections round).
 //
-// A unit keeps its order in its lane (by where it is now, top to bottom), so a re-layout does not
-// shuffle a stack someone has read — except that a unit linked to units of another lane (links:
+// A lane's units stand by type, then in the order they are listed (see laneOrder) — except that
+// a unit linked to units of another lane (links:
 // [[key, key]], the drawn connections) stands level with them: the Data lane keeps its order, and
 // each lane out from it, either side, is ordered by where its links land in the lane before it, so
 // the lines between two lanes do not cross. A pinned unit (one the user dragged) keeps the order
@@ -77,11 +77,29 @@ export function layoutLanes(units, { x0 = 0, y0 = 0, links = [] } = {}) {
   return { pos, lanes }
 }
 
-// laneOrder is each lane's units in the order they stand, top to bottom (see layoutLanes).
+// TYPE_RANK orders the types within a lane: the order LANE_OF lists them (Intranet before VNC,
+// PMM before PMM 2). Every Data type ranks the same, so there the stack's own order decides.
+const TYPE_RANK = new Map(Object.keys(LANE_OF).map((t, i) => [t, i + 1]))
+const typeRank = (t) => TYPE_RANK.get(t) || 0
+
+// laneOrder is each lane's units in the order they stand, top to bottom (see layoutLanes). The
+// order does not depend on where the cards are now: by type, then the order the units are listed
+// in (the order they were added), then by links — so a fresh stack and a tidied one come out the
+// same. A pinned unit (dragged by hand) goes in where it was dropped, among the others.
 function laneOrder(units, links) {
   const byPlace = (a, b) => (a.y - b.y) || (a.x - b.x) || String(a.key).localeCompare(String(b.key))
+  const idx = new Map(units.map((u, i) => [u.key, i]))
+  const canon = (a, b) => (typeRank(a.type) - typeRank(b.type)) || (idx.get(a.key) - idx.get(b.key))
   const out = new Map()
-  for (const lane of LANES) out.set(lane.id, units.filter((u) => u.lane === lane.id).sort(byPlace))
+  for (const lane of LANES) {
+    const mine = units.filter((u) => u.lane === lane.id)
+    const list = mine.filter((u) => !u.pinned).sort(canon)
+    for (const p of mine.filter((u) => u.pinned).sort(byPlace)) {
+      const at = list.findIndex((u) => u.y > p.y)
+      list.splice(at < 0 ? list.length : at, 0, p)
+    }
+    out.set(lane.id, list)
+  }
   const near = new Map()
   for (const [a, b] of links) {
     if (a === b) continue

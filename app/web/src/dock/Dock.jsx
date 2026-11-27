@@ -573,7 +573,8 @@ export function DockArea() {
       const names = tabs.slice(0, 5).map((p) => p.tab || p.title).join(', ') + (tabs.length > 5 ? ', …' : '')
       const ok = await ask.confirm({
         title: `Close ${tabs.length} ${what}?`,
-        body: `${names}.${w.kind === 'term' ? ' Running commands stop.' : ''}`,
+        // A list cut short ends on its ellipsis, not "…." (then the next sentence).
+        body: `${names}${tabs.length > 5 ? '' : '.'}${w.kind === 'term' ? ' Running commands stop.' : ''}`,
         confirmLabel: 'Close', danger: true,
       })
       if (!ok) return

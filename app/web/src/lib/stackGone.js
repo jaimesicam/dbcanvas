@@ -10,14 +10,14 @@ import { useEffect, useState } from 'react'
 // Everything that shows or opens a stack checks here first.
 
 const EVT = 'dbcanvas:stacks-gone'
-const state = new Map() // stack id -> 'deleting' | 'gone'
+const state = new Map() // stack id -> 'deleting' | 'gone' | 'missing'
 
 function set(id, s) {
   const k = Number(id)
   if (!k) return
   if (s) state.set(k, s)
   else state.delete(k)
-  dispatchEvent(new CustomEvent(EVT, { detail: { id: k, state: s } }))
+  if (typeof dispatchEvent === 'function') dispatchEvent(new CustomEvent(EVT, { detail: { id: k, state: s } }))
 }
 
 export const stackGoneState = (id) => state.get(Number(id)) || ''
@@ -25,6 +25,9 @@ export const stackGoneState = (id) => state.get(Number(id)) || ''
 export const stackUnavailable = (id) => state.has(Number(id))
 export const markStackDeleting = (id) => set(id, 'deleting')
 export const markStackGone = (id) => set(id, 'gone')
+// missing is a stack id the server has no record of at all: never made here, or made before this
+// DBCanvas's data was reset. It is not called deleted, because nothing says it was.
+export const markStackMissing = (id) => set(id, 'missing')
 // A delete that failed: the stack is back.
 export const clearStackGone = (id) => set(id, '')
 
@@ -32,9 +35,18 @@ export const clearStackGone = (id) => set(id, '')
 // stack the server remembers deleting (app/stackevents.go), 404 for one it never knew.
 export const isStackGoneError = (err) => err?.status === 404 || err?.status === 410
 
-// noteStackError marks a stack gone when a read of it answered that it no longer exists.
+// noteStackError marks a stack gone when a read of it answered that it was deleted (410), and
+// missing when the server has never heard of it (404).
 export function noteStackError(id, err) {
-  if (isStackGoneError(err)) markStackGone(id)
+  if (err?.status === 410) markStackGone(id)
+  else if (err?.status === 404 && stackGoneState(id) !== 'gone') markStackMissing(id)
+}
+
+// unavailableNotice is what the Stacks page says when a stack cannot be opened: deleted only
+// when this browser deleted it or the server remembers deleting it.
+export function unavailableNotice(id) {
+  if (stackGoneState(id) === 'missing') return `There is no stack ${id} here — it may have been deleted, or this DBCanvas's data was reset.`
+  return 'That stack has been deleted.'
 }
 
 // useStacksGone re-renders the caller whenever a stack's state here changes, and

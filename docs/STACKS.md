@@ -1171,8 +1171,8 @@ lane stands level with them (a cluster's SeaweedFS beside that cluster), so the 
 lanes do not cross. It re-arranges whenever a card changes size, so nothing overlaps. Drag a card or
 a cluster up or down its own lane to change its place there (it cannot leave its lane, and it drops
 into the slot nearest where you let go); it then shows a pin, and **Tidy layout** — in the canvas
-tools while any card is placed by hand, and under **View** — puts every card back in order by role
-and fits the stack. Undo puts the hand-placed order back. A stack opens fitted to the
+tools while any card is placed by hand, and under **View** — puts every card back in order by role,
+then by links, exactly as a new stack is laid out, and fits the stack. Undo puts the hand-placed order back. A stack opens fitted to the
 canvas, or where you left it if that view shows every node.
 
 **Connections.** Only real relationships are lines. Links you draw and relationships set in
