@@ -5363,6 +5363,94 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
     </div>
   )
 
+  // drawEdges draws the relationship and link lines (part 'lines') or their labels (part
+  // 'labels'). The two are separate layers: the lines go under the cluster frames, and the
+  // labels over them, because a frame's tinted fill and title bar would otherwise cut a label
+  // that crosses its border. The labels stay under the unframed cards.
+  const drawEdges = (part) => (
+    <>
+              {showRelations && relations.map((rl) => {
+                const r0 = rectOf(rl.from)
+                const r1 = rectOf(rl.to)
+                if (!r0 || !r1) return null
+                const [s0, s1] = relationPorts(r0, r1)
+                const p0 = portPoint(r0, s0)
+                const p1 = portPoint(r1, s1)
+                const mid = bezierMid(p0, s0, p1, s1)
+                const col = RELATION_KINDS[rl.kind]?.color || 'var(--muted)'
+                return (
+                  <g key={rl.id} opacity={0.9}>
+                    {part === 'lines' && <path d={edgePath(p0, s0, p1, s1)} fill="none" stroke={col} strokeWidth="1.5"
+                      strokeDasharray="2 4" strokeLinecap="round" markerEnd="url(#stk-rel-arrow)" />}
+                    {part === 'labels' && <text x={mid.x} y={mid.y - 4} textAnchor="middle" className="pointer-events-auto cursor-help"
+                      style={{ fill: col, fontSize: '11px', fontWeight: 600, paintOrder: 'stroke', stroke: 'var(--bg)', strokeWidth: 4, strokeLinejoin: 'round' }}>
+                      <title>{rl.detail}</title>
+                      {rl.label}
+                    </text>}
+                  </g>
+                )
+              })}
+              {edges.map((ed) => {
+                const r0 = rectOf(ed.from.node)
+                const r1 = rectOf(ed.to.node)
+                if (!r0 || !r1) return null
+                const p0 = portPoint(r0, ed.from.port)
+                const p1 = portPoint(r1, ed.to.port)
+                const d = edgePath(p0, ed.from.port, p1, ed.to.port)
+                const on = selected?.kind === 'edge' && selected.id === ed.id
+                const repl = isReplEdge(ed)
+                // Caption: a cross-cluster replication link, or an association line
+                // (any link involving a ProxySQL, HAProxy or PgBouncer node, or a ProxySQL cluster frame).
+                // The association caption names what crosses the line, not who initiates:
+                // these edges are read undirected everywhere that consumes them, so a verb
+                // with a direction in it ("forwards SQL traffic to") had no true reading —
+                // the proxy sits at the arrowhead against a cluster and at the tail against
+                // a simulator, so the same phrase pointed both ways.
+                const proxyNodeEnd = nodes.some((n) => (n.id === ed.from.node || n.id === ed.to.node) && (n.type === 'proxysql' || n.type === 'haproxy' || n.type === 'pgbouncer'))
+                const proxyFrameEnd = frames.some((fr) => (fr.id === ed.from.node || fr.id === ed.to.node) && fr.type === 'proxysql')
+                // An application simulator's line was the one association line with no
+                // caption at all, which left the longest line on most canvases unlabelled.
+                // "app connection" and not "SQL traffic": these applications drive MongoDB
+                // and Valkey as readily as MySQL, and the sim end is checked first so a
+                // sim → proxy line reads as the application's connection rather than as
+                // the proxy's SQL — which is the same traffic, named from the wrong end.
+                const simEnd = nodes.some((n) => (n.id === ed.from.node || n.id === ed.to.node) && SIM_NODE_TYPES.has(n.type))
+                const rl = repl && liveOn ? replLive(ed) : null
+                const caption = repl
+                  ? (ed.type === 'bidir' ? 'bidirectional replication' : 'async replication') + (rl?.text ? ` · ${rl.text}` : '')
+                  : simEnd ? 'app connection'
+                  : (proxyNodeEnd || proxyFrameEnd ? 'SQL traffic' : null)
+                const replColor = rl ? `var(--${rl.tone})` : 'var(--success)'
+                return (
+                  <g key={ed.id}>
+                    {part === 'lines' && <>
+                    <path d={d} fill="none" stroke="transparent" strokeWidth="16" className="pointer-events-auto cursor-pointer"
+                      onPointerDown={(e) => { e.stopPropagation(); setSelected({ kind: 'edge', id: ed.id }) }} />
+                    <path d={d} fill="none" stroke={on ? 'var(--primary)' : repl ? replColor : 'var(--muted)'} strokeWidth={on ? 3.5 : 2.5}
+                      strokeDasharray={repl && (!rl || rl.tone !== 'success') ? '7 4' : undefined}
+                      markerEnd={repl ? 'url(#stk-arrow)' : undefined}
+                      markerStart={ed.type === 'bidir' ? 'url(#stk-arrow)' : undefined} />
+                    {/* Live and healthy: traffic travelling the line (index.css .stk-flow).
+                        Not on a replication link Live has found lagging or broken — that
+                        one stays dashed and coloured, and motion would make it look fine. */}
+                    {liveOn && (!repl || rl?.tone === 'success') && (
+                      <path d={d} fill="none" className="stk-flow" strokeLinecap="round" strokeWidth={2.5}
+                        stroke={repl ? 'var(--bg)' : 'var(--surface)'} opacity={0.9} />
+                    )}
+                    </>}
+                    {part === 'labels' && caption && (
+                      <text x={(p0.x + p1.x) / 2} y={(p0.y + p1.y) / 2 - 5} textAnchor="middle" className={rl?.title ? 'pointer-events-auto cursor-help' : undefined}
+                        style={{ fill: rl && rl.tone !== 'success' ? `var(--${rl.tone})` : 'var(--muted)', fontSize: '11px', fontWeight: rl && rl.tone !== 'success' ? 600 : 500, paintOrder: 'stroke', stroke: 'var(--bg)', strokeWidth: 4, strokeLinejoin: 'round' }}>
+                        {rl?.title && <title>{rl.title}</title>}
+                        {caption}
+                      </text>
+                    )}
+                  </g>
+                )
+              })}
+    </>
+  )
+
   return (
     <div ref={designerRoot} className={glass ? 'relative h-full min-h-[520px] overflow-hidden' : 'flex h-full min-h-[520px] gap-4'}>
       {shareOpen && <ShareDialog stack={stack} onClose={() => setShareOpen(false)} />}
@@ -5660,83 +5748,7 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
                   <path d="M0,1 L9,5 L0,9" fill="none" stroke="context-stroke" strokeWidth="1.6" />
                 </marker>
               </defs>
-              {showRelations && relations.map((rl) => {
-                const r0 = rectOf(rl.from)
-                const r1 = rectOf(rl.to)
-                if (!r0 || !r1) return null
-                const [s0, s1] = relationPorts(r0, r1)
-                const p0 = portPoint(r0, s0)
-                const p1 = portPoint(r1, s1)
-                const mid = bezierMid(p0, s0, p1, s1)
-                const col = RELATION_KINDS[rl.kind]?.color || 'var(--muted)'
-                return (
-                  <g key={rl.id} opacity={0.9}>
-                    <path d={edgePath(p0, s0, p1, s1)} fill="none" stroke={col} strokeWidth="1.5"
-                      strokeDasharray="2 4" strokeLinecap="round" markerEnd="url(#stk-rel-arrow)" />
-                    <text x={mid.x} y={mid.y - 4} textAnchor="middle" className="pointer-events-auto cursor-help"
-                      style={{ fill: col, fontSize: '11px', fontWeight: 600, paintOrder: 'stroke', stroke: 'var(--bg)', strokeWidth: 4, strokeLinejoin: 'round' }}>
-                      <title>{rl.detail}</title>
-                      {rl.label}
-                    </text>
-                  </g>
-                )
-              })}
-              {edges.map((ed) => {
-                const r0 = rectOf(ed.from.node)
-                const r1 = rectOf(ed.to.node)
-                if (!r0 || !r1) return null
-                const p0 = portPoint(r0, ed.from.port)
-                const p1 = portPoint(r1, ed.to.port)
-                const d = edgePath(p0, ed.from.port, p1, ed.to.port)
-                const on = selected?.kind === 'edge' && selected.id === ed.id
-                const repl = isReplEdge(ed)
-                // Caption: a cross-cluster replication link, or an association line
-                // (any link involving a ProxySQL, HAProxy or PgBouncer node, or a ProxySQL cluster frame).
-                // The association caption names what crosses the line, not who initiates:
-                // these edges are read undirected everywhere that consumes them, so a verb
-                // with a direction in it ("forwards SQL traffic to") had no true reading —
-                // the proxy sits at the arrowhead against a cluster and at the tail against
-                // a simulator, so the same phrase pointed both ways.
-                const proxyNodeEnd = nodes.some((n) => (n.id === ed.from.node || n.id === ed.to.node) && (n.type === 'proxysql' || n.type === 'haproxy' || n.type === 'pgbouncer'))
-                const proxyFrameEnd = frames.some((fr) => (fr.id === ed.from.node || fr.id === ed.to.node) && fr.type === 'proxysql')
-                // An application simulator's line was the one association line with no
-                // caption at all, which left the longest line on most canvases unlabelled.
-                // "app connection" and not "SQL traffic": these applications drive MongoDB
-                // and Valkey as readily as MySQL, and the sim end is checked first so a
-                // sim → proxy line reads as the application's connection rather than as
-                // the proxy's SQL — which is the same traffic, named from the wrong end.
-                const simEnd = nodes.some((n) => (n.id === ed.from.node || n.id === ed.to.node) && SIM_NODE_TYPES.has(n.type))
-                const rl = repl && liveOn ? replLive(ed) : null
-                const caption = repl
-                  ? (ed.type === 'bidir' ? 'bidirectional replication' : 'async replication') + (rl?.text ? ` · ${rl.text}` : '')
-                  : simEnd ? 'app connection'
-                  : (proxyNodeEnd || proxyFrameEnd ? 'SQL traffic' : null)
-                const replColor = rl ? `var(--${rl.tone})` : 'var(--success)'
-                return (
-                  <g key={ed.id}>
-                    <path d={d} fill="none" stroke="transparent" strokeWidth="16" className="pointer-events-auto cursor-pointer"
-                      onPointerDown={(e) => { e.stopPropagation(); setSelected({ kind: 'edge', id: ed.id }) }} />
-                    <path d={d} fill="none" stroke={on ? 'var(--primary)' : repl ? replColor : 'var(--muted)'} strokeWidth={on ? 3.5 : 2.5}
-                      strokeDasharray={repl && (!rl || rl.tone !== 'success') ? '7 4' : undefined}
-                      markerEnd={repl ? 'url(#stk-arrow)' : undefined}
-                      markerStart={ed.type === 'bidir' ? 'url(#stk-arrow)' : undefined} />
-                    {/* Live and healthy: traffic travelling the line (index.css .stk-flow).
-                        Not on a replication link Live has found lagging or broken — that
-                        one stays dashed and coloured, and motion would make it look fine. */}
-                    {liveOn && (!repl || rl?.tone === 'success') && (
-                      <path d={d} fill="none" className="stk-flow" strokeLinecap="round" strokeWidth={2.5}
-                        stroke={repl ? 'var(--bg)' : 'var(--surface)'} opacity={0.9} />
-                    )}
-                    {caption && (
-                      <text x={(p0.x + p1.x) / 2} y={(p0.y + p1.y) / 2 - 5} textAnchor="middle" className={rl?.title ? 'pointer-events-auto cursor-help' : undefined}
-                        style={{ fill: rl && rl.tone !== 'success' ? `var(--${rl.tone})` : 'var(--muted)', fontSize: '11px', fontWeight: rl && rl.tone !== 'success' ? 600 : 500, paintOrder: 'stroke', stroke: 'var(--bg)', strokeWidth: 4, strokeLinejoin: 'round' }}>
-                        {rl?.title && <title>{rl.title}</title>}
-                        {caption}
-                      </text>
-                    )}
-                  </g>
-                )
-              })}
+              {drawEdges('lines')}
               {connect && (
                 <path d={edgePath(connect.from, 'right', connect.to, 'left')} fill="none" stroke="var(--primary)" strokeWidth="2" strokeDasharray="6 5" />
               )}
@@ -5887,6 +5899,10 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
                 </div>
               )
             })}
+
+            <svg className="pointer-events-none absolute left-0 top-0 overflow-visible" width="1" height="1">
+              {drawEdges('labels')}
+            </svg>
 
             {nodes.filter((n) => !n.frameId).map((n) => {
               const def = NODE_TYPES[n.type] || NODE_TYPES.intranet
