@@ -36,6 +36,8 @@ import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import { ThemeProvider } from '../src/theme/ThemeProvider.jsx'
 import { IconRail } from '../src/components/Shell.jsx'
 import { TargetPicker } from '../src/components/TargetPicker.jsx'
+import { Field } from '../src/components/ui.jsx'
+import { getSharedTarget, setSharedTarget } from '../src/lib/sharedTarget.js'
 import { PanelTabs } from '../src/components/PanelTabs.jsx'
 import { hideNoVNCBar } from '../src/browser/BrowserProvider.jsx'
 import { DockProvider, DockArea, DockPanel, DockMenu, useDock } from '../src/dock/Dock.jsx'
@@ -1297,16 +1299,18 @@ async function driveMenuTooltip() {
 const menuTipRun = () => driveMenuTooltip().catch((err) => record('menu tooltip', err))
 
 // The target picker by keyboard: open it, type to narrow, arrow to an option, Enter picks it.
+// And the shared target: what is picked in one tool is where another tool's picker starts.
 let pickerDone = false
 async function driveTargetPicker() {
   const host = document.createElement('div')
   document.body.appendChild(host)
   let picked = null
   const targets = [
-    { key: 'a', stackName: 'lab', kind: 'node', node: { label: 'pg-01' }, engine: 'postgres' },
-    { key: 'b', stackName: 'lab', kind: 'node', node: { label: 'ps-01' }, engine: 'mysql' },
-    { key: 'c', stackName: 'lab', kind: 'node', node: { label: 'ps-02' }, engine: 'mysql' },
+    { key: 'a', stackId: 7, stackName: 'lab', kind: 'node', node: { id: 'pg-01', label: 'pg-01' }, engine: 'postgres' },
+    { key: 'b', stackId: 7, stackName: 'lab', kind: 'node', node: { id: 'ps-01', label: 'ps-01' }, engine: 'mysql' },
+    { key: 'c', stackId: 7, stackName: 'lab', kind: 'node', node: { id: 'ps-02', label: 'ps-02' }, engine: 'mysql' },
   ]
+  setSharedTarget(null)
   createRoot(host).render(<TargetPicker targets={targets} value={null} onChange={(t) => { picked = t }} label="Target" />)
   const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)) }
   const btn = () => host.querySelector('button[aria-haspopup="listbox"]')
@@ -1325,7 +1329,50 @@ async function driveTargetPicker() {
   await wait(() => picked)
   if (picked?.key !== 'c') throw new Error(`Enter after one ArrowDown picked ${picked?.key}, want c`)
   if (host.querySelector('[role="listbox"]')) throw new Error('the list stayed open after a pick')
+  const shared = getSharedTarget()
+  if (shared?.stackId !== 7 || shared?.nodeId !== 'ps-02') throw new Error(`picking ps-02 did not share it: ${JSON.stringify(shared)}`)
   host.remove()
+
+  // Inside a Field (a <label>), a click still opens the list and a pick still closes it: a
+  // label replays a click on its first control, which would toggle the list straight back.
+  const hostL = document.createElement('div')
+  document.body.appendChild(hostL)
+  let inLabel = null
+  createRoot(hostL).render(<Field label="Server"><TargetPicker targets={targets} value={null} adopt={false} onChange={(t) => { inLabel = t }} label="Server" /></Field>)
+  await wait(() => hostL.querySelector('button[aria-haspopup="listbox"]'))
+  hostL.querySelector('button[aria-haspopup="listbox"] span').click()
+  await wait(() => hostL.querySelector('[role="listbox"]'))
+  if (!hostL.querySelector('[role="listbox"]')) throw new Error('inside a Field, a click on the picker did not leave its list open')
+  hostL.querySelectorAll('[role="option"]')[0].click()
+  await wait(() => inLabel && !hostL.querySelector('[role="listbox"]'))
+  if (inLabel?.key !== 'a' || hostL.querySelector('[role="listbox"]')) throw new Error('inside a Field, a pick did not choose and close')
+  hostL.remove()
+  setSharedTarget({ stackId: 7, nodeId: 'ps-02' })
+
+  // Another tool's picker, with nothing chosen, starts on ps-02 — under its own key for it.
+  const host2 = document.createElement('div')
+  document.body.appendChild(host2)
+  let adopted = null
+  let refused = null
+  const other = targets.map((t) => ({ ...t, key: `bench:${t.key}` }))
+  createRoot(host2).render(<>
+    <TargetPicker targets={other} value={null} onChange={(t) => { adopted = t }} label="Server" />
+    <TargetPicker targets={other} value={null} onChange={(t) => { refused = t }} label="Client" adopt={false} />
+  </>)
+  await wait(() => adopted)
+  if (adopted?.key !== 'bench:c') throw new Error(`another tool did not start on the shared node: ${adopted?.key}`)
+  if (refused) throw new Error('a picker with adopt off took the shared node')
+  // A node the tool cannot use is not taken, even when it is the shared one.
+  let third = null
+  const host3 = document.createElement('div')
+  document.body.appendChild(host3)
+  createRoot(host3).render(<TargetPicker targets={other.map((t) => (t.key === 'bench:c' ? { ...t, disabled: true, reason: 'not here' } : t))}
+    value={null} onChange={(t) => { third = t }} label="Node" />)
+  await new Promise((r) => setTimeout(r, 120))
+  if (third) throw new Error('a disabled shared node was taken')
+  host2.remove()
+  host3.remove()
+  setSharedTarget(null)
   pickerDone = true
 }
 const pickerRun = () => driveTargetPicker().catch((err) => record('target picker', err))
@@ -1372,10 +1419,11 @@ async function drivePanelTabs() {
 drivePanelTabs().catch((err) => record('panel tabs', err))
 
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
-// driven check has finished, or at 8 s (inside browser.mjs's 10 s virtual-time budget). A
-// fixed 2.5 s report cut short a check whose timers ran late on a busy machine.
+// driven check has finished, or at 13 s (inside browser.mjs's 16 s virtual-time budget). A
+// fixed 2.5 s report cut short a check whose timers ran late on a busy machine, and 8 s became
+// too tight once the drives grew (the dock drive alone is a long chain of waits).
 const allDone = () => fitDone && menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone
-const reportAt = (t) => setTimeout(() => (allDone() || t >= 8000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
+const reportAt = (t) => setTimeout(() => (allDone() || t >= 13000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
 // unnamed lists the buttons and links on the mounted pages that a screen reader would announce
 // as just "button": no text, no aria-label or aria-labelledby, no title.

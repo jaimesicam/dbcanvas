@@ -6,6 +6,7 @@ import { usePolling } from '../lib/usePolling.jsx'
 import { TOOL_HELP } from '../lib/help.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
 import { Time } from '../lib/time.js'
+import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 
 // Query Runner — define one or more queries, each pointed at a canvas-provisioned DB
 // node (picked from a dropdown), with per-query load parameters (count / threads /
@@ -164,14 +165,11 @@ function QueryCard({ idx, q, targets, live, canRemove, onChange, onRemove }) {
 
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <Field label="Server" help={TOOL_HELP.qrServer}>
-          <select value={q.target} onChange={(e) => onChange({ target: e.target.value })} className={inputCls}>
-            <option value="">Select a provisioned server…</option>
-            {targets.map((t) => (
-              <option key={targetKey(t)} value={targetKey(t)}>
-                {t.label} · {t.stackName} ({t.engine})
-              </option>
-            ))}
-          </select>
+          {/* The shared picker (components/TargetPicker.jsx). Only the first query starts on the
+              node picked last in another tool: the rest are there to point somewhere else. */}
+          <TargetPicker label="Server" targets={targets.map((t) => nodeTarget(t, targetKey(t)))}
+            value={q.target || null} onChange={(t) => onChange({ target: t.key })} adopt={idx === 0}
+            placeholder="Pick a running server" empty="No running MySQL/PXC or PostgreSQL server yet." />
         </Field>
         <Field label="Database" help={TOOL_HELP.qrDatabase} hint="Optional — default schema/db">
           <input value={q.database} onChange={(e) => onChange({ database: e.target.value })} className={inputCls} placeholder="(default)" />

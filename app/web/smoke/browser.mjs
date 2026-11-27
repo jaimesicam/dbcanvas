@@ -43,7 +43,7 @@ const dom = await new Promise((resolve, reject) => {
     '--headless=new', '--disable-gpu', '--no-sandbox', '--no-first-run',
     // The harness reports after a fixed delay; virtual time lets Chrome run the
     // page's timers as fast as it can rather than waiting in wall-clock seconds.
-    '--virtual-time-budget=10000', '--dump-dom', url,
+    '--virtual-time-budget=16000', '--dump-dom', url,
   ]
   const p = spawn(chrome, args, { stdio: ['ignore', 'pipe', 'ignore'] })
   let out = ''

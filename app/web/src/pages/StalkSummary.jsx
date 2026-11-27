@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { Card, Button, Badge, inputCls } from '../components/ui.jsx'
+import { Card, Button, Badge } from '../components/ui.jsx'
+import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { Icon } from '../components/Icons.jsx'
 import TimeChart from '../components/TimeChart.jsx'
 import { stalkApi } from '../lib/stalkApi.js'
@@ -101,10 +102,9 @@ export default function StalkSummary() {
           {/* From node */}
           <div className="flex flex-col justify-center gap-2">
             <div className="text-sm font-medium text-fg">…or use a node's collected capture</div>
-            <select aria-label="MySQL or PXC node" className={inputCls} value={sel} onChange={(e) => setSel(e.target.value)}>
-              <option value="">Select a MySQL / PXC node…</option>
-              {nodes.map((n) => <option key={`${n.stackId}:${n.nodeId}`} value={`${n.stackId}:${n.nodeId}`}>{n.stackName} · {n.label} ({n.type})</option>)}
-            </select>
+            <TargetPicker label="MySQL or PXC node" targets={nodes.map((n) => nodeTarget(n))}
+              value={sel || null} onChange={(t) => setSel(t.key)}
+              placeholder="Pick a MySQL / PXC node" empty="No running MySQL or PXC node yet." />
             <Button size="sm" disabled={!sel} onClick={() => { const [s, n] = sel.split(':'); loadNode(Number(s), n) }}>
               <Icon.Arrow size={15} /> Analyze pt-stalk
             </Button>

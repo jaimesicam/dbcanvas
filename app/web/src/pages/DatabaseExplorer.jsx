@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
 import { Badge, Button, ConfirmButton, inputCls, EngineChip } from '../components/ui.jsx'
 import { Help } from '../components/Tooltip.jsx'
+import { TargetPicker } from '../components/TargetPicker.jsx'
 import { useDialog } from '../components/Dialog.jsx'
 import { DbxGrid, ValueViewer } from '../components/DbxGrid.jsx'
 import { DbxChart } from '../components/DbxChart.jsx'
@@ -910,21 +911,21 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-2 py-1.5">
       {dialog}
-      <select aria-label="Connection"
-        value={tab.connectionId}
-        onChange={(e) => {
-          const c = conns.find((x) => x.id === e.target.value)
-          // Arming belongs to the connection it was granted for, so changing the
-          // connection disarms — you do not inherit a write unlock by switching.
-          patch({ connectionId: e.target.value, database: '', schema: '', result: null, armed: false, title: c ? c.label : tab.title })
-        }}
-        className={`${inputCls} w-auto max-w-[280px] py-1 text-xs`}
-      >
-        <option value="">Connection…</option>
-        {conns.map((c) => (
-          <option key={c.id} value={c.id}>{c.stackName} · {c.label}{c.readOnly ? ' (read only)' : ''}</option>
-        ))}
-      </select>
+      {/* The shared picker (components/TargetPicker.jsx): a new query tab starts on the node
+          picked last in any tool. */}
+      <div className="w-[300px] max-w-full">
+        <TargetPicker label="Connection" value={tab.connectionId || null} placeholder="Pick a connection"
+          targets={conns.map((c) => ({
+            key: c.id, stackId: c.stackId, stackName: c.stackName, engine: c.engine, kind: 'node',
+            node: { id: c.nodeId, label: c.label }, hint: [c.product, c.role, c.readOnly ? 'read only' : ''].filter(Boolean).join(' · '),
+          }))}
+          onChange={(t) => {
+            const c = conns.find((x) => x.id === t.key)
+            // Arming belongs to the connection it was granted for, so changing the
+            // connection disarms — you do not inherit a write unlock by switching.
+            patch({ connectionId: t.key, database: '', schema: '', result: null, armed: false, title: c ? c.label : tab.title })
+          }} />
+      </div>
       <DatabasePicker tab={tab} conn={conn} patch={patch} />
       <select
         value={tab.limit}

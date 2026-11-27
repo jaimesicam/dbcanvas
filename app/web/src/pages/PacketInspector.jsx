@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
 import { Card, Button, Badge, Field, inputCls, EngineChip } from '../components/ui.jsx'
+import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
+import { getSharedTarget } from '../lib/sharedTarget.js'
 import {
   pktApi, pktTargetKey, pktBytesFmt, PROTO_TONE, isSevereIssue, issueKind,
   PORT_ROLE_TEXT, ENGINE_LABEL, MONGO_KIND_TEXT, TIME_MODES, pktFormatTime, pktDateTime, pktISO, pktTimeOfDay,
@@ -71,7 +73,12 @@ export default function PacketInspector() {
     .then((t) => {
       const list = Array.isArray(t) ? t : []
       setTargets(list)
-      if (list.length && !list.some((x) => pktTargetKey(x) === target)) setTarget(pktTargetKey(list[0]))
+      // Start on the node picked last in any tool, else the first one.
+      if (list.length && !list.some((x) => pktTargetKey(x) === target)) {
+        const s = getSharedTarget()
+        const mine = s && list.find((x) => Number(x.stackId) === s.stackId && String(x.nodeId) === s.nodeId)
+        setTarget(pktTargetKey(mine || list[0]))
+      }
     })
     .catch((e) => { setErr(`Could not load targets: ${e.message}`); setTargets([]) })
 
@@ -255,14 +262,9 @@ export default function PacketInspector() {
 
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
           <Field label="Database node" help={TOOL_HELP.piNode}>
-            <select className={inputCls} value={target} onChange={(e) => setTarget(e.target.value)}>
-              <option value="">Select a provisioned MySQL, PostgreSQL, MongoDB or Valkey node…</option>
-              {(targets || []).map((t) => (
-                <option key={pktTargetKey(t)} value={pktTargetKey(t)}>
-                  {t.label} · {t.stackName} ({ENGINE_LABEL[t.engine] || t.engine}, port {t.port})
-                </option>
-              ))}
-            </select>
+            <TargetPicker label="Database node" value={target || null} onChange={(t) => setTarget(t.key)}
+              targets={(targets || []).map((t) => ({ ...nodeTarget(t, pktTargetKey(t)), hint: `${ENGINE_LABEL[t.engine] || t.engine} · port ${t.port}` }))}
+              placeholder="Pick a running database node" empty="No running MySQL, PostgreSQL, MongoDB or Valkey node yet." />
           </Field>
           <Field label="Duration (s)" help={TOOL_HELP.piDuration} hint="1–3600 (up to an hour)">
             <input type="number" min="1" max="3600" className={inputCls} value={opts.seconds}

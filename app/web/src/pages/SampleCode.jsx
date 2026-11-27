@@ -9,6 +9,8 @@ import {
 } from '../lib/sampleApi.js'
 import { TOOL_HELP } from '../lib/help.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
+import { TargetPicker } from '../components/TargetPicker.jsx'
+import { getSharedTarget } from '../lib/sharedTarget.js'
 
 // Sample Client Code — a runnable client program for a deployment on the canvas.
 //
@@ -121,7 +123,12 @@ export default function SampleCode() {
   // not throw away the client and example already chosen.
   useEffect(() => {
     if (!targets.length) { setTargetId(''); return }
-    if (!targets.some((t) => t.id === targetId)) setTargetId(targets[0].id)
+    // Start on the database node picked last in any tool, when this stack has it.
+    if (!targets.some((t) => t.id === targetId)) {
+      const s = getSharedTarget()
+      const mine = s && node && Number(node.stackId) === s.stackId && targets.find((t) => t.id === s.nodeId)
+      setTargetId((mine || targets[0]).id)
+    }
   }, [targets]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!clients.length) { setClientId(''); return }
@@ -232,23 +239,25 @@ export default function SampleCode() {
       >
         <div className="grid gap-3 md:grid-cols-2">
           <Field label="Linux Client" help={TOOL_HELP.scNode}>
-            <select className={inputCls} value={nodeId} onChange={(e) => setNodeId(e.target.value)}>
-              {nodes.map((n) => (
-                <option key={nodeKey(n)} value={nodeKey(n)}>
-                  {n.stackName} · {n.label} ({n.os}{n.osVersion ? ` ${n.osVersion}` : ''})
-                </option>
-              ))}
-            </select>
+            {/* The shared picker; a Linux Client is not a database, so it does not start on the
+                node picked in another tool (adopt off). */}
+            <TargetPicker label="Linux Client" adopt={false} value={nodeId || null} onChange={(t) => setNodeId(t.key)}
+              targets={nodes.map((n) => ({
+                key: nodeKey(n), stackId: n.stackId, stackName: n.stackName, kind: 'node',
+                node: { id: n.nodeId, label: n.label }, hint: `${n.os}${n.osVersion ? ` ${n.osVersion}` : ''}`,
+              }))} placeholder="Pick a Linux Client" />
           </Field>
           <Field label="Target" help={TOOL_HELP.scTarget}
             hint={target?.note || (targets.length ? '' : 'No running database in this stack yet.')}>
-            <select className={inputCls} value={targetId} disabled={!targets.length}
-              onChange={(e) => setTargetId(e.target.value)}>
-              {!targets.length && <option value="">—</option>}
-              {targets.map((t) => (
-                <option key={t.id} value={t.id}>{t.label} — {t.product}{t.major ? ` ${t.major}` : ''}</option>
-              ))}
-            </select>
+            {/* An endpoint of this stack: a node, a whole cluster ("…#frame") or a proxy's port. */}
+            <TargetPicker label="Target" adopt={false} value={targetId || null} onChange={(t) => setTargetId(t.key)}
+              empty="No running database in this stack yet."
+              targets={targets.map((t) => ({
+                key: t.id, stackId: node?.stackId, stackName: node?.stackName || '', engine: t.engine,
+                kind: t.id.endsWith('#frame') ? 'cluster' : /haproxy|router|proxysql|pgbouncer|mongos/.test(t.kind || '') ? 'proxy' : 'node',
+                node: { id: t.id.split(/[@#]/)[0], label: t.label.split(' — ')[0] },
+                hint: `${t.product}${t.major ? ` ${t.major}` : ''}`,
+              }))} placeholder="Pick an endpoint" />
           </Field>
           <Field label="Client" help={TOOL_HELP.scClient} hint={whyNot(client) || client?.summary || ''}>
             <select className={inputCls} value={clientId} disabled={!clients.length}

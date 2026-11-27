@@ -9,6 +9,7 @@ import { useRefresh } from '../lib/useRefresh.jsx'
 import { Time } from '../lib/time.js'
 import { StatusPill, runStatus } from '../components/StatusPill.jsx'
 import { RunHistory } from '../components/RunHistory.jsx'
+import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 
 // Benchmark — load a purpose-built star schema into a chosen database and drive it with
 // one of four workload profiles (OLTP / OLAP / read-write / read-only), reporting
@@ -135,12 +136,9 @@ export default function Benchmark() {
       <Card title="New benchmark" subtitle={isMongo ? 'Loads a bench_* embedded-document dataset into the chosen database, then drives it with the selected workload.' : 'Loads a bench_* star schema into the chosen database, then drives it with the selected workload.'}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Server" help={TOOL_HELP.bmServer}>
-            <select value={cfg.target} onChange={(e) => set({ target: e.target.value })} className={inputCls}>
-              <option value="">Select a provisioned server…</option>
-              {(targets || []).map((t) => (
-                <option key={benchTargetKey(t)} value={benchTargetKey(t)}>{t.label} · {t.stackName} ({t.engine})</option>
-              ))}
-            </select>
+            <TargetPicker label="Server" targets={(targets || []).map((t) => nodeTarget(t, benchTargetKey(t)))}
+              value={cfg.target || null} onChange={(t) => set({ target: t.key })}
+              placeholder="Pick a running server" empty="No running MySQL/PXC, PostgreSQL or MongoDB server yet." />
           </Field>
           <Field label="Database" help={TOOL_HELP.bmDatabase} hint={isCrud ? 'the database holding your table' : 'bench_* tables live here'}>
             <div className="flex items-center gap-2">

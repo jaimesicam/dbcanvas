@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Card, Button, Badge, inputCls } from '../components/ui.jsx'
+import { Card, Button, Badge } from '../components/ui.jsx'
+import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { Icon } from '../components/Icons.jsx'
 import TimeChart from '../components/TimeChart.jsx'
 import { FilePick } from './PacketInspector.jsx'
@@ -141,15 +142,10 @@ export default function FTDCSummary() {
         <div className="space-y-3 p-3">
           <div className="flex flex-wrap items-end gap-2">
             <div className="min-w-56 flex-1">
-              <label className="mb-1 block text-xs font-medium text-muted" htmlFor="ftdc-node">Read from a running node</label>
-              <select id="ftdc-node" className={inputCls} value={picked} onChange={(e) => setPicked(e.target.value)}>
-                <option value="">Pick a MongoDB node…</option>
-                {nodes.map((n) => (
-                  <option key={`${n.stackId}:${n.nodeId}`} value={`${n.stackId}:${n.nodeId}`}>
-                    {n.label} — {n.stackName}
-                  </option>
-                ))}
-              </select>
+              <div className="mb-1 block text-xs font-medium text-muted">Read from a running node</div>
+              <TargetPicker label="MongoDB node" targets={nodes.map((n) => nodeTarget(n))}
+                value={picked || null} onChange={(t) => setPicked(t.key)}
+                placeholder="Pick a MongoDB node" empty="No running MongoDB node yet." />
             </div>
             <Button onClick={loadNode} disabled={!picked || loading}>
               <Icon.Server size={15} /> Read diagnostic.data

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icons.jsx'
 import { EngineDot } from './ui.jsx'
+import { getSharedTarget, setSharedTarget, isSharedTarget } from '../lib/sharedTarget.js'
 
 // TargetPicker — what a tool runs against, picked the same way everywhere: stack › cluster ›
 // node › endpoint, with whole clusters and proxies as targets in their own right. Every tool that
@@ -10,6 +11,16 @@ import { EngineDot } from './ui.jsx'
 // A target is { key, stackId, stackName, cluster?, node?: { id, label, type }, endpoint?, kind,
 // engine?, hint?, disabled?, reason? }: kind is 'node', 'cluster' (the whole cluster, through
 // whatever it offers for that) or 'proxy'. key is the tool's own identity for it.
+
+// nodeTarget is a tool's server entry ({ stackId, stackName, nodeId, label, engine, type } — the
+// Query Runner, Benchmark and Data Generator lists) as a picker target. key is the tool's own id
+// for it; the entry itself rides along as `src`.
+export function nodeTarget(t, key = `${t.stackId}:${t.nodeId}`) {
+  return {
+    key, stackId: t.stackId, stackName: t.stackName, kind: 'node', engine: t.engine, cluster: t.cluster || undefined,
+    node: { id: t.nodeId, label: t.label || t.nodeId, type: t.type }, hint: [t.type, t.engine].filter(Boolean).join(' · '), src: t,
+  }
+}
 
 // targetLabel is the one way a target is written: "lab › pxc-01 › pxc-01-2 › 3306".
 export function targetLabel(t) {
@@ -31,7 +42,9 @@ export function groupTargets(targets) {
     (a.cluster || '￿').localeCompare(b.cluster || '￿') || rank(a) - rank(b) || targetLabel(a).localeCompare(targetLabel(b)))])
 }
 
-export function TargetPicker({ targets, value, onChange, label = 'Target', placeholder = 'Pick a target', empty = 'Nothing to pick yet.' }) {
+// adopt: with nothing chosen yet, start on the node picked last in any tool (lib/sharedTarget.js)
+// when this tool can use it. Off for a picker that is not the tool's main one (a second query).
+export function TargetPicker({ targets, value, onChange, label = 'Target', placeholder = 'Pick a target', empty = 'Nothing to pick yet.', adopt = true }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [at, setAtState] = useState(0)
@@ -43,6 +56,14 @@ export function TargetPicker({ targets, value, onChange, label = 'Target', place
   const search = useRef(null)
   const listId = useRef(`tp-${Math.random().toString(36).slice(2)}`).current
   const chosen = (targets || []).find((t) => t.key === value) || null
+
+  // Start where the person already is: the node picked last, in this tool or another.
+  useEffect(() => {
+    if (!adopt || value || !targets?.length) return
+    const shared = getSharedTarget()
+    const t = shared && targets.find((x) => !x.disabled && isSharedTarget(x, shared))
+    if (t) onChange(t)
+  }, [adopt, value, targets]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const shown = useMemo(() => (targets || []).filter((t) => {
@@ -62,6 +83,7 @@ export function TargetPicker({ targets, value, onChange, label = 'Target', place
 
   const pick = (t) => {
     if (!t || t.disabled) return
+    if (t.kind === 'node' && t.node?.id) setSharedTarget({ stackId: t.stackId, nodeId: t.node.id })
     onChange(t)
     setOpen(false)
     setQ('')
@@ -74,7 +96,10 @@ export function TargetPicker({ targets, value, onChange, label = 'Target', place
   }
 
   return (
-    <div ref={root} className="relative">
+    // Tools put the picker in a Field, which is a <label>: a click inside a label is replayed on
+    // its first control — this button — so every click would open and at once close the list.
+    // Cancelling the click's default stops the label replaying it; nothing in here needs it.
+    <div ref={root} className="relative" onClick={(e) => e.preventDefault()}>
       <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${chosen ? targetLabel(chosen) : 'none chosen'}`}
         onClick={() => setOpen((v) => !v)}
         className="ui-input flex w-full items-center gap-2 rounded-lg border bg-bg px-3 py-2 text-left text-sm hover:bg-surface2">
