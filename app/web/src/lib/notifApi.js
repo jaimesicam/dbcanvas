@@ -28,6 +28,14 @@ export const notifApi = {
   markAll: () => request('POST', '/api/notifications/read-all'),
 }
 
+// notifStack is the stack a notification opens, or 0: one about a stack ("Deployment
+// complete", an alert) opens that stack, not the stack list. Data-generation notices carry a
+// stack too, but belong to the Data Generator (see the bell's routeFor).
+export function notifStack(n) {
+  if (!n?.stackId || (n.type || '').startsWith('datagen')) return 0
+  return n.stackId
+}
+
 // severityTone maps a notification severity to a UI tone / dot color.
 export const SEVERITY_TONE = {
   info: 'muted',

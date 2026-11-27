@@ -175,7 +175,8 @@ import FTDCSummary, {
 } from '../src/pages/FTDCSummary.jsx'
 import { chartPoints, chartLines, fmtSpan, fmtNum, ADVICE_TEXT, ADVICE_FILL, ADVICE_TONE } from '../src/lib/ftdcApi.js'
 import { Field, InfoRow, EmptyState } from '../src/components/ui.jsx'
-import { Stat, TopBars, Breakdown } from '../src/pages/Dashboard.jsx'
+import { Stat, TopBars, Breakdown, Activity } from '../src/pages/Dashboard.jsx'
+import { notifStack } from '../src/lib/notifApi.js'
 import { Help, Hint, place, barRect } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import * as nodeFs from 'node:fs'
@@ -7022,6 +7023,23 @@ check('empty state: one line and the action that fills it', () => {
   if (!/No databases on this node yet/.test(html) || !/Create a sample schema/.test(html)) throw new Error(html)
   if (/mt-3/.test(renderToString(<EmptyState title="x" />))) throw new Error('an empty state without an action draws a button row')
   return html
+})
+
+check('activity: the end of a deploy is listed, and a notice about a stack opens the stack', () => {
+  const now = new Date().toISOString()
+  const items = [
+    { id: 3, type: 'stack.deployed', severity: 'success', title: 'Deployment complete', body: 'lab: 3 nodes running.', stackId: 7, createdAt: now },
+    { id: 2, type: 'datagen.done', severity: 'success', title: 'Data generation completed', body: 'x', stackId: 7, createdAt: now },
+    { id: 1, type: 'system', severity: 'info', title: 'Update available', body: '', createdAt: now },
+  ]
+  if (notifStack(items[0]) !== 7) throw new Error('a deploy notice does not open its stack')
+  if (notifStack(items[1]) !== 0) throw new Error('a data-generation notice should go to the Data Generator')
+  if (notifStack(items[2]) !== 0) throw new Error('a notice with no stack opened one')
+  const html = renderToString(<Activity items={items} onOpen={noop} />).replace(/<!-- -->/g, '')
+  if (!/Deployment complete/.test(html)) throw new Error('the deploy\'s end is missing')
+  if ((html.match(/<button/g) || []).length !== 1) throw new Error(`expected one stack row as a button: ${html}`)
+  if (/<button/.test(renderToString(<Activity items={items} />))) throw new Error('rows without onOpen should not be buttons')
+  return 'ok'
 })
 
 check('dashboard: skeletons until the first sample, and no ranking of zeros', () => {

@@ -2871,13 +2871,14 @@ func (a *App) handleDeployStack(w http.ResponseWriter, r *http.Request) {
 		a.reconcileDBFileTools(toolsCtx, st, doc)
 	}()
 
-	// Every provisioner has registered with the run by now; release it once they
-	// all return so a later deploy (or a destroy) is not blocked forever.
-	a.finishDeploy(st.ID, run)
-
 	a.store.SetStackStatus(st.ID, StackDeployed)
 	a.notifyStack(st.ID, "stack.deploying", "info", "Deployment started",
-		"Provisioning "+st.Name+" — you'll be notified of any node failures.", "")
+		"Provisioning "+st.Name+" — you'll be notified when it completes or fails.", "")
+
+	// Every provisioner has registered with the run by now; release it once they
+	// all return so a later deploy (or a destroy) is not blocked forever. Called after
+	// "Deployment started", so the run's own end (deploydone.go) is always logged after it.
+	a.finishDeploy(st.ID, run)
 	out, _ := a.store.ListDeployments(st.ID)
 	writeJSON(w, http.StatusAccepted, map[string]any{"deployments": out, "ttl": st.TTL, "expiresAt": st.ExpiresAt})
 }

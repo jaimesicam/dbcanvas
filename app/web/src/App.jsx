@@ -23,7 +23,7 @@ import { stackApi, templateApi } from './lib/stackApi.js'
 import { useShellMode, SHELL_MODES } from './lib/shellMode.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
 import { ProfileDialog } from './components/ProfileFields.jsx'
-import { notifApi, relTime } from './lib/notifApi.js'
+import { notifApi, notifStack, relTime } from './lib/notifApi.js'
 
 import Dashboard from './pages/Dashboard.jsx'
 import OperatorSummary from './pages/OperatorSummary.jsx'
@@ -817,7 +817,9 @@ function NotificationBell() {
       setItems((prev) => prev.map((x) => (x.id === n.id ? { ...x, readAt: 'now' } : x)))
       notifApi.markRead(n.id).catch(() => {})
     }
-    location.hash = routeFor(n)
+    const stackId = notifStack(n)
+    if (stackId) openStackInDesigner((page) => { location.hash = page }, stackId)
+    else location.hash = routeFor(n)
     setOpen(false)
   }
 

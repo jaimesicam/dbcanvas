@@ -4,7 +4,7 @@ import WhatsNew, { WhatsNewLink, useWhatsNew } from '../components/WhatsNew.jsx'
 import { UpdateCheckButton } from '../components/UpdateCheck.jsx'
 import { dashApi, fmtBytes } from '../lib/dashApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
-import { relTime } from '../lib/notifApi.js'
+import { notifStack, relTime } from '../lib/notifApi.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
 import { openStackInDesigner } from '../desktop/Stacks.jsx'
 import { ENGINE_TONE, engineTone } from '../lib/engines.js'
@@ -155,7 +155,7 @@ export default function Dashboard() {
           <Breakdown data={sum ? sum.byType || {} : null} colorOf={engineTone} />
         </Card>
         <Card title="Recent activity" subtitle="Notifications" className="lg:col-span-2">
-          <Activity items={sum?.activity || []} />
+          <Activity items={sum?.activity || []} onOpen={openStack} />
         </Card>
       </div>
     </div>
@@ -307,23 +307,29 @@ function foldActivity(items) {
   return out.map((g) => (g.count > 1 ? { ...g, title: `${g.title} ×${g.count}`, body: g.bodies.map((b) => (b || '').split(':')[0]).join(', ') } : g))
 }
 
-function Activity({ items }) {
+// Activity is the latest notifications. One about a stack is a link to that stack.
+export function Activity({ items, onOpen }) {
   if (!items.length) return <div className="py-6 text-center text-sm text-muted">No recent activity</div>
   const dot = { info: 'bg-muted', success: 'bg-primary', warning: 'bg-warning', error: 'bg-danger' }
   return (
     <div className="space-y-2">
-      {foldActivity(items).map((n) => (
-        <div key={n.id} className="flex items-start gap-2.5">
-          <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dot[n.severity] || 'bg-muted'}`} />
-          <div className="min-w-0 flex-1">
-            <div className="flex items-center justify-between gap-2">
-              <span className="truncate text-sm font-medium">{n.title}</span>
-              <span className="shrink-0 text-[11px] text-muted">{relTime(n.createdAt)}</span>
+      {foldActivity(items).map((n) => {
+        const stackId = onOpen ? notifStack(n) : 0
+        const Row = stackId ? 'button' : 'div'
+        return (
+          <Row key={n.id} {...(stackId ? { type: 'button', onClick: () => onOpen(stackId) } : {})}
+            className={`flex w-full items-start gap-2.5 text-left ${stackId ? '-mx-1.5 rounded-md px-1.5 py-0.5 hover:bg-surface2' : ''}`}>
+            <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${dot[n.severity] || 'bg-muted'}`} />
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-2">
+                <span className="truncate text-sm font-medium">{n.title}</span>
+                <span className="shrink-0 text-[11px] text-muted">{relTime(n.createdAt)}</span>
+              </div>
+              {n.body && <div className="truncate text-xs text-muted">{n.body}</div>}
             </div>
-            {n.body && <div className="truncate text-xs text-muted">{n.body}</div>}
-          </div>
-        </div>
-      ))}
+          </Row>
+        )
+      })}
     </div>
   )
 }

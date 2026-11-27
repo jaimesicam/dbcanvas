@@ -1258,8 +1258,11 @@ never written to browser storage, and every card runs in the browser. In a share
 are hidden from guests unless you click the eye on a card.
 
 ### Notifications
-The bell shows node deployment failures, data generation results, stacks destroyed or **expiring
-soon**, completed backups and high resource usage.
+The bell shows when a deployment starts and how it ends: **Deployment complete**, or **Deployment
+failed** with the nodes that failed, once every node is running or has failed. It also shows data
+generation results, stacks destroyed or **expiring soon**, completed backups and high resource
+usage. Click a notice about a stack to open that stack. The Dashboard's **Recent activity** lists
+the same notices, with the same links.
 
 ### The desktop
 ![The DBCanvas desktop: a stack on the canvas in a window, the stack's nodes in a folder window, the stacks down the right, and the taskbar](screenshots/desktop.png)

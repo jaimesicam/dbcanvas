@@ -47,11 +47,16 @@ func (a *App) abortDeploy(stackID int64, r *deployRun) {
 // finishDeploy releases the run once every provisioning goroutine has returned,
 // so a later deploy can start. Call it after all provisioners were spawned —
 // each has already registered with the WaitGroup via deployScope by then.
+// A run that was not cancelled then reports how it ended (deploydone.go).
 func (a *App) finishDeploy(stackID int64, r *deployRun) {
 	go func() {
 		r.wg.Wait()
+		cancelled := r.ctx.Err() != nil
 		r.cancel()
 		a.deploys.CompareAndDelete(stackID, r)
+		if !cancelled {
+			a.reportDeployOutcome(stackID)
+		}
 	}()
 }
 
