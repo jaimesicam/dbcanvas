@@ -147,19 +147,19 @@ function LdapTab({ api, cfg, sec }) {
                   {(u.givenName || u.sn) && <span className="text-muted"> — {[u.givenName, u.sn].filter(Boolean).join(' ')}</span>}
                 </button>
                 <CopyBtn text={searchCmd(u.uid)} title="Copy ldapsearch command" />
-                <ConfirmButton variant="ghost" size="sm" confirmLabel="Delete?" onConfirm={() => run(() => api.userDelete(u.uid))}><Icon.Trash size={14} /></ConfirmButton>
+                <ConfirmButton aria-label={`Delete user ${u.uid}`} variant="ghost" size="sm" confirmLabel="Delete?" onConfirm={() => run(() => api.userDelete(u.uid))}><Icon.Trash size={14} /></ConfirmButton>
               </div>
               {sel === u.uid && (
                 <div className="space-y-2 border-t bg-surface2/50 px-3 py-2">
                   <div className="grid grid-cols-2 gap-2">
-                    <input className={inputCls} placeholder="givenName" value={edit.givenName} onChange={(e) => setEdit({ ...edit, givenName: e.target.value })} />
-                    <input className={inputCls} placeholder="surname" value={edit.sn} onChange={(e) => setEdit({ ...edit, sn: e.target.value })} />
-                    <input className={inputCls} placeholder="display name" value={edit.cn} onChange={(e) => setEdit({ ...edit, cn: e.target.value })} />
-                    <input className={inputCls} placeholder="mail" value={edit.mail} onChange={(e) => setEdit({ ...edit, mail: e.target.value })} />
+                    <input aria-label="Given name" className={inputCls} placeholder="givenName" value={edit.givenName} onChange={(e) => setEdit({ ...edit, givenName: e.target.value })} />
+                    <input aria-label="Surname" className={inputCls} placeholder="surname" value={edit.sn} onChange={(e) => setEdit({ ...edit, sn: e.target.value })} />
+                    <input aria-label="Display name" className={inputCls} placeholder="display name" value={edit.cn} onChange={(e) => setEdit({ ...edit, cn: e.target.value })} />
+                    <input aria-label="Email" className={inputCls} placeholder="mail" value={edit.mail} onChange={(e) => setEdit({ ...edit, mail: e.target.value })} />
                   </div>
                   <Button size="sm" className="w-full" disabled={busy} onClick={() => run(() => api.userUpdate({ username: u.uid, cn: edit.cn, surname: edit.sn, givenName: edit.givenName, mail: edit.mail }))}>Save attributes</Button>
                   <div className="flex gap-2">
-                    <input className={inputCls} type="password" placeholder="new password" value={edit.pw} onChange={(e) => setEdit({ ...edit, pw: e.target.value })} />
+                    <input aria-label="New password" className={inputCls} type="password" placeholder="new password" value={edit.pw} onChange={(e) => setEdit({ ...edit, pw: e.target.value })} />
                     <Button size="sm" variant="outline" disabled={busy || !edit.pw} onClick={() => run(async () => { await api.userPassword(u.uid, edit.pw); setEdit({ ...edit, pw: '' }) })}>Set</Button>
                   </div>
                 </div>
@@ -168,11 +168,11 @@ function LdapTab({ api, cfg, sec }) {
           ))}
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <input className={inputCls} placeholder="username*" value={nu.username} onChange={(e) => setNu({ ...nu, username: e.target.value })} />
-          <input className={inputCls} type="password" placeholder="password*" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} />
-          <input className={inputCls} placeholder="given name" value={nu.givenName} onChange={(e) => setNu({ ...nu, givenName: e.target.value })} />
-          <input className={inputCls} placeholder="surname" value={nu.surname} onChange={(e) => setNu({ ...nu, surname: e.target.value })} />
-          <input className={`${inputCls} col-span-2`} placeholder="email (optional)" value={nu.mail} onChange={(e) => setNu({ ...nu, mail: e.target.value })} />
+          <input aria-label="Username" className={inputCls} placeholder="username*" value={nu.username} onChange={(e) => setNu({ ...nu, username: e.target.value })} />
+          <input aria-label="Password" className={inputCls} type="password" placeholder="password*" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} />
+          <input aria-label="Given name" className={inputCls} placeholder="given name" value={nu.givenName} onChange={(e) => setNu({ ...nu, givenName: e.target.value })} />
+          <input aria-label="Surname" className={inputCls} placeholder="surname" value={nu.surname} onChange={(e) => setNu({ ...nu, surname: e.target.value })} />
+          <input aria-label="Email" className={`${inputCls} col-span-2`} placeholder="email (optional)" value={nu.mail} onChange={(e) => setNu({ ...nu, mail: e.target.value })} />
         </div>
         <Button size="sm" className="w-full" disabled={busy || !nu.username || !nu.password} onClick={() => run(async () => { await api.userCreate(nu); setNu({ username: '', password: '', givenName: '', surname: '', mail: '' }) })}>
           <Icon.Plus size={15} /> Add user
@@ -188,7 +188,7 @@ function LdapTab({ api, cfg, sec }) {
               <div className="flex items-center justify-between text-sm">
                 <span className="min-w-0 flex-1 truncate"><span className="font-mono">{g.cn}</span><span className="text-muted"> — {(g.members || []).join(', ') || 'no members'}</span></span>
                 <CopyBtn text={searchCmd(g.cn)} title="Copy ldapsearch command" />
-                <ConfirmButton variant="ghost" size="sm" confirmLabel="Delete?" onConfirm={() => run(() => api.groupDelete(g.cn))}><Icon.Trash size={14} /></ConfirmButton>
+                <ConfirmButton aria-label={`Delete group ${g.cn}`} variant="ghost" size="sm" confirmLabel="Delete?" onConfirm={() => run(() => api.groupDelete(g.cn))}><Icon.Trash size={14} /></ConfirmButton>
               </div>
               <div className="flex gap-2">
                 <input className={inputCls} placeholder="user1, user2, …" defaultValue={(g.members || []).join(', ')} id={`m-${g.cn}`} />
@@ -198,7 +198,7 @@ function LdapTab({ api, cfg, sec }) {
           ))}
         </div>
         <div className="flex gap-2">
-          <input className={inputCls} placeholder="new group name" value={ng} onChange={(e) => setNg(e.target.value)} />
+          <input aria-label="New group name" className={inputCls} placeholder="new group name" value={ng} onChange={(e) => setNg(e.target.value)} />
           <Button size="sm" disabled={busy || !ng} onClick={() => run(async () => { await api.groupCreate(ng); setNg('') })}><Icon.Plus size={15} /> Add</Button>
         </div>
       </div>
@@ -238,11 +238,11 @@ function KerberosTab({ api }) {
       <div className="space-y-2">
         <div className="text-xs font-medium text-muted">Create a server principal</div>
         <div className="flex gap-2">
-          <select className={inputCls} value={service} onChange={(e) => setService(e.target.value)}>
+          <select aria-label="Service" className={inputCls} value={service} onChange={(e) => setService(e.target.value)}>
             <option value="postgres">postgres</option>
             <option value="mongodb">mongodb</option>
           </select>
-          <select className={inputCls} value={fqdn} onChange={(e) => setFqdn(e.target.value)}>
+          <select aria-label="Host name" className={inputCls} value={fqdn} onChange={(e) => setFqdn(e.target.value)}>
             {(!opts || opts.length === 0) && <option value="">no {service} nodes in stack</option>}
             {opts && opts.map((f) => <option key={f} value={f}>{f}</option>)}
           </select>
@@ -284,8 +284,8 @@ function CertTab({ api, cfg }) {
       <p className="text-xs text-muted">Issue an LDAPS certificate for <span className="font-mono">{cfg.fqdn}</span> signed by the Intranet CA (served on :636). Requires an Intranet node.</p>
       <div className="flex items-center gap-2">
         <span className="text-xs text-muted">TTL</span>
-        <input type="number" min="1" className={`${inputCls} w-24`} value={value} onChange={(e) => setValue(Number(e.target.value))} />
-        <select className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}>
+        <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-24`} value={value} onChange={(e) => setValue(Number(e.target.value))} />
+        <select aria-label="Certificate lifetime unit" className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}>
           <option value="minutes">minutes</option><option value="hours">hours</option><option value="days">days</option>
         </select>
       </div>

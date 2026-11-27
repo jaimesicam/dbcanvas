@@ -8,6 +8,7 @@ import { Help } from '../components/Tooltip.jsx'
 import { HELP, DEP_HELP } from '../lib/help.js'
 import { useFiles } from '../dock/Files.jsx'
 import { useFollowedState } from '../session/SessionProvider.jsx'
+import { fmtShort } from '../lib/time.js'
 
 const TABS = [
   { id: 'overview', label: 'Overview' },
@@ -134,7 +135,7 @@ function BucketsTab({ cfg, stackId, nodeId, nodeLabel }) {
   return (
     <div className="space-y-3">
       <div className="flex items-center gap-2">
-        <select
+        <select aria-label="Bucket"
           className="w-full rounded-lg border bg-bg px-2.5 py-1.5 text-sm"
           value={bucket}
           onChange={(e) => { setBucket(e.target.value); go('') }}
@@ -225,7 +226,7 @@ function formatBytes(n) {
 function formatWhen(iso) {
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  return d.toLocaleString(undefined, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })
+  return fmtShort(d)
 }
 
 // hostEndpoint is the S3 URL reachable from your machine (published host port);

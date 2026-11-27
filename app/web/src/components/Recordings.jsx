@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { Icon } from './Icons.jsx'
 import { useDialog } from './Dialog.jsx'
 import { shareApi } from '../lib/shareApi.js'
+import { Time } from '../lib/time.js'
 
 // Recordings — a host's screen recordings of their shared sessions
 // (app/sharerecord.go): download one and its chat transcript, play it, move the date
@@ -79,7 +80,7 @@ export default function Recordings({ sessionId = null, compact = false }) {
             <button title="Purge now" onClick={() => purge(r)} className="rounded p-0.5 text-muted hover:bg-danger/10 hover:text-danger"><Icon.Trash size={13} /></button>
           </div>
           <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-muted">
-            <span>{new Date(r.startedAt).toLocaleString()}</span>
+            <Time at={r.startedAt} />
             {r.state === 'ready' && <><span>·</span><span>{fmtLength(r.durationMs)}</span></>}
             <span>·</span><span>{fmtSize(r.size)}</span>
             <span>·</span>

@@ -1,4 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react'
+import { parts } from '../lib/time.js'
 
 // TimeChart — a dependency-free SVG timeline chart (line or stacked-area) for the Stalk
 // Summary. One y-axis only. Grid/axis/text use the app's theme CSS vars; the categorical
@@ -19,17 +20,20 @@ function isDarkSurface() {
 }
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
+// An axis tick in the zone the account shows times in (lib/time.js); no " UTC" on every tick —
+// the chart's hover gives the full time.
 function fmtTime(t) {
-  const d = new Date(t * 1000)
-  return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+  const p = parts(new Date(t * 1000))
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}`
 }
 // fmtDay prefixes the date. A capture or a log excerpt routinely spans days — a mongod
 // writes diagnostic.data continuously and a 200,000-line tail reaches back as far as the
 // server was quiet — and an axis labelled 03:14:02 in that window names several different
 // moments without saying which.
 function fmtDay(t) {
-  const d = new Date(t * 1000)
-  return `${String(d.getDate()).padStart(2, '0')} ${MONTHS[d.getMonth()]}`
+  const p = parts(new Date(t * 1000))
+  return `${String(p.d).padStart(2, '0')} ${MONTHS[p.mo]}`
 }
 // fmtAxis labels one tick.
 //

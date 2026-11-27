@@ -213,7 +213,7 @@ export function SuggestMenu({ text, x, y, onPick, onClose, title = 'Open as' }) 
       onPointerDown={(e) => e.stopPropagation()}>
       <div className="flex items-center px-1.5 py-0.5 text-[11px] text-muted">
         <span className="flex-1">{title}</span>
-        <button className="hover:text-fg" onClick={onClose}><Icon.Close size={11} /></button>
+        <button aria-label="Close" className="hover:text-fg" onClick={onClose}><Icon.Close size={11} /></button>
       </div>
       {list.map((s, i) => (
         <button key={s.type} className={`block w-full rounded px-2 py-1 text-left hover:bg-surface2 ${i === 0 ? 'font-medium text-fg' : 'text-fg'}`}
@@ -228,7 +228,7 @@ export function SuggestMenu({ text, x, y, onPick, onClose, title = 'Open as' }) 
 export function AddCardMenu({ onPick, className = '', style }) {
   const families = CARD_FAMILIES.map((fam) => [fam, Object.entries(CARD_TYPES).filter(([, t]) => t.family === fam)])
   return (
-    <div className={`z-50 grid w-[30rem] grid-cols-3 gap-2 rounded-lg border bg-surface p-2 text-xs shadow-xl ${className}`} style={style}
+    <div role="menu" aria-label="Add a card" className={`z-50 grid w-[30rem] grid-cols-3 gap-2 rounded-lg border bg-surface p-2 text-xs shadow-xl ${className}`} style={style}
       onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.preventDefault()}>
       {families.map(([fam, list]) => (
         <div key={fam} className="space-y-0.5">
@@ -236,7 +236,7 @@ export function AddCardMenu({ onPick, className = '', style }) {
           {list.map(([type, t]) => {
             const I = Icon[t.icon] || Icon.Text
             return (
-              <button key={type} className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-fg hover:bg-surface2"
+              <button key={type} role="menuitem" type="button" className="flex w-full items-center gap-1.5 rounded px-1.5 py-1 text-left text-fg hover:bg-surface2"
                 onClick={() => onPick(type)}>
                 <I size={13} /> {t.label}
               </button>
@@ -262,7 +262,7 @@ export function BoardTab({ board, active, canKeep, onSelect, onRename, onKeep, o
         </button>
       )}
       {editing ? (
-        <input autoFocus className="w-28 rounded border bg-bg px-1 text-xs text-fg outline-none" defaultValue={board.name}
+        <input aria-label="Board name" autoFocus className="w-28 rounded border bg-bg px-1 text-xs text-fg outline-none" defaultValue={board.name}
           onClick={(e) => e.stopPropagation()}
           onBlur={(e) => { onRename(e.target.value.trim() || board.name); setEditing(false) }}
           onKeyDown={(e) => { if (e.key === 'Enter') e.target.blur(); if (e.key === 'Escape') setEditing(false) }} />
@@ -716,9 +716,9 @@ export default function Scratchboard() {
         <div className="relative">
           <div className="flex items-center gap-1 rounded border bg-bg px-1.5">
             <Icon.Search size={12} />
-            <input className="w-44 bg-transparent py-1 text-xs text-fg outline-none" placeholder="Search every board" value={query}
+            <input aria-label="Search every board" className="w-44 bg-transparent py-1 text-xs text-fg outline-none" placeholder="Search every board" value={query}
               onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter' && results[0]) goTo(results[0]); if (e.key === 'Escape') setQuery('') }} />
-            {query && <button className="text-muted hover:text-fg" onClick={() => setQuery('')}><Icon.Close size={11} /></button>}
+            {query && <button aria-label="Clear the search" className="text-muted hover:text-fg" onClick={() => setQuery('')}><Icon.Close size={11} /></button>}
           </div>
           {query.trim() && (
             <div className="absolute left-0 top-full z-50 mt-1 max-h-80 w-96 overflow-auto rounded-lg border bg-surface p-1 text-xs shadow-xl">
@@ -773,7 +773,7 @@ export default function Scratchboard() {
       {saveErr && (
         <div className="flex items-center rounded-lg border border-danger/30 bg-danger/10 px-3 py-1.5 text-xs text-danger">
           <span className="flex-1">{saveErr}</span>
-          <button className="hover:text-fg" onClick={() => setSaveErr('')}><Icon.Close size={12} /></button>
+          <button aria-label="Dismiss" className="hover:text-fg" onClick={() => setSaveErr('')}><Icon.Close size={12} /></button>
         </div>
       )}
 

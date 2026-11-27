@@ -39,8 +39,8 @@ export default function PGCertTab({ stackId, nodeId }) {
       <div className="space-y-1.5 rounded-lg border border-dashed p-2">
         <div className="text-xs font-medium text-muted">Re-issue from Intranet CA (overwrites the cert files in place)</div>
         <div className="flex gap-1">
-          <input type="number" min="1" className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} />
-          <select className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>

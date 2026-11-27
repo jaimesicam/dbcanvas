@@ -83,7 +83,7 @@ export function ConfigCard({ state, update, spawn, onSelectText }) {
   const b = state.b || ''
   const res = useMemo(() => compareConfigs(a, b, { fmtA: state.fmtA || 'auto', fmtB: state.fmtB || 'auto' }), [a, b, state.fmtA, state.fmtB])
   const fmtSelect = (key) => (
-    <select className={`${small} min-w-0 flex-1`} value={state[key] || 'auto'} onChange={(e) => update({ [key]: e.target.value })}>
+    <select aria-label={key === 'fmtA' ? 'Format of A' : 'Format of B'} className={`${small} min-w-0 flex-1`} value={state[key] || 'auto'} onChange={(e) => update({ [key]: e.target.value })}>
       <option value="auto">auto-detect{(a || b) ? ` (${CNF_FORMATS[key === 'fmtA' ? res.a.format : res.b.format]})` : ''}</option>
       {Object.entries(CNF_FORMATS).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
     </select>
@@ -92,16 +92,16 @@ export function ConfigCard({ state, update, spawn, onSelectText }) {
     <div className="space-y-1">
       <div className="grid grid-cols-2 gap-1">
         <div className="space-y-0.5">
-          <Input value={a} onChange={(v) => update({ a: v })} onSelectText={onSelectText} rows={4} placeholder="A — my.cnf, SHOW VARIABLES, postgresql.conf, pg_settings or mongod.conf" />
+          <Input label="Configuration A" value={a} onChange={(v) => update({ a: v })} onSelectText={onSelectText} rows={4} placeholder="A — my.cnf, SHOW VARIABLES, postgresql.conf, pg_settings or mongod.conf" />
           <div className="flex">{fmtSelect('fmtA')}</div>
         </div>
         <div className="space-y-0.5">
-          <Input value={b} onChange={(v) => update({ b: v })} onSelectText={onSelectText} rows={4} placeholder="B — the same kinds; a file can be compared with a live server's listing" />
+          <Input label="Configuration B" value={b} onChange={(v) => update({ b: v })} onSelectText={onSelectText} rows={4} placeholder="B — the same kinds; a file can be compared with a live server's listing" />
           <div className="flex">{fmtSelect('fmtB')}</div>
         </div>
       </div>
       <div className="flex items-center gap-1">
-        <select className={small} value={state.show || 'written'} onChange={(e) => update({ show: e.target.value })}>
+        <select aria-label="Settings to show" className={small} value={state.show || 'written'} onChange={(e) => update({ show: e.target.value })}>
           {Object.entries(SHOW).map(([k, label]) => <option key={k} value={k}>{label}</option>)}
         </select>
         {spawn && (a || b) && (

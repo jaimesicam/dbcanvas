@@ -1,3 +1,4 @@
+import { parts } from './time.js'
 // Packet Inspector API wrapper. Same conventions as lib/queryrunApi.js: same-origin
 // JSON, cookies ride along, throws Error with .status on non-2xx.
 //
@@ -79,20 +80,20 @@ export const pktTargetKey = (t) => `${t.stackId}:${t.nodeId}`
 
 const pad = (n, w = 2) => String(n).padStart(w, '0')
 
-// pktTimeOfDay is HH:MM:SS.mmmmmm in the viewer's own timezone.
+// pktTimeOfDay is HH:MM:SS.mmmmmm in the zone the account shows times in (lib/time.js).
 export function pktTimeOfDay(ts, decimals = 6) {
   if (!ts) return '—'
-  const d = new Date(ts * 1000)
+  const p = parts(new Date(ts * 1000))
   const frac = String(Math.floor((ts % 1) * 1e6)).padStart(6, '0').slice(0, decimals)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${decimals ? '.' + frac : ''}`
+  return `${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}${decimals ? '.' + frac : ''}`
 }
 
 // pktDateTime is the full local date and time — the answer to "when was this capture
 // taken", which a relative offset can never give.
 export function pktDateTime(ts, decimals = 6) {
   if (!ts) return '—'
-  const d = new Date(ts * 1000)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pktTimeOfDay(ts, decimals)}`
+  const p = parts(new Date(ts * 1000))
+  return `${p.y}-${pad(p.mo + 1)}-${pad(p.d)} ${pktTimeOfDay(ts, decimals)}`
 }
 
 // pktISO is the unambiguous form, UTC with an explicit offset — what to paste into a

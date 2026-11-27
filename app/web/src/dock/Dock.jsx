@@ -268,7 +268,7 @@ export function DockMenu({ labelOf }) {
       {open && (
         <div role="menu" aria-label="Open surfaces" className="absolute right-0 z-20 mt-2 w-80 rounded-[14px] border bg-surface/95 p-1.5 shadow-xl backdrop-blur-xl">
           {extras.map(([k, x]) => (
-            <button key={k} role="menuitem" type="button" title={x.title} onClick={() => { x.onClick(); setOpen(false) }}
+            <button key={k} role="menuitem" type="button" onClick={() => { x.onClick(); setOpen(false) }}
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-surface2">
               <span className="shrink-0 text-muted">{x.icon}</span><span className="truncate">{x.label}</span>
             </button>

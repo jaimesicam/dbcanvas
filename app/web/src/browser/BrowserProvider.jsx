@@ -451,7 +451,7 @@ export function BrowserProvider({ children }) {
       {menu && (
         <>
           <div className="fixed inset-0 z-[70]" onClick={() => setMenu(null)} onContextMenu={(e) => { e.preventDefault(); setMenu(null) }} />
-          <div className="fixed z-[71] min-w-[210px] max-w-[290px] rounded-md border bg-surface py-1 text-sm shadow-xl"
+          <div role="menu" aria-label="Node link" className="fixed z-[71] min-w-[210px] max-w-[290px] rounded-md border bg-surface py-1 text-sm shadow-xl"
             style={{ left: Math.min(menu.x, innerWidth - 300), top: Math.min(menu.y, innerHeight - 180) }}>
             {!viewOnly && (
               <MenuItem icon={<Icon.Share size={14} />} onClick={() => { openInDesktop(menu.href); setMenu(null) }}
@@ -471,7 +471,7 @@ export function BrowserProvider({ children }) {
 
 function MenuItem({ icon, onClick, hint, children }) {
   return (
-    <button onClick={onClick} className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-surface2">
+    <button role="menuitem" type="button" onClick={onClick} className="flex w-full items-start gap-2 px-3 py-1.5 text-left hover:bg-surface2">
       <span className="mt-0.5 text-muted">{icon}</span>
       <span className="min-w-0">
         <span className="block">{children}</span>

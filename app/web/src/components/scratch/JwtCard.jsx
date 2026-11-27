@@ -73,9 +73,9 @@ export function JwtCard({ state, update, spawn, onSelectText }) {
     : null), [state.input, state.key, state.secretBase64])
   return (
     <div className="space-y-1">
-      <Input value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={3}
+      <Input label="JWT" value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={3}
         placeholder="Paste a JWT — also as Bearer … or an Authorization header line" />
-      <Input value={state.key || ''} onChange={(key) => update({ key })} rows={2}
+      <Input label="Verification key" value={state.key || ''} onChange={(key) => update({ key })} rows={2}
         placeholder="Key to verify with (optional): the JWKS JSON, a JWK, a PEM public key or certificate, or the HMAC secret" />
       <label className="flex items-center gap-1 text-[11px] text-muted">
         <input type="checkbox" checked={!!state.secretBase64} onChange={(e) => update({ secretBase64: e.target.checked })} /> HMAC secret is Base64

@@ -58,7 +58,7 @@ export function RedactCard({ state, update, spawn, onSelectText }) {
   const res = useMemo(() => (input.trim() ? redact(input, opts) : null), [input, JSON.stringify(opts)]) // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <div className="space-y-1">
-      <Input value={input} onChange={(v) => update({ input: v })} onSelectText={onSelectText} rows={5}
+      <Input label="Text to redact" value={input} onChange={(v) => update({ input: v })} onSelectText={onSelectText} rows={5}
         placeholder="Paste a log, a Kubernetes Secret, a config or a command line — addresses, hosts, users and secrets are masked" />
       <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted">
         {CATEGORIES.map((c) => (
@@ -71,7 +71,7 @@ export function RedactCard({ state, update, spawn, onSelectText }) {
         </label>
       </div>
       <div className="flex gap-1">
-        <input className={`${small} min-w-0 flex-1`} placeholder="Extra words to mask, comma-separated (company, project, cluster names)"
+        <input aria-label="Extra words to mask" className={`${small} min-w-0 flex-1`} placeholder="Extra words to mask, comma-separated (company, project, cluster names)"
           value={opts.words || ''} onChange={(e) => setOpt({ words: e.target.value })} />
         <select className={small} value={opts.style} onChange={(e) => setOpt({ style: e.target.value })} title="How secrets are replaced">
           <option value="numbered">{'<secret-1>'}</option>

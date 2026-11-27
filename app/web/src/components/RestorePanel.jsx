@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Badge, ConfirmButton } from './ui.jsx'
 import { Icon } from './Icons.jsx'
+import { fmtDateTime } from '../lib/time.js'
 
 // RestorePanel is the other half of a pgBackRest Backup tab: what is in the repository, and
 // getting it back. Three ways — everything archived, up to a moment (PITR), or one backup set as
@@ -37,7 +38,7 @@ export default function RestorePanel({ api, busy, setBusy, setMsg, cluster = fal
   }
   // datetime-local is the browser's local time with no zone; the server wants RFC 3339.
   const whenISO = when ? new Date(when).toISOString() : ''
-  const fmt = (iso) => new Date(iso).toLocaleString()
+  const fmt = (iso) => fmtDateTime(iso)
   const backups = info?.backups || []
 
   return (
@@ -75,7 +76,7 @@ export default function RestorePanel({ api, busy, setBusy, setMsg, cluster = fal
           <div className="space-y-1">
             <label className="text-xs text-muted">Point in time — reachable from {fmt(info.earliest)}</label>
             <div className="flex gap-2">
-              <input type="datetime-local" step="1" className="min-w-0 flex-1 rounded border bg-bg px-2 py-1 text-xs"
+              <input aria-label="Restore point in time" type="datetime-local" step="1" className="min-w-0 flex-1 rounded border bg-bg px-2 py-1 text-xs"
                 value={when} onChange={(e) => setWhen(e.target.value)} />
               <ConfirmButton size="sm" disabled={busy || !when} confirmLabel="Overwrite?"
                 onConfirm={() => restore({ mode: 'time', time: whenISO }, fmt(whenISO))}>Restore</ConfirmButton>

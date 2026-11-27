@@ -66,7 +66,7 @@ export function ReplCard({ state, update, spawn, onSelectText }) {
   const res = useMemo(() => readReplication(state.input), [state.input])
   return (
     <div className="space-y-1">
-      <Input value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={4}
+      <Input label="Replication status output" value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={4}
         placeholder={'SHOW REPLICA STATUS\\G (or SHOW SLAVE STATUS), rs.status(), or SELECT * FROM pg_stat_replication / pg_stat_wal_receiver'} />
       {String(state.input || '').trim() && <ReplView res={res} spawn={spawn} />}
     </div>

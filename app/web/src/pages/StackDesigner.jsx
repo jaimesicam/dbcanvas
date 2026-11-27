@@ -2395,7 +2395,7 @@ export function groupTemplates(templates) {
 
 function TemplateSelect({ templates, value, onChange, blankLabel = 'Blank canvas' }) {
   return (
-    <select className={inputCls} value={value} onChange={(e) => onChange(e.target.value)}>
+    <select aria-label="Template" className={inputCls} value={value} onChange={(e) => onChange(e.target.value)}>
       <option value="">{blankLabel}</option>
       {groupTemplates(templates).map((g) => (
         <optgroup key={g.category} label={g.category}>
@@ -5799,7 +5799,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                       { label: 'Save as template', icon: Icon.File, help: HELP.uiSaveTemplate, disabled: !!busy || nodes.length === 0, onClick: () => setSaveTpl(true) },
                       { label: 'Reset view', icon: Icon.Move, help: HELP.uiResetView, onClick: resetView },
                     ].map((it) => (
-                      <button key={it.label} role="menuitem" type="button" disabled={it.disabled} title={typeof it.help === 'string' ? it.help : undefined}
+                      <button key={it.label} role="menuitem" type="button" disabled={it.disabled}
                         onClick={() => { setMoreOpen(false); it.onClick() }}
                         className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-fg hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40">
                         <it.icon size={15} className="text-muted" /> {it.label}
@@ -6947,7 +6947,7 @@ function DriftModal({ stackId, nodeId, onClose }) {
         <div className="mb-2 flex items-center gap-2">
           <h3 className="text-sm font-semibold">Configuration across the cluster</h3>
           <span className="flex-1" />
-          <input placeholder="Filter settings" value={q} onChange={(e) => setQ(e.target.value)} className="w-48 rounded-md border bg-bg px-2 py-1 text-xs" />
+          <input aria-label="Filter settings" placeholder="Filter settings" value={q} onChange={(e) => setQ(e.target.value)} className="w-48 rounded-md border bg-bg px-2 py-1 text-xs" />
         </div>
         {!data && !err && <div className="text-xs text-muted">Asking every member…</div>}
         {err && <div className="text-xs text-danger">{err}</div>}
@@ -7340,8 +7340,8 @@ function PXCFrameForm({ frame: f, stackId, nodes, frameNodes, patchFrame, delete
       {f.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -7543,8 +7543,8 @@ function MySQLFrameForm({ frame: f, stackId, nodes, frames, edges, patchFrame, d
       {f.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -8345,8 +8345,8 @@ function PerconaServerForm({ node: n, nodes, patchNode, deleteNode, dep, deploye
       {n.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -8485,8 +8485,8 @@ function PostgreSQLForm({ node: n, nodes, patchNode, deleteNode, dep, deployed }
       {n.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -8870,8 +8870,8 @@ function SeaweedFSForm({ node: n, patchNode, deleteNode, dep, deployed }) {
           {n.generateCert ? (
             <div className="flex items-center gap-2 pl-5">
               <span className="text-xs text-muted">Cert TTL</span>
-              <input type="number" min="1" className={`${inputCls} w-20 ${lock}`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
-              <select className={`${inputCls} ${lock}`} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
+              <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20 ${lock}`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
+              <select aria-label="Certificate lifetime unit" className={`${inputCls} ${lock}`} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
                 <option value="minutes">minutes</option>
                 <option value="hours">hours</option>
                 <option value="days">days</option>
@@ -8933,9 +8933,9 @@ function OpenBaoForm({ node: n, patchNode, deleteNode, dep, deployed }) {
       {ssl && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed}
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed}
             onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={`${inputCls} ${lock}`} value={n.certTtlUnit || 'days'} disabled={deployed}
+          <select aria-label="Certificate lifetime unit" className={`${inputCls} ${lock}`} value={n.certTtlUnit || 'days'} disabled={deployed}
             onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
@@ -9010,8 +9010,8 @@ function KeycloakForm({ node: n, patchNode, deleteNode, dep, deployed }) {
       {n.generateCert !== false && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -9061,8 +9061,8 @@ function SambaForm({ node: n, patchNode, deleteNode, dep, deployed }) {
       {n.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -12716,9 +12716,9 @@ function K3DFrameForm({ frame: f, nodes, frames = [], frameNodes, patchFrame, de
             <>
               <div className="flex items-center gap-2">
                 <span className="text-xs text-muted">Service token expires in</span>
-                <input type="number" min="1" className={`${inputCls} w-20`} value={f.k3dPmmTokenTtlValue || 365} disabled={deployed}
+                <input aria-label="Service token lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.k3dPmmTokenTtlValue || 365} disabled={deployed}
                   onChange={(e) => patchFrame(f.id, { k3dPmmTokenTtlValue: Number(e.target.value) })} />
-                <select className={`${inputCls} ${lock}`} value={f.k3dPmmTokenTtlUnit || 'days'} disabled={deployed}
+                <select aria-label="Service token lifetime unit" className={`${inputCls} ${lock}`} value={f.k3dPmmTokenTtlUnit || 'days'} disabled={deployed}
                   onChange={(e) => patchFrame(f.id, { k3dPmmTokenTtlUnit: e.target.value })}>
                   <option value="minutes">minutes</option>
                   <option value="hours">hours</option>
@@ -13511,8 +13511,8 @@ function InnoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, deployed })
       {f.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -13876,8 +13876,8 @@ function MongoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, rebuildClu
       {f.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -14049,8 +14049,8 @@ function PSMRSFrameForm({ frame: f, nodes, patchFrame, deleteFrame, deployed }) 
       {f.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -14460,8 +14460,8 @@ function PatroniFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame
       {f.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -14621,8 +14621,8 @@ function RepmgrFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame,
       {f.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -14769,8 +14769,8 @@ export function PGStreamFrameForm({ frame: f, nodes, frameNodes, patchFrame, del
       {f.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -14925,8 +14925,8 @@ function SpockFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame, 
       {f.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={f.certTtlValue || 365} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={f.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchFrame(f.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -15482,8 +15482,8 @@ export function PgBouncerForm({ node: n, nodes, frames, edges, patchNode, delete
       {n.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -15683,8 +15683,8 @@ function PSMStandaloneForm({ node: n, nodes, patchNode, deleteNode, dep, deploye
       {n.generateCert && (
         <div className="flex items-center gap-2">
           <span className="text-xs text-muted">Cert TTL</span>
-          <input type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
-          <select className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={`${inputCls} w-20`} value={n.certTtlValue || 365} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlValue: Number(e.target.value) })} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={n.certTtlUnit || 'days'} disabled={deployed} onChange={(e) => patchNode(n.id, { certTtlUnit: e.target.value })}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -15854,8 +15854,13 @@ function PortHandles({ ownerId, connecting, snapPort, onStart }) {
       {PORTS.map((port) => {
         const snap = snapPort === port
         return (
+          // Drag-only: named for assistive technology, and left out of the Tab order, because a
+          // port does nothing on its own — the link is made by dragging it onto another node.
           <button
             key={port}
+            type="button"
+            tabIndex={-1}
+            aria-label={`Link from the ${port} side`}
             onPointerDown={(e) => onStart(e, ownerId, port)}
             className={`absolute h-3 w-3 rounded-full border-2 border-primary bg-surface transition ${pos[port]} ${connecting ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'} ${snap ? 'pulse-ring scale-150 bg-primary' : ''}`}
           />
@@ -16079,18 +16084,21 @@ function UploadDialog({ xfer, onCancel, onClose }) {
 // menuRowHeight below knows a wrapped row is taller, so the panel is still placed
 // on screen. break-words is the backstop for a label with nothing to break at —
 // a generated name is mostly hyphens, but not every one of them is.
+// A row says what it needs to on the row itself: no tooltip opens inside a menu (Tooltip.jsx).
+// A greyed-out row's reason (its help) is its second line, since there is no other way to learn
+// why it cannot be picked.
 function MenuItem({ a, onClose }) {
+  const note = a.note || (a.disabled ? a.help : null)
   return (
-    <Hint text={a.help} placement="right" className="w-full" display="block">
-      <button
-        disabled={a.disabled}
-        onClick={() => { a.fn(); onClose() }}
-        className={`block w-full break-words rounded-md px-2.5 py-1.5 text-left text-sm leading-snug hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent ${a.danger ? 'text-danger' : 'text-fg'}`}
-      >
-        {a.label}
-        {a.note && <span className="block text-[11px] font-normal leading-snug text-muted">{a.note}</span>}
-      </button>
-    </Hint>
+    <button
+      role="menuitem"
+      disabled={a.disabled}
+      onClick={() => { a.fn(); onClose() }}
+      className={`block w-full break-words rounded-md px-2.5 py-1.5 text-left text-sm leading-snug hover:bg-surface2 disabled:cursor-not-allowed disabled:hover:bg-transparent ${a.disabled ? 'text-muted' : a.danger ? 'text-danger' : 'text-fg'}`}
+    >
+      <span className={a.disabled ? 'opacity-60' : ''}>{a.label}</span>
+      {note && <span className="block text-[11px] font-normal leading-snug text-muted">{note}</span>}
+    </button>
   )
 }
 
@@ -16203,6 +16211,7 @@ export function submenuPos(rect, actions, vw, vh, W = MENU_W_MIN) {
 const MenuBox = ({ x, y, w, maxHeight, z = 60, children }) => (
   <div
     data-menu-panel
+    role="menu"
     className="fixed rounded-lg border bg-surface p-1 shadow-xl"
     style={{ left: x, top: y, width: w, zIndex: z, maxHeight, overflowY: 'auto' }}
     onClick={(e) => e.stopPropagation()}
@@ -16269,6 +16278,7 @@ function MenuPanel({ actions, x, y, w, maxHeight, onClose, cache, depth = 0 }) {
           <div key={i} onMouseEnter={(e) => (a.disabled ? setSub(null) : openSub(i, a, e.currentTarget))}>
             <Hint text={a.help} placement="right" className="w-full" display="block">
               <button
+                role="menuitem"
                 disabled={a.disabled}
                 onClick={(e) => (on ? setSub(null) : openSub(i, a, e.currentTarget))}
                 aria-haspopup="menu" aria-expanded={on}

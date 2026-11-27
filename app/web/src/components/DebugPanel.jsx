@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useMemo, useRef } from 'react'
 import { Icon } from './Icons.jsx'
+import { Time } from '../lib/time.js'
 
 // The panel chrome the two debugger-shaped pages share — the Operator Debugger and the Core Dump
 // Analyzer. It lived inside OperatorDebugger.jsx until there was a second page with the same
@@ -92,7 +93,7 @@ export function EventLog({ lines, id = 'log', title = 'Session log' }) {
         {lines.length === 0 && <p className="text-muted">Nothing yet.</p>}
         {lines.map((ln, i) => (
           <div key={i} className={LOG_CLS[ln.kind] || 'text-muted'}>
-            <span className="opacity-60">{new Date(ln.at).toLocaleTimeString()} </span>{ln.text}
+            <span className="opacity-60"><Time at={ln.at} format="time" /> </span>{ln.text}
           </div>
         ))}
       </div>

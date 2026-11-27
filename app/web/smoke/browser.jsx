@@ -30,7 +30,7 @@ import Scratchboard from '../src/pages/Scratchboard.jsx'
 import StackDesigner, { ContextMenu, podMenuEntries, StackEditor } from '../src/pages/StackDesigner.jsx'
 import { AuthContext } from '../src/auth/AuthProvider.jsx'
 import stackDesign from './stack-design.json'
-import { Help } from '../src/components/Tooltip.jsx'
+import { Help, Hint } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import { ThemeProvider } from '../src/theme/ThemeProvider.jsx'
 import { IconRail } from '../src/components/Shell.jsx'
@@ -506,6 +506,8 @@ async function driveStackEditor() {
   if (!text.includes('smoke-stack')) throw new Error('the editor did not show the stack it opened')
   if (!text.includes('pg-01')) throw new Error('the canvas did not show the stack\'s nodes')
   if (!text.includes('Up to date')) throw new Error('a deployed stack with nothing to redeploy did not say "Up to date"')
+  for (const u of unnamedIn(host, 'StackEditor')) record('unnamed control', new Error(u))
+  for (const u of unlabelledIn(host, 'StackEditor')) record('unlabelled field', new Error(u))
   editorDone = true
 }
 driveStackEditor().catch((err) => record('stack editor', err))
@@ -768,13 +770,73 @@ async function driveDock() {
 }
 driveDock().catch((err) => record('dock', err))
 
+// No tooltip opens inside an open menu; the same one outside a menu still does.
+let menuTipDone = false
+async function driveMenuTooltip() {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  createRoot(host).render(
+    <div>
+      <div role="menu"><Hint text="inside a menu"><button type="button" data-probe="in">In</button></Hint></div>
+      <Hint text="outside a menu"><button type="button" data-probe="out">Out</button></Hint>
+    </div>,
+  )
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms))
+  const btn = (p) => host.querySelector(`[data-probe="${p}"]`)
+  for (let i = 0; i < 50 && !btn('in'); i++) await wait(20)
+  btn('in').focus()
+  await wait(60)
+  if ([...document.querySelectorAll('[role="tooltip"]')].some((t) => t.textContent.includes('inside a menu'))) throw new Error('a tooltip opened inside a menu')
+  btn('out').focus()
+  for (let i = 0; i < 25 && ![...document.querySelectorAll('[role="tooltip"]')].some((t) => t.textContent.includes('outside a menu')); i++) await wait(20)
+  if (![...document.querySelectorAll('[role="tooltip"]')].some((t) => t.textContent.includes('outside a menu'))) throw new Error('the tooltip outside a menu did not open')
+  btn('out').blur()
+  host.remove()
+  menuTipDone = true
+}
+driveMenuTooltip().catch((err) => record('menu tooltip', err))
+
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
 // driven check has finished, or at 8 s (inside browser.mjs's 10 s virtual-time budget). A
 // fixed 2.5 s report cut short a check whose timers ran late on a busy machine.
-const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone
+const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone
 const reportAt = (t) => setTimeout(() => (allDone() || t >= 8000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
+// unnamed lists the buttons and links on the mounted pages that a screen reader would announce
+// as just "button": no text, no aria-label or aria-labelledby, no title.
+function unnamedIn(root, name) {
+  const out = []
+  for (const el of root.querySelectorAll('button, a[href], [role="button"], [role="menuitem"], [role="tab"]')) {
+    const text = (el.textContent || '').replace(/\s+/g, '')
+    const label = el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title')
+    if (!text && !label) out.push(`${name}: <${el.tagName.toLowerCase()} class="${(el.getAttribute('class') || '').slice(0, 60)}">${el.innerHTML.slice(0, 80)}`)
+  }
+  return out
+}
+// unlabelled lists the form fields with no name of their own: no <label> (wrapping or for=),
+// no aria-label or aria-labelledby, no title. A placeholder does not count — it goes as soon as
+// something is typed.
+function unlabelledIn(root, name) {
+  const out = []
+  for (const el of root.querySelectorAll('input:not([type="hidden"]):not([type="file"]), select, textarea')) {
+    const by = el.id && root.ownerDocument.querySelector(`label[for="${CSS.escape(el.id)}"]`)
+    if (el.closest('label') || by || el.getAttribute('aria-label') || el.getAttribute('aria-labelledby') || el.getAttribute('title')) continue
+    out.push(`${name}: <${el.tagName.toLowerCase()} type="${el.getAttribute('type') || ''}" placeholder="${el.getAttribute('placeholder') || ''}" class="${(el.getAttribute('class') || '').slice(0, 50)}">`)
+  }
+  return out
+}
+function unnamed() {
+  return PAGES.flatMap(([name]) => {
+    const page = document.getElementById(`page-${name}`)
+    return page ? unnamedIn(page, name) : []
+  })
+}
 function report() {
+  for (const u of unnamed()) record('unnamed control', new Error(u))
+  for (const [name] of PAGES) {
+    const page = document.getElementById(`page-${name}`)
+    if (page) for (const u of unlabelledIn(page, name)) record('unlabelled field', new Error(u))
+  }
   const blank = PAGES.filter(([name]) => (document.getElementById(`page-${name}`)?.textContent || '').trim() === '')
     .map(([name]) => name)
   const out = document.createElement('pre')
@@ -793,6 +855,9 @@ function report() {
   }
   if (!fillDone && !failures.some((f) => f.startsWith('states board fill'))) {
     record('states board fill', new Error('never finished — did the page stop rendering?'))
+  }
+  if (!menuTipDone && !failures.some((f) => f.startsWith('menu tooltip'))) {
+    record('menu tooltip', new Error('never finished'))
   }
   if (!dockDone && !failures.some((f) => f.startsWith('dock'))) {
     record('dock', new Error('never finished'))

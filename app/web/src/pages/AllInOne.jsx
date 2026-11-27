@@ -439,7 +439,7 @@ function AddFeatureMenu({ instances, onPick, onClose }) {
     <div className="space-y-2 rounded-lg border border-border bg-surface2 p-2">
       <div className="flex items-center justify-between px-1">
         <span className="text-[11px] font-semibold uppercase tracking-wide text-muted">Add a feature</span>
-        <button onClick={onClose} className="px-1 text-xs text-muted hover:text-fg">✕</button>
+        <button aria-label="Close" onClick={onClose} className="px-1 text-xs text-muted hover:text-fg">✕</button>
       </div>
       {families.map((fam) => (
         <div key={fam}>
@@ -845,7 +845,7 @@ export function AllInOneManager({ stackId, nodeId, dep, onDeleteNode }) {
             <div className="space-y-1">
               <div className="flex items-center justify-between">
                 <span className="text-xs font-semibold">{logs.inst} — last 200 lines</span>
-                <button onClick={() => setLogs(null)} className="px-1 text-xs text-muted hover:text-fg">✕</button>
+                <button aria-label="Close the log" onClick={() => setLogs(null)} className="px-1 text-xs text-muted hover:text-fg">✕</button>
               </div>
               <pre className="max-h-64 overflow-auto rounded-md bg-surface2 p-2 font-mono text-[10px] leading-snug">{logs.text || '(empty)'}</pre>
             </div>

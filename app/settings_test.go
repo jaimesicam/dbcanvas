@@ -14,7 +14,7 @@ func TestUserSettingsNormalize(t *testing.T) {
 	if got := (UserSettings{Theme: "chartreuse", NodeLibrary: "floaty"}).normalize(); got != def {
 		t.Fatalf("junk settings = %+v, want defaults %+v", got, def)
 	}
-	want := UserSettings{Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, Scratchboard: ScratchboardStoreOn}
+	want := UserSettings{Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, Scratchboard: ScratchboardStoreOn, TimeZone: TimeZoneUTC}
 	if got := want.normalize(); got != want {
 		t.Fatalf("valid settings = %+v, want %+v (unchanged)", got, want)
 	}
@@ -134,6 +134,15 @@ func TestOldThemesKeepTheirMode(t *testing.T) {
 	} {
 		if got := (UserSettings{Theme: in}).normalize().Theme; got != want {
 			t.Errorf("theme %q normalised to %q, want %q", in, got, want)
+		}
+	}
+}
+
+// Times are local unless the account chose UTC; anything else — an older row, junk — is local.
+func TestTimeZoneDefaultLocal(t *testing.T) {
+	for in, want := range map[string]string{"": TimeZoneLocal, "local": TimeZoneLocal, "utc": TimeZoneUTC, "UTC": TimeZoneLocal, "gmt": TimeZoneLocal} {
+		if got := (UserSettings{TimeZone: in}).normalize().TimeZone; got != want {
+			t.Errorf("timeZone %q normalised to %q, want %q", in, got, want)
 		}
 	}
 }

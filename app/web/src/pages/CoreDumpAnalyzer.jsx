@@ -11,6 +11,7 @@ import {
 } from '../lib/gdbApi.js'
 import { useHandoff } from '../lib/handoff.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
+import { Time } from '../lib/time.js'
 
 // Core Dump Analyzer — read a mysqld core dump from another server, here.
 //
@@ -393,7 +394,7 @@ export default function CoreDumpAnalyzer() {
       {err && (
         <div className="flex items-start justify-between gap-3 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
           <span>{err}</span>
-          <button onClick={() => setErr('')} className="shrink-0 opacity-70 hover:opacity-100"><Icon.Close size={14} /></button>
+          <button aria-label="Dismiss" onClick={() => setErr('')} className="shrink-0 opacity-70 hover:opacity-100"><Icon.Close size={14} /></button>
         </div>
       )}
 
@@ -966,7 +967,7 @@ export function ErrorLogView({ events }) {
             const p = LOG_PRIO[e.prio] || { label: '', tone: 'muted' }
             return (
               <tr key={i} className="border-t align-top">
-                <td className="whitespace-nowrap px-2 py-1 text-muted">{e.ts ? new Date(e.ts / 1000).toLocaleTimeString() : ''}</td>
+                <td className="whitespace-nowrap px-2 py-1 text-muted">{e.ts ? <Time at={e.ts / 1000} format="time" /> : ''}</td>
                 <td className={`px-1 ${TONE_CLS[p.tone]}`}>{p.label}</td>
                 <td className="px-1 text-muted">{e.subsys}</td>
                 <td className="px-1 text-muted">{e.code}</td>
@@ -993,7 +994,7 @@ export function Header({ targets, value, onChange, state, busy, onClose, onRefre
         </p>
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        <select className={`${inputCls} w-72`} value={value} onChange={(e) => onChange(e.target.value)}>
+        <select aria-label="Core dump" className={`${inputCls} w-72`} value={value} onChange={(e) => onChange(e.target.value)}>
           {(targets || []).map((t) => (
             <option key={`${t.stackId}/${t.nodeId}`} value={`${t.stackId}/${t.nodeId}`}>
               {t.stackName} · {t.label} · {(t.product || 'ps').toUpperCase()} {t.version || t.major}
@@ -1984,10 +1985,10 @@ export function EvaluateBox({ value, onChange, onAdd, watches, onRemove }) {
   return (
     <Panel id="evaluate" title="Evaluate" className="shrink-0">
       <div className="flex gap-1">
-        <input className={inputCls} placeholder="node->type"
+        <input aria-label="Watch expression" className={inputCls} placeholder="node->type"
           value={value} onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') onAdd() }} />
-        <Button size="sm" variant="outline" onClick={onAdd}><Icon.Plus size={14} /></Button>
+        <Button aria-label="Add the watch expression" size="sm" variant="outline" onClick={onAdd}><Icon.Plus size={14} /></Button>
       </div>
       <div className="mt-2 space-y-1">
         {(watches || []).map((wv) => (
@@ -1995,7 +1996,7 @@ export function EvaluateBox({ value, onChange, onAdd, watches, onRemove }) {
             <span className="shrink-0 font-mono text-fg">{wv.expr}</span>
             <span className={`min-w-0 flex-1 whitespace-pre-wrap break-all font-mono ${wv.error ? 'text-danger' : 'text-muted'}`}>
               {wv.error || wv.value}</span>
-            <button onClick={() => onRemove(wv.expr)} className="shrink-0 text-muted opacity-0 group-hover:opacity-100 hover:text-danger">
+            <button aria-label={`Stop watching ${wv.expr}`} onClick={() => onRemove(wv.expr)} className="shrink-0 text-muted opacity-0 group-hover:opacity-100 hover:text-danger">
               <Icon.Close size={12} />
             </button>
           </div>
@@ -2019,10 +2020,10 @@ export function ConsoleBox({ value, onChange, onRun, output, busy, allowShell, o
   return (
     <Panel id="console" title="gdb console" className="shrink-0">
       <div className="flex gap-1">
-        <input className={`${inputCls} font-mono`} placeholder="info sharedlibrary"
+        <input aria-label="gdb command" className={`${inputCls} font-mono`} placeholder="info sharedlibrary"
           value={value} onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') onRun() }} />
-        <Button size="sm" variant="outline" disabled={!!busy} onClick={onRun}>
+        <Button aria-label="Run" size="sm" variant="outline" disabled={!!busy} onClick={onRun}>
           <Icon.Play size={14} />
         </Button>
       </div>

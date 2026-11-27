@@ -5,6 +5,7 @@ import TimeChart from '../components/TimeChart.jsx'
 import { stalkApi } from '../lib/stalkApi.js'
 import { useHandoff } from '../lib/handoff.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
+import { fmtDateTime } from '../lib/time.js'
 
 // Stalk Summary — upload (or pull from a node) a pt-stalk archive and render it as
 // professional timeline charts. ~90% charts, ~10% text. Every card renders only if its
@@ -100,7 +101,7 @@ export default function StalkSummary() {
           {/* From node */}
           <div className="flex flex-col justify-center gap-2">
             <div className="text-sm font-medium text-fg">…or use a node's collected capture</div>
-            <select className={inputCls} value={sel} onChange={(e) => setSel(e.target.value)}>
+            <select aria-label="MySQL or PXC node" className={inputCls} value={sel} onChange={(e) => setSel(e.target.value)}>
               <option value="">Select a MySQL / PXC node…</option>
               {nodes.map((n) => <option key={`${n.stackId}:${n.nodeId}`} value={`${n.stackId}:${n.nodeId}`}>{n.stackName} · {n.label} ({n.type})</option>)}
             </select>
@@ -146,7 +147,7 @@ export default function StalkSummary() {
 
 // ---- kept captures ----
 
-const capTime = (iso) => (iso ? new Date(iso).toLocaleString() : 'unknown time')
+const capTime = (iso) => (iso ? fmtDateTime(iso) : 'unknown time')
 
 // KeptCaptures lists every pt-stalk run dbcanvas has kept, newest first. Each
 // finished capture is copied into dbcanvas's own storage under its capture time,
@@ -354,7 +355,7 @@ const COMPARE_FINDINGS = [
 ]
 
 const captureLabel = (m) =>
-  `${m.source?.host || 'host'}${m.source?.capturedAt ? ' · ' + new Date(m.source.capturedAt).toLocaleString() : ''}`
+  `${m.source?.host || 'host'}${m.source?.capturedAt ? ' · ' + fmtDateTime(m.source.capturedAt) : ''}`
 const sameCapture = (a, b) =>
   a?.source?.host === b?.source?.host && a?.source?.capturedAt === b?.source?.capturedAt
 
@@ -626,7 +627,7 @@ function Report({ model }) {
       <ConfigAdvice config={model.config} />
 
       {/* 10% text: source facts + headline findings */}
-      <Card title="Summary" subtitle={`${model.source?.host || 'host'} · ${model.source?.engine === 'pxc' ? 'Percona XtraDB Cluster' : 'MySQL / Percona Server'}${model.source?.capturedAt ? ' · captured ' + new Date(model.source.capturedAt).toLocaleString() : ''}`}>
+      <Card title="Summary" subtitle={`${model.source?.host || 'host'} · ${model.source?.engine === 'pxc' ? 'Percona XtraDB Cluster' : 'MySQL / Percona Server'}${model.source?.capturedAt ? ' · captured ' + fmtDateTime(model.source.capturedAt) : ''}`}>
         <div className="space-y-3 p-4">
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted">
             {facts.processors && <span>CPU: <span className="text-fg">{facts.processors}</span></span>}
@@ -899,7 +900,7 @@ function Report({ model }) {
         </Card>
       )}
       {model.deadlock?.detected && (
-        <Card title="Latest detected deadlock" subtitle={model.deadlock.when ? new Date(model.deadlock.when).toLocaleString() : ''}>
+        <Card title="Latest detected deadlock" subtitle={model.deadlock.when ? fmtDateTime(model.deadlock.when) : ''}>
           <pre className="max-h-72 overflow-auto whitespace-pre-wrap p-3 font-mono text-[11px] text-fg">{model.deadlock.text}</pre>
         </Card>
       )}

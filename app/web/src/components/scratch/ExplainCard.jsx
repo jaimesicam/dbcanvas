@@ -78,7 +78,7 @@ export function ExplainCard({ state, update, onSelectText }) {
   const res = useMemo(() => (String(state.input || '').trim() ? parseExplain(state.input) : null), [state.input])
   return (
     <div className="space-y-1">
-      <Input value={state.input || ''} onChange={(input) => update({ input, focus: null })} onSelectText={onSelectText} rows={4} maxRows={12}
+      <Input label="EXPLAIN output" value={state.input || ''} onChange={(input) => update({ input, focus: null })} onSelectText={onSelectText} rows={4} maxRows={12}
         placeholder="Paste EXPLAIN output — MySQL (table, \G, FORMAT=JSON, FORMAT=TREE, EXPLAIN ANALYZE) or PostgreSQL (text as psql prints it, or FORMAT JSON)" />
       {res && !res.error && (
         <label className="flex items-center gap-1 text-[11px] text-muted">

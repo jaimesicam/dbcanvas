@@ -201,7 +201,7 @@ function Scalar({ field, value, onChange, onUnset }) {
   if (field.enum?.length) {
     return (
       <div className="flex items-center gap-2">
-        <select className={common} value={value ?? ''} onChange={(e) => (e.target.value === '' ? onUnset() : onChange(e.target.value))}>
+        <select aria-label={field.name} className={common} value={value ?? ''} onChange={(e) => (e.target.value === '' ? onUnset() : onChange(e.target.value))}>
           <option value="">not set{field.default !== undefined ? ` (${field.default})` : ''}</option>
           {field.enum.map((o) => <option key={o} value={o}>{o}</option>)}
         </select>
@@ -212,7 +212,7 @@ function Scalar({ field, value, onChange, onUnset }) {
   if (field.type === 'integer' || field.type === 'number') {
     return (
       <div className="flex items-center gap-2">
-        <input type="number" className={`${common} w-40`} value={value ?? ''}
+        <input aria-label={field.name} type="number" className={`${common} w-40`} value={value ?? ''}
           min={field.min ?? undefined} max={field.max ?? undefined}
           placeholder={field.default !== undefined ? String(field.default) : 'not set'}
           onChange={(e) => (e.target.value === '' ? onUnset() : onChange(Number(e.target.value)))} />
@@ -227,7 +227,7 @@ function Scalar({ field, value, onChange, onUnset }) {
   if (multiline) {
     return (
       <div className="space-y-1">
-        <textarea className={`${common} min-h-[120px] font-mono text-[11px]`} value={value ?? ''}
+        <textarea aria-label={field.name} className={`${common} min-h-[120px] font-mono text-[11px]`} value={value ?? ''}
           spellCheck={false}
           onChange={(e) => (e.target.value === '' ? onUnset() : onChange(e.target.value))} />
         <div className="flex justify-end">{clear}</div>
@@ -236,7 +236,7 @@ function Scalar({ field, value, onChange, onUnset }) {
   }
   return (
     <div className="flex items-center gap-2">
-      <input className={common} value={value ?? ''} spellCheck={false}
+      <input aria-label={field.name} className={common} value={value ?? ''} spellCheck={false}
         placeholder={field.default !== undefined ? String(field.default) : 'not set'}
         onChange={(e) => (e.target.value === '' ? onUnset() : onChange(e.target.value))} />
       {clear}
@@ -268,7 +268,7 @@ function RawBox({ field, value, onChange, onUnset }) {
   }[field.rawWhy] || ''
   return (
     <div className="space-y-1">
-      <textarea
+      <textarea aria-label={field.name}
         className={`${inputCls} font-mono text-[11px] ${text.trim() ? 'min-h-[110px]' : 'min-h-[56px]'} ${err ? 'border-danger' : ''}`}
         value={text} spellCheck={false} placeholder="not set"
         onChange={(e) => {
@@ -306,14 +306,14 @@ function StringList({ value, onChange, onUnset }) {
         {list.map((v, i) => (
           <span key={`${v}-${i}`} className="inline-flex items-center gap-1 rounded-full bg-surface2 px-2 py-0.5 text-xs text-fg">
             {String(v)}
-            <button className="text-muted hover:text-danger"
+            <button aria-label={`Remove ${String(v)}`} className="text-muted hover:text-danger"
               onClick={() => { const next = list.filter((_, j) => j !== i); next.length ? onChange(next) : onUnset() }}>×</button>
           </span>
         ))}
         {!list.length && <span className="text-xs text-muted">not set</span>}
       </div>
       <div className="flex gap-1">
-        <input className={`${inputCls} h-8`} value={draft} placeholder="add an entry…" spellCheck={false}
+        <input aria-label={`New ${field.name} entry`} className={`${inputCls} h-8`} value={draft} placeholder="add an entry…" spellCheck={false}
           onChange={(e) => setDraft(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); commit() } }} />
         <Button size="sm" variant="outline" onClick={commit}>Add</Button>
@@ -425,7 +425,7 @@ function NamedMap({ field, value, path, ctx, depth }) {
         </div>
       ))}
       <div className="flex gap-1">
-        <input className={`${inputCls} h-8`} value={name} placeholder={`new ${field.name.replace(/s$/, '')} name…`}
+        <input aria-label={`New ${field.name.replace(/s$/, '')} name`} className={`${inputCls} h-8`} value={name} placeholder={`new ${field.name.replace(/s$/, '')} name…`}
           spellCheck={false} onChange={(e) => setName(e.target.value)} />
         <Button size="sm" variant="outline" disabled={!name.trim() || entries.some(([k]) => k === name.trim())}
           onClick={() => { ctx.set(`${path}.${name.trim()}`, {}); setName('') }}>Add</Button>
@@ -612,11 +612,11 @@ export function CRFormEditor({ stackId, frame, isServer, preloaded }) {
 
       <div className="relative">
         <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted"><Icon.Search size={14} /></span>
-        <input className={`${inputCls} pl-7`} value={query} spellCheck={false}
+        <input aria-label="Find a field" className={`${inputCls} pl-7`} value={query} spellCheck={false}
           placeholder="Find a field — try pitr, size, image, storage…"
           onChange={(e) => setQuery(e.target.value)} />
         {query && (
-          <button onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-fg">×</button>
+          <button aria-label="Clear the filter" onClick={() => setQuery('')} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted hover:text-fg">×</button>
         )}
       </div>
 

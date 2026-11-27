@@ -1,3 +1,4 @@
+import { parts } from './time.js'
 // Log Summary API — several nodes' server logs read as one classified timeline.
 //
 // Same conventions as lib/pktApi.js: same-origin JSON, cookies ride along, throws an
@@ -292,9 +293,9 @@ const pad = (n, w = 2) => String(n).padStart(w, '0')
 
 export function logTimeOfDay(ts, decimals = 3) {
   if (!ts) return '—'
-  const d = new Date(ts * 1000)
+  const p = parts(new Date(ts * 1000))
   const frac = String(Math.floor((ts % 1) * 1e6)).padStart(6, '0').slice(0, decimals)
-  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}${decimals ? '.' + frac : ''}`
+  return `${pad(p.h)}:${pad(p.mi)}:${pad(p.s)}${decimals ? '.' + frac : ''}`
 }
 
 // logStamp is a moment on the timeline: the date AND the time.
@@ -308,14 +309,14 @@ export function logTimeOfDay(ts, decimals = 3) {
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 export function logStamp(ts, decimals = 3) {
   if (!ts) return '—'
-  const d = new Date(ts * 1000)
-  return `${pad(d.getDate())} ${MONTHS[d.getMonth()]} ${logTimeOfDay(ts, decimals)}`
+  const p = parts(new Date(ts * 1000))
+  return `${pad(p.d)} ${MONTHS[p.mo]} ${logTimeOfDay(ts, decimals)}`
 }
 
 export function logDateTime(ts, decimals = 3) {
   if (!ts) return '—'
-  const d = new Date(ts * 1000)
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${logTimeOfDay(ts, decimals)}`
+  const p = parts(new Date(ts * 1000))
+  return `${p.y}-${pad(p.mo + 1)}-${pad(p.d)} ${logTimeOfDay(ts, decimals)}`
 }
 
 // logISO is the unambiguous form — what to paste into a ticket beside somebody else's log.

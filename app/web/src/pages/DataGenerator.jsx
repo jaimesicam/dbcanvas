@@ -225,7 +225,7 @@ export default function DataGenerator() {
           </div>
           {db && (
             <>
-              <input value={tableFilter} onChange={(e) => setTableFilter(e.target.value)} placeholder={`Filter ${isMongo ? 'collections' : 'tables'}…`} className={`${inputCls} mb-2`} />
+              <input aria-label={isMongo ? 'Filter collections' : 'Filter tables'} value={tableFilter} onChange={(e) => setTableFilter(e.target.value)} placeholder={`Filter ${isMongo ? 'collections' : 'tables'}…`} className={`${inputCls} mb-2`} />
               <div className="max-h-56 overflow-auto rounded-lg border">
                 {filteredTables.length === 0 && (tables.length === 0
                   ? <EmptyState title={`No ${isMongo ? 'collections' : 'tables'} in ${db}`}
@@ -295,7 +295,7 @@ export default function DataGenerator() {
                         </div>
                       </td>
                       <td className="px-3 py-1.5">
-                        <select value={g} onChange={(e) => setGen(c.name, e.target.value)} className={`${inputCls} py-1`}>
+                        <select aria-label={`Generator for ${c.name}`} value={g} onChange={(e) => setGen(c.name, e.target.value)} className={`${inputCls} py-1`}>
                           {c.generators.map((o) => <option key={o} value={o}>{genLabel(o)}</option>)}
                         </select>
                       </td>
@@ -425,15 +425,15 @@ function MongoFieldRow({ f, onChange, onRemove }) {
   return (
     <tr className={`border-t align-top ${f.skip ? 'opacity-40' : ''}`}>
       <td className="px-3 py-1.5">
-        <input value={f.name} onChange={(e) => onChange({ ...f, name: e.target.value })} className={`${inputCls} py-1`} />
+        <input aria-label="Field name" value={f.name} onChange={(e) => onChange({ ...f, name: e.target.value })} className={`${inputCls} py-1`} />
       </td>
       <td className="px-3 py-1.5">
-        <select value={f.udt} onChange={(e) => setType(e.target.value)} className={`${inputCls} py-1`}>
+        <select aria-label={`Type of ${f.name}`} value={f.udt} onChange={(e) => setType(e.target.value)} className={`${inputCls} py-1`}>
           {BSON_TYPES.map((t) => <option key={t.udt} value={t.udt}>{t.label}</option>)}
         </select>
       </td>
       <td className="px-3 py-1.5">
-        <select value={f.generator} onChange={(e) => onChange({ ...f, generator: e.target.value })} className={`${inputCls} py-1`}>
+        <select aria-label={`Generator for ${f.name}`} value={f.generator} onChange={(e) => onChange({ ...f, generator: e.target.value })} className={`${inputCls} py-1`}>
           {mongoChoices(f.udt).map((o) => <option key={o} value={o}>{genLabel(o)}</option>)}
         </select>
       </td>
@@ -460,7 +460,7 @@ function MongoFieldOptions({ f, setOpt }) {
   const o = f.options || {}
   const g = f.generator
   const num = (k, ph) => (
-    <input type="number" placeholder={ph} value={o[k] ?? ''} onChange={(e) => setOpt(k, e.target.value === '' ? undefined : Number(e.target.value))}
+    <input aria-label={{ nullPct: 'Null percentage', min: 'Minimum', max: 'Maximum', start: 'Start value', len: 'Length in bytes' }[k]} type="number" placeholder={ph} value={o[k] ?? ''} onChange={(e) => setOpt(k, e.target.value === '' ? undefined : Number(e.target.value))}
       className={`${inputCls} w-20 py-1`} />
   )
   const fields = []
@@ -468,21 +468,21 @@ function MongoFieldOptions({ f, setOpt }) {
   if (g === 'randint' || g === 'int64' || g === 'double' || g === 'decimal128') fields.push(<span key="mm" className="flex items-center gap-1 text-xs">{num('min', 'min')}{num('max', 'max')}</span>)
   if (g === 'seqint') fields.push(<span key="st" className="flex items-center gap-1 text-xs">start{num('start', '1')}</span>)
   if (g === 'binary') fields.push(<span key="ln" className="flex items-center gap-1 text-xs">bytes{num('len', '12')}</span>)
-  if (g === 'constant') fields.push(<input key="cv" placeholder="value" value={o.value ?? ''} onChange={(e) => setOpt('value', e.target.value)} className={`${inputCls} w-28 py-1`} />)
+  if (g === 'constant') fields.push(<input aria-label="Constant value" key="cv" placeholder="value" value={o.value ?? ''} onChange={(e) => setOpt('value', e.target.value)} className={`${inputCls} w-28 py-1`} />)
   return <div className="flex flex-wrap items-center gap-1">{fields}</div>
 }
 
 function ColumnOptions({ col, gen, cfg, setOpt }) {
   const o = cfg?.options || {}
   const num = (k, ph) => (
-    <input type="number" placeholder={ph} value={o[k] ?? ''} onChange={(e) => setOpt(k, e.target.value === '' ? undefined : Number(e.target.value))}
+    <input aria-label={{ nullPct: 'Null percentage', min: 'Minimum', max: 'Maximum', start: 'Start value', dim: 'Vector dimensions', devices: 'Number of devices' }[k]} type="number" placeholder={ph} value={o[k] ?? ''} onChange={(e) => setOpt(k, e.target.value === '' ? undefined : Number(e.target.value))}
       className={`${inputCls} w-20 py-1`} />
   )
   const fields = []
   if (col.nullable && gen !== 'default' && gen !== 'skip') fields.push(<span key="np" className="flex items-center gap-1 text-xs">null%{num('nullPct', '0')}</span>)
   if (gen === 'randint' || gen === 'decimal' || gen === 'ts_metric') fields.push(<span key="mm" className="flex items-center gap-1 text-xs">{num('min', 'min')}{num('max', 'max')}</span>)
   if (gen === 'pgvector') fields.push(<span key="dim" className="flex items-center gap-1 text-xs">dim{num('dim', String(col.vectorDim || 3))}</span>)
-  if (gen === 'constant') fields.push(<input key="cv" placeholder="value" value={o.value ?? ''} onChange={(e) => setOpt('value', e.target.value)} className={`${inputCls} w-28 py-1`} />)
+  if (gen === 'constant') fields.push(<input aria-label="Constant value" key="cv" placeholder="value" value={o.value ?? ''} onChange={(e) => setOpt('value', e.target.value)} className={`${inputCls} w-28 py-1`} />)
   if (gen === 'seqint') fields.push(<span key="st" className="flex items-center gap-1 text-xs">start{num('start', '1')}</span>)
   if (gen === 'ts_device') fields.push(<span key="dv" className="flex items-center gap-1 text-xs">devices{num('devices', '100')}</span>)
   return <div className="flex flex-wrap items-center gap-1">{fields}</div>

@@ -157,8 +157,8 @@ function EmailTab({ api, domain, webmailPort }) {
       <div className="space-y-2">
         <div className="text-xs font-medium text-muted">Add mailbox</div>
         <div className="flex gap-1">
-          <input className={inputCls} placeholder="username" value={u} onChange={(e) => setU(e.target.value)} />
-          <input className={inputCls} placeholder="password" value={p} onChange={(e) => setP(e.target.value)} />
+          <input aria-label="Username" className={inputCls} placeholder="username" value={u} onChange={(e) => setU(e.target.value)} />
+          <input aria-label="Password" className={inputCls} placeholder="password" value={p} onChange={(e) => setP(e.target.value)} />
         </div>
         <Button size="sm" disabled={busy || !u || !p} className="w-full"
           onClick={() => run(async () => { await api.emailAdd(u, p); setU(''); setP('') })}>
@@ -176,13 +176,13 @@ function EmailTab({ api, domain, webmailPort }) {
                 onClick={() => setPwEdit(pwEdit.user === email ? { user: '', val: '' } : { user: email, val: '' })}>
                 <Icon.Sliders size={15} />
               </button>
-              <ConfirmButton variant="ghost" size="sm" confirmLabel="Delete?" onConfirm={() => run(() => api.emailDelete(email))}>
+              <ConfirmButton aria-label={`Delete ${email}`} variant="ghost" size="sm" confirmLabel="Delete?" onConfirm={() => run(() => api.emailDelete(email))}>
                 <Icon.Trash size={15} />
               </ConfirmButton>
             </div>
             {pwEdit.user === email && (
               <div className="mt-1.5 flex gap-1">
-                <input className={inputCls} placeholder="new password" value={pwEdit.val} autoFocus
+                <input aria-label="New password" className={inputCls} placeholder="new password" value={pwEdit.val} autoFocus
                   onChange={(e) => setPwEdit({ user: email, val: e.target.value })} />
                 <Button size="sm" disabled={busy || !pwEdit.val}
                   onClick={() => run(async () => { await api.emailPassword(email, pwEdit.val); setPwEdit({ user: '', val: '' }) })}>Save</Button>
@@ -245,21 +245,21 @@ function LdapTab({ api, sec }) {
                 {usr.cn ? <span className="text-muted"> — {usr.cn}</span> : null}
               </button>
               <CopyButton text={userCmd(usr.uid)} title="Copy ldapsearch command" />
-              <ConfirmButton variant="ghost" size="sm" confirmLabel="Delete?" onConfirm={() => run(() => api.ldapUserDelete(usr.uid))}>
+              <ConfirmButton aria-label={`Delete user ${usr.uid}`} variant="ghost" size="sm" confirmLabel="Delete?" onConfirm={() => run(() => api.ldapUserDelete(usr.uid))}>
                 <Icon.Trash size={15} />
               </ConfirmButton>
             </div>
             {sel === usr.uid && (
               <div className="mt-2 space-y-1.5 border-t pt-2">
                 <div className="grid grid-cols-2 gap-1">
-                  <input className={inputCls} placeholder="givenName" value={edit.givenName} onChange={(e) => setEdit({ ...edit, givenName: e.target.value })} />
-                  <input className={inputCls} placeholder="sn" value={edit.sn} onChange={(e) => setEdit({ ...edit, sn: e.target.value })} />
-                  <input className={inputCls} placeholder="cn" value={edit.cn} onChange={(e) => setEdit({ ...edit, cn: e.target.value })} />
-                  <input className={inputCls} placeholder="mail" value={edit.mail} onChange={(e) => setEdit({ ...edit, mail: e.target.value })} />
+                  <input aria-label="Given name" className={inputCls} placeholder="givenName" value={edit.givenName} onChange={(e) => setEdit({ ...edit, givenName: e.target.value })} />
+                  <input aria-label="Surname" className={inputCls} placeholder="sn" value={edit.sn} onChange={(e) => setEdit({ ...edit, sn: e.target.value })} />
+                  <input aria-label="Common name" className={inputCls} placeholder="cn" value={edit.cn} onChange={(e) => setEdit({ ...edit, cn: e.target.value })} />
+                  <input aria-label="Email" className={inputCls} placeholder="mail" value={edit.mail} onChange={(e) => setEdit({ ...edit, mail: e.target.value })} />
                 </div>
                 <Button size="sm" disabled={busy} className="w-full" onClick={() => run(() => api.ldapUserUpdate({ uid: usr.uid, cn: edit.cn, sn: edit.sn, givenName: edit.givenName, mail: edit.mail }))}>Save attributes</Button>
                 <div className="flex gap-1">
-                  <input className={inputCls} placeholder="new password" value={edit.pw} onChange={(e) => setEdit({ ...edit, pw: e.target.value })} />
+                  <input aria-label="New password" className={inputCls} placeholder="new password" value={edit.pw} onChange={(e) => setEdit({ ...edit, pw: e.target.value })} />
                   <Button size="sm" variant="outline" disabled={busy || !edit.pw}
                     onClick={() => run(async () => { await api.ldapUserPassword(usr.uid, edit.pw); setEdit({ ...edit, pw: '' }) })}>Set</Button>
                 </div>
@@ -271,12 +271,12 @@ function LdapTab({ api, sec }) {
         <div className="space-y-1.5 rounded-lg border border-dashed p-2">
           <div className="text-xs font-medium text-muted">Create user</div>
           <div className="grid grid-cols-2 gap-1">
-            <input className={inputCls} placeholder="uid*" value={nu.uid} onChange={(e) => setNu({ ...nu, uid: e.target.value })} />
-            <input className={inputCls} placeholder="password" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} />
-            <input className={inputCls} placeholder="givenName" value={nu.givenName} onChange={(e) => setNu({ ...nu, givenName: e.target.value })} />
-            <input className={inputCls} placeholder="sn" value={nu.sn} onChange={(e) => setNu({ ...nu, sn: e.target.value })} />
-            <input className={inputCls} placeholder="cn" value={nu.cn} onChange={(e) => setNu({ ...nu, cn: e.target.value })} />
-            <input className={inputCls} placeholder="mail" value={nu.mail} onChange={(e) => setNu({ ...nu, mail: e.target.value })} />
+            <input aria-label="User ID" className={inputCls} placeholder="uid*" value={nu.uid} onChange={(e) => setNu({ ...nu, uid: e.target.value })} />
+            <input aria-label="Password" className={inputCls} placeholder="password" value={nu.password} onChange={(e) => setNu({ ...nu, password: e.target.value })} />
+            <input aria-label="Given name" className={inputCls} placeholder="givenName" value={nu.givenName} onChange={(e) => setNu({ ...nu, givenName: e.target.value })} />
+            <input aria-label="Surname" className={inputCls} placeholder="sn" value={nu.sn} onChange={(e) => setNu({ ...nu, sn: e.target.value })} />
+            <input aria-label="Common name" className={inputCls} placeholder="cn" value={nu.cn} onChange={(e) => setNu({ ...nu, cn: e.target.value })} />
+            <input aria-label="Email" className={inputCls} placeholder="mail" value={nu.mail} onChange={(e) => setNu({ ...nu, mail: e.target.value })} />
           </div>
           <Button size="sm" disabled={busy || !nu.uid} className="w-full"
             onClick={() => run(async () => { await api.ldapUserCreate(nu); setNu({ uid: '', password: '', cn: '', sn: '', givenName: '', mail: '' }) })}>
@@ -295,7 +295,7 @@ function LdapTab({ api, sec }) {
                 <span className="text-muted"> — {(g.members || []).join(', ') || 'no members'}</span>
               </span>
               <CopyButton text={groupCmd(g.cn)} title="Copy ldapsearch command" />
-              <ConfirmButton variant="ghost" size="sm" confirmLabel="Delete?" onConfirm={() => run(() => api.ldapGroupDelete(g.cn))}>
+              <ConfirmButton aria-label={`Delete group ${g.cn}`} variant="ghost" size="sm" confirmLabel="Delete?" onConfirm={() => run(() => api.ldapGroupDelete(g.cn))}>
                 <Icon.Trash size={15} />
               </ConfirmButton>
             </div>
@@ -308,7 +308,7 @@ function LdapTab({ api, sec }) {
           </div>
         ))}
         <div className="flex gap-1">
-          <input className={inputCls} placeholder="new group cn" value={gname} onChange={(e) => setGname(e.target.value)} />
+          <input aria-label="New group name" className={inputCls} placeholder="new group cn" value={gname} onChange={(e) => setGname(e.target.value)} />
           <Button size="sm" disabled={busy || !gname}
             onClick={() => run(async () => { await api.ldapGroupCreate(gname); setGname('') })}>
             <Icon.Plus size={15} /> Group
@@ -339,16 +339,16 @@ export function DnsRecordForm({ rec, setRec, domain }) {
           the wrappers size the row: a fixed box for the type, the rest for the name. */}
       <div className="flex gap-1">
         <div className="w-24 shrink-0">
-          <select className={inputCls} value={rec.type}
+          <select aria-label="Record type" className={inputCls} value={rec.type}
             onChange={(e) => setRec({ ...rec, type: e.target.value, ptr: e.target.value === 'A' })}>
             {Object.keys(DNS_TYPES).map((t) => <option key={t} value={t}>{t}</option>)}
           </select>
         </div>
         <div className="min-w-0 flex-1">
-          <input className={inputCls} placeholder={ph.name} value={rec.name} onChange={(e) => setRec({ ...rec, name: e.target.value })} />
+          <input aria-label="Record name" className={inputCls} placeholder={ph.name} value={rec.name} onChange={(e) => setRec({ ...rec, name: e.target.value })} />
         </div>
       </div>
-      <input className={inputCls} placeholder={ph.value} value={rec.value} onChange={(e) => setRec({ ...rec, value: e.target.value })} />
+      <input aria-label="Record value" className={inputCls} placeholder={ph.value} value={rec.value} onChange={(e) => setRec({ ...rec, value: e.target.value })} />
       {rec.type === 'A' && (
         <label className="flex items-center gap-1.5 text-xs text-muted">
           <input type="checkbox" checked={!!rec.ptr} onChange={(e) => setRec({ ...rec, ptr: e.target.checked })} />
@@ -414,7 +414,7 @@ export function DnsTab({ api, initial = null }) {
                 {shown(r)}{r.type === 'A' && r.ptr ? <span className="text-muted"> · +PTR</span> : null}
               </button>
               <CopyButton text={r.type === 'PTR' ? `dig +short -x ${r.name}` : `dig +short ${fqdn(r.name)}`} title="Copy dig command" />
-              <ConfirmButton variant="ghost" size="sm" confirmLabel="Delete?"
+              <ConfirmButton aria-label={`Delete the ${r.type} record ${r.name}`} variant="ghost" size="sm" confirmLabel="Delete?"
                 onConfirm={() => run(async () => { if (edit?.id === r.id) setEdit(null); return api.dnsDelete(r.id) })}>
                 <Icon.Trash size={15} />
               </ConfirmButton>
@@ -498,8 +498,8 @@ function CertTab({ api }) {
       <div className="space-y-1.5 rounded-lg border border-dashed p-2">
         <div className="text-xs font-medium text-muted">Generate / renew (archives the existing cert)</div>
         <div className="flex gap-1">
-          <input type="number" min="1" className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} />
-          <select className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -625,10 +625,10 @@ function DBCertTab({ api, domain }) {
       {/* generate form */}
       <div className="space-y-1.5 rounded-lg border border-dashed p-2">
         <div className="text-xs font-medium text-muted">Issue a client certificate (signed by the Intranet CA)</div>
-        <input className={inputCls} placeholder="username (cert CN)" value={username} onChange={(e) => setUsername(e.target.value)} />
+        <input aria-label="Username" className={inputCls} placeholder="username (cert CN)" value={username} onChange={(e) => setUsername(e.target.value)} />
         <div className="flex gap-1">
-          <input type="number" min="1" className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} />
-          <select className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}>
+          <input aria-label="Certificate lifetime" type="number" min="1" className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} />
+          <select aria-label="Certificate lifetime unit" className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}>
             <option value="minutes">minutes</option>
             <option value="hours">hours</option>
             <option value="days">days</option>
@@ -653,7 +653,7 @@ function DBCertTab({ api, domain }) {
                 <span className="font-medium">{c.username}</span>
                 {c.notAfter ? <span className="text-muted"> — expires {c.notAfter}</span> : null}
               </button>
-              <ConfirmButton variant="ghost" size="sm" confirmLabel="Delete?"
+              <ConfirmButton aria-label="Delete the certificate" variant="ghost" size="sm" confirmLabel="Delete?"
                 onConfirm={() => run(async () => { if (result?.username === c.username) setResult(null); await api.dbCertDelete(c.username) })}>
                 <Icon.Trash size={15} />
               </ConfirmButton>

@@ -49,7 +49,7 @@ export function NoteCard({ state, update, onSelectText }) {
       </div>
       {state.preview
         ? <div className="max-h-[50vh] overflow-auto rounded border bg-bg p-2"><Markdown text={state.text} /></div>
-        : <Input value={state.text || ''} rows={8} onChange={(text) => update({ text })} onSelectText={onSelectText}
+        : <Input label="Notes" value={state.text || ''} rows={8} onChange={(text) => update({ text })} onSelectText={onSelectText}
           placeholder="Notes — Markdown: # heading, **bold**, `code`, - lists, ``` blocks" />}
     </div>
   )
@@ -65,14 +65,14 @@ export function ChecklistCard({ state, update }) {
       {items.length > 0 && <div className="text-muted">{done} of {items.length} done</div>}
       {items.map((it, i) => (
         <div key={it.id} className="flex items-start gap-1.5">
-          <input type="checkbox" className="mt-0.5" checked={!!it.done} onChange={(e) => set(items.map((x, j) => (j === i ? { ...x, done: e.target.checked } : x)))} />
-          <input className={`min-w-0 flex-1 bg-transparent outline-none ${it.done ? 'text-muted line-through' : 'text-fg'}`} value={it.text}
+          <input aria-label={`Step ${i + 1} done`} type="checkbox" className="mt-0.5" checked={!!it.done} onChange={(e) => set(items.map((x, j) => (j === i ? { ...x, done: e.target.checked } : x)))} />
+          <input aria-label={`Step ${i + 1}`} className={`min-w-0 flex-1 bg-transparent outline-none ${it.done ? 'text-muted line-through' : 'text-fg'}`} value={it.text}
             onChange={(e) => set(items.map((x, j) => (j === i ? { ...x, text: e.target.value } : x)))} />
           <button className="text-muted hover:text-danger" title="Remove" onClick={() => set(items.filter((_, j) => j !== i))}><Icon.Close size={11} /></button>
         </div>
       ))}
       <form className="flex gap-1" onSubmit={(e) => { e.preventDefault(); if (draft.trim()) { set([...items, { id: `${Date.now()}-${items.length}`, text: draft.trim(), done: false }]); setDraft('') } }}>
-        <input className={`${small} min-w-0 flex-1`} placeholder="Add a step, Enter to add" value={draft} onChange={(e) => setDraft(e.target.value)} />
+        <input aria-label="New step" className={`${small} min-w-0 flex-1`} placeholder="Add a step, Enter to add" value={draft} onChange={(e) => setDraft(e.target.value)} />
       </form>
     </div>
   )
@@ -87,7 +87,7 @@ export function TransformCard({ state, update, spawn, onSelectText }) {
   return (
     <div className="space-y-1">
       <div className="flex flex-wrap items-center gap-1 text-[11px]">
-        <select className={small} value={state.from || 'auto'} onChange={(e) => update({ from: e.target.value })}>
+        <select aria-label="Read as" className={small} value={state.from || 'auto'} onChange={(e) => update({ from: e.target.value })}>
           <option value="auto">Read as: auto ({from.toUpperCase()})</option>
           <option value="json">Read as: JSON</option>
           <option value="yaml">Read as: YAML</option>
@@ -97,11 +97,11 @@ export function TransformCard({ state, update, spawn, onSelectText }) {
           onClick={() => res?.value && update({ input: res.value, from: to === 'yaml' ? 'yaml' : to.startsWith('json') ? 'json' : 'text', to: to === 'yaml' ? 'json' : to.startsWith('json') ? 'yaml' : to })}>
           <Icon.Both size={13} />
         </button>
-        <select className={small} value={to} onChange={(e) => update({ to: e.target.value })}>
+        <select aria-label="Convert to" className={small} value={to} onChange={(e) => update({ to: e.target.value })}>
           {FORMATS.map((f) => <option key={f} value={f}>{FORMAT_LABEL[f]}</option>)}
         </select>
       </div>
-      <Input value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} placeholder="Paste JSON, YAML or text" />
+      <Input label="Text to transform" value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} placeholder="Paste JSON, YAML or text" />
       <Output text={res?.value} error={res?.error} spawn={spawn} />
     </div>
   )
@@ -193,10 +193,10 @@ export function TlsCard({ state, update, onSelectText }) {
   }, [state.input, state.ca])
   return (
     <div className="space-y-1">
-      <Input value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={4}
+      <Input label="PEM bundle or TLS Secret" value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={4}
         placeholder="Paste a PEM bundle (certificate, chain, key, or a CSR) or a Kubernetes TLS Secret" />
-      <Input value={state.ca || ''} onChange={(ca) => update({ ca })} rows={2} placeholder="ca.crt (optional — a Secret's own ca.crt is used when it has one)" />
-      <input className={`${small} w-full`} placeholder="Check a host name, e.g. db.example.net" value={state.host || ''} onChange={(e) => update({ host: e.target.value })} />
+      <Input label="CA certificate" value={state.ca || ''} onChange={(ca) => update({ ca })} rows={2} placeholder="ca.crt (optional — a Secret's own ca.crt is used when it has one)" />
+      <input aria-label="Host name to check" className={`${small} w-full`} placeholder="Check a host name, e.g. db.example.net" value={state.host || ''} onChange={(e) => update({ host: e.target.value })} />
       {res ? <TlsView res={res} host={state.host} /> : <div className="text-[11px] text-muted">Parsed in this browser; nothing is sent anywhere.</div>}
     </div>
   )
@@ -241,8 +241,8 @@ export function DiffCard({ state, update, onSelectText }) {
   return (
     <div className="space-y-1">
       <div className="grid grid-cols-2 gap-1">
-        <Input value={state.a || ''} onChange={(a) => update({ a })} onSelectText={onSelectText} rows={4} placeholder="Left" />
-        <Input value={state.b || ''} onChange={(b) => update({ b })} onSelectText={onSelectText} rows={4} placeholder="Right" />
+        <Input label="Left text" value={state.a || ''} onChange={(a) => update({ a })} onSelectText={onSelectText} rows={4} placeholder="Left" />
+        <Input label="Right text" value={state.b || ''} onChange={(b) => update({ b })} onSelectText={onSelectText} rows={4} placeholder="Right" />
       </div>
       <div className="flex gap-3 text-[11px] text-muted">
         <label className="flex items-center gap-1"><input type="checkbox" checked={!!state.semantic} onChange={(e) => update({ semantic: e.target.checked })} /> JSON/YAML by meaning</label>
@@ -290,8 +290,8 @@ export function CertCompareCard({ state, update, onSelectText }) {
   return (
     <div className="space-y-1">
       <div className="grid grid-cols-2 gap-1">
-        <Input value={state.a || ''} onChange={(a) => update({ a })} onSelectText={onSelectText} rows={3} placeholder="Before — PEM or a TLS Secret" />
-        <Input value={state.b || ''} onChange={(b) => update({ b })} onSelectText={onSelectText} rows={3} placeholder="After — PEM or a TLS Secret" />
+        <Input label="Certificate before" value={state.a || ''} onChange={(a) => update({ a })} onSelectText={onSelectText} rows={3} placeholder="Before — PEM or a TLS Secret" />
+        <Input label="Certificate after" value={state.b || ''} onChange={(b) => update({ b })} onSelectText={onSelectText} rows={3} placeholder="After — PEM or a TLS Secret" />
       </div>
       {pair && (pair.a || pair.b) ? <CompareView a={pair.a} b={pair.b} /> : <div className="text-[11px] text-muted">Paste a certificate on each side; the differences are highlighted.</div>}
     </div>
@@ -334,7 +334,7 @@ export function SecretCard({ state, update, spawn, onSelectText }) {
   const sec = useAsync(async () => (String(state.input || '').trim() ? readSecret(state.input) : null), [state.input])
   return (
     <div className="space-y-1">
-      <Input value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={4} placeholder="Paste a Secret — kubectl get secret NAME -o yaml (or -o json)" />
+      <Input label="Kubernetes Secret" value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={4} placeholder="Paste a Secret — kubectl get secret NAME -o yaml (or -o json)" />
       <SecretView sec={sec} spawn={spawn} source={state.input} />
     </div>
   )
@@ -370,8 +370,8 @@ export function GtidView({ a, b }) {
 export function GtidCard({ state, update, onSelectText }) {
   return (
     <div className="space-y-1">
-      <Input value={state.a || ''} onChange={(a) => update({ a })} onSelectText={onSelectText} rows={2} placeholder="Set A — e.g. the source's gtid_executed" />
-      <Input value={state.b || ''} onChange={(b) => update({ b })} onSelectText={onSelectText} rows={2} placeholder="Set B — e.g. the replica's gtid_executed" />
+      <Input label="GTID set A" value={state.a || ''} onChange={(a) => update({ a })} onSelectText={onSelectText} rows={2} placeholder="Set A — e.g. the source's gtid_executed" />
+      <Input label="GTID set B" value={state.b || ''} onChange={(b) => update({ b })} onSelectText={onSelectText} rows={2} placeholder="Set B — e.g. the replica's gtid_executed" />
       {(state.a || state.b) && <GtidView a={state.a} b={state.b} />}
     </div>
   )
@@ -397,9 +397,9 @@ export function TimeView({ a, b, zone }) {
 export function TimeCard({ state, update }) {
   return (
     <div className="space-y-1">
-      <input className={`${small} w-full font-mono`} placeholder="Timestamp — epoch, ISO, MySQL, mongod $date" value={state.a || ''} onChange={(e) => update({ a: e.target.value })} />
-      <input className={`${small} w-full font-mono`} placeholder="Second timestamp (optional) — the time between them" value={state.b || ''} onChange={(e) => update({ b: e.target.value })} />
-      <select className={small} value={state.zone || 'UTC'} onChange={(e) => update({ zone: e.target.value })}>
+      <input aria-label="Timestamp" className={`${small} w-full font-mono`} placeholder="Timestamp — epoch, ISO, MySQL, mongod $date" value={state.a || ''} onChange={(e) => update({ a: e.target.value })} />
+      <input aria-label="Second timestamp" className={`${small} w-full font-mono`} placeholder="Second timestamp (optional) — the time between them" value={state.b || ''} onChange={(e) => update({ b: e.target.value })} />
+      <select aria-label="Time zone" className={small} value={state.zone || 'UTC'} onChange={(e) => update({ zone: e.target.value })}>
         {ZONES.map((z) => <option key={z}>{z}</option>)}
       </select>
       {state.a && <TimeView a={state.a} b={state.b} zone={state.zone} />}
@@ -446,13 +446,13 @@ export function UnitsCard({ state, update }) {
   return (
     <div className="space-y-1">
       <div className="flex gap-1">
-        <input className={`${small} min-w-0 flex-1 font-mono`} placeholder="Size — 134217728, 128M, 1.5 GB, 2 TiB" value={state.size || ''} onChange={(e) => update({ size: e.target.value })} />
+        <input aria-label="Size" className={`${small} min-w-0 flex-1 font-mono`} placeholder="Size — 134217728, 128M, 1.5 GB, 2 TiB" value={state.size || ''} onChange={(e) => update({ size: e.target.value })} />
         <select className={small} value={state.mode || 'mycnf'} onChange={(e) => update({ mode: e.target.value })} title="What a bare K/M/G/T means">
           <option value="mycnf">K/M/G = binary (my.cnf)</option>
           <option value="decimal">K/M/G = decimal</option>
         </select>
       </div>
-      <input className={`${small} w-full font-mono`} placeholder="Duration (optional) — 250ms, 1.5s, 2h" value={state.duration || ''} onChange={(e) => update({ duration: e.target.value })} />
+      <input aria-label="Duration" className={`${small} w-full font-mono`} placeholder="Duration (optional) — 250ms, 1.5s, 2h" value={state.duration || ''} onChange={(e) => update({ duration: e.target.value })} />
       <UnitsView size={state.size} mode={state.mode} duration={state.duration} />
     </div>
   )
@@ -482,7 +482,7 @@ export function MongoView({ input }) {
 export function MongoCard({ state, update, onSelectText }) {
   return (
     <div className="space-y-1">
-      <Input value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={3} placeholder="An ObjectId, or a document with $date / $oid / $timestamp / $numberLong" />
+      <Input label="ObjectId or document" value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={3} placeholder="An ObjectId, or a document with $date / $oid / $timestamp / $numberLong" />
       {state.input && <MongoView input={state.input} />}
     </div>
   )
@@ -510,7 +510,7 @@ export function UriView({ input }) {
 export function UriCard({ state, update }) {
   return (
     <div className="space-y-1">
-      <input className={`${small} w-full font-mono`} placeholder="mysql://, postgresql://, mongodb:// — or host=… dbname=…" value={state.input || ''} onChange={(e) => update({ input: e.target.value })} />
+      <input aria-label="Connection string" className={`${small} w-full font-mono`} placeholder="mysql://, postgresql://, mongodb:// — or host=… dbname=…" value={state.input || ''} onChange={(e) => update({ input: e.target.value })} />
       {state.input && <UriView input={state.input} />}
     </div>
   )
@@ -537,10 +537,10 @@ export function LogFilterView({ input, include, exclude, grouped }) {
 export function LogFilterCard({ state, update, onSelectText }) {
   return (
     <div className="space-y-1">
-      <Input value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={4} placeholder="Paste log lines" />
+      <Input label="Log lines" value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={4} placeholder="Paste log lines" />
       <div className="flex gap-1">
-        <input className={`${small} min-w-0 flex-1`} placeholder="keep lines with… (text or /regex/i)" value={state.include || ''} onChange={(e) => update({ include: e.target.value })} />
-        <input className={`${small} min-w-0 flex-1`} placeholder="drop lines with…" value={state.exclude || ''} onChange={(e) => update({ exclude: e.target.value })} />
+        <input aria-label="Keep lines with" className={`${small} min-w-0 flex-1`} placeholder="keep lines with… (text or /regex/i)" value={state.include || ''} onChange={(e) => update({ include: e.target.value })} />
+        <input aria-label="Drop lines with" className={`${small} min-w-0 flex-1`} placeholder="drop lines with…" value={state.exclude || ''} onChange={(e) => update({ exclude: e.target.value })} />
       </div>
       <label className="flex items-center gap-1 text-[11px] text-muted"><input type="checkbox" checked={!!state.grouped} onChange={(e) => update({ grouped: e.target.checked })} /> collapse repeats (numbers, ids and quoted values ignored)</label>
       {state.input && <LogFilterView input={state.input} include={state.include} exclude={state.exclude} grouped={state.grouped} />}

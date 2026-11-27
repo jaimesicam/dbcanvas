@@ -5,6 +5,7 @@ import { usePolling } from '../lib/usePolling.jsx'
 import { Button, Toggle } from './ui.jsx'
 import TimeChart from './TimeChart.jsx'
 import { Icon } from './Icons.jsx'
+import { fmtShort } from '../lib/time.js'
 
 // StackHistory.jsx — what the server's watcher (app/livewatch.go) recorded about a deployed stack:
 // the alerts open now, the timeline of what happened, a day of trend lines per node, and the
@@ -29,7 +30,7 @@ export const ago = (sec) => {
   if (d < 86400) return `${Math.floor(d / 3600)}h ${Math.round((d % 3600) / 60)}m ago`
   return `${Math.floor(d / 86400)}d ago`
 }
-const clock = (sec) => new Date(sec * 1000).toLocaleString([], { month: 'short', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+const clock = (sec) => fmtShort(sec * 1000, { seconds: true })
 
 // useStackAlerts polls the open alerts of a deployed stack — cheap, a database read — so the
 // toolbar's Health badge stays current whether or not Live is on.
@@ -242,7 +243,7 @@ function Trends({ samples, events, label, nodeFilter, setNodeFilter, nodes }) {
     <div className="space-y-4">
       <div className="flex items-center gap-2 text-xs">
         <span className="text-muted">Node</span>
-        <select value={nodeFilter} onChange={(e) => setNodeFilter(e.target.value)} className="rounded-md border bg-surface px-1.5 py-1 text-xs">
+        <select aria-label="Node" value={nodeFilter} onChange={(e) => setNodeFilter(e.target.value)} className="rounded-md border bg-surface px-1.5 py-1 text-xs">
           <option value="">All (first 8)</option>
           {Object.keys(samples).map((id) => <option key={id} value={id}>{label(id)}</option>)}
         </select>

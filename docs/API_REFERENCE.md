@@ -94,6 +94,7 @@ to the default):
 | Field | Values |
 | --- | --- |
 | `theme` | `dark` (default), `light`, `system` (follows the operating system). An older theme name (`glass-light`, `midnight`, …) is read as its nearest mode. |
+| `timeZone` | `local` (default) or `utc`: the zone times are shown in |
 | `profileLater` | `true` once **Later** was chosen on the first-run profile dialog; it is not shown again |
 | `tooltips` | `on` unless exactly `off` |
 | `deploymentBackend` | `docker` |

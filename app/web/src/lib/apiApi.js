@@ -1,3 +1,4 @@
+import { fmtDate } from './time.js'
 // apiApi.js — the API page's own client: the endpoint catalogue, and API tokens.
 
 async function request(method, path, body) {
@@ -97,7 +98,7 @@ export function relDate(s) {
   if (!s) return '—'
   const d = new Date(s)
   if (isNaN(d)) return '—'
-  return d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric' })
+  return fmtDate(d)
 }
 
 // expiryText says how long a token has left in the terms somebody cares about: the

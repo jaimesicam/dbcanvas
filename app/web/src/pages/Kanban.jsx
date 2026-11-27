@@ -261,7 +261,7 @@ export default function Kanban() {
       <section className="flex min-w-0 flex-1 flex-col">
         {err && (
           <div className="mb-2 flex items-center gap-2 rounded-lg border border-danger/30 bg-danger/10 px-3 py-1.5 text-xs text-danger">
-            <span className="flex-1">{err}</span><button onClick={() => setErr('')}>✕</button>
+            <span className="flex-1">{err}</span><button aria-label="Dismiss" onClick={() => setErr('')}>✕</button>
           </div>
         )}
         {!boards ? (
@@ -276,7 +276,7 @@ export default function Kanban() {
               <div className="ml-auto flex items-center gap-2">
                 <div className="relative">
                   <Icon.Search size={14} className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-muted" />
-                  <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter cards…"
+                  <input aria-label="Filter cards" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Filter cards…"
                     className={`${inputCls} h-8 w-48 pl-7 text-xs`} />
                 </div>
                 <Button size="sm" variant="outline" onClick={addColumn}><Icon.Plus size={14} /> Column</Button>
@@ -300,7 +300,7 @@ export default function Kanban() {
         <div className="fixed bottom-14 left-1/2 z-[95] flex -translate-x-1/2 items-center gap-3 rounded-lg border bg-surface px-4 py-2 text-sm shadow-xl">
           <span>{toast.text}</span>
           {toast.undo && <button className="font-medium text-primary hover:underline" onClick={() => { toast.undo(); setToast(null) }}>Undo</button>}
-          <button className="text-muted hover:text-fg" onClick={() => setToast(null)}>✕</button>
+          <button aria-label="Dismiss" className="text-muted hover:text-fg" onClick={() => setToast(null)}>✕</button>
         </div>,
         document.body,
       )}
@@ -391,7 +391,7 @@ function NewBoardDialog({ onClose, onCreate }) {
       <form onSubmit={submit} onMouseDown={(e) => e.stopPropagation()} onKeyDown={(e) => e.key === 'Escape' && onClose()}
         className="w-full max-w-lg space-y-4 rounded-2xl border bg-surface p-5 shadow-xl">
         <h2 className="text-base font-semibold">New board</h2>
-        <input autoFocus className={inputCls} placeholder="Board name — e.g. Release 1.0" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
+        <input aria-label="Board name" autoFocus className={inputCls} placeholder="Board name — e.g. Release 1.0" value={name} onChange={(e) => setName(e.target.value)} maxLength={120} />
         <div>
           <div className="mb-1.5 text-xs font-medium text-muted">Start with</div>
           <div className="grid gap-2 sm:grid-cols-2">
@@ -706,7 +706,7 @@ function Column({ col, cards, matches, setColEl, setBodyEl, drag, kbd, kbdCard, 
       <div onPointerDown={onHeaderPress} onDoubleClick={() => setEditing(true)}
         className="flex cursor-grab items-center gap-2 px-3 pb-1.5 pt-2.5 active:cursor-grabbing" title="Drag to move the column · double-click to rename">
         {editing ? (
-          <input autoFocus value={name} onChange={(e) => setName(e.target.value)} onBlur={commitName} maxLength={120}
+          <input aria-label="Column name" autoFocus value={name} onChange={(e) => setName(e.target.value)} onBlur={commitName} maxLength={120}
             onKeyDown={(e) => { if (e.key === 'Enter') commitName(); if (e.key === 'Escape') { setName(col.name); setEditing(false) } }}
             className={`${inputCls} h-7 flex-1 text-sm font-semibold`} />
         ) : (
@@ -783,7 +783,7 @@ function Composer({ onAdd, onClose }) {
   }
   return (
     <div className="rounded-lg border bg-surface p-2 shadow-sm" data-no-drag>
-      <textarea ref={ref} rows={2} value={t} onChange={(e) => setT(e.target.value)} placeholder="What needs doing?"
+      <textarea aria-label="New card" ref={ref} rows={2} value={t} onChange={(e) => setT(e.target.value)} placeholder="What needs doing?"
         onKeyDown={(e) => {
           if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); add() }
           if (e.key === 'Escape') onClose()
@@ -835,13 +835,13 @@ function CardDialog({ card, columns, onClose, onSave, onDelete, onMove }) {
         onKeyDown={(e) => { if (e.key === 'Escape') close(); if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) save() }}
         className="w-full max-w-2xl rounded-2xl border bg-surface p-5 shadow-2xl">
         <div className="flex items-start gap-3">
-          <textarea value={c.title} onChange={(e) => setC({ ...c, title: e.target.value })} rows={2} maxLength={300} autoFocus
+          <textarea aria-label="Card title" value={c.title} onChange={(e) => setC({ ...c, title: e.target.value })} rows={2} maxLength={300} autoFocus
             className="min-w-0 flex-1 resize-none rounded-md bg-transparent px-1 text-lg font-semibold outline-none focus:bg-bg" />
           <button onClick={close} className="rounded p-1 text-muted hover:bg-surface2" title="Close (saves)"><Icon.Close size={16} /></button>
         </div>
         <div className="mt-1 flex items-center gap-2 px-1 text-xs text-muted">
           in
-          <select value={card.columnId} onChange={(e) => onMove(Number(e.target.value))} className="rounded border bg-bg px-1.5 py-0.5 text-xs text-fg">
+          <select aria-label="Column" value={card.columnId} onChange={(e) => onMove(Number(e.target.value))} className="rounded border bg-bg px-1.5 py-0.5 text-xs text-fg">
             {columns.map((col) => <option key={col.id} value={col.id}>{col.name}</option>)}
           </select>
         </div>
@@ -849,14 +849,14 @@ function CardDialog({ card, columns, onClose, onSave, onDelete, onMove }) {
         <div className="mt-4 grid gap-4 sm:grid-cols-[1fr_200px]">
           <div className="space-y-1">
             <div className="text-xs font-medium text-muted">Description</div>
-            <textarea value={c.description} onChange={(e) => setC({ ...c, description: e.target.value })} rows={9}
+            <textarea aria-label="Description" value={c.description} onChange={(e) => setC({ ...c, description: e.target.value })} rows={9}
               placeholder="Details, steps, links…" className={`${inputCls} resize-y text-sm`} />
           </div>
           <div className="space-y-4">
             <div className="space-y-1">
               <div className="text-xs font-medium text-muted">Due</div>
               <div className="flex gap-1">
-                <input type="date" value={c.due} onChange={(e) => setC({ ...c, due: e.target.value })} className={`${inputCls} text-sm`} />
+                <input aria-label="Due date" type="date" value={c.due} onChange={(e) => setC({ ...c, due: e.target.value })} className={`${inputCls} text-sm`} />
                 {c.due && <button onClick={() => setC({ ...c, due: '' })} className="rounded px-1.5 text-muted hover:bg-surface2" title="Clear">✕</button>}
               </div>
             </div>
@@ -869,9 +869,9 @@ function CardDialog({ card, columns, onClose, onSave, onDelete, onMove }) {
               {c.labels.map((l, i) => (
                 <div key={i} className="flex items-center gap-1">
                   <span className="h-5 w-5 shrink-0 rounded" style={{ background: labelHex(l.color) }} />
-                  <input value={l.text} onChange={(e) => setLabel(i, { text: e.target.value })} maxLength={32} placeholder="Label"
+                  <input aria-label={`Label ${i + 1}`} value={l.text} onChange={(e) => setLabel(i, { text: e.target.value })} maxLength={32} placeholder="Label"
                     className={`${inputCls} h-7 min-w-0 flex-1 text-xs`} />
-                  <button onClick={() => setC({ ...c, labels: c.labels.filter((_, n) => n !== i) })} className="rounded px-1 text-muted hover:text-danger">✕</button>
+                  <button aria-label="Remove the label" onClick={() => setC({ ...c, labels: c.labels.filter((_, n) => n !== i) })} className="rounded px-1 text-muted hover:text-danger">✕</button>
                 </div>
               ))}
               {c.labels.length < 8 && (

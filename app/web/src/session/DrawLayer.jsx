@@ -198,7 +198,7 @@ export function DrawLayer({ publishFrame = false }) {
         </svg>
       )}
       {typing && (
-        <input
+        <input aria-label="Text annotation"
           autoFocus
           value={typing.text}
           maxLength={500}

@@ -214,7 +214,7 @@ function UsersTab({ stackId, frame, isServer }) {
               <Button variant="outline" size="sm" onClick={() => copyKubeconfig(u.username)}>
                 <Icon.Copy size={14} /> Kubeconfig
               </Button>
-              <ConfirmButton variant="outline" size="sm" disabled={busy}
+              <ConfirmButton aria-label={`Delete user ${u.username}`} variant="outline" size="sm" disabled={busy}
                 onConfirm={() => run(() => api.userDelete(u.username))}>
                 <Icon.Trash size={14} />
               </ConfirmButton>

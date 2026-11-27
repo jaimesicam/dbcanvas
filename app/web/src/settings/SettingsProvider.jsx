@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
 import { useTheme, DEFAULT_THEME } from '../theme/ThemeProvider.jsx'
+import { setTimeZoneMode } from '../lib/time.js'
 
 // Per-user UI preferences, stored server-side (see app/settings.go) so they follow the account
 // rather than the browser. Mounted inside App — i.e. only once authenticated.
@@ -15,6 +16,8 @@ const DEFAULTS = {
   deploymentBackend: 'docker', nodeLibrary: 'menu', tooltips: 'on',
   // Off until the account says otherwise (app/scratchboard.go): no board is kept by default.
   scratchboard: 'off',
+  // Times are shown in local time unless the account chose UTC (lib/time.js).
+  timeZone: 'local',
 }
 // The system settings (app/syssettings.go). Kept here so the one fetch
 // serves both the settings page and the designer, which needs the upload
@@ -87,6 +90,9 @@ export function SettingsProvider({ children }) {
   const saveSystem = useCallback(async (patch) => {
     setSystem(await api.saveSystemSettings({ ...system, ...patch }))
   }, [system])
+
+  // The zone every time is shown in follows the account's choice (lib/time.js).
+  useEffect(() => { setTimeZoneMode(settings.timeZone) }, [settings.timeZone])
 
   return (
     <SettingsCtx.Provider value={{ settings, save, system, saveSystem, loaded }}>

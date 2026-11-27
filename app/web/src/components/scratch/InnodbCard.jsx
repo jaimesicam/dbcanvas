@@ -166,11 +166,11 @@ export function InnodbCard({ state, update, onSelectText }) {
   const res = useMemo(() => (String(state.input || '').trim() ? parseInnodb(state.input, { redoBytes: redo?.bytes }) : null), [state.input, redo?.bytes])
   return (
     <div className="space-y-1">
-      <Input value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={4} maxRows={12}
+      <Input label="InnoDB status output" value={state.input || ''} onChange={(input) => update({ input })} onSelectText={onSelectText} rows={4} maxRows={12}
         placeholder="Paste SHOW ENGINE INNODB STATUS\G output (MySQL 5.7 or 8.0; the one-line \n-escaped form also reads)" />
       <div className="flex items-center gap-1 text-[11px] text-muted">
         <span>Redo capacity (optional, for checkpoint age %):</span>
-        <input className={`${small} w-24 font-mono`} placeholder="e.g. 2G" value={state.redo || ''} onChange={(e) => update({ redo: e.target.value })} />
+        <input aria-label="Redo capacity" className={`${small} w-24 font-mono`} placeholder="e.g. 2G" value={state.redo || ''} onChange={(e) => update({ redo: e.target.value })} />
         {redo?.error && <span className="text-danger">{redo.error}</span>}
       </div>
       <InnodbView res={res} />

@@ -177,7 +177,7 @@ export function K8sLogicalReplicas({ stackId, frame, isServer }) {
           <div className="flex items-center justify-between">
             <span className="text-xs font-medium text-muted">Bootstrap job · <span className="font-mono">{log.job}</span>
               {log.status ? <span className="ml-1 font-mono">(succeeded/failed {log.status})</span> : null}</span>
-            <button className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg" onClick={() => setLog(null)}><Icon.Close size={14} /></button>
+            <button aria-label="Close the log" className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg" onClick={() => setLog(null)}><Icon.Close size={14} /></button>
           </div>
           <pre className="max-h-72 overflow-auto whitespace-pre rounded-lg border bg-bg p-2 font-mono text-[11px] leading-relaxed text-fg">
             {log.log || log.error || 'no log yet'}

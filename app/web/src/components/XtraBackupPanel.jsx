@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Badge, Button, ConfirmButton } from './ui.jsx'
 import { Icon } from './Icons.jsx'
 import { xbApi } from '../lib/stackApi.js'
+import { fmtDateTime } from '../lib/time.js'
 
 const fmtSize = (n) => (!n ? '' : n >= 1 << 30 ? `${(n / (1 << 30)).toFixed(1)} GB` : n >= 1 << 20 ? `${(n / (1 << 20)).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} KB`)
 
@@ -47,7 +48,7 @@ export default function XtraBackupPanel({ stackId, scope, id, kind }) {
   const backups = info?.backups || []
   const pitr = !!info?.pitr
   const win = info?.window
-  const fmt = (iso) => new Date(iso).toLocaleString()
+  const fmt = (iso) => fmtDateTime(iso)
   // datetime-local is the browser's local time with no zone; the server wants RFC 3339.
   const whenISO = when ? new Date(when).toISOString() : ''
   const cluster = scope === 'frames'
@@ -118,7 +119,7 @@ export default function XtraBackupPanel({ stackId, scope, id, kind }) {
                   Point in time{win?.from ? ` — reachable from ${fmt(win.from)}${win.to ? ` to ${fmt(win.to)}` : ''}` : ''}
                 </label>
                 <div className="flex gap-2">
-                  <input type="datetime-local" step="1" className="min-w-0 flex-1 rounded border bg-bg px-2 py-1 text-xs"
+                  <input aria-label="Restore point in time" type="datetime-local" step="1" className="min-w-0 flex-1 rounded border bg-bg px-2 py-1 text-xs"
                     value={when} onChange={(e) => setWhen(e.target.value)} />
                   <ConfirmButton size="sm" disabled={working || !when} confirmLabel="Overwrite?"
                     onConfirm={() => restore({ mode: 'time', time: whenISO }, fmt(whenISO))}>Restore</ConfirmButton>

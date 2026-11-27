@@ -6,6 +6,7 @@ import { usePolling } from '../lib/usePolling.jsx'
 import { datagenApi } from '../lib/datagenApi.js'
 import { TOOL_HELP, MORE_HELP } from '../lib/help.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
+import { Time } from '../lib/time.js'
 
 // Benchmark — load a purpose-built star schema into a chosen database and drive it with
 // one of four workload profiles (OLTP / OLAP / read-write / read-only), reporting
@@ -321,7 +322,7 @@ function HistoryRow({ run }) {
       <div className="flex items-center gap-4 text-xs text-muted">
         <span><span className="font-semibold text-fg">{pm.value ?? 0}</span> {pm.label.toLowerCase()}</span>
         <span>p95 {run.txnP95Ms} ms</span>
-        <span>{new Date(run.start).toLocaleTimeString()}</span>
+        <Time at={run.start} format="time" />
       </div>
     </div>
   )

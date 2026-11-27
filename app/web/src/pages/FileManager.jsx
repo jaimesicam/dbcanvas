@@ -5,6 +5,7 @@ import { DockPanel } from '../dock/Dock.jsx'
 import { Button, inputCls } from '../components/ui.jsx'
 import { fsApi, fsNodes } from '../lib/stackApi.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
+import { fmtDateTime } from '../lib/time.js'
 
 // FileManager — a two-pane file manager over a deployed node's filesystem.
 //
@@ -25,9 +26,7 @@ const fmtSize = (n, type) => {
 
 const fmtTime = (unix) => {
   if (!unix) return ''
-  const d = new Date(unix * 1000)
-  const pad = (v) => String(v).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return fmtDateTime(unix * 1000, { seconds: false })
 }
 
 // joinPath keeps the parent/child arithmetic in one place — "/" + name would
@@ -427,7 +426,7 @@ function Pane({ pane, nodes, active, onFocus, split, onAction }) {
         {/* Fixed-width wrapper: inputCls is w-full, which beats any width class
             set on the control itself. */}
         <div className="w-36 shrink-0">
-          <select
+          <select aria-label="Node"
             className={`${inputCls} h-7 py-0 text-xs`}
             value={pane.nodeId}
             onChange={(e) => pane.setNodeId(e.target.value)}
@@ -436,7 +435,7 @@ function Pane({ pane, nodes, active, onFocus, split, onAction }) {
           </select>
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap text-xs">
-          <button className="rounded px-1 py-0.5 font-mono hover:bg-surface2" onClick={() => pane.load('/')}>/</button>
+          <button aria-label="The root directory" className="rounded px-1 py-0.5 font-mono hover:bg-surface2" onClick={() => pane.load('/')}>/</button>
           {crumbs.map((c, i) => (
             <span key={i} className="flex items-center">
               <button
@@ -617,7 +616,7 @@ function PropertiesDialog({ pane, onClose, onApply }) {
                   <td className="pr-3 text-muted">{label}</td>
                   {PERMS.map(([p, bit]) => (
                     <td key={p} className="px-2 text-center">
-                      <input type="checkbox" checked={has(bit << shift)} onChange={() => toggle(bit << shift)} />
+                      <input aria-label={`${label} can ${{ r: 'read', w: 'write', x: 'execute' }[p]}`} type="checkbox" checked={has(bit << shift)} onChange={() => toggle(bit << shift)} />
                     </td>
                   ))}
                 </tr>
@@ -625,7 +624,7 @@ function PropertiesDialog({ pane, onClose, onApply }) {
             </tbody>
           </table>
           <div className="flex items-center gap-2">
-            <input
+            <input aria-label="Mode"
               className={`${inputCls} w-32 font-mono`} value={mode}
               placeholder={many ? 'leave blank' : ''}
               onChange={(e) => { setMode(e.target.value); setErr('') }}
@@ -666,7 +665,7 @@ function IdentityField({ label, value, onChange, options, many }) {
   return (
     <div>
       <div className="mb-1 text-xs font-medium">{label}</div>
-      <input
+      <input aria-label={label}
         className={inputCls} list={listId} value={value}
         placeholder={many ? 'leave blank to keep' : ''}
         onChange={(e) => onChange(e.target.value)}
@@ -688,7 +687,7 @@ function PromptDialog({ title, label, initial = '', confirmLabel, onClose, onSub
       <div className="w-full max-w-sm rounded-xl border bg-surface p-5 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
         <h3 className="mb-3 text-sm font-semibold">{title}</h3>
         <div className="mb-1 text-xs font-medium">{label}</div>
-        <input
+        <input aria-label={label}
           ref={ref} className={inputCls} value={v}
           onChange={(e) => setV(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') go(); if (e.key === 'Escape') onClose() }}
@@ -799,7 +798,7 @@ export function EditorDialog({ file, name, pane, isNew, onClose, onSaved, onErro
           <span className="ml-auto shrink-0 font-mono text-[11px] text-muted">{file.path}</span>
         </header>
 
-        <textarea
+        <textarea aria-label={`Contents of ${file.path}`}
           ref={ref}
           spellCheck={false}
           className="min-h-0 flex-1 resize-none bg-bg px-4 py-3 font-mono text-xs leading-relaxed text-fg outline-none"

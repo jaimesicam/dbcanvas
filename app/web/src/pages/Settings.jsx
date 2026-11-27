@@ -99,7 +99,7 @@ function UploadLimit() {
           setting w-28 on the control itself loses to it in the stylesheet. */}
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-24">
-          <input
+          <input aria-label="Upload size limit"
             type="number" min="1" step="1" disabled={busy}
             className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-55`}
             value={draft.value}
@@ -107,7 +107,7 @@ function UploadLimit() {
           />
         </div>
         <div className="w-24">
-          <select
+          <select aria-label="Upload size limit unit"
             disabled={busy}
             className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-55`}
             value={draft.unit}
@@ -161,7 +161,7 @@ function TokenLifetime() {
     >
       <div className="flex flex-wrap items-center gap-2">
         <div className="w-24">
-          <input
+          <input aria-label="API token lifetime"
             type="number" min="1" max="365" step="1" disabled={busy}
             className={`${inputCls} disabled:cursor-not-allowed disabled:opacity-55`}
             value={draft}
@@ -284,7 +284,7 @@ export function GuestSessions() {
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">Longest link</span>
-        <input
+        <input aria-label="Longest link"
           type="number" min="5" max="120" step="5" disabled={busy}
           value={minutes} onChange={(e) => setMinutes(e.target.value)}
           className="w-20 rounded-lg border bg-bg px-2 py-1 text-sm"
@@ -296,7 +296,7 @@ export function GuestSessions() {
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">Keep ended sessions</span>
-        <input
+        <input aria-label="Keep ended sessions"
           type="number" min="0" max="3650" step="1" disabled={busy}
           value={days} onChange={(e) => setDays(e.target.value)}
           className="w-20 rounded-lg border bg-bg px-2 py-1 text-sm"
@@ -309,7 +309,7 @@ export function GuestSessions() {
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">Purge recordings after</span>
-        <input
+        <input aria-label="Purge recordings after"
           type="number" min="1" max="3650" step="1" disabled={busy}
           value={recDays} onChange={(e) => setRecDays(e.target.value)}
           className="w-20 rounded-lg border bg-bg px-2 py-1 text-sm"
@@ -353,7 +353,7 @@ export function LiveWatch() {
           {on ? `Every ${system.liveWatchSeconds}s` : 'Off'}
         </span>
         <span className="text-muted">Sample every</span>
-        <input type="number" min="0" max="600" step="5" disabled={busy}
+        <input aria-label="Sample every" type="number" min="0" max="600" step="5" disabled={busy}
           value={sec} onChange={(e) => setSec(e.target.value)}
           className="w-20 rounded-lg border bg-bg px-2 py-1 text-sm" />
         <span className="text-muted">seconds (15 to 600; 0 switches it off)</span>
@@ -528,6 +528,23 @@ export default function Settings() {
               </div>
             </Row>
             <TooltipOptions value={settings.tooltips || 'on'} onPick={(id) => set({ tooltips: id })} />
+            <Row title="Times" hint="The zone every time in DBCanvas is shown in. Hover a time to see it in the other one.">
+              <div role="group" aria-label="Times" className="grid gap-2 sm:grid-cols-2">
+                {[['local', 'Local time', 'This computer\'s time zone (default)'], ['utc', 'UTC', 'Coordinated Universal Time, marked UTC']].map(([id, label, hint]) => {
+                  const on = (settings.timeZone || 'local') === id
+                  return (
+                    <button key={id} type="button" aria-pressed={on} onClick={() => set({ timeZone: id })}
+                      className={`flex items-start gap-2 rounded-lg border p-2.5 text-left transition ${on ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
+                      <span className="min-w-0 flex-1">
+                        <span className="block text-sm font-medium">{label}</span>
+                        <span className="block text-xs text-muted">{hint}</span>
+                      </span>
+                      {on && <Icon.Check size={16} />}
+                    </button>
+                  )
+                })}
+              </div>
+            </Row>
           </div>
         </div>
       )}

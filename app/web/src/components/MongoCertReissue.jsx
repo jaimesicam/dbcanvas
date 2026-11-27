@@ -32,8 +32,8 @@ export default function MongoCertReissue({ stackId, nodeId }) {
       <pre className="whitespace-pre-wrap break-all rounded-lg border bg-bg p-2 text-xs text-fg">{info || '—'}</pre>
       <div className="text-xs font-medium text-muted">Re-issue from Intranet CA (overwrites the cert files in place)</div>
       <div className="flex gap-1">
-        <input type="number" min="1" className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} />
-        <select className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}>
+        <input aria-label="Certificate lifetime" type="number" min="1" className={inputCls} value={value} onChange={(e) => setValue(e.target.value)} />
+        <select aria-label="Certificate lifetime unit" className={inputCls} value={unit} onChange={(e) => setUnit(e.target.value)}>
           <option value="minutes">minutes</option>
           <option value="hours">hours</option>
           <option value="days">days</option>

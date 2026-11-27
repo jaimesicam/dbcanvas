@@ -7,6 +7,7 @@ import { shareApi } from '../lib/shareApi.js'
 import { joinToken } from '../lib/guest.js'
 import { useDialog } from '../components/Dialog.jsx'
 import { Avatar, AvatarPicker, randomAvatar } from '../components/Avatar.jsx'
+import { fmtTime as clockTime } from '../lib/time.js'
 
 // GuestScreens — what a person who opened a share link sees before they are in, and
 // after the session is over (app/share.go).
@@ -22,7 +23,7 @@ import { Avatar, AvatarPicker, randomAvatar } from '../components/Avatar.jsx'
 // invitation link from the host (app/share.go, handleShareNewLink).
 
 function fmtTime(iso) {
-  try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) } catch { return '' }
+  return iso ? clockTime(iso, { seconds: false }) : ''
 }
 
 export function GuestGate() {

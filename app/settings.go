@@ -33,6 +33,14 @@ const (
 	TooltipsOff = "off" // no bubbles, and no "?" buttons left behind either
 )
 
+// timeZone values: the zone every time on screen is shown in; the other is on hover
+// (web/src/lib/time.js). An empty value — an older client, a row from before the field — is
+// local time, the default.
+const (
+	TimeZoneLocal = "local" // the browser's zone (default)
+	TimeZoneUTC   = "utc"   // UTC everywhere, marked as such
+)
+
 // scratchboard values: whether the Scratchboard may keep boards on the server
 // (scratchboard.go). Off by default — what is pasted there is often a certificate, a
 // Secret or a connection string — so here the empty string means off, which is also
@@ -73,6 +81,7 @@ type UserSettings struct {
 	NodeLibrary       string `json:"nodeLibrary"`       // menu | docked
 	Tooltips          string `json:"tooltips"`          // on | off
 	Scratchboard      string `json:"scratchboard"`      // off | on
+	TimeZone          string `json:"timeZone"`          // local | utc
 	// WhatsNewSeen is the highest release whose notes this account has dismissed
 	// (see whatsnew.go). Free-form on purpose: it holds whatever appVersion was,
 	// including "dev", and normalize() must leave it exactly as it found it.
@@ -88,7 +97,7 @@ func defaultSettings() UserSettings {
 		Theme:             defaultTheme,
 		DeploymentBackend: BackendDocker, NodeLibrary: LibraryMenu,
 		Tooltips:     TooltipsOn,
-		Scratchboard: ScratchboardStoreOff,
+		Scratchboard: ScratchboardStoreOff, TimeZone: TimeZoneLocal,
 	}
 }
 
@@ -107,6 +116,9 @@ func (s UserSettings) normalize() UserSettings {
 	}
 	if s.Scratchboard != ScratchboardStoreOn {
 		s.Scratchboard = ScratchboardStoreOff
+	}
+	if s.TimeZone != TimeZoneUTC {
+		s.TimeZone = TimeZoneLocal
 	}
 	// WhatsNewSeen is deliberately not normalized. It is a version string, not a
 	// value from a fixed set, and every other field in here is clamped to one — so

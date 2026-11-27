@@ -3,6 +3,7 @@ import { Badge, Button, ConfirmButton, Field, inputCls } from './ui.jsx'
 import { Icon } from './Icons.jsx'
 import { Help } from './Tooltip.jsx'
 import { stackApi } from '../lib/stackApi.js'
+import { Time, fmtTime } from '../lib/time.js'
 
 // ClusterSyncPanel — Percona ClusterSync for MongoDB (PCSM), run from a Linux Client
 // (app/lcclustersync.go). Two faces: a setup card that picks a source and a target among the
@@ -250,7 +251,7 @@ export function ClusterSyncProgress({ status, service, source, target, startedAt
           sub={is.completed ? 'behind the source' : 'measured once the initial sync is done'}
           help="How far the target trails the source, in the source's own clock. Finalize when this is near zero and the application is stopped." />
         <Stat label="Last applied" value={ago(s.lastReplicatedOpTime?.isoDate)}
-          sub={s.lastReplicatedOpTime?.isoDate ? new Date(s.lastReplicatedOpTime.isoDate).toLocaleTimeString() : ''}
+          sub={s.lastReplicatedOpTime?.isoDate ? fmtTime(s.lastReplicatedOpTime.isoDate) : ''}
           help="The source operation time of the newest change applied on the target." />
         <Stat label="Read" value={fmtNum(s.eventsRead)} sub={`events${rates.read != null ? ` · ${fmtNum(Math.round(rates.read))}/s` : ''}`}
           help="Change-stream events read from the source since the sync started." />
@@ -342,7 +343,7 @@ export function CompareTable({ rows, at, onClose }) {
               : <span className="text-warning">{diff} of {rows.length} collections differ</span>}
         </span>
         <span className="flex items-center gap-2 text-[10px] text-muted">
-          {at ? new Date(at * 1000).toLocaleTimeString() : ''}
+          {at ? <Time at={at * 1000} format="time" /> : ''}
           {onClose && <button className="rounded p-0.5 hover:bg-surface2" onClick={onClose} title="Close"><Icon.Close size={12} /></button>}
         </span>
       </div>

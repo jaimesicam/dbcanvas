@@ -17,7 +17,7 @@ export function copy(text) {
 // Input is a textarea that grows with what is in it — from `rows` lines up to `maxRows`, then it
 // scrolls — and reports a selection to the board (select-to-spawn). Its corner still resizes it
 // by hand; the next change to its text fits it to the text again.
-export function Input({ value, onChange, placeholder, rows = 5, maxRows = 30, onSelectText }) {
+export function Input({ value, onChange, placeholder, label, rows = 5, maxRows = 30, onSelectText }) {
   const ref = useRef(null)
   useLayoutEffect(() => {
     const t = ref.current
@@ -32,7 +32,7 @@ export function Input({ value, onChange, placeholder, rows = 5, maxRows = 30, on
     t.style.overflowY = want > max ? 'auto' : 'hidden'
   }, [value, maxRows])
   return (
-    <textarea ref={ref} className={area} rows={rows} value={value} placeholder={placeholder} spellCheck={false}
+    <textarea aria-label={label} ref={ref} className={area} rows={rows} value={value} placeholder={placeholder} spellCheck={false}
       onChange={(e) => onChange(e.target.value)}
       onMouseUp={(e) => {
         const t = e.target

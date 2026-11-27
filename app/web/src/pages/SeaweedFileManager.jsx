@@ -5,6 +5,7 @@ import { DockPanel } from '../dock/Dock.jsx'
 import { Button, inputCls } from '../components/ui.jsx'
 import { seaweedApi, seaweedNodes } from '../lib/stackApi.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
+import { fmtDateTime } from '../lib/time.js'
 
 // SeaweedFileManager — a two-pane file manager over the buckets of a stack's SeaweedFS
 // nodes.
@@ -34,8 +35,7 @@ const fmtWhen = (iso) => {
   if (!iso) return ''
   const d = new Date(iso)
   if (Number.isNaN(d.getTime())) return ''
-  const pad = (v) => String(v).padStart(2, '0')
-  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return fmtDateTime(d, { seconds: false })
 }
 
 const parentKey = (folder) => {
@@ -380,18 +380,18 @@ function Pane({ pane, nodes, bucketsOf, active, onFocus, split, onUpload, maxUpl
     >
       <div className="flex shrink-0 items-center gap-2 border-b px-3 py-1.5">
         <div className="w-32 shrink-0">
-          <select className={`${inputCls} h-7 py-0 text-xs`} value={pane.nodeId} onChange={(e) => pane.setNodeId(e.target.value)}>
+          <select aria-label="Node" className={`${inputCls} h-7 py-0 text-xs`} value={pane.nodeId} onChange={(e) => pane.setNodeId(e.target.value)}>
             {nodes.map((n) => <option key={n.id} value={n.id}>{n.label}</option>)}
           </select>
         </div>
         <div className="w-28 shrink-0">
-          <select className={`${inputCls} h-7 py-0 text-xs`} value={pane.bucket} onChange={(e) => pane.setBucket(e.target.value)}>
+          <select aria-label="Bucket" className={`${inputCls} h-7 py-0 text-xs`} value={pane.bucket} onChange={(e) => pane.setBucket(e.target.value)}>
             {paneBuckets.length === 0 && <option value="">no buckets</option>}
             {paneBuckets.map((b) => <option key={b} value={b}>{b}</option>)}
           </select>
         </div>
         <div className="flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto whitespace-nowrap text-xs">
-          <button className="rounded px-1 py-0.5 font-mono hover:bg-surface2" onClick={() => pane.load('')}>/</button>
+          <button aria-label="The top of the bucket" className="rounded px-1 py-0.5 font-mono hover:bg-surface2" onClick={() => pane.load('')}>/</button>
           {crumbs.map((c, i) => (
             <span key={i} className="flex items-center">
               <button

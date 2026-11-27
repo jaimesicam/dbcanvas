@@ -10,6 +10,7 @@ import { EMOJI_GROUPS, onlyEmoji, withEmoji } from '../lib/emoji.js'
 import { setSoundsEnabled, soundsEnabled, subscribeSounds } from '../lib/sessionSounds.js'
 import { recorder } from '../session/recorder.js'
 import Recordings from './Recordings.jsx'
+import { fmtTime } from '../lib/time.js'
 
 // SessionPanel — the shared session, beside the workspace (app/share.go).
 //
@@ -42,7 +43,7 @@ function useCountdown(iso) {
 }
 
 function when(iso) {
-  try { return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) } catch { return '' }
+  return iso ? fmtTime(iso, { seconds: false }) : ''
 }
 
 function initials(name) {

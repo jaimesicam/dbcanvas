@@ -5,6 +5,7 @@ import { useSession } from '../session/SessionProvider.jsx'
 import { useSettings } from '../settings/SettingsProvider.jsx'
 import { shareApi } from '../lib/shareApi.js'
 import Recordings from './Recordings.jsx'
+import { Time } from '../lib/time.js'
 
 // ShareDialog — a stack owner starting a shared session (app/share.go), and the
 // transcripts of the ones before, and the host's recordings of them, to download
@@ -52,7 +53,7 @@ export default function ShareDialog({ stack, onClose }) {
         <div className="mb-3 flex items-center gap-2">
           <Icon.Share size={18} />
           <h2 className="flex-1 text-base font-semibold">Share a live session</h2>
-          <button onClick={onClose} className="rounded p-1 text-muted hover:bg-surface2"><Icon.Close size={14} /></button>
+          <button aria-label="Close" onClick={onClose} className="rounded p-1 text-muted hover:bg-surface2"><Icon.Close size={14} /></button>
         </div>
 
         {!system.allowGuestSessions ? (
@@ -133,7 +134,7 @@ export default function ShareDialog({ stack, onClose }) {
               {past.map((p) => (
                 <div key={p.id} className="flex items-center gap-2">
                   <span className="flex-1 text-muted">
-                    {new Date(p.createdAt).toLocaleString()} · {p.messages} line{p.messages === 1 ? '' : 's'}
+                    <Time at={p.createdAt} /> · {p.messages} line{p.messages === 1 ? '' : 's'}
                     {p.live ? ' · live' : p.endedReason ? ` · ${p.endedReason}` : ''}
                   </span>
                   <a className="text-primary hover:underline" href={shareApi.transcriptURL(p.id)}>Transcript</a>

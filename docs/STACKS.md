@@ -1302,7 +1302,7 @@ The top bar shows where you are (**Stacks / my-stack**; click **Stacks** to go b
 **Share**, notifications, and your avatar's menu (theme, Profile, Sign out). ⌘K (Ctrl+K) finds a
 page, a stack, a node or a deployment template from anywhere: Enter opens a page or a stack, a
 node opens its stack with the node selected, and a template opens **New stack** with it chosen.
-The Dashboard is reached from ⌘K.
+Press **?** (outside a text field) for the keyboard shortcuts; your avatar's menu has the same list.
 
 A page you leave keeps its state (scroll position, filters, a run in progress) and stops polling
 while it is not on screen. The address names the page (`#benchmark`), so a link or a reload opens it.
@@ -1330,6 +1330,7 @@ Preferences, saved in DBCanvas:
 | Tooltips | Shown (default) or hidden |
 | Scratchboard | Temporary only (default) or allow keeping boards |
 | Theme | Canvas, Dark (default), Light, or System (follows your computer's setting) |
+| Times | Local time (default) or UTC; hover any time to see it in the other |
 
 The theme can also be changed from your avatar's menu in the top bar. The typefaces
 (Geist and Geist Mono) ship with DBCanvas, so a lab with no internet access looks the same.

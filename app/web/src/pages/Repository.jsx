@@ -115,7 +115,7 @@ export function RepoContentEditor({ value, onChange, cat, disabled = false }) {
           return (
             <div key={i} className="space-y-2 rounded-lg border bg-surface2/60 p-2">
               <div className="flex items-center gap-2">
-                <input className={`${inputCls} font-mono ${lock} ${!p.repo ? 'border-danger' : ''}`} list="dbc-repo-suggestions" placeholder="e.g. ps-84-lts"
+                <input aria-label="Repository" className={`${inputCls} font-mono ${lock} ${!p.repo ? 'border-danger' : ''}`} list="dbc-repo-suggestions" placeholder="e.g. ps-84-lts"
                   value={p.repo || ''} disabled={disabled} autoFocus={!p.repo && !disabled} onChange={(e) => setRow(i, { repo: e.target.value.trim() })} />
                 {!disabled && (
                   <button type="button" title="Remove" className="rounded p-1 text-muted hover:text-fg"
@@ -130,19 +130,19 @@ export function RepoContentEditor({ value, onChange, cat, disabled = false }) {
                 {versions.map((v) => (
                   <span key={v} className="inline-flex items-center gap-1 rounded bg-primary/10 px-1.5 py-0.5 font-mono text-[11px] text-primary">
                     {v === '*' ? 'every build' : v}
-                    {!disabled && <button type="button" onClick={() => setRow(i, { versions: versions.filter((x) => x !== v) })}>×</button>}
+                    {!disabled && <button aria-label={`Remove ${v === '*' ? 'every build' : v}`} type="button" onClick={() => setRow(i, { versions: versions.filter((x) => x !== v) })}>×</button>}
                   </span>
                 ))}
               </div>
               {!disabled && (
                 <div className="flex gap-2">
-                  <select className={`${inputCls} text-xs`} value=""
+                  <select aria-label="Add a version" className={`${inputCls} text-xs`} value=""
                     onChange={(e) => { if (e.target.value) setRow(i, { versions: e.target.value === '*' ? ['*'] : [...versions.filter((x) => x !== '*'), e.target.value] }) }}>
                     <option value="">Add a version…</option>
                     {offered.map((v) => <option key={v} value={v}>{v}</option>)}
                     <option value="*">Every build (large)</option>
                   </select>
-                  <input className={`${inputCls} text-xs font-mono`} placeholder="or type one, Enter"
+                  <input aria-label="Version" className={`${inputCls} text-xs font-mono`} placeholder="or type one, Enter"
                     onKeyDown={(e) => {
                       if (e.key !== 'Enter') return
                       e.preventDefault()
@@ -152,7 +152,7 @@ export function RepoContentEditor({ value, onChange, cat, disabled = false }) {
                     }} />
                 </div>
               )}
-              <input className={`${inputCls} text-xs font-mono ${lock}`} disabled={disabled}
+              <input aria-label="Packages" className={`${inputCls} text-xs font-mono ${lock}`} disabled={disabled}
                 placeholder="Packages (blank = all). e.g. percona-server-server percona-xtrabackup-*"
                 defaultValue={(p.packages || []).join(' ')}
                 onBlur={(e) => setRow(i, { packages: splitWords(e.target.value) })} />
@@ -160,7 +160,7 @@ export function RepoContentEditor({ value, onChange, cat, disabled = false }) {
           )
         })}
         {!disabled && (
-          <select className={`${inputCls} text-sm`} value=""
+          <select aria-label="Add a repository" className={`${inputCls} text-sm`} value=""
             onChange={(e) => {
               if (!e.target.value) return
               set({ packages: [...packages, { repo: e.target.value === '__other' ? '' : e.target.value, versions: [], packages: [] }] })
@@ -185,10 +185,10 @@ export function RepoContentEditor({ value, onChange, cat, disabled = false }) {
           const vers = cat?.operators?.[o.kind]?.versions || []
           return (
             <div key={i} className="flex items-center gap-2">
-              <select className={`${inputCls} ${lock}`} value={o.kind} disabled={disabled} onChange={(e) => setOp(i, { kind: e.target.value, version: '' })}>
+              <select aria-label="Operator" className={`${inputCls} ${lock}`} value={o.kind} disabled={disabled} onChange={(e) => setOp(i, { kind: e.target.value, version: '' })}>
                 {Object.entries(OPERATOR_LABEL).map(([k, l]) => <option key={k} value={k}>{l}</option>)}
               </select>
-              <select className={`${inputCls} w-36 font-mono ${lock}`} value={o.version || ''} disabled={disabled} onChange={(e) => setOp(i, { version: e.target.value })}>
+              <select aria-label="Operator version" className={`${inputCls} w-36 font-mono ${lock}`} value={o.version || ''} disabled={disabled} onChange={(e) => setOp(i, { version: e.target.value })}>
                 <option value="">latest{cat?.operators?.[o.kind]?.latest ? ` (${cat.operators[o.kind].latest})` : ''}</option>
                 {vers.map((v) => <option key={v} value={v}>{v}</option>)}
               </select>

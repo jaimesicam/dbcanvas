@@ -23,8 +23,10 @@ import { searchItems, stackNodes } from './lib/search.js'
 import { stackApi, templateApi } from './lib/stackApi.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
 import { ProfileDialog } from './components/ProfileFields.jsx'
-import { notifApi, notifStack, relTime } from './lib/notifApi.js'
+import { notifApi, notifStack } from './lib/notifApi.js'
+import { Time } from './lib/time.js'
 import WhatsNew, { useWhatsNew } from './components/WhatsNew.jsx'
+import { ShortcutSheet, typingIn } from './components/Shortcuts.jsx'
 import { UpdateCheckButton } from './components/UpdateCheck.jsx'
 
 import OperatorSummary from './pages/OperatorSummary.jsx'
@@ -237,6 +239,8 @@ function Workspace({ onSessionEnded }) {
     return () => removeEventListener('hashchange', onHash)
   }, [open])
 
+  // "?" outside a text field opens the shortcut sheet (components/Shortcuts.jsx).
+  const [shortcutsOpen, setShortcutsOpen] = useState(false)
   useEffect(() => {
     const onKey = (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
@@ -244,6 +248,9 @@ function Workspace({ onSessionEnded }) {
         setPaletteOpen((v) => !v)
       } else if (e.key === 'Escape') {
         setPaletteOpen(false)
+      } else if (e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey && !typingIn(e.target)) {
+        e.preventDefault()
+        setShortcutsOpen(true)
       }
     }
     addEventListener('keydown', onKey)
@@ -289,6 +296,7 @@ function Workspace({ onSessionEnded }) {
           onLogout={logout}
           onProfile={() => open('profile')}
           onWhatsNew={whatsNew.data ? whatsNew.showAll : null}
+          onShortcuts={() => setShortcutsOpen(true)}
           guest={guest}
           session={session}
           onShare={guest ? null : session.active ? () => setPanelOpen(true) : () => setShareOpen(true)}
@@ -329,6 +337,7 @@ function Workspace({ onSessionEnded }) {
       <MirrorRecorder />
       <MirrorView right={showPanel && panelOpen ? '22rem' : 0} onShowPanel={showPanel && !panelOpen ? () => setPanelOpen(true) : null} />
       <WorkspaceDrawing right={showPanel && panelOpen ? 352 : 0} />
+      {shortcutsOpen && <ShortcutSheet onClose={() => setShortcutsOpen(false)} />}
       {shareOpen && <ShareDialog stack={own[active]?.stack || null} onClose={() => setShareOpen(false)} />}
       {paletteOpen && (
         <CommandPalette
@@ -390,7 +399,7 @@ export function DefaultSecretsNotice({ names }) {
 // page's Refresh, the ⌘K command bar in the middle, then who is in the session, Share,
 // notifications and the account. Above the page and the dock, so its menus
 // open over both.
-function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, onWhatsNew, guest, session, onShare, placeLabel }) {
+function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, onWhatsNew, onShortcuts, guest, session, onShare, placeLabel }) {
   return (
     <header data-app-header className="relative flex h-[52px] shrink-0 items-center gap-3.5 border-b bg-surface/70 px-4 backdrop-blur-xl" style={{ zIndex: 50 }}>
       <Breadcrumb crumbs={crumbs} />
@@ -435,7 +444,7 @@ function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onPro
               <Avatar avatar={guest.avatar} name={guest.name} size={24} />
               <span className="hidden sm:inline">{guest.name}</span>
             </span>
-          : <AccountMenu user={user} onLogout={onLogout} onProfile={onProfile} onWhatsNew={onWhatsNew} />}
+          : <AccountMenu user={user} onLogout={onLogout} onProfile={onProfile} onWhatsNew={onWhatsNew} onShortcuts={onShortcuts} />}
       </div>
     </header>
   )
@@ -545,7 +554,7 @@ function NotificationBell() {
                 <span className="min-w-0 flex-1">
                   <span className="flex items-center justify-between gap-2">
                     <span className="truncate text-sm font-medium">{n.title}</span>
-                    <span className="shrink-0 text-[11px] text-muted">{relTime(n.createdAt)}</span>
+                    <Time at={n.createdAt} relative className="shrink-0 text-[11px] text-muted" />
                   </span>
                   {n.body && <span className="mt-0.5 block break-words text-xs text-muted">{n.body}</span>}
                 </span>
@@ -566,7 +575,7 @@ function dotColor(sev) {
 // and about DBCanvas itself — what's new, whether there is a newer release, the licences.
 // The theme saves as the account's preference (Settings → Theme), applied first so the UI does
 // not wait on the network; a failed save is not worth interrupting for — Settings reports it.
-export function AccountMenu({ user, onLogout, onProfile, onWhatsNew }) {
+export function AccountMenu({ user, onLogout, onProfile, onWhatsNew, onShortcuts }) {
   const [open, setOpen] = useState(false)
   const ref = useOutsideClose(open, setOpen)
   const { theme, setTheme } = useTheme()
@@ -606,6 +615,7 @@ export function AccountMenu({ user, onLogout, onProfile, onWhatsNew }) {
           </Button>
           <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t px-1 pt-2 text-xs text-muted">
             {onWhatsNew && <button type="button" onClick={() => { setOpen(false); onWhatsNew() }} className="hover:text-fg">What's new</button>}
+            {onShortcuts && <button type="button" onClick={() => { setOpen(false); onShortcuts() }} className="hover:text-fg">Keyboard shortcuts <kbd className="font-mono">?</kbd></button>}
             {/* The licence, its no-warranty notice and the source (app/licenses.go). */}
             <a href="/licenses/" target="_blank" rel="noreferrer" className="hover:text-fg"
               title="DBCanvas is free software under the GPL-3.0. Licences of everything it bundles, and its source.">Licences</a>

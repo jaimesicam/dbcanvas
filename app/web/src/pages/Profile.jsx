@@ -6,6 +6,7 @@ import { Icon } from '../components/Icons.jsx'
 import { Avatar, fullName } from '../components/Avatar.jsx'
 import { ProfileFields, profileComplete } from '../components/ProfileFields.jsx'
 import { useRefresh } from '../lib/useRefresh.jsx'
+import { fmtDate as fmtDay } from '../lib/time.js'
 
 // Profile — everything about the signed-in person, in one place: who they are (name
 // and avatar, app/profile.go), how they sign in (their password), and the API
@@ -26,7 +27,7 @@ function Section({ title, hint, children }) {
 }
 
 function fmtDate(iso) {
-  try { return new Date(iso).toLocaleDateString([], { year: 'numeric', month: 'long', day: 'numeric' }) } catch { return '' }
+  return iso ? fmtDay(iso) : ''
 }
 
 export default function Profile() {

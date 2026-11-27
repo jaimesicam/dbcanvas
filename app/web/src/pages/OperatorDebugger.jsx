@@ -273,7 +273,7 @@ export default function OperatorDebugger() {
       {err && (
         <div className="flex items-start justify-between gap-3 rounded-lg border border-danger/30 bg-danger/10 px-3 py-2 text-xs text-danger">
           <span>{err}</span>
-          <button onClick={() => setErr('')} className="shrink-0 opacity-70 hover:opacity-100"><Icon.Close size={14} /></button>
+          <button aria-label="Dismiss" onClick={() => setErr('')} className="shrink-0 opacity-70 hover:opacity-100"><Icon.Close size={14} /></button>
         </div>
       )}
 
@@ -351,7 +351,7 @@ export function Header({ targets, value, onChange, state, busy, onAttach, onDeta
         </p>
       </div>
       <div className="ml-auto flex flex-wrap items-center gap-2">
-        <select className={`${inputCls} w-72`} value={value} onChange={(e) => onChange(e.target.value)}>
+        <select aria-label="Debug target" className={`${inputCls} w-72`} value={value} onChange={(e) => onChange(e.target.value)}>
           {(targets || []).map((t) => (
             <option key={`${t.stackId}/${t.frameId}`} value={`${t.stackId}/${t.frameId}`}>
               {t.stackName} · {t.label} · {t.operator?.toUpperCase()} {t.operatorVer}
@@ -489,7 +489,7 @@ export function BreakpointList({ state, onOpen, onRemove, onRemoveFn, onClear })
                 title={`${f.name}${f.file ? ` — ${f.file}:${f.line}` : ''}`}>
                 {shortFrameName(f.name)}{f.line ? `:${f.line}` : ''}
               </button>
-              <button onClick={() => onRemoveFn(f)} className="shrink-0 text-muted hover:text-danger">
+              <button aria-label={`Remove the breakpoint on ${f.name}`} onClick={() => onRemoveFn(f)} className="shrink-0 text-muted hover:text-danger">
                 <Icon.Close size={12} />
               </button>
             </div>
@@ -502,7 +502,7 @@ export function BreakpointList({ state, onOpen, onRemove, onRemoveFn, onClear })
                 onClick={() => onOpen(b.file)} title={`${b.file}:${b.line}${b.message ? ` — ${b.message}` : ''}`}>
                 {b.file.split('/').pop()}:{b.line}
               </button>
-              <button onClick={() => onRemove(b)} className="shrink-0 text-muted hover:text-danger">
+              <button aria-label={`Remove the breakpoint at ${b.file}:${b.line}`} onClick={() => onRemove(b)} className="shrink-0 text-muted hover:text-danger">
                 <Icon.Close size={12} />
               </button>
             </div>
@@ -521,7 +521,7 @@ export function FileTree({ files, value, filter, onFilter, onOpen }) {
   }, [files, filter])
   return (
     <Panel id="files" title="Operator source" className="flex-1" bodyClass="flex min-h-0 flex-1 flex-col p-3">
-      <input className={`${inputCls} mb-2 shrink-0`} placeholder="Filter files…"
+      <input aria-label="Filter files" className={`${inputCls} mb-2 shrink-0`} placeholder="Filter files…"
         value={filter} onChange={(e) => onFilter(e.target.value)} />
       <div className="min-h-0 flex-1 space-y-0.5 overflow-auto">
         {shown.map((f) => (
@@ -768,7 +768,7 @@ export function VarNode({ v, depth, containerRef, onExpand, onSet, onFull, onCha
         {editing ? (
           <span className="flex min-w-0 flex-1 flex-col gap-1">
             <span className="flex items-center gap-1">
-              <input autoFocus className={`${inputCls} py-1 font-mono text-[11px]`} value={draft} disabled={busy}
+              <input aria-label={`Value of ${v.name}`} autoFocus className={`${inputCls} py-1 font-mono text-[11px]`} value={draft} disabled={busy}
                 onChange={(e) => setDraft(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') commit()
@@ -818,10 +818,10 @@ export function WatchBox({ value, onChange, onAdd, watches, onRemove, allowCalls
   return (
     <Panel id="evaluate" title="Evaluate" className="shrink-0">
       <div className="flex gap-1">
-        <input className={inputCls} placeholder="request.NamespacedName"
+        <input aria-label="Watch expression" className={inputCls} placeholder="request.NamespacedName"
           value={value} onChange={(e) => onChange(e.target.value)}
           onKeyDown={(e) => { if (e.key === 'Enter') onAdd() }} />
-        <Button size="sm" variant="outline" onClick={onAdd}><Icon.Plus size={14} /></Button>
+        <Button aria-label="Add the watch expression" size="sm" variant="outline" onClick={onAdd}><Icon.Plus size={14} /></Button>
       </div>
       <div className="mt-2 space-y-1">
         {watches.map((wv) => (
@@ -829,7 +829,7 @@ export function WatchBox({ value, onChange, onAdd, watches, onRemove, allowCalls
             <span className="shrink-0 font-mono text-fg">{wv.expr}</span>
             <span className={`min-w-0 flex-1 whitespace-pre-wrap break-all font-mono ${wv.error ? 'text-danger' : 'text-muted'}`}>
               {wv.error || wv.value}</span>
-            <button onClick={() => onRemove(wv.expr)} className="shrink-0 text-muted opacity-0 group-hover:opacity-100 hover:text-danger">
+            <button aria-label={`Stop watching ${wv.expr}`} onClick={() => onRemove(wv.expr)} className="shrink-0 text-muted opacity-0 group-hover:opacity-100 hover:text-danger">
               <Icon.Close size={12} />
             </button>
           </div>

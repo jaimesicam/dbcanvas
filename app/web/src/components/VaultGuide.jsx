@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { Icon } from './Icons.jsx'
 import { ConfirmButton } from './ui.jsx'
+import { Time } from '../lib/time.js'
 
 // VaultGuide — the "Encryption" tab of a deployed Percona Server / PSMDB / PostgreSQL node that
 // was wired to an OpenBao node at deploy. The keyring is already configured; this says what was
@@ -259,7 +260,7 @@ function RotateKey({ info, onRotate }) {
       <p className="text-[11px] leading-snug text-muted">
         Creates a new key in <span className="font-mono">{info.mount}</span> and makes it the default and server key;
         existing data is re-wrapped, not rewritten, and the old key stays in OpenBao for older backups.
-        {info.rotatedAt && <> Last rotated {new Date(info.rotatedAt).toLocaleString()}.</>}
+        {info.rotatedAt && <> Last rotated <Time at={info.rotatedAt} />.</>}
       </p>
       {msg && <p className={`text-[11px] ${msg.ok ? 'text-success' : 'text-danger'}`}>{msg.text}</p>}
     </div>

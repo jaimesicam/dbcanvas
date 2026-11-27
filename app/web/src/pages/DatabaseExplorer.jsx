@@ -1,3 +1,4 @@
+import { Time } from '../lib/time.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
 import { Badge, Button, ConfirmButton, inputCls, EngineChip } from '../components/ui.jsx'
@@ -413,7 +414,7 @@ function ConnectionTree({ gen, stacks, pmmWarning, onPickConnection, onOpenObjec
       <div className="border-b p-2">
         <div className="relative flex items-center">
           <Icon.Search size={13} className="pointer-events-none absolute left-2 text-muted" />
-          <input
+          <input aria-label="Filter connections"
             value={filter} onChange={(e) => setFilter(e.target.value)}
             placeholder="Filter connections…"
             className="ui-input w-full rounded-md border bg-bg py-1 pl-7 pr-2 text-xs outline-none focus:border-primary"
@@ -699,7 +700,7 @@ function ObjectList({ conn, database, schema, page, depth, open, toggle, onOpenO
     <div>
       {isValkey && (
         <div className="px-2 py-1" style={{ paddingLeft: 6 + depth * 12 }}>
-          <input
+          <input aria-label="Key prefix"
             defaultValue=""
             onKeyDown={(e) => { if (e.key === 'Enter') search(e.currentTarget.value) }}
             placeholder="key prefix, e.g. users: — Enter to SCAN"
@@ -757,7 +758,7 @@ function TabStrip({ tabs, active, setActive, onClose, onNew }) {
         >
           {t.running && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary" />}
           <span className="max-w-[160px] truncate">{t.title}</span>
-          <button
+          <button aria-label={`Close ${t.title}`}
             onClick={(e) => { e.stopPropagation(); onClose(t.key) }}
             className="opacity-0 transition group-hover:opacity-100 hover:text-danger"
           >
@@ -909,7 +910,7 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-2 py-1.5">
       {dialog}
-      <select
+      <select aria-label="Connection"
         value={tab.connectionId}
         onChange={(e) => {
           const c = conns.find((x) => x.id === e.target.value)
@@ -989,12 +990,12 @@ function DatabasePicker({ tab, conn, patch }) {
   }, [tab.connectionId, tab.database, conn])
   return (
     <>
-      <select value={tab.database} onChange={(e) => patch({ database: e.target.value, schema: '' })} className={`${inputCls} w-auto max-w-[200px] py-1 text-xs`}>
+      <select aria-label="Database" value={tab.database} onChange={(e) => patch({ database: e.target.value, schema: '' })} className={`${inputCls} w-auto max-w-[200px] py-1 text-xs`}>
         <option value="">Database…</option>
         {dbs.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
       </select>
       {schemas.length > 0 && (
-        <select value={tab.schema} onChange={(e) => patch({ schema: e.target.value })} className={`${inputCls} w-auto max-w-[180px] py-1 text-xs`}>
+        <select aria-label="Schema" value={tab.schema} onChange={(e) => patch({ schema: e.target.value })} className={`${inputCls} w-auto max-w-[180px] py-1 text-xs`}>
           <option value="">Schema…</option>
           {schemas.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
         </select>
@@ -1033,7 +1034,7 @@ function SqlEditor({ tab, patch, onRun, readOnly }) {
 
   return (
     <div className="relative h-full">
-      <textarea
+      <textarea aria-label="SQL query"
         ref={ref}
         value={tab.sql}
         onChange={(e) => patch({ sql: e.target.value })}
@@ -1069,7 +1070,7 @@ function MongoEditor({ tab, patch, onRun }) {
   return (
     <div className="h-full overflow-auto p-3" onKeyDown={onKey}>
       <div className="mb-2 flex flex-wrap items-center gap-2">
-        <input value={m.collection} onChange={(e) => set({ collection: e.target.value })}
+        <input aria-label="Collection" value={m.collection} onChange={(e) => set({ collection: e.target.value })}
           placeholder="collection" className={`${inputCls} w-auto max-w-[220px] py-1 text-xs`} />
         <div className="flex items-center gap-1 rounded-lg border p-0.5">
           {['find', 'aggregate', 'count', 'indexes', 'stats', 'command'].map((op) => (
@@ -1119,7 +1120,7 @@ function ValkeyEditor({ tab, patch, onRun }) {
   const onKey = (e) => { if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') { e.preventDefault(); onRun() } }
   return (
     <div className="flex h-full flex-col p-3">
-      <textarea
+      <textarea aria-label="Valkey command"
         value={tab.command}
         onChange={(e) => patch({ command: e.target.value })}
         onKeyDown={onKey}
@@ -1585,7 +1586,7 @@ function RowEditor({ state, onClose, onDone }) {
             {mode === 'insert' ? 'Insert row' : mode === 'update' ? 'Edit row' : 'Delete row'}
             <span className="ml-2 font-normal text-muted">{tab.object ? tab.object.ref.name : ''}</span>
           </h3>
-          <Button size="sm" variant="ghost" onClick={onClose}><Icon.Close size={14} /></Button>
+          <Button aria-label="Close" size="sm" variant="ghost" onClick={onClose}><Icon.Close size={14} /></Button>
         </div>
         <div className="min-h-0 flex-1 overflow-auto p-4">
           {mode !== 'delete' && (
@@ -1595,7 +1596,7 @@ function RowEditor({ state, onClose, onDone }) {
                   <span className="w-40 shrink-0 truncate text-xs" title={`${c.name} ${c.type}`}>
                     {c.name}<span className="ml-1 text-muted">{c.type}</span>
                   </span>
-                  <input
+                  <input aria-label={`Value of ${c.name}`}
                     value={nulls[c.name] ? '' : (values[c.name] ?? '')}
                     disabled={nulls[c.name]}
                     onChange={(e) => { setValues((v) => ({ ...v, [c.name]: e.target.value })); setPreview('') }}
@@ -1678,7 +1679,7 @@ function HistoryPanel({ entries, onRerun, onDelete, onClear }) {
             </div>
             <div className="mt-0.5 line-clamp-2 break-words font-mono text-[11px]" title={h.statement}>{h.statement}</div>
             <div className="mt-1 flex items-center gap-2 text-[10px] text-muted">
-              <span>{new Date(h.at).toLocaleTimeString()}</span>
+              <Time at={h.at} format="time" />
               {h.database && <span>· {h.database}</span>}
               {h.rowCount > 0 && <span>· {fmtNumber(h.rowCount)} rows</span>}
               {!h.success && <span className="truncate text-danger" title={h.error}>· {h.error}</span>}
@@ -1705,7 +1706,7 @@ function SavedPanel({ items, onOpen, onDelete }) {
             <div className="flex items-center gap-2">
               <button onClick={() => onOpen(q)} className="min-w-0 flex-1 truncate text-left font-medium hover:underline">{q.name}</button>
               <EngineChip engine={q.engine}>{ENGINE_LABEL[q.engine] || q.engine}</EngineChip>
-              <button onClick={() => onDelete(q.id)} className="opacity-0 hover:text-danger group-hover:opacity-100"><Icon.Trash size={11} /></button>
+              <button aria-label={`Delete the saved query ${q.name}`} onClick={() => onDelete(q.id)} className="opacity-0 hover:text-danger group-hover:opacity-100"><Icon.Trash size={11} /></button>
             </div>
             {q.description && <p className="mt-0.5 text-[11px] text-muted">{q.description}</p>}
             <div className="mt-0.5 line-clamp-2 break-words font-mono text-[11px] text-muted">{q.statement}</div>

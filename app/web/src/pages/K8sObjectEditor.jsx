@@ -80,11 +80,11 @@ function ValueBox({ entry, kind, value, changed, onChange }) {
       <div className="flex items-center gap-1">
         {show ? (
           isMultiline(v) ? (
-            <textarea rows={Math.min(18, Math.max(3, v.split('\n').length + 1))} spellCheck={false}
+            <textarea aria-label={entry ? `Value of ${entry.key}` : 'Value of the new key'} rows={Math.min(18, Math.max(3, v.split('\n').length + 1))} spellCheck={false}
               className={`${inputCls} font-mono text-[11px] leading-relaxed`}
               value={v} onChange={(e) => onChange(e.target.value)} />
           ) : (
-            <input className={`${inputCls} font-mono text-xs`} value={v} spellCheck={false}
+            <input aria-label={entry ? `Value of ${entry.key}` : 'Value of the new key'} className={`${inputCls} font-mono text-xs`} value={v} spellCheck={false}
               onChange={(e) => onChange(e.target.value)} />
           )
         ) : (
@@ -224,7 +224,7 @@ export function K8sObjectEditor({ stackId, frame, isServer }) {
           ))}
         </div>
         <div className="flex items-center gap-2">
-          <select className={`${inputCls} h-8 w-auto py-0 text-xs`} value={ns}
+          <select aria-label="Namespace" className={`${inputCls} h-8 w-auto py-0 text-xs`} value={ns}
             onChange={(e) => { setNs(e.target.value); setObj(null); setSel(''); loadList(kind, e.target.value) }}>
             {(list?.namespaces || [ns]).map((n) => (
               <option key={n} value={n}>{n}{n === list?.clusterNamespace ? ' (this cluster)' : ''}</option>
@@ -249,7 +249,7 @@ export function K8sObjectEditor({ stackId, frame, isServer }) {
 
       <div className="relative">
         <span className="absolute left-2 top-1/2 -translate-y-1/2 text-muted"><Icon.Search size={14} /></span>
-        <input className={`${inputCls} pl-7`} value={query} spellCheck={false}
+        <input aria-label={kind === 'secret' ? 'Find a secret or key' : 'Find a ConfigMap or key'} className={`${inputCls} pl-7`} value={query} spellCheck={false}
           placeholder={kind === 'secret' ? 'Find a secret, or a key in one…' : 'Find a ConfigMap, or a key in one…'}
           onChange={(e) => setQuery(e.target.value)} />
       </div>
@@ -321,7 +321,7 @@ export function K8sObjectEditor({ stackId, frame, isServer }) {
 
           {adding ? (
             <div className="flex items-center gap-2">
-              <input className={`${inputCls} font-mono text-xs`} autoFocus placeholder="new key" value={adding.key}
+              <input aria-label="New key" className={`${inputCls} font-mono text-xs`} autoFocus placeholder="new key" value={adding.key}
                 onChange={(e) => setAdding({ key: e.target.value })} />
               <Button size="sm" disabled={!adding.key.trim() || draft[adding.key.trim()] !== undefined}
                 onClick={() => { setDraft((d) => ({ ...d, [adding.key.trim()]: '' })); setAdding(null) }}>Add</Button>

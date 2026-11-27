@@ -4,6 +4,7 @@ import { Icon } from '../components/Icons.jsx'
 import { opSummaryApi } from '../lib/opSummaryApi.js'
 import { useHandoff, sendHandoff } from '../lib/handoff.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
+import { Time } from '../lib/time.js'
 
 // Operator Summary — read a pt-k8s-debug-collector cluster-dump and say what is
 // wrong with the cluster.
@@ -553,7 +554,7 @@ export default function OperatorSummary() {
                 <div key={d.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs">
                   <span className="font-mono">{d.cluster}</span>
                   {d.operator && <Badge tone="primary">{d.operator}</Badge>}
-                  <span className="text-muted">{new Date(d.capturedAt).toLocaleString()}</span>
+                  <Time at={d.capturedAt} className="text-muted" />
                   {d.stackName && <span className="text-muted">· {d.stackName}</span>}
                   <div className="ml-auto flex gap-2">
                     <button onClick={() => run(() => opSummaryApi.fromDump(d.id))}

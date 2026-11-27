@@ -253,7 +253,7 @@ function GridToolbar({
     <div className="flex flex-wrap items-center gap-2 border-b bg-surface px-2 py-1.5">
       <div className="relative flex items-center">
         <Icon.Search size={13} className="pointer-events-none absolute left-2 text-muted" />
-        <input
+        <input aria-label="Filter rows"
           value={term}
           onChange={(e) => setTerm(e.target.value)}
           placeholder="Filter rows…"
@@ -476,7 +476,7 @@ export function ValueViewer({ open, onClose }) {
             <Button size="sm" variant="subtle" onClick={async () => { setCopied(await copyText(text)); setTimeout(() => setCopied(false), 1500) }}>
               <Icon.Copy size={13} /> {copied ? 'Copied' : 'Copy'}
             </Button>
-            <Button size="sm" variant="ghost" onClick={onClose}><Icon.Close size={14} /></Button>
+            <Button aria-label="Close" size="sm" variant="ghost" onClick={onClose}><Icon.Close size={14} /></Button>
           </div>
         </div>
         <pre className="min-h-0 flex-1 overflow-auto whitespace-pre-wrap break-words p-4 font-mono text-xs leading-relaxed">

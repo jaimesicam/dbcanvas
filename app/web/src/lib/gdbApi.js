@@ -1,3 +1,4 @@
+import { fmtDateTime } from './time.js'
 // Core Dump Analyzer API. Same conventions as lib/debugApi.js, and for the same
 // reason: reading a core is a conversation with a process that outlives any one
 // request, so the session runs over a WebSocket carrying replies (matched by id)
@@ -214,7 +215,7 @@ export function formatBytes(n) {
 // "ready for connections" and the crash), and the core file's mtime is reset by a plain copy.
 export function formatStarted(startSec) {
   if (!startSec) return ''
-  return new Date(startSec * 1000).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })
+  return fmtDateTime(startSec * 1000, { seconds: false })
 }
 
 // lsnGap is the distance between the flushed LSN and the last checkpoint: the redo the server would

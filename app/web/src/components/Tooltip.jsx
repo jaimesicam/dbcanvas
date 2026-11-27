@@ -39,6 +39,8 @@ function tooltipsOff(settings) {
 // Long enough that a pointer crossing a dense panel does not strobe every control it
 // passes over, short enough to feel like the answer was already there.
 const OPEN_DELAY = 140
+// MENU_SELECTOR is what counts as an open menu (and a list of options): no tooltip opens in one.
+export const MENU_SELECTOR = '[role="menu"], [role="menubar"], [role="listbox"]'
 const GAP = 8      // between the trigger and the bubble
 const MARGIN = 6   // keeps the bubble off the viewport edge
 
@@ -106,6 +108,9 @@ export function Tooltip({ content, children, placement = 'top', className = '', 
   const open = useCallback((immediate) => {
     const el = wrapRef.current
     if (!el || !content) return
+    // Not inside an open menu: a bubble over the next row hides what the menu offers, and a
+    // menu says what each row does on the row itself.
+    if (el.closest(MENU_SELECTOR)) return
     clearTimeout(timer.current)
     const bar = anchor ? el.closest(anchor) : null
     const show = () => setRect(barRect(el.getBoundingClientRect(), bar?.getBoundingClientRect()))

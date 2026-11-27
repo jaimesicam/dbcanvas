@@ -5,6 +5,7 @@ import { queryrunApi, targetKey } from '../lib/queryrunApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { TOOL_HELP } from '../lib/help.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
+import { Time } from '../lib/time.js'
 
 // Query Runner — define one or more queries, each pointed at a canvas-provisioned DB
 // node (picked from a dropdown), with per-query load parameters (count / threads /
@@ -254,7 +255,7 @@ function HistoryRow({ run }) {
       <div className="flex items-center gap-4 text-xs text-muted">
         <span><span className="font-semibold text-fg">{totals.executed}</span> executed</span>
         <span className={totals.errors ? 'text-danger' : ''}>{totals.errors} errors</span>
-        <span>{new Date(run.start).toLocaleTimeString()}</span>
+        <Time at={run.start} format="time" />
       </div>
     </div>
   )

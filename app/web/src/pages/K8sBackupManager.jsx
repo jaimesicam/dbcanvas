@@ -7,6 +7,7 @@ import { TOOL_HELP } from '../lib/help.js'
 import { k3dApi } from '../lib/stackApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { useFollowedState } from '../session/SessionProvider.jsx'
+import { fmtDate, fmtDateTime } from '../lib/time.js'
 
 // K8sBackupManager — an operator-managed cluster's backups, its restores, and the bucket they
 // live in.
@@ -61,11 +62,11 @@ export function whenLabel(ts) {
   const t = Date.parse(ts)
   if (Number.isNaN(t)) return ts
   const secs = Math.round((Date.now() - t) / 1000)
-  if (secs < 0) return new Date(t).toLocaleString()
+  if (secs < 0) return fmtDateTime(t)
   if (secs < 60) return `${secs}s ago`
   if (secs < 3600) return `${Math.round(secs / 60)}m ago`
   if (secs < 86400) return `${Math.round(secs / 3600)}h ago`
-  return new Date(t).toLocaleDateString()
+  return fmtDate(t)
 }
 
 // crumbsOf turns a prefix into the breadcrumb trail above the bucket listing.
@@ -101,7 +102,7 @@ function Note({ note, onClose }) {
     <div className={`space-y-2 rounded-lg border px-3 py-2 text-[11px] leading-snug ${tone}`}>
       <div className="flex items-start justify-between gap-2">
         <span className={note.error ? '' : 'text-fg'}>{note.message}</span>
-        <button onClick={onClose} className="shrink-0 rounded p-0.5 text-muted hover:bg-surface2 hover:text-fg">
+        <button aria-label="Dismiss" onClick={onClose} className="shrink-0 rounded p-0.5 text-muted hover:bg-surface2 hover:text-fg">
           <Icon.Close size={13} />
         </button>
       </div>
@@ -209,7 +210,7 @@ function BackupsPane({ api, data, reload, setNote }) {
                     storage, the choice is spelt out in the row below rather than hidden
                     behind an icon whose meaning would depend on a finalizer. */}
                 {!data.finalizer && (
-                  <ConfirmButton variant="ghost" size="sm" disabled={!!busy} confirmLabel="Delete object?"
+                  <ConfirmButton aria-label="Delete the backup object" variant="ghost" size="sm" disabled={!!busy} confirmLabel="Delete object?"
                     onConfirm={() => run('del' + b.name, () => api.backupDelete(b.name, false))}>
                     <Icon.Trash size={14} />
                   </ConfirmButton>
@@ -273,7 +274,7 @@ function BackupsPane({ api, data, reload, setNote }) {
             <span className="font-mono">--set=&lt;label&gt;</span> for a specific one, or{' '}
             <span className="font-mono">--type=time --target=…</span> for point-in-time. The cluster stops while it runs.
           </div>
-          <input className={`${inputCls} font-mono text-xs`} value={pgOptions} spellCheck={false}
+          <input aria-label="pgBackRest restore options" className={`${inputCls} font-mono text-xs`} value={pgOptions} spellCheck={false}
             onChange={(e) => setPgOptions(e.target.value)}
             placeholder="--type=immediate   (space-separated, optional)" />
           <div className="flex items-center gap-2">
@@ -333,7 +334,7 @@ function RestoresPane({ api, data, reload, setNote }) {
                 <span title={r.created}>{whenLabel(r.completed || r.created)}</span>
               </div>
             </div>
-            <ConfirmButton variant="ghost" size="sm" disabled={busy === r.name} confirmLabel="Delete record?"
+            <ConfirmButton aria-label={`Delete the record ${r.name}`} variant="ghost" size="sm" disabled={busy === r.name} confirmLabel="Delete record?"
               onConfirm={() => del(r.name)}>
               <Icon.Trash size={14} />
             </ConfirmButton>
@@ -478,7 +479,7 @@ function BucketPane({ api, data, setNote }) {
                       <Icon.External size={13} />
                     </a>
                   )}
-                  <ConfirmButton variant="ghost" size="sm" disabled={!!busy}
+                  <ConfirmButton aria-label={o.dir ? `Delete the prefix ${o.key}` : `Delete ${o.key}`} variant="ghost" size="sm" disabled={!!busy}
                     confirmLabel={o.dir ? 'Delete the whole prefix?' : 'Delete this object?'}
                     onConfirm={() => run('rm' + o.key, () => api.bucketDelete({ key: o.key, recursive: !!o.dir }))}>
                     <Icon.Trash size={13} />

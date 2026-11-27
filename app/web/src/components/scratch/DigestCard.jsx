@@ -176,7 +176,7 @@ export function DigestCard({ state, update, spawn, onSelectText }) {
   }, [input])
   return (
     <div className="space-y-1">
-      <Input value={input} rows={4} maxRows={12} onChange={(v) => update({ input: v })} onSelectText={onSelectText}
+      <Input label="Slow log or queries" value={input} rows={4} maxRows={12} onChange={(v) => update({ input: v })} onSelectText={onSelectText}
         placeholder="Paste a MySQL slow log, or queries each ending with ; — fingerprints, Query IDs and the profile as pt-query-digest computes them" />
       {!input.trim() && <div className="text-[11px] text-muted">Computed in this browser; nothing is sent anywhere.</div>}
       <DigestView res={res} sort={state.sort} desc={state.desc} selected={state.sel} mode={state.mode}

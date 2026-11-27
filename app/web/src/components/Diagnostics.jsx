@@ -5,6 +5,7 @@ import { diagApi, k3dApi } from '../lib/stackApi.js'
 import { sendHandoff } from '../lib/handoff.js'
 import { datagenApi } from '../lib/datagenApi.js'
 import { TOOL_HELP } from '../lib/help.js'
+import { Time } from '../lib/time.js'
 
 // Shared "Diagnostics" cards for node property panels.
 //   PGGatherCard — pg_gather report (PostgreSQL: pg / patroni / repmgr / spock)
@@ -218,7 +219,7 @@ export function K8sCollectorCard({ stackId, frameId, operator }) {
           <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Kept captures</div>
           {dumps.map((d) => (
             <div key={d.id} className="flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-2 text-xs">
-              <span className="font-mono text-fg/80">{new Date(d.capturedAt).toLocaleString()}</span>
+              <Time at={d.capturedAt} className="font-mono text-fg/80" />
               <span className="text-muted">{Math.round((d.sizeBytes || 0) / 1024)} KiB</span>
               <div className="ml-auto flex gap-2">
                 <a href={`/api/k8sdumps/${d.id}/download`} download

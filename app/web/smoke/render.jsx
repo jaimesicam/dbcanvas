@@ -86,6 +86,8 @@ import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../src/lib/route.js'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
+import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
+import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.jsx'
 import { RAIL, RAIL_BOTTOM, railEntryOf, crumbsFor, IconRail, Presence } from '../src/components/Shell.jsx'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
 import { DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue, openPage, AccountMenu } from '../src/App.jsx'
@@ -4503,6 +4505,35 @@ check('account menu: the theme is one click from the avatar', () => {
   const body = src.slice(src.indexOf('export function AccountMenu'), src.indexOf('// ProfilePrompt asks'))
   if (!/aria-label="Theme"/.test(body) || !/THEMES\.map/.test(body)) throw new Error('the account menu has no theme choice')
   if (typeof AccountMenu !== 'function') throw new Error('AccountMenu is not exported')
+  return 'ok'
+})
+
+check('times: local by default, UTC when chosen and said so, the other zone on hover', () => {
+  const at = '2026-11-27T13:05:09Z'
+  setTimeZoneMode('utc')
+  if (fmtDateTime(at) !== '2026-11-27 13:05:09 UTC' || fmtTime(at, { seconds: false }) !== '13:05 UTC') throw new Error(`${fmtDateTime(at)} / ${fmtTime(at)}`)
+  if (fmtDate(at) !== '27 Nov 2026' || fmtShort(at) !== '27 Nov 13:05 UTC') throw new Error(`${fmtDate(at)} / ${fmtShort(at)}`)
+  if (!/ local$/.test(timeHover(at))) throw new Error(`in UTC the hover should give local time: ${timeHover(at)}`)
+  const html = renderToString(<Time at={at} />).replace(/<!-- -->/g, '')
+  if (!/<time datetime="2026-11-27T13:05:09.000Z" title="[^"]+ local">2026-11-27 13:05:09 UTC<\/time>/i.test(html)) throw new Error(html)
+  setTimeZoneMode('local')
+  if (/UTC/.test(fmtDateTime(at))) throw new Error('local time is marked UTC')
+  if (timeHover(at) !== '2026-11-27 13:05:09 UTC') throw new Error(`in local the hover should give UTC: ${timeHover(at)}`)
+  if (fmtDateTime(null) !== '—' || fmtDateTime('nonsense') !== '—') throw new Error('nothing to show is not a dash')
+  if (relativeText(new Date(Date.now() - 5 * 60e3)) !== '5m ago') throw new Error(relativeText(new Date(Date.now() - 5 * 60e3)))
+  return 'ok'
+})
+
+check('shortcuts: "?" opens the sheet outside a field, and the sheet lists what exists', () => {
+  const html = renderToString(<ShortcutSheet onClose={noop} />).replace(/<!-- -->/g, '')
+  if (!/role="dialog"/.test(html) || !/Keyboard shortcuts/.test(html)) throw new Error('no dialog')
+  for (const g of SHORTCUTS) if (!html.includes(g.area)) throw new Error(`missing ${g.area}`)
+  if (!/Find a node, type or cluster/.test(html) || !/Run the selected text/.test(html)) throw new Error('canvas or Explorer shortcuts missing')
+  const fake = (sel) => ({ closest: (q) => (q.split(',').some((x) => x.trim() === sel) ? {} : null) })
+  globalThis.Element = class {}
+  const asEl = (o) => Object.setPrototypeOf(o, globalThis.Element.prototype)
+  if (!typingIn(asEl(fake('input'))) || !typingIn(asEl(fake('textarea'))) || typingIn(asEl(fake('div')))) throw new Error('typingIn')
+  delete globalThis.Element
   return 'ok'
 })
 

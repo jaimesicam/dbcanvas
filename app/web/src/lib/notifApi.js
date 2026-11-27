@@ -44,15 +44,6 @@ export const SEVERITY_TONE = {
   error: 'danger',
 }
 
-// relTime renders a compact relative time from an RFC3339 timestamp.
-export function relTime(ts) {
-  const t = new Date(ts).getTime()
-  if (!t) return ''
-  const s = Math.max(0, Math.floor((Date.now() - t) / 1000))
-  if (s < 60) return `${s}s ago`
-  const m = Math.floor(s / 60)
-  if (m < 60) return `${m}m ago`
-  const h = Math.floor(m / 60)
-  if (h < 24) return `${h}h ago`
-  return `${Math.floor(h / 24)}d ago`
-}
+// relTime renders a compact relative time ("12m ago"); lib/time.js has it, with the exact time
+// on hover (<Time relative>).
+export { relativeText as relTime } from './time.js'

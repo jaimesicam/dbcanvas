@@ -1,7 +1,8 @@
 import { Icon } from './Icons.jsx'
 import { sparkPath, lifeText, SOON_FRAC } from '../lib/stacksHome.js'
 import { fmtBytes } from '../lib/dashApi.js'
-import { relTime, notifStack } from '../lib/notifApi.js'
+import { notifStack } from '../lib/notifApi.js'
+import { Time } from '../lib/time.js'
 
 // StacksHome.jsx — the parts of the Stacks home page that draw one thing each: a status pill,
 // a load line, a lifetime ring, this machine's figures, the side column's lists. The page
@@ -149,7 +150,7 @@ export function ActivityCard({ items, onOpen }) {
                   <span aria-hidden="true" className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg ${bg} ${fg}`}><Ico size={13} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12.5px]">{n.title}</span>
-                    <span className="block truncate text-[11px] text-muted">{[n.body, relTime(n.createdAt)].filter(Boolean).join(' · ')}</span>
+                    <span className="block truncate text-[11px] text-muted">{n.body ? `${n.body} · ` : ''}<Time at={n.createdAt} relative /></span>
                   </span>
                 </Row>
               </li>

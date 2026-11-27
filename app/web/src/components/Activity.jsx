@@ -4,6 +4,7 @@ import { stackApi } from '../lib/stackApi.js'
 import { Button } from './ui.jsx'
 import { Icon } from './Icons.jsx'
 import { useDialog } from './Dialog.jsx'
+import { Time } from '../lib/time.js'
 
 // Activity.jsx — what is running inside a node (app/activity.go), arranged around the questions a
 // DBA asks: who blocks whom, which transactions are open and what they hold, what DDL is running
@@ -191,7 +192,7 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onClose, onOp
           <span className="font-semibold">Recording</span>
           <input type="range" min="0" max={rec.frames.length - 1} value={scrub ?? rec.frames.length - 1} className="flex-1"
             onChange={(e) => setScrub(Number(e.target.value))} aria-label="Scrub the recording" />
-          <span className="w-40 font-mono text-muted">{new Date(rec.frames[Math.min(scrub ?? rec.frames.length - 1, rec.frames.length - 1)].atMs).toLocaleTimeString()} ({(scrub ?? rec.frames.length - 1) + 1}/{rec.frames.length})</span>
+          <span className="w-40 font-mono text-muted"><Time at={rec.frames[Math.min(scrub ?? rec.frames.length - 1, rec.frames.length - 1)].atMs} format="time" /> ({(scrub ?? rec.frames.length - 1) + 1}/{rec.frames.length})</span>
           <Button size="sm" variant="ghost" onClick={() => { setScrub(null); setRec(null) }}>Back to live</Button>
         </div>
       )}
@@ -227,7 +228,7 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onClose, onOp
         <div className="flex items-center gap-3 border-t px-4 py-1.5 text-[11px] text-muted">
           <span>Snapshot {shown.costMs} ms{scrub == null && !frozen ? `, every ${(rec?.on ? 1000 : interval) / 1000}s while this is open` : ''}{want ? ` · with ${want.replaceAll(',', ', ')}` : ''}</span>
           <span className="flex-1" />
-          <span>{new Date(shown.atMs).toLocaleTimeString()}</span>
+          <Time at={shown.atMs} format="time" />
         </div>
       )}
       {plan && (
@@ -464,13 +465,13 @@ function Sessions({ s, a, resources, setResources }) {
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap items-center gap-3 text-xs">
-        <input placeholder="Filter: user, host, statement…" value={q} onChange={(e) => setQ(e.target.value)} className="w-64 rounded-md border bg-surface px-2 py-1" />
+        <input aria-label="Filter sessions" placeholder="Filter: user, host, statement…" value={q} onChange={(e) => setQ(e.target.value)} className="w-64 rounded-md border bg-surface px-2 py-1" />
         <label className="flex items-center gap-1"><input type="checkbox" checked={hideIdle} onChange={(e) => setHideIdle(e.target.checked)} /> hide idle</label>
         <label className="flex items-center gap-1" title="CPU and I/O per session from the OS (/proc), memory and network from the server's own accounting — nothing is switched on to get them">
           <input type="checkbox" checked={resources} onChange={(e) => setResources(e.target.checked)} /> CPU / I/O / memory per session</label>
         <span className="flex-1" />
         <span className="text-muted">sort</span>
-        <select value={sort} onChange={(e) => setSort(e.target.value)} className="rounded-md border bg-surface px-1 py-0.5"><option value="time">time</option><option value="cpu">CPU</option><option value="mem">memory</option></select>
+        <select aria-label="Sort sessions by" value={sort} onChange={(e) => setSort(e.target.value)} className="rounded-md border bg-surface px-1 py-0.5"><option value="time">time</option><option value="cpu">CPU</option><option value="mem">memory</option></select>
       </div>
       <div className="overflow-hidden rounded-lg border bg-surface">
         <table className="w-full border-collapse text-[11px]">

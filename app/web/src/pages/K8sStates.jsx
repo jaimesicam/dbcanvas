@@ -553,7 +553,7 @@ export function CaptureFiles({ source, onClose }) {
         </button>
       </div>
       <div className="shrink-0 border-b px-2 py-1">
-        <input className={`${boxCls} w-full`} placeholder="Filter files" value={filter}
+        <input aria-label="Filter files" className={`${boxCls} w-full`} placeholder="Filter files" value={filter}
           onChange={(e) => setFilter(e.target.value)} />
       </div>
       {err && <div className="px-3 py-2 text-xs text-danger">{err}</div>}
@@ -915,9 +915,9 @@ export default function K8sStates() {
           title="Keep what is on the board when you load another source, so a second capture arrives as a diff of the first">
           <input type="checkbox" checked={compare} onChange={(e) => setCompare(e.target.checked)} /> compare
         </label>
-        <input className={`${boxCls} w-52`} placeholder="Filter by name, kind or value"
+        <input aria-label="Filter by name, kind or value" className={`${boxCls} w-52`} placeholder="Filter by name, kind or value"
           value={query} onChange={(e) => setQuery(e.target.value)} />
-        <select className={selectCls} value={namespace} onChange={(e) => setNamespace(e.target.value)}>
+        <select aria-label="Namespace" className={selectCls} value={namespace} onChange={(e) => setNamespace(e.target.value)}>
           <option value="">All namespaces</option>
           {(meta?.namespaces || []).map((ns) => <option key={ns} value={ns}>{ns}</option>)}
         </select>
