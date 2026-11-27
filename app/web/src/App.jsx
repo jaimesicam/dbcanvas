@@ -3,7 +3,7 @@ import { useAuth } from './auth/AuthProvider.jsx'
 import { PageVisibleProvider } from './lib/usePolling.jsx'
 import { RefreshProvider, runAll } from './lib/useRefresh.jsx'
 import { openTab as openTabRule, closeTab as closeTabRule, tabCounts, clampTabs, hashPage } from './lib/tabs.js'
-import { useTheme, LOOKS, THEMES } from './theme/ThemeProvider.jsx'
+import { useTheme, THEMES } from './theme/ThemeProvider.jsx'
 import { SettingsProvider, useSettings } from './settings/SettingsProvider.jsx'
 import { Icon } from './components/Icons.jsx'
 import { Button } from './components/ui.jsx'
@@ -706,13 +706,12 @@ function useOutsideClose(open, setOpen) {
   return ref
 }
 
-// AppearancePicker is the quick switch for both halves of the appearance: the
-// colour THEME and the LOOK (the shape — see index.css). Both save as the
-// account's preference (Settings → Theme / Look), so this menu and the Settings
-// page can't disagree. A failed save is not worth interrupting the user for: the
+// AppearancePicker is the quick switch for the theme: Light, Dark or System. It saves as
+// the account's preference (Settings → Theme), so this menu and the Settings page can't
+// disagree. A failed save is not worth interrupting the user for: the
 // choice still applies locally, and the Settings page reports save errors.
 function AppearancePicker() {
-  const { theme, setTheme, look, setLook } = useTheme()
+  const { theme, setTheme } = useTheme()
   const [shell, setShell] = useShellMode()
   const { save } = useSettings()
   const [open, setOpen] = useState(false)
@@ -754,22 +753,6 @@ function AppearancePicker() {
               {m.id === 'desktop' ? <Icon.Monitor size={16} /> : <Icon.Dashboard size={16} />}
               <span className="flex-1 text-left">{m.label}</span>
               {shell === m.id && <Icon.Check size={16} />}
-            </button>
-          ))}
-          <div className="mt-1 border-t px-2.5 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Look</div>
-          {LOOKS.map((l) => (
-            <button
-              key={l.id}
-              onClick={() => pick(() => setLook(l.id), { look: l.id })}
-              className="flex w-full items-center gap-2 rounded-md px-2.5 py-1.5 text-sm hover:bg-surface2"
-            >
-              {/* The chip is drawn in the look it offers, so the row shows its
-                  corner radius and border weight rather than describing them. Its
-                  size is in px rather than on the spacing scale, which the look
-                  also moves — four chips of four sizes would read as a mistake. */}
-              <span data-look={l.id} className="h-[16px] w-[16px] shrink-0 rounded-md border bg-surface2" />
-              <span className="flex-1 text-left">{l.label}</span>
-              {look === l.id && <Icon.Check size={16} />}
             </button>
           ))}
         </div>

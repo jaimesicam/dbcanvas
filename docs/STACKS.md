@@ -1316,11 +1316,10 @@ Preferences, saved in DBCanvas:
 | Adding nodes | Canvas menu or docked library |
 | Tooltips | Shown (default) or hidden |
 | Scratchboard | Temporary only (default) or allow keeping boards |
-| Theme | Glass Light (default), Glass Dark, Light, Dark, Midnight, Solarized, Synthwave, Forest |
-| Look | Glass (default: frosted panels, edge-to-edge canvas), Modern, Industrial (dense, monospace headings), Editorial (serif, spacious), Soft (rounded pills) |
+| Theme | Canvas, Dark (default), Light, or System (follows your computer's setting) |
 
-Theme, Layout and Look can also be changed from the Appearance menu in the top bar. Every
-typeface ships with DBCanvas, so a lab with no internet access looks the same.
+Theme and Layout can also be changed from the Appearance menu in the top bar. The typefaces
+(Geist and Geist Mono) ship with DBCanvas, so a lab with no internet access looks the same.
 
 ---
 

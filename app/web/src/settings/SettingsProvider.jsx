@@ -1,18 +1,18 @@
 import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { api } from '../lib/api.js'
-import { useTheme } from '../theme/ThemeProvider.jsx'
+import { useTheme, DEFAULT_THEME } from '../theme/ThemeProvider.jsx'
 import { TABS_DEFAULT } from '../lib/tabs.js'
 
 // Per-user UI preferences, stored server-side (see app/settings.go) so they follow the account
 // rather than the browser. Mounted inside App — i.e. only once authenticated.
 //
-// Appearance (theme + look): the account's copy is the source of truth. Both are applied on
-// load, and every change (Settings page or the topbar picker) is saved back, so the choice
+// Appearance (the theme: Light, Dark or System): the account's copy is the source of truth. It
+// is applied on load, and every change (Settings page or the topbar picker) is saved back, so the choice
 // survives a new browser. ThemeProvider's localStorage copies stay as the pre-load/offline
 // fallback, which is what paints the login screen and avoids a flash before this fetch lands.
 
 const DEFAULTS = {
-  terminalMode: 'docked', theme: 'glass-light', look: 'glass',
+  terminalMode: 'docked', theme: DEFAULT_THEME,
   deploymentBackend: 'docker', nodeLibrary: 'menu', tooltips: 'on', terminalsOnTop: 'on', maxTabs: TABS_DEFAULT,
   // Off until the account says otherwise (app/scratchboard.go): no board is kept by default.
   scratchboard: 'off',
@@ -43,7 +43,7 @@ const SYSTEM_DEFAULTS = {
 export const SettingsCtx = createContext(null)
 
 export function SettingsProvider({ children }) {
-  const { theme, setTheme, look, setLook } = useTheme()
+  const { theme, setTheme } = useTheme()
   const [settings, setSettings] = useState(DEFAULTS)
   const [system, setSystem] = useState(SYSTEM_DEFAULTS)
   const [loaded, setLoaded] = useState(false)
@@ -55,7 +55,6 @@ export function SettingsProvider({ children }) {
         if (stale) return
         setSettings(s)
         if (s.theme && s.theme !== theme) setTheme(s.theme)
-        if (s.look && s.look !== look) setLook(s.look)
       })
       .catch(() => { /* keep defaults; the settings page will surface save errors */ })
       .finally(() => { if (!stale) setLoaded(true) })
@@ -63,7 +62,7 @@ export function SettingsProvider({ children }) {
       .then((s) => { if (!stale) setSystem(s) })
       .catch(() => { /* keep the mirrored defaults */ })
     return () => { stale = true }
-    // Runs once on mount: `theme`/`look` are only the pre-load fallbacks to compare against.
+    // Runs once on mount: `theme` is only the pre-load fallbacks to compare against.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
@@ -74,16 +73,14 @@ export function SettingsProvider({ children }) {
     const next = { ...settings, ...patch }
     setSettings(next)
     if (next.theme !== prev.theme) setTheme(next.theme)
-    if (next.look !== prev.look) setLook(next.look)
     try {
       setSettings(await api.saveSettings(next))
     } catch (e) {
       setSettings(prev)
       if (prev.theme !== next.theme) setTheme(prev.theme)
-      if (prev.look !== next.look) setLook(prev.look)
       throw e
     }
-  }, [settings, setTheme, setLook])
+  }, [settings, setTheme])
 
   // saveSystem persists a system-settings patch. Unlike save() it is NOT optimistic:
   // the server may refuse a value, and briefly showing a limit that it never accepted

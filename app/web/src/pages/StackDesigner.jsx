@@ -10,7 +10,6 @@ import { engineOf, engineTone, nodeCode } from '../lib/engines.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { relTime } from '../lib/notifApi.js'
 import { dashApi } from '../lib/dashApi.js'
-import { useTheme } from '../theme/ThemeProvider.jsx'
 import { Help, Hint } from '../components/Tooltip.jsx'
 import { HELP, MENU_HELP, nodeHelp } from '../lib/help.js'
 import { usePolling } from '../lib/usePolling.jsx'
@@ -2796,14 +2795,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [edges, setEdgesRaw] = useState([])
   const [frames, setFramesRaw] = useState([])
   const [view, setView] = useState({ x: 40, y: 20, z: 1 })
-  // The Glass look lays the editor out as the 2026 mockup does: the canvas fills the
-  // window and the toolbar, the Properties panel and a pill toolbar float over it
-  // (IMPLEMENTATION.md §480). Every other look keeps the stacked layout. barH is the
-  // floating toolbar's height — it wraps to two rows in a narrow window — so what
-  // floats below it, and the view's starting offset, know where the clear canvas
-  // begins.
-  const { look } = useTheme()
-  const glass = look === 'glass'
+  // The editor is laid out as the Canvas 2.0 mockups have it: the canvas fills the area
+  // and the toolbar, the Properties panel and a pill toolbar float over it. barH is the
+  // floating toolbar's height — it wraps to two rows in a narrow window — so what floats
+  // below it, and the view's starting offset, know where the clear canvas begins.
   const [barH, setBarH] = useState(0)
   // A callback ref, not an effect: the editor renders a loading state before the toolbar
   // exists, and an effect that ran then never saw it (barH stayed 0 and the Properties
@@ -2819,7 +2814,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     ro.observe(el)
     barObs.current = ro
   }, [])
-  const topInset = glass && barH ? barH + 24 : 0
+  const topInset = barH ? barH + 24 : 0
   // Once per editor: a view that would start under the floating toolbar is moved down
   // by its height, so the first thing on screen is the design rather than the bar.
   const insetApplied = useRef(false)
@@ -3386,7 +3381,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         return
       }
       if (d.kind === 'palette') {
-        // Kept inside the canvas and below the toolbar (glass floats the toolbar over the
+        // Kept inside the canvas and below the toolbar (which floats over the
         // canvas), so the title bar it is dragged by can never end up out of reach.
         const r = wrapRef.current?.getBoundingClientRect()
         const x = Math.max(0, d.ox + (e.clientX - d.sx)), y = Math.max(d.minY, d.oy + (e.clientY - d.sy))
@@ -5400,8 +5395,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     </div>
   )
   // popOutPalette lifts the library off its dock where it stands — same size, nudged
-  // down-right like a sheet picked up — instead of starting it at a fixed spot, which in
-  // glass was under the toolbar with its title bar (the only drag handle) hidden.
+  // down-right like a sheet picked up — instead of starting it at a fixed spot, which was
+  // under the toolbar with its title bar (the only drag handle) hidden.
   const popOutPalette = () => {
     const d = paletteDockRef.current?.getBoundingClientRect(), c = wrapRef.current?.getBoundingClientRect()
     if (d && c) {
@@ -5411,7 +5406,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setPaletteDocked(false)
   }
   const paletteHeader = (onToggle, dockHelp, dockIcon, onDrag) => (
-    <div className={`flex shrink-0 items-center justify-between border-b px-2 py-1.5 ${glass ? 'pl-3' : ''} ${onDrag ? 'cursor-move' : ''}`}
+    <div className={`flex shrink-0 items-center justify-between border-b px-2 py-1.5 pl-3 ${onDrag ? 'cursor-move' : ''}`}
       onPointerDown={onDrag ? (e) => { if (!e.target.closest('button')) onDrag(e) } : undefined}>
       <span className="text-xs font-semibold">Infrastructure Library</span>
       <button title={dockHelp} onClick={onToggle} className="text-muted hover:text-fg">{dockIcon}</button>
@@ -5507,13 +5502,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   )
 
   return (
-    <div ref={designerRoot} className={glass ? 'relative h-full min-h-[520px] overflow-hidden' : 'flex h-full min-h-[520px] gap-4'}>
+    <div ref={designerRoot} className="relative h-full min-h-[520px] overflow-hidden">
       {shareOpen && <ShareDialog stack={stack} onClose={() => setShareOpen(false)} />}
-      <div className={glass ? 'absolute inset-0 flex min-w-0 flex-col' : 'flex min-w-0 flex-1 flex-col gap-3'}>
+      <div className="absolute inset-0 flex min-w-0 flex-col">
         {/* toolbar — a container: narrow (a small window, or the browser zoomed in), the secondary
             buttons drop their labels so Validate and Deploy stay on the first rows instead of
             being wrapped out of sight. */}
-        <div ref={barRef} data-tip-avoid className={`ui-card @container flex flex-wrap items-center gap-2 border bg-surface px-3 py-2 ${glass ? 'absolute left-3 right-3 top-3 z-30 rounded-2xl' : 'rounded-xl'}`}>
+        <div ref={barRef} data-tip-avoid className={`ui-card @container flex flex-wrap items-center gap-2 border bg-surface px-3 py-2 absolute left-3 right-3 top-3 z-30 rounded-2xl`}>
           <BarHint text={HELP.uiBack}><Button size="sm" variant="ghost" onClick={onBack}><Icon.ArrowLeft size={16} /> <span className="@max-3xl:hidden">Stacks</span></Button></BarHint>
           <div className="mx-1 h-5 w-px bg-border" />
           <span className="text-sm font-semibold">{stack.name}</span>
@@ -5540,11 +5535,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               first node it is known, and the line only pushed the actions onto a third row. */}
           {nodes.length === 0 && !libraryColumn && <span className="text-xs text-muted @max-3xl:hidden">Right-click the canvas to add a node</span>}
           {nodes.length === 0 && libraryColumn && paletteDocked && <span className="text-xs text-muted @max-3xl:hidden">Add nodes from the Infrastructure Library →</span>}
-          {/* Glass leaves the toolbar alone: the button appearing shifted every control after
-              it, and the floating library, kept on the canvas, docks from its own title bar. */}
-          {libraryColumn && !paletteDocked && !glass && (
-            <BarHint text={HELP.uiPalette}><Button size="sm" variant="outline" onClick={() => setPaletteDocked(true)}><Icon.Plus size={15} /> <span className="@max-3xl:hidden">Palette</span></Button></BarHint>
-          )}
+          {/* No Palette button here: one appearing shifted every control after it, and the
+              floating library, kept on the canvas, docks from its own title bar. */}
           <div className="mx-1 h-5 w-px bg-border @max-3xl:hidden" />
           <BarHint text={HELP.uiValidate}>
             <Button size="sm" variant="outline" disabled={!!busy} onClick={runValidate}>
@@ -5658,8 +5650,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         </div>
 
         {issues && (
-          <div className={`rounded-xl border bg-surface p-3 ${glass ? 'ui-card absolute left-3 z-30 max-h-[45%] w-[min(560px,calc(100%-24px))] overflow-auto' : ''}`}
-            style={glass ? { top: topInset } : undefined}>
+          <div className="ui-card absolute left-3 z-30 max-h-[45%] w-[min(560px,calc(100%-24px))] overflow-auto rounded-xl border bg-surface p-3"
+            style={{ top: topInset }}>
             <div className="mb-2 flex items-center justify-between">
               <span className="text-xs font-semibold text-muted">Validation</span>
               <button onClick={() => setIssues(null)} className="text-xs text-muted hover:text-fg">dismiss</button>
@@ -5683,10 +5675,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
         {/* canvas + node palette (docked left, or floating) — never squeezed to nothing by a
             wrapped toolbar; the window scrolls instead. */}
-        <div className={glass ? 'relative flex min-h-0 flex-1' : 'flex min-h-[240px] flex-1 gap-3'}>
+        <div className="relative flex min-h-0 flex-1">
         {tableView && (
-          <div className={glass ? 'absolute inset-0 z-20 flex flex-col px-3 pb-3' : 'flex min-w-0 flex-1 flex-col'}
-            style={glass ? { paddingTop: topInset || 12, paddingRight: propsW ? propsW + 24 : 12 } : undefined}>
+          <div className="absolute inset-0 z-20 flex flex-col px-3 pb-3"
+            style={{ paddingTop: topInset || 12, paddingRight: propsW ? propsW + 24 : 12 }}>
             <NodeTable
               nodes={nodes} frames={frames} edges={edges} depByNode={depByNode}
               live={liveOn ? live : null} lbs={liveOn ? liveLbs : null} liveOn={liveOn} onLiveOn={() => setLiveOn(true)}
@@ -5708,8 +5700,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           </div>
         )}
         {libraryColumn && paletteDocked && !tableView && (
-          <div ref={paletteDockRef} className={`flex w-[200px] shrink-0 flex-col overflow-hidden border bg-surface ${glass ? 'ui-card absolute left-3 z-30 rounded-2xl shadow-xl' : 'rounded-xl'}`}
-            style={glass ? { top: topInset, bottom: MINI_H + 24 } : undefined}>
+          <div ref={paletteDockRef} className={`flex w-[200px] shrink-0 flex-col overflow-hidden border bg-surface ui-card absolute left-3 z-30 rounded-2xl shadow-xl`}
+            style={{ top: topInset, bottom: MINI_H + 24 }}>
             {paletteHeader(popOutPalette, HELP.uiDetachPanel, <Icon.PopOut size={14} />, null)}
             {paletteBody}
           </div>
@@ -5724,11 +5716,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           onDragOver={(e) => { if (isFileDrag(e)) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; if (!fileDrag) setFileDrag(true) } }}
           onDragLeave={(e) => { if (!e.currentTarget.contains(e.relatedTarget)) { setFileDrag(false); setDropNode(null) } }}
           onDrop={(e) => { if (isFileDrag(e)) { e.preventDefault(); setFileDrag(false); setDropNode(null) } }}
-          className={`relative flex-1 overflow-hidden bg-bg ${glass ? '' : 'rounded-xl border'} ${tableView ? 'hidden' : ''}`}
+          className={`relative flex-1 overflow-hidden bg-bg ${tableView ? 'hidden' : ''}`}
           style={{ touchAction: 'none' }}
         >
           {multi.size > 0 && (
-            <div className={`absolute ${glass ? 'bottom-20' : 'bottom-3'} left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-surface px-3 py-1.5 text-sm shadow-lg`}
+            <div className={`absolute bottom-20 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-surface px-3 py-1.5 text-sm shadow-lg`}
               onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
               <span className="font-semibold">{multi.size} selected</span>
               <span className="max-w-[260px] truncate text-xs text-muted">{nodes.filter((n) => multi.has(n.id)).map((n) => n.label).join(', ')}</span>
@@ -5766,7 +5758,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             </div>
           )}
           {libraryColumn && !paletteDocked && (
-            <div className={`absolute z-20 flex flex-col border bg-surface ${glass ? 'ui-card rounded-2xl shadow-2xl' : 'rounded-xl shadow-lg'}`}
+            <div className={`absolute z-20 flex flex-col border bg-surface ui-card rounded-2xl shadow-2xl`}
               onPointerDown={(e) => e.stopPropagation()}
               onContextMenu={(e) => e.stopPropagation()}
               style={{ left: palettePos.x, top: palettePos.y, width: palettePos.w, height: palettePos.h, minWidth: 170, minHeight: 220, resize: 'both', overflow: 'hidden' }}>
@@ -6044,7 +6036,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           {/* What Live made overlap, and the way out of it. */}
           {liveOn && liveOverlaps > 0 && (
             <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg border bg-surface/95 px-3 py-1.5 text-xs shadow-lg backdrop-blur"
-              style={glass ? { top: topInset } : undefined}
+              style={{ top: topInset }}
               onPointerDown={(e) => e.stopPropagation()}>
               <span className="text-warning">⚠</span>
               <span className="text-fg">With Live on, {liveOverlaps} {liveOverlaps === 1 ? 'pair of things overlaps' : 'pairs of things overlap'}.</span>
@@ -6054,18 +6046,17 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
           {/* The legend swaps to the drop hint while files are being dragged over
               the canvas — saying it permanently pushes the line under the minimap. */}
-          {(!glass || fileDrag) && (
-            <div className={`pointer-events-none absolute rounded-lg border bg-surface/80 px-3 py-2 text-xs text-muted backdrop-blur ${glass ? 'bottom-20 left-1/2 -translate-x-1/2' : 'bottom-3 left-3'}`}>
+          {fileDrag && (
+            <div className="pointer-events-none absolute bottom-20 left-1/2 -translate-x-1/2 rounded-lg border bg-surface/80 px-3 py-2 text-xs text-muted backdrop-blur">
               {fileDrag
                 ? 'Drop on a running node to copy the files into it'
                 : 'Drag canvas to pan · scroll to zoom · drag a port to connect · right-click for actions'}
             </div>
           )}
 
-          {/* Glass: the canvas's own tools as one floating pill, bottom centre — add a
-              node, Live, zoom and reset. The legend that sits bottom-left in the other
-              looks becomes this pill's ? tooltip. */}
-          {glass && (
+          {/* The canvas's own tools as one floating pill, bottom centre — add a node,
+              Live, zoom and reset. The legend is this pill's ? tooltip. */}
+          {(
             <div role="toolbar" aria-label="Canvas tools"
               className="ui-card absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-surface p-1 shadow-xl"
               onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
@@ -6099,19 +6090,19 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               the left and the minimap on the right, and they collide there. */}
           {flash && (
             <div className={`pointer-events-none absolute top-3 left-1/2 max-w-[80%] -translate-x-1/2 rounded-lg border px-3 py-2 text-xs backdrop-blur ${flash.tone === 'err' ? 'border-danger/30 bg-danger/15 text-danger' : 'bg-surface/90 text-fg'}`}
-              style={glass ? { top: topInset + (liveOn && liveOverlaps > 0 ? 44 : 0) } : undefined}>
+              style={{ top: topInset + (liveOn && liveOverlaps > 0 ? 44 : 0) }}>
               {flash.text}
             </div>
           )}
 
-          <Minimap nodes={nodes} view={view} setView={setView} wrapRef={wrapRef} selectedId={selected?.kind === 'node' ? selected.id : null} corner={glass ? 'left' : 'right'} />
+          <Minimap nodes={nodes} view={view} setView={setView} wrapRef={wrapRef} selectedId={selected?.kind === 'node' ? selected.id : null} corner="left" />
         </div>
         </div>
       </div>
 
       <StackProperties
         liveIssues={liveIssues}
-        overlay={glass}
+        overlay
         top={topInset}
         host={deployHost}
         locked={locked}

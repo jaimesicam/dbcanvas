@@ -137,9 +137,9 @@ import Api, {
   CliCommands as ApiCliCommands, CliHelpText as ApiCliHelpText,
 } from '../src/pages/Api.jsx'
 import WhatsNew, { WhatsNewLink } from '../src/components/WhatsNew.jsx'
-import { LookOptions, TabLimit, TooltipOptions, TOOLTIP_MODES, TerminalOnTopOptions, TERMINAL_ON_TOP_MODES } from '../src/pages/Settings.jsx'
+import { TabLimit, TooltipOptions, TOOLTIP_MODES, TerminalOnTopOptions, TERMINAL_ON_TOP_MODES } from '../src/pages/Settings.jsx'
 import { windowZ } from '../src/wm/WindowManager.jsx'
-import { LOOKS, THEMES } from '../src/theme/ThemeProvider.jsx'
+import { THEMES, themeId, resolveTheme } from '../src/theme/ThemeProvider.jsx'
 import {
   curlFor, matches as epMatches, samplePath, expiryText, relDate,
   METHOD_TONE, SCOPE_TEXT, MEDIA_TEXT, MEDIA_LABEL, TOKEN_STATE_TONE, EXPIRY_CHOICES,
@@ -5299,21 +5299,33 @@ check('settings: the tab limit', () => {
   return html
 })
 
-check('settings: the look picker', () => {
-  const html = renderToString(<LookOptions value="modern" onPick={noop} />)
-  // Every look is offered, and each preview carries the data-look that re-points
-  // the shape tokens — without it the four cards render identically and the
-  // picker silently becomes four names for the same thing.
-  for (const l of LOOKS) {
-    if (!html.includes(l.label)) throw new Error(`the look ${l.id} is not offered`)
-    if (!html.includes(`data-look="${l.id}"`)) throw new Error(`no live preview for the look ${l.id}`)
+check('theme: Canvas in Light, Dark or System, and the old themes keep their mode', () => {
+  const ids = THEMES.map((t) => t.id).join(',')
+  if (ids !== 'system,light,dark') throw new Error(`themes offered: ${ids}`)
+  for (const [old, want] of [['glass-light', 'light'], ['solarized', 'light'], ['glass-dark', 'dark'], ['midnight', 'dark'],
+    ['synthwave', 'dark'], ['forest', 'dark'], ['system', 'system'], [null, 'dark'], ['chartreuse', 'dark']]) {
+    if (themeId(old) !== want) throw new Error(`${old} became ${themeId(old)}, want ${want}`)
   }
-  // A look is a shape, not a colour: the two axes must not share an id, or a
-  // saved preference for one would validate as the other.
-  for (const t of THEMES) {
-    if (LOOKS.some((l) => l.id === t.id)) throw new Error(`${t.id} is both a theme and a look`)
+  if (resolveTheme('system', true) !== 'dark' || resolveTheme('system', false) !== 'light') throw new Error('System does not follow the OS')
+  if (resolveTheme('light', true) !== 'light') throw new Error('Light should not follow the OS')
+
+  // Both modes define every token the app reads, and no Look or old theme is left in the
+  // stylesheet to be selected by a stale attribute.
+  const css = nodeFs.readFileSync(new URL('../src/index.css', import.meta.url), 'utf8')
+  const block = (sel) => {
+    const i = css.indexOf(sel)
+    if (i < 0) throw new Error(`no ${sel} block`)
+    return css.slice(i, css.indexOf('}', i))
   }
-  return html
+  const dark = block(':root, [data-theme="dark"] {'), light = block('[data-theme="light"] {')
+  for (const tok of ['--bg', '--surface', '--surface2', '--border', '--fg', '--muted', '--primary', '--primary-fg', '--primary-soft',
+    '--accent', '--success', '--warning', '--danger', '--info', '--grid', '--grad-from', '--grad-to', '--grad-fg', '--status-ok', '--node-5']) {
+    if (!dark.includes(`${tok}:`)) throw new Error(`dark lacks ${tok}`)
+    if (!light.includes(`${tok}:`)) throw new Error(`light lacks ${tok}`)
+  }
+  if (/data-look|glass-(dark|light)|midnight|synthwave/.test(css.replace(/\/\*[\s\S]*?\*\//g, ''))) throw new Error('a Look or an old theme is still styled')
+  if (!/"Geist Variable"/.test(css) || !/"Geist Mono Variable"/.test(css)) throw new Error('the type is not Geist')
+  return ids
 })
 
 // --- What's new ------------------------------------------------------------------

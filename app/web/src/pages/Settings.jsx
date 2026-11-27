@@ -5,7 +5,7 @@ import { Help } from '../components/Tooltip.jsx'
 import { HELP } from '../lib/help.js'
 import { api } from '../lib/api.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
-import { LOOKS, THEMES } from '../theme/ThemeProvider.jsx'
+import { THEMES } from '../theme/ThemeProvider.jsx'
 import { TABS_DEFAULT, TABS_MAX, TABS_MIN, clampTabs, hashPage, hashSection } from '../lib/tabs.js'
 
 // Settings — preferences, saved on the server (not in the browser) as soon as they are
@@ -449,39 +449,6 @@ export function TabLimit({ value, onSave }) {
   )
 }
 
-// LookPreview renders a card, a field and a button in the look it is offering.
-// The `data-look` re-points every shape token its subtree reads (index.css), so
-// this is not a picture of the look — it is the app's own primitives at small
-// size, and it cannot fall out of date with them.
-function LookPreview({ look, on }) {
-  return (
-    <div data-look={look.id} className="rounded-xl bg-bg p-2.5">
-      {/* A card on the app's background rather than a bare panel, because half of
-          what separates the looks is how a card sits on the page. The mock parts
-          wear the same ui-* hooks the real primitives do (components/ui.jsx), so
-          the preview picks up the look's chrome — a title bar, a ruled heading, a
-          pill button — and not only its radius. */}
-      <div className="ui-card rounded-lg border bg-surface shadow-lg">
-        <div className="ui-card-head flex items-center justify-between gap-2 border-b px-2.5 py-1.5">
-          {/* The look's name IS the heading, so its display face shows on a real
-              word rather than on a specimen nobody would read. */}
-          <h3 className="text-xs font-semibold text-fg">{look.label}</h3>
-          {on && <Icon.Check size={14} />}
-        </div>
-        <div className="space-y-1.5 p-2.5">
-          <div className="ui-input rounded-md border bg-bg px-2 py-1">
-            <div className="h-1 w-2/3 rounded-full bg-muted/40" />
-          </div>
-          <div className="flex items-center gap-1.5">
-            <span className="ui-badge rounded-full bg-success/15 px-2 py-0.5 text-[9px] font-medium text-success">running</span>
-            <span className="ui-btn ml-auto rounded-lg bg-primary px-2 py-1 text-[9px] font-medium text-primary-fg">Deploy</span>
-            <span className="ui-btn rounded-lg border px-2 py-1 text-[9px] text-muted">Cancel</span>
-          </div>
-        </div>
-      </div>
-    </div>
-  )
-}
 
 // LookOptions is the look grid. Exported for the render smoke test, which is the
 // only thing that renders all four at once outside this page.
@@ -596,22 +563,6 @@ export function ScratchboardOptions({ value, onPick }) {
   )
 }
 
-export function LookOptions({ value, onPick }) {
-  return (
-    <div className="grid gap-2 sm:grid-cols-2">
-      {LOOKS.map((l) => {
-        const on = value === l.id
-        return (
-          <button key={l.id} onClick={() => onPick(l.id)} aria-pressed={on}
-            className={`rounded-lg border p-3 text-left transition ${on ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
-            <LookPreview look={l} on={on} />
-            <span className="mt-2 block text-xs text-muted">{l.hint}</span>
-          </button>
-        )
-      })}
-    </div>
-  )
-}
 
 export default function Settings() {
   const { settings, save, loaded } = useSettings()
@@ -673,12 +624,12 @@ export default function Settings() {
       {tab === 'appearance' && (
         <div className={two}>
           <div className="space-y-4">
-            <Row title="Theme" hint="The colour palette. Applied now and whenever you sign in, on any browser.">
+            <Row title="Theme" hint="Canvas, light or dark. System follows your computer's setting. Applied now and whenever you sign in, on any browser.">
               <div className="grid gap-2 sm:grid-cols-3">
                 {THEMES.map((t) => {
                   const on = settings.theme === t.id
                   return (
-                    <button key={t.id} onClick={() => set({ theme: t.id })}
+                    <button key={t.id} onClick={() => set({ theme: t.id })} aria-pressed={on}
                       className={`flex items-center gap-2 rounded-lg border p-2.5 text-left transition ${on ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
                       <span className="h-5 w-5 shrink-0 rounded-full border" style={{ background: t.swatch }} />
                       <span className="flex-1 truncate text-sm font-medium">{t.label}</span>
@@ -690,13 +641,6 @@ export default function Settings() {
             </Row>
             <TooltipOptions value={settings.tooltips || 'on'} onPick={(id) => set({ tooltips: id })} />
           </div>
-
-          <Row
-            title="Look"
-            hint="The shape of the UI — corners, border weight, elevation and how tightly rows are packed. Independent of the theme above: every look works in every colour."
-          >
-            <LookOptions value={settings.look || 'glass'} onPick={(id) => set({ look: id })} />
-          </Row>
         </div>
       )}
 

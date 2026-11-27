@@ -42,9 +42,9 @@ const floatRect = () => ({ w: 640, h: 360 })
 // the wrong width: the font is asked for as soon as this module loads (a terminal is
 // never the first thing on screen, so it is normally there in time), and a terminal
 // that did open first is re-measured when it lands — see attach.
-const TERM_FONT = '"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, monospace'
+const TERM_FONT = '"Geist Mono Variable", ui-monospace, monospace'
 const TERM_FONT_READY = typeof document !== 'undefined' && document.fonts?.load
-  ? document.fonts.load('13px "JetBrains Mono Variable"').catch(() => {})
+  ? document.fonts.load('13px "Geist Mono Variable"').catch(() => {})
   : Promise.resolve()
 
 const XTERM_THEME = {

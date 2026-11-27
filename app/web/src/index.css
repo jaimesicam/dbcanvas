@@ -9,6 +9,8 @@
   --color-muted: var(--muted);
   --color-primary: var(--primary);
   --color-primary-fg: var(--primary-fg);
+  --color-primary-soft: var(--primary-soft);
+  --color-info: var(--info);
   --color-accent: var(--accent);
   --color-success: var(--success);
   --color-warning: var(--warning);
@@ -31,7 +33,7 @@
  * They are separate tokens from --success/--warning/--danger, which are UI chrome
  * (button intents, badges) tuned per theme for looks. These three are a *reading*
  * — a verdict on a chart — so they are chosen for separability rather than for
- * fitting the theme, and they are the same two triads across all six themes so
+ * fitting the theme, and they are the same two triads in both modes so
  * that "green means good" does not shift meaning when somebody switches theme.
  *
  * Both triads were checked with the dataviz skill's validate_palette.js rather
@@ -89,200 +91,65 @@
  * only because the colour is never the sole signal — the node's NAME is printed
  * beside every chip, everywhere.
  */
-:root, [data-theme="light"] {
-  --bg:#f4f6fb; --surface:#ffffff; --surface2:#eef1f7; --border:#d8dee9;
-  --fg:#1b2233; --muted:#65728c; --primary:#4f46e5; --primary-fg:#ffffff;
-  --accent:#0ea5e9; --success:#16a34a; --warning:#d97706; --danger:#dc2626; --grid:#dde3ee;
-  --status-ok:#047857; --status-warn:#ca8a04; --status-crit:#b91c1c;
-  --node-1:#0e97b4; --node-2:#03539e; --node-3:#8273ff; --node-4:#8708d9; --node-5:#910574;
-}
-[data-theme="dark"] {
-  --bg:#0e1117; --surface:#161b24; --surface2:#1f2632; --border:#2b3340;
-  --fg:#e6eaf2; --muted:#93a0b5; --primary:#6366f1; --primary-fg:#ffffff;
-  --accent:#22d3ee; --success:#22c55e; --warning:#f59e0b; --danger:#ef4444; --grid:#1c2430;
-  --status-ok:#34d399; --status-warn:#fde047; --status-crit:#f43f5e;
-  --node-1:#26a2bf; --node-2:#0f6ac3; --node-3:#887efb; --node-4:#9f13fd; --node-5:#c4039e;
-}
-[data-theme="midnight"] {
-  --bg:#070b1a; --surface:#0e1530; --surface2:#16204a; --border:#243056;
-  --fg:#dde6ff; --muted:#8094c8; --primary:#7c5cff; --primary-fg:#ffffff;
-  --accent:#2dd4bf; --success:#34d399; --warning:#fbbf24; --danger:#fb7185; --grid:#131c3d;
-  --status-ok:#34d399; --status-warn:#fde047; --status-crit:#f43f5e;
-  --node-1:#26a2bf; --node-2:#0f6ac3; --node-3:#887efb; --node-4:#9f13fd; --node-5:#c4039e;
-}
-[data-theme="solarized"] {
-  --bg:#fdf6e3; --surface:#fbf1d3; --surface2:#f4e9c8; --border:#e6dab4;
-  --fg:#586e75; --muted:#93a1a1; --primary:#268bd2; --primary-fg:#fdf6e3;
-  --accent:#2aa198; --success:#859900; --warning:#b58900; --danger:#dc322f; --grid:#eee3c2;
-  --status-ok:#047857; --status-warn:#ca8a04; --status-crit:#b91c1c;
-  --node-1:#0e97b4; --node-2:#03539e; --node-3:#8273ff; --node-4:#8708d9; --node-5:#910574;
-}
-[data-theme="synthwave"] {
-  --bg:#1a1030; --surface:#241546; --surface2:#321a63; --border:#46248c;
-  --fg:#ffe9ff; --muted:#b88fd6; --primary:#ff2e97; --primary-fg:#ffffff;
-  --accent:#00e5ff; --success:#2bff88; --warning:#ffcf3f; --danger:#ff5c5c; --grid:#2c1857;
-  --status-ok:#34d399; --status-warn:#fde047; --status-crit:#f43f5e;
-  --node-1:#26a2bf; --node-2:#0f6ac3; --node-3:#887efb; --node-4:#9f13fd; --node-5:#c4039e;
-}
-[data-theme="forest"] {
-  --bg:#0c1410; --surface:#122019; --surface2:#1a2e23; --border:#244234;
-  --fg:#e3f3e8; --muted:#8fb39b; --primary:#2fae66; --primary-fg:#06170d;
-  --accent:#7dd3a8; --success:#4ade80; --warning:#eab308; --danger:#f87171; --grid:#163025;
-  --status-ok:#34d399; --status-warn:#fde047; --status-crit:#f43f5e;
-  --node-1:#26a2bf; --node-2:#0f6ac3; --node-3:#887efb; --node-4:#9f13fd; --node-5:#c4039e;
-}
-/* Glass Dark and Glass Light — the 2026 direction (IMPLEMENTATION.md §479), meant to be
- * worn with the Glass look below. Cool near-black and cool porcelain grounds, an indigo
- * primary, and a teal accent that only ever appears as ambient light.
+/* Canvas 2.0 — the one theme, in Light and Dark (docs/overhaul/spec.md › "Theme" and
+ * "Canvas 2.0 look"; the token objects are in docs/overhaul/mockups/*.dc.html renderVals()).
+ * ThemeProvider sets data-theme to "light" or "dark" on <html>; "System" resolves to one of
+ * the two there, so these are the only two palettes.
  *
- * --glass-hi is the 1px inner highlight along the top edge of every glass surface: the
- * thing that makes a translucent panel read as a sheet with an edge rather than as a
- * dim rectangle. The status and node slots are the shared triads, re-run through
- * validate_palette.js on these surfaces: dark #11131a/#181b24 and light #ffffff/#eef0f4
- * give the same figures as the surfaces above (node and engine sets pass all checks;
- * the status triads carry the same documented notes as on every other theme).
+ * --primary is the spec's accent (the violet), --accent the second hue of its gradient
+ * (blue). Text on a solid --primary is --primary-fg: dark on the dark theme's light violet,
+ * because white on #8B7BFF is under 4.5:1. --grad-from/--grad-to are the primary actions'
+ * gradient (light: its blue end a step darker than the mockup's #2F7BEA, which is 4.1:1
+ * under white); --primary-soft and the *-soft tints are the pill and chip grounds.
+ *
+ * The status and node triads are the validated ones (see the notes below): they stay the
+ * same across the two modes' redesign because they were chosen for separability, not looks.
  */
-[data-theme="glass-dark"] {
-  --bg:#06070b; --surface:#11131a; --surface2:#181b24; --border:#252a37;
-  --fg:#eef0f6; --muted:#8d94a6; --primary:#6366f1; --primary-fg:#ffffff;
-  --accent:#14b8a6; --success:#22c55e; --warning:#f59e0b; --danger:#ef4444; --grid:#151822;
+:root, [data-theme="dark"] {
+  color-scheme: dark;
+  --bg:#08080D; --surface:#16151F; --surface2:#1F1D29; --border:#2C2A38;
+  --fg:#EDEBF7; --muted:#A19DB8; --primary:#8B7BFF; --primary-fg:#0F0E14; --primary-soft:#221D3F;
+  --accent:#5EA8FF; --success:#3DDC97; --warning:#F7B955; --danger:#FF6B7A; --info:#6EA8FF; --grid:#1C1B26;
+  --success-soft:#173326; --warning-soft:#3A2C12; --danger-soft:#3D1C1F; --info-soft:#1A2744;
+  --grad-from:#8B7BFF; --grad-to:#5EA8FF; --grad-fg:#0F0E14;
+  --glow-a:rgb(124 92 255 / .22); --glow-b:rgb(34 211 238 / .12);
   --status-ok:#34d399; --status-warn:#fde047; --status-crit:#f43f5e;
   --node-1:#26a2bf; --node-2:#0f6ac3; --node-3:#887efb; --node-4:#9f13fd; --node-5:#c4039e;
-  --glass-hi:rgb(255 255 255 / .07); --glass-shadow:rgb(0 0 0 / .7);
+  --glass-hi:rgb(255 255 255 / .05); --glass-shadow:rgb(0 0 0 / .55);
 }
-[data-theme="glass-light"] {
-  --bg:#f4f5f8; --surface:#ffffff; --surface2:#eef0f4; --border:#dfe3ea;
-  --fg:#0f172a; --muted:#5b6478; --primary:#4f46e5; --primary-fg:#ffffff;
-  --accent:#0d9488; --success:#16a34a; --warning:#d97706; --danger:#dc2626; --grid:#e3e7ee;
+[data-theme="light"] {
+  color-scheme: light;
+  --bg:#F4F4F8; --surface:#FFFFFF; --surface2:#EFEEF4; --border:#E3E1EA;
+  --fg:#15131F; --muted:#5D5A72; --primary:#6246EA; --primary-fg:#FFFFFF; --primary-soft:#EEEAFF;
+  --accent:#2F7BEA; --success:#13865A; --warning:#A15F00; --danger:#D33B4C; --info:#2459C7; --grid:#E3E2EA;
+  --success-soft:#E6F4EC; --warning-soft:#FBF1E3; --danger-soft:#FBEAEA; --info-soft:#E8EFFD;
+  --grad-from:#6246EA; --grad-to:#2A6BD3; --grad-fg:#FFFFFF;
+  --glow-a:rgb(124 92 255 / .14); --glow-b:rgb(34 211 238 / .10);
   --status-ok:#047857; --status-warn:#ca8a04; --status-crit:#b91c1c;
   --node-1:#0e97b4; --node-2:#03539e; --node-3:#8273ff; --node-4:#8708d9; --node-5:#910574;
-  --glass-hi:rgb(255 255 255 / .9); --glass-shadow:rgb(15 23 42 / .28);
+  --glass-hi:rgb(255 255 255 / .9); --glass-shadow:rgb(20 18 40 / .12);
 }
 
-/* Looks: the second axis, and orthogonal to the colour themes above.
- *
- * A theme answers "what colour is it". A look answers "what does it FEEL like to
- * work in" — the typeface, the size everything is set at, the corner radius, the
- * border weight, the elevation, and the chrome on a card, a button and a table.
- * The two are independent: all four looks work in all six themes, so needing a
- * dark UI is not also a decision about the shape of your cards.
- *
- * Most of it is not per-component, and that is the trick. Tailwind v4 compiles
- * `rounded-lg` to var(--radius-lg) and `p-4` to calc(var(--spacing) * 4), and
- * every size in the app is in rem — so re-pointing those tokens and the root font
- * size re-draws and re-scales all ~400 cards, buttons, inputs and menus at once,
- * with no component knowing a look exists.
- *
- * What tokens cannot describe is the *chrome*: the face a button is set in, a
- * title bar, a zebra-striped table, a pill. That is the second half of this block,
- * and it hangs off four class hooks on the shared primitives (components/ui.jsx).
- *
- * DENSITY is two multipliers, deliberately. --ui-root scales everything including
- * the type (industrial 15px fits noticeably more on a screen; editorial and soft
- * are set larger to read), and --spacing then moves the padding RELATIVE to that
- * type, which is what actually makes rows feel packed or airy.
- *
- * The selectors are plain attribute selectors rather than :root[data-look], so a
- * data-look on ANY element re-looks that subtree. That is what makes the previews
- * on the Settings page honest — each is the real thing at card size.
- *
- * The typefaces are self-hosted (@fontsource, imported in main.jsx) rather than
- * named system faces. This app is installed in labs that have no route to
- * fonts.googleapis.com, and a look that silently falls back to the same face
- * everywhere else would be no look at all — which is what naming Inter and Avenir
- * without shipping them did: on Linux all four looks rendered in DejaVu Sans.
- * Each stack leads with the bundled family (fontsource's variable builds register
- * as "<Name> Variable") and keeps the old system faces behind it as fallbacks.
+/* Shape and type, one set. Geist for the interface and Geist Mono (tabular) for data —
+ * IPs, metrics, logs, SQL — self-hosted (@fontsource, main.jsx): the app runs in labs with
+ * no route to a font CDN. Tailwind compiles rounded-* and p-* to these variables, so the
+ * radii here reach every card, button and menu without any component knowing.
+ * Radii (spec): controls 10, cards 12, clusters and menus 16, dialogs 20.
  */
-:root, [data-look="modern"] {
-  --ui-text:"Inter Variable", "Inter", ui-sans-serif, system-ui, sans-serif;
-  --ui-mono:"JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SFMono-Regular", monospace;
-  --ui-display:var(--ui-text);
-  /* Controls are their own slot so a look can set prose in one face and buttons
-     and inputs in another — editorial is serif prose with sans controls, because
-     a serif button reads as a typo rather than as a choice. */
-  --ui-control:var(--ui-text);
-  --ui-heading-case:none; --ui-heading-tracking:0;
+:root {
+  --ui-text:"Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --ui-mono:"Geist Mono Variable", ui-monospace, "SFMono-Regular", monospace;
+  --ui-display:var(--ui-text); --ui-control:var(--ui-text);
+  --ui-heading-case:none; --ui-heading-tracking:-.015em;
   --ui-border:var(--border);
   --ui-root:16px;
   --spacing:.25rem;
-  --radius-xs:.125rem; --radius-sm:.25rem; --radius-md:.375rem; --radius-lg:.5rem;
-  --radius-xl:.75rem; --radius-2xl:1rem; --radius-3xl:1.5rem;
-  --ui-shadow-sm:0 1px 3px 0 var(--tw-shadow-color,#0000001a), 0 1px 2px -1px var(--tw-shadow-color,#0000001a);
-  --ui-shadow-lg:0 10px 15px -3px var(--tw-shadow-color,#0000001a), 0 4px 6px -4px var(--tw-shadow-color,#0000001a);
-  --ui-shadow-xl:0 20px 25px -5px var(--tw-shadow-color,#0000001a), 0 8px 10px -6px var(--tw-shadow-color,#0000001a);
-  --ui-shadow-2xl:0 25px 50px -12px var(--tw-shadow-color,#00000040);
-}
-/* Industrial — an instrument panel. Set smaller and packed tighter than anything
- * else here, square, flat, and labelled in mono upper case: headings, buttons,
- * table headers and the values in every input. Cards get a title bar and tables
- * get zebra rows, because this look is for the pages that are mostly table. */
-[data-look="industrial"] {
-  --ui-text:"Barlow", "Helvetica Neue", Helvetica, Arial, ui-sans-serif, system-ui, sans-serif;
-  --ui-display:var(--ui-mono); --ui-control:var(--ui-mono);
-  --ui-heading-case:uppercase; --ui-heading-tracking:.08em;
-  --ui-border:color-mix(in srgb, var(--border) 74%, var(--fg));
-  --ui-root:15px;
-  --spacing:.235rem;
-  --radius-xs:0; --radius-sm:.0625rem; --radius-md:.125rem; --radius-lg:.1875rem;
-  --radius-xl:.25rem; --radius-2xl:.3125rem; --radius-3xl:.375rem;
-  --ui-shadow-sm:0 0 #0000; --ui-shadow-lg:0 0 #0000;
-  --ui-shadow-xl:0 0 #0000; --ui-shadow-2xl:0 0 #0000;
-}
-/* Editorial — a printed report. Prose, headings and table text in a book serif at
- * the largest size of the four, over hairline rules and a double rule under each
- * card title; controls stay sans so the page still reads as software. */
-[data-look="editorial"] {
-  --ui-text:"Newsreader Variable", "Iowan Old Style", Charter, Georgia, ui-serif, "Times New Roman", serif;
-  --ui-display:var(--ui-text);
-  --ui-control:"Inter Variable", ui-sans-serif, system-ui, "Helvetica Neue", sans-serif;
-  --ui-heading-case:none; --ui-heading-tracking:-.015em;
-  --ui-border:color-mix(in srgb, var(--border) 58%, transparent);
-  --ui-root:16.5px;
-  --spacing:.27rem;
-  --radius-xs:.125rem; --radius-sm:.1875rem; --radius-md:.25rem; --radius-lg:.3125rem;
-  --radius-xl:.375rem; --radius-2xl:.5rem; --radius-3xl:.75rem;
-  --ui-shadow-sm:0 1px 2px 0 var(--tw-shadow-color,#0000000f);
-  --ui-shadow-lg:0 6px 16px -8px var(--tw-shadow-color,#00000026);
-  --ui-shadow-xl:0 12px 28px -14px var(--tw-shadow-color,#0000002e);
-  --ui-shadow-2xl:0 20px 40px -20px var(--tw-shadow-color,#00000038);
-}
-/* Soft — the friendly one. A geometric humanist face, everything deeply rounded
- * with buttons, inputs and badges as full pills, borders faded back and the
- * layering carried by elevation. Roomy, and the easiest of the four on the eye
- * for a long session. */
-[data-look="soft"] {
-  --ui-text:"Nunito Variable", "Avenir Next", Avenir, ui-rounded, "Segoe UI", system-ui, sans-serif;
-  --ui-display:var(--ui-text); --ui-control:var(--ui-text);
-  --ui-heading-case:none; --ui-heading-tracking:-.01em;
-  --ui-border:color-mix(in srgb, var(--border) 50%, transparent);
-  --ui-root:16.5px;
-  --spacing:.27rem;
-  --radius-xs:.25rem; --radius-sm:.375rem; --radius-md:.625rem; --radius-lg:.875rem;
-  --radius-xl:1.25rem; --radius-2xl:1.5rem; --radius-3xl:1.75rem;
-  --ui-shadow-sm:0 2px 6px -1px var(--tw-shadow-color,#0000001f);
-  --ui-shadow-lg:0 14px 30px -10px var(--tw-shadow-color,#00000033);
-  --ui-shadow-xl:0 24px 45px -18px var(--tw-shadow-color,#0000003d);
-  --ui-shadow-2xl:0 32px 64px -20px var(--tw-shadow-color,#0000004d);
-}
-/* Glass — the 2026 look. Geist throughout, generous radii, pill controls, hairline
- * borders and surfaces you can see the ambient light through. It is designed for the
- * two Glass themes but, like every look, works in all of them: --glass-hi falls back
- * to a faint white where a theme does not set one. */
-[data-look="glass"] {
-  --ui-text:"Geist Variable", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
-  --ui-mono:"Geist Mono Variable", "JetBrains Mono Variable", ui-monospace, monospace;
-  --ui-display:var(--ui-text); --ui-control:var(--ui-text);
-  --ui-heading-case:none; --ui-heading-tracking:-.015em;
-  --ui-border:color-mix(in srgb, var(--border) 75%, transparent);
-  --ui-root:16px;
-  --spacing:.25rem;
-  --radius-xs:.25rem; --radius-sm:.375rem; --radius-md:.5rem; --radius-lg:.75rem;
-  --radius-xl:1rem; --radius-2xl:1.25rem; --radius-3xl:1.5rem;
-  --ui-shadow-sm:inset 0 1px 0 var(--glass-hi, rgb(255 255 255 / .06)), 0 8px 24px -14px var(--glass-shadow, rgb(0 0 0 / .5));
-  --ui-shadow-lg:inset 0 1px 0 var(--glass-hi, rgb(255 255 255 / .06)), 0 20px 50px -24px var(--glass-shadow, rgb(0 0 0 / .55));
-  --ui-shadow-xl:inset 0 1px 0 var(--glass-hi, rgb(255 255 255 / .06)), 0 24px 60px -24px var(--glass-shadow, rgb(0 0 0 / .6));
-  --ui-shadow-2xl:inset 0 1px 0 var(--glass-hi, rgb(255 255 255 / .06)), 0 32px 72px -28px var(--glass-shadow, rgb(0 0 0 / .7));
+  --radius-xs:.25rem; --radius-sm:.375rem; --radius-md:.5rem; --radius-lg:.625rem;
+  --radius-xl:.75rem; --radius-2xl:1rem; --radius-3xl:1.25rem;
+  --ui-shadow-sm:inset 0 1px 0 var(--glass-hi), 0 1px 2px var(--glass-shadow);
+  --ui-shadow-lg:inset 0 1px 0 var(--glass-hi), 0 10px 30px -12px var(--glass-shadow);
+  --ui-shadow-xl:inset 0 1px 0 var(--glass-hi), 0 20px 50px -20px var(--glass-shadow);
+  --ui-shadow-2xl:inset 0 1px 0 var(--glass-hi), 0 30px 70px -24px var(--glass-shadow);
 }
 
 html { font-size: var(--ui-root); }
@@ -309,116 +176,62 @@ body { margin:0; background:var(--bg); color:var(--fg); font-family:var(--ui-tex
   /* A setting locked because its node is deployed. */
   .ui-input:disabled { opacity: 0.7; cursor: not-allowed; }
 
-  /* Industrial: the labels are instrument labels — mono, upper case, tracked —
-     and a card's header is a title bar rather than a line of text. The zebra is
-     6% of the foreground rather than a colour, so it lands correctly on all six
-     themes, and it sits in this layer so a row that sets its own background
-     (selected, or a status tint) still beats it. */
-  [data-look="industrial"] th { text-transform: uppercase; letter-spacing: .06em; }
-  [data-look="industrial"] .ui-btn { text-transform: uppercase; letter-spacing: .05em; }
-  [data-look="industrial"] .ui-card-head { background: var(--surface2); }
-  [data-look="industrial"] tbody tr:nth-child(2n) { background: color-mix(in srgb, var(--fg) 6%, transparent); }
-
-  /* Editorial: a table header is a caption, not a cell. */
-  [data-look="editorial"] th { text-transform: uppercase; letter-spacing: .07em; font-size: .8em; }
-
-  /* Every page, every look. The app has ~45 pages of hand-built tables and controls, so
+  /* Every page. The app has ~45 pages of hand-built tables and controls, so
      the defaults they share are set here once rather than page by page — and in this
      layer, so a page that styles its own header or row still wins. */
   /* Keyboard focus is visible on everything you can tab to. Inputs are left out: they
      already draw a ring on focus (inputCls), and two would be one too many. */
   :is(button, a, summary, [tabindex]):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
   ::selection { background: color-mix(in srgb, var(--primary) 28%, transparent); }
-  code, kbd, samp, pre { font-family: var(--ui-mono); }
+  code, kbd, samp, pre { font-family: var(--ui-mono); font-variant-numeric: tabular-nums; }
   /* Figures in a table line up digit under digit, so a column of numbers can be read
      down as well as across. */
   td { font-variant-numeric: tabular-nums; }
   th { font-weight: 600; }
-  /* The row under the pointer, so a wide table can be followed across. After the
-     industrial zebra, which has the same specificity, so it also lights a striped row. */
-  [data-look] tbody tr:hover { background: color-mix(in srgb, var(--primary) 6%, transparent); }
-
-  /* Glass: a card is the positioning context for its frost layer (::before, below).
-     Here in the base layer, so a card a page positions itself (absolute, sticky) keeps
-     its own positioning. */
-  [data-look="glass"] .ui-card { position: relative; }
+  /* The row under the pointer, so a wide table can be followed across. */
+  tbody tr:hover { background: color-mix(in srgb, var(--primary) 6%, transparent); }
 }
 
-/* Outside the layer: chrome that MUST beat a utility, because the utility is on
- * the element already — every button carries rounded-lg, every card carries
- * border. Kept to the few places where the look would otherwise be unable to say
- * what it is.
+/* Outside the layer: chrome that MUST beat a utility, because the utility is on the
+ * element already — every card carries a shadow-* class. Kept to the few places where the
+ * theme would otherwise be unable to say what it is.
  */
-[data-look] :is(.shadow, .shadow-sm) { --tw-shadow: var(--ui-shadow-sm); }
-[data-look] .shadow-lg { --tw-shadow: var(--ui-shadow-lg); }
-[data-look] .shadow-xl { --tw-shadow: var(--ui-shadow-xl); }
-[data-look] .shadow-2xl { --tw-shadow: var(--ui-shadow-2xl); }
+:is(.shadow, .shadow-sm) { --tw-shadow: var(--ui-shadow-sm); }
+.shadow-lg { --tw-shadow: var(--ui-shadow-lg); }
+.shadow-xl { --tw-shadow: var(--ui-shadow-xl); }
+.shadow-2xl { --tw-shadow: var(--ui-shadow-2xl); }
 
-/* Industrial squares the one radius no token can reach: a badge is rounded-full,
-   which is a constant, and it is shared with the spinners and colour swatches
-   that have to stay circular. */
-[data-look="industrial"] .ui-badge { border-radius: var(--radius-sm); }
-
-/* Editorial prints a double rule under a card title, and sets the title at
-   reading size — a card becomes a section of a report rather than a widget. */
-[data-look="editorial"] .ui-card-head { border-bottom-width: 3px; border-bottom-style: double; }
-[data-look="editorial"] .ui-card-head h3 { font-size: 1rem; font-weight: 600; }
-
-/* Soft: buttons, inputs and badges are full pills. A textarea is excluded — a
-   pill around six lines of text is a lozenge, not a control. */
-[data-look="soft"] :is(.ui-btn, .ui-badge, .ui-input:not(textarea)) { border-radius: 9999px; }
-
-/* Glass chrome. A card, a window and a canvas node are frosted sheets: the surface at
-   ~72% over a blur, so the ambient light behind shows through, with the top-edge
-   highlight that gives a translucent sheet its edge. Text inputs stay opaque — text
-   typed over moving light is harder to read.
-
-   The frost is on a ::before layer behind the content, NOT on the element itself:
-   backdrop-filter makes an element the containing block of every position:fixed
-   descendant, and several pages open un-portalled modals (What's New, Share, the
-   update check, Database Explorer's grid) from inside a window — on the window itself
-   they would be trapped and clipped inside it. A pseudo-element captures nothing. */
-[data-look="glass"] :is(.ui-card, [data-wm-window], .stk-node) { background-color: transparent; isolation: isolate; }
-[data-look="glass"] :is(.ui-card, [data-wm-window], .stk-node)::before {
-  content: ""; position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none;
-  background-color: color-mix(in srgb, var(--surface) 72%, transparent);
-  -webkit-backdrop-filter: blur(20px) saturate(150%);
-  backdrop-filter: blur(20px) saturate(150%);
-}
-[data-look="glass"] .stk-node::before { background-color: color-mix(in srgb, var(--surface) 80%, transparent); -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px); }
-[data-look="glass"] .ui-card { box-shadow: var(--ui-shadow-lg); }
-/* A page window's body carries the ambient light itself, opaque: windows stack, and a
-   translucent body let the desktop's icons and the window beneath ghost through the
-   page. Lit from inside instead, the glass cards on the page still sit on light. The
-   canvas (.stk-ambient, pages/StackDesigner.jsx) gets the same light under its grid. */
-[data-look="glass"] :is([data-wm-window] > .bg-bg, .stk-ambient) {
+/* The ground: the background with two washes of light — violet from the top left, cyan
+ * from the bottom right — that the solid cards sit on. On the page body, and on the
+ * surfaces that paint their own ground over it (a page window's body, the canvas). */
+body, :is([data-wm-window] > .bg-bg, .stk-ambient) {
   background:
-    radial-gradient(1000px 640px at 12% 0%, color-mix(in srgb, var(--primary) 16%, transparent), transparent 65%),
-    radial-gradient(800px 560px at 96% 100%, color-mix(in srgb, var(--accent) 11%, transparent), transparent 65%),
+    radial-gradient(1000px 640px at 12% 0%, var(--glow-a), transparent 65%),
+    radial-gradient(800px 560px at 96% 100%, var(--glow-b), transparent 65%),
     var(--bg);
+  background-attachment: fixed;
 }
-[data-look="glass"] :is(.ui-btn, .ui-badge, .ui-input:not(textarea)) { border-radius: 9999px; }
-/* The primary button is lit from above: the primary, a step lighter at the top, with
-   the inner highlight — the one gradient in the look, so it is the obvious next step. */
-[data-look="glass"] .ui-btn.bg-primary {
-  background-image: linear-gradient(150deg, color-mix(in srgb, var(--primary) 72%, white), var(--primary) 70%);
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 10px 24px -12px var(--primary);
+/* The primary action wears the accent gradient with a soft glow under it. Its text is
+ * --grad-fg, chosen per mode for 4.5:1 against both ends of the gradient. */
+.ui-btn.bg-primary {
+  background-image: linear-gradient(135deg, var(--grad-from), var(--grad-to));
+  color: var(--grad-fg);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 8px 24px -10px var(--grad-from);
 }
-/* An engine's tile (lib/engines.js, data-engine-tile) is glossy in glass: the engine's
-   colour as a lit gradient with a white glyph, where the other looks wear a tint. */
-[data-look="glass"] [data-engine-tile] {
-  background: linear-gradient(140deg, color-mix(in srgb, var(--tone) 68%, white), var(--tone) 72%) !important;
+/* An engine's tile (lib/engines.js, data-engine-tile): the engine's colour as a lit
+ * gradient square with a white glyph. */
+[data-engine-tile] {
+  background: linear-gradient(135deg, color-mix(in srgb, var(--tone) 72%, white), var(--tone) 75%) !important;
   border-color: transparent !important;
   color: #fff !important;
-  box-shadow: inset 0 1px 0 rgb(255 255 255 / .35), 0 6px 16px -6px var(--tone);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .3), 0 6px 16px -8px var(--tone);
 }
-/* The desktop wallpaper's light, brighter: indigo from the top left, teal from the
-   bottom right — the ambient light every glass surface is seen against. */
-[data-look="glass"] .desk-wallpaper {
+/* The desktop wallpaper: the canvas's dot grid over the same light. */
+.desk-wallpaper {
   background:
-    radial-gradient(circle, color-mix(in srgb, var(--fg) 7%, transparent) 1px, transparent 1.4px) 0 0 / 26px 26px,
-    radial-gradient(900px 620px at 16% 6%, color-mix(in srgb, var(--primary) 30%, transparent), transparent 62%),
-    radial-gradient(760px 520px at 90% 94%, color-mix(in srgb, var(--accent) 20%, transparent), transparent 62%),
+    radial-gradient(circle, color-mix(in srgb, var(--fg) 7%, transparent) 1px, transparent 1.4px) 0 0 / 22px 22px,
+    radial-gradient(900px 620px at 16% 6%, var(--glow-a), transparent 62%),
+    radial-gradient(760px 520px at 90% 94%, var(--glow-b), transparent 62%),
     var(--bg);
 }
 
@@ -469,24 +282,12 @@ html[data-mirroring] [data-wm-taskbar] { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { .pcsm-flow-v { animation: none; } }
 
-/* ---- Depth and motion ------------------------------------------------------------
- * The desktop's wallpaper: the canvas's own dot grid over two washes of the theme's
- * primary and accent, so every theme gets a wallpaper of its own without a seventh
- * colour, and the desktop reads as the same material as the canvas you design on. */
-.desk-wallpaper {
-  background:
-    radial-gradient(circle, color-mix(in srgb, var(--fg) 9%, transparent) 1px, transparent 1.5px) 0 0 / 22px 22px,
-    radial-gradient(ellipse at 12% 8%, color-mix(in srgb, var(--primary) 18%, transparent), transparent 55%),
-    radial-gradient(ellipse at 92% 96%, color-mix(in srgb, var(--accent) 14%, transparent), transparent 50%),
-    var(--bg);
-}
+/* ---- Depth and motion ------------------------------------------------------------ */
 /* A window opening grows out of a slightly smaller self rather than popping in. */
 @keyframes wm-open { from { opacity: 0; transform: scale(.97) translateY(6px) } to { opacity: 1; transform: none } }
 .wm-open { animation: wm-open .16s ease-out both; }
-/* The front window (wm/WindowManager.jsx): the deepest shadow and a primary rim. The
-   flat Industrial look keeps the rim, which is what says "focused", and no shadow. */
+/* The front window (wm/WindowManager.jsx): the deepest shadow and a primary rim. */
 .wm-front { box-shadow: 0 24px 48px -12px rgb(0 0 0 / .35), 0 0 0 1px color-mix(in srgb, var(--primary) 35%, transparent); }
-[data-look="industrial"] .wm-front { box-shadow: 0 0 0 1px var(--primary); }
 /* A desktop tile or folder node lifts under the pointer. */
 .lift { transition: transform .12s ease, box-shadow .12s ease; }
 .lift:hover { transform: translateY(-2px); box-shadow: var(--ui-shadow-lg); }

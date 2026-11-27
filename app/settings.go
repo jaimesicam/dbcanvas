@@ -64,11 +64,26 @@ const (
 	ScratchboardStoreOn  = "on"  // boards marked to be kept are saved to the account
 )
 
-// themes recognised by the web UI (theme/ThemeProvider.jsx — keep in sync).
-var validThemes = map[string]bool{
-	"glass-dark": true, "glass-light": true,
-	"light": true, "dark": true, "midnight": true,
-	"solarized": true, "synthwave": true, "forest": true,
+// Themes: Canvas in a light and a dark mode, or "system" to follow the operating system
+// (web/src/theme/ThemeProvider.jsx — keep in sync). defaultTheme is dark: the design is
+// dark-first (docs/overhaul/spec.md).
+const defaultTheme = "dark"
+
+var validThemes = map[string]bool{"system": true, "light": true, "dark": true}
+
+// normalizeTheme takes a stored theme to one of the three. The eight themes before Canvas
+// map to their nearest mode, so an account that chose one keeps light or dark rather than
+// being reset to the default (ThemeProvider.jsx themeId does the same in the browser).
+func normalizeTheme(v string) string {
+	switch {
+	case validThemes[v]:
+		return v
+	case v == "glass-light" || v == "solarized":
+		return "light"
+	case v == "glass-dark" || v == "midnight" || v == "synthwave" || v == "forest":
+		return "dark"
+	}
+	return defaultTheme
 }
 
 // maxTabs bounds how many pages the tabbed main window keeps open at once. Every
@@ -81,20 +96,11 @@ const (
 	maxMaxTabs     = 40
 )
 
-// looks recognised by the web UI (theme/ThemeProvider.jsx — keep in sync).
-// A look is the shape of the UI — corner radius, border weight, elevation,
-// density, heading typeface — and is chosen independently of the theme, which
-// is only its colour. Every look works in every theme.
-var validLooks = map[string]bool{
-	"glass": true, "modern": true, "industrial": true, "editorial": true, "soft": true,
-}
-
 // UserSettings is a user's UI preferences. Defaults apply to every field that is missing or
 // invalid, so the zero value is never served.
 type UserSettings struct {
 	TerminalMode      string `json:"terminalMode"`      // docked | undocked
 	Theme             string `json:"theme"`             // one of validThemes
-	Look              string `json:"look"`              // one of validLooks
 	DeploymentBackend string `json:"deploymentBackend"` // docker (the only backend)
 	NodeLibrary       string `json:"nodeLibrary"`       // menu | docked
 	Tooltips          string `json:"tooltips"`          // on | off
@@ -113,7 +119,7 @@ type UserSettings struct {
 
 func defaultSettings() UserSettings {
 	return UserSettings{
-		TerminalMode: TerminalDocked, Theme: "glass-light", Look: "glass",
+		TerminalMode: TerminalDocked, Theme: defaultTheme,
 		DeploymentBackend: BackendDocker, NodeLibrary: LibraryMenu,
 		Tooltips: TooltipsOn, TerminalsOnTop: TerminalsOnTopOn, MaxTabs: defaultMaxTabs,
 		Scratchboard: ScratchboardStoreOff,
@@ -126,12 +132,7 @@ func (s UserSettings) normalize() UserSettings {
 	if s.TerminalMode != TerminalDocked && s.TerminalMode != TerminalUndocked {
 		s.TerminalMode = def.TerminalMode
 	}
-	if !validThemes[s.Theme] {
-		s.Theme = def.Theme
-	}
-	if !validLooks[s.Look] {
-		s.Look = def.Look
-	}
+	s.Theme = normalizeTheme(s.Theme)
 	if s.DeploymentBackend != BackendDocker {
 		s.DeploymentBackend = def.DeploymentBackend
 	}

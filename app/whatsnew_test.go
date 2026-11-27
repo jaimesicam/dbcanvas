@@ -173,7 +173,7 @@ func TestSettingsPutCannotBlankWhatsNewSeen(t *testing.T) {
 		DeploymentBackend: BackendDocker, WhatsNewSeen: "0.2.0"})
 
 	r := httptest.NewRequest("PUT", "/api/me/settings",
-		strings.NewReader(`{"terminalMode":"undocked","theme":"forest","deploymentBackend":"docker"}`))
+		strings.NewReader(`{"terminalMode":"undocked","theme":"light","deploymentBackend":"docker"}`))
 	r = withPrincipal(r, principal{User: u})
 	w := httptest.NewRecorder()
 	app.handleUpdateSettings(w, r)
@@ -182,7 +182,7 @@ func TestSettingsPutCannotBlankWhatsNewSeen(t *testing.T) {
 	}
 	if got := app.userSettingsFor(u.ID); got.WhatsNewSeen != "0.2.0" {
 		t.Errorf("whatsNewSeen is %q after a partial PUT, want 0.2.0", got.WhatsNewSeen)
-	} else if got.Theme != "forest" {
+	} else if got.Theme != "light" {
 		t.Errorf("the PUT did not apply: theme is %q", got.Theme)
 	}
 }

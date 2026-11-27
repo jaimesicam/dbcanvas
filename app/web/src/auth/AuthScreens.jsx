@@ -18,6 +18,8 @@ function ThemeSwatches() {
         <button
           key={t.id}
           title={t.label}
+          aria-label={`${t.label} theme`}
+          aria-pressed={theme === t.id}
           onClick={() => setTheme(t.id)}
           className={`h-5 w-5 rounded-full border-2 transition ${theme === t.id ? 'border-fg scale-110' : 'border-transparent'}`}
           style={{ background: t.swatch }}

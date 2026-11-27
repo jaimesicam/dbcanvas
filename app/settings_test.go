@@ -11,10 +11,10 @@ func TestUserSettingsNormalize(t *testing.T) {
 	if got := (UserSettings{}).normalize(); got != def {
 		t.Fatalf("empty settings = %+v, want defaults %+v", got, def)
 	}
-	if got := (UserSettings{TerminalMode: "floaty", Theme: "chartreuse", Look: "brutalist", MaxTabs: 0}).normalize(); got != def {
+	if got := (UserSettings{TerminalMode: "floaty", Theme: "chartreuse", MaxTabs: 0}).normalize(); got != def {
 		t.Fatalf("junk settings = %+v, want defaults %+v", got, def)
 	}
-	want := UserSettings{TerminalMode: TerminalUndocked, Theme: "forest", Look: "industrial", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, TerminalsOnTop: TerminalsOnTopOff, MaxTabs: 12, Scratchboard: ScratchboardStoreOn}
+	want := UserSettings{TerminalMode: TerminalUndocked, Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, TerminalsOnTop: TerminalsOnTopOff, MaxTabs: 12, Scratchboard: ScratchboardStoreOn}
 	if got := want.normalize(); got != want {
 		t.Fatalf("valid settings = %+v, want %+v (unchanged)", got, want)
 	}
@@ -166,5 +166,18 @@ func TestProfileLaterIsRemembered(t *testing.T) {
 	}
 	if !got.normalize().ProfileLater {
 		t.Fatal("a PUT without profileLater cleared it")
+	}
+}
+
+// A theme from before Canvas keeps its mode: the light ones become light, the dark ones dark.
+func TestOldThemesKeepTheirMode(t *testing.T) {
+	for in, want := range map[string]string{
+		"glass-light": "light", "solarized": "light", "light": "light",
+		"glass-dark": "dark", "midnight": "dark", "synthwave": "dark", "forest": "dark", "dark": "dark",
+		"system": "system", "": defaultTheme, "chartreuse": defaultTheme,
+	} {
+		if got := (UserSettings{Theme: in}).normalize().Theme; got != want {
+			t.Errorf("theme %q normalised to %q, want %q", in, got, want)
+		}
 	}
 }
