@@ -68,7 +68,7 @@ import {
   podMenuEntries, POD_SHELLS, POD_CLIENTS,
   Spinner, NodeStatus, nodeConfiguring, configPhaseOf, PITRFields,
   FrameVaultFields, KeyringFileFields, EncryptionExtras, PgBouncerForm, PGHostAuthFields, PGStreamFrameForm, PaletteEntry, loadPalettePrefs,
-  KubeadmFrameForm, KubeadmMemberForm, PGQuerySourceField, PGSecurityOptions, labelsText, parseLabels, stackStatusChip } from '../src/pages/StackDesigner.jsx'
+  KubeadmFrameForm, KubeadmMemberForm, PGQuerySourceField, PGSecurityOptions, labelsText, parseLabels, stackStatusChip, moreMenuPos } from '../src/pages/StackDesigner.jsx'
 import { AIO_MENU, instanceKindLabel, addBlockedReason as aioAddBlocked } from '../src/lib/aioPorts.js'
 import PGStreamManager from '../src/pages/PGStreamManager.jsx'
 import PgBouncerManager from '../src/pages/PgBouncerManager.jsx'
@@ -6956,6 +6956,15 @@ check('unknown route: its own not-found page with the finder, not a copy of the 
   if (!/query-runner-typo/.test(html)) throw new Error('the page does not name the address')
   if (!/Find a page/.test(html) || !html.includes(NAV[0].label)) throw new Error('the page finder is missing')
   return html
+})
+
+check('More menu: placed under its button, right edges aligned, kept on screen', () => {
+  const btn = { getBoundingClientRect: () => ({ bottom: 100, right: 900 }) }
+  const p = moreMenuPos(btn, 1200)
+  if (p.top !== 104 || p.right !== 300) throw new Error(JSON.stringify(p))
+  const edge = moreMenuPos({ getBoundingClientRect: () => ({ bottom: 40, right: 1199 }) }, 1200)
+  if (edge.right !== 8) throw new Error(`off the edge: ${JSON.stringify(edge)}`)
+  return JSON.stringify(p)
 })
 
 if (failures > 0) {

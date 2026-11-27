@@ -1592,6 +1592,13 @@ export const configPhaseOf = (dep) => (nodeConfiguring(dep) ? (dep.progress.conf
 
 const STATUS_TONE = { draft: 'muted', deployed: 'success', expired: 'danger' }
 
+// moreMenuPos places a portalled toolbar menu under its button, right edges aligned.
+export function moreMenuPos(button, vw = typeof innerWidth === 'number' ? innerWidth : 1024) {
+  const r = button?.getBoundingClientRect?.()
+  if (!r) return { top: 0, right: 8 }
+  return { top: Math.round(r.bottom + 4), right: Math.max(8, Math.round(vw - r.right)) }
+}
+
 // stackStatusChip is what the toolbar's status chip says. The server marks a stack "deployed"
 // as soon as a deploy starts, so while one runs the stored status is ahead of the nodes; the
 // chip says "deploying" with how many nodes are ready (running and no longer being configured)
@@ -3033,16 +3040,24 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
   const [saveTpl, setSaveTpl] = useState(false)   // "Save as template" dialog
   const [moreOpen, setMoreOpen] = useState(false)  // the toolbar's More menu
   const moreRef = useRef(null)
+  const moreMenuRef = useRef(null)
   // Closed by Escape or a press anywhere outside it — a document listener rather than a
   // backdrop, because a backdrop inside this window cannot see a click on the top bar or
-  // another window.
+  // another window. The menu itself is portalled (moreMenuPos), so a press on it counts as
+  // inside too. A resize or a scroll moves the button away from it, so those close it.
   useEffect(() => {
     if (!moreOpen) return undefined
-    const down = (e) => { if (!moreRef.current?.contains(e.target)) setMoreOpen(false) }
+    const down = (e) => { if (!moreRef.current?.contains(e.target) && !moreMenuRef.current?.contains(e.target)) setMoreOpen(false) }
     const key = (e) => { if (e.key === 'Escape') setMoreOpen(false) }
+    const away = (e) => { if (!moreMenuRef.current?.contains(e.target)) setMoreOpen(false) }
     document.addEventListener('pointerdown', down, true)
     document.addEventListener('keydown', key)
-    return () => { document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key) }
+    addEventListener('resize', away)
+    document.addEventListener('scroll', away, true)
+    return () => {
+      document.removeEventListener('pointerdown', down, true); document.removeEventListener('keydown', key)
+      removeEventListener('resize', away); document.removeEventListener('scroll', away, true)
+    }
   }, [moreOpen])
   const [insertTpl, setInsertTpl] = useState(false) // "Insert template" dialog
   const { openTerminal } = useTerminals()
@@ -5473,8 +5488,13 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
                 <span className="@max-3xl:hidden">More</span> <Icon.Chevron size={14} />
               </Button>
               {moreOpen && (
-                <>
-                  <div role="menu" className="absolute right-0 top-full z-50 mt-1 min-w-[200px] rounded-lg border bg-surface py-1 text-sm shadow-xl">
+                // Portalled to <body> at the button's place: inside the toolbar its z-index only
+                // ranks it within the toolbar (z-30 on the Glass look), and the Properties panel
+                // (z-40) and the desktop's window layer (z-45) are drawn over that. Above them,
+                // below the app's own context menus (z-80).
+                createPortal(
+                  <div ref={moreMenuRef} role="menu" style={moreMenuPos(moreRef.current)}
+                    className="fixed z-[70] min-w-[200px] rounded-lg border bg-surface py-1 text-sm shadow-xl">
                     {[
                       { label: 'Insert template', icon: Icon.Copy, help: HELP.uiInsertTemplate, disabled: !!busy || deploying || locked, onClick: () => setInsertTpl(true) },
                       { label: 'Save as template', icon: Icon.File, help: HELP.uiSaveTemplate, disabled: !!busy || nodes.length === 0, onClick: () => setSaveTpl(true) },
@@ -5486,8 +5506,9 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
                         <it.icon size={15} className="text-muted" /> {it.label}
                       </button>
                     ))}
-                  </div>
-                </>
+                  </div>,
+                  document.body,
+                )
               )}
             </div>
           </div>
