@@ -4533,7 +4533,11 @@ check('tabs: the window tells you when the cap refused a click', () => {
   // where the number that caused it lives.
   if (!/All 20 tabs/.test(notice)) throw new Error('the notice does not say what the limit is')
   if (!/Close a tab/.test(notice)) throw new Error('the notice does not say how to get out of it')
-  if (!/Settings/.test(notice)) throw new Error('the notice does not say where the limit is set')
+  if (!/Settings › Workspace › Tabs/.test(notice)) throw new Error('the notice does not say where the limit is set')
+  // A toast, fixed above the desktop's window layer (z-index 45), or windows hide it.
+  if (!/fixed/.test(notice) || !/z-\[60\]/.test(notice)) throw new Error('the notice is not a toast above the windows')
+  const winNotice = renderToString(<TabCapNotice max={20} noun="window" onDismiss={noop} />).replaceAll('<!-- -->', '')
+  if (!/All 20 windows/.test(winNotice) || !/Close a window/.test(winNotice)) throw new Error('the desktop notice does not speak of windows')
 
   // The counter earns its place only near the cap.
   if (renderToString(<TabCount open={5} max={20} />) !== '') {

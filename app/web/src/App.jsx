@@ -380,7 +380,7 @@ function Workspace({ onSessionEnded }) {
       <div className="flex h-full bg-bg text-fg" style={{ paddingBottom: 'var(--wm-taskbar, 0px)' }}>
         <div className="flex min-w-0 flex-1 flex-col">
           {topbar}
-          {capped && <TabCapNotice max={capped.max} onDismiss={() => setCapped(null)} />}
+          {capped && <TabCapNotice max={capped.max} noun="window" onDismiss={() => setCapped(null)} />}
           <DefaultSecretsNotice names={system?.defaultSecrets} />
           <DesktopSurface nav={nav} onOpen={openTab} />
         </div>
@@ -558,18 +558,29 @@ export function TabCount({ open, max }) {
 // and where the number lives. It is transient (App clears it after a few seconds,
 // and closing a tab clears it at once), because a banner that outlives what it is
 // about becomes furniture nobody reads.
-export function TabCapNotice({ max, onDismiss }) {
+//
+// It is a toast, fixed over everything the page draws: on the desktop the windows live
+// in their own layer (z-index 45, wm/WindowManager.jsx) and cover anything placed in
+// the page flow, a notice under the top bar included. It sits above the taskbar and
+// below menus (z-index 80). `noun` is "window" on the desktop and "tab" otherwise.
+export function TabCapNotice({ max, onDismiss, noun = 'tab' }) {
   return (
-    <div className="flex shrink-0 items-start gap-2 border-b border-warning/30 bg-warning/10 px-3 py-2 text-xs text-warning">
-      <span className="mt-px shrink-0"><Icon.StatusWarn size={14} /></span>
+    <div
+      role="status"
+      aria-live="polite"
+      className="fixed right-4 z-[60] flex w-[min(420px,calc(100vw-32px))] items-start gap-2 rounded-lg border border-warning/40 bg-surface px-3 py-2.5 text-xs text-fg shadow-xl"
+      style={{ bottom: 'calc(var(--wm-taskbar, 0px) + 16px)' }}
+    >
+      <span className="mt-px shrink-0 text-warning"><Icon.StatusWarn size={14} /></span>
       <span className="min-w-0">
-        All {max} tabs are already open, so that page did not open. Close a tab first — or raise
-        the limit in <b>Settings → Tabs</b>.
+        All {max} {noun}s are already open, so that page did not open. Close a {noun} first, or raise
+        the limit in <b>Settings › Workspace › Tabs</b>.
       </span>
       <button
         onClick={onDismiss}
         title="Dismiss"
-        className="ml-auto shrink-0 rounded px-1.5 hover:bg-warning/20"
+        aria-label="Dismiss"
+        className="ml-auto shrink-0 rounded px-1.5 text-muted hover:bg-surface2"
       >
         ✕
       </button>
