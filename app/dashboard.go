@@ -197,24 +197,11 @@ func (a *App) containerLabels(stackIDs map[int64]bool) map[string]canvasName {
 	return out
 }
 
-// statDisplayName is "stack / label" when the container is known, else its own name.
-func statDisplayName(row containerStatRow) string {
-	if row.Label != "" {
-		return row.Stack + " / " + row.Label
-	}
-	return row.Name
-}
-
 var dashStats = struct {
 	mu    sync.Mutex
 	at    time.Time
 	items []containerStatRow
 }{}
-
-var statsAlerts = struct {
-	mu   sync.Mutex
-	last map[string]time.Time // containerID+kind -> last alert
-}{last: map[string]time.Time{}}
 
 // stackIDFromName parses the stack id from a container name, in either of the two
 // schemes a stack's containers carry: dbcanvas-<stackID>-… for the ones this app names,
@@ -266,52 +253,7 @@ func (a *App) sampleStats(ctx context.Context) []containerStatRow {
 	wg.Wait()
 	dashStats.items = rows
 	dashStats.at = time.Now()
-	go a.checkThresholds(rows, containers)
 	return rows
-}
-
-// checkThresholds emits resource-alert notifications (per-container, 10-min cooldown).
-func (a *App) checkThresholds(rows []containerStatRow, ci []ContainerInfo) {
-	idByName := map[string]string{}
-	for _, c := range ci {
-		idByName[c.Name] = c.ID
-	}
-	var names map[string]canvasName // looked up only once something is over a threshold
-	for _, row := range rows {
-		if row.State != "running" {
-			continue
-		}
-		var kind, msg string
-		if row.CPUPercent >= 90 {
-			kind, msg = "cpu", "sustained CPU above 90%"
-		} else if row.MemPercent >= 90 {
-			kind, msg = "mem", "memory above 90% of its limit"
-		}
-		if kind == "" {
-			continue
-		}
-		key := idByName[row.Name] + ":" + kind
-		statsAlerts.mu.Lock()
-		last := statsAlerts.last[key]
-		if time.Since(last) < 10*time.Minute {
-			statsAlerts.mu.Unlock()
-			continue
-		}
-		statsAlerts.last[key] = time.Now()
-		statsAlerts.mu.Unlock()
-		if names == nil {
-			ids := map[int64]bool{}
-			for _, r := range rows {
-				ids[r.StackID] = true
-			}
-			names = a.containerLabels(ids)
-		}
-		if n, ok := names[row.Name]; ok {
-			row.name(n)
-		}
-		a.notifyStack(row.StackID, "resource.alert", "warning", "High resource usage",
-			statDisplayName(row)+": "+msg, "")
-	}
 }
 
 func (a *App) handleDashboardStats(w http.ResponseWriter, r *http.Request) {

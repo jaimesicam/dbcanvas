@@ -298,6 +298,8 @@ function Rules({ stackId, rules, onSaved }) {
       <div><Toggle checked={r.failover} onChange={(v) => set('failover', v)} label="A primary moves without DBCanvas moving it (unplanned failover)" /></div>
       {num('lagSec', 'Replica behind by more than', 'seconds', '0 switches it off')}
       {num('diskPct', 'Filesystem fuller than', '%', '0 switches it off')}
+      {num('cpuPct', 'Container CPU at least', '% (100 is one core)', '0 switches it off')}
+      {num('memPct', 'Container memory at least', '% of its limit', '0 switches it off')}
       {num('connPct', 'Connections in use at least', '% of max', '0 switches it off')}
       {num('trxSec', 'A transaction open longer than', 'seconds', '0 switches it off')}
       {num('lockWaitSec', 'A session waiting for a lock longer than', 'seconds', '0 switches it off')}

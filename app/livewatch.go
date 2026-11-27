@@ -95,6 +95,8 @@ type alertRules struct {
 	Failover    bool    `json:"failover"`    // a primary moved without DBCanvas moving it
 	LagSec      float64 `json:"lagSec"`      // a replica this far behind
 	DiskPct     float64 `json:"diskPct"`     // the data directory's filesystem this full
+	CPUPct      float64 `json:"cpuPct"`      // the container's CPU this busy
+	MemPct      float64 `json:"memPct"`      // the container's memory this close to its limit
 	ConnPct     float64 `json:"connPct"`     // this share of max connections in use
 	TrxSec      float64 `json:"trxSec"`      // a transaction open this long
 	LockWaitSec float64 `json:"lockWaitSec"` // a session waiting this long for a lock
@@ -103,7 +105,7 @@ type alertRules struct {
 }
 
 func defaultAlertRules() alertRules {
-	return alertRules{Down: true, Replication: true, Failover: true, LagSec: 30, DiskPct: 85, ConnPct: 90, TrxSec: 600, LockWaitSec: 30, Deadlock: true, Notify: true}
+	return alertRules{Down: true, Replication: true, Failover: true, LagSec: 30, DiskPct: 85, CPUPct: 90, MemPct: 90, ConnPct: 90, TrxSec: 600, LockWaitSec: 30, Deadlock: true, Notify: true}
 }
 
 func (r alertRules) normalize() alertRules {
@@ -115,6 +117,8 @@ func (r alertRules) normalize() alertRules {
 	}
 	r.LagSec = clamp(r.LagSec, 1, 86400)
 	r.DiskPct = clamp(r.DiskPct, 10, 99)
+	r.CPUPct = clamp(r.CPUPct, 10, 1000) // a container on several cores goes past 100%
+	r.MemPct = clamp(r.MemPct, 10, 100)
 	r.ConnPct = clamp(r.ConnPct, 10, 100)
 	r.TrxSec = clamp(r.TrxSec, 10, 86400)
 	r.LockWaitSec = clamp(r.LockWaitSec, 1, 86400)
@@ -698,6 +702,26 @@ func (a *App) watchStack(st Stack, snap map[string]*liveNode, now time.Time) {
 			}
 			conds = append(conds, c)
 		}
+		// CPU and memory are judged here, and only here, so the notification bell and the
+		// stack's Health badge read the same alerts: the bell gets what this opens.
+		if rules.CPUPct > 0 {
+			c := watchCond{kind: "cpu", severity: "warning", openAfter: 2, closeAfter: 2}
+			if n.State == "running" && !busy && n.CPUPercent >= rules.CPUPct {
+				c.holds = true
+				c.title = fmt.Sprintf("%s: CPU at %.0f%%", name, n.CPUPercent)
+				c.detail = fmt.Sprintf("threshold %.0f%%", rules.CPUPct)
+			}
+			conds = append(conds, c)
+		}
+		if rules.MemPct > 0 {
+			c := watchCond{kind: "mem", severity: "warning", openAfter: 2, closeAfter: 2}
+			if n.State == "running" && !busy && n.MemPercent >= rules.MemPct {
+				c.holds = true
+				c.title = fmt.Sprintf("%s: memory at %.0f%% of its limit", name, n.MemPercent)
+				c.detail = fmt.Sprintf("threshold %.0f%%", rules.MemPct)
+			}
+			conds = append(conds, c)
+		}
 		if rules.ConnPct > 0 {
 			c := watchCond{kind: "conns", severity: "warning", openAfter: 2, closeAfter: 2}
 			if row.Conns != nil && row.MaxConns != nil && *row.MaxConns > 0 {
@@ -822,6 +846,10 @@ func ruleOn(r alertRules, kind string) bool {
 		return r.LagSec > 0
 	case "disk":
 		return r.DiskPct > 0
+	case "cpu":
+		return r.CPUPct > 0
+	case "mem":
+		return r.MemPct > 0
 	case "conns":
 		return r.ConnPct > 0
 	case "trx":
@@ -834,7 +862,7 @@ func ruleOn(r alertRules, kind string) bool {
 
 func alertHeading(kind string) string {
 	return map[string]string{"down": "Database down", "replication": "Replication problem", "lag": "Replica behind",
-		"disk": "Filesystem filling", "conns": "Connections running out", "trx": "Long transaction", "lockwait": "Lock wait"}[kind]
+		"disk": "Filesystem filling", "cpu": "High CPU", "mem": "Memory near its limit", "conns": "Connections running out", "trx": "Long transaction", "lockwait": "Lock wait"}[kind]
 }
 
 // recordStackEvent puts something DBCanvas did on the stack's timeline (a switchover, a rebuild),

@@ -164,3 +164,47 @@ func TestWatchFailoverAcrossRestart(t *testing.T) {
 	}
 	t.Fatalf("no failover across the restart: %+v", ev)
 }
+
+// A busy container is judged by the watcher alone, so the bell's notification and the stack's
+// Health badge (its open alerts) are the same alert: one sample does not open it, two do, and
+// the bell names what the badge counts.
+func TestWatchCPUAlertIsTheBellsAlert(t *testing.T) {
+	app, st := watchFixture(t)
+	t0 := time.Now()
+	hot := func() *liveNode {
+		n := node("replica", 0)
+		n.CPUPercent = 97
+		return n
+	}
+	app.watchStack(st, map[string]*liveNode{"a": node("primary", -1), "b": hot()}, t0)
+	if al, _ := app.store.LiveAlerts(st.ID); len(al) != 0 {
+		t.Fatalf("one busy sample opened %+v", al)
+	}
+	app.watchStack(st, map[string]*liveNode{"a": node("primary", -1), "b": hot()}, t0.Add(30*time.Second))
+	al, _ := app.store.LiveAlerts(st.ID)
+	if len(al) != 1 || al[0].Kind != "cpu" || al[0].NodeID != "b" {
+		t.Fatalf("alerts = %+v", al)
+	}
+	ns, _ := app.store.ListNotifications(10)
+	var bell []Notification
+	for _, n := range ns {
+		if n.StackID == st.ID && n.Type == "live.alert" {
+			bell = append(bell, n)
+		}
+	}
+	if len(bell) != 1 || bell[0].NodeID != "b" || !strings.Contains(bell[0].Body, al[0].Title) {
+		t.Fatalf("bell = %+v, badge alert = %+v", bell, al[0])
+	}
+}
+
+// Rules saved before the CPU and memory thresholds existed take the defaults, not "off".
+func TestAlertRulesWithoutCPUTakeDefaults(t *testing.T) {
+	app, st := watchFixture(t)
+	if _, err := app.store.db.Exec(`INSERT INTO stack_alert_rules(stack_id, rules_json) VALUES(?, '{"down":true,"diskPct":80}')`, st.ID); err != nil {
+		t.Fatal(err)
+	}
+	r := app.store.AlertRules(st.ID)
+	if r.CPUPct != 90 || r.MemPct != 90 || r.DiskPct != 80 {
+		t.Fatalf("rules = %+v", r)
+	}
+}
