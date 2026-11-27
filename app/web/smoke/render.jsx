@@ -84,10 +84,11 @@ import SessionPanel from '../src/components/SessionPanel.jsx'
 import { SessionContext, useFollowedState } from '../src/session/SessionProvider.jsx'
 import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
-import { hashPage, hashSection } from '../src/lib/route.js'
+import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../src/lib/route.js'
+import { clampRect } from '../src/wm/WindowManager.jsx'
 import { RAIL, RAIL_BOTTOM, railEntryOf, crumbsFor, IconRail, Presence } from '../src/components/Shell.jsx'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
-import { DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue, openPage } from '../src/App.jsx'
+import { DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue, openPage, AccountMenu } from '../src/App.jsx'
 import { searchItems, stackNodes } from '../src/lib/search.js'
 import { pageMeta, NotFoundPage } from '../src/components/NotFound.jsx'
 import { showEOL, showExperimental, visible, visibleGroups } from '../src/lib/experimental.js'
@@ -4474,6 +4475,35 @@ check('shell: a page opens once and is kept; the rail reaches every page', () =>
   if (!/In this session: testuser01, testuser02"/.test(pres)) throw new Error(pres)
   if (renderToString(<Presence presence={null} />) !== '') throw new Error('presence with no session')
   return `${onRail.size} pages on the rail`
+})
+
+check('addresses: a stack and a node on it have links of their own', () => {
+  if (hashPage('#stacks/6') !== 'stack-designer' || hashPage('#stack-designer') !== 'stack-designer') throw new Error('#stacks does not route to the stack page')
+  if (pageAddress('stack-designer', stackSection(6)) !== '#stacks/6') throw new Error(pageAddress('stack-designer', stackSection(6)))
+  if (pageAddress('benchmark') !== '#benchmark') throw new Error('a page without an alias changed address')
+  const a = parseStackSection(hashSection(pageAddress('stack-designer', stackSection(6, 'ps 01/x'))))
+  if (a.stackId !== 6 || a.nodeId !== 'ps 01/x') throw new Error(JSON.stringify(a))
+  if (parseStackSection('').stackId !== null || parseStackSection('abc').stackId !== null) throw new Error('a stack id from nothing')
+  return 'ok'
+})
+
+check('windows: kept right of the rail and under the top bar', () => {
+  const area = { x: 60, y: 52, w: 1380, h: 848 }
+  const r = clampRect({ x: -200, y: 0, w: 700, h: 400 }, area)
+  if (r.x < 60 || r.y < 52) throw new Error(`window at ${r.x},${r.y} is under the rail or the top bar`)
+  const far = clampRect({ x: 5000, y: 5000, w: 700, h: 400 }, area)
+  if (far.x > 60 + 1380 - 80 || far.y > 52 + 848 - 32) throw new Error('a window left the area')
+  return 'ok'
+})
+
+check('account menu: the theme is one click from the avatar', () => {
+  // The menu is closed until clicked, so render it open by checking its source instead of
+  // driving state: the theme group lives in AccountMenu.
+  const src = nodeFs.readFileSync(new URL('../src/App.jsx', import.meta.url), 'utf8')
+  const body = src.slice(src.indexOf('export function AccountMenu'), src.indexOf('// ProfilePrompt asks'))
+  if (!/aria-label="Theme"/.test(body) || !/THEMES\.map/.test(body)) throw new Error('the account menu has no theme choice')
+  if (typeof AccountMenu !== 'function') throw new Error('AccountMenu is not exported')
+  return 'ok'
 })
 
 check('tooltip: right placement sits beside a rail button, clamped', () => {

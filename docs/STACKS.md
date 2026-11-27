@@ -1282,8 +1282,10 @@ The Dashboard is reached from ⌘K.
 
 A page you leave keeps its state (scroll position, filters, a run in progress) and stops polling
 while it is not on screen. The address names the page (`#benchmark`), so a link or a reload opens it.
+A stack has an address of its own, `#stacks/6`, and a selected node adds its id
+(`#stacks/6/ps-01`): copy it to share or bookmark exactly what you are looking at.
 
-### Windows and the taskbar
+### Windows
 Undocked terminals, node web UIs and file managers open as **windows** over the page. Drag the
 title bar to move; drag any edge or corner to resize; double-click the title bar to maximize. Drag
 to the left or right edge to snap to half the screen, to a corner for a quarter, or to the top to
@@ -1297,9 +1299,10 @@ tab into a window of its own, drag it off onto the page, click its detach icon, 
 and choose **Detach into a window**. **Dock all tabs** docks every tab in the window, and closing
 the window closes all of its tabs.
 
-While any window is open, a **taskbar** along the bottom has a button per window (click to raise,
-again to minimize), the terminal dock toggle, the session panel when hidden, and **Tile** and
-**Cascade**. Minimized windows keep running.
+Windows stay inside the main area, right of the icon rail and under the top bar. While any is
+open, a **windows** button in the top bar shows how many, and lists each one (click to bring it
+forward, or to minimize the one in front), the terminal dock toggle and the session panel when it
+is hidden. Minimized windows keep running.
 
 ### Settings
 Preferences, saved in DBCanvas:

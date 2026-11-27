@@ -127,8 +127,7 @@ their own port, which guests cannot reach. For a guest, clicking such a link ope
 ![Right-clicking a node's web link: open it in the stack's VNC Browser, in a new tab, or copy it](screenshots/browser-window-menu.png)
 
 A browser window has **Back**, **Forward**, **Reload**, an editable address, **Open in a browser
-tab** (still through DBCanvas), and the usual window controls ([Windows and the
-taskbar](STACKS.md#windows-and-the-taskbar)). It also works outside a session. In a session, a
+tab** (still through DBCanvas), and the usual window controls ([Windows](STACKS.md#windows)). It also works outside a session. In a session, a
 window opened by the driver or host opens on every screen and follows the driver's navigation; only
 the driver can close it. A VNC desktop connects by itself in shared mode; watchers' keyboard,
 pointer, clipboard and resize input is dropped by the server.

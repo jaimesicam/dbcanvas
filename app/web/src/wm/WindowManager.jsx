@@ -19,9 +19,11 @@ import { useSettings } from '../settings/SettingsProvider.jsx'
 //   - minimize, maximize (also a double-click on the title bar), close;
 //   - snapping: drag to the left or right edge for half the screen, into a corner
 //     for a quarter, to the top edge to maximize — with a preview of where it lands;
-//   - tile, cascade and minimize-all, from the taskbar;
-//   - a taskbar listing every window, plus what other providers put on it (the
-//     terminal dock's toggle).
+//   - a list of the open windows in the top bar (WindowsMenu), with what other
+//     providers put there (the terminal dock's toggle, the hidden session panel).
+//
+// Windows live inside the main area: right of the icon rail, under the top bar, and
+// clear of the session panel (the shell's inset).
 //
 // The content stays with whoever owns it. A window is a frame: its body is the
 // owner's children, kept mounted while minimized (hidden, not unmounted), so a
@@ -35,17 +37,16 @@ export const useWindowManager = () => useContext(Ctx)
 // focuses or arranges windows is not re-rendered on every frame of a drag.
 export const useWindowApi = () => useContext(ApiCtx)
 
-export const TASKBAR_H = 36
 const SNAP_EDGE = 14 // px from a screen edge that snaps
 const SNAP_CORNER = 80 // px from a corner, along the edge, that makes it a quarter
 const MIN_W = 320
 const MIN_H = 180
 
-// area is where windows live: the viewport above the taskbar, less what the shell
-// keeps for itself (insets: the top bar, the session panel).
-const NO_INSET = { top: 0, right: 0 }
-const areaOf = (bar, inset = NO_INSET) => ({
-  x: 0, y: inset.top, w: innerWidth - inset.right, h: innerHeight - inset.top - (bar ? TASKBAR_H : 0),
+// area is where windows live: the viewport less what the shell keeps for itself (insets:
+// the icon rail on the left, the top bar, the session panel on the right).
+const NO_INSET = { top: 0, right: 0, left: 0 }
+const areaOf = (inset = NO_INSET) => ({
+  x: inset.left || 0, y: inset.top, w: innerWidth - (inset.left || 0) - inset.right, h: innerHeight - inset.top,
 })
 
 // snapRect is the rectangle a snap zone stands for.
@@ -76,15 +77,15 @@ function zoneAt(px, py, a) {
   return null
 }
 
-// clampRect keeps a window's title bar reachable: a window can be pushed mostly off
-// the side, never above the top or below the taskbar.
-function clampRect(r, a) {
+// clampRect keeps a window's title bar reachable and its left edge in the area: it can be
+// pushed partly off the right side, never under the rail, above the top or below the bottom.
+export function clampRect(r, a) {
   const KEEP = 80
   return {
     ...r,
     w: Math.max(MIN_W, Math.min(r.w, a.w)),
     h: Math.max(MIN_H, Math.min(r.h, a.h)),
-    x: Math.min(Math.max(r.x, KEEP - r.w), a.w - KEEP),
+    x: Math.min(Math.max(r.x, a.x), a.x + a.w - KEEP),
     y: Math.min(Math.max(r.y, a.y), a.y + a.h - 32),
   }
 }
@@ -120,9 +121,8 @@ export function WindowManagerProvider({ children }) {
   //   the zone it is snapped to; order is its place in the stack (higher = front).
   const [wins, setWins] = useState({})
   const [extras, setExtras] = useState({}) // key -> { label, icon, active, onClick, title }
-  // The shell's say: start is the taskbar's leading element (the desktop's Menu
-  // button), always keeps the taskbar up with nothing open, inset is kept clear.
-  const [shell, setShellState] = useState({ start: null, status: null, always: false, inset: NO_INSET })
+  // The shell's say: inset is the space it keeps clear (rail, top bar, session panel).
+  const [shell, setShellState] = useState({ inset: NO_INSET })
   const insetRef = useRef(NO_INSET)
   insetRef.current = shell.inset
   const [preview, setPreview] = useState(null) // the snap preview rect while dragging
@@ -134,22 +134,19 @@ export function WindowManagerProvider({ children }) {
   const winsRef = useRef(wins)
   winsRef.current = wins
 
-  const bar = shell.always || Object.keys(wins).length > 0 || Object.keys(extras).length > 0
-  const barRef = useRef(bar)
-  barRef.current = bar
-  const area = useCallback(() => areaOf(barRef.current, insetRef.current), [])
+  const area = useCallback(() => areaOf(insetRef.current), [])
   const setShell = useCallback((p) => setShellState((s) => {
     const n = { ...s, ...p }
-    return n.start === s.start && n.status === s.status && n.always === s.always && n.inset.top === s.inset.top && n.inset.right === s.inset.right ? s : n
+    return n.inset.top === s.inset.top && n.inset.right === s.inset.right && (n.inset.left || 0) === (s.inset.left || 0) ? s : n
   }), [])
 
-  // The shell's reserved space changed (the desktop's top bar came up, the session
+  // The shell's reserved space changed (the session
   // panel opened) or the browser was resized: every window is brought back inside
   // what is left. Maximized and snapped windows follow the area on their own (vp is
   // in the context value, so they re-render); this is for the rect each one goes back
   // to, which would otherwise keep edges past the viewport that nobody can grab.
   const refit = useCallback(() => setWins((ws) => {
-    const a = areaOf(barRef.current, insetRef.current)
+    const a = areaOf(insetRef.current)
     // Pulled in, and narrowed or shortened to fit when it ran past the new edge.
     const fit = (r) => clampRect({
       ...r,
@@ -175,22 +172,17 @@ export function WindowManagerProvider({ children }) {
 
   useEffect(() => { refit() }, [shell.inset, refit])
 
-  // Docked panels below the windows (the terminal dock) sit above the taskbar.
-  useLayoutEffect(() => {
-    document.documentElement.style.setProperty('--wm-taskbar', bar ? `${TASKBAR_H}px` : '0px')
-  }, [bar])
-
   const patch = useCallback((id, p) => setWins((ws) => (ws[id] ? { ...ws, [id]: { ...ws[id], ...(typeof p === 'function' ? p(ws[id]) : p) } } : ws)), [])
 
   const register = useCallback((id, spec) => {
     setWins((ws) => {
       if (ws[id]) return { ...ws, [id]: { ...ws[id], title: spec.title, icon: spec.icon } }
-      const a = areaOf(true, insetRef.current)
+      const a = areaOf(insetRef.current)
       const w = Math.min(spec.w || 720, a.w - 40)
       const h = Math.min(spec.h || 460, a.h - 40)
       const n = cascadeN++ % 8
       const rect = clampRect({
-        x: spec.x ?? Math.round(Math.max(20, (a.w - w) / 2 - 120 + n * 32)),
+        x: spec.x ?? Math.round(a.x + Math.max(20, (a.w - w) / 2 - 120 + n * 32)),
         y: spec.y ?? Math.round(a.y + Math.max(12, (a.h - h) / 2 - 90 + n * 32)),
         w, h,
       }, a)
@@ -214,38 +206,12 @@ export function WindowManagerProvider({ children }) {
   const toggleMax = useCallback((id) => patch(id, (w) => ({ max: !(w.max || w.snap), snap: null, min: false })), [patch])
   const maximize = useCallback((id, on = true) => patch(id, { max: on, snap: null, min: false }), [patch])
 
-  // The window at the front that is not minimized — what the taskbar shows as active.
+  // The window at the front that is not minimized — what the windows list marks.
   const front = useMemo(() => {
     let best = null
     for (const w of Object.values(wins)) if (!w.min && (!best || w.order > best.order)) best = w
     return best?.id ?? null
   }, [wins])
-
-  const minimizeAll = useCallback(() => setWins((ws) => Object.fromEntries(Object.entries(ws).map(([k, w]) => [k, { ...w, min: true }]))), [])
-
-  // tile lays the open windows out in a grid; cascade stacks them diagonally.
-  const tile = useCallback(() => setWins((ws) => {
-    const list = Object.values(ws).filter((w) => !w.min).sort((a, b) => a.order - b.order)
-    if (!list.length) return ws
-    const a = area()
-    const cols = Math.ceil(Math.sqrt(list.length))
-    const rows = Math.ceil(list.length / cols)
-    const out = { ...ws }
-    list.forEach((w, i) => {
-      const c = i % cols, r = Math.floor(i / cols)
-      const cw = Math.floor(a.w / cols), rh = Math.floor(a.h / rows)
-      out[w.id] = { ...w, max: false, snap: null, rect: { x: a.x + c * cw, y: a.y + r * rh, w: cw, h: rh } }
-    })
-    return out
-  }), [area])
-  const cascade = useCallback(() => setWins((ws) => {
-    const list = Object.values(ws).filter((w) => !w.min).sort((a, b) => a.order - b.order)
-    const a = area()
-    const w = Math.min(900, Math.round(a.w * 0.6)), h = Math.min(600, Math.round(a.h * 0.65))
-    const out = { ...ws }
-    list.forEach((x, i) => { out[x.id] = { ...x, max: false, snap: null, rect: clampRect({ x: 40 + i * 32, y: a.y + 20 + i * 32, w, h }, a) } })
-    return out
-  }), [area])
 
   const setExtra = useCallback((key, item) => setExtras((es) => {
     if (!item) { const { [key]: _, ...rest } = es; return rest }
@@ -255,13 +221,13 @@ export function WindowManagerProvider({ children }) {
   useLayoutEffect(() => { setLayerEl(layer.current) }, [])
 
   const api = useMemo(() => ({
-    register, unregister, patch, focus, minimize, maximize, toggleMax, tile, cascade, minimizeAll, setExtra,
+    register, unregister, patch, focus, minimize, maximize, toggleMax, setExtra,
     area, setPreview, setDragging, setShell,
-  }), [register, unregister, patch, focus, minimize, maximize, toggleMax, tile, cascade, minimizeAll, setExtra, area, setShell])
+  }), [register, unregister, patch, focus, minimize, maximize, toggleMax, setExtra, area, setShell])
   // vp is not read here: it makes a resized viewport a new value, so every Window
   // re-renders and re-reads area() for its maximized or snapped geometry.
-  const value = useMemo(() => ({ ...api, wins, extras, front, layerEl, start: shell.start, status: shell.status, desktop: shell.always }), // eslint-disable-line react-hooks/exhaustive-deps
-    [api, wins, extras, front, layerEl, shell.start, shell.status, shell.always, vp])
+  const value = useMemo(() => ({ ...api, wins, extras, front, layerEl }), // eslint-disable-line react-hooks/exhaustive-deps
+    [api, wins, extras, front, layerEl, vp])
 
   return (
     <ApiCtx.Provider value={api}>
@@ -275,7 +241,6 @@ export function WindowManagerProvider({ children }) {
         <div className="pointer-events-none fixed rounded-lg border-2 border-primary/70 bg-primary/10 transition-all"
           style={{ zIndex: 46, left: preview.x, top: preview.y, width: preview.w, height: preview.h }} />
       )}
-      {bar && <Taskbar />}
     </Ctx.Provider>
     </ApiCtx.Provider>
   )
@@ -285,7 +250,7 @@ export function WindowManagerProvider({ children }) {
 // means; the frame, the geometry and the stacking are the manager's.
 //
 //   id         stable for the window's life
-//   title      the title bar and taskbar label
+//   title      the title bar and the windows list's label
 //   icon       an element for both
 //   size       { w, h } (and optionally x, y) for its first placement
 //   header     extra title-bar controls (a browser window's toolbar), placed after
@@ -302,7 +267,7 @@ export function WindowManagerProvider({ children }) {
 //              drop of the owner's (a terminal tabbing into another), so no snap
 //              zone is offered there
 //   onDrop     (x, y) at the end of a drag onDragOver claimed; the window does not snap
-const NO_WM = { register: () => {}, unregister: () => {}, wins: {}, layerEl: null, area: () => areaOf(false) }
+const NO_WM = { register: () => {}, unregister: () => {}, wins: {}, layerEl: null, area: () => areaOf() }
 
 export function Window({ id, title, icon, size, header, onClose, canClose = true, closeTitle, menu, bodyClass = '', private: priv, onTop = false, onDragOver, onDrop, children }) {
   const wm = useWindowManager() || NO_WM // outside the provider (a render check) it draws nothing
@@ -483,60 +448,62 @@ function MenuAt({ at, items, onClose }) {
   )
 }
 
-// Taskbar is the strip along the bottom: a button for every window (click to bring
-// it forward, again to minimize it), what other providers put there, and the
-// arrangement commands.
-function Taskbar() {
+// WindowsMenu is the top bar's list of open windows: a count, and a menu with a row per
+// window (click to bring it forward, or to minimize the one in front) and what other
+// providers put there (the terminal dock's toggle, the hidden session panel). Nothing while
+// there is nothing to list.
+export function WindowsMenu() {
   const wm = useWindowManager()
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return
+    const down = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    const key = (e) => { if (e.key === 'Escape') setOpen(false) }
+    addEventListener('pointerdown', down, true)
+    addEventListener('keydown', key)
+    return () => { removeEventListener('pointerdown', down, true); removeEventListener('keydown', key) }
+  }, [open])
+  if (!wm) return null
   const list = Object.values(wm.wins).sort((a, b) => a.id.localeCompare(b.id, undefined, { numeric: true }))
   const extras = Object.entries(wm.extras || {})
-  const [menu, setMenu] = useState(null)
+  const n = list.length + extras.length
+  if (!n) return null
   return (
-    <div data-wm-taskbar className="fixed inset-x-0 bottom-0 z-[44] flex items-center gap-1 border-t bg-surface/95 px-2 backdrop-blur"
-      style={{ height: TASKBAR_H }}>
-      {wm.start}
-      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
-        {extras.map(([k, x]) => (
-          <button key={k} onClick={x.onClick} title={x.title}
-            className={`flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-xs ${x.active ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
-            {x.icon}{x.label}
-          </button>
-        ))}
-        {extras.length > 0 && list.length > 0 && <span className="mx-1 h-5 w-px shrink-0 bg-border" />}
-        {list.map((w) => {
-          const on = wm.front === w.id
-          return (
-            <button key={w.id} title={w.title}
-              onClick={() => (on ? wm.minimize(w.id) : wm.focus(w.id))}
-              onContextMenu={(e) => { e.preventDefault(); setMenu({ x: e.clientX, y: e.clientY - 120, id: w.id }) }}
-              className={`flex max-w-[200px] shrink-0 items-center gap-1.5 rounded-md border-b-2 px-2.5 py-1 text-xs ${
-                on ? 'border-primary bg-surface2 text-fg' : w.min ? 'border-transparent text-muted/70 hover:bg-surface2' : 'border-transparent text-muted hover:bg-surface2 hover:text-fg'}`}>
-              {w.icon && <span className="shrink-0">{w.icon}</span>}
-              <span className="truncate">{w.title}</span>
+    <div ref={ref} className="relative">
+      <button type="button" onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-haspopup="menu"
+        aria-label={`Open windows: ${n}`}
+        className={`flex h-8 items-center gap-1.5 rounded-[9px] border px-2.5 text-xs font-medium ${open ? 'bg-surface2 text-fg' : 'bg-fg/[0.03] text-muted hover:text-fg'}`}>
+        <Icon.PopOut size={14} /> <span className="tabular-nums">{n}</span>
+      </button>
+      {open && (
+        <div role="menu" aria-label="Open windows" className="absolute right-0 z-20 mt-2 w-72 rounded-[14px] border bg-surface/95 p-1.5 shadow-xl backdrop-blur-xl">
+          {extras.map(([k, x]) => (
+            <button key={k} role="menuitem" type="button" title={x.title} onClick={() => { x.onClick(); setOpen(false) }}
+              className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm ${x.active ? 'text-primary' : 'text-fg'} hover:bg-surface2`}>
+              <span className="shrink-0 text-muted">{x.icon}</span><span className="truncate">{x.label}</span>
             </button>
-          )
-        })}
-      </div>
-      {wm.status}
-      {list.length > 0 && (
-        <div className="flex shrink-0 items-center gap-0.5 border-l pl-1.5">
-          <button onClick={wm.tile} title="Tile the open windows" className="rounded px-2 py-1 text-xs text-muted hover:bg-surface2 hover:text-fg">Tile</button>
-          <button onClick={wm.cascade} title="Cascade the open windows" className="rounded px-2 py-1 text-xs text-muted hover:bg-surface2 hover:text-fg">Cascade</button>
-          <button onClick={wm.minimizeAll} title="Minimize every window" className="rounded px-2 py-1 text-xs text-muted hover:bg-surface2 hover:text-fg">{wm.desktop ? 'Show desktop' : 'Show page'}</button>
+          ))}
+          {extras.length > 0 && list.length > 0 && <div className="my-1 border-t" />}
+          {list.map((w) => {
+            const on = wm.front === w.id
+            return (
+              <button key={w.id} role="menuitem" type="button" title={w.title}
+                onClick={() => { if (on) wm.minimize(w.id); else wm.focus(w.id); setOpen(false) }}
+                className={`flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-surface2 ${w.min ? 'text-muted' : 'text-fg'}`}>
+                {w.icon && <span className="shrink-0 text-muted">{w.icon}</span>}
+                <span className="min-w-0 flex-1 truncate">{w.title}</span>
+                <span className="shrink-0 text-[11px] text-muted">{on ? 'in front' : w.min ? 'minimized' : ''}</span>
+              </button>
+            )
+          })}
         </div>
-      )}
-      {menu && (
-        <MenuAt at={menu} onClose={() => setMenu(null)} items={[
-          { label: 'Bring to front', onClick: () => wm.focus(menu.id) },
-          { label: 'Minimize', onClick: () => wm.minimize(menu.id) },
-          { label: 'Maximize', onClick: () => wm.maximize(menu.id) },
-        ]} />
       )}
     </div>
   )
 }
 
-// useTaskbarItem puts one entry of the caller's on the taskbar while item is set.
+// useTaskbarItem puts one entry of the caller's in the top bar's WindowsMenu while item is set.
 export function useTaskbarItem(key, item) {
   const wm = useWindowManager()
   const setExtra = wm?.setExtra

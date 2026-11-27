@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { useAuth } from './auth/AuthProvider.jsx'
 import { PageVisibleProvider } from './lib/usePolling.jsx'
 import { RefreshProvider, runAll } from './lib/useRefresh.jsx'
-import { hashPage } from './lib/route.js'
+import { hashPage, pageAddress } from './lib/route.js'
 import { useTheme, THEMES } from './theme/ThemeProvider.jsx'
 import { SettingsProvider, useSettings } from './settings/SettingsProvider.jsx'
 import { Icon } from './components/Icons.jsx'
@@ -14,9 +14,9 @@ import ShareDialog from './components/ShareDialog.jsx'
 import { MirrorRecorder, MirrorView } from './session/Mirror.jsx'
 import { WorkspaceDrawing } from './session/DrawLayer.jsx'
 import { BrowserProvider } from './browser/BrowserProvider.jsx'
-import { WindowManagerProvider, useWindowApi, useTaskbarItem } from './wm/WindowManager.jsx'
+import { WindowManagerProvider, useWindowApi, useTaskbarItem, WindowsMenu } from './wm/WindowManager.jsx'
 import { pageMeta, NotFoundPage } from './components/NotFound.jsx'
-import { IconRail, Breadcrumb, CrumbProvider, Presence, crumbsFor } from './components/Shell.jsx'
+import { IconRail, Breadcrumb, CrumbProvider, Presence, crumbsFor, RAIL_W } from './components/Shell.jsx'
 import { openStackInDesigner, newStackFromTemplate } from './lib/stackNav.js'
 import { searchItems, stackNodes } from './lib/search.js'
 import { stackApi, templateApi } from './lib/stackApi.js'
@@ -95,8 +95,8 @@ export default function App({ onSessionEnded }) {
   return (
     <SettingsProvider>
       <SessionProvider>
-        {/* The floating windows that remain — terminals, node web UIs, file managers — and
-            their taskbar (wm/WindowManager.jsx). Pages are never windows. */}
+        {/* The floating windows that remain — terminals, node web UIs, file managers
+            (wm/WindowManager.jsx), listed in the top bar. Pages are never windows. */}
         <WindowManagerProvider>
           <TerminalProvider>
             {/* Node web UIs in a window, through this port (browser/BrowserProvider.jsx). */}
@@ -219,7 +219,7 @@ function Workspace({ onSessionEnded }) {
 
   // The hash carries the page on screen, so links work and a refresh comes back to it.
   useEffect(() => {
-    if (active && hashPage() !== active) location.hash = active
+    if (active && hashPage() !== active) location.hash = pageAddress(active)
   }, [active])
   // A hash that names the page on screen is the effect above writing it — the browser fires
   // hashchange for our own write too — so it is not navigation.
@@ -247,13 +247,13 @@ function Workspace({ onSessionEnded }) {
     return () => removeEventListener('keydown', onKey)
   }, [])
 
-  // The floating windows that remain (terminals, node web UIs, file managers) live below the
-  // top bar and clear of the session panel; their taskbar shows only while there are some.
+  // The floating windows that remain (terminals, node web UIs, file managers) live in the
+  // main area: right of the rail, below the top bar and clear of the session panel.
   useLayoutEffect(() => {
-    wmApi?.setShell({ always: false, start: null, status: null, inset: { top: 52, right: showPanel && panelOpen ? 352 : 0 } })
+    wmApi?.setShell({ inset: { top: 52, left: RAIL_W, right: showPanel && panelOpen ? 352 : 0 } })
   }, [showPanel, panelOpen, wmApi])
 
-  // The hidden session panel comes back from the taskbar.
+  // The hidden session panel comes back from the top bar's windows list.
   useTaskbarItem('session', showPanel && !panelOpen ? {
     label: session.unread > 0 ? `Session (${session.unread > 99 ? '99+' : session.unread})` : 'Session',
     icon: <Icon.Chat size={14} />, title: 'Show the shared session', active: false, onClick: () => setPanelOpen(true),
@@ -263,8 +263,7 @@ function Workspace({ onSessionEnded }) {
   const canRefresh = !!refreshers.current[active]?.size
 
   return (
-    // The taskbar (wm/WindowManager.jsx) takes the bottom strip while it shows.
-    <div className="flex h-full text-fg" style={{ paddingBottom: 'var(--wm-taskbar, 0px)' }}>
+    <div className="flex h-full text-fg">
       <IconRail nav={nav} active={active} onOpen={open} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
@@ -411,6 +410,7 @@ function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onPro
             <Icon.Share size={14} /> <span className="hidden sm:inline">{session?.active ? 'Sharing' : 'Share'}</span>
           </button>
         )}
+        <WindowsMenu />
         {!guest && <NotificationBell />}
         {guest
           ? <span className="flex items-center gap-2 rounded-lg border px-2.5 py-1 text-sm" title={guest.email}>
@@ -537,7 +537,7 @@ function dotColor(sev) {
 // AccountMenu is the avatar's menu: who is signed in, the theme, the Profile page and Sign out.
 // The theme saves as the account's preference (Settings → Theme), applied first so the UI does
 // not wait on the network; a failed save is not worth interrupting for — Settings reports it.
-function AccountMenu({ user, onLogout, onProfile }) {
+export function AccountMenu({ user, onLogout, onProfile }) {
   const [open, setOpen] = useState(false)
   const ref = useOutsideClose(open, setOpen)
   const { theme, setTheme } = useTheme()

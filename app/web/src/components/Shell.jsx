@@ -156,6 +156,10 @@ function RailGroup({ entry, nav, active, onOpen }) {
   )
 }
 
+// RAIL_W is the rail's width; index.css has it as --rail-w for the fixed layers that start
+// right of it (the terminal dock, the floating windows' area).
+export const RAIL_W = 60
+
 export function IconRail({ nav, active, onOpen }) {
   const has = (id) => nav.some((n) => n.id === id)
   const item = (r) => r.group

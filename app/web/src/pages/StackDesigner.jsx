@@ -7,6 +7,7 @@ import { Card, Button, Badge, Field, ConfirmButton, InfoRow, inputCls, toneTile,
 import { ArchField, archFacts, archCardLabel } from '../components/ArchField.jsx'
 import { RuntimeField, SELinuxField, isVMNode, limaShellCommand, nodeHandle, nodeHandleLabel } from '../components/RuntimeField.jsx'
 import { useCrumbs } from '../components/Shell.jsx'
+import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../lib/route.js'
 import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { relTime } from '../lib/notifApi.js'
@@ -1625,7 +1626,8 @@ export function stackStatusChip(status, deploying, deployments, nodeCount = 0) {
 export default function StackDesigner() {
   const [stacks, setStacks] = useState([])
   const [templates, setTemplates] = useState([])
-  const [openId, setOpenIdRaw] = useState(null)
+  // A stack has an address of its own (#stacks/6, lib/route.js), so a link or a reload opens it.
+  const [openId, setOpenIdRaw] = useState(() => (hashPage() === 'stack-designer' ? parseStackSection(hashSection()).stackId : null))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -1674,7 +1676,10 @@ export default function StackDesigner() {
   const followStack = session.following && session.follow?.page === 'stack-designer' ? session.follow.stackId : undefined
   // A stack opened from elsewhere — ⌘K, a notification, the Dashboard (lib/stackNav.js).
   // "<stack>" or "<stack>/<node>": with a node, the editor selects and centres it (⌘K search).
-  const [focusNode, setFocusNode] = useState(null) // { stackId, nodeId }
+  const [focusNode, setFocusNode] = useState(() => {
+    const a = hashPage() === 'stack-designer' ? parseStackSection(hashSection()) : {}
+    return a.nodeId ? { stackId: a.stackId, nodeId: a.nodeId } : null
+  }) // { stackId, nodeId }
   useHandoff('dbcanvas.openStack', (raw) => {
     const [sid, ...rest] = String(raw).split('/')
     const id = Number(sid)
@@ -1682,6 +1687,33 @@ export default function StackDesigner() {
     setFocusNode(rest.length ? { stackId: id, nodeId: rest.join('/') } : null)
     setOpenId(id)
   })
+  // The address: an edited or followed link opens what it names. An address with no stack
+  // (#stacks, written when you come back from another page) keeps the stack that is open and
+  // puts it back in the address; going back to the list is the breadcrumb's or the editor's.
+  const openIdRef = useRef(openId)
+  openIdRef.current = openId
+  useEffect(() => {
+    const on = () => {
+      if (hashPage() !== 'stack-designer') return
+      const a = parseStackSection(hashSection())
+      if (a.stackId == null) {
+        if (openIdRef.current != null) history.replaceState(null, '', pageAddress('stack-designer', stackSection(openIdRef.current)))
+        return
+      }
+      if (a.nodeId) setFocusNode({ stackId: a.stackId, nodeId: a.nodeId })
+      if (a.stackId !== openIdRef.current) setOpenId(a.stackId)
+    }
+    addEventListener('hashchange', on)
+    return () => removeEventListener('hashchange', on)
+  }, [setOpenId])
+  // …and the address follows the open stack: a history entry per stack opened or closed, so
+  // Back goes where you were. Only while this page is the one on screen.
+  useEffect(() => {
+    if (hashPage() !== 'stack-designer') return
+    const cur = parseStackSection(hashSection()).stackId
+    if (cur === openId) return
+    location.hash = pageAddress('stack-designer', stackSection(openId))
+  }, [openId])
   // A template picked in ⌘K search: the stack list, with New stack open on it.
   const [newFromTemplate, setNewFromTemplate] = useState(null) // { id, at }
   useHandoff('dbcanvas.newFromTemplate', (raw) => { setOpenId(null); setNewFromTemplate({ id: raw, at: Date.now() }) })
@@ -2800,7 +2832,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [edges, setEdgesRaw] = useState([])
   const [frames, setFramesRaw] = useState([])
   const [view, setView] = useState({ x: 40, y: 20, z: 1 })
-  // The editor is laid out as the Canvas 2.0 mockups have it: the canvas fills the area
+  // The canvas fills the area
   // and the toolbar, the Properties panel and a pill toolbar float over it. barH is the
   // floating toolbar's height — it wraps to two rows in a narrow window — so what floats
   // below it, and the view's starting offset, know where the clear canvas begins.
@@ -2920,6 +2952,14 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [collapsed, setCollapsed] = useState(() => loadPalettePrefs().collapsed)
   const [recent, setRecent] = useState(() => loadPalettePrefs().recent)
   const [selected, setSelected] = useState(null)
+  // The selected node is part of the stack's address (#stacks/6/<node>), so a link can point at
+  // it. Replaced, not pushed: every click is not a step for Back to walk through.
+  const selNode = selected?.kind === 'node' ? selected.id : null
+  useEffect(() => {
+    if (hashPage() !== 'stack-designer' || parseStackSection(hashSection()).stackId !== stackId) return
+    const want = pageAddress('stack-designer', stackSection(stackId, selNode))
+    if (location.hash !== want) history.replaceState(null, '', want)
+  }, [selNode, stackId])
   // Relationship lines: the picker settings (PMM, repository, OpenBao, …) drawn as
   // labelled lines. Off by default — a viewer preference, so it lives in this browser.
   const [showRelations, setShowRelations] = useState(() => { try { return localStorage.getItem(RELATIONS_KEY) === '1' } catch { return false } })
@@ -3052,9 +3092,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [busy, setBusy] = useState('') // 'validate' | 'deploy' | ''
   const [configNode, setConfigNode] = useState(null) // node whose profile is shown
   const [deployPanel, setDeployPanel] = useState('hidden') // 'open' | 'min' | 'hidden'
-  // The window this designer is drawn in, on the desktop (null in the tabbed shell).
-  // The minimized Deployment button belongs to it: pinned to the viewport it sat
-  // under the taskbar, and under the window itself once that was maximized.
+  // The window this designer is drawn in, if any (pages are not windows, so normally null).
+  // The minimized Deployment button belongs to it when there is one.
   const [deployHost, setDeployHost] = useState(null)
   const designerRoot = useCallback((el) => { if (el) setDeployHost(el.closest('[data-wm-window]')) }, [])
   // The architecture this installation targets. Nodes no longer carry one — an
@@ -6253,9 +6292,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       {deployPanel === 'min' && createPortal(
         <button
           onClick={() => setDeployPanel('open')}
-          className={`${deployHost ? 'absolute bottom-3' : 'fixed'} left-3 z-40 flex items-center gap-2 rounded-lg border bg-surface px-3 py-2 text-sm shadow-lg hover:bg-surface2`}
-          // Outside a window it is the page's corner, which the taskbar takes when it is up.
-          style={deployHost ? undefined : { bottom: 'calc(var(--wm-taskbar, 0px) + 0.75rem)' }}
+          className={`${deployHost ? 'absolute bottom-3 left-3' : 'fixed bottom-3'} z-40 flex items-center gap-2 rounded-lg border bg-surface px-3 py-2 text-sm shadow-lg hover:bg-surface2`}
+          // Outside a window it is the page's corner, right of the icon rail.
+          style={deployHost ? undefined : { left: 'calc(var(--rail-w, 0px) + 0.75rem)' }}
         >
           <Icon.Arrow size={16} /> Deployment
           {deployments.some((d) => d.state === 'pending' || d.state === 'provisioning') && (
@@ -6270,20 +6309,20 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
 // onScreen keeps a floating panel's title bar reachable — its only handle, so once it is
 // covered the panel cannot be dragged back. Not merely inside the viewport: the app header
-// (z-50) and the desktop taskbar (z-44) are drawn over these panels (z-40), so the title
-// bar stays below the one and above the other, with a grab-width inside the left and right
-// edges. Applied while dragging and again when drawing, so a position saved on a larger
-// screen — or a window since made smaller — comes back into view instead of staying lost.
+// (z-50) and the icon rail are drawn over these panels (z-40), so the title bar stays below
+// the one and right of the other, with a grab-width inside the right edge. Applied while
+// dragging and again when drawing, so a position saved on a larger screen — or a window
+// since made smaller — comes back into view instead of staying lost.
 function onScreen(f) {
   const grab = 80
   const header = document.querySelector('[data-app-header]')?.getBoundingClientRect()
-  const taskbar = document.querySelector('[data-wm-taskbar]')?.getBoundingClientRect()
+  const rail = document.querySelector('nav[aria-label="Main"]')?.getBoundingClientRect()
   const top = header && header.height ? Math.max(0, header.bottom) : 0
-  const bottom = taskbar && taskbar.height ? taskbar.top : window.innerHeight
+  const left = rail && rail.width ? rail.right : 0
   return {
     ...f,
-    x: Math.min(Math.max(f.x, grab - f.w), window.innerWidth - grab),
-    y: Math.min(Math.max(f.y, top), Math.max(top, bottom - 40)),
+    x: Math.min(Math.max(f.x, left), window.innerWidth - grab),
+    y: Math.min(Math.max(f.y, top), Math.max(top, window.innerHeight - 40)),
   }
 }
 

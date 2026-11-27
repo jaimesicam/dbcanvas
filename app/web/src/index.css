@@ -83,11 +83,10 @@
  * ThemeProvider sets data-theme to "light" or "dark" on <html>; "System" resolves to one of
  * the two there, so these are the only two palettes.
  *
- * --primary is the spec's accent (the violet), --accent the second hue of its gradient
- * (blue). Text on a solid --primary is --primary-fg: dark on the dark theme's light violet,
+ * --primary is the accent (the violet), --accent the second hue of its gradient (blue). Text on a solid --primary is --primary-fg: dark on the dark theme's light violet,
  * because white on #8B7BFF is under 4.5:1. --grad-from/--grad-to are the primary actions'
- * gradient (light: its blue end a step darker than the mockup's #2F7BEA, which is 4.1:1
- * under white); --primary-soft and the *-soft tints are the pill and chip grounds.
+ * gradient (light: its blue end is #2A6BD3 rather than the brighter #2F7BEA, which is
+ * 4.1:1 under white); --primary-soft and the *-soft tints are the pill and chip grounds.
  *
  * Status has one palette, success / warning / danger; --status-ok/-warn/-crit alias them.
  * The node identity slots (--node-*) are the validated set described below.
@@ -122,8 +121,9 @@
  * Radii (spec): controls 10, cards 12, clusters and menus 16, dialogs 20.
  */
 :root {
+  --rail-w:60px; /* the icon rail's width (components/Shell.jsx): fixed layers start right of it */
   /* One status palette. The status-* names are kept for the pages that read them (Log,
-     Stalk and FTDC verdicts), as aliases of the spec's success / warning / danger. */
+     Stalk and FTDC verdicts), as aliases of success / warning / danger. */
   --status-ok:var(--success); --status-warn:var(--warning); --status-crit:var(--danger);
   --ui-text:"Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --ui-mono:"Geist Mono Variable", ui-monospace, "SFMono-Regular", monospace;
@@ -241,9 +241,6 @@ body, :is([data-wm-window] > .bg-bg, .stk-ambient) {
 /* One cursor for the whole page while a window is moved (grabbing) or resized (the
    edge's arrow) — see dragCursor in wm/WindowManager.jsx. */
 html[data-wm-drag], html[data-wm-drag] * { cursor: var(--wm-drag-cursor) !important; }
-/* A viewer watching the driver's mirrored screen has no use for their own taskbar
-   (session/Mirror.jsx). */
-html[data-mirroring] [data-wm-taskbar] { display: none; }
 @keyframes pulse-ring {
   0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--primary) 55%, transparent); }
   70% { box-shadow: 0 0 0 10px transparent; }

@@ -16,7 +16,7 @@ import { stackUnavailable } from '../lib/stackGone.js'
 //
 // Each session lives in exactly one place at a time: a tab in the bottom dock, or
 // a tab in a floating window — a managed one (wm/WindowManager.jsx), so it moves, snaps,
-// minimizes to the taskbar and stacks like every other window. A floating window holds
+// minimizes (into the top bar's windows list) and stacks like every other window. A floating window holds
 // one session until another is dragged onto it: dragging a window by its title bar, or a
 // tab by itself, onto a terminal window adds it there as tabs, and onto the dock docks
 // it. A tab dragged onto nothing becomes a window of its own, as Detach does.
@@ -521,7 +521,7 @@ function TerminalLayer() {
     return () => removeEventListener('pointerdown', on, true)
   }, [])
 
-  // The dock's toggle lives on the taskbar.
+  // The dock's toggle is in the top bar's windows list.
   // A dock that is open but under a window is brought forward, not hidden — hiding
   // what you cannot see is a click that seems to do nothing.
   const dockShown = open && dockUp
@@ -594,9 +594,10 @@ function TerminalLayer() {
 
       {/* bottom dock (docked sessions) */}
       {docked.length > 0 && open && (
-        <div data-terminal-dock className="fixed inset-x-0 flex flex-col border bg-surface shadow-2xl"
-          // 46 is just over the window layer (45) and under dialogs and menus (50+).
-          style={{ zIndex: dockUp ? 46 : 40, height: layout.height, bottom: 'var(--wm-taskbar, 0px)' }}>
+        <div data-terminal-dock className="fixed bottom-0 right-0 flex flex-col border bg-surface shadow-2xl"
+          // 46 is just over the window layer (45) and under dialogs and menus (50+). It starts
+          // right of the icon rail (--rail-w), so the rail's lower buttons stay reachable.
+          style={{ zIndex: dockUp ? 46 : 40, height: layout.height, left: 'var(--rail-w, 0px)' }}>
           <div
             onPointerDown={(e) => { drag.current = { kind: 'height', y0: e.clientY, h0: layout.height } }}
             className="h-1.5 w-full cursor-ns-resize bg-border/60 hover:bg-primary"

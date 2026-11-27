@@ -34,7 +34,7 @@ import { Help } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import { ThemeProvider } from '../src/theme/ThemeProvider.jsx'
 import { IconRail } from '../src/components/Shell.jsx'
-import { NAV } from '../src/App.jsx'
+import { NAV, AccountMenu } from '../src/App.jsx'
 
 const failures = []
 const record = (what, err) => failures.push(`${what}: ${err?.message || err}\n${(err?.stack || '').split('\n').slice(1, 4).join('\n')}`)
@@ -653,10 +653,39 @@ async function driveRailMenu() {
 }
 driveRailMenu().catch((err) => record('rail menu', err))
 
+// The account menu: the avatar opens it, and Light / Dark / System are in it and apply at once.
+let accountDone = false
+async function driveAccountMenu() {
+  const host = document.createElement('div')
+  document.body.appendChild(host)
+  createRoot(host).render(
+    <ThemeProvider>
+      <SettingsCtx.Provider value={{ settings: { theme: 'dark' }, save: async () => {}, system: {}, saveSystem: async () => {}, loaded: true }}>
+        <AccountMenu user={{ username: 'testuser01', firstName: 'Test', lastName: 'User' }} onLogout={() => {}} onProfile={() => {}} />
+      </SettingsCtx.Provider>
+    </ThemeProvider>,
+  )
+  const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)) }
+  const avatar = () => host.querySelector('button[aria-label^="Account"]')
+  await wait(avatar)
+  avatar().click()
+  const group = () => host.querySelector('[role="group"][aria-label="Theme"]')
+  await wait(group)
+  if (!group()) throw new Error('the account menu has no theme choice')
+  const labels = [...group().querySelectorAll('button')].map((b) => b.textContent)
+  if (labels.join() !== 'System,Light,Dark') throw new Error(`theme buttons: ${labels.join()}`)
+  group().querySelectorAll('button')[1].click()
+  await wait(() => document.documentElement.dataset.theme === 'light')
+  if (document.documentElement.dataset.theme !== 'light') throw new Error('picking Light did not apply it')
+  host.remove()
+  accountDone = true
+}
+driveAccountMenu().catch((err) => record('account menu', err))
+
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
 // driven check has finished, or at 8 s (inside browser.mjs's 10 s virtual-time budget). A
 // fixed 2.5 s report cut short a check whose timers ran late on a busy machine.
-const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone
+const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone
 const reportAt = (t) => setTimeout(() => (allDone() || t >= 8000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
 function report() {
@@ -678,6 +707,9 @@ function report() {
   }
   if (!fillDone && !failures.some((f) => f.startsWith('states board fill'))) {
     record('states board fill', new Error('never finished — did the page stop rendering?'))
+  }
+  if (!accountDone && !failures.some((f) => f.startsWith('account menu'))) {
+    record('account menu', new Error('never finished'))
   }
   if (!finderDone && !failures.some((f) => f.startsWith('rail menu'))) {
     record('rail menu', new Error('never finished'))
