@@ -1199,7 +1199,7 @@ engine) and Ceph (a K3D cluster's volumes). The line names what the drop will do
 go ("pxc-01 monitored by pmm-01"). A cluster without that setting does not take the drop, and a
 deployed cluster's settings are changed in its panel.
 
-**Live and Health.** Once a stack is deployed (or deploying) its cards show their live figures, and
+**Live and Health.** Once a stack is deployed (or deploying) its cards show their live figures (a quiet "…" until a node's first sample, and "not running" only for a node that is not), and
 the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and trends: on **Alerts**
 when any are open, else on **Trends**. Each deploy is on the **Timeline**, its start (and who asked
 for it) and how it ended, among the failovers and alerts it may explain, and marked under the Trends
@@ -1434,16 +1434,21 @@ the rail's **Stacks** button) is always the list.
 
 ### Working windows
 Terminals, file managers, node web UIs and VNC desktops open in **windows** that float inside the
-page, right of the rail and below the top bar. Drag a window by its tab strip; drag its corner to
-resize it; double-click the strip (or **□**) to fill the page. **Snap** puts it on the left or right
-half, the bottom half or the whole page. Each kind of window opens where and as big as you last left
+page, right of the rail and below the top bar. Drag a window by its tab strip; drag any edge or
+corner to resize it (its outline lights up when the pointer is on one); double-click the strip's
+empty space (or **□**) to fill the page. **Snap** puts it on the left or right half, the bottom half
+or the whole page; dragging the edge two snapped halves share resizes both, and dragging any other
+edge of a snapped window frees it at the new size. Each kind of window opens where and as big as you last left
 one, in this browser: a file manager first opens at about 70% of the page, a web page or a desktop at
 about 90%.
 
 Consoles share a window: a new one joins the front terminal window as a tab. A node has one console
 tab, and opening its console again goes back to it; **New console** in the tab's header opens
 another session, on the same node or any other running node of the stack. A console takes the
-keyboard when it opens and when you choose its tab. Drag a tab along the strip to reorder it, or out
+keyboard when it opens and when you choose its tab. A console's tab is its node's name and a status
+dot (a second session on the node is "galera02 (2)"; hover for the user and session number); tabs
+shrink to fit, and those that do not fit are under **N more**, which lists every tab — the tab you
+are on is always in view. Drag a tab along the strip to reorder it, or out
 of the strip to give it a window of its own; drag a tab, or a whole window, onto another window's tab
 strip to merge them where you drop it ("Release to merge into this window"). **Ctrl+PgUp** /
 **Ctrl+PgDn** (or **Ctrl+Shift+[** / **]**) move between the tabs of the window you are typing in.
@@ -1454,10 +1459,12 @@ copies follow the theme.
 
 A window belongs to where it was opened: the page, and on Stacks the stack. Leaving a stack hides its
 windows, and coming back shows them as you left them — the sessions keep running and a web page
-keeps its page. **–** minimises a window into the top bar's **Open windows** list, which counts and
-lists everything open — here first, then the rest under the stack or page they belong to, a
-minimised one marked so — and brings back whichever you pick. It also brings back the session panel
-when it is hidden.
+keeps its page. **–** minimises a window to a pill at the bottom of the page (its last tab's name and
+how many more it holds, "galera02 +5"; hover to list them, click to bring it back). The top bar's
+**Open windows** list counts windows and lists every one — here first, then the rest under the stack
+or page they belong to, a window of several tabs as one row with its tabs under it, a minimised one
+marked so — and brings back whichever you pick, with the keyboard in it. It also brings back the
+session panel when it is hidden.
 
 ### Settings
 Preferences, saved in DBCanvas:

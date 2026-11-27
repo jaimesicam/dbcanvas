@@ -937,9 +937,10 @@ async function driveDock() {
   if (loads !== 1) throw new Error(`the iframe reloaded on return (${loads} loads)`)
   // Split: both consoles side by side, each half the window.
   const splitBtn = () => [...winOf('term').querySelectorAll('button')].find((b) => b.textContent.trim() === 'Split')
-  // What follows presses, drags and sends keys page-wide; the drives that close a menu on a press
-  // elsewhere run at the same time, so this waits for them first (as the stack editor's does).
-  for (let i = 0; i < 240 && !(menuDone && finderDone && accountDone && menuTipDone && pickerDone); i++) await new Promise((r) => setTimeout(r, 25))
+  // What follows presses, drags, sends keys page-wide and checks where focus goes; the drives that
+  // close a menu on a press elsewhere, or take focus (the stack editor), run at the same time, so
+  // this waits for them first.
+  for (let i = 0; i < 280 && !(menuDone && finderDone && accountDone && menuTipDone && pickerDone && editorDone); i++) await new Promise((r) => setTimeout(r, 25))
   splitBtn().click()
   await wait(() => shown('term') && shown('term2'))
   const a = host.querySelector('[data-dock-body="term:a"]').getBoundingClientRect()
@@ -1056,11 +1057,65 @@ async function driveDock() {
   if (!grp || !/Terminals · 2 tabs/.test(grp.textContent) || !/minimised/.test(grp.textContent) || grp.querySelectorAll('[role="menuitem"]').length !== 3) throw new Error(`the list does not group the window's tabs: ${grp?.textContent}`)
   listBtn().click()
   await settle()
+  // Other drives running alongside may take focus afterwards: what counts is that the terminal got it.
+  let gotFocus = false
+  host.querySelector('[data-probe="term-input"]').addEventListener('focus', () => { gotFocus = true }, { once: true })
   pill.click()
   await wait(() => winOf('term'))
   if (!winOf('term') || host.querySelector('[data-min-pill]')) throw new Error('clicking the pill did not restore the window')
-  await wait(() => document.activeElement === host.querySelector('[data-probe="term-input"]'))
-  if (document.activeElement !== host.querySelector('[data-probe="term-input"]')) throw new Error(`restoring did not focus the terminal (focus on ${document.activeElement?.outerHTML?.slice(0, 80)})`)
+  await wait(() => gotFocus)
+  if (!gotFocus) throw new Error('restoring did not focus the terminal')
+  // Resize from the left edge: the left side moves, the right stays.
+  {
+    const tw = api.wins.find((w) => w.kind === 'term')
+    api.patchWin(tw.id, { mode: 'free', rect: { x: 0.3, y: 0.3, w: 0.4, h: 0.5 } })
+    await settle()
+    const before = winOf('term').getBoundingClientRect()
+    const edge = host.querySelector(`[data-resize="l"]`)
+    const handles = () => [...host.querySelectorAll('[data-resize]')]
+    if (handles().length < 8) throw new Error(`resize handles: ${handles().length}`)
+    // The left edge of the terminal window: the handle straddling its left side.
+    const lh = handles().find((h) => h.dataset.resize === 'l' && Math.abs(h.getBoundingClientRect().left + 5 - before.left) < 2)
+    if (!lh || !edge) throw new Error('no left-edge handle on the terminal window')
+    const id = { pointerId: 46, isPrimary: false }
+    const lr = lh.getBoundingClientRect()
+    lh.dispatchEvent(new PointerEvent('pointerdown', { ...id, bubbles: true, button: 0, clientX: lr.left + 5, clientY: lr.top + 40 }))
+    await settle()
+    dispatchEvent(new PointerEvent('pointermove', { ...id, bubbles: true, clientX: lr.left - 95, clientY: lr.top + 40 }))
+    await settle()
+    dispatchEvent(new PointerEvent('pointerup', { ...id, bubbles: true, clientX: lr.left - 95, clientY: lr.top + 40 }))
+    await settle()
+    const after = winOf('term').getBoundingClientRect()
+    if (Math.abs(after.left - (before.left - 100)) > 3 || Math.abs(after.right - before.right) > 2) throw new Error(`left-edge resize: ${Math.round(before.left)}-${Math.round(before.right)} → ${Math.round(after.left)}-${Math.round(after.right)}`)
+    // Snapped halves: dragging the edge they share resizes both.
+    const fw = api.wins.find((w) => w.kind === 'files')
+    api.patchWin(tw.id, { mode: 'left' })
+    api.patchWin(fw.id, { mode: 'right', min: false })
+    await settle()
+    const L0 = winOf('term').getBoundingClientRect()
+    const sh = handles().find((h) => h.dataset.resize === 'r' && Math.abs(h.getBoundingClientRect().left + 5 - L0.right) < 2)
+    if (!sh) throw new Error('a snapped left half offers no shared edge')
+    const sr = sh.getBoundingClientRect()
+    const id2 = { pointerId: 47, isPrimary: false }
+    sh.dispatchEvent(new PointerEvent('pointerdown', { ...id2, bubbles: true, button: 0, clientX: sr.left + 5, clientY: sr.top + 60 }))
+    await settle()
+    dispatchEvent(new PointerEvent('pointermove', { ...id2, bubbles: true, clientX: sr.left + 85, clientY: sr.top + 60 }))
+    await settle()
+    dispatchEvent(new PointerEvent('pointerup', { ...id2, bubbles: true, clientX: sr.left + 85, clientY: sr.top + 60 }))
+    await settle()
+    const L1 = winOf('term').getBoundingClientRect(), R1 = winOf('files').getBoundingClientRect()
+    if (Math.abs(L1.right - (L0.right + 80)) > 3 || Math.abs(R1.left - L1.right) > 2) throw new Error(`shared edge: left ${Math.round(L0.right)} → ${Math.round(L1.right)}, right starts ${Math.round(R1.left)}`)
+    if (api.wins.find((w) => w.id === tw.id).mode !== 'left') throw new Error('moving the shared edge unsnapped the window')
+    // Double-click on the strip's empty space: fill the page, and back.
+    const strip = winOf('term').querySelector('[role="tablist"]').parentElement.parentElement
+    strip.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+    await settle()
+    if (api.wins.find((w) => w.id === tw.id).mode !== 'full') throw new Error('double-clicking the strip did not fill the page')
+    api.setSplit({ x: 0.5, y: 0.5 })
+    api.patchWin(tw.id, { mode: 'free' })
+    api.patchWin(fw.id, { mode: 'free' })
+    await settle()
+  }
   await new Promise((r) => setTimeout(r, 120))
   if (loads !== 1) throw new Error(`moving windows around reloaded the iframe (${loads} loads)`)
   // Another stack: not its windows.

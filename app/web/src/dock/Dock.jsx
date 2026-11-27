@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Icon } from '../components/Icons.jsx'
 import { pageAddress, stackSection } from '../lib/route.js'
@@ -66,15 +66,52 @@ export function clampRect(r, W, H) {
   return { x: Math.min(Math.max(0, r.x), 1 - w), y: Math.min(Math.max(0, r.y), 1 - h), w, h }
 }
 
-// pxOf is a window's rectangle on the page area W × H, by its mode.
-export function pxOf(win, W, H) {
+// pxOf is a window's rectangle on the page area W × H, by its mode. split is where the snapped
+// halves meet (fractions of the page): left and right share x, the bottom half starts at y.
+export const SPLIT = { x: 0.5, y: 0.5 }
+export function pxOf(win, W, H, split = SPLIT) {
   if (win.mode === 'full') return { x: 0, y: 0, w: W, h: H }
-  if (win.mode === 'left') return { x: 0, y: 0, w: W / 2, h: H }
-  if (win.mode === 'right') return { x: W / 2, y: 0, w: W / 2, h: H }
-  if (win.mode === 'bottom') return { x: 0, y: H / 2, w: W, h: H / 2 }
+  if (win.mode === 'left') return { x: 0, y: 0, w: W * split.x, h: H }
+  if (win.mode === 'right') return { x: W * split.x, y: 0, w: W * (1 - split.x), h: H }
+  if (win.mode === 'bottom') return { x: 0, y: H * split.y, w: W, h: H * (1 - split.y) }
   const r = win.rect
   return { x: r.x * W, y: r.y * H, w: r.w * W, h: r.h * H }
 }
+
+// resizeRect is a free window's rectangle (fractions) after its edges ('l', 'r', 't', 'b', or a
+// corner's two) moved by dx, dy (fractions): never below its minimum size, never off the page,
+// and the edge not dragged stays put.
+export function resizeRect(r, edges, dx, dy, W, H) {
+  const minW = W ? MIN_W / W : 0.2
+  const minH = H ? MIN_H / H : 0.2
+  let { x, y, w, h } = r
+  if (edges.includes('l')) { const nx = Math.max(0, Math.min(x + dx, x + w - minW)); w += x - nx; x = nx }
+  if (edges.includes('r')) w = Math.max(minW, Math.min(w + dx, 1 - x))
+  if (edges.includes('t')) { const ny = Math.max(0, Math.min(y + dy, y + h - minH)); h += y - ny; y = ny }
+  if (edges.includes('b')) h = Math.max(minH, Math.min(h + dy, 1 - y))
+  return { x, y, w, h }
+}
+
+// handlesOf is where a window's resize handles go: [edges, box, cursor] for the four edges (10 px,
+// half outside the window) and the four corners (20 px square, on the corner).
+const EDGE_WORD = { t: 'top edge', b: 'bottom edge', l: 'left edge', r: 'right edge', tl: 'top left corner', tr: 'top right corner', bl: 'bottom left corner', br: 'bottom right corner' }
+export function handlesOf(r) {
+  const E = 10, C = 20
+  return [
+    ['t', { x: r.x + C / 2, y: r.y - E / 2, w: r.w - C, h: E }, 'ns-resize'],
+    ['b', { x: r.x + C / 2, y: r.y + r.h - E / 2, w: r.w - C, h: E }, 'ns-resize'],
+    ['l', { x: r.x - E / 2, y: r.y + C / 2, w: E, h: r.h - C }, 'ew-resize'],
+    ['r', { x: r.x + r.w - E / 2, y: r.y + C / 2, w: E, h: r.h - C }, 'ew-resize'],
+    ['tl', { x: r.x - C / 2, y: r.y - C / 2, w: C, h: C }, 'nwse-resize'],
+    ['br', { x: r.x + r.w - C / 2, y: r.y + r.h - C / 2, w: C, h: C }, 'nwse-resize'],
+    ['tr', { x: r.x + r.w - C / 2, y: r.y - C / 2, w: C, h: C }, 'nesw-resize'],
+    ['bl', { x: r.x - C / 2, y: r.y + r.h - C / 2, w: C, h: C }, 'nesw-resize'],
+  ]
+}
+
+// sharedEdge is the edge of a snapped window it shares with the other half ('r' of the left half,
+// 'l' of the right, 't' of the bottom): dragging it moves the split, resizing both.
+export const sharedEdge = (mode) => ({ left: 'r', right: 'l', bottom: 't' }[mode] || null)
 
 // shownOf is the tabs a window shows: its active one, and when split a second one beside it —
 // the one shown with it before (other), else its neighbour — the two in the strip's order.
@@ -108,6 +145,7 @@ export function DockProvider({ children }) {
   const [panels, setPanels] = useState([]) // [{ id, kind, title, status, canClose, closeTitle, page, stackId }]
   const [wins, setWins] = useState([]) // [{ id, kind, tabs: [ids], active, other, split, rect, mode, min, z, page, stackId }]
   const [scope, setScopeState] = useState({ page: '', stackId: null })
+  const [split, setSplit] = useState(SPLIT) // where snapped halves meet
   const scopeRef = useRef(scope)
   scopeRef.current = scope
   const [extras, setExtras] = useState({}) // key -> { label, icon, active, onClick, title } (the session panel)
@@ -194,19 +232,26 @@ export function DockProvider({ children }) {
   pressRef.current = press
   // focusSoon gives a surface the keyboard once its holder is on screen (a tab just chosen is
   // still hidden until the window layer places it): its owner's onFocus, tried for a few frames.
+  // Once in, it watches a few more ticks: a window brought back re-renders round it, and focus
+  // that fell to the page meanwhile is put back — focus the user moved somewhere else is left there.
   const focusSoon = useCallback((id) => {
     let tries = 0
+    let held = 0
     const go = () => {
       const s = slots.current.get(id)
       const f = handlers.current.get(id)?.focus
       if (!s || !f) return
-      if (s.body.style.display !== 'none' && s.body.isConnected) {
-        f()
-        if (s.body.contains(document.activeElement)) return
-      }
-      if (++tries < 40) requestAnimationFrame(go)
+      const at = document.activeElement
+      const inside = s.body.contains(at)
+      if (held && !inside && at && at !== document.body) return // the user went elsewhere
+      if (!inside && s.body.style.display !== 'none' && s.body.isConnected) f()
+      if (s.body.contains(document.activeElement)) held++
+      if (held >= 8) return
+      if (++tries < 60) setTimeout(go, 16)
     }
-    requestAnimationFrame(go)
+    // Timers, not animation frames: a tab chosen in a page that is not drawing (a background
+    // tab) still gets the keyboard when it is shown, and the holder is placed by then anyway.
+    setTimeout(go, 16)
   }, [])
   // focusTab is choosing a tab: shown, its window in front, and the keyboard in it.
   const focusTab = useCallback((id) => { show(id); focusSoon(id) }, [show, focusSoon])
@@ -259,8 +304,8 @@ export function DockProvider({ children }) {
 
   const value = useMemo(() => ({
     panels, wins, scope, setScope, register, update, unregister, show, focusSoon, focusTab, slotsFor, slotOf, handlers, extras, setExtra,
-    patchWin, front, moveTab, mergeWin, rememberRect,
-  }), [panels, wins, scope, setScope, register, update, unregister, show, focusSoon, focusTab, slotsFor, slotOf, extras, setExtra, patchWin, front, moveTab, mergeWin, rememberRect])
+    patchWin, front, moveTab, mergeWin, rememberRect, split, setSplit,
+  }), [split, panels, wins, scope, setScope, register, update, unregister, show, focusSoon, focusTab, slotsFor, slotOf, extras, setExtra, patchWin, front, moveTab, mergeWin, rememberRect])
   return <DockCtx.Provider value={value}>{children}</DockCtx.Provider>
 }
 
@@ -342,6 +387,9 @@ export function DockArea() {
   const dragRef = useRef(null)
   dragRef.current = drag
   const [snapFor, setSnapFor] = useState(null) // the window whose Snap menu is open
+  const [hoverEdge, setHoverEdge] = useState(null) // the window whose edge the pointer is on
+  // A tab or a window press is pending until it moves; a resize is a drag from the start.
+  const dragging = !!drag && (drag.kind === 'resize' || drag.moved)
 
   useLayoutEffect(() => {
     const el = layer.current
@@ -366,7 +414,7 @@ export function DockArea() {
     if (!dock || !layer.current) return
     const place = new Map()
     for (const w of shownWins) {
-      const r = pxOf(w, area.w, area.h)
+      const r = pxOf(w, area.w, area.h, dock.split)
       for (const p of panesOf(w, r, hasHead)) place.set(p.id, { ...p, z: 10 + w.z * 3 + 1 })
     }
     for (const p of dock.panels) {
@@ -381,7 +429,7 @@ export function DockArea() {
         el.style.left = `${box.x}px`; el.style.top = `${box.y}px`; el.style.width = `${box.w}px`; el.style.height = `${box.h}px`
         el.style.zIndex = String(at.z)
         // An iframe under a drag would swallow the pointer: the content ignores it meanwhile.
-        el.style.pointerEvents = drag && (drag.kind !== 'tab' || drag.moved) ? 'none' : 'auto'
+        el.style.pointerEvents = dragging ? 'none' : 'auto'
       }
       set(s.body, at?.body, !!at)
       if (at) s.body.style.borderRadius = at.radius
@@ -398,7 +446,7 @@ export function DockArea() {
     }
     // stripAt is the window (other than skip) whose tab strip is under the point.
     const stripAt = (pt, skip, kind) => shownWins.filter((w) => w.id !== skip && w.kind === kind).sort((a, b) => b.z - a.z).find((w) => {
-      const r = pxOf(w, area.w, area.h)
+      const r = pxOf(w, area.w, area.h, dock.split)
       return pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + STRIP
     })
     // dropAt is where on a window's strip a drop lands: the index among its tabs as drawn (the
@@ -423,12 +471,19 @@ export function DockArea() {
       if (!d || !mine(e)) return
       const pt = rel(e)
       if (d.kind === 'move') {
+        // Pending until it moves a few pixels, so a double-click on the strip stays a double-click.
+        if (!d.moved && Math.hypot(pt.x - d.from.x, pt.y - d.from.y) <= 3) return
         const rect = clampRect({ ...d.rect, x: d.rect.x + (pt.x - d.from.x) / area.w, y: d.rect.y + (pt.y - d.from.y) / area.h }, area.w, area.h)
         dock.patchWin(d.win, { rect, mode: 'free' })
         const over = stripAt(pt, d.win, d.wkind)?.id || null
-        setDrag({ ...d, rect0: rect, over, pt, ...(over ? dropAt(over, pt) : { at: null, marker: null }) })
+        setDrag({ ...d, moved: true, rect0: rect, over, pt, ...(over ? dropAt(over, pt) : { at: null, marker: null }) })
+      } else if (d.kind === 'resize' && d.shared) {
+        // The edge two snapped halves share: the split moves, both windows follow.
+        const minX = MIN_W / area.w, minY = MIN_H / area.h
+        if (d.shared === 'y') dock.setSplit((sp) => ({ ...sp, y: Math.min(1 - minY, Math.max(minY, pt.y / area.h)) }))
+        else dock.setSplit((sp) => ({ ...sp, x: Math.min(1 - minX, Math.max(minX, pt.x / area.w)) }))
       } else if (d.kind === 'resize') {
-        const rect = clampRect({ ...d.rect, w: d.rect.w + (pt.x - d.from.x) / area.w, h: d.rect.h + (pt.y - d.from.y) / area.h }, area.w, area.h)
+        const rect = resizeRect(d.rect, d.edges, (pt.x - d.from.x) / area.w, (pt.y - d.from.y) / area.h, area.w, area.h)
         dock.patchWin(d.win, { rect, mode: 'free' })
         setDrag({ ...d, rect0: rect })
       } else if (d.kind === 'tab') {
@@ -458,7 +513,7 @@ export function DockArea() {
       } else if (d.kind === 'tab') {
         if (d.over) { dock.moveTab(d.tab, d.over, null, d.at); return }
         const own = here.find((w) => w.id === d.win)
-        const r = own ? pxOf(own, area.w, area.h) : null
+        const r = own ? pxOf(own, area.w, area.h, dock.split) : null
         const inside = r && pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h
         if (!inside && own && own.tabs.length > 1) {
           const size = own.mode === 'free' ? own.rect : (loadRects()[own.kind] || DEFAULT_RECT[own.kind])
@@ -514,7 +569,7 @@ export function DockArea() {
     <div ref={layer} aria-label="Windows" data-window-layer=""
       className="pointer-events-none absolute inset-0 z-40 overflow-hidden text-fg">
       {shownWins.map((w) => {
-        const r = pxOf(w, area.w, area.h)
+        const r = pxOf(w, area.w, area.h, dock.split)
         const tabs = w.tabs.map((id) => dock.panels.find((p) => p.id === id)).filter(Boolean)
         const shown = shownOf(w)
         const pane2 = shown.length > 1
@@ -522,13 +577,15 @@ export function DockArea() {
         const name = w.kind === 'term' ? 'Terminals' : w.kind === 'files' ? 'Files' : w.kind === 'upload' ? 'Copies' : 'Web pages'
         // A terminal window is dark in either theme; a file manager, a web page or a copy follows it.
         const c = w.kind === 'term' ? DARK : THEMED
+        const lit = hoverEdge === w.id || (drag?.kind === 'resize' && drag.win === w.id)
         return (
-          <section key={w.id} aria-label={`${name}: ${tabs.map((t) => t.title).join(', ')}`} data-window={w.kind} data-win-id={w.id}
+          <Fragment key={w.id}>
+          <section aria-label={`${name}: ${tabs.map((t) => t.title).join(', ')}`} data-window={w.kind} data-win-id={w.id}
             data-theme={w.kind === 'term' ? 'dark' : undefined}
             onPointerDownCapture={() => dock.front(w.id)}
             className={`pointer-events-auto absolute flex flex-col overflow-hidden rounded-[14px] border ${c.win}`}
             style={{ left: r.x, top: r.y, width: r.w, height: r.h, zIndex: 10 + w.z * 3,
-              boxShadow: over ? '0 0 0 2px #8B7BFF, 0 24px 64px rgba(15,12,40,.45)' : '0 24px 64px rgba(15,12,40,.38), 0 0 0 1px rgba(98,70,234,.18)' }}>
+              boxShadow: over || lit ? '0 0 0 2px #8B7BFF, 0 24px 64px rgba(15,12,40,.45)' : '0 24px 64px rgba(15,12,40,.38), 0 0 0 1px rgba(98,70,234,.18)' }}>
             <div className={`flex shrink-0 cursor-grab items-center gap-1 border-b px-2 active:cursor-grabbing ${c.strip}`} style={{ height: STRIP }}
               onPointerDown={(e) => {
                 if (e.button !== 0 || e.target.closest('button,[role="tab"]')) return
@@ -587,19 +644,27 @@ export function DockArea() {
                 )
               })}
             </div>
-            {w.mode === 'free' && (
-              <div role="separator" aria-label="Resize the window" title="Drag to resize"
-                onPointerDown={(e) => {
-                  e.stopPropagation()
-                  const b = layer.current.getBoundingClientRect()
-                  document.body.style.userSelect = 'none'
-                  setDrag({ pointer: e.pointerId, kind: 'resize', win: w.id, wkind: w.kind, from: { x: e.clientX - b.left, y: e.clientY - b.top }, rect: w.rect })
-                }}
-                className="absolute bottom-0 right-0 h-4 w-4 cursor-nwse-resize" style={{ zIndex: 2, pointerEvents: 'auto' }}>
-                <svg viewBox="0 0 10 10" className="h-full w-full text-[#7C7994]"><path d="M9 3 L3 9 M9 6 L6 9" stroke="currentColor" fill="none" /></svg>
-              </div>
-            )}
           </section>
+          {/* Resize from any edge (10 px across it) or corner (20 px); the outline lights up on
+              hover. A snapped window's shared edge moves the split, resizing both halves; any
+              other edge makes it a free window of that size. A full-page window has none. */}
+          {w.mode !== 'full' && handlesOf(r).map(([edges, box, cursor]) => (
+            <div key={edges} role="separator" aria-label={`Resize the window (${EDGE_WORD[edges]})`} data-resize={edges}
+              onPointerEnter={() => setHoverEdge(w.id)} onPointerLeave={() => setHoverEdge(null)}
+              onPointerDown={(e) => {
+                if (e.button !== 0) return
+                e.stopPropagation()
+                dock.front(w.id)
+                const b = layer.current.getBoundingClientRect()
+                document.body.style.userSelect = 'none'
+                const shared = edges === sharedEdge(w.mode) ? (edges === 't' ? 'y' : 'x') : null
+                const rect = w.mode === 'free' ? w.rect : { x: r.x / area.w, y: r.y / area.h, w: r.w / area.w, h: r.h / area.h }
+                setDrag({ pointer: e.pointerId, kind: 'resize', win: w.id, wkind: w.kind, edges, shared, cursor, from: { x: e.clientX - b.left, y: e.clientY - b.top }, rect })
+              }}
+              className="pointer-events-auto absolute"
+              style={{ left: box.x, top: box.y, width: box.w, height: box.h, cursor, zIndex: 10 + w.z * 3 + 2 }} />
+          ))}
+          </Fragment>
         )
       })}
       {/* Minimised windows: a pill each at the bottom of the page; a click brings the window back. */}
@@ -631,7 +696,7 @@ export function DockArea() {
       )}
       {/* While a window or a tab is dragged, a sheet over everything keeps the pointer from iframes.
           A tab press gets it only once it moves: the sheet would otherwise take the click. */}
-      {drag && (drag.kind !== 'tab' || drag.moved) && <div className="pointer-events-auto absolute inset-0 z-[9998]" style={{ cursor: drag.kind === 'resize' ? 'nwse-resize' : 'grabbing' }} />}
+      {dragging && <div className="pointer-events-auto absolute inset-0 z-[9998]" style={{ cursor: drag.kind === 'resize' ? drag.cursor : 'grabbing' }} />}
     </div>
   )
 }

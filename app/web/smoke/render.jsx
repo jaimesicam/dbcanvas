@@ -222,7 +222,7 @@ import { withEmoji, onlyEmoji } from '../src/lib/emoji.js'
 import { DialogBox } from '../src/components/Dialog.jsx'
 import { UpdateDialog } from '../src/components/UpdateCheck.jsx'
 import { TTL_OPTIONS as STACK_TTLS } from '../src/lib/stackApi.js'
-import { visibleTabs } from '../src/dock/Dock.jsx'
+import { visibleTabs, resizeRect, handlesOf, pxOf, sharedEdge } from '../src/dock/Dock.jsx'
 
 const noop = () => {}
 let failures = 0
@@ -2102,6 +2102,21 @@ check('terminal tabs: the node\'s name, a second session numbered, the rest in t
   ])
   if (l.get('a').tab !== 'galera02' || l.get('c').tab !== 'galera02 (2)' || l.get('b').tab !== 'galera01') throw new Error(JSON.stringify([...l]))
   if (l.get('c').tip !== 'galera02 · root · session 6') throw new Error(l.get('c').tip)
+  return 'ok'
+})
+
+check('window resize: every edge and corner, the minimum kept, the far edge still', () => {
+  const r = { x: 0.2, y: 0.2, w: 0.5, h: 0.5 }
+  const l = resizeRect(r, 'l', -0.1, 0, 1000, 800)
+  if (Math.abs(l.x - 0.1) > 1e-9 || Math.abs(l.x + l.w - 0.7) > 1e-9) throw new Error(`left edge: ${JSON.stringify(l)}`)
+  const tl = resizeRect(r, 'tl', 0.45, 0.45, 1000, 800)
+  if (tl.w < 0.32 - 1e-9 || tl.h < 0.25 - 1e-9 || Math.abs(tl.x + tl.w - 0.7) > 1e-9) throw new Error(`minimum not kept: ${JSON.stringify(tl)}`)
+  const br = resizeRect(r, 'br', 0.9, 0.9, 1000, 800)
+  if (br.x + br.w > 1 + 1e-9 || br.y + br.h > 1 + 1e-9) throw new Error('resized off the page')
+  if (handlesOf({ x: 0, y: 0, w: 400, h: 300 }).length !== 8) throw new Error('four edges and four corners')
+  const left = pxOf({ mode: 'left' }, 1000, 800, { x: 0.6, y: 0.5 }), right = pxOf({ mode: 'right' }, 1000, 800, { x: 0.6, y: 0.5 })
+  if (left.w !== 600 || right.x !== 600 || right.w !== 400) throw new Error('snapped halves do not meet at the split')
+  if (sharedEdge('left') !== 'r' || sharedEdge('right') !== 'l' || sharedEdge('bottom') !== 't' || sharedEdge('free')) throw new Error('shared edges')
   return 'ok'
 })
 
