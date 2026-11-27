@@ -23,6 +23,8 @@ import { pageMeta, NotFoundPage } from './components/NotFound.jsx'
 import { IconRail, Breadcrumb, CrumbProvider, Presence, crumbsFor } from './components/Shell.jsx'
 import { openStackInDesigner, newStackFromTemplate } from './lib/stackNav.js'
 import { searchItems, stackNodes } from './lib/search.js'
+import { CARD_TYPES } from './components/scratch/Cards.jsx'
+import { sendToScratchboard } from './lib/scratch/bus.js'
 import { stackApi, templateApi } from './lib/stackApi.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
 import { ProfileDialog } from './components/ProfileFields.jsx'
@@ -381,7 +383,8 @@ function Workspace({ onSessionEnded }) {
             setPaletteOpen(false)
           }}
           onPickItem={(row) => {
-            if (row.kind === 'template') newStackFromTemplate(open, row.templateId)
+            if (row.kind === 'inspector') { sendToScratchboard({ type: row.type, input: '' }); open('scratchboard') }
+            else if (row.kind === 'template') newStackFromTemplate(open, row.templateId)
             else openStackInDesigner(open, row.stackId, row.kind === 'node' ? row.nodeId : undefined)
             setPaletteOpen(false)
           }}
@@ -688,6 +691,9 @@ function ProfilePrompt({ user }) {
 // so what it finds is current; pages are there at once and the rest join as they arrive. Enter
 // or a click opens the highlighted row: a page, a stack, a node (its stack, with the node
 // selected), or a template (New stack with it chosen). Arrow keys move the highlight.
+// INSPECTORS are Scratchboard's card types as ⌘K lists them.
+const INSPECTORS = Object.entries(CARD_TYPES).map(([type, t]) => ({ type, label: t.label, family: t.family, icon: t.icon }))
+
 export function CommandPalette({ items, onClose, onPick, onPickItem }) {
   const [q, setQ] = useState('')
   const [data, setData] = useState({ stacks: [], nodes: [], templates: [] })
@@ -708,7 +714,7 @@ export function CommandPalette({ items, onClose, onPick, onPickItem }) {
     })()
     return () => { alive = false }
   }, [])
-  const rows = searchItems(q, { nav: items, ...data })
+  const rows = searchItems(q, { nav: items, ...data, inspectors: INSPECTORS })
   const cur = Math.min(at, Math.max(0, rows.length - 1))
   const pick = (row) => (row.kind === 'page' ? onPick(row.id) : onPickItem?.(row))
 
@@ -729,8 +735,8 @@ export function CommandPalette({ items, onClose, onPick, onPickItem }) {
               else if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(cur + 1, rows.length - 1)) }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(cur - 1, 0)) }
             }}
-            placeholder="Jump to a page, stack, node or template…"
-            aria-label="Search pages, stacks, nodes and templates"
+            placeholder="Jump to a tool, Diagnose tab, inspector, stack, node or template…"
+            aria-label="Search tools, Diagnose tabs, Scratchboard inspectors, stacks, nodes and templates"
             className="w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted"
           />
         </div>

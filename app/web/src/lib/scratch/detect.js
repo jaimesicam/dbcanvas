@@ -41,3 +41,14 @@ export function suggest(text) {
   }
   return [...best.values()].sort((a, b) => b.score - a.score)
 }
+
+// confident is the card a paste opens as without asking: the best suggestion, when it is a strong
+// match and clearly ahead of the next (a Kubernetes Secret holding a certificate fits both the
+// Secret decoder and the TLS Inspector, so that one still asks). null means offer the list.
+export const CONFIDENT = 75
+export const CLEAR_LEAD = 15
+export function confident(text) {
+  const [a, b] = suggest(text)
+  if (!a || a.score < CONFIDENT || (b && a.score - b.score < CLEAR_LEAD)) return null
+  return a
+}

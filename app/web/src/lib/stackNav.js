@@ -20,3 +20,12 @@ export function newStackFromTemplate(onOpen, templateId) {
   onOpen('stack-designer')
   setTimeout(nudgeHandoff, 50)
 }
+
+// addNodeTo opens a stack's canvas with a node of a type added to it, selected, the way the
+// Add node menu adds one: on the canvas only, so deploying it stays the person's call. The
+// handoff is keyed by stack, so only that stack's canvas takes it.
+export function addNodeTo(stackId, type) {
+  sendHandoff(`dbcanvas.addNode.${stackId}`, String(type))
+  location.hash = pageAddress('stack-designer', stackSection(stackId))
+  setTimeout(nudgeHandoff, 50)
+}

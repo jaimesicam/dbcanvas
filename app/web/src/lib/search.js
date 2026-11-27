@@ -1,8 +1,11 @@
 // search.js — what ⌘K finds. Pages by name, and the things people name in their own words:
-// stacks, the nodes on them, and deployment templates. Pure, so the matching and the order
-// can be tested without a browser; the palette (App.jsx CommandPalette) loads the lists.
+// the Diagnose tabs by their tab name, Scratchboard's inspectors, stacks, the nodes on them,
+// and deployment templates. Pure, so the matching and the order can be tested without a
+// browser; the palette (App.jsx CommandPalette) loads the lists.
+import { DIAGNOSE_TABS } from './route.js'
 
 const PER_KIND = 8
+const DIAGNOSE_TAB = Object.fromEntries(DIAGNOSE_TABS.map(([id, , label]) => [id, label]))
 
 // searchText is everything an item can be found by, lower-cased.
 const words = (q) => q.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -20,15 +23,24 @@ export function stackNodes(stacks) {
   return out
 }
 
-// searchItems returns the palette's rows for a query, in this order: pages, stacks, nodes,
-// templates, at most PER_KIND of each but pages. With no query it is every page, as before.
-// Each row is { kind, key, label, hint, icon } plus what opening it needs.
-export function searchItems(q, { nav = [], stacks = [], nodes = [], templates = [] } = {}) {
+// searchItems returns the palette's rows for a query, in this order: pages, Scratchboard
+// inspectors, stacks, nodes, templates, at most PER_KIND of each but pages. With no query it is
+// every page, as before. Each row is { kind, key, label, hint, icon } plus what opening it needs.
+// A Diagnose tool is listed as its tab ("Diagnose › FTDC"), found by the tab's name as well as
+// the tool's. inspectors are Scratchboard's card types: [{ type, label, family, icon }].
+export function searchItems(q, { nav = [], stacks = [], nodes = [], templates = [], inspectors = [] } = {}) {
   const ws = words(q)
   const pages = nav
-    .filter((n) => !ws.length || matches(`${n.label} ${n.hint || ''}`, ws))
+    .map((n) => (DIAGNOSE_TAB[n.id]
+      ? { ...n, label: `Diagnose › ${DIAGNOSE_TAB[n.id]}`, find: `${n.label} ${DIAGNOSE_TAB[n.id]} diagnose ${n.hint || ''}` }
+      : { ...n, find: `${n.label} ${n.hint || ''}` }))
+    .filter((n) => !ws.length || matches(n.find, ws))
     .map((n) => ({ kind: 'page', key: `page:${n.id}`, id: n.id, label: n.label, hint: n.hint || '', icon: n.icon }))
   if (!ws.length) return pages
+  const inspectorRows = inspectors
+    .filter((c) => matches(`${c.label} ${c.type} ${c.family || ''} scratchboard`, ws))
+    .slice(0, PER_KIND)
+    .map((c) => ({ kind: 'inspector', key: `inspector:${c.type}`, type: c.type, label: c.label, hint: `Scratchboard${c.family ? ` · ${c.family}` : ''} · a new card`, icon: c.icon || 'Grid' }))
   const stackRows = stacks
     .filter((s) => matches(`${s.name} stack`, ws))
     .slice(0, PER_KIND)
@@ -41,5 +53,5 @@ export function searchItems(q, { nav = [], stacks = [], nodes = [], templates = 
     .filter((t) => matches(`${t.name} ${t.description || ''} ${t.category || ''} template`, ws))
     .slice(0, PER_KIND)
     .map((t) => ({ kind: 'template', key: `template:${t.id}`, templateId: t.id, label: t.name, hint: `Template${t.category ? ` · ${t.category}` : ''} · new stack from it`, icon: 'Copy' }))
-  return [...pages, ...stackRows, ...nodeRows, ...tplRows]
+  return [...pages, ...inspectorRows, ...stackRows, ...nodeRows, ...tplRows]
 }

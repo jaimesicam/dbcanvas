@@ -215,6 +215,9 @@ import DatabaseExplorer, {
 import { viewRowsFn } from '../src/pages/DataGenerator.jsx'
 import { historyRun as benchHistoryRun, seriesPoints as benchSeriesPoints, ThroughputChart } from '../src/pages/Benchmark.jsx'
 import { qrHistoryRun } from '../src/pages/QueryRunner.jsx'
+import { confident as pasteConfident } from '../src/lib/scratch/detect.js'
+import { CARD_TYPES as SCRATCH_TYPES } from '../src/components/scratch/Cards.jsx'
+import SettingsPage from '../src/pages/Settings.jsx'
 import { parseExplain as parseExplainPlan } from '../src/lib/scratch/explain.js'
 import { linkAddress, linkOptions, captureLabel, linkKey } from '../src/lib/kanbanLinks.js'
 import { LinkChips } from '../src/pages/Kanban.jsx'
@@ -7531,6 +7534,35 @@ check('Kanban links: each kind opens its place, and the picker groups what can b
   if (linkOptions({}).length) throw new Error('nothing to link, still a group')
   const html = renderToString(<LinkChips links={[{ kind: 'stack', ref: '1', label: 'ui-review-3e' }]} onRemove={noop} />)
   if (!html.includes('Open stack ui-review-3e') || !html.includes('Unlink ui-review-3e')) throw new Error('chip')
+  return html
+})
+
+check('⌘K finds Diagnose tabs by their tab name and Scratchboard inspectors', () => {
+  const inspectors = Object.entries(SCRATCH_TYPES).map(([type, t]) => ({ type, label: t.label, family: t.family, icon: t.icon }))
+  const ftdc = searchItems('ftdc', { nav: NAV, inspectors })
+  const tab = ftdc.find((r) => r.kind === 'page' && r.id === 'ftdc-summary')
+  if (!tab || tab.label !== 'Diagnose › FTDC') throw new Error(`ftdc: ${JSON.stringify(ftdc.map((r) => r.label))}`)
+  if (!searchItems('diagnose packets', { nav: NAV }).some((r) => r.id === 'packet-inspector')) throw new Error('"diagnose packets" does not find the Packets tab')
+  const ex = searchItems('explain', { nav: NAV, inspectors }).find((r) => r.kind === 'inspector')
+  if (!ex || ex.type !== 'explain' || !ex.hint.startsWith('Scratchboard')) throw new Error('no EXPLAIN reader inspector')
+  if (!searchItems('scratchboard inspectors', { nav: NAV, inspectors }).some((r) => r.kind === 'inspector')) throw new Error('family words do not find inspectors')
+  if (searchItems('', { nav: NAV, inspectors }).some((r) => r.kind === 'inspector')) throw new Error('an empty query lists inspectors')
+  return 'ok'
+})
+
+check('Scratchboard paste: a clear match opens at once, an ambiguous one asks', () => {
+  if (pasteConfident('{"query_block": {"select_id": 1}}')?.type !== 'explain') throw new Error('an EXPLAIN JSON did not open the reader')
+  if (pasteConfident('-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----')?.type !== 'tls') throw new Error('a certificate did not open the TLS Inspector')
+  if (pasteConfident('apiVersion: v1\nkind: Secret\ndata:\n  tls.crt: QUJD\n')) throw new Error('a TLS Secret fits two cards and should ask')
+  if (pasteConfident('just some words')) throw new Error('plain text should ask')
+  return 'ok'
+})
+
+check('Settings: Preferences and Administration, each in named sections', () => {
+  const html = renderToString(<SettingsCtx.Provider value={{ settings: {}, save: noop, system: {}, saveSystem: noop, loaded: true }}><SettingsPage /></SettingsCtx.Provider>)
+  if (!html.includes('>Preferences<') || !html.includes('>Administration<')) throw new Error('tabs')
+  if (html.includes('>Access &amp; security<') && !html.includes('>Appearance<')) throw new Error('opened on Administration')
+  if (!html.includes('>Appearance<') || !html.includes('>Workspace<') || !html.includes('>Theme<')) throw new Error('Preferences lacks its sections')
   return html
 })
 

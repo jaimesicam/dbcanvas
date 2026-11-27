@@ -451,27 +451,37 @@ export function ScratchboardOptions({ value, onPick }) {
   )
 }
 
+// SectionHead names a group of settings inside a tab.
+function SectionHead({ title, hint }) {
+  return (
+    <div className="pt-2">
+      <h2 className="text-base font-semibold">{title}</h2>
+      {hint && <p className="text-xs text-muted">{hint}</p>}
+    </div>
+  )
+}
 
 export default function Settings() {
   const { settings, save, loaded } = useSettings()
   const [err, setErr] = useState('')
-  // Four tabs instead of one long page: how it looks, how you work, who can get in, and what
-  // the installation allows. The URL names the tab (#settings/access), so a link opens it; with
-  // none, the tab last used in this browser.
+  // Two tabs: Preferences are this account's own (how DBCanvas looks and how you work in it);
+  // Administration is what the installation allows and who can get in. The URL names the tab
+  // (#settings/administration), so a link opens it; with none, the tab last used in this
+  // browser. The four older tab names still open the tab their settings moved to.
   const tabs = [
-    ['appearance', 'Appearance'],
-    ['workspace', 'Workspace'],
-    ['access', 'Access & security'],
-    ['system', 'System'],
+    ['preferences', 'Preferences'],
+    ['administration', 'Administration'],
   ]
-  const known = (id) => tabs.some(([t]) => t === id)
+  const OLD = { appearance: 'preferences', workspace: 'preferences', access: 'administration', system: 'administration' }
+  const tabOf = (id) => (tabs.some(([t]) => t === id) ? id : OLD[id] || null)
+  const known = (id) => !!tabOf(id)
   const [tab, setTab] = useState(() => {
-    if (hashPage() === 'settings' && known(hashSection())) return hashSection()
+    if (hashPage() === 'settings' && known(hashSection())) return tabOf(hashSection())
     try {
       const v = localStorage.getItem('dbcanvas.settingsTab')
-      if (known(v)) return v
+      if (known(v)) return tabOf(v)
     } catch { /* not kept */ }
-    return 'appearance'
+    return 'preferences'
   })
   const pickTab = (id) => {
     setTab(id)
@@ -483,7 +493,7 @@ export default function Settings() {
   // A link to another tab while Settings is already open.
   useEffect(() => {
     const onHash = () => {
-      if (hashPage() === 'settings' && known(hashSection())) setTab(hashSection())
+      if (hashPage() === 'settings' && known(hashSection())) setTab(tabOf(hashSection()))
     }
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
@@ -509,7 +519,9 @@ export default function Settings() {
         ))}
       </div>
 
-      {tab === 'appearance' && (
+      {tab === 'preferences' && (
+        <>
+        <SectionHead title="Appearance" hint="How DBCanvas looks for you, on any browser you sign in from." />
         <div className={two}>
           <div className="space-y-4">
             <Row title="Theme" hint="Canvas, light or dark. System follows your computer's setting. Applied now and whenever you sign in, on any browser.">
@@ -547,9 +559,8 @@ export default function Settings() {
             </Row>
           </div>
         </div>
-      )}
 
-      {tab === 'workspace' && (
+        <SectionHead title="Workspace" hint="How the canvas and the Scratchboard work for you." />
         <div className={two}>
           <div className="space-y-4">
           <Row title="Adding nodes" hint="How the Stack Designer offers the Infrastructure Library.">
@@ -582,9 +593,12 @@ export default function Settings() {
           <ScratchboardOptions value={settings.scratchboard || 'off'} onPick={(id) => set({ scratchboard: id })} />
           </div>
         </div>
+        </>
       )}
 
-      {tab === 'access' && (
+      {tab === 'administration' && (
+        <>
+        <SectionHead title="Access & security" hint="Who can get in, and for how long." />
         <div className={two}>
           <div className="space-y-4">
             <GuestSessions />
@@ -593,9 +607,8 @@ export default function Settings() {
             <TokenLifetime />
           </div>
         </div>
-      )}
 
-      {tab === 'system' && (
+        <SectionHead title="System" hint="What this installation allows, and how long it keeps things." />
         <div className={two}>
           <div className="space-y-4">
             <UploadLimit />
@@ -605,6 +618,7 @@ export default function Settings() {
             <LiveWatch />
           </div>
         </div>
+        </>
       )}
     </div>
   )

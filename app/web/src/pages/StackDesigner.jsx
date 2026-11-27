@@ -3516,6 +3516,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   }, [canvasShown])
   const stackRef = useRef(null)
   stackRef.current = stack
+  // A node another page asked for on this stack (lib/stackNav.js addNodeTo: Sample Client Code's
+  // "Add a Linux Client to <stack>"), added once the design has loaded.
+  const [askedAdd, setAskedAdd] = useState(null)
+  useHandoff(`dbcanvas.addNode.${stackId}`, (type) => { if (NODE_TYPES[type]) setAskedAdd(type) })
   const lastSaved = useRef('')
   // The live issues for the design as it was opened (quietValidate above).
   useEffect(() => { if (stack?.id) quietValidate() }, [stack?.id, quietValidate])
@@ -5149,6 +5153,17 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     }])
     setSelected({ kind: 'node', id })
   }
+
+  useEffect(() => {
+    if (!askedAdd || stack?.id !== stackId || locked) return
+    if (NODE_TYPES[askedAdd]?.singleton && nodes.some((n) => n.type === askedAdd)) {
+      setFlash({ tone: 'info', text: `${stack.name} already has a ${NODE_TYPES[askedAdd].label || askedAdd}` })
+    } else {
+      addNode(askedAdd)
+      setFlash({ tone: 'success', text: `Added a ${NODE_TYPES[askedAdd].label || askedAdd} to the canvas — deploy when you are ready` })
+    }
+    setAskedAdd(null)
+  }, [askedAdd, stack?.id]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const upsertDep = (ds, d) => {
     const next = ds.filter((x) => x.nodeId !== d.nodeId)

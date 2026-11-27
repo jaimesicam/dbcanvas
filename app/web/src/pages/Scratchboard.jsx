@@ -27,7 +27,7 @@ import { Icon } from '../components/Icons.jsx'
 import { Help } from '../components/Tooltip.jsx'
 import { HELP } from '../lib/help.js'
 import { zoomAt, clamp } from '../lib/canvas.js'
-import { suggest } from '../lib/scratch/detect.js'
+import { suggest, confident } from '../lib/scratch/detect.js'
 import { subscribeScratchboard } from '../lib/scratch/bus.js'
 import { exportBoard, importBoard, boardMarkdown, searchBoards } from '../lib/scratch/boardfile.js'
 import { scratchboardApi } from '../lib/scratchboardApi.js'
@@ -569,7 +569,10 @@ export default function Scratchboard() {
       x: at.x, y: at.y, w: T.w, h: T.h, z: topZ(cs) + 1, state: { ...T.init(input), ...(opts.state || {}) },
     }])
     if (opts.from) addLink(board.id, opts.from, id)
+    return id
   }, [place, setCards, addLink, board.id])
+  const spawnRef = useRef(spawn)
+  spawnRef.current = spawn
 
   // Content handed over from other pages, in memory, onto the board that is open.
   useEffect(() => subscribeScratchboard((item) => spawn(item.type || suggest(item.input)[0]?.type || 'note', item.input, { title: item.title, state: item.state })), [spawn])
@@ -599,7 +602,14 @@ export default function Scratchboard() {
     setFlash(c.id)
   }
 
-  // Smart Paste: text pasted on the board itself (not into a field) offers the cards that fit it.
+  // Smart Paste: text pasted on the board itself (not into a field) opens as the card that fits
+  // it, or offers the cards that might. pasted is the last one opened without asking.
+  const [pasted, setPasted] = useState(null) // { cardId, text, label }
+  useEffect(() => {
+    if (!pasted) return undefined
+    const t = setTimeout(() => setPasted(null), 8000)
+    return () => clearTimeout(t)
+  }, [pasted])
   useEffect(() => {
     if (!visible) return
     const onPaste = (e) => {
@@ -608,6 +618,14 @@ export default function Scratchboard() {
       const text = e.clipboardData?.getData('text/plain')
       if (!text?.trim()) return
       e.preventDefault()
+      // A paste that is clearly one thing opens as that card at once, with a way to choose
+      // another; one that could be several asks which (lib/scratch/detect.js confident).
+      const sure = confident(text)
+      if (sure) {
+        const cardId = spawnRef.current(sure.type, text)
+        setPasted({ cardId, text, label: sure.label })
+        return
+      }
       const r = wrapRef.current.getBoundingClientRect()
       setMenu({ text, x: r.left + r.width / 2 - 100, y: r.top + 80, title: 'Pasted — open as' })
     }
@@ -848,6 +866,19 @@ export default function Scratchboard() {
         <AddCardMenu className="fixed" style={{ left: addMenu.x, top: addMenu.y }}
           onPick={(type) => { spawn(type, '', { at: addMenu.at }); setAddMenu(null) }} />,
         document.body,
+      )}
+      {pasted && (
+        <div role="status" className="fixed bottom-6 left-1/2 z-[95] flex -translate-x-1/2 items-center gap-3 rounded-xl border bg-surface px-3 py-2 text-xs shadow-xl">
+          <span>Pasted as <b>{pasted.label}</b></span>
+          <button type="button" className="rounded px-1.5 py-0.5 text-primary hover:bg-primary/10"
+            onClick={() => {
+              closeCard(board.id, pasted.cardId)
+              const r = wrapRef.current?.getBoundingClientRect()
+              setMenu({ text: pasted.text, x: r ? r.left + r.width / 2 - 100 : innerWidth / 2, y: r ? r.top + 80 : innerHeight / 3, title: 'Pasted — open as' })
+              setPasted(null)
+            }}>Open as something else</button>
+          <button type="button" aria-label="Dismiss" className="text-muted hover:text-fg" onClick={() => setPasted(null)}><Icon.Close size={11} /></button>
+        </div>
       )}
       {menu && createPortal(
         <SuggestMenu text={menu.text} x={menu.x} y={menu.y} title={menu.title} onClose={() => setMenu(null)}

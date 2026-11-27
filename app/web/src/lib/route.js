@@ -1,6 +1,6 @@
 // route.js — the address. The URL hash is "<page>" or "<page>/<section>": the page picks what
 // the main area shows, and the section is the page's own to read (Settings opens on one of its
-// tabs with #settings/access; a stack is #stacks/6, a node on it #stacks/6/<node id>).
+// tabs with #settings/administration; a stack is #stacks/6, a node on it #stacks/6/<node id>).
 // Routing looks at the page only, so a section never names a page that does not exist.
 
 const currentHash = () => (typeof location === 'undefined' ? '' : location.hash)

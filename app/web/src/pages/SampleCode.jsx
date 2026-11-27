@@ -11,6 +11,8 @@ import { TOOL_HELP } from '../lib/help.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
 import { TargetPicker } from '../components/TargetPicker.jsx'
 import { getSharedTarget } from '../lib/sharedTarget.js'
+import { stackApi } from '../lib/stackApi.js'
+import { addNodeTo } from '../lib/stackNav.js'
 
 // Sample Client Code — a runnable client program for a deployment on the canvas.
 //
@@ -196,11 +198,22 @@ export default function SampleCode() {
     try { setJob(await api.stop(jobId)) } catch (e) { setErr(e.message) }
   }
 
+  // addClientTo opens a stack with a Linux Client added to its canvas (lib/stackNav.js).
+  const addClientTo = (st) => addNodeTo(st.id, 'linuxclient')
+
   async function copy(text, what) {
     try { await navigator.clipboard.writeText(text) } catch { /* clipboard denied */ }
     setCopied(what)
     setTimeout(() => setCopied(''), 1200)
   }
+
+  // The running stacks, for the empty state's "Add a Linux Client to <stack>": read only when
+  // there is no client to run on.
+  const [liveStacks, setLiveStacks] = useState(null)
+  useEffect(() => {
+    if (nodes === null || nodes.length) return
+    stackApi.list().then((l) => setLiveStacks((Array.isArray(l) ? l : []).filter((st) => st.status === 'deployed'))).catch(() => setLiveStacks([]))
+  }, [nodes])
 
   // ---- render ----------------------------------------------------------------
 
@@ -211,10 +224,20 @@ export default function SampleCode() {
       <Card title="Sample Client Code" subtitle="Runnable client code for a deployment on your canvas">
         <p className="text-sm text-muted">
           These samples run on a <span className="font-medium text-fg">Linux Client</span> node, and there is
-          no running one in your stacks. Add one from the designer's <span className="font-medium text-fg">Storage
-          &amp; Clients</span> group and deploy it — it is a bare OS host, and DBCanvas installs whatever a
-          sample needs on it when you ask for one.
+          no running one in your stacks. It is a bare OS host: DBCanvas installs whatever a sample needs on it
+          when you ask for one. Add one to a stack (it is under <span className="font-medium text-fg">Apps &amp; Clients</span> in
+          the canvas's Add node menu) and deploy it.
         </p>
+        {liveStacks?.length > 0 && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {liveStacks.map((st) => (
+              <Button key={st.id} size="sm" onClick={() => addClientTo(st)}
+                title={`Opens ${st.name} with a Linux Client added to its canvas; deploying it stays your call`}>
+                <Icon.Plus size={14} /> Add a Linux Client to {st.name}
+              </Button>
+            ))}
+          </div>
+        )}
       </Card>
     )
   }
