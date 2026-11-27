@@ -64,7 +64,9 @@ function withRates(cur, prev) {
   return { ...cur, sessions, digests }
 }
 
-export function ActivityPanel({ stackId, node, members, nodeLabel, onClose, onOpenNode, focusSession }) {
+// ActivityPanel is a tab of the stack's side panel (StackDesigner StackProperties), in the panel's
+// flow: the side panel holds everything about the selected node, and nothing opens over the canvas.
+export function ActivityPanel({ stackId, node, members, nodeLabel, onOpenNode, focusSession }) {
   const [nid, setNid] = useState(node.id)
   const [tab, setTab] = useState(focusSession ? 'sessions' : 'overview')
   const [snap, setSnap] = useState(null)
@@ -155,8 +157,8 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onClose, onOp
   }
   const actions = { kill, explain, busy, killable: !!shown && engine !== 'pgbouncer', explainable: engine === 'mysql' || engine === 'postgres', proxy: isProxy, onOpenNode, highlight, setHighlight }
 
-  return createPortal(
-    <div className="fixed inset-y-0 right-0 z-50 flex w-[min(1180px,100vw)] flex-col border-l bg-surface shadow-2xl">
+  return (
+    <div className="flex h-[calc(100vh-260px)] min-h-[420px] flex-col overflow-hidden rounded-lg border bg-surface">
       {/* header */}
       <div className="flex flex-wrap items-center gap-2 border-b px-4 py-2.5">
         <Icon.Pulse size={16} />
@@ -185,7 +187,6 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onClose, onOp
         {rec?.on && <span className="rounded px-2 py-0.5 text-xs font-semibold" style={toneStyle('danger')}>⏺ recording {rec.frames.length}/{RECORD_MAX}</span>}
         {rec?.on && <Button size="sm" variant="ghost" onClick={() => setRec((r) => ({ ...r, on: false }))}>Stop</Button>}
         {engine === 'mysql' && <DeepControl stackId={stackId} nid={nid} deep={shown?.deep} onChange={poll} />}
-        <button type="button" onClick={onClose} className="rounded p-1 text-muted hover:bg-surface2" aria-label="Close"><Icon.Close size={16} /></button>
       </div>
       {rec && !rec.on && rec.frames.length > 0 && (
         <div className="flex items-center gap-3 border-b bg-bg px-4 py-2 text-xs">
@@ -231,7 +232,8 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onClose, onOp
           <Time at={shown.atMs} format="time" />
         </div>
       )}
-      {plan && (
+      {/* Out to <body>: a blurred panel would otherwise be the fixed dialog's containing block. */}
+      {plan && createPortal(
         <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/40 p-4" onMouseDown={() => setPlan(null)}>
           <div className="flex max-h-[80vh] w-full max-w-3xl flex-col rounded-xl border bg-surface p-4 shadow-2xl" onMouseDown={(e) => e.stopPropagation()}>
             <div className="mb-2 text-sm font-semibold">Plan of session {plan.session.id}</div>
@@ -239,11 +241,11 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onClose, onOp
             <pre className="min-h-0 flex-1 overflow-auto whitespace-pre rounded border bg-bg p-2 font-mono text-[11px]">{plan.text}</pre>
             <div className="mt-2 flex justify-end"><Button size="sm" variant="ghost" onClick={() => setPlan(null)}>Close</Button></div>
           </div>
-        </div>
+        </div>,
+        document.body,
       )}
       {dialog}
-    </div>,
-    document.body,
+    </div>
   )
 }
 

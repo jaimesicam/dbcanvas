@@ -1167,12 +1167,18 @@ select an end, or always with **View → Show implied lines**.
 **Live and Health.** Once a stack is deployed (or deploying) its cards show their live figures, and
 the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and trends. **View** sets
 the refresh interval, card detail (strips, or strips and a table per cluster), implied lines,
-**Re-arrange**, **Unpin all** and **Reset view** (fit the stack to the canvas). The legend at the
-bottom left explains the line styles.
+**Re-arrange**, **Unpin all** and **Reset view** (fit the stack to the canvas, above the minimap).
+The fitted view follows the canvas when the dock opens or is resized under it; once you pan or zoom,
+the view stays where you put it. The legend at the bottom left explains the line styles.
 
-**Panels.** Properties and Deployment have a column of their own on the right; the canvas ends where
-it begins. While a deploy runs, the Deployment panel opens with the node being built at the top,
-and Properties folds to its header.
+**The side panel.** Everything about the selection is in the column on the right, and nothing about
+a node opens over the canvas; the canvas ends where the column begins. A running node has up to
+three tabs there: **Node** (its settings and management), **Live details** (its role, problems,
+CPU, memory, disk, I/O and network, with links into PMM and the tail of its error log) and, for a
+database or proxy, **Activity**. The pin in the panel's header keeps it on that node while you
+select others; click it again to follow the selection. The column is as wide as you drag its left
+edge. The **Deployment** panel is the bottom of the same column: while a deploy runs it opens with
+the node being built at the top, and Properties folds to its header.
 
 **Canvas or Table.** The switch in a stack's toolbar shows the same stack as a table: one row per
 node, grouped by cluster with the primary first, with its role, status, address, what it connects

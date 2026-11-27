@@ -5,8 +5,8 @@ import { fmtBytes } from '../lib/dashApi.js'
 //
 // With Live on, every card grows a strip: what the node is now (its role as the server reports it,
 // or why it is not serving), anything wrong with its replication, and a bar each for CPU, memory
-// and disk. Nothing floats, so nothing lands on another card; the full figures open beside a card
-// when it is selected (components/LiveOverlay.jsx) or in the Properties panel's Live details tab.
+// and disk. Nothing floats, so nothing lands on another card; the full figures are the side
+// panel's Live details tab (components/LiveOverlay.jsx LiveDetailsBody).
 //
 // A replicated cluster can instead carry a table under its frame — one row per member, the shape
 // of SHOW REPLICA STATUS across the whole cluster — and then its members' cards stay plain.

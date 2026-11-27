@@ -1000,9 +1000,9 @@ Configured by deploying and linking it, like the other simulators.
 
 ## Activity
 
-**UI:** right-click a running database or proxy node → **Activity…** (or *see
-Activity* on a transaction or lock-wait alert). It refreshes every 2 seconds by
-default while open.
+**UI:** the **Activity** tab of a running database or proxy node's side panel
+(right-click the node → **Activity…**, or *see Activity* on a transaction or
+lock-wait alert). It refreshes every 2 seconds by default while the tab is open.
 
 | Tab | Shows |
 | --- | --- |

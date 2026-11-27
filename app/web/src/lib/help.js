@@ -794,8 +794,6 @@ export const HELP = {
   uiStackStatus: 'Whether this design is deployed and its containers are up.',
   uiMinimap: 'The whole canvas at a glance. Click or drag inside it to jump the view.',
   // Two, one per state: one tooltip for both never said which way the click would go.
-  uiDetachPanel: 'Detach into a floating panel you can move and resize. The choice is remembered.',
-  uiDockPanel: 'Dock back into its column. The choice is remembered.',
   uiAddMember: 'Add another node to this cluster. On a deployed cluster, the next Deploy builds only the new member and joins it to the running cluster with a copy of its data — the members already there keep running.',
   uiRemoveMember: 'Remove the last node from this cluster.',
   uiDragToResize: 'Drag to resize this panel.',
@@ -999,7 +997,6 @@ export const MENU_HELP = {
   openVncBrowser: 'Opens this node\'s web UI in Firefox on the stack\'s VNC desktop, and shows that desktop. In a shared session there is one copy of the page, so everyone sees what you see.',
   fileManager: 'Browse this node\'s filesystem: upload, download, edit a config in place, change ownership and permissions. Usually faster than a shell for fixing one wrong line.',
   bucketManager: 'Browse this SeaweedFS node\'s buckets in two panes: download an object, upload files into a folder, delete what you no longer want, and copy objects from one bucket to another (on this node or another SeaweedFS node in the stack).',
-  liveMenu: 'The Live view (the toolbar\'s Live button). Pin details keeps this node\'s full figures open beside it while you select other cards — it turns Live on if it is off. Unpin all closes every pinned one; the tables switch between figures on the cards and a table under each cluster.',
   activity: 'What is running inside this node now, arranged around the questions a DBA asks: who blocks whom (row and metadata locks, as a tree), which transactions are open and what they hold, what DDL is running and what queues behind it, the deadlocks and how each one went, and which statements cost the most — with per-session CPU, I/O and memory, Kill and EXPLAIN. On a proxy: its sessions, the backend each is on, and its pools.',
   drill: 'Break this cluster on purpose and follow a checklist of what should happen and what you must do — kill the primary and watch the cluster elect another, or stop replication on a replica and get it back. The fault is real; each step is ticked off by what DBCanvas actually saw.',
   dbUsers: 'The cluster\'s database accounts, with the members that have each one and whether its password is the same everywhere. Creating, rotating and dropping an account happens on the primary; the answer says which members it has reached — a replica that is not applying is one where the new account does not exist yet and the old password still works.',

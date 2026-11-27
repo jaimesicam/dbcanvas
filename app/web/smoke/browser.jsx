@@ -181,6 +181,7 @@ const payloadFor = (url) => {
   if (url.includes('/api/stacks/77/alerts')) return { alerts: [], intervalSec: 30, rules: { down: true, replication: true, failover: true, lagSec: 30, diskPct: 85, connPct: 90, trxSec: 600, lockWaitSec: 30, deadlock: true, notify: true } }
   if (url.includes('/api/stacks/77/history')) return { alerts: [], events: [], intervalSec: 30, minutes: 60, samples: {} }
   if (url.includes('/api/stacks/77/live')) return { nodes: {} }
+  if (url.includes('/api/stacks/77/nodes/n-pg-01/activity')) return { engine: 'postgres', atMs: Date.now(), costMs: 3, sessions: [], waits: [] }
   if (/\/api\/stacks\/77$/.test(url)) {
     return { id: 77, name: 'smoke-stack', ownerId: 1, status: 'deployed', ttl: '4h', expiresAt: '2099-01-01T00:00:00Z',
       design: stackDesign, deployments: stackDesign.nodes.map((n) => ({ stackId: 77, nodeId: n.id, state: 'running', config: {} })) }
@@ -507,6 +508,41 @@ async function driveStackEditor() {
   if (!text.includes('smoke-stack')) throw new Error('the editor did not show the stack it opened')
   if (!text.includes('pg-01')) throw new Error('the canvas did not show the stack\'s nodes')
   if (!text.includes('Up to date')) throw new Error('a deployed stack with nothing to redeploy did not say "Up to date"')
+  // Nothing on the designer comes off into a floating panel.
+  const detach = [...host.querySelectorAll('button[title]')].find((b) => /detach|floating panel/i.test(b.title))
+  if (detach) throw new Error(`a panel still offers to float: "${detach.title}"`)
+  // Activity is a tab of the side panel, in its column; Pin keeps the panel on the node.
+  const settle = () => new Promise((r) => setTimeout(r, 80))
+  // A card's name: the pointer-down bubbles from it to the card, the way a click on the card does.
+  const card = (label) => [...host.querySelectorAll('span, div')].find((el) => el.childElementCount === 0 && el.textContent === label)
+  const press = (el) => {
+    const r = el.getBoundingClientRect()
+    el.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true, button: 0, clientX: r.left + 10, clientY: r.top + 10 }))
+    dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+  }
+  const pg = card('pg-01')
+  if (!pg) throw new Error('no pg-01 card to select')
+  press(pg)
+  await settle()
+  const tab = (name) => [...host.querySelectorAll('[role="tab"]')].find((t) => t.textContent === name)
+  if (!tab('Activity')) throw new Error('a running PostgreSQL node has no Activity tab in the side panel')
+  tab('Activity').click()
+  await settle()
+  const column = [...host.querySelectorAll('h3')].find((h) => h.textContent === 'Properties')?.closest('[style]')
+  const act = [...host.querySelectorAll('h3')].find((h) => h.textContent === 'Activity')
+  if (!act) throw new Error('the Activity tab shows nothing')
+  if (!column?.contains(act)) throw new Error('Activity opened outside the side panel')
+  const pin = host.querySelector('button[aria-pressed][title*="while you select other nodes"]')
+  if (!pin) throw new Error('the side panel has no Pin for the selected node')
+  pin.click()
+  await settle()
+  const intra = card('intranet-01')
+  if (intra) {
+    press(intra)
+    await settle()
+    if (!tab('Activity')) throw new Error('pinned to pg-01, the side panel followed the selection away')
+  }
+  host.querySelector('button[aria-pressed="true"][title^="Pinned to"]')?.click()
   for (const u of unnamedIn(host, 'StackEditor')) record('unnamed control', new Error(u))
   for (const u of unlabelledIn(host, 'StackEditor')) record('unlabelled field', new Error(u))
   editorDone = true

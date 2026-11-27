@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { stackApi } from './stackApi.js'
 import { usePolling } from './usePolling.jsx'
 
-// useLiveStates.js — the data behind the canvas's Live view (components/LiveOverlay.jsx).
+// useLiveStates.js — the data behind the canvas's Live view (components/LiveCard.jsx, LiveOverlay.jsx).
 //
 // The server answers with what a node is doing at this instant: CPU and memory as they are,
 // network and block I/O as counters since the container started. A counter is not something

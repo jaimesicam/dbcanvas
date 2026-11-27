@@ -22,7 +22,7 @@ import { usePolling } from '../lib/usePolling.jsx'
 import { usePPGComponents, ppgComponents, ppgAvailable } from '../lib/ppgComponents.js'
 import { useMySQLFeatures, mysqlHas } from '../lib/mysqlFeatures.js'
 import { useLiveStates, LIVE_INTERVALS } from '../lib/useLiveStates.js'
-import LiveOverlay, { LiveDetailsBody } from '../components/LiveOverlay.jsx'
+import { LiveDetailsBody } from '../components/LiveOverlay.jsx'
 import NodeTable from '../components/NodeTable.jsx'
 import {
   LiveStrip, ProblemBadge, ClusterTable, LBList, problemCount, healthRing, healthDot, Track,
@@ -3054,21 +3054,32 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setView((v) => (v.y < topInset ? { ...v, y: v.y + topInset } : v))
   }, [topInset])
   // fitView shows the whole stack — every lane — in the canvas, at 100% or smaller, below the
-  // floating toolbar. It runs once when a stack opens (after its first layout), and is Reset view.
+  // floating toolbar and above the minimap's band, so the minimap is never over a node of a stack
+  // that fits. It runs when a stack opens (after its first layout), is Reset view, and runs again
+  // when the canvas changes height (the dock opening or being resized under it) while the view is
+  // still the fitted one — a view the user panned or zoomed is theirs and stays.
   const lanesRef = useRef([])
+  const fittedView = useRef(null)
   const fitView = () => {
     const el = wrapRef.current
     const ls = lanesRef.current
-    if (!el || !ls.length) { setView({ x: 40, y: 20 + topInset, z: 1 }); return }
-    const minX = Math.min(...ls.map((l) => l.x)) - 40, maxX = Math.max(...ls.map((l) => l.x + l.w)) + 40
-    const minY = Math.min(...ls.map((l) => l.top)) - 30, maxY = Math.max(...ls.map((l) => l.bottom)) + 70
-    const w = el.clientWidth - 24, h = el.clientHeight - topInset - 24
-    // Never below 70%: a wide stack is read by panning, not squinting. Centred when it fits,
-    // from its left edge (Access & Infra) when it does not.
-    const z = Math.max(0.7, Math.min(1, w / (maxX - minX), h / (maxY - minY)))
-    const spare = w - (maxX - minX) * z
-    setView({ x: 12 + Math.max(0, spare / 2) - minX * z, y: topInset + 12 - minY * z, z })
+    let v
+    if (!el || !ls.length) v = { x: 40, y: 20 + topInset, z: 1 }
+    else {
+      const minX = Math.min(...ls.map((l) => l.x)) - 40, maxX = Math.max(...ls.map((l) => l.x + l.w)) + 40
+      const minY = Math.min(...ls.map((l) => l.top)) - 30, maxY = Math.max(...ls.map((l) => l.bottom)) + 70
+      const w = el.clientWidth - 24, h = el.clientHeight - topInset - 24 - (MINI_H + 12)
+      // Never below 70%: a wide stack is read by panning, not squinting. Centred when it fits,
+      // from its left edge (Access & Infra) when it does not.
+      const z = Math.max(0.7, Math.min(1, w / (maxX - minX), h / (maxY - minY)))
+      const spare = w - (maxX - minX) * z
+      v = { x: 12 + Math.max(0, spare / 2) - minX * z, y: topInset + 12 - minY * z, z }
+    }
+    fittedView.current = v
+    setView(v)
   }
+  const fitRef = useRef(fitView)
+  fitRef.current = fitView
   const resetView = () => fitView()
   // While someone else drives, the design is theirs: this canvas only shows it. The
   // save is off (below), and so is every edit — each one goes through these three
@@ -3152,11 +3163,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const setNodes = guarded(setNodesRaw, 'nodes')
   const setEdges = guarded(setEdgesRaw, 'edges')
   const setFrames = guarded(setFramesRaw, 'frames')
-  // Node palette: docked to the left by default; can be undocked into a floating,
-  // resizable panel (drag by its header, resize via the corner handle) and re-docked.
-  const [paletteDocked, setPaletteDocked] = useState(true)
-  const [palettePos, setPalettePos] = useState({ x: 24, y: 24, w: 210, h: 380 })
-  const paletteDockRef = useRef(null)
+  // Node palette: a column at the canvas's left. It does not come off: nothing on the designer floats.
   const [paletteQuery, setPaletteQuery] = useState('')
   const [collapsed, setCollapsed] = useState(() => loadPalettePrefs().collapsed)
   const [recent, setRecent] = useState(() => loadPalettePrefs().recent)
@@ -3184,9 +3191,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [liveMs, setLiveMs] = useState(() => { try { const v = Number(localStorage.getItem(LIVE_MS_KEY)); return LIVE_INTERVALS.includes(v) ? v : 5000 } catch { return 5000 } })
   const [liveTables, setLiveTables] = useState(() => { try { return localStorage.getItem(LIVE_TABLES_KEY) === '1' } catch { return false } })
   useEffect(() => { try { localStorage.setItem(LIVE_MS_KEY, String(liveMs)); localStorage.setItem(LIVE_TABLES_KEY, liveTables ? '1' : '0') } catch { /* */ } }, [liveMs, liveTables])
-  const [livePinned, setLivePinned] = useState(() => new Set())
-  const [liveDismissed, setLiveDismissed] = useState(null) // the selected card whose details were closed
-  const [liveOffsets, setLiveOffsets] = useState({})
   const { live, error: liveError, lbs: liveLbs } = useLiveStates(stackId, liveOn, liveMs)
   // Canvas or Table: the same stack, read as a drawing or down a column. The canvas stays mounted
   // while the table shows (hidden), so its view, selection and listeners are where they were.
@@ -3197,7 +3201,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // Health: the server watcher's open alerts, timeline and trends (components/StackHistory.jsx).
   const [healthTab, setHealthTab] = useState(null) // null = closed, else the open tab
   const [{ alerts: stackAlerts, rules: alertRules, intervalSec: watchSec }, reloadAlerts] = useStackAlerts(stackId, stack?.status === 'deployed' || liveOn)
-  const togglePin = (id) => setLivePinned((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n })
   // Card sizes follow the Live mode: strips make every card taller, except cluster members while
   // their cluster's table carries the figures instead.
   const memberH = liveOn && !liveTables ? PXC_NODE_H + LIVE_MEMBER_EXTRA : PXC_NODE_H
@@ -3222,20 +3225,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setFramesRaw(fz)
     setNodesRaw(nz)
   }, [memberH]) // eslint-disable-line react-hooks/exhaustive-deps
-  // Selecting another card brings its details back after one was closed.
-  useEffect(() => { setLiveDismissed(null) }, [selected?.id])
-  // The details shown: the selected card (unless closed) and the pinned ones.
-  const liveShow = new Set(liveOn ? livePinned : [])
-  if (liveOn && selected?.kind === 'node' && selected.id !== liveDismissed) liveShow.add(selected.id)
   // tableMembers is how many rows a frame's Live table has, 0 when it has none.
   const tableMembers = (f) => (liveOn && liveTables && TABLE_FRAMES.has(f.type) ? nodes.filter((n) => n.frameId === f.id).length : 0)
   // A K3D frame's LoadBalancer addresses, listed under it with Live on (LBList) — how many rows.
   const lbCount = (f) => (liveOn && f.type === 'k3d' ? (liveLbs?.[f.id]?.length || 0) : 0)
-  const tableBlocks = frames.filter((f) => tableMembers(f) > 0)
-    .map((f) => ({ x: f.x, y: f.y + f.h + TABLE_GAP, w: tableWidth(f), h: tableHeight(tableMembers(f)) }))
-    .concat(frames.filter((f) => lbCount(f) > 0)
-      .map((f) => ({ x: f.x, y: f.y + f.h + TABLE_GAP, w: Math.max(f.w, LB_MIN_W), h: lbHeight(lbCount(f)) })))
-  // What Live made overlap: taller cards, tables and address lists run into whatever was placed under them.
   const [menu, setMenu] = useState(null)
   const [addMenu, setAddMenu] = useState(null) // right-click on empty canvas: add a node here
   const [connect, setConnect] = useState(null)
@@ -3247,7 +3240,20 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [driftDlg, setDriftDlg] = useState(null) // node id
   const [usersDlg, setUsersDlg] = useState(null) // node id
   const [drillDlg, setDrillDlg] = useState(null) // node id
-  const [activityDlg, setActivityDlg] = useState(null) // { nodeId, focus }
+  // The side panel's tab (Node, Live details, Activity), the node it is pinned to, and the session
+  // Activity was asked to show (a blocker reached from another member's Activity).
+  const [panelTab, setPanelTab] = useState('node')
+  const [panelPin, setPanelPin] = useState(null)
+  const [activityFocus, setActivityFocus] = useState('')
+  // openActivity shows a node's Activity in the side panel, selecting it (and moving a pin to it).
+  const openActivity = (nodeId, focus = '') => {
+    setSelected({ kind: 'node', id: nodeId })
+    setPanelPin((p) => (p ? nodeId : p))
+    setActivityFocus(focus)
+    setPanelTab('activity')
+  }
+  // What the side panel shows: the pinned node while there is one, else the selection.
+  const panelSel = panelPin && nodes.some((n) => n.id === panelPin) ? { kind: 'node', id: panelPin } : selected
   const [rollingDlg, setRollingDlg] = useState(null) // node id
   // Find on canvas (Ctrl/⌘+F): the query, and which match Enter last went to.
   const [findQ, setFindQ] = useState(null) // null = closed
@@ -3384,6 +3390,20 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
   const refs = useRef({})
   refs.current = { nodes, edges, frames, view }
+  // The canvas's height follows the dock under the page: refit an untouched view when it changes.
+  const canvasShown = !!stack && !tableView
+  useEffect(() => {
+    const el = wrapRef.current
+    if (!el || typeof ResizeObserver === 'undefined') return undefined
+    let h = el.clientHeight
+    const ro = new ResizeObserver(() => {
+      if (!el.clientHeight || el.clientHeight === h) return
+      h = el.clientHeight
+      if (refs.current.view === fittedView.current) fitRef.current()
+    })
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [canvasShown])
   const stackRef = useRef(null)
   stackRef.current = stack
   const lastSaved = useRef('')
@@ -3489,13 +3509,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   }, [deploying])
   // Live view follows the stack: on while it is deployed or deploying.
   const liveWanted = stack?.status === 'deployed' || deploying
-  useEffect(() => {
-    setLiveOn((cur) => {
-      if (cur === liveWanted) return cur
-      if (liveWanted) { setLiveOffsets({}); setLiveDismissed(null) }
-      return liveWanted
-    })
-  }, [liveWanted])
+  useEffect(() => { setLiveOn(liveWanted) }, [liveWanted])
   const statusChip = stackStatusChip(stack?.status, deploying, deployments, nodes.length)
   const expired = stack?.status === 'expired'
 
@@ -3649,14 +3663,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if (!d) return
       if (d.kind === 'pan') {
         setView((v) => ({ ...v, x: d.ox + (e.clientX - d.sx), y: d.oy + (e.clientY - d.sy) }))
-        return
-      }
-      if (d.kind === 'palette') {
-        // Kept inside the canvas and below the toolbar (which floats over the
-        // canvas), so the title bar it is dragged by can never end up out of reach.
-        const r = wrapRef.current?.getBoundingClientRect()
-        const x = Math.max(0, d.ox + (e.clientX - d.sx)), y = Math.max(d.minY, d.oy + (e.clientY - d.sy))
-        setPalettePos((p) => ({ ...p, x: r ? Math.min(x, r.width - 80) : x, y: r ? Math.max(d.minY, Math.min(y, r.height - 40)) : y }))
         return
       }
       const w = getWorld(e.clientX, e.clientY)
@@ -5238,7 +5244,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     if (running && node.type !== 'pagerpanic') {
       out.push({ label: 'Console', icon: Icon.Terminal, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: node.type === 'pmm' ? '0' : undefined }) })
       out.push({ label: 'Files', icon: Icon.Folder, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node.label }) })
-      if (ACTIVITY_TYPES.has(node.type) && node.role !== 'arbiter') out.push({ label: 'Activity', icon: Icon.Pulse, fn: () => setActivityDlg({ nodeId: id }) })
+      if (ACTIVITY_TYPES.has(node.type) && node.role !== 'arbiter') out.push({ label: 'Activity', icon: Icon.Pulse, fn: () => openActivity(id) })
       if (dep.containerName && !isVMNode(dep)) out.push({ label: 'Copy docker exec command', icon: Icon.Copy, fn: () => copyExecCommand(dep.containerName) })
       const client = clientCommand(node, dep)
       if (client) out.push({ label: 'Copy client command', icon: Icon.Code, fn: () => copyCommand(client) })
@@ -5296,7 +5302,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           groups.open.push({ label: 'Buckets', help: MENU_HELP.bucketManager, fn: () => openFiles({ kind: 'buckets', stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'SeaweedFS', buckets: bk }) })
         }
         if (ACTIVITY_TYPES.has(node?.type) && node?.role !== 'arbiter') {
-          groups.open.push({ label: 'Activity…', help: MENU_HELP.activity, fn: () => setActivityDlg({ nodeId: id }) })
+          groups.open.push({ label: 'Activity…', help: MENU_HELP.activity, fn: () => openActivity(id) })
         }
         // A node with a web UI opens it from here too, the two ways its properties panel's links
         // do. A guest cannot reach the raw port, so no new tab for them; a VNC node is the desktop.
@@ -5351,11 +5357,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       } else if (dep.state === 'stopped' || dep.state === 'error') {
         groups.life.push({ label: 'Start', help: MENU_HELP.start, fn: () => nodeAction(id, 'start') })
       }
-      // Live details for this card: pinned, they stay open while other cards are selected.
-      if (liveOn) {
-        const pinned = livePinned.has(id)
-        groups.live.push(pinned ? { label: 'Unpin details', fn: () => togglePin(id) } : { label: 'Pin details', fn: () => setLivePinned((ps) => new Set(ps).add(id)) })
-        if (livePinned.size) groups.live.push({ label: 'Unpin all details', fn: () => setLivePinned(new Set()) })
+      // Live details are a tab of the side panel; its Pin keeps the panel on this node.
+      if (liveOn && live?.[id]) {
+        groups.live.push({ label: 'Live details', fn: () => { setSelected({ kind: 'node', id }); setPanelPin((p) => (p ? id : p)); setPanelTab('live') } })
       }
       const titled = [['open', 'Open'], ['copy', 'Copy'], ['cluster', 'Cluster'], ['live', 'Live'], ['download', 'Download'], ['life', 'Lifecycle']]
       for (const [k, heading] of titled) {
@@ -5629,22 +5633,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       </div>
     </div>
   )
-  // popOutPalette lifts the library off its dock where it stands — same size, nudged
-  // down-right like a sheet picked up — instead of starting it at a fixed spot, which was
-  // under the toolbar with its title bar (the only drag handle) hidden.
-  const popOutPalette = () => {
-    const d = paletteDockRef.current?.getBoundingClientRect(), c = wrapRef.current?.getBoundingClientRect()
-    if (d && c) {
-      const y = Math.max(topInset, d.top - c.top) + 12
-      setPalettePos({ x: Math.max(0, d.left - c.left) + 12, y, w: d.width, h: Math.max(220, Math.min(d.height, c.height - y - 12)) })
-    }
-    setPaletteDocked(false)
-  }
-  const paletteHeader = (onToggle, dockHelp, dockIcon, onDrag) => (
-    <div className={`flex shrink-0 items-center justify-between border-b px-2 py-1.5 pl-3 ${onDrag ? 'cursor-move' : ''}`}
-      onPointerDown={onDrag ? (e) => { if (!e.target.closest('button')) onDrag(e) } : undefined}>
+  const paletteHeader = (
+    <div className="flex shrink-0 items-center border-b px-2 py-1.5 pl-3">
       <span className="text-xs font-semibold">Infrastructure Library</span>
-      <button title={dockHelp} onClick={onToggle} className="text-muted hover:text-fg">{dockIcon}</button>
     </div>
   )
 
@@ -5949,7 +5940,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           </div>
         )}
 
-        {/* canvas + node palette (docked left, or floating) — never squeezed to nothing by a
+        {/* canvas + node palette (at the left) — never squeezed to nothing by a
             wrapped toolbar; the window scrolls instead. */}
         <div className="relative flex min-h-0 flex-1">
         {tableView && (
@@ -5975,10 +5966,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             />
           </div>
         )}
-        {libraryColumn && paletteDocked && !tableView && (
-          <div ref={paletteDockRef} className={`flex w-[200px] shrink-0 flex-col overflow-hidden border bg-surface ui-card absolute left-3 z-30 rounded-2xl shadow-xl`}
+        {libraryColumn && !tableView && (
+          <div className={`flex w-[200px] shrink-0 flex-col overflow-hidden border bg-surface ui-card absolute left-3 z-30 rounded-2xl shadow-xl`}
             style={{ top: topInset, bottom: MINI_H + 24 }}>
-            {paletteHeader(popOutPalette, HELP.uiDetachPanel, <Icon.PopOut size={14} />, null)}
+            {paletteHeader}
             {paletteBody}
           </div>
         )}
@@ -6033,15 +6024,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               <button type="button" aria-label="Previous match" disabled={!findHits.length} onClick={() => findGo(-1)} className="rounded px-1 text-muted hover:bg-surface2">↑</button>
               <button type="button" aria-label="Next match" disabled={!findHits.length} onClick={() => findGo(1)} className="rounded px-1 text-muted hover:bg-surface2">↓</button>
               <button type="button" aria-label="Close find" onClick={() => setFindQ(null)} className="rounded p-0.5 text-muted hover:bg-surface2"><Icon.Close size={13} /></button>
-            </div>
-          )}
-          {libraryColumn && !paletteDocked && (
-            <div className={`absolute z-20 flex flex-col border bg-surface ui-card rounded-2xl shadow-2xl`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onContextMenu={(e) => e.stopPropagation()}
-              style={{ left: palettePos.x, top: palettePos.y, width: palettePos.w, height: palettePos.h, minWidth: 170, minHeight: 220, resize: 'both', overflow: 'hidden' }}>
-              {paletteHeader(() => setPaletteDocked(true), HELP.uiDockPanel, <Icon.DockIn side="left" size={14} />, (e) => { e.stopPropagation(); e.preventDefault(); dragRef.current = { kind: 'palette', sx: e.clientX, sy: e.clientY, ox: palettePos.x, oy: palettePos.y, minY: topInset } })}
-              {paletteBody}
             </div>
           )}
           {/* The canvas's ambient light — drawn only by a look that has one (Glass, index.css). */}
@@ -6332,14 +6314,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             )}
           </div>
 
-          {liveOn && (
-            <LiveOverlay nodes={nodes} frames={frames} view={view} live={live}
-              sizes={{ node: [NODE_W, nodeH], member: [PXC_NODE_W, memberH] }}
-              show={liveShow} pinned={livePinned} blocks={tableBlocks} offsets={liveOffsets}
-              onClose={(id) => { if (livePinned.has(id)) togglePin(id); else setLiveDismissed(id) }}
-              onPin={togglePin}
-              onMove={(id, off) => setLiveOffsets((o) => ({ ...o, [id]: off }))} />
-          )}
 
           {/* The legend swaps to the drop hint while files are being dragged over
               the canvas — saying it permanently pushes the line under the minimap. */}
@@ -6404,14 +6378,18 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       <ConnCtx.Provider value={connInfo}>
       <StackProperties
         deployingNow={deploying}
-        nodeActions={selected?.kind === 'node' && !locked ? nodeQuickActions(selected.id) : null}
+        nodeActions={panelSel?.kind === 'node' && !locked ? nodeQuickActions(panelSel.id) : null}
         liveIssues={liveIssues}
         overlay
         top={topInset}
-        host={deployHost}
         locked={locked}
         lockedBy={session.controllerName}
-        selected={selected}
+        selected={panelSel}
+        tab={panelTab}
+        onTab={(t) => { setActivityFocus(''); setPanelTab(t) }}
+        pinned={!!panelPin}
+        onPin={() => setPanelPin((p) => (p ? null : panelSel?.id))}
+        activity={{ focus: activityFocus, onOpenNode: (nid, focus) => openActivity(nid, focus) }}
         stackId={stack.id}
         nodes={nodes}
         edges={edges}
@@ -6489,22 +6467,12 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           actions={{
             restart: (nid) => nodeAction(nid, 'restart'),
             rebuild: (nid) => setRebuildDlg({ nodeId: nid, label: nodes.find((n) => n.id === nid)?.label || nid }),
-            activity: (nid) => { setHealthTab(null); setActivityDlg({ nodeId: nid }) },
+            activity: (nid) => { setHealthTab(null); openActivity(nid) },
             inspect: focusNode,
           }} />
       )}
 
       {rollingDlg && <RollingModal stackId={stack.id} nodeId={rollingDlg} onClose={() => setRollingDlg(null)} />}
-      {activityDlg && (() => {
-        const an = nodes.find((n) => n.id === activityDlg.nodeId)
-        if (!an) return null
-        const members = an.frameId ? nodes.filter((n) => n.frameId === an.frameId && n.type === an.type && n.role !== 'mongos') : [an]
-        return (
-          <ActivityPanel key={activityDlg.nodeId + (activityDlg.focus || '')} stackId={stack.id} node={an} members={members}
-            focusSession={activityDlg.focus} nodeLabel={(id) => nodes.find((n) => n.id === id)?.label || id}
-            onOpenNode={(nid, focus) => setActivityDlg({ nodeId: nid, focus })} onClose={() => setActivityDlg(null)} />
-        )
-      })()}
       {drillDlg && <DrillModal stackId={stack.id} nodeId={drillDlg} onClose={() => setDrillDlg(null)} />}
       {usersDlg && <DBUsersModal stackId={stack.id} nodeId={usersDlg} onClose={() => setUsersDlg(null)} />}
       {driftDlg && <DriftModal stackId={stack.id} nodeId={driftDlg} onClose={() => setDriftDlg(null)} />}
@@ -6548,35 +6516,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   )
 }
 
-// onScreen keeps a floating panel's title bar reachable — its only handle, so once it is
-// covered the panel cannot be dragged back. Not merely inside the viewport: the app header
-// (z-50) and the icon rail are drawn over these panels (z-40), so the title bar stays below
-// the one and right of the other, with a grab-width inside the right edge. Applied while
-// dragging and again when drawing, so a position saved on a larger screen — or a window
-// since made smaller — comes back into view instead of staying lost.
-function onScreen(f) {
-  const grab = 80
-  const header = document.querySelector('[data-app-header]')?.getBoundingClientRect()
-  const rail = document.querySelector('nav[aria-label="Main"]')?.getBoundingClientRect()
-  const top = header && header.height ? Math.max(0, header.bottom) : 0
-  const left = rail && rail.width ? rail.right : 0
-  return {
-    ...f,
-    x: Math.min(Math.max(f.x, left), window.innerWidth - grab),
-    y: Math.min(Math.max(f.y, top), Math.max(top, window.innerHeight - 40)),
-  }
-}
-
 const DEPLOY_KEY = 'dbcanvas-deploy-layout'
-function loadDeployLayout() {
-  try { return { docked: true, height: 280, float: { x: 120, y: 120, w: 640, h: 360 }, ...JSON.parse(localStorage.getItem(DEPLOY_KEY) || '{}') } }
-  catch { return { docked: true, height: 280, float: { x: 120, y: 120, w: 640, h: 360 } } }
+function loadDeployHeight() {
+  try { return Number(JSON.parse(localStorage.getItem(DEPLOY_KEY) || '{}').height) || 280 } catch { return 280 }
 }
 
-// When docked (the default) the console lives at the bottom of the rightmost
-// Properties column: `inline` renders it as an in-flow flex child of that column;
-// if Properties is detached it falls back to a fixed panel pinned to the right
-// edge bottom (`columnWidth` wide). Detached, it floats freely via a portal.
 // clientCommand is the command-line client for a node's database, pointed at it by its name on
 // the stack network — what to run from another node in the stack (a Linux Client). The user is the
 // one DBCanvas creates for each engine; the password is asked for.
@@ -6595,18 +6539,18 @@ export function clientCommand(node, dep) {
 // busyRank orders a deployment console: what is being built now first, then what failed.
 const busyRank = (d) => (d.state === 'provisioning' || nodeConfiguring(d) ? 2 : d.state === 'error' ? 1 : 0)
 
-function DeploymentConsole({ deployments, nodes, onMinimize, inline = false, columnWidth = 320, host = null }) {
-  const [layout, setLayout] = useState(loadDeployLayout)
+// DeploymentConsole is the bottom of the Properties column: what each node's deploy is doing.
+// Its top edge resizes it; it does not come off the column.
+function DeploymentConsole({ deployments, nodes, onMinimize }) {
+  const [height, setHeight] = useState(loadDeployHeight)
   const drag = useRef(null)
-  useEffect(() => { try { localStorage.setItem(DEPLOY_KEY, JSON.stringify(layout)) } catch { /* */ } }, [layout])
+  useEffect(() => { try { localStorage.setItem(DEPLOY_KEY, JSON.stringify({ height })) } catch { /* */ } }, [height])
 
   useEffect(() => {
     const onMove = (e) => {
       const d = drag.current
       if (!d) return
-      if (d.kind === 'height') setLayout((l) => ({ ...l, height: Math.min(Math.max(160, d.h0 + (d.y0 - e.clientY)), window.innerHeight - 80) }))
-      else if (d.kind === 'move') setLayout((l) => ({ ...l, float: onScreen({ ...l.float, x: d.fx + (e.clientX - d.x0), y: d.fy + (e.clientY - d.y0) }) }))
-      else if (d.kind === 'wh') setLayout((l) => ({ ...l, float: { ...l.float, w: Math.max(360, d.w0 + (e.clientX - d.x0)), h: Math.max(200, d.h0 + (e.clientY - d.y0)) } }))
+      setHeight(Math.min(Math.max(160, d.h0 + (d.y0 - e.clientY)), window.innerHeight - 80))
     }
     const onUp = () => { drag.current = null }
     addEventListener('pointermove', onMove)
@@ -6619,32 +6563,11 @@ function DeploymentConsole({ deployments, nodes, onMinimize, inline = false, col
   const done = !provisioning && deployments.length > 0
   const label = (nid) => nodes.find((n) => n.id === nid)?.label || nid
 
-  const detached = !layout.docked
-  const float = onScreen(layout.float)
-  let style, cls = 'z-40 flex flex-col border bg-surface shadow-2xl'
-  if (detached) {
-    style = { position: 'fixed', left: float.x, top: float.y, width: float.w, height: float.h }
-  } else if (inline) {
-    // in-flow child at the bottom of the Properties column
-    style = { height: layout.height }
-    cls += ' shrink-0 overflow-hidden rounded-xl'
-  } else {
-    // docked but Properties is detached: pin to the right-column bottom
-    style = { position: 'fixed', right: 0, bottom: 0, width: columnWidth, height: layout.height }
-    cls += ' overflow-hidden rounded-xl'
-  }
-
-  const node = (
-    <div className={cls} style={style}>
-      {!detached && (
-        <div onPointerDown={(e) => { drag.current = { kind: 'height', y0: e.clientY, h0: layout.height } }}
-          className="h-1.5 w-full cursor-ns-resize bg-border/60 hover:bg-primary" />
-      )}
-      <div
-        className="flex items-center gap-2 border-b bg-surface2 px-3 py-1.5"
-        onPointerDown={detached ? (e) => { if (e.target.closest('button')) return; drag.current = { kind: 'move', x0: e.clientX, y0: e.clientY, fx: float.x, fy: float.y } } : undefined}
-        style={detached ? { cursor: 'move' } : undefined}
-      >
+  return (
+    <section aria-label="Deployment" className="z-40 flex shrink-0 flex-col overflow-hidden rounded-xl border bg-surface shadow-2xl" style={{ height }}>
+      <div onPointerDown={(e) => { drag.current = { y0: e.clientY, h0: height } }}
+        className="h-1.5 w-full cursor-ns-resize bg-border/60 hover:bg-primary" />
+      <div className="flex items-center gap-2 border-b bg-surface2 px-3 py-1.5">
         <span className="text-sm font-semibold">Deployment</span>
         {provisioning ? (
           <Badge tone="warning">provisioning…</Badge>
@@ -6654,9 +6577,7 @@ function DeploymentConsole({ deployments, nodes, onMinimize, inline = false, col
             : <Badge tone="success">deployment complete</Badge>
         ) : null}
         <div className="ml-auto flex items-center gap-1">
-          <button title={detached ? HELP.uiDockPanel : HELP.uiDetachPanel} onClick={() => setLayout((l) => ({ ...l, docked: !l.docked }))}
-            className="rounded p-1 text-muted hover:bg-surface hover:text-fg">{detached ? <Icon.DockIn size={14} /> : <Icon.PopOut size={14} />}</button>
-          <button title="Minimize" onClick={onMinimize} className="rounded px-1.5 text-muted hover:bg-surface hover:text-fg">—</button>
+          <button title="Minimize" aria-label="Minimize the deployment panel" onClick={onMinimize} className="rounded px-1.5 text-muted hover:bg-surface hover:text-fg">—</button>
         </div>
       </div>
       <div className="flex-1 space-y-3 overflow-auto p-3">
@@ -6683,23 +6604,8 @@ function DeploymentConsole({ deployments, nodes, onMinimize, inline = false, col
           )
         })}
       </div>
-      {detached && (
-        <div onPointerDown={(e) => { drag.current = { kind: 'wh', x0: e.clientX, y0: e.clientY, w0: layout.float.w, h0: layout.float.h } }}
-          className="absolute bottom-0 right-0 h-4 w-4 cursor-nwse-resize text-muted">
-          <svg viewBox="0 0 10 10" className="h-full w-full"><path d="M9 1 L1 9 M9 5 L5 9" stroke="currentColor" fill="none" /></svg>
-        </div>
-      )}
-    </div>
+    </section>
   )
-
-  // Inline docked → render in flow (the column positions it); otherwise (detached
-  // float, or docked-while-Properties-detached) it's fixed, so it is portalled out.
-  // Into the designer's window on the desktop (`host`), not <body>: the window layer
-  // stacks above z-40, so from <body> the console sat behind its own window — and
-  // behind it for good once that was maximized. Inside the window it rises and falls
-  // with it; position: fixed still places it against the viewport, since the window
-  // has no transform to become its containing block.
-  return inline && !detached ? node : createPortal(node, host || document.body)
 }
 
 // DeleteConfirmModal guards deletion of a *deployed* node or cluster, whose containers
@@ -16483,10 +16389,12 @@ function loadProps() {
   try { return JSON.parse(localStorage.getItem(PROPS_KEY) || '{}') } catch { return {} }
 }
 
-function StackProperties({ nodeActions = null, deployingNow = false, liveIssues = [], overlay = false, top = 0, host, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth }) {
-  // The Live tab sits above whatever the node's own panel is, so every node type has it without
-  // each manager growing a tab of its own. Shown while Live is on and the node has figures.
-  const [propTab, setPropTab] = useState('node')
+// StackProperties is the side panel: everything about the selection. Over a node's own form sit
+// two tabs every node type gets without its manager growing one of its own: Live details (while
+// the node has figures) and Activity (its sessions, for the engines app/activity.go reads). Pin
+// keeps the panel on one node while others are selected — what a pinned card on the canvas did
+// before; nothing about a node is drawn over the canvas.
+function StackProperties({ nodeActions = null, deployingNow = false, liveIssues = [], overlay = false, top = 0, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth, tab = 'node', onTab, pinned = false, onPin, activity }) {
   const liveNode = selected?.kind === 'node' ? nodes.find((x) => x.id === selected.id) : null
   const liveData = live && liveNode ? live[liveNode.id] : null
   const selNode = selected?.kind === 'node' ? nodes.find((n) => n.id === selected.id) : null
@@ -16496,26 +16404,26 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
   const [showDuringDeploy, setShowDuringDeploy] = useState(false)
   useEffect(() => { if (!deployingNow) setShowDuringDeploy(false) }, [deployingNow])
   const squeezed = deployingNow && deployOpen && !showDuringDeploy
+  const canActivity = !!selNode && ACTIVITY_TYPES.has(selNode.type) && selNode.role !== 'arbiter' && selDep?.state === 'running'
+  const tabs = [['node', 'Node'], liveData && ['live', 'Live details'], canActivity && ['activity', 'Activity']].filter(Boolean)
+  // A tab the selection does not have (Activity on a proxy-less PMM, Live on a stopped node) reads as Node.
+  const propTab = tabs.some(([id]) => id === tab) ? tab : 'node'
   const saved = useRef(loadProps()).current
-  const [docked, setDocked] = useState(saved.docked !== false)
   const [width, setWidth] = useState(saved.width || 288)
-  const [flt, setFlt] = useState(saved.float || { x: Math.max(20, (typeof window !== 'undefined' ? window.innerWidth : 1200) - 500), y: 96, w: 460, h: 540 })
-  const shown = onScreen(flt) // drawn and dragged from here, so a lost title bar comes back
   const drag = useRef(null)
 
-  // give management tabs room when a running Intranet is selected (docked)
-  useEffect(() => { if (wide && docked && width < 440) setWidth(440) }, [wide, docked, width])
-  useEffect(() => { try { localStorage.setItem(PROPS_KEY, JSON.stringify({ docked, width, float: flt })) } catch { /* */ } }, [docked, width, flt])
-  // The table view leaves the docked column's width clear rather than running under it.
-  useEffect(() => { onWidth?.(docked && overlay ? width : 0) }, [docked, overlay, width, onWidth])
+  // give management tabs room when a running Intranet is selected; Activity's session tables more
+  useEffect(() => { if (wide && width < 440) setWidth(440) }, [wide, width])
+  useEffect(() => { if (propTab === 'activity' && width < 600) setWidth(600) }, [propTab, width])
+  useEffect(() => { try { localStorage.setItem(PROPS_KEY, JSON.stringify({ width })) } catch { /* */ } }, [width])
+  // The table view leaves the column's width clear rather than running under it.
+  useEffect(() => { onWidth?.(overlay ? width : 0) }, [overlay, width, onWidth])
 
   useEffect(() => {
     const onMove = (e) => {
       const d = drag.current
       if (!d) return
-      if (d.kind === 'w') setWidth(Math.min(680, Math.max(260, d.w0 + (d.x0 - e.clientX))))
-      else if (d.kind === 'move') setFlt((f) => onScreen({ ...f, x: d.fx + (e.clientX - d.x0), y: d.fy + (e.clientY - d.y0) }))
-      else if (d.kind === 'wh') setFlt((f) => ({ ...f, w: Math.max(280, d.w0 + (e.clientX - d.x0)), h: Math.max(220, d.h0 + (e.clientY - d.y0)) }))
+      setWidth(Math.min(680, Math.max(260, d.w0 + (d.x0 - e.clientX))))
     }
     const onUp = () => { drag.current = null }
     addEventListener('pointermove', onMove)
@@ -16523,12 +16431,8 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
     return () => { removeEventListener('pointermove', onMove); removeEventListener('pointerup', onUp) }
   }, [])
 
-  const Header = ({ move }) => (
-    <div
-      className="mb-3 flex items-center justify-between"
-      onPointerDown={move ? (e) => { if (e.target.closest('button')) return; drag.current = { kind: 'move', x0: e.clientX, y0: e.clientY, fx: shown.x, fy: shown.y } } : undefined}
-      style={move ? { cursor: 'move' } : undefined}
-    >
+  const header = (
+    <div className="mb-3 flex items-center justify-between">
       <h3 className="text-sm font-semibold">Properties</h3>
       {/* The selected node's actions, the same as its right-click menu's. */}
       {nodeActions?.length > 0 && (
@@ -16541,9 +16445,13 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
           ))}
         </span>
       )}
-      <button onClick={() => setDocked((d) => !d)} title={docked ? HELP.uiDetachPanel : HELP.uiDockPanel} className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg">
-        {docked ? <Icon.PopOut size={14} /> : <Icon.DockIn size={14} />}
-      </button>
+      {selNode && onPin && (
+        <button type="button" aria-pressed={pinned} onClick={onPin}
+          title={pinned ? `Pinned to ${selNode.label}: selecting another node leaves this panel on it. Click to follow the selection again.` : `Keep this panel on ${selNode.label} while you select other nodes`}
+          className={`rounded p-1 ${pinned ? 'bg-primary-soft text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
+          <Icon.Pin size={14} />
+        </button>
+      )}
     </div>
   )
   // A disabled fieldset makes every field and button in it read-only in one place,
@@ -16555,15 +16463,21 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
           View only — {lockedBy || 'someone else'} has control.
         </div>
       )}
-      {liveData && (
-        <div role="tablist" aria-label="Node panel" className="mb-3 grid grid-cols-2 gap-1 rounded-lg bg-surface2 p-1">
-          {[['node', 'Node'], ['live', 'Live details']].map(([id, label]) => (
-            <button key={id} type="button" role="tab" aria-selected={propTab === id} onClick={() => setPropTab(id)}
+      {tabs.length > 1 && (
+        <div role="tablist" aria-label="Node panel" className="mb-3 grid auto-cols-fr grid-flow-col gap-1 rounded-lg bg-surface2 p-1">
+          {tabs.map(([id, label]) => (
+            <button key={id} type="button" role="tab" aria-selected={propTab === id} onClick={() => onTab?.(id)}
               className={`rounded-md py-1 text-xs font-medium transition ${propTab === id ? 'bg-surface text-fg shadow' : 'text-muted'}`}>{label}</button>
           ))}
         </div>
       )}
-      {liveData && propTab === 'live' ? (
+      {propTab === 'activity' ? (
+        // Keyed by node and the session asked for, so a jump to another member's session starts it afresh.
+        <ActivityPanel key={selNode.id + (activity?.focus || '')} stackId={stackId} node={selNode}
+          members={selNode.frameId ? nodes.filter((n) => n.frameId === selNode.frameId && n.type === selNode.type && n.role !== 'mongos') : [selNode]}
+          focusSession={activity?.focus} nodeLabel={(id) => nodes.find((n) => n.id === id)?.label || id}
+          onOpenNode={activity?.onOpenNode} />
+      ) : propTab === 'live' ? (
         <div className="space-y-2 text-sm">
           <div className="text-sm font-semibold">{liveNode.label}</div>
           <LiveDetailsBody node={liveNode} frame={liveNode.frameId ? frames.find((f) => f.id === liveNode.frameId) : null} data={liveData} />
@@ -16576,60 +16490,27 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
     </fieldset>
   )
 
-  // Docked deployment console lives at the bottom of this column (under Properties).
-  const deployConsole = deployOpen && (
-    <DeploymentConsole deployments={deployments} nodes={nodes} onMinimize={onDeployMinimize} inline columnWidth={width} host={host} />
-  )
-
-  if (docked) {
-    return (
-      // Glass floats the docked column over the canvas's right edge, below the toolbar.
-      // It sizes to its content there, up to the canvas's height, so an empty
-      // Properties is a small card and not a column hiding the right of the design.
-      <div className={overlay ? 'absolute right-3 z-30 flex flex-col gap-3' : 'relative flex shrink-0 flex-col gap-4'}
-        style={overlay ? { width, top: top || 12, maxHeight: `calc(100% - ${(top || 12) + 12}px)` } : { width }}>
-        <div
-          onPointerDown={(e) => { drag.current = { kind: 'w', x0: e.clientX, w0: width } }}
-          className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1 cursor-ew-resize hover:bg-primary"
-          title={HELP.uiDragToResize}
-        />
-        <div className={`min-h-0 overflow-auto border bg-surface p-4 ${overlay ? 'rounded-2xl shadow-2xl' : 'flex-1 rounded-xl'} ${squeezed ? 'shrink-0' : ''}`}>
-          <Header move={false} />
-          {/* While a deploy runs the Deployment panel takes the column and Properties folds to
-              its header; Show brings it back for this deploy. */}
-          {squeezed
-            ? <button type="button" onClick={() => setShowDuringDeploy(true)} className="text-xs text-primary hover:underline">Show properties</button>
-            : body}
-        </div>
-        {deployConsole}
-      </div>
-    )
-  }
   return (
-    <>
-      {createPortal(
-        <div className="ui-card fixed z-40 flex flex-col overflow-hidden rounded-xl border bg-surface shadow-2xl"
-          style={{ left: shown.x, top: shown.y, width: shown.w, height: shown.h }}>
-          <div className="flex-1 overflow-auto p-4">
-            <Header move />
-            {body}
-          </div>
-          <div
-            onPointerDown={(e) => { drag.current = { kind: 'wh', x0: e.clientX, y0: e.clientY, w0: flt.w, h0: flt.h } }}
-            className="absolute bottom-0 right-0 h-4 w-4 cursor-nwse-resize text-muted"
-          >
-            <svg viewBox="0 0 10 10" className="h-full w-full"><path d="M9 1 L1 9 M9 5 L5 9" stroke="currentColor" fill="none" /></svg>
-          </div>
-        </div>,
-        // Into the designer's window, not <body> — see DeploymentConsole.
-        host || document.body,
-      )}
-      {/* Properties is detached, so the docked console can't sit under it — pin it
-          to the right-column bottom instead (handled by DeploymentConsole). */}
-      {deployOpen && (
-        <DeploymentConsole deployments={deployments} nodes={nodes} onMinimize={onDeployMinimize} columnWidth={width} host={host} />
-      )}
-    </>
+    // Glass floats the column over the canvas's right edge, below the toolbar. It sizes to its
+    // content there, up to the canvas's height, so an empty Properties is a small card and not a
+    // column hiding the right of the design. The Deployment panel is its bottom.
+    <div className={overlay ? 'absolute right-3 z-30 flex flex-col gap-3' : 'relative flex shrink-0 flex-col gap-4'}
+      style={overlay ? { width, top: top || 12, maxHeight: `calc(100% - ${(top || 12) + 12}px)` } : { width }}>
+      <div
+        onPointerDown={(e) => { drag.current = { x0: e.clientX, w0: width } }}
+        className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1 cursor-ew-resize hover:bg-primary"
+        title={HELP.uiDragToResize}
+      />
+      <div className={`min-h-0 overflow-auto border bg-surface p-4 ${overlay ? 'rounded-2xl shadow-2xl' : 'flex-1 rounded-xl'} ${squeezed ? 'shrink-0' : ''}`}>
+        {header}
+        {/* While a deploy runs the Deployment panel takes the column and Properties folds to
+            its header; Show brings it back for this deploy. */}
+        {squeezed
+          ? <button type="button" onClick={() => setShowDuringDeploy(true)} className="text-xs text-primary hover:underline">Show properties</button>
+          : body}
+      </div>
+      {deployOpen && <DeploymentConsole deployments={deployments} nodes={nodes} onMinimize={onDeployMinimize} />}
+    </div>
   )
 }
 
