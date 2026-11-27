@@ -86,7 +86,8 @@ import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { openTab, closeTab, tabCounts, clampTabs, hashPage, hashSection, TABS_DEFAULT, TABS_MIN, TABS_MAX } from '../src/lib/tabs.js'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
-import { TabCount, TabCapNotice, DefaultSecretsNotice, NAV } from '../src/App.jsx'
+import { TabCount, TabCapNotice, DefaultSecretsNotice, NAV, CommandPalette } from '../src/App.jsx'
+import { searchItems, stackNodes } from '../src/lib/search.js'
 import { pageMeta, NotFoundPage } from '../src/components/NotFound.jsx'
 import { showEOL, showExperimental, visible, visibleGroups } from '../src/lib/experimental.js'
 import MySQLManager from '../src/pages/MySQLManager.jsx'
@@ -6997,6 +6998,26 @@ check('dashboard: skeletons until the first sample, and no ranking of zeros', ()
   if (/Nothing running/.test(unread)) throw new Error('an unread breakdown says nothing is running')
   if (!/Nothing running/.test(renderToString(<Breakdown data={{}} />))) throw new Error('a read empty breakdown lost its text')
   return stat
+})
+
+check('⌘K search: stacks, nodes and templates as well as pages', () => {
+  const stacks = [{ id: 4, name: 'pxc-lab', status: 'deployed' }, { id: 5, name: 'pg-ha' }]
+  const nodes = stackNodes([
+    { id: 4, name: 'pxc-lab', design: { nodes: [{ id: 'n1', label: 'pxc-1', type: 'pxc' }, { id: 'n2', label: 'proxysql', type: 'proxysql' }] } },
+    { id: 5, name: 'pg-ha', design: null },
+  ])
+  const templates = [{ id: 'builtin:pxc3', name: 'PXC 3 nodes', category: 'MySQL' }]
+  const rows = searchItems('pxc', { nav: NAV, stacks, nodes, templates })
+  const kinds = rows.map((r) => r.kind)
+  if (!kinds.includes('stack') || !kinds.includes('node') || !kinds.includes('template')) throw new Error(`kinds: ${kinds}`)
+  const node = rows.find((r) => r.kind === 'node' && r.nodeId === 'n1')
+  if (!node || node.stackId !== 4) throw new Error('a node row does not say which stack it is on')
+  // proxysql is on a pxc stack: the stack's name finds its nodes too.
+  if (!rows.some((r) => r.kind === 'node' && r.nodeId === 'n2')) throw new Error("the stack's name does not find its nodes")
+  if (kinds.indexOf('stack') > kinds.indexOf('node')) throw new Error('nodes before stacks')
+  if (searchItems('', { nav: NAV, stacks, nodes, templates }).some((r) => r.kind !== 'page')) throw new Error('an empty query lists more than pages')
+  if (searchItems('pxc-1 proxysql', { nav: NAV, stacks, nodes, templates }).length) throw new Error('every word must match')
+  return renderToString(<CommandPalette items={NAV} onClose={noop} onPick={noop} onPickItem={noop} />)
 })
 
 if (failures > 0) {

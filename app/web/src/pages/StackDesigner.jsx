@@ -1662,7 +1662,18 @@ export default function StackDesigner() {
   useEffect(() => { session.publishFollow({ stackId: openId }) }, [openId]) // eslint-disable-line react-hooks/exhaustive-deps
   const followStack = session.following && session.follow?.page === 'stack-designer' ? session.follow.stackId : undefined
   // A stack opened from elsewhere — the desktop's stack icons (desktop/Desktop.jsx).
-  useHandoff('dbcanvas.openStack', (raw) => { const id = Number(raw); if (id) setOpenId(id) })
+  // "<stack>" or "<stack>/<node>": with a node, the editor selects and centres it (⌘K search).
+  const [focusNode, setFocusNode] = useState(null) // { stackId, nodeId }
+  useHandoff('dbcanvas.openStack', (raw) => {
+    const [sid, ...rest] = String(raw).split('/')
+    const id = Number(sid)
+    if (!id) return
+    setFocusNode(rest.length ? { stackId: id, nodeId: rest.join('/') } : null)
+    setOpenId(id)
+  })
+  // A template picked in ⌘K search: the stack list, with New stack open on it.
+  const [newFromTemplate, setNewFromTemplate] = useState(null) // { id, at }
+  useHandoff('dbcanvas.newFromTemplate', (raw) => { setOpenId(null); setNewFromTemplate({ id: raw, at: Date.now() }) })
   useEffect(() => {
     if (followStack !== undefined && followStack !== openId) setOpenId(followStack ?? null)
   }, [followStack]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -1680,9 +1691,10 @@ export default function StackDesigner() {
     return (
       <StackEditor
         stackId={openId}
+        focusNodeId={focusNode?.stackId === openId ? focusNode.nodeId : null}
         templates={templates}
         onTemplatesChanged={loadTemplates}
-        onBack={() => { setOpenId(null); load() }}
+        onBack={() => { setOpenId(null); setFocusNode(null); load() }}
       />
     )
   }
@@ -1691,6 +1703,7 @@ export default function StackDesigner() {
     <StackList
       stacks={listed}
       templates={templates}
+      newFromTemplate={newFromTemplate}
       loading={loading}
       error={error}
       notice={notice}
@@ -1834,8 +1847,15 @@ function ExpiryChip({ stack, onExtended }) {
   )
 }
 
-function StackList({ stacks, templates, loading, error, notice, onOpen, onCreated, onChanged, onTemplatesChanged }) {
+function StackList({ stacks, templates, newFromTemplate, loading, error, notice, onOpen, onCreated, onChanged, onTemplatesChanged }) {
   const [showNew, setShowNew] = useState(false)
+  // A template handed over by ⌘K search opens New stack with it chosen.
+  const [newTemplateId, setNewTemplateId] = useState('')
+  useEffect(() => {
+    if (!newFromTemplate) return
+    setNewTemplateId(newFromTemplate.id)
+    setShowNew(true)
+  }, [newFromTemplate])
 
   return (
     <div className="space-y-4">
@@ -1869,8 +1889,9 @@ function StackList({ stacks, templates, loading, error, notice, onOpen, onCreate
       {showNew && (
         <NewStackModal
           templates={templates}
-          onClose={() => setShowNew(false)}
-          onCreated={(s) => { setShowNew(false); onCreated(s) }}
+          initialTemplateId={newTemplateId}
+          onClose={() => { setShowNew(false); setNewTemplateId('') }}
+          onCreated={(s) => { setShowNew(false); setNewTemplateId(''); onCreated(s) }}
         />
       )}
     </div>
@@ -2114,10 +2135,10 @@ function StackTable({ stacks, onOpen, onChanged }) {
   )
 }
 
-function NewStackModal({ onClose, onCreated, templates }) {
+function NewStackModal({ onClose, onCreated, templates, initialTemplateId = '' }) {
   const [name, setName] = useState('')
   const [ttl, setTtl] = useState('24h')
-  const [templateId, setTemplateId] = useState('')
+  const [templateId, setTemplateId] = useState(initialTemplateId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
@@ -2747,7 +2768,7 @@ export function loadPalettePrefs() {
 
 // Exported for the browser smoke check, which opens a stack in it — the page-level mount
 // never gets this far, and that is where an editor that blanks on open hides.
-export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBack }) {
+export function StackEditor({ stackId, focusNodeId = null, templates = [], onTemplatesChanged, onBack }) {
   // In a shared session only the driver's canvas saves. Everyone else's — the host's
   // too, while a guest drives — is a view of the design that reloads when the driver
   // changes it: a stale copy that autosaved would take nodes the driver just added
@@ -4814,6 +4835,13 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
 
   // focusNode selects a node and brings it to the middle of the canvas — where an alert or a
   // timeline entry sends you.
+  // A node named by ⌘K search is selected and centred once the design has loaded it.
+  const focusedFor = useRef(null)
+  useEffect(() => {
+    if (!focusNodeId || focusedFor.current === focusNodeId || !nodes.some((n) => n.id === focusNodeId)) return
+    focusedFor.current = focusNodeId
+    focusNode(focusNodeId)
+  }, [focusNodeId, nodes]) // eslint-disable-line react-hooks/exhaustive-deps
   function focusNode(nid) {
     const n = nodes.find((x) => x.id === nid)
     if (!n) return

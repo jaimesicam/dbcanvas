@@ -36,9 +36,17 @@ const stateDot = (state) => TONE_DOT[DEPLOY_TONE[state]] || 'bg-muted/40'
 const nodeLook = (type) => ({ tone: engineTone(type), label: NODE_TYPES[type]?.label || type })
 
 // openStackInDesigner opens Database Stacks on a stack: the handoff it reads, the
-// window brought forward, and a nudge in case that window was already on screen.
-export function openStackInDesigner(onOpen, stackId) {
-  sendHandoff('dbcanvas.openStack', String(stackId))
+// window brought forward, and a nudge in case that window was already on screen. With a
+// nodeId the editor selects that node and centres it ("<stack>/<node>").
+export function openStackInDesigner(onOpen, stackId, nodeId) {
+  sendHandoff('dbcanvas.openStack', nodeId ? `${stackId}/${nodeId}` : String(stackId))
+  onOpen('stack-designer')
+  setTimeout(nudgeHandoff, 50)
+}
+
+// newStackFromTemplate opens Database Stacks' New stack dialog with a template chosen.
+export function newStackFromTemplate(onOpen, templateId) {
+  sendHandoff('dbcanvas.newFromTemplate', String(templateId))
   onOpen('stack-designer')
   setTimeout(nudgeHandoff, 50)
 }

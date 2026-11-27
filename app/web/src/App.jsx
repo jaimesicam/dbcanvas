@@ -17,7 +17,9 @@ import { BrowserProvider } from './browser/BrowserProvider.jsx'
 import { WindowManagerProvider, useWindowApi, useTaskbarItem } from './wm/WindowManager.jsx'
 import { MenuButton, DesktopSurface, PageWindows, pageWindowId } from './desktop/Desktop.jsx'
 import { pageMeta, NotFoundPage } from './components/NotFound.jsx'
-import { DesktopStatus, openStackInDesigner } from './desktop/Stacks.jsx'
+import { DesktopStatus, openStackInDesigner, newStackFromTemplate } from './desktop/Stacks.jsx'
+import { searchItems, stackNodes } from './lib/search.js'
+import { stackApi, templateApi } from './lib/stackApi.js'
 import { useShellMode, SHELL_MODES } from './lib/shellMode.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
 import { ProfileDialog } from './components/ProfileFields.jsx'
@@ -370,6 +372,11 @@ function Workspace({ onSessionEnded }) {
           onClose={() => setPaletteOpen(false)}
           onPick={(id) => {
             openTab(id)
+            setPaletteOpen(false)
+          }}
+          onPickItem={(row) => {
+            if (row.kind === 'template') newStackFromTemplate(openTab, row.templateId)
+            else openStackInDesigner(openTab, row.stackId, row.kind === 'node' ? row.nodeId : undefined)
             setPaletteOpen(false)
           }}
         />
@@ -910,9 +917,34 @@ function ProfilePrompt({ user }) {
   return <ProfileDialog user={user} firstTime onSaved={setUser} onClose={close} />
 }
 
-function CommandPalette({ items, onClose, onPick }) {
+// CommandPalette is ⌘K: pages by name, and the stacks, their nodes and the deployment templates
+// by theirs (lib/search.js). The lists are read when it opens — a stack's nodes from its design —
+// so what it finds is current; pages are there at once and the rest join as they arrive. Enter
+// or a click opens the highlighted row: a page, a stack, a node (its stack, with the node
+// selected), or a template (New stack with it chosen). Arrow keys move the highlight.
+export function CommandPalette({ items, onClose, onPick, onPickItem }) {
   const [q, setQ] = useState('')
-  const filtered = items.filter((i) => `${i.label} ${i.hint}`.toLowerCase().includes(q.toLowerCase()))
+  const [data, setData] = useState({ stacks: [], nodes: [], templates: [] })
+  const [at, setAt] = useState(0)
+  useEffect(() => {
+    let alive = true
+    ;(async () => {
+      const [stacks, templates] = await Promise.all([
+        stackApi.list().catch(() => []), templateApi.list().catch(() => []),
+      ])
+      const list = Array.isArray(stacks) ? stacks : []
+      if (!alive) return
+      setData((d) => ({ ...d, stacks: list, templates: Array.isArray(templates) ? templates : [] }))
+      // Designs are read for the first 40 stacks: enough for any one person's lab, and a bound
+      // on how many requests one keystroke-to-be costs.
+      const full = await Promise.all(list.slice(0, 40).map((s) => stackApi.get(s.id).catch(() => null)))
+      if (alive) setData((d) => ({ ...d, nodes: stackNodes(full.filter(Boolean)) }))
+    })()
+    return () => { alive = false }
+  }, [])
+  const rows = searchItems(q, { nav: items, ...data })
+  const cur = Math.min(at, Math.max(0, rows.length - 1))
+  const pick = (row) => (row.kind === 'page' ? onPick(row.id) : onPickItem?.(row))
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[12vh]" onMouseDown={onClose}>
@@ -925,27 +957,33 @@ function CommandPalette({ items, onClose, onPick }) {
           <input
             autoFocus
             value={q}
-            onChange={(e) => setQ(e.target.value)}
+            onChange={(e) => { setQ(e.target.value); setAt(0) }}
             onKeyDown={(e) => {
-              if (e.key === 'Enter' && filtered[0]) onPick(filtered[0].id)
+              if (e.key === 'Enter' && rows[cur]) pick(rows[cur])
+              else if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(cur + 1, rows.length - 1)) }
+              else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(cur - 1, 0)) }
             }}
-            placeholder="Jump to a page…"
+            placeholder="Jump to a page, stack, node or template…"
+            aria-label="Search pages, stacks, nodes and templates"
             className="w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted"
           />
         </div>
-        <div className="max-h-72 overflow-y-auto p-1">
-          {filtered.length === 0 && <div className="px-3 py-6 text-center text-sm text-muted">No matches</div>}
-          {filtered.map((i) => {
-            const Ico = Icon[i.icon]
+        <div className="max-h-80 overflow-y-auto p-1" role="listbox">
+          {rows.length === 0 && <div className="px-3 py-6 text-center text-sm text-muted">No matches</div>}
+          {rows.map((r, i) => {
+            const Ico = Icon[r.icon] || Icon.Dashboard
             return (
               <button
-                key={i.id}
-                onClick={() => onPick(i.id)}
-                className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface2"
+                key={r.key}
+                role="option"
+                aria-selected={i === cur}
+                onMouseEnter={() => setAt(i)}
+                onClick={() => pick(r)}
+                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${i === cur ? 'bg-surface2' : ''}`}
               >
                 <Ico size={18} />
-                <span className="font-medium">{i.label}</span>
-                <span className="ml-auto text-xs text-muted">{i.hint}</span>
+                <span className="min-w-0 truncate font-medium">{r.label}</span>
+                <span className="ml-auto shrink-0 truncate text-xs text-muted">{r.hint}</span>
               </button>
             )
           })}

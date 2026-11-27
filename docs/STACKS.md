@@ -1267,7 +1267,9 @@ soon**, completed backups and high resource usage.
 DBCanvas opens as a desktop. Every page opens in its own window; double-click a desktop icon to
 open one. The **Menu** button at the left of the taskbar lists every page in groups (Workspace,
 Data and queries, Diagnose, System, and Other for the rest, such as Scratchboard) with a search box. Right-click a page in the Menu, or
-its icon, to open another window of it. ⌘K finds a page from anywhere.
+its icon, to open another window of it. ⌘K (Ctrl+K) finds a page, a stack, a node or a deployment
+template from anywhere: Enter opens a page or a stack, a node opens its stack with the node
+selected, and a template opens **New stack** with it chosen.
 
 The front window sets the top bar's title, **Refresh** and address (`#benchmark`). A minimized
 page keeps its state and stops polling. **Settings → Tabs** limits how many pages can be open.
