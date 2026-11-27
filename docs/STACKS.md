@@ -1198,10 +1198,15 @@ of the [dock](#the-dock), and keeps running while you are elsewhere.
 
 ![A live per-node web terminal, querying the cluster it is running on](screenshots/terminal.png)
 
-**Copy files onto a node.** Drag a file or folder from your desktop onto a node; DBCanvas asks
-which directory to copy it into.
+**Copy files onto a node.** Drag files or a folder from your desktop over the canvas: every running
+node that can take them is outlined, and the one under the pointer says where a drop goes
+("Drop to copy 2 files → pg-01:/tmp"). Drop, and the copy runs as a tab of the [dock](#the-dock)
+with its progress; Cancel stops it while it is still uploading, before anything is written to the
+node. **Upload files…** in the node's right-click menu (under **Copy**) does the same without a
+drag. Files land in `/tmp`; when the copy is done, **Open /tmp in Files** shows them in the file
+manager, which moves them on.
 
-![Dropping a file on a node — DBCanvas asks which directory to copy it into](screenshots/file-drop.png)
+![Dragging a file onto a node](screenshots/file-drop.png)
 
 **File manager.** Right-click a running node and choose **Files** to browse, upload,
 download, create, rename, change permissions, delete and edit files. **Split** opens a second

@@ -16,6 +16,7 @@ import { WorkspaceDrawing } from './session/DrawLayer.jsx'
 import { BrowserProvider } from './browser/BrowserProvider.jsx'
 import { DockProvider, DockArea, DockMenu, useDock, useDockExtra } from './dock/Dock.jsx'
 import { FilesProvider } from './dock/Files.jsx'
+import { UploadsProvider } from './dock/Uploads.jsx'
 import { pageMeta, NotFoundPage } from './components/NotFound.jsx'
 import { IconRail, Breadcrumb, CrumbProvider, Presence, crumbsFor } from './components/Shell.jsx'
 import { openStackInDesigner, newStackFromTemplate } from './lib/stackNav.js'
@@ -105,7 +106,10 @@ export default function App({ onSessionEnded }) {
             {/* Node web UIs, through this port (browser/BrowserProvider.jsx). */}
             <BrowserProvider>
               <FilesProvider>
-                <Workspace onSessionEnded={onSessionEnded} />
+                {/* Copies onto nodes, each a dock tab with its progress (dock/Uploads.jsx). */}
+                <UploadsProvider>
+                  <Workspace onSessionEnded={onSessionEnded} />
+                </UploadsProvider>
               </FilesProvider>
             </BrowserProvider>
           </TerminalProvider>

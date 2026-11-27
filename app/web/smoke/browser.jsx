@@ -543,6 +543,24 @@ async function driveStackEditor() {
     if (!tab('Activity')) throw new Error('pinned to pg-01, the side panel followed the selection away')
   }
   host.querySelector('button[aria-pressed="true"][title^="Pinned to"]')?.click()
+  await settle()
+  // Files dragged over a running node: it names where a drop goes.
+  const dt = new DataTransfer()
+  dt.items.add(new File(['x'], 'notes.txt', { type: 'text/plain' }))
+  card('pg-01').dispatchEvent(new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: dt }))
+  await settle()
+  const target = host.querySelector('[data-drop-target]')
+  if (!target) throw new Error('dragging a file over a running node shows no drop target')
+  if (!/Drop to copy 1 file/.test(target.textContent) || !/pg-01:\/tmp/.test(target.textContent)) throw new Error(`drop target says "${target.textContent}"`)
+  dispatchEvent(new DragEvent('dragend', { bubbles: true }))
+  await settle()
+  if (host.querySelector('[data-drop-target]')) throw new Error('the drop target stayed after the drag ended')
+  // The same copy without a drag: "Upload files…" in the node's menu.
+  card('pg-01').dispatchEvent(new MouseEvent('contextmenu', { bubbles: true, cancelable: true, clientX: 300, clientY: 300 }))
+  await settle()
+  const up = [...document.querySelectorAll('[role="menuitem"]')].find((m) => m.textContent.includes('Upload files…'))
+  if (!up) throw new Error('a running node\'s menu has no "Upload files…"')
+  dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
   for (const u of unnamedIn(host, 'StackEditor')) record('unnamed control', new Error(u))
   for (const u of unlabelledIn(host, 'StackEditor')) record('unlabelled field', new Error(u))
   editorDone = true

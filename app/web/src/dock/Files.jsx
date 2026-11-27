@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useState } from 'react'
+import { createContext, useCallback, useContext, useRef, useState } from 'react'
+import { useDock } from './Dock.jsx'
 import FileManager from '../pages/FileManager.jsx'
 import SeaweedFileManager from '../pages/SeaweedFileManager.jsx'
 
@@ -12,11 +13,21 @@ const FilesCtx = createContext(null)
 export const useFiles = () => useContext(FilesCtx) || { openFiles: () => {} }
 
 export function FilesProvider({ children }) {
-  const [open, setOpen] = useState([]) // [{ key, kind: 'node' | 'buckets', stackId, nodeId, nodeLabel, buckets }]
-  // openFiles opens a file manager, or shows the one already open on that node.
+  const [open, setOpen] = useState([]) // [{ key, kind: 'node' | 'buckets', stackId, nodeId, nodeLabel, buckets, go }]
+  const dock = useDock()
+  const dockRef = useRef(dock)
+  dockRef.current = dock
+  const n = useRef(0)
+  // openFiles opens a file manager, or shows the one already open on that node. path, when given,
+  // is the directory to show (go changes on every call, so asking twice for /tmp goes there twice).
   const openFiles = useCallback((f) => {
-    const key = `${f.kind || 'node'}:${f.stackId}:${f.nodeId}`
-    setOpen((o) => (o.some((x) => x.key === key) ? o : [...o, { ...f, kind: f.kind || 'node', key }]))
+    const kind = f.kind || 'node'
+    const key = `${kind}:${f.stackId}:${f.nodeId}`
+    const go = f.path ? { path: f.path, n: ++n.current } : null
+    setOpen((o) => (o.some((x) => x.key === key)
+      ? o.map((x) => (x.key === key && go ? { ...x, go } : x))
+      : [...o, { ...f, kind, key, go }]))
+    dockRef.current?.show(kind === 'buckets' ? `files:${f.stackId}:${f.nodeId}:buckets` : `files:${f.stackId}:${f.nodeId}`)
   }, [])
   const close = (key) => setOpen((o) => o.filter((x) => x.key !== key))
   return (
@@ -24,7 +35,7 @@ export function FilesProvider({ children }) {
       {children}
       {open.map((f) => (f.kind === 'buckets'
         ? <SeaweedFileManager key={f.key} stackId={f.stackId} nodeId={f.nodeId} nodeLabel={f.nodeLabel} buckets={f.buckets} onClose={() => close(f.key)} />
-        : <FileManager key={f.key} stackId={f.stackId} nodeId={f.nodeId} nodeLabel={f.nodeLabel} onClose={() => close(f.key)} />))}
+        : <FileManager key={f.key} stackId={f.stackId} nodeId={f.nodeId} nodeLabel={f.nodeLabel} go={f.go} onClose={() => close(f.key)} />))}
     </FilesCtx.Provider>
   )
 }

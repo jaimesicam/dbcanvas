@@ -88,6 +88,7 @@ import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } f
 import { openStackInDesigner } from '../src/lib/stackNav.js'
 import { clientCommand } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
+import { uploadSummary } from '../src/dock/Uploads.jsx'
 import { LANES, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
 import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.jsx'
@@ -4656,6 +4657,17 @@ check('file manager: "Go to…" offers the engine directories first, then the co
   if (!pg.includes('/var/lib/pgsql') || !pg.includes('/var/lib/postgresql')) throw new Error('postgres: both distributions\' data directories')
   const other = shortcutCandidates('intranet').map((c) => c.path)
   if (other.join(' ') !== '/var/log /etc') throw new Error(`a non-database node: ${other.join(' ')}`)
+  return 'ok'
+})
+
+check('uploads: a copy onto a node says how far it got, in words', () => {
+  const u = { count: 2, label: 'pg-01', dest: '/tmp', sent: 1.5 * 2 ** 20, wire: 3 * 2 ** 20 }
+  const up = uploadSummary({ ...u, phase: 'uploading' })
+  if (!up.startsWith('Copying 2 files to pg-01:/tmp · ') || !/ of /.test(up)) throw new Error(up)
+  if (uploadSummary({ ...u, count: 1, phase: 'done' }) !== 'Copied 1 file to pg-01:/tmp') throw new Error('done')
+  if (!/^Unpacking/.test(uploadSummary({ ...u, phase: 'extracting' }))) throw new Error('extracting')
+  if (!/nothing was written/.test(uploadSummary({ ...u, phase: 'cancelled' }))) throw new Error('cancelled')
+  if (!/failed: disk full$/.test(uploadSummary({ ...u, phase: 'error', message: 'disk full' }))) throw new Error('error')
   return 'ok'
 })
 

@@ -186,7 +186,7 @@ node's Properties panel.
 | Group | Actions |
 | --- | --- |
 | **Open** | **Console** (a root shell in the browser), **Files** (browse, upload, download, edit, permissions), **Activity…**, the node's web UI in a new tab or the VNC Browser |
-| **Copy** | **docker exec command** (a shell from your own terminal; **limactl shell command** on a [VM node](VM_NODES.md)), **Client command** (for example `mysql -h ps-01.example.net -u root -p`, to run from another node in the stack), **SSH tunnel command** when `SSH_FORWARDING_HOST` is set under `env:` in `config.yaml` — see [Connecting](#connecting-to-your-databases) |
+| **Copy** | **docker exec command** (a shell from your own terminal; **limactl shell command** on a [VM node](VM_NODES.md)), **Client command** (for example `mysql -h ps-01.example.net -u root -p`, to run from another node in the stack), **SSH tunnel command** when `SSH_FORWARDING_HOST` is set under `env:` in `config.yaml` — see [Connecting](#connecting-to-your-databases); **Upload files…** (into `/tmp` on the node, like dropping files on its card) |
 | **Cluster** | On a cluster member: replication role, rebuild, rolling restart, failure drill, configuration compare, database users |
 | **Lifecycle** | **Stop** / **Restart** / **Start**. Data survives a stop. |
 | **Delete…** | Asks first, naming the node; a deployed node's container and data go with it. |

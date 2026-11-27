@@ -30,7 +30,7 @@ import {
 } from '../components/LiveCard.jsx'
 import { sendHandoff, useHandoff } from '../lib/handoff.js'
 import { stackGoneState, stackUnavailable, markStackDeleting, useStacksGone } from '../lib/stackGone.js'
-import { stackApi, templateApi, imageApi, mongoDownloadURL, k8sPods, isBuiltinTemplate, frameApi, patroniApi, k3dPGPromote, TTL_OPTIONS, DEPLOY_TONE, NODE_UPLOAD_DESTS, PRODUCT_OS_FAMILIES } from '../lib/stackApi.js'
+import { stackApi, templateApi, imageApi, mongoDownloadURL, k8sPods, isBuiltinTemplate, frameApi, patroniApi, k3dPGPromote, TTL_OPTIONS, DEPLOY_TONE, PRODUCT_OS_FAMILIES } from '../lib/stackApi.js'
 import { kindOf as aioKindOf, familyOf as aioFamilyOf } from '../lib/aioPorts.js'
 import { showEOL, showExperimental, visibleGroups } from '../lib/experimental.js'
 import IntranetManager from './IntranetManager.jsx'
@@ -63,6 +63,7 @@ import {
 } from './UpstreamForms.jsx'
 import { useTerminals } from '../terminal/TerminalProvider.jsx'
 import { useFiles } from '../dock/Files.jsx'
+import { useUploads, UPLOAD_DEST } from '../dock/Uploads.jsx'
 import { SecretInline, SecretValue, CopyButton as CopyBtn } from '../components/Secret.jsx'
 import {
   PORTS, dist, portPoint, edgePath, screenToWorld, zoomAt,
@@ -3298,12 +3299,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // label them from the catalogue instead of from the design.
   const [platform, setPlatform] = useState('')
   const [fileDrag, setFileDrag] = useState(false) // host files are being dragged over the canvas
+  const [dragCount, setDragCount] = useState(0) // how many, as far as the drag says before the drop
   const [dropNode, setDropNode] = useState(null) // node id currently under a file drag
-  const [drop, setDrop] = useState(null) // dropped files awaiting a destination choice
-  const [xfer, setXfer] = useState(null) // the transfer dialog, once a destination is picked
-  // The file managers open in the dock and outlive this canvas (dock/Files.jsx).
+  const [drop, setDrop] = useState(null) // why a drop was refused, shown where it landed ({ id, x, y, message })
+  // The file managers and the copies onto nodes are dock tabs that outlive this canvas
+  // (dock/Files.jsx, dock/Uploads.jsx).
   const { openFiles } = useFiles()
-  const xferAbort = useRef(null)
+  const { startUpload } = useUploads()
+  const uploadInput = useRef(null)
+  const [uploadFor, setUploadFor] = useState(null) // the node "Upload files…" is picking files for
   const [flash, setFlash] = useState(null) // transient bottom toast ({ tone, text })
   const [saveTpl, setSaveTpl] = useState(false)   // "Save as template" dialog
   const [insertTpl, setInsertTpl] = useState(false) // "Insert template" dialog
@@ -3763,9 +3767,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         setAddMenu(null)
         setMulti((m) => (m.size ? new Set() : m))
         setDrop(null)
-        // The transfer dialog is not Escape-dismissible: while it runs, closing
-        // it would orphan a copy the user can no longer see or cancel; once it
-        // has finished, the outcome is the thing they have to acknowledge.
       }
       if (e.key !== 'Delete') return
       const t = e.target
@@ -3934,6 +3935,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   function nodeDragOver(e, id) {
     if (!isFileDrag(e)) return
     if (!fileDrag) setFileDrag(true)
+    const count = [...(e.dataTransfer.items || [])].filter((it) => it.kind === 'file').length
+    if (count !== dragCount) setDragCount(count)
     if (!canDrop(id)) return
     // preventDefault on dragover is what marks an element as a drop target;
     // without it the browser navigates to the file on drop.
@@ -3956,71 +3959,52 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     e.stopPropagation()
     setFileDrag(false)
     setDropNode(null)
-    const { x, y } = { x: e.clientX, y: e.clientY }
+    const at = { x: e.clientX, y: e.clientY }
     let files = []
     try {
       files = await collectDroppedFiles(e.dataTransfer)
     } catch (err) {
-      setDrop({ id, x, y, phase: 'error', message: `Could not read the dropped items: ${err.message}` })
+      setDrop({ id, ...at, message: `Could not read the dropped items: ${err.message}` })
       return
     }
+    sendFiles(id, files, at)
+  }
+
+  // sendFiles copies files onto a node, into UPLOAD_DEST, its progress a tab in the dock. at is
+  // where to say why, when it refuses.
+  function sendFiles(id, files, at) {
     if (files.length === 0) {
-      setDrop({ id, x, y, phase: 'error', message: 'Nothing to copy — the drop held no files.' })
+      setDrop({ id, ...at, message: 'Nothing to copy — the drop held no files.' })
       return
     }
-    // Refuse an over-size drop here rather than after pushing it up the wire.
-    // The server enforces the same ceiling (app/nodeupload.go); this only saves
-    // the upload, so a stale limit costs a round trip, never correctness.
+    // Refuse an over-size copy here rather than after pushing it up the wire. The server enforces
+    // the same ceiling (app/nodeupload.go); this only saves the upload, so a stale limit costs a
+    // round trip, never correctness.
     const total = files.reduce((n, f) => n + f.file.size, 0)
     const max = system.maxUploadBytes
     if (max > 0 && total > max) {
-      setDrop({
-        id, x, y, phase: 'error',
-        message: `That drop is ${fmtBytes(total)} — over this instance's ${fmtBytes(max)} limit for node uploads. An admin can raise it in Settings.`,
-      })
+      setDrop({ id, ...at, message: `That is ${fmtBytes(total)} — over this instance's ${fmtBytes(max)} limit for node uploads. An admin can raise it in Settings.` })
       return
     }
-    setDrop({ id, x, y, phase: 'choose', files, total })
+    startUpload({ stackId: stack.id, nodeId: id, label: nodes.find((n) => n.id === id)?.label || 'node', files })
   }
 
-  // runUpload hands the drop off to the transfer dialog: the little picker
-  // closes, and everything from here is reported in a modal the user has to
-  // acknowledge. A copy that can run for minutes needs somewhere to live that
-  // an accidental click cannot dismiss.
-  async function runUpload(dest) {
-    const d = drop
-    if (!d?.files) return
-    setDrop(null)
-    const ctrl = new AbortController()
-    xferAbort.current = ctrl
-    const base = {
-      nodeId: d.id,
-      label: nodes.find((n) => n.id === d.id)?.label || 'node',
-      dest,
-      count: d.files.length,
-      total: d.total || 0,
-    }
-    setXfer({ ...base, phase: 'uploading', sent: 0, wire: 0 })
-    try {
-      const r = await stackApi.nodeUpload(stack.id, d.id, dest, d.files, {
-        signal: ctrl.signal,
-        onProgress: (sent, wire) => setXfer((x) => (x && x.phase === 'uploading' ? { ...x, sent, wire } : x)),
-        // The bytes are away; the server is now extracting the tar into the
-        // container. No percentage exists for that half, and cancelling it
-        // would leave the destination half-written — so the dialog switches to
-        // an indeterminate state with Cancel withdrawn.
-        onSent: () => setXfer((x) => (x && x.phase === 'uploading' ? { ...x, phase: 'extracting' } : x)),
-      })
-      setXfer((x) => (x ? { ...x, phase: 'done', count: r?.files?.length ?? x.count } : x))
-    } catch (err) {
-      setXfer((x) => (x ? { ...x, phase: err.aborted ? 'cancelled' : 'error', message: err.message } : x))
-    } finally {
-      xferAbort.current = null
-    }
-  }
+  // While files are dragged over the canvas every node that can take them is outlined, and the one
+  // under the pointer says what a drop does: "Drop to copy 2 files → pg-01:/tmp".
+  const dropRing = (id) => (dropNode === id ? 'ring-2 ring-success' : fileDrag && canDrop(id) ? 'outline-2 outline-dashed outline-offset-2 outline-success/70' : '')
+  const dropOverlay = (n) => dropNode === n.id && (
+    <div data-drop-target="" className="pointer-events-none absolute inset-0 z-10 flex flex-col items-center justify-center gap-0.5 text-success"
+      style={{ background: 'color-mix(in srgb, var(--surface) 82%, var(--success))' }}>
+      {!n.frameId && <Icon.Upload size={16} />}{/* a member's card is too short for it */}
+      <div className="text-xs font-semibold">Drop to copy{dragCount ? ` ${dragCount} file${dragCount === 1 ? '' : 's'}` : ''}</div>
+      <div className="font-mono text-[11px]">→ {n.label}:{UPLOAD_DEST}</div>
+    </div>
+  )
 
-  function cancelUpload() {
-    xferAbort.current?.abort()
+  // pickFiles is "Upload files…": the system's file chooser, for a node, without a drag.
+  function pickFiles(id) {
+    setUploadFor(id)
+    if (uploadInput.current) { uploadInput.current.value = ''; uploadInput.current.click() }
   }
 
   // --- association links (read refs.current so they're correct when called from
@@ -5333,6 +5317,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         const client = clientCommand(node, dep)
         if (client) groups.copy.push({ label: 'Client command', help: `Copies ${client} — run it from a node in this stack (a Linux Client, say), which resolves the name.`, fn: () => copyCommand(client) })
         if (system.sshForwarding?.enabled) groups.copy.push({ label: 'SSH tunnel command', help: MENU_HELP.sshTunnel, fn: () => copySSHTunnelCommand(id) })
+        // Copy onto the node, for whoever does not drag: the same copy as a drop on its card.
+        if (canDrop(id)) groups.copy.push({ label: 'Upload files…', help: `Copies files from your machine into ${UPLOAD_DEST} on this node, with the progress in the dock. Dropping them on its card does the same.`, fn: () => pickFiles(id) })
         // The cluster's operations, for a member of a replicated cluster.
         const frameType = node?.frameId ? frames.find((f) => f.id === node.frameId)?.type : ''
         if (SWITCHABLE.has(frameType) && node?.role !== 'mongos') {
@@ -6148,7 +6134,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                           onDragOver={(e) => nodeDragOver(e, n.id)}
                           onDragLeave={(e) => nodeDragLeave(e, n.id)}
                           onDrop={(e) => nodeDrop(e, n.id)}
-                          className={`stk-node absolute inset-0 flex cursor-pointer flex-col overflow-hidden rounded-lg border shadow-sm ${non ? 'ring-2 ring-primary' : ''} ${dropNode === n.id ? 'ring-2 ring-success' : ''}`}
+                          className={`stk-node absolute inset-0 flex cursor-pointer flex-col overflow-hidden rounded-lg border shadow-sm ${non ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)}`}
                           style={{
                             // A faint wash of the member's engine (lib/engines.js), so a cluster
                             // reads as MySQL or MongoDB before any name is read.
@@ -6157,6 +6143,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                           }}
                         >
                           <div className="h-1 w-full shrink-0" style={{ background: barCol }} />
+                          {dropOverlay(n)}
                           {/* Name and status. The role and the version are in the
                               tooltip (memberCardTip): they were 9 and 10px here,
                               which is small enough to be decoration rather than
@@ -6246,10 +6233,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   onDragLeave={(e) => nodeDragLeave(e, n.id)}
                   onDrop={(e) => nodeDrop(e, n.id)}
                   onPointerEnter={() => setHoverId(n.id)} onPointerLeave={() => setHoverId((h) => (h === n.id ? null : h))}
-                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm transition-opacity active:cursor-grabbing ${on ? 'ring-2 ring-primary' : ''} ${dropNode === n.id ? 'ring-2 ring-success' : ''}`}
+                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm transition-opacity active:cursor-grabbing ${on ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)}`}
                   style={{ opacity: dimUnit(n.id) ? 0.35 : 1, left: n.x, top: n.y, width: NODE_W, height: nodeH, boxShadow: multi.has(n.id) ? '0 0 0 3px var(--primary)' : findSet.has(n.id) && !on ? '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' : liveOn && !on ? healthRing(live[n.id]) || undefined : undefined }}
                 >
                   <div className="h-1 w-full shrink-0" style={{ background: def.color }} />
+                  {dropOverlay(n)}
                   {/* One row: icon, name (and its type), status. Everything else is in the tooltip
                       — see nodeCardTip. A card is a thing on a diagram, and the
                       moment it carries three lines of prose it stops being one. */}
@@ -6419,16 +6407,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         <ContextMenu menu={addMenu} onClose={() => setAddMenu(null)} actions={addMenuActions(addMenu.at)} />
       )}
 
-      {drop && (
-        <NodeDropMenu
-          drop={drop}
-          node={nodes.find((n) => n.id === drop.id)}
-          onPick={runUpload}
-          onClose={() => setDrop(null)}
-        />
-      )}
-
-      {xfer && <UploadDialog xfer={xfer} onCancel={cancelUpload} onClose={() => setXfer(null)} />}
+      {drop && <NodeDropMenu drop={drop} onClose={() => setDrop(null)} />}
+      {/* "Upload files…": the chooser behind the menu item. */}
+      <input ref={uploadInput} type="file" multiple hidden aria-label="Files to copy onto the node"
+        onChange={(e) => {
+          const picked = [...(e.target.files || [])].map((file) => ({ path: file.name, file }))
+          const r = wrapRef.current?.getBoundingClientRect()
+          if (uploadFor && picked.length) sendFiles(uploadFor, picked, { x: (r?.left ?? 0) + 40, y: (r?.top ?? 0) + 80 })
+          setUploadFor(null)
+        }} />
 
       {saveTpl && (
         <SaveTemplateModal
@@ -15984,121 +15971,15 @@ async function collectDroppedFiles(dt) {
   return out
 }
 
-// NodeDropMenu is the destination picker that opens where the files landed, and
-// then reports the result in place.
-function NodeDropMenu({ drop, node, onPick, onClose }) {
+// NodeDropMenu says, where files were dropped, why they were not copied. A copy that starts is a
+// tab in the dock (dock/Uploads.jsx), not something here.
+function NodeDropMenu({ drop, onClose }) {
   const x = Math.max(8, Math.min(drop.x, window.innerWidth - 248))
   const y = Math.max(8, Math.min(drop.y, window.innerHeight - 228))
-  const label = node?.label || 'node'
-  const n = drop.files?.length || 0
   return createPortal(
     <div className="fixed inset-0 z-50" onClick={onClose} onContextMenu={(e) => { e.preventDefault(); onClose() }}>
-      <div className="absolute w-60 rounded-lg border bg-surface p-1 shadow-xl" style={{ left: x, top: y }} onClick={(e) => e.stopPropagation()}>
-        {drop.phase === 'choose' && (
-          <>
-            <div className="px-2.5 pb-1 pt-1.5 text-[11px] leading-snug text-muted">
-              Copy {n} file{n === 1 ? '' : 's'}{drop.total ? ` (${fmtBytes(drop.total)})` : ''} to{' '}
-              <span className="font-medium text-fg">{label}</span> at:
-            </div>
-            {NODE_UPLOAD_DESTS.map((d) => (
-              <button key={d} onClick={() => onPick(d)}
-                className="block w-full rounded-md px-2.5 py-1.5 text-left font-mono text-sm text-fg hover:bg-surface2">
-                {d}
-              </button>
-            ))}
-            <div className="my-1 h-px bg-border" />
-            <button onClick={onClose} className="block w-full rounded-md px-2.5 py-1.5 text-left text-sm text-muted hover:bg-surface2">Cancel</button>
-          </>
-        )}
-        {drop.phase === 'error' && (
-          <div className="px-2.5 py-2 text-sm text-danger">{drop.message}</div>
-        )}
-      </div>
-    </div>,
-    document.body,
-  )
-}
-
-// UploadDialog is the modal that owns a transfer once a destination is picked.
-//
-// It is deliberately not dismissible by clicking away or pressing Escape: a
-// copy that can run for minutes should not vanish because the pointer slipped,
-// and the outcome — however it ended — has to be acknowledged.
-//
-// The two live phases are different in kind, not just in degree:
-//   uploading  — bytes on the wire, a real percentage, safely cancellable
-//                (the server has not finished parsing the body, so nothing has
-//                been written into the container yet).
-//   extracting — the body is in; the server is streaming the tar into the
-//                container. No percentage to report, and cancelling now would
-//                cut the extract halfway and leave a partial destination, so
-//                Cancel is withdrawn rather than offered and quietly ignored.
-function UploadDialog({ xfer, onCancel, onClose }) {
-  const { phase, count, dest, label } = xfer
-  const files = `${count} file${count === 1 ? '' : 's'}`
-  const pct = xfer.wire > 0 ? Math.min(100, Math.round((xfer.sent / xfer.wire) * 100)) : 0
-  const live = phase === 'uploading' || phase === 'extracting'
-
-  const TITLE = {
-    uploading: `Copying to ${label}`,
-    extracting: `Copying to ${label}`,
-    done: 'Transfer complete',
-    cancelled: 'Transfer cancelled',
-    error: 'Transfer failed',
-  }
-
-  return createPortal(
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="w-full max-w-sm rounded-xl border bg-surface p-5 shadow-2xl">
-        <h3 className="mb-1 text-sm font-semibold">{TITLE[phase]}</h3>
-        <p className="mb-4 text-xs text-muted">
-          {files}{xfer.total ? ` · ${fmtBytes(xfer.total)}` : ''} → <span className="font-mono text-fg">{dest}</span>
-        </p>
-
-        {phase === 'uploading' && (
-          <>
-            <div className="h-2 w-full overflow-hidden rounded-full bg-surface2">
-              <div className="h-full rounded-full bg-primary transition-[width] duration-150" style={{ width: `${pct}%` }} />
-            </div>
-            <div className="mt-1.5 flex justify-between text-[11px] text-muted">
-              <span>{fmtBytes(xfer.sent)} of {fmtBytes(xfer.wire)}</span>
-              <span>{pct}%</span>
-            </div>
-          </>
-        )}
-
-        {phase === 'extracting' && (
-          <>
-            {/* Indeterminate: the server is unpacking and reports no progress.
-                Saying "almost done" would be a guess; saying nothing reads as a
-                hang. A moving bar with an honest label is the middle. */}
-            <div className="h-2 w-full overflow-hidden rounded-full bg-surface2">
-              <div className="h-full w-1/3 animate-pulse rounded-full bg-primary" />
-            </div>
-            <div className="mt-1.5 text-[11px] text-muted">Unpacking on the node…</div>
-          </>
-        )}
-
-        {phase === 'done' && (
-          <div className="flex items-start gap-2 rounded-lg border border-success/30 bg-success/10 px-3 py-2 text-sm text-success">
-            <span className="mt-0.5 shrink-0"><Icon.Check size={16} /></span>
-            <span>Copied {files} to <span className="font-mono">{dest}</span> on {label}.</span>
-          </div>
-        )}
-        {phase === 'cancelled' && (
-          <div className="rounded-lg border border-warning/30 bg-warning/10 px-3 py-2 text-sm text-warning">
-            Cancelled at {pct}%. Nothing was written to {label} — the server discards a transfer it never finished receiving.
-          </div>
-        )}
-        {phase === 'error' && (
-          <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-sm text-danger">{xfer.message}</div>
-        )}
-
-        <div className="mt-4 flex justify-end gap-2">
-          {phase === 'uploading' && <Button variant="ghost" size="sm" onClick={onCancel}>Cancel</Button>}
-          {phase === 'extracting' && <span className="text-[11px] text-muted">Too late to cancel — this would leave a partial copy.</span>}
-          {!live && <Button size="sm" onClick={onClose}>OK</Button>}
-        </div>
+      <div role="alert" className="absolute w-60 rounded-lg border bg-surface p-1 shadow-xl" style={{ left: x, top: y }} onClick={(e) => e.stopPropagation()}>
+        <div className="px-2.5 py-2 text-sm text-danger">{drop.message}</div>
       </div>
     </div>,
     document.body,

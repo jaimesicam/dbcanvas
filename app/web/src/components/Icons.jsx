@@ -380,6 +380,12 @@ export const Icon = {
       <polyline points="14 6 20 12 14 18" />
     </Svg>
   ),
+  // Upload: an arrow up out of a tray — files copied onto a node.
+  Upload: (p) => (
+    <Svg {...p}>
+      <path d="M12 15V4M7.5 8.5 12 4l4.5 4.5M5 15v4h14v-4" />
+    </Svg>
+  ),
   ArrowLeft: (p) => (
     <Svg {...p}>
       <line x1="20" y1="12" x2="4" y2="12" />

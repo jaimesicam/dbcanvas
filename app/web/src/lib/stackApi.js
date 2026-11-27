@@ -82,9 +82,6 @@ function uploadForm(path, form, { onProgress, onSent, signal } = {}) {
   })
 }
 
-// The destinations a dropped file may be copied to. The server enforces the
-// same closed set (app/nodeupload.go) — this is only the menu.
-export const NODE_UPLOAD_DESTS = ['/', '/home', '/root', '/tmp']
 
 export const TTL_OPTIONS = [
   { id: '2h', label: '2 hours' },
@@ -187,7 +184,7 @@ export const stackApi = {
   pcsmAction: (id, nid, action) => request('POST', `/api/stacks/${id}/nodes/${nid}/pcsm/${action}`),
   pcsmStop: (id, nid) => request('POST', `/api/stacks/${id}/nodes/${nid}/pcsm/stop`),
   pcsmCompare: (id, nid) => request('GET', `/api/stacks/${id}/nodes/${nid}/pcsm/compare`),
-  // Copy host files into a running node. `dest` is one of NODE_UPLOAD_DESTS;
+  // Copy host files into a running node. `dest` is one of the directories the server allows (app/nodeupload.go);
   // `files` is [{ path, file }] where path is relative to dest. The relative
   // path travels as the multipart field name — Go strips directories from the
   // filename parameter, which would flatten a dropped folder.

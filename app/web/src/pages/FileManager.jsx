@@ -44,9 +44,10 @@ const ICON_FOR = { dir: 'Folder', link: 'Link', file: 'File', other: 'File' }
 // usePane owns one side: which node, which directory, what is there, and what
 // is selected. Both panes are identical, which is what makes the transfer
 // symmetric.
-function usePane(stackId, initialNodeId) {
+function usePane(stackId, initialNodeId, initialPath = '/') {
   const [nodeId, setNodeId] = useState(initialNodeId)
-  const [path, setPath] = useState('/')
+  const [path, setPath] = useState(initialPath)
+  const first = useRef(true)
   const [entries, setEntries] = useState([])
   const [selected, setSelected] = useState(() => new Set())
   const [loading, setLoading] = useState(false)
@@ -72,7 +73,13 @@ function usePane(stackId, initialNodeId) {
 
   // Re-read whenever the node changes; a path from one node rarely exists on
   // another, so switching nodes goes back to the root.
-  useEffect(() => { setPath('/'); load('/') /* eslint-disable-next-line react-hooks/exhaustive-deps */ }, [nodeId])
+  // The first read is the path the pane was opened at.
+  useEffect(() => {
+    const to = first.current ? initialPath : '/'
+    first.current = false
+    setPath(to)
+    load(to)
+  }, [nodeId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectedPaths = useMemo(() => [...selected].map((n) => joinPath(path, n)), [selected, path])
   const selectedEntries = useMemo(() => entries.filter((e) => selected.has(e.name)), [entries, selected])
@@ -80,7 +87,9 @@ function usePane(stackId, initialNodeId) {
   return { nodeId, setNodeId, path, setPath, entries, selected, setSelected, selectedPaths, selectedEntries, loading, error, setError, api, load }
 }
 
-export default function FileManager({ stackId, nodeId, nodeLabel, onClose }) {
+// go ({ path, n }) is a directory to show on the first pane, asked for from outside (a copy that
+// finished says "Open /tmp in Files"); n tells one request from the next.
+export default function FileManager({ stackId, nodeId, nodeLabel, go, onClose }) {
   const [nodes, setNodes] = useState([{ id: nodeId, label: nodeLabel }])
   const [split, setSplit] = useState(false) // second pane shown?
   const [focus, setFocus] = useState('a')   // which pane actions apply to
@@ -89,9 +98,18 @@ export default function FileManager({ stackId, nodeId, nodeLabel, onClose }) {
   const [flash, setFlash] = useState(null)
   const { system } = useSettings()
 
-  const A = usePane(stackId, nodeId)
+  const A = usePane(stackId, nodeId, go?.path || '/')
   const B = usePane(stackId, nodeId)
   const src = focus === 'a' ? A : B
+  // A later request for a directory (the first is where pane A starts) shows it on pane A.
+  const goSeen = useRef(go?.n)
+  useEffect(() => {
+    if (!go?.path || go.n === goSeen.current) return
+    goSeen.current = go.n
+    setFocus('a')
+    if (A.nodeId !== nodeId) A.setNodeId(nodeId) // its node change reads / — a rare case, kept simple
+    else A.load(go.path)
+  }, [go?.n]) // eslint-disable-line react-hooks/exhaustive-deps
   const dst = focus === 'a' ? B : A
 
   useEffect(() => {
