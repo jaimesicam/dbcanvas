@@ -97,6 +97,18 @@ function srcOf(w, viewOnly) {
   return `${u.pathname}?${q.toString()}${u.hash}`
 }
 
+// hideNoVNCBar hides noVNC's own control bar inside a desktop the dock shows. The dock's header
+// already has what a user reaches for there (reload, the password, a tab of its own), and the bar
+// sat over the desktop's left edge. The page comes through DBCanvas's origin (/_p/…), so its
+// document can be styled; the ids are noVNC's own and have been the same since its 1.0.
+export function hideNoVNCBar(doc) {
+  if (!doc?.head || doc.getElementById('dbcanvas-hide-novnc-bar')) return
+  const st = doc.createElement('style')
+  st.id = 'dbcanvas-hide-novnc-bar'
+  st.textContent = '#noVNC_control_bar_anchor, #noVNC_control_bar_hint { display: none !important; }'
+  doc.head.appendChild(st)
+}
+
 // A node web UI is a tab of the dock (dock/Dock.jsx), belonging to where it was opened.
 const dockId = (id) => `browser:${id}`
 
@@ -503,6 +515,7 @@ function BrowserWindow({ win, src, viewOnly, driving, following, canClose, onNav
       setPath(here())
       const t = frame.current.contentDocument?.title
       if (t) onPatch({ pageTitle: t })
+      if (win.kind === 'vnc') hideNoVNCBar(frame.current.contentDocument)
     } catch { /* navigated somewhere it cannot be read */ }
   }
   const go = (fn) => { try { fn(frame.current.contentWindow) } catch { /* */ } }
@@ -529,7 +542,25 @@ function BrowserWindow({ win, src, viewOnly, driving, following, canClose, onNav
   }, [win.followPath, following, driving]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const btn = 'rounded p-1 text-muted hover:bg-surface hover:text-fg disabled:opacity-40'
-  const toolbar = (
+  // A desktop has no address worth editing: its header is what you need beside it, the password.
+  const [copied, setCopied] = useState(false)
+  const vncBar = (
+    <>
+      {win.shared && <span className="shrink-0 rounded bg-primary/15 px-1.5 text-[10px] text-primary">shared</span>}
+      {viewOnly && <span className="shrink-0 rounded bg-surface px-1.5 text-[10px] text-muted">view only</span>}
+      <span className="min-w-0 flex-1 truncate text-[11px] text-muted">{win.title}</span>
+      {win.vncPassword && (
+        <button type="button" className="rounded px-1.5 py-0.5 text-[11px] text-muted hover:bg-surface hover:text-fg"
+          onClick={async () => { try { await navigator.clipboard.writeText(win.vncPassword); setCopied(true); setTimeout(() => setCopied(false), 1500) } catch { /* no clipboard */ } }}>
+          {copied ? 'Copied' : 'Copy VNC password'}
+        </button>
+      )}
+      <button className={btn} title="Reload" aria-label="Reload" disabled={!src} onClick={() => go((w) => w.location.reload())}><Icon.Refresh size={13} /></button>
+      <button className={btn} title="Open in a browser tab (still through DBCanvas)" aria-label="Open in a browser tab" disabled={!src}
+        onClick={() => window.open(prefix + path, '_blank')}><Icon.External size={13} /></button>
+    </>
+  )
+  const toolbar = win.kind === 'vnc' ? vncBar : (
     <>
       {win.shared && <span className="shrink-0 rounded bg-primary/15 px-1.5 text-[10px] text-primary">shared</span>}
       {viewOnly && <span className="shrink-0 rounded bg-surface px-1.5 text-[10px] text-muted">view only</span>}

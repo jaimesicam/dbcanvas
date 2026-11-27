@@ -5465,11 +5465,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         // do. A guest cannot reach the raw port, so no new tab for them; a VNC node is the desktop.
         const links = nodeWebLinks(node?.type, dep)
         const pages = nodeDesktopPages(node?.type, dep)
+        // Each page by what it is ("Open webmail", "Open the stats page"), in a new tab; a VNC
+        // desktop opens in the dock, where its password is one click away, and in a tab as well.
+        if (node?.type === 'vnc' && links[0]) {
+          groups.open.push({ label: 'Open the desktop', help: 'The desktop in a tab of the dock, connected, with its password one click away in the tab\'s header.', fn: () => openBrowser(links[0].url) })
+        }
         if (links.length && !guest) {
           const tab = (l) => () => window.open(l.url, '_blank', 'noreferrer')
-          groups.open.push(links.length === 1
-            ? { label: `Open ${links[0].label} in a new tab`, help: MENU_HELP.openNewTab, fn: tab(links[0]) }
-            : { label: 'Open in a new tab', help: MENU_HELP.openNewTab, items: links.map((l) => ({ label: l.label, fn: tab(l) })) })
+          const items = links.map((l) => ({ label: node?.type === 'vnc' ? 'Open the desktop in a new tab' : l.action, help: MENU_HELP.openNewTab, fn: tab(l) }))
+          groups.open.push(...(items.length > 3 ? [{ label: 'Open a web page', help: MENU_HELP.openNewTab, items }] : items))
         }
         const onDesk = [...links.map((l) => ({ label: l.label, target: l.url })), ...pages.map((p) => ({ label: p.label, target: p.page }))]
         if (onDesk.length && node?.type !== 'vnc' && !(session.active && session.isGuest && !session.isDriver)) {
@@ -5477,7 +5481,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           const desk = (d) => () => openInDesktop(d.target)
           const help = vncUp ? MENU_HELP.openVncBrowser : 'Add and deploy a VNC node in this stack first.'
           groups.open.push(onDesk.length === 1 || !vncUp
-            ? { label: 'Open in VNC Browser', help, disabled: !vncUp, fn: desk(onDesk[0]) }
+            ? { label: `Open ${onDesk[0].label} in VNC Browser`, help, disabled: !vncUp, fn: desk(onDesk[0]) }
             : { label: 'Open in VNC Browser', help, items: onDesk.map((d) => ({ label: d.label, fn: desk(d) })) })
         }
         // Sample Client Code writes a project onto a Linux Client and runs it; the page does the choosing.
@@ -9414,32 +9418,39 @@ function VNCForm({ node: n, patchNode, deleteNode, dep, deployed }) {
 }
 
 // VNCManager shows a deployed VNC node's web desktop URL + credentials.
+// VNCManager is a VNC node's panel. The desktop opens in the dock, connected and without noVNC's
+// own bar (browser/BrowserProvider.jsx); its password sits right under the button, to copy.
 function VNCManager({ dep, onDeleteNode }) {
   const cfg = dep?.config || {}
   const sec = dep?.secrets || {}
   const host = typeof location !== 'undefined' ? location.hostname : 'localhost'
   const url = cfg.webPort ? `http://${host}:${cfg.webPort}/vnc.html` : null
+  const { openBrowser } = useBrowser()
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
         <span className="text-sm font-semibold">VNC</span>
         <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
       </div>
-      <p className="text-xs text-muted">XFCE desktop with Percona clients. Open the web desktop and enter the VNC password.</p>
+      <p className="text-xs text-muted">XFCE desktop with Percona clients.</p>
       {url && (
-        <a href={url} target="_blank" rel="noreferrer"
-          className="flex items-center justify-center gap-2 rounded-lg border border-primary/40 bg-primary/10 px-3 py-2 text-sm font-medium text-primary hover:bg-primary/15">
-          <Icon.External size={15} /> Open web desktop
-        </a>
+        <div className="space-y-1.5">
+          <Button size="sm" className="w-full" onClick={() => openBrowser(url)}>
+            <Icon.Monitor size={15} /> Open the desktop
+          </Button>
+          {sec.vncPassword && (
+            <div className="flex items-center gap-2 text-xs text-muted">VNC password <Help text={HELP.vncPassword} /> <SecretInline value={sec.vncPassword} /></div>
+          )}
+          <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-xs text-primary hover:underline">
+            <Icon.External size={12} /> Open the desktop in a new tab
+          </a>
+        </div>
       )}
       <div className="space-y-2 rounded-lg bg-surface2 px-3 py-2 text-sm">
         <InfoRow label="Image" help={HELP.depImage}><span className="font-mono text-xs">{cfg.image || 'ubuntu:24.04'}</span></InfoRow>
         <InfoRow label="Host" help={HELP.depHost}><span className="font-mono text-xs">{cfg.fqdn || cfg.hostname}</span></InfoRow>
         {cfg.webPort ? <InfoRow label="Web desktop" help={HELP.depConsole}><span className="font-mono text-xs">{host}:{cfg.webPort}/vnc.html</span></InfoRow> : null}
         <InfoRow label="Desktop user" help={HELP.vncUser}><span className="font-mono text-xs">{cfg.vncUser || 'dbadmin'} (sudo)</span></InfoRow>
-        {sec.vncPassword && (
-          <InfoRow label="VNC password" help={HELP.vncPassword}><SecretInline value={sec.vncPassword} /></InfoRow>
-        )}
       </div>
       <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
         <Icon.Trash size={16} /> Delete node

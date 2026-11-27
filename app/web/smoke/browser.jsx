@@ -35,6 +35,8 @@ import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import { ThemeProvider } from '../src/theme/ThemeProvider.jsx'
 import { IconRail } from '../src/components/Shell.jsx'
 import { TargetPicker } from '../src/components/TargetPicker.jsx'
+import { PanelTabs } from '../src/components/PanelTabs.jsx'
+import { hideNoVNCBar } from '../src/browser/BrowserProvider.jsx'
 import { DockProvider, DockArea, DockPanel, DockMenu, useDock } from '../src/dock/Dock.jsx'
 import { NAV, AccountMenu } from '../src/App.jsx'
 
@@ -988,10 +990,51 @@ async function driveTargetPicker() {
 }
 const pickerRun = () => driveTargetPicker().catch((err) => record('target picker', err))
 
+// A node panel's tabs on one row: what does not fit goes under More, which names the open tab when
+// it is one of those. And a VNC desktop's own control bar, hidden inside the dock.
+let tabsDone = false
+async function drivePanelTabs() {
+  const host = document.createElement('div')
+  host.style.cssText = 'position:fixed;left:0;top:0;width:260px'
+  document.body.appendChild(host)
+  const tabs = ['Overview', 'Credentials', 'Users', 'Replication', 'Backup', 'TLS', 'Directory login', 'Encryption'].map((label, i) => ({ id: `t${i}`, label }))
+  let value = 't0'
+  const root = createRoot(host)
+  const draw = () => root.render(<PanelTabs tabs={tabs} value={value} onChange={(v) => { value = v; draw() }} />)
+  draw()
+  const wait = async (ok) => { for (let i = 0; i < 100 && !ok(); i++) await new Promise((r) => setTimeout(r, 20)) }
+  const row = () => host.querySelector('[role="tablist"]')
+  await wait(() => row() && row().querySelectorAll('[role="tab"]').length < tabs.length)
+  const shown = row().querySelectorAll('[role="tab"]').length
+  if (shown >= tabs.length) throw new Error('eight tabs in 260px all stayed on the row')
+  if (row().scrollHeight > 40) throw new Error(`the tab row wrapped (${row().scrollHeight}px tall)`)
+  const more = [...row().querySelectorAll('button')].find((b) => b.getAttribute('aria-haspopup') === 'menu')
+  if (!more) throw new Error('no More button for the tabs that did not fit')
+  more.click()
+  await wait(() => host.querySelector('[role="menu"]'))
+  const enc = [...host.querySelectorAll('[role="menuitemradio"]')].find((b) => b.textContent === 'Encryption')
+  if (!enc) throw new Error('the last tab is not under More')
+  enc.click()
+  await wait(() => value === 't7' && !host.querySelector('[role="menu"]'))
+  if (value !== 't7') throw new Error('picking under More did not open that tab')
+  const moreNow = [...row().querySelectorAll('button')].find((b) => b.getAttribute('aria-haspopup') === 'menu')
+  if (!moreNow?.textContent.startsWith('Encryption')) throw new Error(`More does not name the open tab: "${moreNow?.textContent}"`)
+  root.unmount()
+  host.remove()
+
+  const doc = document.implementation.createHTMLDocument('noVNC')
+  doc.body.innerHTML = '<div id="noVNC_control_bar_anchor">bar</div><canvas></canvas>'
+  hideNoVNCBar(doc)
+  hideNoVNCBar(doc)
+  if (doc.querySelectorAll('#dbcanvas-hide-novnc-bar').length !== 1) throw new Error('the noVNC bar style was not added exactly once')
+  tabsDone = true
+}
+drivePanelTabs().catch((err) => record('panel tabs', err))
+
 // Give effects, their microtasks and the stubbed fetches a turn, then report: once every
 // driven check has finished, or at 8 s (inside browser.mjs's 10 s virtual-time budget). A
 // fixed 2.5 s report cut short a check whose timers ran late on a busy machine.
-const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone
+const allDone = () => menuDone && tipsDone && editorDone && scratchDone && fillDone && finderDone && accountDone && dockDone && menuTipDone && pickerDone && tabsDone
 const reportAt = (t) => setTimeout(() => (allDone() || t >= 8000 ? report() : reportAt(t + 250)), t === 2500 ? 2500 : 250)
 reportAt(2500)
 // unnamed lists the buttons and links on the mounted pages that a screen reader would announce

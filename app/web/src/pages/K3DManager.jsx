@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { PanelTabs } from '../components/PanelTabs.jsx'
 import { isVMNode, nodeHandle, nodeHandleLabel } from '../components/RuntimeField.jsx'
 import { Button, Badge, Field, ConfirmButton, inputCls } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
@@ -524,8 +525,7 @@ export default function K3DManager({ stackId, nodeId, frame, dep, onDeleteNode }
         </div>
       )}
 
-      <div className="flex flex-wrap gap-1 rounded-lg bg-surface2 p-1">
-        {TABS.filter((t) => (t.id !== 'operator' || cfg.operator)
+      <PanelTabs tabs={TABS.filter((t) => (t.id !== 'operator' || cfg.operator)
           && (t.id !== 'diag' || isServer)
           && (t.id !== 'data' || isServer)
           && (t.id !== 'certs' || (isServer && cfg.operator && cfg.operator !== 'everest'))
@@ -534,13 +534,7 @@ export default function K3DManager({ stackId, nodeId, frame, dep, onDeleteNode }
           && (t.id !== 'backup' || (CR_EDITABLE.has(cfg.operator) && isServer))
           && (t.id !== 'storage' || (cfg.operator && cfg.operator !== 'everest' && isServer))
           && (t.id !== 'replication' || (cfg.operator === 'pxc' && isServer))
-          && (t.id !== 'logicalreplicas' || (cfg.operator === 'pg' && PG_LOGICAL_REPLICAS(cfg) && isServer))).map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${tab === t.id ? 'bg-surface text-fg shadow' : 'text-muted'}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+          && (t.id !== 'logicalreplicas' || (cfg.operator === 'pg' && PG_LOGICAL_REPLICAS(cfg) && isServer)))} value={tab} onChange={setTab} />
 
       {tab === 'overview' && (
         <div className="space-y-2 text-sm">

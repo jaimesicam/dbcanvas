@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { PanelTabs } from '../components/PanelTabs.jsx'
 import { isVMNode, nodeHandle, nodeHandleLabel } from '../components/RuntimeField.jsx'
 import { Button, Badge } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
@@ -65,14 +66,7 @@ export default function InnoDBManager({ stackId, nodeId, dep, onDeleteNode }) {
         <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
       </div>
 
-      <div className="flex flex-wrap gap-1 rounded-lg bg-surface2 p-1">
-        {TABS.map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${tab === t.id ? 'bg-surface text-fg shadow' : 'text-muted'}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <PanelTabs tabs={TABS} value={tab} onChange={setTab} />
 
       {tab === 'overview' && (
         <div className="space-y-2 text-sm">

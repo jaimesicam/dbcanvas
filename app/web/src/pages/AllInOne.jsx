@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { PanelTabs } from '../components/PanelTabs.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { Button, Badge, Field, inputCls } from '../components/ui.jsx'
 import { stackApi, aioApi, DEPLOY_TONE, PRODUCT_OS_FAMILIES } from '../lib/stackApi.js'
@@ -786,14 +787,7 @@ export function AllInOneManager({ stackId, nodeId, dep, onDeleteNode }) {
         <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
       </div>
 
-      <div className="flex flex-wrap gap-1 rounded-lg bg-surface2 p-1">
-        {MGR_TABS.map((t) => (
-          <button key={t.id} onClick={() => setTab(t.id)}
-            className={`rounded-md px-2.5 py-1 text-xs font-medium transition ${tab === t.id ? 'bg-surface text-fg shadow' : 'text-muted'}`}>
-            {t.label}
-          </button>
-        ))}
-      </div>
+      <PanelTabs tabs={MGR_TABS} value={tab} onChange={setTab} />
 
       {err && <div className="rounded-md border border-danger/40 bg-danger/10 px-2 py-1.5 text-xs text-danger">{err}</div>}
 

@@ -385,7 +385,7 @@ The version lists come from the version catalogue.
 | --- | --- |
 | **SeaweedFS** | S3-compatible backup store with 1–10 buckets, optional HTTPS (**S3 TLS**). See [S3 backups](#browse-and-manage-s3-backups-seaweedfs). |
 | **Ceph** | Block storage for K3D volumes (RBD images that can grow). OSD size 5–1000 GB, default 20. |
-| **VNC** | XFCE desktop over web VNC with Firefox and Percona clients (MySQL client 8.4 with the OpenID Connect plugin). |
+| **VNC** | XFCE desktop over web VNC with Firefox and Percona clients (MySQL client 8.4 with the OpenID Connect plugin). **Open the desktop** (its menu or its panel) shows it in a dock tab, connected, without noVNC's own control bar; **Copy VNC password** is in the tab's header and the password is under the button in its panel. **Open the desktop in a new tab** is beside it. |
 | **Linux Client** | A bare host with nothing installed. Optional database clients, Kubernetes tools and core-dump analysis. See [Linux Client](#linux-client). |
 | **Repository** | A yum/apt mirror of Percona repositories plus a container registry. See [Repository](#mirror-packages-and-images-with-a-repository-node). |
 
@@ -1216,12 +1216,13 @@ three tabs there: **Node** (its settings and management), **Live details** (its 
 memory, disk, I/O and network, with links into PMM and the tail of its error log) and, for a
 database or proxy, **Activity**. The pin in the panel's header keeps it on that node while you
 select others; click it again to follow the selection. The column is as wide as you drag its left
-edge. A cluster's settings are in sections, in the same order for every engine: **General**,
-**Replication**, **Security**, **Backup**, **Monitoring** and **Tuning**. Each heading says what the
-section holds now ("PMM: pmm-01", "Certificates · LDAP", "Defaults"); click it to fold the section,
-which stays folded for every cluster in this browser. The **Deployment** panel is the bottom of the
-same column: while a deploy runs it opens with the node being built at the top, and Properties folds
-to its header.
+edge. A node's own tabs (Overview, Credentials, Backup, …) stay on one row; those that do not fit
+are under **More**, which shows the open tab's name when it is one of them. A cluster's settings are
+in sections, in the same order for every engine: **General**, **Replication**, **Security**,
+**Backup**, **Monitoring** and **Tuning**. Each heading says what the section holds now ("PMM:
+pmm-01", "Certificates · LDAP", "Defaults"); click it to fold the section, which stays folded for
+every cluster in this browser. The **Deployment** panel is the bottom of the same column: while a
+deploy runs it opens with the node being built at the top, and Properties folds to its header.
 
 **Canvas or Table.** The switch in a stack's toolbar shows the same stack as a table: one row per
 node, grouped by cluster with the primary first, with its role, status, address, what it connects

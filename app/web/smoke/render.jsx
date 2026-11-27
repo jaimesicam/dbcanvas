@@ -94,6 +94,7 @@ import { addMenuSections } from '../src/lib/addMenu.js'
 import { nextInDirection, firstItem } from '../src/lib/canvasKeys.js'
 import { dbPods, podsHeight } from '../src/lib/k8sMembers.js'
 import { PodStrip } from '../src/components/PodStrip.jsx'
+import { nodeWebLinks } from '../src/lib/nodeLinks.js'
 import { securitySummary, backupSummary, monitoringSummary, replicationSummary } from '../src/components/SettingsSection.jsx'
 import { LANES, laneOf, layoutLanes, routeEdge, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
@@ -4704,6 +4705,16 @@ check('kubernetes frame: the operator\'s database pods, by health, without the o
   const html = renderToString(<PodStrip pods={pods} frame={{ w: 460 }} namespace="pxc" onOpen={() => {}} />)
   if (!html.includes('Kubernetes States') || (html.match(/data-pod-health/g) || []).length !== 3) throw new Error('the strip')
   if (!html.includes('cluster1-pxc-1: Running, 1/2 containers ready')) throw new Error('health is said in words as well as colour')
+  return 'ok'
+})
+
+check('node menu: each web page by what it is, not a list of "Open"', () => {
+  const act = (type, config) => nodeWebLinks(type, { config }).map((l) => l.action).join('|')
+  if (act('intranet', { webmailPort: 8080 }) !== 'Open webmail') throw new Error(act('intranet', { webmailPort: 8080 }))
+  if (act('haproxy', { statsPort: 7000 }) !== 'Open the stats page') throw new Error('haproxy')
+  if (act('pmm', { httpsPort: 8443, httpPort: 8080 }) !== 'Open PMM|Open PMM over HTTP') throw new Error('pmm')
+  if (act('vnc', { webPort: 6080 }) !== 'Open the desktop') throw new Error('vnc')
+  if (act('orchestrator', { exportPort: 3000 }) !== 'Open Orchestrator') throw new Error('a page without its own verb reads "Open <name>"')
   return 'ok'
 })
 
