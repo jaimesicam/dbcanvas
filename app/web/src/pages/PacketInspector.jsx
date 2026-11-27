@@ -380,7 +380,24 @@ export default function PacketInspector() {
         )}
       </Card>
 
-      {cap?.state === 'ready' && s && (
+      {/* An empty capture is not an analysis: say why, and offer the step that fills one. */}
+      {cap?.state === 'ready' && s && !s.packets && (
+        <Card title="Nothing arrived during the capture">
+          <div className="space-y-3 p-1 text-sm">
+            <p className="text-muted">
+              No client talked to {cap.label || 'this node'} while tcpdump was listening, so there is nothing to decode.
+              Put some load on it — a benchmark, or a few queries — and capture again while it runs.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" onClick={() => { location.hash = 'benchmark' }}>Start a benchmark on it</Button>
+              <Button size="sm" variant="subtle" onClick={() => { location.hash = 'queryrun' }}>Run queries on it</Button>
+              <Button size="sm" variant="subtle" onClick={startCapture} disabled={busy || !target}>Capture again</Button>
+            </div>
+          </div>
+        </Card>
+      )}
+
+      {cap?.state === 'ready' && s && s.packets > 0 && (
         <>
           <SummaryStrip cap={cap} range={range} setRange={setRange} />
 

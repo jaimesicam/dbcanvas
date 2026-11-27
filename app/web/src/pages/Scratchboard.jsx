@@ -32,6 +32,7 @@ import { subscribeScratchboard } from '../lib/scratch/bus.js'
 import { exportBoard, importBoard, boardMarkdown, searchBoards } from '../lib/scratch/boardfile.js'
 import { scratchboardApi } from '../lib/scratchboardApi.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
+import { useHandoff } from '../lib/handoff.js'
 import { recorder } from '../session/recorder.js'
 import { usePageVisible } from '../lib/usePolling.jsx'
 import { CARD_TYPES, CARD_FAMILIES } from '../components/scratch/Cards.jsx'
@@ -320,6 +321,14 @@ export default function Scratchboard() {
   const [boards, setBoards] = useState(() => [newBoard('Board 1')])
   const [activeId, setActiveId] = useState(() => boards[0].id)
   const [menu, setMenu] = useState(null) // { text, x, y, title, at, from }
+  // Another page's "Open in Scratchboard" (Explorer's EXPLAIN): the text arrives like a paste, with
+  // the cards that fit it offered in the middle of the board.
+  useHandoff('scratch.open', (raw) => {
+    try {
+      const { text, from } = JSON.parse(raw)
+      if (text) setMenu({ text, x: innerWidth / 2, y: innerHeight / 3, title: `From ${from || 'another page'} — open as` })
+    } catch { /* a malformed hand-off is not worth an error banner */ }
+  })
   const [addMenu, setAddMenu] = useState(null) // { button } or { x, y, at } for a right-click
   const [fileMenu, setFileMenu] = useState(false)
   const [notice, setNotice] = useState('')

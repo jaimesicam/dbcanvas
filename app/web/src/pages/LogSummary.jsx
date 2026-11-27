@@ -10,6 +10,7 @@ import {
 } from '../lib/logApi.js'
 import { TOOL_HELP, MORE_HELP } from '../lib/help.js'
 import { useHandoff } from '../lib/handoff.js'
+import { getSharedTarget, onSharedTarget } from '../lib/sharedTarget.js'
 import { sendToScratchboard } from '../lib/scratch/bus.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
 
@@ -62,7 +63,9 @@ export function NodeChip({ src, name, size = 'sm' }) {
 
 export default function LogSummary() {
   const [targets, setTargets] = useState(null)
-  const [picked, setPicked] = useState([])
+  // Start on the node being worked on (lib/sharedTarget.js), and follow Investigate ▸ Logs.
+  const [picked, setPicked] = useState(() => { const s = getSharedTarget(); return s ? [`${s.stackId}:${s.nodeId}`] : [] })
+  useEffect(() => onSharedTarget((s, { follow } = {}) => { if (follow && s) setPicked([`${s.stackId}:${s.nodeId}`]) }), [])
   const [lines, setLines] = useState(5000)
   const [bundles, setBundles] = useState([])
   const [id, setId] = useState('')
@@ -84,7 +87,12 @@ export default function LogSummary() {
   const [busy, setBusy] = useState(false)
 
   const loadTargets = () => logApi.targets()
-    .then((t) => setTargets(Array.isArray(t) ? t : []))
+    .then((t) => {
+      const list = Array.isArray(t) ? t : []
+      setTargets(list)
+      // The shared node may be one with no log to read here (a VNC desktop): keep only real picks.
+      setPicked((p) => p.filter((k) => list.some((n) => `${n.stackId}:${n.nodeId}` === k)))
+    })
     .catch((e) => { setErr(`Could not load nodes: ${e.message}`); setTargets([]) })
   useEffect(() => {
     loadTargets()

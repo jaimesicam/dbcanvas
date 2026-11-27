@@ -210,8 +210,9 @@ import DatabaseExplorer, {
   DDLView as DbxDDL, ErrorPanel as DbxError, MessagesView as DbxMessages,
   DocumentsView as DbxDocuments, JsonNode as DbxJsonNode, SqlEditor as DbxSql,
   MongoEditor as DbxMongo, ValkeyEditor as DbxValkey, TabStrip as DbxTabs,
-  highlightSQL as dbxHighlight, coerce as dbxCoerce, ReadOnlyBanner as DbxBanner,
+  highlightSQL as dbxHighlight, coerce as dbxCoerce, ReadOnlyBanner as DbxBanner, planText,
 } from '../src/pages/DatabaseExplorer.jsx'
+import { viewRowsFn } from '../src/pages/DataGenerator.jsx'
 import { DbxGrid, ValueViewer as DbxValueViewer } from '../src/components/DbxGrid.jsx'
 import { DbxChart, XYChart as DbxXY, PieChart as DbxPie, niceTicks as dbxTicks } from '../src/components/DbxChart.jsx'
 import {
@@ -3498,6 +3499,22 @@ check('SampleCode: a job that exited non-zero', () =>
     ],
   }} />))
 check('CoreDumpAnalyzer page (before the socket opens)', () => renderToString(<CoreDumpAnalyzer />))
+
+// Next steps: a plan goes to Scratchboard as the text a person would paste; a finished fill opens
+// its rows in Explorer on the same node, for the SQL engines.
+check('next steps: an EXPLAIN as text, and the rows of a fill in Explorer', () => {
+  const json = planText({ payload: { query_block: { select_id: 1 } } })
+  if (!json.includes('"query_block"')) throw new Error(json)
+  const tree = planText({ columns: [{ name: 'EXPLAIN' }], rows: [['-> Table scan on t']] })
+  if (tree !== '-> Table scan on t') throw new Error(tree)
+  const tab = planText({ columns: [{ name: 'id' }, { name: 'type' }], rows: [[1, 'ALL'], [2, null]] })
+  if (tab !== 'id\ttype\n1\tALL\n2\tNULL') throw new Error(JSON.stringify(tab))
+  if (viewRowsFn({ engine: 'mongodb', stackId: 1, nodeId: 'rs' }, 'db', { table: 'c' })) throw new Error('a MongoDB fill offers SQL rows')
+  sessionStorage.clear?.()
+  const go = viewRowsFn({ engine: 'mysql', stackId: 3, nodeId: 'ps-01' }, 'shop', { table: 'orders' })
+  if (typeof go !== 'function') throw new Error('a MySQL fill has no "view the rows"')
+  return json + tree + tab
+})
 
 // One title per page. The Diagnose tools sit under the workspace's h1 and draw none of their own;
 // a page without its own title gets PageHead — drawn, or for a canvas page read by screen readers.

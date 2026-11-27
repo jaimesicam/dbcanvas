@@ -30,6 +30,7 @@ import {
   LIVE_MEMBER_EXTRA, LIVE_NODE_EXTRA, TABLE_GAP, tableHeight, tableWidth, lbHeight, LB_MIN_W, footprints, countOverlaps, fixLayout, sizeSignature,
 } from '../components/LiveCard.jsx'
 import { sendHandoff, useHandoff } from '../lib/handoff.js'
+import { investigate } from '../lib/sharedTarget.js'
 import { stackGoneState, stackUnavailable, markStackDeleting, useStacksGone, unavailableNotice } from '../lib/stackGone.js'
 import { stackApi, templateApi, imageApi, mongoDownloadURL, k8sPods, isBuiltinTemplate, frameApi, patroniApi, k3dPGPromote, TTL_OPTIONS, DEPLOY_TONE, PRODUCT_OS_FAMILIES } from '../lib/stackApi.js'
 import { kindOf as aioKindOf, familyOf as aioFamilyOf } from '../lib/aioPorts.js'
@@ -5601,7 +5602,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       // Delete after a separator. The node's settings and profile are in Properties (Overview).
       const node = nodes.find((n) => n.id === id)
       const running = dep.state === 'running'
-      const groups = { open: [], copy: [], cluster: [], live: [], download: [], life: [] }
+      const groups = { open: [], investigate: [], copy: [], cluster: [], live: [], download: [], life: [] }
       if (running) {
         if (node?.type === 'pmm') {
           // The PMM image runs as the unprivileged pmm user, so a plain exec is the pmm
@@ -5654,6 +5655,19 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         if (node?.type === 'linuxclient') {
           groups.open.push({ label: 'Sample Client Code', help: MENU_HELP.sampleCode, fn: () => { sendHandoff('dbcanvas.sampleCodeNode', `${stack.id}/${id}`); location.hash = 'sample-code' } })
         }
+        // Investigate: this node in the Diagnose workspace, on the tool for it, chosen there and in
+        // every other tool (lib/sharedTarget.js investigate).
+        const eng = engineOf(node?.type)
+        if (eng) {
+          const go = (tab) => () => {
+            investigate({ stackId: stack.id, nodeId: id, label: node?.label || id, engine: eng })
+            location.hash = `diagnose/${tab}`
+          }
+          groups.investigate.push({ label: 'Logs', help: "This node's log on the Diagnose timeline, with what it says flagged good, warning or bad.", fn: go('logs') })
+          if (eng === 'mysql') groups.investigate.push({ label: 'pt-stalk', help: "This node's last pt-stalk capture, charted — or the place to read one you upload.", fn: go('pt-stalk') })
+          groups.investigate.push({ label: 'Packets', help: 'Capture what this node receives, decoded query by query.', fn: go('packets') })
+          if (eng === 'mongodb') groups.investigate.push({ label: 'FTDC', help: "This node's diagnostic.data, decoded and charted.", fn: go('ftdc') })
+        }
         // Copy: the same shell from your own terminal, a client command for the database, a tunnel.
         if (isVMNode(dep)) groups.copy.push({ label: 'limactl shell command', help: MENU_HELP.copyLimaShell, fn: () => copyLimaShellCommand(dep.containerId) })
         else if (dep.containerName) groups.copy.push({ label: 'docker exec command', help: MENU_HELP.copyExec, fn: () => copyExecCommand(dep.containerName) })
@@ -5688,7 +5702,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if (liveOn && live?.[id]) {
         groups.live.push({ label: 'Live details', fn: () => { setSelected({ kind: 'node', id }); setPanelPin((p) => (p ? id : p)); setPanelTab('live') } })
       }
-      const titled = [['open', 'Open'], ['copy', 'Copy'], ['cluster', 'Cluster'], ['live', 'Live'], ['download', 'Download'], ['life', 'Lifecycle']]
+      const titled = [['open', 'Open'], ['investigate', 'Investigate'], ['copy', 'Copy'], ['cluster', 'Cluster'], ['live', 'Live'], ['download', 'Download'], ['life', 'Lifecycle']]
       for (const [k, heading] of titled) {
         if (!groups[k].length) continue
         actions.push({ heading })

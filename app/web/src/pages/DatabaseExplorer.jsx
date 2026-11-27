@@ -1255,11 +1255,28 @@ function MessagesView({ res }) {
   return <pre className="h-full overflow-auto p-4 font-mono text-xs leading-relaxed">{lines.join('\n') || 'Nothing to report.'}</pre>
 }
 
+// planText is a plan as text, the way a person would paste it: a JSON or TREE plan as it is, a
+// tabular one as tab-separated rows under its column names.
+export function planText(set) {
+  if (!set) return ''
+  if (set.payload) return typeof set.payload === 'string' ? set.payload : JSON.stringify(set.payload, null, 2)
+  const rows = set.rows || []
+  if (rows.length === 1 && rows[0].length === 1) return String(rows[0][0] ?? '')
+  const head = (set.columns || []).map((c) => c.name).join('\t')
+  return [head, ...rows.map((r) => r.map((v) => (v == null ? 'NULL' : String(v))).join('\t'))].join('\n')
+}
+
 function ExplainView({ set }) {
+  // The next step for a plan: Scratchboard's EXPLAIN reader, which says what each step costs.
+  const toScratch = () => {
+    sendHandoff('scratch.open', JSON.stringify({ text: planText(set), from: 'Database Explorer' }))
+    location.hash = 'scratchboard'
+  }
   return (
     <div className="flex h-full min-h-0 flex-col">
-      <div className="border-b px-3 py-1.5 text-xs text-muted">
-        The plan as the database reported it. <b>EXPLAIN</b> only — never <code>ANALYZE</code>, which would run the statement.
+      <div className="flex items-center gap-3 border-b px-3 py-1.5 text-xs text-muted">
+        <span className="flex-1">The plan as the database reported it. <b>EXPLAIN</b> only — never <code>ANALYZE</code>, which would run the statement.</span>
+        <Button size="sm" variant="subtle" onClick={toScratch}>Read it in Scratchboard</Button>
       </div>
       <div className="min-h-0 flex-1 overflow-auto">
         {set.payload

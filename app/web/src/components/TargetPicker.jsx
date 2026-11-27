@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './Icons.jsx'
 import { EngineDot } from './ui.jsx'
-import { getSharedTarget, setSharedTarget, isSharedTarget } from '../lib/sharedTarget.js'
+import { getSharedTarget, setSharedTarget, isSharedTarget, onSharedTarget } from '../lib/sharedTarget.js'
 
 // TargetPicker — what a tool runs against, picked the same way everywhere: stack › cluster ›
 // node › endpoint, with whole clusters and proxies as targets in their own right. Every tool that
@@ -64,6 +64,16 @@ export function TargetPicker({ targets, value, onChange, label = 'Target', place
     const t = shared && targets.find((x) => !x.disabled && isSharedTarget(x, shared))
     if (t) onChange(t)
   }, [adopt, value, targets]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Investigate on a node (lib/sharedTarget.js investigate): switch to it even with a node chosen.
+  const latest = useRef({ targets, value, onChange })
+  latest.current = { targets, value, onChange }
+  useEffect(() => (adopt ? onSharedTarget((shared, { follow } = {}) => {
+    if (!follow) return
+    const { targets: ts, value: v, onChange: change } = latest.current
+    const t = shared && (ts || []).find((x) => !x.disabled && isSharedTarget(x, shared))
+    if (t && t.key !== v) change(t)
+  }) : undefined), [adopt])
 
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
   const shown = useMemo(() => (targets || []).filter((t) => {

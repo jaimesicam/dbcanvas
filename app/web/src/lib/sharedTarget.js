@@ -15,14 +15,21 @@ export function getSharedTarget() {
   return current
 }
 
-export function setSharedTarget(t) {
+// Listeners get (target, { follow }). follow is an explicit "look at this node now" (the node
+// menu's Investigate): a tool that already has a node chosen switches to it as well.
+export function setSharedTarget(t, { follow = false } = {}) {
   const next = t && t.stackId != null && t.nodeId
     ? { stackId: Number(t.stackId), nodeId: String(t.nodeId), ...(t.label ? { label: String(t.label) } : {}), ...(t.engine ? { engine: String(t.engine) } : {}) }
     : null
-  if (JSON.stringify(next) === JSON.stringify(current)) return
+  if (!follow && JSON.stringify(next) === JSON.stringify(current)) return
   current = next
   try { next ? sessionStorage.setItem(KEY, JSON.stringify(next)) : sessionStorage.removeItem(KEY) } catch { /* storage off */ }
-  for (const fn of listeners) fn(current)
+  for (const fn of listeners) fn(current, { follow })
+}
+
+// investigate is the node menu's Investigate: this node, in every tool, now.
+export function investigate(t) {
+  setSharedTarget(t, { follow: true })
 }
 
 export function onSharedTarget(fn) {

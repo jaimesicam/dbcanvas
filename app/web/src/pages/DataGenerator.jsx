@@ -6,6 +6,7 @@ import { usePolling } from '../lib/usePolling.jsx'
 import { TOOL_HELP } from '../lib/help.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
 import { TargetPicker } from '../components/TargetPicker.jsx'
+import { sendHandoff } from '../lib/handoff.js'
 
 // Data Generator — pick a running PostgreSQL/MySQL/MongoDB connection provisioned by Database
 // Stacks, browse to a table (or MongoDB collection), configure a generator per column/field
@@ -380,7 +381,8 @@ export default function DataGenerator() {
             </div>
           )}
 
-          {job && <JobProgress job={job} onCancel={() => datagenApi.cancel(job.id).catch(() => {})} />}
+          {job && <JobProgress job={job} onCancel={() => datagenApi.cancel(job.id).catch(() => {})}
+            onViewRows={job.status === 'done' && conn && sel ? viewRowsFn(conn, db, sel) : null} />}
         </Card>
       )}
     </div>
@@ -490,7 +492,22 @@ function ColumnOptions({ col, gen, cfg, setOpt }) {
   return <div className="flex flex-wrap items-center gap-1">{fields}</div>
 }
 
-function JobProgress({ job, onCancel }) {
+// viewRowsFn is the next step after a fill: the rows in Database Explorer, in a new query tab on
+// the same node (Explorer names a deployed node "<stack>~n~<node>", app/dbexplorer.go). SQL only:
+// Explorer's MongoDB tab takes a different query, and the collection is a click away in its tree.
+export function viewRowsFn(conn, db, sel) {
+  const q = (name, quote) => `${quote}${String(name).replaceAll(quote, quote + quote)}${quote}`
+  let sql
+  if (conn.engine === 'mysql') sql = `SELECT * FROM ${db ? `${q(db, '`')}.` : ''}${q(sel.table, '`')} LIMIT 100`
+  else if (conn.engine === 'postgres') sql = `SELECT * FROM ${sel.schema ? `${q(sel.schema, '"')}.` : ''}${q(sel.table, '"')} LIMIT 100`
+  else return null
+  return () => {
+    sendHandoff('dbx-open', JSON.stringify({ connectionId: `${conn.stackId}~n~${conn.nodeId}`, database: db || '', sql }))
+    location.hash = 'database-explorer'
+  }
+}
+
+function JobProgress({ job, onCancel, onViewRows }) {
   const pct = job.total > 0 ? Math.min(100, Math.round((job.inserted / job.total) * 100)) : 0
   const tone = job.status === 'error' ? 'danger' : job.status === 'done' ? 'primary' : job.status === 'canceled' ? 'warning' : 'muted'
   return (
@@ -499,6 +516,7 @@ function JobProgress({ job, onCancel }) {
         <Badge tone={tone}>{job.status}</Badge>
         <span className="text-sm font-medium">{(job.inserted || 0).toLocaleString()} / {(job.total || 0).toLocaleString()} rows</span>
         {job.status === 'running' && <Button variant="subtle" size="sm" className="ml-auto" onClick={onCancel}>Cancel</Button>}
+        {onViewRows && <Button variant="subtle" size="sm" className="ml-auto" onClick={onViewRows}>View the rows in Explorer</Button>}
       </div>
       <div className="h-2 overflow-hidden rounded-full bg-surface2">
         <div className={`h-full transition-all ${job.status === 'error' ? 'bg-danger' : 'bg-primary'}`} style={{ width: `${pct}%` }} />
