@@ -307,6 +307,12 @@ const LAYOUT_GAP = 24
 const hits = (a, b, gap = 0) => a.x < b.x + b.w + gap && b.x < a.x + a.w + gap && a.y < b.y + b.h + gap && b.y < a.y + a.h + gap
 
 // overlaps counts the pairs of footprints that touch.
+// sizeSignature is what the footprints' sizes are, positions left out: it changes when Live
+// makes a card, a table or an address list grow or shrink, and not when somebody moves one.
+export function sizeSignature(boxes) {
+  return boxes.map((b) => `${b.kind}:${b.id}:${Math.round(b.w)}x${Math.round(b.h)}`).sort().join('|')
+}
+
 export function countOverlaps(boxes) {
   let n = 0
   for (let i = 0; i < boxes.length; i++) for (let j = i + 1; j < boxes.length; j++) if (hits(boxes[i], boxes[j])) n++

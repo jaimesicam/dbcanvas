@@ -72,7 +72,7 @@ import {
 import { AIO_MENU, instanceKindLabel, addBlockedReason as aioAddBlocked } from '../src/lib/aioPorts.js'
 import PGStreamManager from '../src/pages/PGStreamManager.jsx'
 import PgBouncerManager from '../src/pages/PgBouncerManager.jsx'
-import { LiveStrip, ClusterTable, fixLayout, countOverlaps, footprints, tableHeight } from '../src/components/LiveCard.jsx'
+import { LiveStrip, ClusterTable, fixLayout, countOverlaps, footprints, tableHeight, sizeSignature } from '../src/components/LiveCard.jsx'
 import { HealthButton } from '../src/components/StackHistory.jsx'
 import { LiveDetailsBody } from '../src/components/LiveOverlay.jsx'
 import { RepositoryForm, RepositoryManager, RepositoryPicker, RepoContentEditor, GuideTab as RepoGuide, LogTab as RepoLog } from '../src/pages/Repository.jsx'
@@ -6965,6 +6965,16 @@ check('More menu: placed under its button, right edges aligned, kept on screen',
   const edge = moreMenuPos({ getBoundingClientRect: () => ({ bottom: 40, right: 1199 }) }, 1200)
   if (edge.right !== 8) throw new Error(`off the edge: ${JSON.stringify(edge)}`)
   return JSON.stringify(p)
+})
+
+check('live layout: the size signature follows growth, not moves', () => {
+  const a = [{ kind: 'node', id: 'n1', x: 0, y: 0, w: 200, h: 90 }, { kind: 'frame', id: 'f', x: 0, y: 200, w: 400, h: 300 }]
+  const moved = a.map((b) => ({ ...b, x: b.x + 50, y: b.y + 30 }))
+  const grown = a.map((b) => (b.id === 'n1' ? { ...b, h: 160 } : b))
+  if (sizeSignature(a) !== sizeSignature(moved)) throw new Error('a move changed the signature')
+  if (sizeSignature(a) === sizeSignature(grown)) throw new Error('a taller card did not change it')
+  if (sizeSignature(a) !== sizeSignature([...a].reverse())) throw new Error('order matters')
+  return sizeSignature(a)
 })
 
 if (failures > 0) {

@@ -21,7 +21,7 @@ import LiveOverlay, { LiveDetailsBody } from '../components/LiveOverlay.jsx'
 import NodeTable from '../components/NodeTable.jsx'
 import {
   LiveStrip, ProblemBadge, ClusterTable, LBList, problemCount, healthRing, healthDot, Track,
-  LIVE_MEMBER_EXTRA, LIVE_NODE_EXTRA, TABLE_GAP, tableHeight, tableWidth, lbHeight, LB_MIN_W, footprints, countOverlaps, fixLayout,
+  LIVE_MEMBER_EXTRA, LIVE_NODE_EXTRA, TABLE_GAP, tableHeight, tableWidth, lbHeight, LB_MIN_W, footprints, countOverlaps, fixLayout, sizeSignature,
 } from '../components/LiveCard.jsx'
 import { sendHandoff, useHandoff } from '../lib/handoff.js'
 import { stackGoneState, stackUnavailable, markStackDeleting, useStacksGone } from '../lib/stackGone.js'
@@ -2959,18 +2959,18 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
   const liveOverlaps = liveOn ? countOverlaps(liveBoxes) : 0
   // runFixLayout pulls overlapping cards, clusters and tables apart (components/LiveCard.jsx
   // fixLayout) and saves the result: an edit of the design, so not while someone else has control.
-  function runFixLayout() {
-    if (refuseLocked()) return
+  function runFixLayout(auto = false) {
+    if (auto ? lockedRef.current : refuseLocked()) return
     const moves = fixLayout(liveOn ? liveBoxes : footprints(nodes, frames, { node: [NODE_W, nodeH] }, () => 0))
     const n = Object.keys(moves).length
-    if (!n) { setFlash({ tone: 'success', text: 'Nothing overlaps.' }); return }
+    if (!n) { if (!auto) setFlash({ tone: 'success', text: 'Nothing overlaps.' }); return }
     const moveOf = (key) => moves[key]
     setFrames((fs) => fs.map((f) => { const m = moveOf(`frame:${f.id}`); return m ? { ...f, x: f.x + m.dx, y: f.y + m.dy } : f }))
     setNodes((ns) => ns.map((nd) => {
       const m = nd.frameId ? moveOf(`frame:${nd.frameId}`) : moveOf(`node:${nd.id}`)
       return m ? { ...nd, x: nd.x + m.dx, y: nd.y + m.dy } : nd
     }))
-    setFlash({ tone: 'success', text: `Moved ${n} item${n === 1 ? '' : 's'} so nothing overlaps.` })
+    setFlash({ tone: 'success', text: `${auto ? 'Live made cards larger: moved' : 'Moved'} ${n} item${n === 1 ? '' : 's'} so nothing overlaps.` })
   }
   const [menu, setMenu] = useState(null)
   const [addMenu, setAddMenu] = useState(null) // right-click on empty canvas: add a node here
@@ -3069,6 +3069,22 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
 
   const wrapRef = useRef(null)
   const dragRef = useRef(null)
+  // With Live on, cards, tables and address lists grow as samples arrive, and grown ones run
+  // into whatever was placed under them. When their sizes change (not their positions, so a
+  // card somebody is placing stays where they put it) and something overlaps, Fix layout runs
+  // by itself, once the sizes have held for a moment and not in the middle of a drag.
+  const liveSizes = liveOn ? sizeSignature(liveBoxes) : ''
+  const liveSizesSeen = useRef('')
+  useEffect(() => {
+    if (!liveOn) { liveSizesSeen.current = ''; return undefined }
+    if (liveSizes === liveSizesSeen.current) return undefined
+    const t = setTimeout(() => {
+      if (dragRef.current) return
+      liveSizesSeen.current = liveSizes
+      if (liveOverlaps > 0) runFixLayout(true)
+    }, 800)
+    return () => clearTimeout(t)
+  }, [liveOn, liveSizes]) // eslint-disable-line react-hooks/exhaustive-deps
   // Where the next node or cluster should land, in canvas coordinates. The add
   // menu sets it to the point that was right-clicked so a node appears under the
   // cursor; the Infrastructure Library leaves it null, and everything falls back
@@ -5555,7 +5571,7 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
             )}
             {liveOn && !tableView && (
               <Hint text={HELP.uiFixLayout}>
-                <Button size="sm" variant="ghost" onClick={runFixLayout} disabled={locked}>
+                <Button size="sm" variant="ghost" onClick={() => runFixLayout()} disabled={locked}>
                   <Icon.Grid size={15} /> <span className="@max-3xl:hidden">Fix layout</span>
                   {liveOverlaps > 0 && <span className="rounded bg-warning/20 px-1 text-[10px] font-bold text-warning">{liveOverlaps}</span>}
                 </Button>
@@ -5993,7 +6009,7 @@ export function StackEditor({ stackId, templates = [], onTemplatesChanged, onBac
               onPointerDown={(e) => e.stopPropagation()}>
               <span className="text-warning">⚠</span>
               <span className="text-fg">With Live on, {liveOverlaps} {liveOverlaps === 1 ? 'pair of things overlaps' : 'pairs of things overlap'}.</span>
-              <Button size="sm" variant="primary" disabled={locked} onClick={runFixLayout}>Fix layout</Button>
+              <Button size="sm" variant="primary" disabled={locked} onClick={() => runFixLayout()}>Fix layout</Button>
             </div>
           )}
 
