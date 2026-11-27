@@ -87,6 +87,7 @@ import { guestURL } from '../src/lib/guest.js'
 import { openTab, closeTab, tabCounts, clampTabs, hashPage, hashSection, TABS_DEFAULT, TABS_MIN, TABS_MAX } from '../src/lib/tabs.js'
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
 import { TabCount, TabCapNotice, DefaultSecretsNotice, NAV } from '../src/App.jsx'
+import { pageMeta, NotFoundPage } from '../src/components/NotFound.jsx'
 import { showEOL, showExperimental, visible, visibleGroups } from '../src/lib/experimental.js'
 import MySQLManager from '../src/pages/MySQLManager.jsx'
 import PXCManager from '../src/pages/PXCManager.jsx'
@@ -6945,6 +6946,16 @@ check('status chip: deploying with n/m ready until every node is, then the store
   const done = stackStatusChip('deployed', false, deps.map(() => ({ state: 'running' })), 3)
   if (done.label !== 'deployed' || done.tone !== 'success') throw new Error(`after: ${done.label}`)
   return during.label
+})
+
+check('unknown route: its own not-found page with the finder, not a copy of the first page', () => {
+  const m = pageMeta(NAV, 'query-runner-typo')
+  if (!m.notFound || m.label !== 'Page not found') throw new Error(`meta: ${JSON.stringify(m)}`)
+  if (pageMeta(NAV, NAV[1].id) !== NAV[1]) throw new Error('a known page does not resolve to its own entry')
+  const html = renderToString(<NotFoundPage id="query-runner-typo" nav={NAV} />)
+  if (!/query-runner-typo/.test(html)) throw new Error('the page does not name the address')
+  if (!/Find a page/.test(html) || !html.includes(NAV[0].label)) throw new Error('the page finder is missing')
+  return html
 })
 
 if (failures > 0) {

@@ -5,6 +5,7 @@ import { toneTile } from '../components/ui.jsx'
 import { Window, useWindowManager, useWindowApi } from '../wm/WindowManager.jsx'
 import { StackIcons, StackFolder, useStacks } from './Stacks.jsx'
 import { stackUnavailable } from '../lib/stackGone.js'
+import { pageMeta } from '../components/NotFound.jsx'
 
 // Desktop.jsx — DBCanvas as a desktop (lib/shellMode.js picks it; it is the default).
 //
@@ -226,7 +227,7 @@ export function PageWindows({ tabs, nav, activeKey, setActiveKey, closeTab, rend
   const size = { w: Math.round(a.w * 0.86), h: Math.round(a.h * 0.88) }
   const seen = {}
   return tabs.map((t) => {
-    const meta = nav.find((n) => n.id === t.id) ?? nav[0]
+    const meta = pageMeta(nav, t.id)
     const Ico = Icon[meta.icon] || Icon.Dashboard
     seen[t.id] = (seen[t.id] || 0) + 1
     const n = seen[t.id]

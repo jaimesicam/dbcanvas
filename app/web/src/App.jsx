@@ -16,6 +16,7 @@ import { WorkspaceDrawing } from './session/DrawLayer.jsx'
 import { BrowserProvider } from './browser/BrowserProvider.jsx'
 import { WindowManagerProvider, useWindowApi, useTaskbarItem } from './wm/WindowManager.jsx'
 import { MenuButton, DesktopSurface, PageWindows, pageWindowId } from './desktop/Desktop.jsx'
+import { pageMeta, NotFoundPage } from './components/NotFound.jsx'
 import { DesktopStatus, openStackInDesigner } from './desktop/Stacks.jsx'
 import { useShellMode, SHELL_MODES } from './lib/shellMode.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
@@ -306,7 +307,8 @@ function Workspace({ onSessionEnded }) {
     return () => removeEventListener('keydown', onKey)
   }, [])
 
-  const current = nav.find((n) => n.id === active) ?? (desktop ? null : nav[0])
+  // An id that names no page (a typed or stale address) is its own not-found page, never nav[0].
+  const current = active ? pageMeta(nav, active) : (desktop ? null : nav[0])
 
   // The desktop's claims on the window manager: the Menu button on the taskbar, the
   // taskbar always up, and the top bar and the session panel kept clear of windows.
@@ -330,11 +332,11 @@ function Workspace({ onSessionEnded }) {
 
   // A page with what the shell gives every page, for whichever shell draws it.
   const renderPage = (t, visible) => {
-    const meta = nav.find((n) => n.id === t.id) ?? nav[0]
+    const meta = pageMeta(nav, t.id)
     return (
       <PageVisibleProvider visible={visible}>
         <RefreshProvider register={registerFor(t.key)}>
-          <TabPage Page={meta.page} />
+          {meta.notFound ? <NotFoundPage id={t.id} nav={nav} /> : <TabPage Page={meta.page} />}
         </RefreshProvider>
       </PageVisibleProvider>
     )
@@ -467,7 +469,7 @@ function Workspace({ onSessionEnded }) {
           <div className="flex shrink-0 items-stretch border-b bg-surface">
           <div className="flex min-w-0 flex-1 flex-wrap content-start items-stretch gap-1 px-2 pt-1.5">
             {tabs.map((t) => {
-              const meta = nav.find((n) => n.id === t.id) ?? nav[0]
+              const meta = pageMeta(nav, t.id)
               const Ico = Icon[meta.icon]
               const on = t.key === activeKey
               return (
@@ -504,7 +506,7 @@ function Workspace({ onSessionEnded }) {
               page keeps its scroll position, its filters and its in-flight view.
               PageVisibleProvider is what stops a hidden one from polling. */}
           {tabs.map((t) => {
-            const meta = nav.find((n) => n.id === t.id) ?? nav[0]
+            const meta = pageMeta(nav, t.id)
             const on = t.key === activeKey
             return (
               // A page opts into filling the workspace with `fill` on its NAV entry. Only
