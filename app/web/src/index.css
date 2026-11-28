@@ -79,7 +79,7 @@
  * only because the colour is never the sole signal — the node's NAME is printed
  * beside every chip, everywhere.
  */
-/* Canvas 2.0 — the one theme, in Light and Dark.
+/* Canvas — the one theme, in Light and Dark.
  * ThemeProvider sets data-theme to "light" or "dark" on <html>; "System" resolves to one of
  * the two there, so these are the only two palettes.
  *

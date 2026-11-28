@@ -5684,7 +5684,7 @@ check('theme: Canvas in Light, Dark or System, and the old themes keep their mod
   if (/data-look|glass-(dark|light)|midnight|synthwave/.test(css.replace(/\/\*[\s\S]*?\*\//g, ''))) throw new Error('a Look or an old theme is still styled')
   // One status palette: the status-* names alias success / warning / danger, and the old
   // separate triad (its yellow above all) is gone.
-  if (!/--status-ok:var\(--success\); --status-warn:var\(--warning\); --status-crit:var\(--danger\)/.test(css)) throw new Error('status-* do not alias the spec tokens')
+  if (!/--status-ok:var\(--success\); --status-warn:var\(--warning\); --status-crit:var\(--danger\)/.test(css)) throw new Error('status-* do not alias the theme tokens')
   if (/#fde047|#34d399|#f43f5e/i.test(css)) throw new Error('the old status triad is still defined')
   if (!/"Geist Variable"/.test(css) || !/"Geist Mono Variable"/.test(css)) throw new Error('the type is not Geist')
   return ids

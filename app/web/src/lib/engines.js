@@ -3,7 +3,7 @@
 // engineOf mirrors dbEngineOf in app/dashboard.go, which is what the API's "by engine"
 // counts come from, so a colour here and a count there always agree. Keep the two in step.
 //
-// The colours are the Canvas 2.0 role colours:
+// The colours are the Canvas theme's role colours:
 // one per engine family, used where a colour says WHICH ENGINE — a dot, a chart series, a
 // tile's tint. Anything that is not a database is neutral here: on a stack the databases
 // are what you are looking for. The engine is never only a colour — its name or the node's
