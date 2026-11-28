@@ -2112,7 +2112,8 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
     onChanged()
   }
 
-  const shown = templates.filter((t) => t.builtin).slice(0, 4)
+  // Every template, the built-in ones first, then the ones saved here.
+  const shown = [...templates.filter((t) => t.builtin), ...templates.filter((t) => !t.builtin)]
   const builtinN = templates.filter((t) => t.builtin).length
   const cols = 'grid-cols-[20px_minmax(0,2.2fr)_110px_70px_120px_120px_150px]'
   const Head = ({ k, children }) => k
@@ -2227,7 +2228,7 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
             <h2 className="text-sm font-semibold">Start from a template</h2>
             <span className="text-xs text-muted">{builtinN} built-in{templates.length > builtinN ? ` · ${templates.length - builtinN} saved` : ''}</span>
             <button type="button" onClick={() => setAllTemplates((v) => !v)} aria-expanded={allTemplates}
-              className="ml-auto text-[12.5px] text-primary hover:underline">{allTemplates ? 'Hide templates' : 'All templates →'}</button>
+              className="ml-auto text-[12.5px] text-primary hover:underline">{allTemplates ? 'Hide' : 'Manage templates →'}</button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
             {shown.map((t) => (
@@ -2243,7 +2244,7 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
                 </span>
                 <span>
                   <span className="block text-[13px] font-semibold">{t.name}</span>
-                  <span className="block text-[11.5px] text-muted">{t.nodes} node{t.nodes === 1 ? '' : 's'}{t.category ? ` · ${t.category}` : ''}</span>
+                  <span className="block text-[11.5px] text-muted">{t.nodes} node{t.nodes === 1 ? '' : 's'}{t.builtin ? (t.category ? ` · ${t.category}` : '') : ' · saved'}</span>
                 </span>
               </button>
             ))}

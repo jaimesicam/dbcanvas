@@ -39,8 +39,9 @@ pointer leaves — so the next click lands on the stack you meant.
 Filter by name, engine or label, or with the chips: **All**, **Running**, **Drafts**, **Needs
 attention**, **Expiring soon**. **List** and **Cards** switch the layout (kept per browser). Under the
 list, **This machine** shows the containers' CPU and memory against the Docker host, and the disk the
-data folder is on. **Start from a template** offers four built-in templates; **All templates** lists
-every one, with import, export and delete.
+data folder is on. **Start from a template** shows every template, the built-in ones first and then
+those saved here (marked *saved*); click one to start a stack from it. **Manage templates** imports,
+exports and deletes them.
 
 The side column lists what **needs attention** (open alerts and failed nodes, each with
 **Investigate**) and **Recent activity** (the latest notifications; one about a stack opens it).
