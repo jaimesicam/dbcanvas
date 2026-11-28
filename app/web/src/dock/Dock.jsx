@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { Icon } from '../components/Icons.jsx'
 import { useDialog } from '../components/Dialog.jsx'
 import { pageAddress, stackSection } from '../lib/route.js'
+import { useTerminalDark } from '../lib/terminalTheme.js'
 
 // Dock.jsx — working windows: node terminals, the file managers, node web UIs and VNC desktops,
 // and copies onto nodes, each a tab of a floating window inside the page (right of the rail,
@@ -156,6 +157,17 @@ export function DockProvider({ children }) {
 
   const setScope = useCallback((s) => setScopeState((cur) => (cur.page === s.page && (cur.stackId ?? null) === (s.stackId ?? null) ? cur : { page: s.page, stackId: s.stackId ?? null })), [])
 
+  // Whether terminals are dark now (lib/terminalTheme.js): their windows and slots wear the dark
+  // palette then, and the page's own otherwise.
+  const termDark = useTerminalDark()
+  const termDarkRef = useRef(termDark)
+  termDarkRef.current = termDark
+  useEffect(() => {
+    for (const [id, s] of slots.current) {
+      if (kindOf(id) !== 'term') continue
+      for (const el of [s.body, s.head]) { if (termDark) el.dataset.theme = 'dark'; else delete el.dataset.theme }
+    }
+  }, [termDark])
   const slotsFor = useCallback((id) => {
     let s = slots.current.get(id)
     if (!s) {
@@ -166,8 +178,9 @@ export function DockProvider({ children }) {
       const head = document.createElement('div')
       head.style.cssText = 'position:absolute;display:none;min-width:0'
       head.dataset.dockHead = id
-      // A terminal is dark in either theme; everything else follows it.
-      if (kindOf(id) === 'term') { body.dataset.theme = 'dark'; head.dataset.theme = 'dark' }
+      // A terminal is dark when terminals are (Always dark, or the Dark theme); everything else
+      // follows the theme.
+      if (kindOf(id) === 'term' && termDarkRef.current) { body.dataset.theme = 'dark'; head.dataset.theme = 'dark' }
       s = { body, head }
       slots.current.set(id, s)
     }
@@ -305,8 +318,8 @@ export function DockProvider({ children }) {
 
   const value = useMemo(() => ({
     panels, wins, scope, setScope, register, update, unregister, show, focusSoon, focusTab, slotsFor, slotOf, handlers, extras, setExtra,
-    patchWin, front, moveTab, mergeWin, rememberRect, split, setSplit,
-  }), [split, panels, wins, scope, setScope, register, update, unregister, show, focusSoon, focusTab, slotsFor, slotOf, extras, setExtra, patchWin, front, moveTab, mergeWin, rememberRect])
+    patchWin, front, moveTab, mergeWin, rememberRect, split, setSplit, termDark,
+  }), [termDark, split, panels, wins, scope, setScope, register, update, unregister, show, focusSoon, focusTab, slotsFor, slotOf, extras, setExtra, patchWin, front, moveTab, mergeWin, rememberRect])
   return <DockCtx.Provider value={value}>{children}</DockCtx.Provider>
 }
 
@@ -336,14 +349,15 @@ export function DockPanel({ id, title, tab, tip, icon, status, header, onClose, 
   return (
     <>
       {createPortal(children, slots.body)}
-      {header ? createPortal(<div className={`flex h-full min-w-0 items-center gap-1 border-b px-2 ${kindOf(id) === 'term' ? 'border-white/10 bg-[#15151F]' : 'bg-surface2 text-fg'}`}>{header}</div>, slots.head) : null}
+      {header ? createPortal(<div className={`flex h-full min-w-0 items-center gap-1 border-b px-2 ${kindOf(id) === 'term' && dock.termDark ? 'border-white/10 bg-[#15151F]' : 'bg-surface2 text-fg'}`}>{header}</div>, slots.head) : null}
     </>
   )
 }
 
 const DOT = { connected: 'bg-success', error: 'bg-danger', closed: 'bg-danger', connecting: 'bg-warning' }
 
-// A window's chrome: DARK for terminals in either theme, THEMED (the page's tokens) for the rest.
+// A window's chrome: DARK for terminals while they are dark (lib/terminalTheme.js), THEMED (the
+// page's tokens) for the rest, and for terminals in a light theme that follows it.
 const DARK = {
   win: 'border-white/10 bg-[#0E0E16]', strip: 'border-white/[0.07] bg-[#15151F]',
   tabOn: 'bg-white/[0.09] text-[#EDEBF7]', tabOff: 'text-[#8B88A3] hover:text-[#EDEBF7]', faint: 'text-[#7C7994]',
@@ -592,13 +606,14 @@ export function DockArea() {
         const pane2 = shown.length > 1
         const over = drag?.over === w.id
         const name = w.kind === 'term' ? 'Terminals' : w.kind === 'files' ? 'Files' : w.kind === 'upload' ? 'Copies' : 'Web pages'
-        // A terminal window is dark in either theme; a file manager, a web page or a copy follows it.
-        const c = w.kind === 'term' ? DARK : THEMED
+        // A terminal window is dark while terminals are; a file manager, a web page or a copy follows the theme.
+        const termDarkWin = w.kind === 'term' && dock.termDark
+        const c = termDarkWin ? DARK : THEMED
         const lit = hoverEdge === w.id || (drag?.kind === 'resize' && drag.win === w.id)
         return (
           <Fragment key={w.id}>
           <section aria-label={`${name}: ${tabs.map((t) => t.title).join(', ')}`} data-window={w.kind} data-win-id={w.id}
-            data-theme={w.kind === 'term' ? 'dark' : undefined}
+            data-theme={termDarkWin ? 'dark' : undefined}
             onPointerDownCapture={() => dock.front(w.id)}
             className={`pointer-events-auto absolute flex flex-col overflow-hidden rounded-[14px] border ${c.win}`}
             style={{ left: r.x, top: r.y, width: r.w, height: r.h, zIndex: 10 + w.z * 3,
@@ -751,14 +766,15 @@ function MinPill({ w, dock }) {
   const tabs = w.tabs.map((id) => dock.panels.find((p) => p.id === id)).filter(Boolean)
   const lead = tabs.find((p) => p.id === w.active) || tabs[0]
   if (!lead) return null
-  const dark = w.kind === 'term'
+  const term = w.kind === 'term'
+  const dark = term && dock.termDark
   const ic = dock.handlers.current.get(lead.id)?.icon
   return (
     <div className="relative" data-theme={dark ? 'dark' : undefined} onPointerEnter={() => setTip(true)} onPointerLeave={() => setTip(false)}>
       <button type="button" data-min-pill={w.id} onClick={() => dock.focusTab(lead.id)} onFocus={() => setTip(true)} onBlur={() => setTip(false)}
         aria-label={`Restore ${windowName(w, dock.panels)}: ${tabs.map((p) => p.tab || p.title).join(', ')}`}
         className={`flex h-9 items-center gap-2 rounded-[11px] border pl-2.5 pr-3 text-xs shadow-lg ${dark ? 'border-[#8B7BFF]/50 bg-[#15151F] text-[#EDEBF7]' : 'border-border bg-surface text-fg'}`}>
-        {dark ? <span aria-hidden="true" className="font-mono text-[#8B7BFF]">&gt;_</span> : ic && <span aria-hidden="true" className="text-primary">{ic}</span>}
+        {term ? <span aria-hidden="true" className={`font-mono ${dark ? 'text-[#8B7BFF]' : 'text-primary'}`}>&gt;_</span> : ic && <span aria-hidden="true" className="text-primary">{ic}</span>}
         <span className="max-w-[180px] truncate font-mono">{lead.tab || lead.title}</span>
         {tabs.length > 1 && <span className={`rounded-full px-1.5 text-[10.5px] ${dark ? 'bg-white/10 text-[#C9C1FF]' : 'bg-primary-soft text-primary'}`}>+{tabs.length - 1}</span>}
       </button>

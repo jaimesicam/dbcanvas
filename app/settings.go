@@ -51,6 +51,13 @@ const (
 	ScratchboardStoreOn  = "on"  // boards marked to be kept are saved to the account
 )
 
+// terminalTheme values: the terminal's colours (web/src/lib/terminalTheme.js). Empty — an older
+// client, a row from before the field — follows the theme, the default.
+const (
+	TerminalFollowTheme = "follow" // light in Light, dark in Dark (default)
+	TerminalAlwaysDark  = "dark"   // dark whatever the theme
+)
+
 // Themes: Canvas in a light and a dark mode, or "system" to follow the operating system
 // (web/src/theme/ThemeProvider.jsx — keep in sync). defaultTheme is dark: the design is
 // dark-first.
@@ -82,6 +89,7 @@ type UserSettings struct {
 	Tooltips          string `json:"tooltips"`          // on | off
 	Scratchboard      string `json:"scratchboard"`      // off | on
 	TimeZone          string `json:"timeZone"`          // local | utc
+	TerminalTheme     string `json:"terminalTheme"`     // follow | dark
 	// WhatsNewSeen is the highest release whose notes this account has dismissed
 	// (see whatsnew.go). Free-form on purpose: it holds whatever appVersion was,
 	// including "dev", and normalize() must leave it exactly as it found it.
@@ -98,6 +106,7 @@ func defaultSettings() UserSettings {
 		DeploymentBackend: BackendDocker, NodeLibrary: LibraryMenu,
 		Tooltips:     TooltipsOn,
 		Scratchboard: ScratchboardStoreOff, TimeZone: TimeZoneLocal,
+		TerminalTheme: TerminalFollowTheme,
 	}
 }
 
@@ -119,6 +128,9 @@ func (s UserSettings) normalize() UserSettings {
 	}
 	if s.TimeZone != TimeZoneUTC {
 		s.TimeZone = TimeZoneLocal
+	}
+	if s.TerminalTheme != TerminalAlwaysDark {
+		s.TerminalTheme = TerminalFollowTheme
 	}
 	// WhatsNewSeen is deliberately not normalized. It is a version string, not a
 	// value from a fixed set, and every other field in here is clamped to one — so

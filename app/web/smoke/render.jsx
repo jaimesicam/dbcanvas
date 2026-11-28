@@ -218,6 +218,7 @@ import { qrHistoryRun } from '../src/pages/QueryRunner.jsx'
 import { confident as pasteConfident } from '../src/lib/scratch/detect.js'
 import { CARD_TYPES as SCRATCH_TYPES } from '../src/components/scratch/Cards.jsx'
 import SettingsPage from '../src/pages/Settings.jsx'
+import { terminalIsDark, xtermOptions, XTERM_LIGHT, XTERM_DARK, contrast as termContrast } from '../src/lib/terminalTheme.js'
 import { parseExplain as parseExplainPlan } from '../src/lib/scratch/explain.js'
 import { linkAddress, linkOptions, captureLabel, linkKey } from '../src/lib/kanbanLinks.js'
 import { LinkChips } from '../src/pages/Kanban.jsx'
@@ -7567,6 +7568,30 @@ check('Settings: Preferences and Administration, each in named sections', () => 
   if (!html.includes('>Preferences<') || !html.includes('>Administration<')) throw new Error('tabs')
   if (html.includes('>Access &amp; security<') && !html.includes('>Appearance<')) throw new Error('opened on Administration')
   if (!html.includes('>Appearance<') || !html.includes('>Workspace<') || !html.includes('>Theme<')) throw new Error('Preferences lacks its sections')
+  return html
+})
+
+check('terminal: follows the theme by default, "Always dark" keeps it dark, and every colour reads', () => {
+  if (terminalIsDark('light', 'follow') || terminalIsDark('light', undefined)) throw new Error('a light theme draws a dark terminal')
+  if (!terminalIsDark('dark', 'follow') || !terminalIsDark('light', 'dark')) throw new Error('dark or Always dark draws a light terminal')
+  if (xtermOptions(false).theme !== XTERM_LIGHT || xtermOptions(false).minimumContrastRatio < 4.5) throw new Error('light options')
+  if (xtermOptions(true).theme !== XTERM_DARK) throw new Error('dark options')
+  const NAMES = ['red', 'green', 'yellow', 'blue', 'magenta', 'cyan']
+  // The light set: every colour a program writes text in, white and black included, at 4.5:1;
+  // bright white (the faintest) at 4.5 too, since on white it is still text.
+  for (const k of ['foreground', 'black', 'white', 'brightBlack', 'brightWhite', ...NAMES, ...NAMES.map((n) => `bright${n[0].toUpperCase()}${n.slice(1)}`)]) {
+    const c = termContrast(XTERM_LIGHT[k], XTERM_LIGHT.background)
+    if (c < 4.5) throw new Error(`light ${k} ${c.toFixed(2)}:1`)
+  }
+  // The dark set: black is a background colour there; bright black (dim text) at 3:1.
+  for (const k of ['foreground', 'white', 'brightWhite', ...NAMES]) {
+    const c = termContrast(XTERM_DARK[k], XTERM_DARK.background)
+    if (c < 4.5) throw new Error(`dark ${k} ${c.toFixed(2)}:1`)
+  }
+  if (termContrast(XTERM_DARK.brightBlack, XTERM_DARK.background) < 3) throw new Error('dark bright black')
+  const html = renderToString(<SettingsCtx.Provider value={{ settings: { terminalTheme: 'dark' }, save: noop, system: {}, saveSystem: noop, loaded: true }}><SettingsPage /></SettingsCtx.Provider>)
+  if (!html.includes('>Terminal<') || !html.includes('Follow the theme') || !html.includes('Always dark')) throw new Error('no Terminal setting')
+  if (!/aria-pressed="true"[^>]*>(?:(?!<button).)*Always dark/s.test(html)) throw new Error('Always dark is not shown chosen')
   return html
 })
 

@@ -18,6 +18,8 @@ const DEFAULTS = {
   scratchboard: 'off',
   // Times are shown in local time unless the account chose UTC (lib/time.js).
   timeZone: 'local',
+  // The terminal follows the theme unless the account keeps it dark (lib/terminalTheme.js).
+  terminalTheme: 'follow',
 }
 // The system settings (app/syssettings.go). Kept here so the one fetch
 // serves both the settings page and the designer, which needs the upload

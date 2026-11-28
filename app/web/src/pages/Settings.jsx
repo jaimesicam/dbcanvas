@@ -6,6 +6,7 @@ import { HELP } from '../lib/help.js'
 import { api } from '../lib/api.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
 import { THEMES } from '../theme/ThemeProvider.jsx'
+import { TERMINAL_MODES, XTERM_DARK } from '../lib/terminalTheme.js'
 import { hashPage, hashSection } from '../lib/route.js'
 
 // Settings — preferences, saved on the server (not in the browser) as soon as they are
@@ -533,6 +534,28 @@ export default function Settings() {
                       className={`flex items-center gap-2 rounded-lg border p-2.5 text-left transition ${on ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
                       <span className="h-5 w-5 shrink-0 rounded-full border" style={{ background: t.swatch }} />
                       <span className="flex-1 truncate text-sm font-medium">{t.label}</span>
+                      {on && <Icon.Check size={16} />}
+                    </button>
+                  )
+                })}
+              </div>
+            </Row>
+            <Row title="Terminal" hint="The colours of node consoles. By default they follow the theme above.">
+              <div role="group" aria-label="Terminal" className="grid gap-2 sm:grid-cols-2">
+                {TERMINAL_MODES.map((m) => {
+                  const on = (settings.terminalTheme || 'follow') === m.id
+                  return (
+                    <button key={m.id} type="button" aria-pressed={on} onClick={() => set({ terminalTheme: m.id })}
+                      className={`flex items-start gap-2 rounded-lg border p-2.5 text-left transition ${on ? 'border-primary bg-primary/10' : 'hover:bg-surface2'}`}>
+                      <span className="mt-0.5 shrink-0 rounded px-1 font-mono text-[11px]" aria-hidden="true"
+                        style={m.id === 'dark' ? { background: XTERM_DARK.background, color: XTERM_DARK.green } : { background: 'var(--surface2)', color: 'var(--success)' }}>&gt;_</span>
+                      <span className="min-w-0 flex-1">
+                        <span className="flex items-center gap-1.5 text-sm font-medium">
+                          {m.label}
+                          {m.id === 'follow' && <span className="text-[10px] font-normal text-muted">(default)</span>}
+                        </span>
+                        <span className="block text-xs text-muted">{m.hint}</span>
+                      </span>
                       {on && <Icon.Check size={16} />}
                     </button>
                   )

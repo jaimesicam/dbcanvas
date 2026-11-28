@@ -81,6 +81,12 @@ export function ThemeProvider({ children }) {
   )
 }
 
+// useThemeMode is the resolved mode, "light" or "dark", and dark outside the provider (a render
+// check), where nothing has said otherwise.
+export function useThemeMode() {
+  return useContext(ThemeContext)?.mode || 'dark'
+}
+
 export function useTheme() {
   const ctx = useContext(ThemeContext)
   if (!ctx) throw new Error('useTheme must be used within ThemeProvider')

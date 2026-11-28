@@ -8,6 +8,7 @@ import { shareApi } from '../lib/shareApi.js'
 import { termClaimed } from '../lib/termClaims.js'
 import { DockPanel, useDock } from '../dock/Dock.jsx'
 import { stackUnavailable } from '../lib/stackGone.js'
+import { useTerminalDark, xtermOptions } from '../lib/terminalTheme.js'
 
 // A top-level terminal manager. Because the provider lives above the page switch, xterm
 // instances and their WebSockets stay mounted across navigation — a session is not reset when
@@ -32,10 +33,6 @@ const TERM_FONT_READY = typeof document !== 'undefined' && document.fonts?.load
   ? document.fonts.load('13px "Geist Mono Variable"').catch(() => {})
   : Promise.resolve()
 
-const XTERM_THEME = {
-  background: '#0e1117', foreground: '#e6eaf2', cursor: '#6366f1',
-  selectionBackground: '#33415580',
-}
 
 export function TerminalProvider({ children }) {
   const [sessions, setSessions] = useState([]) // [{ id, title, status, shared, stackId, nodeId, user }]
@@ -45,6 +42,18 @@ export function TerminalProvider({ children }) {
   const dockRef = useRef(dock)
   dockRef.current = dock
   const termsRef = useRef(new Map()) // id -> { term, fit, ws, host, opened, shared }
+  // Light or dark (lib/terminalTheme.js): a new terminal opens in it, and the open ones repaint
+  // when it changes — the theme, the OS under System, or the Terminal preference. No reconnect.
+  const termDark = useTerminalDark()
+  const termDarkRef = useRef(termDark)
+  termDarkRef.current = termDark
+  useEffect(() => {
+    const o = xtermOptions(termDark)
+    for (const t of termsRef.current.values()) {
+      try { t.term.options.theme = o.theme; t.term.options.minimumContrastRatio = o.minimumContrastRatio } catch { /* disposed */ }
+      if (t.host) t.host.style.background = o.theme.background
+    }
+  }, [termDark])
   const counter = useRef(0)
 
   const setStatus = useCallback((id, status) => {
@@ -63,7 +72,7 @@ export function TerminalProvider({ children }) {
   const attach = useCallback(({ id, title, url, shared, stackId, nodeId, user, pod }) => {
     const term = new Terminal({
       fontSize: 13, cursorBlink: true, convertEol: false,
-      fontFamily: TERM_FONT, theme: XTERM_THEME,
+      fontFamily: TERM_FONT, ...xtermOptions(termDarkRef.current),
     })
     const fit = new FitAddon()
     term.loadAddon(fit)
@@ -94,6 +103,7 @@ export function TerminalProvider({ children }) {
     // The xterm's own host div, made once: the tab's body adopts it.
     const host = document.createElement('div')
     host.style.cssText = 'position:absolute;inset:0;padding:4px'
+    host.style.background = xtermOptions(termDarkRef.current).theme.background
 
     termsRef.current.set(id, { term, fit, ws, host, opened: false, shared })
     setSessions((ss) => [...ss, { id, title, status: 'connecting', shared: !!shared, stackId, nodeId, user: user || '', pod: pod?.name || '' }])
@@ -267,12 +277,12 @@ function NewConsole({ session: s, nodes, openTerminal }) {
         <Icon.Plus size={12} /> New console <Icon.Chevron size={11} />
       </button>
       {open && (
-        <div role="menu" aria-label="Open a console on" className="absolute right-0 top-full z-10 mt-1 max-h-72 w-60 overflow-auto rounded-xl border border-white/10 bg-[#15151F] p-1 text-sm text-[#EDEBF7] shadow-xl">
+        <div role="menu" aria-label="Open a console on" className="absolute right-0 top-full z-10 mt-1 max-h-72 w-60 overflow-auto rounded-xl border bg-surface p-1 text-sm text-fg shadow-xl">
           {list.map((n, i) => (
             <button key={`${n.id}|${n.user || ''}`} type="button" role="menuitem" onClick={() => pick(n)}
-              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-mono text-xs hover:bg-white/10">
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left font-mono text-xs hover:bg-surface2">
               <span className="min-w-0 flex-1 truncate">{n.title}</span>
-              {i === 0 && <span className="shrink-0 font-sans text-[11px] text-[#8B88A3]">this node</span>}
+              {i === 0 && <span className="shrink-0 font-sans text-[11px] text-muted">this node</span>}
             </button>
           ))}
         </div>
@@ -296,5 +306,6 @@ function TermBody({ term: t }) {
     ro.observe(el)
     return () => ro.disconnect()
   }, [t])
-  return <div ref={ref} className="absolute inset-0 bg-[#0e1117]" />
+  // The xterm draws its own background; this one shows for the moment before it opens.
+  return <div ref={ref} className="absolute inset-0" style={{ background: t?.term?.options?.theme?.background }} />
 }

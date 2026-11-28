@@ -14,7 +14,7 @@ func TestUserSettingsNormalize(t *testing.T) {
 	if got := (UserSettings{Theme: "chartreuse", NodeLibrary: "floaty"}).normalize(); got != def {
 		t.Fatalf("junk settings = %+v, want defaults %+v", got, def)
 	}
-	want := UserSettings{Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, Scratchboard: ScratchboardStoreOn, TimeZone: TimeZoneUTC}
+	want := UserSettings{Theme: "light", DeploymentBackend: BackendDocker, NodeLibrary: LibraryDocked, Tooltips: TooltipsOff, Scratchboard: ScratchboardStoreOn, TimeZone: TimeZoneUTC, TerminalTheme: TerminalAlwaysDark}
 	if got := want.normalize(); got != want {
 		t.Fatalf("valid settings = %+v, want %+v (unchanged)", got, want)
 	}
@@ -27,6 +27,22 @@ func TestScratchboardDefaultOff(t *testing.T) {
 		if got := (UserSettings{Scratchboard: stored}).normalize().Scratchboard; got != ScratchboardStoreOff {
 			t.Errorf("scratchboard %q normalised to %q, want off", stored, got)
 		}
+	}
+}
+
+// The terminal follows the theme unless the account asked for it always dark; every other
+// value, and none, is follow.
+func TestTerminalThemeDefaultFollow(t *testing.T) {
+	for _, stored := range []string{"", "light", "DARK", "always", "follow"} {
+		if got := (UserSettings{TerminalTheme: stored}).normalize().TerminalTheme; got != TerminalFollowTheme {
+			t.Errorf("terminalTheme %q normalised to %q, want follow", stored, got)
+		}
+	}
+	if got := (UserSettings{TerminalTheme: TerminalAlwaysDark}).normalize().TerminalTheme; got != TerminalAlwaysDark {
+		t.Errorf("terminalTheme dark normalised to %q", got)
+	}
+	if got := defaultSettings().TerminalTheme; got != TerminalFollowTheme {
+		t.Errorf("default terminalTheme %q", got)
 	}
 }
 
