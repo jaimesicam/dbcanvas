@@ -530,7 +530,7 @@ type designNode struct {
 	// you log in from, so this is the one place to look them up, and a stack with
 	// three MongoDBs does not get three different passwords for the same account.
 	// Empty means the defaults (MCLUSTERADMIN_PASSWORD / MCLUSTERADMIN_RO_PASSWORD
-	// in .env), which is also what a MongoDB uses when the stack has no panel node
+	// in config.yaml), which is also what a MongoDB uses when the stack has no panel node
 	// on it yet.
 	MCAAdminPassword    string `json:"mcaAdminPassword"`
 	MCAReadOnlyPassword string `json:"mcaReadonlyPassword"`
@@ -3753,9 +3753,6 @@ func (a *App) teardownStack(stackID int64) {
 				e.ContainerRemove(ctx, id)
 			}
 		}
-		// The Query Runner may have joined this network to reach the stack's DB nodes;
-		// detach the app first so the network can be removed.
-		e.NetworkDisconnect(ctx, networkName(stackID), qrAppContainerID())
 		e.NetworkRemove(ctx, networkName(stackID))
 	}
 }

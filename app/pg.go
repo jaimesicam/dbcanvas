@@ -262,7 +262,7 @@ func (a *App) provisionPG(st Stack, n designNode, doc designDoc) {
 	major := ppgMajorOf(n.PGMajor)
 	image := pxcImage(n.OS, n.OSVersion, n.Arch)
 
-	// Superuser credentials come from .env (re-read on every deploy).
+	// Superuser credentials come from the node passwords (re-read on every deploy).
 	sec := pgSecrets{SuperUser: "postgres", SuperPassword: envOr("POSTGRES_PASSWORD", "postgres_password")}
 
 	monitoredBy := ""

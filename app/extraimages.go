@@ -153,19 +153,18 @@ func extraImageByID(id string) (extraImage, bool) {
 	return extraImage{}, false
 }
 
-// dockerfilesDir is where the Dockerfiles are read from. The app image carries a
-// copy (app/Dockerfile COPYs images/*.Dockerfile into it), and a development run
-// from the repository root finds them in place. DBCANVAS_IMAGES_DIR overrides both.
+// dockerfilesDir is where the Dockerfiles are read from: DBCANVAS_IMAGES_DIR, which the service
+// points at the unpacked bundle (bundle.go), else the repository's images/ for a development run.
 func dockerfilesDir() string {
 	if d := strings.TrimSpace(os.Getenv("DBCANVAS_IMAGES_DIR")); d != "" {
 		return d
 	}
-	for _, d := range []string{"/opt/dbcanvas/images", "images", "../images"} {
+	for _, d := range []string{"images", "../images"} {
 		if st, err := os.Stat(d); err == nil && st.IsDir() {
 			return d
 		}
 	}
-	return "/opt/dbcanvas/images"
+	return "../images"
 }
 
 // ---------------------------------------------------------------- build state

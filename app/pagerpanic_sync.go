@@ -325,9 +325,6 @@ func (a *App) pagerPanicCall(ctx context.Context, st Stack, containerID, token s
 	var out ppSyncResponse
 	eng := a.dialEngine(st.ID, containerID)
 	netName := networkName(st.ID)
-	if err := a.joinStackForDial(ctx, eng, netName); err != nil {
-		return out, err
-	}
 	ip, err := eng.ContainerIP(ctx, containerID, netName)
 	if err != nil || ip == "" {
 		return out, fmt.Errorf("the game has no address on the stack network")

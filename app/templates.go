@@ -43,7 +43,7 @@ type templateExport struct {
 // --- sanitization ---
 
 // templateSecretKeys are design fields blanked when a design becomes a template.
-// Every one of them either falls back to a value from .env at deploy (so carrying a
+// Every one of them either falls back to a node password at deploy (so carrying a
 // copy achieves nothing and leaks something) or is a generated secret.
 //
 // This is matched by JSON key name anywhere in the design tree rather than through

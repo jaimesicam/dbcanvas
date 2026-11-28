@@ -252,7 +252,7 @@ func (a *App) provisionValkeyStandalone(st Stack, n designNode, doc designDoc) {
 	debian := isDebianOS(os)
 	image := pxcImage(os, osVersion, arch)
 
-	// Default-user password: node override, else .env (re-read on every deploy).
+	// Default-user password: node override, else the node password (re-read on every deploy).
 	pw := n.RootPassword
 	if pw == "" {
 		pw = envOr("VALKEY_PASSWORD", "valkey_password")
@@ -628,7 +628,7 @@ func (a *App) provisionValkeyClusterFrame(st Stack, frame designFrame, doc desig
 	debian := isDebianOS(os)
 	image := pxcImage(os, osVersion, arch)
 
-	// Shared default-user password: frame override, else .env (re-read on every deploy).
+	// Shared default-user password: frame override, else the node password (re-read on every deploy).
 	pw := frame.RootPassword
 	if pw == "" {
 		pw = envOr("VALKEY_PASSWORD", "valkey_password")
@@ -885,7 +885,7 @@ echo "cluster did not reach state ok:"; valkey-cli -a "$PW" --no-auth-warning CL
 
 // valkeyPasswordFor reads the shared default-user password from a member's
 // own stored secrets (set once at cluster creation, identical on every
-// member) rather than assuming the .env default directly.
+// member) rather than assuming the node password directly.
 func valkeyPasswordFor(dep Deployment) string {
 	var sec valkeySecrets
 	json.Unmarshal(dep.Secrets, &sec)

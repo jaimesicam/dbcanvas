@@ -280,7 +280,7 @@ func (a *App) provisionRepmgrFrame(st Stack, frame designFrame, doc designDoc) {
 		return
 	}
 
-	// Cluster-wide credentials come from .env (re-read on every deploy). repmgr uses a
+	// Cluster-wide credentials come from the node passwords (re-read on every deploy). repmgr uses a
 	// role named `repmgr` for both streaming replication and its metadata.
 	sec := pgFamilySecrets()
 	sec.ReplUser = "repmgr"

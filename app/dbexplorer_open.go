@@ -82,16 +82,10 @@ func (a *App) dexNodeAddr(ctx context.Context, t dexTarget) (string, error) {
 		if !t.K8s.Reachable() {
 			return "", fmt.Errorf("%s", t.K8s.Why)
 		}
-		if err := a.joinStackForDial(ctx, a.docker, networkName(t.Conn.StackID)); err != nil {
-			return "", fmt.Errorf("could not join the stack network: %v", err)
-		}
 		return fmt.Sprintf("%s:%d", t.K8s.Addr, t.K8s.Port), nil
 	}
 	netName := networkName(t.Conn.StackID)
 	eng := a.dialEngine(t.Conn.StackID, t.ContainerID)
-	if err := a.joinStackForDial(ctx, eng, netName); err != nil {
-		return "", fmt.Errorf("could not join the stack network: %v", err)
-	}
 	ip, err := eng.ContainerIP(ctx, t.ContainerID, netName)
 	if err != nil || ip == "" {
 		return "", fmt.Errorf("could not resolve the node's address on the stack network")

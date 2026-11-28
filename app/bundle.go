@@ -9,8 +9,8 @@ import (
 )
 
 // bundle.go — the files the binary carries besides its code (bundle/README.md): the node
-// images' Dockerfiles, Pager Panic's banks, the licence texts and Big Hole. The app container
-// shipped them beside its binary; the dbcanvas command embeds them, and the service unpacks them
+// images' Dockerfiles, Pager Panic's banks, the licence texts and Big Hole. The dbcanvas command
+// embeds them, and the service unpacks them
 // once per version into the data folder and points each feature at them, unless the
 // environment already does.
 

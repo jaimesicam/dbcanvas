@@ -68,10 +68,9 @@ var catalogArches = []string{"amd64", "arm64"}
 // versionsFilePathFor returns the first existing candidate path for one architecture's version
 // catalog: versions.yaml for amd64, versions-arm64.yaml for arm64 (each written by
 // `make versions` for its own platform; images/platform.sh versions_file is the same rule).
-// VERSIONS_FILE overrides — on arm64 it names the directory's versions-arm64.yaml, since
-// docker-compose.yml sets it to the amd64 file's path and mounts both side by side. Otherwise
-// the in-container mount path is tried first, then the dbcanvas command's data folder
-// (~/.dbcanvas, where an updated catalogue goes), then repo-relative locations for local
+// VERSIONS_FILE overrides: it names a folder's versions.yaml, and arm64 reads the
+// versions-arm64.yaml beside it. Otherwise the dbcanvas command's data folder (~/.dbcanvas,
+// where an updated catalogue goes) is tried first, then repo-relative locations for local
 // `go run` development, and last the copy built into the binary (catalogembed.go).
 //
 // An arm64 installation never falls back to versions.yaml: it was probed on amd64 images,
@@ -87,7 +86,7 @@ func versionsFilePathFor(arch string) string {
 		}
 		return firstExisting(env)
 	}
-	if p := firstExisting("/etc/dbcanvas/"+name, dataDirFile(name), name, "../"+name); p != "" {
+	if p := firstExisting(dataDirFile(name), name, "../"+name); p != "" {
 		return p
 	}
 	return embeddedCatalog(name)
@@ -130,7 +129,7 @@ func imagesFilePath() string {
 // imagesYAMLPath is images.yaml itself, or "" when there is none.
 func imagesYAMLPath() string {
 	return firstExisting(os.Getenv("IMAGES_FILE"),
-		"/etc/dbcanvas/images.yaml", dataDirFile("images.yaml"), "images.yaml", "../images.yaml")
+		dataDirFile("images.yaml"), "images.yaml", "../images.yaml")
 }
 
 func firstExisting(candidates ...string) string {

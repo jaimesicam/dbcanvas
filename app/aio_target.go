@@ -127,7 +127,7 @@ func aioTargetableInstances(dep Deployment) []aioInstanceRuntime {
 // aioInstanceCreds resolves one instance's engine, port and network credentials.
 //
 // The credentials come from the node's stored secrets, which are shared across
-// the node's instances of a family — the same .env-derived accounts every
+// the node's instances of a family — the same node-password accounts every
 // classic node uses, which is what makes an All-in-One instance behave like an
 // ordinary target once it has been resolved.
 func aioInstanceCreds(dep Deployment, m aioInstanceRuntime) (engine string, port int, user, pass string) {

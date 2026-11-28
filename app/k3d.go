@@ -458,7 +458,7 @@ func (a *App) k3dFrameIssues(ctx context.Context, f designFrame, members int, op
 		out = append(out, issue{Level: "error", Message: "K3D cluster " + name + " must have 1–3 nodes"})
 	}
 	if !k3dInstalled() {
-		out = append(out, issue{Level: "error", Message: "K3D cluster " + name + " needs the k3d binary — install k3d on the host (it talks to the same Docker daemon), or rebuild the app image"})
+		out = append(out, issue{Level: "error", Message: "K3D cluster " + name + " needs the k3d binary and none is available: K3D_BIN names a file that does not exist, or there is no k3d download for this platform. Put k3d on PATH or set K3D_BIN"})
 	}
 	if _, ok := loadK3SCatalog().resolveK3SVersion(f.K3DK3SVersion); !ok {
 		out = append(out, issue{Level: "error", Message: "K3D cluster " + name + " requests an unknown Kubernetes version " + f.K3DK3SVersion + " — pick one from the list, or run `dbcanvas versions update` for a newer catalogue"})
@@ -1071,11 +1071,10 @@ func (a *App) provisionK3DFrame(st Stack, frame designFrame, doc designDoc) {
 		pr.phase("Creating k3d cluster", 15)
 		// NOTE: k3d's --servers-memory/--agents-memory are deliberately NOT used. They work by
 		// writing a fake /proc/meminfo under $HOME and bind-mounting that *host* path into the k3s
-		// container — which breaks the moment k3d runs inside the app container (`make compose`):
-		// the file exists in the app container, the daemon looks for it on the host, does not find
+		// container — which breaks whenever k3d and the daemon do not share a filesystem (Docker
+		// Desktop's VM on macOS): the daemon looks for the file on its own side, does not find
 		// it, and the mount fails ("not a directory"). CPU and memory are both imposed with
-		// ContainerUpdate below instead: a real cgroup limit, identical whether DBCanvas runs on
-		// the host or in Docker.
+		// ContainerUpdate below instead: a real cgroup limit, the same wherever the daemon runs.
 		args := []string{
 			"cluster", "create", cluster,
 			// The Kubernetes version is always ours, never k3d's default — that one trails the

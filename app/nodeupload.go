@@ -44,10 +44,9 @@ var nodeUploadDests = map[string]bool{"/": true, "/home": true, "/root": true, "
 // dbcanvas's state.
 //
 // This matters because of node uploads. A multi-gigabyte drop spills out of the
-// multipart parser onto disk, and the default /tmp inside the distroless
-// container is the writable overlay layer: not sized for it, not a volume, and
-// gone on the next `docker compose up --build`. Best-effort — if the directory
-// cannot be made, the default is left alone rather than failing startup.
+// multipart parser onto disk, and the system /tmp may be a small RAM-backed
+// filesystem, while the data folder is sized for DBCanvas's state. Best-effort — if
+// the directory cannot be made, the default is left alone rather than failing startup.
 func useDataTempDir(dbPath string) {
 	dir := filepath.Dir(dbPath)
 	if dir == "" || dir == "." {

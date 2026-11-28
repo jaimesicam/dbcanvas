@@ -32,7 +32,7 @@ import (
 //     setting to change, and the error says which one.
 //
 // Credentials are read out of the cluster rather than assumed. DBCanvas seeds
-// every operator's secret from `.env`, but the cluster is the source of truth —
+// every operator's secret from the node passwords, but the cluster is the source of truth —
 // a secret edited by hand, or an operator release that renames a key, should
 // change what the sim connects with rather than silently break it.
 
@@ -375,7 +375,7 @@ func k3dExposeAdvice(frame designFrame, tiers string, why []string) error {
 }
 
 // k3dSecretOr reads one key from a Secret, falling back to what DBCanvas seeded
-// the cluster with. The cluster wins: DBCanvas writes these secrets from `.env`
+// the cluster with. The cluster wins: DBCanvas writes these secrets from the node passwords
 // at deploy, but a password rotated in Kubernetes afterwards is the real one.
 func (a *App) k3dSecretOr(ctx context.Context, serverID, ns, secret, key, fallback string) string {
 	if v := a.cnpgSecretValue(ctx, serverID, ns, secret, key); v != "" {
@@ -609,7 +609,7 @@ func (a *App) k3dPSMDBReplsetName(ctx context.Context, serverID string, cfg k3dC
 //     its database). It has no CREATEDB, so the sim claims a schema inside that
 //     database — the fallback that exists for exactly this shape of target.
 //   - direct to the primary: the `postgres` superuser, whose secret DBCanvas
-//     pre-creates with the `.env` password, so the sim gets a database of its own.
+//     pre-creates with the node password, so the sim gets a database of its own.
 func (a *App) k3dPGResolve(ctx context.Context, serverID string, frame designFrame, cfg k3dConfig, svcs []kubeService) (simResolved, bool, error) {
 	cr := cfg.ClusterName
 	ep, ok, retry, why := a.k3dPickEndpoint(ctx, serverID, svcs, patroniPGPort,

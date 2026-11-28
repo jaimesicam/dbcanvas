@@ -21,7 +21,7 @@ import (
 // mysqlds in one machine, so this file re-does the same sequence against an
 // instLayout — a private datadir, config, socket, unit and port slot per
 // instance — while reusing the shared SQL fragments (mysqlAdminUserSQL) and the
-// same .env-derived credentials (mysqlFamilySecrets) so accounts are identical
+// same node-password credentials (mysqlFamilySecrets) so accounts are identical
 // to every other dbcanvas MySQL node.
 //
 // Two deliberate differences from mysql.go, both simplifications the classic

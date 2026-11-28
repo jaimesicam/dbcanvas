@@ -115,15 +115,15 @@ func pagerPanicIssues(doc designDoc, n designNode) []issue {
 
 // ---------------------------------------------------------------- banks
 
-// pagerPanicBankDirs are where banks are read from, first match wins: the directory the
-// installation mounts (so a bank can be edited without a rebuild), the copy in the image,
-// and the repository's own when running from a checkout.
+// pagerPanicBankDirs are where banks are read from, first match wins: PAGERPANIC_BANKS, which the
+// service points at the unpacked bundle (bundle.go), then the repository's own for a development
+// run from a checkout.
 func pagerPanicBankDirs() []string {
 	dirs := []string{}
 	if d := os.Getenv("PAGERPANIC_BANKS"); d != "" {
 		dirs = append(dirs, d)
 	}
-	return append(dirs, "/etc/dbcanvas/pagerpanic", "/usr/share/dbcanvas/pagerpanic", "../pagerpanic/banks", "pagerpanic/banks")
+	return append(dirs, "../pagerpanic/banks", "pagerpanic/banks")
 }
 
 var pagerPanicBankCache = struct {

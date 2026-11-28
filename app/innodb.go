@@ -94,7 +94,7 @@ func (a *App) provisionInnoDBFrame(st Stack, frame designFrame, doc designDoc) {
 		return
 	}
 
-	// Credentials come from .env (re-read on every deploy). The Group Replication
+	// Credentials come from the node passwords (re-read on every deploy). The Group Replication
 	// group name is a stable non-secret identity, so it is still reused across
 	// redeploys from the stored config.
 	sec := mysqlFamilySecrets()

@@ -28,7 +28,7 @@ import (
 // The topology user every MySQL replication baseline already creates unconditionally
 // (orchestrator@'%', see mysqlFamilySecrets / mysqlBaselineScript)
 // is configured here as Orchestrator's single, cluster-wide MySQLTopologyUser/
-// Password: every linked cluster shares the same credential (from .env's
+// Password: every linked cluster shares the same credential (from the node passwords'
 // ORCHESTRATOR_PASSWORD), so one Orchestrator config works for all of them.
 //
 // Package/paths verified against a live install (both RHEL and Debian systemd

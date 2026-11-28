@@ -133,7 +133,7 @@ func psClientProduct(pxcMajor string) string {
 }
 
 // proxysqlAdminPassword is the ProxySQL admin-interface (6032) password, taken from
-// .env (re-read on every deploy). ProxySQL ships with admin/admin; proxysqlStartScript
+// the node passwords (re-read on every deploy). ProxySQL ships with admin/admin; proxysqlStartScript
 // rewrites the credential to this value on first start.
 func proxysqlAdminPassword() string { return envOr("PROXYSQL_ADMIN_PASSWORD", "admin_password") }
 
@@ -539,7 +539,7 @@ func (a *App) provisionProxySQLInstance(st Stack, doc designDoc, p proxysqlPlan)
 		}
 	}
 
-	// Admin-interface credential comes from .env (re-read on every deploy).
+	// Admin-interface credential comes from the node passwords (re-read on every deploy).
 	var sec proxysqlSecrets
 	if dep, err := a.store.GetDeployment(st.ID, p.NodeID); err == nil && len(dep.Secrets) > 0 {
 		json.Unmarshal(dep.Secrets, &sec)
@@ -766,7 +766,7 @@ func (a *App) provisionProxySQLInstance(st Stack, doc designDoc, p proxysqlPlan)
 
 		// Fill in the backend credentials from the PXC cluster's secrets. ProxySQL's
 		// CLUSTER_USERNAME/PASSWORD use the dedicated 'cluster' user (CLUSTER_PASSWORD
-		// from .env), not root.
+		// from the node passwords), not root.
 		sec.AppUser, sec.AppPassword = pxcSec.AppUser, pxcSec.AppPassword
 		sec.MonitorUser, sec.MonitorPassword = pxcSec.MonitorUser, pxcSec.MonitorPassword
 		sec.ClusterUser, sec.ClusterPassword = pxcSec.ClusterUser, pxcSec.ClusterPassword
@@ -830,7 +830,7 @@ func (a *App) provisionProxySQLInstance(st Stack, doc designDoc, p proxysqlPlan)
 			}
 		} else {
 			setPhase("Configuring proxysql-admin", 80)
-			// Start proxysql first so its 6032 admin password is set to the .env value
+			// Start proxysql first so its 6032 admin password is set to the node password
 			// before proxysql-admin --enable connects with it.
 			if err := a.runStep(ctx, id, proxysqlStartScript, proxysqlStartEnv(), logln); err != nil {
 				failNode("start proxysql: %v", err)
@@ -1146,7 +1146,7 @@ apt-get install -y -qq "${CLIENT_PKG:-percona-server-client}"`
 
 // proxysqlStartScript enables + starts the proxysql service so its admin interface
 // (6032) is reachable (needed before configuring native clustering), then rewrites
-// the admin credential to the .env password. ProxySQL ships with admin/admin; this
+// the admin credential to the node password. ProxySQL ships with admin/admin; this
 // connects with whichever works (the target password on a redeploy, else the
 // admin/admin default on a fresh node) and, if still on the default, sets the
 // admin-admin_credentials to $ADMIN_USER:$ADMIN_PW and persists it to disk.

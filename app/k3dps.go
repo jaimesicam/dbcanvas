@@ -105,7 +105,7 @@ func psTransform(src string, o psOptions) string {
 
 		// secretsName / sslSecretName are spelled out in the shipped file, so they do not follow
 		// metadata.name on their own — and a users secret the operator cannot find means it generates
-		// its own random passwords instead of the ones from .env.
+		// its own random passwords instead of the node passwords.
 		case (p == "spec.secretsName" || p == "spec.sslSecretName") && o.Name != "":
 			out = append(out, strings.Repeat(" ", ind)+strings.ReplaceAll(body, psShippedName, o.Name))
 
@@ -179,7 +179,7 @@ func (a *App) installPSOperator(ctx context.Context, st Stack, frame designFrame
 
 	// ---- secrets.yaml, BEFORE cr.yaml ----
 	// The same users as PXC (root, monitor, replication, operator …) plus a few of its own
-	// (orchestrator, heartbeat, clusterset), which have no .env counterpart and keep what they ship.
+	// (orchestrator, heartbeat, clusterset), which have no node password of their own and keep what they ship.
 	pr.phase("Applying secrets.yaml", 82)
 	rawSecrets, err := tarFile(tarball, "deploy/secrets.yaml")
 	if err != nil {

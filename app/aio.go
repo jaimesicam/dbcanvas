@@ -367,7 +367,7 @@ func (a *App) provisionAIO(st Stack, n designNode, doc designDoc) {
 	// a newly added one.
 	prevInstances := aioPrevInstances(a, st, n.ID)
 	// Credentials are shared across the node's MySQL-family instances, exactly as
-	// a classic multi-node cluster shares them (all from .env).
+	// a classic multi-node cluster shares them (all node passwords).
 	sec := mysqlFamilySecrets()
 	secJSON, _ := json.Marshal(sec)
 	a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, State: DeployPending, Config: cfgJSON, Secrets: secJSON})

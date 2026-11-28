@@ -17,8 +17,7 @@ import (
 )
 
 // k3dbin.go — the k3d program K3D clusters are made with. k3d is a Docker API client: dbcanvas
-// runs it against the same daemon. The app container carried it; the dbcanvas command downloads
-// the pinned release for this OS and architecture into ~/.dbcanvas/bin the first time a K3D
+// runs it against the same daemon. The dbcanvas command downloads the pinned release for this OS and architecture into ~/.dbcanvas/bin the first time a K3D
 // cluster needs it, and refuses a download whose SHA-256 is not the published one. K3D_BIN
 // names another; a k3d on PATH is used when the download cannot be made.
 

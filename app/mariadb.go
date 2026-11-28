@@ -174,7 +174,7 @@ func mariadbLogError(os string) string {
 // Not cosmetic: MySQL/MariaDB option files treat '#' as the start of a comment
 // *mid-line*, so an unquoted wsrep_sst_auth=user:pa#ss silently becomes
 // "user:pa" and SST then fails with a bare "Access denied", nowhere near the
-// cause. dbcanvas passwords come from .env and routinely contain '#'.
+// cause. The node passwords (dbcanvas passwords) routinely contain '#'.
 func mariadbOptQuote(s string) string {
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(s) + `"`
 }

@@ -104,7 +104,7 @@ type SystemSettings struct {
 	DefaultSecrets []string             `json:"defaultSecrets,omitempty"`
 	SSHForwarding  SSHForwardingSetting `json:"sshForwarding"`
 	Experimental   bool                 `json:"experimental"`
-	// EOL is whether end-of-life releases are offered (EOL in .env; see eol.go). Derived and
+	// EOL is whether end-of-life releases are offered (EOL in config.yaml; see eol.go). Derived and
 	// read-only like Experimental, and for the same reason it rides here: the designer needs it
 	// before it draws the node library and the Linux Client's OS picker.
 	EOL bool `json:"eol"`
@@ -124,7 +124,7 @@ type SystemSettings struct {
 	// alerts (livewatch.go), 15 to 600; 0 switches it off. Each pass costs one exec per database
 	// node.
 	LiveWatchSeconds int `json:"liveWatchSeconds"`
-	// PublicURL is the base share links are built on (PUBLIC_URL in .env), or "" when
+	// PublicURL is the base share links are built on (PUBLIC_URL, config.yaml's publicUrl), or "" when
 	// links use the address the host's browser used. Derived and read-only.
 	PublicURL string `json:"publicUrl"`
 }

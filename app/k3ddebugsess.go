@@ -126,10 +126,6 @@ func (a *App) k3dDebugResolveTarget(st Stack, doc designDoc, frameID string) (k3
 // k3dDebugDialAddr is the address of the frame's Delve listener from inside the app: a k3s node's
 // own address on the stack network, on the NodePort in front of the operator pod.
 func (a *App) k3dDebugDialAddr(ctx context.Context, t k3dDebugTarget) (string, error) {
-	eng := a.engCtx(ctx)
-	if err := a.joinStackForDial(ctx, eng, networkName(t.StackID)); err != nil {
-		return "", fmt.Errorf("join the stack network: %w", err)
-	}
 	ip := a.k3dNodeIP(ctx, t.ServerID)
 	if ip == "" {
 		return "", fmt.Errorf("could not read the k3s node's address")

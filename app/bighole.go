@@ -37,17 +37,18 @@ import (
 
 const (
 	// bigHoleRef is the upstream commit the files are built from — the project publishes no
-	// tags and its package.json says 0.0.0, so the revision is its version. app/Dockerfile's
-	// BIGHOLE_REF must be the same; a test checks.
+	// tags and its package.json says 0.0.0, so the revision is its version. The Makefile's bundle
+	// target builds the files from it; a test checks.
 	bigHoleRef = "896984fe9e9a7f1f59cc4ce29237625f8aaa713f"
 	// bigHoleNodePort is the port nginx serves Big Hole on inside a node. Not 80: a node
 	// may run something of its own there.
 	bigHoleNodePort = 8070
-	// bigHoleTarballDefault is where the image keeps the built files (app/Dockerfile).
-	bigHoleTarballDefault = "/usr/local/share/dbcanvas/bighole/bighole.tar.gz"
+	// bigHoleTarballDefault is the copy `make bundle` writes, for a development run from app/;
+	// the service points BIGHOLE_TARBALL at the unpacked bundle (bundle.go).
+	bigHoleTarballDefault = "bundle/bighole.tar.gz"
 )
 
-// bigHoleTarball is the built app's path: BIGHOLE_TARBALL, else the image's.
+// bigHoleTarball is the built app's path: BIGHOLE_TARBALL, else the development copy.
 func bigHoleTarball() string { return envOr("BIGHOLE_TARBALL", bigHoleTarballDefault) }
 
 // bigHoleOn reports whether a MongoDB member serves Big Hole: the option is on, and the member

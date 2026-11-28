@@ -450,7 +450,7 @@ func (a *App) joinMongoRSFrame(st Stack, frame designFrame, doc designDoc, fresh
 		}
 		return
 	}
-	// The admin password is re-read from .env on every deploy, as the first deploy does.
+	// The admin password is re-read from the node passwords on every deploy, as the first deploy does.
 	sec.AdminPassword = envOr("MONGODB_ADMIN_PASSWORD", sec.AdminPassword)
 	image := pxcImage(frame.OS, frame.OSVersion, frame.Arch)
 	major := firstNonEmpty(frame.PSMDBMajor, "8.0")

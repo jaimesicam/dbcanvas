@@ -46,7 +46,7 @@ const replChannelPrefix = "xrepl_"
 // only AFTER every MySQL-family replication participant (PXC + MySQL-replication
 // members) in the stack has reached a clean, credentialed, GTID-reset baseline.
 // The barrier is the rendezvous: each such node "arrives" once its server is up,
-// its .env credentials are created, and its binlog/GTID has been reset; the MySQL
+// its node credentials are created, and its binlog/GTID has been reset; the MySQL
 // replica-attach step and reconcileReplication both wait on it. This guarantees a
 // shared empty GTID baseline across all clusters so cross-cluster channels attach
 // cleanly (AUTO_POSITION with nothing to backfill).

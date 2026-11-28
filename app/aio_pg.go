@@ -452,7 +452,7 @@ func (a *App) aioProvisionRepmgr(ctx context.Context, id string, n designNode, i
 	if len(members) == 0 {
 		return nil
 	}
-	// Same .env-derived credentials every other dbcanvas PostgreSQL engine uses,
+	// Same node-password credentials every other dbcanvas PostgreSQL engine uses,
 	// so accounts are identical across classic and All-in-One nodes.
 	sec := pgFamilySecrets()
 	if pw := strings.TrimSpace(in.RootPassword); pw != "" {

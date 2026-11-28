@@ -175,7 +175,7 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 	}
 	members = append(members, *mongos)
 
-	// The admin password comes from .env (re-read on every deploy). The internal
+	// The admin password comes from the node passwords (re-read on every deploy). The internal
 	// keyFile + PMM/PBM passwords are non-canvas secrets, still reused across
 	// redeploys. The MClusterAdmin ones are neither: they are canvas fields on the
 	// panel node, so they are re-read every time like the admin password.
@@ -512,7 +512,7 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 		rs = "rs"
 	}
 
-	// The admin password comes from .env (re-read on every deploy). The internal
+	// The admin password comes from the node passwords (re-read on every deploy). The internal
 	// keyFile + PMM/PBM passwords are non-canvas secrets, still reused across
 	// redeploys. The MClusterAdmin ones are neither: they are canvas fields on the
 	// panel node, so they are re-read every time like the admin password.
@@ -747,7 +747,7 @@ func (a *App) provisionMongoStandalone(st Stack, n designNode, doc designDoc) {
 		major = "8.0"
 	}
 
-	// The admin password and the Keycloak sample-user password come from .env (re-read on
+	// The admin password and the Keycloak sample-user password come from the node passwords (re-read on
 	// every deploy); the internal PMM password is a non-canvas secret reused across redeploys.
 	admin := envOr("MONGODB_ADMIN_PASSWORD", "admin_password")
 	pmmPass := ""

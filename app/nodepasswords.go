@@ -12,8 +12,7 @@ import (
 // admin, PostgreSQL's, MongoDB's, Valkey's, PMM's, the VNC desktop's, and the rest
 // (exampleSecrets, doctor.go). Each is read from its environment variable at deploy.
 //
-// The app container took them from its .env, and fell back to well-known values such as
-// "root_password". The dbcanvas command has no .env: on its first run it generates a random
+// On its first run the dbcanvas command generates a random
 // password for each, keeps them sealed in the database (node_passwords, encryption.go), and
 // sets them for every deploy. They are never generated again — running nodes use them — and a
 // setting a later release adds gets its own when it first starts. The environment, and the

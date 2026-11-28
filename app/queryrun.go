@@ -13,31 +13,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"time"
 )
-
-// qrAppContainerID identifies the app's own container for the Docker network API.
-// Compose leaves the container hostname at Docker's default (the short container id),
-// which the daemon accepts as a container reference.
-func qrAppContainerID() string {
-	h, _ := os.Hostname()
-	return h
-}
-
-// appIsContainerized reports whether dbcanvas itself runs inside a container. Only then
-// can, and must, it attach its own container to a stack network to reach a node's IP
-// (joinStackForDial); on the host there is no container to attach.
-func appIsContainerized() bool {
-	for _, p := range []string{"/.dockerenv", "/run/.containerenv"} {
-		if _, err := os.Stat(p); err == nil {
-			return true
-		}
-	}
-	return false
-}
 
 // dialEngine resolves the provisioning engine of the node whose deployment carries
 // containerID in the given stack. The network-dial tools (Query Runner, Benchmark,
@@ -61,19 +40,6 @@ func (a *App) dialEngine(stackID int64, containerID string) Engine {
 		}
 	}
 	return a.docker
-}
-
-// joinStackForDial attaches the app's own container to the stack network so it can
-// dial a Docker node's bridge IP directly (Docker's embedded DNS doesn't resolve the
-// Intranet's *.<domain> names). It is idempotent. On the host it does nothing: there is
-// no container of its own, and nodes are reached directly or through the Docker API
-// (nodedial.go). Shared by
-// the Query Runner, Benchmark (dialNodeDSN) and the Mongo Data Generator.
-func (a *App) joinStackForDial(ctx context.Context, eng Engine, netName string) error {
-	if !appIsContainerized() {
-		return nil
-	}
-	return eng.NetworkConnect(ctx, netName, qrAppContainerID())
 }
 
 // qrTarget is a running MySQL/PXC or PostgreSQL node the runner may point at.

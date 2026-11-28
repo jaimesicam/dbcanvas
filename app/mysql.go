@@ -111,7 +111,7 @@ func (a *App) provisionMySQLFrame(st Stack, frame designFrame, doc designDoc) {
 	sort.Slice(secondaries, func(i, j int) bool { return secondaries[i].Label < secondaries[j].Label })
 	members := append([]designNode{primary}, secondaries...)
 
-	// All credentials come from .env (re-read on every deploy).
+	// All credentials come from the node passwords (re-read on every deploy).
 	sec := mysqlFamilySecrets()
 	secJSON, _ := json.Marshal(sec)
 
@@ -208,7 +208,7 @@ func (a *App) provisionMySQLFrame(st Stack, frame designFrame, doc designDoc) {
 			}()
 		}
 
-		// ---- Phase 2 (parallel): baseline every member — start, .env credentials
+		// ---- Phase 2 (parallel): baseline every member — start, node credentials
 		// (incl. admin@'%'), GTID reset. No replication is wired yet. ----
 		var wg2 sync.WaitGroup
 		var mu2 sync.Mutex
@@ -347,7 +347,7 @@ func (a *App) provisionPerconaServer(st Stack, n designNode, doc designDoc) {
 	major := psMajorOf(n.PSMajor)
 	image := pxcImage(n.OS, n.OSVersion, n.Arch)
 
-	// All credentials come from .env (re-read on every deploy).
+	// All credentials come from the node passwords (re-read on every deploy).
 	sec := mysqlFamilySecrets()
 	monitoredBy := ""
 	if n.PMMNodeID != "" {
@@ -626,7 +626,7 @@ func psAuthPlugin(major string) string {
 }
 
 // validatePasswordRelax returns the SET statements that lower the validate_password
-// policy so the .env credentials are accepted. 5.7 exposes validate_password as a
+// policy so the node credentials are accepted. 5.7 exposes validate_password as a
 // plugin with underscore system variables (validate_password_policy); 8.0+ expose it
 // as a component with dotted variables (validate_password.policy).
 func validatePasswordRelax(major string) string {
@@ -1021,7 +1021,7 @@ const mysqlBaselineScript = `set -e
 ` + mysqlDatadirInit + `
 systemctl is-active --quiet "$UNIT" || { systemctl reset-failed "$UNIT" 2>/dev/null || true; systemctl start "$UNIT" || { say_err "mysqld failed to start"; exit 1; }; }
 ` + mysqlSetRootPW + `
-# Relax validate_password so the .env passwords are accepted (tolerated if the
+# Relax validate_password so the node passwords are accepted (tolerated if the
 # component isn't installed).
 mysql -uroot -p"$ROOT_PW" -e "$VPRELAX" 2>/dev/null || true
 mysql -uroot -p"$ROOT_PW" <<SQL

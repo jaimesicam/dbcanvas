@@ -21,8 +21,8 @@ import (
 )
 
 // Docker is a tiny Docker Engine API client speaking HTTP over the unix socket
-// using only the standard library — no SDK, no docker CLI, so the app stays a
-// static distroless binary. Container paths are unversioned (the daemon uses its
+// using only the standard library — no SDK, no docker CLI, so dbcanvas stays a
+// single static binary. Container paths are unversioned (the daemon uses its
 // default API version).
 type Docker struct {
 	http          *http.Client
@@ -1334,7 +1334,7 @@ type ContainerInfo struct {
 	State string // running | exited | …
 }
 
-// ListManaged returns dbcanvas stack containers, excluding the app container itself.
+// ListManaged returns this installation's stack containers.
 //
 // Two naming schemes, because a stack has two kinds of container. Nearly all of them
 // this app creates and names itself (dbcanvas-<stackID>-<node>). The exception is a K3D
@@ -1363,8 +1363,8 @@ func (d *Docker) ListManaged(ctx context.Context) ([]ContainerInfo, error) {
 		if len(c.Names) > 0 {
 			name = strings.TrimPrefix(c.Names[0], "/")
 		}
-		// A stack container of this installation: <instance>-<stackID>-… (instance.go). The app's
-		// own container, transient helpers and other installations' containers are not.
+		// A stack container of this installation: <instance>-<stackID>-… (instance.go). Transient
+		// helpers and other installations' containers are not.
 		_, ours := stackIDFromInstanceName(name)
 		if !ours {
 			// A K3D frame's containers, which carry k3d's naming rather than ours. The

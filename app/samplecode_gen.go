@@ -141,7 +141,7 @@ func (g scGen) Header(prefix string) string {
 	return b.String()
 }
 
-// scFuncs are the escaping rules. A password from .env is ordinary today and arbitrary tomorrow;
+// scFuncs are the escaping rules. A node password is ordinary today and arbitrary tomorrow;
 // every one of these is the difference between a program that runs and a syntax error in a
 // generated file nobody expected to have to debug.
 var scFuncs = template.FuncMap{

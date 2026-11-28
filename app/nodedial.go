@@ -26,9 +26,8 @@ import (
 // nodedial.go — every connection DBCanvas opens to an address on a stack's network goes
 // through stackDial.
 //
-// Inside the app container DBCanvas joins the stack network (joinStackForDial) and dials
-// directly, and on a Linux host the host routes to the bridge networks itself. Where
-// neither holds — DBCanvas running on macOS, where Docker's networks live inside a VM —
+// On a Linux host the host routes to the bridge networks itself, so DBCanvas dials directly.
+// Where it does not — DBCanvas running on macOS, where Docker's networks live inside a VM —
 // a container's address cannot be reached, but the Docker API can: a connection is
 // tunnelled through an exec in a container on the stack's network (a "relay"), whose
 // stdin and stdout carry the connection's bytes. The relay connects from inside the
@@ -53,7 +52,7 @@ func nodeDialMode() string {
 	case nodeDialTunnel:
 		return nodeDialTunnel
 	}
-	if appIsContainerized() || runtime.GOOS == "linux" {
+	if runtime.GOOS == "linux" {
 		return nodeDialDirect
 	}
 	return nodeDialTunnel

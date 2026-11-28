@@ -49,9 +49,8 @@ var reUUID = mustRe(`(?i)(^|_)(uuid|guid|uid)($|_)`)
 // Data Generator — MongoDB backend. Unlike the SQL engines (which run psql/mysql via `docker
 // exec`), MongoDB is driven with the official Go driver over the *stack network*: we dial the
 // node's IP directly — the same mechanism the query-run and benchmark tools use for
-// Postgres/MySQL (dialNodeDSN, queryrun_run.go). A containerized app self-joins the stack
-// bridge first (joinStackForDial); on the host (hybrid Vagrant mode) it reaches a Docker node's
-// bridge IP or a VM node's host-only IP unaided. This gives us native BSON: the driver's primitive.*
+// Postgres/MySQL (dialNodeDSN, queryrun_run.go), through stackDial (nodedial.go). This gives
+// us native BSON: the driver's primitive.*
 // type as first-class Go values, so a generated document is just a bson.D — no Extended JSON
 // text to quote or a shell to escape.
 //
@@ -64,15 +63,11 @@ var reUUID = mustRe(`(?i)(^|_)(uuid|guid|uid)($|_)`)
 // fail fast, not stall the request.
 const mongoConnectTimeout = 15 * time.Second
 
-// mongoClientFor opens a *mongo.Client to the node behind c, self-joining the stack network
-// first when containerized (joinStackForDial). The returned closer disconnects the client;
+// mongoClientFor opens a *mongo.Client to the node behind c. The returned closer disconnects the client;
 // callers must always invoke it.
 func (a *App) mongoClientFor(ctx context.Context, c dbConn) (*mongo.Client, func(), error) {
 	netName := networkName(c.StackID)
 	eng := c.engine() // set by dbConnFor; the background gen job's ctx isn't engine-stamped
-	if err := a.joinStackForDial(ctx, eng, netName); err != nil {
-		return nil, nil, fmt.Errorf("join stack network: %v", err)
-	}
 	// A Kubernetes endpoint carries its own address and has no container to resolve
 	// one from. Joining the stack network above is still what makes it reachable:
 	// MetalLB's pool is carved out of that same subnet.

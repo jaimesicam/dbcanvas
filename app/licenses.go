@@ -27,10 +27,10 @@ import (
 // sourceRepo is the public repository the Corresponding Source is offered from.
 const sourceRepo = "https://github.com/jaimesicam/dbcanvas"
 
-// licenseDir is where the image puts the texts. Overridable for a development
-// server, which has none (the generators run at image build); /licenses/ then
-// shows the notice with no files rather than failing.
-func licenseDir() string { return envOr("DBCANVAS_LICENSE_DIR", "/usr/share/doc/dbcanvas") }
+// licenseDir is where the texts are: DBCANVAS_LICENSE_DIR, which the service points at the
+// unpacked bundle (bundle.go), else the copy `make bundle` writes, for a development run from
+// app/. Without either, /licenses/ shows the notice with no files rather than failing.
+func licenseDir() string { return envOr("DBCANVAS_LICENSE_DIR", "bundle/licenses") }
 
 // licenseFiles lists the texts present, LICENSE first.
 func licenseFiles(dir string) []string {

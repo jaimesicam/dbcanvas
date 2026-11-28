@@ -32,7 +32,7 @@ package main
 // -------------------------------------------------------------------- credentials
 //
 // From the operator's own Secret, read at discovery rather than assumed. Percona's
-// operators are given DBCanvas's .env passwords at deploy (k3dSecretsPasswords), but
+// operators are given DBCanvas's node passwords at deploy (k3dSecretsPasswords), but
 // reading the Secret is what keeps this working for a cluster whose passwords were
 // rotated, for the community operators that generate their own, and for the per-user
 // Secrets the PostgreSQL operators publish.
@@ -423,12 +423,8 @@ func k8sPodFromEndpoints(names []string, pods []k8sTargetPod, engine string) (po
 // k8sNodeAddr is the k3s server container's address on the stack network, which is
 // where a NodePort is reachable.
 //
-// It inspects and does not join. Attaching the app's own container to a stack network
-// is disruptive enough that every other tool defers it off the request path (see
-// joinStackForDial), and doing it here cancelled the very request that was listing
-// connections — the second cluster in a stack came back "context canceled" while the
-// first had already been read. The join still happens, later, when something actually
-// dials (dexNodeAddr); all that is needed here is the address to record.
+// It only inspects: all that is needed here is the address to record, and the connection
+// itself is made when something dials (dexNodeAddr).
 func (a *App) k8sNodeAddr(ctx context.Context, stackID int64, serverID string) string {
 	ip, err := a.docker.ContainerIP(ctx, serverID, networkName(stackID))
 	if err != nil {

@@ -347,9 +347,6 @@ func (a *App) perfSimCaps(ctx context.Context, st Stack, doc designDoc, cfg perf
 func (a *App) perfSimCall(ctx context.Context, st Stack, containerID string, caps perfSimCaps, applied map[string]perfSimApplied) ([]perfSimDesired, error) {
 	eng := a.dialEngine(st.ID, containerID)
 	netName := networkName(st.ID)
-	if err := a.joinStackForDial(ctx, eng, netName); err != nil {
-		return nil, err
-	}
 	ip, err := eng.ContainerIP(ctx, containerID, netName)
 	if err != nil || ip == "" {
 		return nil, fmt.Errorf("the sim has no address on the stack network")

@@ -241,7 +241,7 @@ func (a *App) waitMongoTarget(ctx context.Context, stackID int64, hosts map[stri
 }
 
 // mongoAdminCreds reads the admin credentials from a target member's own stored
-// secrets (set once at cluster/node creation), falling back to the same .env
+// secrets (set once at cluster/node creation), falling back to the same node password
 // default every other MongoDB provisioner in this codebase uses.
 func mongoAdminCreds(d Deployment) (user, pass string) {
 	var sec mongoSecrets

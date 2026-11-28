@@ -83,8 +83,8 @@ func pxcImage(os, osVersion, arch string) string {
 
 // mysqlFamilySecrets builds the credential set for any MySQL-family engine (PXC,
 // MySQL replication, InnoDB / Group Replication, standalone Percona Server). Every
-// password comes exclusively from the environment (.env) — node-property and
-// stored-secret overrides were removed, so a redeploy re-reads .env. root@localhost
+// password comes exclusively from the node passwords — node-property and
+// stored-secret overrides were removed, so a redeploy re-reads them. root@localhost
 // is the local superuser; admin@'%' (MYSQL_ADMIN_PASSWORD) is the network-reachable
 // superuser, since root@localhost cannot connect over TCP.
 func mysqlFamilySecrets() pxcSecrets {
@@ -351,7 +351,7 @@ func (a *App) provisionPXCFrame(st Stack, frame designFrame, doc designDoc) {
 	byLabel(arbiters)
 	members := append(append([]designNode{}, regulars...), arbiters...)
 
-	// All credentials come from .env (re-read on every deploy).
+	// All credentials come from the node passwords (re-read on every deploy).
 	sec := mysqlFamilySecrets()
 	secJSON, _ := json.Marshal(sec)
 
@@ -1135,7 +1135,7 @@ else
     mysql -uroot -e "ALTER USER 'root'@'localhost' IDENTIFIED WITH caching_sha2_password BY '$ROOT_PW';"
   fi
 fi
-# Relax validate_password so the .env app/repl/monitor/cluster passwords are accepted
+# Relax validate_password so the app/repl/monitor/cluster node passwords are accepted
 # (tolerated if the component isn't installed).
 mysql -uroot -p"$ROOT_PW" -e "SET GLOBAL validate_password.policy=LOW; SET GLOBAL validate_password.length=6;" 2>/dev/null || true
 mysql -uroot -p"$ROOT_PW" <<SQL

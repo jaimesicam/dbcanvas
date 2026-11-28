@@ -17,7 +17,7 @@ type kcSampleUser struct {
 }
 
 // keycloakUserPassword is the password set on every sample Keycloak user created by the
-// SSO integrations (PostgreSQL, MongoDB standalone, PMM). Read from .env on each deploy,
+// SSO integrations (PostgreSQL, MongoDB standalone, PMM). Read from the node passwords on each deploy,
 // like the other node credentials — it used to be a random per-deploy secret that was
 // never surfaced, so nobody could actually sign in as those users.
 func keycloakUserPassword() string {

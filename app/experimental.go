@@ -30,7 +30,7 @@ const experimentalEnv = "EXPERIMENTAL"
 
 // experimentalEnabled reports whether experimental features are shown.
 //
-// The documented value is on/off, because that is what the .env comment offers and
+// The documented value is on/off, because that is what the configuration reference offers and
 // what an operator types; true/1/yes/enabled are accepted too, since a boolean
 // environment variable attracts all of them and refusing a plausible spelling is
 // just a feature that silently did not turn on. Anything else — including an empty

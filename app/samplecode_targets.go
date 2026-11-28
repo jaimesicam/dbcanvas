@@ -14,7 +14,7 @@ import (
 // quickstart has `localhost`, `root` and `CHANGEME` in it because the person who wrote it could
 // not know anything else. DBCanvas deployed the thing: it knows the DNS name the Intranet
 // publishes, the port the engine listens on, the account that was created for applications, the
-// password that came out of .env, and whether the server's certificate was signed by the CA that
+// node password, and whether the server's certificate was signed by the CA that
 // is already in this Linux Client's trust store. None of that should ever appear in a generated
 // sample as a placeholder.
 //

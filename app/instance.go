@@ -17,7 +17,7 @@ import (
 // containers (every provisioner clears a container with its target name), a teardown swept the
 // other's stack by prefix, and each dashboard showed the other's containers as its own.
 //
-// DBCANVAS_INSTANCE (docker-compose.yml; `make env` sets dbcanvas-<login>) names the
+// DBCANVAS_INSTANCE (config.yaml's instance; default dbcanvas-<login>) names the
 // installation, and every container, network, volume and K3D cluster it creates carries it.
 // The installation that existed before the setting is "dbcanvas", and for it every container,
 // network and volume name comes out exactly as it always has — nothing to migrate. K3D clusters are
@@ -82,8 +82,8 @@ func instanceTag() string {
 func k3dLegacyNames() bool { return instanceName == legacyInstance }
 
 // stackIDFromInstanceName reads the stack id out of a name this installation gave a stack's
-// container: <instance>-<stackID>-…. Anything else — another installation's container, the
-// app's own, a transient helper — is not a stack container of ours.
+// container: <instance>-<stackID>-…. Anything else — another installation's container or a
+// transient helper — is not a stack container of ours.
 func stackIDFromInstanceName(name string) (int64, bool) {
 	rest, ok := strings.CutPrefix(name, instancePrefix())
 	if !ok {

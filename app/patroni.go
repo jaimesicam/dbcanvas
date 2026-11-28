@@ -92,7 +92,7 @@ type pgSecrets struct {
 // pgFamilySecrets builds the credential set for any PostgreSQL engine (standalone
 // Percona PostgreSQL, Patroni, repmgr). The superuser password comes from
 // POSTGRES_PASSWORD; the internal replication user reuses the shared REPL_PASSWORD.
-// Every value comes from .env (re-read on every deploy) — no node-property or
+// Every value comes from the node passwords (re-read on every deploy) — no node-property or
 // stored-secret overrides.
 func pgFamilySecrets() pgSecrets {
 	return pgSecrets{
@@ -189,7 +189,7 @@ func (a *App) provisionPatroniFrame(st Stack, frame designFrame, doc designDoc) 
 		return
 	}
 
-	// Cluster-wide credentials come from .env (re-read on every deploy).
+	// Cluster-wide credentials come from the node passwords (re-read on every deploy).
 	sec := pgFamilySecrets()
 	secJSON, _ := json.Marshal(sec)
 

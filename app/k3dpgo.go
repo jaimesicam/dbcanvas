@@ -175,7 +175,7 @@ func pgoHelmChartManifest(version, targetNamespace string) []byte {
 	return []byte(b.String())
 }
 
-// pgoUserSecret is the <cluster>-pguser-<user> Secret carrying the .env password, created
+// pgoUserSecret is the <cluster>-pguser-<user> Secret carrying the node password, created
 // BEFORE the PostgresCluster so the operator adopts it instead of generating one. The labels
 // are load-bearing, not decoration — see pgoLabelCluster.
 func pgoUserSecret(cluster, user, password string) []byte {

@@ -10,7 +10,7 @@ import (
 // k3dpsmdb.go — the Percona Operator for MongoDB (PSMDB) on a K3D cluster.
 //
 // Same strategy as the PXC operator (k3d.go, k3dcr.go): fetch the tag's source into /root on the
-// first node, apply deploy/bundle.yaml, then secrets.yaml (renamed, with .env passwords), then a
+// first node, apply deploy/bundle.yaml, then secrets.yaml (renamed, with node passwords), then a
 // rewritten deploy/cr.yaml. What differs is the custom resource itself, so PSMDB gets its own
 // transform rather than bending crTransform out of shape:
 //
@@ -258,7 +258,7 @@ func psmdbSeaweedStorage(s *crS3) string {
 }
 
 // psmdbSecretsPasswords maps the users in the operator's deploy/secrets.yaml to DBCanvas's own
-// credentials: MONGODB_ADMIN_PASSWORD from .env, like every other MongoDB DBCanvas deploys. The
+// credentials: MONGODB_ADMIN_PASSWORD from the node passwords, like every other MongoDB DBCanvas deploys. The
 // usernames the operator ships (userAdmin, clusterAdmin, …) are kept — they are the operator's, and
 // renaming them would only make the cluster harder to reason about.
 func psmdbSecretsPasswords() map[string]string {
@@ -273,7 +273,7 @@ func psmdbSecretsPasswords() map[string]string {
 }
 
 // psmdbSecretsTransform rewrites deploy/secrets.yaml before it is applied: the secret is renamed to
-// what the CR's `secrets.users` points at, the passwords come from .env, and the shipped
+// what the CR's `secrets.users` points at, the passwords are the node passwords, and the shipped
 // PMM_SERVER_API_KEY is dropped.
 //
 // That last one is not cosmetic. The operator picks its PMM **2** code path whenever the secret

@@ -329,9 +329,6 @@ func (a *App) browseAddr(ctx context.Context, t *browseTarget) (string, error) {
 	}
 	netName := networkName(t.StackID)
 	eng := a.dialEngine(t.StackID, t.ContainerID)
-	if err := a.joinStackForDial(ctx, eng, netName); err != nil {
-		return "", fmt.Errorf("join the stack network: %w", err)
-	}
 	ip, err := eng.ContainerIP(ctx, t.ContainerID, netName)
 	if err != nil || ip == "" {
 		return "", fmt.Errorf("the node has no address on the stack network")

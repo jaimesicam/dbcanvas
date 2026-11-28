@@ -180,9 +180,8 @@ func (run *qrRun) save() {
 
 // dialNodeDSN resolves the node's address on its own engine and builds a native driver
 // DSN dialing it directly — Docker's embedded DNS doesn't know the Intranet's *.<domain>
-// names. A containerized app self-joins the stack bridge first (joinStackForDial); on the
-// host (hybrid mode) it dials a Docker node's bridge IP or a VM node's host-only IP
-// unaided. Shared by the Query Runner and Benchmark.
+// names; stackDial (nodedial.go) reaches a Docker node's bridge IP or a VM node's host-only IP.
+// Shared by the Query Runner and Benchmark.
 // An empty database means the engine default (MySQL: none; Postgres: "postgres").
 func (a *App) dialNodeDSN(ctx context.Context, stackID int64, containerID, engine, user, pass, database string) (string, string, error) {
 	// Port 0 → the engine's default, i.e. every classic node.
@@ -195,9 +194,6 @@ func (a *App) dialNodeDSN(ctx context.Context, stackID int64, containerID, engin
 func (a *App) dialNodeDSNPort(ctx context.Context, stackID int64, containerID, engine, user, pass, database string, port int) (string, string, error) {
 	netName := networkName(stackID)
 	eng := a.dialEngine(stackID, containerID)
-	if err := a.joinStackForDial(ctx, eng, netName); err != nil {
-		return "", "", fmt.Errorf("join stack network: %v", err)
-	}
 	ip, err := eng.ContainerIP(ctx, containerID, netName)
 	if err != nil || ip == "" {
 		return "", "", fmt.Errorf("could not resolve node address on the stack network")
@@ -230,14 +226,9 @@ func (a *App) dialNodeDSNPort(ctx context.Context, stackID int64, containerID, e
 // Kubernetes Service, where there is no container of DBCanvas's to inspect because the
 // database is a pod behind a LoadBalancer or a NodePort.
 //
-// The stack network still has to be joined: a MetalLB address is carved out of the
-// stack's own subnet and a NodePort is on a k3s node container, so both are reachable
-// from the app only once it is attached — which is the same disruptive step every
-// other dial defers to run time for the same reason.
+// A MetalLB address is carved out of the stack's own subnet and a NodePort is on a k3s node
+// container, so both are reached the same way as a node's own address (stackDial).
 func (a *App) dialAddrDSN(ctx context.Context, stackID int64, engine, user, pass, database, addr string, port int, sslmode string) (string, string, error) {
-	if err := a.joinStackForDial(ctx, a.docker, networkName(stackID)); err != nil {
-		return "", "", fmt.Errorf("join stack network: %v", err)
-	}
 	hostPort := fmt.Sprintf("%s:%d", addr, port)
 	if engine == "mysql" {
 		return "mysql", qrMySQLDSN(user, pass, hostPort, database), nil

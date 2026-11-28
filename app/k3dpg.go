@@ -15,7 +15,7 @@ import (
 //   - **It ships no users secret.** The operator *generates* one secret per user
 //     (<cluster>-pguser-<name>) — but it reuses the password of a secret that already exists and
 //     derives the SCRAM verifier from it (internal/controller/postgrescluster/postgres.go). So the
-//     way to give a cluster the .env password is to create those secrets *before* the CR, which is
+//     way to give a cluster the node password is to create those secrets *before* the CR, which is
 //     exactly the ordering the other two operators need anyway.
 //   - **Its anti-affinity is already soft** — a `preferred` podAntiAffinity, not PXC/PSMDB's hard
 //     topology key — so a 1-node cluster schedules as shipped and there is nothing to neutralise.
@@ -158,7 +158,7 @@ const pgShippedName = "cluster1"
 
 // pgUsers are the users DBCanvas asks the operator to create: the superuser, plus an application
 // user (and a like-named database) that the operator would otherwise name after the cluster anyway.
-// Both get the POSTGRES_PASSWORD from .env, like every other PostgreSQL DBCanvas deploys.
+// Both get the POSTGRES_PASSWORD from the node passwords, like every other PostgreSQL DBCanvas deploys.
 func pgUsers(cluster string) []string { return []string{"postgres", cluster} }
 
 // pgTransform rewrites the operator's cr.yaml for a small k3d cluster.
@@ -206,7 +206,7 @@ func pgTransform(src string, o pgOptions) string {
 			out = append(out, "  name: "+o.Name)
 
 		// spec: everything DBCanvas adds that cr.yaml ships commented out — the users (whose secrets
-		// are pre-created with the .env password) and the primary Postgres Service.
+		// are pre-created with the node password) and the primary Postgres Service.
 		case p == "spec":
 			out = append(out, ln)
 			if o.Name != "" {
@@ -281,7 +281,7 @@ func pgTransform(src string, o pgOptions) string {
 }
 
 // pgUsersBlock asks the operator for the superuser and an application user with a like-named
-// database. Their secrets are pre-created (pgUserSecret), so these carry the .env password.
+// database. Their secrets are pre-created (pgUserSecret), so these carry the node password.
 func pgUsersBlock(cluster string) string {
 	return fmt.Sprintf(`users:
 - name: postgres
@@ -434,7 +434,7 @@ func pgSecretsTransform(src, cluster string) string {
 	return strings.Join(out, "\n")
 }
 
-// pgUserSecret is a <cluster>-pguser-<user> secret holding the .env password. The operator reuses an
+// pgUserSecret is a <cluster>-pguser-<user> secret holding the node password. The operator reuses an
 // existing secret's password and derives the SCRAM verifier from it, so creating these *before* the
 // CR is what makes a PGO cluster's superuser password the POSTGRES_PASSWORD you already know —
 // there is no deploy/secrets.yaml to rewrite, as there is for the other two operators.

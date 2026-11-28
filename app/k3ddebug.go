@@ -230,18 +230,6 @@ func (a *App) k3dInstallDebugger(ctx context.Context, st Stack, frame designFram
 		return
 	}
 	cfg.DebugStatus = "listening"
-
-	// Join the stack network now, while nobody is watching.
-	//
-	// The in-app debugger dials the NodePort from inside this container, so it has to be on the
-	// stack network — and connecting a *running* container to a network reprograms its NAT rules,
-	// which resets connections already open through the published port. Left until the panel is
-	// opened, the first thing that join kills is the WebSocket that triggered it: the session
-	// attaches and the socket dies a few milliseconds later. Doing it here costs nothing (the
-	// deploy's own HTTP traffic is a poll that retries) and makes the first session clean.
-	if err := a.joinStackForDial(ctx, a.engCtx(ctx), networkName(st.ID)); err != nil {
-		pr.logln("could not join the stack network for the debugger (it will be joined on first use): " + err.Error())
-	}
 }
 
 func (a *App) k3dDebugInstall(ctx context.Context, st Stack, deployment string, tarball []byte,

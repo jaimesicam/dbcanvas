@@ -468,12 +468,12 @@ func crIndent(block string, n int) []string {
 // ---------------------------------------------------------------- secrets.yaml
 
 // k3dSecretsPasswords maps the users in the operator's deploy/secrets.yaml to DBCanvas's own
-// credentials. Passwords in DBCanvas come from .env and are the single source of truth for every
+// credentials. DBCanvas's node passwords are the single source of truth for every
 // deployed database, so a PXC cluster running under the operator uses the same ones — its root
 // password is the MYSQL_ROOT_PASSWORD you already know.
 //
 // `xtrabackup` and any key not listed keep the value the operator ships: they are internal users
-// with no .env counterpart, and inventing one would be a password nobody could look up.
+// with no node password of its own, and inventing one would be a password nobody could look up.
 func k3dSecretsPasswords() map[string]string {
 	sec := mysqlFamilySecrets()
 	return map[string]string{
@@ -488,7 +488,7 @@ func k3dSecretsPasswords() map[string]string {
 // secretsTransform rewrites the operator's deploy/secrets.yaml before it is applied. Two things
 // matter: the secret must be named `<cluster>-secrets` (what cr.yaml's secretsName defaults to —
 // a mismatch and the operator quietly generates its own random passwords instead), and the
-// passwords come from .env like every other database DBCanvas deploys.
+// passwords are the node passwords, like every other database DBCanvas deploys.
 //
 // It must be applied BEFORE cr.yaml: the operator reads the secret while creating the cluster, and
 // a secret that shows up afterwards does not change the users it already made.
