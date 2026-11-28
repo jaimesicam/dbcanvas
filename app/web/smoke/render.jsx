@@ -84,7 +84,7 @@ import SessionPanel from '../src/components/SessionPanel.jsx'
 import { SessionContext, useFollowedState } from '../src/session/SessionProvider.jsx'
 import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
-import { hashPage, hashSection, pageAddress, stackSection, parseStackSection, isCanonicalHash, DIAGNOSE_TABS } from '../src/lib/route.js'
+import { hashPage, hashSection, pageAddress, stackSection, parseStackSection, isCanonicalHash, DIAGNOSE_TABS, hashTarget, withTarget } from '../src/lib/route.js'
 import DiagnoseTabs, { whyNotFor } from '../src/components/DiagnoseTabs.jsx'
 import PageHead from '../src/components/PageHead.jsx'
 import StalkSummaryPage from '../src/pages/StalkSummary.jsx'
@@ -210,7 +210,7 @@ import DatabaseExplorer, {
   DDLView as DbxDDL, ErrorPanel as DbxError, MessagesView as DbxMessages,
   DocumentsView as DbxDocuments, JsonNode as DbxJsonNode, SqlEditor as DbxSql,
   MongoEditor as DbxMongo, ValkeyEditor as DbxValkey, TabStrip as DbxTabs,
-  highlightSQL as dbxHighlight, coerce as dbxCoerce, ReadOnlyBanner as DbxBanner, planText,
+  highlightSQL as dbxHighlight, coerce as dbxCoerce, ReadOnlyBanner as DbxBanner, planText, connKind,
 } from '../src/pages/DatabaseExplorer.jsx'
 import { viewRowsFn } from '../src/pages/DataGenerator.jsx'
 import { historyRun as benchHistoryRun, seriesPoints as benchSeriesPoints, ThroughputChart } from '../src/pages/Benchmark.jsx'
@@ -221,6 +221,7 @@ import SettingsPage from '../src/pages/Settings.jsx'
 import { terminalIsDark, xtermOptions, XTERM_LIGHT, XTERM_DARK, contrast as termContrast } from '../src/lib/terminalTheme.js'
 import { parseExplain as parseExplainPlan } from '../src/lib/scratch/explain.js'
 import { linkAddress, linkOptions, captureLabel, linkKey } from '../src/lib/kanbanLinks.js'
+import { nodeTarget as pickerNodeTarget } from '../src/components/TargetPicker.jsx'
 import { LinkChips } from '../src/pages/Kanban.jsx'
 import { DbxGrid, ValueViewer as DbxValueViewer } from '../src/components/DbxGrid.jsx'
 import { DbxChart, XYChart as DbxXY, PieChart as DbxPie, niceTicks as dbxTicks } from '../src/components/DbxChart.jsx'
@@ -7593,6 +7594,33 @@ check('terminal: follows the theme by default, "Always dark" keeps it dark, and 
   if (!html.includes('>Terminal<') || !html.includes('Follow the theme') || !html.includes('Always dark')) throw new Error('no Terminal setting')
   if (!/aria-pressed="true"[^>]*>(?:(?!<button).)*Always dark/s.test(html)) throw new Error('Always dark is not shown chosen')
   return html
+})
+
+check('?target=: an address names the node a tool is on, and the page still routes', () => {
+  const h = '#diagnose/logs?target=6/pxc-mwzoadml-3'
+  if (hashPage(h) !== 'log-summary') throw new Error(`page ${hashPage(h)}`)
+  const t = hashTarget(h)
+  if (t?.stackId !== 6 || t?.nodeId !== 'pxc-mwzoadml-3') throw new Error(JSON.stringify(t))
+  if (withTarget('diagnose/packets', { stackId: 6, nodeId: 'a b/c' }) !== '#diagnose/packets?target=6/a%20b%2Fc') throw new Error(withTarget('diagnose/packets', { stackId: 6, nodeId: 'a b/c' }))
+  if (hashTarget(withTarget('diagnose/packets', { stackId: 6, nodeId: 'a b/c' }))?.nodeId !== 'a b/c') throw new Error('an odd node id did not survive')
+  if (hashTarget('#diagnose/logs') || hashTarget('#diagnose/logs?target=x/y') || hashTarget('#diagnose/logs?target=6')) throw new Error('a target where there is none')
+  if (hashSection('#stacks/6/n1?target=6/n1') !== '6/n1') throw new Error('the query leaked into the section')
+  if (!isCanonicalHash('log-summary', h)) throw new Error('an address with a target was taken for an old spelling')
+  if (withTarget('#benchmark', null) !== '#benchmark') throw new Error('no target, still a query')
+  return 'ok'
+})
+
+check('proxies are targets of their own: listed as proxies, and never the shared node', () => {
+  const p = pickerNodeTarget({ stackId: 6, stackName: 'sample', nodeId: 'proxy:6~hap~haproxy-1~read', label: 'haproxy-01 · read port', engine: 'mysql', type: 'haproxy-read', via: 'HAProxy → PXC', readOnly: true })
+  if (p.kind !== 'proxy' || p.hint !== 'HAProxy → PXC · read only') throw new Error(JSON.stringify(p))
+  if (pickerNodeTarget({ stackId: 6, nodeId: 'pxc-1', label: 'pxc01', engine: 'mysql', type: 'pxc' }).kind !== 'node') throw new Error('a node read as a proxy')
+  const kinds = ['haproxy-write', 'proxysql', 'pgbouncer', 'router-rw', 'psmrs', 'valkeycluster', 'pxc', 'k8s-pxc'].map((kind) => connKind({ kind })).join()
+  if (kinds !== 'proxy,proxy,proxy,proxy,cluster,cluster,node,node') throw new Error(kinds)
+  const html = renderToString(<TargetPicker multiple value={['a', 'b']} onChange={noop} label="Nodes" targets={[
+    { key: 'a', stackId: 1, stackName: 'lab', kind: 'node', node: { id: 'n1', label: 'pxc01' } },
+    { key: 'b', stackId: 1, stackName: 'lab', kind: 'node', node: { id: 'n2', label: 'pxc02' } }]} />).replace(/<!-- -->/g, '')
+  if (!html.includes('Nodes: lab › pxc01, pxc02')) throw new Error(html.slice(0, 400))
+  return 'ok'
 })
 
 if (failures > 0) {

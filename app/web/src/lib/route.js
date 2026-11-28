@@ -4,6 +4,8 @@
 // Routing looks at the page only, so a section never names a page that does not exist.
 
 const currentHash = () => (typeof location === 'undefined' ? '' : location.hash)
+// The address's path, without its query: "#diagnose/logs?target=6/pxc-1" → "diagnose/logs".
+const pathOf = (hash) => hash.replace(/^#/, '').split('?')[0]
 
 // A page's address can be shorter than its id: #stacks is Database Stacks. The id stays
 // what the code calls it; both spellings route there, and the short one is what is written.
@@ -44,7 +46,7 @@ export function rememberDiagnosePage(id) {
 }
 
 export function hashPage(hash = currentHash()) {
-  const [p, sub] = hash.replace(/^#/, '').split('/')
+  const [p, sub] = pathOf(hash).split('/')
   if (p === 'diagnose') return DIAGNOSE_BY_TAB[sub] || lastDiagnosePage()
   return ALIAS[p] || p
 }
@@ -54,12 +56,30 @@ export function hashPage(hash = currentHash()) {
 export function isCanonicalHash(id, hash = currentHash()) {
   const want = ADDRESS[id]
   if (!want || !want.includes('/')) return true
-  return hash.replace(/^#/, '').startsWith(want)
+  return pathOf(hash).startsWith(want)
 }
 
 export function hashSection(hash = currentHash()) {
-  const [, ...rest] = hash.replace(/^#/, '').split('/')
+  const [, ...rest] = pathOf(hash).split('/')
   return rest.join('/')
+}
+
+// A tool's address can name the node it is on: "#diagnose/logs?target=6/pxc-1". Investigate writes
+// it, so Back and a copied link land on the same node; opening one picks that node (App.jsx).
+// hashTarget reads it ({ stackId, nodeId } or null); withTarget adds it to an address.
+export function hashTarget(hash = currentHash()) {
+  const q = hash.replace(/^#/, '').split('?')[1]
+  if (!q) return null
+  // Read by hand rather than with URLSearchParams, which would decode the node id once more
+  // than stackSection encoded it.
+  const v = q.match(/(?:^|&)target=([^&]*)/)?.[1]
+  if (!v) return null
+  const { stackId, nodeId } = parseStackSection(v)
+  return stackId && nodeId ? { stackId, nodeId } : null
+}
+export function withTarget(address, t) {
+  const base = String(address).replace(/^#/, '').split('?')[0]
+  return t?.stackId && t?.nodeId ? `#${base}?target=${stackSection(t.stackId, t.nodeId)}` : `#${base}`
 }
 
 // pageAddress is the hash a page is written as, with an optional section: ("stack-designer",

@@ -93,6 +93,13 @@ func (a *App) listBenchTargets() []qrTarget {
 	// for why only those, and why they are not in listSQLTargets itself.
 	kctx, kcancel := context.WithTimeout(context.Background(), 60*time.Second)
 	out = append(out, a.listK8sSQLTargets(kctx)...)
+	// And the proxies in front of the SQL clusters (proxyqrtarget.go), less their read-only
+	// ports: a benchmark loads its data before it measures anything.
+	for _, t := range a.listProxySQLTargets(kctx) {
+		if !t.ReadOnly {
+			out = append(out, t)
+		}
+	}
 	kcancel()
 	stacks, _ := a.store.ListStacks()
 	for _, s := range stacks {
@@ -194,6 +201,19 @@ func (a *App) handleBenchStart(w http.ResponseWriter, r *http.Request) {
 	cfg.WarmupS = clampInt(cfg.WarmupS, 0, 600)
 	if cfg.Seed == 0 {
 		cfg.Seed = time.Now().UnixNano()
+	}
+
+	// A proxy target (proxyqrtarget.go) carries the load, but CRUD reads its table's layout
+	// from a database node, and a read-only port cannot take the data the run loads first.
+	if connID, isProxy := proxySplitTarget(cfg.NodeID); isProxy {
+		if cfg.Workload == "crud" {
+			writeErr(w, http.StatusBadRequest, "CRUD reads the table's layout from a database node — pick the node the proxy fronts")
+			return
+		}
+		if t, err := a.dexResolve(r.Context(), connID); err == nil && t.Conn.ReadOnly {
+			writeErr(w, http.StatusBadRequest, t.Conn.Label+" refuses writes, and a benchmark loads its data first — use the write port")
+			return
+		}
 	}
 
 	var run *benchRun

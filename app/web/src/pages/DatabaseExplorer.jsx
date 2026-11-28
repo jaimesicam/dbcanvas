@@ -917,7 +917,7 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say }) {
       <div className="w-[300px] max-w-full">
         <TargetPicker label="Connection" value={tab.connectionId || null} placeholder="Pick a connection"
           targets={conns.map((c) => ({
-            key: c.id, stackId: c.stackId, stackName: c.stackName, engine: c.engine, kind: 'node',
+            key: c.id, stackId: c.stackId, stackName: c.stackName, engine: c.engine, kind: connKind(c),
             node: { id: c.nodeId, label: c.label }, hint: [c.product, c.role, c.readOnly ? 'read only' : ''].filter(Boolean).join(' · '),
           }))}
           onChange={(t) => {
@@ -1258,6 +1258,16 @@ function MessagesView({ res }) {
 
 // planText is a plan as text, the way a person would paste it: a JSON or TREE plan as it is, a
 // tabular one as tab-separated rows under its column names.
+// connKind is how the shared picker lists an Explorer connection: a proxy's port (HAProxy,
+// ProxySQL, PgBouncer, MySQL Router), a whole cluster (a replica set, a Valkey cluster), or a node.
+// Only a node changes the node every tool starts on.
+export function connKind(c) {
+  const k = c?.kind || ''
+  if (k === 'proxysql' || k === 'pgbouncer' || k.startsWith('haproxy-') || k.startsWith('router-')) return 'proxy'
+  if (k === 'psmrs' || k === 'valkeycluster') return 'cluster'
+  return 'node'
+}
+
 export function planText(set) {
   if (!set) return ''
   if (set.payload) return typeof set.payload === 'string' ? set.payload : JSON.stringify(set.payload, null, 2)

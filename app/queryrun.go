@@ -86,6 +86,10 @@ type qrTarget struct {
 	Type      string `json:"type"`
 	Host      string `json:"host"`
 	Port      int    `json:"port"`
+	// Via is what a proxy target fronts ("HAProxy → PXC"); empty for a database node.
+	Via string `json:"via,omitempty"`
+	// ReadOnly is a proxy port that refuses writes (HAProxy's read port).
+	ReadOnly bool `json:"readOnly,omitempty"`
 }
 
 func qrNewID() string {
@@ -162,6 +166,9 @@ func (a *App) resolveNodeCreds(stackID int64, target string) (engine, containerI
 // which is never a default — so the port has to travel with the credentials
 // rather than being inferred at dial time.
 func (a *App) resolveNodeCredsPort(stackID int64, target string) (engine, containerID, label, user, pass string, port int, err error) {
+	if connID, ok := proxySplitTarget(target); ok {
+		return a.resolveProxyTarget(stackID, connID)
+	}
 	nodeID, inst := aioSplitTarget(target)
 	st, e := a.store.GetStack(stackID)
 	if e != nil {
@@ -269,6 +276,9 @@ func (a *App) handleQueryRunTargets(w http.ResponseWriter, r *http.Request) {
 		}
 		out = append(out, t)
 	}
+	// And the proxies in front of them (proxyqrtarget.go), read ports included: a
+	// SELECT through one is a fair question.
+	out = append(out, a.listProxySQLTargets(ctx)...)
 	writeJSON(w, http.StatusOK, out)
 }
 

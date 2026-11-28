@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import { useAuth } from './auth/AuthProvider.jsx'
 import { PageVisibleProvider } from './lib/usePolling.jsx'
 import { RefreshProvider, runAll } from './lib/useRefresh.jsx'
-import { hashPage, pageAddress, isCanonicalHash, DIAGNOSE_PAGES, rememberDiagnosePage } from './lib/route.js'
+import { hashPage, pageAddress, isCanonicalHash, DIAGNOSE_PAGES, rememberDiagnosePage, hashTarget, withTarget } from './lib/route.js'
 import DiagnoseTabs from './components/DiagnoseTabs.jsx'
 import PageHead from './components/PageHead.jsx'
 import { useTheme, THEMES } from './theme/ThemeProvider.jsx'
@@ -26,6 +26,8 @@ import { searchItems, stackNodes } from './lib/search.js'
 import { CARD_TYPES } from './components/scratch/Cards.jsx'
 import { sendToScratchboard } from './lib/scratch/bus.js'
 import { stackApi, templateApi } from './lib/stackApi.js'
+import { getSharedTarget, setSharedTarget } from './lib/sharedTarget.js'
+import { engineOf } from './lib/engines.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
 import { ProfileDialog } from './components/ProfileFields.jsx'
 import { notifApi, notifStack } from './lib/notifApi.js'
@@ -239,9 +241,30 @@ function Workspace({ onSessionEnded }) {
     if (active && hashPage() !== active) location.hash = pageAddress(active)
     // An old spelling of the page on screen (#log-summary for #diagnose/logs) is rewritten in
     // place: the same page, so no new history entry.
-    else if (active && !isCanonicalHash(active)) history.replaceState(null, '', pageAddress(active))
+    else if (active && !isCanonicalHash(active)) history.replaceState(null, '', withTarget(pageAddress(active), hashTarget()))
     rememberDiagnosePage(active)
   }, [active])
+  // An address that names a node (?target=, lib/route.js) picks it in every tool, the way
+  // Investigate does: on load, and on every change of address. Investigate has already set it,
+  // with its name and engine; a pasted link has only the ids, so those are read from the stack.
+  useEffect(() => {
+    const apply = () => {
+      const t = hashTarget()
+      if (!t) return
+      const cur = getSharedTarget()
+      const same = cur && cur.stackId === t.stackId && cur.nodeId === t.nodeId
+      if (!same) setSharedTarget(t, { follow: true })
+      if (same && cur.engine) return
+      stackApi.get(t.stackId).then((s) => {
+        const n = (s?.design?.nodes || []).find((x) => x.id === t.nodeId)
+        const now = getSharedTarget()
+        if (n && now?.stackId === t.stackId && now?.nodeId === t.nodeId) setSharedTarget({ ...t, label: n.label || n.id, engine: engineOf(n.type) || undefined })
+      }).catch(() => {})
+    }
+    apply()
+    addEventListener('hashchange', apply)
+    return () => removeEventListener('hashchange', apply)
+  }, [])
   // A hash that names the page on screen is the effect above writing it — the browser fires
   // hashchange for our own write too — so it is not navigation.
   const activeRef = useRef(active)

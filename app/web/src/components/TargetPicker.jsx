@@ -15,17 +15,20 @@ import { getSharedTarget, setSharedTarget, isSharedTarget, onSharedTarget } from
 // nodeTarget is a tool's server entry ({ stackId, stackName, nodeId, label, engine, type } — the
 // Query Runner, Benchmark and Data Generator lists) as a picker target. key is the tool's own id
 // for it; the entry itself rides along as `src`.
+// An entry with `via` is a proxy's endpoint (app/proxyqrtarget.go: "HAProxy → PXC"), listed as a
+// proxy rather than a node; picking one does not change the shared node.
 export function nodeTarget(t, key = `${t.stackId}:${t.nodeId}`) {
   return {
-    key, stackId: t.stackId, stackName: t.stackName, kind: 'node', engine: t.engine, cluster: t.cluster || undefined,
-    node: { id: t.nodeId, label: t.label || t.nodeId, type: t.type }, hint: [t.type, t.engine].filter(Boolean).join(' · '), src: t,
+    key, stackId: t.stackId, stackName: t.stackName, kind: t.via ? 'proxy' : 'node', engine: t.engine, cluster: t.cluster || undefined,
+    node: { id: t.nodeId, label: t.label || t.nodeId, type: t.type },
+    hint: t.via ? [t.via, t.readOnly ? 'read only' : ''].filter(Boolean).join(' · ') : [t.type, t.engine].filter(Boolean).join(' · '), src: t,
   }
 }
 
 // targetLabel is the one way a target is written: "lab › pxc-01 › pxc-01-2 › 3306".
 export function targetLabel(t) {
   if (!t) return ''
-  const node = t.kind === 'cluster' ? 'whole cluster' : t.node?.label || t.node?.id
+  const node = t.kind === 'cluster' && t.cluster ? 'whole cluster' : t.node?.label || t.node?.id
   return [t.stackName, t.cluster, node, t.endpoint].filter(Boolean).join(' › ')
 }
 
@@ -44,7 +47,12 @@ export function groupTargets(targets) {
 
 // adopt: with nothing chosen yet, start on the node picked last in any tool (lib/sharedTarget.js)
 // when this tool can use it. Off for a picker that is not the tool's main one (a second query).
-export function TargetPicker({ targets, value, onChange, label = 'Target', placeholder = 'Pick a target', empty = 'Nothing to pick yet.', adopt = true }) {
+//
+// multiple: several targets at once (Log Summary reads a cluster's nodes onto one timeline). value is
+// then an array of keys and onChange gets an array of targets; the list stays open while you tick,
+// each stack has All/None, and one node ticked alone is the shared node, as a single pick is.
+// oneStack: with multiple, a target from another stack starts a new selection rather than mixing.
+export function TargetPicker({ targets, value, onChange, label = 'Target', placeholder = 'Pick a target', empty = 'Nothing to pick yet.', adopt = true, multiple = false, oneStack = false }) {
   const [open, setOpen] = useState(false)
   const [q, setQ] = useState('')
   const [at, setAtState] = useState(0)
@@ -55,24 +63,30 @@ export function TargetPicker({ targets, value, onChange, label = 'Target', place
   const root = useRef(null)
   const search = useRef(null)
   const listId = useRef(`tp-${Math.random().toString(36).slice(2)}`).current
-  const chosen = (targets || []).find((t) => t.key === value) || null
+  const keys = multiple ? (Array.isArray(value) ? value : []) : (value ? [value] : [])
+  const isOn = (t) => keys.includes(t.key)
+  const chosenList = (targets || []).filter(isOn)
+  const chosen = multiple ? chosenList[0] || null : (targets || []).find((t) => t.key === value) || null
+  const empty0 = multiple ? keys.length === 0 : !value
+  // emit hands the tool its new choice: one target, or (multiple) the list.
+  const emit = (t) => onChange(multiple ? [t] : t)
 
   // Start where the person already is: the node picked last, in this tool or another.
   useEffect(() => {
-    if (!adopt || value || !targets?.length) return
+    if (!adopt || !empty0 || !targets?.length) return
     const shared = getSharedTarget()
     const t = shared && targets.find((x) => !x.disabled && isSharedTarget(x, shared))
-    if (t) onChange(t)
-  }, [adopt, value, targets]) // eslint-disable-line react-hooks/exhaustive-deps
+    if (t) emit(t)
+  }, [adopt, empty0, targets]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Investigate on a node (lib/sharedTarget.js investigate): switch to it even with a node chosen.
-  const latest = useRef({ targets, value, onChange })
-  latest.current = { targets, value, onChange }
+  const latest = useRef({ targets, keys, emit })
+  latest.current = { targets, keys, emit }
   useEffect(() => (adopt ? onSharedTarget((shared, { follow } = {}) => {
     if (!follow) return
-    const { targets: ts, value: v, onChange: change } = latest.current
+    const { targets: ts, keys: ks, emit: put } = latest.current
     const t = shared && (ts || []).find((x) => !x.disabled && isSharedTarget(x, shared))
-    if (t && t.key !== v) change(t)
+    if (t && !(ks.length === 1 && ks[0] === t.key)) put(t)
   }) : undefined), [adopt])
 
   const words = q.trim().toLowerCase().split(/\s+/).filter(Boolean)
@@ -91,12 +105,38 @@ export function TargetPicker({ targets, value, onChange, label = 'Target', place
   }, [open])
   useEffect(() => { setAt(0) }, [q]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const share = (t) => {
+    if (t?.kind === 'node' && t.node?.id) setSharedTarget({ stackId: t.stackId, nodeId: t.node.id, label: t.node.label, engine: t.engine })
+  }
+  // setMany is a multiple picker's new selection: one node alone is the shared node.
+  const setMany = (list) => {
+    if (list.length === 1) share(list[0])
+    onChange(list)
+  }
   const pick = (t) => {
     if (!t || t.disabled) return
-    if (t.kind === 'node' && t.node?.id) setSharedTarget({ stackId: t.stackId, nodeId: t.node.id, label: t.node.label, engine: t.engine })
+    if (multiple) {
+      const other = oneStack && chosenList.length && chosenList[0].stackId !== t.stackId
+      setMany(isOn(t) ? chosenList.filter((x) => x.key !== t.key) : other ? [t] : [...chosenList, t])
+      return
+    }
+    share(t)
     onChange(t)
     setOpen(false)
     setQ('')
+  }
+  // allOf is a stack's All / None in a multiple picker.
+  const allOf = (list) => {
+    const usable = list.filter((t) => !t.disabled)
+    const all = usable.length > 0 && usable.every(isOn)
+    if (all) setMany(chosenList.filter((x) => !usable.includes(x)))
+    else setMany(oneStack ? usable : [...chosenList, ...usable.filter((t) => !isOn(t))])
+  }
+  const shownLabel = () => {
+    if (!multiple || chosenList.length < 2) return chosen ? targetLabel(chosen) : ''
+    const stacks = new Set(chosenList.map((t) => t.stackName))
+    const names = chosenList.map((t) => t.node?.label || t.node?.id)
+    return stacks.size === 1 ? `${chosenList[0].stackName} › ${names.join(', ')}` : `${chosenList.length} nodes on ${stacks.size} stacks`
   }
   const onKey = (e) => {
     if (e.key === 'ArrowDown') { e.preventDefault(); atRef.current = Math.min(flat.length - 1, atRef.current + 1); setAt(atRef.current) }
@@ -110,11 +150,12 @@ export function TargetPicker({ targets, value, onChange, label = 'Target', place
     // its first control — this button — so every click would open and at once close the list.
     // Cancelling the click's default stops the label replaying it; nothing in here needs it.
     <div ref={root} className="relative" onClick={(e) => e.preventDefault()}>
-      <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${chosen ? targetLabel(chosen) : 'none chosen'}`}
+      <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${chosen ? shownLabel() : 'none chosen'}`}
         onClick={() => setOpen((v) => !v)}
         className="ui-input flex w-full items-center gap-2 rounded-lg border bg-bg px-3 py-2 text-left text-sm hover:bg-surface2">
         {chosen?.engine && <EngineDot engine={chosen.engine} />}
-        <span className={`min-w-0 flex-1 truncate ${chosen ? 'text-fg' : 'text-muted'}`}>{chosen ? targetLabel(chosen) : placeholder}</span>
+        <span className={`min-w-0 flex-1 truncate ${chosen ? 'text-fg' : 'text-muted'}`}>{chosen ? shownLabel() : placeholder}</span>
+        {multiple && chosenList.length > 1 && <span className="shrink-0 rounded-full bg-primary-soft px-1.5 text-[11px] text-primary">{chosenList.length}</span>}
         <Icon.Chevron size={14} className="shrink-0 text-muted" />
       </button>
       {open && (
@@ -125,24 +166,36 @@ export function TargetPicker({ targets, value, onChange, label = 'Target', place
               aria-controls={listId} aria-activedescendant={flat[at] ? `${listId}-${at}` : undefined}
               placeholder="Stack, cluster, node or engine" className="min-w-0 flex-1 bg-transparent text-sm text-fg outline-none" />
           </label>
-          <div id={listId} role="listbox" aria-label={label} className="max-h-72 overflow-auto">
+          <div id={listId} role="listbox" aria-label={label} aria-multiselectable={multiple || undefined} className="max-h-72 overflow-auto">
             {!flat.length && <div className="px-2.5 py-3 text-sm text-muted">{(targets || []).length ? 'Nothing matches.' : empty}</div>}
             {groupTargets(shown).map(([stack, list]) => (
               <div key={stack} role="group" aria-label={stack}>
-                <div className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{stack}</div>
+                <div className="flex items-center px-2.5 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                  <span className="min-w-0 flex-1 truncate">{stack}</span>
+                  {multiple && (
+                    <button type="button" onClick={() => allOf(list)} className="shrink-0 rounded px-1 font-normal normal-case tracking-normal text-muted underline hover:text-fg">
+                      {list.filter((t) => !t.disabled).every(isOn) ? 'None' : 'All'}
+                    </button>
+                  )}
+                </div>
                 {list.map((t) => {
                   const i = flat.indexOf(t)
                   return (
-                    <div key={t.key} id={`${listId}-${i}`} role="option" aria-selected={t.key === value} aria-disabled={t.disabled || undefined}
+                    <div key={t.key} id={`${listId}-${i}`} role="option" aria-selected={isOn(t)} aria-disabled={t.disabled || undefined}
                       onPointerEnter={() => setAt(i)} onClick={() => pick(t)}
                       className={`flex cursor-pointer items-start gap-2 rounded-lg px-2.5 py-1.5 text-sm ${i === at ? 'bg-surface2' : ''} ${t.disabled ? 'cursor-not-allowed opacity-60' : ''}`}>
+                      {multiple && (
+                        <span aria-hidden="true" className={`mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded border ${isOn(t) ? 'border-primary bg-primary text-primary-fg' : 'bg-bg'}`}>
+                          {isOn(t) && <Icon.Check size={11} />}
+                        </span>
+                      )}
                       <span className="mt-1.5">{t.engine ? <EngineDot engine={t.engine} /> : <span className="block h-2 w-2" />}</span>
                       <span className="min-w-0 flex-1">
-                        <span className="block truncate">{[t.cluster, t.kind === 'cluster' ? 'whole cluster' : t.node?.label || t.node?.id, t.endpoint].filter(Boolean).join(' › ')}</span>
+                        <span className="block truncate">{[t.cluster, t.kind === 'cluster' && t.cluster ? 'whole cluster' : t.node?.label || t.node?.id, t.endpoint].filter(Boolean).join(' › ')}</span>
                         {(t.reason || t.hint) && <span className="block truncate text-xs text-muted">{t.disabled ? t.reason : t.hint}</span>}
                       </span>
                       {t.kind !== 'node' && <span className="shrink-0 rounded-full bg-surface2 px-1.5 text-[10px] text-muted">{t.kind === 'cluster' ? 'cluster' : 'proxy'}</span>}
-                      {t.key === value && <Icon.Check size={14} className="mt-0.5 shrink-0 text-primary" />}
+                      {!multiple && t.key === value && <Icon.Check size={14} className="mt-0.5 shrink-0 text-primary" />}
                     </div>
                   )
                 })}

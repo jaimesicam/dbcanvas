@@ -10,7 +10,8 @@ import {
 } from '../lib/logApi.js'
 import { TOOL_HELP, MORE_HELP } from '../lib/help.js'
 import { useHandoff } from '../lib/handoff.js'
-import { getSharedTarget, onSharedTarget } from '../lib/sharedTarget.js'
+import { getSharedTarget } from '../lib/sharedTarget.js'
+import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { sendToScratchboard } from '../lib/scratch/bus.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
 
@@ -63,9 +64,10 @@ export function NodeChip({ src, name, size = 'sm' }) {
 
 export default function LogSummary() {
   const [targets, setTargets] = useState(null)
-  // Start on the node being worked on (lib/sharedTarget.js), and follow Investigate ▸ Logs.
+  // The nodes whose logs are read, as "<stack>:<node>" — picked with the shared picker, several at
+  // once (components/TargetPicker.jsx multiple), which starts on the node being worked on and
+  // follows Investigate ▸ Logs.
   const [picked, setPicked] = useState(() => { const s = getSharedTarget(); return s ? [`${s.stackId}:${s.nodeId}`] : [] })
-  useEffect(() => onSharedTarget((s, { follow } = {}) => { if (follow && s) setPicked([`${s.stackId}:${s.nodeId}`]) }), [])
   const [lines, setLines] = useState(5000)
   const [bundles, setBundles] = useState([])
   const [id, setId] = useState('')
@@ -186,16 +188,6 @@ export default function LogSummary() {
   const s = bundle?.summary
   const span = s && s.lastTs > s.firstTs ? s.lastTs - s.firstTs : 0
 
-  // Sources for the current stack selection, grouped so a multi-node pick is one click
-  // per node rather than a hunt through every stack's nodes.
-  const byStack = useMemo(() => {
-    const m = new Map()
-    for (const t of targets || []) {
-      if (!m.has(t.stackId)) m.set(t.stackId, { name: t.stackName, id: t.stackId, nodes: [] })
-      m.get(t.stackId).nodes.push(t)
-    }
-    return [...m.values()]
-  }, [targets])
 
   return (
     <div className="space-y-4">
@@ -223,45 +215,23 @@ export default function LogSummary() {
           />
         )}
 
-        {byStack.length === 0 && targets !== null && (
+        {targets !== null && targets.length === 0 && (
           <p className="text-sm text-muted">
             No running MySQL, PostgreSQL, MongoDB, Valkey or Kubernetes-operator nodes — deploy a stack
             first, or upload logs above.
           </p>
         )}
 
-        {byStack.map((st) => (
-          <div key={st.id} className="mb-3">
-            <div className="mb-1.5 flex items-center gap-2">
-              <span className="text-xs font-semibold text-fg">{st.name}</span>
-              <button
-                className="text-[11px] text-muted underline hover:text-fg"
-                onClick={() => {
-                  const keys = st.nodes.map((n) => `${n.stackId}:${n.nodeId}`)
-                  const all = keys.every((k) => picked.includes(k))
-                  setPicked(all ? [] : keys)
-                }}
-              >
-                {st.nodes.every((n) => picked.includes(`${n.stackId}:${n.nodeId}`)) ? 'none' : 'all'}
-              </button>
-            </div>
-            <div className="flex flex-wrap gap-1.5">
-              {st.nodes.map((n) => {
-                const key = `${n.stackId}:${n.nodeId}`
-                const on = picked.includes(key)
-                return (
-                  <button
-                    key={key}
-                    onClick={() => setPicked((p) => (on ? p.filter((x) => x !== key) : [...p, key]))}
-                    className={`rounded-md border px-2 py-1 text-[11px] ${on ? 'border-primary bg-primary/10' : 'bg-bg hover:bg-surface2'}`}
-                  >
-                    {n.label} <span className="text-muted">· {ENGINE_LABEL[n.engine] || n.engine}</span>
-                  </button>
-                )
-              })}
-            </div>
+        {targets?.length > 0 && (
+          <div className="max-w-xl">
+            <Field label="Nodes" hint="Tick several to read a cluster's logs on one timeline — one stack at a time">
+              <TargetPicker label="Nodes" multiple oneStack value={picked}
+                targets={(targets || []).map((n) => ({ ...nodeTarget(n), hint: ENGINE_LABEL[n.engine] || n.engine }))}
+                onChange={(list) => setPicked(list.map((t) => t.key))}
+                placeholder="Pick one node or several" empty="No node with a log to read yet." />
+            </Field>
           </div>
-        ))}
+        )}
 
         <div className="mt-3 flex flex-wrap items-end gap-3">
           <Field label="Lines per node" help={TOOL_HELP.lsLinesPerNode}
@@ -272,11 +242,6 @@ export default function LogSummary() {
           <Button variant="primary" onClick={collect} disabled={busy || !picked.length}>
             <Icon.Search size={16} /> Read {picked.length || ''} log{picked.length === 1 ? '' : 's'}
           </Button>
-          {picked.length > 1 && new Set(picked.map((p) => p.split(':')[0])).size > 1 && (
-            <span className="text-[11px] text-warning">
-              Nodes from more than one stack are selected; only the first stack&apos;s will be read.
-            </span>
-          )}
         </div>
 
         {bundles.length > 0 && (

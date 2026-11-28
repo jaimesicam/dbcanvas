@@ -137,7 +137,11 @@ export default function Benchmark() {
       <Card title="New benchmark" subtitle={isMongo ? 'Loads a bench_* embedded-document dataset into the chosen database, then drives it with the selected workload.' : 'Loads a bench_* star schema into the chosen database, then drives it with the selected workload.'}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Server" help={TOOL_HELP.bmServer}>
-            <TargetPicker label="Server" targets={(targets || []).map((t) => nodeTarget(t, benchTargetKey(t)))}
+            {/* A proxy carries any workload but CRUD, which reads its table's layout from a node. */}
+            <TargetPicker label="Server" targets={(targets || []).map((t) => {
+              const x = nodeTarget(t, benchTargetKey(t))
+              return t.via && isCrud ? { ...x, disabled: true, reason: 'CRUD reads the table from a database node — pick the node this proxy fronts' } : x
+            })}
               value={cfg.target || null} onChange={(t) => set({ target: t.key })}
               placeholder="Pick a running server" empty="No running MySQL/PXC, PostgreSQL or MongoDB server yet." />
           </Field>

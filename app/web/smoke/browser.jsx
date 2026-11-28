@@ -13,7 +13,7 @@
 // with no CSS behind it measures nothing.
 import '../src/index.css'
 import { createRoot } from 'react-dom/client'
-import { StrictMode, Component } from 'react'
+import { StrictMode, Component, useState } from 'react'
 import { PageVisibleProvider } from '../src/lib/usePolling.jsx'
 import { TerminalProvider } from '../src/terminal/TerminalProvider.jsx'
 import OperatorDebugger from '../src/pages/OperatorDebugger.jsx'
@@ -1372,6 +1372,45 @@ async function driveTargetPicker() {
   if (third) throw new Error('a disabled shared node was taken')
   host2.remove()
   host3.remove()
+
+  // multiple (Log Summary): ticks add and the list stays open, a node from another stack starts a
+  // new selection (oneStack), a stack's All takes its nodes, and one node alone is the shared node.
+  setSharedTarget(null)
+  const many = [
+    ...targets,
+    { key: 'z', stackId: 8, stackName: 'other', kind: 'node', node: { id: 'pg-09', label: 'pg-09' }, engine: 'postgres' },
+  ]
+  let keys = []
+  function Many() {
+    const [v, setV] = useState([])
+    return <TargetPicker multiple oneStack targets={many} value={v} label="Nodes" onChange={(list) => { keys = list.map((t) => t.key); setV(keys) }} />
+  }
+  const host4 = document.createElement('div')
+  document.body.appendChild(host4)
+  createRoot(host4).render(<Field label="Nodes"><Many /></Field>)
+  const btn4 = () => host4.querySelector('button[aria-haspopup="listbox"]')
+  await wait(btn4)
+  btn4().click()
+  const opt = (k) => [...host4.querySelectorAll('[role="option"]')].find((o) => o.textContent.includes(k))
+  await wait(() => opt('ps-01'))
+  if (host4.querySelector('[role="listbox"]')?.getAttribute('aria-multiselectable') !== 'true') throw new Error('the list does not say it takes several')
+  opt('ps-01').click()
+  await wait(() => keys.length === 1)
+  if (getSharedTarget()?.nodeId !== 'ps-01') throw new Error('one node ticked alone did not become the shared node')
+  opt('ps-02').click()
+  await wait(() => keys.length === 2)
+  if (keys.join() !== 'b,c' || !host4.querySelector('[role="listbox"]')) throw new Error(`two ticks: ${keys}, list open ${!!host4.querySelector('[role="listbox"]')}`)
+  if (!/lab › ps-01, ps-02/.test(btn4().textContent)) throw new Error(`the button reads ${btn4().textContent}`)
+  if (getSharedTarget()?.nodeId !== 'ps-01') throw new Error('two nodes changed the shared node')
+  opt('pg-09').click()
+  await wait(() => keys.join() === 'z')
+  if (keys.join() !== 'z') throw new Error(`a node on another stack mixed in: ${keys}`)
+  const all = [...host4.querySelectorAll('[role="group"]')].find((g) => g.getAttribute('aria-label') === 'lab')?.querySelector('button')
+  all.click()
+  await wait(() => keys.length === 3)
+  if (keys.slice().sort().join() !== 'a,b,c') throw new Error(`All on lab took ${keys}`)
+  host4.remove()
+
   setSharedTarget(null)
   pickerDone = true
 }

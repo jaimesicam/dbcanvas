@@ -10,7 +10,7 @@ import { RuntimeField, SELinuxField, isVMNode, limaShellCommand, nodeHandle, nod
 import { useCrumbs } from '../components/Shell.jsx'
 import { LANES, LANE_TOP, laneOf, layoutLanes, routeEdge, straightBetween, roundedPath, labelPoint, edgeState } from '../lib/lanes.js'
 import { StatusPill as SharedPill, deployStatus } from '../components/StatusPill.jsx'
-import { hashPage, hashSection, pageAddress, stackSection, parseStackSection } from '../lib/route.js'
+import { hashPage, hashSection, pageAddress, stackSection, parseStackSection, withTarget } from '../lib/route.js'
 import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { relTime, notifApi } from '../lib/notifApi.js'
@@ -5576,6 +5576,29 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
 
 
+  // investigateItems is a running node's Investigate group, for its right-click menu and its
+  // Properties header alike: Logs · Activity · pt-stalk · Packets · FTDC, those its engine has.
+  // Each but Activity opens the Diagnose tab with this node picked there and in every other tool
+  // (lib/sharedTarget.js investigate), and names it in the address (?target=), so Back and a
+  // copied link land on it too.
+  function investigateItems(id) {
+    const node = nodes.find((n) => n.id === id)
+    if (!node || depByNode[id]?.state !== 'running') return []
+    const eng = engineOf(node.type)
+    const t = { stackId: stack.id, nodeId: id, label: node.label || id, engine: eng || undefined }
+    const go = (tab) => () => {
+      investigate(t)
+      location.hash = withTarget(`diagnose/${tab}`, t)
+    }
+    const out = []
+    if (eng) out.push({ label: 'Logs', tab: 'logs', help: "This node's log on the Diagnose timeline, with what it says flagged good, warning or bad.", fn: go('logs') })
+    if (ACTIVITY_TYPES.has(node.type) && node.role !== 'arbiter') out.push({ label: 'Activity…', help: MENU_HELP.activity, fn: () => openActivity(id) })
+    if (eng === 'mysql') out.push({ label: 'pt-stalk', tab: 'pt-stalk', help: "This node's last pt-stalk capture, charted — or the place to read one you upload.", fn: go('pt-stalk') })
+    if (eng) out.push({ label: 'Packets', tab: 'packets', help: 'Capture what this node receives, decoded query by query.', fn: go('packets') })
+    if (eng === 'mongodb') out.push({ label: 'FTDC', tab: 'ftdc', help: "This node's diagnostic.data, decoded and charted.", fn: go('ftdc') })
+    return out
+  }
+
   // nodeQuickActions is the Properties header's icon bar for a node: the same actions as its
   // right-click menu's Open, Copy and Lifecycle groups and Delete, as named icon buttons.
   function nodeQuickActions(id) {
@@ -5587,7 +5610,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     if (running && node.type !== 'pagerpanic') {
       out.push({ label: 'Console', icon: Icon.Terminal, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: node.type === 'pmm' ? '0' : undefined }) })
       out.push({ label: 'Files', icon: Icon.Folder, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node.label }) })
-      if (ACTIVITY_TYPES.has(node.type) && node.role !== 'arbiter') out.push({ label: 'Activity', icon: Icon.Pulse, fn: () => openActivity(id) })
+      const inv = investigateItems(id)
+      if (inv.length) out.push({ label: 'Investigate', icon: Icon.Pulse, items: inv })
       if (dep.containerName && !isVMNode(dep)) out.push({ label: 'Copy docker exec command', icon: Icon.Copy, fn: () => copyExecCommand(dep.containerName) })
       const client = clientCommand(node, dep)
       if (client) out.push({ label: 'Copy client command', icon: Icon.Code, fn: () => copyCommand(client) })
@@ -5646,9 +5670,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           const bk = dep.config?.buckets?.length ? dep.config.buckets : [dep.config?.bucket].filter(Boolean)
           groups.open.push({ label: 'Buckets', help: MENU_HELP.bucketManager, fn: () => openFiles({ kind: 'buckets', stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'SeaweedFS', buckets: bk }) })
         }
-        if (ACTIVITY_TYPES.has(node?.type) && node?.role !== 'arbiter') {
-          groups.open.push({ label: 'Activity…', help: MENU_HELP.activity, fn: () => openActivity(id) })
-        }
         // A node with a web UI opens it from here too, the two ways its properties panel's links
         // do. A guest cannot reach the raw port, so no new tab for them; a VNC node is the desktop.
         const links = nodeWebLinks(node?.type, dep)
@@ -5676,19 +5697,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         if (node?.type === 'linuxclient') {
           groups.open.push({ label: 'Sample Client Code', help: MENU_HELP.sampleCode, fn: () => { sendHandoff('dbcanvas.sampleCodeNode', `${stack.id}/${id}`); location.hash = 'sample-code' } })
         }
-        // Investigate: this node in the Diagnose workspace, on the tool for it, chosen there and in
-        // every other tool (lib/sharedTarget.js investigate).
-        const eng = engineOf(node?.type)
-        if (eng) {
-          const go = (tab) => () => {
-            investigate({ stackId: stack.id, nodeId: id, label: node?.label || id, engine: eng })
-            location.hash = `diagnose/${tab}`
-          }
-          groups.investigate.push({ label: 'Logs', help: "This node's log on the Diagnose timeline, with what it says flagged good, warning or bad.", fn: go('logs') })
-          if (eng === 'mysql') groups.investigate.push({ label: 'pt-stalk', help: "This node's last pt-stalk capture, charted — or the place to read one you upload.", fn: go('pt-stalk') })
-          groups.investigate.push({ label: 'Packets', help: 'Capture what this node receives, decoded query by query.', fn: go('packets') })
-          if (eng === 'mongodb') groups.investigate.push({ label: 'FTDC', help: "This node's diagnostic.data, decoded and charted.", fn: go('ftdc') })
-        }
+        // Investigate: the node's Activity, or the node in the Diagnose workspace on the tool for it
+        // (investigateItems) — the same group as the Properties header's.
+        groups.investigate.push(...investigateItems(id))
         // Copy: the same shell from your own terminal, a client command for the database, a tunnel.
         if (isVMNode(dep)) groups.copy.push({ label: 'limactl shell command', help: MENU_HELP.copyLimaShell, fn: () => copyLimaShellCommand(dep.containerId) })
         else if (dep.containerName) groups.copy.push({ label: 'docker exec command', help: MENU_HELP.copyExec, fn: () => copyExecCommand(dep.containerName) })
@@ -16919,6 +16930,39 @@ function loadProps() {
 // the node has figures) and Activity (its sessions, for the engines app/activity.go reads). Pin
 // keeps the panel on one node while others are selected — what a pinned card on the canvas did
 // before; nothing about a node is drawn over the canvas.
+// QuickGroup is a Properties-header icon that opens a short menu of its own (Investigate): the
+// same items as the right-click menu's group, by name.
+function QuickGroup({ a }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
+    const key = (e) => { if (e.key === 'Escape') setOpen(false) }
+    addEventListener('pointerdown', away, true)
+    addEventListener('keydown', key)
+    return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key) }
+  }, [open])
+  return (
+    <span ref={ref} className="relative">
+      <button type="button" aria-label={a.label} title={`${a.label}: ${a.items.map((x) => x.label.replace('…', '')).join(' · ')}`}
+        aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+        className={`rounded-md p-1 ${open ? 'bg-surface2 text-fg' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
+        <a.icon size={14} />
+      </button>
+      {open && (
+        <div role="menu" aria-label={a.label} className="absolute right-0 top-full z-40 mt-1 w-44 rounded-xl border bg-surface p-1 text-sm shadow-xl">
+          <div className="px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted">{a.label}</div>
+          {a.items.map((x) => (
+            <button key={x.label} type="button" role="menuitem" title={x.help} onClick={() => { setOpen(false); x.fn() }}
+              className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">{x.label}</button>
+          ))}
+        </div>
+      )}
+    </span>
+  )
+}
+
 function StackProperties({ nodeActions = null, deployingNow = false, liveIssues = [], overlay = false, top = 0, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth, tab = 'node', onTab, pinned = false, onPin, activity, issues = null, onIssue, onDismissIssues, revalidate, conns = [], onPickConn, onClose }) {
   const liveNode = selected?.kind === 'node' ? nodes.find((x) => x.id === selected.id) : null
   const liveData = live && liveNode ? live[liveNode.id] : null
@@ -16966,12 +17010,12 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
       {/* The selected node's actions, the same as its right-click menu's. */}
       {nodeActions?.length > 0 && (
         <span role="toolbar" aria-label="Node actions" className="ml-auto mr-1 flex items-center gap-0.5">
-          {nodeActions.map((a) => (
+          {nodeActions.map((a) => (a.items ? <QuickGroup key={a.label} a={a} /> : (
             <button key={a.label} type="button" aria-label={a.label} title={a.label} onClick={a.fn}
               className={`rounded-md p-1 ${a.danger ? 'text-muted hover:bg-danger/10 hover:text-danger' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
               <a.icon size={14} />
             </button>
-          ))}
+          )))}
         </span>
       )}
       {selNode && onPin && (
