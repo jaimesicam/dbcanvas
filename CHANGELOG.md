@@ -3,6 +3,92 @@
 What changed in each DBCanvas release, newest first. To upgrade, see
 [Upgrade](README.md#upgrade).
 
+## 0.1.2
+
+<details open>
+<summary><b>A new look: one theme in Dark and Light</b></summary>
+
+DBCanvas has one theme, Canvas, in Dark (the default) and Light, or System to follow your computer's setting. Status colours mean the same thing on every page, node tiles carry their product's colours, and the type is Geist and Geist Mono, which ship with DBCanvas so a lab with no internet access looks the same. Change it in Settings › Preferences or from your avatar's menu. See [Settings](docs/STACKS.md#settings).
+</details>
+
+<details>
+<summary><b>One workspace: the icon rail, and Stacks as the home page</b></summary>
+
+Every page opens from an icon rail on the left: Stacks, Database Explorer, Data tools, Diagnose, Scratchboard and Kanban, with API and Settings at the bottom. DBCanvas opens on Stacks, which lists every stack with its state, last hour of load and time left, what needs attention, recent activity and this machine's CPU, memory and disk; each row's button is the one action that fits (Open, Investigate, Deploy, Extend). ⌘K finds any page, stack, node or template, and a stack or a selected node has its own address to share or bookmark. A page you leave keeps its state. Press ? for the keyboard shortcuts. See [The workspace](docs/STACKS.md#the-workspace).
+</details>
+
+<details>
+<summary><b>The stack canvas arranges itself in role lanes</b></summary>
+
+A stack's canvas lays itself out by role, in lanes from Access & Infra to Observability, with each cluster one block whose members are rows. Nothing overlaps, and Tidy layout puts everything back in order. Only real relationships are lines, and once the stack deploys each line shows waiting, configuring, ready or failed; implied ones, such as the Intranet's DNS and CA or PMM monitoring, are badges. Dragging a line from a cluster onto a service sets the matching setting. The add menu suggests what the stack is missing and picks a database as engine, topology and distribution. Everything about the selection is in one side panel, and Kubernetes frames list their database pods by health. See [The canvas](docs/STACKS.md#the-canvas).
+</details>
+
+<details>
+<summary><b>Windows and tabs for consoles, files and web pages</b></summary>
+
+Terminals, file managers, node web pages and VNC desktops open in windows inside the page. Drag, resize from any edge, snap to a half or fill the page, or minimise to a pill. Consoles share a window as tabs: drag to reorder, drag out for a window of its own, Split for two side by side, New console for another session. A window belongs to the stack it was opened on and comes back as you left it, and the top bar's Open windows list finds every one. Copying files onto a node shows its progress in a window, and Upload files… sits beside Files in the node menu. See [Working windows](docs/STACKS.md#working-windows).
+</details>
+
+<details>
+<summary><b>Diagnose is one page, with a tab per tool</b></summary>
+
+Logs, pt-stalk, FTDC, Packets, Core dump, Kubernetes, Cluster dump and Operator debugger are tabs of one Diagnose page, each at its own address (#diagnose/logs) and each keeping its work while another is shown. It opens on the tab you used last. A tab that cannot read the node you are working on is greyed with the reason, and still opens for an uploaded file. See [The workspace](docs/STACKS.md#the-workspace).
+</details>
+
+<details>
+<summary><b>One node picker, Investigate, and links that open a tool on a node</b></summary>
+
+Every tool picks its target with the same picker, and the node you pick last in any of them is where the others start. Investigate, in a node's menu and its Properties header, opens Logs, Activity, pt-stalk, Packets or FTDC with that node already picked, and each result offers the next step. Any tool's address takes ?target=<stack>/<node>, so a link opens it on that node. See [The node you are working on](docs/STACKS.md#the-node-you-are-working-on).
+</details>
+
+<details>
+<summary><b>Benchmark and Query Runner keep their runs, and run through proxies</b></summary>
+
+Finished runs are kept across reloads and restarts, the 200 newest, with the stack and server they ran on, and the list can be narrowed to one stack. Tick two runs to compare them figure by figure, with what got better or worse; Benchmark also draws each run's throughput second by second, and both runs on one chart. Both tools can now target an HAProxy, ProxySQL, PgBouncer or MySQL Router in front of a MySQL or PostgreSQL cluster, so the load goes through the proxy the way an application's would. See [Benchmark](docs/BENCHMARK.md) and [Query Runner](docs/QUERY_RUNNER.md).
+</details>
+
+<details>
+<summary><b>Kanban cards link what they are about, and New repro board</b></summary>
+
+A card can link up to eight stacks, nodes, packet captures or kept Scratchboard boards. Each shows as a chip that opens it, and keeps its name after what it named is gone. A stack's ⋯ menu on the Stacks page has New repro board: a board named after the stack with To do, Doing and Done, and a first card that links the stack. See [Kanban](docs/KANBAN.md).
+</details>
+
+<details>
+<summary><b>Scratchboard: paste opens the card that reads it</b></summary>
+
+Paste or drop text on a board and it opens in the card that reads it: a certificate in the TLS Inspector, an EXPLAIN in the EXPLAIN reader. When it could be several things the board asks which. ⌘K finds every card by name and opens a new one, and the Database Explorer's Explain tab has Read it in Scratchboard. See [Scratchboard](docs/STACKS.md#scratchboard).
+</details>
+
+<details>
+<summary><b>The terminal follows the theme</b></summary>
+
+Terminals are light in Light and dark in Dark, with colours tuned for each so yellow and white stay readable on a light background. Settings › Preferences › Terminal keeps them always dark instead. File managers and web pages follow the theme too. See [Working windows](docs/STACKS.md#working-windows).
+</details>
+
+<details>
+<summary><b>Settings: Preferences and Administration</b></summary>
+
+Settings has two tabs. Preferences are your own and follow you to another browser: theme, terminal colours, tooltips, times in local time or UTC, and how nodes are added. Administration is what the installation allows: shared sessions, API token lifetime, uploads, writes to internal databases, stack history and alerts. #settings/preferences and #settings/administration open each. See [Settings](docs/STACKS.md#settings).
+</details>
+
+<details>
+<summary><b>PMM serves an Intranet-CA certificate by default, in compose too</b></summary>
+
+A new PMM 3 node's HTTPS is signed by the Intranet CA, which every node and the stack's desktop browser trust, so Open in VNC Browser › PMM (HTTPS) opens without a certificate warning. This holds on the canvas, through the design API and in compose (dbcanvas up --node pmm, stack files, POST /api/stacks/compose). The cert option is still accepted. "options": {"generateCert": false}, or opt.generateCert=false on one line, keeps PMM's own self-signed certificate. A PMM that is already deployed keeps the certificate it was built with. See [Stacks](docs/STACKS.md).
+</details>
+
+<details>
+<summary><b>Removed: the Desktop and Classic layouts, the Dashboard, Look and the page limit</b></summary>
+
+The icon rail replaces both the Desktop layout (taskbar, Menu and desktop icons) and the Classic layout (sidebar and tab strip). The Dashboard page is gone; the Stacks page shows what it did. The Look setting (Glass, Modern, Industrial, Editorial, Soft) is gone with the one theme, and so is the limit on open pages and its notice, since a page you leave now keeps its state without staying open. See [The workspace](docs/STACKS.md#the-workspace).
+</details>
+
+<details>
+<summary><b>Smaller changes</b></summary>
+
+The bell says Deployment complete or Deployment failed when a deploy ends, and the Health Timeline shows each deploy among the failovers and alerts. The Data Generator offers a sample schema on an empty node. An address that names no page opens a not-found page. dbcanvas passwords shows the PMM admin password PMM 3 servers get. The version catalogue has PMM 3.11.0 and refreshed Percona PostgreSQL, k3s and Kubernetes builds; PG operator 3.1.1, which cannot be installed, is no longer offered.
+</details>
+
 ## 0.1.1
 
 <details open>
