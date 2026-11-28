@@ -3530,7 +3530,7 @@ check('next steps: an EXPLAIN as text the EXPLAIN reader reads, and the rows of 
   if (!tab.startsWith('| id | select_type |') || !tab.includes('| NULL |')) throw new Error(tab)
   reads('PostgreSQL text', planText({ columns: [{ name: 'QUERY PLAN' }], rows: [['Seq Scan on t  (cost=0.00..100.00 rows=5000 width=4)'], ['  Filter: (a > 1)']] }))
   if (viewRowsFn({ engine: 'mongodb', stackId: 1, nodeId: 'rs' }, 'db', { table: 'c' })) throw new Error('a MongoDB fill offers SQL rows')
-  sessionStorage.clear?.()
+  globalThis.sessionStorage?.clear?.()
   const go = viewRowsFn({ engine: 'mysql', stackId: 3, nodeId: 'ps-01' }, 'shop', { table: 'orders' })
   if (typeof go !== 'function') throw new Error('a MySQL fill has no "view the rows"')
   return json + tree + tab
