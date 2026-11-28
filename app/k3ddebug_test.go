@@ -99,11 +99,11 @@ func TestK3DDebugGoVersionMissing(t *testing.T) {
 // The builder cross-compiles to the *cluster's* architecture, which is not necessarily the
 // daemon's — a K3D frame targets linux/amd64 by default even on an arm64 host.
 func TestK3DDebugGOARCH(t *testing.T) {
-	t.Setenv("K3D_PLATFORM", "linux/arm64")
+	t.Setenv("K8S_PLATFORM", "linux/arm64")
 	if got := k3dDebugGOARCH(); got != "arm64" {
 		t.Errorf("GOARCH = %q, want arm64", got)
 	}
-	t.Setenv("K3D_PLATFORM", "linux/amd64")
+	t.Setenv("K8S_PLATFORM", "linux/amd64")
 	if got := k3dDebugGOARCH(); got != "amd64" {
 		t.Errorf("GOARCH = %q, want amd64", got)
 	}

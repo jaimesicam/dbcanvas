@@ -11,14 +11,14 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// K8S_PLATFORM sets the platform of every Kubernetes node; K3D_PLATFORM, its earlier name, is still
-// read when it is unset — an .env written before the rename must not quietly go back to amd64.
-func TestK8sPlatformFallsBackToK3DPlatform(t *testing.T) {
+// K8S_PLATFORM sets the platform of every Kubernetes node. K3D_PLATFORM, the name it had before
+// Kubeadm frames, is not read.
+func TestK8sPlatform(t *testing.T) {
 	cases := []struct{ k8s, k3d, want, arch string }{
 		{"", "", "linux/amd64", "amd64"},
-		{"", "linux/arm64", "linux/arm64", "arm64"},
+		{"", "linux/arm64", "linux/amd64", "amd64"},
 		{"linux/arm64", "", "linux/arm64", "arm64"},
-		{"linux/amd64", "linux/arm64", "linux/amd64", "amd64"}, // the new name wins
+		{"linux/amd64", "linux/arm64", "linux/amd64", "amd64"},
 		{" linux/arm64 ", "", "linux/arm64", "arm64"},
 	}
 	for _, c := range cases {
@@ -41,8 +41,8 @@ func TestResolveK8sPlatformAgreesWithTheApp(t *testing.T) {
 	dir := t.TempDir()
 	for _, c := range []struct{ env, dotenv, want string }{
 		{"", "", "linux/amd64"},
-		{"", "K3D_PLATFORM=linux/arm64\n", "linux/arm64"},
-		{"", "K3D_PLATFORM=linux/arm64\nK8S_PLATFORM=linux/amd64\n", "linux/amd64"},
+		{"", "K8S_PLATFORM=linux/arm64\n", "linux/arm64"},
+		{"", "K3D_PLATFORM=linux/arm64\n", "linux/amd64"},
 		{"K8S_PLATFORM=linux/arm64", "K8S_PLATFORM=linux/amd64\n", "linux/arm64"},
 	} {
 		if err := os.WriteFile(dir+"/.env", []byte(c.dotenv), 0o644); err != nil {
@@ -64,7 +64,7 @@ func TestResolveK8sPlatformAgreesWithTheApp(t *testing.T) {
 }
 
 // A run builds, publishes or pulls one architecture of every image: a DOCKER_PLATFORM given on the
-// command line selects the Kubeadm image's too, unless K8S_PLATFORM (or K3D_PLATFORM) is given
+// command line selects the Kubeadm image's too, unless K8S_PLATFORM is given
 // there as well. Without either, it is .env's K8S_PLATFORM, the one the app asks for.
 func TestRunK8sPlatformFollowsTheCommandLine(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
@@ -82,7 +82,7 @@ func TestRunK8sPlatformFollowsTheCommandLine(t *testing.T) {
 		{[]string{"DOCKER_PLATFORM=linux/arm64"}, "linux/arm64"},
 		{[]string{"DOCKER_PLATFORM=linux/amd64"}, "linux/amd64"},
 		{[]string{"DOCKER_PLATFORM=linux/arm64", "K8S_PLATFORM=linux/amd64"}, "linux/amd64"},
-		{[]string{"DOCKER_PLATFORM=linux/arm64", "K3D_PLATFORM=linux/amd64"}, "linux/amd64"},
+		{[]string{"DOCKER_PLATFORM=linux/arm64", "K3D_PLATFORM=linux/amd64"}, "linux/arm64"},
 	} {
 		cmd := exec.Command("bash", "-c", `. ../images/platform.sh; run_k8s_platform "$ROOT"`)
 		cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "ROOT=" + dir}, c.env...)

@@ -402,7 +402,7 @@ func TestRepositoryConsumerIssues(t *testing.T) {
 			{ID: "p", Type: "pxc", Label: "pxc-01", OS: "oraclelinux", OSVersion: "9", Arch: "amd64", RepositoryNodeID: "r"},
 		},
 	}
-	t.Setenv("K3D_PLATFORM", "linux/amd64")
+	t.Setenv("K8S_PLATFORM", "linux/amd64")
 	all := repositoryConsumerIssues(doc)
 	text := ""
 	for _, i := range all {
@@ -450,7 +450,7 @@ func TestRepositoryK3DArchitecture(t *testing.T) {
 		Nodes:  []designNode{{ID: "r", Type: "repository", Label: "repo-01", RepoArches: []string{"amd64"}}},
 		Frames: []designFrame{{ID: "k", Type: "k3d", Label: "k3d-01", RepositoryNodeID: "r"}},
 	}
-	t.Setenv("K3D_PLATFORM", "linux/arm64")
+	t.Setenv("K8S_PLATFORM", "linux/arm64")
 	is := repositoryConsumerIssues(doc)
 	if len(is) != 1 || !strings.Contains(is[0].Message, "runs arm64 k3s nodes") {
 		t.Fatalf("an arm64 cluster on an amd64-only Repository must warn: %v", is)

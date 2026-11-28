@@ -119,8 +119,8 @@ func TestRegistryKubeadmOneArchitecturePerRun(t *testing.T) {
 	}{
 		{[]string{"DOCKER_PLATFORM=linux/amd64", "K8S_PLATFORM=linux/arm64"}, "arm64"},
 		{[]string{"DOCKER_PLATFORM=linux/arm64", "K8S_PLATFORM=linux/amd64"}, "amd64"},
-		{[]string{"DOCKER_PLATFORM=linux/arm64", "K8S_PLATFORM=", "K3D_PLATFORM="}, "arm64"},
-		{[]string{"DOCKER_PLATFORM=linux/amd64", "K8S_PLATFORM=", "K3D_PLATFORM="}, "amd64"},
+		{[]string{"DOCKER_PLATFORM=linux/arm64", "K8S_PLATFORM="}, "arm64"},
+		{[]string{"DOCKER_PLATFORM=linux/amd64", "K8S_PLATFORM="}, "amd64"},
 	} {
 		for _, mode := range [][]string{{"push"}, nil} {
 			got := list(c.env, mode...)

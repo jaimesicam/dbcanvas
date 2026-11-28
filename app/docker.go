@@ -232,15 +232,11 @@ func pullPlatform() string { return envOr("DOCKER_PLATFORM", platformAMD64) }
 // on the host's native architecture regardless of what platform the rest of the
 // installation targets.
 //
-// K8S_PLATFORM sets it. K3D_PLATFORM is its earlier name, from when K3D was the only
-// Kubernetes frame, and is still read when K8S_PLATFORM is unset: an installation whose .env
-// says K3D_PLATFORM=linux/arm64 keeps native nodes instead of silently going back to amd64.
-// Must match resolve_k8s_platform in images/platform.sh, which builds the kubeadm node image.
+// K8S_PLATFORM sets it. Must match resolve_k8s_platform in images/platform.sh, which builds
+// the kubeadm node image.
 func k8sPlatform() string {
-	for _, k := range []string{"K8S_PLATFORM", "K3D_PLATFORM"} {
-		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
-			return v
-		}
+	if v := strings.TrimSpace(os.Getenv("K8S_PLATFORM")); v != "" {
+		return v
 	}
 	return platformAMD64
 }

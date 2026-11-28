@@ -89,25 +89,22 @@ versions_file() {
   esac
 }
 
-# resolve_k8s_platform prints the platform Kubernetes nodes target: K8S_PLATFORM, else its
-# earlier name K3D_PLATFORM, else linux/amd64 — from the environment first, then .env, the
+# resolve_k8s_platform prints the platform Kubernetes nodes target: K8S_PLATFORM, else
+# linux/amd64 — from the environment first, then .env, the
 # same way resolve_platform reads DOCKER_PLATFORM. It is separate from DOCKER_PLATFORM because
 # a Kubernetes node has to run natively (under emulation its containerd cannot create a pod
 # sandbox). Must match k8sPlatform() in app/docker.go.
 # $1: repo root (to locate .env)
 resolve_k8s_platform() {
-  local root="$1" raw="" var
-  for var in K8S_PLATFORM K3D_PLATFORM; do
-    if [ -n "${!var:-}" ]; then
-      raw="${!var}"
-    elif [ -f "$root/.env" ]; then
-      raw="$(grep -E "^[[:space:]]*${var}[[:space:]]*=" "$root/.env" \
-              | tail -1 | cut -d= -f2- \
-              | sed -E 's/[[:space:]]*#.*$//; s/^[[:space:]]*//; s/[[:space:]]*$//; s/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/')"
-    fi
-    raw="$(printf '%s' "$raw" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-    [ -n "$raw" ] && break
-  done
+  local root="$1" raw=""
+  if [ -n "${K8S_PLATFORM:-}" ]; then
+    raw="$K8S_PLATFORM"
+  elif [ -f "$root/.env" ]; then
+    raw="$(grep -E "^[[:space:]]*K8S_PLATFORM[[:space:]]*=" "$root/.env" \
+            | tail -1 | cut -d= -f2- \
+            | sed -E 's/[[:space:]]*#.*$//; s/^[[:space:]]*//; s/[[:space:]]*$//; s/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/')"
+  fi
+  raw="$(printf '%s' "$raw" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//')"
   [ -n "$raw" ] || raw="$DOCKER_PLATFORM_DEFAULT"
 
   case "$raw" in
@@ -123,7 +120,7 @@ resolve_k8s_platform() {
 
 # run_k8s_platform prints the platform this run builds, publishes or pulls the Kubeadm node image
 # for. A DOCKER_PLATFORM given on the command line (or exported) selects the architecture of the
-# whole run, the Kubeadm image included, unless K8S_PLATFORM (or K3D_PLATFORM) is given there
+# whole run, the Kubeadm image included, unless K8S_PLATFORM is given there
 # too: that is what makes a release one run per architecture —
 #
 #   DOCKER_PLATFORM=linux/amd64 make images publish-images
@@ -133,7 +130,7 @@ resolve_k8s_platform() {
 # resolve_k8s_platform, .env's K8S_PLATFORM: the image this installation's own nodes run.
 # $1: repo root (to locate .env)
 run_k8s_platform() {
-  if [ -z "${K8S_PLATFORM:-}" ] && [ -z "${K3D_PLATFORM:-}" ] && [ -n "${DOCKER_PLATFORM:-}" ]; then
+  if [ -z "${K8S_PLATFORM:-}" ] && [ -n "${DOCKER_PLATFORM:-}" ]; then
     resolve_platform "$1"
   else
     resolve_k8s_platform "$1"

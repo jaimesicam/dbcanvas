@@ -58,7 +58,7 @@ func runCLI(args []string) int {
 	// container edition takes both from its .env. The service replaces the architecture with
 	// the Docker host's own when it starts (detectPlatforms); this is the stand-in until then.
 	platformsSet = soloPlatforms{docker: os.Getenv("DOCKER_PLATFORM") != "",
-		k8s: os.Getenv("K8S_PLATFORM") != "" || os.Getenv("K3D_PLATFORM") != ""}
+		k8s: os.Getenv("K8S_PLATFORM") != ""}
 	if os.Getenv("DOCKER_PLATFORM") == "" {
 		os.Setenv("DOCKER_PLATFORM", "linux/"+runtime.GOARCH)
 	}
