@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -60,18 +59,10 @@ func (t throttleDevice) String() string {
 // resolveThrottleDevice finds the block device backing the Docker daemon's root
 // directory. The result never changes for a given daemon, so it is cached.
 //
-// Resolution has to work in both deployment shapes:
-//
-//   - app on the host: DockerRootDir ("/var/lib/docker") is stat-able directly.
-//   - app in a container (docker-compose.yml, only the socket bind-mounted):
-//     DockerRootDir does *not* exist in the app's mount namespace. But the app's
-//     own SQLite volume is a named Docker volume, which by definition lives
-//     under DockerRootDir, so stat-ing that gives the same filesystem — and
-//     therefore the same st_dev — as the daemon's root.
-//
-// Either way st_dev yields the major:minor, and sysfs turns that back into a
-// /dev name. sysfs is not namespaced for block devices, so /sys/dev/block is
-// readable from inside the app container.
+// DockerRootDir is stat-ed on this machine, and st_dev yields the major:minor that sysfs
+// turns back into a /dev name. That only works where the daemon's root is on this
+// machine's own disks — Docker on a Linux host. Where it is not (Docker Desktop's VM on
+// macOS), there is no device to give the daemon, and the error says so.
 func (d *Docker) resolveThrottleDevice(ctx context.Context) (throttleDevice, error) {
 	d.throttleOnce.Do(func() {
 		d.throttleDev, d.throttleErr = d.detectThrottleDevice(ctx)
@@ -80,31 +71,19 @@ func (d *Docker) resolveThrottleDevice(ctx context.Context) (throttleDevice, err
 }
 
 func (d *Docker) detectThrottleDevice(ctx context.Context) (throttleDevice, error) {
-	var probes []string
-	if root := d.dockerRootDir(ctx); root != "" {
-		probes = append(probes, root)
+	root := d.dockerRootDir(ctx)
+	if root == "" {
+		return throttleDevice{}, fmt.Errorf("resolve docker root device: the daemon did not say where its root directory is")
 	}
-	// The app's own data volume — a named volume, hence under DockerRootDir.
-	probes = append(probes, filepath.Dir(envOr("DB_PATH", "dbcanvas.db")))
-
-	var lastErr error
-	for _, p := range probes {
-		var st syscall.Stat_t
-		if err := syscall.Stat(p, &st); err != nil {
-			lastErr = err
-			continue
-		}
-		dev, err := blockDeviceFor(uint64(st.Dev))
-		if err != nil {
-			lastErr = err
-			continue
-		}
-		return dev, nil
+	var st syscall.Stat_t
+	if err := syscall.Stat(root, &st); err != nil {
+		return throttleDevice{}, fmt.Errorf("resolve docker root device: %s is not on this machine (%w): disk rate limits need Docker running on this Linux host itself", root, err)
 	}
-	if lastErr == nil {
-		lastErr = fmt.Errorf("no probe path available")
+	dev, err := blockDeviceFor(uint64(st.Dev))
+	if err != nil {
+		return throttleDevice{}, fmt.Errorf("resolve docker root device: %w", err)
 	}
-	return throttleDevice{}, fmt.Errorf("resolve docker root device: %w", lastErr)
+	return dev, nil
 }
 
 // dockerRootDir asks the daemon where it stores images, containers and volumes.
