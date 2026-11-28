@@ -34,8 +34,6 @@ type Engine interface {
 	// Networks.
 	NetworkEnsure(ctx context.Context, name string) error
 	NetworkRemove(ctx context.Context, name string)
-	NetworkConnect(ctx context.Context, network, container string) error
-	NetworkDisconnect(ctx context.Context, network, container string)
 	NetworkSubnet(ctx context.Context, name string) (string, error)
 
 	// Volumes.

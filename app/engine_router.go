@@ -383,12 +383,6 @@ func (r *engineRouter) NetworkEnsure(ctx context.Context, name string) error {
 func (r *engineRouter) NetworkRemove(ctx context.Context, name string) {
 	r.docker.NetworkRemove(ctx, name)
 }
-func (r *engineRouter) NetworkConnect(ctx context.Context, network, container string) error {
-	return r.byID(container).NetworkConnect(ctx, network, container)
-}
-func (r *engineRouter) NetworkDisconnect(ctx context.Context, network, container string) {
-	r.byID(container).NetworkDisconnect(ctx, network, container)
-}
 func (r *engineRouter) NetworkSubnet(ctx context.Context, name string) (string, error) {
 	return r.docker.NetworkSubnet(ctx, name)
 }

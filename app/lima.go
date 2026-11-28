@@ -580,10 +580,8 @@ func (l *Lima) ImageRemove(ctx context.Context, ref string)                     
 // A VM joins its stack's Docker network through the Intranet, so there is no Lima-side network
 // to create, and a VM keeps its data on its own disk.
 
-func (l *Lima) NetworkEnsure(ctx context.Context, name string) error                { return nil }
-func (l *Lima) NetworkRemove(ctx context.Context, name string)                      {}
-func (l *Lima) NetworkConnect(ctx context.Context, network, container string) error { return nil }
-func (l *Lima) NetworkDisconnect(ctx context.Context, network, container string)    {}
+func (l *Lima) NetworkEnsure(ctx context.Context, name string) error { return nil }
+func (l *Lima) NetworkRemove(ctx context.Context, name string)       {}
 func (l *Lima) NetworkSubnet(ctx context.Context, name string) (string, error) {
 	return "", fmt.Errorf("network %s: subnets belong to Docker", name)
 }
