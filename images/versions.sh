@@ -656,7 +656,42 @@ operator_repo() {
     pg)    echo "percona/percona-postgresql-operator" ;;
   esac
 }
-operator_discover() { hub_tags "$(operator_repo "$1")" '^[0-9]+\.[0-9]+\.[0-9]+$'; }
+# Image tags are pushed ahead of a release, so an image tag alone does not make a
+# version installable: a K3D node fetches the operator from the v<version> git tag's
+# source tarball (app/k3d.go). Only versions whose git tag exists on GitHub are kept.
+# GITHUB_TOKEN, when set, is sent to lift the anonymous API rate limit.
+github_tags() {
+  local repo="$1" page=1 body names
+  command -v curl >/dev/null 2>&1 || return 1
+  local auth="Accept: application/vnd.github+json"
+  [ -n "${GITHUB_TOKEN:-}" ] && auth="Authorization: Bearer ${GITHUB_TOKEN}"
+  while [ "$page" -le 10 ]; do
+    body="$(curl -fsSL -H "$auth" "https://api.github.com/repos/${repo}/tags?per_page=100&page=${page}" 2>/dev/null)" || return 1
+    names="$(printf '%s' "$body" | grep -oE '"name": *"[^"]+"' | sed -E 's/.*: *"([^"]+)"/\1/')"
+    [ -n "$names" ] || break
+    printf '%s\n' "$names"
+    page=$((page + 1))
+  done
+}
+operator_discover() {
+  local repo hub git
+  repo="$(operator_repo "$1")"
+  hub="$(hub_tags "$repo" '^[0-9]+\.[0-9]+\.[0-9]+$')"
+  if ! git="$(github_tags "$repo")" || [ -z "$git" ]; then
+    echo "WARN: could not list ${repo} git tags; keeping image tags unfiltered" >&2
+    printf '%s\n' "$hub"
+    return 0
+  fi
+  local v
+  while IFS= read -r v; do
+    [ -z "$v" ] && continue
+    if printf '%s\n' "$git" | grep -qxF "v${v}"; then
+      echo "$v"
+    else
+      echo "    ${1}: skipping ${v} (image tag has no v${v} git tag to install from)" >&2
+    fi
+  done <<<"$hub"
+}
 
 # ---- Helm charts (CloudNativePG and the pieces it can pull in) ----
 # A K3D cluster installs these through k3s' bundled helm-controller (a HelmChart object),
