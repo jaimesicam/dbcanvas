@@ -59,6 +59,16 @@ type Env struct {
 	Workers      []string `json:"workers"`
 	CNI          string   `json:"cni"`
 	Version      string   `json:"version"`
+	// Nodes and Addons are what the systems check found: each node's features and the
+	// add-ons ready on the cluster. A task they rule out arrives with Unsupported set.
+	Nodes  map[string]NodeFacts `json:"nodes,omitempty"`
+	Addons []string             `json:"addons,omitempty"`
+}
+
+type NodeFacts struct {
+	Runtime  string `json:"runtime"` // container | vm
+	AppArmor bool   `json:"apparmor"`
+	Seccomp  bool   `json:"seccomp"`
 }
 
 type TaskView struct {

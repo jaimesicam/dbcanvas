@@ -75,7 +75,8 @@ catalog:
 	@cp versions.yaml versions-arm64.yaml app/catalog/ && ls -l app/catalog/*.yaml
 
 ## bundle: collect what the dbcanvas binary carries besides its code into app/bundle
-## (app/bundle/README.md): the node Dockerfiles, Pager Panic's banks, the licence texts, and
+## (app/bundle/README.md): the node Dockerfiles, Pager Panic's banks (with their addons/
+## manifests), the licence texts, and
 ## Big Hole built at its pinned commit (in a node container; rebuilt only when the pin changes).
 ## Needs app/web's node_modules (npm ci), Docker for Big Hole, and the network.
 BIGHOLE_REF := $(shell sed -n 's/^[[:space:]]*bigHoleRef = "\(.*\)"/\1/p' app/bighole.go)
@@ -84,7 +85,7 @@ bundle:
 	rm -rf app/bundle/images app/bundle/pagerpanic app/bundle/licenses
 	mkdir -p app/bundle/images app/bundle/pagerpanic app/bundle/licenses
 	cp images/*.Dockerfile app/bundle/images/
-	cp pagerpanic/banks/* app/bundle/pagerpanic/
+	cp -R pagerpanic/banks/. app/bundle/pagerpanic/
 	cp LICENSE THIRD_PARTY_NOTICES.md app/bundle/licenses/
 	cd app && sh scripts/go-third-party-licenses.sh "dbcanvas" . ./cmd/dbcanvas-relay > bundle/licenses/THIRD_PARTY_LICENSES-go.txt
 	cd app/web && node licenses/generate.mjs > ../bundle/licenses/THIRD_PARTY_LICENSES-web.txt

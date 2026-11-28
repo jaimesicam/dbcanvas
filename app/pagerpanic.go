@@ -47,6 +47,29 @@ type pagerPanicConfig struct {
 	// Save is the game's own record (high scores, medals, past shifts), which the game
 	// container cannot keep across a restart.
 	Save json.RawMessage `json:"save,omitempty"`
+	// Facts are what the last systems check (or self-test) found on the cluster. Every sync
+	// puts them into the Env the bank is judged against.
+	Facts *ppFacts `json:"facts,omitempty"`
+}
+
+// ppFacts are each node's features and the add-ons ready on the cluster.
+type ppFacts struct {
+	Nodes  map[string]pagerpanic.NodeFacts `json:"nodes,omitempty"`
+	Addons []string                        `json:"addons,omitempty"`
+}
+
+// apply puts the facts into env, for the hosts env still has.
+func (f *ppFacts) apply(env *pagerpanic.Env) {
+	if f == nil {
+		return
+	}
+	env.Nodes = map[string]pagerpanic.NodeFacts{}
+	for _, h := range append([]string{env.ControlPlane}, env.Workers...) {
+		if nf, ok := f.Nodes[h]; ok {
+			env.Nodes[h] = nf
+		}
+	}
+	env.Addons = append([]string(nil), f.Addons...)
 }
 
 // pagerPanicSecrets holds the token the game accepts syncs with, so a browser on the
@@ -142,6 +165,9 @@ func pagerPanicBanks() (map[string]*pagerpanic.Bank, []error) {
 		if len(files) == 0 {
 			continue
 		}
+		// The add-on manifests are read with their bank, so a change to one reloads it too.
+		manifests, _ := filepath.Glob(filepath.Join(dir, "addons", "*"))
+		files = append(files, manifests...)
 		sort.Strings(files)
 		stamp := ""
 		for _, f := range files {
@@ -247,7 +273,7 @@ func (a *App) provisionPagerPanic(st Stack, n designNode, doc designDoc) {
 	if dep, err := a.store.GetDeployment(st.ID, n.ID); err == nil && len(dep.Config) > 0 {
 		var old pagerPanicConfig
 		if json.Unmarshal(dep.Config, &old) == nil {
-			cfg.HTTPPort, cfg.Active, cfg.Save = old.HTTPPort, old.Active, old.Save
+			cfg.HTTPPort, cfg.Active, cfg.Save, cfg.Facts = old.HTTPPort, old.Active, old.Save, old.Facts
 		}
 	}
 	f, ok := pagerPanicLink(doc, n.ID)

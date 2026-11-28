@@ -16,6 +16,34 @@ type Env struct {
 	Workers      []string `json:"workers"`      // host names of the workers, in order
 	CNI          string   `json:"cni"`          // "calico" or "flannel"
 	Version      string   `json:"version"`      // vX.Y.Z
+	// Nodes are each node's facts by host name, probed by the systems check; a host with no
+	// entry has not been probed and meets no node requirement.
+	Nodes map[string]NodeFacts `json:"nodes,omitempty"`
+	// Addons are the bank add-ons installed and ready on the cluster.
+	Addons []string `json:"addons,omitempty"`
+}
+
+// NodeFacts is what the systems check found on one node.
+type NodeFacts struct {
+	Runtime  string `json:"runtime"` // "container" or "vm"
+	AppArmor bool   `json:"apparmor"`
+	Seccomp  bool   `json:"seccomp"`
+}
+
+// Runtimes a node runs as.
+const (
+	RuntimeContainer = "container"
+	RuntimeVM        = "vm"
+)
+
+// HasAddon reports whether the add-on is installed and ready.
+func (env Env) HasAddon(name string) bool {
+	for _, a := range env.Addons {
+		if a == name {
+			return true
+		}
+	}
+	return false
 }
 
 // Instance is one drawing of a task: its vars chosen, ready to run.
@@ -36,14 +64,23 @@ func (t Task) Instantiate(seed int64, env Env) (Instance, error) {
 	inst := Instance{TaskID: t.ID, Seed: seed, Vars: map[string]string{}}
 	inst.Vars["control_plane"] = env.ControlPlane
 	if len(env.Workers) > 0 {
-		inst.Worker = env.Workers[rng.Intn(len(env.Workers))]
+		// {{worker}} is drawn from the workers that meet the task's node requirements
+		// (apparmor, seccomp, vm); with none, from every worker.
+		pool := env.Workers
+		if t.targets()["worker"] {
+			if ok := env.workersMeeting(t.nodeRequires()); len(ok) > 0 {
+				pool = ok
+			}
+		}
+		inst.Worker = pool[rng.Intn(len(pool))]
 		inst.Vars["worker"] = inst.Worker
 		for i, w := range env.Workers {
 			inst.Vars[fmt.Sprintf("worker_%d", i+1)] = w
 		}
-		// other_worker is a worker that is not {{worker}}, for tasks that move pods.
+		// other_worker is a worker that is not {{worker}}, for tasks that move pods; one
+		// from the same pool when there is one.
 		inst.Vars["other_worker"] = inst.Worker
-		for _, w := range env.Workers {
+		for _, w := range append(append([]string(nil), pool...), env.Workers...) {
 			if w != inst.Worker {
 				inst.Vars["other_worker"] = w
 				break
@@ -208,15 +245,19 @@ func StepTimeout(d Duration, def time.Duration) time.Duration {
 // ---------------------------------------------------------------- requirements
 
 type require struct {
-	kind string // "cni", "workers", "k8s"
-	cni  string
-	n    int // workers: at least n; k8s: at least minor n
+	kind  string // "cni", "workers", "k8s", "node" (a node fact), "addon"
+	cni   string
+	n     int    // workers: at least n; k8s: at least minor n
+	fact  string // node: "apparmor", "seccomp" or "vm"
+	addon string // addon: the bank add-on's name
 }
 
 func parseRequire(r string) (require, error) {
 	switch r {
 	case "calico", "flannel":
 		return require{kind: "cni", cni: r}, nil
+	case "apparmor", "seccomp", "vm":
+		return require{kind: "node", fact: r}, nil
 	}
 	if v, ok := strings.CutPrefix(r, "workers>="); ok {
 		n, err := strconv.Atoi(v)
@@ -232,12 +273,178 @@ func parseRequire(r string) (require, error) {
 		}
 		return require{kind: "k8s", n: n}, nil
 	}
-	return require{}, fmt.Errorf("unknown requirement (calico, flannel, workers>=N, k8s>=1.N)")
+	if v, ok := strings.CutPrefix(r, "addon:"); ok {
+		if !idRe.MatchString(v) {
+			return require{}, fmt.Errorf("write it as addon:metrics-server")
+		}
+		return require{kind: "addon", addon: v}, nil
+	}
+	return require{}, fmt.Errorf("unknown requirement (calico, flannel, workers>=N, k8s>=1.N, apparmor, seccomp, vm, addon:NAME)")
 }
 
-// Supports says whether the cluster can run the task, and if not, why.
-func (t Task) Supports(env Env) (bool, string) {
+// has reports whether a probed node has a node fact.
+func (f NodeFacts) has(fact string) bool {
+	switch fact {
+	case "apparmor":
+		return f.AppArmor
+	case "seccomp":
+		return f.Seccomp
+	case "vm":
+		return f.Runtime == RuntimeVM
+	}
+	return false
+}
+
+// hostMeets reports whether a host has every node fact in reqs. An unprobed host has none.
+func (env Env) hostMeets(host string, reqs []require) bool {
+	f, ok := env.Nodes[host]
+	for _, q := range reqs {
+		if !ok || !f.has(q.fact) {
+			return false
+		}
+	}
+	return true
+}
+
+func (env Env) workersMeeting(reqs []require) []string {
+	var out []string
+	for _, w := range env.Workers {
+		if env.hostMeets(w, reqs) {
+			out = append(out, w)
+		}
+	}
+	return out
+}
+
+// nodeRequires are the task's requirements on its nodes (apparmor, seccomp, vm).
+func (t Task) nodeRequires() []require {
+	var out []require
 	for _, r := range t.Requires {
+		if q, err := parseRequire(r); err == nil && q.kind == "node" {
+			out = append(out, q)
+		}
+	}
+	return out
+}
+
+var (
+	workerRefRe  = regexp.MustCompile(`\{\{\s*worker\s*\}\}`)
+	workerNRefRe = regexp.MustCompile(`\{\{\s*worker_([0-9]+)\s*\}\}`)
+)
+
+// targets are the nodes a task's node requirements apply to: every node its steps,
+// checks and monitor run on, and the workers its scripts name ({{worker}}, {{worker_N}}).
+// The control plane counts only when nothing else does, or through all-nodes: a task that
+// works on a worker runs its kubectl on the control plane without needing the feature
+// there. Keys are "control-plane", "worker", "worker-N", "workers" and "all-nodes".
+func (t Task) targets() map[string]bool {
+	out := map[string]bool{}
+	add := func(on string) {
+		if on != "" && on != "control-plane" {
+			out[on] = true
+		}
+	}
+	for _, ss := range [][]Step{t.Setup, t.Solve, t.Cleanup} {
+		for _, s := range ss {
+			add(s.On)
+		}
+	}
+	for _, c := range t.Check {
+		add(c.On)
+	}
+	if t.Monitor != nil {
+		add(t.Monitor.On)
+	}
+	for _, s := range t.textFields() {
+		if workerRefRe.MatchString(s) {
+			out["worker"] = true
+		}
+		for _, m := range workerNRefRe.FindAllStringSubmatch(s, -1) {
+			out["worker-"+m[1]] = true
+		}
+	}
+	if len(out) == 0 {
+		out["control-plane"] = true
+	}
+	return out
+}
+
+// describeNodeNeed is what a set of node requirements asks of where ("a worker"), for a
+// reason a player can act on.
+func describeNodeNeed(reqs []require, where string) string {
+	var feats []string
+	vm := false
+	for _, q := range reqs {
+		switch q.fact {
+		case "apparmor":
+			feats = append(feats, "AppArmor")
+		case "seccomp":
+			feats = append(feats, "seccomp")
+		case "vm":
+			vm = true
+		}
+	}
+	msg := ""
+	switch {
+	case len(feats) == 0:
+		msg = "needs " + where + " to run as a VM"
+	case vm:
+		msg = "needs " + strings.Join(feats, " and ") + " on " + where + " that runs as a VM"
+	default:
+		msg = "needs " + strings.Join(feats, " and ") + " on " + where
+	}
+	return msg + ": run the Kubeadm nodes as VMs"
+}
+
+// nodesMeet checks node requirements against the nodes they apply to.
+func (env Env) nodesMeet(reqs []require, targets map[string]bool) (bool, string) {
+	if len(reqs) == 0 {
+		return true, ""
+	}
+	keys := make([]string, 0, len(targets))
+	for k := range targets {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		switch k {
+		case "control-plane":
+			if !env.hostMeets(env.ControlPlane, reqs) {
+				return false, describeNodeNeed(reqs, "the control plane")
+			}
+		case "worker":
+			if len(env.workersMeeting(reqs)) == 0 {
+				return false, describeNodeNeed(reqs, "a worker")
+			}
+		case "workers", "all-nodes":
+			hosts := env.Workers
+			where := "every worker"
+			if k == "all-nodes" {
+				hosts = append([]string{env.ControlPlane}, env.Workers...)
+				where = "every node"
+			}
+			if len(hosts) == 0 {
+				return false, describeNodeNeed(reqs, where)
+			}
+			for _, h := range hosts {
+				if !env.hostMeets(h, reqs) {
+					return false, describeNodeNeed(reqs, where)
+				}
+			}
+		default: // worker-N
+			n, _ := strconv.Atoi(strings.TrimPrefix(k, "worker-"))
+			if n < 1 || n > len(env.Workers) || !env.hostMeets(env.Workers[n-1], reqs) {
+				return false, describeNodeNeed(reqs, k)
+			}
+		}
+	}
+	return true, ""
+}
+
+// meets checks requirements against the cluster; node requirements apply to targets.
+func (env Env) meets(requires []string, targets map[string]bool) (bool, string) {
+	var nodeReqs []require
+	for _, r := range requires {
 		q, err := parseRequire(r)
 		if err != nil {
 			return false, err.Error()
@@ -259,9 +466,20 @@ func (t Task) Supports(env Env) (bool, string) {
 			if minor < q.n {
 				return false, fmt.Sprintf("needs Kubernetes 1.%d or newer", q.n)
 			}
+		case "addon":
+			if !env.HasAddon(q.addon) {
+				return false, "needs the " + q.addon + " add-on"
+			}
+		case "node":
+			nodeReqs = append(nodeReqs, q)
 		}
 	}
-	return true, ""
+	return env.nodesMeet(nodeReqs, targets)
+}
+
+// Supports says whether the cluster can run the task, and if not, why.
+func (t Task) Supports(env Env) (bool, string) {
+	return env.meets(t.Requires, t.targets())
 }
 
 // ---------------------------------------------------------------- judging a check

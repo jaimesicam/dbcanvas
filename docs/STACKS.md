@@ -422,7 +422,7 @@ dashboard on a host port. Draw an association line from the simulator to its tar
 | **Stock Market Sim** | A stock-exchange app you operate. See below. | Any database (see below) |
 | **Ledger Sim** | A JDBC order-and-payment ledger. See below. | MySQL-family or PostgreSQL |
 | **Performance Sim** | Stressors that cause replication lag, contention and load, with a live timeline of their effect. See below. | MySQL-family, PostgreSQL, MongoDB or Valkey, on the canvas or in Kubernetes |
-| **Pager Panic** | An on-call game: tickets (a stopped kubelet, a broken static pod, an etcd snapshot to take) arrive over a 60-minute shift, and you fix them on the cluster's nodes from a terminal while DBCanvas checks the result. Arcade, Marathon and Practice modes, and a debrief with each ticket's solution. | A Kubeadm Cluster of 3 or more nodes at the Ready stage, used only by the game |
+| **Pager Panic** | An on-call game: tickets arrive over a 60-minute shift, and you fix them on the cluster's nodes from a terminal while DBCanvas checks the result. Tickets cover cluster repairs (a stopped kubelet, a broken static pod, an etcd snapshot), application teams' requests (Jobs, autoscaling, rollouts, Helm, Ingress), configuration and security, observability, hardening and supply chain. Arcade, Marathon and Practice modes, and a debrief with each ticket's solution. | A Kubeadm Cluster of 3 or more nodes at the Ready stage, used only by the game. The AppArmor, Falco and kube-bench tickets need the Kubeadm nodes to run as VMs. |
 
 The templates **PSMDB Vector Search + Support Sim** and **PostgreSQL + pgvector + Support Sim**
 deploy a complete vector-search demo.

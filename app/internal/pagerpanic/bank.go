@@ -30,7 +30,11 @@ type Bank struct {
 	Lives int      `json:"lives"`
 	// Images are pulled onto every node during the systems check, so a ticket's timer
 	// never runs out on an image download.
-	Images     []string   `json:"images"`
+	Images []string `json:"images"`
+	// Addons are installed by the systems check, after the images are pulled.
+	Addons []Addon `json:"addons"`
+	// Tools are binaries a script installs on its node with pp_tool NAME.
+	Tools      []Tool     `json:"tools"`
 	Categories []Category `json:"categories"`
 	Stages     []Stage    `json:"stages"`
 	Ranks      []Rank     `json:"ranks"`
@@ -75,7 +79,8 @@ type Task struct {
 	TimeLimit  Duration `json:"time_limit"`
 	// Boss marks the ticket that closes the last stage.
 	Boss bool `json:"boss"`
-	// Requires names what the cluster must have: "calico", "flannel", "workers>=N", "k8s>=1.N".
+	// Requires names what the cluster must have: "calico", "flannel", "workers>=N", "k8s>=1.N",
+	// "apparmor", "seccomp" and "vm" (on the task's nodes: see targets) and "addon:NAME".
 	Requires []string `json:"requires"`
 	// Locks name things the task changes; two tasks with a lock in common never run at once.
 	Locks []string `json:"locks"`
@@ -99,6 +104,9 @@ type Task struct {
 	// Monitor is an app the fault shows on. The game draws it in a browser pane, broken
 	// until the ticket is fixed.
 	Monitor *Monitor `json:"monitor"`
+
+	// toolSpec is the bank's pp_tool_spec, set when the bank is loaded.
+	toolSpec string
 }
 
 // Monitor is a web page DBCanvas fetches from a node with every check of the ticket: a
@@ -190,7 +198,11 @@ func Parse(data []byte, file string) (*Bank, error) {
 	}
 	b.File = file
 	b.defaults()
-	if errs := b.Validate(); len(errs) > 0 {
+	errs := b.Validate()
+	if len(errs) == 0 {
+		errs = b.loadAddons()
+	}
+	if len(errs) > 0 {
 		return nil, fmt.Errorf("%s: %s", filepath.Base(file), strings.Join(errs, "; "))
 	}
 	return &b, nil
@@ -240,11 +252,13 @@ func (b *Bank) defaults() {
 			b.Stages[i].Open = 1
 		}
 	}
+	spec := ToolSpec(b.Tools)
 	for i := range b.Tasks {
 		t := &b.Tasks[i]
 		if t.Points == 0 {
 			t.Points = t.Difficulty * 100
 		}
+		t.toolSpec = spec
 	}
 }
 
@@ -393,6 +407,7 @@ func (b *Bank) Validate() []string {
 	if len(b.Tasks) == 0 {
 		bad("tasks: a bank needs at least one task")
 	}
+	b.validateExtras(bad)
 	return errs
 }
 

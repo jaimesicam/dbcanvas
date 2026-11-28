@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -19,7 +20,7 @@ import (
 // game as it changes, so the player watches the lines turn green one by one.
 func (a *App) pagerPanicDiagnose(ctx context.Context, st Stack, nodeID string, bank *pagerpanic.Bank, nodes []pagerPanicNode, env pagerpanic.Env, act ppAction, run *ppRunner) {
 	names := []string{"Cluster nodes", "Nodes Ready", "System pods", "Leftovers from earlier shifts",
-		"Images on every node", "Scheduling and DNS on every worker", "Tools on the control plane"}
+		"Node features", "Images on every node", "Add-ons", "Scheduling and DNS on every worker", "Tools on the control plane"}
 	steps := make([]ppDiagStep, len(names))
 	for i, n := range names {
 		steps[i] = ppDiagStep{Name: n, State: "pending"}
@@ -108,14 +109,26 @@ func (a *App) pagerPanicDiagnose(ctx context.Context, st Stack, nodeID string, b
 			detail = out + " old namespace(s) removed"
 		}
 	}
-	foreign, _, _ := sh(cp, `kubectl get ns -o name | sed 's#namespace/##' | grep -v -E '^(default|kube-|calico|tigera|kube-flannel|arcade-|local-path)' || true`, 30*time.Second)
+	foreign, _, _ := sh(cp, `kubectl get ns -o name | sed 's#namespace/##' | grep -v -E '^(`+ppOwnNamespaces(bank)+`)' || true`, 30*time.Second)
 	if foreign != "" {
 		set(3, "warn", "the cluster also runs namespaces the game does not own ("+strings.ReplaceAll(foreign, "\n", ", ")+"); tickets may change what runs there")
 	} else {
 		set(3, "ok", detail)
 	}
 
-	set(4, "running", "pulling "+strings.Join(bank.Images, ", "))
+	set(4, "running", "")
+	facts, probeErrs := a.ppProbeNodes(ctx, nodes)
+	env.Nodes = facts
+	if len(probeErrs) > 0 {
+		failed = true
+		set(4, "fail", strings.Join(probeErrs, "; "))
+		finish()
+		return
+	}
+	set(4, "ok", ppFactsLine(env))
+
+	images := bank.PullImages(env)
+	set(5, "running", "pulling "+strings.Join(images, ", "))
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	var pullErrs []string
@@ -124,7 +137,7 @@ func (a *App) pagerPanicDiagnose(ctx context.Context, st Stack, nodeID string, b
 		go func(n pagerPanicNode) {
 			defer wg.Done()
 			script := ""
-			for _, img := range bank.Images {
+			for _, img := range images {
 				ref := img
 				if !strings.Contains(strings.SplitN(img, "/", 2)[0], ".") {
 					ref = "docker.io/library/" + img
@@ -146,13 +159,29 @@ func (a *App) pagerPanicDiagnose(ctx context.Context, st Stack, nodeID string, b
 	if len(pullErrs) > 0 {
 		failed = true
 		sort.Strings(pullErrs)
-		set(4, "fail", strings.Join(pullErrs, "; "))
+		set(5, "fail", strings.Join(pullErrs, "; "))
 		finish()
 		return
 	}
-	set(4, "ok", fmt.Sprintf("%d image(s) on %d nodes", len(bank.Images), len(nodes)))
+	set(5, "ok", fmt.Sprintf("%d image(s) on %d nodes", len(images), len(nodes)))
 
-	set(5, "running", "")
+	set(6, "running", "")
+	addons, notes, addonFailed := a.ppInstallAddons(ctx, bank, nodes, env, func(msg string) { set(6, "running", msg) })
+	env.Addons = addons
+	a.pagerPanicUpdateConfig(st.ID, nodeID, func(c *pagerPanicConfig) {
+		c.Facts = &ppFacts{Nodes: env.Nodes, Addons: env.Addons}
+	})
+	switch {
+	case len(bank.Addons) == 0:
+		set(6, "ok", "none in this bank")
+	case addonFailed:
+		// A failed add-on is not a failed check: its tasks are simply not offered.
+		set(6, "warn", strings.Join(notes, "; ")+"; tickets that need a failed add-on are left out")
+	default:
+		set(6, "ok", strings.Join(notes, "; "))
+	}
+
+	set(7, "running", "")
 	probe := `set -e
 kubectl create ns arcade-probe --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 for w in ` + strings.Join(env.Workers, " ") + `; do
@@ -180,22 +209,158 @@ echo "$fail"`
 	out, code, err = sh(cp, probe, 4*time.Minute)
 	if err != nil || code != 0 || out != "" {
 		failed = true
-		set(5, "fail", pagerpanic.Summarize(firstNonEmpty(out, fmt.Sprint(err))))
+		set(7, "fail", pagerpanic.Summarize(firstNonEmpty(out, fmt.Sprint(err))))
 		finish()
 		return
 	}
-	set(5, "ok", "a pod ran on each worker and resolved kubernetes.default")
+	set(7, "ok", "a pod ran on each worker and resolved kubernetes.default")
 
-	set(6, "running", "")
+	set(8, "running", "")
 	out, _, _ = sh(cp, `m=""; for t in kubectl etcdctl curl crictl; do command -v $t >/dev/null || m="$m $t"; done; echo $m`, 20*time.Second)
 	if out != "" {
 		failed = true
-		set(6, "fail", "missing:"+out)
+		set(8, "fail", "missing:"+out)
 		finish()
 		return
 	}
-	set(6, "ok", "kubectl, etcdctl, curl, crictl")
+	set(8, "ok", "kubectl, etcdctl, curl, crictl")
 	finish()
+}
+
+// ppOwnNamespaces is the pattern of namespaces the systems check does not warn about: the
+// cluster's own, the game's tickets' and the bank's add-ons'.
+func ppOwnNamespaces(bank *pagerpanic.Bank) string {
+	pat := "default|kube-|calico|tigera|kube-flannel|arcade-|local-path"
+	for _, a := range bank.Addons {
+		pat += "|" + regexp.QuoteMeta(a.Namespace) + "$"
+	}
+	return pat
+}
+
+// ppNodeRuntime is where a node runs: a Lima VM or a container.
+func ppNodeRuntime(n pagerPanicNode) string {
+	if isLimaID(n.id) {
+		return pagerpanic.RuntimeVM
+	}
+	return pagerpanic.RuntimeContainer
+}
+
+// ppProbeNodes runs the probe script on every node at once and reads each node's features.
+func (a *App) ppProbeNodes(ctx context.Context, nodes []pagerPanicNode) (map[string]pagerpanic.NodeFacts, []string) {
+	facts := map[string]pagerpanic.NodeFacts{}
+	var errs []string
+	var wg sync.WaitGroup
+	var mu sync.Mutex
+	for _, n := range nodes {
+		wg.Add(1)
+		go func(n pagerPanicNode) {
+			defer wg.Done()
+			out, errOut, code, err := a.ppExec(ctx, n, pagerpanic.Script(pagerpanic.ProbeScript, false), nil, 30*time.Second)
+			f, ok := pagerpanic.ParseProbe(out, ppNodeRuntime(n))
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil || code != 0 || !ok {
+				errs = append(errs, n.Host+": "+pagerpanic.Summarize(firstNonEmpty(strings.TrimSpace(errOut), out, fmt.Sprint(err))))
+				return
+			}
+			facts[n.Host] = f
+		}(n)
+	}
+	wg.Wait()
+	sort.Strings(errs)
+	return facts, errs
+}
+
+// ppFactsLine sums up the probed features for the systems check.
+func ppFactsLine(env pagerpanic.Env) string {
+	var parts []string
+	for _, h := range append([]string{env.ControlPlane}, env.Workers...) {
+		f, ok := env.Nodes[h]
+		if !ok {
+			continue
+		}
+		var feats []string
+		if f.AppArmor {
+			feats = append(feats, "AppArmor")
+		}
+		if f.Seccomp {
+			feats = append(feats, "seccomp")
+		}
+		if len(feats) == 0 {
+			feats = append(feats, "no AppArmor or seccomp")
+		}
+		parts = append(parts, fmt.Sprintf("%s: %s, %s", h, f.Runtime, strings.Join(feats, ", ")))
+	}
+	return strings.Join(parts, "; ")
+}
+
+// ppAddonReadyTimeout bounds how long an add-on's ready script is retried.
+const ppAddonReadyTimeout = 6 * time.Minute
+
+// ppInstallAddons installs the bank's add-ons in order: the manifest goes to the control
+// plane and is applied unless it already is, then the ready script must pass. It returns
+// the add-ons that are ready, a note on each, and whether any failed. An add-on whose
+// requirements the cluster does not meet is skipped.
+func (a *App) ppInstallAddons(ctx context.Context, bank *pagerpanic.Bank, nodes []pagerPanicNode, env pagerpanic.Env, progress func(string)) (ready, notes []string, failed bool) {
+	cp, ok := ppNodeByHost(nodes, env.ControlPlane)
+	if !ok {
+		return nil, []string{"no control plane"}, len(bank.Addons) > 0
+	}
+	env.Addons = nil
+	for _, ad := range bank.Addons {
+		if ok, why := ad.Supports(env); !ok {
+			notes = append(notes, ad.Name+" skipped ("+why+")")
+			continue
+		}
+		progress("installing " + ad.Name)
+		fail := func(msg string) {
+			failed = true
+			notes = append(notes, ad.Name+" failed: "+msg)
+		}
+		// Docker copies only into a folder that exists.
+		if _, errOut, code, err := a.ppExec(ctx, cp, "mkdir -p "+pagerpanic.AddonDir, nil, time.Minute); err != nil || code != 0 {
+			fail("creating " + pagerpanic.AddonDir + ": " + firstNonEmpty(strings.TrimSpace(errOut), fmt.Sprint(err)))
+			continue
+		}
+		if err := a.engCtx(ctx).CopyFile(ctx, cp.id, pagerpanic.AddonDir, ad.Name+".yaml", 0o644, ad.Content()); err != nil {
+			fail("copying the manifest: " + err.Error())
+			continue
+		}
+		out, errOut, code, err := a.ppExec(ctx, cp, pagerpanic.Script(ad.InstallScript(), true), nil, 3*time.Minute)
+		if err != nil || code != 0 {
+			fail("kubectl apply: " + pagerpanic.Summarize(firstNonEmpty(strings.TrimSpace(errOut), out, fmt.Sprint(err))))
+			continue
+		}
+		applied := strings.Contains(out, "PPADDON applied")
+		progress("waiting for " + ad.Name)
+		secs := int(ppAddonReadyTimeout.Seconds())
+		out, errOut, code, err = a.ppExec(ctx, cp, pagerpanic.Script(ad.ReadyScript(secs), false), nil, ppAddonReadyTimeout+time.Minute)
+		if err != nil || code != 0 {
+			fail("not ready: " + pagerpanic.Summarize(firstNonEmpty(out, strings.TrimSpace(errOut), fmt.Sprint(err))))
+			continue
+		}
+		env.Addons = append(env.Addons, ad.Name)
+		ready = append(ready, ad.Name)
+		if applied {
+			notes = append(notes, ad.Name+" installed")
+		} else {
+			notes = append(notes, ad.Name+" ready")
+		}
+	}
+	return ready, notes, failed
+}
+
+// ppRefreshFacts probes the nodes and installs the add-ons outside a systems check (the
+// self-test), and records what it found. env gains the facts; it returns a note per add-on.
+func (a *App) ppRefreshFacts(ctx context.Context, st Stack, nodeID string, bank *pagerpanic.Bank, nodes []pagerPanicNode, env *pagerpanic.Env) []string {
+	facts, _ := a.ppProbeNodes(ctx, nodes)
+	env.Nodes = facts
+	var notes []string
+	env.Addons, notes, _ = a.ppInstallAddons(ctx, bank, nodes, *env, func(string) {})
+	a.pagerPanicUpdateConfig(st.ID, nodeID, func(c *pagerPanicConfig) {
+		c.Facts = &ppFacts{Nodes: env.Nodes, Addons: env.Addons}
+	})
+	return notes
 }
 
 // ---------------------------------------------------------------- the self-test
@@ -222,6 +387,7 @@ type ppSelfTest struct {
 	Started  time.Time        `json:"started"`
 	Finished time.Time        `json:"finished,omitempty"`
 	Bank     string           `json:"bank"`
+	Addons   []string         `json:"addons,omitempty"` // what installing each add-on came to
 	Tasks    []ppSelfTestTask `json:"tasks"`
 }
 
@@ -350,6 +516,10 @@ func (a *App) pagerPanicRunSelfTest(st Stack, nodeID string, bank *pagerpanic.Ba
 		change(&test.Tasks[i])
 		ppSelfTests.Unlock()
 	}
+	notes := a.ppRefreshFacts(ctx, st, nodeID, bank, nodes, &env)
+	ppSelfTests.Lock()
+	test.Addons = notes
+	ppSelfTests.Unlock()
 	cp, _ := ppNodeByHost(nodes, env.ControlPlane)
 	healthy := func() string {
 		out, _, code, err := a.ppExec(ctx, cp, pagerpanic.Script(`for i in $(seq 1 60); do
@@ -408,7 +578,7 @@ exit 1`, false), nil, 4*time.Minute)
 		update(i, func(t *ppSelfTestTask) { t.Stage = "solve" })
 		var solveErr error
 		for j, step := range task.Solve {
-			if err := a.ppRunStep(ctx, nodes, env, active.Instance, step, true); err != nil {
+			if err := a.ppRunStep(ctx, nodes, env, active.Instance, task, step, true); err != nil {
 				solveErr = fmt.Errorf("solve step %d: %v", j+1, err)
 				break
 			}

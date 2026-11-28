@@ -10477,30 +10477,55 @@ diskWhy, diskWarn}`; applied report `{member: {net, disk, err}}`.
   `pagerpanic/banks` that has any, re-read when a file's mtime or size changes. Bank `kubernetes` is
   picked when its target matches, else the first by name. The shipped bank
   `pagerpanic/banks/kubernetes.yaml`: target kubeadm, min_nodes 3, shift 60m, lives 3, images
-  nginx:1.27, nginx:1.27-alpine, busybox:1.36, 5 categories with medals, 5 stages, 5 ranks, 32 tasks
-  including two boss tasks. `make bundle` copies banks into `app/bundle/pagerpanic/`, unpacked for
-  `PAGERPANIC_BANKS`.
+  nginx:1.27, nginx:1.27-alpine, busybox:1.36, registry.k8s.io/pause:3.10,
+  aquasec/kube-bench:v0.16.0 and the add-ons' images, 11 categories with medals (troubleshooting,
+  cluster, networking, workloads, storage, releases, config-security, observability, hardening,
+  workload-security, supply-chain), 5 stages, 5 ranks, 84 tasks including two boss tasks, 3 add-ons
+  and 2 tools. `make bundle` copies the banks folder, `addons/` included, into
+  `app/bundle/pagerpanic/`, unpacked for `PAGERPANIC_BANKS`.
 - Bank schema (`pagerpanic.Bank/Task`): id, title, kind incident|request, category, difficulty 1–3,
-  points (0 = difficulty × 100), time_limit, boss, requires (calico|flannel|workers>=N|k8s>=1.N),
+  points (0 = difficulty × 100), time_limit, boss, requires (calico|flannel|workers>=N|k8s>=1.N|
+  apparmor|seccomp|vm|addon:NAME),
   locks, blocks/needs (scheduling, controllers, dns), vars (`{{rand N}}`, `{{pick …}}`,
   `{{int lo hi}}`, `{{worker}}`, `{{other_worker}}`, `{{worker_N}}`, `{{control_plane}}`), setup steps
   (`node` control-plane|worker|worker-N|workers|all-nodes; `run`; `timeout`; `record`), brief, hints
   (cost), check (expect equals|contains|regex|exit|nonempty|empty|min/max; guard), solution,
   explain, solve (self-test only), cleanup, monitor ({title, service, namespace, port, path} or
-  {title, url}, node). Scripts get `pp_backup FILE`, `pp_restore`, `pp_wait SECONDS CMD…`; setup and
-  solve stop at the first failure, checks and cleanup do not.
+  {title, url}, node). Scripts get `pp_backup FILE`, `pp_restore`, `pp_wait SECONDS CMD…` and
+  `pp_tool NAME`; setup and solve stop at the first failure, checks and cleanup do not.
+- Node requirements (apparmor, seccomp, vm) apply to the nodes a task runs on: every step's, check's
+  and monitor's node, plus the worker its text names (`{{worker}}`, `{{worker_N}}`); the control
+  plane counts only when nothing else does, or through all-nodes. `{{worker}}` is drawn from the
+  workers that meet them. A node not probed yet meets none. An `addon:NAME` requirement needs the
+  add-on ready. An unmet requirement makes `Supports` false with a reason the player can act on
+  ("needs AppArmor on a worker: run the Kubeadm nodes as VMs", "needs the metrics-server add-on").
+- Bank `addons:` (`pagerpanic.Addon`): name, manifest (relative to the bank file, read at load),
+  images, namespace, ready (a script, run with `-eo pipefail`), requires (as a task's). Shipped:
+  metrics-server v0.7.2 (`--kubelet-insecure-tls`), ingress-nginx controller-v1.15.1 (bare metal,
+  NodePort 30080 http and 30443 https), falco 0.45.2 (modern eBPF, requires vm). Tickets never delete
+  an add-on's namespace.
+- Bank `tools:` (`pagerpanic.Tool`): name, version, https url and sha256 per arch (amd64, arm64),
+  path inside the archive (`{{arch}}` replaced; none for a bare binary). Shipped: helm v3.16.4, trivy
+  v0.76.2. `pp_tool NAME` installs the tool to `/usr/local/bin/NAME` on the node it runs on when
+  missing: download, `sha256sum -c`, extract, install; a second call returns at once.
 - Provision: token `randHex(16)` in Secrets; a redeploy keeps `httpPort`, `active` tickets and
   `save`; wait for every frame member Running (3 s poll); env `PORT=8097`, `PAGERPANIC_TOKEN`.
 - Sync loop (`startPagerPanicSync`): every 2 s, or 500 ms when a game asked `soon`; for each running
   game `POST /api/dbcanvas/sync` with header `X-Pager-Panic-Token`, body `{stack{id, name, frame},
-  nodes[{host, role, nodeId, container}], env{CNI (default calico), Version, ControlPlane, Workers},
+  nodes[{host, role, nodeId, container}], env{CNI (default calico), Version, ControlPlane, Workers, Nodes, Addons},
   bankHash (8 bytes hex of the public bank's sha256), bank?, bankErrors, clusterError, results,
   saved?}`; answer `{actions[{id, op, task, seed, instance}], ack, needBank, needSaved, save, active,
   soon}`. The bank and saved record go in a second call only when asked. The first kubeadm member is
   the control plane.
 - Actions run in goroutines: `diagnose` (systems check: cluster nodes, nodes Ready, system pods,
-  leftovers, bank images pulled on every node, scheduling and DNS on every worker, tools on the
-  control plane; step states streamed); `setup` (instantiate with the seed, record into `cfg.Active`
+  leftovers, node features, bank and add-on images pulled on every node, add-ons, scheduling and DNS
+  on every worker, tools on the control plane; step states streamed). Node features: a probe per
+  node prints `PPPROBE apparmor=0|1 seccomp=0|1`; a node is a VM when its id is a Lima one
+  (`dbc-`). Add-ons, in order: the manifest is copied to `/var/lib/pagerpanic/addons/NAME.yaml` on
+  the control plane (the folder created first), applied when `kubectl get -f` finds objects
+  missing, then `ready` is retried for up to 6 minutes; a failed add-on is a warning, not a failed
+  check, and its tasks are not offered. The facts (`Env.Nodes` per host: runtime, apparmor,
+  seccomp; `Env.Addons`) are kept on the deployment and applied at every sync; `setup` (instantiate with the seed, record into `cfg.Active`
   before running anything, run steps with `set -e`, run `record` commands on the control plane,
   return the public view, worker and monitor); `check` (results, solved, monitor); `cleanup` (every
   cleanup step even after failures, then forget). Scripts run as `timeout -k 5 <secs> bash -c
@@ -10510,7 +10535,9 @@ diskWhy, diskWarn}`; applied report `{member: {net, disk, err}}`.
   for 90 s with tickets out; node removal (`clearPagerPanic`, 4 min).
 - Self-test: `POST …/pagerpanic/selftest` (optional `{"tasks": [...]}`) → 202; 409 when not running,
   tickets out, not linked, cluster not running, no bank or one already running; 400 for an unknown
-  task. Per task: setup, checks must fail, solve, checks must pass, cleanup, cluster healthy;
+  task. It first probes the nodes and installs the add-ons as the systems check does, and reports a
+  note per add-on (`addons`). Per task: setup, checks must fail, solve, checks must pass, cleanup,
+  cluster healthy;
   instance ids prefixed `selftest-`; while it runs the sync reports "a self-test is running" as a
   cluster error and leaves `selftest-` tickets alone. `GET` returns progress (404 if none).
 - Game modes arcade, marathon (no pause, no hints, categories in turn), practice (one task); phases
@@ -10530,19 +10557,27 @@ active[{bank, instance}], save}`; secrets `{token}`; env `PAGERPANIC_BANKS`; gam
 - Active tickets are kept on the deployment — so a restarted DBCanvas can still put the cluster back.
 - Bank images are pulled during the systems check — so a ticket timer never runs on a download.
 - Kubeadm with 3+ nodes — so one worker can be taken down while another keeps running.
+- Add-ons are installed by the systems check, never by a ticket — so a ticket's timer never runs on
+  an install, and the add-on stays for every later ticket.
+- Tools are pinned by checksum and installed by the script that needs them — so a cluster without
+  the tool's tickets never downloads it.
 
 **Pitfalls**
 - A self-test and a shift on one cluster collide; the self-test refuses while tickets are out and
   the sync refuses play while a self-test runs.
 - A setup that fails halfway must still be cleaned up; record the instance before any step.
 - Action ids are unique per run of the game; finished ids are remembered for 15 min.
+- A container node cannot stop a pod that shares the host's process namespace (`hostPID`): the
+  sandbox stop times out and the namespace never goes. A task that needs one requires `vm`.
+- Docker copies a file only into a folder that exists.
 
 **Check** — app/internal/pagerpanic/bank_test.go `TestShippedBanksLoad`,
 `TestInstantiateIsRepeatable`, `TestInstantiateRefusesCycles`,
 `TestRenderRefusesGeneratorsOutsideVars`, `TestJudge`, `TestSupports`,
 `TestValidateReportsEveryProblem`, `TestPublicHidesScriptsAndSolutions`, `TestMonitorPlanAndParse`,
-`TestMonitorValidation`; pagerpanic/internal/game/game_test.go; the self-test endpoint on a live
-Kubeadm cluster.
+`TestMonitorValidation`; app/internal/pagerpanic/addons_test.go (add-ons, tools, `pp_tool`, the
+probe); app/pagerpanic_test.go; pagerpanic/internal/game/game_test.go; the self-test endpoint on a
+live Kubeadm cluster, with container nodes and with VM nodes.
 
 ### Simulator images and modules
 

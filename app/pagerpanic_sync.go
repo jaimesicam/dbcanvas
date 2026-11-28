@@ -204,6 +204,7 @@ func (a *App) syncPagerPanic(ctx context.Context, st Stack, doc designDoc, n des
 		if err != nil {
 			req.ClusterErr = err.Error()
 		}
+		cfg.Facts.apply(&env)
 	} else {
 		req.ClusterErr = "the game is not linked to a Kubeadm Cluster"
 	}
@@ -409,7 +410,7 @@ func ppNodeByHost(nodes []pagerPanicNode, host string) (pagerPanicNode, bool) {
 }
 
 // ppRunStep runs one step of a task on every node it names.
-func (a *App) ppRunStep(ctx context.Context, nodes []pagerPanicNode, env pagerpanic.Env, inst pagerpanic.Instance, step pagerpanic.Step, setE bool) error {
+func (a *App) ppRunStep(ctx context.Context, nodes []pagerPanicNode, env pagerpanic.Env, inst pagerpanic.Instance, task pagerpanic.Task, step pagerpanic.Step, setE bool) error {
 	body, err := inst.Render(step.Run)
 	if err != nil {
 		return err
@@ -418,7 +419,7 @@ func (a *App) ppRunStep(ctx context.Context, nodes []pagerPanicNode, env pagerpa
 	if err != nil {
 		return err
 	}
-	script := pagerpanic.Script(body, setE)
+	script := task.Script(body, setE)
 	timeout := pagerpanic.StepTimeout(step.Timeout, pagerpanic.DefaultStepTimeout)
 	for _, h := range hosts {
 		node, ok := ppNodeByHost(nodes, h)
@@ -489,7 +490,7 @@ func (a *App) pagerPanicSetup(ctx context.Context, st Stack, nodeID string, bank
 		c.Active = append(c.Active, pagerPanicActive{Bank: bank.Bank, Instance: inst})
 	})
 	for i, step := range task.Setup {
-		if err := a.ppRunStep(ctx, nodes, env, inst, step, true); err != nil {
+		if err := a.ppRunStep(ctx, nodes, env, inst, task, step, true); err != nil {
 			res.Error = fmt.Sprintf("setup step %d: %v", i+1, err)
 			a.pagerPanicCleanup(ctx, st, nodeID, nodes, env, inst.ID)
 			return res
@@ -502,7 +503,7 @@ func (a *App) pagerPanicSetup(ctx context.Context, st Stack, nodeID string, bank
 				return res
 			}
 			cp, _ := ppNodeByHost(nodes, env.ControlPlane)
-			out, _, code, err := a.ppExec(ctx, cp, pagerpanic.Script(body, false), []string{"PP_INSTANCE=" + inst.ID}, pagerpanic.DefaultCheckTimeout)
+			out, _, code, err := a.ppExec(ctx, cp, task.Script(body, false), []string{"PP_INSTANCE=" + inst.ID}, pagerpanic.DefaultCheckTimeout)
 			if err != nil || code != 0 {
 				res.Error = fmt.Sprintf("record %s: %v (exit %d)", k, err, code)
 				a.pagerPanicCleanup(ctx, st, nodeID, nodes, env, inst.ID)
@@ -608,7 +609,7 @@ func (a *App) ppRunChecks(ctx context.Context, nodes []pagerPanicNode, env pager
 				cr.OK, cr.Got = false, "no node "+h
 				break
 			}
-			stdout, stderr, code, err := a.ppExec(ctx, node, pagerpanic.Script(body, false), []string{"PP_INSTANCE=" + inst.ID},
+			stdout, stderr, code, err := a.ppExec(ctx, node, task.Script(body, false), []string{"PP_INSTANCE=" + inst.ID},
 				pagerpanic.StepTimeout(c.Timeout, pagerpanic.DefaultCheckTimeout))
 			if err != nil {
 				cr.OK, cr.Got = false, err.Error()
@@ -651,7 +652,7 @@ func (a *App) pagerPanicCleanup(ctx context.Context, st Stack, nodeID string, no
 	if b := banks[active.Bank]; b != nil {
 		if task, ok := b.Task(active.Instance.TaskID); ok {
 			for i, step := range task.Cleanup {
-				if err := a.ppRunStep(ctx, nodes, env, active.Instance, step, false); err != nil {
+				if err := a.ppRunStep(ctx, nodes, env, active.Instance, task, step, false); err != nil {
 					errs = append(errs, fmt.Sprintf("cleanup step %d: %v", i+1, err))
 				}
 			}

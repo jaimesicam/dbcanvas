@@ -12,6 +12,7 @@ import (
 //	pp_backup FILE      keep a copy of FILE before changing it
 //	pp_restore          put back every file this instance backed up, newest first
 //	pp_wait SECS CMD…   run CMD until it succeeds, for at most SECS seconds
+//	pp_tool NAME        install the bank's tool NAME on this node if missing (addons.go)
 const Prelude = `export KUBECONFIG="${KUBECONFIG:-/etc/kubernetes/admin.conf}"
 PP_DIR="/var/lib/pagerpanic/${PP_INSTANCE:-none}"
 pp_backup() {
@@ -35,15 +36,21 @@ pp_wait() {
     sleep 2
   done
 }
-`
+` + toolPrelude
 
-// Script is a step's script as DBCanvas runs it: the prelude, then the rendered body.
-func Script(body string, setE bool) string {
+// Script is a step's script as DBCanvas runs it: the prelude, then the rendered body. Its
+// pp_tool knows no tool; Task.Script gives it the bank's.
+func Script(body string, setE bool) string { return scriptWith(body, setE, "") }
+
+func scriptWith(body string, setE bool, toolSpec string) string {
+	if toolSpec == "" {
+		toolSpec = ToolSpec(nil)
+	}
 	head := ""
 	if setE {
 		head = "set -eo pipefail\n"
 	}
-	return Prelude + head + body
+	return Prelude + toolSpec + head + body
 }
 
 // PublicTask is what the game may know about a task before it is drawn.
