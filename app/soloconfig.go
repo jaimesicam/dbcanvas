@@ -15,11 +15,10 @@ import (
 
 // soloconfig.go — ~/.dbcanvas/config.yaml, the dbcanvas command's settings.
 //
-// The app container is configured by environment variables (docs/CONFIGURATION.md); the
-// command reads the same settings from this file, so nothing has to be exported in a
-// shell profile. Each setting becomes the environment variable it names, and a variable
-// already set in the environment wins over the file. Unknown keys are refused, so a typo
-// is an error rather than a setting silently ignored.
+// Every setting is an environment variable (docs/CONFIGURATION.md), and this file sets them,
+// so nothing has to be exported in a shell profile. Each setting becomes the environment
+// variable it names, and a variable already set in the environment wins over the file.
+// Unknown keys are refused, so a typo is an error rather than a setting silently ignored.
 
 const soloConfigName = "config.yaml"
 
