@@ -18,6 +18,9 @@ layout:
 | Support repro | Reported, Reproducing, Reproduced, Fix verified, Closed |
 | Blank | One column |
 
+A stack's **⋯** menu on the Stacks page has **New repro board**: a board named after the stack,
+with To do, Doing and Done, and a first card, "Reproduce on <stack>", that links the stack.
+
 Rename or delete a board by right-clicking it in the list, or with its **⋯**; double-clicking
 a board in the list, or its name above the columns, renames it too. A board open
 in two windows shows the other window's changes within a few seconds.
@@ -39,6 +42,11 @@ in two windows shows the other window's changes within a few seconds.
   card to another column. Closing the card saves it; **Done** and **⌘/Ctrl+Enter** save and
   close too. A due date shows on the card, amber when it is today or tomorrow and red once
   it has passed.
+- **Link** — **Linked to** in the open card links what the card is about: a stack, a node,
+  a packet capture or a kept [Scratchboard](STACKS.md#scratchboard) board, up to eight. Each shows on the
+  card as a chip; clicking it opens the stack on the canvas, the node selected on it, the
+  capture in Diagnose › Packets, or the board on the Scratchboard. **✕** on a chip in the open
+  card unlinks it. A link keeps its name, so it still reads after what it named is gone.
 - **Colour** — right-click a card (or use **Card colour** in the open card) to give it a
   colour: it is tinted, with a stripe down its left edge, so a kind of work stands out.
   The same menu moves a card to the top or the bottom of its column, or deletes it.
@@ -57,7 +65,7 @@ deletes the column, together with its cards once you confirm.
 
 ## What is stored
 
-Board and column names and card titles and descriptions are encrypted at rest with the
-rest of what you type into DBCanvas (see [Configuration](CONFIGURATION.md)). Label words,
+Board and column names, card titles and descriptions, and a card's links are encrypted at
+rest with the rest of what you type into DBCanvas (see [Configuration](CONFIGURATION.md)). Label words,
 colours and due dates are stored as they are. The
 endpoints are under `/api/kanban/` in the [API reference](API_REFERENCE.md).

@@ -5,8 +5,8 @@ MySQL or Percona XtraDB Cluster — and shows its threads, the crashing stack, e
 source, and what the server was doing at the time. Nothing is installed on the machine that
 crashed; the analysis runs in gdb on a Linux Client in DBCanvas.
 
-Open it from the rail's **Diagnose** menu, at
-`#core-dump`, or with **Open analyzer** in the panel of a Linux Client set up for it.
+Open it from **Diagnose › Core dump** on the rail, at
+`#diagnose/core-dump`, or with **Open analyzer** in the panel of a Linux Client set up for it.
 
 ![Core Dump Analyzer: the verdict, the crashing thread's stack and the selected frame's arguments and locals](screenshots/core-dump-analyzer.png)
 

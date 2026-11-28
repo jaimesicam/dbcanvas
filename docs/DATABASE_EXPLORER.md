@@ -5,7 +5,7 @@ collections and keys; run SQL, MongoDB queries and Valkey commands; view results
 documents or charts. There is nothing to configure: DBCanvas already knows every node's address
 and credentials, and no port has to be published to your host.
 
-Open **Database Explorer** from the rail's **Data tools** menu, or at `#database-explorer`.
+Open **Database Explorer** from the rail, or at `#database-explorer`.
 
 ![The Database Explorer — every database on the canvas in one tree, with an editor and results beside it](screenshots/database-explorer.png)
 
@@ -38,7 +38,9 @@ is stopped or removed disappears on the next click. **Refresh** re-reads everyth
 
 MySQL, PostgreSQL and ClickHouse connections get a SQL editor and a result grid.
 
-1. Pick a **Connection…**, then a **Database…** (and **Schema…** where there is one).
+1. Pick a **Connection** — the same picker as every tool, which starts on the node you are working
+   on; proxies and whole replica sets are marked as such — then a **Database…** (and **Schema…**
+   where there is one).
 2. Choose the row limit (100 to 50,000; default 500).
 3. Type a statement and press **Run**.
 
@@ -48,7 +50,7 @@ MySQL, PostgreSQL and ClickHouse connections get a SQL editor and a result grid.
 | Run the selection, or the statement under the cursor | `Ctrl`/`Cmd` + `Shift` + `Enter` |
 | Cancel a running query | **Cancel** |
 | Tidy the whitespace | **Format** |
-| Show the plan | **Explain** — `EXPLAIN FORMAT=JSON` on MySQL, `EXPLAIN (FORMAT JSON)` on PostgreSQL, `EXPLAIN` on ClickHouse. Never `ANALYZE`, so the statement does not run. |
+| Show the plan | **Explain** — `EXPLAIN FORMAT=JSON` on MySQL, `EXPLAIN (FORMAT JSON)` on PostgreSQL, `EXPLAIN` on ClickHouse. Never `ANALYZE`, so the statement does not run. **Read it in Scratchboard** opens the plan in the Scratchboard's EXPLAIN reader, as a tree with what in it is worth a look. |
 | Keep a query | **Save** — listed under **Saved queries** |
 | Send it to the Query Runner | **Open in Query Runner** (MySQL and PostgreSQL) |
 

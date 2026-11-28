@@ -51,7 +51,12 @@ Both start together. Query 2 runs only while the `ALTER` is active.
 ## Results
 
 While a run is active each card shows executed count, errors, latency (avg / p95 / max) and gate
-state. Finished runs are listed under **History** until DBCanvas restarts.
+state.
+
+Every finished run is kept under **History**, across reloads and restarts: its first query, where
+the queries ran, and their totals (executed, errors, average and worst p95 latency, the slowest
+query); the 200 newest are kept. The list can be narrowed to one stack. Tick two runs to compare
+them figure by figure, with how each moved (▲ better, ▼ worse, = about the same).
 
 ## Targets
 
@@ -62,15 +67,21 @@ state. Finished runs are listed under **History** until DBCanvas restarts.
 - **Databases deployed by an operator in a K3D frame** that have a LoadBalancer or NodePort Service.
   A ClusterIP-only database is not listed; use **Expose for tools** in the
   [Database Explorer](DATABASE_EXPLORER.md#expose-for-tools) to give it an address.
+- **Proxies in front of a MySQL or PostgreSQL cluster** — HAProxy's write and read ports,
+  ProxySQL's client port, a PgBouncer pool, a MySQL Router port — marked **proxy** in the picker.
+  The queries then go through the proxy, the way an application's would. A query sent to a read
+  port must not write.
 
 Nodes that run as [virtual machines](VM_NODES.md) work like container nodes.
 
-It lists the nodes in your stacks. You never enter an address or
+It lists the nodes in your stacks; the first query's picker starts on the node you picked last in
+any tool. You never enter an address or
 password: DBCanvas resolves them, and passwords are not sent to the browser.
 
 ## Limits and notes
 
 - Up to **16 queries** per run, **64 threads** per query, **3600 s** time limit.
 - Queries run as the node's admin account (`admin` on MySQL, the superuser on PostgreSQL), so
-  reads, writes and DDL are all allowed.
+  reads, writes and DDL are all allowed. Through ProxySQL they run as the application account it
+  lets through, which may not be allowed DDL.
 - PostgreSQL connections use `sslmode=prefer`. A server that requires verified TLS may refuse them.

@@ -80,8 +80,13 @@ The database itself is never dropped.
 
 While a run is active the page shows the headline metric (TPS or QPS), transaction and query
 counts, elapsed time, transaction latency p50/p95/p99, and a per-operation table (count, errors,
-avg/p95/p99 ms). Finished runs are listed under **History** until DBCanvas restarts. Tick two to compare them:
-each figure side by side, with how it moved (▲ better, ▼ worse, = about the same).
+avg/p95/p99 ms), with a chart of the headline metric for each second of the measured window.
+
+Every finished run is kept under **History**, across reloads and restarts, with the stack and
+server it ran on: the 200 newest are kept. When the list holds runs from more than one stack, it
+can be narrowed to one; it starts on the stack of the node you are working on. Tick two runs to
+compare them: each figure side by side, with how it moved (▲ better, ▼ worse, = about the same),
+and both runs' throughput on one chart, second by second from their start.
 
 ## Targets
 
@@ -97,15 +102,23 @@ Also offered:
 - **Databases deployed by an operator in a K3D frame**, when they have a LoadBalancer or NodePort
   Service. A ClusterIP-only database is not listed; use **Expose for tools** in the
   [Database Explorer](DATABASE_EXPLORER.md#expose-for-tools) to give it an address.
+- **Proxies in front of a MySQL or PostgreSQL cluster** — an HAProxy write port, ProxySQL's
+  client port, a PgBouncer pool, a MySQL Router port — marked **proxy** in the picker. The load
+  then goes through the proxy, which is how an application would see the cluster. HAProxy's read
+  port is left out, because a run loads its data before it measures anything, and **CRUD** is not
+  offered through a proxy: it reads the table's layout from a database node.
 
 Nodes that run as [virtual machines](VM_NODES.md) work like container nodes.
 
-It lists the nodes in your stacks.
+It lists the nodes in your stacks. The **Server** picker is the one every tool uses: it starts on
+the node you picked last in any of them (see [Working with nodes](STACKS.md#the-node-you-are-working-on)).
 
 ## Notes
 
 - The run connects as the node's admin account: `admin` on MySQL and MongoDB, the superuser on
-  PostgreSQL.
+  PostgreSQL. Through a proxy it uses the account the [Database Explorer](DATABASE_EXPLORER.md)
+  opens that proxy with: the cluster's admin account through HAProxy, PgBouncer and MySQL Router,
+  the application account ProxySQL lets through.
 - Only `bench_`-prefixed objects are created or dropped, so the benchmark can share a database
   with other tables.
 - On a MongoDB replica set, pick the primary for any workload that writes.

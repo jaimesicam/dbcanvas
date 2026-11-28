@@ -1363,8 +1363,11 @@ passwords and auto-assigned ports.
 
 ### Scratchboard
 Boards of cards for notes, conversions and reading pasted output. Paste or drop text on a board
-and it suggests the card that reads it; right-click to add any card; select text in a card to open
-it in another.
+and it opens in the card that reads it: a certificate in the TLS Inspector, an EXPLAIN in the
+EXPLAIN reader. When it is clearly one thing the card opens at once, with **Open as something
+else** for a moment after; when it could be several, the board asks which. Right-click to add any
+card; select text in a card to open it in another. ⌘K finds every card by name and opens a new
+one.
 
 - **Boards:** **+** adds one, double-click a tab to rename, **×** removes. "Send to Scratchboard"
   lands on the open board.
@@ -1400,10 +1403,11 @@ it in another.
 | **InnoDB status reader** | `SHOW ENGINE INNODB STATUS`: deadlocks, semaphores, history list, buffer pool, LSN |
 
 **Send to Scratchboard** is available from the K3D **Certificates** tab (certificates only, never
-`tls.key`), **Secrets & configs**, the **cr.yaml** form, and Log Summary.
+`tls.key`), **Secrets & configs**, the **cr.yaml** form, and Log Summary. The Database Explorer's
+**Explain** tab has **Read it in Scratchboard**, which opens the plan in an EXPLAIN reader card.
 
 **Privacy.** Boards are temporary: closing or reloading the browser drops them. With **Settings →
-Scratchboard → Allow keeping boards**, the pin on a tab saves that board to your account,
+Preferences → Scratchboard → Allow keeping boards**, the pin on a tab saves that board to your account,
 encrypted, on the DBCanvas server; turning the setting off deletes kept boards. Card content is
 never written to browser storage, and every card runs in the browser. In a shared session cards
 are hidden from guests unless you click the eye on a card.
@@ -1412,23 +1416,31 @@ are hidden from guests unless you click the eye on a card.
 The bell shows when a deployment starts and how it ends: **Deployment complete**, or **Deployment
 failed** with the nodes that failed, once every node is running or has failed. It also shows data
 generation results, stacks destroyed or **expiring soon**, completed backups and high resource
-usage. Click a notice about a stack to open that stack. The Dashboard's **Recent activity** lists
-the same notices, with the same links.
+usage. Click a notice about a stack to open that stack. **Recent activity**, beside the stacks list
+on the Stacks page, lists the same notices, with the same links.
 
 ### The workspace
 DBCanvas is one window: an **icon rail** down the left, a **top bar**, and the page you are on.
 
 The rail has **Stacks**, **Database Explorer**, **Data tools** (Data Generator, Query Runner,
-Benchmark, Sample Client Code), **Diagnose** (Log, Stalk and FTDC Summary, Packet Inspector, Core
-Dump Analyzer, Operator Summary, Kubernetes States, Operator Debugger), **Scratchboard** and
-**Kanban**, with **API** and **Settings** at the bottom. Data tools and Diagnose open a menu of
-their pages; the arrow keys move through it and Escape closes it. Hover a rail icon for its name.
+Benchmark, Sample Client Code), **Diagnose**, **Scratchboard** and **Kanban**, with **API** and
+**Settings** at the bottom. Data tools opens a menu of its pages; the arrow keys move through it and
+Escape closes it. Hover a rail icon for its name.
+
+**Diagnose** is one page with a tab per tool: **Logs**, **pt-stalk**, **FTDC**, **Packets**,
+**Core dump**, then the Kubernetes tools, **Kubernetes**, **Cluster dump** and **Operator
+debugger**. It opens on the tab you used last, each at its own address (`#diagnose/logs`,
+`#diagnose/ftdc`, …), and each tab keeps its work while another is shown. A tab that cannot read
+the node you are working on is greyed, with the reason under the tabs (FTDC reads MongoDB only,
+pt-stalk MySQL only); it still opens, for an uploaded file.
 
 The top bar shows where you are (**Stacks / my-stack**; click **Stacks** to go back to the list),
 **Refresh** for pages that read from the server, the **search** box, who is in a shared session,
 **Share**, notifications, and your avatar's menu (theme, Profile, Sign out). ⌘K (Ctrl+K) finds a
-page, a stack, a node or a deployment template from anywhere: Enter opens a page or a stack, a
-node opens its stack with the node selected, and a template opens **New stack** with it chosen.
+page, a Diagnose tab (by its tab name too: "ftdc" finds **Diagnose › FTDC**), a Scratchboard card,
+a stack, a node or a deployment template from anywhere: Enter opens a page or a stack, a card opens
+a new one on the Scratchboard, a node opens its stack with the node selected, and a template opens
+**New stack** with it chosen.
 Press **?** (outside a text field) for the keyboard shortcuts; your avatar's menu has the same list.
 
 A page you leave keeps its state (scroll position, filters, a run in progress) and stops polling
@@ -1436,6 +1448,21 @@ while it is not on screen. The address names the page (`#benchmark`), so a link 
 A stack has an address of its own, `#stacks/6`, and a selected node adds its id
 (`#stacks/6/ps-01`): copy it to share or bookmark exactly what you are looking at. `#stacks` (and
 the rail's **Stacks** button) is always the list.
+
+### The node you are working on
+Every tool picks what it runs against with the same picker: stacks, then their clusters and nodes,
+with whole clusters and proxies listed as such. Type to narrow it; a target a tool cannot use is
+greyed with the reason. The node you pick last, in any tool, is the one the others start on: pick
+ps-01 in Benchmark and Query Runner, Packets, pt-stalk and the Database Explorer open on ps-01 too.
+A tool you have already pointed somewhere keeps its choice; picking a proxy or a whole cluster
+leaves the shared node as it is. It is kept for the browser tab, so a reload keeps it and a new
+window starts fresh.
+
+A running node's **Investigate** — in its right-click menu, and as an icon in its properties
+panel's header — opens **Logs**, **Activity**, **pt-stalk**, **Packets** or **FTDC**, those its
+engine has, with that node picked there and in every other tool. Investigate writes the node into
+the address (`#diagnose/logs?target=6/ps-01`); any tool's address takes `?target=<stack>/<node>`,
+so a link opens the tool on that node.
 
 ### Working windows
 Terminals, file managers, node web UIs and VNC desktops open in **windows** that float inside the
@@ -1459,8 +1486,9 @@ strip to merge them where you drop it ("Release to merge into this window"). **C
 **Ctrl+PgDn** (or **Ctrl+Shift+[** / **]**) move between the tabs of the window you are typing in.
 **Split** shows two tabs side by side in the strip's order, each under its name, the one with the
 keyboard marked; click in a pane to type there. Web pages and desktops share a window the same way;
-each file manager has its own. Terminals are dark in either theme; file managers, web pages and
-copies follow the theme.
+each file manager has its own. Terminals follow the theme, light in Light and dark in Dark, unless
+**Terminal** in Settings keeps them always dark; their colours are tuned for each, so yellow and
+white stay readable on a light background. File managers, web pages and copies follow the theme.
 
 A window belongs to where it was opened: the page, and on Stacks the stack. Leaving a stack hides its
 windows, and coming back shows them as you left them — the sessions keep running and a web page
@@ -1473,15 +1501,22 @@ marked so — and brings back whichever you pick, with the keyboard in it. It al
 session panel when it is hidden.
 
 ### Settings
-Preferences, saved in DBCanvas:
+**Settings** has two tabs. **Preferences** are your own, saved to your account so they follow you to
+another browser:
 
 | Setting | Choices |
 | --- | --- |
-| Adding nodes | Canvas menu or docked library |
+| Theme | Dark (default), Light, or System (follows your computer's setting) |
+| Terminal | Follow the theme (default) or always dark |
 | Tooltips | Shown (default) or hidden |
-| Scratchboard | Temporary only (default) or allow keeping boards |
-| Theme | Canvas, Dark (default), Light, or System (follows your computer's setting) |
 | Times | Local time (default) or UTC; hover any time to see it in the other |
+| Adding nodes | Canvas menu or docked library |
+| Scratchboard | Temporary only (default) or allow keeping boards |
+
+**Administration** is what the installation allows: who can get in (shared sessions, API token
+lifetime) and the system settings (uploads, writes to internal databases, stack history and
+alerts); see [Configuration](CONFIGURATION.md#settings-in-the-app). `#settings/preferences` and
+`#settings/administration` open each.
 
 The theme can also be changed from your avatar's menu in the top bar. The typefaces
 (Geist and Geist Mono) ship with DBCanvas, so a lab with no internet access looks the same.

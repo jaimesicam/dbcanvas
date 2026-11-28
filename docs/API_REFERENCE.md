@@ -95,6 +95,7 @@ to the default):
 | --- | --- |
 | `theme` | `dark` (default), `light`, `system` (follows the operating system). An older theme name (`glass-light`, `midnight`, …) is read as its nearest mode. |
 | `timeZone` | `local` (default) or `utc`: the zone times are shown in |
+| `terminalTheme` | `follow` (default: the terminal follows `theme`) or `dark` (always dark) |
 | `profileLater` | `true` once **Later** was chosen on the first-run profile dialog; it is not shown again |
 | `tooltips` | `on` unless exactly `off` |
 | `deploymentBackend` | `docker` |
@@ -878,6 +879,15 @@ Run SQL on several nodes in parallel. See [Query Runner](QUERY_RUNNER.md).
 A run takes the statement, the target nodes, the database, a count per node (`0`
 repeats until the time limit, default 60 s) and the number of threads.
 
+A target is a node (`"nodeId"`), or a proxy in front of a MySQL or PostgreSQL cluster: such
+a target's `nodeId` is `proxy:` followed by its [Database Explorer](#database-explorer)
+connection id, and `/targets` lists it with `via` (what it fronts, "HAProxy → PXC") and
+`readOnly` for a read port.
+
+`/history` is this session's runs and every finished one kept in the database, newest
+first, the 200 newest. Each query in a run carries `stackId`, `stackName`, `nodeId`,
+`database` and `sql`; a run read back from the database has `"saved": true`.
+
 ## Database Explorer
 
 Browse and query the databases in your stacks — MySQL, PostgreSQL, MongoDB, Valkey and
@@ -937,6 +947,15 @@ OLTP, OLAP, read-write and read-only workloads. See [Benchmark](BENCHMARK.md).
 A run takes a workload (`oltp`, `olap`, `rw`, `ro`), a duration and warm-up in
 seconds, threads, a database (default `dbcanvas_bench`, created unless told not to)
 and a scale.
+
+A target can be a proxy, as for the [Query Runner](#query-runner) (`proxy:<connection id>`),
+except a read-only port or a `crud` run, which are refused with `400`.
+
+A run's `series` is its throughput, one point per second of the measured window
+(`{"t", "tps", "qps"}`, averaged down to 300 points for a long run). `/history` is this
+session's runs and every finished one kept in the database, newest first, the 200 newest,
+each with `stackId`, `stackName` and `nodeId`; a run read back from the database has
+`"saved": true`. A run stopped before its measured window began is not kept.
 
 ## Stock Market Sim
 
@@ -1357,9 +1376,22 @@ top of a column (or leftmost on the board); an index past the end means the end.
 | Rename it · delete it | `PUT /api/kanban/boards/{id}` `{"name"}` · `DELETE …` |
 | Add · change · delete a column | `POST /api/kanban/boards/{id}/columns` `{"name", "index"}` · `PUT /api/kanban/columns/{cid}` `{"name", "wipLimit"}` or `{"color"}` · `DELETE …` |
 | Move a column | `POST /api/kanban/columns/{cid}/move` `{"index"}` |
-| Add a card | `POST /api/kanban/columns/{cid}/cards` `{"title", "description", "labels", "due", "color", "index"}` |
+| Add a card | `POST /api/kanban/columns/{cid}/cards` `{"title", "description", "labels", "due", "color", "links", "index"}` |
 | Change · delete a card | `PUT` · `DELETE /api/kanban/cards/{kid}` |
 | Move a card | `POST /api/kanban/cards/{kid}/move` `{"columnId", "index"}` |
+
+A card's `links` are what it is about, up to eight, each `{"kind", "ref", "label"}`:
+
+| `kind` | `ref` |
+| --- | --- |
+| `stack` | the stack's id, `"6"` |
+| `node` | `"<stack id>/<node id>"` |
+| `capture` | a packet capture's id |
+| `board` | a kept Scratchboard board's id |
+
+`label` is what the card shows (left out, it is the kind and the reference). A `PUT`
+without `links` keeps the card's links; `"links": []` removes them. An unknown kind, or a
+reference that is not one, is refused with `400`.
 
 ## Shared sessions
 

@@ -5,7 +5,7 @@ K3D clusters: set a breakpoint in `Reconcile`, make it reconcile, and read the v
 with. It drives [Delve](https://github.com/go-delve/delve) for you, so there is no IDE, source
 checkout or Go toolchain to set up.
 
-Open it from the rail's **Diagnose** menu or at `#operator-debugger`. The K3D server node's
+Open it from **Diagnose › Operator debugger** on the rail or at `#diagnose/k8s-debugger`. The K3D server node's
 panel also has an **Open debugger** button that opens the page on that cluster.
 
 ![The Operator Debugger stopped in Reconcile, with the call stack and locals beside the source](screenshots/operator-debugger.png)

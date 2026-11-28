@@ -13,7 +13,7 @@ and each keeps its own terms.
 | Who receives DBCanvas code | How | Where the licences are |
 |---|---|---|
 | Whoever downloads or builds `dbcanvas` | the binary | carried in it and unpacked to `~/.dbcanvas/assets/<version>/licenses` (below) |
-| Every browser that opens the web interface | the JS bundles and fonts | `/licenses/` on the running dbcanvas, linked from the Dashboard; every JS file opens with a comment naming it |
+| Every browser that opens the web interface | the JS bundles and fonts | `/licenses/` on the running dbcanvas, linked from the account menu (**Licences**) and the sign-in page; every JS file opens with a comment naming it |
 
 The Corresponding Source (GPLv3 §6d) is the public repository,
 https://github.com/jaimesicam/dbcanvas, which `/licenses/` links to.

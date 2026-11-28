@@ -434,7 +434,8 @@ Give each stack a **TTL** (time to live). DBCanvas tears the stack down when it 
 
 - **Right-click a running node** to open a root console, open a file manager, copy its
   `docker exec` command, start, stop or restart it, or (when DBCanvas runs on another machine) copy an
-  `ssh -L` tunnel command.
+  `ssh -L` tunnel command. **Investigate** opens its logs, activity, packets, pt-stalk or FTDC
+  with the node already picked.
 - **Click a node** to see its panel: address, credentials, certificate, and engine-specific
   management such as replication, users, backups and diagnostic captures.
 - **Hover any `?`** to see what a field, value or button does.
@@ -470,7 +471,7 @@ cluster misbehave on purpose and show the impact live.
 | [**Data Generator**](docs/DATA_GENERATOR.md) | Fill tables with realistic data. |
 | [**Query Runner**](docs/QUERY_RUNNER.md) | Run SQL on several nodes in parallel. |
 | [**Database Explorer**](docs/DATABASE_EXPLORER.md) | Browse and query MySQL, PostgreSQL, MongoDB, Valkey, and PMM's internal databases. |
-| [**Benchmark**](docs/BENCHMARK.md) | Run workloads and measure throughput and latency. |
+| [**Benchmark**](docs/BENCHMARK.md) | Run workloads, directly or through a proxy, and measure throughput and latency; every run is kept to compare. |
 | [**Sample Client Code**](docs/SAMPLE_CODE.md) | Generate and run client code for a node in your choice of language and driver. |
 | [**Packet Inspector**](docs/PACKET_INSPECTOR.md) | Capture traffic on a node and decode the database protocol. |
 | [**Log Summary**](docs/LOG_SUMMARY.md) | Several nodes' logs on one timeline, sorted into errors, warnings and the rest. |
@@ -482,7 +483,7 @@ cluster misbehave on purpose and show the impact live.
 | [**Core Dump Analyzer**](docs/CORE_DUMP_ANALYZER.md) | Read a `mysqld` core dump: threads, stacks and arguments. |
 | [**All in One**](docs/ALL_IN_ONE.md) | Many database instances in one node, side by side. |
 | [**Shared Sessions**](docs/SHARED_SESSIONS.md) | Share a live session through a link; others can follow, chat and take control. |
-| [**Kanban**](docs/KANBAN.md) | Private or shared boards of cards. |
+| [**Kanban**](docs/KANBAN.md) | Boards of cards, which can link the stacks, nodes, captures and Scratchboard boards they are about. |
 | [**HTTP API**](docs/API.md) | Every feature as an HTTP endpoint, with tokens you create. |
 | [**The `dbcanvas` command**](docs/CLI.md) | Stack files, tokens and every command. |
 

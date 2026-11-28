@@ -195,7 +195,7 @@ func buildAPIRoutes() []apiRoute {
 
 		// --- preferences --------------------------------------------------------
 		{Method: "GET", Path: "/api/me/settings", Group: gPrefs, Handler: m((*App).handleGetSettings),
-			Summary: "The caller's own UI preferences — terminal mode, theme, look, tab limit, tooltips."},
+			Summary: "The caller's own UI preferences — theme, terminal colours (terminalTheme), time zone, tooltips, how nodes are added, Scratchboard keeping."},
 		{Method: "PUT", Path: "/api/me/settings", Group: gPrefs, Handler: m((*App).handleUpdateSettings),
 			Summary: "Replace the caller's UI preferences. Unrecognised values fall back to the defaults. Switching scratchboard from on to off deletes every kept Scratchboard board."},
 		{Method: "GET", Path: "/api/me/scratchboards", Group: gPrefs, Handler: m((*App).handleScratchboards),

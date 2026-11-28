@@ -4,8 +4,8 @@ Stalk Summary turns a **pt-stalk** archive from a MySQL-family server into timel
 verdicts and configuration advice. It also compares captures, for example one taken before
 a change and one taken after.
 
-Open it from the rail's **Diagnose** menu, or at
-`#stalk-summary`.
+Open it from **Diagnose › pt-stalk** on the rail, at
+`#diagnose/pt-stalk`, or with **Investigate › pt-stalk** on a MySQL node.
 
 ![Stalk Summary: verdicts and charts from a pt-stalk capture](screenshots/stalk-summary.png)
 

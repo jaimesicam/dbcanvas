@@ -8,8 +8,10 @@ come from the real deployment, so the program works without edits.
 
 ## Generate and run a sample
 
-1. Deploy a database, and a **Linux Client** in the same stack (designer group **Storage &
-   Clients**).
+1. Deploy a database, and a **Linux Client** in the same stack (**Apps & Clients** in the canvas's
+   Add node menu). With no Linux Client running, the page offers **Add a Linux Client to
+   <stack>** for each running stack: it opens that stack with one added to the canvas, ready
+   for you to deploy.
 2. Open **Sample Client Code** — from the rail's **Data tools** menu, at `#sample-code`, or with the
    **Sample Client Code** button in a deployed Linux Client's panel or right-click menu (this
    opens the page on that node).

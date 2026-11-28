@@ -6,8 +6,8 @@ the logs add up to. Use it when one node's log is not enough to explain what a c
 
 ![A node's log read and classified — verdict, state timeline and events](screenshots/log-summary.png)
 
-Open it from the rail's **Diagnose** menu, or at
-`#log-summary`. It complements the [Packet Inspector](PACKET_INSPECTOR.md): that page shows
+Open it from **Diagnose › Logs** on the rail, at
+`#diagnose/logs`, or with **Investigate › Logs** on a node. It complements the [Packet Inspector](PACKET_INSPECTOR.md): that page shows
 what crossed the wire; this one shows what the servers said about themselves.
 
 ---
@@ -15,14 +15,15 @@ what crossed the wire; this one shows what the servers said about themselves.
 ## Read logs from a stack
 
 1. Deploy a stack, or open one that is already running.
-2. In the **Logs** card, click each node you want. Use **all** beside a stack name to pick
-   every node in it.
+2. In the **Logs** card, open **Nodes** and tick each node you want; the list stays open while you
+   tick, and **All** beside a stack's name picks every node in it. It starts on the node you are
+   working on, and **Investigate › Logs** on a node opens it with that node picked.
 3. Set **Lines per node** — how much of each log to read back (default 5,000, maximum
    200,000).
 4. Click **Read N logs**.
 
-All the picked logs are read in one request and become one **bundle**. Pick nodes from a
-single stack; if you pick from more than one, only the first stack's nodes are read.
+All the picked logs are read in one request and become one **bundle**. The nodes come from one
+stack at a time: ticking a node in another stack starts a new selection.
 
 > [!TIP]
 > If the timeline comes back mostly grey, raise **Lines per node**. A busy server writes

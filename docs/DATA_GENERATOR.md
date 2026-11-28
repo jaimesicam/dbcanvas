@@ -25,6 +25,8 @@ Open **Data Generator** from the rail's **Data tools** menu, or at `#data-genera
    written), then **Generate**.
 
 Progress shows rows inserted, rows/s, elapsed time, ETA and error count. **Cancel** stops the job.
+When it is done on MySQL or PostgreSQL, **View the rows in Explorer** opens the table in the
+[Database Explorer](DATABASE_EXPLORER.md) on the same node, with a query for its first 100 rows.
 
 Before you generate, a summary line shows the target table, how many columns will be inserted, how
 many are skipped or filled by the database, and how many foreign-key columns will be sampled.

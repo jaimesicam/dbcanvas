@@ -170,8 +170,9 @@ The Intranet, VNC and K3D collector images can also be built on this host: Valid
 
 ## Settings in the app
 
-**Settings** in the browser holds the settings that are kept in the database. Your own preferences
-(theme, look, tabs) are there too.
+**Settings** in the browser has two tabs. **Administration** holds the settings below, which are kept
+in the database for the whole installation. **Preferences** holds your own (theme, terminal colours,
+tooltips, times); see [Settings](STACKS.md#settings).
 
 | Setting | Default | Meaning |
 | --- | --- | --- |

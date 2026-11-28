@@ -5,8 +5,8 @@ statements, the responses, the response times and the network problems underneat
 retransmissions, gaps, resets and zero windows. Use it to find out what actually crossed the
 wire and what the server sent back, which the slow log and `SHOW PROCESSLIST` cannot tell you.
 
-Open it from the rail's **Diagnose** menu, or at
-`#packet-inspector`.
+Open it from **Diagnose › Packets** on the rail, at
+`#diagnose/packets`, or with **Investigate › Packets** on a node.
 
 ![A finished capture, summarised, and clear about what TLS hides](screenshots/packet-inspector.png)
 
@@ -58,7 +58,8 @@ card lists every port a capture covered.
    ```
 
 5. Click **Stop capture** to end it early. When it is ready, **download .pcap** gives you the
-   raw file.
+   raw file. A capture in which nothing arrived says so, and offers the ways to make traffic:
+   **Start a benchmark on it**, **Run queries on it**, or **Capture again**.
 
 What to know about where the capture runs:
 
