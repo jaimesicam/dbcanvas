@@ -1019,6 +1019,73 @@ func TestComposeOIDCTurnsOnTheIssuerCertificate(t *testing.T) {
 	}
 }
 
+// TestComposePMMCertificateDefault: a composed PMM 3 serves its HTTPS from the Intranet
+// CA, as one added on the canvas does; "cert" is still accepted, and generateCert=false
+// in options is the way to PMM's own self-signed certificate.
+func TestComposePMMCertificateDefault(t *testing.T) {
+	composeCatalogFixture(t)
+	pmmCert := func(s composeNodeSpec) bool {
+		t.Helper()
+		doc, _, _, _ := composeBuild(t, composeSpec{Name: "m", Nodes: []composeNodeSpec{s}})
+		return nodesOfType(doc, "pmm")[0].GenerateCert
+	}
+	if !pmmCert(composeNodeSpec{Kind: "pmm"}) {
+		t.Error("pmm: no Intranet CA certificate by default")
+	}
+	if !pmmCert(composeNodeSpec{Kind: "pmm", Cert: true}) {
+		t.Error("pmm with cert: no certificate")
+	}
+	off := map[string]json.RawMessage{"generateCert": json.RawMessage(`false`)}
+	if pmmCert(composeNodeSpec{Kind: "pmm", Options: off}) {
+		t.Error("pmm with options.generateCert=false: certificate still on")
+	}
+	if pmmCert(composeNodeSpec{Kind: "pmm", Cert: true, Options: off}) {
+		t.Error("options.generateCert=false did not win over cert")
+	}
+	// The one-line forms --node and a stack file take.
+	for entry, want := range map[string]bool{"pmm": true, "pmm,cert": true, "pmm,opt.generateCert=false": false} {
+		sf, err := parseStackFile([]byte("apiVersion: dbcanvas/v1\nkind: Stack\nname: m\nnodes:\n  - " + entry + "\n"))
+		if err != nil {
+			t.Fatalf("%s: %v", entry, err)
+		}
+		if got := pmmCert(sf.Nodes[0]); got != want {
+			t.Errorf("%s: generateCert %v, want %v", entry, got, want)
+		}
+	}
+	// Other kinds that take "cert" keep it as an opt-in.
+	doc, _, _, _ := composeBuild(t, composeSpec{Name: "m", Nodes: []composeNodeSpec{{Kind: "keycloak"}}})
+	if nodesOfType(doc, "keycloak")[0].GenerateCert {
+		t.Error("the PMM default reached another kind")
+	}
+	// PMM 2 is not a compose kind, before or after.
+	if _, _, _, _, err := buildCompose(composeSpec{Name: "m", Nodes: []composeNodeSpec{{Kind: "pmm2"}}}); err == nil ||
+		!strings.Contains(err.Error(), "unknown kind") {
+		t.Errorf("pmm2: %v", err)
+	}
+}
+
+// TestComposePMMCertificateKeepsDeployed: compose run again over a stack whose PMM is
+// deployed without the certificate leaves that PMM as it is; a PMM it creates gets the
+// default.
+func TestComposePMMCertificateKeepsDeployed(t *testing.T) {
+	composeCatalogFixture(t)
+	spec := composeSpec{Name: "m", Nodes: []composeNodeSpec{{Kind: "pmm"}, {Kind: "pmm"}}}
+	first, _, _, _ := composeBuild(t, spec)
+	pmms := nodesOfType(first, "pmm")
+	if len(pmms) != 2 {
+		t.Fatalf("pmm nodes: %d", len(pmms))
+	}
+	built := pmms[0]
+	built.GenerateCert = false
+	spec.deployed = map[string]designNode{built.ID: built}
+	again, _, _, _ := composeBuild(t, spec)
+	for _, n := range nodesOfType(again, "pmm") {
+		if want := n.ID != built.ID; n.GenerateCert != want {
+			t.Errorf("%s: generateCert %v, want %v", n.Label, n.GenerateCert, want)
+		}
+	}
+}
+
 // TestComposeDrawsAssociations is the regression for the largest hole compose had:
 // it wrote every relationship that is a FIELD and none that is a LINE, so a ProxySQL
 // composed with a cluster right beside it had no backend, and an HAProxy could not

@@ -288,12 +288,13 @@ type stackPlan struct {
 // compose entry before its versions are resolved, so they come from that architecture's
 // catalogue; in a design written into each node, leaving deployed ones as they were built.
 func stackFileDesign(sf stackFile, deployed map[string]bool) (json.RawMessage, []string, error) {
-	d, added, _, err := stackFileDesignResolved(sf, deployed)
+	d, added, _, err := stackFileDesignResolved(sf, deployed, nil)
 	return d, added, err
 }
 
 // stackFileDesignResolved is stackFileDesign, with what each compose entry resolved to.
-func stackFileDesignResolved(sf stackFile, deployed map[string]bool) (json.RawMessage, []string, []composeResolved, error) {
+// built is the stack's deployed nodes by id, which compose entries do not give a new default.
+func stackFileDesignResolved(sf stackFile, deployed map[string]bool, built map[string]designNode) (json.RawMessage, []string, []composeResolved, error) {
 	if len(sf.Design) > 0 {
 		if sf.Platform == "" {
 			return sf.Design, nil, nil, nil
@@ -309,7 +310,7 @@ func stackFileDesignResolved(sf stackFile, deployed map[string]bool) (json.RawMe
 			}
 		}
 	}
-	doc, pos, resolved, added, err := buildCompose(composeSpec{Name: sf.Name, Nodes: specs})
+	doc, pos, resolved, added, err := buildCompose(composeSpec{Name: sf.Name, Nodes: specs, deployed: built})
 	if err != nil {
 		return nil, nil, nil, err
 	}
@@ -348,7 +349,7 @@ func (a *App) planStackFile(ctx context.Context, sf stackFile) (stackPlan, json.
 			}
 		}
 	}
-	design, added, resolved, err := stackFileDesignResolved(sf, deployedItems(old.Design, running))
+	design, added, resolved, err := stackFileDesignResolved(sf, deployedItems(old.Design, running), builtNodes(old.Design, running))
 	p.Resolved = resolved
 	if err != nil {
 		return p, nil, err
@@ -537,6 +538,19 @@ func deployedItems(design json.RawMessage, running map[string]bool) map[string]b
 			if n.FrameID != "" {
 				out[n.FrameID] = true
 			}
+		}
+	}
+	return out
+}
+
+// builtNodes is the design's nodes that are deployed, by id.
+func builtNodes(design json.RawMessage, running map[string]bool) map[string]designNode {
+	out := map[string]designNode{}
+	var doc designDoc
+	json.Unmarshal(design, &doc)
+	for _, n := range doc.Nodes {
+		if running[n.ID] {
+			out[n.ID] = n
 		}
 	}
 	return out

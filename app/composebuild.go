@@ -61,6 +61,7 @@ type composeBuilder struct {
 	sambaID    string
 	pmmIDs     []string
 	pmmByName  map[string]string
+	deployed   map[string]designNode
 	usedLabels map[string]bool
 	nextCol    int
 	nextRow    int
@@ -74,6 +75,7 @@ func buildCompose(spec composeSpec) (designDoc, map[string][2]float64, []compose
 		pmmByName:  map[string]string{},
 		usedLabels: map[string]bool{},
 		pos:        map[string][2]float64{},
+		deployed:   spec.deployed,
 	}
 	if len(spec.Nodes) == 0 {
 		return designDoc{}, nil, nil, nil, fmt.Errorf("a spec needs at least one node")
@@ -650,6 +652,15 @@ func (b *composeBuilder) add(s composeNodeSpec) error {
 		}
 		if s.GTID != nil {
 			n.GTID = *s.GTID
+		}
+		if kind.Kind == "pmm" {
+			// The canvas default: PMM's HTTPS signed by the Intranet CA, which every node
+			// and the stack's desktop browser trust. A PMM that is already deployed keeps
+			// what it was built with, so applying the same entries again leaves it alone.
+			n.GenerateCert = true
+			if prev, ok := b.deployed[n.ID]; ok && prev.Type == n.Type {
+				n.GenerateCert = prev.GenerateCert
+			}
 		}
 		if s.Cert {
 			n.GenerateCert = true

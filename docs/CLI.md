@@ -262,6 +262,10 @@ build of that line in the version catalogue, and `up --dry-run` shows what it re
 `pgbouncer`, `orchestrator`, `pmm`, `seaweedfs`, `keycloak`, `openbao`, `sambaad`, `vnc` and
 the simulators.
 
+A `pmm` entry serves HTTPS with a certificate from the Intranet CA by default (`pmm,cert` means
+the same); `pmm,opt.generateCert=false` keeps PMM's own self-signed certificate. `up` on an
+existing stack leaves a deployed PMM's certificate as it was built.
+
 Any field the design catalogue lists can be set in a one-line entry too: `opt.FIELD=VALUE`
 sets it on the node (or a cluster's frame), and `member.FIELD=VALUE` on every member of a
 cluster. That is how a K3D cluster is composed, for example a Percona Operator for MySQL

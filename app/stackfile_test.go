@@ -172,3 +172,77 @@ func TestApplyStackFileCreatesThenUpdates(t *testing.T) {
 	}
 
 }
+
+// A PMM composed from a stack file gets the Intranet CA certificate, but applying the file
+// again over a deployed PMM built without one changes nothing; an export of that stack
+// keeps generateCert false through up -f.
+func TestApplyStackFileKeepsDeployedPMMCertificate(t *testing.T) {
+	composeCatalogFixture(t)
+	app := newTestApp(t)
+	app.docker = NewDocker(filepath.Join(t.TempDir(), "no-docker.sock"))
+	app.store.CreateUser("owner")
+	ctx := context.Background()
+	file := []byte("apiVersion: dbcanvas/v1\nkind: Stack\nname: mon\nnodes:\n  - pmm\n")
+	sf, err := parseStackFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	p, err := app.applyStackFile(ctx, sf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, _ := app.store.GetStack(p.StackID)
+	var doc designDoc
+	json.Unmarshal(st.Design, &doc)
+	pmm := nodesOfType(doc, "pmm")
+	if len(pmm) != 1 || !pmm[0].GenerateCert {
+		t.Fatalf("composed PMM: %+v", pmm)
+	}
+
+	// As compose saved it before the default, and deployed: no certificate (a false
+	// field is left out of a composed design), and running.
+	var m map[string]any
+	json.Unmarshal(st.Design, &m)
+	for _, n := range m["nodes"].([]any) {
+		if n := n.(map[string]any); n["type"] == "pmm" {
+			delete(n, "generateCert")
+		}
+	}
+	off, _ := json.Marshal(m)
+	if err := app.store.UpdateStack(st.ID, st.Name, off); err != nil {
+		t.Fatal(err)
+	}
+	app.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: pmm[0].ID, State: DeployRunning, ContainerID: "c1"})
+
+	if p, err = app.applyStackFile(ctx, sf); err != nil || p.Action != "unchanged" || len(p.Changed) != 0 {
+		t.Fatalf("re-apply over the deployed PMM: %v %+v", err, p)
+	}
+	st, _ = app.store.GetStack(st.ID)
+	doc = designDoc{}
+	json.Unmarshal(st.Design, &doc)
+	if nodesOfType(doc, "pmm")[0].GenerateCert {
+		t.Fatal("the deployed PMM's certificate setting was changed")
+	}
+
+	// Export, then up -f of the export: still off.
+	out, err := encodeStackFile(st)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(out), "generateCert: true") {
+		t.Fatalf("export turned the certificate on:\n%s", out)
+	}
+	sf2, err := parseStackFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d, _, err := stackFileDesign(sf2, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc = designDoc{}
+	json.Unmarshal(d, &doc)
+	if nodesOfType(doc, "pmm")[0].GenerateCert {
+		t.Error("up -f of the export turned the certificate on")
+	}
+}

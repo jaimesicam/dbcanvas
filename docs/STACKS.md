@@ -375,7 +375,7 @@ The version lists come from the version catalogue.
 
 | Type | What you get |
 | --- | --- |
-| **PMM 3** | Percona Monitoring and Management 3. Databases that pick it register themselves. Serves HTTPS with a certificate from the Intranet CA (on by default), so **Open in VNC Browser › PMM (HTTPS)** opens without a certificate warning; with it off, PMM keeps its own self-signed certificate until **Generate from Intranet CA** in its panel replaces it. Optional LDAP or Keycloak sign-in to Grafana. |
+| **PMM 3** | Percona Monitoring and Management 3. Databases that pick it register themselves. Serves HTTPS with a certificate from the Intranet CA (on by default), so **Open in VNC Browser › PMM (HTTPS)** opens without a certificate warning; with it off, PMM keeps its own self-signed certificate until **Generate from Intranet CA** in its panel replaces it. A composed `pmm` entry gets the same default; `opt.generateCert=false` (or `"options": {"generateCert": false}`) turns it off. Optional LDAP or Keycloak sign-in to Grafana. |
 | **PMM 2** | A PMM 2 server, 2.25.0 to 2.44.1, offered only with `EOL=on`. Login `admin` / `PMM_ADMIN_PASSWORD`. Nothing can be pointed at it, and it gets no Intranet certificate, SMTP, LDAP or Keycloak. amd64 only. |
 
 ![A PMM node's panel — the server, its components, and two ways into it](screenshots/pmm-node.png)

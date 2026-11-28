@@ -384,6 +384,10 @@ takes.
 
 - `oidc` turns on the Keycloak node's certificate, and a Keycloak node brings the
   Ubuntu desktop it needs (its admin console is reachable only from inside the stack).
+- A `pmm` node serves HTTPS with a certificate from the Intranet CA, as one added on the
+  canvas does; `"cert": true` is accepted and is the default.
+  `"options": {"generateCert": false}` keeps PMM's own self-signed certificate. Applying a
+  stack file again leaves a deployed PMM's certificate as it was built.
 - `oidc` on Percona Server is refused below 8.4.11-11 (9.7.2-2 on the 9.7 series).
 - OpenBao runs only on Oracle Linux 9 and the VNC desktop only on Ubuntu 24.04.
 - Only one each of `intranet`, `keycloak`, `openbao` and `vnc` per stack.

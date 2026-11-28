@@ -51,6 +51,10 @@ type composeSpec struct {
 	Nodes  []composeNodeSpec `json:"nodes"`
 	// Labels are set on the stack it creates (stacklabels.go).
 	Labels map[string]string `json:"labels,omitempty"`
+	// deployed is the built nodes of the stack a stack file's entries are applied over,
+	// by id (stackfile.go). A default compose gives a node it creates is not applied to
+	// one of these: a deployed PMM keeps the certificate it was built with.
+	deployed map[string]designNode
 }
 
 // composeNodeSpec is one entry. The zero value of every option means "the default the
@@ -541,7 +545,9 @@ var composeKinds = []composeKind{
 	{Kind: "pmm", Type: "pmm", NoSizing: true, ImageOnly: true, Catalog: "pmm", CanCert: true,
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) { n.Version = minor },
 		Links:      []string{"oidc"},
-		About:      "A PMM server. Point other nodes at it with \"monitor\": true."},
+		About: "A PMM server. Point other nodes at it with \"monitor\": true. Its HTTPS has a certificate " +
+			"from the Intranet CA by default (\"cert\" is accepted and is the default); " +
+			"opt.generateCert=false keeps PMM's own self-signed certificate."},
 
 	// --- standalone engines -------------------------------------------------
 	{Kind: "ps", Type: "ps", CanShape: true, Catalog: "percona_server",

@@ -105,7 +105,9 @@ Kubernetes operator: say so before you start.
 most); pick the shortest that covers the work.
 
 An Intranet node (DNS, CA, LDAP, package proxy) is added for you. A PMM node is **not**:
-`monitor` without one is an error telling you to add `--node pmm`.
+`monitor` without one is an error telling you to add `--node pmm`. A PMM 3 node serves HTTPS
+with an Intranet CA certificate by default (`cert` is accepted and changes nothing);
+`--node 'pmm,opt.generateCert=false'` keeps PMM's own self-signed certificate.
 
 **The relationships** wire one node to another in the same command:
 
