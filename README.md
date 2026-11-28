@@ -342,7 +342,7 @@ Everything else is in the [HTTP API](docs/API.md), with a token. → [The `dbcan
 > default credentials, containers built for quick setup rather than durability, and stacks
 > meant to be torn down.
 
-![The DBCanvas desktop: a deployed stack on the canvas in one window, its nodes in a folder window, your stacks down the right, and the taskbar](docs/screenshots/desktop.png)
+![The DBCanvas workspace: the icon rail, the top bar, a deployed PXC stack on the canvas in role lanes, a node's live details in the side panel, and a minimised console](docs/screenshots/desktop.png)
 
 ---
 
@@ -414,7 +414,7 @@ installation as a stack file and apply it with `dbcanvas up -f FILE`.
 
 ## Your first stack
 
-1. Open **Database Stacks** → **New stack**, name it, and pick a template under **Start from**.
+1. Open **Stacks** → **New stack**, name it, and pick a template under **Start from**.
 2. Press **Validate** to check the design, then **Deploy**.
 3. Wait for the nodes to show `running`.
 

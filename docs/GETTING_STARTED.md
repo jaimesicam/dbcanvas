@@ -194,11 +194,11 @@ node's Properties panel.
 
 The node's image, version, credentials, certificate and provisioning steps are in its Properties panel.
 
-**Click a node** to open its panel:
+**Click a node** to open its panel, then choose **Settings**:
 
 ![A deployed Percona Server node's panel](screenshots/getting-started-node-panel.png)
 
-> *The **Overview** tab: what the node is, its network address, what monitors it, and the image
+> *Settings › **Overview**: what the node is, its network address, what monitors it, and the image
 > and container it runs in.*
 
 The tabs depend on the node type — for example **Overview**, **Credentials**, **Certificate**
@@ -225,7 +225,7 @@ Credentials are on the node's **Credentials** tab:
 
 ![The Credentials tab, with passwords masked until revealed](screenshots/getting-started-credentials.png)
 
-> *Click a password to reveal it. Passwords are generated on the first run and are the same on every node; `dbcanvas passwords` lists them.*
+> *The eye beside a password reveals it. Passwords are generated on the first run and are the same on every node; `dbcanvas passwords` lists them.*
 
 **4. Through an SSH tunnel, when DBCanvas runs on another machine.** Published ports bind to the
 server's loopback by default (`CONTAINER_BIND_IP`), so your laptop cannot reach them directly.
@@ -268,7 +268,7 @@ Details: [Templates](STACKS.md#templates--save-a-topology-deploy-it-again).
 
 ## Cleaning up
 
-![The stack list: each stack's state, nodes, engines, CPU, memory and lifetime](screenshots/getting-started-stacks.png)
+![The stack list: each stack's state, engines, nodes, last hour of load and lifetime](screenshots/getting-started-stacks.png)
 
 - **Destroy** (designer toolbar) removes every container and volume but keeps the design, so you
   can deploy again. Data is lost.

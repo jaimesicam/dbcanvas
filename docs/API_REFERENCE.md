@@ -124,7 +124,7 @@ create` sends 30 unless `--days` says otherwise). `limit` takes `ownStacks`, `la
 
 **UI:** **Settings**.
 
-![The Settings page](screenshots/settings.png)
+![Settings › Administration](screenshots/settings.png)
 
 | To do this | API |
 | --- | --- |

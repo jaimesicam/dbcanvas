@@ -400,7 +400,7 @@ The version lists come from the version catalogue.
 | **Linux Client** | A bare host with nothing installed. Optional database clients, Kubernetes tools and core-dump analysis. See [Linux Client](#linux-client). |
 | **Repository** | A yum/apt mirror of Percona repositories plus a container registry. See [Repository](#mirror-packages-and-images-with-a-repository-node). |
 
-![The VNC desktop, querying a cluster node by name with the pre-installed client](screenshots/vnc-desktop.png)
+![The VNC desktop, querying a database node by name with the pre-installed client](screenshots/vnc-desktop.png)
 
 ### All in One
 One container running many database instances side by side — Percona Server, MySQL Community or

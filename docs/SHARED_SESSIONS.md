@@ -6,7 +6,7 @@ a lobby until you admit them, then follow you across the whole application. Noth
 installed or port-forwarded on their side: pages, terminals and VNC desktops all go through
 DBCanvas's own address. A link lasts at most two hours.
 
-![A shared session from the host's side: the stack on the canvas in a desktop window, and the session panel with guests in the lobby and in the session, and the chat](screenshots/shared-session-host.png)
+![A shared session from the host's side: the stack on the canvas with its VNC desktop shared in a window, and the session panel with a guest in the lobby, one in the session, and the chat](screenshots/shared-session-host.png)
 
 > [!IMPORTANT]
 > A guest you give control to can do everything you can in your workspace — deploy, destroy, open
@@ -182,7 +182,7 @@ Anyone in the session can draw. **Draw on screen** in the panel opens a toolbar:
 | **Clear mine** | Remove all your drawings |
 | **Clear all** | Host only: remove every drawing |
 
-![The host drawing on the dashboard: the drawing toolbar at the top, a red line and the words "look here" from the host, a green line from a guest, and the session panel with Guests may draw on](screenshots/shared-session-drawing.png)
+![The host drawing on the Stacks page: the drawing toolbar at the top, a red line and the words "look here" from the host, a green line from a guest, and the session panel with Guests may draw on](screenshots/shared-session-drawing.png)
 
 **Done** or **Esc** stops drawing; drawings stay until erased or the session ends. Hover a drawing
 while erasing to see whose it is. Drawings are positioned in proportion to the workspace, so they
@@ -209,7 +209,7 @@ session expiring. Video is uploaded every few seconds, so a crashed or closed ta
 last seconds; a recording that receives nothing for three minutes is finished with what arrived.
 The file is WebM (MP4 in Safari), at most about 1 GB per hour.
 
-![The host's own recording, mid-session: the dashboard with a line drawn across it, and the session panel with REC, the recording's clock and the chat](screenshots/shared-session-recording.png)
+![The host's own recording, mid-session: the Stacks page with lines drawn across it, and the session panel with REC, the recording's clock and the chat](screenshots/shared-session-recording.png)
 
 ### Download or purge a recording
 

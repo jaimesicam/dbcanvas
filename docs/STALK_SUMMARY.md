@@ -7,7 +7,7 @@ a change and one taken after.
 Open it from **Diagnose › pt-stalk** on the rail, at
 `#diagnose/pt-stalk`, or with **Investigate › pt-stalk** on a MySQL node.
 
-![Stalk Summary: verdicts and charts from a pt-stalk capture](screenshots/stalk-summary.png)
+![Stalk Summary: the verdicts, the configuration advice and the summary of a pt-stalk capture](screenshots/stalk-summary.png)
 
 ## Get a capture
 

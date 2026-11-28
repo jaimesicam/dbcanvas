@@ -5,7 +5,7 @@ red for what is broken, highlighted for what just changed, and a tombstone for w
 Keep it open while a failover, a rolling update or a backup runs. To read a captured cluster after
 the fact, see [Operator Summary](OPERATOR_SUMMARY.md).
 
-![Kubernetes States — one card per object, grouped by kind, red for what is broken and lit for what just changed](screenshots/kubernetes-states.png)
+![Kubernetes States — one card per object, grouped by kind, lit for what just changed](screenshots/kubernetes-states.png)
 
 ## Open it
 

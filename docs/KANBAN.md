@@ -3,7 +3,7 @@
 **Kanban** keeps boards of work: a column for each stage, a card for each piece of work. Open
 it from **Kanban** on the rail.
 
-![A Kanban board: four columns, two of them coloured, cards with labels, colours and due dates](screenshots/kanban.png)
+![A Kanban board: four columns, two of them coloured, cards with labels, colours, due dates and links to the stack and node they are about](screenshots/kanban.png)
 
 ## Boards
 
