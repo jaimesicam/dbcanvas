@@ -650,7 +650,7 @@ func mongoValue(c dgColumn, gen string, opts map[string]any, ctx *genCtx) (any, 
 	case genUsername:
 		return strings.ToLower(pick(r, firstNames)) + strconv.Itoa(r.Intn(1000)), true
 	case genEmail:
-		return strings.ToLower(pick(r, firstNames)+"."+pick(r, lastNames)) + strconv.Itoa(r.Intn(1000)) + "@" + pick(r, domains), true
+		return strings.ToLower(pick(r, firstNames)+"."+pick(r, lastNames)) + strconv.Itoa(r.Intn(1000)) + "@" + sampleDomain(r), true
 	case genPhone:
 		return fmt.Sprintf("+1-%03d-%03d-%04d", 200+r.Intn(800), r.Intn(1000), r.Intn(10000)), true
 	case genCity:
@@ -664,7 +664,7 @@ func mongoValue(c dgColumn, gen string, opts map[string]any, ctx *genCtx) (any, 
 	case genAddress:
 		return fmt.Sprintf("%d %s %s", 1+r.Intn(9999), pick(r, lastNames), pick(r, streets)), true
 	case genURL:
-		return "https://" + pick(r, domains) + "/" + pick(r, words), true
+		return "https://" + sampleDomain(r) + "/" + pick(r, words), true
 	case genIP:
 		return fmt.Sprintf("%d.%d.%d.%d", r.Intn(256), r.Intn(256), r.Intn(256), 1+r.Intn(254)), true
 	case genMAC:

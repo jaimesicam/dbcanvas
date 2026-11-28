@@ -389,7 +389,7 @@ func (g colGen) valueRaw(ctx *genCtx) string {
 	case genUsername:
 		return clip(q(strings.ToLower(pick(r, firstNames))+strconv.Itoa(r.Intn(1000))), g.col)
 	case genEmail:
-		return clip(q(strings.ToLower(pick(r, firstNames)+"."+pick(r, lastNames))+strconv.Itoa(r.Intn(1000))+"@"+pick(r, domains)), g.col)
+		return clip(q(strings.ToLower(pick(r, firstNames)+"."+pick(r, lastNames))+strconv.Itoa(r.Intn(1000))+"@"+sampleDomain(r)), g.col)
 	case genPhone:
 		return q(fmt.Sprintf("+1-%03d-%03d-%04d", 200+r.Intn(800), r.Intn(1000), r.Intn(10000)))
 	case genCity:
@@ -403,7 +403,7 @@ func (g colGen) valueRaw(ctx *genCtx) string {
 	case genAddress:
 		return clip(q(fmt.Sprintf("%d %s %s", 1+r.Intn(9999), pick(r, lastNames), pick(r, streets))), g.col)
 	case genURL:
-		return q("https://" + pick(r, domains) + "/" + pick(r, words))
+		return q("https://" + sampleDomain(r) + "/" + pick(r, words))
 	case genIP:
 		return q(fmt.Sprintf("%d.%d.%d.%d", r.Intn(256), r.Intn(256), r.Intn(256), 1+r.Intn(254)))
 	case genMAC:

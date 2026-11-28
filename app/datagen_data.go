@@ -1,6 +1,9 @@
 package main
 
-import "regexp"
+import (
+	"math/rand"
+	"regexp"
+)
 
 func mustRe(s string) *regexp.Regexp { return regexp.MustCompile(s) }
 
@@ -46,7 +49,17 @@ var jobTitles = []string{
 
 var streets = []string{"Main St", "Oak Ave", "Maple Rd", "Cedar Ln", "Pine St", "Elm St", "Park Ave", "Lake Dr", "Hill Rd", "Sunset Blvd"}
 
-var domains = []string{"example.com", "example.net", "test.org", "mail.com", "acme.io", "globex.co", "demo.dev"}
+// Generated email addresses and URLs use made-up hosts under the domains reserved for
+// documentation (RFC 2606): "globex.example.net", never a name someone could own.
+var domainHosts = []string{
+	"acme", "globex", "mail", "demo", "stuff", "shop", "labs", "cloud", "store", "apps",
+	"north", "south", "harbor", "summit", "orbit", "maple", "cedar", "river", "campus", "corp",
+}
+
+var baseDomains = []string{"example.com", "example.net", "example.org", "example.edu"}
+
+// sampleDomain is one made-up domain, such as "harbor.example.org".
+func sampleDomain(r *rand.Rand) string { return pick(r, domainHosts) + "." + pick(r, baseDomains) }
 
 var statuses = []string{"active", "inactive", "pending", "archived", "suspended", "completed", "failed", "draft"}
 
