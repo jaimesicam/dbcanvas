@@ -147,7 +147,7 @@ func aioInstanceCreds(dep Deployment, m aioInstanceRuntime) (engine string, port
 		sec := pgFamilySecrets()
 		user, pass = sec.Super(), sec.SuperPassword
 	case "mongodb":
-		user, pass = "admin", envOr("MONGO_ADMIN_PASSWORD", envOr("MYSQL_ADMIN_PASSWORD", "admin_password"))
+		user, pass = "admin", aioMongoAdminPassword()
 	}
 	return engine, port, user, pass
 }

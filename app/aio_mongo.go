@@ -390,11 +390,15 @@ func (a *App) aioMongoStandaloneAdmin(ctx context.Context, id string, in aioInst
 	return a.aioMongoCreateAdmin(ctx, id, m.Ports.Client, in, sec, pr)
 }
 
+// aioMongoAdminPassword is the admin password of an All-in-One MongoDB instance that sets none
+// of its own: MONGODB_ADMIN_PASSWORD, as on every other MongoDB node.
+func aioMongoAdminPassword() string { return envOr("MONGODB_ADMIN_PASSWORD", "admin_password") }
+
 // aioMongoCreateAdmin creates the root admin user via the localhost exception.
 func (a *App) aioMongoCreateAdmin(ctx context.Context, id string, port int, in aioInstance, sec pxcSecrets, pr *pxcProg) error {
 	pw := strings.TrimSpace(in.RootPassword)
 	if pw == "" {
-		pw = envOr("MONGO_ADMIN_PASSWORD", envOr("MYSQL_ADMIN_PASSWORD", "admin_password"))
+		pw = aioMongoAdminPassword()
 	}
 	if err := a.runStep(ctx, id, aioMongoCreateAdminScript, []string{
 		fmt.Sprintf("PORT=%d", port), "ADMIN_USER=admin", "ADMIN_PW=" + pw,
@@ -485,7 +489,7 @@ func (a *App) aioMongoInitSharded(ctx context.Context, id string, in aioInstance
 
 	pw := strings.TrimSpace(in.RootPassword)
 	if pw == "" {
-		pw = envOr("MONGO_ADMIN_PASSWORD", envOr("MYSQL_ADMIN_PASSWORD", "admin_password"))
+		pw = aioMongoAdminPassword()
 	}
 	var specs []string
 	for i := 0; i < len(shards); i++ {

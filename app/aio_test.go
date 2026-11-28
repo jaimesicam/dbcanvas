@@ -2476,3 +2476,26 @@ func TestAIOGaleraPredecessor(t *testing.T) {
 		}
 	}
 }
+
+// An All-in-One MongoDB instance's admin password is MONGODB_ADMIN_PASSWORD, as on every other
+// MongoDB node, both where the instance is created and where a tool signs in to it.
+func TestAIOMongoUsesTheMongoDBAdminPassword(t *testing.T) {
+	t.Setenv("MONGODB_ADMIN_PASSWORD", "mongo-secret")
+	t.Setenv("MYSQL_ADMIN_PASSWORD", "mysql-secret")
+	if got := aioMongoAdminPassword(); got != "mongo-secret" {
+		t.Errorf("aioMongoAdminPassword() = %q, want MONGODB_ADMIN_PASSWORD's", got)
+	}
+	n := designNode{AIOInstances: []aioInstance{{ID: "c", Kind: "psmdb", Name: "mdb01"}}}
+	members := aioPlan(n, "example.net", "aio1")
+	b, _ := json.Marshal(aioConfig{Instances: members})
+	dep := Deployment{ContainerID: "c1", Config: b}
+	for _, m := range members {
+		if engine, _, user, pass := aioInstanceCreds(dep, m); engine == "mongodb" && (user != "admin" || pass != "mongo-secret") {
+			t.Errorf("%s: signs in as %s / %q, want admin with MONGODB_ADMIN_PASSWORD", m.Inst, user, pass)
+		}
+	}
+	t.Setenv("MONGODB_ADMIN_PASSWORD", "")
+	if got := aioMongoAdminPassword(); got == "mysql-secret" {
+		t.Error("an unset MONGODB_ADMIN_PASSWORD fell back to MySQL's")
+	}
+}
