@@ -36,91 +36,91 @@ var builtinTemplateDefs = []struct {
 	{
 		Slug:        "starter-percona-server",
 		Name:        "Starter — Percona Server",
-		Description: "One standalone Percona Server plus a desktop to reach it from. The smallest stack that is still worth deploying, and the place to start if you have not deployed one before.",
+		Description: "One standalone Percona Server plus a desktop to reach it from. A PMM server monitors it. The place to start if you have not deployed a stack before.",
 		Category:    "Getting started",
 		Design:      tplStarterPSDesign,
 	},
 	{
-		Slug:        "pxc-proxysql-pmm",
-		Name:        "PXC + ProxySQL + PMM",
-		Description: "A 3-node Percona XtraDB Cluster behind a ProxySQL router, with a PMM server monitoring both. The reference MySQL high-availability stack.",
+		Slug:        "pxc-proxysql-perfsim",
+		Name:        "PXC + ProxySQL + PerfSim",
+		Description: "A 3-node Percona XtraDB Cluster behind a ProxySQL router, with the Performance Sim linked to the cluster to make it misbehave on purpose, and a PMM server monitoring the cluster and ProxySQL. The reference MySQL high-availability stack.",
 		Category:    "MySQL",
-		Design:      tplPXCProxySQLPMMDesign,
+		Design:      tplPXCProxySQLPerfSimDesign,
 	},
 	{
 		Slug:        "ps-replication-orchestrator",
 		Name:        "Percona Server replication + Orchestrator",
-		Description: "Asynchronous replication with GTID — one primary, two replicas — with a Percona Orchestrator node discovering the topology and detecting failures.",
+		Description: "Asynchronous replication with GTID — one primary, two replicas — with a Percona Orchestrator node discovering the topology and detecting failures, and a PMM server monitoring the replicas.",
 		Category:    "MySQL",
 		Design:      tplPSReplOrchestratorDesign,
 	},
 	{
 		Slug:        "innodb-cluster",
 		Name:        "InnoDB Cluster",
-		Description: "Three Percona Server members in an InnoDB Cluster, each running MySQL Router. Group Replication underneath, with the router handling failover for clients.",
+		Description: "Three Percona Server members in an InnoDB Cluster, each running MySQL Router. Group Replication underneath, with the router handling failover for clients, and a PMM server monitoring the members.",
 		Category:    "MySQL",
 		Design:      tplInnoDBClusterDesign,
 	},
 	{
 		Slug:        "patroni-haproxy",
 		Name:        "Patroni + HAProxy",
-		Description: "A 3-node Patroni PostgreSQL cluster — the minimum for etcd quorum — fronted by HAProxy, which follows the leader through any switchover on its own health checks.",
+		Description: "A 3-node Patroni PostgreSQL cluster — the minimum for etcd quorum — fronted by HAProxy, which follows the leader through any switchover on its own health checks. A PMM server monitors the cluster and HAProxy.",
 		Category:    "PostgreSQL",
 		Design:      tplPatroniHAProxyDesign,
 	},
 	{
 		Slug:        "pg-pgbackrest",
 		Name:        "PostgreSQL + pgBackRest",
-		Description: "A standalone PostgreSQL node backing up to S3 object storage with pgBackRest, against a SeaweedFS node with TLS on (pgBackRest's S3 client requires HTTPS).",
+		Description: "A standalone PostgreSQL node backing up to S3 object storage with pgBackRest, against a SeaweedFS node with TLS on (pgBackRest's S3 client requires HTTPS), and a PMM server monitoring the node.",
 		Category:    "PostgreSQL",
 		Design:      tplPGBackRestDesign,
 	},
 	{
 		Slug:        "pg-pgvector-support-sim",
 		Name:        "PostgreSQL + pgvector + Support Sim",
-		Description: "A standalone Percona Distribution for PostgreSQL 17 node with pgvector on, driven by the pgvector Support Sim: the same help desk as the MongoDB one, storing ticket embeddings in a vector column and answering, routing and merging tickets with an HNSW index and the <=> cosine operator, scored against keyword search, with a hands-on Vector Lab.",
+		Description: "A standalone Percona Distribution for PostgreSQL 17 node with pgvector on, driven by the pgvector Support Sim: the same help desk as the MongoDB one, storing ticket embeddings in a vector column and answering, routing and merging tickets with an HNSW index and the <=> cosine operator, scored against keyword search, with a hands-on Vector Lab. A PMM server monitors the database.",
 		Category:    "PostgreSQL",
 		Design:      tplPGVectorDesign,
 	},
 	{
 		Slug:        "psmdb-replica-set-pbm",
 		Name:        "PSMDB replica set + PBM",
-		Description: "A 3-member Percona Server for MongoDB replica set with Percona Backup for MongoDB wired to SeaweedFS S3 storage, configured at deploy.",
+		Description: "A 3-member Percona Server for MongoDB replica set with Percona Backup for MongoDB wired to SeaweedFS S3 storage, configured at deploy, and a PMM server monitoring the members.",
 		Category:    "MongoDB",
 		Design:      tplPSMRSPBMDesign,
 	},
 	{
 		Slug:        "psmdb-vector-search",
 		Name:        "PSMDB Vector Search + Support Sim",
-		Description: "A 3-member Percona Server for MongoDB 8.3 replica set with Vector search on (Percona Search for MongoDB, mongot), driven by the Support Sim: a help desk that answers, routes and merges tickets with $vectorSearch, scores itself against keyword search, and comes with a hands-on Vector Lab.",
+		Description: "A 3-member Percona Server for MongoDB 8.3 replica set with Vector search on (Percona Search for MongoDB, mongot), driven by the Support Sim: a help desk that answers, routes and merges tickets with $vectorSearch, scores itself against keyword search, and comes with a hands-on Vector Lab. A PMM server monitors the replica set.",
 		Category:    "MongoDB",
 		Design:      tplPSMDBVectorDesign,
 	},
 	{
 		Slug:        "psmdb-sharded",
 		Name:        "PSMDB sharded cluster",
-		Description: "A sharded Percona Server for MongoDB cluster in its minimum shape — one mongos, one config server, three single-member shards. Five nodes instead of the standard thirteen.",
+		Description: "A sharded Percona Server for MongoDB cluster in its minimum shape — one mongos, one config server, three single-member shards. Five nodes instead of the standard thirteen, with a PMM server monitoring them.",
 		Category:    "MongoDB",
 		Design:      tplPSMDBShardedDesign,
 	},
 	{
 		Slug:        "valkey-cluster",
 		Name:        "Valkey Cluster",
-		Description: "A 3-node Valkey Cluster — the minimum for gossip-based quorum — with slots distributed across the members.",
+		Description: "A 3-node Valkey Cluster — the minimum for gossip-based quorum — with slots distributed across the members and a PMM server monitoring them.",
 		Category:    "Valkey",
 		Design:      tplValkeyClusterDesign,
 	},
 	{
 		Slug:        "k3d-pxc-operator",
 		Name:        "Kubernetes — Percona Operator for MySQL (PXC)",
-		Description: "A single-node k3s cluster running the Percona Operator for MySQL (PXC), with HAProxy fronting the cluster and a LoadBalancer address on the host.",
+		Description: "A single-node k3s cluster running the Percona Operator for MySQL (PXC), with HAProxy fronting the cluster and a LoadBalancer address on the host. The operator registers the database with a PMM server.",
 		Category:    "Kubernetes",
 		Design:      tplK3DPXCOperatorDesign,
 	},
 	{
 		Slug:        "k3d-pxc-replication",
 		Name:        "Kubernetes — PXC operator, two clusters replicating",
-		Description: "Two k3s clusters, each running the Percona Operator for MySQL (PXC), with a replication link between them. On deploy the second is restored from a backup of the first and then follows it read-only — Percona's \"restore to a new cluster\" and cross-site replication procedures, done for you.",
+		Description: "Two k3s clusters, each running the Percona Operator for MySQL (PXC), with a replication link between them. On deploy the second is restored from a backup of the first and then follows it read-only — Percona's \"restore to a new cluster\" and cross-site replication procedures, done for you. Both operators register their databases with a PMM server.",
 		Category:    "Kubernetes",
 		Design:      tplK3DPXCReplicationDesign,
 	},
@@ -134,7 +134,7 @@ var builtinTemplateDefs = []struct {
 	{
 		Slug:        "aio-playground",
 		Name:        "All-in-One playground",
-		Description: "One container running a Percona Server, a PostgreSQL, a PSMDB and a Valkey instance side by side. The cheapest way to have four engines up at once.",
+		Description: "One container running a Percona Server, a PostgreSQL, a PSMDB and a Valkey instance side by side. The cheapest way to have four engines up at once, all four monitored by a PMM server.",
 		Category:    "All in One",
 		Design:      tplAIOPlaygroundDesign,
 	},
@@ -173,7 +173,8 @@ func findBuiltinTemplate(id string) (StackTemplate, bool) {
 var tplStarterPSDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
-    {"id":"tpl-ps","type":"ps","label":"ps-01","os":"oraclelinux","osVersion":"9","psMajor":"8.0","psVersion":"","gtid":true,"exportEnabled":false,"exportHostPort":0,"x":300,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
+    {"id":"tpl-ps","type":"ps","label":"ps-01","os":"oraclelinux","osVersion":"9","psMajor":"8.0","psVersion":"","gtid":true,"pmmNodeId":"tpl-pmm","exportEnabled":false,"exportHostPort":0,"x":300,"y":40},
     {"id":"tpl-vnc","type":"vnc","label":"VNC","os":"ubuntu","osVersion":"24.04","x":40,"y":220}
   ],
   "frames": [],
@@ -181,20 +182,22 @@ var tplStarterPSDesign = json.RawMessage(`{
   "view": {"x":0,"y":0,"z":1}
 }`)
 
-var tplPXCProxySQLPMMDesign = json.RawMessage(`{
+var tplPXCProxySQLPerfSimDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
-    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":false,"x":40,"y":220},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":220},
     {"id":"tpl-proxysql","type":"proxysql","label":"proxysql-01","os":"oraclelinux","osVersion":"9","proxysqlMajor":"2","proxysqlVersion":"","mode":"singlewrite","pmmNodeId":"tpl-pmm","exportEnabled":false,"exportHostPort":0,"x":300,"y":40},
     {"id":"tpl-pxc-1","type":"pxc","label":"pxc-1","role":"regular","frameId":"tpl-pxc","exportEnabled":false,"exportHostPort":0,"x":574,"y":66},
     {"id":"tpl-pxc-2","type":"pxc","label":"pxc-2","role":"regular","frameId":"tpl-pxc","exportEnabled":false,"exportHostPort":0,"x":702,"y":66},
-    {"id":"tpl-pxc-3","type":"pxc","label":"pxc-3","role":"regular","frameId":"tpl-pxc","exportEnabled":false,"exportHostPort":0,"x":830,"y":66}
+    {"id":"tpl-pxc-3","type":"pxc","label":"pxc-3","role":"regular","frameId":"tpl-pxc","exportEnabled":false,"exportHostPort":0,"x":830,"y":66},
+    {"id":"tpl-perfsim","type":"perfsim","label":"perfsim-01","psMode":"linked","x":700,"y":240}
   ],
   "frames": [
     {"id":"tpl-pxc","type":"pxc","label":"pxc-cluster-01","os":"oraclelinux","osVersion":"9","pxcMajor":"8.0","pxcVersion":"","gtid":true,"pmmNodeId":"tpl-pmm","rootPassword":"","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [
-    {"id":"tpl-edge-proxysql","from":{"node":"tpl-proxysql","port":"right"},"to":{"node":"tpl-pxc","port":"left"},"type":"directional"}
+    {"id":"tpl-edge-proxysql","from":{"node":"tpl-proxysql","port":"right"},"to":{"node":"tpl-pxc","port":"left"},"type":"directional"},
+    {"id":"tpl-edge-perfsim","from":{"node":"tpl-pxc","port":"bottom"},"to":{"node":"tpl-perfsim","port":"top"},"type":"directional"}
   ],
   "view": {"x":0,"y":0,"z":1}
 }`)
@@ -202,13 +205,14 @@ var tplPXCProxySQLPMMDesign = json.RawMessage(`{
 var tplPSReplOrchestratorDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
     {"id":"tpl-orch","type":"orchestrator","label":"orchestrator-01","os":"oraclelinux","osVersion":"9","orchestratorVersion":"","exportEnabled":false,"exportHostPort":0,"x":300,"y":40},
     {"id":"tpl-mysql-1","type":"mysql","label":"mysql-1","role":"primary","frameId":"tpl-mysql-repl","exportEnabled":false,"exportHostPort":0,"x":574,"y":66},
     {"id":"tpl-mysql-2","type":"mysql","label":"mysql-2","role":"secondary","frameId":"tpl-mysql-repl","exportEnabled":false,"exportHostPort":0,"x":702,"y":66},
     {"id":"tpl-mysql-3","type":"mysql","label":"mysql-3","role":"secondary","frameId":"tpl-mysql-repl","exportEnabled":false,"exportHostPort":0,"x":830,"y":66}
   ],
   "frames": [
-    {"id":"tpl-mysql-repl","type":"mysql","label":"mysql-repl-01","os":"oraclelinux","osVersion":"9","psMajor":"8.0","psVersion":"","gtid":true,"replMode":"async","orchestratorNodeId":"tpl-orch","rootPassword":"","pmmNodeId":"","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-mysql-repl","type":"mysql","label":"mysql-repl-01","os":"oraclelinux","osVersion":"9","psMajor":"8.0","psVersion":"","gtid":true,"replMode":"async","orchestratorNodeId":"tpl-orch","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -217,12 +221,13 @@ var tplPSReplOrchestratorDesign = json.RawMessage(`{
 var tplInnoDBClusterDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
     {"id":"tpl-innodb-1","type":"innodb","label":"innodb-1","frameId":"tpl-innodb","exportEnabled":false,"exportHostPort":0,"x":574,"y":66},
     {"id":"tpl-innodb-2","type":"innodb","label":"innodb-2","frameId":"tpl-innodb","exportEnabled":false,"exportHostPort":0,"x":702,"y":66},
     {"id":"tpl-innodb-3","type":"innodb","label":"innodb-3","frameId":"tpl-innodb","exportEnabled":false,"exportHostPort":0,"x":830,"y":66}
   ],
   "frames": [
-    {"id":"tpl-innodb","type":"innodb","label":"innodb-cluster-01","os":"oraclelinux","osVersion":"9","pdpsRepo":"","replMode":"innodbcluster","mysqlRouter":true,"rootPassword":"","pmmNodeId":"","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-innodb","type":"innodb","label":"innodb-cluster-01","os":"oraclelinux","osVersion":"9","pdpsRepo":"","replMode":"innodbcluster","mysqlRouter":true,"rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -231,13 +236,14 @@ var tplInnoDBClusterDesign = json.RawMessage(`{
 var tplPatroniHAProxyDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
-    {"id":"tpl-haproxy","type":"haproxy","label":"haproxy-01","os":"oraclelinux","osVersion":"9","x":300,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
+    {"id":"tpl-haproxy","type":"haproxy","label":"haproxy-01","os":"oraclelinux","osVersion":"9","pmmNodeId":"tpl-pmm","x":300,"y":40},
     {"id":"tpl-pg-1","type":"patroni","label":"patroni-1","frameId":"tpl-patroni","exportEnabled":false,"exportHostPort":0,"x":574,"y":66},
     {"id":"tpl-pg-2","type":"patroni","label":"patroni-2","frameId":"tpl-patroni","exportEnabled":false,"exportHostPort":0,"x":702,"y":66},
     {"id":"tpl-pg-3","type":"patroni","label":"patroni-3","frameId":"tpl-patroni","exportEnabled":false,"exportHostPort":0,"x":830,"y":66}
   ],
   "frames": [
-    {"id":"tpl-patroni","type":"patroni","label":"patroni-cluster-01","os":"oraclelinux","osVersion":"9","pgMajor":"16","pgVersion":"","rootPassword":"","pmmNodeId":"","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-patroni","type":"patroni","label":"patroni-cluster-01","os":"oraclelinux","osVersion":"9","pgMajor":"16","pgVersion":"","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [
     {"id":"tpl-edge-haproxy","from":{"node":"tpl-haproxy","port":"right"},"to":{"node":"tpl-patroni","port":"left"},"type":"directional"}
@@ -251,7 +257,8 @@ var tplPatroniHAProxyDesign = json.RawMessage(`{
 var tplPGBackRestDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
-    {"id":"tpl-pg","type":"pg","label":"pg-01","os":"oraclelinux","osVersion":"9","pgMajor":"16","pgVersion":"","usePgBackRest":true,"seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backups","exportEnabled":false,"exportHostPort":0,"x":300,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
+    {"id":"tpl-pg","type":"pg","label":"pg-01","os":"oraclelinux","osVersion":"9","pgMajor":"16","pgVersion":"","usePgBackRest":true,"pmmNodeId":"tpl-pmm","seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backups","exportEnabled":false,"exportHostPort":0,"x":300,"y":40},
     {"id":"tpl-seaweed","type":"seaweedfs","label":"seaweedfs-01","bucket":"backups","buckets":["backups"],"tls":true,"generateCert":true,"certTtlValue":365,"certTtlUnit":"days","x":300,"y":220}
   ],
   "frames": [],
@@ -265,7 +272,8 @@ var tplPGBackRestDesign = json.RawMessage(`{
 var tplPGVectorDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
-    {"id":"tpl-pgv","type":"pg","label":"pgvector-01","os":"oraclelinux","osVersion":"9","pgMajor":"17","pgVersion":"","pgVector":true,"exportEnabled":false,"exportHostPort":0,"x":300,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
+    {"id":"tpl-pgv","type":"pg","label":"pgvector-01","os":"oraclelinux","osVersion":"9","pgMajor":"17","pgVersion":"","pgVector":true,"pmmNodeId":"tpl-pmm","exportEnabled":false,"exportHostPort":0,"x":300,"y":40},
     {"id":"tpl-pgvectorsim","type":"pgvectorsim","label":"pgvectorsim-01","x":300,"y":240}
   ],
   "frames": [],
@@ -278,13 +286,14 @@ var tplPGVectorDesign = json.RawMessage(`{
 var tplPSMRSPBMDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
     {"id":"tpl-rs-1","type":"psmrs","label":"rs-1","frameId":"tpl-psmrs","exportEnabled":false,"exportHostPort":0,"x":574,"y":66},
     {"id":"tpl-rs-2","type":"psmrs","label":"rs-2","frameId":"tpl-psmrs","exportEnabled":false,"exportHostPort":0,"x":702,"y":66},
     {"id":"tpl-rs-3","type":"psmrs","label":"rs-3","frameId":"tpl-psmrs","exportEnabled":false,"exportHostPort":0,"x":830,"y":66},
     {"id":"tpl-seaweed","type":"seaweedfs","label":"seaweedfs-01","bucket":"backups","buckets":["backups"],"tls":false,"x":700,"y":220}
   ],
   "frames": [
-    {"id":"tpl-psmrs","type":"psmrs","label":"psmrs-01","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.0","psmdbVersion":"","rootPassword":"","pmmNodeId":"","useProxy":false,"enablePBM":true,"seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backups","generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-psmrs","type":"psmrs","label":"psmrs-01","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.0","psmdbVersion":"","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"enablePBM":true,"seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backups","generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -293,13 +302,14 @@ var tplPSMRSPBMDesign = json.RawMessage(`{
 var tplPSMDBVectorDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
     {"id":"tpl-vs-1","type":"psmrs","label":"vs-1","frameId":"tpl-vsrs","exportEnabled":false,"exportHostPort":0,"x":574,"y":66},
     {"id":"tpl-vs-2","type":"psmrs","label":"vs-2","frameId":"tpl-vsrs","exportEnabled":false,"exportHostPort":0,"x":702,"y":66},
     {"id":"tpl-vs-3","type":"psmrs","label":"vs-3","frameId":"tpl-vsrs","exportEnabled":false,"exportHostPort":0,"x":830,"y":66},
     {"id":"tpl-supportsim","type":"supportsim","label":"supportsim-01","x":700,"y":240}
   ],
   "frames": [
-    {"id":"tpl-vsrs","type":"psmrs","label":"vectors","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.3","psmdbVersion":"","rootPassword":"","pmmNodeId":"","useProxy":true,"enablePBM":false,"vectorSearch":true,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-vsrs","type":"psmrs","label":"vectors","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.3","psmdbVersion":"","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":true,"enablePBM":false,"vectorSearch":true,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [
     {"id":"tpl-vs-edge","from":{"node":"tpl-vsrs","port":"bottom"},"to":{"node":"tpl-supportsim","port":"top"},"type":"directional"}
@@ -310,6 +320,7 @@ var tplPSMDBVectorDesign = json.RawMessage(`{
 var tplPSMDBShardedDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
     {"id":"tpl-mongos","type":"psmdb","label":"mongos","frameId":"tpl-psmdb","role":"mongos","exportEnabled":false,"exportHostPort":0,"x":560,"y":20},
     {"id":"tpl-cfg1","type":"psmdb","label":"cfg1","frameId":"tpl-psmdb","role":"config","exportEnabled":false,"exportHostPort":0,"x":680,"y":20},
     {"id":"tpl-s0r1","type":"psmdb","label":"s0r1","frameId":"tpl-psmdb","role":"shard","shard":0,"exportEnabled":false,"exportHostPort":0,"x":560,"y":110},
@@ -317,7 +328,7 @@ var tplPSMDBShardedDesign = json.RawMessage(`{
     {"id":"tpl-s2r1","type":"psmdb","label":"s2r1","frameId":"tpl-psmdb","role":"shard","shard":2,"exportEnabled":false,"exportHostPort":0,"x":800,"y":110}
   ],
   "frames": [
-    {"id":"tpl-psmdb","type":"psmdb","label":"psmdb-sharded-01","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.0","psmdbVersion":"","psmdbSetup":"minimum","rootPassword":"","pmmNodeId":"","useProxy":false,"enablePBM":false,"seaweedfsNodeId":"","generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":540,"y":0,"w":300,"h":150}
+    {"id":"tpl-psmdb","type":"psmdb","label":"psmdb-sharded-01","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.0","psmdbVersion":"","psmdbSetup":"minimum","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"enablePBM":false,"seaweedfsNodeId":"","generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":540,"y":0,"w":300,"h":150}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -326,12 +337,13 @@ var tplPSMDBShardedDesign = json.RawMessage(`{
 var tplValkeyClusterDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
     {"id":"tpl-vk-1","type":"valkeycluster","label":"valkey-1","frameId":"tpl-valkey","exportEnabled":false,"exportHostPort":0,"x":574,"y":66},
     {"id":"tpl-vk-2","type":"valkeycluster","label":"valkey-2","frameId":"tpl-valkey","exportEnabled":false,"exportHostPort":0,"x":702,"y":66},
     {"id":"tpl-vk-3","type":"valkeycluster","label":"valkey-3","frameId":"tpl-valkey","exportEnabled":false,"exportHostPort":0,"x":830,"y":66}
   ],
   "frames": [
-    {"id":"tpl-valkey","type":"valkeycluster","label":"valkey-cluster-01","os":"oraclelinux","osVersion":"9","valkeyMajor":"9.1","valkeyVersion":"","rootPassword":"","pmmNodeId":"","useProxy":false,"x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-valkey","type":"valkeycluster","label":"valkey-cluster-01","os":"oraclelinux","osVersion":"9","valkeyMajor":"9.1","valkeyVersion":"","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -343,6 +355,7 @@ var tplValkeyClusterDesign = json.RawMessage(`{
 var tplK3DPXCOperatorDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
     {"id":"tpl-k3s-1","type":"k3d","label":"k3s-1","frameId":"tpl-k3d","x":574,"y":66}
   ],
   "frames": [
@@ -355,7 +368,7 @@ var tplK3DPXCOperatorDesign = json.RawMessage(`{
      "k3dClusterType":"group-replication","k3dExposeMysql":"clusterip","k3dExposeRouter":"loadbalancer",
      "k3dPmmTokenTtlValue":365,"k3dPmmTokenTtlUnit":"days",
      "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false,
-     "pmmNodeId":"","seaweedfsNodeId":"","x":560,"y":20,"w":400,"h":138}
+     "pmmNodeId":"tpl-pmm","seaweedfsNodeId":"","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -372,6 +385,7 @@ var tplK3DPXCOperatorDesign = json.RawMessage(`{
 var tplK3DPXCReplicationDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
     {"id":"tpl-k3s-1","type":"k3d","label":"k3s-1","frameId":"tpl-k3d-1","x":354,"y":66},
     {"id":"tpl-k3s-2","type":"k3d","label":"k3s-2","frameId":"tpl-k3d-2","x":774,"y":66},
     {"id":"tpl-seaweed","type":"seaweedfs","label":"seaweedfs-01","bucket":"backup1","buckets":["backup1","backup2"],"tls":false,"x":560,"y":240}
@@ -386,7 +400,7 @@ var tplK3DPXCReplicationDesign = json.RawMessage(`{
      "k3dClusterType":"group-replication","k3dExposeMysql":"clusterip","k3dExposeRouter":"loadbalancer",
      "k3dPmmTokenTtlValue":365,"k3dPmmTokenTtlUnit":"days",
      "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false,
-     "pmmNodeId":"","seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backup1","x":340,"y":20,"w":220,"h":138},
+     "pmmNodeId":"tpl-pmm","seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backup1","x":340,"y":20,"w":220,"h":138},
     {"id":"tpl-k3d-2","type":"k3d","label":"cluster2","k3dNodes":1,"k3dCpus":4,"k3dMemoryGb":8,"k3dK3sVersion":"",
      "k3dOperator":"pxc","k3dOperatorVer":"","k3dNamespace":"default",
      "k3dProxy":"haproxy","k3dExposePxc":"clusterip","k3dExposeHaproxy":"loadbalancer","k3dExposeProxysql":"loadbalancer",
@@ -396,7 +410,7 @@ var tplK3DPXCReplicationDesign = json.RawMessage(`{
      "k3dClusterType":"group-replication","k3dExposeMysql":"clusterip","k3dExposeRouter":"loadbalancer",
      "k3dPmmTokenTtlValue":365,"k3dPmmTokenTtlUnit":"days",
      "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false,
-     "pmmNodeId":"","seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backup2","x":760,"y":20,"w":220,"h":138}
+     "pmmNodeId":"tpl-pmm","seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backup2","x":760,"y":20,"w":220,"h":138}
   ],
   "edges": [
     {"id":"tpl-repl","type":"async","from":{"node":"tpl-k3d-1","port":"right"},"to":{"node":"tpl-k3d-2","port":"left"}}
@@ -429,14 +443,15 @@ var tplKubeadmPagerPanicDesign = json.RawMessage(`{
 var tplAIOPlaygroundDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
     {"id":"tpl-aio","type":"aio","label":"aio-01","os":"oraclelinux","osVersion":"9","useProxy":false,
      "aioPsMajor":"8.0","aioPsVersion":"","aioPxcMajor":"8.0","aioPxcVersion":"",
      "aioPsmdbMajor":"8.0","aioValkeyMajor":"9.1","aioProxysqlMajor":"2",
      "aioInstances":[
-       {"id":"inst-ps","kind":"ps","name":"ps01","members":1,"rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
-       {"id":"inst-pg","kind":"pg","name":"pg01","members":1,"pgMajor":"16","pgVersion":"","rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
-       {"id":"inst-psmdb","kind":"psmdb","name":"psmdb01","members":1,"rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
-       {"id":"inst-valkey","kind":"valkey","name":"valkey01","members":1,"rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"}
+       {"id":"inst-ps","kind":"ps","name":"ps01","members":1,"pmmNodeId":"tpl-pmm","rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
+       {"id":"inst-pg","kind":"pg","name":"pg01","members":1,"pmmNodeId":"tpl-pmm","pgMajor":"16","pgVersion":"","rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
+       {"id":"inst-psmdb","kind":"psmdb","name":"psmdb01","members":1,"pmmNodeId":"tpl-pmm","rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"},
+       {"id":"inst-valkey","kind":"valkey","name":"valkey01","members":1,"pmmNodeId":"tpl-pmm","rootPassword":"","exportEnabled":false,"exportHostPort":0,"certTtlValue":365,"certTtlUnit":"days"}
      ],"x":300,"y":40}
   ],
   "frames": [],

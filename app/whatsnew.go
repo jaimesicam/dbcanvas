@@ -128,7 +128,7 @@ var whatsNewNotes = []releaseNote{
 		Version: "0.1.2",
 		Date:    "2026-11-28",
 		Title:   "Smaller changes",
-		Body:    "The bell says when a deploy completes or fails, and the Health Timeline shows each deploy. The Data Generator offers a sample schema on an empty node, and its emails and URLs use example.* domains. dbcanvas passwords shows the PMM 3 admin password. The version catalogue has PMM 3.11.0, and PG operator 3.1.1, which cannot be installed, is gone. All in One MongoDB now uses MONGODB_ADMIN_PASSWORD: redeploy one deployed before 0.1.2.",
+		Body:    "Every built-in template but the Kubeadm one now includes PMM, and PXC + ProxySQL + PMM is now PXC + ProxySQL + PerfSim. The bell says when a deploy completes or fails, and the Health Timeline shows each deploy. The Data Generator offers a sample schema on an empty node, and its emails and URLs use example.* domains. dbcanvas passwords shows the PMM 3 admin password. The version catalogue has PMM 3.11.0, and PG operator 3.1.1, which cannot be installed, is gone. All in One MongoDB now uses MONGODB_ADMIN_PASSWORD: redeploy one deployed before 0.1.2.",
 	},
 	{
 		Version: "0.1.1",

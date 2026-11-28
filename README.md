@@ -196,9 +196,9 @@ read-only and installs gdb with the matching debug symbols, for the Core Dump An
 
 → [Application simulators](docs/STACKS.md#application-simulators)
 
-Fifteen built-in templates start from a working design, including PXC with ProxySQL and PMM,
-Patroni with HAProxy, sharded PSMDB, vector search with the Support Sim and the two-cluster PXC
-operator replication.
+Fifteen built-in templates start from a working design, including PXC with ProxySQL and the Performance Sim, Patroni with
+HAProxy, sharded PSMDB, vector search with the Support Sim and the two-cluster PXC operator
+replication. All but the Kubeadm one come with a PMM server monitoring their databases.
 
 ## Database stacks
 
@@ -418,7 +418,7 @@ installation as a stack file and apply it with `dbcanvas up -f FILE`.
 2. Press **Validate** to check the design, then **Deploy**.
 3. Wait for the nodes to show `running`.
 
-![The New stack dialog with the PXC + ProxySQL + PMM template selected](docs/screenshots/getting-started-new-stack.png)
+![The New stack dialog with the PXC + ProxySQL + PerfSim template selected](docs/screenshots/getting-started-new-stack.png)
 
 ![A deployed stack — Intranet, Percona Server and VNC](docs/screenshots/getting-started-deployed.png)
 

@@ -220,7 +220,7 @@ AUTH="Authorization: Bearer $DBCANVAS_TOKEN"
 
 # Create a stack from a built-in template, with a 4-hour lifetime
 ID=$(curl -s -H "$AUTH" -H 'Content-Type: application/json' \
-  -d '{"name":"api-demo","ttl":"4h","templateId":"builtin:pxc-proxysql-pmm"}' \
+  -d '{"name":"api-demo","ttl":"4h","templateId":"builtin:pxc-proxysql-perfsim"}' \
   $API/api/stacks | jq -r .id)
 
 curl -s -H "$AUTH" -X POST $API/api/stacks/$ID/validate | jq .

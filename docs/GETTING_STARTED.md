@@ -131,13 +131,13 @@ a menu of their pages. ⌘K (Ctrl+K) finds any page, stack, node or template.
 
 The fastest route is a template.
 
-1. Go to **Database Stacks** → **New stack**.
+1. Go to **Stacks** → **New stack**.
 2. Enter a **Name** and pick a template under **Start from**.
 3. Pick a **Lifetime** — the stack is torn down when it elapses. Choose the shortest that covers
    your work. The longest is **30 days**; every stack expires.
 4. Press **Create**. The topology appears on the canvas, ready to edit.
 
-![The New stack dialog, with the PXC + ProxySQL + PMM template selected](screenshots/getting-started-new-stack.png)
+![The New stack dialog, with the PXC + ProxySQL + PerfSim template selected](screenshots/getting-started-new-stack.png)
 
 > *Picking a template shows what it builds and how many nodes it takes.*
 

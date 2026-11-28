@@ -1336,13 +1336,14 @@ A **template** is a saved canvas design — nodes, clusters, links and options �
 | Category | Template |
 | --- | --- |
 | Getting started | Starter — Percona Server |
-| MySQL | PXC + ProxySQL + PMM · Percona Server replication + Orchestrator · InnoDB Cluster |
+| MySQL | PXC + ProxySQL + PerfSim · Percona Server replication + Orchestrator · InnoDB Cluster |
 | PostgreSQL | Patroni + HAProxy · PostgreSQL + pgBackRest · PostgreSQL + pgvector + Support Sim |
 | MongoDB | PSMDB replica set + PBM · PSMDB Vector Search + Support Sim · PSMDB sharded cluster |
 | Valkey | Valkey Cluster |
 | Kubernetes | Kubernetes — Percona Operator for MySQL (PXC) · Kubernetes — PXC operator, two clusters replicating · Kubernetes (kubeadm) + Pager Panic |
 | All in One | All-in-One playground |
 
+Every one except Kubernetes (kubeadm) + Pager Panic includes a PMM server monitoring its databases.
 They do not pin minor versions, so they deploy with whatever this installation's catalog offers.
 Built-in templates can be applied and exported but not edited or deleted.
 

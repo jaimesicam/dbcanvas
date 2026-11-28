@@ -454,7 +454,7 @@ Compose does not deploy; call `POST /api/stacks/{id}/deploy` afterwards.
 | Download as `.json` | `GET /api/templates/{id}/export` |
 | Import one | `POST /api/templates/import` |
 
-Built-in templates have ids like `builtin:pxc-proxysql-pmm`; saved ones are numbers.
+Built-in templates have ids like `builtin:pxc-proxysql-perfsim`; saved ones are numbers.
 Saved templates are stripped of secrets, host paths and pinned host ports.
 
 ## Nodes
