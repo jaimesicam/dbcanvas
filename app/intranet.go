@@ -1491,8 +1491,8 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 			}
 			out = append(out, repositoryIssues(n)...)
 		case "watchtower":
-			// The node type was removed (IMPLEMENTATION.md 524). A design saved before then
-			// still decodes, so say what to do rather than deploying nothing in its place.
+			// Not a node type. A design that names it still decodes, so say what to do rather
+			// than deploying nothing in its place.
 			out = append(out, issue{Level: "error", Message: "Watchtower node " + n.Label + " is no longer supported — delete it from the canvas"})
 		case "keycloak":
 			keycloak++

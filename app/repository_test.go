@@ -12,8 +12,7 @@ import (
 // repository_test.go — the Repository node's decisions: which builds a spec selects from real
 // upstream metadata (testdata/repository holds ps-84-lts's el9 primary.xml and noble Packages as
 // repo.percona.com published them), version order and matching, image paths, the files a
-// consuming node and k3s read, and design validation. What was proven against a running stack is
-// in IMPLEMENTATION.md §418.
+// consuming node and k3s read, and design validation.
 
 func loadFixture(t *testing.T, name string) *gzip.Reader {
 	t.Helper()

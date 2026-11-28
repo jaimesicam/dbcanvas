@@ -566,7 +566,7 @@ section() { awk -v s="$1" '$0=="@@"s"@@"{f=1;next} /^@@/{f=0} f' ; }
 # repositories" is dashed (pdps-9.7.1, pdps-97-lts) and is what `enable` takes.
 # Scraping the whole output mixed both into the picker, and a frame that saved a
 # product name failed at deploy with "ERROR: Unknown repository: pdps9.7.1" —
-# which is how the 9.7 InnoDB Cluster frame broke (IMPLEMENTATION.md #277).
+# so only repository names are kept.
 pdps_discover() {
   docker run --rm "$1" bash -lc 'percona-release 2>&1 |
     sed -n "/^Available repositories:/,/^Available components:/p" |

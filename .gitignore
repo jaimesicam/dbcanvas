@@ -15,7 +15,8 @@ dist/
 !app/testdata/**/*.log
 
 # The PXC operator's own deploy/cr.yaml, fetched into the test corpus so the three cr.yaml
-# transform tests can run (IMPLEMENTATION.md §366 has the one-line curl). It is a verbatim copy of
+# transform tests can run (curl -fsSLo app/testdata/cr.yaml the operator release's deploy/cr.yaml
+# from github.com/percona/percona-xtradb-cluster-operator). It is a verbatim copy of
 # an upstream file rather than a fixture of ours, so it stays out of the repo — and ignoring it by
 # name keeps `git add -A` from sweeping it back in.
 #
@@ -33,7 +34,7 @@ app/testdata/cr.yaml
 app/testdata/cr-psmdb.yaml
 app/testdata/cr-ps.yaml
 # The same for the operator's CustomResourceDefinition, captured from a running cluster with
-# `kubectl get crd perconaxtradbclusters.pxc.percona.com -o json` (IMPLEMENTATION.md). The custom
+# `kubectl get crd perconaxtradbclusters.pxc.percona.com -o json`. The custom
 # resource editor's tests build their form from it, because the thing worth testing about a
 # schema pruner is what it does to the real 1.4 MB schema — a hand-written fixture would only
 # prove the pruner works on fixtures.

@@ -24,8 +24,7 @@ import (
 // cephadm wants systemd and a container runtime of its own, and a lab needs neither. It has no
 // redundancy (pool size 1) — it is a storage *backend* to test against, not a store to trust.
 //
-// What making that work on a real Docker host took, each found by trying it (IMPLEMENTATION.md
-// §425 has the details):
+// What making that work on a real Docker host takes:
 //
 //   - Every key is the classic AES type, and the monitors offer only that cipher. Squid
 //     generates aes256k keys by default, and the kernel's RBD client rejects them ("libceph:

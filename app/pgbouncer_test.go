@@ -8,8 +8,7 @@ import (
 // The provisioner itself needs a Docker host, so what is locked in here is everything
 // that decides what gets written: which backend a line resolves to, what the defaults
 // become once that backend is known, the two config files, and the refusals. The
-// deployed behaviour behind them was verified against a running stack — see
-// IMPLEMENTATION.md §414.
+// deployed behaviour behind them was verified against a running stack.
 
 // pgbDoc builds a design with one PgBouncer node linked to each of the backends named.
 func pgbDoc(backends ...string) designDoc {
@@ -437,7 +436,7 @@ func TestPgBouncerNetemPorts(t *testing.T) {
 //
 // Every expectation below was checked against PgBouncer 1.25.2 and PostgreSQL 16 on
 // a running stack; the messages quoted in the comments are the ones those two
-// actually produce. See IMPLEMENTATION.md §415.
+// actually produce.
 
 func TestPgBouncerCertAuthConfig(t *testing.T) {
 	sec := pgSecrets{SuperUser: "postgres", SuperPassword: "pw", ReplUser: "replicator", ReplPassword: "rpw"}

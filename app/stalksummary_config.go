@@ -12,7 +12,7 @@ package main
 //
 // Every threshold and every measured effect here comes from benchmark runs on one machine
 // (29.4 GiB, 20 threads, Percona Server 8.0.46), not from a tuning guide. See
-// IMPLEMENTATION.md for the full table.
+// IMPLEMENTATION.md, "pt-stalk archives and Stalk Summary", for the full table.
 
 import (
 	"fmt"

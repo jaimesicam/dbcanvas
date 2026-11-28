@@ -109,8 +109,8 @@ func parseCA(caCertPEM, caKeyPEM []byte) (*x509.Certificate, crypto.PrivateKey, 
 // 1.15, and it is not alone — it is RFC 6125's position, and where OpenSSL and libpq still fall
 // back to CN they are the outliers rather than the rule. A DBCanvas server certificate signed with
 // `-subj "/O=DBCanvas/CN=$FQDN"` and nothing else therefore verifies from psql and psycopg and
-// *cannot* be verified from a Go program at all. That was found by generating a Go sample against
-// a TLS-enabled PostgreSQL node and running it (see IMPLEMENTATION.md §390).
+// *cannot* be verified from a Go program at all, which a generated Go sample against a TLS-enabled
+// PostgreSQL node shows.
 //
 // $FQDN is the node's DNS name; the short hostname is the same name without its domain, which is
 // what a client inside the stack network may equally well have connected by. signTLSCert does the

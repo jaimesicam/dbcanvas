@@ -19,8 +19,7 @@ import (
 // serving its static files: nginx from the OS packages, on bigHoleNodePort, published to the
 // host. The files are built once, at a pinned upstream commit, in DBCanvas's own image
 // (app/Dockerfile, stage "bighole") and copied onto the node at deploy — no Node toolchain on
-// the node and no image of its own to build. It used to be a node type with its own image;
-// IMPLEMENTATION.md 525.
+// the node and no image of its own to build.
 //
 // DBCanvas has its own FTDC Summary page, which reads the same files and answers a different
 // question: it distils one capture into verdicts and findings, where Big Hole charts every

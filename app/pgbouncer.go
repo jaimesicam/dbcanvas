@@ -131,8 +131,8 @@ func pgBouncerDefaults(n designNode, backend string) designNode {
 		// The three a PostgreSQL driver sends that PgBouncer rejects by default, and
 		// every one of them is a real report: psycopg/asyncpg send extra_float_digits,
 		// JDBC sends options, and a pooled app that sets search_path in its connection
-		// string cannot connect at all without the third. See IMPLEMENTATION.md §297,
-		// where the same three had to be added for the Kubernetes PgBouncer.
+		// string cannot connect at all without the third. The Kubernetes PgBouncer needs the
+		// same three.
 		n.PgbIgnoreStartupParams = "extra_float_digits,options,search_path"
 	}
 	if n.PgbServerTLS == "" {
