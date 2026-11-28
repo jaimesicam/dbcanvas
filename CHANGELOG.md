@@ -78,6 +78,12 @@ A new PMM 3 node's HTTPS is signed by the Intranet CA, which every node and the 
 </details>
 
 <details>
+<summary><b>Pager Panic: 52 new tickets, add-ons and VM clusters</b></summary>
+
+Pager Panic's Kubernetes bank grows from 32 to 84 tickets, in six new categories with their own medals: Releases, Config & Security, Observability, Hardening, Workload Security, and Supply Chain & Runtime. Application teams ask for CronJobs and parallel Jobs, init containers, autoscaling, canary and blue/green releases, paused rollouts, Kustomize overlays, Helm installs and rollbacks, Ingress routing and TLS, probes, the Downward API, security contexts and NetworkPolicies. Security reviews ask for API server audit logging, Secrets encrypted at rest, a locked-down kubelet, least-privilege RBAC, short-lived tokens, AppArmor and seccomp profiles, Pod Security, image scanning with Trivy, image digests, an approved-registry admission policy, and finding a shell in Falco's alerts. The systems check installs the add-ons the tickets need (metrics-server, ingress-nginx, and Falco on VM clusters) and checks which nodes have AppArmor and seccomp; a ticket the cluster cannot run is not offered and says why. Helm and Trivy are downloaded on the node by the ticket that uses them, pinned by checksum. Pager Panic also runs on Kubeadm clusters whose nodes are VMs; the AppArmor, Falco and kube-bench tickets need that. See [App Simulators](docs/STACKS.md).
+</details>
+
+<details>
 <summary><b>Removed: the Desktop and Classic layouts, the Dashboard, Look and the page limit</b></summary>
 
 The icon rail replaces both the Desktop layout (taskbar, Menu and desktop icons) and the Classic layout (sidebar and tab strip). The Dashboard page is gone; the Stacks page shows what it did. The Look setting (Glass, Modern, Industrial, Editorial, Soft) is gone with the one theme, and so is the limit on open pages and its notice, since a page you leave now keeps its state without staying open. See [The workspace](docs/STACKS.md#the-workspace).

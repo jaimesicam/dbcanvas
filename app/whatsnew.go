@@ -121,6 +121,13 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.2",
 		Date:    "2026-11-28",
+		Title:   "Pager Panic: 52 new tickets, add-ons and VM clusters",
+		Body:    "Pager Panic's Kubernetes bank has 84 tickets in 11 categories: application releases, Helm, autoscaling, Ingress, configuration and security, observability, hardening and supply chain join the cluster repairs. The systems check installs metrics-server, ingress-nginx and, on VM clusters, Falco, and a ticket the cluster cannot run says why. The AppArmor, Falco and kube-bench tickets need the Kubeadm nodes to run as VMs.",
+		Doc:     "docs/STACKS.md",
+	},
+	{
+		Version: "0.1.2",
+		Date:    "2026-11-28",
 		Title:   "Removed: the Desktop and Classic layouts, the Dashboard, Look and the page limit",
 		Body:    "The icon rail replaces the Desktop and Classic layouts, and the Stacks page replaces the Dashboard. The Look setting is gone with the one theme, and so is the limit on open pages, since a page you leave keeps its state.",
 	},
