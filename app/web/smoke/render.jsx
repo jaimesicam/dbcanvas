@@ -68,7 +68,7 @@ import {
   podMenuEntries, POD_SHELLS, POD_CLIENTS,
   Spinner, NodeStatus, nodeConfiguring, configPhaseOf, PITRFields,
   FrameVaultFields, KeyringFileFields, EncryptionExtras, PgBouncerForm, PGHostAuthFields, PGStreamFrameForm, PaletteEntry, loadPalettePrefs,
-  KubeadmFrameForm, KubeadmMemberForm, PGQuerySourceField, PGSecurityOptions, labelsText, parseLabels, stackStatusChip, moreMenuPos } from '../src/pages/StackDesigner.jsx'
+  KubeadmFrameForm, KubeadmMemberForm, PGQuerySourceField, PGSecurityOptions, labelsText, parseLabels, stackStatusChip, moreMenuPos, rowMenuPos } from '../src/pages/StackDesigner.jsx'
 import { AIO_MENU, instanceKindLabel, addBlockedReason as aioAddBlocked } from '../src/lib/aioPorts.js'
 import PGStreamManager from '../src/pages/PGStreamManager.jsx'
 import PgBouncerManager from '../src/pages/PgBouncerManager.jsx'
@@ -7379,6 +7379,17 @@ check('More menu: placed under its button, right edges aligned, kept on screen',
   const edge = moreMenuPos({ getBoundingClientRect: () => ({ bottom: 40, right: 1199 }) }, 1200)
   if (edge.right !== 8) throw new Error(`off the edge: ${JSON.stringify(edge)}`)
   return JSON.stringify(p)
+})
+
+check('Row menu: under its button when it fits, above it near the bottom, always on screen', () => {
+  const at = (top, bottom) => ({ getBoundingClientRect: () => ({ top, bottom, right: 900 }) })
+  const below = rowMenuPos(at(70, 100), 250, 1200, 800)
+  if (below.top !== 104 || below.right !== 300) throw new Error(`below: ${JSON.stringify(below)}`)
+  const above = rowMenuPos(at(670, 700), 250, 1200, 800)
+  if (above.top !== 416) throw new Error(`above: ${JSON.stringify(above)}`)
+  const tight = rowMenuPos(at(120, 150), 700, 1200, 800)
+  if (tight.top !== 92) throw new Error(`clamped: ${JSON.stringify(tight)}`)
+  return JSON.stringify(above)
 })
 
 check('live layout: the size signature follows growth, not moves', () => {

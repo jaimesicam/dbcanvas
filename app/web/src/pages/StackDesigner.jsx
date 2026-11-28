@@ -1629,6 +1629,17 @@ export function moreMenuPos(button, vw = typeof innerWidth === 'number' ? innerW
   return { top: Math.round(r.bottom + 4), right: Math.max(8, Math.round(vw - r.right)) }
 }
 
+// rowMenuPos places a portalled row menu of height h under its button, or above it when the
+// window has no room below, and keeps it on screen either way.
+export function rowMenuPos(button, h, vw = typeof innerWidth === 'number' ? innerWidth : 1024, vh = typeof innerHeight === 'number' ? innerHeight : 768) {
+  const r = button?.getBoundingClientRect?.()
+  if (!r) return { top: 8, right: 8 }
+  const right = Math.max(8, Math.round(vw - r.right))
+  if (r.bottom + 4 + h <= vh - 8) return { top: Math.round(r.bottom + 4), right }
+  if (r.top - 4 - h >= 8) return { top: Math.round(r.top - 4 - h), right }
+  return { top: Math.max(8, Math.round(vh - 8 - h)), right }
+}
+
 // BarMenu is a toolbar menu (View, More): a button and, portalled above the panels, its items —
 // actions, checkable choices ({ checked }, which keep the menu open with keepOpen), headings and
 // separators. It closes on Escape, a press outside it, a resize or a scroll, and on navigation.
@@ -2309,14 +2320,29 @@ function EngineTiles({ types, size = 24 }) {
 // ⋯ menu with everything else: Open, Extend, Export stack file, Delete (asked first).
 function RowActions({ r, busy, onAct, onOpen, onChanged, onDelete, onExport, onLabels }) {
   const [menu, setMenu] = useState(false)
+  const [pos, setPos] = useState(null)
   const ref = useRef(null)
+  const btn = useRef(null)
+  const box = useRef(null)
+  useLayoutEffect(() => {
+    if (!menu) { setPos(null); return }
+    setPos(rowMenuPos(btn.current, box.current?.offsetHeight ?? 0))
+  }, [menu])
   useEffect(() => {
     if (!menu) return undefined
-    const away = (e) => { if (!ref.current?.contains(e.target)) setMenu(false) }
+    const away = (e) => { if (!ref.current?.contains(e.target) && !box.current?.contains(e.target)) setMenu(false) }
     const key = (e) => { if (e.key === 'Escape') setMenu(false) }
+    const close = () => setMenu(false)
+    const scrolled = (e) => { if (!box.current?.contains(e.target)) setMenu(false) }
     addEventListener('pointerdown', away, true)
     addEventListener('keydown', key)
-    return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key) }
+    addEventListener('resize', close)
+    addEventListener('hashchange', close)
+    addEventListener('scroll', scrolled, true)
+    return () => {
+      removeEventListener('pointerdown', away, true); removeEventListener('keydown', key)
+      removeEventListener('resize', close); removeEventListener('hashchange', close); removeEventListener('scroll', scrolled, true)
+    }
   }, [menu])
   const { s, action } = r
   const dying = stackGoneState(s.id) === 'deleting'
@@ -2330,10 +2356,11 @@ function RowActions({ r, busy, onAct, onOpen, onChanged, onDelete, onExport, onL
           {working ? (action === 'Deploy' ? 'Deploying…' : 'Extending…') : action}
         </button>
       )}
-      <button type="button" aria-label={`More actions for ${s.name}`} aria-haspopup="menu" aria-expanded={menu} disabled={dying}
+      <button ref={btn} type="button" aria-label={`More actions for ${s.name}`} aria-haspopup="menu" aria-expanded={menu} disabled={dying}
         onClick={() => setMenu((v) => !v)} className="h-[30px] w-[30px] rounded-[9px] border text-muted hover:bg-surface2 hover:text-fg">⋯</button>
-      {menu && (
-        <div role="menu" className="absolute right-0 top-full z-30 mt-1 w-52 rounded-[14px] border bg-surface/95 p-1 text-sm shadow-xl backdrop-blur-xl">
+      {menu && createPortal(
+        <div ref={box} role="menu" style={pos ?? { top: 0, right: 8, visibility: 'hidden' }}
+          className="fixed z-[70] w-52 rounded-[14px] border bg-surface/95 p-1 text-sm shadow-xl backdrop-blur-xl">
           {s.status === 'expired'
             ? <button role="menuitem" type="button" onClick={() => { setMenu(false); onAct('Redeploy') }} className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2"
                 title={`Build it again from its design, without its old data, for a new ${ttlLabel(s.ttl).toLowerCase()}`}>Redeploy</button>
@@ -2347,8 +2374,7 @@ function RowActions({ r, busy, onAct, onOpen, onChanged, onDelete, onExport, onL
             title={`A Kanban board named ${s.name}, with a card that links this stack`}>New repro board</button>
           <div className="my-1 border-t" />
           <button role="menuitem" type="button" onClick={() => { setMenu(false); onDelete(s) }} className="block w-full rounded-lg px-2.5 py-1.5 text-left text-danger hover:bg-danger/10">Delete…</button>
-        </div>
-      )}
+        </div>, document.body)}
     </span>
   )
 }
