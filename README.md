@@ -10,183 +10,11 @@ DBCanvas is one program, `dbcanvas`, that drives the Docker you already have. Fr
 
 Use it for testing, demos, training, troubleshooting, benchmarking and application development.
 
-## What you can build
+![The DBCanvas workspace: the icon rail, the top bar, a deployed PXC stack on the canvas in role lanes, a node's live details in the side panel, and a minimised console](docs/screenshots/desktop.png)
 
-A stack is more than one database. Frames link to frames, one certificate authority and one key
-store serve both container nodes and Kubernetes pods, and a proxy, a pool and an application can
-be chained in front of a cluster. Each recipe below names what to place, what to connect and what
-to switch on. [Stacks](docs/STACKS.md) has every option.
+## Simulators and templates
 
-### Replicate across clusters and sites
-
-**Two MySQL clusters replicating, one way or both ways.** Place two PXC or Percona Server
-Replication frames (PXC and Percona Server can be mixed) and draw a replication link from a member
-of one to a member of the other. An arrow at one end is one channel. A head at both ends is a
-channel on each side, and both clusters take writes. The channel uses GTID auto-positioning when
-both clusters have GTIDs on, and file and position otherwise. Every deploy reconciles it. Set
-added latency, jitter or packet loss on the members to put a WAN between the two clusters.
-→ [Build and deploy a stack](docs/STACKS.md#build-and-deploy-a-stack)
-
-**Two PXC operator clusters on Kubernetes.** Place two K3D frames running the PXC operator, each
-backing up to a SeaweedFS node, and draw a link from one frame to the other. Both clusters build
-at the same time. The source's database pods get LoadBalancer addresses, a backup of the source
-is restored onto the replica, and only then is the replica's channel attached. *Replicate over
-SSL* verifies the source against the Intranet CA. Binlog point-in-time recovery on the replica
-turns on once replication runs. The **Replication** tab shows the channel and its last error, and
-**Re-seed** restores the replica again. Template: *Kubernetes — PXC operator, two clusters
-replicating*. → [Replicate one PXC cluster into another](docs/STACKS.md#replicate-one-pxc-cluster-into-another)
-
-**A Patroni standby cluster.** Place two Patroni frames of the same major and build and draw a
-link between them. The frame the arrow points at becomes a read-only standby cluster. Its leader
-streams from every member of the source, so a failover on the source does not break it, and the
-standby has its own failover. Standbys can be chained. **Promote** on the link makes the standby
-writable. In a stack file: `nodes: ['patroni:3,name=site-a', 'patroni:3,name=site-b,standbyOf=site-a']`.
-→ [Patroni standby cluster](docs/STACKS.md#patroni-standby-cluster)
-
-**A PostgreSQL operator standby on Kubernetes.** Draw the same link between two K3D frames running
-the Percona Operator for PostgreSQL. The standby streams from the source's primary. When both
-frames back up to the same SeaweedFS bucket, the standby is also created from the source's
-pgBackRest repository and catches up from its archived WAL. With the Intranet CA or OpenBao as
-both frames' certificate issuer, the two clusters already share a CA.
-→ [Run a PostgreSQL cluster as a standby of another](docs/STACKS.md#run-a-postgresql-cluster-as-a-standby-of-another)
-
-**MongoDB from container nodes into Kubernetes.** Place a PSMDB 8.0 replica set or sharded cluster
-and a K3D frame running the MongoDB operator (1.23.0 or newer), turn on *ClusterSync* on the frame
-and pick the PSMDB frame as its source. Percona ClusterSync copies it into the operator's cluster:
-a replica set into a replica set, a sharded cluster into a sharded cluster. The **ClusterSync** tab
-starts, pauses, resumes and finalizes it. Between two clusters on the canvas, a Linux Client with
-ClusterSync installed does the same with live clone progress and lag.
-→ [Kubernetes (K3D)](docs/STACKS.md#kubernetes-k3d), [Linux Client](docs/STACKS.md#linux-client)
-
-### Secure the whole stack
-
-**One certificate authority for container nodes and pods.** The Intranet CA signs every database,
-proxy, PgBouncer, LDAPS, Keycloak, PMM and SeaweedFS S3 certificate. On a K3D frame, turn on
-*cert-manager* and choose the Intranet CA, or OpenBao PKI holding the same CA, as the
-*Certificate issuer*. *Host names in the certificates and the Intranet DNS* adds the cluster's
-endpoint names to its certificates and publishes its LoadBalancers in the stack's DNS. A client
-anywhere in the stack can then connect with `verify-full` or `VERIFY_IDENTITY` to a container node
-or an operator pod against one root. Each node's certificate lifetime is set in minutes, hours or
-days, and a certificate can be re-issued. The k3s node's **Certificates** tab checks every TLS
-Secret's dates, chain and key.
-→ [cert-manager and certificate issuers](docs/STACKS.md#cert-manager-and-certificate-issuers)
-
-**Encryption keys in OpenBao.** Add one OpenBao node and turn on encryption on:
-
-- a Percona Server node or replication cluster, or a PXC cluster;
-- a standalone PSMDB node;
-- PostgreSQL or Patroni with pg_tde, WAL included if you choose;
-- a K3D frame running the PXC, MongoDB or Percona PostgreSQL operator.
-
-Each database gets its own KV mount and a token scoped to it. An encrypted PXC cluster also
-encrypts its cluster traffic. The deploy checks that every member loaded its keyring and creates
-an encrypted test table, and a member that cannot fails instead of coming up unencrypted.
-→ [Encrypt data at rest with OpenBao](docs/STACKS.md#encrypt-data-at-rest-with-openbao)
-
-**Directory sign-in and single sign-on.**
-
-- A Samba AD DC provides LDAP sign-in on Percona Server, PXC, PostgreSQL, PSMDB and PMM, and
-  Kerberos (GSSAPI) on PostgreSQL and PSMDB.
-- Keycloak provides OIDC sign-in on Percona Server and PXC (8.4.11-11 / 9.7.2-2 or newer),
-  PostgreSQL 18, PSMDB and PMM's Grafana. The deploy creates the realm, the client, sample users
-  and the database roles their groups map to.
-
-→ [Sign in with a directory or single sign-on](docs/STACKS.md#sign-in-with-a-directory-or-single-sign-on)
-
-### Run databases on Kubernetes
-
-**Operator clusters on k3s.** A K3D frame of one to three k3s nodes with MetalLB addresses from
-the stack subnet runs one of:
-
-- the Percona Operator for PXC, with HAProxy or ProxySQL in front;
-- the Percona Operator for Percona Server, with group replication or async under Orchestrator;
-- the Percona Operator for MongoDB, as a replica set or sharded, with mongot;
-- the Percona Operator for PostgreSQL, with pgvector, logical replicas or pg_tde;
-- CloudNativePG, with a PgBouncer Pooler and kube-prometheus-stack;
-- Crunchy PGO, with pgMonitor;
-- OpenEverest, with the operators you choose.
-
-Each tier gets its own Service type. Volumes can be on a Ceph node, where they can grow. Backups
-and point-in-time recovery go to SeaweedFS, and PMM sidecars register on their own. The panel
-edits the live `cr.yaml` as a form built from the CRD, creates X.509 users with kubeconfigs, and
-opens a database client in any pod. → [Kubernetes (K3D)](docs/STACKS.md#kubernetes-k3d)
-
-**An operator under a debugger.** *Run the operator under Delve* builds a Percona operator from
-its release source and runs it under Delve. The Operator Debugger sets breakpoints and forces a
-reconcile from the browser, or an IDE attaches on port 40000.
-→ [Operator Debugger](docs/OPERATOR_DEBUGGER.md)
-
-**Kubernetes built with kubeadm.** A control plane and up to three workers as systemd hosts with
-containerd. The cluster can be deployed Ready (with Calico or Flannel), Initialized without a pod
-network, or Prepared, which leaves `kubeadm init` and the joins to you. Deploying a release one
-minor behind the newest gives a cluster to upgrade with kubeadm's own procedure.
-→ [Kubernetes (kubeadm)](docs/STACKS.md#kubernetes-kubeadm)
-
-### Put something in front
-
-**Proxies, routers and pools in a chain.** A cluster frame links to the proxy in front of it, and
-the proxy links to the application behind it:
-
-- **ProxySQL**, as one node or a cluster frame sharing one configuration, in front of PXC, Percona
-  Server or MySQL replication. The package is Percona's or upstream's, configured by
-  `proxysql-admin` or natively.
-- **Upstream ProxySQL 3** in front of PostgreSQL, with read/write split.
-- **HAProxy** in front of a MySQL or PostgreSQL cluster, with a write port and a read port.
-- **MySQL Router** on Group Replication, and **Orchestrator** watching replication.
-- **PgBouncer**, which follows the writable member after a failover, has a pool per role (`rw`,
-  `rw-ro`) or per Spock member (`mesh`), and supports `auth_query` and `verify-full` TLS to the
-  backend.
-
-In a stack file: `nodes: ['patroni:3,pgvector,monitor', haproxy, 'pgvectorsim,to=haproxy-01', pmm]`.
-→ [Proxies and HA](docs/STACKS.md#proxies-and-ha), [PgBouncer](docs/STACKS.md#pool-postgresql-connections-with-pgbouncer)
-
-### Back up and restore
-
-**Backups to S3 in the stack.** A SeaweedFS node, with TLS from the Intranet CA and up to ten
-buckets, is the target for:
-
-- XtraBackup full and incremental backups with binlog point-in-time restore (Percona Server, PXC,
-  MySQL);
-- pgBackRest or Barman, with pg_tde-encrypted WAL archived through pgBackRest's decrypt hooks;
-- PBM on MongoDB replica sets and sharded clusters;
-- the operators' own backups.
-
-→ [Back up and restore](docs/STACKS.md#back-up-and-restore)
-
-### Shape the lab
-
-**An air-gapped site.** A Repository node mirrors the Percona repositories you list, for the OS
-releases and architectures you pick. It can also carry debug symbols, operator releases (manifests,
-images and Helm charts) and extra container images. Nodes install from it and K3D frames pull
-through its registry. In *Strict* mode a package the mirror lacks fails the install, so the mirror
-has to carry every Percona repository a node draws on: Percona Server 8.4 needs `ps-84-lts`,
-`telemetry` and `pxb-84-lts`.
-→ [Repository](docs/STACKS.md#mirror-packages-and-images-with-a-repository-node)
-
-**A bad network or a slow disk.** Any database node or member takes CPU and memory limits, disk
-read and write caps, and added latency, jitter, packet loss and a bandwidth cap on its database
-ports. They can be changed without recreating the node:
-`pxc:3,netLatencyMs=80,netJitterMs=20,netLossPct=1` in a stack file.
-→ [Resource limits and network conditions](docs/STACKS.md#resource-limits-and-network-conditions)
-
-**A real kernel under the database.** Most nodes, clusters and members can run as a virtual
-machine instead of a container: SELinux enforcing on Oracle Linux, AppArmor on Ubuntu, sysctls,
-transparent huge pages and real reboots. A cluster can mix the two, one PXC member in a VM and the
-rest in containers, and a VM can run the other architecture under emulation (amd64 on Apple
-Silicon): `pxc:3,runtime=vm,arch=amd64` in a stack file.
-→ [Nodes that run as virtual machines](docs/VM_NODES.md)
-
-**Many databases in one container.** An All in One node runs standalones and clusters of one
-MySQL flavor, PostgreSQL (Patroni, repmgr, Spock), PSMDB and Valkey side by side with ProxySQL,
-HAProxy and Orchestrator. Each instance has its own port, directory and systemd unit, and
-instances can be added to a running node.
-→ [All in One](docs/ALL_IN_ONE.md)
-
-**A core-dump bench.** A Linux Client mounts a `mysqld` core and the crashed host's libraries
-read-only and installs gdb with the matching debug symbols, for the Core Dump Analyzer.
-→ [Core Dump Analyzer](docs/CORE_DUMP_ANALYZER.md)
-
-**An application to run against it.** Link a simulator to any of the above:
+**An application to run against it.** Link a simulator to a stack:
 
 - Stock Market Sim on MySQL, PostgreSQL, MongoDB or Valkey;
 - Ledger Sim over JDBC;
@@ -196,9 +24,10 @@ read-only and installs gdb with the matching debug symbols, for the Core Dump An
 
 → [Application simulators](docs/STACKS.md#application-simulators)
 
-Fifteen built-in templates start from a working design, including PXC with ProxySQL and the Performance Sim, Patroni with
-HAProxy, sharded PSMDB, vector search with the Support Sim and the two-cluster PXC operator
-replication. All but the Kubeadm one come with a PMM server monitoring their databases.
+Fifteen built-in templates start from a working design, including PXC with ProxySQL and the
+Performance Sim, Patroni with HAProxy, sharded PSMDB, vector search with the Support Sim and the
+two-cluster PXC operator replication. All but the Kubeadm one come with a PMM server monitoring
+their databases.
 
 ## Database stacks
 
@@ -341,8 +170,6 @@ Everything else is in the [HTTP API](docs/API.md), with a token. → [The `dbcan
 > **DBCanvas is for testing and learning, not production.** Everything it deploys is disposable:
 > default credentials, containers built for quick setup rather than durability, and stacks
 > meant to be torn down.
-
-![The DBCanvas workspace: the icon rail, the top bar, a deployed PXC stack on the canvas in role lanes, a node's live details in the side panel, and a minimised console](docs/screenshots/desktop.png)
 
 ---
 
