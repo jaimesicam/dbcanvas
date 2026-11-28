@@ -31,11 +31,11 @@ ROOT="$(cd "$IMAGES_DIR/.." && pwd)"
 
 # shellcheck source=platform.sh
 . "$IMAGES_DIR/platform.sh"
-PLATFORM="$(resolve_platform "$ROOT")" || exit 1
+PLATFORM="$(resolve_platform)" || exit 1
 ARCH="${PLATFORM#linux/}"
-# The platform this installation runs (.env), which may differ from PLATFORM when a release
+# The platform this host's installation runs (the Docker host's), which may differ from PLATFORM when a release
 # is built for the other architecture from this host.
-HOME_PLATFORM="$(home_platform "$ROOT")" || exit 1
+HOME_PLATFORM="$(home_platform)" || exit 1
 
 # name → build context, in the order they are built.
 APPS=(supportsim stocksim ledgersim perfsim pagerpanic)

@@ -55,14 +55,15 @@ esac
 
 # shellcheck source=platform.sh
 . "$IMAGES_DIR/platform.sh"
-PLATFORM="$(resolve_platform "$ROOT")" || exit 1
+PLATFORM="$(resolve_platform)" || exit 1
 ARCH="${PLATFORM#linux/}"
 # Must match k8sCollectorImage() in app/k8sdiag.go.
 K8SCOLLECTOR_TAG="dbcanvas-k8scollector:debian-12-${ARCH}-$(image_release "$ROOT")"
 
 # The kubeadm node image: its own platform and tag. Must match kubeadmImage() in app/kubeadm.go.
-# .env's K8S_PLATFORM, unless DOCKER_PLATFORM is given on the command line (see run_k8s_platform).
-K8S_PLATFORM_RESOLVED="$(run_k8s_platform "$ROOT")" || exit 1
+# K8S_PLATFORM, else a DOCKER_PLATFORM given on the command line, else the Docker host's (see
+# run_k8s_platform).
+K8S_PLATFORM_RESOLVED="$(run_k8s_platform)" || exit 1
 KUBEADM_TAG="dbcanvas-kubeadm:ubuntu-24.04-${K8S_PLATFORM_RESOLVED#linux/}-$(image_release "$ROOT")"
 
 declare -a BUILT=() SKIPPED=() FAILED=()

@@ -4,8 +4,7 @@
 #
 # Matrix: {oraclelinux:8, oraclelinux:9, oraclelinux:10, ubuntu:22.04,
 #          ubuntu:24.04, debian:12, debian:13} × the single platform selected by
-# DOCKER_PLATFORM
-# (.env), which must be linux/amd64 or linux/arm64. Unset → linux/amd64.
+# DOCKER_PLATFORM, which must be linux/amd64 or linux/arm64. Unset → the Docker host's own.
 #
 # Each image installs systemd (PID 1) plus net-tools, the OpenLDAP client,
 # sysstat, percona-release and percona-toolkit (see images/*.Dockerfile).
@@ -52,7 +51,7 @@ MATRIX=(
 # variable so a bad DOCKER_PLATFORM aborts the build instead of being ignored.
 # shellcheck source=platform.sh
 . "$IMAGES_DIR/platform.sh"
-PLATFORM="$(resolve_platform "$ROOT")" || exit 1
+PLATFORM="$(resolve_platform)" || exit 1
 echo "==> building for platform: ${PLATFORM}"
 
 ts() { date -u +"%Y-%m-%dT%H:%M:%SZ"; }

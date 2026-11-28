@@ -33,23 +33,37 @@ func TestK8sPlatform(t *testing.T) {
 	}
 }
 
-// The shell builds the image for the same platform the app asks for, by the same rule.
+// fakeDockerPath is a PATH whose docker reports arch as the daemon's architecture, so the image
+// scripts' default (the Docker host's) is the same on every machine that runs the tests.
+func fakeDockerPath(t *testing.T, arch string) string {
+	t.Helper()
+	dir := t.TempDir()
+	script := "#!/bin/sh\n[ \"$1\" = info ] && echo " + arch + "\n"
+	if err := os.WriteFile(dir+"/docker", []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return "PATH=" + dir + ":" + os.Getenv("PATH")
+}
+
+// The shell builds the image for the same platform the app asks for, by the same rule:
+// K8S_PLATFORM, else the Docker host's. No .env is read.
 func TestResolveK8sPlatformAgreesWithTheApp(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
 	}
 	dir := t.TempDir()
-	for _, c := range []struct{ env, dotenv, want string }{
-		{"", "", "linux/amd64"},
-		{"", "K8S_PLATFORM=linux/arm64\n", "linux/arm64"},
-		{"", "K3D_PLATFORM=linux/arm64\n", "linux/amd64"},
-		{"K8S_PLATFORM=linux/arm64", "K8S_PLATFORM=linux/amd64\n", "linux/arm64"},
+	if err := os.WriteFile(dir+"/.env", []byte("K8S_PLATFORM=linux/amd64\nDOCKER_PLATFORM=linux/amd64\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ host, env, want string }{
+		{"aarch64", "", "linux/arm64"},
+		{"x86_64", "", "linux/amd64"},
+		{"aarch64", "K8S_PLATFORM=linux/amd64", "linux/amd64"},
+		{"x86_64", "K3D_PLATFORM=linux/arm64", "linux/amd64"},
 	} {
-		if err := os.WriteFile(dir+"/.env", []byte(c.dotenv), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		cmd := exec.Command("bash", "-c", `. ../images/platform.sh; resolve_k8s_platform "$ROOT"`)
-		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "ROOT=" + dir}
+		cmd := exec.Command("bash", "-c", `. ../images/platform.sh; resolve_k8s_platform`)
+		cmd.Dir = "."
+		cmd.Env = []string{fakeDockerPath(t, c.host)}
 		if c.env != "" {
 			cmd.Env = append(cmd.Env, c.env)
 		}
@@ -58,34 +72,30 @@ func TestResolveK8sPlatformAgreesWithTheApp(t *testing.T) {
 			t.Fatalf("%+v: %v", c, err)
 		}
 		if got := strings.TrimSpace(string(out)); got != c.want {
-			t.Errorf("env %q, .env %q: resolve_k8s_platform = %q, want %q", c.env, c.dotenv, got, c.want)
+			t.Errorf("host %s, env %q: resolve_k8s_platform = %q, want %q", c.host, c.env, got, c.want)
 		}
 	}
 }
 
 // A run builds, publishes or pulls one architecture of every image: a DOCKER_PLATFORM given on the
-// command line selects the Kubeadm image's too, unless K8S_PLATFORM is given
-// there as well. Without either, it is .env's K8S_PLATFORM, the one the app asks for.
+// command line selects the Kubeadm image's too, unless K8S_PLATFORM is given there as well.
+// Without either, it is the Docker host's, the one the app asks for.
 func TestRunK8sPlatformFollowsTheCommandLine(t *testing.T) {
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("no bash")
-	}
-	dir := t.TempDir()
-	if err := os.WriteFile(dir+"/.env", []byte("DOCKER_PLATFORM=linux/arm64\nK8S_PLATFORM=linux/amd64\n"), 0o644); err != nil {
-		t.Fatal(err)
 	}
 	for _, c := range []struct {
 		env  []string
 		want string
 	}{
-		{nil, "linux/amd64"},
+		{nil, "linux/arm64"},
 		{[]string{"DOCKER_PLATFORM=linux/arm64"}, "linux/arm64"},
 		{[]string{"DOCKER_PLATFORM=linux/amd64"}, "linux/amd64"},
 		{[]string{"DOCKER_PLATFORM=linux/arm64", "K8S_PLATFORM=linux/amd64"}, "linux/amd64"},
-		{[]string{"DOCKER_PLATFORM=linux/arm64", "K3D_PLATFORM=linux/amd64"}, "linux/arm64"},
+		{[]string{"DOCKER_PLATFORM=linux/amd64", "K3D_PLATFORM=linux/arm64"}, "linux/amd64"},
 	} {
-		cmd := exec.Command("bash", "-c", `. ../images/platform.sh; run_k8s_platform "$ROOT"`)
-		cmd.Env = append([]string{"PATH=" + os.Getenv("PATH"), "ROOT=" + dir}, c.env...)
+		cmd := exec.Command("bash", "-c", `. ../images/platform.sh; run_k8s_platform`)
+		cmd.Env = append([]string{fakeDockerPath(t, "aarch64")}, c.env...)
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("%v: %v", c.env, err)
@@ -93,6 +103,29 @@ func TestRunK8sPlatformFollowsTheCommandLine(t *testing.T) {
 		if got := strings.TrimSpace(string(out)); got != c.want {
 			t.Errorf("env %v: run_k8s_platform = %q, want %q", c.env, got, c.want)
 		}
+	}
+}
+
+// home_platform is the Docker host's, whatever DOCKER_PLATFORM a release run gives; an unknown
+// DOCKER_PLATFORM is refused rather than built.
+func TestImagePlatformDefaults(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("no bash")
+	}
+	run := func(fn string, env ...string) (string, error) {
+		cmd := exec.Command("bash", "-c", `. ../images/platform.sh; `+fn)
+		cmd.Env = append([]string{fakeDockerPath(t, "x86_64")}, env...)
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	if got, _ := run("home_platform", "DOCKER_PLATFORM=linux/arm64"); got != "linux/amd64" {
+		t.Errorf("home_platform = %q, want the Docker host's linux/amd64", got)
+	}
+	if got, _ := run("resolve_platform"); got != "linux/amd64" {
+		t.Errorf("resolve_platform with nothing set = %q, want the Docker host's", got)
+	}
+	if _, err := run("resolve_platform", "DOCKER_PLATFORM=linux/amd64,linux/arm64"); err == nil {
+		t.Error("a list of platforms was accepted")
 	}
 }
 

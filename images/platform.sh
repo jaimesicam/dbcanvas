@@ -2,59 +2,65 @@
 #
 # Shared platform resolution for `make images` and `make versions`.
 #
-# DOCKER_PLATFORM (from the environment, else .env) selects the single Docker
-# platform this installation targets. It must be exactly one of:
+# DOCKER_PLATFORM (from the environment, else the Docker host's own architecture) selects the
+# single Docker platform a run targets. It must be exactly one of:
 #
 #   linux/amd64
 #   linux/arm64
 #
-# `make images` builds only that platform, and `make versions` only probes (and
-# records) image entries on it — so the host never spends time emulating the
-# other architecture. Unset/empty defaults to linux/amd64, matching the
-# docker-compose.yml fallback for the app image.
+# `make images` builds only that platform, and `make versions` only probes (and records) image
+# entries on it, so the host never spends time emulating the other architecture. Left unset it
+# is the Docker host's, the same default the app gives nodes (detectPlatforms in
+# app/soloservice.go).
 
-# The platform used when DOCKER_PLATFORM is unset or empty.
-DOCKER_PLATFORM_DEFAULT="linux/amd64"
-
-# resolve_platform prints the selected platform. Anything other than the two
-# supported values — including a comma-separated list — is a hard error: silently
-# ignoring it would build the wrong matrix.
-# $1: repo root (to locate .env)
-resolve_platform() {
-  local root="$1" raw=""
-
-  # Environment wins over .env (matches how docker compose resolves variables).
-  if [ -n "${DOCKER_PLATFORM:-}" ]; then
-    raw="$DOCKER_PLATFORM"
-  elif [ -f "$root/.env" ]; then
-    # Last assignment wins; strip inline comments, quotes and whitespace.
-    raw="$(grep -E '^[[:space:]]*DOCKER_PLATFORM[[:space:]]*=' "$root/.env" \
-            | tail -1 | cut -d= -f2- \
-            | sed -E 's/[[:space:]]*#.*$//; s/^[[:space:]]*//; s/[[:space:]]*$//; s/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/')"
-  fi
-  # Trim surrounding whitespace (an exported value may carry it too).
-  raw="$(printf '%s' "$raw" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-  [ -n "$raw" ] || raw="$DOCKER_PLATFORM_DEFAULT"
-
-  case "$raw" in
-    linux/amd64|linux/arm64)
-      printf '%s\n' "$raw"
-      ;;
+# host_platform prints the Docker host's own platform: linux/amd64 or linux/arm64. It asks the
+# daemon, since that is what runs the images, and falls back to this machine's when the daemon
+# does not answer.
+host_platform() {
+  local arch
+  arch="$(docker info --format '{{.Architecture}}' 2>/dev/null)" || arch=""
+  [ -n "$arch" ] || arch="$(uname -m)"
+  case "$arch" in
+    aarch64|arm64*) printf 'linux/arm64\n' ;;
+    x86_64|amd64) printf 'linux/amd64\n' ;;
     *)
-      echo "ERROR: DOCKER_PLATFORM must be exactly one of linux/amd64 or linux/arm64 (got '${raw}')" >&2
+      echo "ERROR: unsupported architecture '${arch}': set DOCKER_PLATFORM to linux/amd64 or linux/arm64" >&2
       return 1
       ;;
   esac
 }
 
-# home_platform prints the platform this installation itself runs: DOCKER_PLATFORM from .env
-# only, ignoring the environment. They differ when a release is built for both architectures
-# from one host — `DOCKER_PLATFORM=linux/amd64 make images` on an arm64 installation — and that
-# build must not take over what the installation runs: the plain demo-application tags (see
-# images/apps.sh) stay on the home platform's images.
-# $1: repo root (to locate .env)
+# check_platform prints $2 when it is one of the two supported platforms, else fails naming $1,
+# the variable it came from. Anything else, a comma-separated list included, is a hard error:
+# silently ignoring it would build the wrong matrix.
+check_platform() {
+  local raw
+  raw="$(printf '%s' "$2" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//')"
+  case "$raw" in
+    linux/amd64|linux/arm64) printf '%s\n' "$raw" ;;
+    *)
+      echo "ERROR: $1 must be exactly one of linux/amd64 or linux/arm64 (got '${raw}')" >&2
+      return 1
+      ;;
+  esac
+}
+
+# resolve_platform prints the platform a run targets: DOCKER_PLATFORM, else the Docker host's.
+resolve_platform() {
+  if [ -n "${DOCKER_PLATFORM:-}" ]; then
+    check_platform DOCKER_PLATFORM "$DOCKER_PLATFORM"
+  else
+    host_platform
+  fi
+}
+
+# home_platform prints the platform this host's own installation runs: the Docker host's,
+# whatever DOCKER_PLATFORM says. They differ when a release is built for both architectures from
+# one host (`DOCKER_PLATFORM=linux/amd64 make images` on an arm64 Mac), and that build must not
+# take over what the installation runs: the plain demo-application tags (images/apps.sh) stay on
+# the home platform's images.
 home_platform() {
-  (unset DOCKER_PLATFORM; resolve_platform "$1")
+  host_platform
 }
 
 # other_platform_entries prints the base-image entries of an images.yaml that are NOT for the
@@ -89,33 +95,16 @@ versions_file() {
   esac
 }
 
-# resolve_k8s_platform prints the platform Kubernetes nodes target: K8S_PLATFORM, else
-# linux/amd64 — from the environment first, then .env, the
-# same way resolve_platform reads DOCKER_PLATFORM. It is separate from DOCKER_PLATFORM because
-# a Kubernetes node has to run natively (under emulation its containerd cannot create a pod
-# sandbox). Must match k8sPlatform() in app/docker.go.
-# $1: repo root (to locate .env)
+# resolve_k8s_platform prints the platform Kubernetes nodes target: K8S_PLATFORM, else the Docker
+# host's. It is separate from DOCKER_PLATFORM because a Kubernetes node has to run natively
+# (under emulation its containerd cannot create a pod sandbox). Must match k8sPlatform() and
+# detectPlatforms in the app.
 resolve_k8s_platform() {
-  local root="$1" raw=""
   if [ -n "${K8S_PLATFORM:-}" ]; then
-    raw="$K8S_PLATFORM"
-  elif [ -f "$root/.env" ]; then
-    raw="$(grep -E "^[[:space:]]*K8S_PLATFORM[[:space:]]*=" "$root/.env" \
-            | tail -1 | cut -d= -f2- \
-            | sed -E 's/[[:space:]]*#.*$//; s/^[[:space:]]*//; s/[[:space:]]*$//; s/^"(.*)"$/\1/; s/^'\''(.*)'\''$/\1/')"
+    check_platform K8S_PLATFORM "$K8S_PLATFORM"
+  else
+    host_platform
   fi
-  raw="$(printf '%s' "$raw" | sed -E 's/^[[:space:]]*//; s/[[:space:]]*$//')"
-  [ -n "$raw" ] || raw="$DOCKER_PLATFORM_DEFAULT"
-
-  case "$raw" in
-    linux/amd64|linux/arm64)
-      printf '%s\n' "$raw"
-      ;;
-    *)
-      echo "ERROR: K8S_PLATFORM must be exactly one of linux/amd64 or linux/arm64 (got '${raw}')" >&2
-      return 1
-      ;;
-  esac
 }
 
 # run_k8s_platform prints the platform this run builds, publishes or pulls the Kubeadm node image
@@ -126,14 +115,13 @@ resolve_k8s_platform() {
 #   DOCKER_PLATFORM=linux/amd64 make images publish-images
 #   DOCKER_PLATFORM=linux/arm64 make images publish-images
 #
-# — with one of every image in each and no extra build. Without either on the command line it is
-# resolve_k8s_platform, .env's K8S_PLATFORM: the image this installation's own nodes run.
-# $1: repo root (to locate .env)
+# — with one of every image in each and no extra build. Without either it is the Docker host's:
+# the image this installation's own nodes run.
 run_k8s_platform() {
   if [ -z "${K8S_PLATFORM:-}" ] && [ -n "${DOCKER_PLATFORM:-}" ]; then
-    resolve_platform "$1"
+    resolve_platform
   else
-    resolve_k8s_platform "$1"
+    resolve_k8s_platform
   fi
 }
 

@@ -21,7 +21,8 @@ func TestArchOrFollowsTheInstallationPlatform(t *testing.T) {
 	if got := archOr(""); got != "amd64" {
 		t.Errorf("archOr(\"\") on an amd64 installation = %q, want amd64", got)
 	}
-	// Unset is amd64, matching DOCKER_PLATFORM_DEFAULT and the compose fallback.
+	// Unset is amd64: the service sets DOCKER_PLATFORM from the Docker host on start, so this is
+	// only what a node resolves to before then.
 	t.Setenv("DOCKER_PLATFORM", "")
 	if got := archOr(""); got != "amd64" {
 		t.Errorf("archOr(\"\") with no DOCKER_PLATFORM = %q, want amd64", got)

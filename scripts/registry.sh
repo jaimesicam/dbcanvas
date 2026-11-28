@@ -18,7 +18,7 @@
 #
 # in either order and from one host or two. A DOCKER_PLATFORM given on the command line also
 # selects the Kubeadm node image's architecture for that run (images/platform.sh
-# run_k8s_platform); without it, the Kubeadm image is .env's K8S_PLATFORM, the one this
+# run_k8s_platform); without it, the Kubeadm image is K8S_PLATFORM's, else the Docker host's, the one this
 # installation's nodes run, which `pull` takes too. Every image but the demo applications names its architecture in its tag; those are pushed
 # as …:v0.0.30-amd64 and …:v0.0.30-arm64 and joined into one multi-architecture …:v0.0.30,
 # which is what `pull` asks for with this platform.
@@ -34,9 +34,9 @@ REGISTRY="${REGISTRY%/}"
 
 # shellcheck source=../images/platform.sh
 . "$ROOT/images/platform.sh"
-PLATFORM="$(resolve_platform "$ROOT")" || exit 1
+PLATFORM="$(resolve_platform)" || exit 1
 ARCH="${PLATFORM#linux/}"
-K8S_PLATFORM="$(run_k8s_platform "$ROOT")" || exit 1
+K8S_PLATFORM="$(run_k8s_platform)" || exit 1
 REL="$(image_release "$ROOT")"
 
 # The demo applications, as images/apps.sh has them; a test keeps the two equal.
@@ -136,7 +136,7 @@ push() {
   local line tag plat out pushed=0 skipped=0
   if [ "$K8S_PLATFORM" != "$PLATFORM" ]; then
     echo "  WARN  this run publishes the ${K8S_PLATFORM#linux/} Kubeadm node image with ${ARCH} everything else" >&2
-    echo "        (K8S_PLATFORM in .env). For a release, give the architecture on the command line:" >&2
+    echo "        (K8S_PLATFORM). For a release, give the architecture on the command line:" >&2
     echo "        DOCKER_PLATFORM=${PLATFORM} make images publish-images" >&2
   fi
   while IFS= read -r line; do

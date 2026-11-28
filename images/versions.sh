@@ -44,7 +44,7 @@ IMAGES="$ROOT/images.yaml"
 # advertises) an architecture it does not target.
 # shellcheck source=platform.sh
 . "$(dirname "${BASH_SOURCE[0]}")/platform.sh"
-PLATFORM="$(resolve_platform "$ROOT")" || exit 1
+PLATFORM="$(resolve_platform)" || exit 1
 echo "==> selected platform: ${PLATFORM}" >&2
 
 # Each platform has its own catalog: versions.yaml for linux/amd64, versions-arm64.yaml
@@ -1156,7 +1156,7 @@ done < <(parse_entries)
 if [ "$count" -eq 0 ]; then
   if [ "$skipped" -gt 0 ]; then
     echo "ERROR: no ${PLATFORM} image entries in ${IMAGES} (skipped ${skipped} on another platform)." >&2
-    echo "       Run 'make images' to build them for ${PLATFORM}, or change DOCKER_PLATFORM in .env." >&2
+    echo "       Run 'make images' to build them for ${PLATFORM}, or set DOCKER_PLATFORM on the command line." >&2
   else
     echo "ERROR: no image entries found in ${IMAGES}; run 'make images' first." >&2
   fi
