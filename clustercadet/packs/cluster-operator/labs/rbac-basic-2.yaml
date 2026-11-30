@@ -1,0 +1,34 @@
+id: rbac-basic-2
+skill: rbac
+title: Config readers
+scope: namespace
+target_time: 120
+variables:
+  ns: [orders, storefront, bakery]
+  sa: [config-sync, menu-loader]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create sa {{sa}} -n {{ns}}
+task: |
+  **LL-134 from Fo Kasha:** `{{sa}}` (a ServiceAccount in `{{ns}}`) needs to get, list and
+  watch ConfigMaps in `{{ns}}`. Nothing more.
+hints: []
+checks:
+  - name: "{{sa}} can watch configmaps in {{ns}}"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: watch, resource: configmaps, ns: "{{ns}}", expect: "yes"}
+  - name: "{{sa}} can get configmaps in {{ns}}"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: get, resource: configmaps, ns: "{{ns}}", expect: "yes"}
+  - name: "{{sa}} cannot delete configmaps"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: delete, resource: configmaps, ns: "{{ns}}", expect: "no"}
+  - name: "{{sa}} cannot list secrets"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: secrets, ns: "{{ns}}", expect: "no"}
+solution:
+  imperative:
+    - kubectl create role {{sa}}-cm --verb=get,list,watch --resource=configmaps -n {{ns}}
+    - kubectl create rolebinding {{sa}}-cm --role={{sa}}-cm --serviceaccount={{ns}}:{{sa}} -n {{ns}}
+docs:
+  - title: kubectl create role
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_role/
+solve: |
+  kubectl create role {{sa}}-cm --verb=get,list,watch --resource=configmaps -n {{ns}}
+  kubectl create rolebinding {{sa}}-cm --role={{sa}}-cm --serviceaccount={{ns}}:{{sa}} -n {{ns}}

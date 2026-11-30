@@ -1,0 +1,112 @@
+id: resources
+module: W5
+title: Requests, limits and quotas
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Reserve what a container needs, cap what it may take
+    story: >-
+      **LL-160 from Bea Guette:** on Friday the oven service ate a whole node's memory.
+      Every container gets a reservation and a ceiling from now on.
+    card:
+      - text: >-
+          Requests are what the scheduler reserves on a node; limits are the most a container
+          may use. Over its memory limit a container is killed; over its CPU limit it is slowed.
+        source: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+      - scene:
+          width: 640
+          height: 250
+          boxes:
+            - {id: pod, label: Pod, sub: "requests 1Gi", x: 20, y: 90, w: 140, h: 56, tone: pod}
+            - {id: sched, label: Scheduler, x: 230, y: 90, w: 140, h: 56, tone: control}
+            - {id: n1, label: kube02, sub: "free 512Mi", x: 450, y: 30, w: 170, h: 56, tone: node}
+            - {id: n2, label: kube03, sub: "free 3Gi", x: 450, y: 160, w: 170, h: 56, tone: node}
+          arrows:
+            - {id: a-ask, from: pod, to: sched}
+            - {id: a-n1, from: sched, to: n1, label: does not fit, hidden: true}
+            - {id: a-n2, from: sched, to: n2, label: fits, hidden: true}
+          steps:
+            - caption: A new Pod requests 1Gi of memory. The scheduler looks for a node with that much unreserved.
+              travel: a-ask
+              highlight: [sched]
+            - caption: kube02 has only 512Mi left unreserved, so it is skipped, however idle it really is.
+              show: [a-n1]
+              highlight: [n1]
+              predict:
+                q: Where does the scheduler put the Pod?
+                options: [kube03, kube02, Nowhere; it stays Pending]
+                answer: 0
+            - caption: kube03 has room, so the Pod lands there. Requests decide placement; limits decide what happens when it runs.
+              show: [a-n2]
+              travel: a-n2
+              highlight: [n2]
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/kube-scheduler/
+      - text: A ResourceQuota caps the total a namespace may request; once it covers memory, every Pod there must state its own.
+        source: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+    concept_checks:
+      - q: A container goes over its memory limit. What happens?
+        options: [It is OOM-killed and restarted, It is slowed down, Nothing until the node runs out]
+        answer: 0
+        why: Memory cannot be throttled, so the container is killed (OOMKilled).
+      - q: A node is 90% idle but its requests are fully reserved. Can a new Pod with requests land there?
+        options: ["No: the scheduler counts requests, not usage", "Yes: it is idle", "Only if it has no limits"]
+        answer: 0
+        why: Scheduling is by requested resources, not live usage.
+      - q: A namespace has a quota on requests.memory. A Pod without memory requests is created there. What happens?
+        options: [It is refused, It gets the default, It runs without counting]
+        answer: 0
+        why: Once a quota covers a resource, every new Pod must request it (a LimitRange can supply defaults).
+    imperative:
+      - kubectl set resources deploy/web --requests=cpu=100m,memory=64Mi --limits=memory=128Mi
+      - kubectl create quota team --hard=pods=10,requests.cpu=2,requests.memory=2Gi -n shop
+      - kubectl describe quota -n shop
+    yaml: |
+      # in a container:
+      resources:
+        requests: {cpu: 100m, memory: 64Mi}
+        limits: {memory: 128Mi}
+      ---
+      apiVersion: v1
+      kind: ResourceQuota
+      metadata: {name: team, namespace: shop}
+      spec:
+        hard: {pods: "10", requests.cpu: "2", requests.memory: 2Gi}
+    know_by_heart:
+      - id: set-resources
+        kind: command
+        prompt: Give Deployment web requests of cpu 100m and memory 64Mi, and a memory limit of 128Mi
+        answer: kubectl set resources deploy/web --requests=cpu=100m,memory=64Mi --limits=memory=128Mi
+        accept: [kubectl set resources deployment/web --requests=cpu=100m,memory=64Mi --limits=memory=128Mi, kubectl set resources deployment web --requests=cpu=100m,memory=64Mi --limits=memory=128Mi]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_set/kubectl_set_resources/
+      - id: create-quota
+        kind: command
+        prompt: In namespace shop, create a quota team allowing at most 10 pods
+        answer: kubectl create quota team --hard=pods=10 -n shop
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_quota/
+      - id: cpu-unit
+        kind: cloze
+        prompt: "One tenth of a CPU, as Kubernetes writes it: ____"
+        answer: 100m
+        accept: ["0.1"]
+        source: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+      - id: field
+        kind: field
+        prompt: Where a container's memory limit goes in a Pod spec
+        answer: spec.containers[].resources.limits.memory
+        accept: [spec.containers.resources.limits.memory, resources.limits.memory]
+        source: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+    look_it_up:
+      - LimitRange for per-container defaults
+      - "`kubectl explain resourcequota.spec`"
+    hook: "Requests get you in (the scheduler), limits keep you in line (the kubelet)."
+    labs:
+      guided: resources-basic-1
+      gate: [resources-basic-2, resources-basic-3]
+    read_more:
+      - title: Resource management for pods and containers
+        url: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+      - title: Resource quotas
+        url: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+      - title: Limit ranges
+        url: https://kubernetes.io/docs/concepts/policy/limit-range/

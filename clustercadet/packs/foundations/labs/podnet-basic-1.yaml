@@ -1,0 +1,38 @@
+id: podnet-basic-1
+skill: pod-network
+title: Where is the oven?
+scope: namespace
+target_time: 90
+variables:
+  ns: [bakery, storefront, orders]
+  pod: [oven, proofer, mixer]
+  file: [oven-ip.txt, pod-ip.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run {{pod}} --image=nginx:1.27 -n {{ns}}
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s
+  rm -f /root/{{file}}
+task: |
+  **LL-171 from Ned Ing:** write the IP address of the Pod `{{pod}}` in `{{ns}}` into
+  `/root/{{file}}` on {{control_plane}}.
+hints:
+  - "`kubectl get pod -o wide` shows the IP."
+  - The field is status.podIP; `-o jsonpath` prints just it.
+  - "kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.podIP}' > /root/{{file}}"
+checks:
+  - name: /root/{{file}} holds the Pod's IP
+    node_cmd:
+      run: |
+        want=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.podIP}')
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        [ "$got" = "$want" ] || { echo "found '${got}', want the Pod's IP"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.podIP}' > /root/{{file}}"
+docs:
+  - title: Cluster networking
+    url: https://kubernetes.io/docs/concepts/cluster-administration/networking/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.podIP}' > /root/{{file}}

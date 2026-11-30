@@ -13,6 +13,30 @@ modules:
         url: https://kubernetes.io/docs/concepts/overview/components/
       - title: Static pods
         url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+  - code: L2
+    title: kubeconfig and contexts
+    area: lifecycle
+    requires: [L1]
+    skills: [kubeconfig-contexts]
+    docs:
+      - title: Organizing cluster access using kubeconfig files
+        url: https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/
+  - code: L3
+    title: RBAC
+    area: lifecycle
+    requires: [L2]
+    skills: [rbac]
+    docs:
+      - title: Using RBAC authorization
+        url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+  - code: D1
+    title: Nodes and kubelet
+    area: diagnosis
+    requires: [L1]
+    skills: [nodes-kubelet]
+    docs:
+      - title: Troubleshooting clusters
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
 track:
   id: cluster-operator
   title: Cluster Operator
@@ -28,5 +52,14 @@ track:
     - {id: diagnosis, title: Diagnosis, share: 30}
   modules:
     - module: L1
+    - module: L2
+    - module: L3
+    - module: D1
     - module: foundations/W1
       requires: [L1]
+    - module: foundations/W2
+    - module: foundations/W5
+    - module: foundations/N1
+      requires: [L1]
+    - module: foundations/N2
+    - module: foundations/D4

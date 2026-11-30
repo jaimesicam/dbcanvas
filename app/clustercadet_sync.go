@@ -205,6 +205,11 @@ func (a *App) syncClusterCadet(ctx context.Context, st Stack, doc designDoc, n d
 	} else {
 		req.Cluster.Error = "Cluster Cadet is not linked to a Kubeadm Cluster"
 	}
+	// A self-test changes the cluster on its own; a lab at the same time would collide with it.
+	selfTest := ccSelfTestRunning(st.ID, n.ID)
+	if selfTest && req.Cluster.Error == "" {
+		req.Cluster.Error = "a self-test is running on the cluster; labs wait until it finishes"
+	}
 	req.Nodes = nodes
 	run.mu.Lock()
 	req.EventsAck = run.eventsAck
@@ -281,13 +286,13 @@ func (a *App) syncClusterCadet(ctx context.Context, st Stack, doc designDoc, n d
 	run.mu.Unlock()
 
 	// Labs the app no longer owns (it restarted, or the learner closed it) are reset.
-	if linked && resp.Active != nil && req.Cluster.Error == "" {
+	if linked && resp.Active != nil && (req.Cluster.Error == "" || selfTest) {
 		owned := map[string]bool{}
 		for _, id := range resp.Active {
 			owned[id] = true
 		}
 		for _, inst := range cfg.Active {
-			if !owned[inst.ID] {
+			if !owned[inst.ID] && !strings.HasPrefix(inst.ID, ccSelfTestPrefix) {
 				go a.clusterCadetReset(st, n.ID, nodes, set, inst.ID)
 			}
 		}
@@ -469,35 +474,10 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 			res.Error = "that lab is no longer on the cluster"
 			break
 		}
-		scripts, names, err := clustercadet.CheckScripts(l, inst)
+		checks, err := a.ccRunChecks(ctx, nodes, l, inst)
 		if err != nil {
 			res.Error = err.Error()
 			break
-		}
-		checks := make([]clustercadet.CheckResult, len(names))
-		for i, nm := range names {
-			checks[i].Name = nm
-			if l.Checks[i].History != nil {
-				checks[i].OK = true
-			}
-		}
-		for _, cs := range scripts {
-			node, ok := ccNode(nodes, cs.Node)
-			if !ok {
-				for _, i := range cs.Indexes {
-					checks[i].Detail = "no node " + cs.Node + " in the cluster"
-				}
-				continue
-			}
-			out, err := a.ccExec(ctx, node, cs.Script, []string{"CC_INSTANCE=" + inst.ID}, 60*time.Second)
-			clustercadet.ParseChecks(out, checks)
-			if err != nil {
-				for _, i := range cs.Indexes {
-					if !checks[i].OK && checks[i].Detail == "" {
-						checks[i].Detail = err.Error()
-					}
-				}
-			}
 		}
 		res.Checks = checks
 		res.OK = true

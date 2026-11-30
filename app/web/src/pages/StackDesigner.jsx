@@ -12113,10 +12113,42 @@ function ClusterCadetForm ({ node: n, nodes, frames, edges, deleteNode, dep }) {
   )
 }
 
-function ClusterCadetManager ({ dep, onDeleteNode }) {
+function ClusterCadetManager ({ dep, stackId, nodeId, onDeleteNode }) {
   const cfg = dep?.config || {}
+  const [test, setTest] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [dialog, ask] = useDialog()
+  useEffect(() => {
+    let stop = false
+    let t = null
+    const load = async () => {
+      try {
+        const r = await stackApi.clustercadetSelfTest(stackId, nodeId)
+        if (!stop) setTest(r)
+        if (!stop && r.running) t = setTimeout(load, 3000)
+      } catch { /* none yet */ }
+    }
+    load()
+    return () => { stop = true; clearTimeout(t) }
+  }, [stackId, nodeId, busy])
+  async function start () {
+    const go = await ask.confirm({
+      title: 'Run the self-test?',
+      body: 'Every lab of the content packs runs on the cluster now, with its solve script. This takes a while, and no lab may be open in Cluster Cadet.',
+      confirmLabel: 'Run self-test',
+    })
+    if (!go) return
+    setErr('')
+    setBusy(true)
+    try { setTest(await stackApi.clustercadetSelfTestStart(stackId, nodeId, {})) } catch (e) { setErr(e.message) }
+    setBusy(false)
+  }
+  const tone = { passed: 'text-success', failed: 'text-danger', running: 'text-primary', pending: 'text-muted' }
+  const tally = (test?.labs || []).reduce((m, t) => ({ ...m, [t.state]: (m[t.state] || 0) + 1 }), {})
   return (
     <div className="space-y-3">
+      {dialog}
       <div className="flex items-center justify-between">
         <span className="text-sm font-semibold">Cluster Cadet</span>
         <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
@@ -12127,6 +12159,27 @@ function ClusterCadetManager ({ dep, onDeleteNode }) {
         <InfoRow label="Labs run on" help={HELP.depLinkedTo}><span className="font-mono text-xs">{cfg.frameLabel}</span></InfoRow>
         <InfoRow label="Progress" help={HELP.clusterCadetProgress}><span className="font-mono text-xs">clustercadet/{cfg.profile || 'default'}</span></InfoRow>
         <InfoRow label="Labs on the cluster" help={HELP.clusterCadetActive}><span className="font-mono text-xs">{(cfg.active || []).length}</span></InfoRow>
+      </div>
+      <div className="space-y-2 rounded-lg border border-border px-3 py-2 text-sm">
+        <div className="flex items-center justify-between">
+          <span className="font-medium">Self-test</span>
+          <Button size="sm" variant="secondary" disabled={busy || test?.running} onClick={start}>{test?.running ? 'Running…' : 'Test every lab'}</Button>
+        </div>
+        <p className="text-xs text-muted">Plays each lab for real: setup, the checks must not pass yet, the lab's solve script, the checks must pass, reset, and the cluster must be healthy again.</p>
+        {err && <p className="text-xs text-danger">{err}</p>}
+        {test && (
+          <>
+            <p className="text-xs">{['passed', 'failed', 'running', 'pending'].filter((k) => tally[k]).map((k) => `${tally[k]} ${k}`).join(' · ')}</p>
+            <ul className="max-h-64 space-y-1 overflow-auto text-xs">
+              {test.labs.map((t) => (
+                <li key={t.lab} className="flex flex-col">
+                  <span><span className={`font-mono ${tone[t.state] || ''}`}>{t.state}</span> <span className="font-mono">{t.lab}</span>{t.stage ? <span className="text-muted"> · {t.stage}</span> : null}{t.seconds ? <span className="text-muted"> · {Math.round(t.seconds)}s</span> : null}</span>
+                  {t.error && <span className="pl-3 text-muted">{t.error}</span>}
+                </li>
+              ))}
+            </ul>
+          </>
+        )}
       </div>
       <p className="text-xs text-muted">Open it here, in a DBCanvas window, so its lab terminals can open. Removing the node resets every lab still on the cluster; the progress stays.</p>
       <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
@@ -17791,7 +17844,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
       return <PagerPanicForm node={n} nodes={nodes} frames={frames} edges={edges} deleteNode={deleteNode} dep={dep} />
     }
     if (n.type === 'clustercadet') {
-      if (dep && dep.state === 'running') return <ClusterCadetManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+      if (dep && dep.state === 'running') return <ClusterCadetManager dep={dep} stackId={stackId} nodeId={n.id} onDeleteNode={() => deleteNode(n.id)} />
       return <ClusterCadetForm node={n} nodes={nodes} frames={frames} edges={edges} deleteNode={deleteNode} dep={dep} />
     }
     if (n.type === 'perfsim') {

@@ -1,0 +1,38 @@
+id: resources-basic-1
+skill: resources
+title: A ceiling for the oven
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, storefront, orders]
+  app: [oven, proofer, mixer]
+  cpu: [100m, 200m, 250m]
+  mem: [64Mi, 96Mi, 128Mi]
+  lim: [256Mi, 512Mi]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}}
+task: |
+  **LL-161 from Bea Guette:** in `{{ns}}`, give the Deployment `{{app}}` requests of
+  `cpu={{cpu}}` and `memory={{mem}}`, and a memory limit of `{{lim}}`. The rollout must finish.
+hints:
+  - One kubectl command sets both requests and limits.
+  - "`kubectl set resources --help`"
+  - kubectl set resources deploy/{{app}} --requests=cpu={{cpu}},memory={{mem}} --limits=memory={{lim}} -n {{ns}}
+checks:
+  - name: CPU request {{cpu}}
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].resources.requests.cpu}", equals: "{{cpu}}"}
+  - name: Memory request {{mem}}
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].resources.requests.memory}", equals: "{{mem}}"}
+  - name: Memory limit {{lim}}
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].resources.limits.memory}", equals: "{{lim}}"}
+  - name: The rollout finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl set resources deploy/{{app}} --requests=cpu={{cpu}},memory={{mem}} --limits=memory={{lim}} -n {{ns}}
+docs:
+  - title: kubectl set resources
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_set/kubectl_set_resources/
+solve: |
+  kubectl set resources deploy/{{app}} --requests=cpu={{cpu}},memory={{mem}} --limits=memory={{lim}} -n {{ns}}

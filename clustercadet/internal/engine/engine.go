@@ -430,17 +430,18 @@ func (e *Engine) online() bool {
 
 // Move is one thing the learner does on the page.
 type Move struct {
-	Do     string `json:"do"`
-	Skill  string `json:"skill"`
-	Level  string `json:"level"`
-	Stage  string `json:"stage"`
-	Kind   string `json:"kind"`
-	Answer string `json:"answer"`
-	Option int    `json:"option"`
-	Card   string `json:"card"`
-	Note   string `json:"note"`
-	Rating string `json:"rating"`
-	Track  string `json:"track"`
+	Do     string   `json:"do"`
+	Skill  string   `json:"skill"`
+	Level  string   `json:"level"`
+	Stage  string   `json:"stage"`
+	Kind   string   `json:"kind"`
+	Answer string   `json:"answer"`
+	Option int      `json:"option"`
+	Card   string   `json:"card"`
+	Note   string   `json:"note"`
+	Rating string   `json:"rating"`
+	Track  string   `json:"track"`
+	Lines  []string `json:"lines"`
 }
 
 var errNotReady = errors.New("Cluster Cadet is waiting for DBCanvas to send the content packs and your progress")
@@ -501,6 +502,17 @@ func (e *Engine) Act(m Move) (any, error) {
 		return nil, nil
 	case "report":
 		e.event("report", map[string]any{"skill": m.Skill, "level": m.Level, "card": m.Card, "note": trim(m.Note, 2000)})
+		return nil, nil
+	case "history":
+		// The commands typed during a lab, for the attempts log (Card names the lab).
+		lines := m.Lines
+		if len(lines) > 200 {
+			lines = lines[len(lines)-200:]
+		}
+		for i := range lines {
+			lines[i] = trim(lines[i], 500)
+		}
+		e.event("history", map[string]any{"skill": m.Skill, "level": m.Level, "lab": m.Card, "lines": lines})
 		return nil, nil
 	case "feedback":
 		if m.Rating != "too_easy" && m.Rating != "about_right" && m.Rating != "too_hard" {

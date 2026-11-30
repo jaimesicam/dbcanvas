@@ -31,3 +31,5 @@ solution:
 docs:
   - title: kubectl create deployment
     url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_deployment/
+solve: |
+  kubectl create deployment {{app}} --image={{image}} --replicas={{replicas}} --port=80 -n {{ns}}

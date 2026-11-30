@@ -1,0 +1,100 @@
+id: container-output
+module: D4
+title: Container output
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Read what a container said
+    story: >-
+      **LL-190 from Ned Ing:** half of every incident is reading the right log. The other half
+      is reading it from the right container, and from before the crash.
+    card:
+      - text: >-
+          Whatever a container writes to stdout and stderr, the kubelet keeps as its log.
+          `kubectl logs` reads it; `-c` picks a container, `--previous` reads the run before the last restart.
+        source: https://kubernetes.io/docs/concepts/cluster-administration/logging/
+      - scene:
+          width: 640
+          height: 240
+          boxes:
+            - {id: c1, label: "container: app", sub: "run 1 · crashed", x: 20, y: 30, w: 190, h: 56, tone: pod}
+            - {id: c2, label: "container: app", sub: "run 2 · running", x: 20, y: 150, w: 190, h: 56, tone: pod, hidden: true}
+            - {id: logs, label: kubelet, sub: keeps the logs, x: 280, y: 90, w: 140, h: 56, tone: node}
+            - {id: you, label: kubectl logs, x: 490, y: 90, w: 130, h: 56}
+          arrows:
+            - {id: a-1, from: c1, to: logs, label: stdout}
+            - {id: a-2, from: c2, to: logs, label: stdout, hidden: true}
+            - {id: a-r, from: logs, to: you}
+          steps:
+            - caption: The container writes to stdout, then crashes. The kubelet kept everything it wrote.
+              travel: a-1
+              highlight: [logs]
+            - caption: The kubelet restarts it. The new run writes a new log.
+              show: [c2, a-2]
+              travel: a-2
+              highlight: [c2]
+              predict:
+                q: "Where is the error from the crash: in `kubectl logs` or in `kubectl logs --previous`?"
+                options: ["--previous", "kubectl logs", "Gone: the container was replaced"]
+                answer: 0
+            - caption: "`kubectl logs` shows the current run; `--previous` shows the one before the restart, where the crash is."
+              travel: a-r
+              highlight: [you]
+        source: https://kubernetes.io/docs/concepts/cluster-administration/logging/
+    concept_checks:
+      - q: A Pod has two containers, app and sidecar. What does `kubectl logs mypod` do?
+        options: ["Asks you to pick one with -c (or uses the default container)", "Shows both, interleaved", "Shows only the first one ever started"]
+        answer: 0
+        why: Logs are per container; with several, name one with -c (or --all-containers).
+      - q: A container is in CrashLoopBackOff. Where is the error that killed it?
+        options: ["kubectl logs --previous", "kubectl describe node", "kubectl get events -A only"]
+        answer: 0
+        why: --previous reads the last terminated run of the container.
+      - q: The API server is down. How do you read a container's log on its node?
+        options: ["crictl logs <container-id>", "kubectl logs", "journalctl -u kubelet"]
+        answer: 0
+        why: crictl talks to the container runtime directly, without the API server.
+    imperative:
+      - kubectl logs web-7d9c -c app
+      - kubectl logs web-7d9c --previous
+      - kubectl logs deploy/web --since=10m
+      - crictl logs <container-id>
+    know_by_heart:
+      - id: container
+        kind: command
+        prompt: Read the log of container sidecar in Pod web
+        answer: kubectl logs web -c sidecar
+        accept: [kubectl logs web --container=sidecar, kubectl logs -c sidecar web]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+      - id: previous
+        kind: flag
+        prompt: The flag of kubectl logs that reads the run before the last restart
+        answer: --previous
+        accept: [-p]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+      - id: follow
+        kind: flag
+        prompt: The flag of kubectl logs that keeps streaming new lines
+        answer: -f
+        accept: [--follow]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+      - id: crictl
+        kind: command
+        prompt: On a node, read a container's log without the API server (container ID abc123)
+        answer: crictl logs abc123
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+    look_it_up:
+      - "`--since`, `--tail` and `--timestamps`"
+      - Where the kubelet keeps log files (/var/log/pods)
+    hook: "Which Pod, which container (-c), which run (--previous)."
+    labs:
+      guided: logs-basic-1
+      gate: [logs-basic-2, logs-basic-3]
+    read_more:
+      - title: Logging architecture
+        url: https://kubernetes.io/docs/concepts/cluster-administration/logging/
+      - title: kubectl logs
+        url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+      - title: Debug running pods
+        url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/

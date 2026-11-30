@@ -1,0 +1,48 @@
+id: logs-basic-2
+skill: container-output
+title: The sidecar knows
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, storefront, orders]
+  pod: [oven, till]
+  word: [sourdough, pretzel, ciabatta, brioche, bagel]
+  file: [sidecar-word.txt, answer.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: v1
+  kind: Pod
+  metadata:
+    name: {{pod}}
+  spec:
+    containers:
+    - name: app
+      image: busybox
+      command: ["sh", "-c", "echo 'app: all quiet'; sleep 3600"]
+    - name: audit
+      image: busybox
+      command: ["sh", "-c", "echo 'audit: {{word}}'; sleep 3600"]
+  YAML
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s
+  rm -f /root/{{file}}
+task: |
+  **LL-194 from Pret Zell:** the Pod `{{pod}}` in `{{ns}}` has two containers. The `audit`
+  container printed a word. Write just that word into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds the audit container's word
+    node_cmd:
+      run: |
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        [ "$got" = "{{word}}" ] || { echo "found '${got}'"; exit 1; }
+solution:
+  imperative:
+    - kubectl logs {{pod}} -c audit -n {{ns}}
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl logs {{pod}} -c audit -n {{ns}} | sed -n 's/^audit: //p' > /root/{{file}}

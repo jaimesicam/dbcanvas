@@ -1,0 +1,33 @@
+id: services-basic-2
+skill: services
+title: Open the shop door
+scope: namespace
+target_time: 150
+variables:
+  ns: [bakery, storefront, orders]
+  app: [shopfront, kiosk]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+task: |
+  **LL-184 from Brie Oche:** customers outside the cluster need to reach `{{app}}`. In `{{ns}}`,
+  create a NodePort Service named `{{app}}-np` for it on port 80.
+hints: []
+checks:
+  - name: Service {{app}}-np is a NodePort
+    jsonpath: {kind: service, name: "{{app}}-np", ns: "{{ns}}", path: "{.spec.type}", equals: NodePort}
+  - name: Its node port answers on {{worker1}}
+    node_cmd:
+      run: |
+        port=$(kubectl get svc {{app}}-np -n {{ns}} -o jsonpath='{.spec.ports[0].nodePort}')
+        code=$(curl -s -o /dev/null -m 5 -w '%{http_code}' "http://{{worker1}}:$port/")
+        [ "$code" = 200 ] || { echo "http://{{worker1}}:$port/ answered ${code:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl expose deploy {{app}} --port=80 --type=NodePort --name={{app}}-np -n {{ns}}
+docs:
+  - title: "Service type: NodePort"
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport
+solve: |
+  kubectl expose deploy {{app}} --port=80 --type=NodePort --name={{app}}-np -n {{ns}}

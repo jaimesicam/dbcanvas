@@ -1,0 +1,35 @@
+id: podnet-basic-2
+skill: pod-network
+title: Which node?
+scope: namespace
+target_time: 90
+variables:
+  ns: [bakery, storefront, orders]
+  pod: [till, basket]
+  file: [till-node.txt, node.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run {{pod}} --image=nginx:1.27 -n {{ns}}
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s
+  rm -f /root/{{file}}
+task: |
+  **LL-173 from Ned Ing:** which node runs the Pod `{{pod}}` in `{{ns}}`? Write the node's
+  name into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} names the node running {{pod}}
+    node_cmd:
+      run: |
+        want=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName}')
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        [ "$got" = "$want" ] || { echo "found '${got}', want the Pod's node"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName}' > /root/{{file}}"
+docs:
+  - title: kubectl quick reference
+    url: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName}' > /root/{{file}}

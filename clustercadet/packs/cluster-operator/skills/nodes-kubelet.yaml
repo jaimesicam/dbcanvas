@@ -1,0 +1,100 @@
+id: nodes-kubelet
+module: D1
+title: Nodes and kubelet
+needs: {kubeadm: true, min_nodes: 2}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: A node goes NotReady
+    story: >-
+      **LL-140 from Ned Ing:** pager's going off: a node shows NotReady and its pods are
+      piling up elsewhere. First stop is always the kubelet.
+    card:
+      - text: >-
+          The kubelet is an ordinary systemd service on every node. It reports the node's
+          status to the API server; when it stops, the node turns NotReady after about a minute.
+        source: https://kubernetes.io/docs/concepts/architecture/nodes/
+      - scene:
+          width: 640
+          height: 250
+          boxes:
+            - {id: api, label: API server, sub: "node kube02: Ready", x: 20, y: 90, w: 170, h: 56, tone: control}
+            - {id: kubelet, label: kubelet, sub: systemd service, x: 290, y: 90, w: 150, h: 56, tone: node}
+            - {id: pods, label: pods, sub: containerd, x: 500, y: 90, w: 120, h: 56, tone: pod}
+            - {id: nr, label: NotReady, sub: no heartbeats, x: 20, y: 180, w: 170, h: 48, hidden: true}
+          arrows:
+            - {id: a-beat, from: kubelet, to: api, label: heartbeat}
+            - {id: a-run, from: kubelet, to: pods, label: runs}
+          steps:
+            - caption: Every few seconds the kubelet renews the node's lease and reports its status. The node is Ready.
+              travel: a-beat
+              highlight: [kubelet]
+            - caption: "`systemctl stop kubelet`: the heartbeats stop. Containers already running keep running."
+              highlight: [pods]
+              predict:
+                q: The kubelet has stopped. What happens to the containers already running on the node?
+                options: [They keep running, They stop at once, They move to another node at once]
+                answer: 0
+            - caption: After the grace period the node controller marks the node NotReady, and new pods go elsewhere.
+              show: [nr]
+              highlight: [nr]
+            - caption: "`systemctl start kubelet` (and `enable`, so it survives a reboot): heartbeats resume and the node is Ready again."
+              hide: [nr]
+              travel: a-beat
+              highlight: [api]
+        source: https://kubernetes.io/docs/concepts/architecture/nodes/
+    concept_checks:
+      - q: A node is NotReady. Where do you look first?
+        options: ["On the node: `systemctl status kubelet`", "`kubectl delete node`", "The scheduler's logs"]
+        answer: 0
+        why: NotReady means the kubelet's reports stopped arriving; start with the kubelet on that node.
+      - q: kubelet is active again but was disabled. What happens at the next reboot?
+        options: [It does not start, and the node goes NotReady again, It starts anyway, The node rejoins as a new node]
+        answer: 0
+        why: "`systemctl enable` is what makes a service start at boot."
+      - q: Where are the kubelet's own logs on a kubeadm node?
+        options: ["`journalctl -u kubelet`", "`kubectl logs kubelet`", "/var/log/pods/kubelet"]
+        answer: 0
+        why: The kubelet is a systemd service, not a pod, so its logs are in the journal.
+    imperative:
+      - kubectl get nodes
+      - kubectl describe node kube02
+      - ssh kube02
+      - systemctl status kubelet
+      - journalctl -u kubelet --no-pager | tail
+      - systemctl enable --now kubelet
+    know_by_heart:
+      - id: status
+        kind: command
+        prompt: On a node, see whether the kubelet is running and why not
+        answer: systemctl status kubelet
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+      - id: journal
+        kind: command
+        prompt: On a node, read the kubelet's logs
+        answer: journalctl -u kubelet
+        accept: [journalctl -xeu kubelet, journalctl -u kubelet -f]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+      - id: enable-now
+        kind: command
+        prompt: Start the kubelet now and at every boot, in one command
+        answer: systemctl enable --now kubelet
+        source: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
+      - id: kubelet-config
+        kind: path
+        prompt: The kubelet's configuration file on a kubeadm node
+        answer: /var/lib/kubelet/config.yaml
+        source: https://kubernetes.io/docs/tasks/administer-cluster/kubelet-config-file/
+    look_it_up:
+      - Node conditions and what sets them (`kubectl describe node`)
+      - The kubelet's flags and config fields
+    hook: "NotReady? Ask the node, not the cluster: `systemctl status kubelet`, then `journalctl -u kubelet`."
+    labs:
+      guided: kubelet-basic-1
+      gate: [kubelet-basic-2, kubelet-basic-3]
+    read_more:
+      - title: Nodes
+        url: https://kubernetes.io/docs/concepts/architecture/nodes/
+      - title: Troubleshooting clusters
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/

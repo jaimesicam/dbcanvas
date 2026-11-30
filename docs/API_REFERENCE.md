@@ -32,7 +32,7 @@ curl -s -H "Authorization: Bearer $DBCANVAS_TOKEN" http://127.0.0.1:8080/api/met
 
 **Building** · [Stacks](#stacks) · [Templates](#templates) · [Nodes](#nodes) · [Clusters & backups](#clusters--backups) · [Version catalogues](#version-catalogues) · [Kubernetes frames](#kubernetes-frames) · [All in One](#all-in-one) · [Repository, Ceph and Linux Client nodes](#repository-ceph-and-linux-client-nodes)
 
-**Running load** · [Data Generator](#data-generator) · [Query Runner](#query-runner) · [Database Explorer](#database-explorer) · [Benchmark](#benchmark) · [Stock Market Sim](#stock-market-sim) · [Sample Client Code](#sample-client-code) · [Ledger Sim](#ledger-sim) · [Performance Sim](#performance-sim) · [Pager Panic](#pager-panic)
+**Running load** · [Data Generator](#data-generator) · [Query Runner](#query-runner) · [Database Explorer](#database-explorer) · [Benchmark](#benchmark) · [Stock Market Sim](#stock-market-sim) · [Sample Client Code](#sample-client-code) · [Ledger Sim](#ledger-sim) · [Performance Sim](#performance-sim) · [Pager Panic](#pager-panic) · [Cluster Cadet](#cluster-cadet)
 
 **Finding out what happened** · [Activity](#activity) · [Packet Inspector](#packet-inspector) · [Log Summary](#log-summary) · [FTDC Summary](#ftdc-summary) · [Stalk Summary](#stalk-summary) · [Operator Summary](#operator-summary) · [Diagnostic captures](#diagnostic-captures) · [Operator Debugger](#operator-debugger) · [Core Dump Analyzer](#core-dump-analyzer)
 
@@ -1021,6 +1021,13 @@ Configured by deploying and linking it, like the other simulators.
 | --- | --- |
 | Play every task of the node's bank on its cluster, or the ones in `{"tasks": [...]}`: setup, checks, the task's solve script, checks again, cleanup | `POST …/nodes/{nid}/pagerpanic/selftest` |
 | The latest self-test's progress and results, per task | `GET …/nodes/{nid}/pagerpanic/selftest` |
+
+## Cluster Cadet
+
+| To do this | API |
+| --- | --- |
+| Play every lab of the content packs on the node's cluster, or the ones in `{"labs": [...]}`: preflight, setup, checks (not all passing yet), the lab's solve script, checks again (all passing), reset, preflight | `POST …/nodes/{nid}/clustercadet/selftest` |
+| The latest self-test's progress and results, per lab | `GET …/nodes/{nid}/clustercadet/selftest` |
 
 ---
 

@@ -1,0 +1,41 @@
+id: services-basic-3
+skill: services
+title: The Service that answers nobody
+scope: namespace
+target_time: 180
+variables:
+  ns: [bakery, storefront, orders]
+  app: [oven, menu, till]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}}
+  kubectl create service clusterip {{app}} --tcp=80:80 -n {{ns}}
+  kubectl set selector service {{app}} app={{app}}-v2 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+task: |
+  **LL-187 from Ned Ing:** calls to `http://{{app}}.{{ns}}` time out, though the `{{app}}` Pods
+  are running fine. Fix the Service, not the Deployment.
+hints: []
+checks:
+  - name: The Deployment's Pods are unchanged (label app={{app}})
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.metadata.labels.app}", equals: "{{app}}"}
+  - name: The Service has endpoints
+    node_cmd:
+      run: |
+        n=$(kubectl get endpointslices -n {{ns}} -l kubernetes.io/service-name={{app}} -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{"\n"}{end}' | grep -c .)
+        [ "$n" -ge 1 ] || { echo "no endpoints"; exit 1; }
+  - name: http://{{app}}.{{ns}} answers
+    node_cmd:
+      run: kubectl exec -n {{ns}} deploy/{{app}} -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://{{app}}.{{ns}}.svc.cluster.local/
+      expect: "200"
+solution:
+  imperative:
+    - kubectl get endpointslices -n {{ns}} -l kubernetes.io/service-name={{app}}
+    - kubectl describe svc {{app}} -n {{ns}}
+    - kubectl set selector service {{app}} app={{app}} -n {{ns}}
+  tip: "No endpoints almost always means the selector and the Pod labels disagree."
+docs:
+  - title: Debug Services
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+solve: |
+  kubectl set selector service {{app}} app={{app}} -n {{ns}}

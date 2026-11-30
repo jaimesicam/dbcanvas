@@ -106,6 +106,7 @@ const (
 	gLedgerSim = "Ledger Sim"
 	gPerfSim   = "Performance Sim"
 	gPager     = "Pager Panic"
+	gCadet     = "Cluster Cadet"
 	gImages    = "Node images"
 	gTokens    = "API tokens"
 	gShare     = "Shared sessions"
@@ -120,7 +121,7 @@ const (
 var apiGroupOrder = []string{
 	gAuth, gPrefs, gUsers, gTokens, gMeta,
 	gStacks, gTemplates, gCatalog, gImages, gNodes, gClusters,
-	gDataGen, gQueryRun, gExplorer, gBench, gSample, gStockSim, gLedgerSim, gPerfSim, gPager,
+	gDataGen, gQueryRun, gExplorer, gBench, gSample, gStockSim, gLedgerSim, gPerfSim, gPager, gCadet,
 	gPkt, gLog, gFTDC, gStalk, gOpSum, gCaptures, gDebug, gGDB,
 	gDash, gNotif, gShare, gKanban,
 	gFS, gCerts, gMail, gLDAP, gDNS, gSamba, gK3D, gAIO, gSeaweed, gOpenBao, gRepo,
@@ -539,6 +540,12 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Play every task of the node's bank on its cluster, or the ones in {\"tasks\": [...]}: setup, checks, the task's solve script, checks again, cleanup."},
 		{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/pagerpanic/selftest", Group: gPager, Handler: m((*App).handlePagerPanicSelfTestGet),
 			Summary: "The latest self-test's progress and results, per task."},
+
+		// --- Cluster Cadet ------------------------------------------------------
+		{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/clustercadet/selftest", Group: gCadet, Handler: m((*App).handleClusterCadetSelfTest),
+			Summary: "Play every lab of the content packs on the node's cluster, or the ones in {\"labs\": [...]}: preflight, setup, checks (not all passing yet), the lab's solve script, checks again (all passing), reset, preflight."},
+		{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/clustercadet/selftest", Group: gCadet, Handler: m((*App).handleClusterCadetSelfTestGet),
+			Summary: "The latest self-test's progress and results, per lab."},
 
 		// --- Performance Sim ----------------------------------------------------
 		{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/perfsim/test", Group: gPerfSim, ReadOnly: true, Handler: m((*App).handlePerfSimTest),

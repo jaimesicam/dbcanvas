@@ -1,0 +1,37 @@
+id: config-basic-3
+skill: configmaps-secrets
+title: The menu as a file
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, storefront, orders]
+  cm: [menu, todays-menu]
+  file: [menu.txt, specials.txt]
+  item: [sourdough, rye, focaccia, brioche]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'Today: {{item}}\nPrice: 4.50\n' > /root/{{file}}
+task: |
+  **LL-158 from Brie Oche:** the menu lives in `/root/{{file}}` on {{control_plane}}. Put it in a
+  ConfigMap `{{cm}}` in `{{ns}}`, as one key named after the file.
+hints: []
+checks:
+  - name: ConfigMap {{cm}} exists in {{ns}}
+    exists: {kind: configmap, name: "{{cm}}", ns: "{{ns}}"}
+  - name: Its key {{file}} holds the file, unchanged
+    node_cmd:
+      run: |
+        key=$(echo '{{file}}' | sed 's/\./\\./g')
+        kubectl get configmap {{cm}} -n {{ns}} -o jsonpath="{.data.$key}" > /tmp/cc-menu-check
+        cmp -s /tmp/cc-menu-check /root/{{file}} || { echo "the key {{file}} does not match the file"; exit 1; }
+solution:
+  imperative:
+    - kubectl create configmap {{cm}} --from-file=/root/{{file}} -n {{ns}}
+  tip: "`--from-file` names the key after the file; `--from-file=key=path` picks another name."
+docs:
+  - title: kubectl create configmap
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_configmap/
+reset: |
+  rm -f /root/{{file}} /tmp/cc-menu-check
+solve: |
+  kubectl create configmap {{cm}} --from-file=/root/{{file}} -n {{ns}}

@@ -1,0 +1,35 @@
+id: podnet-basic-3
+skill: pod-network
+title: Prove it from a Pod
+scope: namespace
+target_time: 150
+variables:
+  ns: [bakery, storefront, orders]
+  pod: [oven, proofer]
+  probe: [probe, netcheck]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run {{pod}} --image=nginx:1.27 -n {{ns}}
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s
+task: |
+  **LL-176 from Fo Kasha:** prove that Pods can reach `{{pod}}`. In `{{ns}}`, run a busybox Pod
+  named `{{probe}}` that fetches `http://<{{pod}}'s IP>/` once with `wget -qO-` and exits.
+  Leave `{{probe}}` in place so we can read its output.
+hints: []
+checks:
+  - name: Pod {{probe}} completed
+    jsonpath: {kind: pod, name: "{{probe}}", ns: "{{ns}}", path: "{.status.phase}", equals: Succeeded}
+  - name: Its output is nginx's welcome page
+    node_cmd:
+      run: kubectl logs {{probe}} -n {{ns}} | grep -qi 'welcome to nginx' || { echo "no nginx page in the logs of {{probe}}"; exit 1; }
+solution:
+  imperative:
+    - kubectl get pod {{pod}} -n {{ns}} -o wide
+    - kubectl run {{probe}} --image=busybox --restart=Never -n {{ns}} -- wget -qO- http://<IP>/
+  tip: "Without `--rm`, the Pod stays and `kubectl logs` shows what it fetched."
+docs:
+  - title: Cluster networking
+    url: https://kubernetes.io/docs/concepts/cluster-administration/networking/
+solve: |
+  ip=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.podIP}')
+  kubectl run {{probe}} --image=busybox --restart=Never -n {{ns}} -- wget -qO- "http://$ip/"

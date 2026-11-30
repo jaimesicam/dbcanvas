@@ -46,6 +46,9 @@ func TestRepositoryPacksLoad(t *testing.T) {
 				if err != nil || len(names) != len(l.Checks) || len(scripts) == 0 {
 					t.Errorf("%s checks: %v (%d names, %d scripts)", id, err, len(names), len(scripts))
 				}
+				if _, err := SolveScript(l, inst); err != nil {
+					t.Errorf("%s solve: %v", id, err)
+				}
 				if _, err := ViewOf(l, inst); err != nil {
 					t.Errorf("%s view: %v", id, err)
 				}
@@ -96,6 +99,7 @@ namespaces: ["{{ns}}"]
 variables: {ns: [a, b]}
 task: do it in {{ns}}
 checks: [{name: x, exists: {kind: deploy, name: web, ns: "{{ns}}"}}]
+solve: kubectl create deployment web --image=nginx -n {{ns}}
 `,
 		"bad/pack.yaml": "id: bad\ntitle: Bad\nversion: '1'\nengine: 9\nmodules:\n  - {code: M1, title: One, area: a, skills: [s]}\n",
 		"bad/skills/s.yaml": `id: s
@@ -155,6 +159,13 @@ func TestCheckScriptsAndParse(t *testing.T) {
 	ParseChecks("noise\nCCCHECK 0 0 \nCCCHECK 2 1 no file /root/x\n", res)
 	if !res[0].OK || res[2].OK || res[2].Detail != "no file /root/x" {
 		t.Fatalf("parsed: %+v", res)
+	}
+	// A value the cluster cannot fill in is left out of the draw.
+	two := &LabFile{ID: "n", Variables: map[string][]string{"node": {"{{worker1}}", "{{worker2}}"}}}
+	for seed := int64(0); seed < 10; seed++ {
+		if in, err := Draw(two, "cc2", seed, Cluster{ControlPlane: "kube01", Workers: []string{"kube02"}}); err != nil || in.Vars["node"] != "kube02" {
+			t.Fatalf("draw on two nodes: %v %v", in.Vars, err)
+		}
 	}
 	// A built-in the cluster lacks is an error, not an empty string.
 	if _, err := inst.Render("{{worker2}}"); err == nil {

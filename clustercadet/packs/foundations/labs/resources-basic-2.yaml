@@ -1,0 +1,30 @@
+id: resources-basic-2
+skill: resources
+title: A budget for the team
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, storefront, orders]
+  quota: [team-budget, friday-cap]
+  pods: ["5", "8", "10"]
+  cpu: ["1", "2"]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-164 from Brie Oche:** cap the namespace `{{ns}}`: at most {{pods}} pods and
+  {{cpu}} CPU of requests in total. Call the quota `{{quota}}`.
+hints: []
+checks:
+  - name: Quota {{quota}} exists in {{ns}}
+    exists: {kind: resourcequota, name: "{{quota}}", ns: "{{ns}}"}
+  - name: At most {{pods}} pods
+    jsonpath: {kind: resourcequota, name: "{{quota}}", ns: "{{ns}}", path: "{.spec.hard.pods}", equals: "{{pods}}"}
+  - name: At most {{cpu}} CPU of requests
+    jsonpath: {kind: resourcequota, name: "{{quota}}", ns: "{{ns}}", path: '{.spec.hard.requests\.cpu}', equals: "{{cpu}}"}
+solution:
+  imperative:
+    - kubectl create quota {{quota}} --hard=pods={{pods}},requests.cpu={{cpu}} -n {{ns}}
+docs:
+  - title: kubectl create quota
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_quota/
+solve: |
+  kubectl create quota {{quota}} --hard=pods={{pods}},requests.cpu={{cpu}} -n {{ns}}

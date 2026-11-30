@@ -33,3 +33,5 @@ docs:
     url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/
 reset: |
   rm -f /root/{{file}}
+solve: |
+  grep -o -- '--data-dir=[^ "]*' /etc/kubernetes/manifests/etcd.yaml | head -n1 | cut -d= -f2 > /root/{{file}}

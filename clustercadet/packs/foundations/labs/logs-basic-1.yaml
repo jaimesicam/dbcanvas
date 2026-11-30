@@ -1,0 +1,39 @@
+id: logs-basic-1
+skill: container-output
+title: What did the batch job say?
+scope: namespace
+target_time: 90
+variables:
+  ns: [bakery, storefront, orders]
+  pod: [batch, nightly-bake]
+  word: [sourdough, pretzel, ciabatta, brioche, bagel]
+  file: [batch-word.txt, answer.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run {{pod}} --image=busybox -n {{ns}} -- sh -c 'echo "starting"; echo "baked: {{word}}"; echo "done"; sleep 3600'
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s
+  rm -f /root/{{file}}
+task: |
+  **LL-191 from Ned Ing:** the Pod `{{pod}}` in `{{ns}}` printed what it baked. Write just that
+  word into `/root/{{file}}` on {{control_plane}}.
+hints:
+  - Containers' output is their log.
+  - kubectl logs {{pod}} -n {{ns}}
+  - "kubectl logs {{pod}} -n {{ns}} | grep baked"
+checks:
+  - name: /root/{{file}} holds the word
+    node_cmd:
+      run: |
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        [ "$got" = "{{word}}" ] || { echo "found '${got}'"; exit 1; }
+solution:
+  imperative:
+    - kubectl logs {{pod}} -n {{ns}}
+    - echo {{word}} > /root/{{file}}
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl logs {{pod}} -n {{ns}} | sed -n 's/^baked: //p' > /root/{{file}}

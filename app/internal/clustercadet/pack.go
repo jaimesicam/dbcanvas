@@ -217,6 +217,8 @@ type LabFile struct {
 	} `yaml:"solution" json:"solution"`
 	Docs  []Link `yaml:"docs" json:"docs"`
 	Reset string `yaml:"reset" json:"reset"`
+	// Solve is the reference solution as a script, run by the self-test (never shown).
+	Solve string `yaml:"solve" json:"solve"`
 }
 
 // Pack is a loaded, checked pack.
@@ -631,6 +633,9 @@ func checkLab(p *Pack, id string, l *LabFile, skills map[string]*SkillFile, bad 
 	}
 	if len(l.Checks) == 0 {
 		bad("%s: has no checks", where)
+	}
+	if strings.TrimSpace(l.Solve) == "" {
+		bad("%s: needs a solve script, so the self-test can prove the lab can be passed", where)
 	}
 	for i, c := range l.Checks {
 		if err := c.validate(); err != nil {

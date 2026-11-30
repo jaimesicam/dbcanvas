@@ -1,0 +1,40 @@
+id: services-basic-1
+skill: services
+title: A name for the oven
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, storefront, orders]
+  app: [oven, menu, till]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+task: |
+  **LL-181 from Fo Kasha:** in `{{ns}}`, give the Deployment `{{app}}` a ClusterIP Service named
+  `{{app}}` on port 80, so other Pods can call `http://{{app}}.{{ns}}`.
+hints:
+  - One kubectl command makes a Service from a Deployment.
+  - "`kubectl expose --help`"
+  - kubectl expose deploy {{app}} --port=80 -n {{ns}}
+checks:
+  - name: Service {{app}} exists
+    exists: {kind: service, name: "{{app}}", ns: "{{ns}}"}
+  - name: It listens on port 80
+    jsonpath: {kind: service, name: "{{app}}", ns: "{{ns}}", path: "{.spec.ports[0].port}", equals: "80"}
+  - name: It has both Pods as endpoints
+    node_cmd:
+      run: kubectl get endpointslices -n {{ns}} -l kubernetes.io/service-name={{app}} -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{"\n"}{end}' | grep -c .
+      expect: "2"
+  - name: http://{{app}}.{{ns}} answers from inside the cluster
+    node_cmd:
+      run: kubectl exec -n {{ns}} deploy/{{app}} -- curl -s -o /dev/null -w '%{http_code}' http://{{app}}.{{ns}}.svc.cluster.local/
+      expect: "200"
+solution:
+  imperative:
+    - kubectl expose deploy {{app}} --port=80 -n {{ns}}
+docs:
+  - title: kubectl expose
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_expose/
+solve: |
+  kubectl expose deploy {{app}} --port=80 -n {{ns}}

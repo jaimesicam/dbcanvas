@@ -97,6 +97,8 @@ licences are inside the shaded jar. supportsim's `NOTICE` covers its embedding m
 pagerpanic (also a Go simulator) embeds xterm.js 6.0.0 and @xterm/addon-fit 0.11.0 (MIT)
 for its in-game terminal; their licence files are beside them in
 `pagerpanic/web/static/vendor/xterm/`, and the game serves them at `vendor/xterm/`.
+clustercadet embeds the same xterm.js and addon-fit files for its lab terminals, in
+`clustercadet/web/static/vendor/xterm/`, served at `vendor/xterm/`.
 
 The node images under `images/` are built by each installation from upstream
 distribution packages (Percona, MariaDB, MySQL, PostgreSQL and others); the DBCanvas

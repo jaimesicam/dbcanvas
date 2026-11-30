@@ -1,0 +1,40 @@
+id: config-basic-1
+skill: configmaps-secrets
+title: Turn up the oven
+scope: namespace
+target_time: 150
+variables:
+  ns: [bakery, storefront, orders]
+  app: [oven, proofer, menu]
+  cm: [oven-settings, bake-config]
+  temp: ["200", "220", "240"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+task: |
+  **LL-151 from Fo Kasha:** in `{{ns}}`, create a ConfigMap `{{cm}}` with `OVEN_TEMP={{temp}}`,
+  and make the Deployment `{{app}}` see it as the environment variable `OVEN_TEMP`.
+hints:
+  - Two commands; one creates, one changes the Deployment's Pod template.
+  - "`kubectl create configmap --help`, `kubectl set env --help`"
+  - kubectl create configmap {{cm}} --from-literal=OVEN_TEMP={{temp}} -n {{ns}} && kubectl set env deploy/{{app}} --from=configmap/{{cm}} -n {{ns}}
+checks:
+  - name: ConfigMap {{cm}} has OVEN_TEMP={{temp}}
+    jsonpath: {kind: configmap, name: "{{cm}}", ns: "{{ns}}", path: "{.data.OVEN_TEMP}", equals: "{{temp}}"}
+  - name: The rollout of {{app}} finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+  - name: A running {{app}} Pod sees OVEN_TEMP={{temp}}
+    node_cmd:
+      run: kubectl exec -n {{ns}} deploy/{{app}} -- printenv OVEN_TEMP
+      expect: "{{temp}}"
+solution:
+  imperative:
+    - kubectl create configmap {{cm}} --from-literal=OVEN_TEMP={{temp}} -n {{ns}}
+    - kubectl set env deploy/{{app}} --from=configmap/{{cm}} -n {{ns}}
+docs:
+  - title: Configure a Pod to use a ConfigMap
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/
+solve: |
+  kubectl create configmap {{cm}} --from-literal=OVEN_TEMP={{temp}} -n {{ns}}
+  kubectl set env deploy/{{app}} --from=configmap/{{cm}} -n {{ns}}

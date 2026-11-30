@@ -128,6 +128,8 @@ function render () {
   for (const i of document.querySelectorAll('input[type=text]')) typed[i.id] = i.value;
 
   renderHeader(v);
+  if (v?.stack?.id) Term.hello(v.stack.id);
+  autoTerminal(v);
   const main = $('#main');
   if (!v) { main.innerHTML = '<p class="muted pad">Loading…</p>'; return; }
   if (!v.ready) {
@@ -521,7 +523,7 @@ function labPanel (v) {
   const v2 = l.view || {};
   if (l.state === 'ready') {
     html += `<div class="task" style="margin:12px 0">${md(v2.task)}</div>`;
-    html += `<div class="row">${nodeButtons(v)}</div><p class="tiny muted">Terminals open in DBCanvas. Open Cluster Cadet from the stack's node menu (Open) so they can.</p>`;
+    html += `<div class="row">${nodeButtons(v)}</div>${window.parent === window ? '<p class="tiny muted">Terminals open when Cluster Cadet is opened from DBCanvas (the node menu, Open).</p>' : ''}`;
     html += `<h3 style="margin-top:14px">Checks</h3><ul class="checks">${(l.checks || []).map(checkLine).join('')}</ul>`;
     const shown = S.hints[l.id] || [];
     html += shown.map((x, i) => `<div class="hint" style="margin-top:8px"><strong>Hint ${i + 1}:</strong> ${md(x)}</div>`).join('');
@@ -541,11 +543,45 @@ function labPanel (v) {
   if ((sol.imperative || []).length || sol.yaml) {
     html += `<h3 style="margin-top:14px">Reference solution</h3><div class="panes ${sol.yaml ? '' : 'one'}" style="margin-top:8px"><div class="pane"><h3>Imperative</h3><pre><code>${h((sol.imperative || []).join('\n'))}</code></pre></div>${sol.yaml ? `<div class="pane"><h3>YAML</h3><pre><code>${h(sol.yaml)}</code></pre></div>` : ''}</div>`;
   }
-  if (sol.tip) html += `<p class="small"><strong>Faster way:</strong> ${md(sol.tip)}</p>`;
+  const faster = fasterWay(sol);
+  if (faster || sol.tip) html += `<p class="small"><strong>Faster way:</strong> ${md(faster || sol.tip)}</p>`;
   if ((v2.docs || []).length) html += `<p class="small">Docs: ${v2.docs.map((d) => ext(d.url, d.title)).join(' · ')}</p>`;
   html += `<div class="row" style="margin-top:12px"><span class="small muted">This lab was</span>${['too_easy', 'about_right', 'too_hard'].map((r) => `<button class="ghost" data-rate="${r}" data-skill="${h(l.skill)}" data-level="${l.level}">${r.replace('_', ' ')}</button>`).join('')}</div>`;
   html += `<div class="row" style="margin-top:12px"><button class="primary" data-act="lab-close" ${l.resetted ? '' : 'disabled'}>${l.resetted ? 'Continue' : '<span class="spinner"></span> Cleaning up…'}</button></div>`;
   return html;
+}
+
+// autoTerminal opens a terminal on the control plane when a lab is ready, and sends the
+// commands typed during a lab to the attempts log when it ends.
+function autoTerminal (v) {
+  const l = v?.lab;
+  S.labsSeen = S.labsSeen || {};
+  if (!l) return;
+  const seen = S.labsSeen[l.id] = S.labsSeen[l.id] || {};
+  if (l.state === 'setup' && !seen.reset) { seen.reset = true; Term.resetHistory(); }
+  if (l.state === 'ready' && !seen.opened) {
+    seen.opened = true;
+    const cp = (v.nodes || []).find((n) => n.role === 'control-plane');
+    if (cp && Term.available()) Term.open(v.stack.id, cp.nodeId, cp.host);
+  }
+  if ((l.state === 'passed' || l.state === 'failed') && !seen.sent) {
+    seen.sent = true;
+    const lines = Term.history();
+    if (lines.length) act({ do: 'history', skill: l.skill, level: l.level, card: l.lab, lines });
+  }
+}
+
+// fasterWay compares what was typed during the lab with the reference solution.
+function fasterWay (sol) {
+  const typed = Term.history().map((t) => t.replace(/^k\s/, 'kubectl '));
+  const ref = (sol.imperative || []).filter((c) => c.startsWith('kubectl '));
+  if (!typed.length || !ref.length) return '';
+  const verb = (c) => c.split(/\s+/).slice(0, 3).join(' ');
+  const missing = ref.filter((c) => !typed.some((t) => t.startsWith(verb(c))));
+  const wroteYAML = typed.some((t) => /^(vi|vim|nano)\b|<<\s*['"]?EOF|^cat\s*>/.test(t));
+  if (wroteYAML && missing.length) return `you wrote YAML by hand; \`${verb(missing[0])} …\` does it in one line: \`${missing[0]}\``;
+  if (typed.length > ref.length * 3 + 2) return `you typed ${typed.length} commands; the reference solution takes ${ref.length}.`;
+  return '';
 }
 
 function checkLine (c) {
@@ -641,7 +677,7 @@ document.addEventListener('click', async (ev) => {
   if (d.term) {
     const v = S.view;
     if (window.parent === window) { toast('Open Cluster Cadet from DBCanvas (the node menu, Open) to get terminals.'); return; }
-    window.parent.postMessage({ type: 'dbcanvas:open-terminal', stackId: v.stack.id, nodeId: d.term, title: `${d.host} · Cluster Cadet` }, location.origin);
+    if (!Term.open(v.stack.id, d.term, d.host)) window.parent.postMessage({ type: 'dbcanvas:open-terminal', stackId: v.stack.id, nodeId: d.term, title: `${d.host} · Cluster Cadet` }, location.origin);
     return;
   }
   if (d.sceneNext || d.scenePrev) {

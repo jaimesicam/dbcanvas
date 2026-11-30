@@ -1,0 +1,105 @@
+id: services
+module: N2
+title: Services
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: One stable address for changing Pods
+    story: >-
+      **LL-180 from Fo Kasha:** the menu keeps losing the oven because oven Pods get new IPs
+      every rollout. Give the oven one name that never changes.
+    card:
+      - text: >-
+          A Service gives a set of Pods one stable name and IP. Its selector picks the Pods by
+          label; their addresses become its endpoints, and traffic to the Service goes to one of them.
+        source: https://kubernetes.io/docs/concepts/services-networking/service/
+      - scene:
+          width: 640
+          height: 260
+          boxes:
+            - {id: client, label: menu pod, x: 20, y: 105, w: 120, h: 50, tone: pod}
+            - {id: svc, label: Service oven, sub: "oven.bakery.svc · 10.96.0.40", x: 180, y: 100, w: 210, h: 60, tone: control}
+            - {id: p1, label: "Pod app=oven", sub: 192.168.1.7, x: 450, y: 20, w: 170, h: 50, tone: pod}
+            - {id: p2, label: "Pod app=oven", sub: 192.168.2.4, x: 450, y: 105, w: 170, h: 50, tone: pod}
+            - {id: p3, label: "Pod app=menu", sub: not selected, x: 450, y: 190, w: 170, h: 50}
+          arrows:
+            - {id: a-c, from: client, to: svc}
+            - {id: a-1, from: svc, to: p1}
+            - {id: a-2, from: svc, to: p2}
+          steps:
+            - caption: "The Service's selector is app=oven. The two Pods with that label are its endpoints; the menu Pod is not."
+              highlight: [p1, p2]
+              predict:
+                q: The Pod labelled app=menu, is it an endpoint of the oven Service?
+                options: ["No, its label does not match the selector", "Yes, it is in the same namespace"]
+                answer: 0
+            - caption: "The client calls `oven` (DNS gives the Service IP), and the request goes to one endpoint…"
+              travel: a-c
+              highlight: [svc]
+            - caption: …this time 192.168.2.4. Pods come and go; the Service name and IP stay.
+              travel: a-2
+              highlight: [p2]
+        source: https://kubernetes.io/docs/concepts/services-networking/service/
+    concept_checks:
+      - q: A Service has no endpoints. What is the most likely cause?
+        options: [Its selector matches no ready Pod, The Service has no ClusterIP, DNS is down]
+        answer: 0
+        why: Endpoints come from Pods that match the selector and are ready.
+      - q: What does `kubectl expose deploy web --port=80` use as the Service's selector?
+        options: [The Deployment's Pod labels, The Deployment's name, Nothing; you add it later]
+        answer: 0
+        why: expose copies the selector of what it exposes.
+      - q: Which Service type opens a port on every node?
+        options: [NodePort, ClusterIP, Headless]
+        answer: 0
+        why: A NodePort Service adds a port (30000-32767 by default) on every node.
+    imperative:
+      - kubectl expose deploy web --port=80 --target-port=8080
+      - kubectl expose deploy web --port=80 --type=NodePort --name=web-np
+      - kubectl get endpointslices -l kubernetes.io/service-name=web
+    yaml: |
+      apiVersion: v1
+      kind: Service
+      metadata: {name: web}
+      spec:
+        selector: {app: web}
+        ports:
+        - {port: 80, targetPort: 8080}
+    hand_edits: A fixed nodePort value, named ports.
+    know_by_heart:
+      - id: expose
+        kind: command
+        prompt: Expose Deployment web as a Service on port 80, forwarding to container port 8080
+        answer: kubectl expose deploy web --port=80 --target-port=8080
+        accept: [kubectl expose deployment web --port=80 --target-port=8080, kubectl expose deployment/web --port=80 --target-port=8080, kubectl expose deploy/web --port=80 --target-port=8080]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_expose/
+      - id: nodeport
+        kind: flag
+        prompt: The flag that makes kubectl expose create a NodePort Service
+        answer: --type=NodePort
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_expose/
+      - id: dns
+        kind: cloze
+        prompt: "The full DNS name of Service oven in namespace bakery: ____"
+        answer: oven.bakery.svc.cluster.local
+        source: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+      - id: endpoints
+        kind: command
+        prompt: List the EndpointSlices of Service web
+        answer: kubectl get endpointslices -l kubernetes.io/service-name=web
+        source: https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/
+    look_it_up:
+      - Session affinity and externalTrafficPolicy
+      - The NodePort range of this cluster
+    hook: "Selector picks Pods, Pods become endpoints, the name stays put."
+    labs:
+      guided: services-basic-1
+      gate: [services-basic-2, services-basic-3]
+    read_more:
+      - title: Service
+        url: https://kubernetes.io/docs/concepts/services-networking/service/
+      - title: Connecting applications with Services
+        url: https://kubernetes.io/docs/tutorials/services/connect-applications-service/
+      - title: DNS for Services and Pods
+        url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/

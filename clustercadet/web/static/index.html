@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Cluster Cadet</title>
+<link rel="stylesheet" href="vendor/xterm/xterm.css">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -23,7 +24,14 @@
   </div>
 </header>
 <main id="main" tabindex="-1"><p class="muted pad">Loading…</p></main>
+<section id="dock" hidden aria-label="Terminals">
+  <div class="dock-bar"><div id="dock-tabs" class="dock-tabs"></div><button id="dock-min" class="ghost">▾ Hide</button></div>
+  <div id="dock-panes" class="dock-panes"></div>
+</section>
 <div id="toast" role="status" aria-live="polite"></div>
+<script src="vendor/xterm/xterm.js"></script>
+<script src="vendor/xterm/addon-fit.js"></script>
+<script src="term.js"></script>
 <script src="app.js"></script>
 </body>
 </html>

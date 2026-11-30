@@ -225,6 +225,11 @@ var catalogApps = []catalogEntry{
 			"the dbcanvas-clustercadet image (pulled when needed)",
 		},
 		Options: []catalogOption{},
+		Actions: []catalogAction{
+			{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/clustercadet/selftest", Desc: "Play every lab of the content packs on the cluster (or the ones named): setup, checks, the lab's solve script, checks, reset. Refused while a lab is on the cluster.",
+				Body: "labs (optional list of lab ids), seed (optional)"},
+			{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/clustercadet/selftest", Desc: "The latest self-test's progress and results."},
+		},
 		Edges: []catalogEdge{
 			{To: []string{"kubeadm"}, Type: "directional", Required: true,
 				Desc: "The Kubeadm Cluster the labs run on: at the Ready stage, 3 nodes recommended."},

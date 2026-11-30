@@ -1,0 +1,50 @@
+id: logs-basic-3
+skill: container-output
+title: Before the crash
+scope: namespace
+target_time: 150
+variables:
+  ns: [bakery, storefront, orders]
+  pod: [proofer, mixer]
+  word: [sourdough, pretzel, ciabatta, brioche, bagel]
+  file: [crash-word.txt, answer.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: v1
+  kind: Pod
+  metadata:
+    name: {{pod}}
+  spec:
+    volumes:
+    - name: state
+      emptyDir: {}
+    containers:
+    - name: app
+      image: busybox
+      volumeMounts:
+      - {name: state, mountPath: /state}
+      command: ["sh", "-c", "if [ -f /state/ran ]; then echo 'recovered, all fine'; sleep 3600; else touch /state/ran; echo 'fatal: out of {{word}}'; exit 1; fi"]
+  YAML
+  for i in $(seq 1 60); do [ "$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].restartCount}')" -ge 1 ] 2>/dev/null && break; sleep 2; done
+  rm -f /root/{{file}}
+task: |
+  **LL-197 from Ned Ing:** the Pod `{{pod}}` in `{{ns}}` crashed once and now says all is fine.
+  What was it out of? Write that one word into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds what it ran out of
+    node_cmd:
+      run: |
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        [ "$got" = "{{word}}" ] || { echo "found '${got}'"; exit 1; }
+solution:
+  imperative:
+    - kubectl logs {{pod}} -n {{ns}} --previous
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl logs {{pod}} -n {{ns}} --previous | sed -n 's/^fatal: out of //p' > /root/{{file}}

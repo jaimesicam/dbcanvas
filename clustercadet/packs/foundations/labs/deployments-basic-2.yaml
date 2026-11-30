@@ -43,3 +43,6 @@ docs:
     url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_scale/
 reset: |
   rm -f /root/{{app}}-canary.yaml
+solve: |
+  kubectl scale deployment {{app}} --replicas={{replicas}} -n {{ns}}
+  kubectl create deployment {{app}}-canary --image={{image}} --dry-run=client -o yaml > /root/{{app}}-canary.yaml

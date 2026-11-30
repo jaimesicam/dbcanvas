@@ -1,0 +1,33 @@
+id: rbac-basic-3
+skill: rbac
+title: A person, not an account
+scope: namespace
+target_time: 120
+variables:
+  ns: [orders, storefront, bakery]
+  user: [chia, rollin, brie]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-137 from Chia Batta:** the user `{{user}}` releases to `{{ns}}`. Let `{{user}}` create
+  and update Deployments in `{{ns}}`, but not delete them.
+hints: []
+checks:
+  - name: "{{user}} can create deployments in {{ns}}"
+    can_i: {as: "{{user}}", verb: create, resource: deployments, ns: "{{ns}}", expect: "yes"}
+  - name: "{{user}} can update deployments in {{ns}}"
+    can_i: {as: "{{user}}", verb: update, resource: deployments, ns: "{{ns}}", expect: "yes"}
+  - name: "{{user}} cannot delete deployments in {{ns}}"
+    can_i: {as: "{{user}}", verb: delete, resource: deployments, ns: "{{ns}}", expect: "no"}
+  - name: "{{user}} cannot create deployments in default"
+    can_i: {as: "{{user}}", verb: create, resource: deployments, ns: default, expect: "no"}
+solution:
+  imperative:
+    - kubectl create role deployer --verb=create,update --resource=deployments -n {{ns}}
+    - kubectl create rolebinding {{user}}-deployer --role=deployer --user={{user}} -n {{ns}}
+  tip: "`--user` binds a person, `--serviceaccount` an account, `--group` a group."
+docs:
+  - title: kubectl create rolebinding
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_rolebinding/
+solve: |
+  kubectl create role deployer --verb=create,update --resource=deployments -n {{ns}}
+  kubectl create rolebinding {{user}}-deployer --role=deployer --user={{user}} -n {{ns}}

@@ -51,13 +51,21 @@ func Draw(l *LabFile, id string, seed int64, c Cluster) (Instance, error) {
 	}
 	sort.Strings(keys)
 	for _, k := range keys {
-		vals := l.Variables[k]
-		v := vals[r.Intn(len(vals))]
-		out, err := inst.Render(v)
-		if err != nil {
-			return inst, fmt.Errorf("variable %s: %v", k, err)
+		// Values this cluster cannot fill in ({{worker2}} on two nodes) are left out.
+		var vals []string
+		var lastErr error
+		for _, v := range l.Variables[k] {
+			out, err := inst.Render(v)
+			if err != nil {
+				lastErr = err
+				continue
+			}
+			vals = append(vals, out)
 		}
-		inst.Vars[k] = out
+		if len(vals) == 0 {
+			return inst, fmt.Errorf("variable %s: %v", k, lastErr)
+		}
+		inst.Vars[k] = vals[r.Intn(len(vals))]
 	}
 	return inst, nil
 }
@@ -422,6 +430,15 @@ func ResetScript(l *LabFile, inst Instance) string {
 	}
 	fmt.Fprintf(&b, "kubectl delete ns -l %s=%s --wait=false >/dev/null 2>&1 || true\n", LabLabel, sq(inst.ID))
 	return b.String()
+}
+
+// SolveScript is the lab's reference solution, for the self-test.
+func SolveScript(l *LabFile, inst Instance) (string, error) {
+	solve, err := inst.Render(l.Solve)
+	if err != nil {
+		return "", err
+	}
+	return "set -e\nexport KUBECONFIG=" + Kubeconfig + "\n" + solve + "\n", nil
 }
 
 // HealthScript is the preflight: every node Ready, kube-system's pods running, and lab

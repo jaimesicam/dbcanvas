@@ -206,6 +206,9 @@ export const stackApi = {
   // Pager Panic: play every task of the bank on the linked cluster, and read how it went.
   pagerpanicSelfTestStart: (id, nid, body) => request('POST', `/api/stacks/${id}/nodes/${nid}/pagerpanic/selftest`, body),
   pagerpanicSelfTest: (id, nid) => request('GET', `/api/stacks/${id}/nodes/${nid}/pagerpanic/selftest`),
+  // Cluster Cadet: play every lab of the content packs on the linked cluster.
+  clustercadetSelfTestStart: (id, nid, body) => request('POST', `/api/stacks/${id}/nodes/${nid}/clustercadet/selftest`, body),
+  clustercadetSelfTest: (id, nid) => request('GET', `/api/stacks/${id}/nodes/${nid}/clustercadet/selftest`),
   ledgersimTest: (id, nid, conn) => request('POST', `/api/stacks/${id}/nodes/${nid}/ledgersim/test`, conn),
   pmmCatalog: () => request('GET', '/api/catalog/pmm'),
   // PMM 2's releases — a fixed list served by app/pmm2.go, since an end-of-life product

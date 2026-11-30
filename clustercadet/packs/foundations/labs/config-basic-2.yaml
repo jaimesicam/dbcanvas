@@ -1,0 +1,42 @@
+id: config-basic-2
+skill: configmaps-secrets
+title: A password for the till
+scope: namespace
+target_time: 150
+variables:
+  ns: [bakery, storefront, orders]
+  app: [till, checkout]
+  secret: [till-db, payments-db]
+  pass: [crumb-42, rye-and-shine, knead2know]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+task: |
+  **LL-155 from Rollin Pinn:** in `{{ns}}`, store `DB_PASSWORD={{pass}}` in a generic Secret
+  named `{{secret}}`, and give it to the Deployment `{{app}}` as the environment variable
+  `DB_PASSWORD`.
+hints: []
+checks:
+  - name: Secret {{secret}} exists
+    exists: {kind: secret, name: "{{secret}}", ns: "{{ns}}"}
+  - name: It holds DB_PASSWORD={{pass}}
+    node_cmd:
+      run: kubectl get secret {{secret}} -n {{ns}} -o jsonpath='{.data.DB_PASSWORD}' | base64 -d
+      expect: "{{pass}}"
+  - name: The rollout of {{app}} finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+  - name: A running {{app}} Pod sees DB_PASSWORD
+    node_cmd:
+      run: kubectl exec -n {{ns}} deploy/{{app}} -- printenv DB_PASSWORD
+      expect: "{{pass}}"
+solution:
+  imperative:
+    - kubectl create secret generic {{secret}} --from-literal=DB_PASSWORD={{pass}} -n {{ns}}
+    - kubectl set env deploy/{{app}} --from=secret/{{secret}} -n {{ns}}
+docs:
+  - title: Secrets
+    url: https://kubernetes.io/docs/concepts/configuration/secret/
+solve: |
+  kubectl create secret generic {{secret}} --from-literal=DB_PASSWORD={{pass}} -n {{ns}}
+  kubectl set env deploy/{{app}} --from=secret/{{secret}} -n {{ns}}

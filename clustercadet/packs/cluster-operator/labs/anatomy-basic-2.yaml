@@ -31,3 +31,5 @@ docs:
     url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
 reset: |
   rm -f /root/{{file}}
+solve: |
+  ls /etc/kubernetes/manifests/*.yaml | wc -l > /root/{{file}}

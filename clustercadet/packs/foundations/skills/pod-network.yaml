@@ -1,0 +1,90 @@
+id: pod-network
+module: N1
+title: Pod-to-pod connectivity
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Every Pod has an address
+    story: >-
+      **LL-170 from Ned Ing:** the menu can't reach the oven, or so they say. Before blaming
+      the network, learn to test it yourself.
+    card:
+      - text: >-
+          Every Pod gets its own IP address, and any Pod can reach any other Pod's IP
+          directly, on any node, without NAT. The CNI plugin (here Calico) makes that true.
+        source: https://kubernetes.io/docs/concepts/cluster-administration/networking/
+      - scene:
+          width: 640
+          height: 250
+          boxes:
+            - {id: n1, label: kube02, sub: node, x: 20, y: 20, w: 270, h: 210, tone: node}
+            - {id: n2, label: kube03, sub: node, x: 350, y: 20, w: 270, h: 210, tone: node}
+            - {id: a, label: menu pod, sub: 192.168.1.7, x: 60, y: 100, w: 170, h: 56, tone: pod}
+            - {id: b, label: oven pod, sub: 192.168.2.4, x: 400, y: 100, w: 170, h: 56, tone: pod}
+            - {id: probe, label: probe (busybox), sub: "kubectl run --rm", x: 60, y: 175, w: 170, h: 44, tone: pod, hidden: true}
+          arrows:
+            - {id: a-ab, from: a, to: b, label: "wget 192.168.2.4"}
+            - {id: a-pb, from: probe, to: b, hidden: true}
+          steps:
+            - caption: Each Pod has its own IP. The menu Pod on kube02 calls the oven Pod's IP on kube03 directly.
+              travel: a-ab
+              highlight: [b]
+              predict:
+                q: Does the request need a Service, or the node's IP?
+                options: ["Neither: Pod IPs are reachable across nodes", "It needs a Service", "It needs the node's IP and a port"]
+                answer: 0
+            - caption: "To test it yourself, start a throwaway Pod and call the IP from it: `kubectl run tmp --image=busybox --rm -it --restart=Never -- wget -qO- 192.168.2.4`."
+              show: [probe, a-pb]
+              travel: a-pb
+              highlight: [probe]
+            - caption: Pod IPs change when Pods are replaced, which is why Services exist (next module).
+              highlight: [a, b]
+        source: https://kubernetes.io/docs/concepts/cluster-administration/networking/
+    concept_checks:
+      - q: Pod A on kube02 calls Pod B's IP on kube03 (no NetworkPolicy). What happens?
+        options: [It connects, "It fails: Pods only reach Pods on their own node", It needs a NodePort]
+        answer: 0
+        why: The Kubernetes network model gives every Pod a routable IP across nodes.
+      - q: A Pod is deleted and its Deployment replaces it. Is the new Pod's IP the same?
+        options: [Usually not, Always, Only on the same node]
+        answer: 0
+        why: Pod IPs are not stable; Services give a stable address.
+      - q: Which shows each Pod's IP and node?
+        options: ["kubectl get pods -o wide", "kubectl get nodes", "kubectl describe ns"]
+        answer: 0
+        why: "`-o wide` adds the IP and NODE columns."
+    imperative:
+      - kubectl get pods -o wide
+      - kubectl run tmp --image=busybox --rm -it --restart=Never -- wget -qO- 192.168.2.4
+    know_by_heart:
+      - id: wide
+        kind: command
+        prompt: List the Pods with their IPs and nodes
+        answer: kubectl get pods -o wide
+        accept: [kubectl get po -o wide]
+        source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+      - id: throwaway
+        kind: command
+        prompt: Start an interactive throwaway busybox Pod named tmp that is deleted when you exit (shell sh)
+        answer: kubectl run tmp --image=busybox --rm -it --restart=Never -- sh
+        accept: [kubectl run tmp --image=busybox -it --rm --restart=Never -- sh]
+        source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+      - id: pod-ip
+        kind: field
+        prompt: The field of a Pod that holds its IP address
+        answer: status.podIP
+        accept: [.status.podIP]
+        source: https://kubernetes.io/docs/concepts/cluster-administration/networking/
+    look_it_up:
+      - The CNI plugin's config in /etc/cni/net.d
+      - Which images have curl or wget (busybox has wget)
+    hook: "Every Pod an IP, every IP reachable, no NAT. Test from a throwaway Pod."
+    labs:
+      guided: podnet-basic-1
+      gate: [podnet-basic-2, podnet-basic-3]
+    read_more:
+      - title: Cluster networking
+        url: https://kubernetes.io/docs/concepts/cluster-administration/networking/
+      - title: The Kubernetes network model
+        url: https://kubernetes.io/docs/concepts/services-networking/

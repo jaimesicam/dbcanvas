@@ -1,0 +1,39 @@
+id: rbac-basic-1
+skill: rbac
+title: A reader for the reporting job
+scope: namespace
+target_time: 120
+variables:
+  ns: [orders, storefront, bakery]
+  sa: [reporter, auditor, exporter]
+  verbs: ["get,list", "get,list,watch"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create sa {{sa}} -n {{ns}}
+task: |
+  **LL-131 from Pret Zell:** the ServiceAccount `{{sa}}` in `{{ns}}` must be able to
+  `{{verbs}}` pods in `{{ns}}`, and nothing else.
+hints:
+  - Which two objects connect an account to permissions?
+  - "`kubectl create role --help` and `kubectl create rolebinding --help`"
+  - kubectl create role {{sa}}-pods --verb={{verbs}} --resource=pods -n {{ns}} && kubectl create rolebinding {{sa}}-pods --role={{sa}}-pods --serviceaccount={{ns}}:{{sa}} -n {{ns}}
+checks:
+  - name: "{{sa}} can list pods in {{ns}}"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: pods, ns: "{{ns}}", expect: "yes"}
+  - name: "{{sa}} cannot delete pods in {{ns}}"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: delete, resource: pods, ns: "{{ns}}", expect: "no"}
+  - name: "{{sa}} cannot list pods in default"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: pods, ns: default, expect: "no"}
+  - name: "{{sa}} cannot read secrets in {{ns}}"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: get, resource: secrets, ns: "{{ns}}", expect: "no"}
+solution:
+  imperative:
+    - kubectl create role {{sa}}-pods --verb={{verbs}} --resource=pods -n {{ns}}
+    - kubectl create rolebinding {{sa}}-pods --role={{sa}}-pods --serviceaccount={{ns}}:{{sa}} -n {{ns}}
+    - kubectl auth can-i list pods -n {{ns}} --as=system:serviceaccount:{{ns}}:{{sa}}
+docs:
+  - title: Using RBAC authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+solve: |
+  kubectl create role {{sa}}-pods --verb={{verbs}} --resource=pods -n {{ns}}
+  kubectl create rolebinding {{sa}}-pods --role={{sa}}-pods --serviceaccount={{ns}}:{{sa}} -n {{ns}}

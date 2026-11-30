@@ -178,6 +178,20 @@ svg.edges path.hot { stroke: var(--brand); stroke-width: 2.2; }
 .verdict { font-size: 20px; font-weight: 650; }
 .ok-text { color: var(--ok); } .bad-text { color: var(--bad); }
 
+/* terminal dock */
+#dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: #141228; border-top: 1px solid #2b2848; box-shadow: 0 -6px 24px #0002; }
+#dock.min .dock-panes { display: none; }
+.dock-bar { display: flex; align-items: center; gap: 8px; padding: 4px 10px; background: #1d1a36; }
+.dock-tabs { display: flex; gap: 4px; flex: 1; overflow-x: auto; }
+.dock-tab { display: inline-flex; align-items: center; gap: 4px; color: #cfcbe6; font: 12px var(--mono); padding: 4px 6px 4px 10px; border-radius: 7px; cursor: pointer; white-space: nowrap; }
+.dock-tab.on { background: #2e2a52; color: #fff; }
+.dock-tab .x { border: 0; background: transparent; color: inherit; padding: 0 4px; font-size: 14px; line-height: 1; }
+#dock-min { color: #cfcbe6; font-size: 12px; padding: 4px 8px; }
+.dock-panes { height: 38vh; min-height: 200px; }
+.term-host { height: 100%; padding: 6px 8px; }
+body.docked main { padding-bottom: calc(38vh + 70px); }
+body.docked #toast { bottom: calc(38vh + 60px); }
+
 #toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: var(--ink); color: #fff; padding: 9px 16px; border-radius: 10px; font-size: 14px; opacity: 0; transition: opacity .25s; pointer-events: none; max-width: 90vw; }
 #toast.show { opacity: 1; }
 

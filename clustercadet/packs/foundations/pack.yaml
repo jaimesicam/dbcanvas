@@ -11,3 +11,46 @@ modules:
     docs:
       - title: Deployments
         url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+  - code: W2
+    title: ConfigMaps and Secrets
+    area: workloads
+    requires: [W1]
+    skills: [configmaps-secrets]
+    docs:
+      - title: ConfigMaps
+        url: https://kubernetes.io/docs/concepts/configuration/configmap/
+      - title: Secrets
+        url: https://kubernetes.io/docs/concepts/configuration/secret/
+  - code: W5
+    title: Requests, limits and quotas
+    area: workloads
+    requires: [W1]
+    skills: [resources]
+    docs:
+      - title: Resource management for pods and containers
+        url: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
+      - title: Resource quotas
+        url: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+  - code: N1
+    title: Pod-to-pod connectivity
+    area: networking
+    skills: [pod-network]
+    docs:
+      - title: Cluster networking
+        url: https://kubernetes.io/docs/concepts/cluster-administration/networking/
+  - code: N2
+    title: Services
+    area: networking
+    requires: [N1, W1]
+    skills: [services]
+    docs:
+      - title: Service
+        url: https://kubernetes.io/docs/concepts/services-networking/service/
+  - code: D4
+    title: Container output
+    area: diagnosis
+    requires: [W1]
+    skills: [container-output]
+    docs:
+      - title: Logging architecture
+        url: https://kubernetes.io/docs/concepts/cluster-administration/logging/

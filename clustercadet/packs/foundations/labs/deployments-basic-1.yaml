@@ -54,3 +54,5 @@ docs:
     url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
   - title: kubectl create deployment
     url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_deployment/
+solve: |
+  kubectl create deployment {{app}} --image={{image}} --replicas={{replicas}} -n {{ns}}

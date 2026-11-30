@@ -1,0 +1,116 @@
+id: rbac
+module: L3
+title: RBAC
+needs: {kubeadm: true}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Let one account read pods in one namespace
+    story: >-
+      **LL-130 from Pret Zell:** the reporting job runs as its own ServiceAccount. It may
+      read what it needs, in its own namespace, and nothing else.
+    card:
+      - text: "A Role lists what may be done. A RoleBinding gives that Role to someone. No binding, no access."
+        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+      - scene:
+          width: 640
+          height: 260
+          boxes:
+            - {id: sa, label: ServiceAccount, sub: shop/reporter, x: 20, y: 100, w: 150, h: 56}
+            - {id: rb, label: RoleBinding, sub: reporter-pods, x: 240, y: 100, w: 150, h: 56, hidden: true}
+            - {id: role, label: Role, sub: "pods: get, list", x: 460, y: 100, w: 150, h: 56}
+            - {id: api, label: API server, sub: "may reporter list pods?", x: 240, y: 10, w: 170, h: 52, tone: control}
+            - {id: ok, label: allowed, x: 260, y: 200, w: 130, h: 40, tone: pod, hidden: true}
+          arrows:
+            - {id: a-ask, from: sa, to: api, label: list pods}
+            - {id: a-sub, from: rb, to: sa, label: subject, hidden: true}
+            - {id: a-ref, from: rb, to: role, label: roleRef, hidden: true}
+          steps:
+            - caption: The ServiceAccount asks to list pods. A Role allowing it exists, but nothing connects them, so the answer is no.
+              travel: a-ask
+              highlight: [api]
+            - caption: A RoleBinding names a subject (the account) and a roleRef (the Role).
+              show: [rb, a-sub, a-ref]
+              highlight: [rb]
+              predict:
+                q: With the binding in place, can reporter list pods in another namespace?
+                options: ["No, a RoleBinding grants only in its own namespace", "Yes, a Role applies everywhere"]
+                answer: 0
+            - caption: Now the request is allowed, in the binding's namespace only. Delete the binding and access is gone again.
+              travel: a-ask
+              show: [ok]
+              highlight: [ok]
+        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+      - try_it: kubectl auth can-i list pods -n shop --as=system:serviceaccount:shop:reporter
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/
+    concept_checks:
+      - q: You delete the RoleBinding. Can the ServiceAccount still list pods?
+        options: ["No: the Role still exists, but nothing grants it", "Yes, until the pod restarts", "Yes: the Role is enough"]
+        answer: 0
+        why: Permissions come only from bindings; a Role on its own grants nothing.
+      - q: The Role allows get and list on pods. Can the account delete a pod?
+        options: ["No", "Yes, list implies delete", "Only its own pods"]
+        answer: 0
+        why: RBAC only adds permissions; anything not listed is denied.
+      - q: Which command tests what a ServiceAccount may do, without its token?
+        options: ["kubectl auth can-i ... --as=system:serviceaccount:<ns>:<name>", "kubectl get role -o yaml", "kubectl describe sa"]
+        answer: 0
+        why: "`--as` impersonates the account, and can-i asks the API server for the answer."
+    imperative:
+      - kubectl create role pod-reader --verb=get,list,watch --resource=pods -n shop
+      - kubectl create rolebinding reporter-pods --role=pod-reader --serviceaccount=shop:reporter -n shop
+      - kubectl auth can-i list pods -n shop --as=system:serviceaccount:shop:reporter
+    yaml: |
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: Role
+      metadata: {name: pod-reader, namespace: shop}
+      rules:
+      - apiGroups: [""]
+        resources: [pods]
+        verbs: [get, list, watch]
+      ---
+      apiVersion: rbac.authorization.k8s.io/v1
+      kind: RoleBinding
+      metadata: {name: reporter-pods, namespace: shop}
+      subjects:
+      - {kind: ServiceAccount, name: reporter, namespace: shop}
+      roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: pod-reader}
+    know_by_heart:
+      - id: create-role
+        kind: command
+        prompt: Create a Role pod-reader in namespace shop that may get, list and watch pods
+        answer: kubectl create role pod-reader --verb=get,list,watch --resource=pods -n shop
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_role/
+      - id: create-binding
+        kind: command
+        prompt: Bind the Role pod-reader to the ServiceAccount reporter, in namespace shop (binding name reporter-pods)
+        answer: kubectl create rolebinding reporter-pods --role=pod-reader --serviceaccount=shop:reporter -n shop
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_rolebinding/
+      - id: sa-flag
+        kind: cloze
+        prompt: "--serviceaccount takes the form ____"
+        answer: <namespace>:<name>
+        accept: ["namespace:name", "<ns>:<name>", "ns:name"]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_rolebinding/
+      - id: can-i
+        kind: command
+        prompt: Check whether the ServiceAccount reporter in namespace shop may list pods there
+        answer: kubectl auth can-i list pods -n shop --as=system:serviceaccount:shop:reporter
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/
+    look_it_up:
+      - "`kubectl explain role.rules`"
+      - Which apiGroup a resource is in (`kubectl api-resources`)
+    hook: "*Who* can *do* what to *which* things, *where*: subject, verbs, resources, namespace."
+    labs:
+      guided: rbac-basic-1
+      gate: [rbac-basic-2, rbac-basic-3]
+    read_more:
+      - title: Using RBAC authorization
+        url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+      - title: kubectl auth can-i
+        url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/
+gotchas:
+  - level: basic
+    text: The ServiceAccount subject must name its namespace; `--serviceaccount=reporter` alone is refused.
+    source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_rolebinding/

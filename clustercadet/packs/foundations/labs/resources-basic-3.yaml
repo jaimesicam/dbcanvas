@@ -1,0 +1,31 @@
+id: resources-basic-3
+skill: resources
+title: Why won't it start?
+scope: namespace
+target_time: 180
+variables:
+  ns: [bakery, storefront, orders]
+  app: [scones, bagels, rolls]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create quota memory-budget --hard=requests.memory=1Gi,limits.memory=2Gi -n {{ns}}
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}}
+task: |
+  **LL-167 from Ned Ing:** the Deployment `{{app}}` in `{{ns}}` has 0 Pods running, and
+  nobody changed the image. Get both replicas running without touching the quota.
+hints: []
+checks:
+  - name: The quota is unchanged
+    jsonpath: {kind: resourcequota, name: memory-budget, ns: "{{ns}}", path: '{.spec.hard.requests\.memory}', equals: 1Gi}
+  - name: Both replicas of {{app}} are available
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl describe rs -n {{ns}}
+    - kubectl set resources deploy/{{app}} --requests=memory=64Mi --limits=memory=128Mi -n {{ns}}
+  tip: "The ReplicaSet's events say why Pods are refused: `kubectl describe rs -n {{ns}}`."
+docs:
+  - title: Resource quotas
+    url: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+solve: |
+  kubectl set resources deploy/{{app}} --requests=memory=64Mi --limits=memory=128Mi -n {{ns}}
