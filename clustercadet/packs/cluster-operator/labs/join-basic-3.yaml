@@ -15,7 +15,7 @@ setup: |
   true
   EOS
 task: |
-  **LL-173 from Ned Ing:** last night someone ran `kubeadm reset` on `{{node}}` and deleted it
+  **LL-493 from Ned Ing:** last night someone ran `kubeadm reset` on `{{node}}` and deleted it
   from the cluster by mistake. Join it again, and make sure it is Ready and schedulable.
 hints: []
 checks:

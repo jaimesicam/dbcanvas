@@ -98,3 +98,91 @@ levels:
         url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
       - title: Declare network policy
         url: https://kubernetes.io/docs/tasks/administer-cluster/declare-network-policy/
+  intermediate:
+    title: Egress, DNS and other namespaces
+    story: >-
+      **LL-510 from Pret Zell:** the auditors want the till locked down both ways, and payments
+      opened only to the storefront team's namespace.
+    card:
+      - text: >-
+          An Egress policy guards what a Pod may call. Deny egress and the Pod can no longer
+          resolve names either: allow UDP and TCP 53 to kube-system. `namespaceSelector` matches
+          namespaces by label (`kubernetes.io/metadata.name` is always set). In one `from` entry,
+          a namespaceSelector and a podSelector must both match; as two entries, either does.
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+      - scene:
+          width: 640
+          height: 220
+          boxes:
+            - {id: one, label: "one entry", sub: "- namespaceSelector + podSelector", x: 20, y: 30, w: 280, h: 56}
+            - {id: two, label: "two entries", sub: "- namespaceSelector / - podSelector", x: 20, y: 130, w: 280, h: 56}
+            - {id: and, label: AND, sub: "till in the frontend namespace", x: 360, y: 30, w: 260, h: 56, tone: data, hidden: true}
+            - {id: or, label: OR, sub: "anything in frontend, or any till", x: 360, y: 130, w: 260, h: 56, tone: data, hidden: true}
+          arrows:
+            - {id: a1, from: one, to: and, hidden: true}
+            - {id: a2, from: two, to: or, hidden: true}
+          steps:
+            - caption: The same two selectors, written as one list entry or as two.
+              highlight: [one, two]
+              predict:
+                q: "Two entries: namespaceSelector team=front, and podSelector app=till. Who gets in?"
+                options: [Every Pod of the front namespaces and every till of this namespace, Only tills in the front namespaces, Nobody]
+                answer: 0
+            - caption: One entry is an AND.
+              show: [and, a1]
+              travel: a1
+              highlight: [and]
+            - caption: Two entries are an OR; the easiest NetworkPolicy mistake to make.
+              show: [or, a2]
+              travel: a2
+              highlight: [or]
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+    concept_checks:
+      - q: After a default-deny egress policy, the Pod's curl http://payments fails at once with a name error. Why?
+        options: [DNS to kube-system is blocked too, Payments refuses it, The Service was deleted]
+        answer: 0
+        why: Name lookups are egress traffic to CoreDNS on port 53.
+      - q: Which label does every namespace carry, for selecting it by name?
+        options: [kubernetes.io/metadata.name, name, namespace]
+        answer: 0
+        why: The API server sets kubernetes.io/metadata.name on every namespace.
+      - q: A podSelector without a namespaceSelector in a from entry selects Pods of which namespace?
+        options: [The policy's own namespace, Every namespace, kube-system]
+        answer: 0
+        why: Without a namespaceSelector, a podSelector stays in the policy's namespace.
+    imperative:
+      - kubectl label namespace <ns> team=front
+      - kubectl get netpol -A
+      - kubectl describe netpol <name> -n <ns>
+    yaml: |
+      egress:
+      - to: [{podSelector: {matchLabels: {app: payments}}}]
+        ports: [{protocol: TCP, port: 80}]
+      - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+        ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    know_by_heart:
+      - id: ns-name-label
+        kind: cloze
+        prompt: "Select a namespace by its name: namespaceSelector.matchLabels: {____: kube-system}"
+        answer: kubernetes.io/metadata.name
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#targeting-a-namespace-by-its-name
+      - id: dns-port
+        kind: cloze
+        prompt: "Egress for DNS: UDP and TCP port ____"
+        answer: "53"
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+      - id: egress-type
+        kind: path
+        prompt: The field that makes a policy guard outgoing traffic (set to [Egress])
+        answer: spec.policyTypes
+        accept: [policyTypes]
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+    look_it_up:
+      - endPort for a range of ports
+    hook: "Deny egress, then let DNS out; one entry is AND, two are OR."
+    labs:
+      guided: netpol-int-1
+      gate: [netpol-int-2, netpol-int-3]
+    read_more:
+      - title: Behavior of to and from selectors
+        url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors

@@ -190,6 +190,12 @@ func (e *Engine) Sync(req SyncRequest) SyncResponse {
 	if req.ProgressRev > e.savedRev {
 		e.savedRev = req.ProgressRev
 	}
+	// A newer progress.json than this app's own was written by another Cluster Cadet on the
+	// same profile (or restored by hand): load it rather than writing over it.
+	if e.progOK && req.ProgressRev > e.prog.Rev && req.Progress == nil {
+		e.progOK = false
+		resp.NeedProgress = true
+	}
 	// Events DBCanvas has appended are dropped.
 	keep := e.events[:0]
 	for _, ev := range e.events {
@@ -279,7 +285,9 @@ func cardsHash(l *Level) string {
 }
 
 func (e *Engine) save() {
-	e.prog.Rev++
+	// Revisions follow the clock (milliseconds), so the newest write of two apps on one
+	// profile is the one kept.
+	e.prog.Rev = max(e.prog.Rev+1, e.now().UnixMilli())
 	e.prog.UpdatedAt = e.now().In(e.tz).Format(time.RFC3339)
 	e.rev++
 }

@@ -107,6 +107,8 @@ func runCLI(args []string) int {
 		err = cliRotateKey(rest)
 	case "doctor":
 		err = cliDoctor(rest)
+	case "cadet":
+		err = cliCadet(rest)
 	case "down":
 		err = cliStackAction(rest, "down", "POST", "/destroy", "Removed the containers of %s; its design is kept.")
 	case "rm":

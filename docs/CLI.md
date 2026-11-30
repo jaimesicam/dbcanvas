@@ -332,6 +332,24 @@ and a symbol. The generated `PMM_ADMIN_PASSWORD` already meets this requirement.
 `config.yaml` does not, the deploy adds the missing characters, and `dbcanvas passwords` marks
 the setting with † and prints the password PMM 3 servers get.
 
+## Cluster Cadet content: `dbcanvas cadet`
+
+For whoever writes Cluster Cadet's content packs (`clustercadet/packs`; see
+[Stacks](STACKS.md)). Packs are YAML: a `pack.yaml`, `skills/`, `labs/` and `addons/`.
+
+```sh
+dbcanvas cadet validate [DIR]                  # load the packs as DBCanvas does; exit 1 on a problem
+dbcanvas cadet new-lab PACKDIR SKILL ID        # a lab file to fill in (--scope namespace|cluster|node)
+dbcanvas cadet selftest STACK [LAB...]         # play labs on the stack's cluster, report each
+```
+
+`validate` with no folder checks the packs DBCanvas would load (`CLUSTERCADET_PACKS`, or the
+bundled ones) and counts their modules, skills, levels, labs and add-ons. `selftest` plays
+every lab named (all of them when none is): the preflight, the lab's setup, the checks (which
+must not all pass yet), its `solve` script, the checks again (which must all pass), the reset
+and the preflight again. It exits 1 when a lab fails, and refuses while a learner has a lab
+on the cluster.
+
 ## Maintenance
 
 ### `dbcanvas versions [update|reset]`

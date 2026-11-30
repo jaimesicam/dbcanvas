@@ -1,0 +1,48 @@
+id: kubelet-int-1
+skill: nodes-kubelet
+title: The file it cannot read
+scope: node
+target_time: 300
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  set -e
+  mkdir -p /root/.clustercadet/lab-{{instance}}
+  cp -a /var/lib/kubelet/config.yaml /root/.clustercadet/lab-{{instance}}/config.yaml
+  sed -i -E 's#^([[:space:]]*clientCAFile:).*#\1 /etc/kubernetes/pki/ca.cert#' /var/lib/kubelet/config.yaml
+  systemctl restart kubelet
+  EOS
+  for i in $(seq 1 60); do kubectl get node {{node}} --no-headers | grep -q NotReady && break; sleep 3; done
+task: |
+  **LL-531 from Ned Ing:** `{{node}}` went NotReady after last night's change, and restarting the
+  kubelet does not help. Find the reason in its logs and fix it.
+hints:
+  - "ssh {{node}}, then journalctl -u kubelet -n 30 --no-pager: look for the last error."
+  - "It names a file that does not exist. Where does the kubelet's config say it is? /var/lib/kubelet/config.yaml"
+  - "The cluster CA is /etc/kubernetes/pki/ca.crt; fix clientCAFile, then systemctl restart kubelet."
+checks:
+  - name: "{{node}} is Ready"
+    jsonpath: {kind: node, name: "{{node}}", path: '{.status.conditions[?(@.type=="Ready")].status}', equals: "True"}
+  - name: The kubelet runs on {{node}}
+    node_cmd: {on: "{{node}}", run: systemctl is-active kubelet, expect: active}
+  - name: clientCAFile names a file that exists
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        f=$(awk '/clientCAFile:/{print $2}' /var/lib/kubelet/config.yaml)
+        [ -f "$f" ] || { echo "clientCAFile is $f, which does not exist"; exit 1; }
+solution:
+  imperative:
+    - ssh {{node}}
+    - journalctl -u kubelet -n 30 --no-pager
+    - sed -i 's#/etc/kubernetes/pki/ca.cert#/etc/kubernetes/pki/ca.crt#' /var/lib/kubelet/config.yaml
+    - systemctl restart kubelet
+docs:
+  - title: Kubelet configuration (v1beta1)
+    url: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "b=/root/.clustercadet/lab-{{instance}}/config.yaml; if [ -f \$b ]; then cp -a \$b /var/lib/kubelet/config.yaml; rm -rf /root/.clustercadet/lab-{{instance}}; fi; systemctl restart kubelet" || true
+  for i in $(seq 1 45); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 2; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "sed -i 's#/etc/kubernetes/pki/ca.cert#/etc/kubernetes/pki/ca.crt#' /var/lib/kubelet/config.yaml && systemctl restart kubelet"

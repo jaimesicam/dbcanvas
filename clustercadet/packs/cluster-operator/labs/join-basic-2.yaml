@@ -12,7 +12,7 @@ setup: |
   kubeadm token create {{tok}} --ttl 72h --description "{{why}}" >/dev/null
   kubeadm token create {{keep}} --ttl 72h --description "bake-sale-nodes" >/dev/null
 task: |
-  **LL-172 from Pret Zell:** the audit found a bootstrap token described as `{{why}}` that should
+  **LL-492 from Pret Zell:** the audit found a bootstrap token described as `{{why}}` that should
   never have been made. Anyone holding it can join a node. Delete it, and only it.
 hints: []
 checks:

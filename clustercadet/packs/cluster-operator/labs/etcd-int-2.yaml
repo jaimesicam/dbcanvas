@@ -1,0 +1,71 @@
+id: etcd-int-2
+skill: etcd-backup
+title: The Deployment that vanished
+scope: node
+target_time: 600
+variables:
+  ns: [storefront, checkout]
+  app: [till, basket]
+  dir: [/opt/backup, /var/backups/etcd]
+  file: [snapshot.db, this-morning.db]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl expose deployment {{app}} --port=80 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  mkdir -p {{dir}}
+  sleep 2
+  etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save {{dir}}/{{file}} >/dev/null
+  kubectl delete deployment,service {{app}} -n {{ns}} --wait=false >/dev/null
+task: |
+  **LL-502 from Brie Oche:** a clean-up script deleted the Deployment `{{app}}` and its Service in
+  `{{ns}}`. The snapshot `{{dir}}/{{file}}` on {{control_plane}} was taken just before. Restore the
+  cluster from it; the Deployment must be running again.
+hints: []
+checks:
+  - name: Deployment {{app}} is back and available
+    node_cmd:
+      run: kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "{{app}} is missing or not available"; exit 1; }
+  - name: Service {{app}} is back
+    exists: {kind: service, name: "{{app}}", ns: "{{ns}}"}
+  - name: The API server is ready, with etcd running
+    node_cmd:
+      run: |
+        [ "$(kubectl get --raw=/readyz 2>/dev/null)" = ok ] || { echo "the API server is not ready"; exit 1; }
+        kubectl -n kube-system get pods -l component=etcd --no-headers 2>/dev/null | grep -q Running || { echo "no etcd Pod is Running"; exit 1; }
+solution:
+  imperative:
+    - etcdutl --data-dir /var/lib/etcd-restore snapshot restore {{dir}}/{{file}}
+    - "vi /etc/kubernetes/manifests/etcd.yaml   # the etcd-data hostPath: /var/lib/etcd-restore"
+    - "crictl ps --name etcd   # wait for the new etcd"
+    - "crictl ps --name 'kube-apiserver|kube-controller-manager|kube-scheduler' -q | xargs crictl stop"
+docs:
+  - title: Restoring an etcd cluster
+    url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster
+reset: |
+  M=/etc/kubernetes/manifests/etcd.yaml
+  d=$(grep -E '^[[:space:]]*path: /var/lib/' $M | awk '{print $2}' | head -1)
+  if [ -n "$d" ] && [ "$d" != /var/lib/etcd ] && [ -d "$d" ]; then
+    # Keep the restored state, under the baseline's path: stop etcd, swap the folders back.
+    mkdir -p /root/.clustercadet
+    mv $M /root/.clustercadet/etcd.yaml.lab
+    for i in $(seq 1 60); do crictl ps --name '^etcd$' -q 2>/dev/null | grep -q . || break; sleep 2; done
+    rm -rf /var/lib/etcd.before-{{instance}}
+    mv /var/lib/etcd /var/lib/etcd.before-{{instance}}
+    mv "$d" /var/lib/etcd
+    sed -E "s#^([[:space:]]*)path: $d\$#\1path: /var/lib/etcd#" /root/.clustercadet/etcd.yaml.lab > $M
+    rm -f /root/.clustercadet/etcd.yaml.lab
+    rm -rf /var/lib/etcd.before-{{instance}}
+    for i in $(seq 1 90); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  fi
+  rm -f {{dir}}/{{file}}
+solve: |
+  set -e
+  etcdutl --data-dir /var/lib/etcd-restore-{{instance}} snapshot restore {{dir}}/{{file}} >/dev/null
+  sed -i -E 's#^([[:space:]]*)path: /var/lib/etcd$#\1path: /var/lib/etcd-restore-{{instance}}#' /etc/kubernetes/manifests/etcd.yaml
+  # The kubelet restarts etcd from the new folder; then the components get fresh caches.
+  sleep 20
+  for i in $(seq 1 60); do crictl ps --name '^etcd$' -q | grep -q . && kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+  for c in kube-apiserver kube-controller-manager kube-scheduler; do crictl ps --name "^$c\$" -q | xargs -r crictl stop >/dev/null; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+  for i in $(seq 1 100); do kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=5s >/dev/null 2>&1 && break; sleep 3; done

@@ -110,6 +110,95 @@ levels:
         url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
       - title: kubectl auth can-i
         url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/
+  intermediate:
+    title: ClusterRoles, cluster-wide resources and resourceNames
+    story: >-
+      **LL-520 from Pret Zell:** the same few permissions keep being copied into every namespace,
+      the monitoring team needs to read nodes, and one job may touch exactly one ConfigMap.
+    card:
+      - text: >-
+          A ClusterRole is a Role without a namespace. Bound with a RoleBinding it grants its
+          rules in that binding's namespace only, so one ClusterRole serves many namespaces.
+          Bound with a ClusterRoleBinding it grants them everywhere, and it is the only way to
+          grant cluster-scoped resources such as nodes. `resourceNames` narrows a rule to named
+          objects.
+        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+      - scene:
+          width: 640
+          height: 220
+          boxes:
+            - {id: cr, label: ClusterRole, sub: pod-reader, x: 20, y: 80, w: 150, h: 56, tone: data}
+            - {id: rb, label: RoleBinding, sub: in bakery, x: 230, y: 20, w: 160, h: 56}
+            - {id: crb, label: ClusterRoleBinding, x: 230, y: 145, w: 160, h: 56}
+            - {id: one, label: pods in bakery, x: 450, y: 20, w: 170, h: 56, tone: pod}
+            - {id: all, label: pods everywhere, x: 450, y: 145, w: 170, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: rb, to: cr}
+            - {id: a2, from: rb, to: one}
+            - {id: a3, from: crb, to: cr}
+            - {id: a4, from: crb, to: all}
+          steps:
+            - caption: One ClusterRole, the rules only.
+              highlight: [cr]
+            - caption: A RoleBinding that refers to it grants those rules in its own namespace.
+              travel: a2
+              highlight: [rb, one]
+              predict:
+                q: The same ClusterRole, bound by a ClusterRoleBinding. Where does it apply?
+                options: [In every namespace, and to cluster-scoped resources, Only in default, Only to cluster-scoped resources]
+                answer: 0
+            - caption: A ClusterRoleBinding grants them in every namespace.
+              travel: a4
+              highlight: [crb, all]
+        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+    concept_checks:
+      - q: Can a Role grant access to nodes?
+        options: [No; nodes are cluster-scoped and need a ClusterRole and a ClusterRoleBinding, Yes; in the namespace of the Role, Yes; with resourceNames]
+        answer: 0
+        why: Namespaced Roles only cover namespaced resources.
+      - q: A RoleBinding in shop refers to the ClusterRole edit. Where can its subject edit?
+        options: [Only in shop, Everywhere, Nowhere; a RoleBinding cannot refer to a ClusterRole]
+        answer: 0
+        why: The binding's namespace limits a ClusterRole's rules.
+      - q: Which verb cannot be limited by resourceNames?
+        options: [create, get, update]
+        answer: 0
+        why: A create request has no object name yet when it is authorized.
+    imperative:
+      - kubectl create clusterrole pod-reader --verb=get,list,watch --resource=pods
+      - kubectl create rolebinding reader --clusterrole=pod-reader --serviceaccount=shop:reporter -n shop
+      - kubectl create clusterrolebinding node-view --clusterrole=node-viewer --user=ada
+      - kubectl create role one-cm --verb=get,update --resource=configmaps --resource-name=prices -n shop
+    know_by_heart:
+      - id: rb-to-cr
+        kind: command
+        prompt: In shop, bind the ClusterRole pod-reader to the ServiceAccount shop:reporter (binding name reader)
+        answer: kubectl create rolebinding reader --clusterrole=pod-reader --serviceaccount=shop:reporter -n shop
+        accept: ["kubectl create rolebinding reader -n shop --clusterrole=pod-reader --serviceaccount=shop:reporter", "kubectl create rolebinding reader --clusterrole pod-reader --serviceaccount shop:reporter -n shop"]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_rolebinding/
+      - id: resource-name
+        kind: flag
+        prompt: The kubectl create role flag that limits a rule to one named object
+        answer: --resource-name
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_role/
+      - id: crb
+        kind: command
+        prompt: Bind the ClusterRole node-viewer to the user ada everywhere (binding name node-view)
+        answer: kubectl create clusterrolebinding node-view --clusterrole=node-viewer --user=ada
+        accept: ["kubectl create clusterrolebinding node-view --user=ada --clusterrole=node-viewer"]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_clusterrolebinding/
+    look_it_up:
+      - Aggregated ClusterRoles (aggregationRule)
+      - The default ClusterRoles view, edit and admin
+    hook: "ClusterRole is the rules; the binding decides where."
+    labs:
+      guided: rbac-int-1
+      gate: [rbac-int-2, rbac-int-3]
+    read_more:
+      - title: RoleBinding and ClusterRoleBinding
+        url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+      - title: Referring to resources (resourceNames)
+        url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
 gotchas:
   - level: basic
     text: The ServiceAccount subject must name its namespace; `--serviceaccount=reporter` alone is refused.

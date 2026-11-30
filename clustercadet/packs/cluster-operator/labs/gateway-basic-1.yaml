@@ -1,0 +1,45 @@
+id: gateway-basic-1
+skill: gateway-api
+title: A route on the shared Gateway
+scope: namespace
+target_time: 240
+variables:
+  ns: [shop, pantry]
+  app: [menu, recipes]
+  host: [menu.gw.ladle.test, recipes.gw.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text={{app}}-{{instance}} >/dev/null
+  kubectl expose deployment {{app}} --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-461 from Chia Batta:** the platform Gateway is `traefik-gateway` in the namespace `traefik`
+  (node port 30080). In `{{ns}}`, create an HTTPRoute `{{app}}` that attaches to it and sends
+  every request for `{{host}}` to the Service `{{app}}` on port 80.
+hints:
+  - "parentRefs names the Gateway: [{name: traefik-gateway, namespace: traefik}]."
+  - "hostnames: [{{host}}]; one rule with backendRefs: [{name: {{app}}, port: 80}]."
+  - "Test it: curl -H 'Host: {{host}}' http://{{worker1}}:30080/"
+checks:
+  - name: The Gateway accepted the route {{app}}
+    jsonpath: {kind: httproute, name: "{{app}}", ns: "{{ns}}", path: '{.status.parents[0].conditions[?(@.type=="Accepted")].status}', equals: "True"}
+  - name: "{{host}} answers through the Gateway"
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/); [ "$out" = "{{app}}-{{instance}}" ] && exit 0; sleep 2; done
+        echo "{{host}} answered: ${out:-nothing}"; exit 1
+solution:
+  yaml: |
+    apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata: {name: {{app}}}
+    spec:
+      parentRefs: [{name: traefik-gateway, namespace: traefik}]
+      hostnames: [{{host}}]
+      rules:
+      - backendRefs: [{name: {{app}}, port: 80}]
+docs:
+  - title: HTTPRoute
+    url: https://gateway-api.sigs.k8s.io/reference/api-types/httproute/
+solve: |
+  printf 'apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: {{app}}}\nspec:\n  parentRefs: [{name: traefik-gateway, namespace: traefik}]\n  hostnames: [{{host}}]\n  rules:\n  - backendRefs: [{name: {{app}}, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null

@@ -8,7 +8,7 @@ levels:
   basic:
     title: Tokens, joins and resets
     story: >-
-      **LL-170 from Bea Guette:** the holiday nodes are prepared. Now they have to join, and
+      **LL-490 from Bea Guette:** the holiday nodes are prepared. Now they have to join, and
       the old join tokens lying around have to go.
     card:
       - text: >-

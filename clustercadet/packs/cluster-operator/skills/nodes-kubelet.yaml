@@ -98,3 +98,91 @@ levels:
         url: https://kubernetes.io/docs/concepts/architecture/nodes/
       - title: Troubleshooting clusters
         url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+  intermediate:
+    title: Read the kubelet's own logs
+    story: >-
+      **LL-530 from Ned Ing:** restarting the kubelet no longer helps: it starts and dies. The
+      reason is in its logs, every time.
+    card:
+      - text: >-
+          When the kubelet keeps exiting, `journalctl -u kubelet` says why: a file it cannot
+          read, a runtime it cannot reach. Its settings come from /var/lib/kubelet/config.yaml
+          and from systemd drop-ins (`systemctl cat kubelet`), and it needs containerd running.
+          After changing a unit or drop-in: `systemctl daemon-reload`, then restart.
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: unit, label: systemd unit, sub: + drop-ins, x: 20, y: 20, w: 150, h: 56}
+            - {id: cfg, label: config.yaml, sub: /var/lib/kubelet, x: 20, y: 135, w: 150, h: 56, tone: data}
+            - {id: kl, label: kubelet, x: 245, y: 78, w: 130, h: 56}
+            - {id: cri, label: containerd, sub: CRI socket, x: 450, y: 20, w: 170, h: 56, tone: pod}
+            - {id: api, label: API server, sub: kubelet.conf, x: 450, y: 135, w: 170, h: 56}
+          arrows:
+            - {id: a1, from: unit, to: kl}
+            - {id: a2, from: cfg, to: kl}
+            - {id: a3, from: kl, to: cri}
+            - {id: a4, from: kl, to: api}
+          steps:
+            - caption: systemd starts the kubelet with the flags of its unit and drop-ins.
+              travel: a1
+              highlight: [unit, kl]
+            - caption: The kubelet reads its config file; a wrong path in it stops it at once.
+              travel: a2
+              highlight: [cfg]
+              predict:
+                q: config.yaml names a CA file that does not exist. What does the node show?
+                options: [NotReady; the kubelet exits and systemd keeps restarting it, Ready; the file is optional, The node disappears from kubectl get nodes]
+                answer: 0
+            - caption: It needs the container runtime...
+              travel: a3
+              highlight: [cri]
+            - caption: ...and the API server, with the kubeconfig named by its flags.
+              travel: a4
+              highlight: [api]
+        source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+    concept_checks:
+      - q: You fixed a kubelet drop-in file. The kubelet still runs with the old flags. What is missing?
+        options: [systemctl daemon-reload before the restart, A reboot, kubeadm join again]
+        answer: 0
+        why: systemd only rereads unit files on daemon-reload.
+      - q: Which command shows the kubelet unit together with all its drop-ins?
+        options: [systemctl cat kubelet, systemctl status kubelet, kubectl describe node]
+        answer: 0
+        why: systemctl cat prints the unit file and every drop-in in order.
+      - q: containerd is stopped on a node. What happens to the node?
+        options: [It goes NotReady; the kubelet cannot reach the runtime, Nothing; Pods keep running and the node stays Ready, The node is deleted]
+        answer: 0
+        why: The kubelet reports the runtime as down and the node as not ready.
+    imperative:
+      - journalctl -u kubelet -n 50 --no-pager
+      - systemctl cat kubelet
+      - systemctl daemon-reload && systemctl restart kubelet
+      - systemctl status containerd
+    know_by_heart:
+      - id: journal
+        kind: command
+        prompt: Show the kubelet's last 50 log lines without a pager
+        answer: journalctl -u kubelet -n 50 --no-pager
+        accept: [journalctl -u kubelet --no-pager -n 50, journalctl --no-pager -u kubelet -n 50]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+      - id: syscat
+        kind: command
+        prompt: Show the kubelet unit and its drop-ins
+        answer: systemctl cat kubelet
+        source: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/kubelet-integration/
+      - id: reload
+        kind: command
+        prompt: Make systemd reread changed unit files
+        answer: systemctl daemon-reload
+        source: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/kubelet-integration/
+    look_it_up:
+      - The kubelet config fields (kubectl explain does not cover them; the kubelet config reference does)
+    hook: "journalctl first; config, drop-ins, runtime."
+    labs:
+      guided: kubelet-int-1
+      gate: [kubelet-int-2, kubelet-int-3]
+    read_more:
+      - title: Configuring each kubelet with kubeadm
+        url: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/kubelet-integration/

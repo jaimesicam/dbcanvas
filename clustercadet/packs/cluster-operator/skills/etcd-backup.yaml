@@ -84,3 +84,87 @@ levels:
     read_more:
       - title: Operating etcd clusters for Kubernetes
         url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/
+  intermediate:
+    title: Restore the cluster from a snapshot
+    story: >-
+      **LL-500 from Rollin Pinn:** a script deleted half of a namespace. We have this morning's
+      snapshot. Bring the cluster back to it.
+    card:
+      - text: >-
+          `etcdutl --data-dir <new dir> snapshot restore <file>` builds a fresh data directory.
+          Point the `etcd-data` hostPath in /etc/kubernetes/manifests/etcd.yaml at it, and the
+          kubelet restarts etcd. Then restart the API server, controller manager and scheduler
+          (`crictl stop` their containers), so none keeps serving what it cached before.
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: snap, label: snapshot.db, sub: this morning, x: 20, y: 75, w: 140, h: 56, tone: data}
+            - {id: dir, label: new data dir, sub: /var/lib/etcd-restore, x: 190, y: 75, w: 170, h: 56, tone: data}
+            - {id: man, label: etcd.yaml, sub: hostPath etcd-data, x: 390, y: 75, w: 140, h: 56}
+            - {id: api, label: API server, x: 560, y: 75, w: 70, h: 56}
+          arrows:
+            - {id: a1, from: snap, to: dir, label: etcdutl restore}
+            - {id: a2, from: man, to: dir}
+            - {id: a3, from: man, to: api}
+          steps:
+            - caption: etcdutl restores the snapshot into a new, empty directory.
+              travel: a1
+              highlight: [snap, dir]
+              predict:
+                q: Why a new directory rather than over /var/lib/etcd?
+                options: [The running etcd still uses the old one; restore refuses an existing data dir, etcdutl cannot write to /var/lib, The API server needs both]
+                answer: 0
+            - caption: The static Pod's hostPath now points at it; the kubelet restarts etcd on the next sync.
+              travel: a2
+              highlight: [man]
+            - caption: Restart the API server and the controllers so they reread etcd; then the cluster is the snapshot's.
+              travel: a3
+              highlight: [api]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster
+    concept_checks:
+      - q: After the restore, what happens to objects created after the snapshot was taken?
+        options: [They are gone, They are kept, They are merged into the snapshot]
+        answer: 0
+        why: The cluster's state is the snapshot's; anything newer is lost.
+      - q: Which part of etcd.yaml do you change to use the restored data?
+        options: [The hostPath of the etcd-data volume, The container image, The --listen-client-urls flag]
+        answer: 0
+        why: The container still reads /var/lib/etcd inside; the hostPath decides which host folder that is.
+      - q: etcd runs from the restored data, yet kubectl still shows the deleted objects as gone. Why?
+        options: [The API server serves its cache from before the restore; restart it, The snapshot is empty, etcd needs a second restore]
+        answer: 0
+        why: Restart the API server (and the controllers) after a restore, as the docs advise.
+    imperative:
+      - etcdutl --data-dir /var/lib/etcd-restore snapshot restore /opt/backup/snapshot.db
+      - vi /etc/kubernetes/manifests/etcd.yaml   # hostPath of etcd-data → /var/lib/etcd-restore
+      - crictl ps --name etcd
+      - "crictl ps --name 'kube-apiserver|kube-controller-manager|kube-scheduler' -q | xargs crictl stop"
+      - kubectl get --raw /readyz
+    know_by_heart:
+      - id: restore
+        kind: command
+        prompt: Restore /opt/backup/snapshot.db into /var/lib/etcd-restore
+        answer: etcdutl --data-dir /var/lib/etcd-restore snapshot restore /opt/backup/snapshot.db
+        accept: ["etcdutl snapshot restore /opt/backup/snapshot.db --data-dir /var/lib/etcd-restore", "etcdutl snapshot restore /opt/backup/snapshot.db --data-dir=/var/lib/etcd-restore", "etcdutl --data-dir=/var/lib/etcd-restore snapshot restore /opt/backup/snapshot.db"]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster
+      - id: manifest
+        kind: path
+        prompt: The etcd static Pod manifest on a kubeadm control plane
+        answer: /etc/kubernetes/manifests/etcd.yaml
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+      - id: volume
+        kind: cloze
+        prompt: "In etcd.yaml, the volume whose hostPath you change is named ____"
+        answer: etcd-data
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster
+    look_it_up:
+      - Restoring a multi-member etcd cluster (every member, with --initial-cluster)
+    hook: "Restore to a new dir, repoint the hostPath, wait."
+    labs:
+      guided: etcd-int-1
+      gate: [etcd-int-2, etcd-int-3]
+    read_more:
+      - title: Restoring an etcd cluster
+        url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster

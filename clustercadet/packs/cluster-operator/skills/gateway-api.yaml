@@ -1,0 +1,104 @@
+id: gateway-api
+module: N5
+title: Gateway API
+needs: {addons: [gateway-api]}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Gateways and routes
+    story: >-
+      **LL-460 from Chia Batta:** the platform team is moving from Ingress to the Gateway API:
+      they own the Gateway, each team owns its routes.
+    card:
+      - text: >-
+          The Gateway API splits Ingress in three: a GatewayClass (the controller, here
+          `traefik`), a Gateway (listeners: port, protocol, host names, which namespaces may
+          attach) and routes. An HTTPRoute names its Gateway in `parentRefs` and sends matching
+          requests to Services in `backendRefs`. Its status says whether the Gateway accepted it.
+        source: https://kubernetes.io/docs/concepts/services-networking/gateway/
+      - scene:
+          width: 640
+          height: 220
+          boxes:
+            - {id: gc, label: GatewayClass, sub: traefik, x: 20, y: 80, w: 140, h: 56, tone: data}
+            - {id: gw, label: Gateway, sub: "listener web :8000", x: 190, y: 80, w: 160, h: 56}
+            - {id: rt, label: HTTPRoute, sub: "parentRefs: the Gateway", x: 380, y: 20, w: 200, h: 56}
+            - {id: svc, label: Service, sub: backendRefs, x: 380, y: 145, w: 200, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: gw, to: gc}
+            - {id: a2, from: rt, to: gw, label: attaches}
+            - {id: a3, from: rt, to: svc}
+          steps:
+            - caption: The platform team runs a Gateway of a class its controller serves.
+              travel: a1
+              highlight: [gc, gw]
+            - caption: A team's HTTPRoute attaches to the Gateway, if the listener allows its namespace.
+              travel: a2
+              highlight: [rt]
+              predict:
+                q: The route's parentRefs names a Gateway that does not exist. What happens?
+                options: [The route is not accepted and nothing is routed, Traffic goes to a default Gateway, The API server rejects the route]
+                answer: 0
+            - caption: Accepted, the route sends its matches to the Services in backendRefs.
+              travel: a3
+              highlight: [svc]
+        source: https://gateway-api.sigs.k8s.io/
+    concept_checks:
+      - q: Where do you see whether a Gateway accepted an HTTPRoute?
+        options: [The route's status.parents conditions, The Gateway's spec, The Service's endpoints]
+        answer: 0
+        why: Each parent Gateway reports Accepted and ResolvedRefs on the route.
+      - q: What decides which namespaces may attach routes to a listener?
+        options: [The listener's allowedRoutes, The GatewayClass, An RBAC Role]
+        answer: 0
+        why: allowedRoutes.namespaces.from is Same by default, or All or Selector.
+      - q: Which object names the controller?
+        options: [GatewayClass, Gateway, HTTPRoute]
+        answer: 0
+        why: The GatewayClass's controllerName says which controller implements it.
+    imperative:
+      - kubectl get gatewayclass
+      - kubectl get gateway -A
+      - kubectl get httproute -A
+      - kubectl describe httproute <name> -n <ns>
+    yaml: |
+      apiVersion: gateway.networking.k8s.io/v1
+      kind: HTTPRoute
+      metadata: {name: menu}
+      spec:
+        parentRefs: [{name: traefik-gateway, namespace: traefik}]
+        hostnames: [menu.ladle.test]
+        rules:
+        - backendRefs: [{name: menu, port: 80}]
+    know_by_heart:
+      - id: parentrefs
+        kind: path
+        prompt: The HTTPRoute field that names the Gateway it attaches to
+        answer: spec.parentRefs
+        accept: [.spec.parentRefs, parentRefs]
+        source: https://gateway-api.sigs.k8s.io/reference/api-types/httproute/
+      - id: backendrefs
+        kind: path
+        prompt: The HTTPRoute rule field that names the Services to send to
+        answer: backendRefs
+        accept: [spec.rules.backendRefs, "spec.rules[].backendRefs"]
+        source: https://gateway-api.sigs.k8s.io/reference/api-types/httproute/
+      - id: get-routes
+        kind: command
+        prompt: List the HTTPRoutes of every namespace
+        answer: kubectl get httproute -A
+        accept: [kubectl get httproutes -A, kubectl get httproute --all-namespaces, kubectl get httproutes --all-namespaces]
+        source: https://kubernetes.io/docs/concepts/services-networking/gateway/
+    look_it_up:
+      - Weighted backendRefs for a canary
+      - Header and path matches in a rule
+    hook: "Class runs it, Gateway listens, routes attach."
+    labs:
+      guided: gateway-basic-1
+      gate: [gateway-basic-2, gateway-basic-3]
+    read_more:
+      - title: Gateway API (Kubernetes docs)
+        url: https://kubernetes.io/docs/concepts/services-networking/gateway/
+      - title: Gateway API project
+        url: https://gateway-api.sigs.k8s.io/

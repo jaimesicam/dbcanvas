@@ -1,0 +1,31 @@
+name: gateway-api
+title: Gateway API (CRDs v1.7.0, served by Traefik on node port 30080)
+check: |
+  kubectl get gatewayclass traefik >/dev/null 2>&1 && [ "$(kubectl get gateway traefik-gateway -n traefik -o jsonpath='{.status.conditions[?(@.type=="Programmed")].status}' 2>/dev/null)" = True ]
+install: |
+  kubectl apply --server-side -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.7.0/standard-install.yaml >/dev/null
+  kubectl wait --for=condition=Established crd/gateways.gateway.networking.k8s.io crd/httproutes.gateway.networking.k8s.io --timeout=60s >/dev/null
+  command -v helm >/dev/null 2>&1 || curl -fsSL --retry 3 https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash >/dev/null
+  helm repo add traefik https://traefik.github.io/charts >/dev/null 2>&1 || true
+  helm repo update traefik >/dev/null
+  # The same release as the traefik add-on, with the Gateway API provider and a shared Gateway
+  # that takes routes from every namespace.
+  helm upgrade --install traefik traefik/traefik --version 43.0.0 -n traefik --create-namespace \
+    --set service.spec.type=NodePort \
+    --set ports.web.nodePort=30080 \
+    --set ports.websecure.nodePort=30443 \
+    --set ingressClass.enabled=true \
+    --set ingressClass.isDefaultClass=false \
+    --set providers.kubernetesGateway.enabled=true \
+    --set gateway.enabled=true \
+    --set gatewayClass.enabled=true \
+    --set gateway.listeners.web.namespacePolicy.from=All \
+    --wait --timeout 4m >/dev/null
+  for i in $(seq 1 30); do
+    [ "$(kubectl get gateway traefik-gateway -n traefik -o jsonpath='{.status.conditions[?(@.type=="Programmed")].status}' 2>/dev/null)" = True ] && exit 0
+    sleep 4
+  done
+  echo "the Gateway traefik-gateway is not Programmed" >&2; exit 1
+docs:
+  - title: Gateway API
+    url: https://kubernetes.io/docs/concepts/services-networking/gateway/

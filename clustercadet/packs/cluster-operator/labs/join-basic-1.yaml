@@ -8,7 +8,7 @@ variables:
 setup: |
   rm -f /root/{{file}}
 task: |
-  **LL-171 from Bea Guette:** the new node comes online tonight. Leave a complete join command
+  **LL-491 from Bea Guette:** the new node comes online tonight. Leave a complete join command
   (a new token, the CA hash, the API server) in `/root/{{file}}` on {{control_plane}}.
 hints:
   - kubeadm can create the token and print the whole command in one go.

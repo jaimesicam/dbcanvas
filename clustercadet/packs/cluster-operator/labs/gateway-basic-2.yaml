@@ -1,0 +1,49 @@
+id: gateway-basic-2
+skill: gateway-api
+title: A canary by weight
+scope: namespace
+target_time: 300
+variables:
+  ns: [checkout, orders]
+  host: [pay.gw.ladle.test, orders.gw.ladle.test]
+  route: [checkout, orders]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment stable --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=stable >/dev/null
+  kubectl create deployment canary --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=canary >/dev/null
+  kubectl expose deployment stable --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl expose deployment canary --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  printf 'apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: {{route}}}\nspec:\n  parentRefs: [{name: traefik-gateway, namespace: traefik}]\n  hostnames: [{{host}}]\n  rules:\n  - backendRefs: [{name: stable, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/stable -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/canary -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-462 from Brie Oche:** the new checkout is ready for a trial. Change the HTTPRoute
+  `{{route}}` in `{{ns}}` so that about a fifth of the requests for `{{host}}` go to the Service
+  `canary` and the rest to `stable` (weights 80 and 20).
+hints: []
+checks:
+  - name: The route sends to stable with weight 80 and canary with weight 20
+    node_cmd:
+      run: |
+        w=$(kubectl get httproute {{route}} -n {{ns}} -o jsonpath='{range .spec.rules[*].backendRefs[*]}{.name}={.weight}{" "}{end}')
+        echo " $w " | grep -q " stable=80 " && echo " $w " | grep -q " canary=20 " || { echo "the route's backends are: $w"; exit 1; }
+  - name: Both answer through the Gateway
+    node_cmd:
+      run: |
+        s=0; c=0
+        for i in $(seq 1 40); do
+          case "$(curl -s -m 3 -H "Host: {{host}}" http://{{worker1}}:30080/)" in stable) s=$((s+1));; canary) c=$((c+1));; esac
+        done
+        [ $s -gt 0 ] && [ $c -gt 0 ] && [ $s -gt $c ] || { echo "of 40 requests: $s stable, $c canary"; exit 1; }
+solution:
+  yaml: |
+    rules:
+    - backendRefs:
+      - {name: stable, port: 80, weight: 80}
+      - {name: canary, port: 80, weight: 20}
+docs:
+  - title: Traffic splitting
+    url: https://gateway-api.sigs.k8s.io/guides/user-guides/traffic-splitting/
+solve: |
+  kubectl patch httproute {{route}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/rules/0/backendRefs","value":[{"name":"stable","port":80,"weight":80},{"name":"canary","port":80,"weight":20}]}]' >/dev/null
+  sleep 3

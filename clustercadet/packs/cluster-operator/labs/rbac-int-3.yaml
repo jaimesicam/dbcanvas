@@ -1,0 +1,37 @@
+id: rbac-int-3
+skill: rbac
+title: Exactly one ConfigMap
+scope: namespace
+target_time: 240
+variables:
+  ns: [pricing, menu]
+  sa: [price-bot, menu-bot]
+  cm: [prices, specials]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl create configmap {{cm}} -n {{ns}} --from-literal=croissant=2.50 >/dev/null
+  kubectl create configmap secrets-of-the-house -n {{ns}} --from-literal=recipe=butter >/dev/null
+task: |
+  **LL-523 from Fo Kasha:** the bot `{{sa}}` (a ServiceAccount in `{{ns}}`) updates prices. It may get
+  and update the ConfigMap `{{cm}}` in `{{ns}}`, and no other ConfigMap.
+hints: []
+checks:
+  - name: "{{sa}} can update configmap {{cm}}"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: update, resource: "configmaps/{{cm}}", ns: "{{ns}}", expect: "yes"}
+  - name: "{{sa}} can get configmap {{cm}}"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: get, resource: "configmaps/{{cm}}", ns: "{{ns}}", expect: "yes"}
+  - name: "{{sa}} cannot get the other ConfigMap"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: get, resource: configmaps/secrets-of-the-house, ns: "{{ns}}", expect: "no"}
+  - name: "{{sa}} cannot list ConfigMaps"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: configmaps, ns: "{{ns}}", expect: "no"}
+solution:
+  imperative:
+    - kubectl create role {{sa}} --verb=get,update --resource=configmaps --resource-name={{cm}} -n {{ns}}
+    - kubectl create rolebinding {{sa}} --role={{sa}} --serviceaccount={{ns}}:{{sa}} -n {{ns}}
+docs:
+  - title: Referring to resources
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+solve: |
+  kubectl create role {{sa}} --verb=get,update --resource=configmaps --resource-name={{cm}} -n {{ns}} >/dev/null
+  kubectl create rolebinding {{sa}} --role={{sa}} --serviceaccount={{ns}}:{{sa}} -n {{ns}} >/dev/null

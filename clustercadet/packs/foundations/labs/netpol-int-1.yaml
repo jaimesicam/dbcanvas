@@ -1,0 +1,74 @@
+id: netpol-int-1
+skill: network-policy
+title: The till may call payments, and nothing else
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment payments --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment payments --port=80 -n {{ns}} >/dev/null
+  kubectl create deployment menu --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment menu --port=80 -n {{ns}} >/dev/null
+  kubectl run till --image=nginx:1.27 --labels=app=till -n {{ns}} >/dev/null
+  kubectl rollout status deployment/payments -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/menu -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/till -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-511 from Pret Zell:** in `{{ns}}`, the till (`app=till`) may call only the `payments` Pods on
+  TCP 80, by name, and nothing else (not `menu`, not the internet). Use one NetworkPolicy named
+  `till-egress`; other Pods must not be affected.
+hints:
+  - "podSelector app=till, policyTypes [Egress]."
+  - "One egress rule to podSelector app=payments, port 80; one to the kube-system namespace on UDP and TCP 53 for DNS."
+  - "kube-system by name: namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}"
+checks:
+  - name: The till reaches payments by name
+    node_cmd:
+      run: kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://payments/
+      expect: "200"
+  - name: The till cannot reach menu
+    node_cmd:
+      run: |
+        code=$(kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://menu/ 2>/dev/null)
+        [ "$code" != 200 ] || { echo "the till still reaches menu"; exit 1; }
+  - name: Policy till-egress guards the till's egress
+    jsonpath: {kind: networkpolicy, name: till-egress, ns: "{{ns}}", path: "{.spec.policyTypes[*]}", equals: Egress}
+  - name: menu can still call payments
+    node_cmd:
+      run: |
+        p=$(kubectl get pod -n {{ns}} -l app=menu -o name | head -1)
+        kubectl exec -n {{ns}} $p -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://payments/
+      expect: "200"
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: till-egress}
+    spec:
+      podSelector: {matchLabels: {app: till}}
+      policyTypes: [Egress]
+      egress:
+      - to: [{podSelector: {matchLabels: {app: payments}}}]
+        ports: [{protocol: TCP, port: 80}]
+      - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+        ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+docs:
+  - title: Network policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: till-egress}
+  spec:
+    podSelector: {matchLabels: {app: till}}
+    policyTypes: [Egress]
+    egress:
+    - to: [{podSelector: {matchLabels: {app: payments}}}]
+      ports: [{protocol: TCP, port: 80}]
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+  YAML
+  sleep 3

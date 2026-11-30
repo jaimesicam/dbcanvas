@@ -1,0 +1,64 @@
+id: netpol-int-3
+skill: network-policy
+title: AND, not OR
+scope: namespace
+target_time: 300
+variables:
+  ns: [vault, safe]
+namespaces: ["{{ns}}", "{{ns}}-front", "{{ns}}-misc"]
+setup: |
+  kubectl label namespace {{ns}}-front team=front --overwrite >/dev/null
+  kubectl create deployment safe --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment safe --port=80 -n {{ns}} >/dev/null
+  kubectl run till --image=nginx:1.27 --labels=app=till -n {{ns}}-front >/dev/null
+  kubectl run menu --image=nginx:1.27 --labels=app=menu -n {{ns}}-front >/dev/null
+  kubectl run till --image=nginx:1.27 --labels=app=till -n {{ns}}-misc >/dev/null
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: safe-from-front-tills}
+  spec:
+    podSelector: {matchLabels: {app: safe}}
+    policyTypes: [Ingress]
+    ingress:
+    - from:
+      - namespaceSelector: {matchLabels: {team: front}}
+      - podSelector: {matchLabels: {app: till}}
+  YAML
+  kubectl rollout status deployment/safe -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/till pod/menu -n {{ns}}-front --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/till -n {{ns}}-misc --timeout=120s >/dev/null
+task: |
+  **LL-513 from Pret Zell:** the policy `safe-from-front-tills` in `{{ns}}` was meant to let in only
+  tills (`app=till`) running in namespaces labelled `team=front`. The menu in `{{ns}}-front` gets in
+  too. Fix the policy, keeping its name.
+hints: []
+checks:
+  - name: The till in {{ns}}-front gets in
+    node_cmd:
+      run: kubectl exec till -n {{ns}}-front -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://safe.{{ns}}.svc.cluster.local/
+      expect: "200"
+  - name: The menu in {{ns}}-front is refused
+    node_cmd:
+      run: |
+        code=$(kubectl exec menu -n {{ns}}-front -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://safe.{{ns}}.svc.cluster.local/ 2>/dev/null)
+        [ "$code" != 200 ] || { echo "the menu still gets in"; exit 1; }
+  - name: The till in {{ns}}-misc is refused
+    node_cmd:
+      run: |
+        code=$(kubectl exec till -n {{ns}}-misc -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://safe.{{ns}}.svc.cluster.local/ 2>/dev/null)
+        [ "$code" != 200 ] || { echo "the till in {{ns}}-misc still gets in"; exit 1; }
+  - name: The policy safe-from-front-tills is still there
+    exists: {kind: networkpolicy, name: safe-from-front-tills, ns: "{{ns}}"}
+solution:
+  yaml: |
+    ingress:
+    - from:
+      - namespaceSelector: {matchLabels: {team: front}}
+        podSelector: {matchLabels: {app: till}}
+docs:
+  - title: Behavior of to and from selectors
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+solve: |
+  kubectl patch netpol safe-from-front-tills -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/ingress/0/from","value":[{"namespaceSelector":{"matchLabels":{"team":"front"}},"podSelector":{"matchLabels":{"app":"till"}}}]}]' >/dev/null
+  sleep 3

@@ -337,3 +337,29 @@ func TestSettingsAndDailyGoal(t *testing.T) {
 		t.Fatalf("a new day should start at 0: %+v", v.Today)
 	}
 }
+
+// Another app on the same profile wrote newer progress: this one loads it instead of
+// writing over it.
+func TestNewerProgressOnDiskIsLoaded(t *testing.T) {
+	e, _ := newTestEngine(t)
+	if _, err := e.Act(Move{Do: "settings", Goal: 7}); err != nil {
+		t.Fatal(err)
+	}
+	resp := e.Sync(SyncRequest{CatalogHash: "h1"})
+	if resp.ProgressRev == 0 {
+		t.Fatal("the settings change should be sent")
+	}
+	mine := resp.ProgressRev
+	e.Sync(SyncRequest{CatalogHash: "h1", ProgressRev: mine})
+	other := `{"schema":1,"rev":` + itoa(int(mine+5000)) + `,"settings":{"daily_goal":30}}`
+	resp = e.Sync(SyncRequest{CatalogHash: "h1", ProgressRev: mine + 5000})
+	if !resp.NeedProgress {
+		t.Fatal("a newer revision on disk should be asked for")
+	}
+	resp = e.Sync(SyncRequest{CatalogHash: "h1", ProgressRev: mine + 5000, Progress: json.RawMessage(other)})
+	v, _ := e.View(0)
+	// It may be written back (the pack states are filled in), but with the other app's content.
+	if v.Settings.DailyGoal != 30 || resp.NeedProgress || (len(resp.Progress) != 0 && !strings.Contains(string(resp.Progress), `"daily_goal":30`)) {
+		t.Fatalf("the other app's progress should be loaded: goal %d, %s", v.Settings.DailyGoal, resp.Progress)
+	}
+}

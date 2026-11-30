@@ -175,6 +175,14 @@ modules:
     docs:
       - title: Ingress
         url: https://kubernetes.io/docs/concepts/services-networking/ingress/
+  - code: N5
+    title: Gateway API
+    area: networking
+    requires: [N4]
+    skills: [gateway-api]
+    docs:
+      - title: Gateway API
+        url: https://kubernetes.io/docs/concepts/services-networking/gateway/
 track:
   id: cluster-operator
   title: Cluster Operator
@@ -211,6 +219,7 @@ track:
       requires: [L1]
     - module: foundations/N2
     - module: N4
+    - module: N5
     - module: foundations/N3
     - module: foundations/N6
     - module: D5

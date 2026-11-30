@@ -1,0 +1,43 @@
+id: rbac-int-1
+skill: rbac
+title: One ClusterRole, two namespaces
+scope: cluster
+target_time: 240
+variables:
+  ns: [shop, kitchen]
+  sa: [reporter, auditor]
+  cr: [pod-reader, pod-viewer]
+namespaces: ["{{ns}}", "{{ns}}-eu"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl create clusterrole {{cr}} --verb=get,list,watch --resource=pods >/dev/null
+task: |
+  **LL-521 from Pret Zell:** the ClusterRole `{{cr}}` already says what `{{sa}}` (a ServiceAccount in
+  `{{ns}}`) needs. Let it apply in `{{ns}}` and `{{ns}}-eu`, and nowhere else. Do not write a new
+  Role.
+hints:
+  - A RoleBinding may refer to a ClusterRole; it then grants it in the binding's namespace.
+  - One RoleBinding in each namespace, both with --clusterrole={{cr}} --serviceaccount={{ns}}:{{sa}}.
+  - kubectl create rolebinding {{sa}} --clusterrole={{cr}} --serviceaccount={{ns}}:{{sa}} -n {{ns}}-eu
+checks:
+  - name: "{{sa}} can list pods in {{ns}}"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: pods, ns: "{{ns}}", expect: "yes"}
+  - name: "{{sa}} can list pods in {{ns}}-eu"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: pods, ns: "{{ns}}-eu", expect: "yes"}
+  - name: "{{sa}} cannot list pods in default"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: pods, ns: default, expect: "no"}
+  - name: "{{sa}} cannot delete pods in {{ns}}"
+    can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: delete, resource: pods, ns: "{{ns}}", expect: "no"}
+solution:
+  imperative:
+    - kubectl create rolebinding {{sa}} --clusterrole={{cr}} --serviceaccount={{ns}}:{{sa}} -n {{ns}}
+    - kubectl create rolebinding {{sa}} --clusterrole={{cr}} --serviceaccount={{ns}}:{{sa}} -n {{ns}}-eu
+docs:
+  - title: RoleBinding and ClusterRoleBinding
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+reset: |
+  kubectl delete clusterrole {{cr}} --ignore-not-found >/dev/null
+  kubectl get clusterrolebinding -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.roleRef.name}{"\n"}{end}' | awk '$2 == "{{cr}}" {print $1}' | xargs -r kubectl delete clusterrolebinding >/dev/null
+solve: |
+  kubectl create rolebinding {{sa}} --clusterrole={{cr}} --serviceaccount={{ns}}:{{sa}} -n {{ns}} >/dev/null
+  kubectl create rolebinding {{sa}} --clusterrole={{cr}} --serviceaccount={{ns}}:{{sa}} -n {{ns}}-eu >/dev/null

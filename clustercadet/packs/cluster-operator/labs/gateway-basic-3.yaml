@@ -1,0 +1,43 @@
+id: gateway-basic-3
+skill: gateway-api
+title: The route nobody accepted
+scope: namespace
+target_time: 300
+variables:
+  ns: [kitchen, bakehouse]
+  app: [oven, mixer]
+  host: [oven.gw.ladle.test, mixer.gw.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text={{app}}-{{instance}} >/dev/null
+  kubectl expose deployment {{app}} --port=8080 --target-port=5678 -n {{ns}} >/dev/null
+  printf 'apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: {{app}}}\nspec:\n  parentRefs: [{name: traefik-gateway}]\n  hostnames: [{{host}}]\n  rules:\n  - backendRefs: [{name: {{app}}, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-463 from Ned Ing:** `{{host}}` returns 404. The HTTPRoute `{{app}}` in `{{ns}}` should send it
+  to the Service `{{app}}` through the platform Gateway. Find out from its status what is wrong,
+  and fix it.
+hints: []
+checks:
+  - name: The Gateway accepted the route, and its backend resolves
+    node_cmd:
+      run: |
+        a=$(kubectl get httproute {{app}} -n {{ns}} -o jsonpath='{.status.parents[?(@.parentRef.name=="traefik-gateway")].conditions[?(@.type=="Accepted")].status}')
+        r=$(kubectl get httproute {{app}} -n {{ns}} -o jsonpath='{.status.parents[?(@.parentRef.name=="traefik-gateway")].conditions[?(@.type=="ResolvedRefs")].status}')
+        [ "$a" = True ] && [ "$r" = True ] || { echo "Accepted=${a:-none}, ResolvedRefs=${r:-none}"; exit 1; }
+  - name: "{{host}} answers through the Gateway"
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/); [ "$out" = "{{app}}-{{instance}}" ] && exit 0; sleep 2; done
+        echo "{{host}} answered: ${out:-nothing}"; exit 1
+solution:
+  imperative:
+    - kubectl describe httproute {{app}} -n {{ns}}
+    - kubectl get gateway -A
+    - kubectl get svc {{app}} -n {{ns}}
+    - "kubectl edit httproute {{app}} -n {{ns}}   # parentRefs namespace: traefik; backendRefs port 8080"
+docs:
+  - title: HTTPRoute status
+    url: https://gateway-api.sigs.k8s.io/reference/api-types/httproute/
+solve: |
+  kubectl patch httproute {{app}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/parentRefs","value":[{"name":"traefik-gateway","namespace":"traefik"}]},{"op":"replace","path":"/spec/rules/0/backendRefs/0/port","value":8080}]' >/dev/null

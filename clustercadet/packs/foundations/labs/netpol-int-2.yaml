@@ -1,0 +1,64 @@
+id: netpol-int-2
+skill: network-policy
+title: Payments for the storefront team only
+scope: namespace
+target_time: 300
+variables:
+  ns: [payments, ledger]
+  team: [front, web]
+namespaces: ["{{ns}}", "{{ns}}-shop", "{{ns}}-other"]
+setup: |
+  kubectl label namespace {{ns}}-shop team={{team}} --overwrite >/dev/null
+  kubectl create deployment api --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment api --port=80 -n {{ns}} >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}}-shop >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}}-other >/dev/null
+  kubectl rollout status deployment/api -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}}-shop --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}}-other --timeout=120s >/dev/null
+task: |
+  **LL-512 from Pret Zell:** the `api` Pods in `{{ns}}` (`app=api`) must accept TCP 80 only from
+  namespaces labelled `team={{team}}` (today that is `{{ns}}-shop`), and from nowhere else, not
+  even `{{ns}}-other`.
+hints: []
+checks:
+  - name: A Pod in {{ns}}-shop reaches api
+    node_cmd:
+      run: kubectl exec client -n {{ns}}-shop -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://api.{{ns}}.svc.cluster.local/
+      expect: "200"
+  - name: A Pod in {{ns}}-other is refused
+    node_cmd:
+      run: |
+        code=$(kubectl exec client -n {{ns}}-other -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://api.{{ns}}.svc.cluster.local/ 2>/dev/null)
+        [ "$code" != 200 ] || { echo "{{ns}}-other still reaches api"; exit 1; }
+  - name: It is by namespace label, not by name
+    node_cmd:
+      run: |
+        kubectl get netpol -n {{ns}} -o jsonpath='{range .items[*]}{.spec.ingress[*].from[*].namespaceSelector.matchLabels}{"\n"}{end}' | grep -q '"team":"{{team}}"' || { echo "no policy selects namespaces by team={{team}}"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: api-from-{{team}}}
+    spec:
+      podSelector: {matchLabels: {app: api}}
+      policyTypes: [Ingress]
+      ingress:
+      - from: [{namespaceSelector: {matchLabels: {team: {{team}}}}}]
+        ports: [{protocol: TCP, port: 80}]
+docs:
+  - title: Network policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: api-from-{{team}}}
+  spec:
+    podSelector: {matchLabels: {app: api}}
+    policyTypes: [Ingress]
+    ingress:
+    - from: [{namespaceSelector: {matchLabels: {team: {{team}}}}}]
+      ports: [{protocol: TCP, port: 80}]
+  YAML
+  sleep 3

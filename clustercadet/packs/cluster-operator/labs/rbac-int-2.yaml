@@ -1,0 +1,38 @@
+id: rbac-int-2
+skill: rbac
+title: Monitoring may read nodes
+scope: cluster
+target_time: 240
+variables:
+  user: [ada, grace, linus]
+  cr: [node-viewer, node-reader]
+setup: |
+  kubectl delete clusterrole {{cr}} --ignore-not-found >/dev/null
+task: |
+  **LL-522 from Ned Ing:** the user `{{user}}` runs the monitoring dashboards. Let `{{user}}` get,
+  list and watch nodes across the cluster, through a ClusterRole named `{{cr}}`, and nothing else.
+hints: []
+checks:
+  - name: "{{user}} can list nodes"
+    can_i: {as: "{{user}}", verb: list, resource: nodes, expect: "yes"}
+  - name: "{{user}} can get nodes"
+    can_i: {as: "{{user}}", verb: get, resource: nodes, expect: "yes"}
+  - name: "{{user}} cannot delete nodes"
+    can_i: {as: "{{user}}", verb: delete, resource: nodes, expect: "no"}
+  - name: "{{user}} cannot list pods"
+    can_i: {as: "{{user}}", verb: list, resource: pods, ns: default, expect: "no"}
+  - name: The ClusterRole {{cr}} exists
+    exists: {kind: clusterrole, name: "{{cr}}"}
+solution:
+  imperative:
+    - kubectl create clusterrole {{cr}} --verb=get,list,watch --resource=nodes
+    - kubectl create clusterrolebinding {{cr}}-{{user}} --clusterrole={{cr}} --user={{user}}
+docs:
+  - title: ClusterRole example
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#clusterrole-example
+reset: |
+  kubectl get clusterrolebinding -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.roleRef.name}{" "}{.subjects[*].name}{"\n"}{end}' | awk '$2 == "{{cr}}" || $3 == "{{user}}" {print $1}' | xargs -r kubectl delete clusterrolebinding >/dev/null
+  kubectl delete clusterrole {{cr}} --ignore-not-found >/dev/null
+solve: |
+  kubectl create clusterrole {{cr}} --verb=get,list,watch --resource=nodes >/dev/null
+  kubectl create clusterrolebinding {{cr}}-{{user}} --clusterrole={{cr}} --user={{user}} >/dev/null
