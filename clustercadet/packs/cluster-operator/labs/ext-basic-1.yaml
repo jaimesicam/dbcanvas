@@ -1,0 +1,36 @@
+id: ext-basic-1
+skill: extension-interfaces
+title: Which network plugin?
+scope: node
+target_time: 120
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  file: [cni-config.txt, cni.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-196 from Pret Zell:** on `{{node}}`, find the CNI configuration file the runtime uses
+  (the first one in the CNI config folder) and write its file name into `/root/{{file}}` on
+  {{control_plane}}.
+hints:
+  - CNI configuration lives in a well-known folder on every node.
+  - ssh {{node}} ls /etc/cni/net.d
+  - "ssh {{node}} 'ls /etc/cni/net.d/*.conf* | head -n1 | xargs basename' > /root/{{file}}"
+checks:
+  - name: /root/{{file}} names the CNI config on {{node}}
+    node_cmd:
+      run: |
+        want=$(ssh -o BatchMode=yes {{node}} 'ls /etc/cni/net.d/*.conf* 2>/dev/null | head -n1 | xargs -r basename')
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        got=${got##*/}
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "found '$got'"; exit 1; }
+solution:
+  imperative:
+    - ssh {{node}} ls /etc/cni/net.d
+docs:
+  - title: Network plugins
+    url: https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  ssh -o BatchMode=yes {{node}} 'ls /etc/cni/net.d/*.conf* | head -n1 | xargs basename' > /root/{{file}}

@@ -1,0 +1,43 @@
+id: hpa-basic-2
+skill: autoscaling
+title: An autoscaler with no yardstick
+scope: namespace
+target_time: 180
+variables:
+  ns: [bakery, storefront]
+  app: [menu, oven]
+  min: ["2", "3"]
+  max: ["5", "6"]
+  cpu: ["50", "60"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}}
+  kubectl set resources deploy/{{app}} --requests=cpu=50m -n {{ns}}
+  kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/template/spec/containers/0/resources"}]'
+  kubectl autoscale deploy {{app}} --min={{min}} --max={{max}} --cpu-percent={{cpu}} -n {{ns}}
+task: |
+  **LL-264 from Ned Ing:** the autoscaler of `{{app}}` in `{{ns}}` shows `<unknown>` for CPU and never scales. Make it measure CPU again, without removing it.
+hints: []
+checks:
+  - name: The autoscaler {{app}} targets the Deployment
+    jsonpath: {kind: hpa, name: "{{app}}", ns: "{{ns}}", path: "{.spec.scaleTargetRef.name}", equals: "{{app}}"}
+  - name: It keeps at least {{min}} replicas
+    jsonpath: {kind: hpa, name: "{{app}}", ns: "{{ns}}", path: "{.spec.minReplicas}", equals: "{{min}}"}
+  - name: and at most {{max}}
+    jsonpath: {kind: hpa, name: "{{app}}", ns: "{{ns}}", path: "{.spec.maxReplicas}", equals: "{{max}}"}
+  - name: It can read the Pods' CPU
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do
+          c=$(kubectl get hpa {{app}} -n {{ns}} -o jsonpath='{.status.currentMetrics[0].resource.current.averageUtilization}' 2>/dev/null)
+          [ -n "$c" ] && exit 0; sleep 3
+        done
+        echo "the autoscaler has no CPU reading"; exit 1
+solution:
+  imperative:
+    - kubectl set resources deploy/{{app}} --requests=cpu=50m -n {{ns}}
+docs:
+  - title: Horizontal Pod Autoscaling
+    url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+solve: |
+  kubectl set resources deploy/{{app}} --requests=cpu=50m -n {{ns}}

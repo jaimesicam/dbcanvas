@@ -471,6 +471,11 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 			res.Error = err.Error()
 			break
 		}
+		// The skill's add-ons first: checked, and installed when missing.
+		if err := a.clusterCadetAddons(ctx, cp, set, l.ID, run); err != nil {
+			res.Error = err.Error()
+			break
+		}
 		// Recorded before anything runs, so a half-done setup is still reset.
 		a.clusterCadetUpdateConfig(st.ID, nodeID, func(c *clusterCadetConfig) { c.Active = append(c.Active, inst) })
 		run.labMu.Lock()
@@ -582,4 +587,27 @@ func (a *App) clearClusterCadet(ctx context.Context, st Stack, d Deployment) {
 		}
 		a.ccExec(c, cp, clustercadet.ResetScript(l, inst), nil, 2*time.Minute)
 	}
+}
+
+// clusterCadetAddons makes sure the add-ons a lab's skill needs are on the cluster.
+func (a *App) clusterCadetAddons(ctx context.Context, cp clusterCadetNode, set *clustercadet.Set, labID string, run *ccRunner) error {
+	addons, err := set.LabAddons(labID)
+	if err != nil {
+		return err
+	}
+	for _, ad := range addons {
+		if _, err := a.ccExec(ctx, cp, clustercadet.AddonScript(ad.Check), nil, time.Minute); err == nil {
+			continue
+		}
+		run.labMu.Lock()
+		out, err := a.ccExec(ctx, cp, "set -e\n"+clustercadet.AddonScript(ad.Install), nil, 6*time.Minute)
+		run.labMu.Unlock()
+		if err != nil {
+			return fmt.Errorf("installing the add-on %s failed: %v %s", ad.Title, err, ccLastLines(out, 3))
+		}
+		if _, err := a.ccExec(ctx, cp, clustercadet.AddonScript(ad.Check), nil, time.Minute); err != nil {
+			return fmt.Errorf("the add-on %s was installed but its check fails: %v", ad.Title, err)
+		}
+	}
+	return nil
 }

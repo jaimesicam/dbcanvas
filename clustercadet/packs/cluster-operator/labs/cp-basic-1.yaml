@@ -35,6 +35,10 @@ docs:
 reset: |
   b=/root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
   if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-scheduler.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-scheduler.yaml; rm -f "$b"; fi
+  # A static Pod that crash-looped keeps the kubelet's back-off; restart the kubelet if it lingers.
+  for i in $(seq 1 30); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q '1/1 *Running' && exit 0; sleep 3; done
+  systemctl restart kubelet
   for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done
 solve: |
   sed -i 's#--kubeconfig=/etc/kubernetes/scheduler.conff#--kubeconfig=/etc/kubernetes/scheduler.conf#' /etc/kubernetes/manifests/kube-scheduler.yaml
+  systemctl restart kubelet

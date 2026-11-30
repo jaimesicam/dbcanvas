@@ -1,0 +1,107 @@
+id: volumes
+module: S1
+title: Volumes and PV/PVC
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Storage that outlives the Pod
+    story: >-
+      **LL-180 from Rollin Pinn:** the recipe archive must survive Pod restarts. With no
+      storage class on this cluster, we provide the volume by hand.
+    card:
+      - text: >-
+          A PersistentVolume is a piece of storage the cluster offers; a PersistentVolumeClaim
+          asks for one. A claim binds to a volume with enough capacity, the access mode it asks
+          for and the same storageClassName; Pods mount the claim.
+        source: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
+      - scene:
+          width: 640
+          height: 220
+          boxes:
+            - {id: pv, label: PersistentVolume, sub: "1Gi · RWO · hostPath", x: 20, y: 80, w: 190, h: 56, tone: data}
+            - {id: pvc, label: PersistentVolumeClaim, sub: "500Mi · RWO", x: 240, y: 80, w: 190, h: 56}
+            - {id: pod, label: Pod, sub: mounts the claim, x: 470, y: 80, w: 150, h: 56, tone: pod, hidden: true}
+          arrows:
+            - {id: a-b, from: pvc, to: pv, label: Bound, hidden: true}
+            - {id: a-m, from: pod, to: pvc, hidden: true}
+          steps:
+            - caption: The claim asks for 500Mi, ReadWriteOnce, with no storage class set. The volume offers 1Gi, ReadWriteOnce.
+              highlight: [pv, pvc]
+              predict:
+                q: Will they bind?
+                options: [Yes; the volume is big enough and the mode and class match, "No; the sizes differ", "No; a claim needs a StorageClass"]
+                answer: 0
+            - caption: They bind, one to one. The whole 1Gi volume now belongs to this claim.
+              show: [a-b]
+              travel: a-b
+              highlight: [pvc]
+            - caption: A Pod mounts the claim by name. Delete the Pod and the data stays on the volume.
+              show: [pod, a-m]
+              travel: a-m
+              highlight: [pod]
+        source: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#binding
+    concept_checks:
+      - q: A claim asks for 2Gi; the only volume has 1Gi. What happens?
+        options: [The claim stays Pending, It binds and gets 1Gi, It binds and grows the volume]
+        answer: 0
+        why: A claim only binds to a volume at least as large as it asks.
+      - q: The claim is deleted and the volume's reclaim policy is Retain. What happens to the volume?
+        options: [It becomes Released; the data stays until an admin cleans it, It is deleted, It binds to the next claim at once]
+        answer: 0
+        why: Retain keeps the volume and its data; it is not reused automatically.
+      - q: Which access mode lets one node mount the volume read-write?
+        options: [ReadWriteOnce, ReadOnlyMany, ReadWriteMany]
+        answer: 0
+        why: RWO means read-write by a single node.
+    imperative:
+      - kubectl get pv,pvc -A
+      - kubectl explain pv.spec
+    yaml: |
+      apiVersion: v1
+      kind: PersistentVolume
+      metadata: {name: recipes-pv}
+      spec:
+        capacity: {storage: 1Gi}
+        accessModes: [ReadWriteOnce]
+        storageClassName: ""
+        hostPath: {path: /data/recipes}
+      ---
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: recipes}
+      spec:
+        storageClassName: ""
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 500Mi}}
+    hand_edits: PV and PVC are YAML only.
+    know_by_heart:
+      - id: rwo
+        kind: cloze
+        prompt: "The access mode for read-write by one node: ____"
+        answer: ReadWriteOnce
+        accept: [RWO]
+        source: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#access-modes
+      - id: claim-field
+        kind: field
+        prompt: The field of a Pod volume that names a PersistentVolumeClaim
+        answer: persistentVolumeClaim.claimName
+        accept: ["spec.volumes[].persistentVolumeClaim.claimName", claimName]
+        source: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#claims-as-volumes
+      - id: list
+        kind: command
+        prompt: List all PersistentVolumes and every PersistentVolumeClaim in all namespaces
+        answer: kubectl get pv,pvc -A
+        source: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
+    look_it_up:
+      - "`kubectl explain pv.spec` (hostPath, nfs, csi)"
+      - Reclaim policies and their defaults
+    hook: "PV offers, PVC asks, they bind one to one; the Pod only knows the claim."
+    labs:
+      guided: volumes-basic-1
+      gate: [volumes-basic-2, volumes-basic-3]
+    read_more:
+      - title: Persistent volumes
+        url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
+      - title: Configure a Pod to use a PersistentVolume
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-persistent-volume-storage/

@@ -1,0 +1,64 @@
+id: volumes-basic-2
+skill: volumes
+title: Mount the claim
+scope: cluster
+target_time: 300
+variables:
+  ns: [archive, kitchen]
+  pv: [recipes-pv, archive-pv]
+  pvc: [recipes, archive]
+  pod: [archiver, writer]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -f -
+  apiVersion: v1
+  kind: PersistentVolume
+  metadata: {name: {{pv}}}
+  spec:
+    capacity: {storage: 1Gi}
+    accessModes: [ReadWriteOnce]
+    storageClassName: ""
+    hostPath: {path: /data/{{pvc}}-{{instance}}}
+  ---
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{pvc}}, namespace: {{ns}}}
+  spec:
+    storageClassName: ""
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 500Mi}}
+  YAML
+task: |
+  **LL-184 from Rollin Pinn:** in `{{ns}}`, run a Pod `{{pod}}` (image `nginx:1.27`) that mounts
+  the claim `{{pvc}}` at `/usr/share/nginx/html`.
+hints: []
+checks:
+  - name: Pod {{pod}} is Ready
+    ready: {kind: pod, name: "{{pod}}", ns: "{{ns}}"}
+  - name: It mounts the claim {{pvc}}
+    node_cmd:
+      run: kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.volumes[*].persistentVolumeClaim.claimName}' | grep -qw {{pvc}} || { echo "no volume uses the claim {{pvc}}"; exit 1; }
+  - name: at /usr/share/nginx/html
+    node_cmd:
+      run: kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.containers[0].volumeMounts[*].mountPath}' | grep -qw /usr/share/nginx/html || { echo "not mounted at /usr/share/nginx/html"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      volumes: [{name: data, persistentVolumeClaim: {claimName: {{pvc}}}}]
+      containers:
+      - {name: web, image: "nginx:1.27", volumeMounts: [{name: data, mountPath: /usr/share/nginx/html}]}
+docs:
+  - title: Claims as volumes
+    url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#claims-as-volumes
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: {{pod}}}
+  spec:
+    volumes: [{name: data, persistentVolumeClaim: {claimName: {{pvc}}}}]
+    containers:
+    - {name: web, image: "nginx:1.27", volumeMounts: [{name: data, mountPath: /usr/share/nginx/html}]}
+  YAML
+reset: |
+  kubectl delete pv {{pv}} --wait=false >/dev/null 2>&1 || true

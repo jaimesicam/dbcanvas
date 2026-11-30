@@ -1,0 +1,79 @@
+id: autoscaling
+module: W3
+title: Autoscaling
+needs: {addons: [metrics-server]}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: More Pods when it gets busy
+    story: >-
+      **LL-260 from Brie Oche:** Friday traffic triples. The menu should grow on its own and
+      shrink again on Saturday.
+    card:
+      - text: >-
+          A HorizontalPodAutoscaler changes a Deployment's replicas to keep average CPU use near
+          a target, measured against the Pods' CPU requests. It needs metrics-server and Pods
+          that request CPU.
+        source: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+      - scene:
+          width: 640
+          height: 220
+          boxes:
+            - {id: ms, label: metrics-server, sub: CPU per Pod, x: 20, y: 80, w: 150, h: 56, tone: control}
+            - {id: hpa, label: HPA, sub: "target 50%", x: 240, y: 80, w: 150, h: 56, tone: control}
+            - {id: dep, label: Deployment, sub: "replicas 2 → 4", x: 460, y: 80, w: 160, h: 56}
+          arrows:
+            - {id: a-m, from: ms, to: hpa, label: "avg 100%"}
+            - {id: a-s, from: hpa, to: dep, label: scale}
+          steps:
+            - caption: Two Pods request 100m CPU each and use 100m each, so average use is 100% of requests.
+              travel: a-m
+              highlight: [hpa]
+              predict:
+                q: "The target is 50%. How many replicas does the HPA want?"
+                options: ["4", "3", "2"]
+                answer: 0
+            - caption: "desired = ceil(2 × 100% / 50%) = 4. The HPA sets replicas to 4, within its min and max."
+              travel: a-s
+              highlight: [dep]
+        source: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/#algorithm-details
+    concept_checks:
+      - q: The Pods have no CPU requests. What does a CPU-based HPA do?
+        options: [It cannot compute utilization and does not scale, It uses limits instead, It scales to max]
+        answer: 0
+        why: Utilization is measured against requests; without them there is no percentage.
+      - q: "min 2, max 6, and the formula says 9. How many replicas?"
+        options: ["6", "9", "2"]
+        answer: 0
+        why: The HPA stays within its bounds.
+      - q: What provides the CPU numbers the HPA reads?
+        options: [metrics-server, The scheduler, kube-proxy]
+        answer: 0
+        why: The resource metrics API is served by metrics-server.
+    imperative:
+      - kubectl autoscale deploy menu --min=2 --max=6 --cpu-percent=50
+      - kubectl get hpa
+    know_by_heart:
+      - id: autoscale
+        kind: command
+        prompt: Autoscale Deployment menu between 2 and 6 replicas at 50% CPU
+        answer: kubectl autoscale deploy menu --min=2 --max=6 --cpu-percent=50
+        accept: [kubectl autoscale deployment menu --min=2 --max=6 --cpu-percent=50, kubectl autoscale deployment/menu --min=2 --max=6 --cpu-percent=50]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_autoscale/
+      - id: needs
+        kind: cloze
+        prompt: "A CPU-based HPA needs metrics-server and Pods with CPU ____"
+        answer: requests
+        source: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+    look_it_up:
+      - autoscaling/v2 behavior (scale-down stabilization)
+    hook: "Requests are the yardstick, metrics-server the meter, the HPA the hand on the dial."
+    labs:
+      guided: hpa-basic-1
+      gate: [hpa-basic-2, hpa-basic-3]
+    read_more:
+      - title: Horizontal Pod Autoscaling
+        url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+      - title: HPA walkthrough
+        url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/

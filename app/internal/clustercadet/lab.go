@@ -533,3 +533,8 @@ func ViewOf(l *LabFile, inst Instance) (*View, error) {
 	}
 	return v, nil
 }
+
+// AddonScript runs an add-on's check or install script on the control plane.
+func AddonScript(body string) string {
+	return "export KUBECONFIG=" + Kubeconfig + "\n" + body + "\n"
+}

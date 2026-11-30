@@ -97,9 +97,7 @@ func (e *Engine) needsMet(s *Skill) (bool, string) {
 	if s.Needs.MinNodes > 0 && 1+len(e.cluster.Workers) < s.Needs.MinNodes && e.cluster.ControlPlane != "" {
 		return false, "a cluster of " + itoa(s.Needs.MinNodes) + " or more nodes"
 	}
-	if len(s.Needs.Addons) > 0 {
-		return false, "add-ons: " + join(s.Needs.Addons, ", ")
-	}
+	// Add-ons are installed by DBCanvas when a lab first needs them, so they never block.
 	return true, ""
 }
 

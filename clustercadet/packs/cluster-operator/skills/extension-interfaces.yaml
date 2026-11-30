@@ -1,0 +1,92 @@
+id: extension-interfaces
+module: L10
+title: Extension interfaces
+needs: {kubeadm: true}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Runtime, network and storage plug in
+    story: >-
+      **LL-195 from Bea Guette:** the auditors ask which container runtime and which network
+      plugin we run, and how to prove it on a node.
+    card:
+      - text: >-
+          The kubelet talks to the container runtime over the CRI (containerd here), the
+          network plugin is configured by CNI files in /etc/cni/net.d, and storage drivers plug
+          in through CSI. crictl speaks CRI directly, so it works even without the API server.
+        source: https://kubernetes.io/docs/concepts/architecture/cri/
+      - scene:
+          width: 640
+          height: 220
+          boxes:
+            - {id: kubelet, label: kubelet, x: 20, y: 85, w: 130, h: 56, tone: node}
+            - {id: cri, label: containerd, sub: CRI socket, x: 240, y: 20, w: 170, h: 56}
+            - {id: cni, label: Calico, sub: /etc/cni/net.d, x: 240, y: 150, w: 170, h: 56}
+            - {id: crictl, label: crictl, sub: you, x: 480, y: 20, w: 140, h: 56}
+          arrows:
+            - {id: a-cri, from: kubelet, to: cri, label: CRI}
+            - {id: a-cni, from: cri, to: cni, label: CNI}
+            - {id: a-ctl, from: crictl, to: cri}
+          steps:
+            - caption: The kubelet asks the runtime, over the CRI socket in containerRuntimeEndpoint, to start a Pod sandbox.
+              travel: a-cri
+              highlight: [cri]
+            - caption: The runtime calls the CNI plugin configured in /etc/cni/net.d to give the sandbox its network.
+              travel: a-cni
+              highlight: [cni]
+              predict:
+                q: Which tool lists Pods and containers on the node with the API server down?
+                options: [crictl, kubectl, docker]
+                answer: 0
+            - caption: crictl talks to the same CRI socket, so it sees what the runtime runs.
+              travel: a-ctl
+              highlight: [crictl]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+    concept_checks:
+      - q: Where does the kubelet find the runtime's socket on a kubeadm node?
+        options: [containerRuntimeEndpoint in /var/lib/kubelet/config.yaml, /etc/cni/net.d, The API server's flags]
+        answer: 0
+        why: It is a kubelet setting; kubeadm writes it to the kubelet's config file.
+      - q: Which folder holds the network plugin's configuration?
+        options: [/etc/cni/net.d, /etc/kubernetes/manifests, /var/lib/kubelet/pods]
+        answer: 0
+        why: CNI plugins are configured by files in /etc/cni/net.d.
+      - q: crictl pods lists something kubectl does not show. What could it be?
+        options: [A sandbox the API server has not heard about yet or no longer knows, Nothing; they always agree, A Service]
+        answer: 0
+        why: crictl shows what the runtime has, independent of the API server.
+    imperative:
+      - crictl pods
+      - crictl ps
+      - ls /etc/cni/net.d
+      - grep containerRuntimeEndpoint /var/lib/kubelet/config.yaml
+    know_by_heart:
+      - id: cni-dir
+        kind: path
+        prompt: The folder with the CNI plugin's configuration on a node
+        answer: /etc/cni/net.d
+        source: https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/
+      - id: crictl-pods
+        kind: command
+        prompt: List the Pod sandboxes the runtime runs on this node
+        answer: crictl pods
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+      - id: endpoint-field
+        kind: field
+        prompt: The kubelet config field with the container runtime's socket
+        answer: containerRuntimeEndpoint
+        source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+    look_it_up:
+      - CSI drivers installed in the cluster (`kubectl get csidrivers`)
+    hook: "CRI runs it, CNI wires it, CSI stores it; crictl asks the runtime directly."
+    labs:
+      guided: ext-basic-1
+      gate: [ext-basic-2, ext-basic-3]
+    read_more:
+      - title: Container Runtime Interface
+        url: https://kubernetes.io/docs/concepts/architecture/cri/
+      - title: Network plugins
+        url: https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/
+      - title: Debugging Kubernetes nodes with crictl
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/

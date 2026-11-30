@@ -1,0 +1,40 @@
+id: svcdebug-basic-1
+skill: service-debugging
+title: Refused at the door
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, storefront]
+  app: [oven, menu]
+  wrong: ["8080", "8000", "3000"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}}
+  kubectl expose deployment {{app}} --port=80 --target-port={{wrong}} -n {{ns}}
+  kubectl run caller --image=nginx:1.27 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+  kubectl wait --for=condition=Ready pod/caller -n {{ns}} --timeout=120s
+task: |
+  **LL-191 from Ned Ing:** from the Pod `caller` in `{{ns}}`, `curl http://{{app}}` is refused.
+  The `{{app}}` Pods are fine. Fix the Service.
+hints:
+  - Endpoints exist? Then check the port.
+  - "Compare the Service's targetPort with the port nginx listens on (80)."
+  - "kubectl patch svc {{app}} -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/ports/0/targetPort\",\"value\":80}]'"
+checks:
+  - name: The caller gets an answer from http://{{app}}
+    node_cmd:
+      run: kubectl exec caller -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://{{app}}/
+      expect: "200"
+  - name: The Deployment is unchanged (2 replicas of nginx)
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl get endpointslices -n {{ns}} -l kubernetes.io/service-name={{app}}
+    - kubectl describe svc {{app}} -n {{ns}}
+    - kubectl edit svc {{app}} -n {{ns}}
+docs:
+  - title: Debug Services
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+solve: |
+  kubectl patch svc {{app}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/ports/0/targetPort","value":80}]'

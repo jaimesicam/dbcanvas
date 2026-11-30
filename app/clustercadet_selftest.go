@@ -240,11 +240,20 @@ func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, c
 		set, _ := clusterCadetPacks()
 		a.clusterCadetReset(st, nodeID, nodes, set, inst.ID)
 		if err == nil {
-			// The namespaces go asynchronously; give them a moment before the last preflight.
-			time.Sleep(5 * time.Second)
+			// The namespaces go asynchronously, and a static Pod may take a while to be ready
+			// again: the last preflight is retried for up to two minutes.
 			stage("preflight after reset")
-			if herr := health([]string{inst.ID}); herr != nil {
-				err = fmt.Errorf("after the reset: %v", herr)
+			deadline := time.Now().Add(2 * time.Minute)
+			for {
+				herr := health([]string{inst.ID})
+				if herr == nil {
+					break
+				}
+				if time.Now().After(deadline) {
+					err = fmt.Errorf("after the reset: %v", herr)
+					break
+				}
+				time.Sleep(5 * time.Second)
 			}
 		}
 	}()
@@ -276,7 +285,11 @@ func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, c
 		return fmt.Errorf("solve: %v", err)
 	}
 	stage("checks after solving")
-	deadline := time.Now().Add(150 * time.Second)
+	wait := 150 * time.Second
+	if l.Scope == "node" {
+		wait = 5 * time.Minute
+	}
+	deadline := time.Now().Add(wait)
 	for {
 		checks, err = a.ccRunChecks(ctx, nodes, l, inst)
 		if err != nil {

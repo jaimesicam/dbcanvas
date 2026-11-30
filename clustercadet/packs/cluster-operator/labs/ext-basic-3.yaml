@@ -1,0 +1,39 @@
+id: ext-basic-3
+skill: extension-interfaces
+title: Find the container the runtime runs
+scope: node
+target_time: 180
+variables:
+  ns: [bakery, storefront]
+  pod: [oven, mixer]
+  file: [container-id.txt, cid.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run {{pod}} --image=nginx:1.27 -n {{ns}}
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s
+  rm -f /root/{{file}}
+task: |
+  **LL-199 from Ned Ing:** on the node that runs the Pod `{{pod}}` (namespace `{{ns}}`), find
+  its container's ID with crictl and write it (as crictl shows it, or in full) into
+  `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds the container's ID
+    node_cmd:
+      run: |
+        full=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].containerID}')
+        full=${full#containerd://}
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        [ ${#got} -ge 12 ] && [ "${full#"$got"}" != "$full" ] || { echo "found '$got', which is not the start of the container's ID"; exit 1; }
+solution:
+  imperative:
+    - kubectl get pod {{pod}} -n {{ns}} -o wide
+    - ssh <node> crictl ps --name {{pod}}
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  node=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName}')
+  ssh -o BatchMode=yes "$node" "crictl ps --name {{pod}} -q" | head -n1 > /root/{{file}}

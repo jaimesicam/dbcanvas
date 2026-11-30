@@ -47,6 +47,7 @@ track:
     - {module: foundations/W1, area: deployment}
     - {module: foundations/W2, area: config}
     - {module: foundations/W4, area: deployment}
+    - {module: foundations/W3, area: deployment}
     - {module: foundations/D4, area: observability}
     - {module: foundations/N1, area: networking}
     - {module: foundations/N2, area: networking}

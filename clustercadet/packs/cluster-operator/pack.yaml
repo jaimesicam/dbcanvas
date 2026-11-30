@@ -71,6 +71,40 @@ modules:
     docs:
       - title: Operating etcd clusters for Kubernetes
         url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/
+  - code: S1
+    title: Volumes and PV/PVC
+    area: storage
+    requires: [foundations/W1]
+    skills: [volumes]
+    docs:
+      - title: Persistent volumes
+        url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
+  - code: D5
+    title: Services and networking diagnosis
+    area: diagnosis
+    requires: [foundations/N3, foundations/N6]
+    skills: [service-debugging]
+    docs:
+      - title: Debug Services
+        url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+  - code: L10
+    title: Extension interfaces
+    area: lifecycle
+    requires: [D1, foundations/N1]
+    skills: [extension-interfaces]
+    docs:
+      - title: crictl
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+      - title: Network plugins
+        url: https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/
+  - code: D6
+    title: "Capstone: multi-fault incidents"
+    area: diagnosis
+    requires: [D2, D5]
+    skills: [incidents]
+    docs:
+      - title: Monitoring, logging, and debugging
+        url: https://kubernetes.io/docs/tasks/debug/
 track:
   id: cluster-operator
   title: Cluster Operator
@@ -93,15 +127,20 @@ track:
     - module: L8
     - module: D2
     - module: L7
+    - module: L10
     - module: foundations/W1
       requires: [L1]
     - module: foundations/W2
     - module: foundations/W4
     - module: foundations/W5
+    - module: foundations/W3
     - module: foundations/N1
       requires: [L1]
     - module: foundations/N2
     - module: foundations/N3
     - module: foundations/N6
+    - module: D5
+    - module: D6
     - module: foundations/D4
     - module: W6
+    - module: S1

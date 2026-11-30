@@ -1,0 +1,68 @@
+id: volumes-basic-1
+skill: volumes
+title: A volume for the archive
+scope: cluster
+target_time: 300
+variables:
+  ns: [archive, kitchen]
+  pv: [recipes-pv, archive-pv]
+  pvc: [recipes, archive]
+  size: [1Gi, 2Gi]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-181 from Rollin Pinn:** create a PersistentVolume `{{pv}}` ({{size}}, ReadWriteOnce,
+  hostPath `/data/{{pvc}}`, storageClassName `""`) and, in `{{ns}}`, a claim `{{pvc}}` for 500Mi
+  ReadWriteOnce that binds to it.
+hints:
+  - Both are YAML only; the docs task "Configure a Pod to use a PersistentVolume" has both.
+  - The claim must also say storageClassName "" to match the volume.
+  - "Check with `kubectl get pv,pvc -n {{ns}}`: STATUS should be Bound."
+checks:
+  - name: "{{pv}} offers {{size}}"
+    jsonpath: {kind: pv, name: "{{pv}}", path: "{.spec.capacity.storage}", equals: "{{size}}"}
+  - name: "{{pvc}} in {{ns}} is Bound"
+    jsonpath: {kind: pvc, name: "{{pvc}}", ns: "{{ns}}", path: "{.status.phase}", equals: Bound}
+  - name: It is bound to {{pv}}
+    jsonpath: {kind: pvc, name: "{{pvc}}", ns: "{{ns}}", path: "{.spec.volumeName}", equals: "{{pv}}"}
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: PersistentVolume
+    metadata: {name: {{pv}}}
+    spec:
+      capacity: {storage: {{size}}}
+      accessModes: [ReadWriteOnce]
+      storageClassName: ""
+      hostPath: {path: /data/{{pvc}}}
+    ---
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata: {name: {{pvc}}, namespace: {{ns}}}
+    spec:
+      storageClassName: ""
+      accessModes: [ReadWriteOnce]
+      resources: {requests: {storage: 500Mi}}
+docs:
+  - title: Configure a Pod to use a PersistentVolume
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-persistent-volume-storage/
+solve: |
+  cat <<'YAML' | kubectl apply -f -
+  apiVersion: v1
+  kind: PersistentVolume
+  metadata: {name: {{pv}}}
+  spec:
+    capacity: {storage: {{size}}}
+    accessModes: [ReadWriteOnce]
+    storageClassName: ""
+    hostPath: {path: /data/{{pvc}}}
+  ---
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{pvc}}, namespace: {{ns}}}
+  spec:
+    storageClassName: ""
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 500Mi}}
+  YAML
+reset: |
+  kubectl delete pv {{pv}} --wait=false >/dev/null 2>&1 || true

@@ -12,7 +12,8 @@ setup: |
   kubectl create service clusterip {{svc}} --tcp=80:80 -n {{ns}}
 task: |
   **LL-245 from Ned Ing:** prove DNS works for `{{svc}}`. In `{{ns}}`, run a busybox Pod named
-  `{{probe}}` that runs `nslookup {{svc}}` once and exits; leave it in place so we can read it.
+  `{{probe}}` that runs `nslookup {{svc}}.{{ns}}.svc.cluster.local` once and exits; leave it in place so
+  we can read it.
 hints: []
 checks:
   - name: Pod {{probe}} completed
@@ -24,9 +25,10 @@ checks:
         kubectl logs {{probe}} -n {{ns}} | grep -q "$ip" || { echo "the lookup did not return $ip"; exit 1; }
 solution:
   imperative:
-    - kubectl run {{probe}} --image=busybox --restart=Never -n {{ns}} -- nslookup {{svc}}
+    - kubectl run {{probe}} --image=busybox --restart=Never -n {{ns}} -- nslookup {{svc}}.{{ns}}.svc.cluster.local
+  tip: "busybox's nslookup does not always use the search path; the full name always works."
 docs:
   - title: Debugging DNS resolution
     url: https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/
 solve: |
-  kubectl run {{probe}} --image=busybox --restart=Never -n {{ns}} -- nslookup {{svc}}
+  kubectl run {{probe}} --image=busybox --restart=Never -n {{ns}} -- nslookup {{svc}}.{{ns}}.svc.cluster.local

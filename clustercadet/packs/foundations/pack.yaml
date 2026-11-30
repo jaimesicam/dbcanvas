@@ -80,3 +80,11 @@ modules:
         url: https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/
       - title: StatefulSets
         url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/
+  - code: W3
+    title: Autoscaling
+    area: workloads
+    requires: [W5]
+    skills: [autoscaling]
+    docs:
+      - title: Horizontal Pod Autoscaling
+        url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/

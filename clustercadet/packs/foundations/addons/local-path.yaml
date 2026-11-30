@@ -1,0 +1,10 @@
+name: local-path
+title: local-path-provisioner (a default StorageClass)
+check: |
+  kubectl get storageclass local-path >/dev/null 2>&1 && kubectl -n local-path-storage rollout status deploy/local-path-provisioner --timeout=5s >/dev/null 2>&1
+install: |
+  kubectl apply -f https://raw.githubusercontent.com/rancher/local-path-provisioner/v0.0.30/deploy/local-path-storage.yaml >/dev/null
+  kubectl -n local-path-storage rollout status deploy/local-path-provisioner --timeout=240s >/dev/null
+docs:
+  - title: Dynamic volume provisioning
+    url: https://kubernetes.io/docs/concepts/storage/dynamic-provisioning/

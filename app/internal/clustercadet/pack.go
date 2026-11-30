@@ -255,12 +255,24 @@ type LabFile struct {
 	Solve string `yaml:"solve" json:"solve"`
 }
 
+// AddonFile is addons/<name>.yaml: something a skill needs on the cluster, installed by
+// DBCanvas the first time a lab of that skill starts.
+type AddonFile struct {
+	Name  string `yaml:"name" json:"name"`
+	Title string `yaml:"title" json:"title"`
+	// Check exits 0 when the add-on is installed and working; Install puts it there.
+	Check   string `yaml:"check" json:"check"`
+	Install string `yaml:"install" json:"install"`
+	Docs    []Link `yaml:"docs" json:"docs"`
+}
+
 // Pack is a loaded, checked pack.
 type Pack struct {
 	Dir    string
 	File   PackFile
 	Skills []*SkillFile
 	Labs   map[string]*LabFile
+	Addons map[string]*AddonFile
 	// svg holds the pictures, by path inside the pack.
 	svg map[string]string
 }
@@ -269,6 +281,33 @@ type Pack struct {
 type Set struct {
 	Packs []*Pack
 	labs  map[string]*Pack // lab ID → its pack
+}
+
+// LabAddons lists the add-ons a lab's skill needs, in order.
+func (s *Set) LabAddons(labID string) ([]*AddonFile, error) {
+	if s == nil {
+		return nil, nil
+	}
+	p, ok := s.labs[labID]
+	if !ok {
+		return nil, fmt.Errorf("no lab %s", labID)
+	}
+	l := p.Labs[labID]
+	var out []*AddonFile
+	for _, sk := range p.Skills {
+		if sk.ID != l.Skill {
+			continue
+		}
+		for _, a := range sk.Needs.Addons {
+			pack, name, _ := strings.Cut(ref(p.File.ID, a), "/")
+			for _, q := range s.Packs {
+				if q.File.ID == pack && q.Addons[name] != nil {
+					out = append(out, q.Addons[name])
+				}
+			}
+		}
+	}
+	return out, nil
 }
 
 // Lab finds a lab by ID.
@@ -360,7 +399,7 @@ func readYAML(path string, v any) error {
 }
 
 func loadPack(dir string) (*Pack, []error) {
-	p := &Pack{Dir: dir, Labs: map[string]*LabFile{}, svg: map[string]string{}}
+	p := &Pack{Dir: dir, Labs: map[string]*LabFile{}, Addons: map[string]*AddonFile{}, svg: map[string]string{}}
 	if err := readYAML(filepath.Join(dir, "pack.yaml"), &p.File); err != nil {
 		return nil, []error{fmt.Errorf("pack %s: %v", filepath.Base(dir), err)}
 	}
@@ -403,6 +442,20 @@ func loadPack(dir string) (*Pack, []error) {
 			fail("lab file %s has id %q", filepath.Base(lf), l.ID)
 		}
 		p.Labs[l.ID] = l
+	}
+	addonFiles, _ := filepath.Glob(filepath.Join(dir, "addons", "*.yaml"))
+	sort.Strings(addonFiles)
+	for _, af := range addonFiles {
+		a := &AddonFile{}
+		if err := readYAML(af, a); err != nil {
+			fail("%v", err)
+			continue
+		}
+		if a.Name+".yaml" != filepath.Base(af) || !idRe.MatchString(a.Name) || a.Title == "" || strings.TrimSpace(a.Check) == "" || strings.TrimSpace(a.Install) == "" {
+			fail("add-on %s needs a name matching its file, a title, a check and an install script", filepath.Base(af))
+			continue
+		}
+		p.Addons[a.Name] = a
 	}
 	for _, e := range checkPack(p) {
 		fail("%s", e)
@@ -795,6 +848,14 @@ func crossCheck(p *Pack, packs map[string]*Pack) []error {
 			}
 		}
 		return false
+	}
+	for _, sk := range p.Skills {
+		for _, a := range sk.Needs.Addons {
+			pack, name, _ := strings.Cut(ref(p.File.ID, a), "/")
+			if q := packs[pack]; q == nil || !visible[pack] || q.Addons[name] == nil {
+				bad("skill %s needs add-on %s, which is not in this pack or one it requires", sk.ID, a)
+			}
+		}
 	}
 	for _, m := range p.File.Modules {
 		for _, r := range m.Requires {

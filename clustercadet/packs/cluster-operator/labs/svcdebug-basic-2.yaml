@@ -1,0 +1,58 @@
+id: svcdebug-basic-2
+skill: service-debugging
+title: The silent timeout
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, storefront]
+  app: [oven, menu]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}}
+  kubectl expose deployment {{app}} --port=80 -n {{ns}}
+  kubectl run caller --image=nginx:1.27 --labels=role=caller -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+  kubectl wait --for=condition=Ready pod/caller -n {{ns}} --timeout=120s
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: lockdown}
+  spec:
+    podSelector: {}
+    policyTypes: [Ingress]
+  YAML
+task: |
+  **LL-194 from Ned Ing:** from `caller` in `{{ns}}`, `curl http://{{app}}` just hangs. Let
+  `caller` (label `role=caller`) through to `{{app}}`, and keep `lockdown` in place for
+  everything else.
+hints: []
+checks:
+  - name: lockdown still exists
+    exists: {kind: networkpolicy, name: lockdown, ns: "{{ns}}"}
+  - name: The caller gets an answer from http://{{app}}
+    node_cmd:
+      run: kubectl exec caller -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://{{app}}/
+      expect: "200"
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: allow-caller}
+    spec:
+      podSelector: {matchLabels: {app: {{app}}}}
+      policyTypes: [Ingress]
+      ingress: [{from: [{podSelector: {matchLabels: {role: caller}}}]}]
+  tip: "A hang, not a refusal: look for a policy first."
+docs:
+  - title: Network policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: allow-caller}
+  spec:
+    podSelector: {matchLabels: {app: {{app}}}}
+    policyTypes: [Ingress]
+    ingress: [{from: [{podSelector: {matchLabels: {role: caller}}}]}]
+  YAML

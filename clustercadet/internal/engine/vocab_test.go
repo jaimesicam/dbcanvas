@@ -16,7 +16,8 @@ func TestEngineNamesNoContent(t *testing.T) {
 		t.Skip("no packs beside the app")
 	}
 	var ids []string
-	idLine := regexp.MustCompile(`(?m)^\s*-?\s*(?:id|code):\s*([A-Za-z0-9-]+)\s*$`)
+	// Module codes (L1, W10) are left out: they are too short to tell from ordinary text.
+	idLine := regexp.MustCompile(`(?m)^\s*-?\s*id:\s*([A-Za-z0-9-]+)\s*$`)
 	for _, p := range packs {
 		dir := filepath.Dir(p)
 		ids = append(ids, filepath.Base(dir))

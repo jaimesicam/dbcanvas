@@ -1,0 +1,9 @@
+name: helm
+title: Helm on the control plane
+check: |
+  helm version --short >/dev/null 2>&1
+install: |
+  curl -fsSL --retry 3 https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash >/dev/null
+docs:
+  - title: Installing Helm
+    url: https://helm.sh/docs/intro/install/

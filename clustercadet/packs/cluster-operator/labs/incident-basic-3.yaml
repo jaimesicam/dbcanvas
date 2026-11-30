@@ -1,0 +1,54 @@
+id: incident-basic-3
+skill: incidents
+title: Locked out and down
+scope: node
+target_time: 600
+variables:
+  ns: [shop, bakesale]
+  node: ["{{worker1}}", "{{worker2}}"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment storefront --image=nginx:1.27 --replicas=2 -n {{ns}}
+  kubectl expose deployment storefront --port=80 -n {{ns}}
+  kubectl run customer --image=nginx:1.27 -n {{ns}}
+  kubectl rollout status deployment/storefront -n {{ns}} --timeout=120s
+  kubectl wait --for=condition=Ready pod/customer -n {{ns}} --timeout=120s
+  ssh -o BatchMode=yes {{node}} systemctl stop kubelet
+  kubectl set image deploy/storefront nginx=nginx:1.27-typo -n {{ns}}
+  printf "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: freeze}\nspec:\n  podSelector: {}\n  policyTypes: [Ingress]\n" | kubectl apply -n {{ns}} -f -
+task: |
+  **LL-303 from Brie Oche:** the storefront is down for customers. From the Pod `customer` in
+  `{{ns}}`, `curl http://storefront` must answer again with two healthy replicas, and every node
+  must be Ready. Find and fix everything that is broken.
+hints: []
+checks:
+  - name: Every node is Ready
+    node_cmd:
+      run: |
+        bad=$(kubectl get nodes --no-headers | awk '$2 != "Ready" {print $1}')
+        [ -z "$bad" ] || { echo "not Ready: $bad"; exit 1; }
+  - name: storefront has 2 replicas, all available
+    jsonpath: {kind: deployment, name: storefront, ns: "{{ns}}", path: "{.status.availableReplicas}", equals: "2"}
+  - name: The customer gets the shop
+    node_cmd:
+      run: kubectl exec customer -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://storefront/
+      expect: "200"
+solution:
+  imperative:
+    - kubectl get nodes
+    - ssh {{node}} systemctl start kubelet
+    - kubectl rollout undo deploy/storefront -n {{ns}}
+    - kubectl delete netpol freeze -n {{ns}}
+  tip: "Three faults: a node, the workload and the Service path. Bottom up."
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+  - title: Debug Services
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "systemctl enable kubelet >/dev/null 2>&1; systemctl start kubelet" || true
+  for i in $(seq 1 45); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 2; done
+solve: |
+  ssh -o BatchMode=yes {{node}} systemctl start kubelet
+  kubectl rollout undo deploy/storefront -n {{ns}}
+  kubectl delete netpol freeze -n {{ns}}

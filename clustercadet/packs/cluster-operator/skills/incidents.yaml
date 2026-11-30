@@ -1,0 +1,89 @@
+id: incidents
+module: D6
+title: "Capstone: multi-fault incidents"
+needs: {kubeadm: true, min_nodes: 3}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Friday, everything at once
+    story: >-
+      **LL-300 from Brie Oche:** it's the bake sale, the storefront is down, and three things
+      broke at once. Triage like Ned: the cluster first, then the path to the app.
+    card:
+      - text: >-
+          With several faults, fix from the bottom up: nodes and the control plane first (one
+          broken node can explain many symptoms), then the workload, then the Service path:
+          selector, endpoints, port, policy, DNS. Re-check the symptom after each fix.
+        source: https://kubernetes.io/docs/tasks/debug/
+      - scene:
+          width: 640
+          height: 220
+          boxes:
+            - {id: l1, label: 1 Nodes, sub: get nodes, x: 20, y: 80, w: 130, h: 56, tone: node}
+            - {id: l2, label: 2 Control plane, sub: kube-system Pods, x: 175, y: 80, w: 140, h: 56, tone: control}
+            - {id: l3, label: 3 Workload, sub: rollout status, x: 340, y: 80, w: 130, h: 56, tone: pod}
+            - {id: l4, label: 4 Service path, sub: endpoints · port · DNS, x: 495, y: 80, w: 130, h: 56}
+          arrows:
+            - {id: a1, from: l1, to: l2}
+            - {id: a2, from: l2, to: l3}
+            - {id: a3, from: l3, to: l4}
+          steps:
+            - caption: A NotReady node can leave Pods Pending and Services short of endpoints. Start there.
+              highlight: [l1]
+              predict:
+                q: The storefront has no endpoints and one node is NotReady. Fix which first?
+                options: [The node, The Service, DNS]
+                answer: 0
+            - caption: Then the control plane, which every other fix depends on.
+              travel: a1
+              highlight: [l2]
+            - caption: Then the workload itself, then the walk from Service to Pod.
+              travel: a2
+              highlight: [l3, l4]
+        source: https://kubernetes.io/docs/tasks/debug/
+    concept_checks:
+      - q: Pods are Pending, one node is NotReady, and the Service has no endpoints. First step?
+        options: [Find out why the node is NotReady, Recreate the Service, Restart CoreDNS]
+        answer: 0
+        why: The lowest broken layer often explains the symptoms above it.
+      - q: You fixed one fault and the symptom remains. What next?
+        options: [Re-check from the bottom; there may be another fault, Undo the fix, Redeploy the stack]
+        answer: 0
+        why: Incidents with several faults need the walk repeated after each fix.
+      - q: What is the quickest overview of what is unhealthy across the cluster?
+        options: ["kubectl get pods -A | grep -v Running, and kubectl get nodes", "kubectl describe every Pod", "kubectl logs -A"]
+        answer: 0
+        why: Filtering for anything not Running and checking nodes shows where to dig.
+    imperative:
+      - kubectl get nodes
+      - kubectl get pods -A | grep -v Running
+      - kubectl get events -A --sort-by=.lastTimestamp | tail -20
+    know_by_heart:
+      - id: not-running
+        kind: command
+        prompt: List every Pod in every namespace that is not Running
+        answer: kubectl get pods -A --field-selector=status.phase!=Running
+        accept: ["kubectl get pods -A | grep -v Running", "kubectl get pods --all-namespaces --field-selector=status.phase!=Running"]
+        source: https://kubernetes.io/docs/concepts/overview/working-with-objects/field-selectors/
+      - id: events
+        kind: command
+        prompt: List the cluster's events, newest last
+        answer: kubectl get events -A --sort-by=.lastTimestamp
+        accept: [kubectl get events --all-namespaces --sort-by=.lastTimestamp, kubectl events -A]
+        source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+      - id: order
+        kind: cloze
+        prompt: "Triage order: nodes, control plane, ____, Service path"
+        answer: workload
+        accept: [workloads, pods]
+        source: https://kubernetes.io/docs/tasks/debug/
+    look_it_up:
+      - Everything from D1 to D5
+    hook: "Bottom up, and look again after every fix."
+    labs:
+      guided: incident-basic-1
+      gate: [incident-basic-2, incident-basic-3]
+    read_more:
+      - title: Monitoring, logging, and debugging
+        url: https://kubernetes.io/docs/tasks/debug/

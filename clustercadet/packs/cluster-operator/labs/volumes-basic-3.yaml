@@ -1,0 +1,60 @@
+id: volumes-basic-3
+skill: volumes
+title: The claim that never binds
+scope: cluster
+target_time: 300
+variables:
+  ns: [archive, kitchen]
+  pv: [recipes-pv, archive-pv]
+  pvc: [recipes, archive]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -f -
+  apiVersion: v1
+  kind: PersistentVolume
+  metadata: {name: {{pv}}}
+  spec:
+    capacity: {storage: 1Gi}
+    accessModes: [ReadWriteOnce]
+    storageClassName: ""
+    hostPath: {path: /data/{{pvc}}-{{instance}}}
+  ---
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{pvc}}, namespace: {{ns}}}
+  spec:
+    storageClassName: ""
+    accessModes: [ReadWriteMany]
+    resources: {requests: {storage: 500Mi}}
+  YAML
+task: |
+  **LL-187 from Ned Ing:** the claim `{{pvc}}` in `{{ns}}` has been Pending since this morning,
+  though `{{pv}}` is Available. Get it Bound to `{{pv}}`, keeping its size request.
+hints: []
+checks:
+  - name: "{{pvc}} is Bound to {{pv}}"
+    jsonpath: {kind: pvc, name: "{{pvc}}", ns: "{{ns}}", path: "{.spec.volumeName}", equals: "{{pv}}"}
+  - name: It still asks for 500Mi
+    jsonpath: {kind: pvc, name: "{{pvc}}", ns: "{{ns}}", path: "{.spec.resources.requests.storage}", equals: 500Mi}
+solution:
+  imperative:
+    - kubectl describe pvc {{pvc}} -n {{ns}}
+    - kubectl get pvc {{pvc}} -n {{ns}} -o yaml > pvc.yaml
+    - kubectl delete pvc {{pvc}} -n {{ns}}
+  tip: "A claim's access modes cannot be edited: compare them with the volume's, then recreate the claim with ReadWriteOnce."
+docs:
+  - title: Binding
+    url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#binding
+solve: |
+  kubectl delete pvc {{pvc}} -n {{ns}} --wait=true
+  cat <<'YAML' | kubectl apply -f -
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{pvc}}, namespace: {{ns}}}
+  spec:
+    storageClassName: ""
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 500Mi}}
+  YAML
+reset: |
+  kubectl delete pv {{pv}} --wait=false >/dev/null 2>&1 || true

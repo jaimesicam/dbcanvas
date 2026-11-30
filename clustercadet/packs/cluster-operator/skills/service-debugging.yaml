@@ -1,0 +1,96 @@
+id: service-debugging
+module: D5
+title: Services and networking diagnosis
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Walk the path when a Service does not answer
+    story: >-
+      **LL-190 from Ned Ing:** "the oven Service is down" is not a diagnosis. Walk the same
+      five checks every time and the cause turns up.
+    card:
+      - text: >-
+          Check in order: the selector matches ready Pods; the Service has endpoints; its
+          targetPort is where the container listens; no NetworkPolicy blocks the caller; the
+          caller uses a name DNS resolves.
+        source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+      - scene:
+          width: 640
+          height: 200
+          boxes:
+            - {id: s1, label: 1 Selector, sub: get pods --show-labels, x: 10, y: 70, w: 115, h: 60}
+            - {id: s2, label: 2 Endpoints, sub: get endpointslices, x: 135, y: 70, w: 115, h: 60}
+            - {id: s3, label: 3 Port, sub: targetPort vs container, x: 260, y: 70, w: 115, h: 60}
+            - {id: s4, label: 4 Policy, sub: get netpol, x: 385, y: 70, w: 115, h: 60}
+            - {id: s5, label: 5 DNS, sub: nslookup, x: 510, y: 70, w: 115, h: 60}
+          arrows:
+            - {id: a1, from: s1, to: s2}
+            - {id: a2, from: s2, to: s3}
+            - {id: a3, from: s3, to: s4}
+            - {id: a4, from: s4, to: s5}
+          steps:
+            - caption: Do the Service's selector and the Pods' labels agree, and are the Pods Ready?
+              highlight: [s1]
+            - caption: If yes, the Service has endpoints. No endpoints points back at step 1.
+              travel: a1
+              highlight: [s2]
+              predict:
+                q: Endpoints exist, but connections are refused. Which step next?
+                options: [The port, DNS, The selector]
+                answer: 0
+            - caption: Refused usually means the targetPort is not where the container listens.
+              travel: a2
+              highlight: [s3]
+            - caption: Timeouts instead of refusals smell of a NetworkPolicy dropping traffic.
+              travel: a3
+              highlight: [s4]
+            - caption: And if the IP works but the name does not, it is the name the caller uses.
+              travel: a4
+              highlight: [s5]
+        source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+    concept_checks:
+      - q: curl to the Service IP says "connection refused" and endpoints exist. Most likely?
+        options: [targetPort is not the container's port, A NetworkPolicy, DNS]
+        answer: 0
+        why: "Refused means something answered with a reset: the endpoint IP is right, the port is wrong."
+      - q: curl to the Service hangs until timeout and endpoints exist. Most likely?
+        options: [A NetworkPolicy drops the traffic, The selector is wrong, targetPort is wrong]
+        answer: 0
+        why: Dropped packets time out; a wrong port is usually refused at once.
+      - q: The Service has no endpoints and the Pods are Running but not Ready. Why no endpoints?
+        options: [Only ready Pods become endpoints, The selector is case-sensitive, Endpoints take an hour]
+        answer: 0
+        why: Pods failing readiness are kept out of the endpoints.
+    imperative:
+      - kubectl get endpointslices -l kubernetes.io/service-name=oven
+      - kubectl describe svc oven
+      - kubectl get pods -l app=oven -o wide --show-labels
+      - kubectl get netpol
+    know_by_heart:
+      - id: order
+        kind: cloze
+        prompt: "The Service debug walk: selector, endpoints, ____, policy, DNS"
+        answer: port
+        accept: [targetPort, ports]
+        source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+      - id: show-labels
+        kind: flag
+        prompt: The flag that adds every label to kubectl get's output
+        answer: --show-labels
+        source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+      - id: target-field
+        kind: field
+        prompt: The Service field that says which container port traffic goes to
+        answer: spec.ports[].targetPort
+        accept: [targetPort, spec.ports.targetPort]
+        source: https://kubernetes.io/docs/concepts/services-networking/service/
+    look_it_up:
+      - Named ports and how targetPort refers to them
+    hook: "Selector, Endpoints, Port, Policy, DNS: refused is a port, a timeout is a policy."
+    labs:
+      guided: svcdebug-basic-1
+      gate: [svcdebug-basic-2, svcdebug-basic-3]
+    read_more:
+      - title: Debug Services
+        url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/

@@ -1,0 +1,31 @@
+id: ext-basic-2
+skill: extension-interfaces
+title: The runtime's socket
+scope: node
+target_time: 120
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  file: [runtime-endpoint.txt, cri.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-198 from Pret Zell:** write the container runtime endpoint the kubelet on `{{node}}` uses
+  (as configured, for example `unix:///...`) into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds the kubelet's runtime endpoint
+    node_cmd:
+      run: |
+        want=$(ssh -o BatchMode=yes {{node}} "awk '/^containerRuntimeEndpoint:/ {print \$2}' /var/lib/kubelet/config.yaml")
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "found '$got'"; exit 1; }
+solution:
+  imperative:
+    - ssh {{node}} grep containerRuntimeEndpoint /var/lib/kubelet/config.yaml
+docs:
+  - title: Kubelet configuration (v1beta1)
+    url: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  ssh -o BatchMode=yes {{node}} "awk '/^containerRuntimeEndpoint:/ {print \$2}' /var/lib/kubelet/config.yaml" > /root/{{file}}

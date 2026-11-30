@@ -38,6 +38,10 @@ docs:
 reset: |
   b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
   if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-apiserver.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-apiserver.yaml; rm -f "$b"; fi
+  # A static Pod that crash-looped keeps the kubelet's back-off; restart the kubelet if it lingers.
+  for i in $(seq 1 30); do kubectl get pods -n kube-system -l component=kube-apiserver --no-headers 2>/dev/null | grep -q '1/1 *Running' && exit 0; sleep 3; done
+  systemctl restart kubelet
   for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-apiserver --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done
 solve: |
   sed -i 's#--secure-port=6444#--secure-port=6443#' /etc/kubernetes/manifests/kube-apiserver.yaml
+  systemctl restart kubelet
