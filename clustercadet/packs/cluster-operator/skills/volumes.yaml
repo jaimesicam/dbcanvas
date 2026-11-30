@@ -132,7 +132,7 @@ levels:
               highlight: [b]
               predict:
                 q: The claim is deleted. What becomes of the volume?
-                options: [Released, with its data, Deleted, Available for the next claim]
+                options: ["Released, with its data", "Deleted", "Available for the next claim"]
                 answer: 0
             - caption: Released keeps the data and still remembers the old claim.
               show: [r, a1]

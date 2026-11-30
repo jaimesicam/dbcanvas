@@ -134,7 +134,7 @@ levels:
               highlight: [sc, pv1, pv2]
               predict:
                 q: You change a class's reclaimPolicy. What happens to its existing volumes?
-                options: [Nothing; you cannot even change it, they keep theirs, They all switch, They are recreated]
+                options: ["Nothing; you cannot even change it, they keep theirs", "They all switch", "They are recreated"]
                 answer: 0
             - caption: Most of a class is fixed at creation; existing volumes keep what they got.
               show: [note]

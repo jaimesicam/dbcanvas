@@ -127,7 +127,7 @@ levels:
         source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
     concept_checks:
       - q: The API server container exits at once. kubectl does not answer. Where do you look?
-        options: [crictl ps -a, then crictl logs of the exited container, kubectl logs -n kube-system, /var/log/pods only after a reboot]
+        options: ["crictl ps -a, then crictl logs of the exited container", "kubectl logs -n kube-system", "/var/log/pods only after a reboot"]
         answer: 0
         why: crictl talks to containerd directly and works without the API server.
       - q: kube-scheduler runs but logs "unable to load kubeconfig". What does that break?

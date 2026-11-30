@@ -147,7 +147,7 @@ levels:
         answer: 0
         why: Exact matches the path itself only.
       - q: Where do requests go that match no rule?
-        options: [spec.defaultBackend if set, else the controller's own default, The first rule, They are dropped silently]
+        options: ["spec.defaultBackend if set, else the controller's own default", "The first rule", "They are dropped silently"]
         answer: 0
         why: The default backend catches everything unmatched.
     imperative:

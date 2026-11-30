@@ -145,7 +145,7 @@ levels:
         answer: 0
         why: URLRewrite changes the request on its way in; RequestRedirect answers the client.
       - q: "A rule matches the header x-beta: 1. A request without it. Where does it go?"
-        options: [To another rule that matches it, if any, To the beta backend anyway, Nowhere ever]
+        options: ["To another rule that matches it, if any", "To the beta backend anyway", "Nowhere ever"]
         answer: 0
         why: Rules are matched independently; the most specific match wins.
     imperative:

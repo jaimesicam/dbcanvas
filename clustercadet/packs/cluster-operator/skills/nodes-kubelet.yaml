@@ -50,7 +50,7 @@ levels:
         answer: 0
         why: NotReady means the kubelet's reports stopped arriving; start with the kubelet on that node.
       - q: kubelet is active again but was disabled. What happens at the next reboot?
-        options: [It does not start, and the node goes NotReady again, It starts anyway, The node rejoins as a new node]
+        options: ["It does not start, and the node goes NotReady again", "It starts anyway", "The node rejoins as a new node"]
         answer: 0
         why: "`systemctl enable` is what makes a service start at boot."
       - q: Where are the kubelet's own logs on a kubeadm node?

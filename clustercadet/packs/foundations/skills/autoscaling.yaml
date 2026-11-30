@@ -121,7 +121,7 @@ levels:
         answer: 0
         why: Utilization targets are a percentage of the requests.
       - q: Can kubectl autoscale create a memory-based HPA?
-        options: [Recent kubectl can, with --memory-percent; YAML always can, No; only YAML, No; HPAs only use CPU]
+        options: ["Recent kubectl can, with --memory-percent; YAML always can", "No; only YAML", "No; HPAs only use CPU"]
         answer: 0
         why: Older kubectl only had --cpu-percent; autoscaling/v2 YAML takes any metric.
     imperative:

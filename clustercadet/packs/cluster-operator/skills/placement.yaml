@@ -153,7 +153,7 @@ levels:
         answer: 0
         why: The admission controller fills spec.priority from the class named.
       - q: whenUnsatisfiable ScheduleAnyway means what?
-        options: [Prefer the spread, but schedule anyway when it cannot be met, Never schedule an uneven Pod, Evict uneven Pods]
+        options: ["Prefer the spread, but schedule anyway when it cannot be met", "Never schedule an uneven Pod", "Evict uneven Pods"]
         answer: 0
         why: DoNotSchedule is the hard form; ScheduleAnyway is a preference.
     imperative:
@@ -242,7 +242,7 @@ levels:
         answer: 0
         why: NoExecute applies to running Pods too; NoSchedule only to new ones.
       - q: A Pod tolerates the NoExecute taint with tolerationSeconds 60. What happens?
-        options: [It stays 60 seconds after the taint appears, then is evicted, It stays forever, It is evicted at once]
+        options: ["It stays 60 seconds after the taint appears, then is evicted", "It stays forever", "It is evicted at once"]
         answer: 0
         why: tolerationSeconds bounds how long a tolerating Pod remains.
     imperative:

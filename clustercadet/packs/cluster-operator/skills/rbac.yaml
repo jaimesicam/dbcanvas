@@ -145,7 +145,7 @@ levels:
               highlight: [rb, one]
               predict:
                 q: The same ClusterRole, bound by a ClusterRoleBinding. Where does it apply?
-                options: [In every namespace, and to cluster-scoped resources, Only in default, Only to cluster-scoped resources]
+                options: ["In every namespace, and to cluster-scoped resources", "Only in default", "Only to cluster-scoped resources"]
                 answer: 0
             - caption: A ClusterRoleBinding grants them in every namespace.
               travel: a4

@@ -143,7 +143,7 @@ levels:
         answer: 0
         why: kubeadm uploads its ClusterConfiguration there.
       - q: Does a kubeadm upgrade renew certificates?
-        options: [Yes, by default, No, Only the CA]
+        options: ["Yes, by default", "No", "Only the CA"]
         answer: 0
         why: kubeadm upgrade apply renews them unless told not to.
     imperative:
