@@ -1,0 +1,38 @@
+id: jobs-int-1
+skill: jobs
+title: Twelve trays, three ovens
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, nightshift]
+  job: [trays, loaves]
+  n: ["6", "8"]
+  p: ["2", "3"]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-611 from Fo Kasha:** in `{{ns}}`, run a Job `{{job}}` (image `busybox:1.36`, command
+  `sh -c 'sleep 5; echo baked'`) that must succeed {{n}} times in all, with at most {{p}} Pods
+  running at the same time. Let it finish.
+hints: []
+checks:
+  - name: "{{job}} needs {{n}} completions, {{p}} at a time"
+    jsonpath: {kind: job, name: "{{job}}", ns: "{{ns}}", path: "{.spec.completions}/{.spec.parallelism}", equals: "{{n}}/{{p}}"}
+  - name: "{{job}} succeeded {{n}} times"
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Complete job/{{job}} -n {{ns}} --timeout=120s >/dev/null 2>&1
+        v=$(kubectl get job {{job}} -n {{ns}} -o jsonpath='{.status.succeeded}' 2>/dev/null)
+        [ "$v" = "{{n}}" ] || { echo "succeeded: ${v:-0}"; exit 1; }
+solution:
+  imperative:
+    - kubectl create job {{job}} --image=busybox:1.36 -n {{ns}} --dry-run=client -o yaml -- sh -c 'sleep 5; echo baked' > job.yaml   # then add completions and parallelism
+  yaml: |
+    spec:
+      completions: {{n}}
+      parallelism: {{p}}
+docs:
+  - title: Parallel execution for Jobs
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/job/#parallel-jobs
+solve: |
+  printf 'apiVersion: batch/v1\nkind: Job\nmetadata: {name: {{job}}}\nspec:\n  completions: {{n}}\n  parallelism: {{p}}\n  template:\n    spec:\n      restartPolicy: Never\n      containers: [{name: {{job}}, image: "busybox:1.36", command: [sh, -c, "sleep 5; echo baked"]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Complete job/{{job}} -n {{ns}} --timeout=180s >/dev/null

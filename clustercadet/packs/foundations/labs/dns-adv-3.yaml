@@ -1,0 +1,52 @@
+id: dns-adv-3
+skill: dns
+title: A name for one Pod
+scope: namespace
+target_time: 300
+variables:
+  ns: [orders, ledger]
+  svc: [db, replicas]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run primary --image=nginx:1.27 --labels=app=db,role=primary -n {{ns}} >/dev/null
+  kubectl run probe --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/primary pod/probe -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-863 from Rollin Pinn:** the replicas must find the Pod `primary` in `{{ns}}` as
+  `primary.{{svc}}.{{ns}}.svc.cluster.local`, resolving to that Pod's own IP. Keep the Pod's name,
+  labels and image.
+hints: []
+checks:
+  - name: primary.{{svc}}.{{ns}}.svc.cluster.local is primary's IP
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/primary -n {{ns}} --timeout=60s >/dev/null 2>&1
+        want=$(kubectl get pod primary -n {{ns}} -o jsonpath='{.status.podIP}')
+        for i in $(seq 1 12); do
+          kubectl exec probe -n {{ns}} -- nslookup primary.{{svc}}.{{ns}}.svc.cluster.local. 2>/dev/null | grep -q "Address: $want" && exit 0; sleep 5
+        done
+        echo "the name does not resolve to $want"; exit 1
+  - name: primary keeps its labels and image
+    jsonpath: {kind: pod, name: primary, ns: "{{ns}}", path: "{.metadata.labels.role}/{.spec.containers[0].image}", equals: "primary/nginx:1.27"}
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: Service
+    metadata: {name: {{svc}}}
+    spec:
+      clusterIP: None
+      selector: {app: db}
+      ports: [{port: 80}]
+    ---
+    # recreate the Pod with
+    spec:
+      hostname: primary
+      subdomain: {{svc}}
+docs:
+  - title: Pod's hostname and subdomain fields
+    url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-hostname-and-subdomain-field
+solve: |
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: {{svc}}}\nspec:\n  clusterIP: None\n  selector: {app: db}\n  ports: [{port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl delete pod primary -n {{ns}} --wait=true >/dev/null
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: primary, labels: {app: db, role: primary}}\nspec:\n  hostname: primary\n  subdomain: {{svc}}\n  containers: [{name: primary, image: "nginx:1.27"}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/primary -n {{ns}} --timeout=120s >/dev/null

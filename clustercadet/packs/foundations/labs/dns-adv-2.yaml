@@ -1,0 +1,59 @@
+id: dns-adv-2
+skill: dns
+title: The old name follows the database
+scope: cluster
+target_time: 360
+variables:
+  ns: [orders, ledger]
+  old: [db.shop.internal, sql.shop.internal]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}' > /root/.clustercadet/Corefile-{{instance}}
+  kubectl create deployment orders-db --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment orders-db --port=80 -n {{ns}} >/dev/null
+  kubectl run probe --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/probe -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-862 from Chia Batta:** a dozen old jobs still connect to `{{old}}`. Make CoreDNS answer that
+  name with whatever `orders-db.{{ns}}.svc.cluster.local` answers, so it follows the Service if it
+  is ever recreated with a new IP. Keep every other name working.
+hints: []
+checks:
+  - name: "{{old}} answers with orders-db's cluster IP"
+    node_cmd:
+      run: |
+        want=$(kubectl get service orders-db -n {{ns}} -o jsonpath='{.spec.clusterIP}')
+        for i in $(seq 1 30); do
+          kubectl exec probe -n {{ns}} -- nslookup {{old}}. 2>/dev/null | grep -q "Address: $want" && exit 0; sleep 5
+        done
+        echo "{{old}} does not resolve to $want"; exit 1
+  - name: CoreDNS rewrites the name rather than pinning an address
+    node_cmd:
+      run: |
+        kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}' | grep -q 'rewrite.*{{old}}' || { echo "no rewrite rule for {{old}} in the Corefile"; exit 1; }
+  - name: Cluster names still resolve
+    node_cmd:
+      run: kubectl exec probe -n {{ns}} -- nslookup kubernetes.default.svc.cluster.local >/dev/null 2>&1 || { echo "kubernetes.default no longer resolves"; exit 1; }
+solution:
+  imperative:
+    - kubectl -n kube-system edit configmap coredns
+  yaml: |
+    # inside .:53 { }, before the kubernetes plugin
+    rewrite name exact {{old}} orders-db.{{ns}}.svc.cluster.local
+docs:
+  - title: Customizing DNS Service
+    url: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
+  - title: The CoreDNS rewrite plugin
+    url: https://coredns.io/plugins/rewrite/
+reset: |
+  f=/root/.clustercadet/Corefile-{{instance}}
+  if [ -s $f ]; then
+    kubectl -n kube-system create configmap coredns --from-file=Corefile=$f --dry-run=client -o yaml | kubectl -n kube-system apply -f - >/dev/null 2>&1
+    rm -f $f
+  fi
+solve: |
+  f=/root/.clustercadet/Corefile-{{instance}}
+  awk '/^\.:53 \{/ && !done {print; print "    rewrite name exact {{old}} orders-db.{{ns}}.svc.cluster.local"; done=1; next} {print}' $f > $f.new
+  kubectl -n kube-system create configmap coredns --from-file=Corefile=$f.new --dry-run=client -o yaml | kubectl -n kube-system apply -f - >/dev/null 2>&1
+  rm -f $f.new

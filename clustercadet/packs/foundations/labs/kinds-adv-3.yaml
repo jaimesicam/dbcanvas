@@ -1,0 +1,47 @@
+id: kinds-adv-3
+skill: workload-kinds
+title: Claims leave with their replicas
+scope: namespace
+target_time: 360
+variables:
+  ns: [cache, sessions]
+  sts: [cache, store]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: {{sts}}}\nspec:\n  clusterIP: None\n  selector: {app: {{sts}}}\n  ports: [{port: 80}]\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata: {name: {{sts}}}\nspec:\n  serviceName: {{sts}}\n  podManagementPolicy: Parallel\n  replicas: 3\n  selector: {matchLabels: {app: {{sts}}}}\n  template:\n    metadata: {labels: {app: {{sts}}}}\n    spec:\n      containers:\n      - {name: nginx, image: "nginx:1.27", volumeMounts: [{name: data, mountPath: /usr/share/nginx/html}]}\n  volumeClaimTemplates:\n  - metadata: {name: data}\n    spec: {accessModes: [ReadWriteOnce], storageClassName: local-path, resources: {requests: {storage: 1Gi}}}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status statefulset/{{sts}} -n {{ns}} --timeout=240s >/dev/null
+task: |
+  **LL-883 from Pret Zell:** every scale-down of `{{sts}}` in `{{ns}}` leaves disks behind that nobody
+  cleans up. Make the StatefulSet delete a replica's claim when it scales that replica away, but
+  keep all claims if the StatefulSet itself is deleted. Then scale it to 1 replica.
+hints: []
+checks:
+  - name: Claims are deleted on scale-down, kept on delete
+    jsonpath: {kind: statefulset, name: "{{sts}}", ns: "{{ns}}", path: "{.spec.persistentVolumeClaimRetentionPolicy.whenScaled}/{.spec.persistentVolumeClaimRetentionPolicy.whenDeleted}", equals: Delete/Retain}
+  - name: "{{sts}} runs 1 ready replica"
+    jsonpath: {kind: statefulset, name: "{{sts}}", ns: "{{ns}}", path: "{.spec.replicas}/{.status.readyReplicas}", equals: "1/1"}
+  - name: Only data-{{sts}}-0 is left
+    node_cmd:
+      run: |
+        for i in $(seq 1 24); do
+          v=$(kubectl get pvc -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {end}')
+          [ "$v" = "data-{{sts}}-0 " ] && exit 0; sleep 5
+        done
+        echo "claims left: $v"; exit 1
+solution:
+  imperative:
+    - kubectl edit statefulset {{sts}} -n {{ns}}
+    - kubectl scale statefulset {{sts}} -n {{ns}} --replicas=1
+  yaml: |
+    spec:
+      persistentVolumeClaimRetentionPolicy:
+        whenScaled: Delete
+        whenDeleted: Retain
+docs:
+  - title: PersistentVolumeClaim retention
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
+solve: |
+  kubectl patch statefulset {{sts}} -n {{ns}} -p '{"spec":{"persistentVolumeClaimRetentionPolicy":{"whenScaled":"Delete","whenDeleted":"Retain"}}}' >/dev/null
+  sleep 3
+  kubectl scale statefulset {{sts}} -n {{ns}} --replicas=1 >/dev/null
+  kubectl rollout status statefulset/{{sts}} -n {{ns}} --timeout=120s >/dev/null

@@ -1,0 +1,37 @@
+id: probes-int-3
+skill: probes
+title: Restarted every minute
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, storefront]
+  app: [shopfront, catalogue]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: nginx:1.27\n        livenessProbe:\n          httpGet: {path: /healthz, port: 80}\n          periodSeconds: 5\n          failureThreshold: 2\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-623 from Brie Oche:** `{{app}}` in `{{ns}}` keeps restarting, though nginx serves its page
+  fine. Find out why from the Pod's events and fix it. It must keep a liveness probe on port 80.
+hints: []
+checks:
+  - name: A liveness probe still checks port 80
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].livenessProbe.httpGet.port}", equals: "80"}
+  - name: "{{app}} runs 45 s without a restart"
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }
+        sleep 45
+        v=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[*].status.containerStatuses[0].restartCount}')
+        [ "$v" = 0 ] || { echo "restart count: ${v:-no running Pod}"; exit 1; }
+solution:
+  imperative:
+    - kubectl describe pod -l app={{app}} -n {{ns}}   # Liveness probe failed - HTTP statuscode 404
+  yaml: |
+    livenessProbe:
+      httpGet: {path: /, port: 80}
+docs:
+  - title: Define a liveness HTTP request
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-a-liveness-http-request
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/livenessProbe/httpGet/path","value":"/"}]' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

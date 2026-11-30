@@ -1,0 +1,46 @@
+id: sidecars-int-1
+skill: sidecars
+title: A shipper that starts first
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, orders]
+  pod: [till, counter]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-631 from Ned Ing:** in `{{ns}}`, create a Pod `{{pod}}`. Its container `app` (image `busybox:1.36`)
+  runs `sh -c 'while true; do date >> /var/log/app/out.log; sleep 2; done'`. A `shipper` (image
+  `busybox:1.36`, `tail -F /var/log/app/out.log`) must be a native sidecar: started before `app`,
+  running as long as the Pod. They share an emptyDir at `/var/log/app`.
+hints: []
+checks:
+  - name: shipper is an init container that always restarts
+    jsonpath: {kind: pod, name: "{{pod}}", ns: "{{ns}}", path: "{.spec.initContainers[0].name}/{.spec.initContainers[0].restartPolicy}", equals: shipper/Always}
+  - name: "{{pod}} is Ready"
+    ready: {kind: pod, name: "{{pod}}", ns: "{{ns}}"}
+  - name: shipper prints the app's log
+    node_cmd:
+      run: |
+        sleep 5
+        kubectl logs {{pod}} -n {{ns}} -c shipper --tail=5 2>/dev/null | grep -q . || { echo "shipper's log is empty"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      initContainers:
+      - name: shipper
+        image: busybox:1.36
+        restartPolicy: Always
+        command: [tail, -F, /var/log/app/out.log]
+        volumeMounts: [{name: logs, mountPath: /var/log/app}]
+      containers:
+      - name: app
+        image: busybox:1.36
+        command: [sh, -c, "while true; do date >> /var/log/app/out.log; sleep 2; done"]
+        volumeMounts: [{name: logs, mountPath: /var/log/app}]
+      volumes: [{name: logs, emptyDir: {}}]
+docs:
+  - title: Sidecar containers
+    url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+solve: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  initContainers:\n  - name: shipper\n    image: busybox:1.36\n    restartPolicy: Always\n    command: [tail, -F, /var/log/app/out.log]\n    volumeMounts: [{name: logs, mountPath: /var/log/app}]\n  containers:\n  - name: app\n    image: busybox:1.36\n    command: [sh, -c, "while true; do date >> /var/log/app/out.log; sleep 2; done"]\n    volumeMounts: [{name: logs, mountPath: /var/log/app}]\n  volumes: [{name: logs, emptyDir: {}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null

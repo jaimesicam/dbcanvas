@@ -1,0 +1,60 @@
+id: services-adv-1
+skill: services
+title: A name for the old stock box
+scope: namespace
+target_time: 360
+variables:
+  ns: [shop, store]
+  file: [stock-ip.txt, legacy-ip.txt]
+namespaces: ["{{ns}}", "{{ns}}-legacy"]
+setup: |
+  kubectl run old-stock --image=hashicorp/http-echo:1.0 -n {{ns}}-legacy -- -text=stock >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl wait --for=condition=Ready pod/old-stock -n {{ns}}-legacy --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+  kubectl get pod old-stock -n {{ns}}-legacy -o jsonpath='{.status.podIP}' > /root/{{file}}
+task: |
+  **LL-851 from Ned Ing:** the old stock system has no labels we can select, only the address in
+  `/root/{{file}}` on {{control_plane}} (it answers on port 5678). In `{{ns}}`, create a Service `stock`
+  with no selector, port 80 named `http`, and point it at that address yourself, so
+  `http://stock` works from the Pod `client`.
+hints: []
+checks:
+  - name: stock has no selector
+    node_cmd:
+      run: |
+        kubectl get service stock -n {{ns}} >/dev/null 2>&1 || { echo "no Service stock"; exit 1; }
+        v=$(kubectl get service stock -n {{ns}} -o jsonpath='{.spec.selector}')
+        [ -z "$v" ] || { echo "stock selects $v"; exit 1; }
+  - name: client reaches the old stock box at http://stock
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do o=$(kubectl exec client -n {{ns}} -- curl -s -m 4 http://stock/ 2>/dev/null); [ "$o" = stock ] && exit 0; sleep 3; done
+        echo "client gets ${o:-nothing}"; exit 1
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: Service
+    metadata: {name: stock}
+    spec:
+      ports: [{name: http, port: 80, targetPort: 5678}]
+    ---
+    apiVersion: discovery.k8s.io/v1
+    kind: EndpointSlice
+    metadata:
+      name: stock-1
+      labels: {kubernetes.io/service-name: stock}
+    addressType: IPv4
+    ports: [{name: http, port: 5678, protocol: TCP}]
+    endpoints: [{addresses: ["<the address>"]}]
+docs:
+  - title: Services without selectors
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#services-without-selectors
+  - title: EndpointSlices
+    url: https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  ip=$(cat /root/{{file}})
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: stock}\nspec:\n  ports: [{name: http, port: 80, targetPort: 5678}]\n---\napiVersion: discovery.k8s.io/v1\nkind: EndpointSlice\nmetadata:\n  name: stock-1\n  labels: {kubernetes.io/service-name: stock}\naddressType: IPv4\nports: [{name: http, port: 5678, protocol: TCP}]\nendpoints: [{addresses: ["%s"]}]\n' "$ip" | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 3

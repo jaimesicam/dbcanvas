@@ -1,0 +1,44 @@
+id: probes-int-1
+skill: probes
+title: Slow to wake, killed in its sleep
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, kitchen]
+  app: [recipes, menu]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: nginx:1.27\n        command: [sh, -c, "sleep 40; exec nginx -g \\"daemon off;\\""]\n        livenessProbe:\n          httpGet: {path: /, port: 80}\n          periodSeconds: 5\n          failureThreshold: 3\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-621 from Fo Kasha:** `{{app}}` in `{{ns}}` loads its recipes for about 40 seconds before it
+  listens, and its liveness probe kills it long before that, again and again. Let it take up to
+  2 minutes to start, without weakening the liveness probe once it runs.
+hints: []
+checks:
+  - name: A startup probe allows at least 120 s
+    node_cmd:
+      run: |
+        v=$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].startupProbe.periodSeconds} {.spec.template.spec.containers[0].startupProbe.failureThreshold}')
+        set -- $v; p=${1:-10}; f=${2:-0}
+        [ $((p * f)) -ge 120 ] || { echo "the startup probe allows $((p * f)) s"; exit 1; }
+  - name: The liveness probe is unchanged
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].livenessProbe.periodSeconds}/{.spec.template.spec.containers[0].livenessProbe.failureThreshold}", equals: "5/3"}
+  - name: "{{app}} starts and is not restarted"
+    node_cmd:
+      run: |
+        [ -n "$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].startupProbe}')" ] || { echo "no startup probe yet; the liveness probe keeps killing it"; exit 1; }
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=150s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }
+        v=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[*].status.containerStatuses[0].restartCount}')
+        [ "$v" = 0 ] || { echo "restart count: $v"; exit 1; }
+solution:
+  yaml: |
+    startupProbe:
+      httpGet: {path: /, port: 80}
+      periodSeconds: 5
+      failureThreshold: 24
+docs:
+  - title: Protect slow starting containers with startup probes
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/startupProbe","value":{"httpGet":{"path":"/","port":80},"periodSeconds":5,"failureThreshold":24}}]' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=180s >/dev/null

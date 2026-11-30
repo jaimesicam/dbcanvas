@@ -1,0 +1,38 @@
+id: kinds-adv-1
+skill: workload-kinds
+title: All replicas at once
+scope: namespace
+target_time: 300
+variables:
+  ns: [queue, broker]
+  sts: [queue, mq]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: {{sts}}}\nspec:\n  clusterIP: None\n  selector: {app: {{sts}}}\n  ports: [{port: 80}]\n---\napiVersion: apps/v1\nkind: StatefulSet\nmetadata: {name: {{sts}}}\nspec:\n  serviceName: {{sts}}\n  replicas: 3\n  selector: {matchLabels: {app: {{sts}}}}\n  template:\n    metadata: {labels: {app: {{sts}}}}\n    spec:\n      containers: [{name: nginx, image: "nginx:1.27"}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status statefulset/{{sts}} -n {{ns}} --timeout=180s >/dev/null
+task: |
+  **LL-881 from Rollin Pinn:** the `{{sts}}` replicas in `{{ns}}` find each other on their own, so
+  waiting for each one before starting the next only slows every restart. Make the StatefulSet
+  `{{sts}}` start and stop its Pods all at once, with the same name, Service, labels and 3 replicas.
+hints: []
+checks:
+  - name: "{{sts}} uses Parallel Pod management"
+    jsonpath: {kind: statefulset, name: "{{sts}}", ns: "{{ns}}", path: "{.spec.podManagementPolicy}", equals: Parallel}
+  - name: "{{sts}} has 3 ready replicas"
+    jsonpath: {kind: statefulset, name: "{{sts}}", ns: "{{ns}}", path: "{.status.readyReplicas}", equals: "3"}
+solution:
+  imperative:
+    - kubectl get statefulset {{sts}} -n {{ns}} -o yaml > sts.yaml   # add podManagementPolicy, drop status
+    - kubectl delete statefulset {{sts}} -n {{ns}} --cascade=orphan
+    - kubectl apply -f sts.yaml
+  yaml: |
+    spec:
+      podManagementPolicy: Parallel
+docs:
+  - title: Parallel Pod management
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#parallel-pod-management
+solve: |
+  kubectl delete statefulset {{sts}} -n {{ns}} --cascade=orphan >/dev/null
+  printf 'apiVersion: apps/v1\nkind: StatefulSet\nmetadata: {name: {{sts}}}\nspec:\n  serviceName: {{sts}}\n  podManagementPolicy: Parallel\n  replicas: 3\n  selector: {matchLabels: {app: {{sts}}}}\n  template:\n    metadata: {labels: {app: {{sts}}}}\n    spec:\n      containers: [{name: nginx, image: "nginx:1.27"}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 5
+  kubectl rollout status statefulset/{{sts}} -n {{ns}} --timeout=180s >/dev/null

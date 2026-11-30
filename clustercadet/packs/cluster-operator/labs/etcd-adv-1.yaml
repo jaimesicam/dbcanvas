@@ -1,0 +1,48 @@
+id: etcd-adv-1
+skill: etcd-backup
+title: The newest snapshot that is whole
+scope: node
+target_time: 300
+variables:
+  dir: [/var/backups/etcd-old, /srv/etcd-archive]
+  file: [restore-from.txt, best-snapshot.txt]
+setup: |
+  rm -rf {{dir}}; mkdir -p {{dir}}
+  etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save {{dir}}/monday.db >/dev/null 2>&1
+  for i in 1 2 3; do kubectl create configmap cc-etcd-adv-$i-{{instance}} -n default --from-literal=n=$i >/dev/null; done
+  etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save {{dir}}/tuesday.db >/dev/null 2>&1
+  for i in 1 2 3; do kubectl delete configmap cc-etcd-adv-$i-{{instance}} -n default >/dev/null; done
+  sz=$(stat -c %s {{dir}}/tuesday.db)
+  head -c $((sz / 3)) {{dir}}/tuesday.db > {{dir}}/wednesday.db
+  touch -d '-2 hours' {{dir}}/tuesday.db; touch -d '-1 hour' {{dir}}/wednesday.db; touch {{dir}}/monday.db
+  rm -f /root/{{file}}
+task: |
+  **LL-871 from Rollin Pinn:** three snapshots sit in `{{dir}}` on {{control_plane}}, and their file dates
+  were scrambled by a copy. Find the snapshot with the highest etcd revision that etcd can still
+  read, and write its full path (one line) into `/root/{{file}}`.
+hints: []
+checks:
+  - name: /root/{{file}} names the newest readable snapshot
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        [ "$v" = "{{dir}}/tuesday.db" ] || { echo "it names ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - etcdutl snapshot status {{dir}}/monday.db -w table
+    - etcdutl snapshot status {{dir}}/tuesday.db -w table
+    - etcdutl snapshot status {{dir}}/wednesday.db -w table   # fails; the file is cut short
+    - echo {{dir}}/tuesday.db > /root/{{file}}
+docs:
+  - title: Snapshot using etcdctl options
+    url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#snapshot-using-etcdctl-options
+reset: |
+  rm -rf {{dir}} /root/{{file}}
+  for i in 1 2 3; do kubectl delete configmap cc-etcd-adv-$i-{{instance}} -n default --ignore-not-found >/dev/null 2>&1; done
+solve: |
+  best=; rev=0
+  for f in {{dir}}/*.db; do
+    r=$(etcdutl snapshot status $f -w json 2>/dev/null | sed -n 's/.*"revision":\([0-9]*\).*/\1/p')
+    [ -n "$r" ] && [ "$r" -gt "$rev" ] && { rev=$r; best=$f; }
+  done
+  echo $best > /root/{{file}}

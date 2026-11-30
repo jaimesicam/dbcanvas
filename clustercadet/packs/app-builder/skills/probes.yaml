@@ -98,3 +98,90 @@ levels:
         url: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
       - title: Configure liveness, readiness and startup probes
         url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+  intermediate:
+    title: Slow starters, commands and the probe that kills
+    story: >-
+      **LL-620 from Fo Kasha:** the recipe app is killed while it loads, the warmer has no web
+      port at all, and the shop front restarts every minute for no visible reason.
+    card:
+      - text: >-
+          A startup probe holds back liveness and readiness until it passes once; give it
+          `failureThreshold × periodSeconds` longer than the slowest start. An `exec` probe passes
+          when its command exits 0. When a container keeps restarting, `kubectl describe pod`
+          shows why in its events: "Liveness probe failed".
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: start, label: startup probe, sub: "24 × 5 s = 2 min", x: 20, y: 75, w: 170, h: 56, tone: control}
+            - {id: app, label: recipes, sub: loading 40 s, x: 240, y: 75, w: 160, h: 56, tone: pod}
+            - {id: live, label: liveness, sub: from then on, x: 460, y: 75, w: 160, h: 56}
+          arrows:
+            - {id: a1, from: start, to: app}
+            - {id: a2, from: app, to: live}
+          steps:
+            - caption: Only the startup probe runs while the app loads.
+              travel: a1
+              highlight: [start, app]
+              predict:
+                q: The startup probe has passed once. What happens to it?
+                options: [It stops; liveness and readiness take over, It keeps running with liveness, It restarts the container]
+                answer: 0
+            - caption: Once it passes, liveness takes over with its strict settings.
+              travel: a2
+              highlight: [live]
+            - caption: If it never passes within its budget, the container is restarted.
+              highlight: [start]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes
+    concept_checks:
+      - q: An app takes up to 90 s to start. Which startup probe fits?
+        options: ["periodSeconds 10, failureThreshold 12", "periodSeconds 10, failureThreshold 3", "initialDelaySeconds 5 on liveness"]
+        answer: 0
+        why: 120 s of allowed failures covers a 90 s start.
+      - q: When does an exec probe pass?
+        options: [When its command exits 0, When it prints OK, When it runs within 1 s]
+        answer: 0
+        why: The kubelet looks at the exit code only.
+      - q: Pods restart every minute; where do you see that a probe is to blame?
+        options: ["kubectl describe pod (its Events)", kubectl get svc, "The node's syslog only"]
+        answer: 0
+        why: Probe failures are recorded as Events on the Pod.
+    imperative:
+      - kubectl describe pod <pod> | grep -A3 -i probe
+      - kubectl get events --field-selector involvedObject.name=<pod>
+      - kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].restartCount}'
+    yaml: |
+      startupProbe:
+        httpGet: {path: /, port: 80}
+        periodSeconds: 5
+        failureThreshold: 24
+      readinessProbe:
+        exec:
+          command: [cat, /tmp/ready]
+    know_by_heart:
+      - id: startup
+        kind: field
+        prompt: The probe that holds the other probes off until the app has started
+        answer: startupProbe
+        accept: ["spec.containers[].startupProbe"]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes
+      - id: exec
+        kind: cloze
+        prompt: "A probe that runs a command: readinessProbe: {____: {command: [cat, /tmp/ready]}}"
+        answer: exec
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-a-liveness-command
+      - id: budget
+        kind: cloze
+        prompt: "A startup probe allows periodSeconds × ____ seconds to start"
+        answer: failureThreshold
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-startup-probes
+    look_it_up:
+      - grpc probes and terminationGracePeriodSeconds on a probe
+    hook: "Startup buys time, exec reads exit codes, describe shows who killed it."
+    labs:
+      guided: probes-int-1
+      gate: [probes-int-2, probes-int-3]
+    read_more:
+      - title: Configure liveness, readiness and startup probes
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/

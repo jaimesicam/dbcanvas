@@ -1,0 +1,63 @@
+id: dns-adv-1
+skill: dns
+title: The legacy zone
+scope: cluster
+target_time: 420
+variables:
+  ns: [probes, checks]
+  ip: [10.255.3.14, 10.255.9.21]
+namespaces: ["{{ns}}", "{{ns}}-dns"]
+setup: |
+  mkdir -p /root/.clustercadet
+  kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}' > /root/.clustercadet/Corefile-{{instance}}
+  img=$(kubectl -n kube-system get deployment coredns -o jsonpath='{.spec.template.spec.containers[0].image}')
+  printf 'legacy.local:1053 {\n    hosts {\n        {{ip}} stock.legacy.local\n    }\n}\n' > /tmp/legacy-Corefile
+  kubectl create configmap legacy-dns --from-file=Corefile=/tmp/legacy-Corefile -n {{ns}}-dns >/dev/null
+  rm -f /tmp/legacy-Corefile
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: legacy-dns}\nspec:\n  selector: {matchLabels: {app: legacy-dns}}\n  template:\n    metadata: {labels: {app: legacy-dns}}\n    spec:\n      containers:\n      - name: coredns\n        image: %s\n        args: [-conf, /etc/coredns/Corefile]\n        volumeMounts: [{name: conf, mountPath: /etc/coredns}]\n      volumes: [{name: conf, configMap: {name: legacy-dns}}]\n---\napiVersion: v1\nkind: Service\nmetadata: {name: legacy-dns}\nspec:\n  selector: {app: legacy-dns}\n  ports:\n  - {name: dns, port: 53, protocol: UDP, targetPort: 1053}\n  - {name: dns-tcp, port: 53, protocol: TCP, targetPort: 1053}\n' "$img" | kubectl apply -n {{ns}}-dns -f - >/dev/null
+  kubectl run probe --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl rollout status deployment/legacy-dns -n {{ns}}-dns --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/probe -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-861 from Ned Ing:** the warehouse keeps its own DNS for `legacy.local`, now running as the
+  Service `legacy-dns` in `{{ns}}-dns`. Make every Pod in the cluster resolve names under
+  `legacy.local` through that server (try `stock.legacy.local`), while every other name resolves
+  as before.
+hints: []
+checks:
+  - name: stock.legacy.local resolves to {{ip}}
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do
+          kubectl exec probe -n {{ns}} -- nslookup stock.legacy.local. 2>/dev/null | grep -q "Address: {{ip}}" && exit 0; sleep 5
+        done
+        echo "stock.legacy.local does not resolve to {{ip}} (CoreDNS reloads its Corefile within a minute or two)"; exit 1
+  - name: Cluster names still resolve
+    node_cmd:
+      run: kubectl exec probe -n {{ns}} -- nslookup kubernetes.default.svc.cluster.local >/dev/null 2>&1 || { echo "kubernetes.default no longer resolves"; exit 1; }
+solution:
+  imperative:
+    - kubectl get service legacy-dns -n {{ns}}-dns -o jsonpath='{.spec.clusterIP}'
+    - kubectl -n kube-system edit configmap coredns
+  yaml: |
+    # a second server block in the Corefile, next to .:53 { }
+    legacy.local:53 {
+        errors
+        cache 30
+        forward . <legacy-dns cluster IP>
+    }
+docs:
+  - title: Configuration of stub domain and upstream nameserver
+    url: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/#configuration-of-stub-domain-and-upstream-nameserver-using-coredns
+reset: |
+  f=/root/.clustercadet/Corefile-{{instance}}
+  if [ -s $f ]; then
+    kubectl -n kube-system create configmap coredns --from-file=Corefile=$f --dry-run=client -o yaml | kubectl -n kube-system apply -f - >/dev/null 2>&1
+    rm -f $f
+  fi
+solve: |
+  f=/root/.clustercadet/Corefile-{{instance}}
+  ip=$(kubectl get service legacy-dns -n {{ns}}-dns -o jsonpath='{.spec.clusterIP}')
+  { cat $f; printf '\nlegacy.local:53 {\n    errors\n    cache 30\n    forward . %s\n}\n' "$ip"; } > $f.new
+  kubectl -n kube-system create configmap coredns --from-file=Corefile=$f.new --dry-run=client -o yaml | kubectl -n kube-system apply -f - >/dev/null 2>&1
+  rm -f $f.new

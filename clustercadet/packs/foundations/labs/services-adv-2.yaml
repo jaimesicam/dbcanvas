@@ -1,0 +1,41 @@
+id: services-adv-2
+skill: services
+title: The same cashier every time
+scope: namespace
+target_time: 240
+variables:
+  ns: [cart, basket]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: cart}\nspec:\n  replicas: 3\n  selector: {matchLabels: {app: cart}}\n  template:\n    metadata: {labels: {app: cart}}\n    spec:\n      containers:\n      - name: echo\n        image: hashicorp/http-echo:1.0\n        env: [{name: POD, valueFrom: {fieldRef: {fieldPath: metadata.name}}}]\n        args: ["-text=$(POD)"]\n---\napiVersion: v1\nkind: Service\nmetadata: {name: cart}\nspec:\n  selector: {app: cart}\n  ports: [{port: 80, targetPort: 5678}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/cart -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-852 from Brie Oche:** the basket lives in each `cart` Pod's memory, so customers lose it when
+  the next request lands on another replica. Make the Service `cart` in `{{ns}}` send every client to
+  the same Pod each time. Keep the three replicas.
+hints: []
+checks:
+  - name: cart has client-IP session affinity
+    jsonpath: {kind: service, name: cart, ns: "{{ns}}", path: "{.spec.sessionAffinity}", equals: ClientIP}
+  - name: Ten requests from client land on one Pod
+    node_cmd:
+      run: |
+        sleep 2
+        n=$(for i in $(seq 1 10); do kubectl exec client -n {{ns}} -- curl -s -m 3 http://cart/ 2>/dev/null; echo; done | sort -u | grep -c .)
+        [ "$n" = 1 ] || { echo "the requests reached $n different Pods"; exit 1; }
+  - name: cart still has 3 ready replicas
+    jsonpath: {kind: deployment, name: cart, ns: "{{ns}}", path: "{.status.readyReplicas}", equals: "3"}
+solution:
+  imperative:
+    - "kubectl patch service cart -n {{ns}} -p '{\"spec\":{\"sessionAffinity\":\"ClientIP\"}}'"
+  yaml: |
+    spec:
+      sessionAffinity: ClientIP
+docs:
+  - title: Session affinity
+    url: https://kubernetes.io/docs/reference/networking/virtual-ips/#session-affinity
+solve: |
+  kubectl patch service cart -n {{ns}} -p '{"spec":{"sessionAffinity":"ClientIP"}}' >/dev/null
+  sleep 3

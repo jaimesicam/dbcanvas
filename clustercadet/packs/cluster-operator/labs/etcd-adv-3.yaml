@@ -1,0 +1,89 @@
+id: etcd-adv-3
+skill: etcd-backup
+title: A backup that runs itself
+scope: cluster
+target_time: 600
+variables:
+  dir: [/var/backups/etcd-auto, /opt/etcd-auto]
+setup: |
+  rm -rf {{dir}}
+  kubectl delete cronjob etcd-backup -n kube-system --ignore-not-found >/dev/null 2>&1
+task: |
+  **LL-873 from Rollin Pinn:** no more snapshots by hand. Create a CronJob `etcd-backup` in
+  `kube-system` that every 6 hours (at minute 0) saves an etcd snapshot to `{{dir}}/snapshot.db` on
+  {{control_plane}}. Use the image the etcd static Pod runs; it carries `etcdctl`.
+hints: []
+checks:
+  - name: etcd-backup runs at minute 0 every 6 hours
+    jsonpath: {kind: cronjob, name: etcd-backup, ns: kube-system, path: "{.spec.schedule}", equals: "0 */6 * * *"}
+  - name: A run of it leaves a valid snapshot in {{dir}}
+    node_cmd:
+      run: |
+        kubectl get cronjob etcd-backup -n kube-system >/dev/null 2>&1 || { echo "no CronJob etcd-backup"; exit 1; }
+        rm -f {{dir}}/snapshot.db
+        j=cc-check-{{instance}}-$(date +%s)
+        kubectl create job $j --from=cronjob/etcd-backup -n kube-system >/dev/null
+        kubectl wait --for=condition=Complete job/$j -n kube-system --timeout=150s >/dev/null 2>&1
+        ok=$?
+        kubectl delete job $j -n kube-system --wait=false >/dev/null 2>&1
+        [ $ok = 0 ] || { echo "the Job did not complete within 150s"; exit 1; }
+        etcdutl snapshot status {{dir}}/snapshot.db >/dev/null 2>&1 || { echo "{{dir}}/snapshot.db is missing or unreadable"; exit 1; }
+solution:
+  imperative:
+    - grep image /etc/kubernetes/manifests/etcd.yaml
+  yaml: |
+    apiVersion: batch/v1
+    kind: CronJob
+    metadata: {name: etcd-backup, namespace: kube-system}
+    spec:
+      schedule: "0 */6 * * *"
+      jobTemplate:
+        spec:
+          template:
+            spec:
+              hostNetwork: true
+              nodeName: {{control_plane}}
+              tolerations: [{operator: Exists}]
+              restartPolicy: OnFailure
+              containers:
+              - name: snapshot
+                image: <the etcd image>
+                command: [etcdctl, --endpoints=https://127.0.0.1:2379, --cacert=/pki/ca.crt,
+                  --cert=/pki/server.crt, --key=/pki/server.key, snapshot, save, /backup/snapshot.db]
+                volumeMounts: [{name: pki, mountPath: /pki, readOnly: true}, {name: backup, mountPath: /backup}]
+              volumes:
+              - {name: pki, hostPath: {path: /etc/kubernetes/pki/etcd}}
+              - {name: backup, hostPath: {path: {{dir}}, type: DirectoryOrCreate}}
+docs:
+  - title: Writing a CronJob spec
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#writing-a-cronjob-spec
+  - title: Snapshot using etcdctl options
+    url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#snapshot-using-etcdctl-options
+reset: |
+  kubectl delete cronjob etcd-backup -n kube-system --ignore-not-found >/dev/null 2>&1
+  rm -rf {{dir}}
+solve: |
+  img=$(awk '/image:/{print $2; exit}' /etc/kubernetes/manifests/etcd.yaml)
+  cat <<YAML | kubectl apply -f - >/dev/null
+  apiVersion: batch/v1
+  kind: CronJob
+  metadata: {name: etcd-backup, namespace: kube-system}
+  spec:
+    schedule: "0 */6 * * *"
+    jobTemplate:
+      spec:
+        template:
+          spec:
+            hostNetwork: true
+            nodeName: {{control_plane}}
+            tolerations: [{operator: Exists}]
+            restartPolicy: OnFailure
+            containers:
+            - name: snapshot
+              image: $img
+              command: [etcdctl, --endpoints=https://127.0.0.1:2379, --cacert=/pki/ca.crt, --cert=/pki/server.crt, --key=/pki/server.key, snapshot, save, /backup/snapshot.db]
+              volumeMounts: [{name: pki, mountPath: /pki, readOnly: true}, {name: backup, mountPath: /backup}]
+            volumes:
+            - {name: pki, hostPath: {path: /etc/kubernetes/pki/etcd}}
+            - {name: backup, hostPath: {path: {{dir}}, type: DirectoryOrCreate}}
+  YAML

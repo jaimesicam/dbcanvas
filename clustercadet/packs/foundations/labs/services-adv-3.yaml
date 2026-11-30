@@ -1,0 +1,44 @@
+id: services-adv-3
+skill: services
+title: An address set in stone
+scope: namespace
+target_time: 300
+variables:
+  ns: [printing, receipts]
+  ip: [10.96.200.53, 10.96.201.80]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment printer --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=printer >/dev/null
+  kubectl expose deployment printer --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/printer -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-853 from Rollin Pinn:** the receipt printer's firmware cannot use DNS: it dials `{{ip}}` on
+  port 80. Make the Service `printer` in `{{ns}}` answer on that cluster IP, with the same name,
+  selector and ports.
+hints: []
+checks:
+  - name: printer's cluster IP is {{ip}}
+    jsonpath: {kind: service, name: printer, ns: "{{ns}}", path: "{.spec.clusterIP}", equals: "{{ip}}"}
+  - name: http://{{ip}} answers printer
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do o=$(kubectl exec client -n {{ns}} -- curl -s -m 4 http://{{ip}}/ 2>/dev/null); [ "$o" = printer ] && exit 0; sleep 3; done
+        echo "http://{{ip}} gives ${o:-nothing}"; exit 1
+solution:
+  imperative:
+    - kubectl get service printer -n {{ns}} -o yaml > printer.yaml   # set spec.clusterIP and clusterIPs, drop status
+    - kubectl replace --force -f printer.yaml
+  yaml: |
+    spec:
+      clusterIP: {{ip}}
+      selector: {app: printer}
+      ports: [{port: 80, targetPort: 5678}]
+docs:
+  - title: Choosing your own IP address
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#choosing-your-own-ip-address
+solve: |
+  kubectl delete service printer -n {{ns}} >/dev/null
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: printer, labels: {app: printer}}\nspec:\n  clusterIP: {{ip}}\n  selector: {app: printer}\n  ports: [{port: 80, protocol: TCP, targetPort: 5678}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 3

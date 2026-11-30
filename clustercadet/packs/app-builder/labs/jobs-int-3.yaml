@@ -1,0 +1,40 @@
+id: jobs-int-3
+skill: jobs
+title: One stocktake at a time
+scope: namespace
+target_time: 240
+variables:
+  ns: [stock, warehouse]
+  cj: [stocktake, inventory]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create cronjob {{cj}} --image=busybox:1.36 --schedule='*/5 * * * *' -n {{ns}} -- sh -c 'sleep 400' >/dev/null
+task: |
+  **LL-613 from Bea Guette:** the CronJob `{{cj}}` in `{{ns}}` sometimes runs longer than its interval,
+  and two stocktakes at once corrupt the count. Make a new run wait out (skip) while one is still
+  going, keep only the last successful Job and the last failed one, and skip a run that cannot
+  start within 2 minutes of its time.
+hints: []
+checks:
+  - name: Overlapping runs are skipped
+    jsonpath: {kind: cronjob, name: "{{cj}}", ns: "{{ns}}", path: "{.spec.concurrencyPolicy}", equals: Forbid}
+  - name: One successful and one failed Job are kept
+    jsonpath: {kind: cronjob, name: "{{cj}}", ns: "{{ns}}", path: "{.spec.successfulJobsHistoryLimit}/{.spec.failedJobsHistoryLimit}", equals: "1/1"}
+  - name: A run more than 120 s late is skipped
+    jsonpath: {kind: cronjob, name: "{{cj}}", ns: "{{ns}}", path: "{.spec.startingDeadlineSeconds}", equals: "120"}
+solution:
+  imperative:
+    - kubectl edit cronjob {{cj}} -n {{ns}}
+  yaml: |
+    spec:
+      concurrencyPolicy: Forbid
+      successfulJobsHistoryLimit: 1
+      failedJobsHistoryLimit: 1
+      startingDeadlineSeconds: 120
+docs:
+  - title: Concurrency policy
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#concurrency-policy
+  - title: Jobs history limits
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#jobs-history-limits
+solve: |
+  kubectl patch cronjob {{cj}} -n {{ns}} -p '{"spec":{"concurrencyPolicy":"Forbid","successfulJobsHistoryLimit":1,"failedJobsHistoryLimit":1,"startingDeadlineSeconds":120}}' >/dev/null

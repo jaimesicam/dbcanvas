@@ -168,3 +168,95 @@ levels:
     read_more:
       - title: Restoring an etcd cluster
         url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#restoring-an-etcd-cluster
+  advanced:
+    title: Keep etcd's backups and disk in shape
+    story: >-
+      **LL-870 from Rollin Pinn:** a pile of copied snapshots with scrambled dates, a database file
+      that never shrinks, and backups that still depend on someone remembering.
+    card:
+      - text: >-
+          `etcdutl snapshot status <file> -w table` shows a snapshot's revision and fails on a
+          damaged file, so the revision, not the file date, says which is newest. Deleting objects
+          frees space inside etcd's file but not on disk: `etcdctl defrag` gives it back. A CronJob
+          on the control plane, with the etcd image, makes snapshots on a schedule.
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#cluster-defragmentation
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: file, label: etcd db file, sub: "dbSize 52 MB", x: 20, y: 75, w: 170, h: 56, tone: data}
+            - {id: used, label: in use, sub: "dbSizeInUse 4 MB", x: 240, y: 20, w: 160, h: 56}
+            - {id: defrag, label: etcdctl defrag, x: 240, y: 135, w: 160, h: 56, tone: control}
+            - {id: after, label: db file, sub: "≈ 4 MB", x: 460, y: 75, w: 160, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: file, to: used}
+            - {id: a2, from: file, to: defrag}
+            - {id: a3, from: defrag, to: after}
+          steps:
+            - caption: After a purge the file keeps its size; most of it is free pages.
+              travel: a1
+              highlight: [file, used]
+              predict:
+                q: What returns that space to the disk?
+                options: [etcdctl defrag, etcdctl compact, Restarting the API server]
+                answer: 0
+            - caption: Defragmentation rewrites the file without the free pages.
+              travel: a2
+              highlight: [defrag]
+            - caption: The file shrinks to about the data in use.
+              travel: a3
+              highlight: [after]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#cluster-defragmentation
+    concept_checks:
+      - q: Two snapshots; which one holds the newer cluster state?
+        options: [The one with the higher revision in etcdutl snapshot status, The one with the newer file date, The larger file]
+        answer: 0
+        why: Copies change file dates; the revision is etcd's own clock.
+      - q: compact and defrag; which one shrinks the file on disk?
+        options: [defrag, compact, Both]
+        answer: 0
+        why: Compaction drops old revisions inside the file; defragmentation releases the space.
+      - q: A Pod running etcdctl for a snapshot on the control plane needs what to reach etcd on 127.0.0.1?
+        options: [hostNetwork true, A Service for etcd, The etcd Pod's labels]
+        answer: 0
+        why: kubeadm's etcd listens for clients on the node's loopback and IP; hostNetwork shares it.
+    imperative:
+      - etcdutl snapshot status <file> -w table
+      - etcdctl endpoint status -w table   # with --endpoints and the three certificate flags
+      - etcdctl defrag
+      - kubectl create job test --from=cronjob/etcd-backup -n kube-system
+    yaml: |
+      spec:
+        schedule: "0 */6 * * *"
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                hostNetwork: true
+                restartPolicy: OnFailure
+    know_by_heart:
+      - id: defrag
+        kind: command
+        prompt: Give etcd's free space back to the disk (certificate flags aside)
+        answer: etcdctl defrag
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#cluster-defragmentation
+      - id: status
+        kind: command
+        prompt: Show the revision of /opt/backup/snapshot.db as a table
+        answer: etcdutl snapshot status /opt/backup/snapshot.db -w table
+        accept: ["etcdutl snapshot status /opt/backup/snapshot.db --write-out=table", "etcdutl -w table snapshot status /opt/backup/snapshot.db"]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#snapshot-using-etcdctl-options
+      - id: cron
+        kind: cloze
+        prompt: "Every 6 hours at minute 0: schedule: \"____\""
+        answer: "0 */6 * * *"
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#schedule-syntax
+    look_it_up:
+      - etcd's --quota-backend-bytes and the NOSPACE alarm
+    hook: "Revision, not date; defrag, not compact; let a CronJob remember."
+    labs:
+      guided: etcd-adv-1
+      gate: [etcd-adv-2, etcd-adv-3]
+    read_more:
+      - title: Operating etcd clusters for Kubernetes
+        url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/

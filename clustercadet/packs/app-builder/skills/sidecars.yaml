@@ -32,7 +32,7 @@ levels:
               highlight: [init]
               predict:
                 q: The init container fails. Do the app containers start?
-                options: [No; the init container is retried first, Yes, Only the sidecar does]
+                options: ["No; the init container is retried first", "Yes", "Only the sidecar does"]
                 answer: 0
             - caption: Then the app and its sidecar start together, both mounting the same emptyDir.
               show: [app, side, a-a, a-s]
@@ -47,7 +47,7 @@ levels:
         answer: 0
         why: Containers of a Pod share one network namespace.
       - q: A Pod has two init containers. In which order do they run?
-        options: [One after the other, in the order listed, In parallel, In any order]
+        options: ["One after the other, in the order listed", "In parallel", "In any order"]
         answer: 0
         why: Init containers run sequentially, each to completion.
       - q: Which volume type lives exactly as long as the Pod?
@@ -94,5 +94,93 @@ levels:
     read_more:
       - title: Init containers
         url: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+      - title: Sidecar containers
+        url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+  intermediate:
+    title: Native sidecars and shared processes
+    story: >-
+      **LL-630 from Ned Ing:** the log shipper misses the first lines, a Job never completes
+      because of its proxy, and the tools container cannot see the app it should debug.
+    card:
+      - text: >-
+          An init container with `restartPolicy: Always` is a native sidecar: it starts before the
+          app containers, runs beside them, and is stopped after them, so a Job completes when its
+          main container ends. `shareProcessNamespace: true` lets every container of a Pod see the
+          others' processes.
+        source: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: side, label: proxy, sub: "init, restartPolicy Always", x: 20, y: 75, w: 190, h: 56, tone: control}
+            - {id: main, label: worker, sub: does the work, x: 260, y: 75, w: 160, h: 56, tone: pod}
+            - {id: done, label: Job Complete, x: 470, y: 75, w: 150, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: side, to: main, label: started first}
+            - {id: a2, from: main, to: done}
+          steps:
+            - caption: The sidecar starts first and keeps running.
+              highlight: [side]
+              predict:
+                q: worker exits 0. What happens to proxy?
+                options: [It is stopped and the Job completes, It keeps the Pod running, It is restarted]
+                answer: 0
+            - caption: The main container does its work beside it.
+              travel: a1
+              highlight: [main]
+            - caption: When worker ends, the kubelet stops the sidecar; the Job is Complete.
+              travel: a2
+              highlight: [done]
+        source: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/#sidecar-containers-and-pod-lifecycle
+    concept_checks:
+      - q: What makes an init container a native sidecar?
+        options: ["restartPolicy: Always on that init container", "A sidecar: true label", Listing it last in containers]
+        answer: 0
+        why: Only init containers accept restartPolicy Always, and it makes them sidecars.
+      - q: A Job's Pod has a second ordinary container that runs forever. What happens?
+        options: [The Job never completes, The Job completes when the first container ends, The second container is killed after 10 min]
+        answer: 0
+        why: An ordinary container must end for the Pod to succeed; a native sidecar need not.
+      - q: shareProcessNamespace is set on what?
+        options: [The Pod spec, Each container, The node]
+        answer: 0
+        why: It is one field in spec, for all containers of the Pod.
+    imperative:
+      - kubectl logs <pod> -c shipper
+      - kubectl exec <pod> -c tools -- ps
+      - kubectl explain pod.spec.initContainers.restartPolicy
+    yaml: |
+      spec:
+        shareProcessNamespace: true
+        initContainers:
+        - name: shipper
+          image: busybox:1.36
+          restartPolicy: Always
+          command: [tail, -F, /var/log/app/out.log]
+    know_by_heart:
+      - id: native
+        kind: cloze
+        prompt: "A native sidecar is an init container with restartPolicy: ____"
+        answer: Always
+        source: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+      - id: share
+        kind: field
+        prompt: The Pod field that lets its containers see each other's processes
+        answer: shareProcessNamespace
+        accept: [spec.shareProcessNamespace]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/share-process-namespace/
+      - id: logs-c
+        kind: command
+        prompt: Show the logs of the container shipper in the Pod till
+        answer: kubectl logs till -c shipper
+        accept: ["kubectl logs till --container shipper", "kubectl logs till --container=shipper", "kubectl logs -c shipper till"]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+    look_it_up:
+      - The order in which native sidecars are stopped when the Pod ends
+    hook: "Init plus Always is a sidecar; share the PIDs to debug."
+    labs:
+      guided: sidecars-int-1
+      gate: [sidecars-int-2, sidecars-int-3]
+    read_more:
       - title: Sidecar containers
         url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/

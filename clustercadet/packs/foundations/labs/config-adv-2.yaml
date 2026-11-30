@@ -1,0 +1,52 @@
+id: config-adv-2
+skill: configmaps-secrets
+title: The file that never changes
+scope: namespace
+target_time: 420
+variables:
+  ns: [oven, bakehouse]
+  mode: [convection, steam]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create configmap oven --from-literal=mode=bake -n {{ns}} >/dev/null
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: controller}\nspec:\n  selector: {matchLabels: {app: controller}}\n  template:\n    metadata: {labels: {app: controller}}\n    spec:\n      containers:\n      - name: controller\n        image: busybox:1.36\n        command: [sleep, "86400"]\n        volumeMounts: [{name: settings, mountPath: /etc/oven/mode, subPath: mode}]\n      volumes: [{name: settings, configMap: {name: oven}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/controller -n {{ns}} --timeout=120s >/dev/null
+  kubectl patch configmap oven -n {{ns}} -p '{"data":{"mode":"{{mode}}"}}' >/dev/null
+task: |
+  **LL-842 from Fo Kasha:** we set the ConfigMap `oven` in `{{ns}}` to `mode={{mode}}` an hour ago, and
+  the Deployment `controller` still reads `bake` from `/etc/oven/mode`. Fix the Deployment so that
+  file shows the ConfigMap's value, and keeps following it when the ConfigMap changes again, with no
+  restart.
+hints: []
+checks:
+  - name: /etc/oven/mode is not mounted with subPath
+    node_cmd:
+      run: |
+        v=$(kubectl get deployment controller -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[*].subPath}')
+        [ -z "$v" ] || { echo "still mounted with subPath $v"; exit 1; }
+  - name: The file follows a change to the ConfigMap
+    node_cmd:
+      run: |
+        [ -z "$(kubectl get deployment controller -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].volumeMounts[*].subPath}')" ] || { echo "a subPath mount never receives updates"; exit 1; }
+        kubectl rollout status deployment/controller -n {{ns}} --timeout=90s >/dev/null 2>&1
+        want=check-$(date +%s)
+        kubectl patch configmap oven -n {{ns}} -p "{\"data\":{\"mode\":\"$want\"}}" >/dev/null
+        for i in $(seq 1 36); do
+          v=$(kubectl exec deploy/controller -n {{ns}} -- cat /etc/oven/mode 2>/dev/null)
+          [ "$v" = "$want" ] && { kubectl patch configmap oven -n {{ns}} -p '{"data":{"mode":"{{mode}}"}}' >/dev/null; exit 0; }
+          sleep 5
+        done
+        kubectl patch configmap oven -n {{ns}} -p '{"data":{"mode":"{{mode}}"}}' >/dev/null
+        echo "after 3 minutes /etc/oven/mode still reads ${v:-nothing}"; exit 1
+solution:
+  yaml: |
+    volumeMounts: [{name: settings, mountPath: /etc/oven}]
+    volumes: [{name: settings, configMap: {name: oven}}]
+docs:
+  - title: Mounted ConfigMaps are updated automatically
+    url: https://kubernetes.io/docs/concepts/configuration/configmap/#mounted-configmaps-are-updated-automatically
+  - title: Using subPath
+    url: https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath
+solve: |
+  kubectl patch deployment controller -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/volumeMounts/0","value":{"name":"settings","mountPath":"/etc/oven"}}]' >/dev/null
+  kubectl rollout status deployment/controller -n {{ns}} --timeout=120s >/dev/null

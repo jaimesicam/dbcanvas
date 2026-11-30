@@ -1,0 +1,38 @@
+id: jobs-int-2
+skill: jobs
+title: Give up in time
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, reports]
+  job: [supplier-sync, price-sync]
+  tries: ["2", "3"]
+  secs: ["60", "90"]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-612 from Pret Zell:** the supplier's API is often down. In `{{ns}}`, run a Job `{{job}}` (image
+  `busybox:1.36`, command `sh -c 'wget -qO- -T 5 http://supplier.invalid/'`) that retries at most
+  {{tries}} times, stops trying after {{secs}} seconds whatever happens, and is deleted 10 minutes
+  after it finishes.
+hints: []
+checks:
+  - name: "{{tries}} retries, {{secs}} s, deleted 600 s after it finishes"
+    jsonpath: {kind: job, name: "{{job}}", ns: "{{ns}}", path: "{.spec.backoffLimit}/{.spec.activeDeadlineSeconds}/{.spec.ttlSecondsAfterFinished}", equals: "{{tries}}/{{secs}}/600"}
+  - name: The Job runs the wget command
+    node_cmd:
+      run: |
+        v=$(kubectl get job {{job}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].command}{.spec.template.spec.containers[0].args}')
+        echo "$v" | grep -q 'supplier.invalid' || { echo "the command is $v"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      backoffLimit: {{tries}}
+      activeDeadlineSeconds: {{secs}}
+      ttlSecondsAfterFinished: 600
+docs:
+  - title: Pod backoff failure policy
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/job/#pod-backoff-failure-policy
+  - title: Job termination and cleanup
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/job/#job-termination-and-cleanup
+solve: |
+  printf 'apiVersion: batch/v1\nkind: Job\nmetadata: {name: {{job}}}\nspec:\n  backoffLimit: {{tries}}\n  activeDeadlineSeconds: {{secs}}\n  ttlSecondsAfterFinished: 600\n  template:\n    spec:\n      restartPolicy: Never\n      containers: [{name: {{job}}, image: "busybox:1.36", command: [sh, -c, "wget -qO- -T 5 http://supplier.invalid/"]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null

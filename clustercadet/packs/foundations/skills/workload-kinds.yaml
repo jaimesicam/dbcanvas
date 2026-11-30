@@ -51,7 +51,7 @@ levels:
         answer: 0
         why: StatefulSet Pods get stable ordinal names.
       - q: How do you make a DaemonSet quickly, without a create command for it?
-        options: [Generate a Deployment's YAML, change kind and remove replicas and strategy, kubectl create daemonset, kubectl run --daemon]
+        options: ["Generate a Deployment's YAML, change kind and remove replicas and strategy", "kubectl create daemonset", "kubectl run --daemon"]
         answer: 0
         why: There is no `kubectl create daemonset`; the Deployment skeleton is closest.
     imperative:
@@ -135,7 +135,7 @@ levels:
         source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#partitions
     concept_checks:
       - q: A StatefulSet is scaled from 3 to 2. What happens to data-db-2?
-        options: [The claim stays, so scaling back up finds the data, It is deleted with the Pod, It moves to db-1]
+        options: ["The claim stays, so scaling back up finds the data", "It is deleted with the Pod", "It moves to db-1"]
         answer: 0
         why: StatefulSet claims are kept by default when Pods go.
       - q: Which field lets a StatefulSet update only its highest ordinals?
@@ -181,6 +181,93 @@ levels:
     labs:
       guided: kinds-int-1
       gate: [kinds-int-2, kinds-int-3]
+    read_more:
+      - title: StatefulSets
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/
+  advanced:
+    title: How StatefulSets and DaemonSets change
+    story: >-
+      **LL-880 from Rollin Pinn:** the queue restarts one replica at a time for no reason, agents
+      must update on our schedule, and scale-downs leave disks behind.
+    card:
+      - text: >-
+          `podManagementPolicy: Parallel` starts and stops a StatefulSet's Pods all at once; it is
+          fixed at creation, so recreate the StatefulSet with `--cascade=orphan` to keep its Pods.
+          A DaemonSet with `updateStrategy: OnDelete` replaces a Pod only when you delete it.
+          `persistentVolumeClaimRetentionPolicy` decides whether claims go on scale-down and on
+          delete.
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#pod-management-policies
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: sts, label: StatefulSet cache, sub: "replicas 3 → 1", x: 20, y: 75, w: 170, h: 56, tone: control}
+            - {id: c0, label: data-cache-0, sub: kept, x: 260, y: 20, w: 160, h: 46, tone: data}
+            - {id: c1, label: data-cache-1, sub: deleted, x: 260, y: 82, w: 160, h: 46}
+            - {id: c2, label: data-cache-2, sub: deleted, x: 260, y: 144, w: 160, h: 46}
+            - {id: pol, label: "whenScaled: Delete", sub: "whenDeleted: Retain", x: 470, y: 75, w: 150, h: 56}
+          arrows:
+            - {id: a1, from: sts, to: c0}
+            - {id: a2, from: pol, to: c1}
+            - {id: a3, from: pol, to: c2}
+          steps:
+            - caption: The StatefulSet scales from 3 to 1.
+              highlight: [sts]
+              predict:
+                q: With the default retention policy, what happens to data-cache-1 and -2?
+                options: [They stay, They are deleted, They move to replica 0]
+                answer: 0
+            - caption: "whenScaled: Delete removes the claims of the replicas scaled away."
+              travel: a2
+              highlight: [pol, c1, c2]
+            - caption: Replica 0 keeps its claim.
+              travel: a1
+              highlight: [c0]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
+    concept_checks:
+      - q: How do you change podManagementPolicy on a running StatefulSet?
+        options: [Delete it with --cascade=orphan and create it again, kubectl patch, kubectl rollout restart]
+        answer: 0
+        why: The field is immutable; orphaning keeps the Pods running meanwhile.
+      - q: "A DaemonSet with updateStrategy OnDelete gets a new image. When does a node's Pod change?"
+        options: ["When someone deletes that Pod", "At once, one node at a time", "At the next node reboot only"]
+        answer: 0
+        why: OnDelete creates the new Pod only after the old one is deleted.
+      - q: The default persistentVolumeClaimRetentionPolicy is
+        options: [Retain on scale-down and on delete, Delete on both, Delete on scale-down only]
+        answer: 0
+        why: Claims are kept unless you ask otherwise.
+    imperative:
+      - kubectl delete statefulset <name> --cascade=orphan
+      - kubectl set image daemonset/<name> <container>=<image>
+      - kubectl scale statefulset <name> --replicas=1
+    yaml: |
+      spec:
+        persistentVolumeClaimRetentionPolicy:
+          whenScaled: Delete
+          whenDeleted: Retain
+    know_by_heart:
+      - id: parallel
+        kind: cloze
+        prompt: "Start all of a StatefulSet's Pods at once: podManagementPolicy: ____"
+        answer: Parallel
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#parallel-pod-management
+      - id: ondelete
+        kind: cloze
+        prompt: "A DaemonSet that updates a Pod only when it is deleted: updateStrategy.type: ____"
+        answer: OnDelete
+        source: https://kubernetes.io/docs/tasks/manage-daemon/update-daemon-set/#daemonset-update-strategy
+      - id: whenscaled
+        kind: cloze
+        prompt: "persistentVolumeClaimRetentionPolicy: {____: Delete, whenDeleted: Retain}"
+        answer: whenScaled
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#persistentvolumeclaim-retention
+    look_it_up:
+      - maxUnavailable in a StatefulSet's rolling update
+    hook: "Parallel at birth, OnDelete by hand, claims by policy."
+    labs:
+      guided: kinds-adv-1
+      gate: [kinds-adv-2, kinds-adv-3]
     read_more:
       - title: StatefulSets
         url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/

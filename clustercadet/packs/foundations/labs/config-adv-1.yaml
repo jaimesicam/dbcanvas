@@ -1,0 +1,49 @@
+id: config-adv-1
+skill: configmaps-secrets
+title: Prices that cannot drift
+scope: namespace
+target_time: 300
+variables:
+  ns: [till, kiosk]
+  old: ["240", "310"]
+  new: ["260", "330"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create configmap prices --from-literal=price={{old}} -n {{ns}} >/dev/null
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: till}\nspec:\n  selector: {matchLabels: {app: till}}\n  template:\n    metadata: {labels: {app: till}}\n    spec:\n      containers:\n      - name: till\n        image: busybox:1.36\n        command: [sleep, "86400"]\n        env: [{name: PRICE, valueFrom: {configMapKeyRef: {name: prices, key: price}}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/till -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-841 from Brie Oche:** nobody may edit a price list in place again. Make the ConfigMap `prices`
+  in `{{ns}}` immutable as it is, then publish the new price `{{new}}` as a new, immutable ConfigMap
+  `prices-v2` (key `price`) and have the Deployment `till` read `PRICE` from it.
+hints: []
+checks:
+  - name: prices is immutable and still {{old}}
+    jsonpath: {kind: configmap, name: prices, ns: "{{ns}}", path: "{.immutable}/{.data.price}", equals: "true/{{old}}"}
+  - name: prices-v2 is immutable and holds {{new}}
+    jsonpath: {kind: configmap, name: prices-v2, ns: "{{ns}}", path: "{.immutable}/{.data.price}", equals: "true/{{new}}"}
+  - name: till's Pods see PRICE={{new}}
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/till -n {{ns}} --timeout=90s >/dev/null 2>&1
+        v=$(kubectl exec deploy/till -n {{ns}} -- printenv PRICE 2>/dev/null)
+        [ "$v" = "{{new}}" ] || { echo "PRICE is ${v:-unset}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch configmap prices -n {{ns}} -p '{\"immutable\":true}'"
+    - kubectl create configmap prices-v2 --from-literal=price={{new}} -n {{ns}} --dry-run=client -o yaml > v2.yaml   # add immutable true, then apply
+    - kubectl edit deployment till -n {{ns}}   # configMapKeyRef name prices-v2
+  yaml: |
+    apiVersion: v1
+    kind: ConfigMap
+    metadata: {name: prices-v2}
+    immutable: true
+    data: {price: "{{new}}"}
+docs:
+  - title: Immutable ConfigMaps
+    url: https://kubernetes.io/docs/concepts/configuration/configmap/#configmap-immutable
+solve: |
+  kubectl patch configmap prices -n {{ns}} -p '{"immutable":true}' >/dev/null
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: prices-v2}\nimmutable: true\ndata: {price: "{{new}}"}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl patch deployment till -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/env/0/valueFrom/configMapKeyRef/name","value":"prices-v2"}]' >/dev/null
+  kubectl rollout status deployment/till -n {{ns}} --timeout=120s >/dev/null

@@ -136,7 +136,7 @@ levels:
               highlight: [vip]
               predict:
                 q: The same name on a headless Service with three ready Pods. What does DNS answer?
-                options: [Three A records, the Pods' IPs, One ClusterIP, Nothing; headless Services have no DNS]
+                options: ["Three A records, the Pods' IPs", "One ClusterIP", "Nothing; headless Services have no DNS"]
                 answer: 0
             - caption: A headless Service answers with every ready Pod's IP; the client chooses.
               travel: a3
@@ -189,3 +189,91 @@ levels:
         url: https://kubernetes.io/docs/concepts/services-networking/service/#headless-services
       - title: ExternalName
         url: https://kubernetes.io/docs/concepts/services-networking/service/#externalname
+  advanced:
+    title: Services you wire by hand
+    story: >-
+      **LL-850 from Ned Ing:** an old box with no labels needs a Service name, baskets get lost
+      between replicas, and a printer can only dial one fixed address.
+    card:
+      - text: >-
+          A Service with no selector gets no endpoints of its own: you add an EndpointSlice labelled
+          `kubernetes.io/service-name` with the addresses and a port whose name matches the
+          Service's. `sessionAffinity: ClientIP` keeps each client on one Pod. `clusterIP` can be
+          chosen inside the service range, but only when the Service is created.
+        source: https://kubernetes.io/docs/concepts/services-networking/service/#services-without-selectors
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: svc, label: Service stock, sub: no selector, x: 20, y: 75, w: 160, h: 56, tone: control}
+            - {id: es, label: EndpointSlice stock-1, sub: "service-name: stock", x: 230, y: 75, w: 190, h: 56, tone: data}
+            - {id: box, label: old stock box, sub: "10.244.2.17:5678", x: 470, y: 75, w: 150, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: es, to: svc, label: label}
+            - {id: a2, from: es, to: box}
+          steps:
+            - caption: Without a selector, no controller fills in endpoints.
+              highlight: [svc]
+              predict:
+                q: What ties an EndpointSlice to its Service?
+                options: [The label kubernetes.io/service-name, The slice's name, The same namespace alone]
+                answer: 0
+            - caption: Your EndpointSlice names the Service in a label.
+              travel: a1
+              highlight: [es]
+            - caption: kube-proxy now sends stock's traffic to the address you listed.
+              travel: a2
+              highlight: [box]
+        source: https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/
+    concept_checks:
+      - q: You need a Service on a fixed cluster IP, and it already exists with another. What now?
+        options: [Delete and recreate it with spec.clusterIP set, kubectl edit spec.clusterIP, Annotate it with the new IP]
+        answer: 0
+        why: clusterIP is immutable once assigned.
+      - q: "sessionAffinity: ClientIP keeps what together?"
+        options: [Requests from one client IP and one Pod, Pods from one Deployment on one node, A client and one node]
+        answer: 0
+        why: kube-proxy pins each client address to one endpoint, for 3 hours by default.
+      - q: The Service port is named http. What must the EndpointSlice port be named?
+        options: [http, Anything; only the number counts, The Service's name]
+        answer: 0
+        why: Ports in the slice are matched to the Service's by name.
+    imperative:
+      - kubectl get endpointslices -l kubernetes.io/service-name=<svc>
+      - "kubectl patch service <svc> -p '{\"spec\":{\"sessionAffinity\":\"ClientIP\"}}'"
+      - kubectl replace --force -f svc.yaml
+    yaml: |
+      apiVersion: discovery.k8s.io/v1
+      kind: EndpointSlice
+      metadata:
+        name: stock-1
+        labels: {kubernetes.io/service-name: stock}
+      addressType: IPv4
+      ports: [{name: http, port: 5678, protocol: TCP}]
+      endpoints: [{addresses: ["10.244.2.17"]}]
+    know_by_heart:
+      - id: es-label
+        kind: cloze
+        prompt: "The label that ties an EndpointSlice to its Service: kubernetes.io/____"
+        answer: service-name
+        source: https://kubernetes.io/docs/concepts/services-networking/service/#services-without-selectors
+      - id: affinity
+        kind: cloze
+        prompt: "Keep each client on one Pod: sessionAffinity: ____"
+        answer: ClientIP
+        source: https://kubernetes.io/docs/reference/networking/virtual-ips/#session-affinity
+      - id: own-ip
+        kind: path
+        prompt: The Service field that sets its address, chosen at creation only
+        answer: spec.clusterIP
+        accept: [clusterIP]
+        source: https://kubernetes.io/docs/concepts/services-networking/service/#choosing-your-own-ip-address
+    look_it_up:
+      - sessionAffinityConfig.clientIP.timeoutSeconds
+    hook: "No selector, your slice; ClientIP sticks; clusterIP only at birth."
+    labs:
+      guided: services-adv-1
+      gate: [services-adv-2, services-adv-3]
+    read_more:
+      - title: Services without selectors
+        url: https://kubernetes.io/docs/concepts/services-networking/service/#services-without-selectors

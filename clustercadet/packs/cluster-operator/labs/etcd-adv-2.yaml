@@ -1,0 +1,40 @@
+id: etcd-adv-2
+skill: etcd-backup
+title: Space back after the purge
+scope: node
+target_time: 300
+variables:
+  ns: [purge, archive]
+namespaces: ["{{ns}}"]
+setup: |
+  head -c 600000 /dev/urandom | base64 -w0 > /tmp/blob-{{instance}}
+  for i in $(seq 1 60); do kubectl create configmap blob-$i -n {{ns}} --from-file=blob=/tmp/blob-{{instance}} >/dev/null; done
+  kubectl delete configmap -n {{ns}} --all >/dev/null
+  rm -f /tmp/blob-{{instance}}
+  rev=$(etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key endpoint status -w json | sed -n 's/.*"revision":\([0-9]*\).*/\1/p')
+  etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key compact $rev >/dev/null 2>&1 || true
+task: |
+  **LL-872 from Pret Zell:** we deleted a pile of old ConfigMaps from `{{ns}}`, but etcd's database
+  file on {{control_plane}} is as big as before. Give the free space back, so the file is no more than a
+  few MB larger than the data in use.
+hints: []
+checks:
+  - name: etcd's file is within 8 MB of the data in use
+    node_cmd:
+      run: |
+        s=$(etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key endpoint status -w json)
+        size=$(echo "$s" | sed -n 's/.*"dbSize":\([0-9]*\).*/\1/p'); used=$(echo "$s" | sed -n 's/.*"dbSizeInUse":\([0-9]*\).*/\1/p')
+        [ -n "$size" ] && [ $((size - used)) -le 8388608 ] || { echo "dbSize $size, in use $used"; exit 1; }
+  - name: etcd is healthy
+    node_cmd:
+      run: etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key endpoint health >/dev/null 2>&1 || { echo "etcd reports unhealthy"; exit 1; }
+solution:
+  imperative:
+    - etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key endpoint status -w table
+    - etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key defrag
+    - etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key endpoint status -w table
+docs:
+  - title: Defragmentation
+    url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#cluster-defragmentation
+solve: |
+  etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key defrag >/dev/null

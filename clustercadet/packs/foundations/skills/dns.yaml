@@ -174,3 +174,91 @@ levels:
         url: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
       - title: Pod's DNS config
         url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-config
+  advanced:
+    title: Other zones, old names, one Pod's name
+    story: >-
+      **LL-860 from Ned Ing:** the warehouse runs its own DNS zone, old jobs still call a retired
+      name, and the replicas must find the primary Pod by name.
+    card:
+      - text: >-
+          A second server block in the Corefile, `legacy.local:53 { forward . <ip> }`, sends one zone
+          to another DNS server: a stub domain. `rewrite name exact <old> <new>` answers an old name
+          with whatever the new one resolves to. A Pod with `hostname` and `subdomain` set, under a
+          headless Service of that name, gets its own A record.
+        source: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/#configuration-of-stub-domain-and-upstream-nameserver-using-coredns
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: pod, label: Pod, sub: "stock.legacy.local?", x: 20, y: 75, w: 140, h: 56, tone: pod}
+            - {id: core, label: CoreDNS, sub: "legacy.local:53 { forward }", x: 210, y: 75, w: 200, h: 56, tone: control}
+            - {id: leg, label: legacy-dns, sub: the zone's own server, x: 460, y: 20, w: 160, h: 56, tone: data}
+            - {id: k8s, label: kubernetes plugin, sub: cluster.local, x: 460, y: 135, w: 160, h: 56}
+          arrows:
+            - {id: a1, from: pod, to: core}
+            - {id: a2, from: core, to: leg}
+            - {id: a3, from: core, to: k8s}
+          steps:
+            - caption: Every Pod asks CoreDNS.
+              travel: a1
+              highlight: [pod, core]
+              predict:
+                q: Which server block answers stock.legacy.local?
+                options: ["The most specific: legacy.local:53", "The first in the file", ".:53, always"]
+                answer: 0
+            - caption: Names in legacy.local go to the warehouse's server.
+              travel: a2
+              highlight: [leg]
+            - caption: Everything else is answered as before.
+              travel: a3
+              highlight: [k8s]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/#coredns-configmap-options
+    concept_checks:
+      - q: Why rewrite an old name instead of a hosts entry with the Service's IP?
+        options: [The rewrite follows the Service if its IP changes, Hosts entries need a restart, Rewrite is faster]
+        answer: 0
+        why: A hosts entry pins one address; rewrite resolves the current one each time.
+      - q: "A Pod has hostname primary and subdomain db. What else does its A record need?"
+        options: [A headless Service named db in its namespace, A StatefulSet, A CoreDNS hosts entry]
+        answer: 0
+        why: The record exists under a headless Service whose name matches the subdomain.
+      - q: Where does the stub domain go?
+        options: [In its own server block in the Corefile, In every Pod's dnsConfig, In /etc/resolv.conf on each node]
+        answer: 0
+        why: CoreDNS picks the most specific server block for each query.
+    imperative:
+      - kubectl -n kube-system edit configmap coredns
+      - kubectl -n kube-system logs deploy/coredns | grep -i reload
+      - kubectl exec <pod> -- nslookup <name>
+    yaml: |
+      legacy.local:53 {
+          errors
+          cache 30
+          forward . 10.96.14.2
+      }
+    know_by_heart:
+      - id: forward
+        kind: cloze
+        prompt: "Send a zone to another server: legacy.local:53 { ____ . 10.96.14.2 }"
+        answer: forward
+        source: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/#configuration-of-stub-domain-and-upstream-nameserver-using-coredns
+      - id: rewrite
+        kind: cloze
+        prompt: "Answer an old name with a new one: ____ name exact db.shop.internal orders-db.orders.svc.cluster.local"
+        answer: rewrite
+        source: https://coredns.io/plugins/rewrite/
+      - id: subdomain
+        kind: path
+        prompt: "The Pod field that, with a matching headless Service, gives it the name <hostname>.<this>.<ns>.svc"
+        answer: spec.subdomain
+        accept: [subdomain]
+        source: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-hostname-and-subdomain-field
+    look_it_up:
+      - "rewrite ... answer auto, for clients that check the answer's name"
+    hook: "A block per zone, rewrite for old names, subdomain for one Pod."
+    labs:
+      guided: dns-adv-1
+      gate: [dns-adv-2, dns-adv-3]
+    read_more:
+      - title: Customizing DNS Service
+        url: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
