@@ -1,0 +1,47 @@
+id: release-int-1
+skill: release-strategies
+title: The canary did well
+scope: namespace
+target_time: 300
+variables:
+  ns: [shop, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  for t in stable canary; do
+    n=4; [ $t = canary ] && n=1
+    name=shop; [ $t = canary ] && name=shop-canary
+    printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: %s}\nspec:\n  replicas: %s\n  selector: {matchLabels: {app: shop, track: %s}}\n  template:\n    metadata: {labels: {app: shop, track: %s}}\n    spec:\n      containers: [{name: shop, image: "hashicorp/http-echo:1.0", args: ["-text=%s"]}]\n' $name $n $t $t $t | kubectl apply -n {{ns}} -f - >/dev/null
+  done
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: shop}\nspec:\n  selector: {app: shop}\n  ports: [{port: 80, targetPort: 5678}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/shop -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-751 from Brie Oche:** the canary (`shop-canary`, answering `canary`) did well. Promote it: every
+  request to the Service `shop` in `{{ns}}` must now get `canary`, from 4 replicas of the Deployment
+  `shop`, and `shop-canary` must be gone. Keep the Service as it is.
+hints: []
+checks:
+  - name: shop runs 4 replicas answering canary
+    jsonpath: {kind: deployment, name: shop, ns: "{{ns}}", path: "{.status.readyReplicas}/{.spec.template.spec.containers[0].args[0]}", equals: 4/-text=canary}
+  - name: shop-canary is gone
+    absent: {kind: deployment, name: shop-canary, ns: "{{ns}}"}
+  - name: Every request gets canary
+    node_cmd:
+      run: |
+        sleep 3
+        o=$(for i in 1 2 3 4 5 6; do kubectl exec client -n {{ns}} -- curl -s -m 3 http://shop/ 2>/dev/null; echo; done | sort -u | grep . | tr '\n' ' ')
+        [ "$o" = "canary " ] || { echo "answers: $o"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch deployment shop -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/args\",\"value\":[\"-text=canary\"]}]'"
+    - kubectl rollout status deployment/shop -n {{ns}}
+    - kubectl delete deployment shop-canary -n {{ns}}
+docs:
+  - title: Canary deployments
+    url: https://kubernetes.io/docs/concepts/workloads/management/#canary-deployments
+solve: |
+  kubectl patch deployment shop -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/args","value":["-text=canary"]}]' >/dev/null
+  kubectl rollout status deployment/shop -n {{ns}} --timeout=120s >/dev/null
+  kubectl delete deployment shop-canary -n {{ns}} --wait=true >/dev/null
+  sleep 5

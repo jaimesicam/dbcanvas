@@ -1,0 +1,42 @@
+id: hpa-adv-2
+skill: autoscaling
+title: Up fast, never down on its own
+scope: namespace
+target_time: 300
+variables:
+  ns: [checkout, payments]
+  app: [api, pay]
+  step: ["4", "3"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl set resources deploy/{{app}} --requests=cpu=50m -n {{ns}} >/dev/null
+  kubectl autoscale deploy/{{app}} --min=2 --max=10 --cpu-percent=70 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1002 from Fo Kasha:** during the sale the autoscaler `{{app}}` in `{{ns}}` must never remove Pods on its
+  own (people scale down by hand afterwards), and scaling up may add at most {{step}} Pods every 30 seconds.
+  Keep its bounds and target.
+hints: []
+checks:
+  - name: Scale-down is disabled
+    jsonpath: {kind: hpa, name: "{{app}}", ns: "{{ns}}", path: "{.spec.behavior.scaleDown.selectPolicy}", equals: Disabled}
+  - name: Scale-up adds at most {{step}} Pods per 30 seconds
+    node_cmd:
+      run: |
+        v=$(kubectl get hpa {{app}} -n {{ns}} -o jsonpath='{range .spec.behavior.scaleUp.policies[*]}{.type}/{.value}/{.periodSeconds} {end}')
+        [ "$v" = "Pods/{{step}}/30 " ] || { echo "scale-up policies: ${v:-none}"; exit 1; }
+  - name: Bounds and target are unchanged
+    jsonpath: {kind: hpa, name: "{{app}}", ns: "{{ns}}", path: "{.spec.minReplicas}-{.spec.maxReplicas}-{.spec.metrics[0].resource.target.averageUtilization}", equals: 2-10-70}
+solution:
+  yaml: |
+    behavior:
+      scaleDown:
+        selectPolicy: Disabled
+      scaleUp:
+        policies: [{type: Pods, value: {{step}}, periodSeconds: 30}]
+docs:
+  - title: Disable scale down
+    url: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#example-disable-scale-down
+solve: |
+  kubectl patch hpa {{app}} -n {{ns}} -p '{"spec":{"behavior":{"scaleDown":{"selectPolicy":"Disabled"},"scaleUp":{"policies":[{"type":"Pods","value":{{step}},"periodSeconds":30}]}}}}' >/dev/null

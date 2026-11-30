@@ -36,9 +36,9 @@ checks:
 solution:
   imperative:
     - crictl ps -a --name kube-apiserver
-    - crictl logs $(crictl ps -a --name kube-apiserver -q | head -1) 2>&1 | tail -5   # key must be 16, 24 or 32 bytes
-    - head -c 32 /dev/urandom | base64   # into /etc/kubernetes/enc/enc.yaml
-    - systemctl restart kubelet   # starts the API server now instead of after the crash-loop back-off
+    - "crictl logs $(crictl ps -a --name kube-apiserver -q | head -1) 2>&1 | tail -5   # key must be 16, 24 or 32 bytes"
+    - "head -c 32 /dev/urandom | base64   # into /etc/kubernetes/enc/enc.yaml"
+    - "systemctl restart kubelet   # starts the API server now instead of after the crash-loop back-off"
 docs:
   - title: Encrypting confidential data at rest
     url: https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/

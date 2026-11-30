@@ -185,7 +185,7 @@ levels:
         answer: 0
         why: Every container with equal requests and limits for both makes it Guaranteed.
     imperative:
-      - kubectl describe pod <pod>   # Last State, Reason, Exit Code
+      - "kubectl describe pod <pod>   # Last State, Reason, Exit Code"
       - kubectl get pod <pod> -o jsonpath='{.status.qosClass}'
       - kubectl describe limitrange -n <ns>
     yaml: |
@@ -225,3 +225,83 @@ levels:
         url: https://kubernetes.io/docs/concepts/workloads/pods/pod-qos/
       - title: Assign memory resources
         url: https://kubernetes.io/docs/tasks/configure-pod-container/assign-memory-resource/
+  advanced:
+    title: Scoped quotas, live resizes, and ratios
+    story: >-
+      **LL-1010 from Brie Oche:** cheap batch Pods crowd out the rest, a busy Pod needs CPU without a
+      restart, and a Deployment is refused for asking too little.
+    card:
+      - text: >-
+          A ResourceQuota with a `scopeSelector` on `PriorityClass` only counts Pods of those classes. The
+          `resize` subresource changes a running container's CPU and memory in place; with the default
+          resize policy, CPU changes need no restart. A LimitRange `maxLimitRequestRatio` rejects any
+          container whose limit is more than that many times its request.
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/resize-container-resources/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: you, label: kubectl patch, sub: --subresource resize, x: 20, y: 75, w: 180, h: 56, tone: control}
+            - {id: pod, label: running Pod, sub: "cpu 100m -> 200m", x: 250, y: 75, w: 170, h: 56, tone: pod}
+            - {id: st, label: containerStatuses.resources, sub: what it runs with, x: 470, y: 75, w: 150, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: you, to: pod}
+            - {id: a2, from: pod, to: st}
+          steps:
+            - caption: The resize goes to the running Pod.
+              travel: a1
+              highlight: [pod]
+              predict:
+                q: Does the container restart when its CPU changes?
+                options: [Not with the default resize policy, Always, Only if memory changes too]
+                answer: 0
+            - caption: The status shows the new values once the kubelet applies them.
+              travel: a2
+              highlight: [st]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/resize-container-resources/
+    concept_checks:
+      - q: A LimitRange sets maxLimitRequestRatio cpu 4. Which container is rejected?
+        options: [Request 100m and limit 1, Request 250m and limit 1, Request 500m and limit 1]
+        answer: 0
+        why: 1 CPU is 10 times 100m.
+      - q: Where do you see the resources a container really runs with after a resize?
+        options: ["status.containerStatuses[].resources", "spec.containers[].resources", The ReplicaSet]
+        answer: 0
+        why: The spec is the wish; the status shows what the kubelet applied.
+      - q: Which quota scope counts only Pods of PriorityClass batch-low?
+        options: ["scopeSelector, PriorityClass In batch-low", "scopes: [BestEffort]", "A LimitRange on priority"]
+        answer: 0
+        why: Other Pods in the namespace are not counted.
+    imperative:
+      - "kubectl patch pod <pod> --subresource resize -p '{\"spec\":{\"containers\":[{\"name\":\"app\",\"resources\":{\"requests\":{\"cpu\":\"200m\"}}}]}}'"
+      - kubectl describe rs -l app=<app>
+      - kubectl describe quota -n <ns>
+    yaml: |
+      apiVersion: v1
+      kind: ResourceQuota
+      metadata: {name: batch-low-cap}
+      spec:
+        hard: {pods: "2"}
+        scopeSelector:
+          matchExpressions:
+          - {scopeName: PriorityClass, operator: In, values: [batch-low]}
+    know_by_heart:
+      - id: resize
+        kind: cloze
+        prompt: "Change a running Pod's resources: kubectl patch pod x --subresource ____ -p ..."
+        answer: resize
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/resize-container-resources/
+      - id: ratio
+        kind: cloze
+        prompt: "LimitRange field capping limit divided by request: ____"
+        answer: maxLimitRequestRatio
+        source: https://kubernetes.io/docs/concepts/policy/limit-range/
+    look_it_up:
+      - resizePolicy (NotRequired, RestartContainer) and which resources it applies to
+    hook: "Scope the quota, resize in place, keep limits within the ratio."
+    labs:
+      guided: resources-adv-1
+      gate: [resources-adv-2, resources-adv-3]
+    read_more:
+      - title: Resource quotas
+        url: https://kubernetes.io/docs/concepts/policy/resource-quotas/

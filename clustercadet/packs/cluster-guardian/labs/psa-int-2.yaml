@@ -1,0 +1,36 @@
+id: psa-int-2
+skill: pod-security
+title: Warnings everywhere
+scope: cluster
+target_time: 300
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-905 from Pret Zell:** before anything is enforced, every team should see warnings. Make every namespace
+  in the cluster warn about Pods that break `baseline`, except the three namespaces Kubernetes itself runs
+  in (`kube-system`, `kube-public`, `kube-node-lease`). Namespaces created later are not your concern.
+hints: []
+checks:
+  - name: Every namespace but Kubernetes' own warns on baseline
+    node_cmd:
+      run: |
+        for n in $(kubectl get namespaces -o jsonpath='{.items[*].metadata.name}'); do
+          v=$(kubectl get namespace $n -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/warn}')
+          case $n in
+            kube-system|kube-public|kube-node-lease) [ -z "$v" ] || { echo "$n warns too"; exit 1; } ;;
+            *) [ "$v" = baseline ] || { echo "$n does not warn on baseline"; exit 1; } ;;
+          esac
+        done
+solution:
+  imperative:
+    - kubectl label namespace --all pod-security.kubernetes.io/warn=baseline
+    - kubectl label namespace kube-system kube-public kube-node-lease pod-security.kubernetes.io/warn-
+docs:
+  - title: Apply Pod Security Standards at the cluster level
+    url: https://kubernetes.io/docs/tutorials/security/cluster-level-pss/
+reset: |
+  kubectl label namespace --all pod-security.kubernetes.io/warn- >/dev/null 2>&1 || true
+solve: |
+  kubectl label namespace --all pod-security.kubernetes.io/warn=baseline --overwrite >/dev/null
+  kubectl label namespace kube-system kube-public kube-node-lease pod-security.kubernetes.io/warn- >/dev/null

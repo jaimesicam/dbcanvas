@@ -1,0 +1,38 @@
+id: appsa-int-3
+skill: app-service-accounts
+title: Pull credentials for every build Pod
+scope: namespace
+target_time: 300
+variables:
+  ns: [builds, ci]
+  sa: [builder, runner]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+task: |
+  **LL-733 from Chia Batta:** build Pods in `{{ns}}` run as the ServiceAccount `{{sa}}` and pull from the
+  private registry `registry.ladle.test`. Store the login (user `ci`, password `bake-2026`) as a
+  registry Secret `regcred`, and make every new Pod that runs as `{{sa}}` use it without naming it.
+hints: []
+checks:
+  - name: regcred is a registry Secret for registry.ladle.test
+    node_cmd:
+      run: |
+        t=$(kubectl get secret regcred -n {{ns}} -o jsonpath='{.type}' 2>/dev/null)
+        d=$(kubectl get secret regcred -n {{ns}} -o jsonpath='{.data.\.dockerconfigjson}' 2>/dev/null | base64 -d 2>/dev/null)
+        [ "$t" = kubernetes.io/dockerconfigjson ] && echo "$d" | grep -q 'registry.ladle.test' || { echo "regcred: ${t:-missing}"; exit 1; }
+  - name: A new Pod as {{sa}} gets regcred
+    node_cmd:
+      run: |
+        v=$(kubectl run cc-probe --image=busybox:1.36 -n {{ns}} --overrides='{"spec":{"serviceAccountName":"{{sa}}"}}' --dry-run=server -o jsonpath='{.spec.imagePullSecrets[*].name}' 2>/dev/null)
+        echo "$v" | grep -qw regcred || { echo "a new Pod gets: ${v:-no pull secrets}"; exit 1; }
+solution:
+  imperative:
+    - kubectl create secret docker-registry regcred --docker-server=registry.ladle.test --docker-username=ci --docker-password=bake-2026 -n {{ns}}
+    - "kubectl patch serviceaccount {{sa}} -n {{ns}} -p '{\"imagePullSecrets\":[{\"name\":\"regcred\"}]}'"
+docs:
+  - title: Add ImagePullSecrets to a service account
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#add-imagepullsecrets-to-a-service-account
+solve: |
+  kubectl create secret docker-registry regcred --docker-server=registry.ladle.test --docker-username=ci --docker-password=bake-2026 -n {{ns}} >/dev/null
+  kubectl patch serviceaccount {{sa}} -n {{ns}} -p '{"imagePullSecrets":[{"name":"regcred"}]}' >/dev/null

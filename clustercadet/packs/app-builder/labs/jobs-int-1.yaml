@@ -25,7 +25,7 @@ checks:
         [ "$v" = "{{n}}" ] || { echo "succeeded: ${v:-0}"; exit 1; }
 solution:
   imperative:
-    - kubectl create job {{job}} --image=busybox:1.36 -n {{ns}} --dry-run=client -o yaml -- sh -c 'sleep 5; echo baked' > job.yaml   # then add completions and parallelism
+    - "kubectl create job {{job}} --image=busybox:1.36 -n {{ns}} --dry-run=client -o yaml -- sh -c 'sleep 5; echo baked' > job.yaml   # then add completions and parallelism"
   yaml: |
     spec:
       completions: {{n}}

@@ -1,0 +1,181 @@
+id: component-hardening
+module: G6
+title: Hardening the components
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Close what a benchmark flags
+    story: >-
+      **LL-950 from Pret Zell:** the benchmark report lists profiling endpoints, an
+      unauthenticated kubelet port, and kubelets that can change other nodes.
+    card:
+      - text: >-
+          Control-plane components take their settings as flags in their static Pod manifests;
+          editing a manifest restarts the component. `--profiling=false` closes their profiling
+          endpoints. The kubelet's `readOnlyPort` (10255) serves Pod details without authentication,
+          so keep it 0. The `NodeRestriction` admission plugin lets a kubelet change only its own Node
+          and the Pods bound to it.
+        source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#noderestriction
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: k1, label: kubelet of kube02, sub: its own credentials, x: 20, y: 75, w: 180, h: 56, tone: node}
+            - {id: nr, label: NodeRestriction, sub: admission, x: 250, y: 75, w: 160, h: 56, tone: control}
+            - {id: own, label: Node kube02, sub: allowed, x: 470, y: 20, w: 160, h: 56, tone: data}
+            - {id: other, label: Node kube03, sub: forbidden, x: 470, y: 135, w: 160, h: 56}
+          arrows:
+            - {id: a1, from: k1, to: nr}
+            - {id: a2, from: nr, to: own}
+            - {id: a3, from: nr, to: other}
+          steps:
+            - caption: A kubelet sends an update with its node credentials.
+              travel: a1
+              highlight: [nr]
+              predict:
+                q: Without NodeRestriction, can kube02's kubelet label kube03?
+                options: ["Yes", "No", "Only with --force"]
+                answer: 0
+            - caption: Its own Node is fine.
+              travel: a2
+              highlight: [own]
+            - caption: Any other Node is refused.
+              travel: a3
+              highlight: [other]
+        source: https://kubernetes.io/docs/reference/access-authn-authz/node/
+    concept_checks:
+      - q: How do you change a flag of the scheduler on a kubeadm cluster?
+        options: [Edit its manifest in /etc/kubernetes/manifests, kubectl edit pod kube-scheduler, systemctl edit kube-scheduler]
+        answer: 0
+        why: It is a static Pod; the kubelet restarts it when the manifest changes.
+      - q: What does the kubelet's read-only port expose?
+        options: ["Pod and node details, with no authentication", "Nothing; it is a health check", "Only metrics for the API server"]
+        answer: 0
+        why: Anyone who can reach port 10255 can list the node's Pods.
+      - q: Where is NodeRestriction turned on?
+        options: [--enable-admission-plugins on the API server, The kubelet config, A ValidatingAdmissionPolicy]
+        answer: 0
+        why: It is a built-in admission plugin of the API server.
+    imperative:
+      - "vi /etc/kubernetes/manifests/kube-scheduler.yaml   # - --profiling=false"
+      - "vi /var/lib/kubelet/config.yaml   # readOnlyPort: 0"
+      - systemctl restart kubelet
+      - kubectl --kubeconfig /etc/kubernetes/kubelet.conf label node <other> x=1 --dry-run=server
+    yaml: |
+      # /var/lib/kubelet/config.yaml
+      readOnlyPort: 0
+      authentication:
+        anonymous: {enabled: false}
+      authorization:
+        mode: Webhook
+    know_by_heart:
+      - id: profiling
+        kind: cloze
+        prompt: "Turn off a component's profiling endpoints: --____=false"
+        answer: profiling
+        source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
+      - id: readonly
+        kind: cloze
+        prompt: "Close the kubelet's unauthenticated port: readOnlyPort: ____"
+        answer: "0"
+        source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+      - id: nr
+        kind: cloze
+        prompt: "The admission plugin that limits kubelets to their own Node: ____"
+        answer: NodeRestriction
+        source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#noderestriction
+    look_it_up:
+      - Running kube-bench as a Job to check a cluster against the CIS benchmark
+    hook: "Flags in manifests, port 0 on the kubelet, kubelets touch only themselves."
+    labs:
+      guided: harden-basic-1
+      gate: [harden-basic-2, harden-basic-3]
+    read_more:
+      - title: Kubelet authentication and authorization
+        url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+  intermediate:
+    title: Kubelet access, wide bindings and the metadata service
+    story: >-
+      **LL-954 from Pret Zell:** a kubelet answers anyone, a binding hands cluster-admin to every
+      user, and Pods could reach a cloud's credentials service.
+    card:
+      - text: >-
+          The kubelet's API on port 10250 should refuse anonymous callers
+          (`authentication.anonymous.enabled: false`) and ask the API server about each request
+          (`authorization.mode: Webhook`). A ClusterRoleBinding to the group `system:authenticated`
+          grants its role to every user and ServiceAccount. A NetworkPolicy with an `ipBlock` and
+          `except` keeps Pods away from `169.254.169.254`.
+        source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: anon, label: anonymous caller, x: 20, y: 75, w: 150, h: 56, tone: pod}
+            - {id: kl, label: kubelet :10250, sub: "anonymous: false", x: 230, y: 75, w: 170, h: 56, tone: node}
+            - {id: no, label: 401 Unauthorized, x: 470, y: 75, w: 160, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: anon, to: kl}
+            - {id: a2, from: kl, to: no}
+          steps:
+            - caption: A caller with no credentials asks the kubelet for its Pods.
+              travel: a1
+              highlight: [kl]
+              predict:
+                q: With anonymous on and AlwaysAllow, what can that caller do?
+                options: [List Pods and run commands in them, Nothing, Only read metrics]
+                answer: 0
+            - caption: With anonymous off, it is refused.
+              travel: a2
+              highlight: [no]
+            - caption: With Webhook, even authenticated callers need RBAC permission.
+              highlight: [kl]
+        source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+    concept_checks:
+      - q: Who is in the group system:authenticated?
+        options: [Every user and ServiceAccount that has logged in, Only cluster admins, Only nodes]
+        answer: 0
+        why: Binding a role to it grants that role to everyone with credentials.
+      - q: Which kubelet authorization mode asks the API server?
+        options: [Webhook, AlwaysAllow, RBAC]
+        answer: 0
+        why: The kubelet sends a SubjectAccessReview to the API server.
+      - q: How does a NetworkPolicy allow all egress but one address?
+        options: ["ipBlock 0.0.0.0/0 with except", A deny rule for that address, An egress rule with no to]
+        answer: 0
+        why: NetworkPolicies only allow; except carves the address out.
+    imperative:
+      - curl -sk https://<node>:10250/pods
+      - "kubectl get clusterrolebindings -o custom-columns=NAME:.metadata.name,ROLE:.roleRef.name,SUBJECTS:.subjects[*].name"
+      - kubectl auth can-i delete nodes --as=system:serviceaccount:default:test --as-group=system:authenticated
+    yaml: |
+      egress:
+      - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [169.254.169.254/32]
+    know_by_heart:
+      - id: anon
+        kind: cloze
+        prompt: "Kubelet config: authentication: {anonymous: {enabled: ____}}"
+        answer: "false"
+        source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+      - id: webhook
+        kind: cloze
+        prompt: "Kubelet config: authorization: {mode: ____}"
+        answer: Webhook
+        source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+      - id: metadata
+        kind: cloze
+        prompt: "The cloud metadata address to keep Pods away from: 169.254.169.____"
+        answer: "254"
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+    look_it_up:
+      - Which default ClusterRoleBindings exist, and which grant to system:authenticated
+    hook: "No anonymous kubelet, no role for everyone, no path to the metadata service."
+    labs:
+      guided: harden-int-1
+      gate: [harden-int-2, harden-int-3]
+    read_more:
+      - title: Kubelet authentication and authorization
+        url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/

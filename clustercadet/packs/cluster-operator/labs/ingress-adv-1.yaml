@@ -1,0 +1,81 @@
+id: ingress-adv-1
+skill: ingress
+title: The API lives under /api
+scope: namespace
+target_time: 420
+variables:
+  ns: [shop, storefront]
+  host: [shop.ladle.test, store.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment api --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment api --port=80 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/api -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1037 from Chia Batta:** `http://{{host}}/api/...` must reach the Service `api` in `{{ns}}`, but the `api` Pods
+  serve from `/`, so `/api/index.html` must arrive as `/index.html`. Create an Ingress `api` (class `traefik`)
+  and whatever Traefik needs in `{{ns}}` to strip the prefix. The controller listens on node port 30080.
+hints: []
+checks:
+  - name: /api/index.html reaches nginx as /index.html
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do
+          c=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H 'Host: {{host}}' http://{{worker1}}:30080/api/index.html)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "http://{{host}}/api/index.html answered ${c:-nothing}"; exit 1
+  - name: The Ingress api is of class traefik and routes /api to api
+    node_cmd:
+      run: |
+        v=$(kubectl get ingress api -n {{ns}} -o jsonpath='{.spec.ingressClassName}/{.spec.rules[0].host}/{.spec.rules[0].http.paths[0].path}/{.spec.rules[0].http.paths[0].backend.service.name}' 2>/dev/null)
+        [ "$v" = "traefik/{{host}}/api/api" ] || { echo "Ingress api: ${v:-missing}"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata: {name: strip-api}
+    spec:
+      stripPrefix: {prefixes: [/api]}
+    ---
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata:
+      name: api
+      annotations:
+        traefik.ingress.kubernetes.io/router.middlewares: {{ns}}-strip-api@kubernetescrd
+    spec:
+      ingressClassName: traefik
+      rules:
+      - host: {{host}}
+        http:
+          paths:
+          - {path: /api, pathType: Prefix, backend: {service: {name: api, port: {number: 80}}}}
+docs:
+  - title: Ingress annotations and controllers
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#the-ingress-resource
+  - title: Traefik StripPrefix middleware
+    url: https://doc.traefik.io/traefik/middlewares/http/stripprefix/
+solve: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: traefik.io/v1alpha1
+  kind: Middleware
+  metadata: {name: strip-api}
+  spec:
+    stripPrefix: {prefixes: [/api]}
+  ---
+  apiVersion: networking.k8s.io/v1
+  kind: Ingress
+  metadata:
+    name: api
+    annotations:
+      traefik.ingress.kubernetes.io/router.middlewares: {{ns}}-strip-api@kubernetescrd
+  spec:
+    ingressClassName: traefik
+    rules:
+    - host: {{host}}
+      http:
+        paths:
+        - {path: /api, pathType: Prefix, backend: {service: {name: api, port: {number: 80}}}}
+  Y
+  sleep 3

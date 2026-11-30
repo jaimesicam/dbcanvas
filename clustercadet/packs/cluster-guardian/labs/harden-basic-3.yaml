@@ -1,0 +1,64 @@
+id: harden-basic-3
+skill: component-hardening
+title: A kubelet that labels other nodes
+scope: cluster
+target_time: 480
+setup: |
+  mkdir -p /root/.clustercadet
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  cp -a $m /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#--enable-admission-plugins=NodeRestriction,#--enable-admission-plugins=#; s#,NodeRestriction##; s#--enable-admission-plugins=NodeRestriction$#--enable-admission-plugins=#' $m
+  sed -i '/--enable-admission-plugins=$/d' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+task: |
+  **LL-953 from Pret Zell:** a test showed that the kubelet of `{{worker1}}`, with its own credentials, can label
+  `{{worker2}}`. A compromised node could then attract other teams' Pods. Make the API server on
+  {{control_plane}} limit each kubelet to its own Node and the Pods bound to it.
+hints: []
+checks:
+  - name: NodeRestriction is enabled
+    node_cmd:
+      run: |
+        grep -- '--enable-admission-plugins=' /etc/kubernetes/manifests/kube-apiserver.yaml | grep -q NodeRestriction || { echo "NodeRestriction is not in --enable-admission-plugins"; exit 1; }
+        for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 2; done
+        echo "the API server is not ready"; exit 1
+  - name: "{{worker1}}'s kubelet cannot label {{worker2}}"
+    node_cmd:
+      run: |
+        o=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'kubectl --kubeconfig /etc/kubernetes/kubelet.conf label node {{worker2}} cc-probe=1 --overwrite --dry-run=server' 2>&1)
+        echo "$o" | grep -qi forbidden || { echo "the kubelet of {{worker1}} can label {{worker2}}: $(echo $o | cut -c1-120)"; exit 1; }
+solution:
+  imperative:
+    - "vi /etc/kubernetes/manifests/kube-apiserver.yaml   # --enable-admission-plugins=NodeRestriction"
+    - ssh {{worker1}} kubectl --kubeconfig /etc/kubernetes/kubelet.conf label node {{worker2}} x=1 --dry-run=server
+docs:
+  - title: NodeRestriction admission plugin
+    url: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#noderestriction
+  - title: Node authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/node/
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  true
+solve: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  if grep -q -- '--enable-admission-plugins=' $m; then
+    sed -i 's#--enable-admission-plugins=#--enable-admission-plugins=NodeRestriction,#' $m
+  else
+    sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --enable-admission-plugins=NodeRestriction#' $m
+  fi
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done

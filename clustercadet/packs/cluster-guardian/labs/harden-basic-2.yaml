@@ -1,0 +1,44 @@
+id: harden-basic-2
+skill: component-hardening
+title: The kubelet's open door
+scope: node
+target_time: 300
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'cp -a /var/lib/kubelet/config.yaml /root/.kubelet-config-{{instance}}.yaml && sed -i "/^readOnlyPort:/d" /var/lib/kubelet/config.yaml && echo "readOnlyPort: 10255" >> /var/lib/kubelet/config.yaml && systemctl restart kubelet'
+  sleep 5
+task: |
+  **LL-952 from Pret Zell:** a scan found an unauthenticated kubelet endpoint on `{{worker1}}`, port 10255,
+  that lists every Pod on the node. Close it for good in the kubelet's configuration on `{{worker1}}`,
+  and keep the node Ready.
+hints: []
+checks:
+  - name: Port 10255 on {{worker1}} no longer answers
+    node_cmd:
+      run: |
+        curl -s -m 3 http://{{worker1}}:10255/pods >/dev/null 2>&1 && { echo "http://{{worker1}}:10255/pods still answers"; exit 1; }
+        exit 0
+  - name: The kubelet config disables it
+    node_cmd:
+      run: |
+        v=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'grep "^readOnlyPort:" /var/lib/kubelet/config.yaml' 2>/dev/null | awk '{print $2}')
+        [ -z "$v" ] || [ "$v" = 0 ] || { echo "readOnlyPort is $v"; exit 1; }
+  - name: "{{worker1}} is Ready"
+    node_cmd:
+      run: kubectl wait --for=condition=Ready node/{{worker1}} --timeout=45s >/dev/null 2>&1 || { echo "{{worker1}} is not Ready"; exit 1; }
+solution:
+  imperative:
+    - ssh {{worker1}}
+    - "vi /var/lib/kubelet/config.yaml   # readOnlyPort: 0, or remove the line"
+    - systemctl restart kubelet
+docs:
+  - title: Kubelet configuration (readOnlyPort)
+    url: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+  - title: Kubelet authentication and authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'b=/root/.kubelet-config-{{instance}}.yaml; if [ -f $b ]; then cp -a $b /var/lib/kubelet/config.yaml; rm -f $b; systemctl restart kubelet; fi' >/dev/null 2>&1
+  kubectl wait --for=condition=Ready node/{{worker1}} --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'sed -i "s/^readOnlyPort:.*/readOnlyPort: 0/" /var/lib/kubelet/config.yaml && systemctl restart kubelet'
+  sleep 10
+  kubectl wait --for=condition=Ready node/{{worker1}} --timeout=90s >/dev/null

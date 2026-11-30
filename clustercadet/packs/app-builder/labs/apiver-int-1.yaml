@@ -1,0 +1,31 @@
+id: apiver-int-1
+skill: api-versions
+title: Short names save typing
+scope: node
+target_time: 180
+variables:
+  res: [horizontalpodautoscalers, persistentvolumeclaims, networkpolicies, poddisruptionbudgets, serviceaccounts]
+  file: [shortname.txt, alias.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-761 from Chia Batta:** typing `{{res}}` all day is slow. Write the short name kubectl accepts for it,
+  as this cluster defines it, into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds {{res}}'s short name
+    node_cmd:
+      run: |
+        want=$(kubectl api-resources --no-headers | awk '$1=="{{res}}" {print $2}')
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        [ -n "$want" ] && [ "$v" = "$want" ] || { echo "it holds ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl api-resources | grep -w {{res}}
+docs:
+  - title: kubectl api-resources
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl api-resources --no-headers | awk '$1=="{{res}}" {print $2}' > /root/{{file}}

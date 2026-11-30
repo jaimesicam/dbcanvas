@@ -173,3 +173,79 @@ levels:
     read_more:
       - title: Pod's DNS policy
         url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-s-dns-policy
+  advanced:
+    title: Host entries, a shared port space, and a broken CNI
+    story: >-
+      **LL-1007 from Bea Guette:** an old database has no DNS name, two containers fight over one port,
+      and one node stopped giving Pods an address.
+    card:
+      - text: >-
+          `hostAliases` add lines to a Pod's /etc/hosts, for names DNS will never know. All containers of a Pod share one
+          network namespace: one IP, one set of ports, and `localhost` reaches the others. On each node the container runtime uses the
+          first CNI config in /etc/cni/net.d by name: a broken file sorted first leaves new Pods in
+          ContainerCreating.
+        source: https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: kl, label: kubelet + containerd, sub: new Pod sandbox, x: 20, y: 75, w: 190, h: 56, tone: control}
+            - {id: bad, label: 00-fastnet.conflist, sub: plugin not installed, x: 270, y: 20, w: 190, h: 56, tone: data}
+            - {id: good, label: 10-calico.conflist, sub: never reached, x: 270, y: 135, w: 190, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: kl, to: bad}
+            - {id: a2, from: kl, to: good}
+          steps:
+            - caption: The runtime loads the first file by name.
+              travel: a1
+              highlight: [bad]
+              predict:
+                q: What happens to new Pods on this node?
+                options: [They stay in ContainerCreating, They use Calico anyway, They get the node's IP]
+                answer: 0
+            - caption: Remove the stray file and Calico's config is used again.
+              travel: a2
+              highlight: [good]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/migrating-from-dockershim/troubleshooting-cni-plugin-related-errors/
+    concept_checks:
+      - q: Two containers of one Pod both listen on port 80. What happens?
+        options: [The second fails with address already in use, Each gets its own IP, Kubernetes remaps one port]
+        answer: 0
+        why: They share the Pod's network namespace and so its ports.
+      - q: Which file do hostAliases change in the Pod?
+        options: [/etc/hosts, /etc/resolv.conf, /etc/nsswitch.conf]
+        answer: 0
+        why: The kubelet writes the hosts file with the extra lines.
+      - q: Where does the runtime look for CNI configuration?
+        options: [/etc/cni/net.d, /opt/cni/bin, /var/lib/kubelet]
+        answer: 0
+        why: /opt/cni/bin holds the plugin binaries the configs name.
+    imperative:
+      - kubectl exec <pod> -c web -- curl -s localhost:9100
+      - ssh <node> ls /etc/cni/net.d /opt/cni/bin
+      - kubectl describe pod <pod>
+    yaml: |
+      spec:
+        hostAliases:
+        - ip: "10.20.30.40"
+          hostnames: [legacy-db, legacy-db.corp]
+    know_by_heart:
+      - id: ha
+        kind: cloze
+        prompt: "Pod field for extra /etc/hosts lines: ____"
+        answer: hostAliases
+        source: https://kubernetes.io/docs/tasks/network/customize-hosts-file-for-pods/
+      - id: cni
+        kind: path
+        prompt: The directory with the CNI configuration on a node
+        answer: /etc/cni/net.d
+        source: https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/
+    look_it_up:
+      - How a Pod's /etc/hosts is built
+    hook: "Hosts for the nameless, one port space per Pod, the first CNI file wins."
+    labs:
+      guided: podnet-adv-1
+      gate: [podnet-adv-2, podnet-adv-3]
+    read_more:
+      - title: Cluster networking
+        url: https://kubernetes.io/docs/concepts/cluster-administration/networking/

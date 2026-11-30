@@ -1,0 +1,62 @@
+id: runtime-int-1
+skill: runtime-forensics
+title: Quarantine, don't delete
+scope: namespace
+target_time: 420
+variables:
+  ns: [shop, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment shop --image=hashicorp/http-echo:1.0 --replicas=2 -n {{ns}} -- /http-echo -text=shop >/dev/null
+  kubectl expose deployment shop --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/shop -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+  kubectl get pods -n {{ns}} -l app=shop -o jsonpath='{.items[0].metadata.name}' > /root/suspect.txt
+task: |
+  **LL-974 from Pret Zell:** the Pod named in `/root/suspect.txt` on {{control_plane}} (one of the `shop` Pods in `{{ns}}`) may be compromised. Keep it running for the
+  investigation, but cut it off: label it `quarantine=true`, take it out of the Deployment and the Service
+  (the Deployment should start a replacement), and with a NetworkPolicy `quarantine` let no traffic in or
+  out of any Pod labelled `quarantine=true`.
+hints: []
+checks:
+  - name: The suspect is labelled, out of the Deployment, and still running
+    node_cmd:
+      run: |
+        p=$(cat /root/suspect.txt)
+        v=$(kubectl get pod $p -n {{ns}} -o jsonpath='{.metadata.labels.quarantine}/{.metadata.labels.app}/{.status.phase}/{.metadata.ownerReferences}' 2>/dev/null)
+        case "$v" in true//Running/) ;; *) echo "quarantine/app/phase/owner: ${v:-gone}"; exit 1;; esac
+  - name: shop has 2 ready replicas again
+    jsonpath: {kind: deployment, name: shop, ns: "{{ns}}", path: "{.status.readyReplicas}", equals: "2"}
+  - name: The policy quarantine isolates it both ways
+    node_cmd:
+      run: |
+        v=$(kubectl get netpol quarantine -n {{ns}} -o jsonpath='{.spec.podSelector.matchLabels.quarantine}|{.spec.policyTypes}|{.spec.ingress}{.spec.egress}' 2>/dev/null)
+        case "$v" in 'true|["Ingress","Egress"]|'|'true|["Egress","Ingress"]|') ;; *) echo "quarantine: ${v:-missing}"; exit 1;; esac
+        p=$(cat /root/suspect.txt); ip=$(kubectl get pod $p -n {{ns}} -o jsonpath='{.status.podIP}')
+        kubectl exec client -n {{ns}} -- curl -s -m 3 http://$ip:5678/ >/dev/null 2>&1 && { echo "client still reaches the suspect"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - kubectl label pod $(cat /root/suspect.txt) -n {{ns}} quarantine=true app-
+    - "kubectl get pod <suspect> -n {{ns}} -o jsonpath='{.metadata.ownerReferences}'   # gone once the label no longer matches"
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: quarantine}
+    spec:
+      podSelector: {matchLabels: {quarantine: "true"}}
+      policyTypes: [Ingress, Egress]
+docs:
+  - title: Labels and selectors (taking a Pod out of a ReplicaSet)
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset
+  - title: Default deny all ingress and all egress traffic
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-and-all-egress-traffic
+reset: |
+  rm -f /root/suspect.txt
+solve: |
+  p=$(cat /root/suspect.txt)
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: quarantine}\nspec:\n  podSelector: {matchLabels: {quarantine: "true"}}\n  policyTypes: [Ingress, Egress]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl label pod $p -n {{ns}} quarantine=true app- >/dev/null
+  sleep 5
+  kubectl rollout status deployment/shop -n {{ns}} --timeout=120s >/dev/null

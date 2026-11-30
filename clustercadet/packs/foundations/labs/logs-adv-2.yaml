@@ -1,0 +1,57 @@
+id: logs-adv-2
+skill: container-output
+title: Which Pod, which container?
+scope: namespace
+target_time: 300
+variables:
+  ns: [batch, nightly]
+  app: [shipper, mover]
+  bad: ["1", "2"]
+  badc: [app, uploader]
+  file: [mismatch.txt, culprit.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: StatefulSet
+  metadata: {name: {{app}}}
+  spec:
+    serviceName: {{app}}
+    replicas: 4
+    podManagementPolicy: Parallel
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - name: app
+          image: busybox:1.36
+          command: [sh, -c, 'for i in 1 2 3; do echo "batch $i ok"; done; case "$HOSTNAME:app" in *-{{bad}}:{{badc}}) echo "ERROR checksum mismatch in batch 2";; esac; sleep 86400']
+        - name: uploader
+          image: busybox:1.36
+          command: [sh, -c, 'echo "uploaded 3 files"; case "$HOSTNAME:uploader" in *-{{bad}}:{{badc}}) echo "ERROR checksum mismatch in upload";; esac; sleep 86400']
+  Y
+  kubectl rollout status statefulset/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1005 from Ned Ing:** one container in one of the four `{{app}}` Pods in `{{ns}}` (label `app={{app}}`) logged
+  `checksum mismatch`. Each Pod has the containers `app` and `uploader`. Write the culprit into
+  `/root/{{file}}` on {{control_plane}} as `pod-name/container-name`.
+hints: []
+checks:
+  - name: /root/{{file}} names the Pod and the container
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        [ "$v" = "{{app}}-{{bad}}/{{badc}}" ] || { echo "it names ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl logs -n {{ns}} -l app={{app}} --all-containers --prefix | grep 'checksum mismatch'
+    - "echo <pod>/<container> > /root/{{file}}"
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl logs -n {{ns}} -l app={{app}} --all-containers --prefix | grep 'checksum mismatch' | head -n1 | sed -E 's|^\[pod/([^/]+)/([^]]+)\].*|\1/\2|' > /root/{{file}}

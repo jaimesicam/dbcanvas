@@ -176,3 +176,85 @@ levels:
     read_more:
       - title: Certificate management with kubeadm
         url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/
+  advanced:
+    title: Control-plane joins, config files, and new SANs
+    story: >-
+      **LL-1019 from Bea Guette:** a second control plane arrives, a node must join already labelled and
+      tainted, and the API server needs one more name.
+    card:
+      - text: >-
+          `kubeadm init phase upload-certs --upload-certs` stores the control-plane certificates encrypted
+          in the `kubeadm-certs` Secret for two hours and prints the key; `--control-plane
+          --certificate-key` on a join fetches them. A `JoinConfiguration` file holds everything a join
+          needs, including `nodeRegistration` taints and kubelet arguments. Extra API server names go in
+          `apiServer.certSANs` of the kubeadm-config ConfigMap; the certificate must be regenerated, and
+          the API server restarted, to use them.
+        source: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/high-availability/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: cp1, label: control plane 1, sub: upload-certs, x: 20, y: 75, w: 170, h: 56, tone: control}
+            - {id: sec, label: Secret kubeadm-certs, sub: "encrypted, 2 hours", x: 240, y: 75, w: 180, h: 56, tone: data}
+            - {id: cp2, label: new node, sub: "--control-plane --certificate-key", x: 470, y: 75, w: 150, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: cp1, to: sec}
+            - {id: a2, from: sec, to: cp2}
+          steps:
+            - caption: The first control plane uploads its certificates.
+              travel: a1
+              highlight: [sec]
+              predict:
+                q: The join happens three hours later. What does it need?
+                options: [A fresh upload-certs and its new key, Only a new token, Nothing more]
+                answer: 0
+            - caption: The new node decrypts them with the key and becomes a control plane.
+              travel: a2
+              highlight: [cp2]
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-init-phase/#cmd-phase-upload-certs
+    concept_checks:
+      - q: Where are kubelet arguments set in a JoinConfiguration?
+        options: [nodeRegistration.kubeletExtraArgs, discovery.kubelet, kubeletConfiguration]
+        answer: 0
+        why: In v1beta4 it is a list of name/value pairs.
+      - q: You add a name to certSANs in kubeadm-config. Does the API server serve it?
+        options: [Not until the certificate is regenerated and the API server restarted, Yes at once, Yes after the next kubeadm upgrade only]
+        answer: 0
+        why: The ConfigMap records the wish; the certificate on disk is what is served.
+      - q: How long does the kubeadm-certs Secret live?
+        options: [Two hours, 24 hours, Until deleted]
+        answer: 0
+        why: Its bootstrap token expires after two hours, and the Secret with it.
+    imperative:
+      - kubeadm init phase upload-certs --upload-certs
+      - kubeadm token create --print-join-command --certificate-key <key>
+      - kubeadm join --config /root/join.yaml
+      - kubeadm init phase certs apiserver --config cc.yaml
+    yaml: |
+      apiVersion: kubeadm.k8s.io/v1beta4
+      kind: JoinConfiguration
+      discovery:
+        bootstrapToken: {apiServerEndpoint: "10.0.0.10:6443", token: abcdef.0123456789abcdef, caCertHashes: ["sha256:..."]}
+      nodeRegistration:
+        taints: [{key: dedicated, value: gpu, effect: NoSchedule}]
+        kubeletExtraArgs: [{name: node-labels, value: tier=gpu}]
+    know_by_heart:
+      - id: upload
+        kind: command
+        prompt: Upload the control-plane certificates and print the key
+        answer: kubeadm init phase upload-certs --upload-certs
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-init-phase/#cmd-phase-upload-certs
+      - id: sans
+        kind: cloze
+        prompt: "ClusterConfiguration field for extra API server names: apiServer.____"
+        answer: certSANs
+        source: https://kubernetes.io/docs/reference/config-api/kubeadm-config.v1beta4/#kubeadm-k8s-io-v1beta4-APIServer
+    look_it_up:
+      - The full JoinConfiguration and NodeRegistrationOptions fields
+    hook: "Upload then join as control plane, join from a file, regenerate for a new name."
+    labs:
+      guided: join-adv-1
+      gate: [join-adv-2, join-adv-3]
+    read_more:
+      - title: Reconfiguring a kubeadm cluster
+        url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-reconfigure/

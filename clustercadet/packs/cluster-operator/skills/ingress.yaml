@@ -181,3 +181,81 @@ levels:
     read_more:
       - title: Ingress TLS
         url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+  advanced:
+    title: Controller features, the default class, and redirects
+    story: >-
+      **LL-1037 from Chia Batta:** an API lives under /api, teams forget the class, and plain HTTP must turn
+      into HTTPS.
+    card:
+      - text: >-
+          The Ingress API itself has no rewrites or redirects: each controller adds them its own way. With
+          Traefik that is a `Middleware` object (stripPrefix, redirectScheme and more) named in the
+          Ingress annotation `traefik.ingress.kubernetes.io/router.middlewares` as
+          `<namespace>-<name>@kubernetescrd`. The annotation `ingressclass.kubernetes.io/is-default-class:
+          "true"` on an IngressClass gives new Ingresses without a class that class.
+        source: https://kubernetes.io/docs/concepts/services-networking/ingress/#default-ingress-class
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: c, label: client, sub: GET /api/index.html, x: 20, y: 75, w: 160, h: 56, tone: pod}
+            - {id: t, label: Traefik, sub: middleware strip-api, x: 240, y: 75, w: 170, h: 56, tone: control}
+            - {id: s, label: Service api, sub: GET /index.html, x: 470, y: 75, w: 150, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: c, to: t}
+            - {id: a2, from: t, to: s}
+          steps:
+            - caption: The request matches the Ingress path /api.
+              travel: a1
+              highlight: [t]
+              predict:
+                q: Without the middleware, what path does the backend see?
+                options: [/api/index.html, /index.html, /]
+                answer: 0
+            - caption: The middleware strips the prefix before forwarding.
+              travel: a2
+              highlight: [s]
+        source: https://doc.traefik.io/traefik/middlewares/http/stripprefix/
+    concept_checks:
+      - q: An Ingress has no ingressClassName and there is no default class. What serves it?
+        options: [Usually nothing, Every controller, The first controller installed]
+        answer: 0
+        why: Controllers only pick up Ingresses of their class (some take classless ones if configured to).
+      - q: You make traefik the default class. What happens to an existing classless Ingress?
+        options: [Nothing; only new Ingresses get the class, It gets the class at once, It is deleted]
+        answer: 0
+        why: The default is filled in by admission when an Ingress is created.
+      - q: How is a Traefik Middleware named in the router.middlewares annotation?
+        options: ["<namespace>-<name>@kubernetescrd", "<name>.<namespace>", "middleware/<name>"]
+        answer: 0
+        why: The provider suffix tells Traefik where the middleware is defined.
+    imperative:
+      - kubectl annotate ingressclass traefik ingressclass.kubernetes.io/is-default-class=true
+      - kubectl get middlewares.traefik.io -A
+      - "curl -s -o /dev/null -w '%{http_code} %{redirect_url}' -H 'Host: x' http://node:30080/"
+    yaml: |
+      apiVersion: traefik.io/v1alpha1
+      kind: Middleware
+      metadata: {name: strip-api}
+      spec:
+        stripPrefix: {prefixes: [/api]}
+    know_by_heart:
+      - id: def
+        kind: cloze
+        prompt: "Annotation for the default IngressClass: ingressclass.kubernetes.io/____"
+        answer: is-default-class
+        source: https://kubernetes.io/docs/concepts/services-networking/ingress/#default-ingress-class
+      - id: mw
+        kind: cloze
+        prompt: "Traefik annotation for middlewares: traefik.ingress.kubernetes.io/router.____"
+        answer: middlewares
+        source: https://doc.traefik.io/traefik/routing/providers/kubernetes-ingress/
+    look_it_up:
+      - The Traefik middlewares available (headers, basicAuth, rateLimit)
+    hook: "The controller adds the features; the default class catches the forgetful."
+    labs:
+      guided: ingress-adv-1
+      gate: [ingress-adv-2, ingress-adv-3]
+    read_more:
+      - title: Ingress controllers
+        url: https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/

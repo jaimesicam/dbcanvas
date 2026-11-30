@@ -26,7 +26,7 @@ checks:
       run: grep -q '^  - command:$' /etc/kubernetes/manifests/kube-apiserver.yaml || { echo "the manifest still does not parse"; exit 1; }
 solution:
   imperative:
-    - crictl ps -a --name kube-apiserver   # nothing new
+    - "crictl ps -a --name kube-apiserver   # nothing new"
     - journalctl -u kubelet --since -10min --no-pager | grep -i -m5 apiserver
     - "vi /etc/kubernetes/manifests/kube-apiserver.yaml   # '- command:' lost its colon"
 docs:

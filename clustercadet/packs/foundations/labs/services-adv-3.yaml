@@ -28,7 +28,7 @@ checks:
         echo "http://{{ip}} gives ${o:-nothing}"; exit 1
 solution:
   imperative:
-    - kubectl get service printer -n {{ns}} -o yaml > printer.yaml   # set spec.clusterIP and clusterIPs, drop status
+    - "kubectl get service printer -n {{ns}} -o yaml > printer.yaml   # set spec.clusterIP and clusterIPs, drop status"
     - kubectl replace --force -f printer.yaml
   yaml: |
     spec:

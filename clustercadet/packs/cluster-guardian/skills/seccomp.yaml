@@ -57,7 +57,7 @@ levels:
     imperative:
       - kubectl exec <pod> -- grep Seccomp /proc/1/status
       - ls /var/lib/kubelet/seccomp/profiles/
-      - kubectl describe pod <pod>   # cannot load seccomp profile
+      - "kubectl describe pod <pod>   # cannot load seccomp profile"
     yaml: |
       spec:
         securityContext:
@@ -93,3 +93,84 @@ levels:
         url: https://kubernetes.io/docs/tutorials/security/seccomp/
       - title: Restrict a container's access to resources with AppArmor
         url: https://kubernetes.io/docs/tutorials/security/apparmor/
+  intermediate:
+    title: A filtered default, exceptions, and your own profile
+    story: >-
+      **LL-923 from Pret Zell:** teams forget profiles, a vendor helper cannot run filtered, and the
+      receipt service must never change file permissions.
+    card:
+      - text: >-
+          The kubelet's `seccompDefault: true` gives `RuntimeDefault` to every container that sets no
+          profile. A container's own `seccompProfile` overrides the Pod's, so one container can be
+          `Unconfined` while the rest are filtered. A Localhost profile is JSON: a `defaultAction` and
+          rules that list syscall names with an action such as `SCMP_ACT_ERRNO`.
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/#enable-the-use-of-runtimedefault-as-the-default-seccomp-profile-for-all-workloads
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: none, label: container, sub: no profile set, x: 20, y: 75, w: 160, h: 56, tone: pod}
+            - {id: kubelet, label: kubelet, sub: "seccompDefault: true", x: 240, y: 75, w: 170, h: 56, tone: node}
+            - {id: rd, label: RuntimeDefault, sub: applied, x: 470, y: 75, w: 160, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: none, to: kubelet}
+            - {id: a2, from: kubelet, to: rd}
+          steps:
+            - caption: A container sets no profile.
+              highlight: [none]
+              predict:
+                q: Without seccompDefault, which profile does it get?
+                options: [Unconfined, RuntimeDefault, The node's AppArmor profile]
+                answer: 0
+            - caption: With seccompDefault on, the kubelet fills in the default.
+              travel: a1
+              highlight: [kubelet]
+            - caption: The container runs filtered.
+              travel: a2
+              highlight: [rd]
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/
+    concept_checks:
+      - q: Where is seccompDefault set?
+        options: [In each node's kubelet configuration, In the API server, In every Pod]
+        answer: 0
+        why: It is a kubelet setting, so it applies per node.
+      - q: The Pod sets RuntimeDefault and one container sets Unconfined. That container is
+        options: [Unconfined, Filtered, Rejected]
+        answer: 0
+        why: The container's own setting wins.
+      - q: "In a profile, defaultAction: SCMP_ACT_ALLOW with chmod set to SCMP_ACT_ERRNO means"
+        options: [Everything is allowed but chmod fails, Only chmod is allowed, chmod is logged only]
+        answer: 0
+        why: Listed syscalls take their own action; the rest the default.
+    imperative:
+      - "echo 'seccompDefault: true' >> /var/lib/kubelet/config.yaml && systemctl restart kubelet"
+      - kubectl exec <pod> -c <container> -- grep Seccomp /proc/1/status
+    yaml: |
+      {"defaultAction": "SCMP_ACT_ALLOW",
+       "syscalls": [{"names": ["chmod", "fchmod", "fchmodat", "fchmodat2"],
+                     "action": "SCMP_ACT_ERRNO"}]}
+    know_by_heart:
+      - id: default
+        kind: cloze
+        prompt: "Give every container RuntimeDefault on a node: kubelet config ____: true"
+        answer: seccompDefault
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/#enable-the-use-of-runtimedefault-as-the-default-seccomp-profile-for-all-workloads
+      - id: errno
+        kind: cloze
+        prompt: "Make a syscall fail in a profile: action ____"
+        answer: SCMP_ACT_ERRNO
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/
+      - id: unconfined
+        kind: cloze
+        prompt: "No filter for one container: seccompProfile: {type: ____}"
+        answer: Unconfined
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-seccomp-profile-for-a-container
+    look_it_up:
+      - SCMP_ACT_LOG, to find which syscalls an app uses before denying any
+    hook: "Default on the kubelet, override per container, deny by name."
+    labs:
+      guided: seccomp-int-1
+      gate: [seccomp-int-2, seccomp-int-3]
+    read_more:
+      - title: Restrict a container's syscalls with seccomp
+        url: https://kubernetes.io/docs/tutorials/security/seccomp/

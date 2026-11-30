@@ -167,3 +167,85 @@ levels:
     read_more:
       - title: Configurable scaling behavior
         url: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#configurable-scaling-behavior
+  advanced:
+    title: One container, no scale-down, the right target
+    story: >-
+      **LL-1001 from Brie Oche:** a sidecar fools the autoscaler, the sale needs Pods that never go away on
+      their own, and one autoscaler points at a workload that does not exist.
+    card:
+      - text: >-
+          A `ContainerResource` metric scales on one named container, so a busy sidecar does not count.
+          `behavior.scaleDown.selectPolicy: Disabled` stops scale-down entirely, and `scaleUp.policies`
+          cap how fast Pods are added. `scaleTargetRef` must name the right kind: an HPA aimed at a
+          Deployment that does not exist reports `AbleToScale False` and does nothing.
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#container-resource-metrics
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: hpa, label: HPA, sub: "ContainerResource cpu, app", x: 20, y: 75, w: 190, h: 56, tone: control}
+            - {id: app, label: container app, sub: 40% CPU, x: 270, y: 20, w: 160, h: 56, tone: pod}
+            - {id: side, label: container shipper, sub: 95% CPU, x: 270, y: 135, w: 160, h: 56, tone: pod}
+            - {id: sts, label: StatefulSet, sub: scaleTargetRef, x: 480, y: 75, w: 140, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: hpa, to: app}
+            - {id: a2, from: hpa, to: sts}
+          steps:
+            - caption: The autoscaler reads only the app container.
+              travel: a1
+              highlight: [app]
+              predict:
+                q: The target is 60%. app is at 40%, shipper at 95%. Does it scale up?
+                options: ["No, only app counts", "Yes, the Pod average is over 60%", Only if shipper keeps it up for 5 minutes]
+                answer: 0
+            - caption: It scales whatever scaleTargetRef names, here a StatefulSet.
+              travel: a2
+              highlight: [sts]
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#configurable-scaling-behavior
+    concept_checks:
+      - q: Which behavior field stops an HPA from ever scaling down?
+        options: ["scaleDown.selectPolicy: Disabled", "scaleDown.stabilizationWindowSeconds: 0", "minReplicas equal to the current count"]
+        answer: 0
+        why: Disabled turns off that direction; the window only delays it.
+      - q: An HPA shows AbleToScale False with FailedGetScale. What is wrong?
+        options: [Its scaleTargetRef names something that does not exist, The metrics server is down, maxReplicas is reached]
+        answer: 0
+        why: It cannot read the scale subresource of its target.
+      - q: Which workloads can an HPA scale?
+        options: [Anything with a scale subresource, Only Deployments, Deployments and DaemonSets]
+        answer: 0
+        why: Deployments, StatefulSets, ReplicaSets and custom resources that expose scale.
+    imperative:
+      - kubectl describe hpa <name>
+      - kubectl get hpa <name> -o jsonpath='{.status.conditions}'
+    yaml: |
+      metrics:
+      - type: ContainerResource
+        containerResource:
+          name: cpu
+          container: app
+          target: {type: Utilization, averageUtilization: 60}
+      behavior:
+        scaleDown: {selectPolicy: Disabled}
+        scaleUp:
+          policies: [{type: Pods, value: 4, periodSeconds: 30}]
+    know_by_heart:
+      - id: cr
+        kind: cloze
+        prompt: "The metric type that watches one container: type: ____"
+        answer: ContainerResource
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#container-resource-metrics
+      - id: dis
+        kind: cloze
+        prompt: "Never scale down: behavior.scaleDown.selectPolicy: ____"
+        answer: Disabled
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#example-disable-scale-down
+    look_it_up:
+      - The full behavior fields (policies, selectPolicy, stabilizationWindowSeconds)
+    hook: "Count the right container, never shrink by surprise, aim at what exists."
+    labs:
+      guided: hpa-adv-1
+      gate: [hpa-adv-2, hpa-adv-3]
+    read_more:
+      - title: HorizontalPodAutoscaler walkthrough
+        url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/

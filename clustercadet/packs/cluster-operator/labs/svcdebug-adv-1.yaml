@@ -1,0 +1,38 @@
+id: svcdebug-adv-1
+skill: service-debugging
+title: Same caller, same Pod
+scope: namespace
+target_time: 360
+variables:
+  ns: [shop, checkout]
+  app: [cart, basket]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=registry.k8s.io/e2e-test-images/agnhost:2.47 --replicas=3 -n {{ns}} -- /agnhost netexec --http-port=8080 >/dev/null
+  kubectl expose deployment {{app}} --port=80 --target-port=8080 -n {{ns}} >/dev/null
+  kubectl run caller --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/caller -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1043 from Brie Oche:** the `{{app}}` Pods in `{{ns}}` keep a little state per visitor, and visitors lose
+  their basket when the next request lands on another Pod. Make the Service `{{app}}` send each client to the
+  same Pod for 30 minutes. `http://{{app}}/hostname` answers with the Pod's name.
+hints: []
+checks:
+  - name: The Service sticks clients by IP for 1800 seconds
+    jsonpath: {kind: service, name: "{{app}}", ns: "{{ns}}", path: "{.spec.sessionAffinity}/{.spec.sessionAffinityConfig.clientIP.timeoutSeconds}", equals: ClientIP/1800}
+  - name: Ten requests from caller reach one Pod
+    node_cmd:
+      run: |
+        n=$(kubectl exec caller -n {{ns}} -- sh -c 'for i in 1 2 3 4 5 6 7 8 9 10; do curl -s -m 3 http://{{app}}/hostname; echo; done' 2>/dev/null | sort -u | grep -c .)
+        [ "$n" = 1 ] || { echo "the caller reached $n different Pods"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch svc {{app}} -n {{ns}} -p '{\"spec\":{\"sessionAffinity\":\"ClientIP\",\"sessionAffinityConfig\":{\"clientIP\":{\"timeoutSeconds\":1800}}}}'"
+    - "kubectl exec caller -n {{ns}} -- sh -c 'for i in 1 2 3 4 5; do curl -s http://{{app}}/hostname; echo; done'"
+docs:
+  - title: Session stickiness
+    url: https://kubernetes.io/docs/reference/networking/virtual-ips/#session-affinity
+solve: |
+  kubectl patch svc {{app}} -n {{ns}} -p '{"spec":{"sessionAffinity":"ClientIP","sessionAffinityConfig":{"clientIP":{"timeoutSeconds":1800}}}}' >/dev/null
+  sleep 3

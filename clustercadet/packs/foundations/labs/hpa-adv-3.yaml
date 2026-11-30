@@ -1,0 +1,62 @@
+id: hpa-adv-3
+skill: autoscaling
+title: Aimed at something that is not there
+scope: namespace
+target_time: 300
+variables:
+  ns: [orders, ledger]
+  app: [queue, books]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: StatefulSet
+  metadata: {name: {{app}}}
+  spec:
+    serviceName: {{app}}
+    replicas: 1
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - {name: app, image: nginx:1.27, resources: {requests: {cpu: 50m}}}
+  ---
+  apiVersion: autoscaling/v2
+  kind: HorizontalPodAutoscaler
+  metadata: {name: {{app}}}
+  spec:
+    scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{app}}}
+    minReplicas: 2
+    maxReplicas: 5
+    metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 60}}
+  Y
+task: |
+  **LL-1003 from Ned Ing:** the autoscaler `{{app}}` in `{{ns}}` was meant to keep the `{{app}}` workload at 2
+  to 5 replicas, but it has 1 and the autoscaler does nothing. Make the autoscaler work, keeping its bounds
+  and target.
+hints: []
+checks:
+  - name: The HPA targets the StatefulSet {{app}}
+    jsonpath: {kind: hpa, name: "{{app}}", ns: "{{ns}}", path: "{.spec.scaleTargetRef.kind}/{.spec.scaleTargetRef.name}/{.spec.minReplicas}-{.spec.maxReplicas}", equals: "StatefulSet/{{app}}/2-5"}
+  - name: The HPA can scale it, and it has at least 2 replicas
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do
+          a=$(kubectl get hpa {{app}} -n {{ns}} -o jsonpath='{.status.conditions[?(@.type=="AbleToScale")].status}')
+          r=$(kubectl get statefulset {{app}} -n {{ns}} -o jsonpath='{.spec.replicas}')
+          [ "$a" = True ] && [ "${r:-0}" -ge 2 ] && exit 0
+          sleep 2
+        done
+        echo "AbleToScale=${a:-none}, replicas=$r"; exit 1
+solution:
+  imperative:
+    - "kubectl describe hpa {{app}} -n {{ns}}   # FailedGetScale: the Deployment {{app}} does not exist"
+    - "kubectl patch hpa {{app}} -n {{ns}} -p '{\"spec\":{\"scaleTargetRef\":{\"apiVersion\":\"apps/v1\",\"kind\":\"StatefulSet\",\"name\":\"{{app}}\"}}}'"
+docs:
+  - title: HorizontalPodAutoscaler walkthrough
+    url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/
+solve: |
+  kubectl patch hpa {{app}} -n {{ns}} -p '{"spec":{"scaleTargetRef":{"apiVersion":"apps/v1","kind":"StatefulSet","name":"{{app}}"}}}' >/dev/null

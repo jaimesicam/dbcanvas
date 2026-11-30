@@ -1,0 +1,51 @@
+id: logs-adv-3
+skill: container-output
+title: The last words, in the status
+scope: namespace
+target_time: 300
+variables:
+  ns: [orders, inventory]
+  app: [importer, sync]
+  key: [DB_URL, API_KEY]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 1
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - name: app
+          image: busybox:1.36
+          command: [sh, -c, 'echo starting; echo "config missing: {{key}}"; sleep 3; exit 3']
+  Y
+task: |
+  **LL-1006 from Rollin Pinn:** the `{{app}}` Deployment in `{{ns}}` crashes, and the alerting tool only reads the
+  Pod's status, never its logs. Make its container record the end of its output as the termination
+  message in the Pod's status, without changing the image or the command.
+hints: []
+checks:
+  - name: The container falls back to its logs for the termination message
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].terminationMessagePolicy}", equals: FallbackToLogsOnError}
+  - name: A Pod's status shows "config missing"
+    node_cmd:
+      run: |
+        for i in $(seq 1 25); do
+          kubectl get pods -n {{ns}} -l app={{app}} -o jsonpath='{range .items[*]}{.status.containerStatuses[0].lastState.terminated.message}{.status.containerStatuses[0].state.terminated.message}{"\n"}{end}' | grep -q 'config missing: {{key}}' && exit 0
+          sleep 2
+        done
+        echo "no Pod shows the message in its status"; exit 1
+solution:
+  imperative:
+    - "kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/terminationMessagePolicy\",\"value\":\"FallbackToLogsOnError\"}]'"
+    - kubectl get pod -n {{ns}} -l app={{app}} -o jsonpath='{.items[0].status.containerStatuses[0].lastState.terminated.message}'
+docs:
+  - title: Customizing the termination message
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/determine-reason-pod-failure/#customizing-the-termination-message
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/terminationMessagePolicy","value":"FallbackToLogsOnError"}]' >/dev/null

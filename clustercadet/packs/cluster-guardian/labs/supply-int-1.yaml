@@ -1,0 +1,35 @@
+id: supply-int-1
+skill: supply-chain
+title: Moving targets
+scope: cluster
+target_time: 360
+variables:
+  ns: [shop, orders]
+  file: [unpinned.txt, moving-tags.txt]
+namespaces: ["{{ns}}", "{{ns}}-batch"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl run front --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl run cache --image=nginx -n {{ns}} >/dev/null
+  kubectl run worker --image=busybox:latest -n {{ns}}-batch -- sleep 86400 >/dev/null
+  kubectl run pinned --image=busybox:1.36 -n {{ns}}-batch -- sleep 86400 >/dev/null
+task: |
+  **LL-964 from Pret Zell:** list every Pod in `{{ns}}` and `{{ns}}-batch` whose image has no tag or uses the tag
+  `latest`, as `namespace/name`, one per line, into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} names exactly those Pods
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "{{ns}}-batch/worker {{ns}}/cache " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.spec.containers[*].image}{\"\\n\"}{end}' | grep -E ' [^ :]+$| [^ ]+:latest$'"
+docs:
+  - title: Image names
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-names
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  printf '{{ns}}/cache\n{{ns}}-batch/worker\n' > /root/{{file}}

@@ -1,0 +1,89 @@
+id: crd-adv-3
+skill: crds-operators
+title: Retire the alpha version
+scope: cluster
+target_time: 600
+variables:
+  ns: [bakehouse, kitchen]
+namespaces: ["{{ns}}"]
+setup: |
+  cat > /tmp/cc-crd-{{instance}}.yaml <<'YAML'
+  apiVersion: apiextensions.k8s.io/v1
+  kind: CustomResourceDefinition
+  metadata: {name: ovens.kitchen.example}
+  spec:
+    group: kitchen.example
+    scope: Namespaced
+    names: {plural: ovens, singular: oven, kind: Oven}
+    versions:
+    - name: v1alpha1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                temperature: {type: integer}
+                mode: {type: string}
+    - name: v1
+      served: true
+      storage: false
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                temperature: {type: integer}
+                mode: {type: string}
+  YAML
+  kubectl apply -f /tmp/cc-crd-{{instance}}.yaml >/dev/null; rm -f /tmp/cc-crd-{{instance}}.yaml
+  kubectl wait --for=condition=Established crd/ovens.kitchen.example --timeout=30s >/dev/null
+  for o in main spare; do printf 'apiVersion: kitchen.example/v1alpha1\nkind: Oven\nmetadata: {name: %s}\nspec: {temperature: 220, mode: bake}\n' $o | kubectl apply -n {{ns}} -f - >/dev/null; done
+task: |
+  **LL-1030 from Pret Zell:** `kitchen.example/v1` is the Oven API from now on. On the CRD `ovens.kitchen.example`:
+  store Ovens as `v1`, keep serving `v1alpha1` but mark it deprecated with the warning
+  `kitchen.example/v1alpha1 Oven is deprecated; use kitchen.example/v1`, rewrite the existing Ovens in
+  `{{ns}}` so they are stored as `v1`, and then record that only `v1` is stored.
+hints: []
+checks:
+  - name: v1 is the storage version, v1alpha1 is served and deprecated
+    node_cmd:
+      run: |
+        a=$(kubectl get crd ovens.kitchen.example -o jsonpath='{.spec.versions[?(@.name=="v1alpha1")].served}/{.spec.versions[?(@.name=="v1alpha1")].storage}/{.spec.versions[?(@.name=="v1alpha1")].deprecated}')
+        b=$(kubectl get crd ovens.kitchen.example -o jsonpath='{.spec.versions[?(@.name=="v1")].served}/{.spec.versions[?(@.name=="v1")].storage}')
+        [ "$a" = true/false/true ] || { echo "v1alpha1 served/storage/deprecated: $a"; exit 1; }
+        [ "$b" = true/true ] || { echo "v1 served/storage: $b"; exit 1; }
+        w=$(kubectl get crd ovens.kitchen.example -o jsonpath='{.spec.versions[?(@.name=="v1alpha1")].deprecationWarning}')
+        [ "$w" = "kitchen.example/v1alpha1 Oven is deprecated; use kitchen.example/v1" ] || { echo "the warning is: ${w:-unset}"; exit 1; }
+  - name: The CRD records only v1 as stored
+    node_cmd:
+      run: |
+        v=$(kubectl get crd ovens.kitchen.example -o jsonpath='{.status.storedVersions}')
+        [ "$v" = '["v1"]' ] || { echo "storedVersions is $v"; exit 1; }
+  - name: Both Ovens are still there
+    node_cmd:
+      run: |
+        n=$(kubectl get ovens.v1.kitchen.example -n {{ns}} -o name 2>/dev/null | wc -l)
+        [ "$n" = 2 ] || { echo "$n Ovens in {{ns}}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl edit crd ovens.kitchen.example   # v1 storage: true, v1alpha1 storage: false, deprecated: true, deprecationWarning"
+    - "kubectl get ovens.v1.kitchen.example -n {{ns}} -o json | kubectl replace -f -   # rewrites each Oven as v1"
+    - "kubectl patch crd ovens.kitchen.example --subresource=status --type=merge -p '{\"status\":{\"storedVersions\":[\"v1\"]}}'"
+docs:
+  - title: Versions in CustomResourceDefinitions
+    url: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/
+  - title: Upgrade existing objects to a new stored version
+    url: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/#upgrade-existing-objects-to-a-new-stored-version
+reset: |
+  kubectl delete crd ovens.kitchen.example --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  kubectl patch crd ovens.kitchen.example --type=json -p '[{"op":"replace","path":"/spec/versions/0/storage","value":false},{"op":"add","path":"/spec/versions/0/deprecated","value":true},{"op":"add","path":"/spec/versions/0/deprecationWarning","value":"kitchen.example/v1alpha1 Oven is deprecated; use kitchen.example/v1"},{"op":"replace","path":"/spec/versions/1/storage","value":true}]' >/dev/null
+  sleep 3
+  kubectl get ovens.v1.kitchen.example -n {{ns}} -o json | kubectl replace -f - >/dev/null
+  kubectl patch crd ovens.kitchen.example --subresource=status --type=merge -p '{"status":{"storedVersions":["v1"]}}' >/dev/null

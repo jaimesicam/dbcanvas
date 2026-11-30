@@ -1,0 +1,43 @@
+id: podnet-adv-3
+skill: pod-network
+title: New Pods never get an address
+scope: node
+target_time: 420
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'printf "{\"cniVersion\":\"1.0.0\",\"name\":\"fastnet\",\"plugins\":[{\"type\":\"fastnet\"}]}\n" > /etc/cni/net.d/00-fastnet.conflist'
+  sleep 3
+task: |
+  **LL-1009 from Ned Ing:** since a vendor's install script ran on `{{worker2}}`, new Pods there stay in
+  `ContainerCreating`; Pods on other nodes are fine. Find the cause on `{{worker2}}` and fix it without
+  changing Calico's own configuration, so new Pods there start and get an IP.
+hints: []
+checks:
+  - name: Calico's CNI configuration is still in place on {{worker2}}
+    node_cmd:
+      run: |
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'ls /etc/cni/net.d/' 2>/dev/null | grep -q calico || { echo "calico's config is gone from /etc/cni/net.d"; exit 1; }
+  - name: A new Pod on {{worker2}} starts and gets an IP
+    node_cmd:
+      run: |
+        kubectl create namespace cc-netcheck-{{instance}} >/dev/null 2>&1
+        kubectl run probe --image=busybox:1.36 -n cc-netcheck-{{instance}} --restart=Never --overrides='{"spec":{"nodeName":"{{worker2}}"}}' -- sleep 300 >/dev/null 2>&1
+        kubectl wait --for=condition=Ready pod/probe -n cc-netcheck-{{instance}} --timeout=40s >/dev/null 2>&1; r=$?
+        ip=$(kubectl get pod probe -n cc-netcheck-{{instance}} -o jsonpath='{.status.podIP}')
+        kubectl delete namespace cc-netcheck-{{instance}} --wait=false >/dev/null 2>&1
+        [ $r = 0 ] && [ -n "$ip" ] || { echo "the Pod did not start on {{worker2}}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl describe pod <pod>   # failed to setup network for sandbox: fastnet not found"
+    - "ssh {{worker2}} ls /etc/cni/net.d/   # the runtime uses the first file in name order"
+    - ssh {{worker2}} mv /etc/cni/net.d/00-fastnet.conflist /root/
+docs:
+  - title: Network plugins
+    url: https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/
+  - title: Troubleshooting CNI plugin-related errors
+    url: https://kubernetes.io/docs/tasks/administer-cluster/migrating-from-dockershim/troubleshooting-cni-plugin-related-errors/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'rm -f /etc/cni/net.d/00-fastnet.conflist' >/dev/null 2>&1 || true
+  kubectl delete namespace cc-netcheck-{{instance}} --ignore-not-found --wait=false >/dev/null 2>&1 || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'mv /etc/cni/net.d/00-fastnet.conflist /root/'
+  sleep 3

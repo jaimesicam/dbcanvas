@@ -1,0 +1,44 @@
+id: logs-adv-1
+skill: container-output
+title: Logs that fill the disk
+scope: node
+target_time: 360
+variables:
+  size: [5Mi, 20Mi]
+  files: ["3", "4"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'cp -a /var/lib/kubelet/config.yaml /root/.kubelet-config-{{instance}}.yaml && sed -i "/^containerLogMax/d" /var/lib/kubelet/config.yaml && echo "containerLogMaxSize: 500Mi" >> /var/lib/kubelet/config.yaml && systemctl restart kubelet'
+  sleep 5
+task: |
+  **LL-1004 from Ned Ing:** a chatty container on `{{worker1}}` filled its disk with logs. Configure the
+  kubelet on `{{worker1}}` to rotate each container's log at {{size}} and keep {{files}} files per container,
+  and keep the node Ready.
+hints: []
+checks:
+  - name: The running kubelet on {{worker1}} rotates at {{size}} and keeps {{files}} files
+    node_cmd:
+      run: |
+        c=$(kubectl get --raw /api/v1/nodes/{{worker1}}/proxy/configz 2>/dev/null)
+        v=$(echo "$c" | grep -o '"containerLogMaxSize":"[^"]*"' | cut -d'"' -f4)/$(echo "$c" | grep -o '"containerLogMaxFiles":[0-9]*' | cut -d: -f2)
+        [ "$v" = "{{size}}/{{files}}" ] || { echo "the kubelet runs with ${v:-unknown}"; exit 1; }
+  - name: "{{worker1}} is Ready"
+    node_cmd:
+      run: kubectl wait --for=condition=Ready node/{{worker1}} --timeout=45s >/dev/null 2>&1 || { echo "{{worker1}} is not Ready"; exit 1; }
+solution:
+  imperative:
+    - ssh {{worker1}}
+    - "vi /var/lib/kubelet/config.yaml   # containerLogMaxSize: {{size}} and containerLogMaxFiles: {{files}}"
+    - systemctl restart kubelet
+    - "kubectl get --raw /api/v1/nodes/{{worker1}}/proxy/configz   # what the kubelet really runs with"
+docs:
+  - title: Log rotation
+    url: https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation
+  - title: Kubelet configuration
+    url: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'b=/root/.kubelet-config-{{instance}}.yaml; if [ -f $b ]; then cp -a $b /var/lib/kubelet/config.yaml; rm -f $b; systemctl restart kubelet; fi' >/dev/null 2>&1
+  kubectl wait --for=condition=Ready node/{{worker1}} --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'sed -i "/^containerLogMax/d" /var/lib/kubelet/config.yaml && printf "containerLogMaxSize: {{size}}\ncontainerLogMaxFiles: {{files}}\n" >> /var/lib/kubelet/config.yaml && systemctl restart kubelet'
+  sleep 10
+  kubectl wait --for=condition=Ready node/{{worker1}} --timeout=90s >/dev/null

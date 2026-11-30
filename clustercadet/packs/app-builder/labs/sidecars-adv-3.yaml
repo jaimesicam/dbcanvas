@@ -1,0 +1,50 @@
+id: sidecars-adv-3
+skill: sidecars
+title: An ambassador for the stock service
+scope: namespace
+target_time: 480
+variables:
+  ns: [shop, storefront]
+  pod: [till, kiosk]
+namespaces: ["{{ns}}", "{{ns}}-backend"]
+setup: |
+  kubectl create deployment stock --image=hashicorp/http-echo:1.0 -n {{ns}}-backend -- /http-echo -text=stock >/dev/null
+  kubectl expose deployment stock --port=80 --target-port=5678 -n {{ns}}-backend >/dev/null
+  kubectl rollout status deployment/stock -n {{ns}}-backend --timeout=120s >/dev/null
+task: |
+  **LL-663 from Chia Batta:** the till's code can only call `http://localhost:8080/`. In `{{ns}}`, create a
+  Pod `{{pod}}` with a container `app` (image `busybox:1.36`, command `sleep 86400`) and an ambassador
+  container `ambassador` (image `nginx:1.27`) that listens on port 8080 and passes every request to
+  the Service `stock` in `{{ns}}-backend`, configured from a ConfigMap `ambassador`.
+hints: []
+checks:
+  - name: app gets stock from localhost:8080
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=40s >/dev/null 2>&1
+        o=$(kubectl exec {{pod}} -n {{ns}} -c app -- wget -qO- -T 3 http://localhost:8080/ 2>/dev/null)
+        [ "$o" = stock ] || { echo "app gets: ${o:-nothing}"; exit 1; }
+  - name: The ambassador's config comes from the ConfigMap ambassador
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.volumes[*].configMap.name}')
+        echo "$v" | grep -qw ambassador || { echo "configMap volumes: ${v:-none}"; exit 1; }
+solution:
+  yaml: |
+    # ConfigMap ambassador, key default.conf:
+    server {
+      listen 8080;
+      location / { proxy_pass http://stock.{{ns}}-backend.svc.cluster.local; }
+    }
+    # in the Pod: mount it at /etc/nginx/conf.d in the ambassador container
+docs:
+  - title: Pods with multiple containers
+    url: https://kubernetes.io/docs/concepts/workloads/pods/#how-pods-manage-multiple-containers
+  - title: Configure a Pod to use a ConfigMap
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/#add-configmap-data-to-a-volume
+solve: |
+  printf 'server {\n  listen 8080;\n  location / { proxy_pass http://stock.{{ns}}-backend.svc.cluster.local; }\n}\n' > /tmp/amb-{{instance}}.conf
+  kubectl create configmap ambassador --from-file=default.conf=/tmp/amb-{{instance}}.conf -n {{ns}} >/dev/null
+  rm -f /tmp/amb-{{instance}}.conf
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  containers:\n  - {name: app, image: "busybox:1.36", command: [sleep, "86400"]}\n  - name: ambassador\n    image: nginx:1.27\n    volumeMounts: [{name: conf, mountPath: /etc/nginx/conf.d}]\n  volumes: [{name: conf, configMap: {name: ambassador}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null

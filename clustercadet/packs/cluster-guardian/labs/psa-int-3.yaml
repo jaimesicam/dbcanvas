@@ -1,0 +1,38 @@
+id: psa-int-3
+skill: pod-security
+title: The exporter that wants the host
+scope: namespace
+target_time: 300
+variables:
+  ns: [reports, warehouse]
+  app: [exporter, collector]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline --overwrite >/dev/null
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: busybox:1.36\n        command: [sh, -c, "while true; do date >> /data/out.log; sleep 5; done"]\n        volumeMounts: [{name: data, mountPath: /data}]\n      volumes: [{name: data, hostPath: {path: /var/tmp/{{app}}}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null 2>&1
+task: |
+  **LL-906 from Ned Ing:** `{{app}}` in `{{ns}}` has no Pods since the namespace started enforcing `baseline`.
+  Find out why from the Deployment's ReplicaSet and fix the Deployment, not the namespace: its data does
+  not need to outlive the Pod.
+hints: []
+checks:
+  - name: "{{app}} is available"
+    node_cmd:
+      run: kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=45s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
+  - name: No hostPath, still baseline
+    node_cmd:
+      run: |
+        v=$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.volumes[*].hostPath}')
+        [ -z "$v" ] || { echo "it still uses hostPath"; exit 1; }
+        [ "$(kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')" = baseline ] || { echo "{{ns}} no longer enforces baseline"; exit 1; }
+solution:
+  imperative:
+    - "kubectl describe rs -l app={{app}} -n {{ns}}   # violates PodSecurity baseline: hostPath volumes"
+  yaml: |
+    volumes: [{name: data, emptyDir: {}}]
+docs:
+  - title: Pod Security Standards, Baseline
+    url: https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/volumes/0","value":{"name":"data","emptyDir":{}}}]' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

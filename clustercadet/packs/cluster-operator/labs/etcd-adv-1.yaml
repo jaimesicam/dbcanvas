@@ -31,7 +31,7 @@ solution:
   imperative:
     - etcdutl snapshot status {{dir}}/monday.db -w table
     - etcdutl snapshot status {{dir}}/tuesday.db -w table
-    - etcdutl snapshot status {{dir}}/wednesday.db -w table   # fails; the file is cut short
+    - "etcdutl snapshot status {{dir}}/wednesday.db -w table   # fails; the file is cut short"
     - echo {{dir}}/tuesday.db > /root/{{file}}
 docs:
   - title: Snapshot using etcdctl options

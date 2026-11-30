@@ -1,0 +1,179 @@
+id: supply-chain
+module: G7
+title: Supply chain
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Know where images come from, and pin them
+    story: >-
+      **LL-960 from Pret Zell:** a tag can change under a running app, nobody knows which Pods use
+      untrusted registries, and nothing stops a new one.
+    card:
+      - text: >-
+          An image name without a registry (`nginx:1.27`) means Docker Hub's official image,
+          `docker.io/library/nginx:1.27`; `ladlemirror/nginx` is Docker Hub too, but not official. A
+          tag can be moved; a digest (`nginx@sha256:...`) names exact content, and a running Pod's
+          `imageID` shows the digest it uses. A ValidatingAdmissionPolicy can reject images from
+          other registries.
+        source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: short, label: "nginx:1.27", x: 20, y: 75, w: 140, h: 56, tone: pod}
+            - {id: full, label: docker.io/library/nginx:1.27, sub: the same image, x: 200, y: 75, w: 230, h: 56, tone: control}
+            - {id: dig, label: "@sha256:…", sub: exact content, x: 470, y: 75, w: 160, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: short, to: full}
+            - {id: a2, from: full, to: dig}
+          steps:
+            - caption: A short name is expanded to Docker Hub's official images.
+              travel: a1
+              highlight: [full]
+              predict:
+                q: Where does ladlemirror/nginx:1.27 come from?
+                options: ["Docker Hub, a user's repository", "Docker Hub's official images", "registry.k8s.io"]
+                answer: 0
+            - caption: The tag points at some content today.
+              highlight: [full]
+            - caption: The digest pins that content for good.
+              travel: a2
+              highlight: [dig]
+        source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+    concept_checks:
+      - q: Which reference cannot change content later?
+        options: ["nginx@sha256:<digest>", "nginx:1.27", "nginx:latest"]
+        answer: 0
+        why: Tags are pointers; a digest is a hash of the content.
+      - q: Where do you find the digest a Pod runs?
+        options: ["status.containerStatuses[].imageID", "spec.containers[].image", "metadata.annotations"]
+        answer: 0
+        why: The image field may hold only a tag; imageID records what was pulled.
+      - q: Is nginx:1.27 from a trusted registry, if only official images and registry.k8s.io are trusted?
+        options: [Yes; it is docker.io/library/nginx, No; it names no registry, Only with a digest]
+        answer: 0
+        why: Names without a registry or a slash are Docker Hub's official images.
+    imperative:
+      - "kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].imageID}'"
+      - kubectl set image deployment/<name> <container>=nginx@sha256:<digest>
+      - "kubectl get pods -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,IMAGE:.spec.containers[*].image"
+    yaml: |
+      validations:
+      - expression: >-
+          object.spec.containers.all(c, !c.image.contains('/') ||
+            c.image.startsWith('docker.io/library/') || c.image.startsWith('registry.k8s.io/'))
+        message: untrusted registry
+    know_by_heart:
+      - id: imageid
+        kind: field
+        prompt: The Pod status field that records the digest of the image it runs
+        answer: imageID
+        accept: ["status.containerStatuses[].imageID", "containerStatuses.imageID"]
+        source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+      - id: library
+        kind: cloze
+        prompt: "nginx:1.27 is short for docker.io/____/nginx:1.27"
+        answer: library
+        source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+      - id: digest
+        kind: cloze
+        prompt: "Pin by digest: nginx@____:<hex>"
+        answer: sha256
+        source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+    look_it_up:
+      - Scanning an image for known vulnerabilities (trivy image), and SBOMs
+    hook: "Short names are official images; digests don't move; policies keep the rest out."
+    labs:
+      guided: supply-basic-1
+      gate: [supply-basic-2, supply-basic-3]
+    read_more:
+      - title: Images
+        url: https://kubernetes.io/docs/concepts/containers/images/
+  intermediate:
+    title: Find moving tags, review manifests, require digests
+    story: >-
+      **LL-963 from Pret Zell:** some Pods run whatever latest is today, five manifests wait for a
+      security review, and the payments namespace must run digests only.
+    card:
+      - text: >-
+          An image with no tag means `latest`, which can change on every pull. Reviewing a manifest
+          before it ships means looking for `privileged: true`, `hostNetwork`, `hostPID`, hostPath
+          volumes and `runAsUser: 0`. A policy can require `@sha256:` in every image, and must check
+          `initContainers` too, which may be absent.
+        source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: m, label: manifest, x: 20, y: 75, w: 120, h: 56, tone: data}
+            - {id: rev, label: review, sub: "privileged? hostNetwork? root?", x: 180, y: 75, w: 240, h: 56, tone: control}
+            - {id: ok, label: ship, x: 470, y: 20, w: 160, h: 56, tone: pod}
+            - {id: no, label: reject, x: 470, y: 135, w: 160, h: 56}
+          arrows:
+            - {id: a1, from: m, to: rev}
+            - {id: a2, from: rev, to: ok}
+            - {id: a3, from: rev, to: no}
+          steps:
+            - caption: Each manifest is read before it reaches the cluster.
+              travel: a1
+              highlight: [rev]
+              predict:
+                q: "A Pod sets runAsUser: 0 explicitly. Is that risky?"
+                options: [Yes; it runs as root, No; 0 means unset, Only with privileged]
+                answer: 0
+            - caption: Clean manifests ship.
+              travel: a2
+              highlight: [ok]
+            - caption: Risky ones go back to their authors.
+              travel: a3
+              highlight: [no]
+        source: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+    concept_checks:
+      - q: Which image uses a moving tag?
+        options: ["nginx (no tag)", "nginx:1.27", "nginx@sha256:..."]
+        answer: 0
+        why: No tag means latest; 1.27 is a tag too, but by convention stable.
+      - q: "A digest-only policy checks object.spec.containers. What else must it check?"
+        options: [initContainers, volumes, serviceAccountName]
+        answer: 0
+        why: Init containers run images too.
+      - q: Which setting shares the node's network?
+        options: ["hostNetwork: true", "hostPort: 80", "dnsPolicy: Default"]
+        answer: 0
+        why: hostPort maps one port; hostNetwork shares the whole network namespace.
+    imperative:
+      - "kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name} {.spec.containers[*].image}{\"\\n\"}{end}'"
+      - "grep -lE 'privileged: true|hostNetwork: true|runAsUser: 0' *.yaml"
+    yaml: |
+      - expression: >-
+          object.spec.containers.all(c, c.image.contains('@sha256:')) &&
+          (!has(object.spec.initContainers) ||
+           object.spec.initContainers.all(c, c.image.contains('@sha256:')))
+        message: pin images by digest
+    know_by_heart:
+      - id: notag
+        kind: cloze
+        prompt: "An image without a tag uses the tag ____"
+        answer: latest
+        source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+      - id: has
+        kind: cloze
+        prompt: "CEL: check an optional field exists: ____(object.spec.initContainers)"
+        answer: has
+        source: https://kubernetes.io/docs/reference/using-api/cel/
+      - id: hostnet
+        kind: field
+        prompt: The Pod field that shares the node's network namespace
+        answer: hostNetwork
+        accept: [spec.hostNetwork]
+        source: https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline
+    look_it_up:
+      - kubesec and other static analysers for Kubernetes manifests
+    hook: "No tag is latest; review the risky fields; digests in every container list."
+    labs:
+      guided: supply-int-1
+      gate: [supply-int-2, supply-int-3]
+    read_more:
+      - title: Pod Security Standards
+        url: https://kubernetes.io/docs/concepts/security/pod-security-standards/

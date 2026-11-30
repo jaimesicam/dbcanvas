@@ -1,0 +1,71 @@
+id: vap-adv-1
+skill: admission-policies
+title: Memory limits in every container
+scope: cluster
+target_time: 600
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} limits=required --overwrite >/dev/null
+task: |
+  **LL-937 from Bea Guette:** in namespaces labelled `limits=required` (such as `{{ns}}`), reject any Pod in which a
+  container or an init container has no memory limit, with the message `every container needs a memory
+  limit`. Write the policy `memory-limits` with a variable `all` holding every container of both lists,
+  and bind it as `memory-limits`.
+hints: []
+checks:
+  - name: Missing limits are rejected, in either list
+    node_cmd:
+      run: |
+        o=$(kubectl run cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server 2>&1) && { echo "a Pod without limits is admitted"; exit 1; }
+        echo "$o" | grep -q 'every container needs a memory limit' || { echo "rejected, but with: $(echo "$o" | cut -c1-140)"; exit 1; }
+        printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: cc-probe}\nspec:\n  initContainers: [{name: i, image: "busybox:1.36"}]\n  containers: [{name: c, image: "nginx:1.27", resources: {limits: {memory: 64Mi}}}]\n' | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1 && { echo "an init container without a limit is admitted"; exit 1; }
+        exit 0
+  - name: Limits everywhere are admitted, and the policy uses a variable all
+    node_cmd:
+      run: |
+        printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: cc-probe}\nspec:\n  initContainers: [{name: i, image: "busybox:1.36", resources: {limits: {memory: 32Mi}}}]\n  containers: [{name: c, image: "nginx:1.27", resources: {limits: {memory: 64Mi}}}]\n' | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1 || { echo "a Pod with limits everywhere is rejected"; exit 1; }
+        [ "$(kubectl get validatingadmissionpolicy memory-limits -o jsonpath='{.spec.variables[*].name}')" = all ] || { echo "memory-limits has no variable all"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      variables:
+      - name: all
+        expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+      validations:
+      - expression: "variables.all.all(c, has(c.resources) && has(c.resources.limits) && 'memory' in c.resources.limits)"
+        message: every container needs a memory limit
+docs:
+  - title: Variable composition
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#variable-composition
+reset: |
+  kubectl delete validatingadmissionpolicybinding memory-limits --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy memory-limits --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: memory-limits}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+    variables:
+    - name: all
+      expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+    validations:
+    - expression: "variables.all.all(c, has(c.resources) && has(c.resources.limits) && 'memory' in c.resources.limits)"
+      message: every container needs a memory limit
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: memory-limits}
+  spec:
+    policyName: memory-limits
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector: {matchLabels: {limits: required}}
+  YAML
+  sleep 5

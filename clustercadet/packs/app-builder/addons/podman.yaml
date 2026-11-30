@@ -1,0 +1,15 @@
+name: podman
+title: Podman on the control plane (builds container images)
+check: |
+  command -v podman >/dev/null 2>&1 && podman info >/dev/null 2>&1
+install: |
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -qq >/dev/null 2>&1 || true
+  apt-get install -y -qq podman >/dev/null
+  mkdir -p /etc/containers
+  # The node is itself a container: the vfs driver works where overlay on overlay does not.
+  printf '[storage]\ndriver = "vfs"\nrunroot = "/run/containers/storage"\ngraphroot = "/var/lib/containers/storage"\n' > /etc/containers/storage.conf
+  podman info >/dev/null
+docs:
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/

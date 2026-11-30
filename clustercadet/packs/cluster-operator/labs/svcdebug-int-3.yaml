@@ -33,7 +33,7 @@ checks:
         [ "$n" = "$o " ] || { echo "the Pods run on: $n"; exit 1; }
 solution:
   imperative:
-    - kubectl get svc {{app}}-np -n {{ns}} -o yaml   # externalTrafficPolicy Local
+    - "kubectl get svc {{app}}-np -n {{ns}} -o yaml   # externalTrafficPolicy Local"
     - "kubectl patch svc {{app}}-np -n {{ns}} -p '{\"spec\":{\"externalTrafficPolicy\":\"Cluster\"}}'"
 docs:
   - title: External traffic policy

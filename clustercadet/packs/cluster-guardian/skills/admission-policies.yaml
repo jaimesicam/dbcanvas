@@ -94,3 +94,176 @@ levels:
     read_more:
       - title: Validating Admission Policy
         url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+  intermediate:
+    title: Parameters, better messages, and debugging a policy
+    story: >-
+      **LL-933 from Bea Guette:** the replica limit changes every sprint, developers want to know
+      which image was refused, and a new policy blocks every Pod.
+    card:
+      - text: >-
+          A policy with `paramKind` reads its limits from a parameter object (a ConfigMap, say) that
+          the binding names in `paramRef`; expressions see it as `params`. `messageExpression` builds
+          the message from the request. `matchConditions` skip requests the policy should not judge.
+          An expression that fails to evaluate counts as a failure under `failurePolicy: Fail`; the
+          policy's `status.typeChecking` warns about it.
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: pol, label: policy, sub: "paramKind ConfigMap", x: 20, y: 75, w: 170, h: 56, tone: control}
+            - {id: bind, label: binding, sub: "paramRef replica-limits", x: 240, y: 75, w: 180, h: 56, tone: pod}
+            - {id: cm, label: ConfigMap, sub: "maxReplicas: 3", x: 470, y: 75, w: 160, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: bind, to: pol}
+            - {id: a2, from: bind, to: cm}
+          steps:
+            - caption: The policy declares what kind of parameter it takes.
+              highlight: [pol]
+              predict:
+                q: The ConfigMap changes to maxReplicas 6. What must you change in the policy?
+                options: [Nothing; it reads the ConfigMap each time, The expression, The binding]
+                answer: 0
+            - caption: The binding says which object to use.
+              travel: a2
+              highlight: [bind, cm]
+            - caption: The expression reads params.data.maxReplicas.
+              travel: a1
+              highlight: [pol]
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+    concept_checks:
+      - q: Where is the parameter object named?
+        options: [In the binding's paramRef, In the policy's paramKind, In the namespace's labels]
+        answer: 0
+        why: paramKind gives the type; paramRef picks the object.
+      - q: "An expression reads object.spec.template on a Pod. With failurePolicy Fail, Pods are"
+        options: [All rejected, All admitted, Admitted with a warning]
+        answer: 0
+        why: The evaluation error counts as a failure.
+      - q: Which field skips Pods labelled debug=true?
+        options: [matchConditions, validations, auditAnnotations]
+        answer: 0
+        why: A request that fails a match condition is not judged at all.
+    imperative:
+      - "kubectl get validatingadmissionpolicy <name> -o jsonpath='{.status.typeChecking}'"
+      - kubectl run test --image=nginx:latest -n <ns> --dry-run=server
+    yaml: |
+      spec:
+        paramKind: {apiVersion: v1, kind: ConfigMap}
+        matchConditions:
+        - name: not-debug
+          expression: "!has(object.metadata.labels) || object.metadata.labels['debug'] != 'true'"
+        validations:
+        - expression: "object.spec.replicas <= int(params.data.maxReplicas)"
+          messageExpression: "'at most ' + params.data.maxReplicas + ' replicas'"
+    know_by_heart:
+      - id: params
+        kind: cloze
+        prompt: "In a policy expression, the parameter object is called ____"
+        answer: params
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+      - id: paramref
+        kind: field
+        prompt: The binding field that names the parameter object
+        answer: paramRef
+        accept: [spec.paramRef]
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+      - id: msgexpr
+        kind: field
+        prompt: The validation field that builds the rejection message with CEL
+        answer: messageExpression
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#message-expression
+    look_it_up:
+      - variables in a ValidatingAdmissionPolicy, to reuse an expression
+    hook: "Params from the binding, messages from CEL, conditions to skip, status to debug."
+    labs:
+      guided: vap-int-1
+      gate: [vap-int-2, vap-int-3]
+    read_more:
+      - title: Validating Admission Policy
+        url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+  advanced:
+    title: Variables, every workload kind, and parameters
+    story: >-
+      **LL-937 from Bea Guette:** a check must cover init containers too, Deployments should fail at once
+      rather than in their ReplicaSet, and each team wants its own limit.
+    card:
+      - text: >-
+          `variables` name an expression once (`variables.all`) for every validation to use. One policy can
+          match Pods and the workload kinds that hold a Pod template, picking `object.spec` or
+          `object.spec.template.spec` by `object.kind`. A `paramKind` plus the binding's `paramRef` gives
+          the policy per-namespace settings as `params`; `parameterNotFoundAction` says what happens when
+          the object is missing.
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: dep, label: Deployment, sub: replicas 4, x: 20, y: 75, w: 170, h: 56, tone: pod}
+            - {id: pol, label: ValidatingAdmissionPolicy, sub: "params.data.maxReplicas", x: 240, y: 75, w: 200, h: 56, tone: control}
+            - {id: cm, label: ConfigMap team-limits, sub: in the same namespace, x: 470, y: 20, w: 150, h: 56, tone: data}
+            - {id: none, label: no ConfigMap, sub: Allow, x: 470, y: 135, w: 150, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: dep, to: pol}
+            - {id: a2, from: cm, to: pol}
+            - {id: a3, from: none, to: pol}
+          steps:
+            - caption: A Deployment arrives.
+              travel: a1
+              highlight: [pol]
+            - caption: The binding's paramRef finds team-limits in the Deployment's namespace.
+              travel: a2
+              highlight: [cm]
+              predict:
+                q: maxReplicas is 2 and the Deployment asks for 4. What happens?
+                options: [It is rejected, It is created with 2, It is created with a warning]
+                answer: 0
+            - caption: With parameterNotFoundAction Allow, a namespace without one is not checked.
+              travel: a3
+              highlight: [none]
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+    concept_checks:
+      - q: How does a validation use a variable named all?
+        options: [variables.all, params.all, self.all]
+        answer: 0
+        why: Variables are evaluated once and read through the variables object.
+      - q: "Which paramRef field makes the policy look in the object's own namespace?"
+        options: [Leaving namespace unset, "namespace: self", "selector: {}"]
+        answer: 0
+        why: With no namespace in paramRef, the param is looked up in the namespace of the object being admitted.
+      - q: Why match Deployments as well as Pods?
+        options: [The user sees the rejection at once, Pods are not checked otherwise, ReplicaSets skip policies]
+        answer: 0
+        why: A rejected Pod only shows up as an event on the ReplicaSet.
+    imperative:
+      - kubectl create configmap team-limits -n <ns> --from-literal=maxReplicas=2
+      - kubectl get validatingadmissionpolicybinding <name> -o yaml
+    yaml: |
+      apiVersion: admissionregistration.k8s.io/v1
+      kind: ValidatingAdmissionPolicyBinding
+      metadata: {name: team-replicas}
+      spec:
+        policyName: team-replicas
+        validationActions: [Deny]
+        paramRef: {name: team-limits, parameterNotFoundAction: Allow}
+    know_by_heart:
+      - id: var
+        kind: cloze
+        prompt: "Read the variable podSpec in a validation: ____.podSpec"
+        answer: variables
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#variable-composition
+      - id: pnf
+        kind: cloze
+        prompt: "paramRef field for a missing param object: ____: Allow"
+        answer: parameterNotFoundAction
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+    look_it_up:
+      - CEL macros (all, exists) and has() for optional fields
+      - The full paramKind and paramRef fields
+    hook: "Name it once, catch it at the Deployment, let each team set the number."
+    labs:
+      guided: vap-adv-1
+      gate: [vap-adv-2, vap-adv-3]
+    read_more:
+      - title: Validating Admission Policy
+        url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/

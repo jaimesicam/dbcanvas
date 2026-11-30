@@ -1,0 +1,67 @@
+id: supply-int-3
+skill: supply-chain
+title: Digests only
+scope: cluster
+target_time: 420
+variables:
+  ns: [payments, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} images=digest --overwrite >/dev/null
+task: |
+  **LL-966 from Pret Zell:** in namespaces labelled `images=digest` (such as `{{ns}}`), reject any Pod with a container
+  or init container image not pinned by a sha256 digest, with the message `pin images by digest`. Name the
+  policy and its binding `digest-only`.
+hints: []
+checks:
+  - name: Tags are rejected with the message, digests are admitted
+    node_cmd:
+      run: |
+        o=$(kubectl run cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server 2>&1) && { echo "nginx:1.27 is admitted"; exit 1; }
+        echo "$o" | grep -q 'pin images by digest' || { echo "rejected, but with: $(echo "$o" | cut -c1-140)"; exit 1; }
+        d=nginx@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        kubectl run cc-probe --image=$d -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "a digest is rejected"; exit 1; }
+  - name: Init containers are checked too
+    node_cmd:
+      run: |
+        d=nginx@sha256:0000000000000000000000000000000000000000000000000000000000000000
+        printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: cc-probe}\nspec:\n  initContainers: [{name: init, image: "busybox:1.36"}]\n  containers: [{name: app, image: "%s"}]\n' $d | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1 && { echo "a tagged init container is admitted"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    validations:
+    - expression: >-
+        object.spec.containers.all(c, c.image.contains('@sha256:')) &&
+        (!has(object.spec.initContainers) || object.spec.initContainers.all(c, c.image.contains('@sha256:')))
+      message: pin images by digest
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+reset: |
+  kubectl delete validatingadmissionpolicybinding digest-only --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy digest-only --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: digest-only}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+    validations:
+    - expression: "object.spec.containers.all(c, c.image.contains('@sha256:')) && (!has(object.spec.initContainers) || object.spec.initContainers.all(c, c.image.contains('@sha256:')))"
+      message: pin images by digest
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: digest-only}
+  spec:
+    policyName: digest-only
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector:
+        matchLabels: {images: digest}
+  YAML
+  sleep 5

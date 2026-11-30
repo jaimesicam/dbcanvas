@@ -1,0 +1,97 @@
+id: container-images
+module: A8
+title: Container images
+needs: {addons: [podman]}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Build, change and ship an image
+    story: >-
+      **LL-770 from Fo Kasha:** the menu app needs its own image, the security team wants it
+      non-root and labelled, and there is no registry yet.
+    card:
+      - text: >-
+          A Dockerfile (or Containerfile) lists the steps; `podman build -t menu:1.0 .` turns it into
+          an image, and `podman save -o menu.tar` writes it to an archive. The cluster's nodes run
+          containerd, which can import that archive (`ctr -n k8s.io images import`); with
+          `imagePullPolicy: Never` the kubelet then uses it without a registry.
+        source: https://kubernetes.io/docs/concepts/containers/images/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: df, label: Dockerfile, x: 20, y: 75, w: 120, h: 56, tone: data}
+            - {id: img, label: "menu:1.0", sub: podman build, x: 180, y: 75, w: 140, h: 56, tone: control}
+            - {id: tar, label: menu.tar, sub: podman save, x: 360, y: 75, w: 120, h: 56, tone: data}
+            - {id: node, label: worker's containerd, sub: ctr import, x: 510, y: 75, w: 120, h: 56, tone: node}
+          arrows:
+            - {id: a1, from: df, to: img}
+            - {id: a2, from: img, to: tar}
+            - {id: a3, from: tar, to: node}
+          steps:
+            - caption: podman builds the image from the Dockerfile.
+              travel: a1
+              highlight: [img]
+              predict:
+                q: Can the kubelet on a worker use an image that exists only in podman on the control plane?
+                options: [No; it must be on that node's containerd or in a registry, Yes; podman shares it, Only with imagePullPolicy Always]
+                answer: 0
+            - caption: podman save writes it to an archive you can copy.
+              travel: a2
+              highlight: [tar]
+            - caption: Imported into the worker's containerd, it runs with imagePullPolicy Never.
+              travel: a3
+              highlight: [node]
+        source: https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy
+    concept_checks:
+      - q: Which Dockerfile instruction sets the user the image runs as?
+        options: [USER, RUN useradd, ENTRYPOINT]
+        answer: 0
+        why: USER sets the default user; useradd only creates one.
+      - q: "imagePullPolicy: Never and the image is not on the node. What happens?"
+        options: [The Pod fails with ErrImageNeverPull, The kubelet pulls it anyway, It runs an empty container]
+        answer: 0
+        why: Never means the image must already be on that node.
+      - q: Which namespace does the kubelet's containerd keep images in?
+        options: [k8s.io, default, moby]
+        answer: 0
+        why: Import with ctr -n k8s.io, or the kubelet does not see it.
+    imperative:
+      - podman build -t menu:1.0 .
+      - podman save -o menu.tar menu:1.0
+      - ctr -n k8s.io images import menu.tar
+      - kubectl run menu --image=localhost/menu:1.0 --image-pull-policy=Never
+    yaml: |
+      FROM docker.io/library/busybox:1.36
+      LABEL team=bakery
+      COPY menu.txt /menu.txt
+      USER 1000
+      CMD ["sh", "-c", "cat /menu.txt; sleep 86400"]
+    know_by_heart:
+      - id: build
+        kind: command
+        prompt: Build the Dockerfile in the current folder as menu:1.0 with podman
+        answer: podman build -t menu:1.0 .
+        accept: ["podman build --tag menu:1.0 .", "podman build -t menu:1.0 ./"]
+        source: https://kubernetes.io/docs/concepts/containers/images/
+      - id: save
+        kind: command
+        prompt: Save the image menu:1.0 to the archive menu.tar
+        answer: podman save -o menu.tar menu:1.0
+        accept: ["podman save --output menu.tar menu:1.0", "podman save menu:1.0 -o menu.tar", "podman save menu:1.0 > menu.tar"]
+        source: https://kubernetes.io/docs/concepts/containers/images/
+      - id: never
+        kind: cloze
+        prompt: "Use only the image already on the node: imagePullPolicy: ____"
+        answer: Never
+        source: https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy
+    look_it_up:
+      - Multi-stage builds, and tagging for a registry (podman tag, podman push)
+    hook: "Build, save, import, never pull."
+    labs:
+      guided: images-basic-1
+      gate: [images-basic-2, images-basic-3]
+    read_more:
+      - title: Images
+        url: https://kubernetes.io/docs/concepts/containers/images/

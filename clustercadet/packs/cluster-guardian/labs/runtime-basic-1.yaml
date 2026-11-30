@@ -1,0 +1,50 @@
+id: runtime-basic-1
+skill: runtime-forensics
+title: Who listens on 4444?
+scope: cluster
+target_time: 420
+variables:
+  ns: [shop, kitchen]
+  bad: [metrics-agent, log-relay]
+  file: [listener.txt, intruder.txt]
+namespaces: ["{{ns}}", "{{ns}}-ops"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl create deployment till --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl create deployment stock-sync --image=busybox:1.36 -n {{ns}}-ops -- sleep 86400 >/dev/null
+  kubectl create deployment {{bad}} --image=busybox:1.36 -n {{ns}}-ops -- sh -c 'while true; do nc -l -p 4444 >/dev/null 2>&1; done' >/dev/null
+  for d in "{{ns}} till" "{{ns}}-ops stock-sync" "{{ns}}-ops {{bad}}"; do set -- $d; kubectl rollout status deployment/$2 -n $1 --timeout=120s >/dev/null; done
+task: |
+  **LL-971 from Ned Ing:** the network team saw a connection to TCP port 4444 inside the cluster, and none of
+  our apps uses that port. Find the Pod listening on it, write it as `namespace/name` into
+  `/root/{{file}}` on {{control_plane}}, then stop it by scaling whatever owns it to zero, keeping it for the
+  investigation.
+hints: []
+checks:
+  - name: /root/{{file}} names the listener
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        case "$v" in "{{ns}}-ops/{{bad}}-"*) ;; *) echo "it names ${v:-nothing}"; exit 1;; esac
+  - name: Its Deployment is kept, scaled to 0
+    jsonpath: {kind: deployment, name: "{{bad}}", ns: "{{ns}}-ops", path: "{.spec.replicas}", equals: "0"}
+  - name: The other apps still run
+    node_cmd:
+      run: |
+        [ "$(kubectl get deployment till -n {{ns}} -o jsonpath='{.status.readyReplicas}')" = 1 ] && [ "$(kubectl get deployment stock-sync -n {{ns}}-ops -o jsonpath='{.status.readyReplicas}')" = 1 ] || { echo "another app was stopped"; exit 1; }
+solution:
+  imperative:
+    - "for p in $(kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{\"\\n\"}{end}'); do kubectl exec -n ${p%/*} ${p#*/} -- cat /proc/net/tcp 2>/dev/null | grep -q ':115C ' && echo $p; done   # 4444 is 115C in hex"
+    - "kubectl get pod <pod> -n <ns> -o jsonpath='{.metadata.ownerReferences[0].name}'   # its ReplicaSet, owned by the Deployment"
+    - "kubectl scale deployment <owner> --replicas=0 -n <ns>"
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+  - title: Get a shell to a running container
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/get-shell-running-container/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  p=$(kubectl get pods -n {{ns}}-ops -l app={{bad}} -o jsonpath='{.items[0].metadata.name}')
+  echo "{{ns}}-ops/$p" > /root/{{file}}
+  kubectl scale deployment {{bad}} --replicas=0 -n {{ns}}-ops >/dev/null

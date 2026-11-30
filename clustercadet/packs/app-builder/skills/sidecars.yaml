@@ -184,3 +184,91 @@ levels:
     read_more:
       - title: Sidecar containers
         url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+  advanced:
+    title: Start order, adapters and ambassadors
+    story: >-
+      **LL-660 from Ned Ing:** the till crashes when its proxy is slow to start, the log system
+      wants JSON, and the till's code can only call localhost.
+    card:
+      - text: >-
+          A native sidecar with a `startupProbe` holds back the app containers until the probe passes,
+          so the app starts with its proxy already answering. An adapter container reshapes what the
+          app produces (logs to JSON, metrics to another format) through a shared volume. An
+          ambassador container listens on localhost and forwards to the real service, so the app's
+          code stays simple.
+        source: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/#sidecar-containers-and-pod-lifecycle
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: side, label: proxy, sub: native sidecar, x: 20, y: 75, w: 150, h: 56, tone: control}
+            - {id: probe, label: startupProbe, sub: "GET :80", x: 230, y: 75, w: 150, h: 56}
+            - {id: app, label: app, sub: starts after, x: 450, y: 75, w: 150, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: side, to: probe}
+            - {id: a2, from: probe, to: app, label: passed}
+          steps:
+            - caption: The sidecar starts first.
+              highlight: [side]
+              predict:
+                q: Without a startup probe, when does app start?
+                options: [As soon as the sidecar has started, When the sidecar answers, After all containers are Ready]
+                answer: 0
+            - caption: With a startup probe, the kubelet waits until it passes.
+              travel: a1
+              highlight: [probe]
+            - caption: Only then does app start, with the proxy already up.
+              travel: a2
+              highlight: [app]
+        source: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/#sidecar-containers-and-pod-lifecycle
+    concept_checks:
+      - q: What makes the app wait for a native sidecar to be ready?
+        options: [A startupProbe on the sidecar, A readinessProbe on the app, The order of containers]
+        answer: 0
+        why: The next container starts once the sidecar's startup probe has passed.
+      - q: An adapter container
+        options: [Turns the app's output into another format, Proxies the app's outgoing calls, Runs once before the app]
+        answer: 0
+        why: Proxying outgoing calls is an ambassador; running once is an init container.
+      - q: The ambassador and the app talk over
+        options: [localhost, A Service, A shared ConfigMap]
+        answer: 0
+        why: Containers of a Pod share its network namespace.
+    imperative:
+      - kubectl logs <pod> -c <container>
+      - kubectl exec <pod> -c app -- wget -qO- http://localhost:8080/
+      - kubectl create configmap ambassador --from-file=default.conf
+    yaml: |
+      initContainers:
+      - name: proxy
+        image: nginx:1.27
+        restartPolicy: Always
+        startupProbe:
+          httpGet: {path: /, port: 80}
+          periodSeconds: 1
+    know_by_heart:
+      - id: order
+        kind: cloze
+        prompt: "The app waits for a native sidecar when the sidecar has a ____Probe"
+        answer: startup
+        accept: [startupProbe]
+        source: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/#sidecar-containers-and-pod-lifecycle
+      - id: adapter
+        kind: cloze
+        prompt: "A container that reshapes the app's output is an ____ container"
+        answer: adapter
+        source: https://kubernetes.io/docs/concepts/cluster-administration/logging/#streaming-sidecar-container
+      - id: ambassador
+        kind: cloze
+        prompt: "A container that proxies the app's calls from localhost is an ____"
+        answer: ambassador
+        source: https://kubernetes.io/docs/concepts/workloads/pods/#how-pods-manage-multiple-containers
+    look_it_up:
+      - Resource requests of native sidecars and how the Pod's total is computed
+    hook: "Probe the sidecar to order the start; adapt the output; ambassador the calls."
+    labs:
+      guided: sidecars-adv-1
+      gate: [sidecars-adv-2, sidecars-adv-3]
+    read_more:
+      - title: Sidecar containers
+        url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/

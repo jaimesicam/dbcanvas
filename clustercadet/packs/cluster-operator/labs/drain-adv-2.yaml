@@ -1,0 +1,46 @@
+id: drain-adv-2
+skill: node-maintenance
+title: Gone in thirty seconds
+scope: namespace
+target_time: 300
+variables:
+  ns: [checkout, payments]
+  app: [api, pay]
+  secs: ["30", "45"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1023 from Fo Kasha:** when a node stops answering, the `{{app}}` Pods in `{{ns}}` wait 5 minutes on it
+  before being replaced. Make them leave a node that is not ready or unreachable after {{secs}} seconds,
+  without touching other workloads or the nodes.
+hints: []
+checks:
+  - name: "{{app}} tolerates not-ready and unreachable for {{secs}} seconds"
+    node_cmd:
+      run: |
+        v=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{range .spec.template.spec.tolerations[*]}{.key}/{.effect}/{.tolerationSeconds} {end}')
+        for k in node.kubernetes.io/not-ready node.kubernetes.io/unreachable; do
+          echo " $v" | grep -q " $k/NoExecute/{{secs}} " || { echo "tolerations: ${v:-none}"; exit 1; }
+        done
+  - name: The running Pods have them
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1
+        v=$(kubectl get pods -n {{ns}} -l app={{app}} -o jsonpath='{range .items[*]}{.spec.tolerations[?(@.key=="node.kubernetes.io/unreachable")].tolerationSeconds} {end}')
+        [ "$v" = "{{secs}} {{secs}} " ] || { echo "the Pods tolerate unreachable for: $v"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      template:
+        spec:
+          tolerations:
+          - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: {{secs}}}
+          - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: {{secs}}}
+docs:
+  - title: Taint based evictions
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/#taint-based-evictions
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"tolerations":[{"key":"node.kubernetes.io/not-ready","operator":"Exists","effect":"NoExecute","tolerationSeconds":{{secs}}},{"key":"node.kubernetes.io/unreachable","operator":"Exists","effect":"NoExecute","tolerationSeconds":{{secs}}}]}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

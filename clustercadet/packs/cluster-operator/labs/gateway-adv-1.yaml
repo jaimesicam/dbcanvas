@@ -1,0 +1,66 @@
+id: gateway-adv-1
+skill: gateway-api
+title: The menu moved under /menu
+scope: namespace
+target_time: 420
+variables:
+  ns: [shop, storefront]
+  host: [shop.gw.ladle.test, store.gw.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment menu --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment menu --port=80 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/menu -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1040 from Chia Batta:** on the platform Gateway (`traefik-gateway` in `traefik`, node port 30080), requests
+  for `http://{{host}}/menu/...` must reach the Service `menu` in `{{ns}}` with `/menu` replaced by `/`, so
+  `/menu/index.html` arrives as `/index.html`. Create an HTTPRoute `menu` that does it with a Gateway API
+  filter.
+hints: []
+checks:
+  - name: /menu/index.html reaches nginx as /index.html
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do
+          c=$(curl -s -o /dev/null -m 5 -w '%{http_code}' -H 'Host: {{host}}' http://{{worker1}}:30080/menu/index.html)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "http://{{host}}/menu/index.html answered ${c:-nothing}"; exit 1
+  - name: The route uses a URLRewrite filter
+    node_cmd:
+      run: |
+        v=$(kubectl get httproute menu -n {{ns}} -o jsonpath='{.spec.rules[*].filters[*].type}' 2>/dev/null)
+        echo "$v" | grep -q URLRewrite || { echo "filters: ${v:-none}"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: gateway.networking.k8s.io/v1
+    kind: HTTPRoute
+    metadata: {name: menu}
+    spec:
+      parentRefs: [{name: traefik-gateway, namespace: traefik}]
+      hostnames: [{{host}}]
+      rules:
+      - matches: [{path: {type: PathPrefix, value: /menu}}]
+        filters:
+        - type: URLRewrite
+          urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /}}
+        backendRefs: [{name: menu, port: 80}]
+docs:
+  - title: HTTP path rewrite
+    url: https://gateway-api.sigs.k8s.io/guides/http-redirect-rewrite/#rewrites
+solve: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: gateway.networking.k8s.io/v1
+  kind: HTTPRoute
+  metadata: {name: menu}
+  spec:
+    parentRefs: [{name: traefik-gateway, namespace: traefik}]
+    hostnames: [{{host}}]
+    rules:
+    - matches: [{path: {type: PathPrefix, value: /menu}}]
+      filters:
+      - type: URLRewrite
+        urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /}}
+      backendRefs: [{name: menu, port: 80}]
+  Y
+  sleep 3

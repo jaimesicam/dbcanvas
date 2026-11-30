@@ -1,0 +1,52 @@
+id: secctx-adv-3
+skill: security-contexts
+title: Locked down, still serving
+scope: namespace
+target_time: 480
+variables:
+  ns: [storefront, menu]
+  app: [web, catalogue]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginxinc/nginx-unprivileged:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=180s >/dev/null
+task: |
+  **LL-723 from Pret Zell:** harden `{{app}}` in `{{ns}}` (nginx built to run unprivileged, on port 8080):
+  never root, no privilege escalation, every capability dropped, the runtime's default seccomp
+  profile, and a read-only root filesystem. It must still serve its page on port 8080.
+hints: []
+checks:
+  - name: The Pod template is hardened
+    node_cmd:
+      run: |
+        v=$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.securityContext.runAsNonRoot}{.spec.template.spec.containers[0].securityContext.runAsNonRoot}|{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}|{.spec.template.spec.containers[0].securityContext.capabilities.drop}|{.spec.template.spec.securityContext.seccompProfile.type}{.spec.template.spec.containers[0].securityContext.seccompProfile.type}|{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}')
+        [ "$v" = 'true|false|["ALL"]|RuntimeDefault|true' ] || { echo "runAsNonRoot|allowPrivilegeEscalation|drop|seccomp|readOnly: $v"; exit 1; }
+  - name: It serves on 8080
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }
+        ip=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP}')
+        curl -s -m 4 http://$ip:8080/ | grep -qi nginx || { echo "no page on $ip:8080"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+      - name: nginx-unprivileged
+        image: nginxinc/nginx-unprivileged:1.27
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities: {drop: [ALL]}
+          readOnlyRootFilesystem: true
+        volumeMounts: [{name: tmp, mountPath: /tmp}]
+      volumes: [{name: tmp, emptyDir: {}}]
+docs:
+  - title: Pod Security Standards, Restricted
+    url: https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted
+  - title: Configure a security context for a Pod or container
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/securityContext","value":{"runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}},{"op":"add","path":"/spec/template/spec/containers/0/securityContext","value":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"readOnlyRootFilesystem":true}},{"op":"add","path":"/spec/template/spec/containers/0/volumeMounts","value":[{"name":"tmp","mountPath":"/tmp"}]},{"op":"add","path":"/spec/template/spec/volumes","value":[{"name":"tmp","emptyDir":{}}]}]' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=150s >/dev/null

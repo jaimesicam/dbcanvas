@@ -1,0 +1,48 @@
+id: join-adv-1
+skill: kubeadm-join
+title: A second control plane, tonight
+scope: node
+target_time: 360
+variables:
+  file: [cp-join.sh, join-control-plane.txt]
+setup: |
+  rm -f /root/{{file}}
+  kubectl -n kube-system delete secret kubeadm-certs --ignore-not-found >/dev/null 2>&1
+  date +%s > /root/.clustercadet-since-{{instance}}
+task: |
+  **LL-1019 from Bea Guette:** a second control-plane node arrives tonight. Leave in `/root/{{file}}` on
+  {{control_plane}} one complete command that joins a node **as a control plane**: a new token, the CA hash,
+  and a certificate key, with the control-plane certificates uploaded to the cluster so that key can fetch
+  them. Do not join anything now.
+hints: []
+checks:
+  - name: The control-plane certificates are uploaded
+    node_cmd:
+      run: |
+        t=$(kubectl -n kube-system get secret kubeadm-certs -o jsonpath='{.metadata.creationTimestamp}' 2>/dev/null)
+        [ -n "$t" ] || { echo "there is no kubeadm-certs Secret in kube-system"; exit 1; }
+        [ "$(date -d "$t" +%s)" -ge "$(cat /root/.clustercadet-since-{{instance}})" ] || { echo "kubeadm-certs is older than the task"; exit 1; }
+  - name: The command joins a control plane with a valid token, CA hash and certificate key
+    node_cmd:
+      run: |
+        c=$(tr '\n\\' '  ' < /root/{{file}} 2>/dev/null)
+        echo "$c" | grep -q 'kubeadm join' || { echo "no kubeadm join command"; exit 1; }
+        echo "$c" | grep -q -- '--control-plane' || { echo "it does not join a control plane"; exit 1; }
+        echo "$c" | grep -Eq -- '--certificate-key[ =][0-9a-f]{64}' || { echo "no --certificate-key"; exit 1; }
+        echo "$c" | grep -Eq -- '--discovery-token-ca-cert-hash[ =]sha256:[0-9a-f]{64}' || { echo "no CA hash"; exit 1; }
+        tok=$(echo "$c" | grep -Eo -- '--token[ =][a-z0-9]{6}\.[a-z0-9]{16}' | grep -Eo '[a-z0-9]{6}\.[a-z0-9]{16}')
+        [ -n "$tok" ] && kubeadm token list 2>/dev/null | grep -q "^${tok%%.*}" || { echo "its token ${tok:-(none)} does not exist"; exit 1; }
+solution:
+  imperative:
+    - "kubeadm init phase upload-certs --upload-certs   # prints the certificate key"
+    - kubeadm token create --print-join-command --certificate-key <key> > /root/{{file}}
+docs:
+  - title: Steps for the rest of the control plane nodes
+    url: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/high-availability/#steps-for-the-rest-of-the-control-plane-nodes
+  - title: kubeadm init phase upload-certs
+    url: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-init-phase/#cmd-phase-upload-certs
+reset: |
+  rm -f /root/{{file}} /root/.clustercadet-since-{{instance}}
+solve: |
+  k=$(kubeadm init phase upload-certs --upload-certs 2>/dev/null | tail -n1)
+  kubeadm token create --print-join-command --certificate-key "$k" > /root/{{file}}

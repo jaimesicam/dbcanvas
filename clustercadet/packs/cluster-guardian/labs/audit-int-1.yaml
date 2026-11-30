@@ -1,0 +1,62 @@
+id: audit-int-1
+skill: audit-logs
+title: Who opened a shell in the till?
+scope: cluster
+target_time: 420
+variables:
+  ns: [checkout, payments]
+  culprit: [support-bot, vendor-debug]
+  file: [exec-user.txt, shell-user.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet /etc/kubernetes/audit
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  rm -f /root/{{file}}
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Metadata\n  resources: [{group: "", resources: [pods/exec, pods/attach, pods/portforward]}]\n- level: None\n' > /etc/kubernetes/audit/policy.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}\n    - {name: audit-log, mountPath: /var/log/kubernetes/audit}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl run till --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl wait --for=condition=Ready pod/till -n {{ns}} --timeout=120s >/dev/null
+  for sa in {{culprit}} monitor; do kubectl create serviceaccount $sa -n {{ns}} >/dev/null; done
+  kubectl create role exec --verb=get,create --resource=pods,pods/exec -n {{ns}} >/dev/null
+  kubectl create rolebinding exec --role=exec --serviceaccount={{ns}}:{{culprit}} --serviceaccount={{ns}}:monitor -n {{ns}} >/dev/null
+  kubectl get pod till -n {{ns}} --token="$(kubectl create token monitor -n {{ns}})" >/dev/null
+  kubectl exec till -n {{ns}} --token="$(kubectl create token {{culprit}} -n {{ns}})" -- cat /etc/hostname >/dev/null
+task: |
+  **LL-944 from Pret Zell:** someone ran a command inside the Pod `till` in `{{ns}}` this morning. Auditing is on
+  (`/var/log/kubernetes/audit/audit.log` on {{control_plane}}). Write the user name that did it, exactly as the
+  audit log records it, into `/root/{{file}}`.
+hints: []
+checks:
+  - name: /root/{{file}} names who exec'd into till
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        [ "$v" = "system:serviceaccount:{{ns}}:{{culprit}}" ] || { echo "it names ${v:-nobody}"; exit 1; }
+solution:
+  imperative:
+    - "grep '\"subresource\":\"exec\"' /var/log/kubernetes/audit/audit.log | grep '\"name\":\"till\"'"
+docs:
+  - title: Auditing
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit /root/{{file}}
+solve: |
+  grep '"subresource":"exec"' /var/log/kubernetes/audit/audit.log | grep '"name":"till"' | sed -n 's/.*"user":{"username":"\([^"]*\)".*/\1/p' | head -1 > /root/{{file}}

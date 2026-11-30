@@ -138,7 +138,7 @@ levels:
         why: Restart the API server (and the controllers) after a restore, as the docs advise.
     imperative:
       - etcdutl --data-dir /var/lib/etcd-restore snapshot restore /opt/backup/snapshot.db
-      - vi /etc/kubernetes/manifests/etcd.yaml   # hostPath of etcd-data → /var/lib/etcd-restore
+      - "vi /etc/kubernetes/manifests/etcd.yaml   # hostPath of etcd-data → /var/lib/etcd-restore"
       - crictl ps --name etcd
       - "crictl ps --name 'kube-apiserver|kube-controller-manager|kube-scheduler' -q | xargs crictl stop"
       - kubectl get --raw /readyz
@@ -222,7 +222,7 @@ levels:
         why: kubeadm's etcd listens for clients on the node's loopback and IP; hostNetwork shares it.
     imperative:
       - etcdutl snapshot status <file> -w table
-      - etcdctl endpoint status -w table   # with --endpoints and the three certificate flags
+      - "etcdctl endpoint status -w table   # with --endpoints and the three certificate flags"
       - etcdctl defrag
       - kubectl create job test --from=cronjob/etcd-backup -n kube-system
     yaml: |

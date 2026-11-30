@@ -171,3 +171,84 @@ levels:
         url: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
       - title: Disruptions
         url: https://kubernetes.io/docs/concepts/workloads/pods/disruptions/
+  advanced:
+    title: Unhealthy Pods, eviction timing, and clean shutdowns
+    story: >-
+      **LL-1022 from Bea Guette:** a broken Pod blocks every drain, Pods wait too long on dead nodes, and
+      powering a node off kills Pods without warning.
+    card:
+      - text: >-
+          A PDB's `unhealthyPodEvictionPolicy: AlwaysAllow` lets drains evict Pods that are not ready even
+          when the budget has no room; healthy Pods stay protected. Every Pod tolerates the not-ready and
+          unreachable taints for 300 seconds by default; its own `tolerationSeconds` shortens that. The
+          kubelet's `shutdownGracePeriod` and `shutdownGracePeriodCriticalPods` give Pods time to stop when
+          the node shuts down.
+        source: https://kubernetes.io/docs/tasks/run-application/configure-pdb/#unhealthy-pod-eviction-policy
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: dr, label: kubectl drain, sub: evicts, x: 20, y: 75, w: 160, h: 56, tone: control}
+            - {id: pdb, label: PDB minAvailable 2, sub: 1 healthy, x: 230, y: 75, w: 170, h: 56, tone: data}
+            - {id: bad, label: "cart-0", sub: not ready, x: 460, y: 20, w: 160, h: 56, tone: pod}
+            - {id: ok, label: "cart-1", sub: ready, x: 460, y: 135, w: 160, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: dr, to: pdb}
+            - {id: a2, from: pdb, to: bad}
+            - {id: a3, from: pdb, to: ok}
+          steps:
+            - caption: The drain asks to evict cart-0.
+              travel: a1
+              highlight: [pdb]
+              predict:
+                q: With the default policy and only 1 of 2 healthy, may the unready cart-0 be evicted?
+                options: ["No, the budget is not met", "Yes, it is unready anyway", Only with --force]
+                answer: 0
+            - caption: With AlwaysAllow the unready Pod may go.
+              travel: a2
+              highlight: [bad]
+            - caption: The healthy Pod stays protected.
+              travel: a3
+              highlight: [ok]
+        source: https://kubernetes.io/docs/tasks/run-application/configure-pdb/#unhealthy-pod-eviction-policy
+    concept_checks:
+      - q: How long does a Pod stay on an unreachable node by default?
+        options: [300 seconds, 40 seconds, Until the node returns]
+        answer: 0
+        why: The DefaultTolerationSeconds admission plugin adds 300 seconds for not-ready and unreachable.
+      - q: Which taint effect evicts running Pods?
+        options: [NoExecute, NoSchedule, PreferNoSchedule]
+        answer: 0
+        why: NoExecute removes Pods that do not tolerate it, after their tolerationSeconds.
+      - q: What does shutdownGracePeriodCriticalPods set?
+        options: [The part of shutdownGracePeriod kept for critical Pods, Extra time after shutdownGracePeriod, How long critical Pods wait to start]
+        answer: 0
+        why: Regular Pods get the rest; critical Pods stop last.
+    imperative:
+      - "kubectl patch pdb <name> -p '{\"spec\":{\"unhealthyPodEvictionPolicy\":\"AlwaysAllow\"}}'"
+      - kubectl get pod <pod> -o jsonpath='{.spec.tolerations}'
+      - kubectl get --raw /api/v1/nodes/<node>/proxy/configz
+    yaml: |
+      tolerations:
+      - {key: node.kubernetes.io/unreachable, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+      - {key: node.kubernetes.io/not-ready, operator: Exists, effect: NoExecute, tolerationSeconds: 30}
+    know_by_heart:
+      - id: uhp
+        kind: cloze
+        prompt: "unhealthyPodEvictionPolicy: ____"
+        answer: AlwaysAllow
+        source: https://kubernetes.io/docs/tasks/run-application/configure-pdb/#unhealthy-pod-eviction-policy
+      - id: sgp
+        kind: cloze
+        prompt: "Kubelet field for the total time Pods get on node shutdown: ____"
+        answer: shutdownGracePeriod
+        source: https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/
+    look_it_up:
+      - shutdownGracePeriodByPodPriority for finer control
+    hook: "Let the broken go, leave dead nodes sooner, give Pods time at shutdown."
+    labs:
+      guided: drain-adv-1
+      gate: [drain-adv-2, drain-adv-3]
+    read_more:
+      - title: Node shutdowns
+        url: https://kubernetes.io/docs/concepts/cluster-administration/node-shutdown/

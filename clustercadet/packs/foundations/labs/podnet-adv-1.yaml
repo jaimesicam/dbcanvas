@@ -1,0 +1,44 @@
+id: podnet-adv-1
+skill: pod-network
+title: A name only this app knows
+scope: namespace
+target_time: 300
+variables:
+  ns: [billing, ledger]
+  app: [invoicer, books]
+  ip: [10.20.30.40, 172.31.9.14]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1007 from Bea Guette:** the old database at `{{ip}}` has no DNS record and never will. Inside the
+  `{{app}}` Pods in `{{ns}}`, the names `legacy-db` and `legacy-db.corp` must resolve to `{{ip}}`. Do it in
+  the Deployment, without touching cluster DNS.
+hints: []
+checks:
+  - name: The Deployment maps both names to {{ip}}
+    node_cmd:
+      run: |
+        v=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{range .spec.template.spec.hostAliases[*]}{.ip}={.hostnames[*]};{end}')
+        echo "$v" | grep -Eq '(^|;){{ip}}=[^;]*legacy-db( |;)' && echo "$v" | grep -Eq '(^|;){{ip}}=[^;]*legacy-db\.corp' || { echo "hostAliases: ${v:-none}"; exit 1; }
+  - name: A running Pod resolves legacy-db.corp to {{ip}}
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1
+        v=$(kubectl exec deploy/{{app}} -n {{ns}} -- getent hosts legacy-db.corp 2>/dev/null | awk '{print $1}')
+        [ "$v" = "{{ip}}" ] || { echo "legacy-db.corp resolves to ${v:-nothing}"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      template:
+        spec:
+          hostAliases:
+          - ip: "{{ip}}"
+            hostnames: [legacy-db, legacy-db.corp]
+docs:
+  - title: Adding entries to Pod /etc/hosts with HostAliases
+    url: https://kubernetes.io/docs/tasks/network/customize-hosts-file-for-pods/
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"hostAliases":[{"ip":"{{ip}}","hostnames":["legacy-db","legacy-db.corp"]}]}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

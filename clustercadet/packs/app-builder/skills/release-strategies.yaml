@@ -91,3 +91,90 @@ levels:
     read_more:
       - title: Managing workloads (canary deployments)
         url: https://kubernetes.io/docs/concepts/workloads/management/#canary-deployments
+  intermediate:
+    title: Promote, roll back, and slow a release down
+    story: >-
+      **LL-750 from Brie Oche:** the canary did well, green broke checkout, and bad Pods slip
+      through releases before anyone notices.
+    card:
+      - text: >-
+          Promoting a canary means moving the stable Deployment to the canary's version, then
+          deleting the canary. Rolling back blue/green is one selector change; scale the bad
+          version to 0 to keep it for study. `minReadySeconds` makes a new Pod stay Ready that long
+          before it counts as available, so a rollout with `maxUnavailable: 0` slows down and stops
+          on a Pod that crashes soon after starting.
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#min-ready-seconds
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: new, label: new Pod, sub: Ready, x: 20, y: 75, w: 150, h: 56, tone: pod}
+            - {id: wait, label: minReadySeconds, sub: "15 s still Ready?", x: 230, y: 75, w: 180, h: 56, tone: control}
+            - {id: avail, label: available, sub: next old Pod goes, x: 470, y: 75, w: 150, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: new, to: wait}
+            - {id: a2, from: wait, to: avail}
+          steps:
+            - caption: A new Pod becomes Ready.
+              highlight: [new]
+              predict:
+                q: It crashes 5 s later, with minReadySeconds 15 and maxUnavailable 0. What happens to the old Pods?
+                options: [They keep running; the rollout waits, One is replaced anyway, All are replaced]
+                answer: 0
+            - caption: It must stay Ready for minReadySeconds.
+              travel: a1
+              highlight: [wait]
+            - caption: Only then is it available, and the rollout moves on.
+              travel: a2
+              highlight: [avail]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#min-ready-seconds
+    concept_checks:
+      - q: What is the quickest blue/green rollback?
+        options: [Point the Service's selector back at blue, Roll green back with kubectl rollout undo, Delete green]
+        answer: 0
+        why: Blue is still running, so traffic moves at once.
+      - q: "maxSurge 1 and maxUnavailable 0 with 3 replicas: how many Pods at most during a rollout?"
+        options: ["4", "3", "6"]
+        answer: 0
+        why: One extra above the desired count, never fewer available.
+      - q: Scaling a Deployment to 0 replicas
+        options: [Keeps it and its history, Deletes it, Rolls it back]
+        answer: 0
+        why: Its spec and ReplicaSets stay; only the Pods go.
+    imperative:
+      - kubectl scale deployment shop-green --replicas=0
+      - kubectl rollout status deployment/<name>
+      - kubectl delete deployment shop-canary
+    yaml: |
+      spec:
+        minReadySeconds: 15
+        strategy:
+          type: RollingUpdate
+          rollingUpdate: {maxSurge: 1, maxUnavailable: 0}
+    know_by_heart:
+      - id: minready
+        kind: field
+        prompt: The Deployment field for how long a new Pod must stay Ready before it is available
+        answer: minReadySeconds
+        accept: [spec.minReadySeconds]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#min-ready-seconds
+      - id: scale0
+        kind: command
+        prompt: Stop every Pod of the Deployment shop-green but keep it
+        answer: kubectl scale deployment shop-green --replicas=0
+        accept: ["kubectl scale deploy shop-green --replicas=0", "kubectl scale --replicas=0 deployment/shop-green", "kubectl scale deployment/shop-green --replicas=0"]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#scaling-a-deployment
+      - id: surge
+        kind: cloze
+        prompt: "One extra Pod at a time, never fewer available: maxSurge 1, maxUnavailable ____"
+        answer: "0"
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment
+    look_it_up:
+      - progressDeadlineSeconds, and how a stalled rollout reports itself
+    hook: "Promote then delete; switch back then scale to zero; minReady to catch crashes."
+    labs:
+      guided: release-int-1
+      gate: [release-int-2, release-int-3]
+    read_more:
+      - title: Deployments
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/

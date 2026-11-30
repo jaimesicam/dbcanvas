@@ -1,0 +1,34 @@
+id: psa-int-1
+skill: pod-security
+title: Pinned to a release
+scope: namespace
+target_time: 240
+variables:
+  ns: [payments, ledger]
+  ver: [v1.34, v1.35]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-904 from Pret Zell:** a Kubernetes upgrade must not tighten the rules under us by surprise. In `{{ns}}`,
+  enforce `baseline` as it was defined in `{{ver}}`, and record (in the audit log, not to the user) any
+  Pod that breaks `restricted`, as of the cluster's current release.
+hints: []
+checks:
+  - name: enforce=baseline at {{ver}}, audit=restricted at latest
+    node_cmd:
+      run: |
+        l=$(kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels}')
+        for kv in '"pod-security.kubernetes.io/enforce":"baseline"' '"pod-security.kubernetes.io/enforce-version":"{{ver}}"' '"pod-security.kubernetes.io/audit":"restricted"'; do
+          echo "$l" | grep -q "$kv" || { echo "missing $kv"; exit 1; }
+        done
+        v=$(kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/audit-version}')
+        [ -z "$v" ] || [ "$v" = latest ] || { echo "audit-version is $v"; exit 1; }
+        echo "$l" | grep -q '"pod-security.kubernetes.io/warn"' && { echo "warn is set: users would see it"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/enforce-version={{ver}} pod-security.kubernetes.io/audit=restricted
+docs:
+  - title: Pod Security Admission labels for namespaces
+    url: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
+solve: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/enforce-version={{ver}} pod-security.kubernetes.io/audit=restricted --overwrite >/dev/null

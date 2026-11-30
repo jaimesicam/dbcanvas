@@ -22,7 +22,7 @@ checks:
 solution:
   imperative:
     - ssh {{node}}
-    - journalctl -u kubelet -n 20 --no-pager   # container runtime is down
+    - "journalctl -u kubelet -n 20 --no-pager   # container runtime is down"
     - systemctl enable --now containerd
 docs:
   - title: Container runtimes

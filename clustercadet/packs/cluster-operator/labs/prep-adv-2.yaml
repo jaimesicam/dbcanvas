@@ -1,0 +1,55 @@
+id: prep-adv-2
+skill: node-prep
+title: The pause image kubeadm expects
+scope: node
+target_time: 360
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  mkdir -p /root/.clustercadet/lab-{{instance}}
+  cp -a /etc/containerd/config.toml /root/.clustercadet/lab-{{instance}}/config.toml
+  sed -i -E "s#^([[:space:]]*sandbox[[:space:]]*=[[:space:]]*).*#\1'registry.k8s.io/pause:3.6'#" /etc/containerd/config.toml
+  systemctl restart containerd
+  sleep 2
+  date +%s > /root/.clustercadet/lab-{{instance}}/since
+  EOS
+task: |
+  **LL-1017 from Pret Zell:** kubeadm's preflight on `{{node}}` warns that the container runtime's sandbox image
+  does not match the one kubeadm recommends. Make containerd on `{{node}}` use exactly the pause image this
+  node's kubeadm version expects, and restart containerd so it uses it. The node must stay Ready.
+hints: []
+checks:
+  - name: containerd's sandbox image is the one kubeadm expects
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        e=$(kubeadm config images list --kubernetes-version "$(kubeadm version -o short)" 2>/dev/null | grep /pause:)
+        grep -Eq "^[[:space:]]*sandbox[[:space:]]*=[[:space:]]*['\"]$e['\"]" /etc/containerd/config.toml || { echo "config.toml does not set sandbox to $e"; exit 1; }
+  - name: containerd restarted since
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        s=$(cat /root/.clustercadet/lab-{{instance}}/since 2>/dev/null || echo 0)
+        t=$(date -d "$(systemctl show containerd -p ActiveEnterTimestamp --value)" +%s 2>/dev/null || echo 0)
+        [ "$t" -gt "$s" ] && systemctl is-active -q containerd || { echo "containerd was not restarted"; exit 1; }
+  - name: "{{node}} is Ready"
+    node_cmd:
+      run: |
+        for i in $(seq 1 15); do kubectl get node {{node}} --no-headers | grep -q " Ready" && exit 0; sleep 3; done
+        echo "{{node}} is not Ready"; exit 1
+solution:
+  imperative:
+    - ssh {{node}}
+    - "kubeadm config images list --kubernetes-version $(kubeadm version -o short) | grep pause"
+    - "grep -n sandbox /etc/containerd/config.toml   # under pinned_images in containerd 2"
+    - "sed -i \"s#sandbox = .*#sandbox = 'registry.k8s.io/pause:<version>'#\" /etc/containerd/config.toml"
+    - systemctl restart containerd
+docs:
+  - title: Container runtimes (overriding the sandbox image)
+    url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/#override-pause-image-containerd
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "b=/root/.clustercadet/lab-{{instance}}/config.toml; if [ -f \$b ] && ! cmp -s \$b /etc/containerd/config.toml; then cp -a \$b /etc/containerd/config.toml; systemctl restart containerd; fi; rm -rf /root/.clustercadet/lab-{{instance}}" || true
+  for i in $(seq 1 45); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 2; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'e=$(kubeadm config images list --kubernetes-version "$(kubeadm version -o short)" 2>/dev/null | grep /pause:); sed -i -E "s#^([[:space:]]*sandbox[[:space:]]*=[[:space:]]*).*#\1'"'"'$e'"'"'#" /etc/containerd/config.toml; sleep 1; systemctl restart containerd'

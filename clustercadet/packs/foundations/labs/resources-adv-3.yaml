@@ -1,0 +1,62 @@
+id: resources-adv-3
+skill: resources
+title: Too far apart
+scope: namespace
+target_time: 300
+variables:
+  ns: [storefront, catalog]
+  app: [search, browse]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: v1
+  kind: LimitRange
+  metadata: {name: ratio}
+  spec:
+    limits:
+    - type: Container
+      maxLimitRequestRatio: {cpu: "4"}
+  ---
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 2
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - name: app
+          image: nginx:1.27
+          resources:
+            requests: {cpu: 100m, memory: 64Mi}
+            limits: {cpu: "1", memory: 128Mi}
+  Y
+task: |
+  **LL-1012 from Ned Ing:** the `{{app}}` Deployment in `{{ns}}` has no Pods at all. Get both replicas running
+  without changing the LimitRange `ratio` or the container's CPU limit of 1.
+hints: []
+checks:
+  - name: The LimitRange still allows a ratio of 4
+    jsonpath: {kind: limitrange, name: ratio, ns: "{{ns}}", path: "{.spec.limits[0].maxLimitRequestRatio.cpu}", equals: "4"}
+  - name: The CPU limit is still 1
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].resources.limits.cpu}", equals: "1"}
+  - name: Both replicas are ready
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1
+        v=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.status.readyReplicas}')
+        [ "$v" = 2 ] || { echo "${v:-0} ready"; exit 1; }
+solution:
+  imperative:
+    - "kubectl describe rs -n {{ns}} -l app={{app}}   # cpu max limit to request ratio per Container is 4, but provided ratio is 10"
+    - kubectl set resources deployment {{app}} -n {{ns}} --requests=cpu=250m
+docs:
+  - title: Limit ranges
+    url: https://kubernetes.io/docs/concepts/policy/limit-range/
+  - title: Configure minimum and maximum CPU constraints for a namespace
+    url: https://kubernetes.io/docs/tasks/administer-cluster/manage-resources/cpu-constraint-namespace/
+solve: |
+  kubectl set resources deployment {{app}} -n {{ns}} --requests=cpu=250m >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

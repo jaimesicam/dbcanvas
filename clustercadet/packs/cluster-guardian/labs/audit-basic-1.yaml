@@ -1,0 +1,87 @@
+id: audit-basic-1
+skill: audit-logs
+title: A record of every Secret touched
+scope: cluster
+target_time: 600
+variables:
+  ns: [payments, checkout]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit
+task: |
+  **LL-941 from Pret Zell:** the auditor wants a trail. Turn on auditing on the API server on {{control_plane}}
+  with a policy at `/etc/kubernetes/audit/policy.yaml` and a log at
+  `/var/log/kubernetes/audit/audit.log` (keep 5 old files of 50 MB). Log who touches Secrets, but never
+  their content (Metadata), log ConfigMaps in `{{ns}}` with their full request and response, and log
+  nothing else.
+hints: []
+checks:
+  - name: The API server writes the audit log, 5 files of 50 MB
+    node_cmd:
+      run: |
+        m=/etc/kubernetes/manifests/kube-apiserver.yaml
+        for f in audit-policy-file=/etc/kubernetes/audit/policy.yaml audit-log-path=/var/log/kubernetes/audit/audit.log audit-log-maxbackup=5 audit-log-maxsize=50; do
+          grep -q -- "--$f" $m || { echo "the manifest has no --$f"; exit 1; }
+        done
+        for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 2; done
+        echo "the API server is not ready"; exit 1
+  - name: Secrets at Metadata, ConfigMaps in {{ns}} at RequestResponse, nothing else
+    node_cmd:
+      run: |
+        l=/var/log/kubernetes/audit/audit.log; s=cc-$(date +%s)
+        kubectl create secret generic $s -n {{ns}} --from-literal=k=v >/dev/null 2>&1
+        kubectl create configmap $s -n {{ns}} --from-literal=k=v >/dev/null 2>&1
+        kubectl create serviceaccount $s -n {{ns}} >/dev/null 2>&1
+        for r in secret configmap serviceaccount; do kubectl get $r $s -n {{ns}} >/dev/null 2>&1; done
+        sleep 4
+        ev() { grep '"verb":"get"' $l 2>/dev/null | grep "\"resource\":\"$1\"" | grep "\"name\":\"$s\""; }
+        ev secrets | grep -q '"level":"Metadata"' || { echo "no Metadata event for reading the Secret"; exit 1; }
+        ev secrets | grep -q responseObject && { echo "the Secret's content is in the log"; exit 1; }
+        ev configmaps | grep -q '"level":"RequestResponse"' || { echo "no RequestResponse event for reading the ConfigMap"; exit 1; }
+        [ -z "$(ev serviceaccounts)" ] || { echo "ServiceAccounts are logged too"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    apiVersion: audit.k8s.io/v1
+    kind: Policy
+    omitStages: [RequestReceived]
+    rules:
+    - level: Metadata
+      resources: [{group: "", resources: [secrets]}]
+    - level: RequestResponse
+      resources: [{group: "", resources: [configmaps]}]
+      namespaces: [{{ns}}]
+    - level: None
+    # plus, in kube-apiserver.yaml: --audit-policy-file, --audit-log-path, --audit-log-maxbackup=5,
+    # --audit-log-maxsize=50, and hostPath volumes for the policy and the log folders
+docs:
+  - title: Auditing
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+  - title: Log backend
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit
+solve: |
+  mkdir -p /etc/kubernetes/audit
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Metadata\n  resources: [{group: "", resources: [secrets]}]\n- level: RequestResponse\n  resources: [{group: "", resources: [configmaps]}]\n  namespaces: [{{ns}}]\n- level: None\n' > /etc/kubernetes/audit/policy.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log\n    - --audit-log-maxbackup=5\n    - --audit-log-maxsize=50#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}\n    - {name: audit-log, mountPath: /var/log/kubernetes/audit}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done

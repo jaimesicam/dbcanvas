@@ -1,0 +1,41 @@
+id: appsa-adv-1
+skill: app-service-accounts
+title: One ConfigMap, by name
+scope: namespace
+target_time: 300
+variables:
+  ns: [shop, storefront]
+  sa: [price-reader, menu-reader]
+  cm: [prices, specials]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl create configmap {{cm}} --from-literal=x=1 -n {{ns}} >/dev/null
+  kubectl create configmap supplier-terms --from-literal=x=1 -n {{ns}} >/dev/null
+task: |
+  **LL-741 from Pret Zell:** the ServiceAccount `{{sa}}` in `{{ns}}` may read the ConfigMap `{{cm}}`, and
+  watch it for changes, but no other ConfigMap, and it may not list them. Use a Role `{{sa}}` and a
+  RoleBinding of the same name.
+hints: []
+checks:
+  - name: It can get and watch {{cm}}
+    node_cmd:
+      run: |
+        u=system:serviceaccount:{{ns}}:{{sa}}
+        for a in get watch; do [ "$(kubectl auth can-i $a configmap/{{cm}} -n {{ns}} --as=$u 2>/dev/null)" = yes ] || { echo "cannot $a {{cm}}"; exit 1; }; done
+  - name: It cannot read supplier-terms or list ConfigMaps
+    node_cmd:
+      run: |
+        u=system:serviceaccount:{{ns}}:{{sa}}
+        [ "$(kubectl auth can-i get configmap/supplier-terms -n {{ns}} --as=$u 2>/dev/null)" = no ] || { echo "it can read supplier-terms"; exit 1; }
+        [ "$(kubectl auth can-i list configmaps -n {{ns}} --as=$u 2>/dev/null)" = no ] || { echo "it can list ConfigMaps"; exit 1; }
+solution:
+  imperative:
+    - kubectl create role {{sa}} --verb=get,watch --resource=configmaps --resource-name={{cm}} -n {{ns}}
+    - kubectl create rolebinding {{sa}} --role={{sa}} --serviceaccount={{ns}}:{{sa}} -n {{ns}}
+docs:
+  - title: Referring to resources (resourceNames)
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+solve: |
+  kubectl create role {{sa}} --verb=get,watch --resource=configmaps --resource-name={{cm}} -n {{ns}} >/dev/null
+  kubectl create rolebinding {{sa}} --role={{sa}} --serviceaccount={{ns}}:{{sa}} -n {{ns}} >/dev/null

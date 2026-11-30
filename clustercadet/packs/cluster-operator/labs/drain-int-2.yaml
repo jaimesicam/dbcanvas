@@ -57,7 +57,7 @@ checks:
         [ "${r:-0}" -ge 2 ] || { echo "${r:-0} ready"; exit 1; }
 solution:
   imperative:
-    - kubectl get pdb -n {{ns}}   # ALLOWED DISRUPTIONS 0
+    - "kubectl get pdb -n {{ns}}   # ALLOWED DISRUPTIONS 0"
     - kubectl scale deploy checkout --replicas=3 -n {{ns}}
     - kubectl drain {{node}} --ignore-daemonsets --delete-emptydir-data
 docs:

@@ -1,0 +1,71 @@
+id: sc-adv-3
+skill: storage-classes
+title: The volume stays where it was made
+scope: namespace
+target_time: 420
+variables:
+  ns: [reports, warehouse]
+  app: [reporter, stock]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{app}}-data}
+  spec:
+    storageClassName: local-path
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
+  ---
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 1
+    strategy: {type: Recreate}
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        nodeSelector: {kubernetes.io/hostname: {{worker1}}}
+        volumes: [{name: d, persistentVolumeClaim: {claimName: {{app}}-data}}]
+        containers:
+        - name: app
+          image: busybox:1.36
+          command: [sh, -c, '[ -f /data/report.txt ] || echo "quarter 3" > /data/report.txt; sleep 86400']
+          volumeMounts: [{name: d, mountPath: /data}]
+  Y
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  kubectl get pvc {{app}}-data -n {{ns}} -o jsonpath='{.spec.volumeName}' > /root/.cc-pv-{{instance}}
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"nodeSelector":{"kubernetes.io/hostname":"{{worker2}}"}}}}}' >/dev/null
+task: |
+  **LL-1036 from Ned Ing:** after someone "rebalanced" `{{app}}` in `{{ns}}`, its Pod has been Pending. Get it
+  running again with the data it had (`/data/report.txt`), on the same claim and volume.
+hints: []
+checks:
+  - name: "{{app}} runs and still has its report"
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "{{app}} is not running"; exit 1; }
+        v=$(kubectl exec deploy/{{app}} -n {{ns}} -- cat /data/report.txt 2>/dev/null)
+        [ "$v" = "quarter 3" ] || { echo "/data/report.txt holds: ${v:-nothing}"; exit 1; }
+  - name: The same claim and volume
+    node_cmd:
+      run: |
+        v=$(kubectl get pvc {{app}}-data -n {{ns}} -o jsonpath='{.spec.volumeName}' 2>/dev/null)
+        [ -n "$v" ] && [ "$v" = "$(cat /root/.cc-pv-{{instance}})" ] || { echo "the claim is bound to ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl describe pod -n {{ns}} -l app={{app}}   # volume node affinity conflict"
+    - kubectl get pv $(kubectl get pvc {{app}}-data -n {{ns}} -o jsonpath='{.spec.volumeName}') -o jsonpath='{.spec.nodeAffinity}'
+    - "kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/nodeSelector\"}]'"
+docs:
+  - title: Local volumes and node affinity
+    url: https://kubernetes.io/docs/concepts/storage/volumes/#local
+  - title: PersistentVolume node affinity
+    url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#node-affinity
+reset: |
+  rm -f /root/.cc-pv-{{instance}}
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/template/spec/nodeSelector"}]' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

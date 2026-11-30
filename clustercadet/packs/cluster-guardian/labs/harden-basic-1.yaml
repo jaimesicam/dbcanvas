@@ -1,0 +1,47 @@
+id: harden-basic-1
+skill: component-hardening
+title: No profiling endpoints
+scope: cluster
+target_time: 360
+setup: |
+  mkdir -p /root/.clustercadet
+  for c in kube-scheduler kube-controller-manager; do cp -a /etc/kubernetes/manifests/$c.yaml /root/.clustercadet/lab-{{instance}}-$c.yaml; done
+task: |
+  **LL-951 from Pret Zell:** the benchmark flags the scheduler and the controller manager on {{control_plane}}:
+  both serve profiling data. Turn profiling off on both, and make sure both run again afterwards.
+hints: []
+checks:
+  - name: Both run with --profiling=false
+    node_cmd:
+      run: |
+        for c in kube-scheduler kube-controller-manager; do
+          grep -q -- '--profiling=false' /etc/kubernetes/manifests/$c.yaml || { echo "$c.yaml has no --profiling=false"; exit 1; }
+          ps -eo args | grep -v grep | grep "^$c " | grep -q -- '--profiling=false' || { echo "the running $c does not have it yet"; exit 1; }
+        done
+  - name: Both are Ready
+    node_cmd:
+      run: |
+        kubectl -n kube-system wait --for=condition=Ready pod -l 'component in (kube-scheduler,kube-controller-manager)' --timeout=45s >/dev/null 2>&1 || { echo "not both Ready"; exit 1; }
+solution:
+  imperative:
+    - "vi /etc/kubernetes/manifests/kube-scheduler.yaml   # add - --profiling=false"
+    - vi /etc/kubernetes/manifests/kube-controller-manager.yaml
+    - kubectl -n kube-system get pods -l tier=control-plane
+docs:
+  - title: kube-scheduler reference (--profiling)
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
+  - title: kube-controller-manager reference (--profiling)
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/
+reset: |
+  for c in kube-scheduler kube-controller-manager; do
+    b=/root/.clustercadet/lab-{{instance}}-$c.yaml
+    if [ -f $b ]; then cmp -s $b /etc/kubernetes/manifests/$c.yaml || cp -a $b /etc/kubernetes/manifests/$c.yaml; rm -f $b; fi
+  done
+  sleep 10
+  kubectl -n kube-system wait --for=condition=Ready pod -l 'component in (kube-scheduler,kube-controller-manager)' --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  for c in kube-scheduler kube-controller-manager; do
+    sed -i "s#^    - $c\$#    - $c\n    - --profiling=false#" /etc/kubernetes/manifests/$c.yaml
+  done
+  sleep 20
+  kubectl -n kube-system wait --for=condition=Ready pod -l 'component in (kube-scheduler,kube-controller-manager)' --timeout=120s >/dev/null 2>&1

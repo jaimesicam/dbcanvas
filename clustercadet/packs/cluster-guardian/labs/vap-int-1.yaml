@@ -1,0 +1,84 @@
+id: vap-int-1
+skill: admission-policies
+title: The limit lives in a ConfigMap
+scope: cluster
+target_time: 600
+variables:
+  ns: [shop-test, orders-test]
+  max: ["3", "4"]
+namespaces: ["{{ns}}", "policy-params"]
+setup: |
+  kubectl label namespace {{ns}} env=test --overwrite >/dev/null
+  kubectl create configmap replica-limits -n policy-params --from-literal=maxReplicas={{max}} >/dev/null
+task: |
+  **LL-934 from Bea Guette:** the test teams' replica limit changes every sprint, and nobody wants to edit a
+  policy for that. Write a ValidatingAdmissionPolicy `param-replicas` that rejects Deployments with more
+  replicas than `maxReplicas` in the ConfigMap `replica-limits` (namespace `policy-params`, now `{{max}}`), and
+  a binding `param-replicas-test` that applies it, with that ConfigMap, to namespaces labelled `env=test`.
+hints: []
+checks:
+  - name: More than {{max}} replicas are rejected in {{ns}}, {{max}} are admitted
+    node_cmd:
+      run: |
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=$(({{max}} + 1)) -n {{ns}} --dry-run=server >/dev/null 2>&1 && { echo "$(({{max}} + 1)) replicas are admitted"; exit 1; }
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas={{max}} -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "{{max}} replicas are rejected"; exit 1; }
+  - name: The limit follows the ConfigMap
+    node_cmd:
+      run: |
+        kubectl patch configmap replica-limits -n policy-params -p '{"data":{"maxReplicas":"6"}}' >/dev/null
+        ok=1; for i in 1 2 3 4 5 6; do kubectl create deployment cc-probe --image=nginx:1.27 --replicas=6 -n {{ns}} --dry-run=server >/dev/null 2>&1 && { ok=0; break; }; sleep 2; done
+        kubectl patch configmap replica-limits -n policy-params -p '{"data":{"maxReplicas":"{{max}}"}}' >/dev/null
+        [ $ok = 0 ] || { echo "after raising maxReplicas to 6, 6 replicas are still rejected"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicy
+    metadata: {name: param-replicas}
+    spec:
+      paramKind: {apiVersion: v1, kind: ConfigMap}
+      matchConstraints:
+        resourceRules:
+        - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments]}
+      validations:
+      - expression: "object.spec.replicas <= int(params.data.maxReplicas)"
+    ---
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicyBinding
+    metadata: {name: param-replicas-test}
+    spec:
+      policyName: param-replicas
+      validationActions: [Deny]
+      paramRef: {name: replica-limits, namespace: policy-params, parameterNotFoundAction: Deny}
+      matchResources:
+        namespaceSelector: {matchLabels: {env: test}}
+docs:
+  - title: Parameter resources
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+reset: |
+  kubectl delete validatingadmissionpolicybinding param-replicas-test --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy param-replicas --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: param-replicas}
+  spec:
+    failurePolicy: Fail
+    paramKind: {apiVersion: v1, kind: ConfigMap}
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments]}
+    validations:
+    - expression: "object.spec.replicas <= int(params.data.maxReplicas)"
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: param-replicas-test}
+  spec:
+    policyName: param-replicas
+    validationActions: [Deny]
+    paramRef: {name: replica-limits, namespace: policy-params, parameterNotFoundAction: Deny}
+    matchResources:
+      namespaceSelector: {matchLabels: {env: test}}
+  YAML
+  sleep 5

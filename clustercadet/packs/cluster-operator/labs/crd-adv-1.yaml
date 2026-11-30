@@ -1,0 +1,66 @@
+id: crd-adv-1
+skill: crds-operators
+title: Only sensible ovens
+scope: cluster
+target_time: 420
+variables:
+  ns: [bakehouse, kitchen]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: apiextensions.k8s.io/v1
+  kind: CustomResourceDefinition
+  metadata: {name: ovens.kitchen.example}
+  spec:
+    group: kitchen.example
+    scope: Namespaced
+    names: {plural: ovens, singular: oven, kind: Oven}
+    versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                temperature: {type: integer}
+                mode: {type: string}
+  YAML
+  kubectl wait --for=condition=Established crd/ovens.kitchen.example --timeout=30s >/dev/null
+task: |
+  **LL-1028 from Fo Kasha:** someone created an Oven at 9000 degrees in mode `toast`. Change the CRD
+  `ovens.kitchen.example` so the API itself refuses any Oven whose `spec.temperature` is missing, below 50
+  or above 300, or whose `spec.mode` is not one of `bake`, `broil` or `proof`.
+hints: []
+checks:
+  - name: Good Ovens are accepted, bad ones refused
+    node_cmd:
+      run: |
+        t() { printf 'apiVersion: kitchen.example/v1\nkind: Oven\nmetadata: {name: cc-check}\nspec: %s\n' "$1" | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1; }
+        t '{temperature: 230, mode: bake}' || { echo "an Oven at 230 in bake mode is refused"; exit 1; }
+        t '{temperature: 50, mode: proof}' || { echo "an Oven at 50 in proof mode is refused"; exit 1; }
+        for b in '{temperature: 9000, mode: bake}' '{temperature: 20, mode: bake}' '{temperature: 230, mode: toast}' '{mode: bake}'; do
+          t "$b" && { echo "an Oven with spec $b is accepted"; exit 1; }
+        done
+        exit 0
+solution:
+  yaml: |
+    spec:
+      type: object
+      required: [temperature]
+      properties:
+        temperature: {type: integer, minimum: 50, maximum: 300}
+        mode: {type: string, enum: [bake, broil, proof]}
+  imperative:
+    - kubectl edit crd ovens.kitchen.example
+docs:
+  - title: Validation in CustomResourceDefinitions
+    url: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#validation
+reset: |
+  kubectl delete crd ovens.kitchen.example --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  kubectl patch crd ovens.kitchen.example --type=json -p '[{"op":"replace","path":"/spec/versions/0/schema/openAPIV3Schema/properties/spec","value":{"type":"object","required":["temperature"],"properties":{"temperature":{"type":"integer","minimum":50,"maximum":300},"mode":{"type":"string","enum":["bake","broil","proof"]}}}}]' >/dev/null
+  sleep 3

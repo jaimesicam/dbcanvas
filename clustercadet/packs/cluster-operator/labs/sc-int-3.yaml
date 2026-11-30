@@ -38,8 +38,8 @@ checks:
         kubectl wait --for=condition=Ready pod/mill -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "mill is not Ready"; exit 1; }
 solution:
   imperative:
-    - kubectl describe pvc flour -n {{ns}}   # provisioning fails: no node was specified
-    - kubectl get sc {{sc}} -o yaml > sc.yaml   # change volumeBindingMode to WaitForFirstConsumer
+    - "kubectl describe pvc flour -n {{ns}}   # provisioning fails: no node was specified"
+    - "kubectl get sc {{sc}} -o yaml > sc.yaml   # change volumeBindingMode to WaitForFirstConsumer"
     - kubectl delete sc {{sc}} && kubectl apply -f sc.yaml
     - "# the claim's class is fixed too: recreate the claim and the Pod so they pick it up"
 docs:

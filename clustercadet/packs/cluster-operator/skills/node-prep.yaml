@@ -171,3 +171,83 @@ levels:
     read_more:
       - title: Container runtimes
         url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+  advanced:
+    title: Mirrors, the pause image, and a runtime that will not start
+    story: >-
+      **LL-1016 from Bea Guette:** pulls must go through the company mirror, kubeadm warns about the
+      sandbox image, and a tuned containerd no longer starts.
+    card:
+      - text: >-
+          containerd reads per-registry settings from `/etc/containerd/certs.d/<registry>/hosts.toml`:
+          `[host."..."]` entries are tried in order, then `server`. The sandbox (pause) image is set in
+          config.toml and should match `kubeadm config images list`. When containerd does not start, the
+          kubelet reports the runtime down and the node goes NotReady; `journalctl -u containerd` names the
+          broken line.
+        source: https://github.com/containerd/containerd/blob/main/docs/hosts.md
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: ctd, label: containerd, sub: pull docker.io/busybox, x: 20, y: 75, w: 180, h: 56, tone: control}
+            - {id: mir, label: mirror, sub: "host.\"http://cp:5000\"", x: 260, y: 20, w: 170, h: 56, tone: data}
+            - {id: hub, label: Docker Hub, sub: server, x: 260, y: 135, w: 170, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: ctd, to: mir}
+            - {id: a2, from: ctd, to: hub}
+          steps:
+            - caption: containerd asks the mirror first.
+              travel: a1
+              highlight: [mir]
+              predict:
+                q: The mirror is down. What happens to the pull?
+                options: [containerd falls back to the server, The pull fails, The kubelet retries in 5 minutes]
+                answer: 0
+            - caption: It falls back to the server line.
+              travel: a2
+              highlight: [hub]
+        source: https://github.com/containerd/containerd/blob/main/docs/hosts.md
+    concept_checks:
+      - q: Which directory holds containerd's per-registry configuration?
+        options: [/etc/containerd/certs.d, /etc/docker/daemon.json, /var/lib/containerd]
+        answer: 0
+        why: One folder per registry host, each with a hosts.toml.
+      - q: Where do you find the pause image kubeadm expects?
+        options: [kubeadm config images list, kubectl get nodes -o wide, crictl images]
+        answer: 0
+        why: It lists every image for its version, pause included.
+      - q: containerd fails to start. Where do you read why?
+        options: [journalctl -u containerd, kubectl describe node, /var/log/pods]
+        answer: 0
+        why: It is a systemd service; its log names the bad line.
+    imperative:
+      - mkdir -p /etc/containerd/certs.d/docker.io
+      - "kubeadm config images list --kubernetes-version $(kubeadm version -o short)"
+      - containerd config dump >/dev/null
+      - journalctl -u containerd -n 20 --no-pager
+    yaml: |
+      # /etc/containerd/certs.d/docker.io/hosts.toml
+      server = "https://registry-1.docker.io"
+
+      [host."http://mirror.local:5000"]
+        capabilities = ["pull", "resolve"]
+    know_by_heart:
+      - id: hosts
+        kind: path
+        prompt: The file that configures mirrors for docker.io in containerd
+        answer: /etc/containerd/certs.d/docker.io/hosts.toml
+        source: https://github.com/containerd/containerd/blob/main/docs/hosts.md
+      - id: images
+        kind: command
+        prompt: List the images this kubeadm needs, for its own version
+        answer: kubeadm config images list --kubernetes-version $(kubeadm version -o short)
+        accept: ["kubeadm config images list"]
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-config/
+    look_it_up:
+      - hosts.toml options (capabilities, skip_verify, ca)
+    hook: "Mirror first, pause as kubeadm says, journalctl when it will not start."
+    labs:
+      guided: prep-adv-1
+      gate: [prep-adv-2, prep-adv-3]
+    read_more:
+      - title: Container runtimes
+        url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/

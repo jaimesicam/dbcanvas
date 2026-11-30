@@ -177,3 +177,79 @@ levels:
     read_more:
       - title: Debug running Pods
         url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/
+  advanced:
+    title: Rotation, many containers, and last words
+    story: >-
+      **LL-1004 from Ned Ing:** a node's disk filled with logs, one of eight containers logged an error,
+      and the alerting tool only reads Pod status.
+    card:
+      - text: >-
+          The kubelet rotates container logs by `containerLogMaxSize` and `containerLogMaxFiles` in its
+          config file; `/api/v1/nodes/<node>/proxy/configz` shows what it really runs with. `kubectl logs
+          -l <selector> --all-containers --prefix` reads every container of every matching Pod and tags
+          each line with its Pod and container. `terminationMessagePolicy: FallbackToLogsOnError` puts
+          the end of a failed container's output into its status.
+        source: https://kubernetes.io/docs/concepts/cluster-administration/logging/#log-rotation
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: c, label: container, sub: exits with code 3, x: 20, y: 75, w: 170, h: 56, tone: pod}
+            - {id: log, label: its log, sub: "config missing: DB_URL", x: 240, y: 75, w: 170, h: 56, tone: data}
+            - {id: st, label: Pod status, sub: lastState.terminated.message, x: 460, y: 75, w: 160, h: 56, tone: control}
+          arrows:
+            - {id: a1, from: c, to: log}
+            - {id: a2, from: log, to: st}
+          steps:
+            - caption: The container prints why it fails, then exits.
+              travel: a1
+              highlight: [log]
+            - caption: With FallbackToLogsOnError the kubelet copies the end of the log into the status.
+              travel: a2
+              highlight: [st]
+              predict:
+                q: The container wrote nothing to /dev/termination-log. What is the message with the default policy?
+                options: [Empty, The last log lines, The exit code]
+                answer: 0
+        source: https://kubernetes.io/docs/tasks/debug/debug-application/determine-reason-pod-failure/#customizing-the-termination-message
+    concept_checks:
+      - q: What does --prefix add to kubectl logs output?
+        options: [The Pod and container of each line, A timestamp, The node name]
+        answer: 0
+        why: "Each line starts with [pod/<pod>/<container>]."
+      - q: How much of the log does FallbackToLogsOnError keep?
+        options: ["The last 2048 bytes or 80 lines, whichever is smaller", The whole log, The first 80 lines]
+        answer: 0
+        why: The message is capped so status stays small.
+      - q: Where do you confirm the log settings the kubelet really runs with?
+        options: [The node's configz endpoint, kubectl describe node, /etc/kubernetes/kubelet.conf]
+        answer: 0
+        why: kubelet.conf is only its kubeconfig; configz shows the live configuration.
+    imperative:
+      - kubectl logs -l app=<app> --all-containers --prefix
+      - kubectl get --raw /api/v1/nodes/<node>/proxy/configz
+      - kubectl get pod <pod> -o jsonpath='{.status.containerStatuses[0].lastState.terminated.message}'
+    yaml: |
+      # /var/lib/kubelet/config.yaml
+      containerLogMaxSize: 10Mi
+      containerLogMaxFiles: 3
+    know_by_heart:
+      - id: tmp
+        kind: cloze
+        prompt: "terminationMessagePolicy: ____"
+        answer: FallbackToLogsOnError
+        source: https://kubernetes.io/docs/tasks/debug/debug-application/determine-reason-pod-failure/
+      - id: rot
+        kind: cloze
+        prompt: "Kubelet field for the size at which a container log rotates: ____"
+        answer: containerLogMaxSize
+        source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+    look_it_up:
+      - The /var/log/pods directory layout on a node
+    hook: "Rotate on the node, prefix to find the culprit, fall back to the logs for the last words."
+    labs:
+      guided: logs-adv-1
+      gate: [logs-adv-2, logs-adv-3]
+    read_more:
+      - title: Logging architecture
+        url: https://kubernetes.io/docs/concepts/cluster-administration/logging/

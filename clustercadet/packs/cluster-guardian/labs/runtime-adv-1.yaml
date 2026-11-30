@@ -1,0 +1,43 @@
+id: runtime-adv-1
+skill: runtime-forensics
+title: Inside a container with no shell
+scope: namespace
+target_time: 480
+variables:
+  ns: [payments, checkout]
+  pod: [token-svc, card-vault]
+  file: [leaked-token.txt, token.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  tok=tok-$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')
+  echo $tok > /root/.clustercadet-token-{{instance}}
+  kubectl run {{pod}} --image=hashicorp/http-echo:1.0 -n {{ns}} --env=API_TOKEN=$tok -- -text=ok >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-977 from Pret Zell:** we must know whether the token in the running process of `{{pod}}` in `{{ns}}` matches
+  the leaked one. Its image has no shell and no tools. Without restarting or changing the Pod's containers,
+  read the `API_TOKEN` environment variable of its running process and write its value into `/root/{{file}}`
+  on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds the process's API_TOKEN
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        [ -n "$v" ] && [ "$v" = "$(cat /root/.clustercadet-token-{{instance}})" ] || { echo "it holds ${v:-nothing}"; exit 1; }
+  - name: The Pod was not restarted
+    jsonpath: {kind: pod, name: "{{pod}}", ns: "{{ns}}", path: "{.status.containerStatuses[0].restartCount}/{.status.phase}", equals: 0/Running}
+solution:
+  imperative:
+    - kubectl debug -it {{pod}} -n {{ns}} --image=busybox:1.36 --target={{pod}} --profile=general -- sh
+    - "tr '\\0' '\\n' < /proc/1/environ | grep API_TOKEN   # inside the debug container, which shares the process namespace"
+docs:
+  - title: Ephemeral containers (kubectl debug --target)
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container-example
+reset: |
+  rm -f /root/{{file}} /root/.clustercadet-token-{{instance}}
+solve: |
+  kubectl debug {{pod}} -n {{ns}} --image=busybox:1.36 --target={{pod}} --profile=general --container=cc-debug -- sleep 600 >/dev/null 2>&1
+  for i in $(seq 1 30); do [ "$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.ephemeralContainerStatuses[0].state.running}')" ] && break; sleep 2; done
+  kubectl exec {{pod}} -n {{ns}} -c cc-debug -- sh -c "tr '\\0' '\\n' < /proc/1/environ" | sed -n 's/^API_TOKEN=//p' > /root/{{file}}

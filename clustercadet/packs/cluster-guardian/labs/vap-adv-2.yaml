@@ -1,0 +1,79 @@
+id: vap-adv-2
+skill: admission-policies
+title: Stop it at the Deployment
+scope: cluster
+target_time: 600
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} hostnet=forbidden --overwrite >/dev/null
+task: |
+  **LL-938 from Pret Zell:** a Pod-only policy lets a Deployment be created and then fail quietly in its
+  ReplicaSet. In namespaces labelled `hostnet=forbidden` (such as `{{ns}}`), reject `hostNetwork: true` in Pods,
+  Deployments, StatefulSets and DaemonSets, at the object the user creates, with the message `hostNetwork
+  is not allowed`. Name the policy and binding `no-hostnetwork`.
+hints: []
+checks:
+  - name: Rejected as a Pod, a Deployment, a StatefulSet and a DaemonSet
+    node_cmd:
+      run: |
+        tpl='{"metadata":{"labels":{"app":"x"}},"spec":{"hostNetwork":true,"containers":[{"name":"c","image":"busybox:1.36"}]}}'
+        for k in Deployment StatefulSet DaemonSet; do
+          o=$(printf '{"apiVersion":"apps/v1","kind":"%s","metadata":{"name":"cc-probe"},"spec":{"serviceName":"x","selector":{"matchLabels":{"app":"x"}},"template":%s}}' $k "$tpl" | kubectl apply --dry-run=server -n {{ns}} -f - 2>&1) && { echo "a $k with hostNetwork is admitted"; exit 1; }
+          echo "$o" | grep -q 'hostNetwork is not allowed' || { echo "the $k is rejected with: $(echo "$o" | cut -c1-120)"; exit 1; }
+        done
+        printf '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"cc-probe"},"spec":{"hostNetwork":true,"containers":[{"name":"c","image":"busybox:1.36"}]}}' | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1 && { echo "a Pod with hostNetwork is admitted"; exit 1; }
+        exit 0
+  - name: Without hostNetwork they are admitted
+    node_cmd:
+      run: |
+        kubectl create deployment cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "a plain Deployment is rejected"; exit 1; }
+        kubectl run cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "a plain Pod is rejected"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      matchConstraints:
+        resourceRules:
+        - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+        - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments, statefulsets, daemonsets]}
+      variables:
+      - name: podSpec
+        expression: "object.kind == 'Pod' ? object.spec : object.spec.template.spec"
+      validations:
+      - expression: "!has(variables.podSpec.hostNetwork) || !variables.podSpec.hostNetwork"
+        message: hostNetwork is not allowed
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+reset: |
+  kubectl delete validatingadmissionpolicybinding no-hostnetwork --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy no-hostnetwork --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: no-hostnetwork}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+      - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments, statefulsets, daemonsets]}
+    variables:
+    - name: podSpec
+      expression: "object.kind == 'Pod' ? object.spec : object.spec.template.spec"
+    validations:
+    - expression: "!has(variables.podSpec.hostNetwork) || !variables.podSpec.hostNetwork"
+      message: hostNetwork is not allowed
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: no-hostnetwork}
+  spec:
+    policyName: no-hostnetwork
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector: {matchLabels: {hostnet: forbidden}}
+  YAML
+  sleep 5

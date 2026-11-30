@@ -2,7 +2,7 @@ id: cluster-guardian
 title: Cluster Guardian
 version: 2026.12.0
 engine: 1
-requires: [foundations, cluster-operator]
+requires: [foundations, cluster-operator, app-builder]
 modules:
   - code: G1
     title: Pod Security admission
@@ -38,6 +38,38 @@ modules:
     docs:
       - title: Validating Admission Policy
         url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+  - code: G5
+    title: Audit logs
+    area: runtime
+    requires: [cluster-operator/L1]
+    skills: [audit-logs]
+    docs:
+      - title: Auditing
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+  - code: G6
+    title: Hardening the components
+    area: setup
+    requires: [cluster-operator/L1]
+    skills: [component-hardening]
+    docs:
+      - title: Kubelet authentication and authorization
+        url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+  - code: G7
+    title: Supply chain
+    area: supply-chain
+    requires: [G4]
+    skills: [supply-chain]
+    docs:
+      - title: Images
+        url: https://kubernetes.io/docs/concepts/containers/images/
+  - code: G8
+    title: Runtime forensics
+    area: runtime
+    requires: [G1]
+    skills: [runtime-forensics]
+    docs:
+      - title: Debugging Kubernetes nodes with crictl
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -60,4 +92,10 @@ track:
     - module: G2
     - module: G3
     - module: G4
+    - module: G5
+    - module: G6
+    - module: G7
+    - module: G8
+    - {module: app-builder/A4, area: microservices}
+    - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

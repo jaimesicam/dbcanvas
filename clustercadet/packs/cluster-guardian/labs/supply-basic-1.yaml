@@ -1,0 +1,43 @@
+id: supply-basic-1
+skill: supply-chain
+title: Exactly this image, forever
+scope: namespace
+target_time: 300
+variables:
+  ns: [payments, checkout]
+  app: [card-api, tokenizer]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  mkdir -p /root/.clustercadet
+  d=$(kubectl get pods -l app={{app}} -n {{ns}} -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
+  echo "${d##*@}" > /root/.clustercadet/digest-{{instance}}
+task: |
+  **LL-961 from Pret Zell:** a tag like `nginx:1.27` can be moved to other content at any time. Pin `{{app}}`
+  in `{{ns}}` to the exact image its Pods run now, by digest, so the image can never change under it.
+  The rollout must finish.
+hints: []
+checks:
+  - name: The image is pinned by digest to what ran before
+    node_cmd:
+      run: |
+        img=$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+        case "$img" in *@sha256:*) ;; *) echo "the image is $img, not pinned"; exit 1;; esac
+        want=$(cat /root/.clustercadet/digest-{{instance}} 2>/dev/null)
+        [ "${img##*@}" = "$want" ] || { echo "it is pinned to ${img##*@}, not to the digest that was running"; exit 1; }
+  - name: The rollout finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - "kubectl get pods -l app={{app}} -n {{ns}} -o jsonpath='{.items[0].status.containerStatuses[0].imageID}'"
+    - kubectl set image deployment/{{app}} nginx=nginx@sha256:<digest> -n {{ns}}
+docs:
+  - title: Image names (digests)
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-names
+reset: |
+  rm -f /root/.clustercadet/digest-{{instance}}
+solve: |
+  d=$(kubectl get pods -l app={{app}} -n {{ns}} -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
+  kubectl set image deployment/{{app}} nginx=docker.io/library/nginx@${d##*@} -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

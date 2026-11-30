@@ -30,7 +30,7 @@ solution:
   imperative:
     - ssh {{node}}
     - journalctl -u kubelet -n 20 --no-pager
-    - systemctl cat kubelet   # the last drop-in wins
+    - "systemctl cat kubelet   # the last drop-in wins"
     - rm /etc/systemd/system/kubelet.service.d/{{file}}
     - systemctl daemon-reload && systemctl restart kubelet
 docs:

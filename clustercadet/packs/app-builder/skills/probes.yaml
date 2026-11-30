@@ -185,3 +185,97 @@ levels:
     read_more:
       - title: Configure liveness, readiness and startup probes
         url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+  advanced:
+    title: Start and stop hooks, and a graceful shutdown
+    story: >-
+      **LL-650 from Brie Oche:** payments get cut off when Pods stop, the menu needs a banner
+      written at start, and a broken start-up step keeps a Pod restarting.
+    card:
+      - text: >-
+          `lifecycle.postStart` runs right after a container starts (alongside its process); if it
+          fails, the container is killed. `lifecycle.preStop` runs before the stop signal, which is
+          the usual way to let connections drain. The whole shutdown, hook included, must fit in
+          `terminationGracePeriodSeconds` (30 by default), or the container is killed.
+        source: https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: del, label: Pod deleted, x: 20, y: 75, w: 130, h: 56, tone: control}
+            - {id: pre, label: preStop, sub: sleep 10, x: 190, y: 75, w: 130, h: 56, tone: pod}
+            - {id: term, label: SIGTERM, sub: app shuts down, x: 360, y: 75, w: 130, h: 56}
+            - {id: kill, label: SIGKILL, sub: at the grace period's end, x: 520, y: 75, w: 110, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: del, to: pre}
+            - {id: a2, from: pre, to: term}
+            - {id: a3, from: term, to: kill}
+          steps:
+            - caption: The Pod is removed from Service endpoints and its preStop hook runs.
+              travel: a1
+              highlight: [pre]
+              predict:
+                q: preStop sleeps 10 and the app needs 25 to shut down. Is 30 s of grace enough?
+                options: [No; the hook counts against it, Yes; the hook is extra, It depends on the probe]
+                answer: 0
+            - caption: Then the container gets SIGTERM.
+              travel: a2
+              highlight: [term]
+            - caption: Whatever still runs when the grace period ends is killed.
+              travel: a3
+              highlight: [kill]
+        source: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination
+    concept_checks:
+      - q: A postStart hook exits with an error. What happens?
+        options: [The container is killed and restarted, Nothing; it only logs, The Pod is deleted]
+        answer: 0
+        why: A failed postStart hook kills the container (FailedPostStartHook event).
+      - q: When does preStop run?
+        options: [Before the container gets SIGTERM, After SIGKILL, When the Pod starts]
+        answer: 0
+        why: It runs first, inside the grace period.
+      - q: Where is terminationGracePeriodSeconds set?
+        options: [In the Pod spec, In each container, On the node]
+        answer: 0
+        why: It is one value for the whole Pod.
+    imperative:
+      - "kubectl describe pod <pod>   # FailedPostStartHook, FailedPreStopHook"
+      - kubectl delete pod <pod> --grace-period=60
+      - kubectl explain pod.spec.containers.lifecycle
+    yaml: |
+      spec:
+        terminationGracePeriodSeconds: 45
+        containers:
+        - name: till
+          image: nginx:1.27
+          lifecycle:
+            preStop:
+              exec: {command: [sleep, "10"]}
+            postStart:
+              exec: {command: [sh, -c, "echo ready > /tmp/started"]}
+    know_by_heart:
+      - id: prestop
+        kind: field
+        prompt: The container hook that runs before it is sent SIGTERM
+        answer: preStop
+        accept: [lifecycle.preStop]
+        source: https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/
+      - id: grace
+        kind: field
+        prompt: The Pod field for how long shutdown may take
+        answer: terminationGracePeriodSeconds
+        accept: [spec.terminationGracePeriodSeconds]
+        source: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination
+      - id: default
+        kind: cloze
+        prompt: "terminationGracePeriodSeconds defaults to ____ seconds"
+        answer: "30"
+        source: https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination
+    look_it_up:
+      - The sleep action for hooks (lifecycle preStop sleep), without a shell in the image
+    hook: "postStart can kill, preStop drains, grace covers both."
+    labs:
+      guided: probes-adv-1
+      gate: [probes-adv-2, probes-adv-3]
+    read_more:
+      - title: Container lifecycle hooks
+        url: https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/

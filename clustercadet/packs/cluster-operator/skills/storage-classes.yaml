@@ -190,3 +190,84 @@ levels:
     read_more:
       - title: Storage classes
         url: https://kubernetes.io/docs/concepts/storage/storage-classes/
+  advanced:
+    title: Topology, immutable classes, and volumes that stay put
+    story: >-
+      **LL-1034 from Rollin Pinn:** fast disks exist on one node only, a class must keep its volumes after
+      the fact, and a rebalanced Pod cannot reach its data.
+    card:
+      - text: >-
+          `allowedTopologies` limits where a class may provision; with WaitForFirstConsumer the scheduler
+          only places Pods where their volume can be made. A StorageClass's `provisioner`, `parameters`,
+          `reclaimPolicy` and `volumeBindingMode` cannot be changed: recreate it under the same name, and
+          change existing volumes one by one, since each PV keeps its own reclaim policy. A local volume has
+          node affinity, so its Pod can only run on that node.
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/#allowed-topologies
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: pod, label: Pod, sub: nodeSelector kube02, x: 20, y: 75, w: 170, h: 56, tone: pod}
+            - {id: pv, label: local volume, sub: nodeAffinity kube01, x: 240, y: 75, w: 170, h: 56, tone: data}
+            - {id: sch, label: scheduler, sub: volume node affinity conflict, x: 460, y: 75, w: 160, h: 56, tone: control}
+          arrows:
+            - {id: a1, from: pod, to: pv}
+            - {id: a2, from: pv, to: sch}
+          steps:
+            - caption: The Pod wants kube02; its volume lives on kube01.
+              travel: a1
+              highlight: [pv]
+              predict:
+                q: What does the scheduler do?
+                options: [Leaves the Pod Pending, Moves the volume, Ignores the selector]
+                answer: 0
+            - caption: No node satisfies both; the Pod waits.
+              travel: a2
+              highlight: [sch]
+        source: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#node-affinity
+    concept_checks:
+      - q: You change a StorageClass's reclaimPolicy to Retain. What about volumes it already made?
+        options: [They keep their own policy until patched, They switch to Retain, The change is applied at the next binding]
+        answer: 0
+        why: The policy is copied to each PV when it is provisioned.
+      - q: How do you change a StorageClass's reclaimPolicy?
+        options: [Delete it and create it again with the same name, kubectl patch, kubectl edit]
+        answer: 0
+        why: The field is immutable; existing volumes are not affected by deleting the class.
+      - q: Which field restricts the nodes a class may provision on?
+        options: [allowedTopologies, nodeSelector, parameters.node]
+        answer: 0
+        why: It is a list of label expressions, usually on kubernetes.io/hostname or zones.
+    imperative:
+      - kubectl get pv <pv> -o jsonpath='{.spec.nodeAffinity}'
+      - kubectl replace --force -f sc.yaml
+      - "kubectl patch pv <pv> -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'"
+    yaml: |
+      apiVersion: storage.k8s.io/v1
+      kind: StorageClass
+      metadata: {name: fast-local}
+      provisioner: rancher.io/local-path
+      volumeBindingMode: WaitForFirstConsumer
+      allowedTopologies:
+      - matchLabelExpressions:
+        - {key: kubernetes.io/hostname, values: [kube02]}
+    know_by_heart:
+      - id: at
+        kind: cloze
+        prompt: "StorageClass field limiting where volumes are made: ____"
+        answer: allowedTopologies
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/#allowed-topologies
+      - id: pvr
+        kind: cloze
+        prompt: "PV field for what happens after its claim is deleted: spec.____"
+        answer: persistentVolumeReclaimPolicy
+        source: https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/
+    look_it_up:
+      - Which StorageClass fields are immutable
+    hook: "Topology for where, recreate to change, the volume decides the node."
+    labs:
+      guided: sc-adv-1
+      gate: [sc-adv-2, sc-adv-3]
+    read_more:
+      - title: Storage classes
+        url: https://kubernetes.io/docs/concepts/storage/storage-classes/

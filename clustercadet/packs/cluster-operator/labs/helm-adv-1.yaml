@@ -1,0 +1,48 @@
+id: helm-adv-1
+skill: helm-kustomize
+title: A chart that needs another
+scope: namespace
+target_time: 360
+variables:
+  ns: [storefront, shop]
+  rel: [storefront, menu]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/charts/{{rel}}-chart /root/charts/cache-chart; mkdir -p /root/charts
+  helm create /root/charts/{{rel}}-chart >/dev/null
+  helm create /root/charts/cache-chart >/dev/null
+  sed -i -E 's/^(  tag: ).*/\1"1.27"/' /root/charts/{{rel}}-chart/values.yaml /root/charts/cache-chart/values.yaml
+  printf 'dependencies:\n- name: cache-chart\n  version: 0.1.0\n  repository: file://../cache-chart\n' >> /root/charts/{{rel}}-chart/Chart.yaml
+task: |
+  **LL-1025 from Chia Batta:** the chart `/root/charts/{{rel}}-chart` now depends on the team's local chart
+  `/root/charts/cache-chart`, and `helm install` refuses it. Install it as the release `{{rel}}` in `{{ns}}`,
+  with its dependency, without editing `Chart.yaml`.
+hints: []
+checks:
+  - name: The release {{rel}} is deployed in {{ns}}
+    node_cmd:
+      run: |
+        v=$(helm status {{rel}} -n {{ns}} 2>/dev/null | sed -n 's/^STATUS: //p')
+        [ "$v" = deployed ] || { echo "release {{rel}}: ${v:-not installed}"; exit 1; }
+  - name: Both the chart's and the dependency's Deployments exist
+    node_cmd:
+      run: |
+        for d in {{rel}} {{rel}}-cache-chart; do kubectl get deployment $d -n {{ns}} >/dev/null 2>&1 || { echo "no Deployment $d in {{ns}}"; exit 1; }; done
+  - name: Chart.yaml still lists the file:// dependency
+    node_cmd:
+      run: grep -q 'repository. file://../cache-chart' /root/charts/{{rel}}-chart/Chart.yaml || { echo "the dependency in Chart.yaml changed"; exit 1; }
+solution:
+  imperative:
+    - "helm install {{rel}} /root/charts/{{rel}}-chart -n {{ns}}   # missing in charts/ directory: cache-chart"
+    - helm dependency update /root/charts/{{rel}}-chart
+    - helm install {{rel}} /root/charts/{{rel}}-chart -n {{ns}}
+docs:
+  - title: helm dependency
+    url: https://helm.sh/docs/helm/helm_dependency/
+  - title: Chart dependencies
+    url: https://helm.sh/docs/topics/charts/#chart-dependencies
+reset: |
+  rm -rf /root/charts/{{rel}}-chart /root/charts/cache-chart
+solve: |
+  helm dependency update /root/charts/{{rel}}-chart >/dev/null
+  helm install {{rel}} /root/charts/{{rel}}-chart -n {{ns}} >/dev/null

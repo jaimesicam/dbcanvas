@@ -1,0 +1,68 @@
+id: sidecars-adv-2
+skill: sidecars
+title: JSON for the log system
+scope: namespace
+target_time: 420
+variables:
+  ns: [bakery, kitchen]
+  pod: [oven, mixer]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  containers:\n  - name: app\n    image: busybox:1.36\n    command: [sh, -c, "while true; do echo level=info msg=baked >> /var/log/app/app.log; sleep 2; done"]\n    volumeMounts: [{name: logs, mountPath: /var/log/app}]\n  volumes: [{name: logs, emptyDir: {}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-662 from Chia Batta:** the log system only takes JSON. `{{pod}}` in `{{ns}}` writes lines like
+  `level=info msg=baked` to `/var/log/app/app.log`. Recreate it with the same `app` container plus an
+  adapter container `json` (image `busybox:1.36`) that prints each line on its own output as
+  `{"level":"info","msg":"baked"}`.
+hints: []
+checks:
+  - name: json prints the app's lines as JSON
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=40s >/dev/null 2>&1
+        sleep 4
+        kubectl logs {{pod}} -n {{ns}} -c json --tail=5 2>/dev/null | grep -q '^{"level":"info","msg":"baked"}$' || { echo "json prints: $(kubectl logs {{pod}} -n {{ns}} -c json --tail=1 2>/dev/null)"; exit 1; }
+  - name: app is unchanged
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.containers[?(@.name=="app")].command}')
+        echo "$v" | grep -q 'level=info msg=baked' || { echo "app runs: $v"; exit 1; }
+solution:
+  yaml: |
+    - name: json
+      image: busybox:1.36
+      command:
+      - sh
+      - -c
+      - |
+        tail -F /var/log/app/app.log | awk -F'[= ]' '{printf "{\"level\":\"%s\",\"msg\":\"%s\"}\n", $2, $4; fflush()}'
+      volumeMounts: [{name: logs, mountPath: /var/log/app}]
+docs:
+  - title: Sidecar containers
+    url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+  - title: Logging architecture (streaming sidecar container)
+    url: https://kubernetes.io/docs/concepts/cluster-administration/logging/#streaming-sidecar-container
+solve: |
+  kubectl delete pod {{pod}} -n {{ns}} --wait=true >/dev/null
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: {{pod}}}
+  spec:
+    containers:
+    - name: app
+      image: busybox:1.36
+      command: [sh, -c, "while true; do echo level=info msg=baked >> /var/log/app/app.log; sleep 2; done"]
+      volumeMounts: [{name: logs, mountPath: /var/log/app}]
+    - name: json
+      image: busybox:1.36
+      command:
+      - sh
+      - -c
+      - |
+        tail -F /var/log/app/app.log | awk -F'[= ]' '{printf "{\"level\":\"%s\",\"msg\":\"%s\"}\n", $2, $4; fflush()}'
+      volumeMounts: [{name: logs, mountPath: /var/log/app}]
+    volumes: [{name: logs, emptyDir: {}}]
+  YAML
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null

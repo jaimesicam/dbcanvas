@@ -44,7 +44,7 @@ checks:
     jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].resources.requests.memory}", equals: 32Mi}
 solution:
   imperative:
-    - kubectl describe pod -l app={{app}} -n {{ns}}   # Last State Terminated, Reason OOMKilled, Exit Code 137
+    - "kubectl describe pod -l app={{app}} -n {{ns}}   # Last State Terminated, Reason OOMKilled, Exit Code 137"
     - kubectl set resources deploy/{{app}} --limits=memory=192Mi -n {{ns}}
 docs:
   - title: Exceed a container's memory limit

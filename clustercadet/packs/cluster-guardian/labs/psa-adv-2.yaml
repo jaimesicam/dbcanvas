@@ -1,0 +1,72 @@
+id: psa-adv-2
+skill: pod-security
+title: One account may debug anywhere
+scope: cluster
+target_time: 480
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}", "ops"]
+setup: |
+  mkdir -p /root/.clustercadet /etc/kubernetes/admission
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  EX=
+  printf 'apiVersion: apiserver.config.k8s.io/v1\nkind: AdmissionConfiguration\nplugins:\n- name: PodSecurity\n  configuration:\n    apiVersion: pod-security.admission.config.k8s.io/v1\n    kind: PodSecurityConfiguration\n    defaults: {enforce: baseline, enforce-version: latest, warn: restricted, warn-version: latest, audit: restricted, audit-version: latest}\n    exemptions: {usernames: [%s], runtimeClasses: [], namespaces: [kube-system]}\n' "$EX" > /etc/kubernetes/admission/config.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --admission-control-config-file=/etc/kubernetes/admission/config.yaml#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: admission, mountPath: /etc/kubernetes/admission, readOnly: true}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: admission, hostPath: {path: /etc/kubernetes/admission, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl create serviceaccount debugger -n ops >/dev/null
+  kubectl create clusterrolebinding cc-debugger-{{instance}} --clusterrole=edit --serviceaccount=ops:debugger >/dev/null
+task: |
+  **LL-908 from Ned Ing:** the cluster enforces `baseline` by default, from `/etc/kubernetes/admission/config.yaml`
+  on {{control_plane}}. The on-call ServiceAccount `debugger` in `ops` must be able to create privileged debug
+  Pods in any namespace; everyone else stays bound by baseline. Do it without labelling namespaces.
+hints: []
+checks:
+  - name: debugger may create a privileged Pod in {{ns}}
+    node_cmd:
+      run: |
+        for i in $(seq 1 15); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+        p='{"spec":{"containers":[{"name":"c","image":"busybox:1.36","securityContext":{"privileged":true}}]}}'
+        kubectl run cc-probe --image=busybox:1.36 -n {{ns}} --overrides="$p" --dry-run=server --as=system:serviceaccount:ops:debugger >/dev/null 2>&1 || { echo "debugger is still refused"; exit 1; }
+  - name: Everyone else is still bound by baseline
+    node_cmd:
+      run: |
+        p='{"spec":{"containers":[{"name":"c","image":"busybox:1.36","securityContext":{"privileged":true}}]}}'
+        kubectl run cc-probe --image=busybox:1.36 -n {{ns}} --overrides="$p" --dry-run=server >/dev/null 2>&1 && { echo "an admin's privileged Pod is admitted"; exit 1; }
+        v=$(kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels}' | grep -o 'pod-security[^"]*' | head -1)
+        [ -z "$v" ] || { echo "{{ns}} was labelled"; exit 1; }
+solution:
+  yaml: |
+    exemptions:
+      usernames: ["system:serviceaccount:ops:debugger"]
+      runtimeClasses: []
+      namespaces: [kube-system]
+  imperative:
+    - "crictl stop $(crictl ps -q --name kube-apiserver)   # the config is read at start"
+docs:
+  - title: Exemptions
+    url: https://kubernetes.io/docs/concepts/security/pod-security-admission/#exemptions
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  grep -q admission-control-config-file $m || rm -rf /etc/kubernetes/admission
+  kubectl delete clusterrolebinding cc-debugger-{{instance}} --ignore-not-found >/dev/null 2>&1
+solve: |
+  sed -i 's#usernames: \[\]#usernames: ["system:serviceaccount:ops:debugger"]#' /etc/kubernetes/admission/config.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1); crictl stop $old >/dev/null 2>&1
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done

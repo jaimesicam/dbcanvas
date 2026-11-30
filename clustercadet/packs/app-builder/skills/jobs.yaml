@@ -195,3 +195,95 @@ levels:
     read_more:
       - title: Jobs
         url: https://kubernetes.io/docs/concepts/workloads/controllers/job/
+  advanced:
+    title: Shards, failure policies and schedules in a time zone
+    story: >-
+      **LL-640 from Fo Kasha:** the stocktake runs as shards, a malformed supplier file should
+      end the import at once, and the night batch must follow Madrid's clock and wait for the
+      auditors.
+    card:
+      - text: >-
+          `completionMode: Indexed` gives each Pod of a Job its number in `JOB_COMPLETION_INDEX`, so
+          Pods can split the work. A `podFailurePolicy` decides per exit code: `FailJob` ends the Job
+          at once, `Ignore` does not count the failure (restartPolicy must be Never). A CronJob's
+          `timeZone` names the zone its schedule is in, and `suspend: true` stops new runs.
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/job/#pod-failure-policy
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: pod, label: Pod, sub: exit code 42, x: 20, y: 75, w: 150, h: 56, tone: pod}
+            - {id: pol, label: podFailurePolicy, sub: "42 → FailJob", x: 230, y: 75, w: 180, h: 56, tone: control}
+            - {id: job, label: Job failed, sub: no retries, x: 470, y: 20, w: 150, h: 56, tone: data}
+            - {id: retry, label: other codes, sub: retried by backoffLimit, x: 470, y: 135, w: 150, h: 56}
+          arrows:
+            - {id: a1, from: pod, to: pol}
+            - {id: a2, from: pol, to: job}
+            - {id: a3, from: pol, to: retry}
+          steps:
+            - caption: A Pod fails; the policy looks at its exit code.
+              travel: a1
+              highlight: [pol]
+              predict:
+                q: Exit code 42 matches a FailJob rule. How many retries follow?
+                options: [None; the Job fails now, Up to backoffLimit, One]
+                answer: 0
+            - caption: A match ends the Job at once.
+              travel: a2
+              highlight: [job]
+            - caption: Anything else is retried as usual.
+              travel: a3
+              highlight: [retry]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/job/#pod-failure-policy
+    concept_checks:
+      - q: In an Indexed Job, how does a Pod know its shard?
+        options: [The JOB_COMPLETION_INDEX variable, Its Pod name only, A ConfigMap per Pod]
+        answer: 0
+        why: Each Pod gets its index in the variable (and in an annotation).
+      - q: A podFailurePolicy needs which restartPolicy?
+        options: [Never, OnFailure, Always]
+        answer: 0
+        why: The policy judges failed Pods, so containers must not be restarted in place.
+      - q: "schedule: 30 23 * * * with timeZone: Asia/Manila runs at"
+        options: [23:30 Manila time, 23:30 UTC, 23:30 on the control plane's clock]
+        answer: 0
+        why: Without timeZone the controller's local time is used.
+    imperative:
+      - kubectl get job <name> -o jsonpath='{.status.conditions}'
+      - kubectl logs -l job-name=<name> --prefix
+      - "kubectl patch cronjob <name> -p '{\"spec\":{\"suspend\":true}}'"
+    yaml: |
+      spec:
+        completionMode: Indexed
+        completions: 4
+        parallelism: 4
+        podFailurePolicy:
+          rules:
+          - action: FailJob
+            onExitCodes: {operator: In, values: [42]}
+    know_by_heart:
+      - id: indexed
+        kind: cloze
+        prompt: "Number each Pod of a Job: completionMode: ____"
+        answer: Indexed
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/job/#completion-mode
+      - id: failjob
+        kind: cloze
+        prompt: "End a Job at once on exit code 42: podFailurePolicy rule action: ____"
+        answer: FailJob
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/job/#pod-failure-policy
+      - id: tz
+        kind: field
+        prompt: The CronJob field that names the time zone of its schedule
+        answer: timeZone
+        accept: [spec.timeZone]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/#time-zones
+    look_it_up:
+      - successPolicy, to finish an Indexed Job when some indexes succeed
+    hook: "Indexed splits, FailJob stops, timeZone and suspend schedule."
+    labs:
+      guided: jobs-adv-1
+      gate: [jobs-adv-2, jobs-adv-3]
+    read_more:
+      - title: Jobs
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/job/

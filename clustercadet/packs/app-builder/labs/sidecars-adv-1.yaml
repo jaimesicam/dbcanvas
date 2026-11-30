@@ -1,0 +1,47 @@
+id: sidecars-adv-1
+skill: sidecars
+title: The proxy must be up first
+scope: namespace
+target_time: 360
+variables:
+  ns: [bakery, checkout]
+  pod: [till, register]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-661 from Ned Ing:** in `{{ns}}`, create a Pod `{{pod}}`. Its container `app` (image `busybox:1.36`,
+  command `sh -c 'wget -qO- -T 2 http://localhost/ && sleep 86400'`) fails if the proxy is not answering
+  yet. Run the proxy (`proxy`, image `nginx:1.27`) as a native sidecar, and make sure `app` starts only
+  once `proxy` answers HTTP on port 80.
+hints: []
+checks:
+  - name: proxy is a native sidecar with a startup probe
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.initContainers[0].name}/{.spec.initContainers[0].restartPolicy}/{.spec.initContainers[0].startupProbe}' 2>/dev/null)
+        case "$v" in proxy/Always/?*) ;; *) echo "initContainers[0]: ${v:-none}"; exit 1;; esac
+  - name: app started once and stays up
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=50s >/dev/null 2>&1 || { echo "{{pod}} is not Ready"; exit 1; }
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[?(@.name=="app")].restartCount}')
+        [ "$v" = 0 ] || { echo "app restarted $v times"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      initContainers:
+      - name: proxy
+        image: nginx:1.27
+        restartPolicy: Always
+        startupProbe:
+          httpGet: {path: /, port: 80}
+          periodSeconds: 1
+      containers:
+      - name: app
+        image: busybox:1.36
+        command: [sh, -c, "wget -qO- -T 2 http://localhost/ && sleep 86400"]
+docs:
+  - title: Sidecar containers and Pod lifecycle
+    url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/#sidecar-containers-and-pod-lifecycle
+solve: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  initContainers:\n  - name: proxy\n    image: nginx:1.27\n    restartPolicy: Always\n    startupProbe: {httpGet: {path: /, port: 80}, periodSeconds: 1}\n  containers:\n  - name: app\n    image: busybox:1.36\n    command: [sh, -c, "wget -qO- -T 2 http://localhost/ && sleep 86400"]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null

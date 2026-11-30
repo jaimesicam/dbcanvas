@@ -29,7 +29,7 @@ checks:
         [ "$v" = profiles/payments-strict.json ] || { echo "localhostProfile: ${v:-none}"; exit 1; }
 solution:
   imperative:
-    - kubectl describe pod -l app={{app}} -n {{ns}}   # cannot load seccomp profile ... no such file
+    - "kubectl describe pod -l app={{app}} -n {{ns}}   # cannot load seccomp profile ... no such file"
     - ssh {{worker1}} ls /var/lib/kubelet/seccomp/profiles/
   yaml: |
     seccompProfile:

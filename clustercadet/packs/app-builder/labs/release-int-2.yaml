@@ -1,0 +1,42 @@
+id: release-int-2
+skill: release-strategies
+title: Back to blue
+scope: namespace
+target_time: 240
+variables:
+  ns: [shop, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  for c in blue green; do
+    printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: shop-%s}\nspec:\n  replicas: 2\n  selector: {matchLabels: {app: shop, version: %s}}\n  template:\n    metadata: {labels: {app: shop, version: %s}}\n    spec:\n      containers: [{name: shop, image: "hashicorp/http-echo:1.0", args: ["-text=%s"]}]\n' $c $c $c $c | kubectl apply -n {{ns}} -f - >/dev/null
+  done
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: shop}\nspec:\n  selector: {app: shop, version: green}\n  ports: [{port: 80, targetPort: 5678}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/shop-blue -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-752 from Brie Oche:** green went live an hour ago and checkout is failing. Send all of `shop`'s
+  traffic in `{{ns}}` back to blue at once, then stop green's Pods but keep its Deployment for the
+  post-mortem.
+hints: []
+checks:
+  - name: shop selects blue again
+    jsonpath: {kind: service, name: shop, ns: "{{ns}}", path: "{.spec.selector.version}", equals: blue}
+  - name: Every request gets blue
+    node_cmd:
+      run: |
+        o=$(for i in 1 2 3 4 5 6; do kubectl exec client -n {{ns}} -- curl -s -m 3 http://shop/ 2>/dev/null; echo; done | sort -u | grep . | tr '\n' ' ')
+        [ "$o" = "blue " ] || { echo "answers: $o"; exit 1; }
+  - name: shop-green is kept, with 0 replicas
+    jsonpath: {kind: deployment, name: shop-green, ns: "{{ns}}", path: "{.spec.replicas}", equals: "0"}
+solution:
+  imperative:
+    - "kubectl patch service shop -n {{ns}} -p '{\"spec\":{\"selector\":{\"version\":\"blue\"}}}'"
+    - kubectl scale deployment shop-green --replicas=0 -n {{ns}}
+docs:
+  - title: Scaling a Deployment
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#scaling-a-deployment
+solve: |
+  kubectl patch service shop -n {{ns}} -p '{"spec":{"selector":{"version":"blue"}}}' >/dev/null
+  kubectl scale deployment shop-green --replicas=0 -n {{ns}} >/dev/null
+  sleep 3

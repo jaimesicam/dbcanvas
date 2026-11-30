@@ -1,0 +1,66 @@
+id: incident-adv-2
+skill: incidents
+title: Half the cluster, and a wrong label
+scope: node
+target_time: 1200
+variables:
+  ns: [shop, bakesale]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment storefront --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl expose deployment storefront --port=80 -n {{ns}} >/dev/null
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: customer, labels: {run: customer}}\nspec:\n  tolerations: [{operator: Exists}]\n  nodeName: {{worker1}}\n  containers: [{name: customer, image: "nginx:1.27"}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/storefront -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/customer -n {{ns}} --timeout=120s >/dev/null
+  kubectl patch svc storefront -n {{ns}} -p '{"spec":{"selector":{"app":"store-front"}}}' >/dev/null
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'systemctl disable --now containerd >/dev/null 2>&1'
+  kubectl taint node {{worker1}} maintenance=planned:NoExecute --overwrite >/dev/null
+task: |
+  **LL-1047 from Brie Oche:** the storefront is down for customers, and half the nodes look wrong. From the Pod
+  `customer` in `{{ns}}`, `curl http://storefront` must answer again with two available replicas, every node
+  must be Ready and able to run Pods, and the fix must survive a reboot. Find and fix everything that is broken.
+hints: []
+checks:
+  - name: Every node is Ready, without the maintenance taint
+    node_cmd:
+      run: |
+        for i in $(seq 1 10); do bad=$(kubectl get nodes --no-headers | awk '$2 != "Ready" {print $1}'); [ -z "$bad" ] && break; sleep 3; done
+        [ -z "$bad" ] || { echo "not Ready: $bad"; exit 1; }
+        t=$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}:{.spec.taints[*].key} {end}' | tr ' ' '\n' | grep maintenance)
+        [ -z "$t" ] || { echo "still tainted: $t"; exit 1; }
+  - name: containerd on {{worker2}} starts at boot
+    node_cmd:
+      on: "{{worker2}}"
+      run: systemctl is-enabled -q containerd || { echo "containerd is not enabled"; exit 1; }
+  - name: storefront has 2 available replicas
+    jsonpath: {kind: deployment, name: storefront, ns: "{{ns}}", path: "{.status.availableReplicas}", equals: "2"}
+  - name: The customer gets the shop
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do c=$(kubectl exec customer -n {{ns}} -- curl -s -o /dev/null -m 4 -w "%{http_code}" http://storefront/ 2>/dev/null); [ "$c" = 200 ] && exit 0; sleep 3; done
+        echo "the customer gets ${c:-nothing}"; exit 1
+solution:
+  imperative:
+    - "kubectl get nodes   # {{worker2}} NotReady"
+    - "ssh {{worker2}} systemctl status containerd   # inactive, disabled"
+    - ssh {{worker2}} systemctl enable --now containerd
+    - "kubectl describe node {{worker1}} | grep Taints   # maintenance=planned:NoExecute"
+    - kubectl taint node {{worker1}} maintenance-
+    - "kubectl get endpointslices -n {{ns}} -l kubernetes.io/service-name=storefront   # no endpoints"
+    - "kubectl patch svc storefront -n {{ns}} -p '{\"spec\":{\"selector\":{\"app\":\"storefront\"}}}'"
+  tip: "Nodes first, then Pods, then the Service in front of them."
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+  - title: Debug Services
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'systemctl enable --now containerd >/dev/null 2>&1' || true
+  kubectl taint node {{worker1}} maintenance- >/dev/null 2>&1 || true
+  for i in $(seq 1 30); do [ -z "$(kubectl get nodes --no-headers | awk '$2 != "Ready"')" ] && break; sleep 3; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'systemctl enable --now containerd >/dev/null 2>&1'
+  kubectl taint node {{worker1}} maintenance- >/dev/null
+  kubectl patch svc storefront -n {{ns}} -p '{"spec":{"selector":{"app":"storefront"}}}' >/dev/null
+  for i in $(seq 1 40); do [ -z "$(kubectl get nodes --no-headers | awk '$2 != "Ready"')" ] && break; sleep 3; done
+  kubectl rollout status deployment/storefront -n {{ns}} --timeout=150s >/dev/null

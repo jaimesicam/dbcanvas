@@ -47,7 +47,7 @@ checks:
     jsonpath: {kind: hpa, name: shop, ns: "{{ns}}", path: "{.spec.minReplicas}/{.spec.maxReplicas}/{.spec.metrics[0].resource.target.averageUtilization}", equals: 2/5/70}
 solution:
   imperative:
-    - kubectl apply -f /root/{{file}}   # no matches for kind ... in version policy/v1beta1
+    - "kubectl apply -f /root/{{file}}   # no matches for kind ... in version policy/v1beta1"
     - kubectl explain poddisruptionbudget | head -3
     - sed -i 's#policy/v1beta1#policy/v1#; s#autoscaling/v2beta2#autoscaling/v2#' /root/{{file}}
 docs:

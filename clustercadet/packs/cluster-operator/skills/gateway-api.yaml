@@ -182,3 +182,83 @@ levels:
     read_more:
       - title: HTTP redirects and rewrites
         url: https://gateway-api.sigs.k8s.io/guides/user-guides/http-redirect-rewrite/
+  advanced:
+    title: Filters for paths and headers
+    story: >-
+      **LL-1040 from Chia Batta:** the menu moved under /menu, the backend wants to know the shop, and cart
+      pages must never be cached.
+    card:
+      - text: >-
+          HTTPRoute rules carry `filters` that the Gateway applies, with no controller-specific annotations:
+          `URLRewrite` changes the path or host on the way in (`ReplacePrefixMatch` swaps the matched
+          prefix), `RequestHeaderModifier` sets, adds or removes request headers, and
+          `ResponseHeaderModifier` does the same to responses. Filters apply only to the rule they are in.
+        source: https://gateway-api.sigs.k8s.io/guides/http-redirect-rewrite/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: c, label: client, sub: GET /menu/index.html, x: 20, y: 75, w: 170, h: 56, tone: pod}
+            - {id: g, label: HTTPRoute rule, sub: "URLRewrite, header filters", x: 240, y: 75, w: 180, h: 56, tone: control}
+            - {id: b, label: Service menu, sub: GET /index.html, x: 470, y: 75, w: 150, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: c, to: g}
+            - {id: a2, from: g, to: b}
+          steps:
+            - caption: The rule matches the prefix /menu.
+              travel: a1
+              highlight: [g]
+              predict:
+                q: ReplacePrefixMatch is /. What path does the backend get for /menu/index.html?
+                options: [/index.html, /menu/index.html, /]
+                answer: 0
+            - caption: The filters run, then the request goes to the backend.
+              travel: a2
+              highlight: [b]
+        source: https://gateway-api.sigs.k8s.io/guides/http-redirect-rewrite/#rewrites
+    concept_checks:
+      - q: Which filter removes a header the client sent?
+        options: [RequestHeaderModifier with remove, ResponseHeaderModifier with remove, URLRewrite]
+        answer: 0
+        why: Request headers are changed before the backend sees them.
+      - q: A filter is in the rule for /cart. Does it affect /?
+        options: ["No", "Yes", Only for GET requests]
+        answer: 0
+        why: Filters belong to their rule.
+      - q: What is the difference between set and add in a header modifier?
+        options: [set replaces any existing value, add always fails if it exists, They are the same]
+        answer: 0
+        why: add appends another value; set overwrites.
+    imperative:
+      - kubectl get httproute <name> -o yaml
+      - "curl -s -D - -o /dev/null -H 'Host: x' http://node:30080/cart/"
+    yaml: |
+      rules:
+      - matches: [{path: {type: PathPrefix, value: /menu}}]
+        filters:
+        - type: URLRewrite
+          urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /}}
+        - type: ResponseHeaderModifier
+          responseHeaderModifier:
+            set: [{name: Cache-Control, value: no-store}]
+        backendRefs: [{name: menu, port: 80}]
+    know_by_heart:
+      - id: rpm
+        kind: cloze
+        prompt: "URLRewrite path type that swaps the matched prefix: ____"
+        answer: ReplacePrefixMatch
+        source: https://gateway-api.sigs.k8s.io/guides/http-redirect-rewrite/#rewrites
+      - id: rhm
+        kind: cloze
+        prompt: "Filter type that changes request headers: ____"
+        answer: RequestHeaderModifier
+        source: https://gateway-api.sigs.k8s.io/guides/http-header-modifier/
+    look_it_up:
+      - Which filters are core, extended or implementation-specific
+    hook: "Rewrite the path, set the headers, only for the rule you mean."
+    labs:
+      guided: gateway-adv-1
+      gate: [gateway-adv-2, gateway-adv-3]
+    read_more:
+      - title: HTTPRoute
+        url: https://gateway-api.sigs.k8s.io/api-types/httproute/

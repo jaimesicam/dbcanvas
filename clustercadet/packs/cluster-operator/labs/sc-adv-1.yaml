@@ -1,0 +1,77 @@
+id: sc-adv-1
+skill: storage-classes
+title: Volumes on one node only
+scope: cluster
+target_time: 420
+variables:
+  ns: [archive, analytics]
+  sc: [fast-local, ssd-only]
+  node: ["{{worker2}}", "{{worker1}}"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete sc {{sc}} --ignore-not-found >/dev/null
+task: |
+  **LL-1034 from Rollin Pinn:** only `{{node}}` has the fast disks. Create a StorageClass `{{sc}}` (provisioner
+  `rancher.io/local-path`, waiting for a Pod before provisioning) whose volumes can only be provisioned on
+  `{{node}}`. Prove it: in `{{ns}}`, a 1Gi claim `hot` of that class used by a Pod `reader` (image
+  `nginx:1.27`, mounted at `/data`) with no node selector of its own.
+hints: []
+checks:
+  - name: The class allows only {{node}}
+    node_cmd:
+      run: |
+        v=$(kubectl get sc {{sc}} -o jsonpath='{.provisioner}/{.volumeBindingMode}/{.allowedTopologies[0].matchLabelExpressions[0].key}/{.allowedTopologies[0].matchLabelExpressions[0].values[*]}' 2>/dev/null)
+        [ "$v" = "rancher.io/local-path/WaitForFirstConsumer/kubernetes.io/hostname/{{node}}" ] || { echo "StorageClass {{sc}}: ${v:-missing}"; exit 1; }
+  - name: reader runs on {{node}} with hot bound
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/reader -n {{ns}} --timeout=40s >/dev/null 2>&1
+        v=$(kubectl get pod reader -n {{ns}} -o jsonpath='{.status.phase}/{.spec.nodeName}/{.spec.nodeSelector}/{.spec.affinity}' 2>/dev/null)/$(kubectl get pvc hot -n {{ns}} -o jsonpath='{.status.phase}/{.spec.storageClassName}' 2>/dev/null)
+        [ "$v" = "Running/{{node}}///Bound/{{sc}}" ] || { echo "reader and hot: $v"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: storage.k8s.io/v1
+    kind: StorageClass
+    metadata: {name: {{sc}}}
+    provisioner: rancher.io/local-path
+    volumeBindingMode: WaitForFirstConsumer
+    reclaimPolicy: Delete
+    allowedTopologies:
+    - matchLabelExpressions:
+      - {key: kubernetes.io/hostname, values: [{{node}}]}
+docs:
+  - title: Allowed topologies
+    url: https://kubernetes.io/docs/concepts/storage/storage-classes/#allowed-topologies
+reset: |
+  kubectl delete namespace {{ns}} --wait=true --timeout=60s >/dev/null 2>&1 || true
+  kubectl delete sc {{sc}} --ignore-not-found >/dev/null 2>&1 || true
+solve: |
+  cat <<'Y' | kubectl apply -f - >/dev/null
+  apiVersion: storage.k8s.io/v1
+  kind: StorageClass
+  metadata: {name: {{sc}}}
+  provisioner: rancher.io/local-path
+  volumeBindingMode: WaitForFirstConsumer
+  reclaimPolicy: Delete
+  allowedTopologies:
+  - matchLabelExpressions:
+    - {key: kubernetes.io/hostname, values: [{{node}}]}
+  Y
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: hot}
+  spec:
+    storageClassName: {{sc}}
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
+  ---
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: reader}
+  spec:
+    volumes: [{name: d, persistentVolumeClaim: {claimName: hot}}]
+    containers:
+    - {name: app, image: "nginx:1.27", volumeMounts: [{name: d, mountPath: /data}]}
+  Y
+  kubectl wait --for=condition=Ready pod/reader -n {{ns}} --timeout=120s >/dev/null

@@ -1,0 +1,77 @@
+id: audit-int-3
+skill: audit-logs
+title: Everything the contractor does
+scope: cluster
+target_time: 480
+variables:
+  ns: [shop, storefront]
+  sa: [contractor, vendor]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet /etc/kubernetes/audit
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: None\n  verbs: [get, list, watch]\n- level: Metadata\n' > /etc/kubernetes/audit/policy.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}\n    - {name: audit-log, mountPath: /var/log/kubernetes/audit}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl create rolebinding {{sa}}-edit --clusterrole=edit --serviceaccount={{ns}}:{{sa}} -n {{ns}} >/dev/null
+task: |
+  **LL-946 from Pret Zell:** for the contract's duration, every request the ServiceAccount `{{sa}}` in `{{ns}}`
+  makes, reads included, must be logged with its full request body. Everyone else stays as today: reads
+  not logged, writes at Metadata. Change `/etc/kubernetes/audit/policy.yaml` on {{control_plane}}, and make
+  the API server use it.
+hints: []
+checks:
+  - name: "{{sa}}'s reads and writes are logged with the request"
+    node_cmd:
+      run: |
+        for i in $(seq 1 15); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+        l=/var/log/kubernetes/audit/audit.log; s=cc-$(date +%s); t=$(kubectl create token {{sa}} -n {{ns}})
+        kubectl create configmap $s -n {{ns}} --from-literal=k=v --token="$t" >/dev/null 2>&1
+        kubectl get configmap $s -n {{ns}} --token="$t" >/dev/null 2>&1
+        kubectl label configmap $s -n {{ns}} by=admin >/dev/null 2>&1
+        sleep 4
+        u='"username":"system:serviceaccount:{{ns}}:{{sa}}"'
+        grep "$u" $l | grep '"verb":"get"' | grep "\"name\":\"$s\"" | grep -q '"level":"Request' || { echo "{{sa}}'s read is not logged at Request"; exit 1; }
+        grep "$u" $l | grep '"verb":"create"' | grep -q "\"name\":\"$s\"" || { echo "{{sa}}'s write has no request body"; exit 1; }
+        grep "\"name\":\"$s\"" $l | grep '"verb":"patch"' | grep -v "$u" | grep -q '"level":"Metadata"' || { echo "others' writes are not at Metadata"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: audit.k8s.io/v1
+    kind: Policy
+    omitStages: [RequestReceived]
+    rules:
+    - level: Request
+      users: ["system:serviceaccount:{{ns}}:{{sa}}"]
+    - level: None
+      verbs: [get, list, watch]
+    - level: Metadata
+  imperative:
+    - "crictl stop $(crictl ps -q --name kube-apiserver)   # reload the policy"
+docs:
+  - title: Audit policy
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit
+solve: |
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Request\n  users: ["system:serviceaccount:{{ns}}:{{sa}}"]\n- level: None\n  verbs: [get, list, watch]\n- level: Metadata\n' > /etc/kubernetes/audit/policy.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1); crictl stop $old >/dev/null 2>&1
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done

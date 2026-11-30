@@ -1,0 +1,61 @@
+id: svcdebug-adv-3
+skill: service-debugging
+title: Stay on your own node
+scope: namespace
+target_time: 420
+variables:
+  ns: [monitoring, metrics]
+  app: [node-cache, local-agent]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: DaemonSet
+  metadata: {name: {{app}}}
+  spec:
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - {name: app, image: "registry.k8s.io/e2e-test-images/agnhost:2.47", args: [netexec, --http-port=8080]}
+  ---
+  apiVersion: v1
+  kind: Service
+  metadata: {name: {{app}}}
+  spec:
+    selector: {app: {{app}}}
+    ports: [{port: 80, targetPort: 8080}]
+  ---
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: caller}
+  spec:
+    nodeName: {{worker1}}
+    containers: [{name: app, image: "nginx:1.27"}]
+  Y
+  kubectl rollout status ds/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/caller -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1045 from Fo Kasha:** `{{app}}` in `{{ns}}` runs one Pod per node, and every client must talk to the Pod
+  on its own node, never cross the network. Make the Service `{{app}}` route in-cluster traffic only to the Pod
+  on the caller's node. From `caller` (on {{worker1}}), `curl http://{{app}}/hostname` shows which Pod answers.
+hints: []
+checks:
+  - name: The Service keeps in-cluster traffic on the node
+    jsonpath: {kind: service, name: "{{app}}", ns: "{{ns}}", path: "{.spec.internalTrafficPolicy}", equals: Local}
+  - name: caller always reaches the Pod on {{worker1}}
+    node_cmd:
+      run: |
+        want=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector spec.nodeName={{worker1}} -o jsonpath='{.items[0].metadata.name}')
+        got=$(kubectl exec caller -n {{ns}} -- sh -c 'for i in 1 2 3 4 5 6 7 8; do curl -s -m 3 http://{{app}}/hostname; echo; done' 2>/dev/null | sort -u | tr '\n' ' ')
+        [ "$got" = "$want " ] || { echo "caller reached: ${got:-nothing} (the local Pod is $want)"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch svc {{app}} -n {{ns}} -p '{\"spec\":{\"internalTrafficPolicy\":\"Local\"}}'"
+docs:
+  - title: Service internal traffic policy
+    url: https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/
+solve: |
+  kubectl patch svc {{app}} -n {{ns}} -p '{"spec":{"internalTrafficPolicy":"Local"}}' >/dev/null
+  sleep 3

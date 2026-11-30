@@ -1,0 +1,84 @@
+id: vap-int-2
+skill: admission-policies
+title: Say which image
+scope: cluster
+target_time: 420
+variables:
+  ns: [payments, checkout]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} images=pinned --overwrite >/dev/null
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: pinned-tags}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+    validations:
+    - expression: "object.spec.containers.all(c, c.image.contains(':') && !c.image.endsWith(':latest'))"
+      message: image not allowed
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: pinned-tags}
+  spec:
+    policyName: pinned-tags
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector: {matchLabels: {images: pinned}}
+  YAML
+task: |
+  **LL-935 from Ned Ing:** developers hate the message "image not allowed" from the policy `pinned-tags`: it does
+  not say which image. Make the rejection say `image <image> must use a pinned tag`, naming the first
+  offending image (for example `image nginx:latest must use a pinned tag`). Pods labelled `debug=true`
+  must not be checked at all.
+hints: []
+checks:
+  - name: The message names the image
+    node_cmd:
+      run: |
+        o=$(kubectl run cc-probe --image=nginx:latest -n {{ns}} --dry-run=server 2>&1) && { echo "nginx:latest is admitted"; exit 1; }
+        echo "$o" | grep -q 'image nginx:latest must use a pinned tag' || { echo "the message is: $(echo "$o" | cut -c1-160)"; exit 1; }
+  - name: Pods labelled debug=true are not checked, pinned tags pass
+    node_cmd:
+      run: |
+        kubectl run cc-probe --image=nginx:latest --labels=debug=true -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "a debug=true Pod is rejected"; exit 1; }
+        kubectl run cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "nginx:1.27 is rejected"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      matchConditions:
+      - name: not-debug
+        expression: "!has(object.metadata.labels) || !('debug' in object.metadata.labels) || object.metadata.labels['debug'] != 'true'"
+      validations:
+      - expression: "object.spec.containers.all(c, c.image.contains(':') && !c.image.endsWith(':latest'))"
+        messageExpression: "'image ' + object.spec.containers.filter(c, !c.image.contains(':') || c.image.endsWith(':latest'))[0].image + ' must use a pinned tag'"
+docs:
+  - title: Message expression
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#message-expression
+  - title: Matching requests (matchConditions)
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#matching-requests-matchconditions
+reset: |
+  kubectl delete validatingadmissionpolicybinding pinned-tags --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy pinned-tags --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: pinned-tags}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+    matchConditions:
+    - name: not-debug
+      expression: "!has(object.metadata.labels) || !('debug' in object.metadata.labels) || object.metadata.labels['debug'] != 'true'"
+    validations:
+    - expression: "object.spec.containers.all(c, c.image.contains(':') && !c.image.endsWith(':latest'))"
+      messageExpression: "'image ' + object.spec.containers.filter(c, !c.image.contains(':') || c.image.endsWith(':latest'))[0].image + ' must use a pinned tag'"
+  YAML
+  sleep 5

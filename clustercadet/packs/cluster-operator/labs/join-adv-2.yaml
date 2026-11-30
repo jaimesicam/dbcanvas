@@ -1,0 +1,88 @@
+id: join-adv-2
+skill: kubeadm-join
+title: Join from a file, labelled and tainted
+scope: node
+target_time: 600
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  tier: [gpu, batch]
+setup: |
+  kubectl drain {{node}} --ignore-daemonsets --delete-emptydir-data --force --timeout=60s >/dev/null 2>&1 || true
+  kubectl delete node {{node}} --wait=true --timeout=30s >/dev/null 2>&1 || true
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  kubeadm reset -f >/dev/null 2>&1 || true
+  rm -rf /etc/cni/net.d/* /root/join.yaml 2>/dev/null
+  ip link delete vxlan.calico 2>/dev/null || true
+  true
+  EOS
+task: |
+  **LL-1020 from Rollin Pinn:** `{{node}}` was reset to become a `{{tier}}` node. Join it again using a kubeadm
+  configuration file `/root/join.yaml` on `{{node}}` (no join flags), so that it registers from the very
+  start with the label `tier={{tier}}` and the taint `dedicated={{tier}}:NoSchedule`. It must be Ready.
+hints: []
+checks:
+  - name: "{{node}} is Ready"
+    jsonpath: {kind: node, name: "{{node}}", path: '{.status.conditions[?(@.type=="Ready")].status}', equals: "True"}
+  - name: It has the label tier={{tier}} and the taint dedicated={{tier}}:NoSchedule
+    node_cmd:
+      run: |
+        l=$(kubectl get node {{node}} -o jsonpath='{.metadata.labels.tier}')
+        t=$(kubectl get node {{node}} -o jsonpath='{range .spec.taints[*]}{.key}={.value}:{.effect} {end}')
+        [ "$l" = "{{tier}}" ] || { echo "label tier is ${l:-missing}"; exit 1; }
+        echo " $t" | grep -q " dedicated={{tier}}:NoSchedule " || { echo "taints: ${t:-none}"; exit 1; }
+  - name: /root/join.yaml on {{node}} is a JoinConfiguration
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        grep -q '^kind: *JoinConfiguration' /root/join.yaml || { echo "/root/join.yaml is not a JoinConfiguration"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: kubeadm.k8s.io/v1beta4
+    kind: JoinConfiguration
+    discovery:
+      bootstrapToken:
+        apiServerEndpoint: <api server>:6443
+        token: <token>
+        caCertHashes: [sha256:<hash>]
+    nodeRegistration:
+      taints:
+      - {key: dedicated, value: {{tier}}, effect: NoSchedule}
+      kubeletExtraArgs:
+      - {name: node-labels, value: tier={{tier}}}
+  imperative:
+    - kubeadm token create --print-join-command
+    - ssh {{node}} kubeadm join --config /root/join.yaml
+docs:
+  - title: kubeadm configuration (JoinConfiguration)
+    url: https://kubernetes.io/docs/reference/config-api/kubeadm-config.v1beta4/#kubeadm-k8s-io-v1beta4-JoinConfiguration
+  - title: kubeadm join
+    url: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-join/
+reset: |
+  if ! kubectl get node {{node}} >/dev/null 2>&1; then
+    j=$(kubeadm token create --print-join-command --ttl 10m)
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "kubeadm reset -f >/dev/null 2>&1; $j >/dev/null 2>&1" || true
+  fi
+  kubectl label node {{node}} tier- >/dev/null 2>&1 || true
+  kubectl taint node {{node}} dedicated- >/dev/null 2>&1 || true
+  kubectl uncordon {{node}} >/dev/null 2>&1 || true
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'rm -f /root/join.yaml; [ -f /var/lib/kubelet/kubeadm-flags.env ] && sed -i "s/ *--node-labels=[^ \"]*//" /var/lib/kubelet/kubeadm-flags.env' >/dev/null 2>&1 || true
+  for i in $(seq 1 30); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 3; done
+solve: |
+  j=$(kubeadm token create --print-join-command --ttl 10m)
+  ep=$(echo "$j" | awk '{print $3}'); tok=$(echo "$j" | sed -E 's/.*--token ([^ ]+).*/\1/'); h=$(echo "$j" | sed -E 's/.*--discovery-token-ca-cert-hash ([^ ]+).*/\1/')
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "cat > /root/join.yaml <<EOF
+  apiVersion: kubeadm.k8s.io/v1beta4
+  kind: JoinConfiguration
+  discovery:
+    bootstrapToken:
+      apiServerEndpoint: $ep
+      token: $tok
+      caCertHashes: [$h]
+  nodeRegistration:
+    taints:
+    - {key: dedicated, value: {{tier}}, effect: NoSchedule}
+    kubeletExtraArgs:
+    - {name: node-labels, value: tier={{tier}}}
+  EOF
+  kubeadm join --config /root/join.yaml"
+  for i in $(seq 1 60); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 3; done

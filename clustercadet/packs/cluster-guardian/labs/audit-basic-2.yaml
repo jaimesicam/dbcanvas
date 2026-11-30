@@ -1,0 +1,67 @@
+id: audit-basic-2
+skill: audit-logs
+title: Who deleted the price list?
+scope: cluster
+target_time: 360
+variables:
+  ns: [shop, storefront]
+  culprit: [night-sync, cleanup-bot]
+  file: [culprit.txt, who-deleted.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet /etc/kubernetes/audit
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  rm -f /root/{{file}}
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Metadata\n  resources: [{group: "", resources: [configmaps]}]\n- level: None\n' > /etc/kubernetes/audit/policy.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}\n    - {name: audit-log, mountPath: /var/log/kubernetes/audit}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  for sa in {{culprit}} report-reader stock-sync; do
+    kubectl create serviceaccount $sa -n {{ns}} >/dev/null
+  done
+  kubectl create role cm-admin --verb=get,list,delete,create --resource=configmaps -n {{ns}} >/dev/null
+  kubectl create rolebinding cm-admin --role=cm-admin --serviceaccount={{ns}}:{{culprit}} --serviceaccount={{ns}}:report-reader --serviceaccount={{ns}}:stock-sync -n {{ns}} >/dev/null
+  kubectl create configmap prices --from-literal=croissant=2.50 -n {{ns}} >/dev/null
+  kubectl create configmap stock --from-literal=flour=40 -n {{ns}} >/dev/null
+  kubectl get configmap prices -n {{ns}} --token="$(kubectl create token report-reader -n {{ns}})" >/dev/null
+  kubectl delete configmap stock -n {{ns}} --token="$(kubectl create token stock-sync -n {{ns}})" >/dev/null
+  kubectl delete configmap prices -n {{ns}} --token="$(kubectl create token {{culprit}} -n {{ns}})" >/dev/null
+  kubectl get configmap prices -n {{ns}} --token="$(kubectl create token report-reader -n {{ns}})" >/dev/null 2>&1 || true
+task: |
+  **LL-942 from Brie Oche:** the ConfigMap `prices` in `{{ns}}` is gone and nobody admits to it. Auditing is on
+  (`/var/log/kubernetes/audit/audit.log` on {{control_plane}}). Write the user name that deleted it, exactly
+  as the audit log records it, into `/root/{{file}}`.
+hints: []
+checks:
+  - name: /root/{{file}} names who deleted prices
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        [ "$v" = "system:serviceaccount:{{ns}}:{{culprit}}" ] || { echo "it names ${v:-nobody}"; exit 1; }
+solution:
+  imperative:
+    - grep '"verb":"delete"' /var/log/kubernetes/audit/audit.log | grep '"name":"prices"'
+    - "grep '\"verb\":\"delete\"' /var/log/kubernetes/audit/audit.log | grep '\"name\":\"prices\"' | grep -o '\"user\":{\"username\":\"[^\"]*'"
+docs:
+  - title: Auditing (audit events)
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit /root/{{file}}
+solve: |
+  grep '"verb":"delete"' /var/log/kubernetes/audit/audit.log | grep '"name":"prices"' | sed -n 's/.*"user":{"username":"\([^"]*\)".*/\1/p' | head -1 > /root/{{file}}

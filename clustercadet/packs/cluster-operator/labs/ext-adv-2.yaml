@@ -1,0 +1,43 @@
+id: ext-adv-2
+skill: extension-interfaces
+title: Where the scratch space really lives
+scope: node
+target_time: 300
+variables:
+  ns: [bakery, profiling]
+  pod: [oven, mixer]
+  file: [scratch-path.txt, hostpath.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  volumes:\n  - {name: scratch, emptyDir: {}}\n  containers:\n  - name: app\n    image: "busybox:1.36"\n    command: [sleep, "86400"]\n    volumeMounts: [{name: scratch, mountPath: /scratch}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1032 from Ned Ing:** the node's disk monitor needs to know which folder on the node backs `/scratch` in
+  the container `app` of the Pod `{{pod}}` in `{{ns}}`. Ask the container runtime, and write that host path
+  into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds the host path behind /scratch
+    node_cmd:
+      run: |
+        n=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName}')
+        u=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.metadata.uid}')
+        want=/var/lib/kubelet/pods/$u/volumes/kubernetes.io~empty-dir/scratch
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        [ "$v" = "$want" ] || { echo "it holds ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName} {.status.containerStatuses[0].containerID}'
+    - "ssh <node> crictl inspect <container id>   # status.mounts: hostPath for containerPath /scratch"
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+  - title: emptyDir
+    url: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  n=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName}')
+  cid=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##')
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n "crictl inspect $cid" | grep -A1 '"containerPath": "/scratch"' | sed -n 's/.*"hostPath": "\(.*\)".*/\1/p' | head -n1 > /root/{{file}}

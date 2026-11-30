@@ -1,0 +1,35 @@
+id: harden-int-2
+skill: component-hardening
+title: Cluster admin for everyone
+scope: cluster
+target_time: 360
+variables:
+  crb: [debug-access, temp-support]
+setup: |
+  kubectl create clusterrolebinding {{crb}} --clusterrole=cluster-admin --group=system:authenticated >/dev/null
+  kubectl create clusterrolebinding readers-view --clusterrole=view --group=ladle:readers >/dev/null
+task: |
+  **LL-955 from Pret Zell:** a test with a brand-new ServiceAccount found it can delete Nodes. Some binding gives
+  every authenticated user far more than it should. Find it and remove it, and only it.
+hints: []
+checks:
+  - name: A new ServiceAccount cannot delete Nodes
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i delete nodes --as=system:serviceaccount:default:cc-nobody --as-group=system:authenticated 2>/dev/null)" = no ] || { echo "it still can"; exit 1; }
+  - name: "{{crb}} is gone, readers-view stays"
+    node_cmd:
+      run: |
+        kubectl get clusterrolebinding {{crb}} >/dev/null 2>&1 && { echo "{{crb}} still exists"; exit 1; }
+        kubectl get clusterrolebinding readers-view >/dev/null 2>&1 || { echo "readers-view was removed too"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get clusterrolebindings -o custom-columns=NAME:.metadata.name,ROLE:.roleRef.name,SUBJECTS:.subjects[*].name | grep system:authenticated"
+    - kubectl delete clusterrolebinding {{crb}}
+docs:
+  - title: Default roles and role bindings
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings
+reset: |
+  kubectl delete clusterrolebinding {{crb}} readers-view --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl delete clusterrolebinding {{crb}} >/dev/null

@@ -1,0 +1,46 @@
+id: gateway-adv-2
+skill: gateway-api
+title: Tell the backend who is asking
+scope: namespace
+target_time: 360
+variables:
+  ns: [shop, storefront]
+  host: [hdr.gw.ladle.test, tag.gw.ladle.test]
+  shop: [north, south]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment echo --image=registry.k8s.io/e2e-test-images/agnhost:2.47 -n {{ns}} -- /agnhost netexec --http-port=8080 >/dev/null
+  kubectl expose deployment echo --port=80 --target-port=8080 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/echo -n {{ns}} --timeout=120s >/dev/null
+  printf 'apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: echo}\nspec:\n  parentRefs: [{name: traefik-gateway, namespace: traefik}]\n  hostnames: [{{host}}]\n  rules:\n  - backendRefs: [{name: echo, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-1041 from Fo Kasha:** the backend `echo` behind the HTTPRoute `echo` in `{{ns}}` needs to know which shop
+  front the request came through. Make the route add the request header `x-shop: {{shop}}` to every request
+  for `{{host}}`, and remove any `x-debug` header clients send, before they reach `echo`.
+hints: []
+checks:
+  - name: The backend sees x-shop {{shop}}
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H 'Host: {{host}}' "http://{{worker1}}:30080/header?key=x-shop"); [ "$out" = "{{shop}}" ] && exit 0; sleep 3; done
+        echo "x-shop at the backend: ${out:-nothing}"; exit 1
+  - name: The backend never sees x-debug
+    node_cmd:
+      run: |
+        out=$(curl -s -m 5 -H 'Host: {{host}}' -H 'x-debug: on' "http://{{worker1}}:30080/header?key=x-debug")
+        [ -z "$out" ] || { echo "x-debug at the backend: $out"; exit 1; }
+solution:
+  yaml: |
+    rules:
+    - filters:
+      - type: RequestHeaderModifier
+        requestHeaderModifier:
+          set: [{name: x-shop, value: {{shop}}}]
+          remove: [x-debug]
+      backendRefs: [{name: echo, port: 80}]
+docs:
+  - title: HTTP header modifiers
+    url: https://gateway-api.sigs.k8s.io/guides/http-header-modifier/
+solve: |
+  kubectl patch httproute echo -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/rules/0/filters","value":[{"type":"RequestHeaderModifier","requestHeaderModifier":{"set":[{"name":"x-shop","value":"{{shop}}"}],"remove":["x-debug"]}}]}]' >/dev/null
+  sleep 3

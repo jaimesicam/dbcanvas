@@ -34,7 +34,7 @@ checks:
         [ "$r" = "$n" ] || { echo "kube-proxy is ready on ${r:-0} of $n nodes"; exit 1; }
 solution:
   imperative:
-    - kubectl -n kube-system get ds kube-proxy   # DESIRED 0
+    - "kubectl -n kube-system get ds kube-proxy   # DESIRED 0"
     - kubectl -n kube-system get ds kube-proxy -o yaml | grep -A3 nodeSelector
     - "kubectl -n kube-system patch ds kube-proxy --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/nodeSelector/proxy\"}]'"
 docs:

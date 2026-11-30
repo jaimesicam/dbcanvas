@@ -1,0 +1,44 @@
+id: helm-adv-2
+skill: helm-kustomize
+title: Change one value, keep the rest
+scope: namespace
+target_time: 300
+variables:
+  ns: [orders, checkout]
+  rel: [orders, pay]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/charts/{{rel}}-chart; mkdir -p /root/charts
+  helm create /root/charts/{{rel}}-chart >/dev/null
+  helm install {{rel}} /root/charts/{{rel}}-chart -n {{ns}} --set replicaCount=3 --set service.type=NodePort --set image.tag=1.26 >/dev/null
+task: |
+  **LL-1026 from Brie Oche:** upgrade the release `{{rel}}` in `{{ns}}` (chart `/root/charts/{{rel}}-chart`) to
+  image tag `1.27`. The release was installed with other values (nobody wrote them down) and every one of
+  them must stay as it is.
+hints: []
+checks:
+  - name: A new revision runs nginx:1.27
+    node_cmd:
+      run: |
+        r=$(helm status {{rel}} -n {{ns}} 2>/dev/null | sed -n 's/^REVISION: //p')
+        [ "${r:-1}" -ge 2 ] || { echo "the release was not upgraded"; exit 1; }
+        v=$(kubectl get deploy {{rel}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+        [ "$v" = nginx:1.27 ] || { echo "the Deployment runs $v"; exit 1; }
+  - name: The install-time values are kept
+    node_cmd:
+      run: |
+        r=$(kubectl get deploy {{rel}} -n {{ns}} -o jsonpath='{.spec.replicas}'); t=$(kubectl get svc {{rel}} -n {{ns}} -o jsonpath='{.spec.type}')
+        [ "$r/$t" = 3/NodePort ] || { echo "replicas $r, Service type $t"; exit 1; }
+solution:
+  imperative:
+    - helm get values {{rel}} -n {{ns}}
+    - helm upgrade {{rel}} /root/charts/{{rel}}-chart -n {{ns}} --reuse-values --set image.tag=1.27
+docs:
+  - title: helm upgrade (--reuse-values)
+    url: https://helm.sh/docs/helm/helm_upgrade/
+  - title: helm get values
+    url: https://helm.sh/docs/helm/helm_get_values/
+reset: |
+  rm -rf /root/charts/{{rel}}-chart
+solve: |
+  helm upgrade {{rel}} /root/charts/{{rel}}-chart -n {{ns}} --reuse-values --set image.tag=1.27 >/dev/null

@@ -1,0 +1,52 @@
+id: gateway-adv-3
+skill: gateway-api
+title: Never cache the cart
+scope: namespace
+target_time: 360
+variables:
+  ns: [checkout, cart]
+  host: [cart.gw.ladle.test, basket.gw.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment cart --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl create deployment site --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=site >/dev/null
+  kubectl expose deployment cart --port=80 -n {{ns}} >/dev/null
+  kubectl expose deployment site --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/cart -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/site -n {{ns}} --timeout=120s >/dev/null
+  printf 'apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: shop}\nspec:\n  parentRefs: [{name: traefik-gateway, namespace: traefik}]\n  hostnames: [{{host}}]\n  rules:\n  - matches: [{path: {type: PathPrefix, value: /cart}}]\n    filters: [{type: URLRewrite, urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /}}}]\n    backendRefs: [{name: cart, port: 80}]\n  - backendRefs: [{name: site, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-1042 from Brie Oche:** a proxy at a customer's office caches cart pages. In the HTTPRoute `shop` in `{{ns}}`,
+  make every response under `http://{{host}}/cart` carry `Cache-Control: no-store`, without changing the
+  responses for the rest of the site.
+hints: []
+checks:
+  - name: /cart responses say no-store
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do
+          h=$(curl -s -D - -o /dev/null -m 5 -H 'Host: {{host}}' http://{{worker1}}:30080/cart/ | tr -d '\r' | grep -i '^cache-control:')
+          echo "$h" | grep -qi 'no-store' && exit 0; sleep 3
+        done
+        echo "/cart answered with: ${h:-no Cache-Control}"; exit 1
+  - name: The rest of the site is unchanged
+    node_cmd:
+      run: |
+        o=$(curl -s -D /tmp/cc-h-{{instance}} -m 5 -H 'Host: {{host}}' http://{{worker1}}:30080/)
+        h=$(tr -d '\r' < /tmp/cc-h-{{instance}} | grep -i '^cache-control:'); rm -f /tmp/cc-h-{{instance}}
+        [ "$o" = site ] && [ -z "$h" ] || { echo "/ answered ${o:-nothing} with ${h:-no Cache-Control}"; exit 1; }
+solution:
+  yaml: |
+    - matches: [{path: {type: PathPrefix, value: /cart}}]
+      filters:
+      - {type: URLRewrite, urlRewrite: {path: {type: ReplacePrefixMatch, replacePrefixMatch: /}}}
+      - type: ResponseHeaderModifier
+        responseHeaderModifier:
+          set: [{name: Cache-Control, value: no-store}]
+      backendRefs: [{name: cart, port: 80}]
+docs:
+  - title: HTTP header modifiers (response headers)
+    url: https://gateway-api.sigs.k8s.io/guides/http-header-modifier/#http-response-header-modifier
+solve: |
+  kubectl patch httproute shop -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/rules/0/filters/-","value":{"type":"ResponseHeaderModifier","responseHeaderModifier":{"set":[{"name":"Cache-Control","value":"no-store"}]}}}]' >/dev/null
+  sleep 3

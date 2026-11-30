@@ -195,3 +195,81 @@ levels:
     read_more:
       - title: Values files
         url: https://helm.sh/docs/chart_template_guide/values_files/
+  advanced:
+    title: Dependencies, kept values, and generated ConfigMaps
+    story: >-
+      **LL-1025 from Chia Batta:** a chart now depends on another, an upgrade must not lose values nobody
+      wrote down, and settings changes must roll the Pods by themselves.
+    card:
+      - text: >-
+          A chart's `dependencies` must be fetched into its `charts/` folder with `helm dependency update`
+          before it installs. `helm upgrade` without values starts from the chart's defaults; `--reuse-values`
+          keeps what the release already had, and `helm get values` shows it. Kustomize's
+          `configMapGenerator` adds a content hash to the ConfigMap's name and rewrites every reference, so
+          a change gives a new name and the Deployment rolls.
+        source: https://helm.sh/docs/helm/helm_upgrade/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: env, label: settings.env, sub: WORKERS=8, x: 20, y: 75, w: 160, h: 56, tone: data}
+            - {id: cm, label: ConfigMap, sub: "orders-config-7g2k...", x: 240, y: 75, w: 170, h: 56, tone: data}
+            - {id: dep, label: Deployment, sub: envFrom the new name, x: 470, y: 75, w: 150, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: env, to: cm}
+            - {id: a2, from: cm, to: dep}
+          steps:
+            - caption: The generator hashes the file's content into the name.
+              travel: a1
+              highlight: [cm]
+              predict:
+                q: You change WORKERS and apply again. What happens to the Pods?
+                options: [They roll, They keep the old value until restarted, They restart in place]
+                answer: 0
+            - caption: The Deployment now points at a new name, so its template changed.
+              travel: a2
+              highlight: [dep]
+        source: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/#configmapgenerator
+    concept_checks:
+      - q: "helm upgrade x ./chart --set image.tag=1.27 with no other flags. What happens to values set at install?"
+        options: [They go back to the chart's defaults, They are kept, The upgrade fails]
+        answer: 0
+        why: Without --reuse-values or the old values file, only the defaults and the new --set remain.
+      - q: Where does Helm look for a chart's dependencies at install time?
+        options: [The chart's charts/ folder, The repository in Chart.yaml, The Helm cache]
+        answer: 0
+        why: helm dependency update fetches them there first.
+      - q: How does a configMapGenerator make the Pods roll?
+        options: [A content hash in the ConfigMap's name, An annotation on the Pods, A restart of the Deployment]
+        answer: 0
+        why: The references are rewritten to the new name, changing the Pod template.
+    imperative:
+      - helm dependency update ./chart
+      - helm get values <release> -n <ns>
+      - helm upgrade <release> ./chart --reuse-values --set image.tag=1.27
+      - kubectl apply -k overlays/prod
+    yaml: |
+      configMapGenerator:
+      - name: orders-config
+        envs: [settings.env]
+    know_by_heart:
+      - id: dep
+        kind: command
+        prompt: Fetch the dependencies of the chart in ./chart
+        answer: helm dependency update ./chart
+        accept: ["helm dep update ./chart", "helm dep up ./chart", "helm dependency build ./chart", "helm dep build ./chart"]
+        source: https://helm.sh/docs/helm/helm_dependency_update/
+      - id: reuse
+        kind: cloze
+        prompt: "Keep the release's values on upgrade: helm upgrade x ./chart --____"
+        answer: reuse-values
+        source: https://helm.sh/docs/helm/helm_upgrade/
+    look_it_up:
+      - "--reset-then-reuse-values and how it differs from --reuse-values"
+    hook: "Fetch the dependencies, reuse the values, hash the settings."
+    labs:
+      guided: helm-adv-1
+      gate: [helm-adv-2, helm-adv-3]
+    read_more:
+      - title: Charts (dependencies)
+        url: https://helm.sh/docs/topics/charts/#chart-dependencies

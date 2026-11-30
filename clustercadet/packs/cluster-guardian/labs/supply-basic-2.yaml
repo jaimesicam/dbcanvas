@@ -1,0 +1,36 @@
+id: supply-basic-2
+skill: supply-chain
+title: Images from where?
+scope: namespace
+target_time: 300
+variables:
+  ns: [legacy, warehouse]
+  file: [untrusted-pods.txt, registry-review.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  for p in "till nginx:1.27" "pause registry.k8s.io/pause:3.10" "cache ghcr.io/ladle/cache:1.0" "metrics quay.io/ladle/metrics:2.1" "mirror docker.io/ladlemirror/nginx:1.27" "proxy docker.io/library/nginx:1.27"; do
+    set -- $p; kubectl run $1 --image=$2 -n {{ns}} >/dev/null
+  done
+task: |
+  **LL-962 from Pret Zell:** only two sources are trusted: Docker Hub's official images (`docker.io/library/...`)
+  and `registry.k8s.io`. Write the names of the Pods in `{{ns}}` whose image comes from anywhere else, one
+  per line, into `/root/{{file}}` on {{control_plane}}. Mind the images written without a registry.
+hints: []
+checks:
+  - name: /root/{{file}} names exactly the untrusted Pods
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//; s#^pod/##' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "cache metrics mirror " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pods -n {{ns}} -o custom-columns=NAME:.metadata.name,IMAGE:.spec.containers[*].image"
+    - "# nginx:1.27 is docker.io/library/nginx:1.27; ladlemirror/nginx is docker.io but not an official image"
+docs:
+  - title: Image names
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-names
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  printf 'cache\nmetrics\nmirror\n' > /root/{{file}}

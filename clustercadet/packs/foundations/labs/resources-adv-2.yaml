@@ -1,0 +1,57 @@
+id: resources-adv-2
+skill: resources
+title: More CPU without a restart
+scope: namespace
+target_time: 300
+variables:
+  ns: [checkout, payments]
+  pod: [cart-0, ledger-0]
+  req: [200m, 250m]
+  lim: [400m, 500m]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: {{pod}}}
+  spec:
+    containers:
+    - name: app
+      image: nginx:1.27
+      resources:
+        requests: {cpu: 100m, memory: 64Mi}
+        limits: {cpu: 200m, memory: 128Mi}
+  Y
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
+  kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.metadata.uid}' > /root/.cc-uid-{{instance}}
+task: |
+  **LL-1011 from Fo Kasha:** `{{pod}}` in `{{ns}}` is throttled and holds sessions that a restart would drop.
+  Give its container `app` a CPU request of {{req}} and a CPU limit of {{lim}} while it runs: no new Pod
+  and no container restart. Leave its memory alone.
+hints: []
+checks:
+  - name: The same Pod, never restarted
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.metadata.uid}/{.status.containerStatuses[0].restartCount}' 2>/dev/null)
+        [ "$v" = "$(cat /root/.cc-uid-{{instance}})/0" ] || { echo "the Pod was recreated or restarted ($v)"; exit 1; }
+  - name: The container runs with CPU {{req}}/{{lim}} and the same memory
+    node_cmd:
+      run: |
+        for i in $(seq 1 15); do
+          v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].resources.requests.cpu}/{.status.containerStatuses[0].resources.limits.cpu}/{.status.containerStatuses[0].resources.requests.memory}/{.status.containerStatuses[0].resources.limits.memory}')
+          [ "$v" = "{{req}}/{{lim}}/64Mi/128Mi" ] && exit 0
+          sleep 2
+        done
+        echo "the container runs with $v"; exit 1
+solution:
+  imperative:
+    - "kubectl patch pod {{pod}} -n {{ns}} --subresource resize -p '{\"spec\":{\"containers\":[{\"name\":\"app\",\"resources\":{\"requests\":{\"cpu\":\"{{req}}\"},\"limits\":{\"cpu\":\"{{lim}}\"}}}]}}'"
+    - "kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].resources}'"
+docs:
+  - title: Resize CPU and memory resources assigned to containers
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/resize-container-resources/
+reset: |
+  rm -f /root/.cc-uid-{{instance}}
+solve: |
+  kubectl patch pod {{pod}} -n {{ns}} --subresource resize -p '{"spec":{"containers":[{"name":"app","resources":{"requests":{"cpu":"{{req}}"},"limits":{"cpu":"{{lim}}"}}}]}}' >/dev/null

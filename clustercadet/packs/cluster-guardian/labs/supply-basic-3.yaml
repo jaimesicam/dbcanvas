@@ -1,0 +1,70 @@
+id: supply-basic-3
+skill: supply-chain
+title: Trusted registries only
+scope: cluster
+target_time: 480
+variables:
+  ns: [payments, checkout]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} registries=trusted --overwrite >/dev/null
+task: |
+  **LL-963 from Pret Zell:** in namespaces labelled `registries=trusted` (such as `{{ns}}`), reject any Pod with
+  a container image outside Docker Hub's official images and `registry.k8s.io`, with the message
+  `untrusted registry`. An image without a registry and without a slash (`nginx:1.27`) is an official
+  image. Name the policy and its binding `trusted-registries`.
+hints: []
+checks:
+  - name: Untrusted images are rejected with the message
+    node_cmd:
+      run: |
+        for img in quay.io/ladle/metrics:2.1 ghcr.io/ladle/cache:1.0 docker.io/ladlemirror/nginx:1.27; do
+          o=$(kubectl run cc-probe --image=$img -n {{ns}} --dry-run=server 2>&1) && { echo "$img is admitted"; exit 1; }
+          echo "$o" | grep -q 'untrusted registry' || { echo "$img is rejected, but with: $(echo "$o" | cut -c1-140)"; exit 1; }
+        done
+  - name: Trusted images are admitted
+    node_cmd:
+      run: |
+        for img in nginx:1.27 docker.io/library/nginx:1.27 registry.k8s.io/pause:3.10; do
+          kubectl run cc-probe --image=$img -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "$img is rejected"; exit 1; }
+        done
+  - name: The binding trusted-registries denies
+    jsonpath: {kind: validatingadmissionpolicybinding, name: trusted-registries, path: "{.spec.policyName}/{.spec.validationActions[0]}", equals: trusted-registries/Deny}
+solution:
+  yaml: |
+    validations:
+    - expression: >-
+        object.spec.containers.all(c, !c.image.contains('/') ||
+          c.image.startsWith('docker.io/library/') || c.image.startsWith('registry.k8s.io/'))
+      message: untrusted registry
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+reset: |
+  kubectl delete validatingadmissionpolicybinding trusted-registries --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy trusted-registries --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: trusted-registries}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+    validations:
+    - expression: "object.spec.containers.all(c, !c.image.contains('/') || c.image.startsWith('docker.io/library/') || c.image.startsWith('registry.k8s.io/'))"
+      message: untrusted registry
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: trusted-registries}
+  spec:
+    policyName: trusted-registries
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector:
+        matchLabels: {registries: trusted}
+  YAML
+  sleep 5

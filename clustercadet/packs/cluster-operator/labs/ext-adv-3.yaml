@@ -1,0 +1,41 @@
+id: ext-adv-3
+skill: extension-interfaces
+title: Images go before the disk fills
+scope: node
+target_time: 360
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  hi: ["70", "75"]
+  lo: ["55", "60"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'cp -a /var/lib/kubelet/config.yaml /root/.kubelet-config-{{instance}}.yaml && sed -i "/^imageGC/d" /var/lib/kubelet/config.yaml'
+task: |
+  **LL-1033 from Bea Guette:** `{{node}}` fills its disk with old images before the kubelet cleans up. Make its
+  kubelet start removing unused images when the image disk is {{hi}}% full, and stop once it is down to
+  {{lo}}%. The node must stay Ready.
+hints: []
+checks:
+  - name: The running kubelet on {{node}} uses {{hi}}% and {{lo}}%
+    node_cmd:
+      run: |
+        c=$(kubectl get --raw /api/v1/nodes/{{node}}/proxy/configz 2>/dev/null)
+        a=$(echo "$c" | grep -o '"imageGCHighThresholdPercent":[0-9]*' | cut -d: -f2); b=$(echo "$c" | grep -o '"imageGCLowThresholdPercent":[0-9]*' | cut -d: -f2)
+        [ "$a/$b" = "{{hi}}/{{lo}}" ] || { echo "the kubelet runs with high ${a:-?}% and low ${b:-?}%"; exit 1; }
+  - name: "{{node}} is Ready"
+    node_cmd:
+      run: kubectl wait --for=condition=Ready node/{{node}} --timeout=45s >/dev/null 2>&1 || { echo "{{node}} is not Ready"; exit 1; }
+solution:
+  imperative:
+    - ssh {{node}}
+    - "vi /var/lib/kubelet/config.yaml   # imageGCHighThresholdPercent: {{hi}} and imageGCLowThresholdPercent: {{lo}}"
+    - systemctl restart kubelet
+docs:
+  - title: Garbage collection of unused containers and images
+    url: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#container-image-garbage-collection
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'b=/root/.kubelet-config-{{instance}}.yaml; if [ -f $b ]; then if ! cmp -s $b /var/lib/kubelet/config.yaml; then cp -a $b /var/lib/kubelet/config.yaml; systemctl restart kubelet; fi; rm -f $b; fi' >/dev/null 2>&1
+  kubectl wait --for=condition=Ready node/{{node}} --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'printf "imageGCHighThresholdPercent: {{hi}}\nimageGCLowThresholdPercent: {{lo}}\n" >> /var/lib/kubelet/config.yaml && systemctl restart kubelet'
+  sleep 10
+  kubectl wait --for=condition=Ready node/{{node}} --timeout=90s >/dev/null

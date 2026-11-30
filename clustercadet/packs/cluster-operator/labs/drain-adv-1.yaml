@@ -1,0 +1,73 @@
+id: drain-adv-1
+skill: node-maintenance
+title: The broken Pod the budget protects
+scope: node
+target_time: 480
+variables:
+  ns: [checkout, ledger]
+  app: [cart, books]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: StatefulSet
+  metadata: {name: {{app}}}
+  spec:
+    serviceName: {{app}}
+    replicas: 2
+    podManagementPolicy: Parallel
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        affinity:
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - {labelSelector: {matchLabels: {app: {{app}}}}, topologyKey: kubernetes.io/hostname}
+        containers:
+        - name: app
+          image: busybox:1.36
+          command: [sh, -c, 'case "$HOSTNAME" in *-0) ;; *) touch /tmp/ready;; esac; sleep 86400']
+          readinessProbe: {exec: {command: [cat, /tmp/ready]}, periodSeconds: 3}
+  ---
+  apiVersion: policy/v1
+  kind: PodDisruptionBudget
+  metadata: {name: {{app}}}
+  spec:
+    minAvailable: 2
+    selector: {matchLabels: {app: {{app}}}}
+  Y
+  for i in $(seq 1 40); do n=$(kubectl get pod {{app}}-0 -n {{ns}} -o jsonpath='{.spec.nodeName}' 2>/dev/null); [ -n "$n" ] && [ "$(kubectl get pod {{app}}-1 -n {{ns}} -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)" = true ] && break; sleep 3; done
+  echo $n > /root/.cc-node-{{instance}}
+task: |
+  **LL-1022 from Bea Guette:** the node running `{{app}}-0` in `{{ns}}` needs new memory. `{{app}}-0` never becomes
+  ready, and the PodDisruptionBudget `{{app}}` (at least 2 available) makes every drain hang on it. Change the
+  budget so drains may evict Pods that are not ready, while healthy `{{app}}` Pods stay protected exactly as
+  before. Then drain that node.
+hints: []
+checks:
+  - name: The budget lets unhealthy Pods go and still wants 2 available
+    jsonpath: {kind: pdb, name: "{{app}}", ns: "{{ns}}", path: "{.spec.unhealthyPodEvictionPolicy}/{.spec.minAvailable}", equals: AlwaysAllow/2}
+  - name: The node is cordoned and runs no {{app}} Pod
+    node_cmd:
+      run: |
+        n=$(cat /root/.cc-node-{{instance}})
+        [ "$(kubectl get node $n -o jsonpath='{.spec.unschedulable}')" = true ] || { echo "$n is not cordoned"; exit 1; }
+        p=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector spec.nodeName=$n -o name)
+        [ -z "$p" ] || { echo "$n still runs $p"; exit 1; }
+solution:
+  imperative:
+    - kubectl get pod {{app}}-0 -n {{ns}} -o wide
+    - "kubectl patch pdb {{app}} -n {{ns}} -p '{\"spec\":{\"unhealthyPodEvictionPolicy\":\"AlwaysAllow\"}}'"
+    - kubectl drain <node> --ignore-daemonsets --delete-emptydir-data
+docs:
+  - title: Unhealthy Pod eviction policy
+    url: https://kubernetes.io/docs/tasks/run-application/configure-pdb/#unhealthy-pod-eviction-policy
+reset: |
+  n=$(cat /root/.cc-node-{{instance}} 2>/dev/null)
+  [ -n "$n" ] && kubectl uncordon $n >/dev/null 2>&1
+  rm -f /root/.cc-node-{{instance}}
+solve: |
+  n=$(cat /root/.cc-node-{{instance}})
+  kubectl patch pdb {{app}} -n {{ns}} -p '{"spec":{"unhealthyPodEvictionPolicy":"AlwaysAllow"}}' >/dev/null
+  kubectl drain $n --ignore-daemonsets --delete-emptydir-data --force --timeout=90s >/dev/null

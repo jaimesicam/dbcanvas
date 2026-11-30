@@ -1,0 +1,184 @@
+id: audit-logs
+module: G5
+title: Audit logs
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: A trail of who did what
+    story: >-
+      **LL-940 from Pret Zell:** the auditor wants to know who touches Secrets, a price list
+      vanished, and the audit log grows by gigabytes a day.
+    card:
+      - text: >-
+          The API server writes an audit event for each request that its policy matches: the first
+          matching rule sets the level (None, Metadata, Request, RequestResponse). It reads the policy
+          from `--audit-policy-file` when it starts, and writes to `--audit-log-path`; both folders
+          must be mounted into the static Pod. Each event records the user, the verb and the object.
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: req, label: request, sub: "delete configmap prices", x: 20, y: 75, w: 170, h: 56, tone: pod}
+            - {id: pol, label: policy, sub: first rule that matches, x: 240, y: 75, w: 170, h: 56, tone: control}
+            - {id: log, label: audit.log, sub: "user, verb, object", x: 460, y: 75, w: 170, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: req, to: pol}
+            - {id: a2, from: pol, to: log}
+          steps:
+            - caption: Every request goes past the audit policy.
+              travel: a1
+              highlight: [pol]
+              predict:
+                q: Rule 1 is level None for get, list and watch; rule 2 is Metadata for everything. A get is logged at
+                options: [Nothing; the first match wins, Metadata, Both]
+                answer: 0
+            - caption: The first rule that matches decides the level.
+              highlight: [pol]
+            - caption: The event lands in the log as one line of JSON.
+              travel: a2
+              highlight: [log]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+    concept_checks:
+      - q: Which level records who read a Secret without its content?
+        options: [Metadata, Request, RequestResponse]
+        answer: 0
+        why: Request and RequestResponse include the body; Metadata does not.
+      - q: You changed the policy file. When does the API server use it?
+        options: [When it restarts, At once, After an hour]
+        answer: 0
+        why: The policy is loaded at start.
+      - q: Which field of an event names who made the request?
+        options: [user.username, objectRef.name, sourceIPs]
+        answer: 0
+        why: objectRef is the object acted on.
+    imperative:
+      - "grep '\"verb\":\"delete\"' /var/log/kubernetes/audit/audit.log | grep '\"name\":\"prices\"'"
+      - "crictl stop $(crictl ps -q --name kube-apiserver)   # reload the policy"
+    yaml: |
+      apiVersion: audit.k8s.io/v1
+      kind: Policy
+      omitStages: [RequestReceived]
+      rules:
+      - level: None
+        verbs: [get, list, watch]
+      - level: Metadata
+        resources: [{group: "", resources: [secrets]}]
+      - level: RequestResponse
+        resources: [{group: "", resources: [configmaps]}]
+        namespaces: [payments]
+    know_by_heart:
+      - id: policy-flag
+        kind: cloze
+        prompt: "The API server flag for the audit policy: --____"
+        answer: audit-policy-file
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+      - id: path-flag
+        kind: cloze
+        prompt: "The API server flag for the audit log file: --____"
+        answer: audit-log-path
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+      - id: levels
+        kind: cloze
+        prompt: "Audit levels: None, Metadata, Request and ____"
+        answer: RequestResponse
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+    look_it_up:
+      - --audit-log-maxage, --audit-log-maxbackup and --audit-log-maxsize
+    hook: "First match wins; Metadata for Secrets; reload means restart."
+    labs:
+      guided: audit-basic-1
+      gate: [audit-basic-2, audit-basic-3]
+    read_more:
+      - title: Auditing
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+  intermediate:
+    title: Shells, clients and one user under the magnifier
+    story: >-
+      **LL-943 from Pret Zell:** someone ran a command inside the till, a scraper listed every
+      Secret, and a contractor's every request must be on record.
+    card:
+      - text: >-
+          `kubectl exec` is a request on the `pods/exec` subresource, so a policy rule for it records
+          who opened a shell where. Each event carries `userAgent` and `sourceIPs`, which tell kubectl
+          apart from a script. Rules can match `users` or `userGroups`, so one account can be logged
+          at `Request` while everyone else stays at Metadata; put that rule first.
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: ev, label: audit event, x: 20, y: 75, w: 140, h: 56, tone: data}
+            - {id: who, label: user.username, sub: who, x: 210, y: 20, w: 170, h: 56}
+            - {id: what, label: objectRef, sub: "pods/exec on till", x: 210, y: 135, w: 170, h: 56, tone: pod}
+            - {id: how, label: userAgent + sourceIPs, sub: from what, x: 430, y: 75, w: 200, h: 56, tone: control}
+          arrows:
+            - {id: a1, from: ev, to: who}
+            - {id: a2, from: ev, to: what}
+            - {id: a3, from: ev, to: how}
+          steps:
+            - caption: Each event names the user.
+              travel: a1
+              highlight: [who]
+              predict:
+                q: A ServiceAccount's token was used. What is user.username?
+                options: ["system:serviceaccount:<ns>:<name>", The token itself, The Pod's name]
+                answer: 0
+            - caption: The object and subresource say what was done.
+              travel: a2
+              highlight: [what]
+            - caption: The user agent and source IPs say from where.
+              travel: a3
+              highlight: [how]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+    concept_checks:
+      - q: Which resource does a rule name to catch kubectl exec?
+        options: [pods/exec, pods, exec]
+        answer: 0
+        why: Exec is a subresource of pods.
+      - q: Where does the client's program name appear?
+        options: [userAgent, user.extra, annotations]
+        answer: 0
+        why: Every HTTP client sends its user agent.
+      - q: Why put the contractor's rule first?
+        options: [The first matching rule wins, Rules are sorted by level, It is faster]
+        answer: 0
+        why: A later Metadata rule would never be reached for that user's reads.
+    imperative:
+      - "grep '\"subresource\":\"exec\"' /var/log/kubernetes/audit/audit.log"
+      - "grep -o '\"userAgent\":\"[^\"]*' /var/log/kubernetes/audit/audit.log | sort | uniq -c"
+    yaml: |
+      rules:
+      - level: Request
+        users: ["system:serviceaccount:shop:contractor"]
+      - level: Metadata
+        resources: [{group: "", resources: [pods/exec, pods/attach, pods/portforward]}]
+      - level: None
+        verbs: [get, list, watch]
+      - level: Metadata
+    know_by_heart:
+      - id: exec
+        kind: cloze
+        prompt: "The audit resource for kubectl exec: pods/____"
+        answer: exec
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+      - id: ua
+        kind: field
+        prompt: The audit event field with the client program's name
+        answer: userAgent
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+      - id: users
+        kind: field
+        prompt: The policy rule field that limits it to certain users
+        answer: users
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+    look_it_up:
+      - The webhook backend, to send events to a log system instead of a file
+    hook: "Exec is a subresource; the agent tells the tool; per-user rules go first."
+    labs:
+      guided: audit-int-1
+      gate: [audit-int-2, audit-int-3]
+    read_more:
+      - title: Auditing
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/

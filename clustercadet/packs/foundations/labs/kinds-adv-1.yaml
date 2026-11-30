@@ -22,7 +22,7 @@ checks:
     jsonpath: {kind: statefulset, name: "{{sts}}", ns: "{{ns}}", path: "{.status.readyReplicas}", equals: "3"}
 solution:
   imperative:
-    - kubectl get statefulset {{sts}} -n {{ns}} -o yaml > sts.yaml   # add podManagementPolicy, drop status
+    - "kubectl get statefulset {{sts}} -n {{ns}} -o yaml > sts.yaml   # add podManagementPolicy, drop status"
     - kubectl delete statefulset {{sts}} -n {{ns}} --cascade=orphan
     - kubectl apply -f sts.yaml
   yaml: |

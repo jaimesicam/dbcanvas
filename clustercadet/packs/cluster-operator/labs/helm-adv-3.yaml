@@ -1,0 +1,76 @@
+id: helm-adv-3
+skill: helm-kustomize
+title: Settings that roll the Pods
+scope: namespace
+target_time: 360
+variables:
+  ns: [orders-prod, prod]
+  app: [orders, checkout]
+  dir: [orders-kustomize, kustomize]
+  w: ["4", "8"]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/{{dir}}; mkdir -p /root/{{dir}}/base /root/{{dir}}/overlays/prod
+  cat > /root/{{dir}}/base/deployment.yaml <<'YAML'
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - name: app
+          image: "nginx:1.27"
+          envFrom:
+          - configMapRef: {name: {{app}}-config}
+  YAML
+  printf 'resources:\n- deployment.yaml\n' > /root/{{dir}}/base/kustomization.yaml
+  printf 'resources:\n- ../../base\nnamespace: {{ns}}\n' > /root/{{dir}}/overlays/prod/kustomization.yaml
+  printf 'MODE=prod\nWORKERS={{w}}\n' > /root/{{dir}}/overlays/prod/settings.env
+  cat /root/{{dir}}/base/* | md5sum | cut -d' ' -f1 > /root/.cc-base-{{instance}}
+task: |
+  **LL-1027 from Chia Batta:** the `{{app}}` Pods read their settings from a ConfigMap `{{app}}-config`, and
+  nobody remembers to restart them after a change. In the overlay `/root/{{dir}}/overlays/prod`, generate
+  that ConfigMap from `settings.env` (one key per line) so that every change to the file gives the
+  ConfigMap a new name and rolls the Pods. The base must not change. Apply the overlay.
+hints: []
+checks:
+  - name: The overlay generates a hashed {{app}}-config
+    node_cmd:
+      run: |
+        kubectl kustomize /root/{{dir}}/overlays/prod 2>/dev/null | grep -Eq 'name: {{app}}-config-[a-z0-9]{10}$' || { echo "the overlay does not generate {{app}}-config with a hash suffix"; exit 1; }
+  - name: "{{app}} runs with WORKERS={{w}} from the generated ConfigMap"
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "{{app}} is not running"; exit 1; }
+        c=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].envFrom[0].configMapRef.name}')
+        echo "$c" | grep -Eq '^{{app}}-config-[a-z0-9]{10}$' || { echo "the Deployment uses the ConfigMap ${c:-none}"; exit 1; }
+        v=$(kubectl exec deploy/{{app}} -n {{ns}} -- printenv WORKERS 2>/dev/null)
+        [ "$v" = "{{w}}" ] || { echo "WORKERS is ${v:-unset} in the Pod"; exit 1; }
+  - name: The base is unchanged
+    node_cmd:
+      run: |
+        [ "$(cat /root/{{dir}}/base/* | md5sum | cut -d' ' -f1)" = "$(cat /root/.cc-base-{{instance}})" ] || { echo "the base was changed"; exit 1; }
+solution:
+  yaml: |
+    # /root/{{dir}}/overlays/prod/kustomization.yaml
+    resources:
+    - ../../base
+    namespace: {{ns}}
+    configMapGenerator:
+    - name: {{app}}-config
+      envs: [settings.env]
+  imperative:
+    - kubectl kustomize /root/{{dir}}/overlays/prod
+    - kubectl apply -k /root/{{dir}}/overlays/prod
+docs:
+  - title: Generating ConfigMaps with Kustomize
+    url: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/#configmapgenerator
+reset: |
+  rm -rf /root/{{dir}} /root/.cc-base-{{instance}}
+solve: |
+  printf 'configMapGenerator:\n- name: {{app}}-config\n  envs:\n  - settings.env\n' >> /root/{{dir}}/overlays/prod/kustomization.yaml
+  kubectl apply -k /root/{{dir}}/overlays/prod >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

@@ -1,0 +1,44 @@
+id: harden-int-1
+skill: component-hardening
+title: Anyone may ask this kubelet
+scope: node
+target_time: 420
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'cp -a /var/lib/kubelet/config.yaml /root/.kubelet-config-{{instance}}.yaml && sed -i "/^  anonymous:/{n;s/enabled: false/enabled: true/}; s/^  mode: Webhook/  mode: AlwaysAllow/" /var/lib/kubelet/config.yaml && systemctl restart kubelet'
+  sleep 8
+task: |
+  **LL-954 from Pret Zell:** on `{{worker2}}`, anyone who can reach port 10250 can list Pods and run commands
+  in them, with no credentials. Make the kubelet there refuse anonymous requests and ask the API server
+  whether each caller may do what it asks. The node must stay Ready.
+hints: []
+checks:
+  - name: Anonymous requests to {{worker2}}:10250 are refused
+    node_cmd:
+      run: |
+        c=$(curl -sk -o /dev/null -w '%{http_code}' -m 4 https://{{worker2}}:10250/pods)
+        [ "$c" = 401 ] || [ "$c" = 403 ] || { echo "https://{{worker2}}:10250/pods answers $c"; exit 1; }
+  - name: Anonymous is off, authorization is Webhook
+    node_cmd:
+      run: |
+        c=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} cat /var/lib/kubelet/config.yaml 2>/dev/null)
+        echo "$c" | grep -A2 '^  anonymous:' | grep -q 'enabled: false' || { echo "anonymous authentication is on"; exit 1; }
+        echo "$c" | grep -A1 '^authorization:' | grep -q 'mode: Webhook' || { echo "authorization is not Webhook"; exit 1; }
+        kubectl wait --for=condition=Ready node/{{worker2}} --timeout=30s >/dev/null 2>&1 || { echo "{{worker2}} is not Ready"; exit 1; }
+solution:
+  yaml: |
+    # /var/lib/kubelet/config.yaml on {{worker2}}, then systemctl restart kubelet
+    authentication:
+      anonymous:
+        enabled: false
+    authorization:
+      mode: Webhook
+docs:
+  - title: Kubelet authentication and authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'b=/root/.kubelet-config-{{instance}}.yaml; if [ -f $b ]; then cp -a $b /var/lib/kubelet/config.yaml; rm -f $b; systemctl restart kubelet; fi' >/dev/null 2>&1
+  kubectl wait --for=condition=Ready node/{{worker2}} --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'sed -i "/^  anonymous:/{n;s/enabled: true/enabled: false/}; s/^  mode: AlwaysAllow/  mode: Webhook/" /var/lib/kubelet/config.yaml && systemctl restart kubelet'
+  sleep 10
+  kubectl wait --for=condition=Ready node/{{worker2}} --timeout=90s >/dev/null

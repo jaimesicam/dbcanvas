@@ -1,0 +1,66 @@
+id: incident-adv-1
+skill: incidents
+title: Nothing new ever starts
+scope: node
+target_time: 1200
+variables:
+  ns: [shop, bakesale]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment storefront --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl expose deployment storefront --port=80 -n {{ns}} >/dev/null
+  kubectl run customer --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/storefront -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/customer -n {{ns}} --timeout=120s >/dev/null
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-controller-manager.yaml /root/.clustercadet/lab-{{instance}}-kube-controller-manager.yaml
+  sed -i 's#- kube-controller-manager$#- kube-controller-manager\n    - --concurrent-deployment-syncs=many#' /etc/kubernetes/manifests/kube-controller-manager.yaml
+  sleep 15
+  printf 'apiVersion: v1\nkind: ResourceQuota\nmetadata: {name: freeze}\nspec:\n  hard: {pods: "1"}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl set image deployment/storefront nginx=nginx:1.277 -n {{ns}} >/dev/null
+  kubectl delete pod -n {{ns}} -l app=storefront --wait=false >/dev/null
+task: |
+  **LL-1046 from Brie Oche:** the storefront is down, and nothing anyone deploys or scales ever gets a Pod. From
+  the Pod `customer` in `{{ns}}`, `curl http://storefront` must answer again, with two available replicas
+  running nginx 1.27. Find and fix everything that is broken.
+hints: []
+checks:
+  - name: The controller manager runs
+    node_cmd:
+      run: |
+        for i in $(seq 1 10); do kubectl get pods -n kube-system -l component=kube-controller-manager --no-headers 2>/dev/null | grep -q "1/1 *Running" && exit 0; sleep 3; done
+        echo "kube-controller-manager is not running"; exit 1
+  - name: storefront has 2 available replicas of nginx:1.27
+    node_cmd:
+      run: |
+        v=$(kubectl get deploy storefront -n {{ns}} -o jsonpath='{.status.availableReplicas}/{.spec.template.spec.containers[0].image}')
+        [ "$v" = 2/nginx:1.27 ] || { echo "storefront: $v"; exit 1; }
+  - name: The customer gets the shop
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do c=$(kubectl exec customer -n {{ns}} -- curl -s -o /dev/null -m 4 -w "%{http_code}" http://storefront/ 2>/dev/null); [ "$c" = 200 ] && exit 0; sleep 3; done
+        echo "the customer gets ${c:-nothing}"; exit 1
+solution:
+  imperative:
+    - "kubectl get pods -n kube-system   # kube-controller-manager crash-loops"
+    - "crictl logs $(crictl ps -a --name kube-controller-manager -q | head -1)   # invalid argument \"many\""
+    - "vi /etc/kubernetes/manifests/kube-controller-manager.yaml   # remove --concurrent-deployment-syncs=many"
+    - "kubectl describe rs -n {{ns}} -l app=storefront   # exceeded quota: freeze"
+    - kubectl delete resourcequota freeze -n {{ns}}
+    - kubectl set image deployment/storefront nginx=nginx:1.27 -n {{ns}}
+  tip: "Without the controller manager nothing creates Pods: fix it first, then read the ReplicaSet's events."
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+  - title: kube-controller-manager
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-controller-manager.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-controller-manager.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-controller-manager.yaml; rm -f "$b"; fi
+  for i in $(seq 1 40); do kubectl get pods -n kube-system -l component=kube-controller-manager --no-headers 2>/dev/null | grep -q "1/1 *Running" && break; sleep 3; done
+solve: |
+  sed -i '/--concurrent-deployment-syncs=many/d' /etc/kubernetes/manifests/kube-controller-manager.yaml
+  kubectl delete resourcequota freeze -n {{ns}} >/dev/null
+  kubectl set image deployment/storefront nginx=nginx:1.27 -n {{ns}} >/dev/null
+  for i in $(seq 1 40); do kubectl get pods -n kube-system -l component=kube-controller-manager --no-headers 2>/dev/null | grep -q "1/1 *Running" && break; sleep 3; done
+  kubectl rollout status deployment/storefront -n {{ns}} --timeout=150s >/dev/null

@@ -1,0 +1,39 @@
+id: runtime-int-2
+skill: runtime-forensics
+title: Who runs as root?
+scope: namespace
+target_time: 420
+variables:
+  ns: [bakery, kitchen]
+  file: [root-pods.txt, runs-as-root.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl run oven --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl run mixer --image=busybox:1.36 -n {{ns}} --overrides='{"spec":{"securityContext":{"runAsUser":1000}}}' -- sleep 86400 >/dev/null
+  kubectl run proofer --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl run menu --image=nginxinc/nginx-unprivileged:1.27 -n {{ns}} >/dev/null
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=180s >/dev/null
+task: |
+  **LL-975 from Pret Zell:** for the review, list the Pods in `{{ns}}` whose main process runs as root (user 0)
+  right now, whatever their specs say, one name per line, into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} names exactly the root Pods
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//; s#^pod/##' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "oven proofer " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "for p in $(kubectl get pods -n {{ns}} -o name); do echo \"$p $(kubectl exec $p -n {{ns}} -- awk '/^Uid/{print $2}' /proc/1/status)\"; done"
+docs:
+  - title: Configure a security context
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  for p in $(kubectl get pods -n {{ns}} -o jsonpath='{.items[*].metadata.name}'); do
+    u=$(kubectl exec $p -n {{ns}} -- awk '/^Uid/{print $2}' /proc/1/status 2>/dev/null)
+    [ "$u" = 0 ] && echo $p
+  done > /root/{{file}}

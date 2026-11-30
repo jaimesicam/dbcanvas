@@ -31,8 +31,8 @@ checks:
 solution:
   imperative:
     - "kubectl patch configmap prices -n {{ns}} -p '{\"immutable\":true}'"
-    - kubectl create configmap prices-v2 --from-literal=price={{new}} -n {{ns}} --dry-run=client -o yaml > v2.yaml   # add immutable true, then apply
-    - kubectl edit deployment till -n {{ns}}   # configMapKeyRef name prices-v2
+    - "kubectl create configmap prices-v2 --from-literal=price={{new}} -n {{ns}} --dry-run=client -o yaml > v2.yaml   # add immutable true, then apply"
+    - "kubectl edit deployment till -n {{ns}}   # configMapKeyRef name prices-v2"
   yaml: |
     apiVersion: v1
     kind: ConfigMap

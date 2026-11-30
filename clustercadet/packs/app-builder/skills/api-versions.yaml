@@ -92,3 +92,90 @@ levels:
         url: https://kubernetes.io/docs/reference/using-api/deprecation-guide/
       - title: API versioning
         url: https://kubernetes.io/docs/reference/using-api/#api-versioning
+  intermediate:
+    title: Short names, groups and preferred versions
+    story: >-
+      **LL-760 from Chia Batta:** typing long resource names is slow, the RBAC review wants every
+      type in a group, and some groups serve more than one version.
+    card:
+      - text: >-
+          `kubectl api-resources` lists each type's short names (`pvc`, `hpa`), its group and version,
+          and whether it is namespaced; `--api-group=apps` narrows it to one group. A group may serve
+          several versions at once; `kubectl get --raw /apis/<group>` names the preferred one, which
+          is what `kubectl explain` shows and `kubectl get` uses.
+        source: https://kubernetes.io/docs/concepts/overview/kubernetes-api/#api-groups-and-versioning
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: grp, label: autoscaling, sub: API group, x: 20, y: 75, w: 150, h: 56, tone: control}
+            - {id: v1, label: autoscaling/v1, sub: served, x: 240, y: 20, w: 170, h: 56}
+            - {id: v2, label: autoscaling/v2, sub: "served, preferred", x: 240, y: 135, w: 170, h: 56, tone: data}
+            - {id: get, label: kubectl get hpa, x: 480, y: 135, w: 150, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: grp, to: v1}
+            - {id: a2, from: grp, to: v2}
+            - {id: a3, from: v2, to: get}
+          steps:
+            - caption: One group can serve more than one version of a kind.
+              travel: a1
+              highlight: [grp, v1]
+              predict:
+                q: An HPA created as v1 is read back as v2. Is it the same object?
+                options: [Yes; versions are views of one stored object, No; it is copied, It fails]
+                answer: 0
+            - caption: One version is preferred.
+              travel: a2
+              highlight: [v2]
+            - caption: kubectl uses the preferred version unless told otherwise.
+              travel: a3
+              highlight: [get]
+        source: https://kubernetes.io/docs/concepts/overview/kubernetes-api/#api-groups-and-versioning
+    concept_checks:
+      - q: How do you list only the resource types of the apps group?
+        options: [kubectl api-resources --api-group=apps, kubectl get apps, kubectl api-versions apps]
+        answer: 0
+        why: api-versions lists group/versions, not resource types.
+      - q: Where is a group's preferred version?
+        options: ["kubectl get --raw /apis/<group> (preferredVersion)", The newest version always, The first version ever served]
+        answer: 0
+        why: The API server announces it in the group's discovery document.
+      - q: What does the SHORTNAMES column give you?
+        options: [Names kubectl accepts instead of the full one, Names of the CRDs, The kinds in YAML]
+        answer: 0
+        why: kubectl get pvc is kubectl get persistentvolumeclaims.
+    imperative:
+      - kubectl api-resources --api-group=apps -o name
+      - kubectl api-versions
+      - kubectl get --raw /apis/autoscaling
+    yaml: |
+      # kubectl get --raw /apis/autoscaling
+      {"name": "autoscaling",
+       "versions": [{"groupVersion": "autoscaling/v2"}, {"groupVersion": "autoscaling/v1"}],
+       "preferredVersion": {"groupVersion": "autoscaling/v2"}}
+    know_by_heart:
+      - id: api-group
+        kind: command
+        prompt: List the resource names of the batch group only
+        answer: kubectl api-resources --api-group=batch -o name
+        accept: ["kubectl api-resources -o name --api-group=batch", "kubectl api-resources --api-group batch -o name"]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/
+      - id: short-pvc
+        kind: cloze
+        prompt: "The short name of persistentvolumeclaims: ____"
+        answer: pvc
+        source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+      - id: raw
+        kind: command
+        prompt: Show the discovery document of the autoscaling group
+        answer: kubectl get --raw /apis/autoscaling
+        source: https://kubernetes.io/docs/concepts/overview/kubernetes-api/#api-groups-and-versioning
+    look_it_up:
+      - kubectl get <resource>.<version>.<group> to read a non-preferred version
+    hook: "Short names to type less, groups to scope, preferred to read."
+    labs:
+      guided: apiver-int-1
+      gate: [apiver-int-2, apiver-int-3]
+    read_more:
+      - title: The Kubernetes API
+        url: https://kubernetes.io/docs/concepts/overview/kubernetes-api/

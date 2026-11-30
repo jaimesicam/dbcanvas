@@ -168,3 +168,84 @@ levels:
     read_more:
       - title: Image pull policy
         url: https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy
+  advanced:
+    title: RuntimeClasses, the runtime's view, and image GC
+    story: >-
+      **LL-1031 from Pret Zell:** untrusted workloads need their own runtime class, the disk monitor wants the
+      host folder behind a volume, and old images fill a node.
+    card:
+      - text: >-
+          A RuntimeClass names a CRI `handler`, and can add `scheduling.nodeSelector` (Pods using it land
+          only there) and `overhead.podFixed` (added to the Pod's resources for scheduling and quotas).
+          `crictl inspect` shows what the runtime really runs: PID, mounts with their host paths, the log
+          path. The kubelet removes unused images when the image disk passes
+          `imageGCHighThresholdPercent`, down to `imageGCLowThresholdPercent`.
+        source: https://kubernetes.io/docs/concepts/containers/runtime-class/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: pod, label: Pod, sub: runtimeClassName sealed, x: 20, y: 75, w: 170, h: 56, tone: pod}
+            - {id: rc, label: RuntimeClass sealed, sub: "handler runc, overhead", x: 240, y: 75, w: 180, h: 56, tone: control}
+            - {id: node, label: kube02, sub: nodeSelector, x: 470, y: 75, w: 150, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: pod, to: rc}
+            - {id: a2, from: rc, to: node}
+          steps:
+            - caption: Admission copies the overhead and node selector into the Pod.
+              travel: a1
+              highlight: [rc]
+              predict:
+                q: The Pod requests 100Mi of memory and the overhead is 64Mi. What does the scheduler count?
+                options: [164Mi, 100Mi, 64Mi]
+                answer: 0
+            - caption: The scheduler places it on the class's nodes.
+              travel: a2
+              highlight: [node]
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-overhead/
+    concept_checks:
+      - q: What does a RuntimeClass's handler name?
+        options: [A runtime handler configured in the CRI runtime, A container image, A kubelet flag]
+        answer: 0
+        why: containerd maps handler names (like runc) to runtimes in its config.
+      - q: Where is the host folder of a Pod's emptyDir?
+        options: ["/var/lib/kubelet/pods/<uid>/volumes/kubernetes.io~empty-dir/<name>", "/var/lib/containerd/<id>", "/tmp/<pod>"]
+        answer: 0
+        why: crictl inspect shows it as the mount's hostPath.
+      - q: imageGCHighThresholdPercent is 75 and Low is 60. When does GC start and stop?
+        options: [Starts above 75% and frees down to 60%, Starts above 60% and stops at 75%, Removes 15% of images]
+        answer: 0
+        why: High triggers it, low is the target.
+    imperative:
+      - kubectl get runtimeclass
+      - ssh <node> crictl inspect <container id>
+      - kubectl get --raw /api/v1/nodes/<node>/proxy/configz
+    yaml: |
+      apiVersion: node.k8s.io/v1
+      kind: RuntimeClass
+      metadata: {name: sealed}
+      handler: runc
+      scheduling:
+        nodeSelector: {kubernetes.io/hostname: kube02}
+      overhead:
+        podFixed: {memory: 64Mi, cpu: 50m}
+    know_by_heart:
+      - id: rc
+        kind: cloze
+        prompt: "Pod field to choose a RuntimeClass: spec.____"
+        answer: runtimeClassName
+        source: https://kubernetes.io/docs/concepts/containers/runtime-class/
+      - id: gc
+        kind: cloze
+        prompt: "Kubelet field for the disk usage that starts image GC: ____"
+        answer: imageGCHighThresholdPercent
+        source: https://kubernetes.io/docs/concepts/architecture/garbage-collection/#container-image-garbage-collection
+    look_it_up:
+      - containerd runtime handler configuration
+    hook: "A class picks runtime, node and overhead; crictl shows the truth; GC between high and low."
+    labs:
+      guided: ext-adv-1
+      gate: [ext-adv-2, ext-adv-3]
+    read_more:
+      - title: Container Runtime Interface
+        url: https://kubernetes.io/docs/concepts/architecture/cri/

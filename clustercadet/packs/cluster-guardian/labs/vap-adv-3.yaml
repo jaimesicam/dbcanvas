@@ -1,0 +1,63 @@
+id: vap-adv-3
+skill: admission-policies
+title: Each team sets its own limit
+scope: cluster
+target_time: 600
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}-a", "{{ns}}-b"]
+setup: |
+  kubectl create configmap team-limits -n {{ns}}-a --from-literal=maxReplicas=2 >/dev/null
+task: |
+  **LL-939 from Bea Guette:** each team decides its own replica limit in a ConfigMap `team-limits` (key
+  `maxReplicas`) in its own namespace; a namespace without one has no limit. Write a policy `team-replicas`
+  and a binding `team-replicas` for Deployments that apply this to every namespace. `{{ns}}-a` allows 2 today;
+  `{{ns}}-b` has no ConfigMap.
+hints: []
+checks:
+  - name: "{{ns}}-a allows 2 and rejects 3"
+    node_cmd:
+      run: |
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=3 -n {{ns}}-a --dry-run=server >/dev/null 2>&1 && { echo "3 replicas are admitted in {{ns}}-a"; exit 1; }
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=2 -n {{ns}}-a --dry-run=server >/dev/null 2>&1 || { echo "2 replicas are rejected in {{ns}}-a"; exit 1; }
+  - name: "{{ns}}-b, without a ConfigMap, is not limited"
+    node_cmd:
+      run: kubectl create deployment cc-probe --image=nginx:1.27 --replicas=10 -n {{ns}}-b --dry-run=server >/dev/null 2>&1 || { echo "10 replicas are rejected in {{ns}}-b"; exit 1; }
+solution:
+  yaml: |
+    # the binding: the parameter is looked up in the request's own namespace
+    spec:
+      policyName: team-replicas
+      validationActions: [Deny]
+      paramRef:
+        name: team-limits
+        parameterNotFoundAction: Allow
+docs:
+  - title: Parameter resources (paramRef)
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+reset: |
+  kubectl delete validatingadmissionpolicybinding team-replicas --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy team-replicas --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: team-replicas}
+  spec:
+    failurePolicy: Fail
+    paramKind: {apiVersion: v1, kind: ConfigMap}
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments]}
+    validations:
+    - expression: "object.spec.replicas <= int(params.data.maxReplicas)"
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: team-replicas}
+  spec:
+    policyName: team-replicas
+    validationActions: [Deny]
+    paramRef: {name: team-limits, parameterNotFoundAction: Allow}
+  YAML
+  sleep 5

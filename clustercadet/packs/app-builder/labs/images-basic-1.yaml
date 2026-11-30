@@ -1,0 +1,41 @@
+id: images-basic-1
+skill: container-images
+title: Bake the menu image
+scope: node
+target_time: 300
+variables:
+  app: [menu, specials]
+setup: |
+  rm -rf /root/build/{{app}} /root/{{app}}-1.0.tar; mkdir -p /root/build/{{app}}
+  printf 'Croissant 2.50\nBrioche 3.10\n' > /root/build/{{app}}/menu.txt
+  printf 'FROM docker.io/library/busybox:1.36\nCOPY menu.txt /menu.txt\nCMD ["sh", "-c", "cat /menu.txt; sleep 86400"]\n' > /root/build/{{app}}/Dockerfile
+  podman rmi -f localhost/{{app}}:1.0 >/dev/null 2>&1 || true
+task: |
+  **LL-771 from Fo Kasha:** the build folder `/root/build/{{app}}` on {{control_plane}} has a Dockerfile.
+  Build it with `podman` as the image `{{app}}:1.0`, and save that image to the archive
+  `/root/{{app}}-1.0.tar` for the release team.
+hints: []
+checks:
+  - name: The image {{app}}:1.0 exists
+    node_cmd:
+      run: podman image exists localhost/{{app}}:1.0 || { echo "no image localhost/{{app}}:1.0"; exit 1; }
+  - name: /root/{{app}}-1.0.tar is an image archive of it
+    node_cmd:
+      run: |
+        [ -s /root/{{app}}-1.0.tar ] || { echo "/root/{{app}}-1.0.tar is missing"; exit 1; }
+        tar -tf /root/{{app}}-1.0.tar 2>/dev/null | grep -qE '(^|/)(manifest|index)\.json$' || { echo "it is not an image archive"; exit 1; }
+solution:
+  imperative:
+    - cd /root/build/{{app}}
+    - podman build -t {{app}}:1.0 .
+    - podman save -o /root/{{app}}-1.0.tar {{app}}:1.0
+    - podman images
+docs:
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/
+reset: |
+  podman rmi -f localhost/{{app}}:1.0 >/dev/null 2>&1 || true
+  rm -rf /root/build/{{app}} /root/{{app}}-1.0.tar
+solve: |
+  cd /root/build/{{app}} && podman build -q -t {{app}}:1.0 . >/dev/null
+  podman save -o /root/{{app}}-1.0.tar {{app}}:1.0 >/dev/null

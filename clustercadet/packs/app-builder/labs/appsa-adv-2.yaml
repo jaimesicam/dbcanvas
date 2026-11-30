@@ -1,0 +1,39 @@
+id: appsa-adv-2
+skill: app-service-accounts
+title: Looking into the next namespace
+scope: namespace
+target_time: 300
+variables:
+  ns: [monitoring, observability]
+  sa: [collector, scraper]
+namespaces: ["{{ns}}", "{{ns}}-shop", "{{ns}}-payments"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+task: |
+  **LL-742 from Ned Ing:** the ServiceAccount `{{sa}}` in `{{ns}}` collects Pod status from `{{ns}}-shop`: let
+  it list and watch Pods there, and nowhere else (not in `{{ns}}-payments`, not in its own namespace),
+  with a Role `pod-watcher` in `{{ns}}-shop` that grants just those verbs.
+hints: []
+checks:
+  - name: It can list and watch Pods in {{ns}}-shop
+    node_cmd:
+      run: |
+        u=system:serviceaccount:{{ns}}:{{sa}}
+        for a in list watch; do [ "$(kubectl auth can-i $a pods -n {{ns}}-shop --as=$u 2>/dev/null)" = yes ] || { echo "cannot $a Pods in {{ns}}-shop"; exit 1; }; done
+  - name: Nowhere else, and nothing more
+    node_cmd:
+      run: |
+        u=system:serviceaccount:{{ns}}:{{sa}}
+        for c in "list pods -n {{ns}}-payments" "list pods -n {{ns}}" "get secrets -n {{ns}}-shop" "delete pods -n {{ns}}-shop"; do
+          [ "$(kubectl auth can-i $c --as=$u 2>/dev/null)" = no ] || { echo "it can $c"; exit 1; }
+        done
+solution:
+  imperative:
+    - kubectl create role pod-watcher --verb=list,watch --resource=pods -n {{ns}}-shop
+    - kubectl create rolebinding {{sa}} --role=pod-watcher --serviceaccount={{ns}}:{{sa}} -n {{ns}}-shop
+docs:
+  - title: RoleBinding examples (a ServiceAccount from another namespace)
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-examples
+solve: |
+  kubectl create role pod-watcher --verb=list,watch --resource=pods -n {{ns}}-shop >/dev/null
+  kubectl create rolebinding {{sa}} --role=pod-watcher --serviceaccount={{ns}}:{{sa}} -n {{ns}}-shop >/dev/null

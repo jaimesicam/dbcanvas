@@ -1,0 +1,39 @@
+id: secctx-adv-1
+skill: security-contexts
+title: Ping, and nothing else
+scope: namespace
+target_time: 300
+variables:
+  ns: [monitoring, probes]
+  app: [pinger, heartbeat]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: busybox:1.36\n        command: [sleep, "86400"]\n        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-721 from Ned Ing:** since `{{app}}` in `{{ns}}` dropped every capability, its `ping` fails with
+  "permission denied". Give its container back the one capability ping needs, and only that one;
+  everything else stays dropped. The rollout must finish.
+hints: []
+checks:
+  - name: Only NET_RAW is added, ALL still dropped
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].securityContext.capabilities.add}/{.spec.template.spec.containers[0].securityContext.capabilities.drop}", equals: '["NET_RAW"]/["ALL"]'}
+  - name: ping works
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1
+        ip=$(kubectl get node {{control_plane}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+        kubectl exec deploy/{{app}} -n {{ns}} -- ping -c 1 -W 2 $ip >/dev/null 2>&1 || { echo "ping $ip fails"; exit 1; }
+solution:
+  yaml: |
+    securityContext:
+      allowPrivilegeEscalation: false
+      capabilities:
+        drop: [ALL]
+        add: [NET_RAW]
+docs:
+  - title: Set capabilities for a container
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-capabilities-for-a-container
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/securityContext/capabilities/add","value":["NET_RAW"]}]' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

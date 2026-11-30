@@ -180,3 +180,90 @@ levels:
     read_more:
       - title: CustomResourceDefinitions
         url: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/
+  advanced:
+    title: Schemas, rules, and versions
+    story: >-
+      **LL-1028 from Fo Kasha:** an Oven at 9000 degrees got in, proofing needs a rule across two fields,
+      and the alpha API has to be retired.
+    card:
+      - text: >-
+          A CRD's OpenAPI schema enforces types, `required`, `minimum`/`maximum` and `enum`. For rules across
+          fields, `x-kubernetes-validations` holds CEL expressions over `self` with a `message`. A CRD can
+          serve several versions: exactly one is the storage version, older ones can be `deprecated` with
+          a `deprecationWarning`, and `status.storedVersions` lists every version that may still be in etcd
+          until the objects are rewritten and the list is trimmed.
+        source: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#validation-rules
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: req, label: Oven, sub: "mode proof, 200 degrees", x: 20, y: 75, w: 170, h: 56, tone: pod}
+            - {id: sch, label: schema, sub: "types, enum, min/max", x: 240, y: 20, w: 170, h: 56, tone: control}
+            - {id: cel, label: CEL rule, sub: "self.mode != 'proof' || ...", x: 240, y: 135, w: 170, h: 56, tone: control}
+            - {id: no, label: refused, sub: proofing needs 50 or less, x: 470, y: 75, w: 150, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: req, to: sch}
+            - {id: a2, from: req, to: cel}
+            - {id: a3, from: cel, to: no}
+          steps:
+            - caption: The schema checks each field on its own.
+              travel: a1
+              highlight: [sch]
+              predict:
+                q: Can the schema alone refuse proofing above 50 while allowing baking at 200?
+                options: ["No, that needs a rule across two fields", "Yes, with maximum", "Yes, with enum"]
+                answer: 0
+            - caption: The CEL rule sees the whole spec.
+              travel: a2
+              highlight: [cel]
+            - caption: It refuses with its message.
+              travel: a3
+              highlight: [no]
+        source: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#validation-rules
+    concept_checks:
+      - q: How many versions of a CRD can be the storage version?
+        options: [Exactly one, One per served version, Any number]
+        answer: 0
+        why: Objects are written in that version; others are converted when read.
+      - q: When may a version be removed from status.storedVersions?
+        options: [After every object has been rewritten in the new storage version, As soon as it is not the storage version, Never]
+        answer: 0
+        why: Objects stored in it would otherwise become unreadable.
+      - q: In x-kubernetes-validations on spec, what is self?
+        options: [The spec object, The whole Oven, The CRD]
+        answer: 0
+        why: self is the value at the level where the rule is written.
+    imperative:
+      - kubectl apply --dry-run=server -f oven.yaml
+      - kubectl get ovens.v1.kitchen.example -A -o json | kubectl replace -f -
+      - "kubectl patch crd ovens.kitchen.example --subresource=status --type=merge -p '{\"status\":{\"storedVersions\":[\"v1\"]}}'"
+    yaml: |
+      spec:
+        type: object
+        required: [temperature]
+        x-kubernetes-validations:
+        - rule: "self.mode != 'proof' || self.temperature <= 50"
+          message: proofing needs 50 degrees or less
+        properties:
+          temperature: {type: integer, minimum: 50, maximum: 300}
+          mode: {type: string, enum: [bake, broil, proof]}
+    know_by_heart:
+      - id: xkv
+        kind: cloze
+        prompt: "Schema key for CEL rules in a CRD: ____"
+        answer: x-kubernetes-validations
+        source: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#validation-rules
+      - id: sv
+        kind: cloze
+        prompt: "CRD status field listing versions that may be in etcd: status.____"
+        answer: storedVersions
+        source: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/
+    look_it_up:
+      - Conversion webhooks, for versions whose schemas differ
+    hook: "Schema per field, CEL across fields, one storage version and a clean history."
+    labs:
+      guided: crd-adv-1
+      gate: [crd-adv-2, crd-adv-3]
+    read_more:
+      - title: Versions in CustomResourceDefinitions
+        url: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definition-versioning/

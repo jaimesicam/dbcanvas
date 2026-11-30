@@ -1,0 +1,46 @@
+id: images-basic-3
+skill: container-images
+title: No registry, no problem
+scope: namespace
+target_time: 420
+variables:
+  ns: [bakery, kitchen]
+  app: [menu, specials]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/build/{{app}}; mkdir -p /root/build/{{app}}
+  printf 'Croissant 2.50\n' > /root/build/{{app}}/menu.txt
+  printf 'FROM docker.io/library/busybox:1.36\nCOPY menu.txt /menu.txt\nCMD ["sh", "-c", "cat /menu.txt; sleep 86400"]\n' > /root/build/{{app}}/Dockerfile
+  podman build -q -t {{app}}:1.0 /root/build/{{app}} >/dev/null
+task: |
+  **LL-773 from Ned Ing:** the image `{{app}}:1.0` was built with `podman` on {{control_plane}}, and there is no
+  registry yet. In `{{ns}}`, run a Pod `{{app}}` from it on `{{worker1}}`, and make sure the kubelet never tries
+  to pull it.
+hints: []
+checks:
+  - name: "{{app}} runs on {{worker1}} from localhost/{{app}}:1.0, never pulled"
+    jsonpath: {kind: pod, name: "{{app}}", ns: "{{ns}}", path: "{.spec.nodeName}/{.spec.containers[0].image}/{.spec.containers[0].imagePullPolicy}/{.status.phase}", equals: "{{worker1}}/localhost/{{app}}:1.0/Never/Running"}
+  - name: It prints the menu
+    node_cmd:
+      run: kubectl logs {{app}} -n {{ns}} 2>/dev/null | grep -q Croissant || { echo "its log has no menu"; exit 1; }
+solution:
+  imperative:
+    - podman save -o /root/{{app}}.tar localhost/{{app}}:1.0
+    - scp /root/{{app}}.tar {{worker1}}:/root/
+    - ssh {{worker1}} ctr -n k8s.io images import /root/{{app}}.tar
+    - kubectl run {{app}} --image=localhost/{{app}}:1.0 --image-pull-policy=Never -n {{ns}} --overrides='{"spec":{"nodeName":"{{worker1}}"}}'
+docs:
+  - title: Image pull policy
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+reset: |
+  podman rmi -f localhost/{{app}}:1.0 >/dev/null 2>&1 || true
+  rm -rf /root/build/{{app}} /root/{{app}}.tar
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'ctr -n k8s.io images rm localhost/{{app}}:1.0; rm -f /root/{{app}}.tar' >/dev/null 2>&1 || true
+solve: |
+  podman save -o /root/{{app}}.tar localhost/{{app}}:1.0 >/dev/null
+  scp -o BatchMode=yes -o StrictHostKeyChecking=no /root/{{app}}.tar {{worker1}}:/root/ >/dev/null
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} ctr -n k8s.io images import /root/{{app}}.tar >/dev/null
+  kubectl run {{app}} --image=localhost/{{app}}:1.0 --image-pull-policy=Never -n {{ns}} --overrides='{"spec":{"nodeName":"{{worker1}}"}}' >/dev/null
+  kubectl wait --for=condition=Ready pod/{{app}} -n {{ns}} --timeout=120s >/dev/null

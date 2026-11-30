@@ -1,0 +1,42 @@
+id: runtime-int-3
+skill: runtime-forensics
+title: Evidence before cleanup
+scope: namespace
+target_time: 360
+variables:
+  ns: [shop, checkout]
+  pod: [coupon-svc, promo-api]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/evidence
+  kubectl run {{pod}} --image=busybox:1.36 -n {{ns}} -- sh -c 'echo "GET /admin from 203.0.113.7"; echo "downloading /tmp/x.sh"; sleep 86400' >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-976 from Pret Zell:** the Pod `{{pod}}` in `{{ns}}` has to go, but the investigators need what it leaves
+  behind. Save its logs to `/root/evidence/{{pod}}.log` and its full object, as YAML, to
+  `/root/evidence/{{pod}}.yaml` on {{control_plane}}; then delete the Pod.
+hints: []
+checks:
+  - name: The logs and the object are saved
+    node_cmd:
+      run: |
+        grep -q '203.0.113.7' /root/evidence/{{pod}}.log 2>/dev/null || { echo "/root/evidence/{{pod}}.log does not have its logs"; exit 1; }
+        grep -q 'name: {{pod}}' /root/evidence/{{pod}}.yaml 2>/dev/null && grep -q '^status:' /root/evidence/{{pod}}.yaml || { echo "/root/evidence/{{pod}}.yaml is not its full object"; exit 1; }
+  - name: The Pod is gone
+    absent: {kind: pod, name: "{{pod}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - mkdir -p /root/evidence
+    - kubectl logs {{pod}} -n {{ns}} > /root/evidence/{{pod}}.log
+    - kubectl get pod {{pod}} -n {{ns}} -o yaml > /root/evidence/{{pod}}.yaml
+    - kubectl delete pod {{pod}} -n {{ns}}
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -rf /root/evidence
+solve: |
+  mkdir -p /root/evidence
+  kubectl logs {{pod}} -n {{ns}} > /root/evidence/{{pod}}.log
+  kubectl get pod {{pod}} -n {{ns}} -o yaml > /root/evidence/{{pod}}.yaml
+  kubectl delete pod {{pod}} -n {{ns}} --wait=true >/dev/null

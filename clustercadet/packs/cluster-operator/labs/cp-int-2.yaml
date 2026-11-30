@@ -28,7 +28,7 @@ checks:
 solution:
   imperative:
     - kubectl get pods -n kube-system -l component=kube-scheduler
-    - kubectl logs -n kube-system kube-scheduler-{{control_plane}}   # or crictl logs
+    - "kubectl logs -n kube-system kube-scheduler-{{control_plane}}   # or crictl logs"
     - "vi /etc/kubernetes/manifests/kube-scheduler.yaml   # scheduler.conf, not scheduler.cnf"
 docs:
   - title: Troubleshooting clusters

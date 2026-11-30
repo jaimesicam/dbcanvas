@@ -1,0 +1,44 @@
+id: runtime-adv-2
+skill: runtime-forensics
+title: A container no Pod owns
+scope: cluster
+target_time: 600
+variables:
+  name: [cache-warm, sysmon]
+  file: [rogue-node.txt, rogue.txt]
+setup: |
+  rm -f /root/{{file}}
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'ctr -n k8s.io images pull docker.io/library/busybox:1.36 >/dev/null 2>&1; ctr -n k8s.io run -d docker.io/library/busybox:1.36 {{name}} sleep 86400 >/dev/null'
+task: |
+  **LL-978 from Ned Ing:** a node runs a container that no Pod owns: someone started it straight on the container
+  runtime, so `kubectl` and `crictl ps` never show it. It runs `sleep 86400`. Write the name of the node it runs
+  on into `/root/{{file}}` on {{control_plane}}, then stop it and remove it from that node's runtime.
+hints: []
+checks:
+  - name: /root/{{file}} names the node
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        [ "$v" = "{{worker2}}" ] || { echo "it names ${v:-nothing}"; exit 1; }
+  - name: The container is gone from {{worker2}}
+    node_cmd:
+      run: |
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'ctr -n k8s.io containers ls -q' 2>/dev/null | grep -qx '{{name}}' && { echo "{{name}} is still there"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - "for n in $(kubectl get nodes -o name | cut -d/ -f2); do echo == $n; ssh $n 'ps -eo pid,args | grep \"[s]leep 86400\"'; done"
+    - "ssh <node> ctr -n k8s.io containers ls   # the one crictl does not know"
+    - ssh <node> ctr -n k8s.io task kill -s KILL <name>
+    - ssh <node> ctr -n k8s.io containers rm <name>
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+  - title: Container runtimes
+    url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+reset: |
+  rm -f /root/{{file}}
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'ctr -n k8s.io task kill -s KILL {{name}} >/dev/null 2>&1; sleep 1; ctr -n k8s.io task rm -f {{name}} >/dev/null 2>&1; ctr -n k8s.io containers rm {{name}} >/dev/null 2>&1' || true
+solve: |
+  echo {{worker2}} > /root/{{file}}
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'ctr -n k8s.io task kill -s KILL {{name}} >/dev/null 2>&1; sleep 2; ctr -n k8s.io task rm -f {{name}} >/dev/null 2>&1; ctr -n k8s.io containers rm {{name}} >/dev/null'

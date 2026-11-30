@@ -26,7 +26,7 @@ checks:
     exists: {kind: storageclass, name: "{{bad}}"}
 solution:
   imperative:
-    - kubectl get sc   # two (default)
+    - "kubectl get sc   # two (default)"
     - kubectl annotate sc {{bad}} storageclass.kubernetes.io/is-default-class=false --overwrite
 docs:
   - title: Change the default StorageClass

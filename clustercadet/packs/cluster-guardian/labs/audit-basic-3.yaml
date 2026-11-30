@@ -1,0 +1,74 @@
+id: audit-basic-3
+skill: audit-logs
+title: Too much noise
+scope: cluster
+target_time: 480
+variables:
+  ns: [shop, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet /etc/kubernetes/audit
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n- level: RequestResponse\n' > /etc/kubernetes/audit/policy.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}\n    - {name: audit-log, mountPath: /var/log/kubernetes/audit}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+task: |
+  **LL-943 from Ned Ing:** the audit log on {{control_plane}} grows by gigabytes a day: the policy
+  `/etc/kubernetes/audit/policy.yaml` records every request in full. Change it so read-only requests
+  (get, list, watch) are not logged at all, everything else is logged at Metadata, and the
+  RequestReceived stage is skipped. The API server must use the new policy.
+hints: []
+checks:
+  - name: Reads are not logged, writes are at Metadata
+    node_cmd:
+      run: |
+        for i in $(seq 1 15); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+        l=/var/log/kubernetes/audit/audit.log; s=cc-$(date +%s)
+        kubectl create configmap $s -n {{ns}} --from-literal=k=v >/dev/null 2>&1
+        kubectl get configmap $s -n {{ns}} >/dev/null 2>&1
+        kubectl label configmap $s -n {{ns}} checked=yes >/dev/null 2>&1
+        sleep 4
+        grep "\"name\":\"$s\"" $l | grep -q '"verb":"get"' && { echo "reads are still logged (has the API server reloaded the policy?)"; exit 1; }
+        grep "\"name\":\"$s\"" $l | grep '"verb":"patch"' | grep -q '"level":"Metadata"' || { echo "the write is not logged at Metadata"; exit 1; }
+        grep "\"name\":\"$s\"" $l | grep -q '"stage":"RequestReceived"' && { echo "RequestReceived is still logged"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    apiVersion: audit.k8s.io/v1
+    kind: Policy
+    omitStages: [RequestReceived]
+    rules:
+    - level: None
+      verbs: [get, list, watch]
+    - level: Metadata
+  imperative:
+    - vi /etc/kubernetes/audit/policy.yaml
+    - "crictl stop $(crictl ps -q --name kube-apiserver)   # the policy is read when the API server starts"
+docs:
+  - title: Audit policy
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit
+solve: |
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: None\n  verbs: [get, list, watch]\n- level: Metadata\n' > /etc/kubernetes/audit/policy.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  crictl stop $old >/dev/null 2>&1
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done

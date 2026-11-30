@@ -1,0 +1,51 @@
+id: images-basic-2
+skill: container-images
+title: Not root, and labelled
+scope: node
+target_time: 300
+variables:
+  app: [menu, specials]
+  team: [bakery, storefront]
+setup: |
+  rm -rf /root/build/{{app}}; mkdir -p /root/build/{{app}}
+  printf 'Croissant 2.50\n' > /root/build/{{app}}/menu.txt
+  printf 'FROM docker.io/library/busybox:1.36\nCOPY menu.txt /menu.txt\nCMD ["sh", "-c", "cat /menu.txt; sleep 86400"]\n' > /root/build/{{app}}/Dockerfile
+  podman rmi -f localhost/{{app}}:1.1 >/dev/null 2>&1 || true
+task: |
+  **LL-772 from Pret Zell:** change the Dockerfile in `/root/build/{{app}}` on {{control_plane}} so the image
+  runs as user `1000` by default and carries the label `team={{team}}`, then build it with `podman` as
+  `{{app}}:1.1`.
+hints: []
+checks:
+  - name: "{{app}}:1.1 runs as 1000"
+    node_cmd:
+      run: |
+        v=$(podman image inspect localhost/{{app}}:1.1 --format '{{.Config.User}}' 2>/dev/null)
+        [ "$v" = 1000 ] || { echo "its user is ${v:-unset (root)}"; exit 1; }
+  - name: It is labelled team={{team}}
+    node_cmd:
+      run: |
+        v=$(podman image inspect localhost/{{app}}:1.1 --format '{{index .Config.Labels "team"}}' 2>/dev/null)
+        [ "$v" = "{{team}}" ] || { echo "team label: ${v:-none}"; exit 1; }
+solution:
+  yaml: |
+    FROM docker.io/library/busybox:1.36
+    LABEL team={{team}}
+    COPY menu.txt /menu.txt
+    USER 1000
+    CMD ["sh", "-c", "cat /menu.txt; sleep 86400"]
+  imperative:
+    - podman build -t {{app}}:1.1 /root/build/{{app}}
+    - podman image inspect {{app}}:1.1 --format '{{.Config.User}} {{.Config.Labels}}'
+docs:
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/
+  - title: Configure a security context (the image's user)
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+reset: |
+  podman rmi -f localhost/{{app}}:1.1 >/dev/null 2>&1 || true
+  rm -rf /root/build/{{app}}
+solve: |
+  cd /root/build/{{app}}
+  printf 'FROM docker.io/library/busybox:1.36\nLABEL team={{team}}\nCOPY menu.txt /menu.txt\nUSER 1000\nCMD ["sh", "-c", "cat /menu.txt; sleep 86400"]\n' > Dockerfile
+  podman build -q -t {{app}}:1.1 . >/dev/null

@@ -1,0 +1,54 @@
+id: podnet-adv-2
+skill: pod-network
+title: Two containers, one port
+scope: namespace
+target_time: 300
+variables:
+  ns: [web, storefront]
+  app: [front, shopfront]
+  port: ["9100", "9102"]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 1
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - {name: web, image: nginx:1.27}
+        - {name: metrics, image: "hashicorp/http-echo:1.0", args: ["-listen=:80", "-text=metrics ok"]}
+  Y
+task: |
+  **LL-1008 from Fo Kasha:** the `metrics` container of `{{app}}` in `{{ns}}` keeps crashing while `web` runs
+  fine. Keep both containers and their images, make `metrics` serve on port {{port}} instead, and check
+  that `web` can reach it on `localhost:{{port}}`.
+hints: []
+checks:
+  - name: Both containers are ready, metrics never restarting
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1
+        p=$(kubectl get pod -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o name | head -n1)
+        v=$(kubectl get $p -n {{ns}} -o jsonpath='{range .status.containerStatuses[*]}{.name}={.ready};{end}' 2>/dev/null)
+        [ "$v" = "metrics=true;web=true;" ] || { echo "containers: ${v:-none}"; exit 1; }
+  - name: web reaches metrics on localhost:{{port}}
+    node_cmd:
+      run: |
+        v=$(kubectl exec deploy/{{app}} -n {{ns}} -c web -- curl -s -m 3 http://localhost:{{port}}/ 2>/dev/null)
+        [ "$v" = "metrics ok" ] || { echo "localhost:{{port}} answered: ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl logs deploy/{{app}} -n {{ns}} -c metrics   # address already in use: web has port 80"
+    - "kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/1/args/0\",\"value\":\"-listen=:{{port}}\"}]'"
+    - kubectl exec deploy/{{app}} -n {{ns}} -c web -- curl -s localhost:{{port}}
+docs:
+  - title: Pods (networking inside a Pod)
+    url: https://kubernetes.io/docs/concepts/workloads/pods/#pod-networking
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/1/args/0","value":"-listen=:{{port}}"}]' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

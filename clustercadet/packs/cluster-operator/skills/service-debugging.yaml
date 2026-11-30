@@ -175,3 +175,86 @@ levels:
         url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
       - title: Virtual IPs and service proxies
         url: https://kubernetes.io/docs/reference/networking/virtual-ips/
+  advanced:
+    title: Stickiness, hand-made endpoints, and local traffic
+    story: >-
+      **LL-1043 from Brie Oche:** baskets get lost between Pods, a Pod nobody may relabel needs a Service,
+      and node-local agents must stay node-local.
+    card:
+      - text: >-
+          `sessionAffinity: ClientIP` sends each client IP to the same endpoint for
+          `sessionAffinityConfig.clientIP.timeoutSeconds`. A Service without a selector gets no endpoints
+          of its own: you write an EndpointSlice labelled `kubernetes.io/service-name` yourself.
+          `internalTrafficPolicy: Local` sends in-cluster traffic only to endpoints on the caller's node,
+          and drops it if there are none there.
+        source: https://kubernetes.io/docs/concepts/services-networking/service/#services-without-selectors
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: c, label: caller, sub: on kube01, x: 20, y: 75, w: 150, h: 56, tone: pod}
+            - {id: s, label: Service, sub: internalTrafficPolicy Local, x: 230, y: 75, w: 180, h: 56, tone: control}
+            - {id: l, label: agent on kube01, sub: chosen, x: 470, y: 20, w: 150, h: 56, tone: pod}
+            - {id: r, label: agent on kube02, sub: never, x: 470, y: 135, w: 150, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: c, to: s}
+            - {id: a2, from: s, to: l}
+          steps:
+            - caption: The caller asks the Service.
+              travel: a1
+              highlight: [s]
+              predict:
+                q: The agent on kube01 is down. What does the caller get?
+                options: [No answer; traffic is not sent elsewhere, The agent on kube02, An error from kube-proxy only once]
+                answer: 0
+            - caption: kube-proxy on kube01 only uses endpoints on kube01.
+              travel: a2
+              highlight: [l]
+        source: https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/
+    concept_checks:
+      - q: Which label ties an EndpointSlice to its Service?
+        options: [kubernetes.io/service-name, app, endpointslice.kubernetes.io/managed-by]
+        answer: 0
+        why: kube-proxy finds a Service's slices by that label.
+      - q: What does internalTrafficPolicy Local change?
+        options: [In-cluster traffic only goes to endpoints on the same node, External traffic keeps the client IP, Only local DNS is used]
+        answer: 0
+        why: externalTrafficPolicy is the one for traffic from outside.
+      - q: Session affinity by ClientIP is set. Ten requests from one Pod go to
+        options: [One endpoint, Each endpoint in turn, A random endpoint each time]
+        answer: 0
+        why: Until the timeout passes without traffic.
+    imperative:
+      - kubectl get endpointslices -l kubernetes.io/service-name=<svc>
+      - "kubectl patch svc <svc> -p '{\"spec\":{\"internalTrafficPolicy\":\"Local\"}}'"
+      - "kubectl patch svc <svc> -p '{\"spec\":{\"sessionAffinity\":\"ClientIP\"}}'"
+    yaml: |
+      apiVersion: discovery.k8s.io/v1
+      kind: EndpointSlice
+      metadata:
+        name: legacy-1
+        labels: {kubernetes.io/service-name: legacy}
+      addressType: IPv4
+      ports: [{name: http, port: 8080, protocol: TCP}]
+      endpoints:
+      - addresses: ["10.244.1.17"]
+    know_by_heart:
+      - id: label
+        kind: cloze
+        prompt: "EndpointSlice label naming its Service: kubernetes.io/____"
+        answer: service-name
+        source: https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/
+      - id: itp
+        kind: cloze
+        prompt: "Service field to keep in-cluster traffic on the node: ____: Local"
+        answer: internalTrafficPolicy
+        source: https://kubernetes.io/docs/concepts/services-networking/service-traffic-policy/
+    look_it_up:
+      - Traffic distribution (spec.trafficDistribution) for preferring nearby endpoints
+    hook: "Stick by client, write your own endpoints, stay on the node."
+    labs:
+      guided: svcdebug-adv-1
+      gate: [svcdebug-adv-2, svcdebug-adv-3]
+    read_more:
+      - title: Virtual IPs and service proxies
+        url: https://kubernetes.io/docs/reference/networking/virtual-ips/

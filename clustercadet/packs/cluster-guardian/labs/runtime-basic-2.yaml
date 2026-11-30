@@ -1,0 +1,48 @@
+id: runtime-basic-2
+skill: runtime-forensics
+title: The defaced shop front
+scope: namespace
+target_time: 480
+variables:
+  ns: [storefront, shop]
+  app: [front, web]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  kubectl exec deploy/{{app}} -n {{ns}} -- sh -c 'echo "<h1>pwned</h1>" > /usr/share/nginx/html/index.html' >/dev/null
+task: |
+  **LL-972 from Brie Oche:** someone replaced the home page of `{{app}}` in `{{ns}}` from inside its container.
+  Put the real page back, and make the container's filesystem read-only so that cannot happen again,
+  with writable scratch space only where nginx needs it (`/var/cache/nginx` and `/var/run`). It must
+  keep serving.
+hints: []
+checks:
+  - name: The root filesystem is read-only
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}", equals: "true"}
+  - name: The real page is back and cannot be replaced
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }
+        ip=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP}')
+        curl -s -m 4 http://$ip/ | grep -q 'Welcome to nginx' || { echo "the page is not nginx's own"; exit 1; }
+        kubectl exec deploy/{{app}} -n {{ns}} -- sh -c 'echo x > /usr/share/nginx/html/index.html' >/dev/null 2>&1 && { echo "the page can still be written"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    containers:
+    - name: nginx
+      image: nginx:1.27
+      securityContext: {readOnlyRootFilesystem: true}
+      volumeMounts:
+      - {name: cache, mountPath: /var/cache/nginx}
+      - {name: run, mountPath: /var/run}
+    volumes:
+    - {name: cache, emptyDir: {}}
+    - {name: run, emptyDir: {}}
+docs:
+  - title: Configure a security context (readOnlyRootFilesystem)
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/securityContext","value":{"readOnlyRootFilesystem":true}},{"op":"add","path":"/spec/template/spec/containers/0/volumeMounts","value":[{"name":"cache","mountPath":"/var/cache/nginx"},{"name":"run","mountPath":"/var/run"}]},{"op":"add","path":"/spec/template/spec/volumes","value":[{"name":"cache","emptyDir":{}},{"name":"run","emptyDir":{}}]}]' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=150s >/dev/null

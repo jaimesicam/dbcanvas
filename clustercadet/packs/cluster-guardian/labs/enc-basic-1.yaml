@@ -36,7 +36,7 @@ checks:
 solution:
   imperative:
     - head -c 32 /dev/urandom | base64
-    - vi /etc/kubernetes/manifests/kube-apiserver.yaml   # flag, volume and volumeMount
+    - "vi /etc/kubernetes/manifests/kube-apiserver.yaml   # flag, volume and volumeMount"
     - kubectl create secret generic {{sec}} --from-literal=token=x -n {{ns}}
     - etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/secrets/{{ns}}/{{sec}} | hexdump -C | head
   yaml: |

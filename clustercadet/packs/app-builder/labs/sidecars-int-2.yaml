@@ -23,7 +23,7 @@ checks:
         kubectl wait --for=condition=Complete job/{{job}} -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "{{job}} has not completed"; exit 1; }
 solution:
   imperative:
-    - kubectl get job {{job}} -n {{ns}} -o yaml > job.yaml   # move proxy to initContainers with restartPolicy Always; drop selector, labels and status
+    - "kubectl get job {{job}} -n {{ns}} -o yaml > job.yaml   # move proxy to initContainers with restartPolicy Always; drop selector, labels and status"
     - kubectl replace --force -f job.yaml
   yaml: |
     template:

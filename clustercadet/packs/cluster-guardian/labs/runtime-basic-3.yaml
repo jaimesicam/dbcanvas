@@ -1,0 +1,46 @@
+id: runtime-basic-3
+skill: runtime-forensics
+title: The miner
+scope: cluster
+target_time: 420
+variables:
+  ns: [reports, nightshift]
+  bad: [report-gen, ledger-export]
+  file: [miner.txt, cryptominer.txt]
+namespaces: ["{{ns}}", "{{ns}}-batch"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl create deployment exporter --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl create deployment {{bad}} --image=busybox:1.36 -n {{ns}}-batch -- sh -c 'cp /bin/busybox /tmp/xmrig; exec /tmp/xmrig sleep 86400' >/dev/null
+  kubectl create deployment archiver --image=busybox:1.36 -n {{ns}}-batch -- sleep 86400 >/dev/null
+  for d in "{{ns}} exporter" "{{ns}}-batch {{bad}}" "{{ns}}-batch archiver"; do set -- $d; kubectl rollout status deployment/$2 -n $1 --timeout=120s >/dev/null; done
+task: |
+  **LL-973 from Pret Zell:** a node's CPU alert fired, and a process called `xmrig` (a crypto miner) is running in
+  one of the cluster's containers. Find the Pod, write it as `namespace/name` into `/root/{{file}}` on
+  {{control_plane}}, and remove whatever runs it so it does not come back. Leave everything else running.
+hints: []
+checks:
+  - name: /root/{{file}} names the miner's Pod
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        case "$v" in "{{ns}}-batch/{{bad}}-"*) ;; *) echo "it names ${v:-nothing}"; exit 1;; esac
+  - name: Its Deployment is gone, the rest still run
+    node_cmd:
+      run: |
+        kubectl get deployment {{bad}} -n {{ns}}-batch >/dev/null 2>&1 && { echo "{{bad}} still exists"; exit 1; }
+        [ "$(kubectl get deployment exporter -n {{ns}} -o jsonpath='{.status.readyReplicas}')" = 1 ] && [ "$(kubectl get deployment archiver -n {{ns}}-batch -o jsonpath='{.status.readyReplicas}')" = 1 ] || { echo "another app was removed"; exit 1; }
+solution:
+  imperative:
+    - "for n in $(kubectl get nodes -o name | cut -d/ -f2); do echo == $n; ssh $n 'for c in $(crictl ps -q); do crictl exec $c ps 2>/dev/null | grep -q xmrig && crictl inspect -o go-template --template \"{{index .status.labels \\\"io.kubernetes.pod.namespace\\\"}}/{{index .status.labels \\\"io.kubernetes.pod.name\\\"}}\" $c; done'; done"
+    - "kubectl get pod <pod> -n <ns> -o jsonpath='{.metadata.ownerReferences}'"
+    - "kubectl delete deployment <owner> -n <ns>"
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  p=$(kubectl get pods -n {{ns}}-batch -l app={{bad}} -o jsonpath='{.items[0].metadata.name}')
+  echo "{{ns}}-batch/$p" > /root/{{file}}
+  kubectl delete deployment {{bad}} -n {{ns}}-batch --wait=false >/dev/null

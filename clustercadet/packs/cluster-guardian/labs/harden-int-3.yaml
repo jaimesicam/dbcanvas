@@ -1,0 +1,49 @@
+id: harden-int-3
+skill: component-hardening
+title: Away from the metadata service
+scope: namespace
+target_time: 360
+variables:
+  ns: [payments, checkout]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment api --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=api >/dev/null
+  kubectl expose deployment api --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/api -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-956 from Pret Zell:** on a cloud, `169.254.169.254` hands out the node's credentials to anyone who asks.
+  With one NetworkPolicy `block-metadata` in `{{ns}}`, stop every Pod there from reaching that address,
+  while all other outgoing traffic keeps working.
+hints: []
+checks:
+  - name: block-metadata allows all egress except 169.254.169.254/32
+    node_cmd:
+      run: |
+        v=$(kubectl get netpol block-metadata -n {{ns}} -o jsonpath='{.spec.podSelector}|{.spec.policyTypes}|{.spec.egress[*].to[*].ipBlock.cidr}|{.spec.egress[*].to[*].ipBlock.except}' 2>/dev/null)
+        [ "$v" = '{}|["Egress"]|0.0.0.0/0|["169.254.169.254/32"]' ] || { echo "block-metadata: ${v:-missing}"; exit 1; }
+  - name: Other egress still works
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do [ "$(kubectl exec client -n {{ns}} -- curl -s -m 3 http://api/ 2>/dev/null)" = api ] && exit 0; sleep 2; done
+        echo "client cannot reach api any more"; exit 1
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: block-metadata}
+    spec:
+      podSelector: {}
+      policyTypes: [Egress]
+      egress:
+      - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [169.254.169.254/32]
+docs:
+  - title: NetworkPolicy (ipBlock)
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: block-metadata}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to:\n    - ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 3

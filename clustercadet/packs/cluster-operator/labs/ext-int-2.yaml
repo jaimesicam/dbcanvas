@@ -27,7 +27,7 @@ checks:
         [ -n "$want" ] && [ "$got" = "$want" ] || { echo "found '$got'"; exit 1; }
 solution:
   imperative:
-    - kubectl get pod {{pod}} -n {{ns}} -o wide   # its node
+    - "kubectl get pod {{pod}} -n {{ns}} -o wide   # its node"
     - ssh <node> crictl ps --name app
     - ssh <node> crictl inspect <id> | grep -m1 '"pid"'
 docs:

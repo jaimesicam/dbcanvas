@@ -1,0 +1,44 @@
+id: probes-adv-3
+skill: probes
+title: The hook that kills
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, orders]
+  app: [oven-monitor, proofer]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: nginx:1.27\n        lifecycle:\n          postStart:\n            exec:\n              command: [/usr/local/bin/register-oven, --ready]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-653 from Ned Ing:** `{{app}}` in `{{ns}}` restarts over and over since someone added a start-up
+  step to it. Find out why from the Pod's events and fix it: the step should run
+  `touch /tmp/registered`, still when the container starts.
+hints: []
+checks:
+  - name: The postStart hook touches /tmp/registered
+    node_cmd:
+      run: |
+        v=$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].lifecycle.postStart.exec.command}')
+        echo "$v" | grep -q '/tmp/registered' || { echo "postStart: ${v:-none}"; exit 1; }
+  - name: "{{app}} runs without restarts"
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }
+        sleep 5
+        v=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[*].status.containerStatuses[0].restartCount}')
+        [ "$v" = 0 ] || { echo "restart count: ${v:-no running Pod}"; exit 1; }
+        kubectl exec deploy/{{app}} -n {{ns}} -- ls /tmp/registered >/dev/null 2>&1 || { echo "/tmp/registered is missing"; exit 1; }
+solution:
+  imperative:
+    - "kubectl describe pod -l app={{app}} -n {{ns}}   # FailedPostStartHook"
+  yaml: |
+    lifecycle:
+      postStart:
+        exec:
+          command: [touch, /tmp/registered]
+docs:
+  - title: Hook handler execution
+    url: https://kubernetes.io/docs/concepts/containers/container-lifecycle-hooks/#hook-handler-execution
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/lifecycle/postStart/exec/command","value":["touch","/tmp/registered"]}]' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=150s >/dev/null

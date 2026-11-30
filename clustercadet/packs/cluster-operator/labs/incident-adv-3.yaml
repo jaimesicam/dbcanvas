@@ -1,0 +1,103 @@
+id: incident-adv-3
+skill: incidents
+title: No names, no way out, never ready
+scope: node
+target_time: 1200
+variables:
+  ns: [shop, bakesale]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment storefront --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl expose deployment storefront --port=80 -n {{ns}} >/dev/null
+  kubectl run customer --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/storefront -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/customer -n {{ns}} --timeout=120s >/dev/null
+  mkdir -p /root/.clustercadet
+  kubectl -n kube-system get cm coredns -o jsonpath='{.data.Corefile}' > /root/.clustercadet/lab-{{instance}}-Corefile
+  sed 's/^\( *\)kubernetes cluster.local/\1kubernetez cluster.local/' /root/.clustercadet/lab-{{instance}}-Corefile > /tmp/cc-cf-{{instance}}
+  kubectl -n kube-system create cm coredns --from-file=Corefile=/tmp/cc-cf-{{instance}} --dry-run=client -o yaml | kubectl replace -f - >/dev/null
+  rm -f /tmp/cc-cf-{{instance}}
+  kubectl -n kube-system delete pod -l k8s-app=kube-dns --wait=false >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: egress-lockdown}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl patch deployment storefront -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/readinessProbe","value":{"httpGet":{"path":"/","port":8080},"periodSeconds":3}}]' >/dev/null
+task: |
+  **LL-1048 from Brie Oche:** the storefront is down again, and this time even names do not resolve. From the Pod
+  `customer` in `{{ns}}`, `curl http://storefront` must answer, with two available replicas, and cluster DNS
+  must work for every namespace. The security team insists that Pods in `{{ns}}` may only send traffic to the
+  storefront and to cluster DNS. Find and fix everything that is broken.
+hints: []
+checks:
+  - name: CoreDNS runs and resolves
+    node_cmd:
+      run: |
+        r=$(kubectl -n kube-system get deploy coredns -o jsonpath='{.status.readyReplicas}/{.spec.replicas}')
+        [ "${r%%/*}" = "${r##*/}" ] && [ "${r%%/*}" != "" ] && [ "${r%%/*}" != 0 ] || { echo "CoreDNS ready: $r"; exit 1; }
+        for i in 1 2 3 4 5; do kubectl exec customer -n {{ns}} -- getent hosts kubernetes.default.svc.cluster.local >/dev/null 2>&1 && exit 0; sleep 3; done
+        echo "kubernetes.default does not resolve from customer"; exit 1
+  - name: storefront has 2 available replicas
+    jsonpath: {kind: deployment, name: storefront, ns: "{{ns}}", path: "{.status.availableReplicas}", equals: "2"}
+  - name: The customer gets the shop by name
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do c=$(kubectl exec customer -n {{ns}} -- curl -s -o /dev/null -m 4 -w "%{http_code}" http://storefront/ 2>/dev/null); [ "$c" = 200 ] && exit 0; sleep 3; done
+        echo "the customer gets ${c:-nothing}"; exit 1
+  - name: Egress from {{ns}} is still limited
+    node_cmd:
+      run: |
+        n=$(kubectl get networkpolicy -n {{ns}} -o jsonpath='{range .items[*]}{.spec.policyTypes[*]} {end}' | grep -c Egress)
+        [ "$n" -ge 1 ] || { echo "no NetworkPolicy limits egress in {{ns}}"; exit 1; }
+        c=$(kubectl exec customer -n {{ns}} -- curl -s -o /dev/null -m 3 -w "%{http_code}" https://kubernetes.default.svc/ 2>/dev/null)
+        [ "$c" = 000 ] || { echo "the customer can reach the API server ($c)"; exit 1; }
+solution:
+  imperative:
+    - "kubectl -n kube-system logs -l k8s-app=kube-dns   # unknown directive 'kubernetez'"
+    - "kubectl -n kube-system edit cm coredns   # kubernetes cluster.local ..."
+    - kubectl -n kube-system rollout restart deploy coredns
+    - "kubectl get networkpolicy -n {{ns}}   # egress-lockdown allows nothing out"
+    - "kubectl describe pod -n {{ns}} -l app=storefront   # Readiness probe failed: connection refused on 8080"
+    - "kubectl patch deployment storefront -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/readinessProbe/httpGet/port\",\"value\":80}]'"
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: allow-dns-and-storefront}
+    spec:
+      podSelector: {}
+      policyTypes: [Egress]
+      egress:
+      - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}, podSelector: {matchLabels: {k8s-app: kube-dns}}}]
+        ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+      - to: [{podSelector: {matchLabels: {app: storefront}}}]
+        ports: [{protocol: TCP, port: 80}]
+  tip: "Cluster DNS first: nothing resolves without it. Then what the policy blocks, then why no Pod is ready."
+docs:
+  - title: Debugging DNS resolution
+    url: https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/
+  - title: Network policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-Corefile
+  if [ -s "$b" ]; then
+    kubectl -n kube-system create cm coredns --from-file=Corefile=$b --dry-run=client -o yaml | kubectl replace -f - >/dev/null 2>&1
+    kubectl -n kube-system rollout restart deploy coredns >/dev/null 2>&1
+    rm -f "$b"
+  fi
+  kubectl -n kube-system rollout status deploy coredns --timeout=100s >/dev/null 2>&1 || true
+solve: |
+  kubectl -n kube-system create cm coredns --from-file=Corefile=/root/.clustercadet/lab-{{instance}}-Corefile --dry-run=client -o yaml | kubectl replace -f - >/dev/null
+  kubectl -n kube-system rollout restart deploy coredns >/dev/null
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: allow-dns-and-storefront}
+  spec:
+    podSelector: {}
+    policyTypes: [Egress]
+    egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}, podSelector: {matchLabels: {k8s-app: kube-dns}}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{podSelector: {matchLabels: {app: storefront}}}]
+      ports: [{protocol: TCP, port: 80}]
+  Y
+  kubectl patch deployment storefront -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/port","value":80}]' >/dev/null
+  kubectl -n kube-system rollout status deploy coredns --timeout=120s >/dev/null
+  kubectl rollout status deployment/storefront -n {{ns}} --timeout=120s >/dev/null

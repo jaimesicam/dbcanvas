@@ -1,0 +1,53 @@
+id: psa-adv-3
+skill: pod-security
+title: The whole namespace, restricted
+scope: namespace
+target_time: 600
+variables:
+  ns: [payments, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment settle --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl create deployment portal --image=nginxinc/nginx-unprivileged:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/settle -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/portal -n {{ns}} --timeout=180s >/dev/null
+task: |
+  **LL-909 from Pret Zell:** `{{ns}}` moves to the `restricted` standard today: enforce it, and change the
+  Deployments `settle` and `portal` (not their images) so both still run under it.
+hints: []
+checks:
+  - name: "{{ns}} enforces restricted"
+    jsonpath: {kind: namespace, name: "{{ns}}", path: "{.metadata.labels.pod-security\\.kubernetes\\.io/enforce}", equals: restricted}
+  - name: settle and portal run under it
+    node_cmd:
+      run: |
+        for d in settle portal; do
+          kubectl rollout status deployment/$d -n {{ns}} --timeout=25s >/dev/null 2>&1 || { echo "$d is not available"; exit 1; }
+          [ "$(kubectl get deployment $d -n {{ns}} -o jsonpath='{.status.updatedReplicas}')" = 1 ] || { echo "$d has no Pod from its current spec"; exit 1; }
+        done
+        o=$(kubectl label --dry-run=server --overwrite namespace {{ns}} pod-security.kubernetes.io/enforce=restricted 2>&1)
+        echo "$o" | grep -qi warning && { echo "Pods still violate restricted: $(echo "$o" | head -2)"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    spec:
+      template:
+        spec:
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000        # settle only: busybox runs as root by default
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+          - securityContext:
+              allowPrivilegeEscalation: false
+              capabilities: {drop: [ALL]}
+docs:
+  - title: Pod Security Standards, Restricted
+    url: https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted
+solve: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=restricted --overwrite >/dev/null 2>&1
+  c='{"op":"add","path":"/spec/template/spec/containers/0/securityContext","value":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}'
+  kubectl patch deployment settle -n {{ns}} --type=json -p "[{\"op\":\"add\",\"path\":\"/spec/template/spec/securityContext\",\"value\":{\"runAsNonRoot\":true,\"runAsUser\":1000,\"seccompProfile\":{\"type\":\"RuntimeDefault\"}}},$c]" >/dev/null
+  kubectl patch deployment portal -n {{ns}} --type=json -p "[{\"op\":\"add\",\"path\":\"/spec/template/spec/securityContext\",\"value\":{\"runAsNonRoot\":true,\"seccompProfile\":{\"type\":\"RuntimeDefault\"}}},$c]" >/dev/null
+  kubectl rollout status deployment/settle -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/portal -n {{ns}} --timeout=120s >/dev/null

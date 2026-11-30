@@ -1,0 +1,42 @@
+id: appsa-int-2
+skill: app-service-accounts
+title: A token for the nightly report
+scope: namespace
+target_time: 240
+variables:
+  ns: [reports, nightshift]
+  sa: [reporter, exporter]
+  file: [reporter.token, nightly.token]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  rm -f /root/{{file}}
+task: |
+  **LL-732 from Bea Guette:** the reporting server outside the cluster needs to call the API as the
+  ServiceAccount `{{sa}}` in `{{ns}}`. Write a token for it, valid for 2 hours, into `/root/{{file}}` on
+  {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} authenticates as {{sa}}
+    node_cmd:
+      run: |
+        v=$(kubectl auth whoami --token="$(cat /root/{{file}} 2>/dev/null)" -o jsonpath='{.status.userInfo.username}' 2>/dev/null)
+        [ "$v" = "system:serviceaccount:{{ns}}:{{sa}}" ] || { echo "the token is ${v:-not accepted}"; exit 1; }
+  - name: It is valid for 2 hours
+    node_cmd:
+      run: |
+        p=$(cut -d. -f2 /root/{{file}} | tr '_-' '/+'); while [ $((${#p} % 4)) -ne 0 ]; do p="$p="; done
+        j=$(echo "$p" | base64 -d 2>/dev/null)
+        exp=$(echo "$j" | sed -n 's/.*"exp":\([0-9]*\).*/\1/p'); iat=$(echo "$j" | sed -n 's/.*"iat":\([0-9]*\).*/\1/p')
+        d=$((exp - iat)); [ $d -ge 7080 ] && [ $d -le 7320 ] || { echo "it is valid for $d s"; exit 1; }
+solution:
+  imperative:
+    - kubectl create token {{sa}} -n {{ns}} --duration=2h > /root/{{file}}
+    - kubectl auth whoami --token=$(cat /root/{{file}})
+docs:
+  - title: kubectl create token
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl create token {{sa}} -n {{ns}} --duration=2h > /root/{{file}}

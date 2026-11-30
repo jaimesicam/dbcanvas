@@ -1,0 +1,50 @@
+id: prep-adv-1
+skill: node-prep
+title: Pull through the mirror
+scope: node
+target_time: 360
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'mkdir -p /root/.clustercadet/lab-{{instance}}; if [ -d /etc/containerd/certs.d/docker.io ]; then cp -a /etc/containerd/certs.d/docker.io /root/.clustercadet/lab-{{instance}}/; rm -rf /etc/containerd/certs.d/docker.io; fi'
+task: |
+  **LL-1016 from Bea Guette:** Docker Hub limits how often we pull. On `{{node}}`, make containerd try the
+  company mirror `http://{{control_plane}}:5000` first for every `docker.io` image, and fall back to Docker Hub
+  (`https://registry-1.docker.io`) when the mirror cannot help. Use containerd's per-registry host
+  configuration, not its main config file. Pulls must keep working.
+hints: []
+checks:
+  - name: hosts.toml for docker.io names the mirror and Docker Hub
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        f=/etc/containerd/certs.d/docker.io/hosts.toml
+        [ -f $f ] || { echo "$f does not exist"; exit 1; }
+        grep -Eq '^[[:space:]]*server[[:space:]]*=[[:space:]]*"https://registry-1.docker.io"' $f || { echo "no server = \"https://registry-1.docker.io\""; exit 1; }
+        grep -Eq '^[[:space:]]*\[host\."http://{{control_plane}}:5000"\]' $f || { echo "no [host.\"http://{{control_plane}}:5000\"] section"; exit 1; }
+        sed -n '/\[host\."http:\/\/{{control_plane}}:5000"\]/,/^\[/p' $f | grep -E 'capabilities' | grep -q pull || { echo "the mirror cannot pull"; exit 1; }
+  - name: A docker.io pull still works on {{node}}
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        crictl rmi docker.io/library/busybox:1.35 >/dev/null 2>&1
+        timeout 50 crictl pull docker.io/library/busybox:1.35 >/dev/null 2>&1 || { echo "crictl pull docker.io/library/busybox:1.35 failed"; exit 1; }
+solution:
+  yaml: |
+    # /etc/containerd/certs.d/docker.io/hosts.toml on {{node}}
+    server = "https://registry-1.docker.io"
+
+    [host."http://{{control_plane}}:5000"]
+      capabilities = ["pull", "resolve"]
+  imperative:
+    - ssh {{node}} mkdir -p /etc/containerd/certs.d/docker.io
+    - "ssh {{node}} grep -n config_path /etc/containerd/config.toml   # containerd 2 reads certs.d by default"
+docs:
+  - title: containerd registry host configuration
+    url: https://github.com/containerd/containerd/blob/main/docs/hosts.md
+  - title: Container runtimes (containerd)
+    url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/#containerd
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'rm -rf /etc/containerd/certs.d/docker.io; b=/root/.clustercadet/lab-{{instance}}/docker.io; [ -d $b ] && cp -a $b /etc/containerd/certs.d/; rm -rf /root/.clustercadet/lab-{{instance}}' || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'mkdir -p /etc/containerd/certs.d/docker.io && printf "server = \"https://registry-1.docker.io\"\n\n[host.\"http://{{control_plane}}:5000\"]\n  capabilities = [\"pull\", \"resolve\"]\n" > /etc/containerd/certs.d/docker.io/hosts.toml'

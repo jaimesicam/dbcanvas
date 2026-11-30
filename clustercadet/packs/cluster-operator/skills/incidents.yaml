@@ -170,3 +170,81 @@ levels:
     read_more:
       - title: Troubleshooting clusters
         url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+  advanced:
+    title: Three faults, every layer
+    story: >-
+      **LL-1046 from Brie Oche:** the worst Fridays yet: a control-plane component that creates nothing,
+      nodes that cannot run Pods, and a cluster where names do not resolve.
+    card:
+      - text: >-
+          At this level each incident hides three faults on different layers, and the first one you find
+          often masks the next. Without the controller manager, Deployments get no new Pods and quota
+          errors never show; without a runtime or with a NoExecute taint, nodes refuse Pods; without
+          CoreDNS, a NetworkPolicy and a readiness probe can both look like DNS problems. Fix what you
+          can see, then look again from the bottom, and make every fix survive a reboot.
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: n, label: nodes, sub: runtime · taints, x: 20, y: 75, w: 130, h: 56, tone: node}
+            - {id: k, label: kube-system, sub: controller manager · CoreDNS, x: 170, y: 75, w: 180, h: 56, tone: control}
+            - {id: w, label: workload, sub: quota · image · probe, x: 370, y: 75, w: 120, h: 56, tone: pod}
+            - {id: s, label: path, sub: selector · policy, x: 510, y: 75, w: 110, h: 56}
+          arrows:
+            - {id: a1, from: n, to: k}
+            - {id: a2, from: k, to: w}
+            - {id: a3, from: w, to: s}
+          steps:
+            - caption: Nodes first.
+              highlight: [n]
+            - caption: Then kube-system.
+              travel: a1
+              highlight: [k]
+              predict:
+                q: A Deployment's new image never rolls out and its ReplicaSets show no events. What is likely down?
+                options: [The controller manager, The scheduler, CoreDNS]
+                answer: 0
+            - caption: Then the workload's own faults, then the path to it.
+              travel: a3
+              highlight: [w, s]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+    concept_checks:
+      - q: Pods are deleted and no new ones appear, with no events on the ReplicaSet. Which component is down?
+        options: [kube-controller-manager, kube-scheduler, kube-proxy]
+        answer: 0
+        why: The ReplicaSet controller runs inside it.
+      - q: A node is Ready but every Pod leaves it at once. What do you check?
+        options: ["Its taints, for a NoExecute one", Its kubelet logs, "The Pods' images"]
+        answer: 0
+        why: NoExecute evicts every Pod that does not tolerate it.
+      - q: CoreDNS crash-loops after a config change. Where is the cause?
+        options: [Its logs and the coredns ConfigMap, The kube-dns Service, /etc/resolv.conf on the nodes]
+        answer: 0
+        why: CoreDNS reads its Corefile from that ConfigMap and logs the line it rejects.
+    imperative:
+      - kubectl get nodes -o custom-columns=NAME:.metadata.name,TAINTS:.spec.taints
+      - kubectl get pods -n kube-system
+      - kubectl -n kube-system logs -l k8s-app=kube-dns
+      - kubectl describe rs -n <ns> -l app=<app>
+    know_by_heart:
+      - id: taints
+        kind: command
+        prompt: Remove the taint maintenance from node kube01
+        answer: kubectl taint node kube01 maintenance-
+        accept: ["kubectl taint nodes kube01 maintenance-", "kubectl taint node kube01 maintenance=planned:NoExecute-"]
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+      - id: enable
+        kind: command
+        prompt: Start containerd now and at every boot
+        answer: systemctl enable --now containerd
+        source: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+    look_it_up:
+      - The CoreDNS kubernetes plugin options
+    hook: "Three faults, three layers: fix, then walk up from the nodes again."
+    labs:
+      guided: incident-adv-1
+      gate: [incident-adv-2, incident-adv-3]
+    read_more:
+      - title: Debug Services
+        url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/

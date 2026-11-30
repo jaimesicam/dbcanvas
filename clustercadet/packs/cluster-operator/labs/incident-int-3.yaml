@@ -47,10 +47,10 @@ checks:
     jsonpath: {kind: deployment, name: storefront, ns: "{{ns}}", path: "{.spec.template.spec.containers[0].image}", equals: "nginx:1.27"}
 solution:
   imperative:
-    - crictl ps -a --name kube-apiserver; crictl logs <id>   # it cannot reach etcd
+    - "crictl ps -a --name kube-apiserver; crictl logs <id>   # it cannot reach etcd"
     - "vi /etc/kubernetes/manifests/kube-apiserver.yaml   # --etcd-servers on 2379"
     - kubectl get nodes; ssh {{node}} systemctl start kubelet
-    - kubectl rollout undo deploy/storefront -n {{ns}}   # or set image nginx=nginx:1.27
+    - "kubectl rollout undo deploy/storefront -n {{ns}}   # or set image nginx=nginx:1.27"
     - kubectl scale deploy/storefront --replicas=2 -n {{ns}}
   tip: "The API server first: without it you cannot see anything else."
 docs:

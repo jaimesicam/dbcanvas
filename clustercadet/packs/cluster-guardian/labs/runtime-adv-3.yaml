@@ -1,0 +1,39 @@
+id: runtime-adv-3
+skill: runtime-forensics
+title: Investigate a copy, not the original
+scope: namespace
+target_time: 480
+variables:
+  ns: [shop, checkout]
+  pod: [coupon-svc, promo-api]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run {{pod}} --image=nginx:1.27 -n {{ns}} --labels=app={{pod}} >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-979 from Pret Zell:** investigators want to poke around `{{pod}}` in `{{ns}}` without touching it. Make a copy
+  of it named `{{pod}}-copy`, with an extra container `inspect` (image `busybox:1.36`) that can see the copy's
+  nginx processes. The original must stay exactly as it is.
+hints: []
+checks:
+  - name: The copy has inspect, sharing processes, and inspect sees nginx
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}}-copy -n {{ns}} -o jsonpath='{.spec.shareProcessNamespace}/{.spec.containers[*].name}' 2>/dev/null)
+        echo "$v" | grep -q '^true/.*inspect' || { echo "{{pod}}-copy: ${v:-missing}"; exit 1; }
+        kubectl wait --for=condition=Ready pod/{{pod}}-copy -n {{ns}} --timeout=40s >/dev/null 2>&1
+        kubectl exec {{pod}}-copy -n {{ns}} -c inspect -- ps 2>/dev/null | grep -q 'nginx: master' || { echo "inspect does not see nginx"; exit 1; }
+  - name: The original is untouched
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.containers[*].name}/{.spec.ephemeralContainers}/{.status.containerStatuses[0].restartCount}')
+        [ "$v" = "{{pod}}//0" ] || { echo "the original changed: $v"; exit 1; }
+solution:
+  imperative:
+    - kubectl debug {{pod}} -n {{ns}} --copy-to={{pod}}-copy --container=inspect --image=busybox:1.36 --share-processes -it -- sh
+docs:
+  - title: Copying a Pod while adding a new container
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#copying-a-pod-while-adding-a-new-container
+solve: |
+  kubectl debug {{pod}} -n {{ns}} --copy-to={{pod}}-copy --container=inspect --image=busybox:1.36 --share-processes -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}}-copy -n {{ns}} --timeout=120s >/dev/null

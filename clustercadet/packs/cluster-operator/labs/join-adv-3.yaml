@@ -1,0 +1,66 @@
+id: join-adv-3
+skill: kubeadm-join
+title: One more name for the API server
+scope: node
+target_time: 600
+variables:
+  san: [api.cluster.corp, k8s.ladle.internal]
+setup: |
+  d=/root/.clustercadet/lab-{{instance}}; mkdir -p $d
+  cp -a /etc/kubernetes/pki/apiserver.crt /etc/kubernetes/pki/apiserver.key $d/
+  kubectl -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' > $d/ClusterConfiguration
+task: |
+  **LL-1021 from Pret Zell:** clients will reach the API server as `{{san}}`. Add that name to the API server's
+  serving certificate on {{control_plane}}, make the running API server serve the new certificate, and record
+  the name in the cluster's kubeadm configuration (the `kubeadm-config` ConfigMap) so future control-plane
+  certificates include it too.
+hints: []
+checks:
+  - name: kubeadm-config lists {{san}} in apiServer.certSANs
+    node_cmd:
+      run: |
+        kubectl -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' | sed -n '/^apiServer:/,/^[a-zA-Z]/p' | grep -A20 'certSANs' | grep -q -- '- {{san}}$' || { echo "apiServer.certSANs in kubeadm-config does not list {{san}}"; exit 1; }
+  - name: The certificate on disk includes {{san}}
+    node_cmd:
+      run: |
+        openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -ext subjectAltName 2>/dev/null | grep -q 'DNS:{{san}}' || { echo "apiserver.crt has no DNS:{{san}}"; exit 1; }
+  - name: The API server serves it
+    node_cmd:
+      run: |
+        for i in $(seq 1 15); do
+          echo | openssl s_client -connect 127.0.0.1:6443 2>/dev/null | openssl x509 -noout -ext subjectAltName 2>/dev/null | grep -q 'DNS:{{san}}' && exit 0; sleep 3
+        done
+        echo "the API server does not serve a certificate with {{san}}"; exit 1
+solution:
+  imperative:
+    - kubectl -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' > /root/cc.yaml
+    - "vi /root/cc.yaml   # apiServer: certSANs: [{{san}}]"
+    - kubectl -n kube-system create cm kubeadm-config --from-file=ClusterConfiguration=/root/cc.yaml --dry-run=client -o yaml | kubectl replace -f -
+    - mv /etc/kubernetes/pki/apiserver.{crt,key} /root/
+    - kubeadm init phase certs apiserver --config /root/cc.yaml
+    - crictl ps --name kube-apiserver -q | xargs crictl stop
+docs:
+  - title: Reconfiguring a kubeadm cluster (renewing certificates with new SANs)
+    url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-reconfigure/#applying-cluster-configuration-changes
+reset: |
+  d=/root/.clustercadet/lab-{{instance}}
+  if [ -f $d/apiserver.crt ]; then
+    if ! cmp -s $d/apiserver.crt /etc/kubernetes/pki/apiserver.crt; then
+      cp -a $d/apiserver.crt $d/apiserver.key /etc/kubernetes/pki/
+      crictl ps --name kube-apiserver -q | xargs -r crictl stop >/dev/null 2>&1
+      sleep 10
+    fi
+    for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+    kubectl -n kube-system create cm kubeadm-config --from-file=ClusterConfiguration=$d/ClusterConfiguration --dry-run=client -o yaml | kubectl replace -f - >/dev/null 2>&1 || true
+  fi
+  rm -rf $d /root/cc.yaml /root/apiserver.crt /root/apiserver.key
+solve: |
+  kubectl -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' > /root/cc.yaml
+  sed -i 's/^apiServer: {}$/apiServer:/' /root/cc.yaml
+  sed -i '/^apiServer:$/a\  certSANs:\n  - {{san}}' /root/cc.yaml
+  kubectl -n kube-system create cm kubeadm-config --from-file=ClusterConfiguration=/root/cc.yaml --dry-run=client -o yaml | kubectl replace -f - >/dev/null
+  mv /etc/kubernetes/pki/apiserver.crt /etc/kubernetes/pki/apiserver.key /root/
+  kubeadm init phase certs apiserver --config /root/cc.yaml >/dev/null
+  crictl ps --name kube-apiserver -q | xargs -r crictl stop >/dev/null
+  sleep 10
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done

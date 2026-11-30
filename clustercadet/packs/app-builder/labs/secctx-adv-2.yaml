@@ -1,0 +1,44 @@
+id: secctx-adv-2
+skill: security-contexts
+title: Port 80 without root
+scope: namespace
+target_time: 360
+variables:
+  ns: [storefront, kiosk]
+  pod: [banner, signage]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-722 from Pret Zell:** in `{{ns}}`, run a Pod `{{pod}}` (image `busybox:1.36`, command
+  `httpd -f -p 80 -h /tmp`) as user 1000, with every capability dropped, that still serves on port 80.
+  No capability may be added back.
+hints: []
+checks:
+  - name: "{{pod}} runs as 1000 with ALL dropped and nothing added"
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.securityContext.runAsUser}{.spec.containers[0].securityContext.runAsUser}/{.spec.containers[0].securityContext.capabilities.drop}/{.spec.containers[0].securityContext.capabilities.add}' 2>/dev/null)
+        [ "$v" = '1000/["ALL"]/' ] || { echo "runAsUser/drop/add: ${v:-none}"; exit 1; }
+  - name: It answers on port 80
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "{{pod}} is not Ready"; exit 1; }
+        ip=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.podIP}')
+        curl -s -m 4 -o /dev/null http://$ip/ || { echo "nothing answers on $ip:80"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      securityContext:
+        runAsUser: 1000
+        sysctls:
+        - {name: net.ipv4.ip_unprivileged_port_start, value: "0"}
+      containers:
+      - name: {{pod}}
+        image: busybox:1.36
+        command: [httpd, -f, -p, "80", -h, /tmp]
+        securityContext: {capabilities: {drop: [ALL]}}
+docs:
+  - title: Using sysctls in a Kubernetes cluster
+    url: https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/
+solve: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  securityContext:\n    runAsUser: 1000\n    sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: "0"}]\n  containers:\n  - name: {{pod}}\n    image: busybox:1.36\n    command: [httpd, -f, -p, "80", -h, /tmp]\n    securityContext: {capabilities: {drop: [ALL]}}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null

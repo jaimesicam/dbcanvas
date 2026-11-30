@@ -1,0 +1,49 @@
+id: ingress-adv-2
+skill: ingress
+title: A class for those who forget
+scope: cluster
+target_time: 360
+variables:
+  ns: [menu, bakery]
+  host: [menu.ladle.test, bread.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl annotate ingressclass traefik ingressclass.kubernetes.io/is-default-class- >/dev/null 2>&1 || true
+  kubectl create deployment menu --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=menu-{{instance}} >/dev/null
+  kubectl expose deployment menu --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/menu -n {{ns}} --timeout=120s >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata: {name: menu}\nspec:\n  rules:\n  - host: {{host}}\n    http:\n      paths:\n      - {path: /, pathType: Prefix, backend: {service: {name: menu, port: {number: 80}}}}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-1038 from Brie Oche:** teams keep writing Ingresses without a class, like `menu` in `{{ns}}`, and nothing
+  serves them. Make `traefik` the cluster's default IngressClass, so new Ingresses without a class get it,
+  and get `menu` served for `{{host}}` (node port 30080) as such an Ingress, without writing the class into
+  it yourself.
+hints: []
+checks:
+  - name: traefik is the default IngressClass
+    node_cmd:
+      run: |
+        v=$(kubectl get ingressclass traefik -o jsonpath='{.metadata.annotations.ingressclass\.kubernetes\.io/is-default-class}')
+        [ "$v" = true ] || { echo "traefik's is-default-class is ${v:-unset}"; exit 1; }
+  - name: menu got the class from the default and is served
+    node_cmd:
+      run: |
+        v=$(kubectl get ingress menu -n {{ns}} -o jsonpath='{.spec.ingressClassName}' 2>/dev/null)
+        [ "$v" = traefik ] || { echo "menu's class is ${v:-unset}"; exit 1; }
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H 'Host: {{host}}' http://{{worker1}}:30080/); [ "$out" = menu-{{instance}} ] && exit 0; sleep 3; done
+        echo "{{host}} answered: ${out:-nothing}"; exit 1
+solution:
+  imperative:
+    - kubectl annotate ingressclass traefik ingressclass.kubernetes.io/is-default-class=true
+    - "kubectl get ingress menu -n {{ns}} -o yaml > menu.yaml   # remove status and metadata noise"
+    - "kubectl replace --force -f menu.yaml   # admission now fills in the default class"
+docs:
+  - title: Default IngressClass
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#default-ingress-class
+reset: |
+  kubectl annotate ingressclass traefik ingressclass.kubernetes.io/is-default-class- >/dev/null 2>&1 || true
+solve: |
+  kubectl annotate ingressclass traefik ingressclass.kubernetes.io/is-default-class=true --overwrite >/dev/null
+  kubectl delete ingress menu -n {{ns}} >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: Ingress\nmetadata: {name: menu}\nspec:\n  rules:\n  - host: {{host}}\n    http:\n      paths:\n      - {path: /, pathType: Prefix, backend: {service: {name: menu, port: {number: 80}}}}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 3

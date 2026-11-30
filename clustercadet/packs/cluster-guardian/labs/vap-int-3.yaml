@@ -1,0 +1,67 @@
+id: vap-int-3
+skill: admission-policies
+title: The policy that blocks everything
+scope: cluster
+target_time: 420
+variables:
+  ns: [shop, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} owners=required --overwrite >/dev/null
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: team-label}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE], resources: [pods]}
+    validations:
+    - expression: "object.spec.template.metadata.labels['team'] != ''"
+      message: Pods need a team label
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: team-label}
+  spec:
+    policyName: team-label
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector: {matchLabels: {owners: required}}
+  YAML
+task: |
+  **LL-936 from Ned Ing:** since the policy `team-label` went in, no Pod at all can be created in `{{ns}}`, even
+  with a `team` label. Find out why (the policy's status and the rejection say a lot) and fix the policy
+  so Pods with a non-empty `team` label are admitted and Pods without one are rejected. Keep Fail.
+hints: []
+checks:
+  - name: A Pod with a team label is admitted
+    node_cmd:
+      run: |
+        o=$(kubectl run cc-probe --image=nginx:1.27 --labels=team=bakery -n {{ns}} --dry-run=server 2>&1) || { echo "it is rejected: $(echo "$o" | cut -c1-140)"; exit 1; }
+  - name: A Pod without one is rejected, and the policy still fails closed
+    node_cmd:
+      run: |
+        kubectl run cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server >/dev/null 2>&1 && { echo "a Pod without a team label is admitted"; exit 1; }
+        [ "$(kubectl get validatingadmissionpolicy team-label -o jsonpath='{.spec.failurePolicy}')" = Fail ] || { echo "failurePolicy is not Fail"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get validatingadmissionpolicy team-label -o jsonpath='{.status.typeChecking}'"
+  yaml: |
+    validations:
+    - expression: "has(object.metadata.labels) && 'team' in object.metadata.labels && object.metadata.labels['team'] != ''"
+      message: Pods need a team label
+docs:
+  - title: Type checking
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#type-checking
+reset: |
+  kubectl delete validatingadmissionpolicybinding team-label --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy team-label --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat > /tmp/cc-patch-{{instance}}.json <<'JSON'
+  [{"op": "replace", "path": "/spec/validations/0/expression", "value": "has(object.metadata.labels) && 'team' in object.metadata.labels && object.metadata.labels['team'] != ''"}]
+  JSON
+  kubectl patch validatingadmissionpolicy team-label --type=json --patch-file /tmp/cc-patch-{{instance}}.json >/dev/null
+  rm -f /tmp/cc-patch-{{instance}}.json
+  sleep 5

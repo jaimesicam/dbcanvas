@@ -45,7 +45,7 @@ checks:
 solution:
   imperative:
     - kubectl get endpointslices -l kubernetes.io/service-name={{app}} -n {{ns}}
-    - kubectl describe pod -l app={{app}} -n {{ns}}   # Readiness probe failed: HTTP probe failed with statuscode 404
+    - "kubectl describe pod -l app={{app}} -n {{ns}}   # Readiness probe failed: HTTP probe failed with statuscode 404"
     - "kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/readinessProbe/httpGet/path\",\"value\":\"/\"}]'"
 docs:
   - title: Define readiness probes

@@ -1,0 +1,56 @@
+id: sc-adv-2
+skill: storage-classes
+title: Keep them, from now on and before
+scope: cluster
+target_time: 480
+variables:
+  ns: [ledger, recipes]
+  sc: [team-disks, shared-local]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete sc {{sc}} --ignore-not-found >/dev/null
+  printf 'apiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata: {name: {{sc}}}\nprovisioner: rancher.io/local-path\nvolumeBindingMode: WaitForFirstConsumer\nreclaimPolicy: Delete\n' | kubectl apply -f - >/dev/null
+  for c in books ledger; do
+    printf 'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: %s}\nspec:\n  storageClassName: {{sc}}\n  accessModes: [ReadWriteOnce]\n  resources: {requests: {storage: 1Gi}}\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: %s-user}\nspec:\n  volumes: [{name: d, persistentVolumeClaim: {claimName: %s}}]\n  containers:\n  - {name: app, image: "busybox:1.36", command: [sleep, "86400"], volumeMounts: [{name: d, mountPath: /data}]}\n' $c $c $c | kubectl apply -n {{ns}} -f - >/dev/null
+  done
+  kubectl wait --for=condition=Ready pod/books-user pod/ledger-user -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1035 from Rollin Pinn:** the StorageClass `{{sc}}` deletes a volume as soon as its claim goes, and a
+  clean-up script just cost us a day. From now on its volumes must be kept when their claims are deleted, and
+  so must the volumes already provisioned for `books` and `ledger` in `{{ns}}`. Keep the class's name,
+  provisioner and binding mode, and keep both claims Bound.
+hints: []
+checks:
+  - name: The class keeps new volumes, with the same name, provisioner and binding mode
+    node_cmd:
+      run: |
+        v=$(kubectl get sc {{sc}} -o jsonpath='{.provisioner}/{.volumeBindingMode}/{.reclaimPolicy}' 2>/dev/null)
+        [ "$v" = "rancher.io/local-path/WaitForFirstConsumer/Retain" ] || { echo "StorageClass {{sc}}: ${v:-missing}"; exit 1; }
+  - name: The existing volumes are kept too, and both claims are Bound
+    node_cmd:
+      run: |
+        for c in books ledger; do
+          pv=$(kubectl get pvc $c -n {{ns}} -o jsonpath='{.spec.volumeName}'); p=$(kubectl get pvc $c -n {{ns}} -o jsonpath='{.status.phase}')
+          r=$(kubectl get pv $pv -o jsonpath='{.spec.persistentVolumeReclaimPolicy}' 2>/dev/null)
+          [ "$p/$r" = Bound/Retain ] || { echo "$c is $p, its volume's policy ${r:-unknown}"; exit 1; }
+        done
+solution:
+  imperative:
+    - "kubectl patch sc {{sc}} -p '{\"reclaimPolicy\":\"Retain\"}'   # refused: the field is immutable"
+    - kubectl get sc {{sc}} -o yaml > sc.yaml
+    - "vi sc.yaml   # reclaimPolicy: Retain, drop uid/resourceVersion/creationTimestamp"
+    - kubectl replace --force -f sc.yaml
+    - "kubectl patch pv <pv> -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'   # for each existing volume"
+docs:
+  - title: StorageClass reclaim policy
+    url: https://kubernetes.io/docs/concepts/storage/storage-classes/#reclaim-policy
+  - title: Change the reclaim policy of a PersistentVolume
+    url: https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/
+reset: |
+  for c in books ledger; do pv=$(kubectl get pvc $c -n {{ns}} -o jsonpath='{.spec.volumeName}' 2>/dev/null); [ -n "$pv" ] && kubectl patch pv $pv -p '{"spec":{"persistentVolumeReclaimPolicy":"Delete"}}' >/dev/null 2>&1; done
+  kubectl delete namespace {{ns}} --wait=true --timeout=90s >/dev/null 2>&1 || true
+  kubectl delete sc {{sc}} --ignore-not-found >/dev/null 2>&1 || true
+solve: |
+  kubectl delete sc {{sc}} >/dev/null
+  printf 'apiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata: {name: {{sc}}}\nprovisioner: rancher.io/local-path\nvolumeBindingMode: WaitForFirstConsumer\nreclaimPolicy: Retain\n' | kubectl apply -f - >/dev/null
+  for c in books ledger; do kubectl patch pv $(kubectl get pvc $c -n {{ns}} -o jsonpath='{.spec.volumeName}') -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}' >/dev/null; done

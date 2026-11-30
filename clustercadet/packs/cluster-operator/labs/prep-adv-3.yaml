@@ -1,0 +1,50 @@
+id: prep-adv-3
+skill: node-prep
+title: containerd will not start
+scope: node
+target_time: 420
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  mkdir -p /root/.clustercadet/lab-{{instance}}
+  cp -a /etc/containerd/config.toml /root/.clustercadet/lab-{{instance}}/config.toml
+  printf '\n# tuned for faster pulls\n[plugins."io.containerd.transfer.v1.local"\n  max_concurrent_downloads = 8\n' >> /etc/containerd/config.toml
+  systemctl restart containerd >/dev/null 2>&1 || true
+  EOS
+task: |
+  **LL-1018 from Ned Ing:** someone tuned containerd on `{{node}}` and restarted it; now the node is NotReady.
+  Bring containerd and the node back. Keep the rest of containerd's configuration, including the systemd
+  cgroup driver.
+hints: []
+checks:
+  - name: containerd runs on {{node}} with the systemd cgroup driver
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        systemctl is-active -q containerd || { echo "containerd is not running"; exit 1; }
+        grep -q 'SystemdCgroup = true' /etc/containerd/config.toml || { echo "SystemdCgroup = true is gone"; exit 1; }
+        containerd config dump >/dev/null 2>&1 || { echo "containerd cannot parse its config"; exit 1; }
+  - name: "{{node}} is Ready"
+    node_cmd:
+      run: |
+        for i in $(seq 1 15); do kubectl get node {{node}} --no-headers | grep -q " Ready" && exit 0; sleep 3; done
+        echo "{{node}} is not Ready"; exit 1
+solution:
+  imperative:
+    - ssh {{node}}
+    - "journalctl -u containerd -n 20 --no-pager   # failed to load TOML ... expected ']'"
+    - "vi /etc/containerd/config.toml   # remove or fix the broken section at the end"
+    - systemctl restart containerd
+docs:
+  - title: Container runtimes (containerd)
+    url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/#containerd
+  - title: Troubleshooting clusters (nodes)
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "b=/root/.clustercadet/lab-{{instance}}/config.toml; if [ -f \$b ] && ! cmp -s \$b /etc/containerd/config.toml; then cp -a \$b /etc/containerd/config.toml; fi; systemctl is-active -q containerd || systemctl restart containerd; rm -rf /root/.clustercadet/lab-{{instance}}" || true
+  for i in $(seq 1 45); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 2; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "sed -i '/^# tuned for faster pulls/,\$d' /etc/containerd/config.toml; systemctl restart containerd"
+  sleep 5
+  for i in $(seq 1 30); do kubectl get node {{node}} --no-headers | grep -q " Ready" && break; sleep 3; done

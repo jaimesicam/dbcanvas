@@ -1,0 +1,61 @@
+id: audit-int-2
+skill: audit-logs
+title: The scraper's fingerprint
+scope: cluster
+target_time: 420
+variables:
+  ns: [payments, ledger]
+  agent: [night-scraper/2.1, ledger-dump/0.9]
+  file: [user-agent.txt, scraper.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet /etc/kubernetes/audit
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  rm -f /root/{{file}}
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Metadata\n  resources: [{group: "", resources: [secrets]}]\n- level: None\n' > /etc/kubernetes/audit/policy.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}\n    - {name: audit-log, mountPath: /var/log/kubernetes/audit}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl create serviceaccount reader -n {{ns}} >/dev/null
+  kubectl create role secret-reader --verb=get,list --resource=secrets -n {{ns}} >/dev/null
+  kubectl create rolebinding secret-reader --role=secret-reader --serviceaccount={{ns}}:reader -n {{ns}} >/dev/null
+  srv=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+  kubectl get secrets -n {{ns}} >/dev/null
+  curl -sk -A '{{agent}}' -H "Authorization: Bearer $(kubectl create token reader -n {{ns}})" $srv/api/v1/namespaces/{{ns}}/secrets >/dev/null
+task: |
+  **LL-945 from Pret Zell:** something outside kubectl listed every Secret in `{{ns}}`. Auditing is on
+  (`/var/log/kubernetes/audit/audit.log` on {{control_plane}}). Write the user agent of the client that listed
+  them, exactly as recorded, into `/root/{{file}}`. Ignore kubectl's own requests.
+hints: []
+checks:
+  - name: /root/{{file}} holds the scraper's user agent
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | sed 's/[[:space:]]*$//')
+        [ "$v" = "{{agent}}" ] || { echo "it holds ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "grep '\"verb\":\"list\"' /var/log/kubernetes/audit/audit.log | grep '\"resource\":\"secrets\"' | grep -v kubectl | grep -o '\"userAgent\":\"[^\"]*'"
+docs:
+  - title: Auditing (audit events)
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit /root/{{file}}
+solve: |
+  grep '"verb":"list"' /var/log/kubernetes/audit/audit.log | grep '"resource":"secrets"' | sed -n 's/.*"userAgent":"\([^"]*\)".*/\1/p' | grep -v '^kubectl' | head -1 > /root/{{file}}

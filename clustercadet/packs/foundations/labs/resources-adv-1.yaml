@@ -1,0 +1,51 @@
+id: resources-adv-1
+skill: resources
+title: A quota for one priority only
+scope: namespace
+target_time: 300
+variables:
+  ns: [analytics, reports]
+  pc: [batch-low, best-effort-jobs]
+  n: ["2", "3"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create priorityclass {{pc}} --value=100 --description="cheap batch work" >/dev/null 2>&1 || true
+task: |
+  **LL-1010 from Brie Oche:** cheap batch Pods (PriorityClass `{{pc}}`) crowd out everything else in `{{ns}}`.
+  Create a ResourceQuota `{{pc}}-cap` in `{{ns}}` allowing at most {{n}} Pods of that PriorityClass, while
+  Pods of any other priority stay unlimited.
+hints: []
+checks:
+  - name: The quota counts only PriorityClass {{pc}}
+    node_cmd:
+      run: |
+        v=$(kubectl get resourcequota {{pc}}-cap -n {{ns}} -o jsonpath='{range .spec.scopeSelector.matchExpressions[*]}{.scopeName}/{.operator}/{.values[*]};{end}' 2>/dev/null)
+        [ "$v" = "PriorityClass/In/{{pc}};" ] || { echo "scopeSelector: ${v:-none}"; exit 1; }
+  - name: At most {{n}} Pods
+    jsonpath: {kind: resourcequota, name: "{{pc}}-cap", ns: "{{ns}}", path: "{.spec.hard.pods}", equals: "{{n}}"}
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: ResourceQuota
+    metadata: {name: {{pc}}-cap}
+    spec:
+      hard: {pods: "{{n}}"}
+      scopeSelector:
+        matchExpressions:
+        - {scopeName: PriorityClass, operator: In, values: [{{pc}}]}
+docs:
+  - title: Resource quota per PriorityClass
+    url: https://kubernetes.io/docs/concepts/policy/resource-quotas/#resource-quota-per-priorityclass
+reset: |
+  kubectl delete priorityclass {{pc}} --ignore-not-found >/dev/null 2>&1 || true
+solve: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: v1
+  kind: ResourceQuota
+  metadata: {name: {{pc}}-cap}
+  spec:
+    hard: {pods: "{{n}}"}
+    scopeSelector:
+      matchExpressions:
+      - {scopeName: PriorityClass, operator: In, values: [{{pc}}]}
+  Y
