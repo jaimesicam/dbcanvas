@@ -1,0 +1,35 @@
+id: services-int-2
+skill: services
+title: An alias across namespaces
+scope: namespace
+target_time: 240
+variables:
+  ns: [shop, front]
+  alias: [payments, pay]
+namespaces: ["{{ns}}", "{{ns}}-vendor"]
+setup: |
+  kubectl create deployment gateway --image=nginx:1.27 -n {{ns}}-vendor >/dev/null
+  kubectl expose deployment gateway --port=80 -n {{ns}}-vendor >/dev/null
+  kubectl run till --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/gateway -n {{ns}}-vendor --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/till -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-552 from Brie Oche:** the till in `{{ns}}` calls `http://{{alias}}/`. The payment gateway
+  now lives in the namespace `{{ns}}-vendor` as the Service `gateway`. Without changing the till,
+  make `{{alias}}` in `{{ns}}` an alias for it, with no proxying of its own.
+hints: []
+checks:
+  - name: "{{alias}} is an ExternalName Service for the gateway"
+    jsonpath: {kind: service, name: "{{alias}}", ns: "{{ns}}", path: "{.spec.externalName}", equals: "gateway.{{ns}}-vendor.svc.cluster.local"}
+  - name: The till reaches http://{{alias}}/
+    node_cmd:
+      run: kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://{{alias}}/
+      expect: "200"
+solution:
+  imperative:
+    - kubectl create service externalname {{alias}} --external-name=gateway.{{ns}}-vendor.svc.cluster.local -n {{ns}}
+docs:
+  - title: ExternalName
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#externalname
+solve: |
+  kubectl create service externalname {{alias}} --external-name=gateway.{{ns}}-vendor.svc.cluster.local -n {{ns}} >/dev/null

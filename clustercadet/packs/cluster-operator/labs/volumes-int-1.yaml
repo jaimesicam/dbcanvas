@@ -1,0 +1,56 @@
+id: volumes-int-1
+skill: volumes
+title: Keep the volume when the claim goes
+scope: cluster
+target_time: 180
+variables:
+  ns: [archive, recipes]
+  pv: [archive-pv, recipes-pv]
+  pvc: [archive, recipes]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete pv {{pv}} --ignore-not-found --timeout=90s >/dev/null 2>&1 || true
+  cat <<YAML | kubectl apply -f - >/dev/null
+  apiVersion: v1
+  kind: PersistentVolume
+  metadata: {name: {{pv}}}
+  spec:
+    capacity: {storage: 1Gi}
+    accessModes: [ReadWriteOnce]
+    storageClassName: ""
+    persistentVolumeReclaimPolicy: Delete
+    hostPath: {path: /data/{{pv}}-{{instance}}}
+  ---
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{pvc}}, namespace: {{ns}}}
+  spec:
+    storageClassName: ""
+    volumeName: {{pv}}
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
+  YAML
+  for i in $(seq 1 30); do [ "$(kubectl get pvc {{pvc}} -n {{ns}} -o jsonpath='{.status.phase}')" = Bound ] && break; sleep 2; done
+task: |
+  **LL-591 from Rollin Pinn:** the volume `{{pv}}` holds the only copy of the recipe archive, and
+  its claim `{{pvc}}` in `{{ns}}` may be deleted by a clean-up script. Make sure deleting the claim
+  would keep the volume and its data.
+hints:
+  - "kubectl get pv {{pv}} shows RECLAIM POLICY Delete."
+  - "The field is spec.persistentVolumeReclaimPolicy; it can be patched while bound."
+  - "kubectl patch pv {{pv}} -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'"
+checks:
+  - name: "{{pv}}'s reclaim policy is Retain"
+    jsonpath: {kind: pv, name: "{{pv}}", path: "{.spec.persistentVolumeReclaimPolicy}", equals: Retain}
+  - name: It is still bound to {{pvc}}
+    jsonpath: {kind: pvc, name: "{{pvc}}", ns: "{{ns}}", path: "{.status.phase}", equals: Bound}
+solution:
+  imperative:
+    - "kubectl patch pv {{pv}} -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'"
+docs:
+  - title: Change the reclaim policy of a PersistentVolume
+    url: https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/
+reset: |
+  kubectl delete pv {{pv}} --wait=false >/dev/null 2>&1 || true
+solve: |
+  kubectl patch pv {{pv}} -p '{"spec":{"persistentVolumeReclaimPolicy":"Retain"}}' >/dev/null

@@ -92,3 +92,82 @@ levels:
         url: https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/
       - title: kubectl drain
         url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_drain/
+  intermediate:
+    title: Drains that respect the budget
+    story: >-
+      **LL-570 from Bea Guette:** the checkout must never drop below two replicas, even while
+      nodes are drained one after another.
+    card:
+      - text: >-
+          A PodDisruptionBudget says how many Pods of a set must stay up (`minAvailable`) or may
+          be down (`maxUnavailable`) during voluntary disruptions. `kubectl drain` evicts
+          through it: an eviction that would break the budget is refused and retried, so a
+          drain waits rather than take the service down.
+        source: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: drain, label: kubectl drain, x: 20, y: 75, w: 130, h: 56}
+            - {id: pdb, label: PodDisruptionBudget, sub: minAvailable 2, x: 200, y: 75, w: 190, h: 56, tone: data}
+            - {id: pods, label: checkout Pods, sub: 2 running, x: 440, y: 75, w: 180, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: drain, to: pdb, label: "evict?"}
+            - {id: a2, from: pdb, to: pods}
+          steps:
+            - caption: drain asks to evict each Pod; the budget answers.
+              travel: a1
+              highlight: [drain, pdb]
+              predict:
+                q: Two replicas, minAvailable 2, one Pod on the node. What does the drain do?
+                options: [Waits; the eviction is refused until a third replica runs elsewhere, Evicts it anyway, Deletes the budget]
+                answer: 0
+            - caption: With a spare replica elsewhere, the eviction fits the budget and goes ahead.
+              travel: a2
+              highlight: [pods]
+        source: https://kubernetes.io/docs/concepts/workloads/pods/disruptions/
+    concept_checks:
+      - q: Which disruptions does a PodDisruptionBudget limit?
+        options: [Voluntary ones such as drains and evictions, Node crashes, Every Pod deletion]
+        answer: 0
+        why: A PDB guards the Eviction API; a node failing is involuntary.
+      - q: A drain is stuck on "Cannot evict pod as it would violate the pod's disruption budget". A good fix?
+        options: [Add a replica so the budget has room, kubectl delete pdb, Use --force]
+        answer: 0
+        why: More replicas keep the guarantee and let the eviction through.
+      - q: What does maxUnavailable 1 allow?
+        options: [At most one Pod of the set down at a time, Exactly one Pod running, One eviction per hour]
+        answer: 0
+        why: It is the number of Pods that may be unavailable at once.
+    imperative:
+      - kubectl create pdb checkout --selector=app=checkout --min-available=2
+      - kubectl get pdb
+      - kubectl drain <node> --ignore-daemonsets --timeout=120s
+    know_by_heart:
+      - id: create-pdb
+        kind: command
+        prompt: A PodDisruptionBudget checkout keeping at least 2 Pods with app=checkout
+        answer: kubectl create pdb checkout --selector=app=checkout --min-available=2
+        accept: ["kubectl create poddisruptionbudget checkout --selector=app=checkout --min-available=2", "kubectl create pdb checkout --min-available=2 --selector=app=checkout"]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_poddisruptionbudget/
+      - id: min
+        kind: cloze
+        prompt: "The PDB field for how many must stay up: ____"
+        answer: minAvailable
+        source: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+      - id: max
+        kind: cloze
+        prompt: "The PDB field for how many may be down: ____"
+        answer: maxUnavailable
+        source: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+    look_it_up:
+      - unhealthyPodEvictionPolicy
+    hook: "The budget says how many must stay; drain waits for room."
+    labs:
+      guided: drain-int-1
+      gate: [drain-int-2, drain-int-3]
+    read_more:
+      - title: Specifying a disruption budget
+        url: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+      - title: Disruptions
+        url: https://kubernetes.io/docs/concepts/workloads/pods/disruptions/

@@ -103,3 +103,89 @@ levels:
         url: https://kubernetes.io/docs/tutorials/services/connect-applications-service/
       - title: DNS for Services and Pods
         url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+  intermediate:
+    title: Headless, ExternalName and named ports
+    story: >-
+      **LL-550 from Fo Kasha:** the order database needs to find each replica by name, the old
+      payment provider lives outside, and the menu Service broke when a port was renamed.
+    card:
+      - text: >-
+          A headless Service (`clusterIP: None`) has no virtual IP: DNS answers with the Pods'
+          own addresses. An ExternalName Service is only a DNS alias (a CNAME) for another name.
+          `targetPort` may name a container port; then the Pods' `ports[].name` must match it,
+          or the Service has no endpoints.
+        source: https://kubernetes.io/docs/concepts/services-networking/service/#headless-services
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: c, label: client, sub: "orders-db", x: 20, y: 75, w: 130, h: 56}
+            - {id: dns, label: CoreDNS, x: 190, y: 75, w: 130, h: 56}
+            - {id: vip, label: one ClusterIP, sub: normal Service, x: 370, y: 20, w: 250, h: 56, tone: data}
+            - {id: pods, label: every Pod IP, sub: headless Service, x: 370, y: 135, w: 250, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: c, to: dns}
+            - {id: a2, from: dns, to: vip}
+            - {id: a3, from: dns, to: pods}
+          steps:
+            - caption: The client asks DNS for the Service's name.
+              travel: a1
+              highlight: [c, dns]
+            - caption: A normal Service answers with one virtual IP; kube-proxy spreads connections.
+              travel: a2
+              highlight: [vip]
+              predict:
+                q: The same name on a headless Service with three ready Pods. What does DNS answer?
+                options: [Three A records, the Pods' IPs, One ClusterIP, Nothing; headless Services have no DNS]
+                answer: 0
+            - caption: A headless Service answers with every ready Pod's IP; the client chooses.
+              travel: a3
+              highlight: [pods]
+        source: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+    concept_checks:
+      - q: What does an ExternalName Service give a client?
+        options: [A DNS CNAME to the external name, A proxy to the external host, A ClusterIP that forwards out]
+        answer: 0
+        why: ExternalName is resolved by DNS only; no proxying happens.
+      - q: A Service's targetPort is http; the container's port is named web. What happens?
+        options: [The Service has no endpoints for that port, Kubernetes falls back to port 80, The Pods fail to start]
+        answer: 0
+        why: A named targetPort must match a container port name.
+      - q: Which Service field makes it headless?
+        options: ["clusterIP: None", "type: Headless", "headless: true"]
+        answer: 0
+        why: Headless is a ClusterIP Service with clusterIP set to None.
+    imperative:
+      - kubectl create service clusterip orders-db --clusterip=None --tcp=5432:5432
+      - kubectl create service externalname payments --external-name=pay.example.com
+      - kubectl get endpointslices -l kubernetes.io/service-name=<svc>
+    know_by_heart:
+      - id: headless
+        kind: command
+        prompt: Create a headless Service orders-db on TCP 5432
+        answer: kubectl create service clusterip orders-db --clusterip=None --tcp=5432:5432
+        accept: ["kubectl create service clusterip orders-db --clusterip=\"None\" --tcp=5432:5432", "kubectl create svc clusterip orders-db --clusterip=None --tcp=5432:5432"]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_service_clusterip/
+      - id: externalname
+        kind: command
+        prompt: Create the Service payments as an alias for pay.example.com
+        answer: kubectl create service externalname payments --external-name=pay.example.com
+        accept: [kubectl create svc externalname payments --external-name=pay.example.com, kubectl create service externalname payments --external-name pay.example.com]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_service_externalname/
+      - id: slices
+        kind: command
+        prompt: List the EndpointSlices of the Service menu
+        answer: kubectl get endpointslices -l kubernetes.io/service-name=menu
+        accept: [kubectl get endpointslice -l kubernetes.io/service-name=menu]
+        source: https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/
+    look_it_up:
+      - publishNotReadyAddresses for a headless Service of a StatefulSet
+    hook: "None = no VIP, all Pods; ExternalName = a CNAME; named ports must match."
+    labs:
+      guided: services-int-1
+      gate: [services-int-2, services-int-3]
+    read_more:
+      - title: Headless Services
+        url: https://kubernetes.io/docs/concepts/services-networking/service/#headless-services
+      - title: ExternalName
+        url: https://kubernetes.io/docs/concepts/services-networking/service/#externalname

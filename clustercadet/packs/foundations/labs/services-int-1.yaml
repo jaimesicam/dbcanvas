@@ -1,0 +1,42 @@
+id: services-int-1
+skill: services
+title: Every replica by name
+scope: namespace
+target_time: 240
+variables:
+  ns: [orders, ledger]
+  svc: [orders-db, ledger-db]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment db --image=nginx:1.27 --replicas=3 -n {{ns}} >/dev/null
+  kubectl run probe --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl rollout status deployment/db -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/probe -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-551 from Rollin Pinn:** in `{{ns}}`, create a headless Service `{{svc}}` for the `db` Pods
+  (label `app=db`) on port 80, so that DNS for `{{svc}}` returns every replica's address.
+hints:
+  - "Headless means clusterIP: None."
+  - "kubectl create service clusterip makes app={{svc}} its selector; set selector app=db (kubectl set selector, or YAML)."
+  - "kubectl create service clusterip {{svc}} --clusterip=None --tcp=80:80 -n {{ns}} && kubectl set selector svc {{svc}} app=db -n {{ns}}"
+checks:
+  - name: "{{svc}} is headless"
+    jsonpath: {kind: service, name: "{{svc}}", ns: "{{ns}}", path: "{.spec.clusterIP}", equals: None}
+  - name: DNS for {{svc}} returns the three db Pods
+    node_cmd:
+      run: |
+        want=$(kubectl get pods -n {{ns}} -l app=db -o jsonpath='{range .items[*]}{.status.podIP}{"\n"}{end}' | sort | tr '\n' ' ')
+        for i in 1 2 3 4 5 6; do
+          got=$(kubectl exec probe -n {{ns}} -- nslookup {{svc}}.{{ns}}.svc.cluster.local 2>/dev/null | awk '/^Address: /{print $2}' | sort | tr '\n' ' ')
+          [ -n "$want" ] && [ "$got" = "$want" ] && exit 0; sleep 3
+        done
+        echo "DNS answered: ${got:-nothing}"; exit 1
+solution:
+  imperative:
+    - kubectl create service clusterip {{svc}} --clusterip=None --tcp=80:80 -n {{ns}}
+    - kubectl set selector svc {{svc}} app=db -n {{ns}}
+docs:
+  - title: Headless Services
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#headless-services
+solve: |
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: {{svc}}}\nspec:\n  clusterIP: None\n  selector: {app: db}\n  ports: [{port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null

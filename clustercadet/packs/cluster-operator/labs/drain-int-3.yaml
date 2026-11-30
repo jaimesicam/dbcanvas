@@ -1,0 +1,51 @@
+id: drain-int-3
+skill: node-maintenance
+title: Scratch data on the node
+scope: node
+target_time: 180
+variables:
+  ns: [bakery, kitchen]
+  node: ["{{worker1}}", "{{worker2}}"]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: proofer}
+  spec:
+    selector: {matchLabels: {app: proofer}}
+    template:
+      metadata: {labels: {app: proofer}}
+      spec:
+        affinity:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference: {matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: ["{{node}}"]}]}
+        volumes: [{name: scratch, emptyDir: {}}]
+        containers: [{name: nginx, image: "nginx:1.27", volumeMounts: [{name: scratch, mountPath: /scratch}]}]
+  YAML
+  kubectl rollout status deployment/proofer -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-573 from Ned Ing:** drain `{{node}}`. A plain drain refuses because the `proofer` Pod in
+  `{{ns}}` keeps scratch data in an emptyDir; that data may be lost. proofer must end up running
+  on another node.
+hints: []
+checks:
+  - name: "{{node}} is cordoned"
+    jsonpath: {kind: node, name: "{{node}}", path: "{.spec.unschedulable}", equals: "true"}
+  - name: proofer runs, on another node
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/proofer -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "proofer is not available"; exit 1; }
+        ! kubectl get pods -n {{ns}} -l app=proofer -o wide --no-headers | grep -q " {{node}} " || { echo "proofer still runs on {{node}}"; exit 1; }
+solution:
+  imperative:
+    - kubectl drain {{node}} --ignore-daemonsets --delete-emptydir-data
+docs:
+  - title: kubectl drain
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_drain/
+reset: |
+  kubectl uncordon {{node}} >/dev/null 2>&1 || true
+solve: |
+  kubectl drain {{node}} --ignore-daemonsets --delete-emptydir-data --timeout=150s >/dev/null

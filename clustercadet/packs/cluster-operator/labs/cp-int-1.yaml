@@ -1,0 +1,47 @@
+id: cp-int-1
+skill: control-plane-components
+title: The wrong etcd port
+scope: node
+target_time: 420
+variables:
+  ns: [bakery, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  sed -i -E 's#(--etcd-servers=https://127.0.0.1):2379#\1:2380#' /etc/kubernetes/manifests/kube-apiserver.yaml
+  sleep 5
+task: |
+  **LL-601 from Ned Ing:** the API server on {{control_plane}} keeps restarting since a config
+  change, and kubectl gets nothing. Find the reason in its own log and fix it.
+hints:
+  - "kubectl cannot help: on {{control_plane}}, crictl ps -a --name kube-apiserver lists the exited containers."
+  - "crictl logs <id> of the newest one: it cannot reach etcd. Which address does it try?"
+  - "In /etc/kubernetes/manifests/kube-apiserver.yaml, --etcd-servers must use etcd's client port, 2379."
+checks:
+  - name: The API server answers
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
+        echo 'the API server does not answer'; exit 1
+  - name: --etcd-servers uses port 2379
+    node_cmd:
+      run: grep -q -- '--etcd-servers=https://127.0.0.1:2379' /etc/kubernetes/manifests/kube-apiserver.yaml || { echo "--etcd-servers is not on 2379"; exit 1; }
+solution:
+  imperative:
+    - crictl ps -a --name kube-apiserver
+    - crictl logs <the newest container>
+    - "vi /etc/kubernetes/manifests/kube-apiserver.yaml   # --etcd-servers=https://127.0.0.1:2379"
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-apiserver.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-apiserver.yaml; rm -f "$b"; fi
+  for i in $(seq 1 30); do kubectl get pods -n kube-system -l component=kube-apiserver --no-headers 2>/dev/null | grep -q '1/1 *Running' && exit 0; sleep 3; done
+  systemctl restart kubelet
+  for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-apiserver --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done
+solve: |
+  sed -i -E 's#(--etcd-servers=https://127.0.0.1):2380#\1:2379#' /etc/kubernetes/manifests/kube-apiserver.yaml
+  systemctl restart kubelet
+  for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-apiserver --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done

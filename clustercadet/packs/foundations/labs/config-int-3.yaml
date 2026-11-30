@@ -1,0 +1,38 @@
+id: config-int-3
+skill: configmaps-secrets
+title: Every setting at once
+scope: namespace
+target_time: 180
+variables:
+  ns: [kitchen, pantry]
+  app: [mixer, proofer]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create configmap mixer-settings -n {{ns}} --from-literal=SPEED=3 --from-literal=BOWL=large --from-literal=TIMER=480 >/dev/null
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-543 from Chia Batta:** the Deployment `{{app}}` in `{{ns}}` needs every key of the ConfigMap
+  `mixer-settings` as an environment variable of the same name, including keys added later.
+hints: []
+checks:
+  - name: SPEED, BOWL and TIMER are set in {{app}}
+    node_cmd:
+      run: kubectl exec deploy/{{app}} -n {{ns}} -- sh -c 'echo "$SPEED/$BOWL/$TIMER"'
+      expect: "3/large/480"
+  - name: They come from the whole ConfigMap (envFrom)
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].envFrom[0].configMapRef.name}", equals: mixer-settings}
+solution:
+  imperative:
+    - kubectl set env deploy/{{app}} --from=configmap/mixer-settings -n {{ns}}
+    - "# set env writes one variable per key; for keys added later, envFrom in YAML:"
+  yaml: |
+    containers:
+    - name: nginx
+      envFrom: [{configMapRef: {name: mixer-settings}}]
+docs:
+  - title: Configure all key-value pairs as environment variables
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/#configure-all-key-value-pairs-in-a-configmap-as-container-environment-variables
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"nginx","envFrom":[{"configMapRef":{"name":"mixer-settings"}}]}]}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

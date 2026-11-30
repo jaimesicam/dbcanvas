@@ -1,0 +1,46 @@
+id: dns-int-3
+skill: dns
+title: Friday, every lookup fails
+scope: cluster
+target_time: 240
+variables:
+  ns: [probes, checks]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  kubectl -n kube-system get deploy coredns -o jsonpath='{.spec.replicas}' > /root/.clustercadet/coredns-replicas-{{instance}}
+  kubectl run probe --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/probe -n {{ns}} --timeout=120s >/dev/null
+  kubectl -n kube-system scale deploy coredns --replicas=0 >/dev/null
+  kubectl -n kube-system wait --for=delete pod -l k8s-app=kube-dns --timeout=90s >/dev/null 2>&1 || true
+task: |
+  **LL-563 from Ned Ing:** since a "cost saving" change, no Pod in the cluster can resolve any name.
+  Find what is wrong and fix it; `kubernetes.default` must resolve again from `{{ns}}`.
+hints: []
+checks:
+  - name: kubernetes.default resolves
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6; do kubectl exec probe -n {{ns}} -- nslookup kubernetes.default.svc.cluster.local >/dev/null 2>&1 && exit 0; sleep 4; done
+        echo "kubernetes.default does not resolve"; exit 1
+  - name: CoreDNS runs with at least two replicas
+    node_cmd:
+      run: |
+        r=$(kubectl -n kube-system get deploy coredns -o jsonpath='{.status.readyReplicas}')
+        [ "${r:-0}" -ge 2 ] || { echo "${r:-0} CoreDNS replicas are ready"; exit 1; }
+solution:
+  imperative:
+    - kubectl -n kube-system get pods -l k8s-app=kube-dns
+    - kubectl -n kube-system get deploy coredns
+    - kubectl -n kube-system scale deploy coredns --replicas=2
+docs:
+  - title: Debugging DNS resolution
+    url: https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/
+reset: |
+  r=$(cat /root/.clustercadet/coredns-replicas-{{instance}} 2>/dev/null)
+  kubectl -n kube-system scale deploy coredns --replicas=${r:-2} >/dev/null 2>&1
+  kubectl -n kube-system rollout status deploy coredns --timeout=120s >/dev/null 2>&1
+  rm -f /root/.clustercadet/coredns-replicas-{{instance}}
+solve: |
+  kubectl -n kube-system scale deploy coredns --replicas=2 >/dev/null
+  kubectl -n kube-system rollout status deploy coredns --timeout=120s >/dev/null

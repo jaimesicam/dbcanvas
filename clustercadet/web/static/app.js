@@ -42,6 +42,11 @@ function toast (msg) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => t.classList.remove('show'), 3200);
 }
+// cmds shows commands one per line; a long one wraps with a hanging indent instead of being cut.
+function cmds (list) {
+  if (!(list || []).length) return '';
+  return `<pre class="cmds"><code>${list.map((c) => `<span class="cmd">${h(c)}</span>`).join('')}</code></pre>`;
+}
 function fmtSecs (s) { s = Math.max(0, s | 0); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
 function skillURL (id, level, stage) { return `#/skill/${encodeURIComponent(id)}/${level}${stage ? '/' + stage : ''}`; }
 
@@ -369,7 +374,7 @@ function learnView (s, level, L, open, st) {
   html += `<div class="card"><h2>${h(L.title)}</h2>${(L.card || []).map((b, i) => block(s.id + ':' + level + ':' + i, b)).join('')}</div>`;
   if ((L.imperative || []).length || L.yaml) {
     html += `<div class="card"><h2>Imperative and YAML</h2><div class="panes" style="margin-top:10px">
-      <div class="pane"><h3>Imperative</h3><pre><code>${h((L.imperative || []).join('\n') || 'YAML only')}</code></pre></div>
+      <div class="pane"><h3>Imperative</h3>${cmds(L.imperative) || '<pre><code>YAML only</code></pre>'}</div>
       <div class="pane"><h3>Generated YAML</h3><pre><code>${h(L.yaml || '')}</code></pre></div></div>
       ${L.handEdits ? `<p class="small" style="margin-bottom:0"><strong>Hand edits:</strong> ${md(L.handEdits)}</p>` : ''}</div>`;
   }
@@ -602,7 +607,7 @@ function labPanel (v) {
   html += `<ul class="checks">${(l.checks || []).map(checkLine).join('')}</ul>`;
   const sol = v2.solution || {};
   if ((sol.imperative || []).length || sol.yaml) {
-    html += `<h3 style="margin-top:14px">Reference solution</h3><div class="panes ${sol.yaml ? '' : 'one'}" style="margin-top:8px"><div class="pane"><h3>Imperative</h3><pre><code>${h((sol.imperative || []).join('\n'))}</code></pre></div>${sol.yaml ? `<div class="pane"><h3>YAML</h3><pre><code>${h(sol.yaml)}</code></pre></div>` : ''}</div>`;
+    html += `<h3 style="margin-top:14px">Reference solution</h3><div class="panes ${sol.yaml ? '' : 'one'}" style="margin-top:8px"><div class="pane"><h3>Imperative</h3>${cmds(sol.imperative)}</div>${sol.yaml ? `<div class="pane"><h3>YAML</h3><pre><code>${h(sol.yaml)}</code></pre></div>` : ''}</div>`;
   }
   const faster = fasterWay(sol);
   if (faster || sol.tip) html += `<p class="small"><strong>Faster way:</strong> ${md(faster || sol.tip)}</p>`;

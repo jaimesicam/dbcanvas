@@ -105,3 +105,86 @@ levels:
         url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
       - title: PersistentVolumeClaims
         url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#persistentvolumeclaims
+  intermediate:
+    title: Reclaim policies and shared scratch space
+    story: >-
+      **LL-590 from Rollin Pinn:** the recipe archive's volume must survive its claim being
+      deleted, and the archiver and its uploader must share a working folder.
+    card:
+      - text: >-
+          `persistentVolumeReclaimPolicy` decides what happens when a claim goes: Delete removes
+          the volume, Retain keeps it as Released, with its data, and bound to nobody. A Released
+          volume binds again only after its `spec.claimRef` is cleared. An emptyDir lives as
+          long as the Pod and is shared by all its containers.
+        source: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reclaiming
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: b, label: Bound, sub: claim recipes, x: 20, y: 75, w: 150, h: 56}
+            - {id: r, label: Released, sub: data kept, x: 245, y: 75, w: 150, h: 56, tone: data, hidden: true}
+            - {id: a, label: Available, sub: claimRef cleared, x: 470, y: 75, w: 150, h: 56, hidden: true}
+          arrows:
+            - {id: a1, from: b, to: r, label: claim deleted, hidden: true}
+            - {id: a2, from: r, to: a, label: admin, hidden: true}
+          steps:
+            - caption: A Retain volume, bound to its claim.
+              highlight: [b]
+              predict:
+                q: The claim is deleted. What becomes of the volume?
+                options: [Released, with its data, Deleted, Available for the next claim]
+                answer: 0
+            - caption: Released keeps the data and still remembers the old claim.
+              show: [r, a1]
+              travel: a1
+              highlight: [r]
+            - caption: Clearing claimRef makes it Available to bind again.
+              show: [a, a2]
+              travel: a2
+              highlight: [a]
+        source: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#retain
+    concept_checks:
+      - q: A Released volume should be reused by a new claim. What do you change?
+        options: [Remove spec.claimRef from the PersistentVolume, Delete and recreate the claim twice, Set its phase to Available]
+        answer: 0
+        why: The old claimRef pins it to the deleted claim; status is not yours to edit.
+      - q: Can you change a PersistentVolume's reclaim policy after it is bound?
+        options: [Yes; kubectl patch pv, No; it is immutable, Only by recreating it]
+        answer: 0
+        why: persistentVolumeReclaimPolicy is mutable.
+      - q: Two containers of one Pod mount the same emptyDir. What do they see?
+        options: [The same files, Each its own copy, Only the first one can write]
+        answer: 0
+        why: An emptyDir belongs to the Pod and is shared by every container that mounts it.
+    imperative:
+      - "kubectl patch pv <pv> -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'"
+      - "kubectl patch pv <pv> --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/claimRef\"}]'"
+      - kubectl get pv
+    know_by_heart:
+      - id: retain
+        kind: command
+        prompt: Set the volume archive-pv's reclaim policy to Retain
+        answer: "kubectl patch pv archive-pv -p '{\"spec\":{\"persistentVolumeReclaimPolicy\":\"Retain\"}}'"
+        source: https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/
+      - id: released
+        kind: cloze
+        prompt: "A Retain volume whose claim was deleted is in the phase ____"
+        answer: Released
+        source: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#retain
+      - id: claimref
+        kind: path
+        prompt: The PersistentVolume field that ties it to a claim
+        answer: spec.claimRef
+        accept: [claimRef, .spec.claimRef]
+        source: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reserving-a-persistentvolume
+    look_it_up:
+      - emptyDir medium Memory and sizeLimit
+    hook: "Retain keeps the data; clear claimRef to reuse; emptyDir is shared per Pod."
+    labs:
+      guided: volumes-int-1
+      gate: [volumes-int-2, volumes-int-3]
+    read_more:
+      - title: Change the reclaim policy of a PersistentVolume
+        url: https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/
+      - title: Reclaiming
+        url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reclaiming

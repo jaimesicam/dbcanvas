@@ -111,3 +111,87 @@ levels:
         url: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
       - title: Taints and tolerations
         url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+  intermediate:
+    title: Spread, keep apart, and who goes first
+    story: >-
+      **LL-580 from Bea Guette:** losing one node must never take the whole storefront down, and
+      when the cluster is full, checkout goes before the reports.
+    card:
+      - text: >-
+          `podAntiAffinity` with `topologyKey: kubernetes.io/hostname` keeps matching Pods off a
+          node that already runs one. `topologySpreadConstraints` spreads them evenly (`maxSkew`)
+          across nodes or zones. A PriorityClass gives Pods a priority: higher ones are
+          scheduled first and may preempt lower ones when nothing fits.
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: n1, label: worker 1, sub: "web, web", x: 20, y: 75, w: 180, h: 56}
+            - {id: n2, label: worker 2, sub: "(none)", x: 230, y: 75, w: 180, h: 56}
+            - {id: rule, label: "maxSkew: 1", sub: per hostname, x: 440, y: 75, w: 180, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: rule, to: n2, label: next Pod}
+          steps:
+            - caption: Without a rule, the scheduler may stack replicas on one node.
+              highlight: [n1, n2]
+              predict:
+                q: With maxSkew 1 across hostnames, where does the next replica go?
+                options: [Worker 2; the difference may not exceed 1, Worker 1, Either]
+                answer: 0
+            - caption: The spread rule keeps the counts within one of each other.
+              travel: a1
+              highlight: [n2, rule]
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+    concept_checks:
+      - q: Required podAntiAffinity on hostname, 3 replicas, 2 schedulable nodes. What happens?
+        options: [Two run and one stays Pending, Three run; two share a node, None run]
+        answer: 0
+        why: A required rule is never broken; the third has no node.
+      - q: Which field puts a Pod in a PriorityClass?
+        options: [spec.priorityClassName, spec.priority, metadata.priority]
+        answer: 0
+        why: The admission controller fills spec.priority from the class named.
+      - q: whenUnsatisfiable ScheduleAnyway means what?
+        options: [Prefer the spread, but schedule anyway when it cannot be met, Never schedule an uneven Pod, Evict uneven Pods]
+        answer: 0
+        why: DoNotSchedule is the hard form; ScheduleAnyway is a preference.
+    imperative:
+      - kubectl create priorityclass checkout-high --value=100000 --description="customer-facing"
+      - kubectl get pods -o wide
+      - kubectl explain pod.spec.topologySpreadConstraints
+    yaml: |
+      topologySpreadConstraints:
+      - maxSkew: 1
+        topologyKey: kubernetes.io/hostname
+        whenUnsatisfiable: DoNotSchedule
+        labelSelector: {matchLabels: {app: web}}
+    know_by_heart:
+      - id: pc
+        kind: command
+        prompt: Create the PriorityClass checkout-high with value 100000
+        answer: kubectl create priorityclass checkout-high --value=100000
+        accept: [kubectl create pc checkout-high --value=100000]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_priorityclass/
+      - id: topokey
+        kind: cloze
+        prompt: "The topologyKey for 'one per node': ____"
+        answer: kubernetes.io/hostname
+        source: https://kubernetes.io/docs/reference/labels-annotations-taints/#kubernetesiohostname
+      - id: skew
+        kind: cloze
+        prompt: "topologySpreadConstraints: the most the counts may differ by is ____"
+        answer: maxSkew
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+    look_it_up:
+      - preemptionPolicy Never
+      - nodeTaintsPolicy Honor, so tainted nodes are not counted in a spread
+    hook: "Anti-affinity keeps apart, spread evens out, priority decides who waits."
+    labs:
+      guided: placement-int-1
+      gate: [placement-int-2, placement-int-3]
+    read_more:
+      - title: Pod topology spread constraints
+        url: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+      - title: Pod priority and preemption
+        url: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/

@@ -1,0 +1,35 @@
+id: drain-int-1
+skill: node-maintenance
+title: A budget for checkout
+scope: namespace
+target_time: 180
+variables:
+  ns: [checkout, payments]
+  app: [checkout, till]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=3 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-571 from Bea Guette:** during maintenance, at least 2 of the 3 `{{app}}` Pods in `{{ns}}`
+  (label `app={{app}}`) must stay up. Create a PodDisruptionBudget `{{app}}` that guarantees it.
+hints:
+  - kubectl create pdb takes a selector and --min-available.
+  - "kubectl create pdb {{app}} --selector=app={{app}} --min-available=2 -n {{ns}}"
+  - kubectl get pdb -n {{ns}} shows ALLOWED DISRUPTIONS 1 when it is right.
+checks:
+  - name: PDB {{app}} keeps 2 available
+    jsonpath: {kind: pdb, name: "{{app}}", ns: "{{ns}}", path: "{.spec.minAvailable}", equals: "2"}
+  - name: It covers the {{app}} Pods (1 disruption allowed)
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do [ "$(kubectl get pdb {{app}} -n {{ns}} -o jsonpath='{.status.disruptionsAllowed}')" = 1 ] && exit 0; sleep 2; done
+        echo "the budget allows $(kubectl get pdb {{app}} -n {{ns}} -o jsonpath='{.status.disruptionsAllowed}') disruptions"; exit 1
+solution:
+  imperative:
+    - kubectl create pdb {{app}} --selector=app={{app}} --min-available=2 -n {{ns}}
+docs:
+  - title: Specifying a disruption budget
+    url: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+solve: |
+  kubectl create pdb {{app}} --selector=app={{app}} --min-available=2 -n {{ns}} >/dev/null

@@ -1,0 +1,44 @@
+id: config-int-1
+skill: configmaps-secrets
+title: Settings as files
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, ovens]
+  app: [controller, thermostat]
+  temp: ["220", "240"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create configmap oven -n {{ns}} --from-literal=temp={{temp}} --from-literal=mode=bake >/dev/null
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-541 from Fo Kasha:** the Deployment `{{app}}` in `{{ns}}` must find its settings as files:
+  mount the ConfigMap `oven` at `/etc/oven`, so `/etc/oven/temp` holds {{temp}}.
+hints:
+  - "Two parts: a volume in the Pod template (configMap: {name: oven}) and a volumeMount in the container."
+  - "kubectl edit deploy {{app}} -n {{ns}}, or kubectl set volume (it is not in every kubectl); YAML is the sure way."
+  - "volumes: [{name: oven, configMap: {name: oven}}]; volumeMounts: [{name: oven, mountPath: /etc/oven}]"
+checks:
+  - name: /etc/oven/temp holds {{temp}} in {{app}}
+    node_cmd:
+      run: kubectl exec deploy/{{app}} -n {{ns}} -- cat /etc/oven/temp
+      expect: "{{temp}}"
+  - name: The rollout finished
+    node_cmd:
+      run: kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "{{app}} is still rolling out"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      template:
+        spec:
+          volumes: [{name: oven, configMap: {name: oven}}]
+          containers:
+          - name: nginx
+            volumeMounts: [{name: oven, mountPath: /etc/oven}]
+docs:
+  - title: Add ConfigMap data to a volume
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-pod-configmap/#add-configmap-data-to-a-volume
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=strategic -p '{"spec":{"template":{"spec":{"volumes":[{"name":"oven","configMap":{"name":"oven"}}],"containers":[{"name":"nginx","volumeMounts":[{"name":"oven","mountPath":"/etc/oven"}]}]}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

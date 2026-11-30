@@ -83,3 +83,94 @@ levels:
         url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
       - title: Debugging DNS resolution
         url: https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/
+  intermediate:
+    title: The Corefile and a Pod's resolver
+    story: >-
+      **LL-560 from Ned Ing:** the legacy stock system has no DNS of its own, one team wants short
+      names across namespaces, and on Friday every lookup in the cluster failed.
+    card:
+      - text: >-
+          CoreDNS runs as the `coredns` Deployment in kube-system and reads its Corefile from the
+          `coredns` ConfigMap; the `reload` plugin picks up changes within a minute or two. A
+          `hosts` block answers fixed names. A Pod's own resolver comes from `dnsPolicy` and
+          `dnsConfig` (extra `searches`, `options` such as ndots).
+        source: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: pod, label: Pod, sub: /etc/resolv.conf, x: 20, y: 75, w: 140, h: 56, tone: pod}
+            - {id: svc, label: kube-dns Service, sub: 10.96.0.10, x: 200, y: 75, w: 160, h: 56}
+            - {id: core, label: CoreDNS, sub: Corefile, x: 400, y: 75, w: 130, h: 56}
+            - {id: cm, label: ConfigMap coredns, x: 400, y: 160, w: 220, h: 40, tone: data}
+          arrows:
+            - {id: a1, from: pod, to: svc}
+            - {id: a2, from: svc, to: core}
+            - {id: a3, from: cm, to: core, label: reload}
+          steps:
+            - caption: A Pod's resolv.conf names the kube-dns Service and the search domains.
+              travel: a1
+              highlight: [pod]
+            - caption: The Service leads to the CoreDNS Pods.
+              travel: a2
+              highlight: [core]
+              predict:
+                q: The coredns Deployment is scaled to zero. What fails?
+                options: [Every name lookup from every Pod, Only external names, Nothing; kube-proxy answers]
+                answer: 0
+            - caption: Edit the Corefile in its ConfigMap; reload applies it without restarting.
+              travel: a3
+              highlight: [cm]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/
+    concept_checks:
+      - q: Where does CoreDNS's configuration live on a kubeadm cluster?
+        options: [The ConfigMap coredns in kube-system, /etc/coredns on each node, The kubelet config]
+        answer: 0
+        why: The Corefile key of that ConfigMap is mounted into the CoreDNS Pods.
+      - q: Which Pod field adds a search domain to its resolv.conf?
+        options: [dnsConfig.searches, dnsPolicy, hostAliases]
+        answer: 0
+        why: dnsConfig merges searches, nameservers and options into the generated file.
+      - q: Every lookup times out. What do you check first?
+        options: [The CoreDNS Pods and the kube-dns Service's endpoints, The Ingress controller, The node's /etc/hosts]
+        answer: 0
+        why: No ready CoreDNS endpoint means no answers for anyone.
+    imperative:
+      - kubectl -n kube-system get deploy coredns
+      - kubectl -n kube-system edit configmap coredns
+      - kubectl -n kube-system get endpointslices -l kubernetes.io/service-name=kube-dns
+    yaml: |
+      # in the Corefile, inside the .:53 { } block
+      hosts {
+        10.0.0.42 stock.ladle.internal
+        fallthrough
+      }
+    know_by_heart:
+      - id: corefile-cm
+        kind: path
+        prompt: "The ConfigMap with CoreDNS's Corefile (namespace/name)"
+        answer: kube-system/coredns
+        accept: [coredns]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
+      - id: searches
+        kind: path
+        prompt: The Pod field that adds search domains
+        answer: spec.dnsConfig.searches
+        accept: [dnsConfig.searches]
+        source: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-config
+      - id: fallthrough
+        kind: cloze
+        prompt: "In a hosts block, ____ passes names it does not know to the next plugin"
+        answer: fallthrough
+        source: https://coredns.io/plugins/hosts/
+    look_it_up:
+      - forward to another resolver for one domain (a stub domain)
+    hook: "CoreDNS reads the coredns ConfigMap; a Pod reads its dnsConfig."
+    labs:
+      guided: dns-int-1
+      gate: [dns-int-2, dns-int-3]
+    read_more:
+      - title: Customizing DNS Service
+        url: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
+      - title: Pod's DNS config
+        url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-config

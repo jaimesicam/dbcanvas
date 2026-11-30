@@ -1,0 +1,44 @@
+id: dns-int-1
+skill: dns
+title: Short names across namespaces
+scope: namespace
+target_time: 240
+variables:
+  ns: [front, shop]
+  app: [web, till]
+namespaces: ["{{ns}}", "{{ns}}-backend"]
+setup: |
+  kubectl create deployment stock --image=nginx:1.27 -n {{ns}}-backend >/dev/null
+  kubectl expose deployment stock --port=80 -n {{ns}}-backend >/dev/null
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/stock -n {{ns}}-backend --timeout=120s >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-561 from Chia Batta:** the code in the Deployment `{{app}}` (in `{{ns}}`) calls `http://stock/`,
+  and the Service `stock` is in `{{ns}}-backend`. Without changing the code, make the short name
+  `stock` resolve from `{{app}}`'s Pods by adding `{{ns}}-backend.svc.cluster.local` to their DNS
+  search list.
+hints:
+  - "The Pod template's dnsConfig.searches adds search domains; dnsPolicy stays ClusterFirst."
+  - "kubectl edit deploy {{app}} -n {{ns}}, under spec.template.spec."
+  - "dnsConfig: {searches: [{{ns}}-backend.svc.cluster.local]}"
+checks:
+  - name: "{{app}} reaches http://stock/"
+    node_cmd:
+      run: kubectl exec deploy/{{app}} -n {{ns}} -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://stock/
+      expect: "200"
+  - name: Through dnsConfig.searches
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.dnsConfig.searches[0]}", equals: "{{ns}}-backend.svc.cluster.local"}
+solution:
+  yaml: |
+    spec:
+      template:
+        spec:
+          dnsConfig:
+            searches: [{{ns}}-backend.svc.cluster.local]
+docs:
+  - title: Pod's DNS config
+    url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-dns-config
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"dnsConfig":{"searches":["{{ns}}-backend.svc.cluster.local"]}}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

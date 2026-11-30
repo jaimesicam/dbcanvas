@@ -1,0 +1,59 @@
+id: volumes-int-3
+skill: volumes
+title: A shared working folder
+scope: namespace
+target_time: 300
+variables:
+  ns: [archive, bakery]
+  pod: [archiver, uploader]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-593 from Rollin Pinn:** in `{{ns}}`, run a Pod `{{pod}}` with two containers sharing an
+  emptyDir mounted at `/work` in both: `writer` (image `busybox:1.36`) runs
+  `sh -c 'echo ready > /work/status; sleep 86400'`, and `web` (image `nginx:1.27`) mounts the same
+  volume at `/usr/share/nginx/html`, so it serves the status file.
+hints: []
+checks:
+  - name: Pod {{pod}} is Ready
+    ready: {kind: pod, name: "{{pod}}", ns: "{{ns}}"}
+  - name: The web container serves the writer's file
+    node_cmd:
+      run: kubectl exec {{pod}} -n {{ns}} -c web -- curl -s -m 4 http://127.0.0.1/status
+      expect: ready
+  - name: The volume is an emptyDir
+    jsonpath: {kind: pod, name: "{{pod}}", ns: "{{ns}}", path: "{.spec.volumes[0].emptyDir}", equals: "{}"}
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: Pod
+    metadata: {name: {{pod}}}
+    spec:
+      volumes: [{name: work, emptyDir: {}}]
+      containers:
+      - name: writer
+        image: busybox:1.36
+        command: [sh, -c, "echo ready > /work/status; sleep 86400"]
+        volumeMounts: [{name: work, mountPath: /work}]
+      - name: web
+        image: nginx:1.27
+        volumeMounts: [{name: work, mountPath: /usr/share/nginx/html}]
+docs:
+  - title: emptyDir
+    url: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: {{pod}}}
+  spec:
+    volumes: [{name: work, emptyDir: {}}]
+    containers:
+    - name: writer
+      image: busybox:1.36
+      command: [sh, -c, "echo ready > /work/status; sleep 86400"]
+      volumeMounts: [{name: work, mountPath: /work}]
+    - name: web
+      image: nginx:1.27
+      volumeMounts: [{name: work, mountPath: /usr/share/nginx/html}]
+  YAML
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null

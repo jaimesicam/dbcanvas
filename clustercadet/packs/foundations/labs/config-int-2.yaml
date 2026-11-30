@@ -1,0 +1,45 @@
+id: config-int-2
+skill: configmaps-secrets
+title: The certificate, and only the certificate
+scope: namespace
+target_time: 300
+variables:
+  ns: [storefront, checkout]
+  app: [web, till]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create secret generic shop-tls -n {{ns}} --from-literal=tls.crt=CERT-{{instance}} --from-literal=tls.key=KEY-{{instance}} >/dev/null
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-542 from Pret Zell:** in `{{ns}}`, the Deployment `{{app}}` must see the Secret `shop-tls`'s
+  `tls.crt` as the file `/etc/tls/server.crt`, readable by its owner only (mode 0400). The key
+  `tls.key` must not be in the container at all.
+hints: []
+checks:
+  - name: /etc/tls/server.crt holds the certificate
+    node_cmd:
+      run: kubectl exec deploy/{{app}} -n {{ns}} -- cat /etc/tls/server.crt
+      expect: "CERT-{{instance}}"
+  - name: Its mode is 0400
+    node_cmd:
+      run: kubectl exec deploy/{{app}} -n {{ns}} -- stat -L -c %a /etc/tls/server.crt
+      expect: "400"
+  - name: tls.key is not mounted
+    node_cmd:
+      run: |
+        if kubectl exec deploy/{{app}} -n {{ns}} -- sh -c 'grep -rqs "KEY-{{instance}}" /etc/tls'; then echo "the key is in /etc/tls"; exit 1; fi
+solution:
+  yaml: |
+    volumes:
+    - name: tls
+      secret: {secretName: shop-tls, defaultMode: 0400, items: [{key: tls.crt, path: server.crt}]}
+    containers:
+    - name: nginx
+      volumeMounts: [{name: tls, mountPath: /etc/tls, readOnly: true}]
+docs:
+  - title: Secrets as files
+    url: https://kubernetes.io/docs/concepts/configuration/secret/
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} --type=strategic -p '{"spec":{"template":{"spec":{"volumes":[{"name":"tls","secret":{"secretName":"shop-tls","defaultMode":256,"items":[{"key":"tls.crt","path":"server.crt"}]}}],"containers":[{"name":"nginx","volumeMounts":[{"name":"tls","mountPath":"/etc/tls","readOnly":true}]}]}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

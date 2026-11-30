@@ -1,0 +1,57 @@
+id: services-int-3
+skill: services
+title: The renamed port
+scope: namespace
+target_time: 240
+variables:
+  ns: [menu, specials]
+  app: [board, chalkboard]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 2
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - name: nginx
+          image: nginx:1.27
+          ports: [{name: web, containerPort: 80}]
+  ---
+  apiVersion: v1
+  kind: Service
+  metadata: {name: {{app}}}
+  spec:
+    selector: {app: {{app}}}
+    ports: [{name: http, port: 80, targetPort: http}]
+  YAML
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-553 from Ned Ing:** since this morning's release, `http://{{app}}` in `{{ns}}` refuses every
+  connection, though both `{{app}}` Pods run. Find out why and fix it, without changing the
+  Deployment.
+hints: []
+checks:
+  - name: http://{{app}} answers
+    node_cmd:
+      run: kubectl exec client -n {{ns}} -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://{{app}}/
+      expect: "200"
+  - name: The Deployment still names its port web
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].ports[0].name}", equals: web}
+solution:
+  imperative:
+    - kubectl get endpointslices -l kubernetes.io/service-name={{app}} -n {{ns}}
+    - kubectl get svc {{app}} -n {{ns}} -o yaml
+    - "kubectl patch svc {{app}} -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/ports/0/targetPort\",\"value\":\"web\"}]'"
+docs:
+  - title: Defining a Service (targetPort by name)
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#defining-a-service
+solve: |
+  kubectl patch svc {{app}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/ports/0/targetPort","value":"web"}]' >/dev/null

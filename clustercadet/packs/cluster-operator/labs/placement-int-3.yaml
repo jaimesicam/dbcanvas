@@ -1,0 +1,46 @@
+id: placement-int-3
+skill: placement
+title: An even spread
+scope: namespace
+target_time: 300
+variables:
+  ns: [menu, bakery]
+  app: [board, oven]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=4 -n {{ns}} >/dev/null
+  # Replace all Pods at once on a change, so the new ones are placed by the new rule alone.
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-583 from Bea Guette:** spread the 4 `{{app}}` replicas in `{{ns}}` evenly over the workers:
+  the counts per node may never differ by more than one, and a Pod that would break that must
+  wait rather than land anyway. The control plane is tainted: it must not count as a node to
+  spread to.
+hints: []
+checks:
+  - name: A hard spread constraint on hostname, maxSkew 1
+    node_cmd:
+      run: |
+        v=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.topologySpreadConstraints[0].maxSkew}/{.spec.template.spec.topologySpreadConstraints[0].topologyKey}/{.spec.template.spec.topologySpreadConstraints[0].whenUnsatisfiable}')
+        [ "$v" = "1/kubernetes.io/hostname/DoNotSchedule" ] || { echo "the constraint is $v"; exit 1; }
+  - name: Two replicas on each worker
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "{{app}} is still rolling out"; exit 1; }
+        c=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort | uniq -c | awk '{print $1}' | sort -u | tr '\n' ' ')
+        [ "$c" = "2 " ] || { echo "Pods per node: $c"; exit 1; }
+solution:
+  yaml: |
+    topologySpreadConstraints:
+    - maxSkew: 1
+      topologyKey: kubernetes.io/hostname
+      whenUnsatisfiable: DoNotSchedule
+      nodeTaintsPolicy: Honor   # tainted nodes the Pod does not tolerate are not counted
+      labelSelector: {matchLabels: {app: {{app}}}}
+docs:
+  - title: Pod topology spread constraints
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"topologySpreadConstraints":[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"DoNotSchedule","nodeTaintsPolicy":"Honor","labelSelector":{"matchLabels":{"app":"{{app}}"}}}]}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

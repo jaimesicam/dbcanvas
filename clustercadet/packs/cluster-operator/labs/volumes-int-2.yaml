@@ -1,0 +1,61 @@
+id: volumes-int-2
+skill: volumes
+title: Bring the Released volume back
+scope: cluster
+target_time: 300
+variables:
+  ns: [archive, recipes]
+  pv: [archive-pv, recipes-pv]
+  pvc: [archive, recipes]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete pv {{pv}} --ignore-not-found --timeout=90s >/dev/null 2>&1 || true
+  cat <<YAML | kubectl apply -f - >/dev/null
+  apiVersion: v1
+  kind: PersistentVolume
+  metadata: {name: {{pv}}}
+  spec:
+    capacity: {storage: 1Gi}
+    accessModes: [ReadWriteOnce]
+    storageClassName: ""
+    persistentVolumeReclaimPolicy: Retain
+    hostPath: {path: /data/{{pv}}-{{instance}}}
+  ---
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{pvc}}, namespace: {{ns}}}
+  spec:
+    storageClassName: ""
+    volumeName: {{pv}}
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
+  YAML
+  for i in $(seq 1 30); do [ "$(kubectl get pvc {{pvc}} -n {{ns}} -o jsonpath='{.status.phase}')" = Bound ] && break; sleep 2; done
+  kubectl delete pvc {{pvc}} -n {{ns}} --wait=true --timeout=60s >/dev/null
+  for i in $(seq 1 30); do [ "$(kubectl get pv {{pv}} -o jsonpath='{.status.phase}')" = Released ] && break; sleep 2; done
+  printf 'apiVersion: v1\nkind: PersistentVolumeClaim\nmetadata: {name: {{pvc}}-restored}\nspec:\n  storageClassName: ""\n  volumeName: {{pv}}\n  accessModes: [ReadWriteOnce]\n  resources: {requests: {storage: 1Gi}}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-592 from Rollin Pinn:** the claim on `{{pv}}` was deleted by mistake; the volume kept the data.
+  A new claim `{{pvc}}-restored` in `{{ns}}` asks for that volume and has been Pending since. Get it
+  Bound to `{{pv}}`, without losing the volume.
+hints: []
+checks:
+  - name: "{{pvc}}-restored is Bound to {{pv}}"
+    node_cmd:
+      run: |
+        v=$(kubectl get pvc {{pvc}}-restored -n {{ns}} -o jsonpath='{.status.phase}/{.spec.volumeName}')
+        [ "$v" = "Bound/{{pv}}" ] || { echo "the claim is $v"; exit 1; }
+  - name: "{{pv}} still has reclaim policy Retain"
+    jsonpath: {kind: pv, name: "{{pv}}", path: "{.spec.persistentVolumeReclaimPolicy}", equals: Retain}
+solution:
+  imperative:
+    - kubectl get pv {{pv}}   # Released, CLAIM still the old one
+    - "kubectl patch pv {{pv}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/claimRef\"}]'"
+docs:
+  - title: Retain
+    url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#retain
+reset: |
+  kubectl delete pv {{pv}} --wait=false >/dev/null 2>&1 || true
+solve: |
+  kubectl patch pv {{pv}} --type=json -p '[{"op":"remove","path":"/spec/claimRef"}]' >/dev/null
+  for i in $(seq 1 30); do [ "$(kubectl get pvc {{pvc}}-restored -n {{ns}} -o jsonpath='{.status.phase}')" = Bound ] && break; sleep 2; done

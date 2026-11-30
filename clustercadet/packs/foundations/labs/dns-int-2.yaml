@@ -1,0 +1,53 @@
+id: dns-int-2
+skill: dns
+title: A name the cluster should know
+scope: cluster
+target_time: 300
+variables:
+  ns: [probes, checks]
+  host: [stock.ladle.internal, ledger.ladle.internal]
+  ip: [10.255.0.42, 10.255.7.7]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}' > /root/.clustercadet/Corefile-{{instance}}
+  kubectl run probe --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/probe -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-562 from Rollin Pinn:** the legacy stock system has no DNS record. Make CoreDNS answer
+  `{{host}}` with `{{ip}}` for every Pod in the cluster, and keep every other name working.
+hints: []
+checks:
+  - name: "{{host}} resolves to {{ip}}"
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do
+          kubectl exec probe -n {{ns}} -- nslookup {{host}}. 2>/dev/null | grep -q "Address: {{ip}}" && exit 0; sleep 5
+        done
+        echo "{{host}} does not resolve to {{ip}} yet (CoreDNS reloads its Corefile within a minute or two)"; exit 1
+  - name: Cluster names still resolve
+    node_cmd:
+      run: kubectl exec probe -n {{ns}} -- nslookup kubernetes.default.svc.cluster.local >/dev/null 2>&1 || { echo "kubernetes.default no longer resolves"; exit 1; }
+solution:
+  imperative:
+    - kubectl -n kube-system edit configmap coredns
+  yaml: |
+    # inside .:53 { }, before the kubernetes plugin
+    hosts {
+      {{ip}} {{host}}
+      fallthrough
+    }
+docs:
+  - title: Customizing DNS Service
+    url: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
+reset: |
+  f=/root/.clustercadet/Corefile-{{instance}}
+  if [ -s $f ]; then
+    kubectl -n kube-system create configmap coredns --from-file=Corefile=$f --dry-run=client -o yaml | kubectl -n kube-system apply -f - >/dev/null 2>&1
+    rm -f $f
+  fi
+solve: |
+  f=/root/.clustercadet/Corefile-{{instance}}
+  awk -v h='{{host}}' -v ip='{{ip}}' '/^\.:53 \{/ && !done {print; print "    hosts {"; print "       " ip " " h; print "       fallthrough"; print "    }"; done=1; next} {print}' $f > $f.new
+  kubectl -n kube-system create configmap coredns --from-file=Corefile=$f.new --dry-run=client -o yaml | kubectl -n kube-system apply -f - >/dev/null 2>&1
+  rm -f $f.new

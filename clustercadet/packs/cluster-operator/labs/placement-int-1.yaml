@@ -1,0 +1,43 @@
+id: placement-int-1
+skill: placement
+title: Never two on one node
+scope: namespace
+target_time: 240
+variables:
+  ns: [storefront, shop]
+  app: [web, front]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  # Replace Pods one at a time, old first, so a new rule can always be met.
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"strategy":{"rollingUpdate":{"maxSurge":0,"maxUnavailable":1}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-581 from Bea Guette:** the two `{{app}}` replicas in `{{ns}}` must never run on the same
+  node. Add a required pod anti-affinity rule to the Deployment so the scheduler guarantees it.
+hints:
+  - "affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution, in the Pod template."
+  - "labelSelector matches the Pods' own label app={{app}}; topologyKey: kubernetes.io/hostname."
+  - "kubectl edit deploy {{app}} -n {{ns}}; the rollout then places the new Pods apart."
+checks:
+  - name: The Deployment has a required anti-affinity on hostname
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.affinity.podAntiAffinity.requiredDuringSchedulingIgnoredDuringExecution[0].topologyKey}", equals: kubernetes.io/hostname}
+  - name: Its two Pods run on different nodes
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "{{app}} is still rolling out"; exit 1; }
+        n=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort -u | wc -l)
+        [ "$n" -ge 2 ] || { echo "the Pods share a node"; exit 1; }
+solution:
+  yaml: |
+    affinity:
+      podAntiAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+        - labelSelector: {matchLabels: {app: {{app}}}}
+          topologyKey: kubernetes.io/hostname
+docs:
+  - title: Inter-pod affinity and anti-affinity
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#inter-pod-affinity-and-anti-affinity
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"affinity":{"podAntiAffinity":{"requiredDuringSchedulingIgnoredDuringExecution":[{"labelSelector":{"matchLabels":{"app":"{{app}}"}},"topologyKey":"kubernetes.io/hostname"}]}}}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

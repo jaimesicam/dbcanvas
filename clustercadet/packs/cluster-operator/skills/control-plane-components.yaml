@@ -91,3 +91,80 @@ levels:
         url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
       - title: Debugging Kubernetes nodes with crictl
         url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+  intermediate:
+    title: When the log is all you have
+    story: >-
+      **LL-600 from Ned Ing:** the easy breaks are done. These ones only show in a container's
+      log, or in the kubelet's when there is no container at all.
+    card:
+      - text: >-
+          A component that starts and crashes leaves its reason in its container log: `crictl ps
+          -a` finds the exited container, `crictl logs` shows why. A manifest the kubelet cannot
+          even parse never becomes a container: the reason is then in `journalctl -u kubelet`.
+          The API server talks to etcd on 2379; 2380 is etcd's peer port.
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: man, label: manifest, sub: /etc/kubernetes/manifests, x: 20, y: 75, w: 170, h: 56, tone: data}
+            - {id: kl, label: kubelet, sub: journalctl -u kubelet, x: 230, y: 75, w: 170, h: 56}
+            - {id: ctr, label: container, sub: crictl logs, x: 440, y: 75, w: 180, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: man, to: kl, label: parse}
+            - {id: a2, from: kl, to: ctr, label: run}
+          steps:
+            - caption: The kubelet reads every manifest in the folder.
+              travel: a1
+              highlight: [man, kl]
+              predict:
+                q: The manifest is not valid YAML. Where is the error?
+                options: [In the kubelet's journal; no container is ever made, In crictl logs, In kubectl describe pod]
+                answer: 0
+            - caption: A valid manifest becomes a container; if it crashes, crictl logs says why.
+              travel: a2
+              highlight: [ctr]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+    concept_checks:
+      - q: The API server container exits at once. kubectl does not answer. Where do you look?
+        options: [crictl ps -a, then crictl logs of the exited container, kubectl logs -n kube-system, /var/log/pods only after a reboot]
+        answer: 0
+        why: crictl talks to containerd directly and works without the API server.
+      - q: kube-scheduler runs but logs "unable to load kubeconfig". What does that break?
+        options: [New Pods stay Pending, Existing Pods stop, kubectl stops working]
+        answer: 0
+        why: Without a scheduler nothing gets a node; running Pods are unaffected.
+      - q: Which port does the API server use to reach etcd on kubeadm?
+        options: ["2379", "2380", "6443"]
+        answer: 0
+        why: 2379 is etcd's client port; 2380 is for etcd members talking to each other.
+    imperative:
+      - crictl ps -a --name kube-apiserver
+      - crictl logs <container-id>
+      - journalctl -u kubelet --since -5min --no-pager | grep -i manifest
+    know_by_heart:
+      - id: crictl-exited
+        kind: command
+        prompt: List the kube-apiserver containers, the exited ones too
+        answer: crictl ps -a --name kube-apiserver
+        accept: [crictl ps --name kube-apiserver -a]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+      - id: etcd-port
+        kind: cloze
+        prompt: "--etcd-servers=https://127.0.0.1:____"
+        answer: "2379"
+        source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+      - id: sched-kubeconfig
+        kind: path
+        prompt: The kubeconfig kube-scheduler uses on kubeadm
+        answer: /etc/kubernetes/scheduler.conf
+        source: https://kubernetes.io/docs/setup/best-practices/certificates/
+    look_it_up:
+      - The other flags of a component (compare with the manifests of the other components)
+    hook: "Container log when it crashes, kubelet journal when it never starts."
+    labs:
+      guided: cp-int-1
+      gate: [cp-int-2, cp-int-3]
+    read_more:
+      - title: Debugging Kubernetes nodes with crictl
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/

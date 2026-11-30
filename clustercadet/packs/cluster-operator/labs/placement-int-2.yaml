@@ -1,0 +1,42 @@
+id: placement-int-2
+skill: placement
+title: Checkout first
+scope: cluster
+target_time: 240
+variables:
+  ns: [checkout, payments]
+  pc: [checkout-high, customer-first]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment till --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/till -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-582 from Brie Oche:** when the cluster is full, the till must win. Create a PriorityClass
+  `{{pc}}` with value 100000 (not the cluster default), and run the Deployment `till` in `{{ns}}`
+  with it.
+hints: []
+checks:
+  - name: PriorityClass {{pc}} has value 100000
+    jsonpath: {kind: priorityclass, name: "{{pc}}", path: "{.value}", equals: "100000"}
+  - name: It is not the global default
+    node_cmd:
+      run: '[ "$(kubectl get priorityclass {{pc}} -o jsonpath="{.globalDefault}")" != true ] || { echo "{{pc}} is the global default"; exit 1; }'
+  - name: The till Pods run at priority 100000
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/till -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "till is still rolling out"; exit 1; }
+        p=$(kubectl get pods -n {{ns}} -l app=till --field-selector=status.phase=Running -o jsonpath='{.items[0].spec.priority}')
+        [ "$p" = 100000 ] || { echo "the till runs at priority ${p:-0}"; exit 1; }
+solution:
+  imperative:
+    - kubectl create priorityclass {{pc}} --value=100000
+    - "kubectl patch deploy till -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"priorityClassName\":\"{{pc}}\"}}}}'"
+docs:
+  - title: Pod priority and preemption
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+reset: |
+  kubectl delete priorityclass {{pc}} --ignore-not-found >/dev/null
+solve: |
+  kubectl create priorityclass {{pc}} --value=100000 >/dev/null
+  kubectl patch deploy till -n {{ns}} -p '{"spec":{"template":{"spec":{"priorityClassName":"{{pc}}"}}}}' >/dev/null
+  kubectl rollout status deployment/till -n {{ns}} --timeout=120s >/dev/null

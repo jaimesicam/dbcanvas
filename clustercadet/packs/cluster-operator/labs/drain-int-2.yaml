@@ -1,0 +1,71 @@
+id: drain-int-2
+skill: node-maintenance
+title: The drain that waits
+scope: node
+target_time: 300
+variables:
+  ns: [checkout, payments]
+  node: ["{{worker1}}", "{{worker2}}"]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: checkout}
+  spec:
+    replicas: 2
+    selector: {matchLabels: {app: checkout}}
+    template:
+      metadata: {labels: {app: checkout}}
+      spec:
+        affinity:
+          nodeAffinity:
+            preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 50
+              preference: {matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: ["{{node}}"]}]}
+          podAntiAffinity:
+            requiredDuringSchedulingIgnoredDuringExecution:
+            - {labelSelector: {matchLabels: {app: checkout}}, topologyKey: kubernetes.io/hostname}
+        tolerations: [{key: node-role.kubernetes.io/control-plane, effect: NoSchedule}]
+        containers: [{name: nginx, image: "nginx:1.27"}]
+  ---
+  apiVersion: policy/v1
+  kind: PodDisruptionBudget
+  metadata: {name: checkout}
+  spec:
+    minAvailable: 2
+    selector: {matchLabels: {app: checkout}}
+  YAML
+  kubectl rollout status deployment/checkout -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-572 from Bea Guette:** drain `{{node}}` for maintenance. The PodDisruptionBudget `checkout`
+  in `{{ns}}` must stay as it is (at least 2 available), and checkout must keep 2 Pods running
+  throughout. You may add capacity.
+hints: []
+checks:
+  - name: "{{node}} is cordoned and runs no checkout Pod"
+    node_cmd:
+      run: |
+        [ "$(kubectl get node {{node}} -o jsonpath='{.spec.unschedulable}')" = true ] || { echo "{{node}} is not cordoned"; exit 1; }
+        ! kubectl get pods -n {{ns}} -l app=checkout -o wide --no-headers | grep -q " {{node}} " || { echo "a checkout Pod still runs on {{node}}"; exit 1; }
+  - name: The budget is unchanged
+    jsonpath: {kind: pdb, name: checkout, ns: "{{ns}}", path: "{.spec.minAvailable}", equals: "2"}
+  - name: At least 2 checkout Pods are ready
+    node_cmd:
+      run: |
+        r=$(kubectl get deploy checkout -n {{ns}} -o jsonpath='{.status.readyReplicas}')
+        [ "${r:-0}" -ge 2 ] || { echo "${r:-0} ready"; exit 1; }
+solution:
+  imperative:
+    - kubectl get pdb -n {{ns}}   # ALLOWED DISRUPTIONS 0
+    - kubectl scale deploy checkout --replicas=3 -n {{ns}}
+    - kubectl drain {{node}} --ignore-daemonsets --delete-emptydir-data
+docs:
+  - title: Safely drain a node
+    url: https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/
+reset: |
+  kubectl uncordon {{node}} >/dev/null 2>&1 || true
+solve: |
+  kubectl scale deploy checkout --replicas=3 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/checkout -n {{ns}} --timeout=120s >/dev/null
+  kubectl drain {{node}} --ignore-daemonsets --delete-emptydir-data --timeout=150s >/dev/null

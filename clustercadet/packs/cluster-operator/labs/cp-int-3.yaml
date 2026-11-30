@@ -1,0 +1,44 @@
+id: cp-int-3
+skill: control-plane-components
+title: No container at all
+scope: node
+target_time: 420
+variables:
+  ns: [bakery, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  sed -i -E '0,/^  - command:$/s//  - command/' /etc/kubernetes/manifests/kube-apiserver.yaml
+  sleep 5
+task: |
+  **LL-603 from Ned Ing:** after someone edited the API server's manifest on {{control_plane}}, the API
+  server went away and no new kube-apiserver container is ever started. Find out why and fix it.
+hints: []
+checks:
+  - name: The API server answers
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
+        echo 'the API server does not answer'; exit 1
+  - name: The manifest is valid again
+    node_cmd:
+      run: grep -q '^  - command:$' /etc/kubernetes/manifests/kube-apiserver.yaml || { echo "the manifest still does not parse"; exit 1; }
+solution:
+  imperative:
+    - crictl ps -a --name kube-apiserver   # nothing new
+    - journalctl -u kubelet --since -10min --no-pager | grep -i -m5 apiserver
+    - "vi /etc/kubernetes/manifests/kube-apiserver.yaml   # '- command:' lost its colon"
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-apiserver.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-apiserver.yaml; rm -f "$b"; fi
+  for i in $(seq 1 30); do kubectl get pods -n kube-system -l component=kube-apiserver --no-headers 2>/dev/null | grep -q '1/1 *Running' && exit 0; sleep 3; done
+  systemctl restart kubelet
+  for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-apiserver --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done
+solve: |
+  sed -i -E '0,/^  - command$/s//  - command:/' /etc/kubernetes/manifests/kube-apiserver.yaml
+  systemctl restart kubelet
+  for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-apiserver --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done

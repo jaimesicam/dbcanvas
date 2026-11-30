@@ -1,0 +1,45 @@
+id: cp-int-2
+skill: control-plane-components
+title: Nothing gets a node
+scope: node
+target_time: 420
+variables:
+  ns: [bakery, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-scheduler.yaml /root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  sed -i 's#/etc/kubernetes/scheduler.conf#/etc/kubernetes/scheduler.cnf#g' /etc/kubernetes/manifests/kube-scheduler.yaml
+  kubectl create deployment web --image=nginx:1.27 -n {{ns}} >/dev/null
+  sleep 5
+task: |
+  **LL-602 from Ned Ing:** the Deployment `web` in `{{ns}}` has a Pod Pending for no visible reason,
+  and so does everything new. Fix the cause on {{control_plane}}.
+hints: []
+checks:
+  - name: web is available
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do kubectl rollout status deployment/web -n {{ns}} --timeout=3s >/dev/null 2>&1 && exit 0; sleep 3; done
+        echo "web is not available"; exit 1
+  - name: kube-scheduler uses /etc/kubernetes/scheduler.conf
+    node_cmd:
+      run: '! grep -q scheduler.cnf /etc/kubernetes/manifests/kube-scheduler.yaml || { echo "the manifest still names scheduler.cnf"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get pods -n kube-system -l component=kube-scheduler
+    - kubectl logs -n kube-system kube-scheduler-{{control_plane}}   # or crictl logs
+    - "vi /etc/kubernetes/manifests/kube-scheduler.yaml   # scheduler.conf, not scheduler.cnf"
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-scheduler.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-scheduler.yaml; rm -f "$b"; fi
+  for i in $(seq 1 30); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q '1/1 *Running' && exit 0; sleep 3; done
+  systemctl restart kubelet
+  for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done
+solve: |
+  sed -i 's#/etc/kubernetes/scheduler.cnf#/etc/kubernetes/scheduler.conf#g' /etc/kubernetes/manifests/kube-scheduler.yaml
+  systemctl restart kubelet
+  for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done
