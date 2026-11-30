@@ -24,6 +24,9 @@ var examSizes = map[string]struct {
 // ExamPassMark is the score, in percent, that passes a mock exam.
 const ExamPassMark = 66
 
+// examMaxWeight caps a ticket's points.
+const examMaxWeight = 8
+
 // examHistory is how many finished exams progress.json keeps.
 const examHistory = 20
 
@@ -195,10 +198,10 @@ func (e *Engine) examPick(n int) []examTask {
 				if l := e.ix.labs[c.lab]; l != nil && l.Title != "" {
 					title = l.Title
 				}
+				// A point per target minute, from 2 to 8, so no single ticket (a 15-minute
+				// capstone, say) decides a rush on its own.
 				w := int(math.Round(float64(c.target) / 60))
-				if w < 2 {
-					w = 2
-				}
+				w = min(max(w, 2), examMaxWeight)
 				tasks = append(tasks, examTask{Lab: c.lab, Skill: c.skill, Level: c.level, Area: c.area, Title: title, Weight: w, State: "pending"})
 				q.n--
 			}

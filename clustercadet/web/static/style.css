@@ -206,3 +206,4 @@ body.docked #toast { bottom: calc(38vh + 60px); }
 .exam-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
 .exam-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); padding: 6px 8px; }
 .exam-table td { border-bottom: 1px solid var(--line); padding: 8px; vertical-align: top; }
+.exam-table td:nth-child(6) { white-space: nowrap; }
