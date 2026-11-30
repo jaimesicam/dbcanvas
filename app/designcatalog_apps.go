@@ -215,6 +215,22 @@ var catalogApps = []catalogEntry{
 		},
 	},
 
+	{Type: "clustercadet", Label: "Cluster Cadet",
+		Summary: "A Kubernetes learning app played against a Kubeadm Cluster on the canvas. Skills unlock along a skill map; each one is a short visual concept card with animations, commands to memorize by typing them, a guided lab on the real cluster, and a gate (recall, scenario questions and a timed lab without hints) before what depends on it unlocks. Mastered skills come back as spaced reviews. Every claim links to the Kubernetes documentation. " +
+			"Content comes from YAML content packs (clustercadet/packs); DBCanvas runs the labs' scripts as root on the cluster's nodes and the app holds no credentials. The learner's progress is kept in DBCanvas's data folder (clustercadet/), not in the stack, so the stack can be destroyed and deployed again without losing it." + catalogSimDashboard,
+		Placement: "standalone",
+		Requires: []string{
+			"an Intranet node",
+			"an association line to one Kubeadm Cluster frame at the Ready stage, used only by Cluster Cadet (its labs change the cluster); 3 nodes recommended",
+			"the dbcanvas-clustercadet image (pulled when needed)",
+		},
+		Options: []catalogOption{},
+		Edges: []catalogEdge{
+			{To: []string{"kubeadm"}, Type: "directional", Required: true,
+				Desc: "The Kubeadm Cluster the labs run on: at the Ready stage, 3 nodes recommended."},
+		},
+	},
+
 	{Type: "ledgersim", Label: "Ledger Sim",
 		Summary:   "An order-and-payment ledger driven over JDBC with a HikariCP pool, on MySQL-family or PostgreSQL databases. The driver, URL properties and pool can be changed on its dashboard while it runs; these options set where it starts." + catalogSimDashboard,
 		Placement: "standalone",

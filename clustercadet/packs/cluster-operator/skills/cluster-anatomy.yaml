@@ -1,0 +1,149 @@
+id: cluster-anatomy
+module: L1
+title: Cluster anatomy
+needs: {kubeadm: true}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Who does what when you create something
+    story: >-
+      **LL-100 from Bea Guette:** Welcome aboard! Before you touch anything, get to know
+      the cluster: which part decides, which part runs, and where its pieces live on disk.
+    card:
+      - text: >-
+          The control plane decides; the nodes run. The API server is the front door:
+          every component and every kubectl command talks to it, and only it talks to etcd.
+        source: https://kubernetes.io/docs/concepts/overview/components/
+      - scene:
+          width: 640
+          height: 300
+          boxes:
+            - {id: kubectl, label: kubectl, x: 20, y: 44, w: 110, h: 44}
+            - {id: api, label: API server, sub: kube-apiserver, x: 230, y: 40, w: 150, h: 52, tone: control}
+            - {id: etcd, label: etcd, sub: cluster data, x: 480, y: 40, w: 130, h: 52, tone: data}
+            - {id: sched, label: Scheduler, sub: kube-scheduler, x: 20, y: 150, w: 150, h: 48, tone: control}
+            - {id: cm, label: Controller manager, sub: kube-controller-manager, x: 420, y: 150, w: 200, h: 48, tone: control}
+            - {id: kubelet, label: kubelet, sub: on a worker node, x: 230, y: 236, w: 150, h: 48, tone: node}
+            - {id: pod, label: web pod, sub: running, x: 480, y: 236, w: 130, h: 48, tone: pod, hidden: true}
+          arrows:
+            - {id: a-create, from: kubectl, to: api, label: create}
+            - {id: a-store, from: api, to: etcd, label: store}
+            - {id: a-cm, from: cm, to: api, label: create pods}
+            - {id: a-bind, from: sched, to: api, label: bind}
+            - {id: a-watch, from: api, to: kubelet, label: watch}
+            - {id: a-start, from: kubelet, to: pod, label: start, hidden: true}
+          steps:
+            - caption: You run `kubectl create deployment web`. kubectl sends it to the API server, the only way in.
+              travel: a-create
+              highlight: [api]
+            - caption: The API server checks the request and stores the object in etcd, the cluster's database.
+              travel: a-store
+              highlight: [etcd]
+            - caption: The controller manager notices the new Deployment and creates its ReplicaSet and Pods, again through the API server.
+              travel: a-cm
+              highlight: [cm]
+            - caption: The scheduler picks a node for each new Pod and records the choice through the API server.
+              travel: a-bind
+              highlight: [sched]
+              predict:
+                q: The Pods exist but have no node yet. Who picks one?
+                options: [The API server, The scheduler, The kubelet]
+                answer: 1
+            - caption: The kubelet on the chosen node watches the API server and sees a Pod assigned to it…
+              travel: a-watch
+              highlight: [kubelet]
+            - caption: …and has the container runtime start its containers. The Pod is running.
+              show: [pod, a-start]
+              travel: a-start
+              highlight: [pod]
+        source: https://kubernetes.io/docs/concepts/overview/components/
+      - text: >-
+          On a kubeadm cluster the control plane runs as static pods: the kubelet starts them
+          from files in `/etc/kubernetes/manifests`.
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+    concept_checks:
+      - q: The scheduler is stopped. You create a Deployment with 2 replicas. What happens?
+        options:
+          - The Pods are created but stay Pending
+          - The API server rejects the Deployment
+          - The Pods start on the control plane instead
+        answer: 0
+        why: >-
+          The API server stores the Deployment and the controller manager still creates the
+          Pods, but nothing assigns them a node, so they stay Pending.
+      - q: Which component reads and writes etcd?
+        options: [The kubelet, The scheduler, The API server]
+        answer: 2
+        why: Every other component goes through the API server; only the API server talks to etcd.
+      - q: On a kubeadm control plane you delete the kube-scheduler pod with kubectl. What happens?
+        options:
+          - It comes back, because the kubelet runs what is in the manifest folder
+          - It stays deleted until you run kubeadm init again
+          - The node goes NotReady
+        answer: 0
+        why: >-
+          kubectl only sees a mirror of a static pod. The kubelet keeps running whatever is in
+          its manifest folder, so the pod is recreated.
+    imperative:
+      - kubectl get pods -n kube-system -o wide
+      - ls /etc/kubernetes/manifests
+      - crictl ps -a
+    yaml: |
+      # /etc/kubernetes/manifests/kube-scheduler.yaml (trimmed)
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: kube-scheduler
+        namespace: kube-system
+        labels:
+          component: kube-scheduler
+          tier: control-plane
+      spec:
+        hostNetwork: true
+        containers:
+        - name: kube-scheduler
+          image: registry.k8s.io/kube-scheduler:v1.x.y
+    hand_edits: >-
+      Static pod manifests are edited in place on the node; the kubelet notices the change
+      and restarts the pod. There is nothing to apply.
+    know_by_heart:
+      - id: manifests-dir
+        kind: path
+        prompt: The folder where the kubelet on a kubeadm node reads static pod manifests
+        answer: /etc/kubernetes/manifests
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/implementation-details/
+      - id: admin-conf
+        kind: path
+        prompt: The kubeconfig file kubeadm writes for the cluster administrator
+        answer: /etc/kubernetes/admin.conf
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/implementation-details/
+      - id: system-pods
+        kind: command
+        prompt: List the pods in the namespace where the control plane runs
+        answer: kubectl get pods -n kube-system
+        accept:
+          - kubectl -n kube-system get pods
+          - kubectl get po -n kube-system
+          - kubectl -n kube-system get po
+        source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+      - id: crictl-all
+        kind: command
+        prompt: On a node, list every container the runtime has, stopped ones included
+        answer: crictl ps -a
+        accept: [crictl ps --all]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+    look_it_up:
+      - Every flag of a component (`kube-apiserver --help`, or the manifest itself)
+      - Which ports the control plane listens on (Ports and Protocols in the docs)
+    hook: "The API server is the only door: everyone talks to it, and only it talks to etcd."
+    labs:
+      guided: anatomy-basic-1
+      gate: [anatomy-basic-2, anatomy-basic-3]
+    read_more:
+      - title: Kubernetes components
+        url: https://kubernetes.io/docs/concepts/overview/components/
+      - title: Create static pods
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+      - title: Debugging Kubernetes nodes with crictl
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/

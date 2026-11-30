@@ -1,0 +1,13 @@
+# Shared basics that the track packs require instead of copying.
+id: foundations
+title: Foundations
+version: 2026.12.0
+engine: 1
+modules:
+  - code: W1
+    title: Deployments and rollouts
+    area: workloads
+    skills: [deployments]
+    docs:
+      - title: Deployments
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/

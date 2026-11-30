@@ -1,0 +1,32 @@
+id: cluster-operator
+title: Cluster Operator
+version: 2026.12.0
+engine: 1
+requires: [foundations]
+modules:
+  - code: L1
+    title: Cluster anatomy
+    area: lifecycle
+    skills: [cluster-anatomy]
+    docs:
+      - title: Kubernetes components
+        url: https://kubernetes.io/docs/concepts/overview/components/
+      - title: Static pods
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+track:
+  id: cluster-operator
+  title: Cluster Operator
+  story: >-
+    You have just joined Load meets Ladle, an online bakery whose traffic spikes every
+    Friday bake sale. Bea Guette, the backend lead, runs the cluster with you and sends the
+    requests; Ned Ing is your on-call partner.
+  areas:
+    - {id: lifecycle, title: Cluster lifecycle, share: 25}
+    - {id: workloads, title: Workloads and scheduling, share: 15}
+    - {id: storage, title: Storage, share: 10}
+    - {id: networking, title: Networking, share: 20}
+    - {id: diagnosis, title: Diagnosis, share: 30}
+  modules:
+    - module: L1
+    - module: foundations/W1
+      requires: [L1]

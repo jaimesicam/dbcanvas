@@ -65,6 +65,9 @@ jobs:
       - name: app — test
         working-directory: app
         run: go test -count=1 -timeout 20m ./
+      - name: app — Cluster Cadet packs and labs
+        working-directory: app
+        run: go test -count=1 ./internal/clustercadet/
       - name: scripts — syntax
         run: |
           for f in images/*.sh scripts/*.sh; do bash -n "$f" || exit 1; done
@@ -106,7 +109,7 @@ jobs:
       - name: Go sims — gofmt, vet and test
         run: |
           fail=0
-          for d in supportsim stocksim perfsim pagerpanic; do
+          for d in supportsim stocksim perfsim pagerpanic clustercadet; do
             echo "::group::$d"
             out="$(gofmt -l "$d")"
             if [ -n "$out" ]; then echo "not gofmt-formatted:"; echo "$out"; fail=1; fi

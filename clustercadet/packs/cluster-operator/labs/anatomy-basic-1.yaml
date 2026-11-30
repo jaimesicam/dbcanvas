@@ -1,0 +1,37 @@
+id: anatomy-basic-1
+skill: cluster-anatomy
+title: Which image is that component?
+scope: cluster
+target_time: 120
+variables:
+  component: [kube-apiserver, kube-controller-manager, kube-scheduler, etcd]
+setup: |
+  rm -f /root/{{component}}-image.txt
+task: |
+  **LL-101 from Bea Guette:** we are planning an upgrade and need to know what runs today.
+  Write the container image of the `{{component}}` static pod (the full image reference,
+  for example `registry.k8s.io/name:tag`) into `/root/{{component}}-image.txt` on {{control_plane}}.
+hints:
+  - The control plane pods live in the kube-system namespace; their manifests are in /etc/kubernetes/manifests.
+  - "`grep image: /etc/kubernetes/manifests/{{component}}.yaml` shows it, and so does `kubectl get pods -n kube-system -l component={{component}} -o jsonpath='{.items[0].spec.containers[0].image}'`."
+  - "kubectl get pods -n kube-system -l component={{component}} -o jsonpath='{.items[0].spec.containers[0].image}' > /root/{{component}}-image.txt"
+checks:
+  - name: /root/{{component}}-image.txt exists
+    file: {path: "/root/{{component}}-image.txt"}
+  - name: It holds the image the {{component}} pod runs
+    node_cmd:
+      run: |
+        want=$(kubectl get pods -n kube-system -l component={{component}} -o jsonpath='{.items[0].spec.containers[0].image}')
+        got=$(tr -d '[:space:]' < /root/{{component}}-image.txt)
+        [ "$got" = "$want" ] || { echo "found '${got}', want the image the pod runs"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pods -n kube-system -l component={{component}} -o jsonpath='{.items[0].spec.containers[0].image}' > /root/{{component}}-image.txt"
+  tip: "`-l component=...` finds the static pod without knowing its node-suffixed name."
+docs:
+  - title: Static pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+  - title: kubectl quick reference (JSONPath)
+    url: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+reset: |
+  rm -f /root/{{component}}-image.txt

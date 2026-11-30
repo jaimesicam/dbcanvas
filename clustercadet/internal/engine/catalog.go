@@ -1,0 +1,277 @@
+package engine
+
+// Catalog is every content pack DBCanvas loaded, without the scripts it runs on the cluster.
+type Catalog struct {
+	Engine int     `json:"engine"`
+	Packs  []Pack  `json:"packs"`
+	Tracks []Track `json:"tracks"`
+}
+
+// Pack is one content pack.
+type Pack struct {
+	ID      string   `json:"id"`
+	Title   string   `json:"title"`
+	Version string   `json:"version"`
+	Modules []Module `json:"modules"`
+	Skills  []Skill  `json:"skills"`
+	Labs    []Lab    `json:"labs"`
+}
+
+// Track is a skill map: areas, and the modules in them in order.
+type Track struct {
+	ID      string        `json:"id"`
+	Pack    string        `json:"pack"`
+	Title   string        `json:"title"`
+	Story   string        `json:"story,omitempty"`
+	Areas   []Area        `json:"areas"`
+	Modules []TrackModule `json:"modules"`
+}
+
+// Area groups modules; Share is its part of the practice time, in percent.
+type Area struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Share int    `json:"share"`
+}
+
+// TrackModule places a module (by global ID) on a track, with requirements the track adds.
+type TrackModule struct {
+	Module   string   `json:"module"`
+	Requires []string `json:"requires,omitempty"`
+}
+
+// Module is a group of skills; IDs are global (<pack>/<code>).
+type Module struct {
+	ID       string   `json:"id"`
+	Code     string   `json:"code"`
+	Title    string   `json:"title"`
+	Area     string   `json:"area"`
+	Requires []string `json:"requires,omitempty"`
+	Skills   []string `json:"skills"`
+	Docs     []Link   `json:"docs,omitempty"`
+}
+
+// Link is a documentation link.
+type Link struct {
+	Title string `json:"title"`
+	URL   string `json:"url"`
+}
+
+// Levels in order.
+var Levels = []string{"basic", "intermediate", "advanced"}
+
+// Skill is one skill at up to three levels; ID is global (<pack>/<id>).
+type Skill struct {
+	ID          string            `json:"id"`
+	Pack        string            `json:"pack"`
+	Module      string            `json:"module"`
+	Title       string            `json:"title"`
+	Needs       Needs             `json:"needs"`
+	DocsVersion string            `json:"docsVersion,omitempty"`
+	Levels      map[string]*Level `json:"levels"`
+	Gotchas     []Gotcha          `json:"gotchas,omitempty"`
+	Gate        GateRule          `json:"gate"`
+}
+
+// Needs is what a skill needs from the stack.
+type Needs struct {
+	Kubeadm  bool     `json:"kubeadm,omitempty"`
+	MinNodes int      `json:"minNodes,omitempty"`
+	Addons   []string `json:"addons,omitempty"`
+}
+
+// GateRule sets how strict a skill's gate is.
+type GateRule struct {
+	RecallMin     float64 `json:"recallMin"`
+	LabTimeFactor float64 `json:"labTimeFactor"`
+}
+
+// Gotcha is a trap worth knowing, shown from its level up.
+type Gotcha struct {
+	Level  string `json:"level"`
+	Text   string `json:"text"`
+	Source string `json:"source"`
+}
+
+// Level is one level of a skill.
+type Level struct {
+	Title         string         `json:"title"`
+	Story         string         `json:"story,omitempty"`
+	Card          []Block        `json:"card"`
+	ConceptChecks []ConceptCheck `json:"conceptChecks,omitempty"`
+	Imperative    []string       `json:"imperative,omitempty"`
+	YAML          string         `json:"yaml,omitempty"`
+	HandEdits     string         `json:"handEdits,omitempty"`
+	KnowByHeart   []Card         `json:"knowByHeart,omitempty"`
+	LookItUp      []string       `json:"lookItUp,omitempty"`
+	Hook          string         `json:"hook,omitempty"`
+	Labs          LevelLabs      `json:"labs"`
+	ReadMore      []Link         `json:"readMore,omitempty"`
+}
+
+// LevelLabs names a level's guided lab and its gate labs.
+type LevelLabs struct {
+	Guided string   `json:"guided,omitempty"`
+	Gate   []string `json:"gate,omitempty"`
+}
+
+// Block is one block of a concept card. Kind says which fields it uses.
+type Block struct {
+	Kind    string `json:"kind"` // text | picture | scene | try_it | yaml | before_after
+	Text    string `json:"text,omitempty"`
+	Caption string `json:"caption,omitempty"`
+	SVG     string `json:"svg,omitempty"`
+	Before  string `json:"before,omitempty"`
+	After   string `json:"after,omitempty"`
+	Scene   *Scene `json:"scene,omitempty"`
+	Source  string `json:"source"`
+}
+
+// Scene is an animated diagram: boxes, arrows, and steps that change them.
+type Scene struct {
+	Width  int         `json:"width"`
+	Height int         `json:"height"`
+	Boxes  []SceneBox  `json:"boxes"`
+	Arrows []SceneLine `json:"arrows,omitempty"`
+	Steps  []SceneStep `json:"steps"`
+}
+
+// SceneBox is a box in a scene.
+type SceneBox struct {
+	ID     string `json:"id"`
+	Label  string `json:"label"`
+	Sub    string `json:"sub,omitempty"`
+	X      int    `json:"x"`
+	Y      int    `json:"y"`
+	W      int    `json:"w"`
+	H      int    `json:"h"`
+	Tone   string `json:"tone,omitempty"` // plain | control | node | pod | data
+	Hidden bool   `json:"hidden,omitempty"`
+}
+
+// SceneLine is an arrow between two boxes.
+type SceneLine struct {
+	ID     string `json:"id"`
+	From   string `json:"from"`
+	To     string `json:"to"`
+	Label  string `json:"label,omitempty"`
+	Hidden bool   `json:"hidden,omitempty"`
+}
+
+// SceneStep is one step: its caption, what appears, disappears or lights up, a token that
+// travels along an arrow, and an optional question to answer before the step plays.
+type SceneStep struct {
+	Caption   string   `json:"caption"`
+	Show      []string `json:"show,omitempty"`
+	Hide      []string `json:"hide,omitempty"`
+	Highlight []string `json:"highlight,omitempty"`
+	Travel    string   `json:"travel,omitempty"` // an arrow ID
+	Predict   *Predict `json:"predict,omitempty"`
+}
+
+// Predict is a question asked before a step plays.
+type Predict struct {
+	Q       string   `json:"q"`
+	Options []string `json:"options"`
+	Answer  int      `json:"answer"`
+}
+
+// ConceptCheck is a scenario question with one right option.
+type ConceptCheck struct {
+	Q       string   `json:"q"`
+	Options []string `json:"options"`
+	Answer  int      `json:"answer"`
+	Why     string   `json:"why"`
+}
+
+// Card is a know-by-heart item, answered by typing.
+type Card struct {
+	ID     string   `json:"id"`
+	Kind   string   `json:"kind"` // command | flag | path | field | cloze
+	Prompt string   `json:"prompt"`
+	Answer string   `json:"answer"`
+	Accept []string `json:"accept,omitempty"`
+	Source string   `json:"source"`
+}
+
+// Lab is what the app knows of a lab before it is set up.
+type Lab struct {
+	ID         string `json:"id"`
+	Skill      string `json:"skill"`
+	Title      string `json:"title"`
+	Scope      string `json:"scope"`
+	TargetTime int    `json:"targetTime"`
+}
+
+// index is the catalog looked up by ID.
+type index struct {
+	cat     *Catalog
+	modules map[string]*Module
+	skills  map[string]*Skill
+	labs    map[string]*Lab
+	cards   map[string]cardRef
+	area    map[string]string // module ID → area ID within the track
+	track   *Track
+}
+
+type cardRef struct {
+	skill, level string
+	card         *Card
+}
+
+func newIndex(c *Catalog, trackID string) *index {
+	ix := &index{cat: c, modules: map[string]*Module{}, skills: map[string]*Skill{}, labs: map[string]*Lab{},
+		cards: map[string]cardRef{}, area: map[string]string{}}
+	if c == nil {
+		return ix
+	}
+	for pi := range c.Packs {
+		p := &c.Packs[pi]
+		for i := range p.Modules {
+			ix.modules[p.Modules[i].ID] = &p.Modules[i]
+		}
+		for i := range p.Skills {
+			s := &p.Skills[i]
+			ix.skills[s.ID] = s
+			for lv, l := range s.Levels {
+				for ci := range l.KnowByHeart {
+					cd := &l.KnowByHeart[ci]
+					ix.cards[cd.ID] = cardRef{skill: s.ID, level: lv, card: cd}
+				}
+			}
+		}
+		for i := range p.Labs {
+			ix.labs[p.Labs[i].ID] = &p.Labs[i]
+		}
+	}
+	for i := range c.Tracks {
+		if c.Tracks[i].ID == trackID || ix.track == nil {
+			ix.track = &c.Tracks[i]
+		}
+	}
+	if ix.track != nil {
+		for _, tm := range ix.track.Modules {
+			if m := ix.modules[tm.Module]; m != nil {
+				ix.area[m.ID] = m.Area
+			}
+		}
+	}
+	return ix
+}
+
+// requires is a module's requirements on the current track.
+func (ix *index) requires(moduleID string) []string {
+	m := ix.modules[moduleID]
+	if m == nil {
+		return nil
+	}
+	out := append([]string(nil), m.Requires...)
+	if ix.track != nil {
+		for _, tm := range ix.track.Modules {
+			if tm.Module == moduleID {
+				out = append(out, tm.Requires...)
+			}
+		}
+	}
+	return out
+}

@@ -20,7 +20,7 @@ readable by your user only.
 | `dbcanvas.log` | The service's log. |
 | `dbcanvas.sock` | The service's control socket. |
 | `versions.yaml`, `versions-arm64.yaml` | A version catalogue downloaded by `dbcanvas versions update`, read ahead of the built-in one. |
-| `assets/<version>/` | Files the binary carries and unpacks on start: node image Dockerfiles, licence texts, Pager Panic banks, Big Hole. |
+| `assets/<version>/` | Files the binary carries and unpacks on start: node image Dockerfiles, licence texts, Pager Panic banks, Cluster Cadet content packs, Big Hole. |
 | `bin/k3d-<version>` | k3d, downloaded and checksum-verified the first time a K3D cluster is deployed. |
 | `lima/` | The Lima folder that holds the [VM nodes](VM_NODES.md), apart from your own Lima instances (`DBCANVAS_LIMA_HOME` moves it). |
 | `ptstalk/`, `k8sdumps/`, `recordings/` | pt-stalk archives, Kubernetes diagnostic dumps and shared-session recordings. |

@@ -1780,6 +1780,8 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 			out = append(out, perfSimIssues(doc, n)...)
 		case "pagerpanic":
 			out = append(out, pagerPanicIssues(doc, n)...)
+		case "clustercadet":
+			out = append(out, clusterCadetIssues(doc, n)...)
 		case "ledgersim":
 			// Two shapes rather than stocksim's three — an All in One instance is
 			// reached the same way any other host is, so it needs no third mode.
@@ -2699,6 +2701,8 @@ func (a *App) handleDeployStack(w http.ResponseWriter, r *http.Request) {
 			a.provisionPerfSim(st, n, doc)
 		case "pagerpanic":
 			a.provisionPagerPanic(st, n, doc)
+		case "clustercadet":
+			a.provisionClusterCadet(st, n, doc)
 		case "aio":
 			a.provisionAIO(st, n, doc)
 		}
@@ -3701,6 +3705,8 @@ func (a *App) removeNodeResources(ctx context.Context, st Stack, d Deployment) {
 	a.clearPerfSimK8s(ctx, st, d)
 	// A Pager Panic game's open tickets are faults on its cluster; put them back.
 	a.clearPagerPanic(ctx, st, d)
+	// A Cluster Cadet's labs still on its cluster are reset.
+	a.clearClusterCadet(ctx, st, d)
 	for _, e := range a.stackEngines(st) {
 		if d.ContainerID != "" {
 			e.ContainerRemove(ctx, d.ContainerID)

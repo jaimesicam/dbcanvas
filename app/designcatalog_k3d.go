@@ -215,6 +215,7 @@ var catalogKubeadm = []catalogEntry{
 		},
 		Edges: []catalogEdge{
 			{To: []string{"pagerpanic"}, Type: "directional", Desc: "Play Pager Panic against this cluster (from the frame to the game). Needs 3 or more nodes at the Ready stage."},
+			{To: []string{"clustercadet"}, Type: "directional", Desc: "Run Cluster Cadet's labs on this cluster (from the frame to the app). Needs the Ready stage; 3 nodes recommended."},
 		},
 	},
 }

@@ -4,7 +4,7 @@ SHELL := /bin/bash
 # What's New dialog knows whether the owner has seen these notes.
 VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
 
-.PHONY: tag release-notes github-release pull-images publish-images adopt-images images versions smoke test-container e2e supportsim-image stocksim-image ledgersim-image perfsim-image pagerpanic-image intranet-image vnc-image kubeadm-image relaybin catalog dbcanvas bundle
+.PHONY: tag release-notes github-release pull-images publish-images adopt-images images versions smoke test-container e2e supportsim-image stocksim-image ledgersim-image perfsim-image pagerpanic-image clustercadet-image intranet-image vnc-image kubeadm-image relaybin catalog dbcanvas bundle
 
 ## tag: create the annotated tag v$(VERSION) on HEAD, the commit this release is built from.
 ## Refuses a dirty tree or a tag that already exists. Local only; github-release publishes.
@@ -76,16 +76,17 @@ catalog:
 
 ## bundle: collect what the dbcanvas binary carries besides its code into app/bundle
 ## (app/bundle/README.md): the node Dockerfiles, Pager Panic's banks (with their addons/
-## manifests), the licence texts, and
+## manifests), Cluster Cadet's content packs, the licence texts, and
 ## Big Hole built at its pinned commit (in a node container; rebuilt only when the pin changes).
 ## Needs app/web's node_modules (npm ci), Docker for Big Hole, and the network.
 BIGHOLE_REF := $(shell sed -n 's/^[[:space:]]*bigHoleRef = "\(.*\)"/\1/p' app/bighole.go)
 K3D_VERSION := $(shell sed -n 's/^const k3dVersion = "\(.*\)"/\1/p' app/k3dbin.go)
 bundle:
-	rm -rf app/bundle/images app/bundle/pagerpanic app/bundle/licenses
-	mkdir -p app/bundle/images app/bundle/pagerpanic app/bundle/licenses
+	rm -rf app/bundle/images app/bundle/pagerpanic app/bundle/clustercadet app/bundle/licenses
+	mkdir -p app/bundle/images app/bundle/pagerpanic app/bundle/clustercadet/packs app/bundle/licenses
 	cp images/*.Dockerfile app/bundle/images/
 	cp -R pagerpanic/banks/. app/bundle/pagerpanic/
+	cp -R clustercadet/packs/. app/bundle/clustercadet/packs/
 	cp LICENSE THIRD_PARTY_NOTICES.md app/bundle/licenses/
 	cd app && sh scripts/go-third-party-licenses.sh "dbcanvas" . ./cmd/dbcanvas-relay > bundle/licenses/THIRD_PARTY_LICENSES-go.txt
 	cd app/web && node licenses/generate.mjs > ../bundle/licenses/THIRD_PARTY_LICENSES-web.txt
@@ -124,7 +125,7 @@ relaybin:
 ## images for each OS × the one platform this installation targets, recorded in images.yaml),
 ## then the images baked on top of them (Intranet, VNC desktop, K3D diagnostics collector,
 ## Kubeadm node; images/service.sh), then the demo applications (Support, Stock Market,
-## Ledger and Performance Sim, Pager Panic; images/apps.sh).
+## Ledger and Performance Sim, Pager Panic, Cluster Cadet; images/apps.sh).
 ##
 ## It writes images.yaml and nothing else: versions.yaml, the catalog of what those
 ## bases can install, is `make versions` and is left alone here.
@@ -223,3 +224,8 @@ perfsim-image:
 ## game page, no systemd). A Pager Panic node needs this.
 pagerpanic-image:
 	bash images/apps.sh pagerpanic
+
+## clustercadet-image: build the Cluster Cadet image (first-party Go binary + embedded
+## page, no systemd). A Cluster Cadet node needs this.
+clustercadet-image:
+	bash images/apps.sh clustercadet

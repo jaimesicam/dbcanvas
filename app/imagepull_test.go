@@ -30,6 +30,7 @@ func TestPullSourcesFollowTheRegistryNames(t *testing.T) {
 		"dbcanvas-systemd:ubuntu-24.04-amd64-v1": "images",
 		"dbcanvas-vnc:ubuntu-24.04-amd64-v1":     "vnc-image",
 		"dbcanvas-pagerpanic:v1":                 "pagerpanic-image",
+		"dbcanvas-clustercadet:v1":               "clustercadet-image",
 	} {
 		if got := imageMakeTarget(ref); got != want {
 			t.Errorf("imageMakeTarget(%s) = %s, want %s", ref, got, want)

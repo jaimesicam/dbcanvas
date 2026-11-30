@@ -1,0 +1,45 @@
+id: deployments-basic-2
+skill: deployments
+title: Friday is coming
+scope: namespace
+target_time: 150
+variables:
+  ns: [bakery, storefront, orders]
+  app: [menu, oven, till]
+  image: ["nginx:1.27", "httpd:2.4"]
+  replicas: ["3", "4", "5"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image={{image}} --replicas=1 -n {{ns}}
+task: |
+  **LL-115 from Brie Oche:** the bake sale is Friday. In `{{ns}}`, scale the Deployment
+  `{{app}}` to {{replicas}} replicas. Then, without creating anything, save the YAML of a
+  Deployment named `{{app}}-canary` with the image `{{image}}` to `/root/{{app}}-canary.yaml`
+  on {{control_plane}}.
+hints: []
+checks:
+  - name: "{{app}} asks for {{replicas}} replicas"
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.replicas}", equals: "{{replicas}}"}
+  - name: Every replica of {{app}} is available
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+  - name: /root/{{app}}-canary.yaml describes the Deployment {{app}}-canary
+    file: {path: "/root/{{app}}-canary.yaml", contains: "name: {{app}}-canary"}
+  - name: It is a Deployment with the image {{image}}
+    node_cmd:
+      run: |
+        grep -q '^kind: Deployment' /root/{{app}}-canary.yaml || { echo "not a Deployment"; exit 1; }
+        grep -q 'image: {{image}}' /root/{{app}}-canary.yaml || { echo "no image {{image}} in it"; exit 1; }
+  - name: "{{app}}-canary was not created in the cluster"
+    absent: {kind: deployment, name: "{{app}}-canary", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl scale deployment {{app}} --replicas={{replicas}} -n {{ns}}
+    - kubectl create deployment {{app}}-canary --image={{image}} --dry-run=client -o yaml > /root/{{app}}-canary.yaml
+  tip: "`--dry-run=client -o yaml` with a redirect is the fastest way to start any manifest."
+docs:
+  - title: Scaling a Deployment
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+  - title: kubectl scale
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_scale/
+reset: |
+  rm -f /root/{{app}}-canary.yaml

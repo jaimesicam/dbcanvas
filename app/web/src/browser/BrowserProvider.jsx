@@ -34,6 +34,11 @@ import { claimTerms } from '../lib/termClaims.js'
 // filled in only for whoever may read it.
 
 const Ctx = createContext(null)
+
+// TERM_KINDS are the windows whose page may ask for a terminal on its own stack's nodes
+// (Pager Panic, Cluster Cadet), served as their kind by app/browse.go.
+const TERM_KINDS = new Set(['pagerpanic', 'clustercadet'])
+
 export const useBrowser = () => useContext(Ctx) || { openBrowser: async () => {}, openInDesktop: async () => {} }
 
 // nodeLink reports whether an href is a node's published web UI: this host (or
@@ -163,7 +168,7 @@ export function BrowserProvider({ children }) {
   // A shared terminal of a Pager Panic window this browser has is drawn in that window.
   useEffect(() => claimTerms((t) => {
     const id = ownerWin(t)
-    return !!id && winsRef.current.some((w) => w.id === id && w.kind === 'pagerpanic')
+    return !!id && winsRef.current.some((w) => w.id === id && TERM_KINDS.has(w.kind))
   }), [])
 
   // pipe relays one terminal socket over a page's port until either side ends. A shared
@@ -262,7 +267,7 @@ export function BrowserProvider({ children }) {
       for (const f of document.querySelectorAll('iframe[data-win]')) {
         if (f.contentWindow === ev.source) win = winsRef.current.find((w) => w.id === f.dataset.win)
       }
-      if (!win || win.kind !== 'pagerpanic' || Number(d.stackId) !== win.stackId) return
+      if (!win || !TERM_KINDS.has(win.kind) || Number(d.stackId) !== win.stackId) return
       if (d.type === 'dbcanvas:open-stack') {
         dispatchEvent(new CustomEvent('dbcanvas:open-stack', { detail: win.stackId }))
         return
@@ -316,7 +321,7 @@ export function BrowserProvider({ children }) {
     }
     for (const t of session.terms) {
       if (!t.owner || claimAsked(t)) continue
-      const win = winsRef.current.find((w) => w.id === ownerWin(t) && w.kind === 'pagerpanic')
+      const win = winsRef.current.find((w) => w.id === ownerWin(t) && TERM_KINDS.has(w.kind))
       if (win && ready.current.has(win.id)) offer(win, t)
     }
   }, [session.active, session.sid, session.terms, claimAsked, offer])

@@ -1,0 +1,56 @@
+id: deployments-basic-1
+skill: deployments
+title: Put a service on the cluster
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, storefront, orders]
+  app: [menu, oven, till]
+  image: ["nginx:1.27", "nginx:1.26", "httpd:2.4"]
+  replicas: ["2", "3", "4"]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-111 from Bea Guette:** in the namespace `{{ns}}`, create a Deployment named `{{app}}`
+  that runs the image `{{image}}` with {{replicas}} replicas, all of them available.
+hints:
+  - One kubectl create command does it all; check `kubectl create deployment --help`.
+  - The flags are --image, --replicas and -n.
+  - kubectl create deployment {{app}} --image={{image}} --replicas={{replicas}} -n {{ns}}
+checks:
+  - name: Deployment {{app}} exists in {{ns}}
+    exists: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+  - name: It runs {{image}}
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].image}", equals: "{{image}}"}
+  - name: It asks for {{replicas}} replicas
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.replicas}", equals: "{{replicas}}"}
+  - name: Every replica is available
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl create deployment {{app}} --image={{image}} --replicas={{replicas}} -n {{ns}}
+    - kubectl rollout status deployment/{{app}} -n {{ns}}
+  yaml: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata:
+      name: {{app}}
+      namespace: {{ns}}
+    spec:
+      replicas: {{replicas}}
+      selector:
+        matchLabels:
+          app: {{app}}
+      template:
+        metadata:
+          labels:
+            app: {{app}}
+        spec:
+          containers:
+          - name: app
+            image: {{image}}
+  tip: The imperative command is one line; the YAML is eighteen.
+docs:
+  - title: Creating a Deployment
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+  - title: kubectl create deployment
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_deployment/

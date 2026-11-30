@@ -757,6 +757,19 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'pagerpanic', label: 'dbcanvas-pagerpanic' }],
     defaults: {},
   },
+  // Cluster Cadet: learn Kubernetes skill by skill, with labs on one linked Kubeadm Cluster.
+  // Its only setting is the line to that cluster; progress lives in DBCanvas's data folder.
+  clustercadet: {
+    label: 'Cluster Cadet',
+    slug: 'clustercadet',
+    sub: 'Learn Kubernetes skill by skill, with labs on a Kubeadm Cluster',
+    color: '#6246ea',
+    icon: 'Sparkles',
+    singleton: false,
+    ports: true,
+    osOptions: [{ id: 'clustercadet', label: 'dbcanvas-clustercadet' }],
+    defaults: {},
+  },
 }
 
 // SIM_NODE_TYPES are the application simulators: the nodes that exist to put load on
@@ -765,7 +778,12 @@ export const NODE_TYPES = {
 // database they drive — which is why the line gets a caption of its own ("app
 // connection"), and why MClusterAdmin, a panel that merely *displays* data, is not in
 // here: it carries no connector at all.
-export const SIM_NODE_TYPES = new Set(['stocksim', 'ledgersim', 'supportsim', 'pgvectorsim', 'perfsim', 'pagerpanic'])
+export const SIM_NODE_TYPES = new Set(['stocksim', 'ledgersim', 'supportsim', 'pgvectorsim', 'perfsim', 'pagerpanic', 'clustercadet'])
+
+// SHELLLESS_TYPES are the apps whose distroless image has no shell or files worth opening, and
+// whose terminals work only inside a DBCanvas window: their menu is opening the page, starting
+// and stopping.
+const SHELLLESS_TYPES = new Set(['pagerpanic', 'clustercadet'])
 
 // isReplEdge distinguishes the two kinds of line the canvas draws with one edge list: a
 // cross-cluster replication link ('async' / 'bidir'), and everything else — an
@@ -3644,7 +3662,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
   // The running nodes a terminal's "New console" offers, in canvas order (PMM as root, as its
   // node menu's Console does).
-  const consoleSig = nodes.filter((n) => depByNode[n.id]?.state === 'running' && n.type !== 'pagerpanic')
+  const consoleSig = nodes.filter((n) => depByNode[n.id]?.state === 'running' && !SHELLLESS_TYPES.has(n.type))
     .map((n) => `${n.id}\t${n.label}\t${n.type === 'pmm' ? '0' : ''}\t${n.frameId || ''}`).join('\n')
   useEffect(() => {
     if (!stack?.id || !setConsoleNodes) return
@@ -4273,6 +4291,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if (n.type === 'ledgersim') return 'ledgersim'
       if (n.type === 'perfsim') return 'perfsim'
       if (n.type === 'pagerpanic') return 'pagerpanic'
+      if (n.type === 'clustercadet') return 'clustercadet'
       return null
     }
     const f = refs.current.frames.find((x) => x.id === id)
@@ -4411,6 +4430,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     // Pager Panic plays against one Kubeadm Cluster (frame → game).
     if (k1 === 'kubeadm' && k2 === 'pagerpanic') return createFlow(e1, e2, { singleOutgoing: true })
     if (k2 === 'kubeadm' && k1 === 'pagerpanic') return createFlow(e2, e1, { singleOutgoing: true })
+    // Cluster Cadet runs its labs on one Kubeadm Cluster (frame → app).
+    if (k1 === 'kubeadm' && k2 === 'clustercadet') return createFlow(e1, e2, { singleOutgoing: true })
+    if (k2 === 'kubeadm' && k1 === 'clustercadet') return createFlow(e2, e1, { singleOutgoing: true })
     // ProxySQL node ↔ ProxySQL node: a chained proxy. This used to open a modal
     // asking which way SQL traffic flows, but the answer was never read — the
     // backend BFSs the association graph undirected precisely so a ProxySQL behind
@@ -5634,7 +5656,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     if (!node) return []
     const out = []
     const running = dep?.state === 'running'
-    if (running && node.type !== 'pagerpanic') {
+    if (running && !SHELLLESS_TYPES.has(node.type)) {
       out.push({ label: 'Console', icon: Icon.Terminal, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: node.type === 'pmm' ? '0' : undefined }) })
       out.push({ label: 'Files', icon: Icon.Folder, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node.label }) })
       const inv = investigateItems(id)
@@ -5659,10 +5681,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     // Pager Panic is a game, not a server: its image has no shell or files worth opening,
     // no Live figures, and its terminals work only inside a DBCanvas window. So its menu
     // is Play, and starting and stopping it.
-    if (dep && nodes.find((n) => n.id === id)?.type === 'pagerpanic') {
+    if (dep && SHELLLESS_TYPES.has(me?.type)) {
       if (dep.state === 'running') {
-        const link = nodeWebLinks('pagerpanic', dep)[0]
-        if (link) actions.push({ label: 'Play', help: MENU_HELP.playPagerPanic, fn: () => openBrowser(link.url) })
+        const link = nodeWebLinks(me.type, dep)[0]
+        if (link && me.type === 'pagerpanic') actions.push({ label: 'Play', help: MENU_HELP.playPagerPanic, fn: () => openBrowser(link.url) })
+        if (link && me.type === 'clustercadet') actions.push({ label: 'Open', help: MENU_HELP.openClusterCadet, fn: () => openBrowser(link.url) })
         actions.push({ label: 'Stop', help: MENU_HELP.stop, fn: () => nodeAction(id, 'stop') })
         actions.push({ label: 'Restart', help: MENU_HELP.restart, fn: () => nodeAction(id, 'restart') })
       } else if (dep.state === 'stopped' || dep.state === 'error') {
@@ -5936,6 +5959,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       { label: 'Ledger Sim', role: 'banking workload over JDBC', type: 'ledgersim', onClick: () => addNode('ledgersim') },
       { label: 'Performance Sim', role: 'stressors · live timeline', type: 'perfsim', onClick: () => addNode('perfsim') },
       { label: 'Pager Panic', role: 'on-call game on a Kubeadm Cluster', type: 'pagerpanic', onClick: () => addNode('pagerpanic') },
+      { label: 'Cluster Cadet', role: 'learn Kubernetes with labs on a Kubeadm Cluster', type: 'clustercadet', onClick: () => addNode('clustercadet') },
     ] },
   ], showExperimental(system), showEOL(system))
 
@@ -10865,7 +10889,8 @@ export const CONNECTABLE_FRAMES = new Set([
   'mariadbrepl', 'mariadbgalera', 'mysqlcerepl', 'mysqlceinnodb',
   'patroni', 'repmgr', 'pgstream', 'spock', 'k3d',
   'valkeycluster', 'psmrs', 'psmdb',
-  // A Kubeadm Cluster takes one line, to the Pager Panic game played against it.
+  // A Kubeadm Cluster takes a line to the Pager Panic game played against it, or to the
+  // Cluster Cadet whose labs run on it.
   'kubeadm',
 ])
 
@@ -12036,6 +12061,74 @@ function PagerPanicManager ({ dep, stackId, nodeId, onDeleteNode }) {
         )}
       </div>
       <p className="text-xs text-muted">Removing the node puts back every ticket still on the cluster.</p>
+      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
+        <Icon.Trash size={16} /> Delete node
+      </Button>
+    </div>
+  )
+}
+
+// clusterCadetFrames are the Kubeadm Clusters a Cluster Cadet node is linked to; it needs
+// exactly one (app/clustercadet.go).
+function clusterCadetFrames (n, frames, edges) {
+  const out = []
+  for (const e of edges) {
+    const other = e.from.node === n.id ? e.to.node : e.to.node === n.id ? e.from.node : null
+    const f = other && frames.find((x) => x.id === other && x.type === 'kubeadm')
+    if (f) out.push(f)
+  }
+  return out
+}
+
+function ClusterCadetForm ({ node: n, nodes, frames, edges, deleteNode, dep }) {
+  const linked = clusterCadetFrames(n, frames, edges)
+  const f = linked.length === 1 ? linked[0] : null
+  const members = f ? nodes.filter((x) => x.frameId === f.id && x.type === 'kubeadm').length : 0
+  const problems = []
+  const notes = []
+  if (linked.length === 0) problems.push('Draw a line from a Kubeadm Cluster to this node: the labs run on that cluster.')
+  else if (linked.length > 1) problems.push('Link Cluster Cadet to exactly one Kubeadm Cluster.')
+  else {
+    if (f.kubeadmStage) problems.push(`${f.label} is set to stop at the ${f.kubeadmStage} stage; Cluster Cadet needs it Ready.`)
+    if (members > 0 && members < 3) notes.push(`${f.label} has ${members} node(s). Any size works, but labs about workers, draining and scheduling need 3.`)
+  }
+  return (
+    <div className="space-y-3">
+      {dep && (
+        <div className="flex items-center justify-between rounded-lg bg-surface2 px-3 py-2 text-sm">
+          <span className="text-muted">Deployment</span>
+          <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
+        </div>
+      )}
+      <div className="rounded-lg bg-surface2 px-3 py-2 text-sm">
+        <InfoRow label="Labs run on" help={HELP.depLinkedTo}><span className="font-mono text-xs">{f ? `${f.label} (${members} nodes)` : 'nothing yet'}</span></InfoRow>
+      </div>
+      {problems.map((p) => <p key={p} className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">{p}</p>)}
+      {notes.map((p) => <p key={p} className="text-xs text-muted">{p}</p>)}
+      <p className="text-xs text-muted">Labs change the cluster, so give Cluster Cadet a Kubeadm Cluster of its own. Progress is kept in DBCanvas's data folder (<span className="font-mono">clustercadet/</span>), not in the stack: destroy and deploy the stack again at any time. Content comes from the packs in <span className="font-mono">clustercadet/packs</span>.</p>
+      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
+        <Icon.Trash size={16} /> Delete node
+      </Button>
+    </div>
+  )
+}
+
+function ClusterCadetManager ({ dep, onDeleteNode }) {
+  const cfg = dep?.config || {}
+  return (
+    <div className="space-y-3">
+      <div className="flex items-center justify-between">
+        <span className="text-sm font-semibold">Cluster Cadet</span>
+        <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
+      </div>
+      <SimDashboardLink port={cfg.httpPort} inWindow label="Open Cluster Cadet" />
+      <div className="space-y-2 rounded-lg bg-surface2 px-3 py-2 text-sm">
+        <InfoRow label="Internal URL" help={HELP.depInternalURL}><span className="font-mono text-xs">http://{cfg.fqdn || cfg.hostname}:8098</span></InfoRow>
+        <InfoRow label="Labs run on" help={HELP.depLinkedTo}><span className="font-mono text-xs">{cfg.frameLabel}</span></InfoRow>
+        <InfoRow label="Progress" help={HELP.clusterCadetProgress}><span className="font-mono text-xs">clustercadet/{cfg.profile || 'default'}</span></InfoRow>
+        <InfoRow label="Labs on the cluster" help={HELP.clusterCadetActive}><span className="font-mono text-xs">{(cfg.active || []).length}</span></InfoRow>
+      </div>
+      <p className="text-xs text-muted">Open it here, in a DBCanvas window, so its lab terminals can open. Removing the node resets every lab still on the cluster; the progress stays.</p>
       <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
         <Icon.Trash size={16} /> Delete node
       </Button>
@@ -17696,6 +17789,10 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     if (n.type === 'pagerpanic') {
       if (dep && dep.state === 'running') return <PagerPanicManager dep={dep} stackId={stackId} nodeId={n.id} onDeleteNode={() => deleteNode(n.id)} />
       return <PagerPanicForm node={n} nodes={nodes} frames={frames} edges={edges} deleteNode={deleteNode} dep={dep} />
+    }
+    if (n.type === 'clustercadet') {
+      if (dep && dep.state === 'running') return <ClusterCadetManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+      return <ClusterCadetForm node={n} nodes={nodes} frames={frames} edges={edges} deleteNode={deleteNode} dep={dep} />
     }
     if (n.type === 'perfsim') {
       if (dep && dep.state === 'running') return <PerfSimManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />

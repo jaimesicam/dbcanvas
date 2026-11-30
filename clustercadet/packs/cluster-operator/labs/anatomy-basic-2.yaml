@@ -1,0 +1,33 @@
+id: anatomy-basic-2
+skill: cluster-anatomy
+title: Count the static pods
+scope: cluster
+target_time: 90
+variables:
+  file: [static-pods.txt, manifest-count.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-104 from Ned Ing:** for the runbook, how many static pod manifests does the kubelet
+  on {{control_plane}} start? Write just the number into `/root/{{file}}`.
+hints:
+  - Static pods come from files in the kubelet's manifest folder.
+  - ls /etc/kubernetes/manifests
+  - ls /etc/kubernetes/manifests/*.yaml | wc -l > /root/{{file}}
+checks:
+  - name: /root/{{file}} exists
+    file: {path: "/root/{{file}}"}
+  - name: It holds the number of manifests in the kubelet's folder
+    node_cmd:
+      run: |
+        want=$(ls /etc/kubernetes/manifests/*.yaml 2>/dev/null | wc -l | tr -d ' ')
+        got=$(tr -d '[:space:]' < /root/{{file}})
+        [ "$got" = "$want" ] || { echo "found '${got}', want the number of manifests"; exit 1; }
+solution:
+  imperative:
+    - ls /etc/kubernetes/manifests/*.yaml | wc -l > /root/{{file}}
+docs:
+  - title: Static pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+reset: |
+  rm -f /root/{{file}}

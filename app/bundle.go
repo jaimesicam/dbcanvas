@@ -9,7 +9,7 @@ import (
 )
 
 // bundle.go — the files the binary carries besides its code (bundle/README.md): the node
-// images' Dockerfiles, Pager Panic's banks, the licence texts and Big Hole. The dbcanvas command
+// images' Dockerfiles, Pager Panic's banks, Cluster Cadet's content packs, the licence texts and Big Hole. The dbcanvas command
 // embeds them, and the service unpacks them
 // once per version into the data folder and points each feature at them, unless the
 // environment already does.
@@ -21,6 +21,7 @@ var bundleFS embed.FS
 var bundleEnv = []struct{ path, env string }{
 	{"images", "DBCANVAS_IMAGES_DIR"},
 	{"pagerpanic", "PAGERPANIC_BANKS"},
+	{"clustercadet/packs", "CLUSTERCADET_PACKS"},
 	{"licenses", "DBCANVAS_LICENSE_DIR"},
 	{"bighole.tar.gz", "BIGHOLE_TARBALL"},
 }

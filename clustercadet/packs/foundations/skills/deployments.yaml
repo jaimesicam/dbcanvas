@@ -1,0 +1,162 @@
+id: deployments
+module: W1
+title: Deployments
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Keep a number of identical Pods running
+    story: >-
+      **LL-110 from Bea Guette:** the menu service is going on the cluster. It has to keep
+      running when a Pod dies, and we will want more copies on Friday.
+    card:
+      - text: >-
+          A Deployment keeps a set number of identical Pods running. It does this through a
+          ReplicaSet; change the Pod template and the Deployment rolls out a new ReplicaSet.
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+      - scene:
+          width: 640
+          height: 300
+          boxes:
+            - {id: deploy, label: Deployment, sub: "web · replicas: 3", x: 20, y: 110, w: 160, h: 60, tone: control}
+            - {id: rs1, label: ReplicaSet, sub: web-5d9c8, x: 240, y: 110, w: 150, h: 60}
+            - {id: rs2, label: ReplicaSet, sub: web-7f4b2 (new), x: 240, y: 222, w: 150, h: 60, hidden: true}
+            - {id: p1, label: Pod, sub: nginx:1.26, x: 470, y: 20, w: 140, h: 50, tone: pod}
+            - {id: p2, label: Pod, sub: nginx:1.26, x: 470, y: 115, w: 140, h: 50, tone: pod}
+            - {id: p2b, label: Pod (new), sub: nginx:1.26, x: 470, y: 115, w: 140, h: 50, tone: pod, hidden: true}
+            - {id: p3, label: Pod, sub: nginx:1.26, x: 470, y: 210, w: 140, h: 50, tone: pod}
+            - {id: n1, label: Pod, sub: nginx:1.27, x: 470, y: 20, w: 140, h: 50, tone: pod, hidden: true}
+            - {id: n2, label: Pod, sub: nginx:1.27, x: 470, y: 115, w: 140, h: 50, tone: pod, hidden: true}
+            - {id: n3, label: Pod, sub: nginx:1.27, x: 470, y: 210, w: 140, h: 50, tone: pod, hidden: true}
+          arrows:
+            - {id: a-d-rs1, from: deploy, to: rs1, label: owns}
+            - {id: a-rs1-p1, from: rs1, to: p1}
+            - {id: a-rs1-p2, from: rs1, to: p2}
+            - {id: a-rs1-p2b, from: rs1, to: p2b, hidden: true}
+            - {id: a-rs1-p3, from: rs1, to: p3}
+            - {id: a-d-rs2, from: deploy, to: rs2, hidden: true}
+            - {id: a-rs2-n1, from: rs2, to: n1, hidden: true}
+            - {id: a-rs2-n2, from: rs2, to: n2, hidden: true}
+            - {id: a-rs2-n3, from: rs2, to: n3, hidden: true}
+          steps:
+            - caption: The Deployment asks for 3 replicas. It creates a ReplicaSet, and the ReplicaSet creates the 3 Pods.
+              highlight: [deploy, rs1]
+            - caption: One Pod is deleted. The ReplicaSet now counts 2 of the 3 it wants.
+              hide: [p2, a-rs1-p2]
+              highlight: [rs1]
+            - caption: It creates a replacement Pod, with a new name. That is self-healing.
+              show: [p2b, a-rs1-p2b]
+              travel: a-rs1-p2b
+              highlight: [p2b]
+              predict:
+                q: What does the ReplicaSet do now?
+                options: [Creates a new Pod, Lowers the Deployment to 2 replicas, Waits until you apply the YAML again]
+                answer: 0
+            - caption: "`kubectl scale` changes only the number: the ReplicaSet adds or removes Pods to match. Here you change the image instead."
+              highlight: [deploy]
+            - caption: A new image means a new Pod template, so the Deployment creates a second ReplicaSet for it.
+              show: [rs2, a-d-rs2]
+              travel: a-d-rs2
+              highlight: [rs2]
+            - caption: Pods move over a few at a time, new up and old down, so the service keeps answering. That is a rolling update.
+              hide: [p1, p2b, p3, a-rs1-p1, a-rs1-p2b, a-rs1-p3]
+              show: [n1, n2, n3, a-rs2-n1, a-rs2-n2, a-rs2-n3]
+              highlight: [n1, n2, n3]
+            - caption: The old ReplicaSet stays, scaled to 0, so `kubectl rollout undo` can go back to it.
+              highlight: [rs1]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+      - text: "Generate, don't write: add `--dry-run=client -o yaml` to print the YAML instead of creating anything."
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_deployment/
+    concept_checks:
+      - q: You delete one Pod of a Deployment with 3 replicas. What happens?
+        options:
+          - A new Pod is created to get back to 3
+          - The Deployment now has 2 replicas
+          - Nothing, until you apply the Deployment again
+        answer: 0
+        why: The ReplicaSet sees 2 of the 3 Pods it wants and creates one.
+      - q: Which object directly owns the Pods of a Deployment?
+        options: [The Deployment, The ReplicaSet, The node they run on]
+        answer: 1
+        why: A Deployment manages ReplicaSets, and each ReplicaSet owns its Pods (see their ownerReferences).
+      - q: What does `kubectl create deployment web --image=nginx --dry-run=client -o yaml` change in the cluster?
+        options:
+          - Nothing; it only prints the YAML
+          - It creates the Deployment and prints its YAML
+          - It creates the Deployment paused
+        answer: 0
+        why: With --dry-run=client the object is never sent to the cluster; kubectl just prints it.
+    imperative:
+      - kubectl create deployment web --image=nginx:1.27 --replicas=3
+      - kubectl scale deployment web --replicas=5
+      - kubectl rollout status deployment/web
+    yaml: |
+      # kubectl create deployment web --image=nginx:1.27 --replicas=3 --dry-run=client -o yaml (trimmed)
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: web
+        labels:
+          app: web
+      spec:
+        replicas: 3
+        selector:
+          matchLabels:
+            app: web
+        template:
+          metadata:
+            labels:
+              app: web
+          spec:
+            containers:
+            - name: nginx
+              image: nginx:1.27
+    hand_edits: Rollout strategy tuning, probes, resources, affinity and tolerations.
+    know_by_heart:
+      - id: create-deploy
+        kind: command
+        prompt: Create a Deployment named web from the image nginx, with 3 replicas
+        answer: kubectl create deployment web --image=nginx --replicas=3
+        accept: [kubectl create deploy web --image=nginx --replicas=3]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_deployment/
+      - id: dry-run
+        kind: flag
+        prompt: The flags that make a create command print YAML instead of creating the object
+        answer: --dry-run=client -o yaml
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_deployment/
+      - id: scale
+        kind: command
+        prompt: Scale the Deployment web to 5 replicas
+        answer: kubectl scale deployment web --replicas=5
+        accept:
+          - kubectl scale deploy web --replicas=5
+          - kubectl scale deployment/web --replicas=5
+          - kubectl scale deploy/web --replicas=5
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_scale/
+      - id: rollout-status
+        kind: command
+        prompt: Wait for the rollout of the Deployment web to finish, watching its progress
+        answer: kubectl rollout status deployment/web
+        accept:
+          - kubectl rollout status deploy/web
+          - kubectl rollout status deployment web
+          - kubectl rollout status deploy web
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_status/
+    look_it_up:
+      - Every field of a Deployment (`kubectl explain deployment.spec --recursive`)
+      - The rollout strategy fields maxSurge and maxUnavailable
+    hook: "Deployment → ReplicaSet → Pods: the Deployment changes plans, the ReplicaSet counts heads."
+    labs:
+      guided: deployments-basic-1
+      gate: [deployments-basic-2, deployments-basic-3]
+    read_more:
+      - title: Deployments
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+      - title: ReplicaSet
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
+      - title: kubectl create deployment
+        url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_deployment/
+gotchas:
+  - level: basic
+    text: "`kubectl scale` changes the live object only; the next `kubectl apply` of an older file sets replicas back."
+    source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/

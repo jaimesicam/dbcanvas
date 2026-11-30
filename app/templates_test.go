@@ -298,3 +298,54 @@ func TestKubeadmPagerPanicTemplateIsPlayable(t *testing.T) {
 		}
 	}
 }
+
+// The Kubeadm + Cluster Cadet template is one Validate accepts: the line reaches one Ready
+// Kubeadm Cluster of three, and nothing about the cluster is refused.
+func TestKubeadmClusterCadetTemplateIsValid(t *testing.T) {
+	var doc designDoc
+	if err := json.Unmarshal(tplKubeadmClusterCadetDesign, &doc); err != nil {
+		t.Fatal(err)
+	}
+	var app designNode
+	for _, n := range doc.Nodes {
+		if n.Type == "clustercadet" {
+			app = n
+		}
+	}
+	if app.ID == "" {
+		t.Fatal("the template has no Cluster Cadet node")
+	}
+	f, ok := clusterCadetLink(doc, app.ID)
+	if !ok {
+		t.Fatal("the Cluster Cadet node is not linked to one Kubeadm Cluster")
+	}
+	if got := len(kubeadmMembers(f, doc)); got != 3 {
+		t.Errorf("the cluster has %d nodes, want 3", got)
+	}
+	for _, i := range clusterCadetIssues(doc, app) {
+		if i.Level == "error" {
+			t.Errorf("Validate refuses it: %s", i.Message)
+		}
+	}
+}
+
+// Cluster Cadet and Pager Panic both break the cluster on purpose, so they may not share one.
+func TestClusterCadetRefusesASharedCluster(t *testing.T) {
+	var doc designDoc
+	if err := json.Unmarshal(tplKubeadmClusterCadetDesign, &doc); err != nil {
+		t.Fatal(err)
+	}
+	doc.Nodes = append(doc.Nodes, designNode{ID: "pp", Type: "pagerpanic", Label: "pagerpanic-01"})
+	e := designEdge{ID: "pp-edge", Type: "directional"}
+	e.From.Node, e.To.Node = "tpl-kubeadm", "pp"
+	doc.Edges = append(doc.Edges, e)
+	refused := false
+	for _, i := range clusterCadetIssues(doc, doc.Nodes[4]) {
+		if i.Level == "error" && strings.Contains(i.Message, "Pager Panic") {
+			refused = true
+		}
+	}
+	if !refused {
+		t.Fatal("a cluster shared with Pager Panic should be refused")
+	}
+}

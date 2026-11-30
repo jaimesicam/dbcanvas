@@ -201,6 +201,7 @@ func (a *App) doctorChecks(ctx context.Context) []doctorCheck {
 		{"Big Hole", "BIGHOLE_TARBALL", "the Big Hole option installs nothing"},
 		{"node Dockerfiles", "DBCANVAS_IMAGES_DIR", "the Build button cannot build a missing image"},
 		{"Pager Panic banks", "PAGERPANIC_BANKS", "Pager Panic has no questions"},
+		{"Cluster Cadet packs", "CLUSTERCADET_PACKS", "Cluster Cadet has no content"},
 		{"licences", "DBCANVAS_LICENSE_DIR", "/licenses/ lists no texts"},
 	} {
 		if p := os.Getenv(b.env); p != "" {

@@ -22,7 +22,7 @@ export const LANES = [
 const LANE_OF = {
   intranet: 'access', vnc: 'access', linuxclient: 'access', repository: 'access',
   keycloak: 'identity', sambaad: 'identity', openbao: 'identity',
-  supportsim: 'apps', pgvectorsim: 'apps', stocksim: 'apps', ledgersim: 'apps', perfsim: 'apps', pagerpanic: 'apps', mclusteradmin: 'apps',
+  supportsim: 'apps', pgvectorsim: 'apps', stocksim: 'apps', ledgersim: 'apps', perfsim: 'apps', pagerpanic: 'apps', clustercadet: 'apps', mclusteradmin: 'apps',
   proxysql: 'proxies', haproxy: 'proxies', pgbouncer: 'proxies', orchestrator: 'proxies',
   seaweedfs: 'storage', ceph: 'storage',
   pmm: 'observability', pmm2: 'observability',

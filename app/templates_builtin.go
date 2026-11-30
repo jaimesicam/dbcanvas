@@ -132,6 +132,13 @@ var builtinTemplateDefs = []struct {
 		Design:      tplKubeadmPagerPanicDesign,
 	},
 	{
+		Slug:        "kubeadm-cluster-cadet",
+		Name:        "Kubernetes (kubeadm) + Cluster Cadet",
+		Description: "A 3-node Kubernetes cluster built with kubeadm — a control plane and two workers, Ready with Calico — and Cluster Cadet linked to it: learn cluster operations skill by skill, with concept cards, typed recall and labs on the real nodes. Progress is kept in DBCanvas's data folder, so the stack can be destroyed and deployed again at any time. Pick a Kubernetes release one minor behind the newest to have an upgrade to practise.",
+		Category:    "Kubernetes",
+		Design:      tplKubeadmClusterCadetDesign,
+	},
+	{
 		Slug:        "aio-playground",
 		Name:        "All-in-One playground",
 		Description: "One container running a Percona Server, a PostgreSQL, a PSMDB and a Valkey instance side by side. The cheapest way to have four engines up at once, all four monitored by a PMM server.",
@@ -414,6 +421,26 @@ var tplK3DPXCReplicationDesign = json.RawMessage(`{
   ],
   "edges": [
     {"id":"tpl-repl","type":"async","from":{"node":"tpl-k3d-1","port":"right"},"to":{"node":"tpl-k3d-2","port":"left"}}
+  ],
+  "view": {"x":0,"y":0,"z":1}
+}`)
+
+// A Kubeadm cluster of three at the Ready stage with Cluster Cadet linked from the frame, the
+// way the canvas draws it (kubeadm → clustercadet). The cluster is the app's alone: its labs
+// change it.
+var tplKubeadmClusterCadetDesign = json.RawMessage(`{
+  "nodes": [
+    {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-kube-1","type":"kubeadm","label":"kube01","frameId":"tpl-kubeadm","x":574,"y":66},
+    {"id":"tpl-kube-2","type":"kubeadm","label":"kube02","frameId":"tpl-kubeadm","x":702,"y":66},
+    {"id":"tpl-kube-3","type":"kubeadm","label":"kube03","frameId":"tpl-kubeadm","x":830,"y":66},
+    {"id":"tpl-cadet","type":"clustercadet","label":"clustercadet-01","x":700,"y":240}
+  ],
+  "frames": [
+    {"id":"tpl-kubeadm","type":"kubeadm","label":"kubeadm-01","kubeadmVersion":"","kubeadmStage":"","kubeadmCni":"","x":560,"y":20,"w":400,"h":138}
+  ],
+  "edges": [
+    {"id":"tpl-cadet-edge","from":{"node":"tpl-kubeadm","port":"bottom"},"to":{"node":"tpl-cadet","port":"top"},"type":"directional"}
   ],
   "view": {"x":0,"y":0,"z":1}
 }`)

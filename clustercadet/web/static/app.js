@@ -1,0 +1,706 @@
+'use strict';
+// Cluster Cadet's page. It draws what GET /api/state says and sends every move to
+// POST /api/act; the engine in the server decides everything.
+
+const S = {
+  view: null, viewText: '', rev: 0,
+  catalog: null, catHash: '', idx: null,
+  route: { page: 'today' },
+  selModule: '',
+  hints: {},          // lab instance -> hints shown
+  scenes: {},         // scene key -> step index
+  predicted: {},      // scene key + step -> chosen option
+  conceptAnswer: null,
+  busy: false,
+};
+
+const LEVELS = ['basic', 'intermediate', 'advanced'];
+const LEVEL_NAME = { basic: 'Basic', intermediate: 'Intermediate', advanced: 'Advanced' };
+const STATUS_NAME = { none: 'Coming later', locked: 'Locked', unlocked: 'Ready to start', in_progress: 'In progress', mastered: 'Mastered', fluent: 'Fluent', needs: 'Needs more from the stack' };
+const STAGES = [['learn', 'Learn'], ['memorize', 'Memorize'], ['guided', 'Guided lab'], ['gate', 'Gate']];
+
+// ---------------------------------------------------------------- helpers
+
+const $ = (sel, root = document) => root.querySelector(sel);
+function h (s) { return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+// md: escaped text with `code` and **bold**.
+function md (s) {
+  return h(s).replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+}
+function ext (url, label) {
+  if (!/^https:\/\//.test(url || '')) return h(label || url || '');
+  return `<a class="ext" href="${h(url)}" target="_blank" rel="noopener noreferrer">${h(label || shortURL(url))}</a>`;
+}
+function shortURL (u) {
+  try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + x.pathname.replace(/\/$/, '') + (x.hash || ''); } catch { return u; }
+}
+function src (url) { return url ? `<div class="src muted">Source: ${ext(url)}</div>` : ''; }
+function toast (msg) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.t);
+  toast.t = setTimeout(() => t.classList.remove('show'), 3200);
+}
+function fmtSecs (s) { s = Math.max(0, s | 0); return s < 60 ? `${s}s` : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; }
+function skillURL (id, level, stage) { return `#/skill/${encodeURIComponent(id)}/${level}${stage ? '/' + stage : ''}`; }
+
+async function act (body) {
+  if (S.busy) return null;
+  S.busy = true;
+  try {
+    const r = await fetch('api/act', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) { toast(j.error || `Failed (${r.status})`); return null; }
+    return j.result ?? {};
+  } catch (e) {
+    toast('The app did not answer: ' + e.message);
+    return null;
+  } finally {
+    S.busy = false;
+    poll(true);
+  }
+}
+
+function buildIndex (cat) {
+  const ix = { skills: {}, modules: {}, labs: {}, cards: {} };
+  for (const p of cat?.packs || []) {
+    for (const m of p.modules || []) ix.modules[m.id] = m;
+    for (const s of p.skills || []) {
+      ix.skills[s.id] = s;
+      for (const lv of Object.keys(s.levels || {})) for (const c of s.levels[lv].knowByHeart || []) ix.cards[c.id] = { skill: s.id, level: lv, card: c };
+    }
+    for (const l of p.labs || []) ix.labs[l.id] = l;
+  }
+  return ix;
+}
+
+// ---------------------------------------------------------------- polling
+
+async function poll (force) {
+  try {
+    const r = await fetch(`api/state?since=${force ? 0 : S.rev}`, { cache: 'no-store' });
+    if (r.status === 204) return;
+    const text = await r.text();
+    const v = JSON.parse(text);
+    S.rev = v.rev;
+    if (v.catalogHash && v.catalogHash !== S.catHash) {
+      const c = await fetch('api/catalog', { cache: 'no-store' });
+      S.catalog = await c.json();
+      S.idx = buildIndex(S.catalog);
+      S.catHash = v.catalogHash;
+      S.viewText = '';
+    }
+    if (text === S.viewText) return;
+    S.view = v;
+    S.viewText = text;
+    render();
+  } catch { /* the next poll tries again */ }
+}
+setInterval(poll, 1000);
+
+// The lab timer ticks without redrawing the page.
+setInterval(() => {
+  const el = $('#lab-timer');
+  const l = S.view?.lab;
+  if (el && l && l.state === 'ready') el.textContent = fmtSecs((Date.now() - Date.parse(l.started)) / 1000);
+}, 500);
+
+// ---------------------------------------------------------------- routing
+
+function parseRoute () {
+  const p = location.hash.replace(/^#\/?/, '').split('/');
+  if (p[0] === 'map') return { page: 'map' };
+  if (p[0] === 'reviews') return { page: 'reviews' };
+  if (p[0] === 'skill' && p[1]) return { page: 'skill', skill: decodeURIComponent(p[1]), level: p[2] || '', stage: p[3] || '' };
+  return { page: 'today' };
+}
+addEventListener('hashchange', () => { S.route = parseRoute(); S.conceptAnswer = null; render(); $('#main').focus({ preventScroll: true }); scrollTo(0, 0); });
+S.route = parseRoute();
+
+// ---------------------------------------------------------------- render
+
+function render () {
+  const v = S.view;
+  // Keep what is being typed across a redraw.
+  const focused = document.activeElement?.id;
+  const typed = {};
+  for (const i of document.querySelectorAll('input[type=text]')) typed[i.id] = i.value;
+
+  renderHeader(v);
+  const main = $('#main');
+  if (!v) { main.innerHTML = '<p class="muted pad">Loading…</p>'; return; }
+  if (!v.ready) {
+    main.innerHTML = `<div class="card"><h2>Waiting for DBCanvas</h2><p class="muted">Cluster Cadet gets its content packs and your saved progress from DBCanvas, which syncs with this app every few seconds once the stack is deployed.</p>${problems(v)}</div>`;
+    return;
+  }
+  let html = problems(v);
+  switch (S.route.page) {
+    case 'map': html += pageMap(v); break;
+    case 'reviews': html += pageReviews(v); break;
+    case 'skill': html += pageSkill(v); break;
+    default: html += pageToday(v);
+  }
+  main.innerHTML = html;
+  for (const [id, val] of Object.entries(typed)) { const i = document.getElementById(id); if (i && !i.value) i.value = val; }
+  const f = focused && document.getElementById(focused);
+  if (f) f.focus();
+  else { const auto = $('[data-autofocus]'); if (auto) auto.focus(); }
+  afterRender();
+}
+
+function problems (v) {
+  return (v.problems || []).map((p) => `<div class="warnbox small" style="margin-bottom:12px">${h(p)}</div>`).join('');
+}
+
+function renderHeader (v) {
+  for (const a of document.querySelectorAll('[data-nav]')) {
+    if (a.dataset.nav === S.route.page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+  }
+  $('#track-pill').textContent = v?.track?.title || '';
+  const b = $('#due-badge');
+  const due = v?.today?.dueCards || 0;
+  b.hidden = !due;
+  b.textContent = due;
+  if (!v) return;
+  const c = v.cluster || {};
+  const nodes = 1 + (c.workers || []).length;
+  let cl = '';
+  if (!v.online) cl = '<span><span class="dot bad"></span>DBCanvas not syncing</span>';
+  else if (c.error) cl = `<span title="${h(c.error)}"><span class="dot warn"></span>${h(v.stack?.frame || 'cluster')}: ${h(c.error).slice(0, 60)}</span>`;
+  else if (c.controlPlane) cl = `<span><span class="dot ok"></span>${h(v.stack?.frame || 'cluster')} · ${nodes} node${nodes > 1 ? 's' : ''} · ${h(c.version || '')}</span>`;
+  const streak = v.today?.streak ? `<span>${v.today.streak}-day streak</span>` : '';
+  $('#status').innerHTML = streak + cl;
+}
+
+// ---------------------------------------------------------------- Today
+
+function pageToday (v) {
+  const t = v.today || {};
+  let html = t.resume ? `<div class="banner">${h(t.resume)}</div>` : '';
+  html += '<div class="grid g2"><div>';
+  if (v.lab && !['passed', 'failed'].includes(v.lab.state) || v.lab && v.lab.kind === 'review') html += `<div class="card">${labPanel(v)}</div>`;
+  const n = t.next;
+  if (n) {
+    let btn = '';
+    if (n.kind === 'cards') btn = '<a class="btn primary" href="#/reviews" style="background:var(--brand);color:#fff;border-color:var(--brand)">Review cards</a>';
+    else if (n.kind === 'review' || n.kind === 'refresh') btn = `<button class="primary" data-act="lab-start" data-skill="${h(n.skill)}" data-level="${n.level}" data-kind="review">Start the lab</button>`;
+    else if (n.skill) btn = `<a class="btn" href="${skillURL(n.skill, n.level)}" style="background:var(--brand);color:#fff;border-color:var(--brand);font-weight:600">${n.kind === 'start' ? 'Start' : 'Continue'}</a>`;
+    html += `<div class="card next"><div style="flex:1"><div class="label">Next up</div><div class="what">${h(n.text)}</div></div>${btn}</div>`;
+  }
+  if ((t.dueLabs || []).length > 1) {
+    html += `<div class="card"><h3>Labs due</h3>${t.dueLabs.map((d) => `<div class="skill-row"><span>${h(d.text)}</span><button data-act="lab-start" data-skill="${h(d.skill)}" data-level="${d.level}" data-kind="review">Start</button></div>`).join('')}</div>`;
+  }
+  html += storyCard(v);
+  html += '</div><div>';
+  html += `<div class="card"><div class="grid g3" style="gap:8px">
+    <div><div class="stat">${t.mastered || 0}<span class="muted small">/${t.total || 0}</span></div><div class="tiny muted">levels mastered</div></div>
+    <div><div class="stat">${t.dueCards || 0}</div><div class="tiny muted">cards due</div></div>
+    <div><div class="stat">${t.streak || 0}</div><div class="tiny muted">day streak</div></div></div></div>`;
+  html += `<div class="card"><h3>Areas</h3>${(v.track?.areas || []).map((a) => `<div style="margin-top:10px"><div class="row spread small"><span>${h(a.title)}</span><span class="muted">${a.mastered}/${a.total}</span></div><div class="bar"><span style="width:${a.total ? Math.round(100 * a.mastered / a.total) : 0}%"></span></div></div>`).join('')}</div>`;
+  html += '</div></div>';
+  return html;
+}
+
+function storyCard (v) {
+  const story = v.track?.story;
+  if (!story) return '';
+  return `<div class="card"><h3>Load meets Ladle</h3><p class="small muted" style="margin-bottom:0">${md(story)}</p></div>`;
+}
+
+// ---------------------------------------------------------------- skill map
+
+const COL_W = 184; const ROW_PAD = 12;
+
+function pageMap (v) {
+  const t = v.track;
+  if (!t) return '<div class="card">No track in the content packs.</div>';
+  const byArea = {};
+  for (const m of t.modules) (byArea[m.area] = byArea[m.area] || []).push(m);
+  const sel = S.selModule && t.modules.find((m) => m.id === S.selModule);
+  let lanes = '';
+  for (const a of t.areas) {
+    const ms = byArea[a.id] || [];
+    // Modules in the same column of one lane stack.
+    const used = {};
+    const chips = ms.map((m) => {
+      const k = m.col;
+      const slot = used[k] = (used[k] ?? -1) + 1;
+      const allLocked = LEVELS.every((l) => ['locked', 'none'].includes(m.levels[l]));
+      return `<button class="chip ${allLocked ? 'locked' : ''} ${sel && sel.id === m.id ? 'sel' : ''}" data-module="${h(m.id)}" style="left:${m.col * COL_W}px;top:${ROW_PAD + slot * 74}px" aria-label="${h(m.code + ' ' + m.title)}">
+        <span class="code">${h(m.code)}</span><span class="t">${h(m.title)}</span>
+        <span class="dots">${LEVELS.map((l) => `<span class="lv ${m.levels[l]}" title="${LEVEL_NAME[l]}: ${STATUS_NAME[m.levels[l]] || m.levels[l]}"></span>`).join('')}</span></button>`;
+    }).join('');
+    const h2 = Math.max(1, ...Object.values(used).map((n) => n + 1)) * 74 + ROW_PAD;
+    lanes += `<div class="lane" data-area="${h(a.id)}"><div class="lane-title">${h(a.title)}<small>${a.mastered}/${a.total} mastered</small></div><div class="lane-cells" style="height:${h2}px;min-width:${(Math.max(0, ...ms.map((m) => m.col)) + 1) * COL_W}px">${chips}</div></div>`;
+  }
+  const legend = `<div class="legend"><span>Dots: Basic · Intermediate · Advanced</span>
+    <span><span class="lv"></span>locked</span><span><span class="lv unlocked"></span>ready</span><span><span class="lv in_progress"></span>in progress</span><span><span class="lv mastered"></span>mastered</span><span><span class="lv fluent"></span>fluent</span><span><span class="lv none"></span>coming later</span></div>`;
+  return `<div class="grid g2"><div class="card"><div class="row spread"><h2>${h(t.title)}</h2>${legend}</div>
+    <div class="map-wrap" style="margin-top:14px"><div class="lanes" id="lanes">${lanes}<svg class="edges" id="edges"></svg></div></div></div>
+    <div class="side">${moduleSide(v, sel)}</div></div>`;
+}
+
+function moduleSide (v, m) {
+  if (!m) return '<div class="card"><h3>Pick a module</h3><p class="small muted">Select a module to see its skills and what it requires. Locked skills can still be read; the gate decides when they count.</p></div>';
+  const mod = S.idx.modules[m.id] || {};
+  const req = (m.requires || []).map((r) => { const x = v.track.modules.find((y) => y.id === r); return x ? `${x.code} ${x.title}` : r; });
+  let html = `<div class="card"><div class="code mono tiny muted">${h(m.code)}</div><h2>${h(m.title)}</h2>`;
+  html += `<p class="small muted">${req.length ? 'Requires ' + h(req.join(', ')) : 'Where everything starts.'}</p>`;
+  for (const sid of m.skills) {
+    const s = S.idx.skills[sid];
+    if (!s) continue;
+    html += `<div class="skill-row" style="flex-direction:column;align-items:stretch"><strong>${h(s.title)}</strong><div class="row" style="margin-top:6px">`;
+    for (const l of LEVELS) {
+      if (!s.levels[l]) continue;
+      const st = v.skills[sid]?.[l]?.status || 'locked';
+      html += `<a class="status-tag ${st}" href="${skillURL(sid, l)}">${LEVEL_NAME[l]} · ${STATUS_NAME[st]}</a>`;
+    }
+    html += '</div></div>';
+  }
+  if ((mod.docs || []).length) html += `<div class="small" style="margin-top:12px">Docs: ${mod.docs.map((d) => ext(d.url, d.title)).join(' · ')}</div>`;
+  return html + '</div>';
+}
+
+function drawEdges () {
+  const svg = $('#edges'); const lanes = $('#lanes');
+  if (!svg || !lanes) return;
+  const box = lanes.getBoundingClientRect();
+  svg.setAttribute('width', lanes.scrollWidth);
+  svg.setAttribute('height', lanes.scrollHeight);
+  const pos = {};
+  for (const c of lanes.querySelectorAll('.chip')) {
+    const r = c.getBoundingClientRect();
+    pos[c.dataset.module] = { x1: r.left - box.left, x2: r.right - box.left, y: r.top - box.top + r.height / 2 };
+  }
+  let paths = '';
+  for (const m of S.view.track.modules) {
+    for (const r of m.requires || []) {
+      const a = pos[r]; const b = pos[m.id];
+      if (!a || !b) continue;
+      const hot = S.selModule === m.id || S.selModule === r;
+      const mx = (a.x2 + b.x1) / 2;
+      paths += `<path class="${hot ? 'hot' : ''}" d="M${a.x2},${a.y} C${mx},${a.y} ${mx},${b.y} ${b.x1},${b.y}"/>`;
+    }
+  }
+  svg.innerHTML = paths;
+}
+
+// ---------------------------------------------------------------- skill page
+
+function pageSkill (v) {
+  const s = S.idx.skills[S.route.skill];
+  if (!s) return '<div class="card">That skill is not in the content packs.</div>';
+  const states = v.skills[s.id] || {};
+  let level = S.route.level;
+  if (!s.levels[level]) level = LEVELS.find((l) => s.levels[l] && !['mastered', 'fluent'].includes(states[l]?.status)) || LEVELS.find((l) => s.levels[l]);
+  const L = s.levels[level];
+  const st = states[level] || { status: 'locked' };
+  const mod = S.idx.modules[s.module] || {};
+  const open = !['locked', 'needs', 'none'].includes(st.status);
+  const mastered = ['mastered', 'fluent'].includes(st.status);
+  // Opening a level that can be started puts it in progress (and makes it current).
+  if (open && !st.stage && !mastered && S.openedFor !== s.id + level) { S.openedFor = s.id + level; act({ do: 'open', skill: s.id, level }); }
+  let stage = S.route.stage || (mastered ? 'done' : st.stage || 'learn');
+  if (v.gate && v.gate.skill === s.id && v.gate.level === level && !S.route.stage) stage = 'gate';
+  if (v.lab && v.lab.skill === s.id && v.lab.level === level && !S.route.stage) stage = v.lab.kind === 'gate' ? 'gate' : v.lab.kind === 'review' ? 'done' : 'guided';
+
+  let html = `<div class="crumbs"><a href="#/map">Skill map</a> › ${h(mod.code || '')} ${h(mod.title || '')}</div>`;
+  html += `<div class="row spread"><h1>${h(s.title)}</h1><span class="status-tag ${st.status}">${STATUS_NAME[st.status] || st.status}</span></div>`;
+  html += `<div class="tabs" role="group" aria-label="Level">${LEVELS.filter((l) => s.levels[l]).map((l) => `<button aria-pressed="${l === level}" data-href="${skillURL(s.id, l)}">${LEVEL_NAME[l]} · ${STATUS_NAME[states[l]?.status] || ''}</button>`).join('')}</div>`;
+  if (!open) {
+    const why = st.status === 'needs' ? `This skill needs ${h(st.needs)}, which the linked stack does not have.` : st.status === 'none' ? 'This level has no content yet.' : 'Locked: master what this module requires first. You can read ahead; it counts once the gate is passed.';
+    html += `<div class="warnbox small" style="margin-bottom:14px">${why}</div>`;
+    return html + learnView(s, level, L, false);
+  }
+  // Stepper.
+  const reached = mastered ? 4 : ({ learn: 0, memorize: 1, guided: 2, gate: 3 }[st.stage] ?? 0);
+  html += `<div class="stepper" role="group" aria-label="Stage">${STAGES.map(([k, name], i) => {
+    if (k === 'guided' && !L.labs?.guided) return '';
+    if (k === 'memorize' && !(L.knowByHeart || []).length) return '';
+    const cls = i < reached ? 'done' : i === reached ? 'cur' : '';
+    return `<button class="${cls}" aria-pressed="${stage === k}" data-href="${skillURL(s.id, level, k)}" ${i > reached ? 'disabled' : ''}>${i < reached ? '✓ ' : ''}${name}</button>`;
+  }).join('')}${mastered ? `<button class="done" aria-pressed="${stage === 'done'}" data-href="${skillURL(s.id, level, 'done')}">★ Mastered</button>` : ''}</div>`;
+  if (st.lastFail && stage === st.stage) html += `<div class="warnbox small" style="margin-bottom:14px">Last gate attempt failed at <strong>${h(st.lastFail.failed)}</strong>${st.gateWait ? '. Do one other thing (a card, a lab, another skill) before retrying.' : '.'}</div>`;
+  switch (stage) {
+    case 'memorize': html += memorizeView(v, s, level, L, st); break;
+    case 'guided': html += guidedView(v, s, level, L, st); break;
+    case 'gate': html += gateView(v, s, level, L, st); break;
+    case 'done': html += doneView(v, s, level, L, st); break;
+    default: html += learnView(s, level, L, true, st);
+  }
+  return html;
+}
+
+function learnView (s, level, L, open, st) {
+  let html = '<div class="grid g2"><div>';
+  if (L.story) html += `<div class="card ticket"><div class="who">Ticket</div>${md(L.story)}</div>`;
+  html += `<div class="card"><h2>${h(L.title)}</h2>${(L.card || []).map((b, i) => block(s.id + ':' + level + ':' + i, b)).join('')}</div>`;
+  if ((L.imperative || []).length || L.yaml) {
+    html += `<div class="card"><h2>Imperative and YAML</h2><div class="panes" style="margin-top:10px">
+      <div class="pane"><h3>Imperative</h3><pre><code>${h((L.imperative || []).join('\n') || 'YAML only')}</code></pre></div>
+      <div class="pane"><h3>Generated YAML</h3><pre><code>${h(L.yaml || '')}</code></pre></div></div>
+      ${L.handEdits ? `<p class="small" style="margin-bottom:0"><strong>Hand edits:</strong> ${md(L.handEdits)}</p>` : ''}</div>`;
+  }
+  html += '</div><div>';
+  if ((L.knowByHeart || []).length) {
+    html += `<div class="card"><h3>Know by heart</h3><div class="kbh">${L.knowByHeart.map((c) => `<span>${md(c.prompt)}</span><span>${ext(c.source, 'verify')}</span><span class="a" style="grid-column:1/-1;margin-bottom:6px"><code>${h(c.answer)}</code></span>`).join('')}</div></div>`;
+  }
+  if ((L.lookItUp || []).length) html += `<div class="card"><h3>Know where to look</h3><ul class="small" style="padding-left:18px;margin-bottom:0">${L.lookItUp.map((x) => `<li>${md(x)}</li>`).join('')}</ul></div>`;
+  if (L.hook) html += `<div class="card"><h3>Memory hook</h3><p class="small" style="margin-bottom:0">${md(L.hook)}</p></div>`;
+  const gi = LEVELS.indexOf(level);
+  const gotchas = (s.gotchas || []).filter((g) => LEVELS.indexOf(g.level) <= gi);
+  if (gotchas.length) html += `<div class="card"><h3>Gotchas</h3>${gotchas.map((g) => `<p class="small">${md(g.text)}${src(g.source)}</p>`).join('')}</div>`;
+  if ((L.readMore || []).length) html += `<div class="card"><h3>Read more</h3><ul class="small" style="padding-left:18px;margin-bottom:0">${L.readMore.map((d) => `<li>${ext(d.url, d.title)}</li>`).join('')}</ul></div>`;
+  if (open && st && st.stage === 'learn') html += `<div class="card"><p class="small muted">Read the card and play the animation. Next you type the know-by-heart items from memory.</p><button class="primary" data-act="learn-done" data-skill="${h(s.id)}" data-level="${level}">I have it: next</button></div>`;
+  html += `<div class="card small"><button class="ghost" data-report="${h(s.id)}" data-level="${level}">Report a mismatch with the docs</button></div>`;
+  return html + '</div></div>';
+}
+
+function block (key, b) {
+  switch (b.kind) {
+    case 'text': return `<div class="block"><p class="one-liner" style="margin:0">${md(b.text)}</p>${src(b.source)}</div>`;
+    case 'picture': return `<div class="block figure">${b.svg || ''}${b.caption ? `<div class="caption">${md(b.caption)}</div>` : ''}${src(b.source)}</div>`;
+    case 'try_it': return `<div class="block"><div class="tiny muted">Try it in the terminal</div><pre><code>${h(b.text)}</code></pre>${b.caption ? `<div class="small muted">${md(b.caption)}</div>` : ''}${src(b.source)}</div>`;
+    case 'yaml': return `<div class="block"><pre><code>${h(b.text)}</code></pre>${b.caption ? `<div class="caption">${md(b.caption)}</div>` : ''}${src(b.source)}</div>`;
+    case 'before_after': return `<div class="block panes"><div class="pane"><h3>Before</h3><pre><code>${h(b.before)}</code></pre></div><div class="pane"><h3>After</h3><pre><code>${h(b.after)}</code></pre></div>${b.caption ? `<div class="small muted" style="grid-column:1/-1">${md(b.caption)}</div>` : ''}<div style="grid-column:1/-1">${src(b.source)}</div></div>`;
+    case 'scene': return `<div class="block">${scene(key, b.scene)}${b.caption ? `<div class="caption">${md(b.caption)}</div>` : ''}${src(b.source)}</div>`;
+  }
+  return '';
+}
+
+// ---------------------------------------------------------------- scenes
+
+// sceneState replays steps 0..i: what is shown, hidden and highlighted at step i.
+function sceneState (sc, i) {
+  const hidden = new Set([...sc.boxes.filter((b) => b.hidden).map((b) => b.id), ...(sc.arrows || []).filter((a) => a.hidden).map((a) => a.id)]);
+  let hl = [];
+  for (let k = 0; k <= i && k < sc.steps.length; k++) {
+    const st = sc.steps[k];
+    for (const id of st.show || []) hidden.delete(id);
+    for (const id of st.hide || []) hidden.add(id);
+    hl = st.highlight || [];
+  }
+  return { hidden, hl: new Set(hl) };
+}
+
+function scene (key, sc) {
+  if (!sc) return '';
+  const i = S.scenes[key] ?? -1;
+  const { hidden, hl } = sceneState(sc, i);
+  const box = (id) => sc.boxes.find((b) => b.id === id);
+  const W = sc.width || 640; const H = sc.height || 300;
+  let svg = `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Animated diagram"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5d5a72"/></marker></defs>`;
+  for (const a of sc.arrows || []) {
+    const f = box(a.from); const t = box(a.to);
+    if (!f || !t) continue;
+    const [x1, y1, x2, y2] = edge(f, t);
+    svg += `<g class="${hidden.has(a.id) ? 'gone' : ''}" data-arrow="${h(a.id)}"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#ah)"/>${a.label ? `<text class="arrow-label" x="${(x1 + x2) / 2 + 4}" y="${(y1 + y2) / 2 - 4}">${h(a.label)}</text>` : ''}</g>`;
+  }
+  for (const b of sc.boxes) {
+    svg += `<g class="box ${h(b.tone || 'plain')} ${hidden.has(b.id) ? 'gone' : ''} ${hl.has(b.id) ? 'hl' : ''}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="9"/>
+      <text x="${b.x + b.w / 2}" y="${b.y + (b.sub ? b.h / 2 - 2 : b.h / 2 + 5)}" text-anchor="middle">${h(b.label)}</text>${b.sub ? `<text class="sub" x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + 14}" text-anchor="middle">${h(b.sub)}</text>` : ''}</g>`;
+  }
+  svg += '<circle class="token" r="6" cx="-20" cy="-20" data-token/></svg>';
+  const step = sc.steps[i];
+  const next = sc.steps[i + 1];
+  const pk = key + '#' + (i + 1);
+  let predict = '';
+  if (next?.predict && S.predicted[pk] === undefined) {
+    predict = `<div class="predict"><strong>Predict first:</strong> ${md(next.predict.q)}<div class="opts">${next.predict.options.map((o, n) => `<button data-predict="${h(key)}" data-opt="${n}">${md(o)}</button>`).join('')}</div></div>`;
+  } else if (step?.predict && S.predicted[key + '#' + i] !== undefined) {
+    const right = S.predicted[key + '#' + i] === step.predict.answer;
+    predict = `<div class="predict"><span class="${right ? 'ok-text' : 'bad-text'}">${right ? 'Right.' : 'Not quite: the answer is “' + h(step.predict.options[step.predict.answer]) + '”. The guess is what makes it stick.'}</span></div>`;
+  }
+  const cap = i < 0 ? 'Press Play to watch it step by step.' : md(step.caption);
+  return `<div class="scene" data-scene="${h(key)}">${svg}<div class="scene-bar">
+    <button data-scene-prev="${h(key)}" ${i < 0 ? 'disabled' : ''} aria-label="Previous step">◀</button>
+    <button class="primary" data-scene-next="${h(key)}" ${!next || predict.includes('data-predict') ? 'disabled' : ''}>${i < 0 ? '▶ Play' : 'Next ▶'}</button>
+    <span class="tiny muted">${Math.max(0, i + 1)}/${sc.steps.length}</span>
+    <span class="scene-cap" aria-live="polite">${cap}</span></div>${predict}</div>`;
+}
+
+function edge (f, t) {
+  const cx = (b) => b.x + b.w / 2; const cy = (b) => b.y + b.h / 2;
+  const dx = cx(t) - cx(f); const dy = cy(t) - cy(f);
+  const cut = (b, sx, sy) => {
+    const kx = sx ? (b.w / 2) / Math.abs(sx) : Infinity; const ky = sy ? (b.h / 2) / Math.abs(sy) : Infinity;
+    const k = Math.min(kx, ky);
+    return [sx * k, sy * k];
+  };
+  const [ax, ay] = cut(f, dx, dy); const [bx, by] = cut(t, -dx, -dy);
+  return [cx(f) + ax, cy(f) + ay, cx(t) + bx, cy(t) + by];
+}
+
+function travel (key, arrowID) {
+  const root = document.querySelector(`[data-scene="${CSS.escape(key)}"]`);
+  const g = root?.querySelector(`[data-arrow="${CSS.escape(arrowID)}"] line`);
+  const tok = root?.querySelector('[data-token]');
+  if (!g || !tok || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const x1 = +g.getAttribute('x1'); const y1 = +g.getAttribute('y1'); const x2 = +g.getAttribute('x2'); const y2 = +g.getAttribute('y2');
+  const t0 = performance.now(); const d = 900;
+  const f = (now) => {
+    const p = Math.min(1, (now - t0) / d); const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
+    tok.setAttribute('cx', x1 + (x2 - x1) * e); tok.setAttribute('cy', y1 + (y2 - y1) * e);
+    if (p < 1) requestAnimationFrame(f); else setTimeout(() => { tok.setAttribute('cx', -20); tok.setAttribute('cy', -20); }, 400);
+  };
+  requestAnimationFrame(f);
+}
+
+function sceneByKey (key) {
+  const [sid, level, i] = key.split(':');
+  return S.idx.skills[sid]?.levels[level]?.card?.[+i]?.scene;
+}
+
+// ---------------------------------------------------------------- memorize
+
+function memorizeView (v, s, level, L, st) {
+  const m = v.memo && v.memo.skill === s.id && v.memo.level === level ? v.memo : null;
+  const streaks = `<div class="streaks">${(L.knowByHeart || []).map((c) => { const n = st.streak?.[c.id] || 0; return `<span class="s${Math.min(n, 2)}" title="${h(c.prompt)}">${'●'.repeat(Math.min(n, 2))}${'○'.repeat(2 - Math.min(n, 2))}</span>`; }).join('')}</div>`;
+  let html = `<div class="grid g2"><div class="card"><div class="row spread"><h2>Memorize</h2>${streaks}</div><p class="small muted">Type each item from memory. Each one needs two right answers in a row. Flags may come in any order.</p>`;
+  if (!m) {
+    const done = (L.knowByHeart || []).every((c) => (st.streak?.[c.id] || 0) >= 2) || st.stage !== 'memorize';
+    html += done ? `<div class="okbox">Every card is memorized. <a href="${skillURL(s.id, level, st.stage)}">Go on to the ${st.stage === 'gate' ? 'gate' : 'guided lab'}</a>.</div><p><button data-act="memo-start" data-skill="${h(s.id)}" data-level="${level}">Practise them again</button></p>` : `<button class="primary" data-act="memo-start" data-skill="${h(s.id)}" data-level="${level}">Start</button>`;
+  } else if (m.done) {
+    html += `<div class="okbox">Every card typed right twice in a row. They join your review queue.</div><p><a class="btn" href="${skillURL(s.id, level, 'guided')}">Next: the guided lab</a></p>`;
+  } else {
+    html += cardForm('memo', m, 'memo-answer');
+  }
+  html += feedback(v) + '</div>';
+  html += `<div><div class="card"><h3>Why typed?</h3><p class="small muted" style="margin-bottom:0">The terminal grades what you type, not what you recognise. Typing it here is the same recall the lab needs.</p></div>${L.hook ? `<div class="card"><h3>Memory hook</h3><p class="small" style="margin:0">${md(L.hook)}</p></div>` : ''}</div></div>`;
+  return html;
+}
+
+function cardForm (id, p, move) {
+  if (!p || !p.card) return '';
+  return `<form data-card-form="${move}"><div class="tiny muted">${h(p.kind || '')} · ${p.left} left</div><div class="prompt">${md(p.prompt)}</div>
+    <div class="row" style="flex-wrap:nowrap"><input type="text" id="in-${id}" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Your answer" data-autofocus><button class="primary" type="submit">Check</button></div>
+    <div class="tiny muted" style="margin-top:6px">Press <span class="kbd">Enter</span> to check.</div></form>`;
+}
+
+function feedback (v) {
+  const f = v.feedback;
+  if (!f) return '';
+  return `<div class="fb ${f.ok ? 'okbox' : 'badbox'} small">${f.ok ? '✓ Right' : '✗ Not quite'}: <code>${h(f.answer)}</code>${f.ok ? '' : ` (you typed <code>${h(f.typed)}</code>)`} ${ext(f.source, 'verify')}${f.message ? '<br>' + h(f.message) : ''}</div>`;
+}
+
+// ---------------------------------------------------------------- labs
+
+function guidedView (v, s, level, L, st) {
+  const mine = v.lab && v.lab.skill === s.id && v.lab.level === level;
+  let html = '<div class="card">';
+  if (mine) html += labPanel(v);
+  else if (v.lab && !['passed', 'failed', 'error', 'blocked'].includes(v.lab.state)) html += `<div class="warnbox">Another lab is running: <a href="${skillURL(v.lab.skill, v.lab.level)}">${h(S.idx.skills[v.lab.skill]?.title || v.lab.skill)}</a>.</div>`;
+  else {
+    const lab = S.idx.labs[L.labs.guided] || {};
+    html += `<h2>Guided lab${lab.title ? ': ' + h(lab.title) : ''}</h2><p class="small muted">A real task on ${h(v.stack?.frame || 'the cluster')}. Hints and docs are allowed and never block a pass. ${lab.targetTime ? 'Target time ' + fmtSecs(lab.targetTime) + '.' : ''}</p>
+      ${st.guidedPassed ? '<div class="okbox small" style="margin-bottom:10px">Passed already. The gate is open; another rep never hurts.</div>' : ''}
+      <button class="primary" data-act="lab-start" data-skill="${h(s.id)}" data-level="${level}" data-kind="guided">Start the lab</button>`;
+  }
+  return html + '</div>';
+}
+
+function nodeButtons (v) {
+  return (v.nodes || []).map((n) => `<button data-term="${h(n.nodeId)}" data-host="${h(n.host)}" title="Open a root terminal on ${h(n.host)}">⌨ ${h(n.host)}${n.role === 'control-plane' ? ' (control plane)' : ''}</button>`).join('');
+}
+
+function labPanel (v) {
+  const l = v.lab;
+  const lab = S.idx.labs[l.lab] || {};
+  const s = S.idx.skills[l.skill] || {};
+  const kindName = { guided: 'Guided lab', gate: 'Gate lab', review: 'Review lab' }[l.kind];
+  let html = `<div class="lab-head"><div><div class="tiny muted">${kindName} · ${h(s.title || '')} (${l.level})</div><h2>${h(l.view?.title || lab.title || l.lab)}</h2></div>`;
+  if (l.state === 'ready') html += `<div style="text-align:right"><div class="timer" id="lab-timer">${fmtSecs((Date.now() - Date.parse(l.started)) / 1000)}</div><div class="tiny muted">target ${fmtSecs(l.view?.targetTime || lab.targetTime)}${l.best ? ' · best ' + fmtSecs(l.best) : ''}</div></div>`;
+  html += '</div>';
+  switch (l.state) {
+    case 'preflight': return html + '<p><span class="spinner"></span> Checking the cluster is healthy before setting up…</p>';
+    case 'setup': return html + '<p><span class="spinner"></span> Setting up the lab on the cluster…</p>';
+    case 'blocked': return html + blockedView(l);
+    case 'error': return html + `<div class="badbox">${h(l.error)}</div><p><button data-act="lab-close">Close</button></p>`;
+  }
+  const v2 = l.view || {};
+  if (l.state === 'ready') {
+    html += `<div class="task" style="margin:12px 0">${md(v2.task)}</div>`;
+    html += `<div class="row">${nodeButtons(v)}</div><p class="tiny muted">Terminals open in DBCanvas. Open Cluster Cadet from the stack's node menu (Open) so they can.</p>`;
+    html += `<h3 style="margin-top:14px">Checks</h3><ul class="checks">${(l.checks || []).map(checkLine).join('')}</ul>`;
+    const shown = S.hints[l.id] || [];
+    html += shown.map((x, i) => `<div class="hint" style="margin-top:8px"><strong>Hint ${i + 1}:</strong> ${md(x)}</div>`).join('');
+    html += `<div class="row" style="margin-top:14px"><button class="primary" data-act="lab-check" ${l.checking ? 'disabled' : ''}>${l.checking ? '<span class="spinner"></span> Checking…' : 'Check'}</button>
+      ${l.kind === 'guided' && shown.length < (v2.hints || []).length ? `<button data-act="lab-hint">Hint ${shown.length + 1} of ${(v2.hints || []).length}</button>` : ''}
+      <button class="danger" data-act="lab-giveup">Give up</button></div>`;
+    if (l.error) html += `<div class="warnbox small" style="margin-top:10px">${h(l.error)}</div>`;
+    if (l.kind !== 'guided') html += '<p class="tiny muted">From memory: no hints. Docs only for the know-where-to-look items.</p>';
+    return html;
+  }
+  // passed or failed: the debrief.
+  const passed = l.state === 'passed';
+  html += `<div class="verdict ${passed ? 'ok-text' : 'bad-text'}" style="margin-top:8px">${passed ? '✓ ' : ''}${h(l.verdict || (passed ? 'Passed' : 'Given up'))}</div>`;
+  if (passed) html += `<p class="small">Time ${fmtSecs(l.secs)}${l.best && l.best !== l.secs ? `, personal best ${fmtSecs(Math.min(l.best, l.secs))}${l.secs < l.best ? ' (new best!)' : ''}` : ''}${l.hints ? `, ${l.hints} hint(s)` : ''}.</p>`;
+  html += `<ul class="checks">${(l.checks || []).map(checkLine).join('')}</ul>`;
+  const sol = v2.solution || {};
+  if ((sol.imperative || []).length || sol.yaml) {
+    html += `<h3 style="margin-top:14px">Reference solution</h3><div class="panes ${sol.yaml ? '' : 'one'}" style="margin-top:8px"><div class="pane"><h3>Imperative</h3><pre><code>${h((sol.imperative || []).join('\n'))}</code></pre></div>${sol.yaml ? `<div class="pane"><h3>YAML</h3><pre><code>${h(sol.yaml)}</code></pre></div>` : ''}</div>`;
+  }
+  if (sol.tip) html += `<p class="small"><strong>Faster way:</strong> ${md(sol.tip)}</p>`;
+  if ((v2.docs || []).length) html += `<p class="small">Docs: ${v2.docs.map((d) => ext(d.url, d.title)).join(' · ')}</p>`;
+  html += `<div class="row" style="margin-top:12px"><span class="small muted">This lab was</span>${['too_easy', 'about_right', 'too_hard'].map((r) => `<button class="ghost" data-rate="${r}" data-skill="${h(l.skill)}" data-level="${l.level}">${r.replace('_', ' ')}</button>`).join('')}</div>`;
+  html += `<div class="row" style="margin-top:12px"><button class="primary" data-act="lab-close" ${l.resetted ? '' : 'disabled'}>${l.resetted ? 'Continue' : '<span class="spinner"></span> Cleaning up…'}</button></div>`;
+  return html;
+}
+
+function checkLine (c) {
+  const cls = c.ok ? 'ok' : c.detail ? 'bad' : '';
+  return `<li class="${cls}"><span class="mark">${c.ok ? '✓' : c.detail ? '✗' : '·'}</span><span>${md(c.name)}${c.detail && !c.ok ? `<span class="detail">${h(c.detail)}</span>` : ''}</span></li>`;
+}
+
+function blockedView (l) {
+  const probs = (l.health?.problems || []).map((p) => `<li>${h(p)}</li>`).join('');
+  return `<div class="badbox"><strong>The cluster is not healthy, so the lab was not set up.</strong><ul class="small">${probs}</ul></div>
+    <p class="small">Fix it from a terminal (the problems above say where to look), then check again. If it cannot be fixed, destroy this stack in DBCanvas (Stacks › this stack › Destroy) and deploy <strong>Kubernetes (kubeadm) + Cluster Cadet</strong> again. Your progress is kept in DBCanvas's data folder.</p>
+    <div class="row"><button class="primary" data-act="health-check">Check again</button><button data-act="lab-close">Close</button></div>`;
+}
+
+// ---------------------------------------------------------------- gate
+
+function gateView (v, s, level, L, st) {
+  const g = v.gate && v.gate.skill === s.id && v.gate.level === level ? v.gate : null;
+  let html = '<div class="grid g2"><div class="card">';
+  if (!g) {
+    const n = (L.knowByHeart || []).length;
+    const recall = Math.round(100 * (s.gate?.recallMin || 0.9));
+    html += `<h2>The gate</h2><p class="small">Three parts, in one sitting:</p><ol class="small"><li><strong>Recall:</strong> all ${n} card(s) from memory, at least ${recall}% right first time; misses retyped.</li><li><strong>Understanding:</strong> ${Math.min(2, (L.conceptChecks || []).length)} scenario question(s).</li><li><strong>Lab:</strong> a fresh variant, no hints, within ${s.gate?.labTimeFactor || 2}× the target time.</li></ol>`;
+    html += st.gateWait ? '<div class="warnbox small">Do one other thing first (a card, a lab, another skill), then retry.</div>' : `<button class="primary" data-act="gate-start" data-skill="${h(s.id)}" data-level="${level}">Start the gate</button>`;
+  } else if (g.phase === 'recall' || g.phase === 'fix') {
+    html += `<h2>Gate · ${g.phase === 'recall' ? 'Recall' : 'Fix the misses'}</h2>${g.phase === 'fix' ? '<p class="small muted">Recall passed. Type the ones you missed correctly once.</p>' : ''}${cardForm('gate', g.prompt, 'gate-answer')}${feedback(v)}`;
+  } else if (g.phase === 'concepts') {
+    const q = g.concept;
+    const a = S.conceptAnswer;
+    html += `<h2>Gate · Understanding</h2><p class="prompt">${md(q.q)}</p><div class="stack">${q.options.map((o, i) => `<button style="width:100%;justify-content:flex-start" data-concept="${i}" ${a ? 'disabled' : ''}>${md(o)}</button>`).join('')}</div>`;
+    if (a) html += `<div class="fb ${a.ok ? 'okbox' : 'badbox'} small">${a.ok ? '✓ Right.' : '✗ Not this time.'} ${md(a.why)}</div><p><button data-concept-next>Next</button></p>`;
+  } else if (g.phase === 'lab') {
+    if (v.lab && v.lab.kind === 'gate' && v.lab.skill === s.id) html += labPanel(v);
+    else html += `<h2>Gate · Lab</h2><p class="small">Recall and understanding passed. Last part: a fresh lab, no hints, within ${s.gate?.labTimeFactor || 2}× the target time.</p><button class="primary" data-act="lab-start" data-skill="${h(s.id)}" data-level="${level}" data-kind="gate">Start the gate lab</button>`;
+  } else if (g.phase === 'passed') {
+    if (v.lab && v.lab.kind === 'gate') html += labPanel(v);
+    html += `<div class="okbox" style="margin-top:12px"><strong>${LEVEL_NAME[level]} mastered.</strong> What it unlocks is open on the skill map; it comes back as a review lab when it is due.</div><p class="row"><a class="btn" href="#/map">Skill map</a><a class="btn" href="#/today">Today</a><button data-act="gate-close">Close the gate</button></p>`;
+  } else if (g.phase === 'failed') {
+    if (v.lab && v.lab.kind === 'gate' && v.lab.skill === s.id) html += labPanel(v);
+    const back = { recall: 'memorize', understanding: 'learn', lab: 'guided' }[g.failed];
+    html += `<div class="badbox" style="margin-top:12px"><strong>Not yet: ${h(g.failed)}.</strong> ${md(g.why || '')}</div><p class="small">Back to the ${h(back)} stage. Retry the gate after one other activity, so it is recall and not guessing.</p><p class="row"><a class="btn" href="${skillURL(s.id, level, back)}" data-gate-close>Back to ${h(back)}</a></p>`;
+  }
+  html += '</div><div class="card"><h3>Why a gate?</h3><p class="small muted" style="margin-bottom:0">What comes next builds on this. The gate checks you can do it from memory, understand why, and do it on the cluster in time, before the next skill unlocks.</p></div></div>';
+  return html;
+}
+
+function doneView (v, s, level, L, st) {
+  let html = '<div class="grid g2"><div>';
+  if (v.lab && v.lab.skill === s.id && v.lab.level === level && v.lab.kind === 'review') html += `<div class="card">${labPanel(v)}</div>`;
+  html += `<div class="card"><h2>${LEVEL_NAME[level]} mastered</h2>`;
+  if (st.gate) html += `<p class="small">Gate passed ${h(st.gate.passed_at.slice(0, 10))}: recall ${Math.round(100 * st.gate.recall)}%, lab ${fmtSecs(st.gate.lab_secs)}.</p>`;
+  if (st.needsRefresh) html += '<div class="warnbox small">Needs a refresh: the reviews lapsed or the content changed.</div>';
+  html += `<p class="small muted">Next review ${h(st.due || 'scheduled')}. Three fast reviews from memory across three weeks make it fluent.</p>`;
+  html += `<div class="row"><button class="primary" data-act="lab-start" data-skill="${h(s.id)}" data-level="${level}" data-kind="review">Do a review lab now</button><a class="btn" href="${skillURL(s.id, level, 'learn')}">Read the card again</a></div></div>`;
+  html += '</div><div>';
+  const next = LEVELS[LEVELS.indexOf(level) + 1];
+  if (next && s.levels[next]) html += `<div class="card"><h3>Next level</h3><p class="small">${h(s.levels[next].title)}</p><a class="btn" href="${skillURL(s.id, next)}">Open ${LEVEL_NAME[next]}</a></div>`;
+  return html + '</div></div>';
+}
+
+// ---------------------------------------------------------------- reviews
+
+function pageReviews (v) {
+  const r = v.review;
+  let html = '<div class="grid g2"><div class="card">';
+  if (!r) {
+    const n = v.today?.dueCards || 0;
+    html += `<h2>Reviews</h2><p class="small muted">Cards come back just before you would forget them (90% target retention). Typed answers, graded the way the terminal would.</p>${n ? `<button class="primary" data-act="review-start">Review ${n} card(s)</button>` : '<div class="okbox small">Nothing due. Come back tomorrow, or learn something new.</div>'}`;
+  } else if (r.done) {
+    html += '<div class="okbox"><strong>Reviews done.</strong> The misses come back sooner.</div><p><button data-act="review-close">Close</button></p>';
+  } else {
+    const s = S.idx.skills[r.skill];
+    html += `<div class="tiny muted">${h(s?.title || '')} (${h(r.level)})</div>${cardForm('review', r, 'review-answer')}`;
+  }
+  html += feedback(v) + '</div>';
+  html += `<div class="card"><h3>Labs due</h3>${(v.today?.dueLabs || []).length ? v.today.dueLabs.map((d) => `<div class="skill-row"><span class="small">${h(d.text)}</span><button data-act="lab-start" data-skill="${h(d.skill)}" data-level="${d.level}" data-kind="review">Start</button></div>`).join('') : '<p class="small muted">None today.</p>'}</div></div>`;
+  return html;
+}
+
+// ---------------------------------------------------------------- events
+
+function afterRender () {
+  if (S.route.page === 'map') requestAnimationFrame(drawEdges);
+}
+addEventListener('resize', () => { if (S.route.page === 'map') drawEdges(); });
+
+document.addEventListener('click', async (ev) => {
+  const el = ev.target.closest('button, [data-href]');
+  if (!el) return;
+  const d = el.dataset;
+  if (d.href) { location.hash = d.href.slice(1); return; }
+  if (d.module) { S.selModule = S.selModule === d.module ? '' : d.module; render(); return; }
+  if (d.term) {
+    const v = S.view;
+    if (window.parent === window) { toast('Open Cluster Cadet from DBCanvas (the node menu, Open) to get terminals.'); return; }
+    window.parent.postMessage({ type: 'dbcanvas:open-terminal', stackId: v.stack.id, nodeId: d.term, title: `${d.host} · Cluster Cadet` }, location.origin);
+    return;
+  }
+  if (d.sceneNext || d.scenePrev) {
+    const key = d.sceneNext || d.scenePrev;
+    const sc = sceneByKey(key);
+    const i = (S.scenes[key] ?? -1) + (d.sceneNext ? 1 : -1);
+    S.scenes[key] = Math.max(-1, Math.min(sc.steps.length - 1, i));
+    render();
+    const st = sc.steps[S.scenes[key]];
+    if (d.sceneNext && st?.travel) travel(key, st.travel);
+    return;
+  }
+  if (d.predict) {
+    const key = d.predict; const sc = sceneByKey(key);
+    const i = (S.scenes[key] ?? -1) + 1;
+    S.predicted[key + '#' + i] = +d.opt;
+    S.scenes[key] = i;
+    render();
+    if (sc.steps[i]?.travel) travel(key, sc.steps[i].travel);
+    return;
+  }
+  if (d.concept !== undefined) {
+    const r = await act({ do: 'gate-concept', option: +d.concept });
+    if (r) { S.conceptAnswer = r; render(); }
+    return;
+  }
+  if (el.hasAttribute('data-concept-next')) { S.conceptAnswer = null; render(); return; }
+  if (d.rate) { await act({ do: 'feedback', skill: d.skill, level: d.level, rating: d.rate }); toast('Thanks: it tunes what comes next.'); return; }
+  if (d.report) {
+    const note = prompt('What does not match the docs? (card, command, link)');
+    if (note) { await act({ do: 'report', skill: d.report, level: d.level, note }); toast('Recorded for the authors.'); }
+    return;
+  }
+  if (d.act) {
+    if (d.act === 'lab-giveup' && !confirm('Give up this lab? The solution is shown, and a gate or review lab counts as not passed.')) return;
+    if (d.act === 'memo-start' || d.act === 'review-start' || d.act === 'gate-start') { /* fresh feedback */ }
+    const r = await act({ do: d.act, skill: d.skill, level: d.level, kind: d.kind });
+    if (d.act === 'lab-hint' && r?.hint) {
+      const l = S.view.lab;
+      (S.hints[l.id] = S.hints[l.id] || []).push(r.hint);
+      render();
+    }
+    if (d.act === 'lab-start' && r && d.skill && S.route.page !== 'skill' && d.kind === 'review') location.hash = skillURL(d.skill, d.level, 'done').slice(1);
+  }
+});
+
+document.addEventListener('click', (ev) => {
+  if (ev.target.closest('[data-gate-close]')) act({ do: 'gate-close' });
+}, true);
+
+document.addEventListener('submit', async (ev) => {
+  const f = ev.target.closest('[data-card-form]');
+  if (!f) return;
+  ev.preventDefault();
+  const input = f.querySelector('input');
+  const answer = input.value;
+  if (!answer.trim()) return;
+  input.value = '';
+  await act({ do: f.dataset.cardForm, answer });
+});
+
+poll(true);

@@ -702,6 +702,8 @@ export const HELP = {
   perfSimWriter: 'The endpoint the steady workload writes through: the server itself, the cluster\'s writer, or the router in front of it. The stressors connect to each member directly.',
   perfSimMembers: 'The data members the stressors can act on. A Galera arbitrator holds no data and is left out.',
   pagerPanicBank: 'The YAML task bank the game draws its tickets from (pagerpanic/banks in the repository). Edit it to change or add tasks; the next game reads it.',
+  clusterCadetProgress: 'The progress folder in DBCanvas\'s data folder (clustercadet/<profile>): progress.json, attempts.jsonl and backups. It outlives the stack.',
+  clusterCadetActive: 'Lab instances set up on the cluster and not yet reset. Each is reset when the lab ends, and when this node is removed.',
   pagerPanicActive: 'Tickets set up on the cluster and not yet put back. Each is cleaned up when it closes, when the game ends, and when this node is removed.',
   depLinkedTo:
     'The node this one was wired to at deploy: where it sends its data, or which cluster it fronts. Change it by ' +
@@ -973,6 +975,7 @@ const NODE_BLURB = {
   stocksim: 'A stock-market simulator that drives realistic OLTP load at a database node.',
   ledgersim: 'An order/payment ledger driven over JDBC with a HikariCP pool — the simulator for client-side questions.',
   perfsim: 'Stressors that make a MySQL, PostgreSQL, MongoDB or Valkey cluster misbehave on purpose — replication lag first — with a live timeline of their effect. Everything is chosen on its dashboard.',
+  clustercadet: 'Learn Kubernetes skill by skill: visual concept cards, commands memorized by typing them, and labs on a linked Kubeadm Cluster, with a gate before the next skill unlocks. Progress is kept in DBCanvas\'s data folder.',
   pagerpanic: 'An on-call game. Tickets pop up with a timer each: real faults on a linked Kubeadm Cluster (3+ nodes) that you fix from a terminal. Arcade, Marathon and Practice modes, medals and high scores.',
   supportsim: 'A help desk run on MongoDB Vector Search, with a hands-on Vector Lab.',
   pgvectorsim: 'The Support Sim\'s help desk on PostgreSQL with pgvector (HNSW, <=>), with a hands-on Vector Lab. Link it to any PostgreSQL node or cluster; turn pgvector on there for real vector indexes.',
@@ -993,6 +996,7 @@ export const MENU_HELP = {
     'its FTDC beside its log rather than in a dbPath it does not have. A node with no diagnostic.data yet still gives you the log.',
   podConsole: 'A shell inside a container of a pod, on the cluster this node runs — the same thing as `kubectl exec -it`, without a kubeconfig or a terminal of your own. Pick the namespace, the pod, the container and the shell; the list is read from the cluster every time you open the menu, so it is what is running now rather than what was deployed. A container that is not running is shown greyed with the reason — a pod stuck in Init is exactly when you want to look inside it. On a database container the last menu also offers that database\'s own client — mysql, psql or mongosh, already logged in as the owner: the operator mounts the cluster\'s users secret into the pod, so the password is read inside the container and never passes through DBCanvas.',
   playPagerPanic: 'Opens the game in a DBCanvas window. Its terminals open inside the game, which only works there.',
+  openClusterCadet: 'Opens Cluster Cadet in a DBCanvas window, where its lab terminals can open.',
   openNewTab: 'Opens this node\'s web UI in a new tab of your own browser, at its published port — the same link its properties panel gives.',
   openVncBrowser: 'Opens this node\'s web UI in Firefox on the stack\'s VNC desktop, and shows that desktop. In a shared session there is one copy of the page, so everyone sees what you see.',
   fileManager: 'Browse this node\'s filesystem: upload, download, edit a config in place, change ownership and permissions. Usually faster than a shell for fixing one wrong line.',

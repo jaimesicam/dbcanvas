@@ -8,6 +8,7 @@
 #   dbcanvas-ledgersim:<release>      Ledger Sim (JDBC + HikariCP)
 #   dbcanvas-perfsim:<release>        Performance Sim (stressors and their impact)
 #   dbcanvas-pagerpanic:<release>     Pager Panic (an on-call game against a Kubeadm Cluster)
+#   dbcanvas-clustercadet:<release>   Cluster Cadet (learn Kubernetes with labs on a Kubeadm Cluster)
 #
 # each also tagged <release>-<arch> (see build_app).
 #
@@ -38,7 +39,7 @@ ARCH="${PLATFORM#linux/}"
 HOME_PLATFORM="$(home_platform)" || exit 1
 
 # name → build context, in the order they are built.
-APPS=(supportsim stocksim ledgersim perfsim pagerpanic)
+APPS=(supportsim stocksim ledgersim perfsim pagerpanic clustercadet)
 
 declare -a BUILT=() FAILED=()
 

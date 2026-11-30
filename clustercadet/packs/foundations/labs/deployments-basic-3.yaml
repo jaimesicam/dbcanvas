@@ -1,0 +1,33 @@
+id: deployments-basic-3
+skill: deployments
+title: A service with a port
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, storefront, orders]
+  app: [checkout, basket, pantry]
+  image: ["nginx:1.27", "httpd:2.4"]
+  replicas: ["2", "3"]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-118 from Bea Guette:** create the Deployment `{{app}}` in `{{ns}}`: image `{{image}}`,
+  {{replicas}} replicas, and its container declares port 80. All replicas must be available.
+hints: []
+checks:
+  - name: Deployment {{app}} exists in {{ns}}
+    exists: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+  - name: It runs {{image}}
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].image}", equals: "{{image}}"}
+  - name: The container declares port 80
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].ports[0].containerPort}", equals: "80"}
+  - name: It asks for {{replicas}} replicas
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.replicas}", equals: "{{replicas}}"}
+  - name: Every replica is available
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl create deployment {{app}} --image={{image}} --replicas={{replicas}} --port=80 -n {{ns}}
+  tip: "`--port` on create deployment sets the containerPort; no YAML needed."
+docs:
+  - title: kubectl create deployment
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_deployment/

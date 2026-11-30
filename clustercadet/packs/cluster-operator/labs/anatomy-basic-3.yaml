@@ -1,0 +1,35 @@
+id: anatomy-basic-3
+skill: cluster-anatomy
+title: Where does etcd keep its data?
+scope: cluster
+target_time: 120
+variables:
+  file: [etcd-data-dir.txt, etcd-dir.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-107 from Bea Guette:** backups are next week. On {{control_plane}}, find the data
+  directory etcd uses (its `--data-dir`) and write that path into `/root/{{file}}`.
+hints:
+  - etcd is a static pod; its flags are in its manifest.
+  - grep data-dir /etc/kubernetes/manifests/etcd.yaml
+  - "grep -- '--data-dir' /etc/kubernetes/manifests/etcd.yaml | sed 's/.*--data-dir=//' > /root/{{file}}"
+checks:
+  - name: /root/{{file}} exists
+    file: {path: "/root/{{file}}"}
+  - name: It holds etcd's --data-dir
+    node_cmd:
+      run: |
+        want=$(grep -o -- '--data-dir=[^ "]*' /etc/kubernetes/manifests/etcd.yaml | head -n1 | cut -d= -f2)
+        got=$(tr -d '[:space:]' < /root/{{file}})
+        [ -n "$want" ] || { echo "etcd's manifest has no --data-dir"; exit 1; }
+        [ "${got%/}" = "${want%/}" ] || { echo "found '${got}', want etcd's --data-dir"; exit 1; }
+solution:
+  imperative:
+    - "grep -- '--data-dir' /etc/kubernetes/manifests/etcd.yaml | sed 's/.*--data-dir=//' > /root/{{file}}"
+  tip: Static pod flags are plain text in the manifest; grep beats describe here.
+docs:
+  - title: Operating etcd clusters for Kubernetes
+    url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/
+reset: |
+  rm -f /root/{{file}}

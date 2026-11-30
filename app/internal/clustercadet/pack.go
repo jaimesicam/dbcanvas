@@ -1,0 +1,854 @@
+// Package clustercadet is DBCanvas's side of Cluster Cadet: it loads the content packs,
+// draws and renders labs into the scripts DBCanvas runs on a cluster's nodes, and keeps
+// the learner's progress in the data folder. The Cluster Cadet app gets the packs without
+// their scripts, and never runs anything itself.
+package clustercadet
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// EngineVersion is the newest pack format this DBCanvas understands. A pack that needs a
+// newer one is refused, so a new primitive is an engine release.
+const EngineVersion = 1
+
+// Levels in order, and the most words of card text each may have.
+var Levels = []string{"basic", "intermediate", "advanced"}
+
+var levelWords = map[string]int{"basic": 60, "intermediate": 120, "advanced": 200}
+
+// ---------------------------------------------------------------- source files
+
+// PackFile is pack.yaml.
+type PackFile struct {
+	ID       string       `yaml:"id" json:"id"`
+	Title    string       `yaml:"title" json:"title"`
+	Version  string       `yaml:"version" json:"version"`
+	Engine   int          `yaml:"engine" json:"engine"`
+	Requires []string     `yaml:"requires" json:"requires"`
+	Modules  []ModuleFile `yaml:"modules" json:"modules"`
+	Track    *TrackFile   `yaml:"track" json:"track"`
+	// Curriculum maps modules to an outside curriculum, for coverage reports only; never shown.
+	Curriculum map[string][]string `yaml:"curriculum" json:"curriculum"`
+}
+
+// ModuleFile is one module in pack.yaml.
+type ModuleFile struct {
+	Code     string   `yaml:"code" json:"code"`
+	Title    string   `yaml:"title" json:"title"`
+	Area     string   `yaml:"area" json:"area"`
+	Requires []string `yaml:"requires" json:"requires"`
+	Skills   []string `yaml:"skills" json:"skills"`
+	Docs     []Link   `yaml:"docs" json:"docs"`
+}
+
+// TrackFile is the skill map a pack defines.
+type TrackFile struct {
+	ID      string `yaml:"id" json:"id"`
+	Title   string `yaml:"title" json:"title"`
+	Story   string `yaml:"story" json:"story"`
+	Areas   []Area `yaml:"areas" json:"areas"`
+	Modules []struct {
+		Module   string   `yaml:"module" json:"module"`
+		Requires []string `yaml:"requires" json:"requires"`
+	} `yaml:"modules" json:"modules"`
+}
+
+// Area groups modules on a track.
+type Area struct {
+	ID    string `yaml:"id" json:"id"`
+	Title string `yaml:"title" json:"title"`
+	Share int    `yaml:"share" json:"share"`
+}
+
+// Link is a documentation link.
+type Link struct {
+	Title string `yaml:"title" json:"title"`
+	URL   string `yaml:"url" json:"url"`
+}
+
+// SkillFile is skills/<id>.yaml.
+type SkillFile struct {
+	ID          string                `yaml:"id" json:"id"`
+	Module      string                `yaml:"module" json:"module"`
+	Title       string                `yaml:"title" json:"title"`
+	Needs       Needs                 `yaml:"needs" json:"needs"`
+	DocsVersion string                `yaml:"docs_version" json:"docs_version"`
+	Gate        GateRule              `yaml:"gate" json:"gate"`
+	Levels      map[string]*LevelFile `yaml:"levels" json:"levels"`
+	Gotchas     []Gotcha              `yaml:"gotchas" json:"gotchas"`
+}
+
+// Needs is what a skill needs from the stack.
+type Needs struct {
+	Kubeadm  bool     `yaml:"kubeadm" json:"kubeadm,omitempty"`
+	MinNodes int      `yaml:"min_nodes" json:"min_nodes,omitempty"`
+	Addons   []string `yaml:"addons" json:"addons,omitempty"`
+}
+
+// GateRule sets how strict a gate is.
+type GateRule struct {
+	RecallMin     float64 `yaml:"recall_min" json:"recall_min"`
+	LabTimeFactor float64 `yaml:"lab_time_factor" json:"lab_time_factor"`
+}
+
+// Gotcha is a trap worth knowing.
+type Gotcha struct {
+	Level  string `yaml:"level" json:"level"`
+	Text   string `yaml:"text" json:"text"`
+	Source string `yaml:"source" json:"source"`
+}
+
+// LevelFile is one level of a skill.
+type LevelFile struct {
+	Title         string         `yaml:"title" json:"title"`
+	Story         string         `yaml:"story" json:"story"`
+	Card          []BlockFile    `yaml:"card" json:"card"`
+	ConceptChecks []ConceptCheck `yaml:"concept_checks" json:"concept_checks"`
+	Imperative    []string       `yaml:"imperative" json:"imperative"`
+	YAML          string         `yaml:"yaml" json:"yaml"`
+	HandEdits     string         `yaml:"hand_edits" json:"hand_edits"`
+	KnowByHeart   []CardFile     `yaml:"know_by_heart" json:"know_by_heart"`
+	LookItUp      []string       `yaml:"look_it_up" json:"look_it_up"`
+	Hook          string         `yaml:"hook" json:"hook"`
+	Labs          struct {
+		Guided string   `yaml:"guided" json:"guided"`
+		Gate   []string `yaml:"gate" json:"gate"`
+	} `yaml:"labs" json:"labs"`
+	ReadMore []Link `yaml:"read_more" json:"read_more"`
+}
+
+// BlockFile is one block of a concept card: exactly one of text, picture, scene, try_it,
+// yaml or before (with after).
+type BlockFile struct {
+	Text    string `yaml:"text" json:"text"`
+	Picture string `yaml:"picture" json:"picture"` // an SVG file in the pack
+	Scene   *Scene `yaml:"scene" json:"scene"`
+	TryIt   string `yaml:"try_it" json:"try_it"`
+	YAML    string `yaml:"yaml" json:"yaml"`
+	Before  string `yaml:"before" json:"before"`
+	After   string `yaml:"after" json:"after"`
+	Caption string `yaml:"caption" json:"caption"`
+	Source  string `yaml:"source" json:"source"`
+}
+
+// Scene is an animated diagram.
+type Scene struct {
+	Width  int `yaml:"width" json:"width"`
+	Height int `yaml:"height" json:"height"`
+	Boxes  []struct {
+		ID     string `yaml:"id" json:"id"`
+		Label  string `yaml:"label" json:"label"`
+		Sub    string `yaml:"sub" json:"sub,omitempty"`
+		X      int    `yaml:"x" json:"x"`
+		Y      int    `yaml:"y" json:"y"`
+		W      int    `yaml:"w" json:"w"`
+		H      int    `yaml:"h" json:"h"`
+		Tone   string `yaml:"tone" json:"tone,omitempty"`
+		Hidden bool   `yaml:"hidden" json:"hidden,omitempty"`
+	} `yaml:"boxes" json:"boxes"`
+	Arrows []struct {
+		ID     string `yaml:"id" json:"id"`
+		From   string `yaml:"from" json:"from"`
+		To     string `yaml:"to" json:"to"`
+		Label  string `yaml:"label" json:"label,omitempty"`
+		Hidden bool   `yaml:"hidden" json:"hidden,omitempty"`
+	} `yaml:"arrows" json:"arrows,omitempty"`
+	Steps []struct {
+		Caption   string   `yaml:"caption" json:"caption"`
+		Show      []string `yaml:"show" json:"show,omitempty"`
+		Hide      []string `yaml:"hide" json:"hide,omitempty"`
+		Highlight []string `yaml:"highlight" json:"highlight,omitempty"`
+		Travel    string   `yaml:"travel" json:"travel,omitempty"`
+		Predict   *struct {
+			Q       string   `yaml:"q" json:"q"`
+			Options []string `yaml:"options" json:"options"`
+			Answer  int      `yaml:"answer" json:"answer"`
+		} `yaml:"predict" json:"predict,omitempty"`
+	} `yaml:"steps" json:"steps"`
+}
+
+// ConceptCheck is a scenario question.
+type ConceptCheck struct {
+	Q       string   `yaml:"q" json:"q"`
+	Options []string `yaml:"options" json:"options"`
+	Answer  int      `yaml:"answer" json:"answer"`
+	Why     string   `yaml:"why" json:"why"`
+}
+
+// CardFile is a know-by-heart item.
+type CardFile struct {
+	ID     string   `yaml:"id" json:"id"`
+	Kind   string   `yaml:"kind" json:"kind"`
+	Prompt string   `yaml:"prompt" json:"prompt"`
+	Answer string   `yaml:"answer" json:"answer"`
+	Accept []string `yaml:"accept" json:"accept,omitempty"`
+	Source string   `yaml:"source" json:"source"`
+}
+
+// LabFile is labs/<id>.yaml.
+type LabFile struct {
+	ID         string              `yaml:"id" json:"id"`
+	Skill      string              `yaml:"skill" json:"skill"`
+	Title      string              `yaml:"title" json:"title"`
+	Scope      string              `yaml:"scope" json:"scope"`
+	TargetTime int                 `yaml:"target_time" json:"target_time"`
+	Variables  map[string][]string `yaml:"variables" json:"variables"`
+	Namespaces []string            `yaml:"namespaces" json:"namespaces"`
+	Setup      string              `yaml:"setup" json:"setup"`
+	Task       string              `yaml:"task" json:"task"`
+	Hints      []string            `yaml:"hints" json:"hints"`
+	Checks     []Check             `yaml:"checks" json:"checks"`
+	Solution   struct {
+		Imperative []string `yaml:"imperative" json:"imperative"`
+		YAML       string   `yaml:"yaml" json:"yaml"`
+		Tip        string   `yaml:"tip" json:"tip"`
+	} `yaml:"solution" json:"solution"`
+	Docs  []Link `yaml:"docs" json:"docs"`
+	Reset string `yaml:"reset" json:"reset"`
+}
+
+// Pack is a loaded, checked pack.
+type Pack struct {
+	Dir    string
+	File   PackFile
+	Skills []*SkillFile
+	Labs   map[string]*LabFile
+	// svg holds the pictures, by path inside the pack.
+	svg map[string]string
+}
+
+// Set is every pack loaded from one directory.
+type Set struct {
+	Packs []*Pack
+	labs  map[string]*Pack // lab ID → its pack
+}
+
+// Lab finds a lab by ID.
+func (s *Set) Lab(id string) (*LabFile, bool) {
+	if s == nil {
+		return nil, false
+	}
+	p, ok := s.labs[id]
+	if !ok {
+		return nil, false
+	}
+	return p.Labs[id], true
+}
+
+// ---------------------------------------------------------------- loading
+
+var idRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// LoadDir loads every pack under dir (one folder each). Packs with errors are left out
+// and their errors returned; the rest still load.
+func LoadDir(dir string) (*Set, []error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, []error{err}
+	}
+	set := &Set{labs: map[string]*Pack{}}
+	var errs []error
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		p, perrs := loadPack(filepath.Join(dir, e.Name()))
+		if len(perrs) > 0 {
+			errs = append(errs, perrs...)
+			continue
+		}
+		set.Packs = append(set.Packs, p)
+	}
+	sort.Slice(set.Packs, func(i, j int) bool { return set.Packs[i].File.ID < set.Packs[j].File.ID })
+	// Cross-pack checks: required packs, module and skill references, unique lab IDs.
+	ok := map[string]*Pack{}
+	for _, p := range set.Packs {
+		ok[p.File.ID] = p
+	}
+	var good []*Pack
+	for _, p := range set.Packs {
+		perrs := crossCheck(p, ok)
+		if len(perrs) > 0 {
+			errs = append(errs, perrs...)
+			delete(ok, p.File.ID)
+			continue
+		}
+		good = append(good, p)
+	}
+	set.Packs = nil
+	for _, p := range good {
+		if _, still := ok[p.File.ID]; !still {
+			continue
+		}
+		dup := false
+		for id := range p.Labs {
+			if q, taken := set.labs[id]; taken {
+				errs = append(errs, fmt.Errorf("pack %s: lab %s is also in pack %s", p.File.ID, id, q.File.ID))
+				dup = true
+			}
+		}
+		if dup {
+			continue
+		}
+		for id := range p.Labs {
+			set.labs[id] = p
+		}
+		set.Packs = append(set.Packs, p)
+	}
+	return set, errs
+}
+
+func readYAML(path string, v any) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	dec := yaml.NewDecoder(bytes.NewReader(b))
+	dec.KnownFields(true)
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("%s: %v", filepath.Base(path), err)
+	}
+	return nil
+}
+
+func loadPack(dir string) (*Pack, []error) {
+	p := &Pack{Dir: dir, Labs: map[string]*LabFile{}, svg: map[string]string{}}
+	if err := readYAML(filepath.Join(dir, "pack.yaml"), &p.File); err != nil {
+		return nil, []error{fmt.Errorf("pack %s: %v", filepath.Base(dir), err)}
+	}
+	var errs []error
+	fail := func(f string, a ...any) {
+		errs = append(errs, fmt.Errorf("pack %s: "+f, append([]any{p.File.ID}, a...)...))
+	}
+	f := &p.File
+	if !idRe.MatchString(f.ID) || f.ID != filepath.Base(dir) {
+		fail("the id must be lowercase letters, digits and dashes, and match its folder (%s)", filepath.Base(dir))
+	}
+	if f.Title == "" || f.Version == "" {
+		fail("needs a title and a version")
+	}
+	if f.Engine < 1 || f.Engine > EngineVersion {
+		fail("needs engine %d; this DBCanvas has engine %d", f.Engine, EngineVersion)
+	}
+	skillFiles, _ := filepath.Glob(filepath.Join(dir, "skills", "*.yaml"))
+	sort.Strings(skillFiles)
+	for _, sf := range skillFiles {
+		s := &SkillFile{}
+		if err := readYAML(sf, s); err != nil {
+			fail("%v", err)
+			continue
+		}
+		if s.ID+".yaml" != filepath.Base(sf) {
+			fail("skill file %s has id %q", filepath.Base(sf), s.ID)
+		}
+		p.Skills = append(p.Skills, s)
+	}
+	labFiles, _ := filepath.Glob(filepath.Join(dir, "labs", "*.yaml"))
+	sort.Strings(labFiles)
+	for _, lf := range labFiles {
+		l := &LabFile{}
+		if err := readYAML(lf, l); err != nil {
+			fail("%v", err)
+			continue
+		}
+		if l.ID+".yaml" != filepath.Base(lf) {
+			fail("lab file %s has id %q", filepath.Base(lf), l.ID)
+		}
+		p.Labs[l.ID] = l
+	}
+	for _, e := range checkPack(p) {
+		fail("%s", e)
+	}
+	return p, errs
+}
+
+// ref turns a module or skill reference into a global ID: "W1" is in this pack, "pack/W1"
+// names another.
+func ref(pack, r string) string {
+	if strings.Contains(r, "/") {
+		return r
+	}
+	return pack + "/" + r
+}
+
+// checkPack checks one pack on its own.
+func checkPack(p *Pack) []string {
+	var errs []string
+	bad := func(f string, a ...any) { errs = append(errs, fmt.Sprintf(f, a...)) }
+	modules := map[string]*ModuleFile{}
+	for i := range p.File.Modules {
+		m := &p.File.Modules[i]
+		if m.Code == "" || m.Title == "" || m.Area == "" {
+			bad("module %q needs a code, a title and an area", m.Code)
+		}
+		if modules[m.Code] != nil {
+			bad("module %s is listed twice", m.Code)
+		}
+		modules[m.Code] = m
+		for _, d := range m.Docs {
+			if !docsURL(d.URL) {
+				bad("module %s: docs link %q must be https", m.Code, d.URL)
+			}
+		}
+	}
+	skills := map[string]*SkillFile{}
+	for _, s := range p.Skills {
+		where := "skill " + s.ID
+		if !idRe.MatchString(s.ID) {
+			bad("%s: bad id", where)
+		}
+		skills[s.ID] = s
+		m := modules[s.Module]
+		if m == nil {
+			bad("%s: module %q is not in pack.yaml", where, s.Module)
+		} else if !contains(m.Skills, s.ID) {
+			bad("%s: module %s does not list it", where, s.Module)
+		}
+		if s.Title == "" {
+			bad("%s: needs a title", where)
+		}
+		if len(s.Levels) == 0 {
+			bad("%s: has no levels", where)
+		}
+		if s.Gate.RecallMin < 0 || s.Gate.RecallMin > 1 || s.Gate.LabTimeFactor < 0 {
+			bad("%s: gate recall_min is 0 to 1 and lab_time_factor positive", where)
+		}
+		for lv, l := range s.Levels {
+			if levelWords[lv] == 0 {
+				bad("%s: unknown level %q", where, lv)
+				continue
+			}
+			checkLevel(p, s, lv, l, bad)
+		}
+		for _, g := range s.Gotchas {
+			if levelWords[g.Level] == 0 || !docsURL(g.Source) || g.Text == "" {
+				bad("%s: a gotcha needs a level, text and an https source", where)
+			}
+		}
+	}
+	for _, m := range p.File.Modules {
+		for _, sid := range m.Skills {
+			if skills[sid] == nil {
+				bad("module %s lists skill %s, which has no file", m.Code, sid)
+			}
+		}
+	}
+	for id, l := range p.Labs {
+		checkLab(p, id, l, skills, bad)
+	}
+	if t := p.File.Track; t != nil {
+		if !idRe.MatchString(t.ID) || t.Title == "" || len(t.Areas) == 0 {
+			bad("track needs an id, a title and areas")
+		}
+		areas := map[string]bool{}
+		share := 0
+		for _, a := range t.Areas {
+			areas[a.ID] = true
+			share += a.Share
+		}
+		if share != 100 {
+			bad("track %s: the area shares add up to %d, not 100", t.ID, share)
+		}
+		for _, m := range p.File.Modules {
+			if !areas[m.Area] {
+				bad("module %s: area %q is not one of the track's", m.Code, m.Area)
+			}
+		}
+	}
+	return errs
+}
+
+func checkLevel(p *Pack, s *SkillFile, lv string, l *LevelFile, bad func(string, ...any)) {
+	where := fmt.Sprintf("skill %s (%s)", s.ID, lv)
+	if l.Title == "" || len(l.Card) == 0 {
+		bad("%s: needs a title and a card", where)
+	}
+	words := 0
+	for i, b := range l.Card {
+		kinds := 0
+		for _, set := range []bool{b.Text != "", b.Picture != "", b.Scene != nil, b.TryIt != "", b.YAML != "", b.Before != ""} {
+			if set {
+				kinds++
+			}
+		}
+		if kinds != 1 {
+			bad("%s: card block %d must be exactly one of text, picture, scene, try_it, yaml or before/after", where, i+1)
+		}
+		if !docsURL(b.Source) {
+			bad("%s: card block %d needs an https source", where, i+1)
+		}
+		words += len(strings.Fields(b.Text)) + len(strings.Fields(b.Caption))
+		if b.Picture != "" {
+			svg, err := readSVG(p, b.Picture)
+			if err != nil {
+				bad("%s: %v", where, err)
+			} else {
+				p.svg[b.Picture] = svg
+			}
+		}
+		if b.Scene != nil {
+			checkScene(where, i+1, b.Scene, bad)
+		}
+		if (b.Before == "") != (b.After == "") {
+			bad("%s: card block %d: before and after go together", where, i+1)
+		}
+	}
+	if max := levelWords[lv]; words > max {
+		bad("%s: the card has %d words; a %s card has at most %d", where, words, lv, max)
+	}
+	for i, c := range l.ConceptChecks {
+		if c.Q == "" || len(c.Options) < 2 || c.Answer < 0 || c.Answer >= len(c.Options) || c.Why == "" {
+			bad("%s: concept check %d needs a question, 2+ options, the right one and why", where, i+1)
+		}
+	}
+	seen := map[string]bool{}
+	for _, c := range l.KnowByHeart {
+		if !idRe.MatchString(c.ID) || seen[c.ID] {
+			bad("%s: card %q needs a unique id", where, c.ID)
+		}
+		seen[c.ID] = true
+		switch c.Kind {
+		case "command", "flag", "path", "field", "cloze":
+		default:
+			bad("%s: card %s: kind is command, flag, path, field or cloze", where, c.ID)
+		}
+		if c.Prompt == "" || c.Answer == "" || !docsURL(c.Source) {
+			bad("%s: card %s needs a prompt, an answer and an https source", where, c.ID)
+		}
+	}
+	for _, d := range l.ReadMore {
+		if !docsURL(d.URL) {
+			bad("%s: read_more link %q must be https", where, d.URL)
+		}
+	}
+	for _, id := range append([]string{l.Labs.Guided}, l.Labs.Gate...) {
+		if id == "" {
+			continue
+		}
+		lab, ok := p.Labs[id]
+		if !ok {
+			bad("%s: lab %s has no file", where, id)
+		} else if lab.Skill != s.ID {
+			bad("%s: lab %s belongs to skill %s", where, id, lab.Skill)
+		}
+	}
+	if len(l.Labs.Gate) == 0 {
+		bad("%s: needs at least one gate lab", where)
+	}
+}
+
+func checkScene(where string, n int, sc *Scene, bad func(string, ...any)) {
+	ids := map[string]bool{}
+	for _, b := range sc.Boxes {
+		if b.ID == "" || ids[b.ID] {
+			bad("%s: scene in block %d: box %q needs a unique id", where, n, b.ID)
+		}
+		ids[b.ID] = true
+	}
+	boxes := map[string]bool{}
+	for k := range ids {
+		boxes[k] = true
+	}
+	arrows := map[string]bool{}
+	for _, a := range sc.Arrows {
+		if a.ID == "" || ids[a.ID] || !boxes[a.From] || !boxes[a.To] {
+			bad("%s: scene in block %d: arrow %q needs a unique id and two boxes", where, n, a.ID)
+		}
+		ids[a.ID] = true
+		arrows[a.ID] = true
+	}
+	if len(sc.Steps) == 0 {
+		bad("%s: scene in block %d has no steps", where, n)
+	}
+	for i, st := range sc.Steps {
+		if st.Caption == "" {
+			bad("%s: scene in block %d: step %d needs a caption", where, n, i+1)
+		}
+		for _, id := range append(append(append([]string(nil), st.Show...), st.Hide...), st.Highlight...) {
+			if !ids[id] {
+				bad("%s: scene in block %d: step %d names %q, which is not in the scene", where, n, i+1, id)
+			}
+		}
+		if st.Travel != "" && !arrows[st.Travel] {
+			bad("%s: scene in block %d: step %d travels along %q, which is not an arrow", where, n, i+1, st.Travel)
+		}
+		if p := st.Predict; p != nil && (p.Q == "" || len(p.Options) < 2 || p.Answer < 0 || p.Answer >= len(p.Options)) {
+			bad("%s: scene in block %d: step %d: a prediction needs a question, 2+ options and the right one", where, n, i+1)
+		}
+	}
+}
+
+func readSVG(p *Pack, rel string) (string, error) {
+	clean := filepath.Clean(rel)
+	if filepath.IsAbs(clean) || strings.HasPrefix(clean, "..") || filepath.Ext(clean) != ".svg" {
+		return "", fmt.Errorf("picture %q must be an .svg file inside the pack", rel)
+	}
+	b, err := os.ReadFile(filepath.Join(p.Dir, clean))
+	if err != nil {
+		return "", fmt.Errorf("picture %s: %v", rel, err)
+	}
+	s := string(b)
+	low := strings.ToLower(s)
+	if !strings.Contains(low, "<svg") || strings.Contains(low, "<script") || strings.Contains(low, "javascript:") || regexp.MustCompile(`\son[a-z]+\s*=`).MatchString(low) || strings.Contains(low, "<foreignobject") {
+		return "", fmt.Errorf("picture %s must be a plain SVG (no scripts, event handlers or foreignObject)", rel)
+	}
+	if i := strings.Index(low, "<svg"); i > 0 {
+		s = s[i:]
+	}
+	return s, nil
+}
+
+func checkLab(p *Pack, id string, l *LabFile, skills map[string]*SkillFile, bad func(string, ...any)) {
+	where := "lab " + id
+	if !idRe.MatchString(id) {
+		bad("%s: bad id", where)
+	}
+	if skills[l.Skill] == nil {
+		bad("%s: skill %q is not in the pack", where, l.Skill)
+	}
+	switch l.Scope {
+	case "namespace", "cluster", "node":
+	default:
+		bad("%s: scope is namespace, cluster or node", where)
+	}
+	if l.Title == "" || l.Task == "" || l.TargetTime <= 0 {
+		bad("%s: needs a title, a task and a target_time", where)
+	}
+	if l.Scope == "namespace" && len(l.Namespaces) == 0 {
+		bad("%s: a namespace lab names its namespaces, so the reset is exact", where)
+	}
+	if len(l.Checks) == 0 {
+		bad("%s: has no checks", where)
+	}
+	for i, c := range l.Checks {
+		if err := c.validate(); err != nil {
+			bad("%s: check %d: %v", where, i+1, err)
+		}
+	}
+	for _, d := range l.Docs {
+		if !docsURL(d.URL) {
+			bad("%s: docs link %q must be https", where, d.URL)
+		}
+	}
+	// Every placeholder must be a variable or a built-in.
+	known := map[string]bool{}
+	for k := range builtins {
+		known[k] = true
+	}
+	for k, vals := range l.Variables {
+		if !idRe.MatchString(strings.ReplaceAll(k, "_", "-")) || len(vals) == 0 {
+			bad("%s: variable %q needs a name and at least one value", where, k)
+		}
+		if builtins[k] {
+			bad("%s: variable %q shadows a built-in", where, k)
+		}
+		known[k] = true
+	}
+	raw, _ := json.Marshal(l)
+	for _, m := range placeholderRe.FindAllStringSubmatch(string(raw), -1) {
+		if !known[m[1]] {
+			bad("%s: {{%s}} is not a variable or a built-in", where, m[1])
+		}
+	}
+}
+
+func crossCheck(p *Pack, packs map[string]*Pack) []error {
+	var errs []error
+	bad := func(f string, a ...any) {
+		errs = append(errs, fmt.Errorf("pack %s: "+f, append([]any{p.File.ID}, a...)...))
+	}
+	visible := map[string]bool{p.File.ID: true}
+	for _, r := range p.File.Requires {
+		if packs[r] == nil {
+			bad("requires pack %s, which is not loaded", r)
+		}
+		visible[r] = true
+	}
+	moduleExists := func(id string) bool {
+		pack, code, _ := strings.Cut(id, "/")
+		q := packs[pack]
+		if q == nil || !visible[pack] {
+			return false
+		}
+		for _, m := range q.File.Modules {
+			if m.Code == code {
+				return true
+			}
+		}
+		return false
+	}
+	for _, m := range p.File.Modules {
+		for _, r := range m.Requires {
+			if !moduleExists(ref(p.File.ID, r)) {
+				bad("module %s requires %s, which is not in this pack or one it requires", m.Code, r)
+			}
+		}
+	}
+	if t := p.File.Track; t != nil {
+		areas := map[string]bool{}
+		for _, a := range t.Areas {
+			areas[a.ID] = true
+		}
+		for _, tm := range t.Modules {
+			g := ref(p.File.ID, tm.Module)
+			if !moduleExists(g) {
+				bad("track %s lists module %s, which is not in this pack or one it requires", t.ID, tm.Module)
+				continue
+			}
+			pack, code, _ := strings.Cut(g, "/")
+			for _, m := range packs[pack].File.Modules {
+				if m.Code == code && !areas[m.Area] {
+					bad("track %s: module %s is in area %q, which the track does not have", t.ID, g, m.Area)
+				}
+			}
+			for _, r := range tm.Requires {
+				if !moduleExists(ref(p.File.ID, r)) {
+					bad("track %s: module %s requires %s, which is not loaded", t.ID, tm.Module, r)
+				}
+			}
+		}
+	}
+	return errs
+}
+
+func docsURL(u string) bool { return strings.HasPrefix(u, "https://") && len(u) > len("https://x") }
+
+func contains(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// ---------------------------------------------------------------- the app's view
+
+// Catalog is what the app gets: every pack without the scripts DBCanvas runs.
+type Catalog struct {
+	Engine int          `json:"engine"`
+	Packs  []PublicPack `json:"packs"`
+	Tracks []any        `json:"tracks"`
+}
+
+// PublicPack is a pack as the app sees it.
+type PublicPack struct {
+	ID      string `json:"id"`
+	Title   string `json:"title"`
+	Version string `json:"version"`
+	Modules []any  `json:"modules"`
+	Skills  []any  `json:"skills"`
+	Labs    []any  `json:"labs"`
+}
+
+// Catalog builds the app's view of the set, and a hash that changes with it.
+func (s *Set) Catalog() (*Catalog, string) {
+	c := &Catalog{Engine: EngineVersion, Packs: []PublicPack{}, Tracks: []any{}}
+	if s == nil {
+		return c, ""
+	}
+	for _, p := range s.Packs {
+		id := p.File.ID
+		pp := PublicPack{ID: id, Title: p.File.Title, Version: p.File.Version, Modules: []any{}, Skills: []any{}, Labs: []any{}}
+		for _, m := range p.File.Modules {
+			var req, sk []string
+			for _, r := range m.Requires {
+				req = append(req, ref(id, r))
+			}
+			for _, x := range m.Skills {
+				sk = append(sk, id+"/"+x)
+			}
+			pp.Modules = append(pp.Modules, map[string]any{"id": id + "/" + m.Code, "code": m.Code, "title": m.Title,
+				"area": m.Area, "requires": req, "skills": sk, "docs": m.Docs})
+		}
+		for _, sk := range p.Skills {
+			levels := map[string]any{}
+			for lv, l := range sk.Levels {
+				levels[lv] = publicLevel(p, sk, lv, l)
+			}
+			gate := sk.Gate
+			if gate.RecallMin == 0 {
+				gate.RecallMin = 0.9
+			}
+			if gate.LabTimeFactor == 0 {
+				gate.LabTimeFactor = 2
+			}
+			pp.Skills = append(pp.Skills, map[string]any{"id": id + "/" + sk.ID, "pack": id, "module": id + "/" + sk.Module,
+				"title": sk.Title, "docsVersion": sk.DocsVersion, "levels": levels, "gotchas": sk.Gotchas,
+				"needs": map[string]any{"kubeadm": sk.Needs.Kubeadm, "minNodes": sk.Needs.MinNodes, "addons": sk.Needs.Addons},
+				"gate":  map[string]any{"recallMin": gate.RecallMin, "labTimeFactor": gate.LabTimeFactor}})
+		}
+		ids := make([]string, 0, len(p.Labs))
+		for lid := range p.Labs {
+			ids = append(ids, lid)
+		}
+		sort.Strings(ids)
+		for _, lid := range ids {
+			l := p.Labs[lid]
+			pp.Labs = append(pp.Labs, map[string]any{"id": lid, "skill": id + "/" + l.Skill, "title": l.Title,
+				"scope": l.Scope, "targetTime": l.TargetTime})
+		}
+		c.Packs = append(c.Packs, pp)
+		if t := p.File.Track; t != nil {
+			var mods []map[string]any
+			for _, tm := range t.Modules {
+				var req []string
+				for _, r := range tm.Requires {
+					req = append(req, ref(id, r))
+				}
+				mods = append(mods, map[string]any{"module": ref(id, tm.Module), "requires": req})
+			}
+			c.Tracks = append(c.Tracks, map[string]any{"id": t.ID, "pack": id, "title": t.Title, "story": t.Story,
+				"areas": t.Areas, "modules": mods})
+		}
+	}
+	raw, _ := json.Marshal(c)
+	sum := sha256.Sum256(raw)
+	return c, hex.EncodeToString(sum[:8])
+}
+
+func publicLevel(p *Pack, sk *SkillFile, lv string, l *LevelFile) map[string]any {
+	var blocks []map[string]any
+	for _, b := range l.Card {
+		out := map[string]any{"source": b.Source}
+		if b.Caption != "" {
+			out["caption"] = b.Caption
+		}
+		switch {
+		case b.Text != "":
+			out["kind"], out["text"] = "text", b.Text
+		case b.Picture != "":
+			out["kind"], out["svg"] = "picture", p.svg[b.Picture]
+		case b.Scene != nil:
+			out["kind"], out["scene"] = "scene", b.Scene
+		case b.TryIt != "":
+			out["kind"], out["text"] = "try_it", b.TryIt
+		case b.YAML != "":
+			out["kind"], out["text"] = "yaml", b.YAML
+		default:
+			out["kind"], out["before"], out["after"] = "before_after", b.Before, b.After
+		}
+		blocks = append(blocks, out)
+	}
+	var cards []map[string]any
+	for _, c := range l.KnowByHeart {
+		cards = append(cards, map[string]any{"id": p.File.ID + "/" + sk.ID + "/" + lv + "/" + c.ID, "kind": c.Kind,
+			"prompt": c.Prompt, "answer": c.Answer, "accept": c.Accept, "source": c.Source})
+	}
+	return map[string]any{"title": l.Title, "story": l.Story, "card": blocks, "conceptChecks": l.ConceptChecks,
+		"imperative": l.Imperative, "yaml": l.YAML, "handEdits": l.HandEdits, "knowByHeart": cards,
+		"lookItUp": l.LookItUp, "hook": l.Hook, "labs": map[string]any{"guided": l.Labs.Guided, "gate": l.Labs.Gate},
+		"readMore": l.ReadMore}
+}

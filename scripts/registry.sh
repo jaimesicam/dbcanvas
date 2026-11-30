@@ -40,7 +40,7 @@ K8S_PLATFORM="$(run_k8s_platform)" || exit 1
 REL="$(image_release "$ROOT")"
 
 # The demo applications, as images/apps.sh has them; a test keeps the two equal.
-APPS=(supportsim stocksim ledgersim perfsim pagerpanic)
+APPS=(supportsim stocksim ledgersim perfsim pagerpanic clustercadet)
 
 # The base matrix, as images/build.sh has it (base|os|version); a test keeps the two equal.
 MATRIX=(

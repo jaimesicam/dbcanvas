@@ -16,4 +16,8 @@ echo "== web: browser smoke"; (cd app/web && npm run smoke:browser --silent)
 echo "== gofmt"; out="$("$GOFMT" -l app)"; if [ -n "$out" ]; then echo "not gofmt-formatted:"; echo "$out"; exit 1; fi
 echo "== go vet"; (cd app && "$GO" vet ./)
 echo "== go test"; (cd app && "$GO" test -count=1 -timeout 20m ${GO_RUN:+-run "$GO_RUN"} ./)
+echo "== Cluster Cadet: packs, labs and engine"
+(cd app && "$GO" test -count=1 ./internal/clustercadet/)
+out="$("$GOFMT" -l clustercadet)"; if [ -n "$out" ]; then echo "not gofmt-formatted:"; echo "$out"; exit 1; fi
+(cd clustercadet && "$GO" vet ./... && "$GO" test -count=1 ./...)
 echo "verify: OK"

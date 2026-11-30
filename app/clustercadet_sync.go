@@ -1,0 +1,591 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"dbcanvas/internal/clustercadet"
+)
+
+// DBCanvas and the Cluster Cadet app talk in one direction: every clusterCadetSyncEvery,
+// DBCanvas posts what it knows (the cluster, the packs' hash, finished lab work, what it has
+// saved) to the app's /api/dbcanvas/sync, and the app answers with what it wants done next,
+// its progress and its events. Lab work runs in the background; its result goes out on later
+// syncs until the app acknowledges it.
+const (
+	clusterCadetSyncEvery = 2 * time.Second
+	clusterCadetSyncSoon  = 500 * time.Millisecond
+)
+
+// ccAction is one piece of work the app asks for.
+type ccAction struct {
+	ID       string `json:"id"`
+	Op       string `json:"op"` // health | setup | check | reset
+	Lab      string `json:"lab,omitempty"`
+	Seed     int64  `json:"seed,omitempty"`
+	Instance string `json:"instance,omitempty"`
+}
+
+// ccResult is the state of one action, sent until the app acknowledges it.
+type ccResult struct {
+	ID     string                     `json:"id"`
+	Op     string                     `json:"op"`
+	Done   bool                       `json:"done"`
+	OK     bool                       `json:"ok"`
+	Error  string                     `json:"error,omitempty"`
+	Lab    *clustercadet.View         `json:"lab,omitempty"`
+	Checks []clustercadet.CheckResult `json:"checks,omitempty"`
+	Health *ccHealth                  `json:"health,omitempty"`
+}
+
+type ccHealth struct {
+	OK       bool     `json:"ok"`
+	Problems []string `json:"problems,omitempty"`
+}
+
+type ccStackRef struct {
+	ID    int64  `json:"id"`
+	Name  string `json:"name"`
+	Frame string `json:"frame"`
+}
+
+// ccSyncRequest is what DBCanvas posts to the app.
+type ccSyncRequest struct {
+	Stack         ccStackRef            `json:"stack"`
+	Nodes         []clusterCadetNode    `json:"nodes"`
+	Cluster       clusterCadetCluster   `json:"cluster"`
+	CatalogHash   string                `json:"catalogHash"`
+	Catalog       *clustercadet.Catalog `json:"catalog,omitempty"`
+	CatalogErrors []string              `json:"catalogErrors,omitempty"`
+	Progress      json.RawMessage       `json:"progress,omitempty"`
+	ProgressError string                `json:"progressError,omitempty"`
+	ProgressRev   int64                 `json:"progressRev"`
+	EventsAck     int64                 `json:"eventsAck"`
+	TZOffset      int                   `json:"tzOffset"`
+	Results       []ccResult            `json:"results"`
+}
+
+// ccSyncResponse is what the app answers.
+type ccSyncResponse struct {
+	Actions      []ccAction        `json:"actions"`
+	Ack          []string          `json:"ack"`
+	NeedCatalog  bool              `json:"needCatalog"`
+	NeedProgress bool              `json:"needProgress"`
+	Progress     json.RawMessage   `json:"progress,omitempty"`
+	ProgressRev  int64             `json:"progressRev,omitempty"`
+	Events       []json.RawMessage `json:"events,omitempty"`
+	// Active is every lab instance the app still owns; null while it has not loaded its
+	// progress, when it cannot know.
+	Active []string `json:"active"`
+	Soon   bool     `json:"soon,omitempty"`
+}
+
+// ccRunner is DBCanvas's side of one Cluster Cadet node.
+type ccRunner struct {
+	mu        sync.Mutex
+	inflight  map[string]bool
+	results   map[string]ccResult
+	finished  map[string]time.Time
+	eventsAck int64
+	progErr   string
+	// cfgMu serialises changes to the deployment record (Active); labMu lets one lab
+	// script run on the cluster at a time.
+	cfgMu sync.Mutex
+	labMu sync.Mutex
+}
+
+var ccRunners = struct {
+	sync.Mutex
+	m map[string]*ccRunner
+}{m: map[string]*ccRunner{}}
+
+func ccRunnerFor(stackID int64, nodeID string) *ccRunner {
+	key := fmt.Sprintf("%d/%s", stackID, nodeID)
+	ccRunners.Lock()
+	defer ccRunners.Unlock()
+	r, ok := ccRunners.m[key]
+	if !ok {
+		r = &ccRunner{inflight: map[string]bool{}, results: map[string]ccResult{}, finished: map[string]time.Time{}}
+		ccRunners.m[key] = r
+	}
+	return r
+}
+
+func (r *ccRunner) put(res ccResult) {
+	r.mu.Lock()
+	r.results[res.ID] = res
+	if res.Done {
+		delete(r.inflight, res.ID)
+	}
+	r.mu.Unlock()
+}
+
+func (a *App) startClusterCadetSync() {
+	go func() {
+		for {
+			wait := clusterCadetSyncEvery
+			if a.clusterCadetPass(context.Background()) {
+				wait = clusterCadetSyncSoon
+			}
+			time.Sleep(wait)
+		}
+	}()
+}
+
+// clusterCadetPass syncs every running Cluster Cadet node once.
+func (a *App) clusterCadetPass(ctx context.Context) (soon bool) {
+	stacks, err := a.store.ListStacks()
+	if err != nil {
+		return false
+	}
+	for _, sum := range stacks {
+		if sum.Status != StackDeployed {
+			continue
+		}
+		st, err := a.store.GetStack(sum.ID)
+		if err != nil {
+			continue
+		}
+		doc := buildDoc(st)
+		for _, n := range doc.Nodes {
+			if n.Type != "clustercadet" {
+				continue
+			}
+			dep, err := a.store.GetDeployment(st.ID, n.ID)
+			if err != nil || dep.State != DeployRunning || dep.ContainerID == "" {
+				continue
+			}
+			c, cancel := context.WithTimeout(ctx, 20*time.Second)
+			if a.syncClusterCadet(c, st, doc, n, dep) {
+				soon = true
+			}
+			cancel()
+		}
+	}
+	return soon
+}
+
+func (a *App) syncClusterCadet(ctx context.Context, st Stack, doc designDoc, n designNode, dep Deployment) (soon bool) {
+	var cfg clusterCadetConfig
+	if json.Unmarshal(dep.Config, &cfg) != nil {
+		return
+	}
+	run := ccRunnerFor(st.ID, n.ID)
+	store, err := clusterCadetStore(cfg.Profile)
+	if err != nil {
+		log.Printf("stack %d: Cluster Cadet %s: %v", st.ID, n.Label, err)
+		return
+	}
+	f, linked := clusterCadetLink(doc, n.ID)
+	set, packErrs := clusterCadetPacks()
+	cat, hash := set.Catalog()
+
+	_, offset := time.Now().Zone()
+	req := ccSyncRequest{Stack: ccStackRef{ID: st.ID, Name: st.Name, Frame: f.Label}, CatalogHash: hash,
+		ProgressRev: store.Rev(), TZOffset: offset, Results: []ccResult{}}
+	for _, e := range packErrs {
+		req.CatalogErrors = append(req.CatalogErrors, e.Error())
+	}
+	var nodes []clusterCadetNode
+	if linked {
+		nodes, req.Cluster, err = a.clusterCadetResolve(st, doc, f)
+		if err != nil {
+			req.Cluster.Error = err.Error()
+		}
+	} else {
+		req.Cluster.Error = "Cluster Cadet is not linked to a Kubeadm Cluster"
+	}
+	req.Nodes = nodes
+	run.mu.Lock()
+	req.EventsAck = run.eventsAck
+	for _, r := range run.results {
+		req.Results = append(req.Results, r)
+	}
+	run.mu.Unlock()
+
+	var sec clusterCadetSecrets
+	json.Unmarshal(dep.Secrets, &sec)
+	resp, err := a.clusterCadetCall(ctx, st, dep.ContainerID, sec.Token, req)
+	if err == nil && (resp.NeedCatalog || resp.NeedProgress) {
+		if resp.NeedCatalog {
+			req.Catalog = cat
+		}
+		if resp.NeedProgress {
+			raw, _, lerr := store.Load()
+			req.Progress = raw
+			if lerr != nil {
+				req.ProgressError = lerr.Error()
+			}
+			req.ProgressRev = store.Rev()
+		}
+		resp, err = a.clusterCadetCall(ctx, st, dep.ContainerID, sec.Token, req)
+	}
+	if err != nil {
+		return
+	}
+	soon = resp.Soon
+	// Progress and events first: they are the learner's.
+	if len(resp.Progress) > 0 {
+		if err := store.Save(resp.Progress, resp.ProgressRev); err != nil {
+			log.Printf("stack %d: Cluster Cadet %s: saving progress: %v", st.ID, n.Label, err)
+		}
+	}
+	if len(resp.Events) > 0 {
+		if max, err := store.AppendEvents(resp.Events); err != nil {
+			log.Printf("stack %d: Cluster Cadet %s: writing attempts.jsonl: %v", st.ID, n.Label, err)
+		} else if max > 0 {
+			run.mu.Lock()
+			if max > run.eventsAck {
+				run.eventsAck = max
+			}
+			run.mu.Unlock()
+		}
+	}
+
+	run.mu.Lock()
+	for _, id := range resp.Ack {
+		if res, ok := run.results[id]; ok && res.Done {
+			delete(run.results, id)
+			run.finished[id] = time.Now()
+		}
+	}
+	for id, at := range run.finished {
+		if time.Since(at) > 15*time.Minute {
+			delete(run.finished, id)
+		}
+	}
+	var todo []ccAction
+	for _, act := range resp.Actions {
+		if run.inflight[act.ID] {
+			continue
+		}
+		if _, done := run.finished[act.ID]; done {
+			continue
+		}
+		if _, have := run.results[act.ID]; have {
+			continue
+		}
+		run.inflight[act.ID] = true
+		todo = append(todo, act)
+	}
+	run.mu.Unlock()
+
+	// Labs the app no longer owns (it restarted, or the learner closed it) are reset.
+	if linked && resp.Active != nil && req.Cluster.Error == "" {
+		owned := map[string]bool{}
+		for _, id := range resp.Active {
+			owned[id] = true
+		}
+		for _, inst := range cfg.Active {
+			if !owned[inst.ID] {
+				go a.clusterCadetReset(st, n.ID, nodes, set, inst.ID)
+			}
+		}
+	}
+	if !linked || req.Cluster.Error != "" || set == nil {
+		for _, act := range todo {
+			run.put(ccResult{ID: act.ID, Op: act.Op, Done: true, Error: firstNonEmpty(req.Cluster.Error, "no content packs")})
+		}
+		return
+	}
+	cl := clustercadet.Cluster{ControlPlane: req.Cluster.ControlPlane, Workers: req.Cluster.Workers}
+	for _, act := range todo {
+		act := act
+		go a.clusterCadetDo(st, n.ID, set, nodes, cl, act, run)
+	}
+	return
+}
+
+func (a *App) clusterCadetCall(ctx context.Context, st Stack, containerID, token string, req ccSyncRequest) (ccSyncResponse, error) {
+	var out ccSyncResponse
+	eng := a.dialEngine(st.ID, containerID)
+	ip, err := eng.ContainerIP(ctx, containerID, networkName(st.ID))
+	if err != nil || ip == "" {
+		return out, fmt.Errorf("the app has no address on the stack network")
+	}
+	body, _ := json.Marshal(req)
+	url := "http://" + net.JoinHostPort(ip, strconv.Itoa(clusterCadetPort)) + "/api/dbcanvas/sync"
+	hreq, _ := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(body))
+	hreq.Header.Set("Content-Type", "application/json")
+	hreq.Header.Set("X-Cluster-Cadet-Token", token)
+	resp, err := a.stackHTTPClient(st.ID, containerID, 10*time.Second).Do(hreq)
+	if err != nil {
+		return out, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return out, fmt.Errorf("sync answered %d", resp.StatusCode)
+	}
+	err = json.NewDecoder(io.LimitReader(resp.Body, clustercadet.MaxProgress+(16<<20))).Decode(&out)
+	return out, err
+}
+
+// clusterCadetUpdateConfig changes the node's deployment record under the runner's lock.
+func (a *App) clusterCadetUpdateConfig(stackID int64, nodeID string, change func(*clusterCadetConfig)) {
+	run := ccRunnerFor(stackID, nodeID)
+	run.cfgMu.Lock()
+	defer run.cfgMu.Unlock()
+	dep, err := a.store.GetDeployment(stackID, nodeID)
+	if err != nil {
+		return
+	}
+	var cfg clusterCadetConfig
+	if json.Unmarshal(dep.Config, &cfg) != nil {
+		return
+	}
+	change(&cfg)
+	dep.Config = mustJSON(cfg)
+	a.store.UpsertDeployment(dep)
+}
+
+func (a *App) clusterCadetInstance(stackID int64, nodeID, id string) (clustercadet.Instance, bool) {
+	dep, err := a.store.GetDeployment(stackID, nodeID)
+	if err != nil {
+		return clustercadet.Instance{}, false
+	}
+	var cfg clusterCadetConfig
+	json.Unmarshal(dep.Config, &cfg)
+	for _, inst := range cfg.Active {
+		if inst.ID == id {
+			return inst, true
+		}
+	}
+	return clustercadet.Instance{}, false
+}
+
+// ---------------------------------------------------------------- running scripts
+
+// ccExec runs a script as root on one node, bounded by timeout. stderr's last lines are
+// the error when it fails.
+func (a *App) ccExec(ctx context.Context, node clusterCadetNode, script string, env []string, timeout time.Duration) (string, error) {
+	secs := int(timeout.Seconds())
+	if secs < 5 {
+		secs = 5
+	}
+	cctx, cancel := context.WithTimeout(ctx, timeout+15*time.Second)
+	defer cancel()
+	res, err := a.engCtx(cctx).Exec(cctx, node.id, []string{"timeout", "-k", "5", strconv.Itoa(secs), "bash", "-c", script}, env)
+	if err != nil {
+		return "", err
+	}
+	if res.Code == 124 {
+		return res.Stdout, fmt.Errorf("timed out after %ds", secs)
+	}
+	if res.Code != 0 {
+		return res.Stdout, fmt.Errorf("%s", ccLastLines(firstNonEmpty(res.Stderr, res.Stdout, "exit "+strconv.Itoa(res.Code)), 3))
+	}
+	return res.Stdout, nil
+}
+
+func ccLastLines(s string, n int) string {
+	lines := strings.Split(strings.TrimRight(s, "\n"), "\n")
+	if len(lines) > n {
+		lines = lines[len(lines)-n:]
+	}
+	return strings.Join(lines, " / ")
+}
+
+func ccNode(nodes []clusterCadetNode, host string) (clusterCadetNode, bool) {
+	for _, n := range nodes {
+		if host == "" && n.Role == "control-plane" || host != "" && n.Host == host {
+			return n, true
+		}
+	}
+	return clusterCadetNode{}, false
+}
+
+// clusterCadetDo runs one action and records its result.
+func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nodes []clusterCadetNode, cl clustercadet.Cluster, act ccAction, run *ccRunner) {
+	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+	defer cancel()
+	res := ccResult{ID: act.ID, Op: act.Op, Done: true}
+	cp, ok := ccNode(nodes, "")
+	if !ok {
+		res.Error = "the cluster has no control plane"
+		run.put(res)
+		return
+	}
+	switch act.Op {
+	case "health":
+		dep, _ := a.store.GetDeployment(st.ID, nodeID)
+		var cfg clusterCadetConfig
+		json.Unmarshal(dep.Config, &cfg)
+		var active []string
+		for _, inst := range cfg.Active {
+			active = append(active, inst.ID)
+		}
+		out, err := a.ccExec(ctx, cp, clustercadet.HealthScript(active), nil, 60*time.Second)
+		h := &ccHealth{Problems: clustercadet.ParseHealth(out)}
+		if err != nil {
+			h.Problems = append(h.Problems, "the health check could not run on "+cp.Host+": "+err.Error())
+		}
+		h.OK = len(h.Problems) == 0
+		res.OK, res.Health = h.OK, h
+	case "setup":
+		l, found := set.Lab(act.Lab)
+		if !found {
+			res.Error = "no lab " + act.Lab + " in the content packs"
+			break
+		}
+		inst, err := clustercadet.Draw(l, act.Instance, act.Seed, cl)
+		if err != nil {
+			res.Error = err.Error()
+			break
+		}
+		view, err := clustercadet.ViewOf(l, inst)
+		if err != nil {
+			res.Error = err.Error()
+			break
+		}
+		script, err := clustercadet.SetupScript(l, inst)
+		if err != nil {
+			res.Error = err.Error()
+			break
+		}
+		// Recorded before anything runs, so a half-done setup is still reset.
+		a.clusterCadetUpdateConfig(st.ID, nodeID, func(c *clusterCadetConfig) { c.Active = append(c.Active, inst) })
+		run.labMu.Lock()
+		_, err = a.ccExec(ctx, cp, script, []string{"CC_INSTANCE=" + inst.ID}, 3*time.Minute)
+		run.labMu.Unlock()
+		if err != nil {
+			res.Error = "setting up the lab failed: " + err.Error()
+			break
+		}
+		res.OK, res.Lab = true, view
+	case "check":
+		inst, found := a.clusterCadetInstance(st.ID, nodeID, act.Instance)
+		l, lfound := set.Lab(inst.Lab)
+		if !found || !lfound {
+			res.Error = "that lab is no longer on the cluster"
+			break
+		}
+		scripts, names, err := clustercadet.CheckScripts(l, inst)
+		if err != nil {
+			res.Error = err.Error()
+			break
+		}
+		checks := make([]clustercadet.CheckResult, len(names))
+		for i, nm := range names {
+			checks[i].Name = nm
+			if l.Checks[i].History != nil {
+				checks[i].OK = true
+			}
+		}
+		for _, cs := range scripts {
+			node, ok := ccNode(nodes, cs.Node)
+			if !ok {
+				for _, i := range cs.Indexes {
+					checks[i].Detail = "no node " + cs.Node + " in the cluster"
+				}
+				continue
+			}
+			out, err := a.ccExec(ctx, node, cs.Script, []string{"CC_INSTANCE=" + inst.ID}, 60*time.Second)
+			clustercadet.ParseChecks(out, checks)
+			if err != nil {
+				for _, i := range cs.Indexes {
+					if !checks[i].OK && checks[i].Detail == "" {
+						checks[i].Detail = err.Error()
+					}
+				}
+			}
+		}
+		res.Checks = checks
+		res.OK = true
+		for _, c := range checks {
+			if !c.OK {
+				res.OK = false
+			}
+		}
+	case "reset":
+		a.clusterCadetReset(st, nodeID, nodes, set, act.Instance)
+		res.OK = true
+	default:
+		res.Error = "unknown action " + act.Op
+	}
+	run.put(res)
+}
+
+// clusterCadetReset puts back one lab instance: its reset script, then its namespaces.
+// The instance is forgotten even when the script fails, so the app is never stuck on it;
+// the next health check sweeps any namespace left behind.
+func (a *App) clusterCadetReset(st Stack, nodeID string, nodes []clusterCadetNode, set *clustercadet.Set, instanceID string) {
+	run := ccRunnerFor(st.ID, nodeID)
+	run.mu.Lock()
+	key := "reset/" + instanceID
+	if run.inflight[key] {
+		run.mu.Unlock()
+		return
+	}
+	run.inflight[key] = true
+	run.mu.Unlock()
+	defer func() { run.mu.Lock(); delete(run.inflight, key); run.mu.Unlock() }()
+
+	inst, found := a.clusterCadetInstance(st.ID, nodeID, instanceID)
+	if !found {
+		inst = clustercadet.Instance{ID: instanceID}
+	}
+	var l *clustercadet.LabFile
+	if set != nil {
+		l, _ = set.Lab(inst.Lab)
+	}
+	if cp, ok := ccNode(nodes, ""); ok {
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		run.labMu.Lock()
+		if _, err := a.ccExec(ctx, cp, clustercadet.ResetScript(l, inst), nil, 2*time.Minute); err != nil {
+			log.Printf("stack %d: Cluster Cadet: resetting lab %s: %v", st.ID, instanceID, err)
+		}
+		run.labMu.Unlock()
+		cancel()
+	}
+	a.clusterCadetUpdateConfig(st.ID, nodeID, func(c *clusterCadetConfig) {
+		out := c.Active[:0]
+		for _, x := range c.Active {
+			if x.ID != instanceID {
+				out = append(out, x)
+			}
+		}
+		c.Active = out
+	})
+}
+
+// clearClusterCadet resets every lab still on the cluster when a Cluster Cadet node is
+// removed. Best-effort, and skipped when the cluster is going away too.
+func (a *App) clearClusterCadet(ctx context.Context, st Stack, d Deployment) {
+	var cfg clusterCadetConfig
+	if json.Unmarshal(d.Config, &cfg) != nil || len(cfg.Active) == 0 || cfg.Frame == "" {
+		return
+	}
+	doc := buildDoc(st)
+	f := frameByID(doc, cfg.Frame)
+	if f.ID == "" {
+		return
+	}
+	nodes, _, err := a.clusterCadetResolve(st, doc, f)
+	if err != nil {
+		return
+	}
+	cp, ok := ccNode(nodes, "")
+	if !ok {
+		return
+	}
+	set, _ := clusterCadetPacks()
+	c, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	defer cancel()
+	for _, inst := range cfg.Active {
+		var l *clustercadet.LabFile
+		if set != nil {
+			l, _ = set.Lab(inst.Lab)
+		}
+		a.ccExec(c, cp, clustercadet.ResetScript(l, inst), nil, 2*time.Minute)
+	}
+}

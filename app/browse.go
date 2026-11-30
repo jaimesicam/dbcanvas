@@ -202,9 +202,9 @@ func (a *App) handleBrowse(w http.ResponseWriter, r *http.Request) {
 	for _, n := range buildDoc(st).Nodes {
 		if containerName(stackID, n.ID) == pp.Name {
 			label = n.Label
-			if n.Type == "pagerpanic" {
+			if n.Type == "pagerpanic" || n.Type == "clustercadet" {
 				// The desktop takes terminal requests from this page (BrowserProvider).
-				kind = "pagerpanic"
+				kind = n.Type
 			}
 			if n.Type == "vnc" {
 				kind = "vnc"
