@@ -1,0 +1,97 @@
+id: enc-basic-1
+skill: secrets-at-rest
+title: Card tokens, unreadable in etcd
+scope: cluster
+target_time: 600
+variables:
+  ns: [payments, checkout]
+  sec: [card-gateway, psp-token]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  rm -rf /etc/kubernetes/enc
+task: |
+  **LL-911 from Pret Zell:** anyone who copies etcd's files can read our Secrets. Make the API server
+  encrypt Secrets at rest with the `aescbc` provider and a key named `key1`, from a config at
+  `/etc/kubernetes/enc/enc.yaml` on {{control_plane}}. Then create the Secret `{{sec}}` in `{{ns}}`
+  (key `token`, any value).
+hints: []
+checks:
+  - name: The API server reads /etc/kubernetes/enc/enc.yaml
+    node_cmd:
+      run: |
+        grep -q -- '--encryption-provider-config=/etc/kubernetes/enc/enc.yaml' /etc/kubernetes/manifests/kube-apiserver.yaml || { echo "the API server manifest has no --encryption-provider-config=/etc/kubernetes/enc/enc.yaml"; exit 1; }
+        for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 2; done
+        echo "the API server is not ready"; exit 1
+  - name: "{{sec}} is stored encrypted with aescbc, key1"
+    node_cmd:
+      run: |
+        v=$(etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/secrets/{{ns}}/{{sec}} --print-value-only 2>/dev/null | head -c 40 | tr -d '\000')
+        case "$v" in k8s:enc:aescbc:v1:key1:*) exit 0;; esac
+        echo "etcd holds: $(echo "$v" | cut -c1-24 | tr -cd '[:print:]')"; exit 1
+  - name: "{{sec}} still reads back through the API"
+    node_cmd:
+      run: kubectl get secret {{sec}} -n {{ns}} -o jsonpath='{.data.token}' | grep -q . || { echo "cannot read {{sec}}"; exit 1; }
+solution:
+  imperative:
+    - head -c 32 /dev/urandom | base64
+    - vi /etc/kubernetes/manifests/kube-apiserver.yaml   # flag, volume and volumeMount
+    - kubectl create secret generic {{sec}} --from-literal=token=x -n {{ns}}
+    - etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/secrets/{{ns}}/{{sec}} | hexdump -C | head
+  yaml: |
+    apiVersion: apiserver.config.k8s.io/v1
+    kind: EncryptionConfiguration
+    resources:
+    - resources: [secrets]
+      providers:
+      - aescbc:
+          keys:
+          - name: key1
+            secret: <32 random bytes, base64>
+      - identity: {}
+docs:
+  - title: Encrypting confidential data at rest
+    url: https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  E="etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key"
+  ready() { for i in $(seq 1 $1); do kubectl get --raw=/readyz >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
+  encrypted() { n=0; for k in $($E get --prefix /registry/secrets/ --keys-only 2>/dev/null); do [ "$($E get "$k" --print-value-only 2>/dev/null | head -c 8 | tr -d '\000')" = "k8s:enc:" ] && n=$((n+1)); done; echo $n; }
+  ready 3 || { systemctl restart kubelet; ready 30; }
+  f=$(sed -n 's/^ *- --encryption-provider-config=//p' $m | tr -d '"' | head -1)
+  if [ -n "$f" ] && [ -s "$f" ] && [ "$(encrypted)" != 0 ]; then
+    # Put identity first and rewrite every Secret, so none needs the key once the config is gone.
+    grep -v '^ *- *identity: *{} *$' "$f" | awk '{print} /^ *providers: *$/ && !d {getline n; i=match(n,/[^ ]/); printf "%" (i-1) "s- identity: {}\n", ""; print n; d=1}' > "$f.reset" && cp "$f.reset" "$f" && rm -f "$f.reset"
+    old=$(crictl ps -q --name kube-apiserver | head -1)
+    crictl stop $old >/dev/null 2>&1
+    for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    ready 30 && kubectl get secrets -A -o json | kubectl replace -f - >/dev/null 2>&1
+  fi
+  if [ "$(encrypted)" = 0 ]; then
+    if [ -f "$b" ]; then
+      if ! cmp -s "$b" $m; then
+        old=$(crictl ps -q --name kube-apiserver | head -1)
+        cp -a "$b" $m
+        for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+      fi
+      rm -f "$b"
+    fi
+    ready 30 || { systemctl restart kubelet; ready 15; }
+    kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+    grep -q -- --encryption-provider-config $m || rm -rf /etc/kubernetes/enc
+  else
+    echo "some Secrets are still encrypted, so the API server keeps its encryption config, identity first" >&2
+  fi
+solve: |
+  mkdir -p /etc/kubernetes/enc
+  k=$(head -c 32 /dev/urandom | base64)
+  printf 'apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n- resources: [secrets]\n  providers:\n  - aescbc:\n      keys:\n      - name: key1\n        secret: %s\n  - identity: {}\n' "$k" > /etc/kubernetes/enc/enc.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --encryption-provider-config=/etc/kubernetes/enc/enc.yaml#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: enc, mountPath: /etc/kubernetes/enc, readOnly: true}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: enc, hostPath: {path: /etc/kubernetes/enc, type: DirectoryOrCreate}}#' $m
+  sleep 20
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+  for i in $(seq 1 20); do kubectl create secret generic {{sec}} --from-literal=token=tok-{{instance}} -n {{ns}} >/dev/null 2>&1 && break; sleep 3; done

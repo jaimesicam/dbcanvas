@@ -1,0 +1,63 @@
+id: cluster-guardian
+title: Cluster Guardian
+version: 2026.12.0
+engine: 1
+requires: [foundations, cluster-operator]
+modules:
+  - code: G1
+    title: Pod Security admission
+    area: microservices
+    requires: [foundations/W1]
+    skills: [pod-security]
+    docs:
+      - title: Pod Security Admission
+        url: https://kubernetes.io/docs/concepts/security/pod-security-admission/
+      - title: Pod Security Standards
+        url: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+  - code: G2
+    title: Secrets encrypted at rest
+    area: microservices
+    requires: [cluster-operator/L1, cluster-operator/L7]
+    skills: [secrets-at-rest]
+    docs:
+      - title: Encrypting confidential data at rest
+        url: https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/
+  - code: G3
+    title: seccomp profiles
+    area: system
+    requires: [G1]
+    skills: [seccomp]
+    docs:
+      - title: Restrict a container's syscalls with seccomp
+        url: https://kubernetes.io/docs/tutorials/security/seccomp/
+  - code: G4
+    title: Admission policies
+    area: supply-chain
+    requires: [G1]
+    skills: [admission-policies]
+    docs:
+      - title: Validating Admission Policy
+        url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+track:
+  id: cluster-guardian
+  title: Cluster Guardian
+  order: 3
+  pass_mark: 67
+  story: >-
+    Load meets Ladle now takes card payments, and Pret Zell, who looks after the money side,
+    has an auditor's list of findings. You harden the cluster with her, one finding at a time.
+  areas:
+    - {id: setup, title: Cluster setup, share: 15}
+    - {id: hardening, title: Cluster hardening, share: 15}
+    - {id: system, title: System hardening, share: 10}
+    - {id: microservices, title: Workload isolation, share: 20}
+    - {id: supply-chain, title: Supply chain, share: 20}
+    - {id: runtime, title: Monitoring and runtime security, share: 20}
+  modules:
+    - {module: foundations/N3, area: setup}
+    - {module: cluster-operator/L3, area: hardening}
+    - module: G1
+    - module: G2
+    - module: G3
+    - module: G4
+    - {module: cluster-operator/D2, area: runtime}

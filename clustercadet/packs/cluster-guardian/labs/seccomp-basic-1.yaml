@@ -1,0 +1,40 @@
+id: seccomp-basic-1
+skill: seccomp
+title: The runtime's default filter
+scope: namespace
+target_time: 240
+variables:
+  ns: [payments, checkout]
+  app: [card-api, tokenizer]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-921 from Pret Zell:** the containers of `{{app}}` in `{{ns}}` can make any system call. Give its
+  Pods the container runtime's default seccomp profile, for every container. The rollout must
+  finish.
+hints: []
+checks:
+  - name: The Pod template uses RuntimeDefault
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.securityContext.seccompProfile.type}", equals: RuntimeDefault}
+  - name: The running container is filtered
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1
+        v=$(kubectl exec deploy/{{app}} -n {{ns}} -- grep '^Seccomp:' /proc/1/status 2>/dev/null | awk '{print $2}')
+        [ "$v" = 2 ] || { echo "Seccomp mode is ${v:-?} (2 means filtered)"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      template:
+        spec:
+          securityContext:
+            seccompProfile:
+              type: RuntimeDefault
+docs:
+  - title: Create a Pod that uses the container runtime default seccomp profile
+    url: https://kubernetes.io/docs/tutorials/security/seccomp/#create-a-pod-that-uses-the-container-runtime-default-seccomp-profile
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"securityContext":{"seccompProfile":{"type":"RuntimeDefault"}}}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

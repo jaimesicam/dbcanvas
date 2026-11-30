@@ -1,0 +1,66 @@
+id: vap-basic-3
+skill: admission-policies
+title: Warn until the next sprint
+scope: cluster
+target_time: 300
+variables:
+  ns: [shop, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} owners=required --overwrite >/dev/null
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: require-team}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments]}
+    validations:
+    - expression: "has(object.metadata.labels) && 'team' in object.metadata.labels"
+      message: every Deployment needs a team label
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: require-team}
+  spec:
+    policyName: require-team
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector:
+        matchLabels: {owners: required}
+  YAML
+task: |
+  **LL-933 from Bea Guette:** the `require-team` policy blocks half the team's releases in `{{ns}}`.
+  Until the next sprint, Deployments without a `team` label must be admitted again, but each one
+  must still show the user a warning and be recorded in the audit log. Keep the policy as it is.
+hints: []
+checks:
+  - name: The binding warns and audits, and does not deny
+    node_cmd:
+      run: |
+        v=$(kubectl get validatingadmissionpolicybinding require-team -o jsonpath='{.spec.validationActions[*]}' | tr ' ' '\n' | sort | tr '\n' ' ')
+        [ "$v" = "Audit Warn " ] || { echo "validationActions: $v"; exit 1; }
+  - name: A Deployment without a team label is admitted, with a warning
+    node_cmd:
+      run: |
+        o=$(kubectl create deployment cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server 2>&1) || { echo "it is rejected"; exit 1; }
+        echo "$o" | grep -qi 'warning.*team label' || { echo "no warning shown"; exit 1; }
+  - name: The policy still requires the label
+    jsonpath: {kind: validatingadmissionpolicy, name: require-team, path: "{.spec.validations[0].message}", equals: every Deployment needs a team label}
+solution:
+  imperative:
+    - kubectl edit validatingadmissionpolicybinding require-team
+  yaml: |
+    spec:
+      validationActions: [Warn, Audit]
+docs:
+  - title: Validation actions
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#validation-actions
+reset: |
+  kubectl delete validatingadmissionpolicybinding require-team --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy require-team --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl patch validatingadmissionpolicybinding require-team --type=merge -p '{"spec":{"validationActions":["Warn","Audit"]}}' >/dev/null
+  sleep 5

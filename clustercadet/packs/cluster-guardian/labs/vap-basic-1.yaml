@@ -1,0 +1,86 @@
+id: vap-basic-1
+skill: admission-policies
+title: Five replicas is plenty for test
+scope: cluster
+target_time: 420
+variables:
+  ns: [shop-test, orders-test]
+namespaces: ["{{ns}}", "{{ns}}-prod"]
+setup: |
+  kubectl label namespace {{ns}} env=test --overwrite >/dev/null
+task: |
+  **LL-931 from Bea Guette:** test namespaces (label `env=test`, such as `{{ns}}`) keep eating the
+  cluster. With a ValidatingAdmissionPolicy `max-replicas` and a binding `max-replicas-test`, reject
+  any Deployment with more than 5 replicas in namespaces labelled `env=test`, and only there.
+hints: []
+checks:
+  - name: 6 replicas are rejected in {{ns}}
+    node_cmd:
+      run: |
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=6 -n {{ns}} --dry-run=server >/dev/null 2>&1 && { echo "6 replicas are admitted in {{ns}}"; exit 1; }
+        exit 0
+  - name: 5 replicas are admitted in {{ns}}, 6 in {{ns}}-prod
+    node_cmd:
+      run: |
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=5 -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "5 replicas are rejected in {{ns}}"; exit 1; }
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=6 -n {{ns}}-prod --dry-run=server >/dev/null 2>&1 || { echo "6 replicas are rejected in {{ns}}-prod"; exit 1; }
+  - name: The binding max-replicas-test denies
+    jsonpath: {kind: validatingadmissionpolicybinding, name: max-replicas-test, path: "{.spec.policyName}/{.spec.validationActions[0]}", equals: max-replicas/Deny}
+solution:
+  yaml: |
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicy
+    metadata: {name: max-replicas}
+    spec:
+      failurePolicy: Fail
+      matchConstraints:
+        resourceRules:
+        - apiGroups: [apps]
+          apiVersions: [v1]
+          operations: [CREATE, UPDATE]
+          resources: [deployments]
+      validations:
+      - expression: "object.spec.replicas <= 5"
+    ---
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicyBinding
+    metadata: {name: max-replicas-test}
+    spec:
+      policyName: max-replicas
+      validationActions: [Deny]
+      matchResources:
+        namespaceSelector:
+          matchLabels: {env: test}
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+reset: |
+  kubectl delete validatingadmissionpolicybinding max-replicas-test --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy max-replicas --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: max-replicas}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - apiGroups: [apps]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [deployments]
+    validations:
+    - expression: "object.spec.replicas <= 5"
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: max-replicas-test}
+  spec:
+    policyName: max-replicas
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector:
+        matchLabels: {env: test}
+  YAML
+  sleep 5

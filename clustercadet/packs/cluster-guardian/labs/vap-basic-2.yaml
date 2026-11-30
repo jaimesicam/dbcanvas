@@ -1,0 +1,70 @@
+id: vap-basic-2
+skill: admission-policies
+title: Pinned images only
+scope: cluster
+target_time: 420
+variables:
+  ns: [payments, checkout]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} images=pinned --overwrite >/dev/null
+task: |
+  **LL-932 from Pret Zell:** in namespaces labelled `images=pinned` (such as `{{ns}}`), reject any Pod with
+  a container image that has no tag or the tag `latest`, with the message `image tags must be pinned`.
+  Name the policy and its binding `pinned-images`.
+hints: []
+checks:
+  - name: "nginx:latest and nginx are rejected with the message"
+    node_cmd:
+      run: |
+        for img in nginx:latest nginx; do
+          o=$(kubectl run cc-probe --image=$img -n {{ns}} --dry-run=server 2>&1) && { echo "$img is admitted"; exit 1; }
+          echo "$o" | grep -q 'image tags must be pinned' || { echo "$img is rejected, but with: $(echo "$o" | cut -c1-160)"; exit 1; }
+        done
+  - name: nginx:1.27 is admitted
+    node_cmd:
+      run: kubectl run cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "nginx:1.27 is rejected"; exit 1; }
+  - name: The binding pinned-images denies
+    jsonpath: {kind: validatingadmissionpolicybinding, name: pinned-images, path: "{.spec.policyName}/{.spec.validationActions[0]}", equals: pinned-images/Deny}
+solution:
+  yaml: |
+    spec:
+      matchConstraints:
+        resourceRules:
+        - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+      validations:
+      - expression: "object.spec.containers.all(c, c.image.contains(':') && !c.image.endsWith(':latest'))"
+        message: image tags must be pinned
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+  - title: Common Expression Language in Kubernetes
+    url: https://kubernetes.io/docs/reference/using-api/cel/
+reset: |
+  kubectl delete validatingadmissionpolicybinding pinned-images --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy pinned-images --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: pinned-images}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+    validations:
+    - expression: "object.spec.containers.all(c, c.image.contains(':') && !c.image.endsWith(':latest'))"
+      message: image tags must be pinned
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: pinned-images}
+  spec:
+    policyName: pinned-images
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector:
+        matchLabels: {images: pinned}
+  YAML
+  sleep 5

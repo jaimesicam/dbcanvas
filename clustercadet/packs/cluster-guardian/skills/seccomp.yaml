@@ -1,0 +1,95 @@
+id: seccomp
+module: G3
+title: seccomp profiles
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Fewer system calls, less to attack
+    story: >-
+      **LL-920 from Pret Zell:** a container that is broken into can ask the kernel for anything.
+      Filter its system calls: the runtime's default set everywhere, tighter profiles where the
+      security team wrote them.
+    card:
+      - text: >-
+          `seccompProfile` in a securityContext filters a container's system calls. `RuntimeDefault`
+          uses the container runtime's sensible default. `Localhost` loads a JSON profile from the
+          kubelet's seccomp folder on the node, `/var/lib/kubelet/seccomp/`, by a path relative to it
+          in `localhostProfile`. A missing file stops the container from starting.
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: c, label: container, sub: mkdir /tmp/x, x: 20, y: 75, w: 150, h: 56, tone: pod}
+            - {id: f, label: seccomp filter, sub: profiles/no-mkdir.json, x: 230, y: 75, w: 200, h: 56, tone: control}
+            - {id: k, label: kernel, sub: "EPERM for mkdir", x: 490, y: 75, w: 140, h: 56, tone: node}
+          arrows:
+            - {id: a1, from: c, to: f, label: syscall}
+            - {id: a2, from: f, to: k}
+          steps:
+            - caption: Each system call passes the container's filter.
+              travel: a1
+              highlight: [f]
+              predict:
+                q: localhostProfile is profiles/no-mkdir.json. Where must the file be?
+                options: [/var/lib/kubelet/seccomp/profiles/no-mkdir.json on the Pod's node, In a ConfigMap, On the control plane]
+                answer: 0
+            - caption: Calls the profile denies fail with an error; the rest reach the kernel.
+              travel: a2
+              highlight: [k]
+            - caption: In the container, /proc/1/status shows Seccomp 2 when a filter is on.
+              highlight: [c]
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/#create-a-pod-with-a-seccomp-profile-that-causes-violation
+    concept_checks:
+      - q: "Which seccompProfile type uses the container runtime's default?"
+        options: [RuntimeDefault, Unconfined, Localhost]
+        answer: 0
+        why: Unconfined is no filter at all; Localhost needs a file on the node.
+      - q: A Pod's localhostProfile names a file that is not on the node. What happens?
+        options: [The container fails to start, It runs unconfined, The kubelet uses RuntimeDefault]
+        answer: 0
+        why: The kubelet cannot load the profile and reports an error on the Pod.
+      - q: Seccomp 2 in /proc/1/status means
+        options: [A filter is active, The process is unconfined, Strict mode]
+        answer: 0
+        why: 0 is off, 1 is strict mode, 2 is filter mode.
+    imperative:
+      - kubectl exec <pod> -- grep Seccomp /proc/1/status
+      - ls /var/lib/kubelet/seccomp/profiles/
+      - kubectl describe pod <pod>   # cannot load seccomp profile
+    yaml: |
+      spec:
+        securityContext:
+          seccompProfile:
+            type: Localhost
+            localhostProfile: profiles/no-mkdir.json
+    know_by_heart:
+      - id: runtimedefault
+        kind: cloze
+        prompt: "The runtime's default filter: seccompProfile: {type: ____}"
+        answer: RuntimeDefault
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/#create-a-pod-that-uses-the-container-runtime-default-seccomp-profile
+      - id: folder
+        kind: path
+        prompt: The kubelet's folder for Localhost seccomp profiles
+        answer: /var/lib/kubelet/seccomp
+        accept: [/var/lib/kubelet/seccomp/]
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/
+      - id: localhost
+        kind: field
+        prompt: The seccompProfile field that names a profile file, relative to the kubelet's folder
+        answer: localhostProfile
+        accept: [seccompProfile.localhostProfile]
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/
+    look_it_up:
+      - AppArmor profiles (appArmorProfile), on nodes whose kernel has AppArmor
+    hook: "RuntimeDefault everywhere, Localhost where it is written, Seccomp 2 to prove it."
+    labs:
+      guided: seccomp-basic-1
+      gate: [seccomp-basic-2, seccomp-basic-3]
+    read_more:
+      - title: Restrict a container's syscalls with seccomp
+        url: https://kubernetes.io/docs/tutorials/security/seccomp/
+      - title: Restrict a container's access to resources with AppArmor
+        url: https://kubernetes.io/docs/tutorials/security/apparmor/

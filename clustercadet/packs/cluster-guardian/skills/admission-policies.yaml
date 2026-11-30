@@ -1,0 +1,96 @@
+id: admission-policies
+module: G4
+title: Admission policies
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Rules the API server checks on every write
+    story: >-
+      **LL-930 from Pret Zell:** test namespaces run huge Deployments, images arrive with
+      `latest`, and a new rule blocked releases on its first day.
+    card:
+      - text: >-
+          A ValidatingAdmissionPolicy holds the rule: which resources and operations it matches,
+          and CEL expressions over `object` that must be true, with a message. A
+          ValidatingAdmissionPolicyBinding puts it to work: where (`matchResources`, for example a
+          namespaceSelector) and how (`validationActions`: Deny, Warn, Audit).
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: req, label: create Deployment, sub: replicas 6, x: 20, y: 75, w: 160, h: 56, tone: pod}
+            - {id: bind, label: binding, sub: "env=test → Deny", x: 230, y: 75, w: 170, h: 56, tone: control}
+            - {id: pol, label: policy, sub: "object.spec.replicas <= 5", x: 450, y: 20, w: 180, h: 56, tone: data}
+            - {id: no, label: rejected, sub: with the message, x: 450, y: 135, w: 180, h: 56}
+          arrows:
+            - {id: a1, from: req, to: bind}
+            - {id: a2, from: bind, to: pol}
+            - {id: a3, from: bind, to: no}
+          steps:
+            - caption: The binding decides whether this request is in scope.
+              travel: a1
+              highlight: [bind]
+              predict:
+                q: The same request in a namespace without env=test?
+                options: [Admitted; the binding does not match it, Rejected; the policy matches Deployments, Admitted with a warning]
+                answer: 0
+            - caption: In scope, the policy's expressions are evaluated.
+              travel: a2
+              highlight: [pol]
+            - caption: False under Deny means rejected, with the policy's message.
+              travel: a3
+              highlight: [no]
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+    concept_checks:
+      - q: Where does the namespaceSelector go?
+        options: [The binding's matchResources, The policy's validations, The namespace]
+        answer: 0
+        why: The policy defines the rule; the binding chooses where it applies.
+      - q: "validationActions: [Warn, Audit] means"
+        options: ["Admitted, with a warning to the user and an audit record", "Rejected and audited", "Ignored"]
+        answer: 0
+        why: Only Deny rejects; Warn and Audit report.
+      - q: Which expression rejects untagged and latest images?
+        options: ["object.spec.containers.all(c, c.image.contains(':') && !c.image.endsWith(':latest'))", "object.image != 'latest'", "has(object.spec.image)"]
+        answer: 0
+        why: Every container must have a tag, and not latest.
+    imperative:
+      - kubectl get validatingadmissionpolicies,validatingadmissionpolicybindings
+      - kubectl create deployment test --image=nginx:1.27 --replicas=6 -n <ns> --dry-run=server
+    yaml: |
+      apiVersion: admissionregistration.k8s.io/v1
+      kind: ValidatingAdmissionPolicyBinding
+      metadata: {name: max-replicas-test}
+      spec:
+        policyName: max-replicas
+        validationActions: [Deny]
+        matchResources:
+          namespaceSelector:
+            matchLabels: {env: test}
+    know_by_heart:
+      - id: actions
+        kind: cloze
+        prompt: "Report without rejecting: validationActions: [Warn, ____]"
+        answer: Audit
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#validation-actions
+      - id: object
+        kind: cloze
+        prompt: "In a policy expression, the incoming resource is called ____"
+        answer: object
+        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+      - id: dry
+        kind: cloze
+        prompt: "Test a policy without creating anything: kubectl create ... --dry-run=____"
+        answer: server
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/
+    look_it_up:
+      - paramKind, to feed a policy its limits from a ConfigMap
+    hook: "The policy says what; the binding says where and how."
+    labs:
+      guided: vap-basic-1
+      gate: [vap-basic-2, vap-basic-3]
+    read_more:
+      - title: Validating Admission Policy
+        url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/

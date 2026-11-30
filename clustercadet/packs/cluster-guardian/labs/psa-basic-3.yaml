@@ -1,0 +1,38 @@
+id: psa-basic-3
+skill: pod-security
+title: Who would be turned away?
+scope: namespace
+target_time: 300
+variables:
+  ns: [legacy, warehouse]
+  file: [baseline-violations.txt, psa-findings.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: scale-reader}\nspec:\n  containers: [{name: c, image: "busybox:1.36", command: [sleep, "86400"], securityContext: {privileged: true}}]\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: log-scraper}\nspec:\n  containers: [{name: c, image: "busybox:1.36", command: [sleep, "86400"], volumeMounts: [{name: h, mountPath: /host}]}]\n  volumes: [{name: h, hostPath: {path: /var/log}}]\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: labeller}\nspec:\n  containers: [{name: c, image: "busybox:1.36", command: [sleep, "86400"]}]\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: net-probe}\nspec:\n  hostNetwork: true\n  containers: [{name: c, image: "busybox:1.36", command: [sleep, "86400"]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-903 from Pret Zell:** before we enforce `baseline` in `{{ns}}`, find which of its running Pods it
+  would reject, without enforcing anything yet. Write their names, one per line, into
+  `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} names exactly the Pods baseline would reject
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//; s#^pod/##' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "log-scraper net-probe scale-reader " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+  - name: "{{ns}} enforces nothing yet"
+    node_cmd:
+      run: |
+        v=$(kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')
+        [ -z "$v" ] || { echo "{{ns}} already enforces $v"; exit 1; }
+solution:
+  imperative:
+    - kubectl label --dry-run=server --overwrite namespace {{ns}} pod-security.kubernetes.io/enforce=baseline
+docs:
+  - title: Enforce Pod Security Standards with namespace labels
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-namespace-labels/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl label --dry-run=server --overwrite namespace {{ns}} pod-security.kubernetes.io/enforce=baseline 2>&1 | sed -n 's/^Warning: \([a-z0-9-]*\)[: (].*/\1/p' | grep -v '^existing$' | sort -u > /root/{{file}}

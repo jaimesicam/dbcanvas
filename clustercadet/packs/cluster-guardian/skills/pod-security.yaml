@@ -1,0 +1,97 @@
+id: pod-security
+module: G1
+title: Pod Security admission
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Three standards, three modes, one label each
+    story: >-
+      **LL-900 from Pret Zell:** the auditor found privileged Pods next to the card service. Every
+      namespace must say what it allows, and the API server must hold it to that.
+    card:
+      - text: >-
+          The Pod Security Standards are three levels: `privileged` (anything), `baseline` (no
+          known privilege escalations) and `restricted` (hardened). A namespace label
+          `pod-security.kubernetes.io/<mode>=<level>` applies one, where the mode is `enforce`
+          (reject), `warn` (tell the user) or `audit` (log it).
+        source: https://kubernetes.io/docs/concepts/security/pod-security-admission/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: pod, label: new Pod, sub: "privileged: true", x: 20, y: 75, w: 150, h: 56, tone: pod}
+            - {id: psa, label: Pod Security admission, sub: "enforce=baseline", x: 220, y: 75, w: 210, h: 56, tone: control}
+            - {id: no, label: rejected, sub: violates baseline, x: 480, y: 20, w: 140, h: 56}
+            - {id: warn, label: admitted with a warning, sub: "warn=restricted", x: 480, y: 135, w: 140, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: pod, to: psa}
+            - {id: a2, from: psa, to: no}
+            - {id: a3, from: psa, to: warn}
+          steps:
+            - caption: The API server checks each Pod against the namespace's labels.
+              travel: a1
+              highlight: [psa]
+              predict:
+                q: A privileged Pod in a namespace with enforce=baseline. What happens?
+                options: [It is rejected, It is admitted with a warning, It runs unprivileged]
+                answer: 0
+            - caption: enforce rejects what breaks its level.
+              travel: a2
+              highlight: [no]
+            - caption: warn and audit only report, so you can see the cost of a stricter level first.
+              travel: a3
+              highlight: [warn]
+        source: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+    concept_checks:
+      - q: Which mode rejects Pods that break the level?
+        options: [enforce, warn, audit]
+        answer: 0
+        why: warn shows a warning to the user, audit records an annotation in the audit log.
+      - q: A namespace enforces restricted. Which Pod is rejected?
+        options: [One without runAsNonRoot and a seccomp profile, One that runs as user 1000 with RuntimeDefault, Neither]
+        answer: 0
+        why: restricted requires non-root, no escalation, all capabilities dropped and a seccomp profile.
+      - q: How do you see which running Pods a stricter level would reject, without enforcing it?
+        options: ["kubectl label --dry-run=server --overwrite ns <ns> pod-security.kubernetes.io/enforce=<level>", kubectl auth can-i, kubectl get pods --show-labels]
+        answer: 0
+        why: A server-side dry run of the label returns a warning for each violating Pod.
+    imperative:
+      - kubectl label namespace <ns> pod-security.kubernetes.io/enforce=baseline
+      - kubectl label namespace <ns> pod-security.kubernetes.io/warn=restricted
+      - kubectl label --dry-run=server --overwrite namespace <ns> pod-security.kubernetes.io/enforce=restricted
+    yaml: |
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: payments
+        labels:
+          pod-security.kubernetes.io/enforce: baseline
+          pod-security.kubernetes.io/warn: restricted
+          pod-security.kubernetes.io/audit: restricted
+    know_by_heart:
+      - id: label
+        kind: cloze
+        prompt: "Reject Pods that break baseline: pod-security.kubernetes.io/____=baseline"
+        answer: enforce
+        source: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
+      - id: levels
+        kind: cloze
+        prompt: "The three levels: privileged, baseline and ____"
+        answer: restricted
+        source: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+      - id: enforce-cmd
+        kind: command
+        prompt: Make the namespace payments enforce restricted
+        answer: kubectl label namespace payments pod-security.kubernetes.io/enforce=restricted
+        accept: ["kubectl label ns payments pod-security.kubernetes.io/enforce=restricted", "kubectl label namespace payments pod-security.kubernetes.io/enforce=restricted --overwrite", "kubectl label ns payments pod-security.kubernetes.io/enforce=restricted --overwrite"]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-namespace-labels/
+    look_it_up:
+      - The enforce-version label, and cluster-wide defaults in an AdmissionConfiguration
+    hook: "Level per mode per namespace; dry-run before you enforce."
+    labs:
+      guided: psa-basic-1
+      gate: [psa-basic-2, psa-basic-3]
+    read_more:
+      - title: Pod Security Standards
+        url: https://kubernetes.io/docs/concepts/security/pod-security-standards/

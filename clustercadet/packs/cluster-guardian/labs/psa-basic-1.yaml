@@ -1,0 +1,29 @@
+id: psa-basic-1
+skill: pod-security
+title: Baseline now, restricted soon
+scope: namespace
+target_time: 180
+variables:
+  ns: [payments, checkout]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-901 from Pret Zell:** in `{{ns}}`, have the API server reject any Pod that breaks the
+  `baseline` Pod Security Standard, and warn (without rejecting) about Pods that break
+  `restricted`, so the team sees what comes next.
+hints: []
+checks:
+  - name: "{{ns}} enforces baseline and warns on restricted"
+    jsonpath: {kind: namespace, name: "{{ns}}", path: "{.metadata.labels.pod-security\\.kubernetes\\.io/enforce}/{.metadata.labels.pod-security\\.kubernetes\\.io/warn}", equals: baseline/restricted}
+  - name: A privileged Pod is rejected
+    node_cmd:
+      run: |
+        printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: cc-probe}\nspec:\n  containers: [{name: c, image: "busybox:1.36", securityContext: {privileged: true}}]\n' | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1 && { echo "a privileged Pod is still admitted"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/warn=restricted
+docs:
+  - title: Enforce Pod Security Standards with namespace labels
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-namespace-labels/
+solve: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/warn=restricted --overwrite >/dev/null
