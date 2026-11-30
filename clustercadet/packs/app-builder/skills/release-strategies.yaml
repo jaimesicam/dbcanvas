@@ -1,0 +1,93 @@
+id: release-strategies
+module: A6
+title: Release strategies
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Blue/green, canary and Recreate
+    story: >-
+      **LL-730 from Brie Oche:** some releases must switch all at once, some should meet only a
+      few customers first, and the schema migrator must never run in two versions at once.
+    card:
+      - text: >-
+          Blue/green: run both versions and move the Service's selector from one to the other.
+          Canary: a second Deployment whose Pods carry the label the Service selects, so it gets a
+          share of traffic by replica count. `strategy: Recreate` stops every old Pod before any
+          new one starts.
+        source: https://kubernetes.io/docs/concepts/workloads/management/#canary-deployments
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: svc, label: Service shop, sub: "selector app=shop", x: 20, y: 75, w: 170, h: 56, tone: control}
+            - {id: st, label: shop, sub: "4 Pods, track=stable", x: 260, y: 30, w: 180, h: 56, tone: pod}
+            - {id: ca, label: shop-canary, sub: "1 Pod, track=canary", x: 260, y: 125, w: 180, h: 56, tone: pod}
+            - {id: share, label: "≈ 1 in 5", sub: to the canary, x: 490, y: 125, w: 130, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: svc, to: st}
+            - {id: a2, from: svc, to: ca}
+            - {id: a3, from: ca, to: share}
+          steps:
+            - caption: The Service selects app=shop only.
+              highlight: [svc]
+              predict:
+                q: Both Deployments' Pods carry app=shop. How is traffic shared?
+                options: [Roughly by the number of ready Pods, 50/50 by Deployment, All to the newest]
+                answer: 0
+            - caption: Four stable Pods and one canary Pod are all endpoints.
+              travel: a2
+              highlight: [st, ca]
+            - caption: About one request in five meets the canary; scale it to change the share.
+              travel: a3
+              highlight: [share]
+        source: https://kubernetes.io/docs/concepts/workloads/management/#canary-deployments
+    concept_checks:
+      - q: Blue/green with a Service. What do you change to switch?
+        options: [The Service's selector, Both Deployments' images, The Service's port]
+        answer: 0
+        why: Both versions run; the selector decides which one gets traffic, and switching back is as quick.
+      - q: How does a canary Deployment's Pod get Service traffic?
+        options: [It carries every label the Service selects, It is named like the Service, It is in the same Deployment]
+        answer: 0
+        why: Services pick Pods by labels, not by Deployment.
+      - q: "strategy: Recreate during a release means"
+        options: [A short outage while no Pod runs, Old and new Pods side by side, A rollback on failure]
+        answer: 0
+        why: All old Pods stop before the new ones start.
+    imperative:
+      - "kubectl patch service shop -p '{\"spec\":{\"selector\":{\"version\":\"green\"}}}'"
+      - kubectl get endpointslices -l kubernetes.io/service-name=shop
+      - kubectl scale deployment shop-canary --replicas=2
+      - kubectl set image deployment/<name> <container>=<image>
+    yaml: |
+      spec:
+        strategy:
+          type: Recreate
+    know_by_heart:
+      - id: recreate
+        kind: cloze
+        prompt: "Stop every old Pod before new ones start: strategy: {type: ____}"
+        answer: Recreate
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment
+      - id: switch
+        kind: field
+        prompt: The Service field you change to switch blue/green
+        answer: spec.selector
+        accept: [selector]
+        source: https://kubernetes.io/docs/concepts/services-networking/service/
+      - id: es
+        kind: command
+        prompt: List the EndpointSlices of the Service shop
+        answer: kubectl get endpointslices -l kubernetes.io/service-name=shop
+        accept: ["kubectl get endpointslice -l kubernetes.io/service-name=shop", "kubectl get endpointslices.discovery.k8s.io -l kubernetes.io/service-name=shop"]
+        source: https://kubernetes.io/docs/concepts/services-networking/endpoint-slices/
+    look_it_up:
+      - maxSurge and maxUnavailable for a RollingUpdate
+    hook: "Switch the selector, share by replicas, or recreate."
+    labs:
+      guided: release-basic-1
+      gate: [release-basic-2, release-basic-3]
+    read_more:
+      - title: Managing workloads (canary deployments)
+        url: https://kubernetes.io/docs/concepts/workloads/management/#canary-deployments

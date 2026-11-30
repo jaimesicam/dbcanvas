@@ -30,6 +30,38 @@ modules:
     docs:
       - title: Sidecar containers
         url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+  - code: A4
+    title: Security contexts
+    area: config
+    requires: [foundations/W1]
+    skills: [security-contexts]
+    docs:
+      - title: Configure a security context for a Pod or container
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+  - code: A5
+    title: ServiceAccounts for apps
+    area: config
+    requires: [A4]
+    skills: [app-service-accounts]
+    docs:
+      - title: Configure Service Accounts for Pods
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
+  - code: A6
+    title: Release strategies
+    area: deployment
+    requires: [foundations/W1, foundations/N2]
+    skills: [release-strategies]
+    docs:
+      - title: Managing workloads
+        url: https://kubernetes.io/docs/concepts/workloads/management/
+  - code: A7
+    title: API versions and deprecations
+    area: observability
+    requires: [foundations/W1]
+    skills: [api-versions]
+    docs:
+      - title: Deprecated API Migration Guide
+        url: https://kubernetes.io/docs/reference/using-api/deprecation-guide/
 track:
   id: app-builder
   title: App Builder
@@ -56,3 +88,8 @@ track:
     - module: A1
     - module: A2
     - module: A3
+    - module: A4
+    - module: A5
+    - module: A6
+    - module: A7
+    - {module: foundations/W5, area: config}

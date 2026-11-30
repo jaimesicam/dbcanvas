@@ -1,0 +1,38 @@
+id: appsa-basic-2
+skill: app-service-accounts
+title: No token it never uses
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, storefront]
+  app: [menu, gallery]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-722 from Pret Zell:** `{{app}}` in `{{ns}}` never talks to the Kubernetes API, yet every Pod of
+  it carries an API token. Change the Deployment so its Pods get no token mounted. The rollout
+  must finish.
+hints: []
+checks:
+  - name: The Pod template turns token mounting off
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.automountServiceAccountToken}", equals: "false"}
+  - name: No token inside the running Pods
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1
+        kubectl exec deploy/{{app}} -n {{ns}} -- ls /var/run/secrets/kubernetes.io/serviceaccount/token >/dev/null 2>&1 && { echo "a token is still mounted"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    spec:
+      template:
+        spec:
+          automountServiceAccountToken: false
+docs:
+  - title: Opt out of API credential automounting
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#opt-out-of-api-credential-automounting
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"automountServiceAccountToken":false}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

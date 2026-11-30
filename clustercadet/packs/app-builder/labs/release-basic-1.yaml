@@ -1,0 +1,43 @@
+id: release-basic-1
+skill: release-strategies
+title: Blue to green in one move
+scope: namespace
+target_time: 240
+variables:
+  ns: [shop, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  for c in blue green; do
+    printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: shop-%s}\nspec:\n  replicas: 2\n  selector: {matchLabels: {app: shop, version: %s}}\n  template:\n    metadata: {labels: {app: shop, version: %s}}\n    spec:\n      containers: [{name: shop, image: "hashicorp/http-echo:1.0", args: ["-text=%s"]}]\n' $c $c $c $c | kubectl apply -n {{ns}} -f - >/dev/null
+  done
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: shop}\nspec:\n  selector: {app: shop, version: blue}\n  ports: [{port: 80, targetPort: 5678}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/shop-blue -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/shop-green -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-731 from Brie Oche:** the green release (`shop-green`) in `{{ns}}` is tested and ready. Send all of
+  the Service `shop`'s traffic to it at once, and none to blue. Leave `shop-blue` running so we can
+  switch back in a second.
+hints: []
+checks:
+  - name: shop selects version green
+    jsonpath: {kind: service, name: shop, ns: "{{ns}}", path: "{.spec.selector.version}", equals: green}
+  - name: Every request gets green
+    node_cmd:
+      run: |
+        o=$(for i in 1 2 3 4 5 6; do kubectl exec client -n {{ns}} -- curl -s -m 3 http://shop/ 2>/dev/null; echo; done | sort -u | grep .)
+        [ "$o" = green ] || { echo "answers: $(echo $o)"; exit 1; }
+  - name: shop-blue still runs 2 replicas
+    jsonpath: {kind: deployment, name: shop-blue, ns: "{{ns}}", path: "{.status.readyReplicas}", equals: "2"}
+solution:
+  imperative:
+    - "kubectl patch service shop -n {{ns}} -p '{\"spec\":{\"selector\":{\"version\":\"green\"}}}'"
+docs:
+  - title: Deployments (labels and selectors)
+    url: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+  - title: Service
+    url: https://kubernetes.io/docs/concepts/services-networking/service/
+solve: |
+  kubectl patch service shop -n {{ns}} -p '{"spec":{"selector":{"version":"green"}}}' >/dev/null
+  sleep 3

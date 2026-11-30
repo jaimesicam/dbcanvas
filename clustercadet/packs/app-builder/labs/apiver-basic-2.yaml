@@ -1,0 +1,60 @@
+id: apiver-basic-2
+skill: api-versions
+title: A manifest from 2021
+scope: namespace
+target_time: 300
+variables:
+  ns: [shop, storefront]
+  file: [shop-legacy.yaml, old-shop.yaml]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment shop --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  cat > /root/{{file}} <<'YAML'
+  apiVersion: policy/v1beta1
+  kind: PodDisruptionBudget
+  metadata: {name: shop, namespace: {{ns}}}
+  spec:
+    minAvailable: 1
+    selector: {matchLabels: {app: shop}}
+  ---
+  apiVersion: autoscaling/v2beta2
+  kind: HorizontalPodAutoscaler
+  metadata: {name: shop, namespace: {{ns}}}
+  spec:
+    scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: shop}
+    minReplicas: 2
+    maxReplicas: 5
+    metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+  YAML
+task: |
+  **LL-742 from Chia Batta:** `kubectl apply -f /root/{{file}}` on {{control_plane}} fails: the manifest
+  was written for a cluster from 2021. Update the file to API versions this cluster serves, keeping
+  everything else, and apply it.
+hints: []
+checks:
+  - name: The PodDisruptionBudget and the HorizontalPodAutoscaler shop exist
+    node_cmd:
+      run: |
+        kubectl get pdb shop -n {{ns}} >/dev/null 2>&1 || { echo "no PodDisruptionBudget shop"; exit 1; }
+        kubectl get hpa shop -n {{ns}} >/dev/null 2>&1 || { echo "no HorizontalPodAutoscaler shop"; exit 1; }
+  - name: /root/{{file}} uses served versions
+    node_cmd:
+      run: |
+        grep -q 'policy/v1$' /root/{{file}} && grep -q 'autoscaling/v2$' /root/{{file}} || { echo "the file still names: $(grep apiVersion: /root/{{file}} | tr '\n' ' ')"; exit 1; }
+  - name: The rules are unchanged
+    jsonpath: {kind: hpa, name: shop, ns: "{{ns}}", path: "{.spec.minReplicas}/{.spec.maxReplicas}/{.spec.metrics[0].resource.target.averageUtilization}", equals: 2/5/70}
+solution:
+  imperative:
+    - kubectl apply -f /root/{{file}}   # no matches for kind ... in version policy/v1beta1
+    - kubectl explain poddisruptionbudget | head -3
+    - sed -i 's#policy/v1beta1#policy/v1#; s#autoscaling/v2beta2#autoscaling/v2#' /root/{{file}}
+docs:
+  - title: Deprecated API Migration Guide
+    url: https://kubernetes.io/docs/reference/using-api/deprecation-guide/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  sed -i 's#policy/v1beta1#policy/v1#; s#autoscaling/v2beta2#autoscaling/v2#' /root/{{file}}
+  kubectl apply -f /root/{{file}} >/dev/null

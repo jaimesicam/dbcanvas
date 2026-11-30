@@ -1,0 +1,51 @@
+id: release-basic-2
+skill: release-strategies
+title: One in five
+scope: namespace
+target_time: 300
+variables:
+  ns: [shop, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: shop}\nspec:\n  replicas: 4\n  selector: {matchLabels: {app: shop, track: stable}}\n  template:\n    metadata: {labels: {app: shop, track: stable}}\n    spec:\n      containers: [{name: shop, image: "hashicorp/http-echo:1.0", args: ["-text=stable"]}]\n---\napiVersion: v1\nkind: Service\nmetadata: {name: shop}\nspec:\n  selector: {app: shop}\n  ports: [{port: 80, targetPort: 5678}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/shop -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-732 from Brie Oche:** try the new shop on about one request in five. In `{{ns}}`, add a
+  Deployment `shop-canary` (1 replica, image `hashicorp/http-echo:1.0`, args `-text=canary`) that the
+  Service `shop` sends traffic to alongside the 4 stable replicas. Do not change the Service or
+  `shop`.
+hints: []
+checks:
+  - name: shop-canary has 1 ready replica labelled app=shop, track=canary
+    node_cmd:
+      run: |
+        v=$(kubectl get deployment shop-canary -n {{ns}} -o jsonpath='{.status.readyReplicas}/{.spec.template.metadata.labels.app}/{.spec.template.metadata.labels.track}' 2>/dev/null)
+        [ "$v" = 1/shop/canary ] || { echo "shop-canary: ${v:-missing}"; exit 1; }
+  - name: The Service has 5 endpoints
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6; do
+          n=$(kubectl get endpointslices -n {{ns}} -l kubernetes.io/service-name=shop -o jsonpath='{range .items[*].endpoints[*]}{.addresses[0]}{"\n"}{end}' | grep -c .)
+          [ "$n" = 5 ] && exit 0; sleep 3
+        done
+        echo "shop has $n endpoints"; exit 1
+  - name: shop and its Service are unchanged
+    jsonpath: {kind: deployment, name: shop, ns: "{{ns}}", path: "{.spec.replicas}/{.spec.template.spec.containers[0].args[0]}", equals: 4/-text=stable}
+solution:
+  yaml: |
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata: {name: shop-canary}
+    spec:
+      replicas: 1
+      selector: {matchLabels: {app: shop, track: canary}}
+      template:
+        metadata: {labels: {app: shop, track: canary}}
+        spec:
+          containers: [{name: shop, image: "hashicorp/http-echo:1.0", args: ["-text=canary"]}]
+docs:
+  - title: Canary deployments
+    url: https://kubernetes.io/docs/concepts/workloads/management/#canary-deployments
+solve: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: shop-canary}\nspec:\n  replicas: 1\n  selector: {matchLabels: {app: shop, track: canary}}\n  template:\n    metadata: {labels: {app: shop, track: canary}}\n    spec:\n      containers: [{name: shop, image: "hashicorp/http-echo:1.0", args: ["-text=canary"]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/shop-canary -n {{ns}} --timeout=120s >/dev/null

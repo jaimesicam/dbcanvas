@@ -1,0 +1,33 @@
+id: apiver-basic-1
+skill: api-versions
+title: Which apiVersion?
+scope: node
+target_time: 150
+variables:
+  kind: [HorizontalPodAutoscaler, PriorityClass, NetworkPolicy, CronJob, PodDisruptionBudget]
+  file: [apiversion.txt, kind-version.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-741 from Chia Batta:** a manifest needs the right first line. Write the `apiVersion` this
+  cluster serves for the kind `{{kind}}` (group and version, as you would type it in YAML) into
+  `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds {{kind}}'s apiVersion
+    node_cmd:
+      run: |
+        want=$(kubectl api-resources --no-headers | awk -v k={{kind}} '$NF==k {for(i=1;i<=NF;i++) if($i=="true"||$i=="false") {print $(i-1); exit}}')
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        [ -n "$want" ] && [ "$v" = "$want" ] || { echo "it holds ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl api-resources | grep -w {{kind}}
+    - kubectl explain {{kind}} | head -3
+docs:
+  - title: kubectl api-resources
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl api-resources --no-headers | awk -v k={{kind}} '$NF==k {for(i=1;i<=NF;i++) if($i=="true"||$i=="false") {print $(i-1); exit}}' > /root/{{file}}

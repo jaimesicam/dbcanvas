@@ -1,0 +1,35 @@
+id: apiver-basic-3
+skill: api-versions
+title: Outside every namespace
+scope: node
+target_time: 180
+variables:
+  file: [cluster-scoped.txt, global-kinds.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-743 from Bea Guette:** for the access review, list every resource type in this cluster that
+  does not live in a namespace, one name per line as `kubectl` prints them with `-o name` (for
+  example `nodes`), into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} lists exactly the cluster-scoped resources
+    node_cmd:
+      run: |
+        [ -s /root/{{file}} ] || { echo "/root/{{file}} is empty or missing"; exit 1; }
+        want=$(kubectl api-resources --namespaced=false -o name | sort -u)
+        got=$(sed 's/[[:space:]]*$//' /root/{{file}} | grep . | sort -u)
+        [ "$want" = "$got" ] && exit 0
+        echo "$want" > /tmp/cc-want; echo "$got" > /tmp/cc-got
+        echo "missing: $(comm -23 /tmp/cc-want /tmp/cc-got | head -5 | tr '\n' ' ') extra: $(comm -13 /tmp/cc-want /tmp/cc-got | head -5 | tr '\n' ' ')"
+        rm -f /tmp/cc-want /tmp/cc-got; exit 1
+solution:
+  imperative:
+    - kubectl api-resources --namespaced=false -o name > /root/{{file}}
+docs:
+  - title: Not all objects are in a namespace
+    url: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/#not-all-objects-are-in-a-namespace
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl api-resources --namespaced=false -o name > /root/{{file}}

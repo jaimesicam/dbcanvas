@@ -1,0 +1,37 @@
+id: release-basic-3
+skill: release-strategies
+title: Never two versions at once
+scope: namespace
+target_time: 240
+variables:
+  ns: [orders, ledger]
+  app: [migrator, schema]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.26 --replicas=2 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-733 from Rollin Pinn:** each `{{app}}` release changes the database schema, so old and new
+  Pods must never run side by side. Make the Deployment `{{app}}` in `{{ns}}` stop all old Pods before
+  starting new ones, then release `nginx:1.27`.
+hints: []
+checks:
+  - name: "{{app}} uses the Recreate strategy"
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.strategy.type}", equals: Recreate}
+  - name: "{{app}} runs nginx:1.27 on 2 ready replicas"
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].image}/{.status.readyReplicas}", equals: nginx:1.27/2}
+solution:
+  imperative:
+    - "kubectl patch deployment {{app}} -n {{ns}} -p '{\"spec\":{\"strategy\":{\"type\":\"Recreate\",\"rollingUpdate\":null}}}'"
+    - kubectl set image deployment/{{app}} nginx=nginx:1.27 -n {{ns}}
+  yaml: |
+    spec:
+      strategy:
+        type: Recreate
+docs:
+  - title: Recreate Deployment
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#recreate-deployment
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"strategy":{"type":"Recreate","rollingUpdate":null}}}' >/dev/null
+  kubectl set image deployment/{{app}} nginx=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

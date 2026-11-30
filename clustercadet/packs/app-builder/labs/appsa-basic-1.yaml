@@ -1,0 +1,37 @@
+id: appsa-basic-1
+skill: app-service-accounts
+title: An identity for the till
+scope: namespace
+target_time: 180
+variables:
+  ns: [bakery, kiosk]
+  app: [till, scanner]
+  sa: [till-bot, pos]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+task: |
+  **LL-721 from Pret Zell:** `{{app}}` in `{{ns}}` runs as the namespace's `default` ServiceAccount, which
+  everyone shares. Create a ServiceAccount `{{sa}}` and make `{{app}}`'s Pods run as it. The rollout
+  must finish.
+hints: []
+checks:
+  - name: ServiceAccount {{sa}} exists
+    exists: {kind: serviceaccount, name: "{{sa}}", ns: "{{ns}}"}
+  - name: "{{app}}'s Pods run as {{sa}}"
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1
+        v=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[*].spec.serviceAccountName}')
+        [ "$v" = "{{sa}}" ] || { echo "the Pods run as ${v:-?}"; exit 1; }
+solution:
+  imperative:
+    - kubectl create serviceaccount {{sa}} -n {{ns}}
+    - kubectl set serviceaccount deployment {{app}} {{sa}} -n {{ns}}
+docs:
+  - title: Configure Service Accounts for Pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
+solve: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl set serviceaccount deployment {{app}} {{sa}} -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

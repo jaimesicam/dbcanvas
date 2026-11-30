@@ -1,0 +1,43 @@
+id: secctx-basic-1
+skill: security-contexts
+title: Not as root
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, payments]
+  pod: [ledger, tally]
+  uid: ["1000", "2001"]
+  gid: ["3000", "4000"]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-711 from Pret Zell:** in `{{ns}}`, run a Pod `{{pod}}` (image `busybox:1.36`, command `sleep 86400`)
+  whose container runs as user `{{uid}}` and group `{{gid}}`, and which the kubelet refuses to start
+  if it would run as root.
+hints: []
+checks:
+  - name: "{{pod}} runs as {{uid}}:{{gid}}"
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=60s >/dev/null 2>&1
+        v=$(kubectl exec {{pod}} -n {{ns}} -- sh -c 'echo $(id -u):$(id -g)' 2>/dev/null)
+        [ "$v" = "{{uid}}:{{gid}}" ] || { echo "it runs as ${v:-?}"; exit 1; }
+  - name: runAsNonRoot is set
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.securityContext.runAsNonRoot}{.spec.containers[0].securityContext.runAsNonRoot}')
+        echo "$v" | grep -q true || { echo "runAsNonRoot is not set"; exit 1; }
+solution:
+  imperative:
+    - kubectl run {{pod}} --image=busybox:1.36 -n {{ns}} --dry-run=client -o yaml -- sleep 86400 > pod.yaml
+  yaml: |
+    spec:
+      securityContext:
+        runAsUser: {{uid}}
+        runAsGroup: {{gid}}
+        runAsNonRoot: true
+docs:
+  - title: Set the security context for a Pod
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+solve: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  securityContext: {runAsUser: {{uid}}, runAsGroup: {{gid}}, runAsNonRoot: true}\n  containers: [{name: {{pod}}, image: "busybox:1.36", command: [sleep, "86400"]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null

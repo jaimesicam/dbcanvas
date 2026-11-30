@@ -1,0 +1,94 @@
+id: api-versions
+module: A7
+title: API versions and deprecations
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: The apiVersion line, and when it changes
+    story: >-
+      **LL-740 from Chia Batta:** old manifests fail to apply, nobody remembers which group a
+      kind lives in, and the access review wants every resource outside a namespace.
+    card:
+      - text: >-
+          Every kind lives in an API group and version: `apps/v1`, `autoscaling/v2`,
+          `networking.k8s.io/v1`. Beta versions are removed a few releases after a stable one
+          ships, and the cluster then rejects manifests that use them. `kubectl api-resources`
+          lists what this cluster serves; the Deprecated API Migration Guide lists what moved.
+        source: https://kubernetes.io/docs/reference/using-api/deprecation-guide/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: old, label: manifest, sub: policy/v1beta1, x: 20, y: 75, w: 160, h: 56, tone: data}
+            - {id: api, label: API server, sub: serves policy/v1, x: 240, y: 75, w: 160, h: 56, tone: control}
+            - {id: new, label: manifest, sub: policy/v1, x: 460, y: 75, w: 160, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: old, to: api, label: rejected}
+            - {id: a2, from: new, to: api, label: accepted}
+          steps:
+            - caption: An old manifest names a version this cluster no longer serves.
+              travel: a1
+              highlight: [old]
+              predict:
+                q: What does kubectl apply say?
+                options: ["no matches for kind ... in version policy/v1beta1", It converts it silently, It applies it with a warning]
+                answer: 0
+            - caption: kubectl api-resources shows the version it serves now.
+              highlight: [api]
+            - caption: Update the apiVersion (and any renamed fields), then apply.
+              travel: a2
+              highlight: [new]
+        source: https://kubernetes.io/docs/reference/using-api/deprecation-guide/
+    concept_checks:
+      - q: Where do you see the apiVersion this cluster serves for CronJob?
+        options: [kubectl api-resources, kubectl version, kubectl get crd]
+        answer: 0
+        why: Its APIVERSION column; kubectl explain cronjob shows it too.
+      - q: "Which resources does kubectl api-resources --namespaced=false list?"
+        options: [Those that live outside any namespace, Those with no objects yet, Those in the default namespace]
+        answer: 0
+        why: Nodes, PersistentVolumes, ClusterRoles, StorageClasses and more are cluster-scoped.
+      - q: A kind's apiVersion is apps/v1. What is the group?
+        options: [apps, v1, the core group]
+        answer: 0
+        why: group/version; the core group has no group part, just v1.
+    imperative:
+      - kubectl api-resources
+      - kubectl api-resources --namespaced=false -o name
+      - kubectl api-versions
+      - kubectl explain <kind> | head -3
+    yaml: |
+      apiVersion: policy/v1        # not policy/v1beta1
+      kind: PodDisruptionBudget
+      ---
+      apiVersion: autoscaling/v2   # not autoscaling/v2beta2
+      kind: HorizontalPodAutoscaler
+    know_by_heart:
+      - id: api-res
+        kind: command
+        prompt: List every resource type the cluster serves, with its apiVersion
+        answer: kubectl api-resources
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/
+      - id: cluster-scoped
+        kind: command
+        prompt: List the names of every cluster-scoped resource type
+        answer: kubectl api-resources --namespaced=false -o name
+        accept: ["kubectl api-resources -o name --namespaced=false"]
+        source: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/#not-all-objects-are-in-a-namespace
+      - id: pdb
+        kind: cloze
+        prompt: "PodDisruptionBudget's served apiVersion: policy/____"
+        answer: v1
+        source: https://kubernetes.io/docs/reference/using-api/deprecation-guide/
+    look_it_up:
+      - The kubectl convert plugin
+    hook: "group/version; ask api-resources, not memory."
+    labs:
+      guided: apiver-basic-1
+      gate: [apiver-basic-2, apiver-basic-3]
+    read_more:
+      - title: Deprecated API Migration Guide
+        url: https://kubernetes.io/docs/reference/using-api/deprecation-guide/
+      - title: API versioning
+        url: https://kubernetes.io/docs/reference/using-api/#api-versioning

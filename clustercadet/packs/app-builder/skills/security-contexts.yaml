@@ -1,0 +1,100 @@
+id: security-contexts
+module: A4
+title: Security contexts
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Who the container runs as, and what it may do
+    story: >-
+      **LL-710 from Pret Zell:** the auditors found our containers running as root, writing all
+      over their filesystems, and holding Linux capabilities they never use.
+    card:
+      - text: >-
+          `securityContext` sets who a container runs as and what it may do. On the Pod: `runAsUser`,
+          `runAsGroup`, `runAsNonRoot`. On a container: `readOnlyRootFilesystem`,
+          `allowPrivilegeEscalation` and `capabilities`. A container's setting wins over the Pod's.
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: pod, label: Pod securityContext, sub: "runAsUser 1000, runAsNonRoot", x: 20, y: 75, w: 220, h: 56, tone: control}
+            - {id: c, label: container securityContext, sub: "readOnlyRootFilesystem, drop ALL", x: 290, y: 75, w: 220, h: 56, tone: pod}
+            - {id: proc, label: process, sub: "uid 1000, no caps", x: 540, y: 75, w: 90, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: pod, to: c, label: default}
+            - {id: a2, from: c, to: proc}
+          steps:
+            - caption: The Pod sets defaults for every container.
+              travel: a1
+              highlight: [pod]
+              predict:
+                q: The Pod says runAsUser 1000 and the container says runAsUser 2000. Which wins?
+                options: ["2000, the container's", "1000, the Pod's", The Pod fails validation]
+                answer: 0
+            - caption: Each container adds or overrides its own settings.
+              highlight: [c]
+            - caption: The process starts as that user, with only what it was allowed.
+              travel: a2
+              highlight: [proc]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+    concept_checks:
+      - q: "runAsNonRoot: true and the image's user is root, with no runAsUser. What happens?"
+        options: [The kubelet refuses to start the container, It runs as user 1000, It runs as root with a warning]
+        answer: 0
+        why: runAsNonRoot is a check; it does not pick a user for you.
+      - q: With readOnlyRootFilesystem, where can the app still write?
+        options: [Into mounted volumes such as an emptyDir, Only /tmp, Nowhere]
+        answer: 0
+        why: Only the image's filesystem is read-only; volumes keep their own mode.
+      - q: Where do capabilities go?
+        options: [The container's securityContext, The Pod's securityContext, An annotation]
+        answer: 0
+        why: capabilities is a container-level field.
+    imperative:
+      - kubectl run app --image=busybox:1.36 --dry-run=client -o yaml -- sleep 86400 > pod.yaml
+      - kubectl exec <pod> -- id
+      - kubectl exec <pod> -- grep Cap /proc/1/status
+      - kubectl explain pod.spec.containers.securityContext
+    yaml: |
+      spec:
+        securityContext:
+          runAsUser: 1000
+          runAsGroup: 3000
+          runAsNonRoot: true
+        containers:
+        - name: app
+          image: busybox:1.36
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+    hand_edits: There are no kubectl flags for security contexts; generate the YAML and add them.
+    know_by_heart:
+      - id: nonroot
+        kind: field
+        prompt: The field that makes the kubelet refuse to run a container as root
+        answer: runAsNonRoot
+        accept: [spec.securityContext.runAsNonRoot, securityContext.runAsNonRoot]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+      - id: rofs
+        kind: field
+        prompt: The container field that makes its image filesystem read-only
+        answer: readOnlyRootFilesystem
+        accept: [securityContext.readOnlyRootFilesystem]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+      - id: drop
+        kind: cloze
+        prompt: "Drop every Linux capability: capabilities: {drop: [____]}"
+        answer: ALL
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-capabilities-for-a-container
+    look_it_up:
+      - fsGroup, and how it changes the group of mounted volumes
+    hook: "The Pod sets who; the container sets what it may touch."
+    labs:
+      guided: secctx-basic-1
+      gate: [secctx-basic-2, secctx-basic-3]
+    read_more:
+      - title: Configure a security context for a Pod or container
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/

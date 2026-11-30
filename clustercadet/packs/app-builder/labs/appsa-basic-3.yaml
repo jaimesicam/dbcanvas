@@ -1,0 +1,44 @@
+id: appsa-basic-3
+skill: app-service-accounts
+title: The dashboard may look, not touch
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, kitchen]
+  sa: [dashboard, monitor]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+task: |
+  **LL-723 from Ned Ing:** the in-house dashboard runs as the ServiceAccount `{{sa}}` in `{{ns}}`. Let it
+  list and watch Pods and read their logs in `{{ns}}`, and nothing else. Use a Role `pod-reader` and
+  a RoleBinding `{{sa}}-reads-pods`.
+hints: []
+checks:
+  - name: "{{sa}} can list and watch Pods and read logs"
+    node_cmd:
+      run: |
+        u=system:serviceaccount:{{ns}}:{{sa}}
+        for a in "list pods" "watch pods" "get pods/log"; do
+          [ "$(kubectl auth can-i $a -n {{ns}} --as=$u 2>/dev/null)" = yes ] || { echo "cannot $a"; exit 1; }
+        done
+  - name: "{{sa}} cannot change Pods or read Secrets"
+    node_cmd:
+      run: |
+        u=system:serviceaccount:{{ns}}:{{sa}}
+        for a in "delete pods" "create pods" "get secrets"; do
+          [ "$(kubectl auth can-i $a -n {{ns}} --as=$u 2>/dev/null)" = no ] || { echo "it can $a"; exit 1; }
+        done
+  - name: The RoleBinding {{sa}}-reads-pods binds pod-reader
+    jsonpath: {kind: rolebinding, name: "{{sa}}-reads-pods", ns: "{{ns}}", path: "{.roleRef.kind}/{.roleRef.name}", equals: Role/pod-reader}
+solution:
+  imperative:
+    - kubectl create role pod-reader --verb=get,list,watch --resource=pods,pods/log -n {{ns}}
+    - kubectl create rolebinding {{sa}}-reads-pods --role=pod-reader --serviceaccount={{ns}}:{{sa}} -n {{ns}}
+    - kubectl auth can-i list pods -n {{ns}} --as=system:serviceaccount:{{ns}}:{{sa}}
+docs:
+  - title: Service account permissions
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#service-account-permissions
+solve: |
+  kubectl create role pod-reader --verb=get,list,watch --resource=pods,pods/log -n {{ns}} >/dev/null
+  kubectl create rolebinding {{sa}}-reads-pods --role=pod-reader --serviceaccount={{ns}}:{{sa}} -n {{ns}} >/dev/null
