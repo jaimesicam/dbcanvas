@@ -227,8 +227,18 @@ func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, c
 		}
 		return nil
 	}
-	if err := health(nil); err != nil {
-		return err
+	// A static Pod restarted by the last lab's reset may take a while to be ready again, even
+	// when that lab failed: the first preflight is retried for up to two minutes too.
+	firstBy := time.Now().Add(2 * time.Minute)
+	for {
+		herr := health(nil)
+		if herr == nil {
+			break
+		}
+		if time.Now().After(firstBy) {
+			return herr
+		}
+		time.Sleep(5 * time.Second)
 	}
 	inst, err := clustercadet.Draw(l, ccSelfTestPrefix+randHex(4), seed, cl)
 	if err != nil {
