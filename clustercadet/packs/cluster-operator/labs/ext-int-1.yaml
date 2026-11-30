@@ -1,0 +1,37 @@
+id: ext-int-1
+skill: extension-interfaces
+title: An image the node may not pull
+scope: node
+target_time: 240
+variables:
+  ns: [offline, vault]
+  node: ["{{worker1}}", "{{worker2}}"]
+  img: ["busybox:1.37", "busybox:1.35"]
+namespaces: ["{{ns}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "crictl rmi {{img}} >/dev/null 2>&1 || true"
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: offline}\nspec:\n  nodeName: {{node}}\n  containers:\n  - {name: app, image: "{{img}}", imagePullPolicy: Never, command: [sleep, "86400"]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-731 from Ned Ing:** the Pod `offline` in `{{ns}}` must run on `{{node}}` without pulling
+  (imagePullPolicy Never), and it shows ErrImageNeverPull. Put `{{img}}` into `{{node}}`'s image
+  store so it starts, without changing the Pod.
+hints:
+  - "ssh {{node}}: crictl images shows what is there."
+  - "crictl pull {{img}} fetches it into the store the kubelet uses."
+  - "The kubelet retries on its own; kubectl get pod offline -n {{ns}} -w."
+checks:
+  - name: Pod offline is Running on {{node}}
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do [ "$(kubectl get pod offline -n {{ns}} -o jsonpath='{.status.phase}/{.spec.nodeName}')" = "Running/{{node}}" ] && exit 0; sleep 3; done
+        echo "offline is $(kubectl get pod offline -n {{ns}} -o jsonpath='{.status.containerStatuses[0].state.waiting.reason}')"; exit 1
+  - name: It still never pulls
+    jsonpath: {kind: pod, name: offline, ns: "{{ns}}", path: "{.spec.containers[0].imagePullPolicy}", equals: Never}
+solution:
+  imperative:
+    - ssh {{node}} crictl pull {{img}}
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} crictl pull {{img}} >/dev/null

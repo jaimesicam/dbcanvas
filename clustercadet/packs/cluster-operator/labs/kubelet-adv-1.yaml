@@ -1,0 +1,44 @@
+id: kubelet-adv-1
+skill: nodes-kubelet
+title: More Pods on the big worker
+scope: node
+target_time: 300
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "mkdir -p /root/.clustercadet/lab-{{instance}} && cp -a /var/lib/kubelet/config.yaml /root/.clustercadet/lab-{{instance}}/config.yaml"
+task: |
+  **LL-781 from Bea Guette:** let the kubelet on `{{node}}` run up to 150 Pods, and make sure the
+  running kubelet uses it.
+hints:
+  - "The setting is maxPods in /var/lib/kubelet/config.yaml on {{node}}."
+  - "Add maxPods: 150 (top level), then systemctl restart kubelet."
+  - "kubectl get node {{node}} -o jsonpath='{.status.capacity.pods}' should say 150."
+checks:
+  - name: "{{node}} takes 150 Pods"
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do [ "$(kubectl get node {{node}} -o jsonpath='{.status.capacity.pods}')" = 150 ] && exit 0; sleep 3; done
+        echo "capacity pods is $(kubectl get node {{node}} -o jsonpath='{.status.capacity.pods}')"; exit 1
+  - name: "{{node}} is Ready"
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do kubectl get node {{node}} --no-headers | grep -q " Ready" && exit 0; sleep 3; done
+        echo "{{node}} is not Ready"; exit 1
+solution:
+  imperative:
+    - ssh {{node}}
+    - "echo 'maxPods: 150' >> /var/lib/kubelet/config.yaml"
+    - systemctl restart kubelet
+docs:
+  - title: Set kubelet parameters via a configuration file
+    url: https://kubernetes.io/docs/tasks/administer-cluster/kubelet-config-file/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "b=/root/.clustercadet/lab-{{instance}}/config.yaml; if [ -f \$b ]; then cp -a \$b /var/lib/kubelet/config.yaml; systemctl restart kubelet; fi; rm -rf /root/.clustercadet/lab-{{instance}}" || true
+  for i in $(seq 1 45); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 2; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  grep -q '^maxPods:' /var/lib/kubelet/config.yaml && sed -i 's/^maxPods:.*/maxPods: 150/' /var/lib/kubelet/config.yaml || echo 'maxPods: 150' >> /var/lib/kubelet/config.yaml
+  systemctl restart kubelet
+  EOS
+  for i in $(seq 1 40); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 3; done

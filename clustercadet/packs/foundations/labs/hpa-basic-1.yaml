@@ -37,6 +37,6 @@ solution:
     - kubectl autoscale deploy {{app}} --min={{min}} --max={{max}} --cpu-percent={{cpu}} -n {{ns}}
 docs:
   - title: Horizontal Pod Autoscaling
-    url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+    url: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/
 solve: |
   kubectl autoscale deploy {{app}} --min={{min}} --max={{max}} --cpu-percent={{cpu}} -n {{ns}}

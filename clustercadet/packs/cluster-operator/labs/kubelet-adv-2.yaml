@@ -1,0 +1,50 @@
+id: kubelet-adv-2
+skill: nodes-kubelet
+title: Evict earlier
+scope: node
+target_time: 300
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "mkdir -p /root/.clustercadet/lab-{{instance}} && cp -a /var/lib/kubelet/config.yaml /root/.clustercadet/lab-{{instance}}/config.yaml"
+task: |
+  **LL-782 from Ned Ing:** `{{node}}` runs out of memory before its kubelet reacts. Make the kubelet
+  evict Pods when available memory falls under 300Mi (a hard threshold), keeping its other
+  eviction thresholds, and make sure the running kubelet uses it.
+hints: []
+checks:
+  - name: The running kubelet evicts at 300Mi
+    node_cmd:
+      run: |
+        for i in $(seq 1 10); do
+          v=$(kubectl get --raw /api/v1/nodes/{{node}}/proxy/configz 2>/dev/null | grep -o '"memory.available":"[^"]*"' | head -1 | cut -d'"' -f4)
+          [ "$v" = "300Mi" ] && exit 0; sleep 3
+        done
+        echo "the running kubelet has ${v:-nothing}"; exit 1
+  - name: The other default thresholds are kept
+    node_cmd:
+      run: |
+        c=$(kubectl get --raw /api/v1/nodes/{{node}}/proxy/configz 2>/dev/null)
+        echo "$c" | grep -q '"nodefs.available"' && echo "$c" | grep -q '"imagefs.available"' || { echo "nodefs or imagefs thresholds are gone"; exit 1; }
+  - name: "{{node}} is Ready"
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do kubectl get node {{node}} --no-headers | grep -q " Ready" && exit 0; sleep 3; done
+        echo "{{node}} is not Ready"; exit 1
+solution:
+  imperative:
+    - ssh {{node}}
+    - "# in config.yaml: evictionHard: {memory.available: 300Mi, nodefs.available: 10%, imagefs.available: 15%, nodefs.inodesFree: 5%}"
+    - systemctl restart kubelet
+docs:
+  - title: Set kubelet parameters via a configuration file
+    url: https://kubernetes.io/docs/tasks/administer-cluster/kubelet-config-file/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "b=/root/.clustercadet/lab-{{instance}}/config.yaml; if [ -f \$b ]; then cp -a \$b /var/lib/kubelet/config.yaml; systemctl restart kubelet; fi; rm -rf /root/.clustercadet/lab-{{instance}}" || true
+  for i in $(seq 1 45); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 2; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  printf 'evictionHard:\n  memory.available: 300Mi\n  nodefs.available: 10%%\n  imagefs.available: 15%%\n  nodefs.inodesFree: 5%%\n' >> /var/lib/kubelet/config.yaml
+  systemctl restart kubelet
+  EOS
+  for i in $(seq 1 40); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 3; done

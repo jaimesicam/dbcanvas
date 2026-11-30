@@ -1,0 +1,71 @@
+id: sc-int-3
+skill: storage-classes
+title: The class that never provisions
+scope: cluster
+target_time: 300
+variables:
+  ns: [bakery, pantry]
+  sc: [local-fast, quick-disk]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete sc {{sc}} --ignore-not-found >/dev/null
+  printf 'apiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata: {name: {{sc}}}\nprovisioner: rancher.io/local-path\nvolumeBindingMode: Immediate\n' | kubectl apply -f - >/dev/null
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: flour}
+  spec: {storageClassName: {{sc}}, accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+  ---
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: mill}
+  spec:
+    volumes: [{name: v, persistentVolumeClaim: {claimName: flour}}]
+    containers: [{name: nginx, image: "nginx:1.27", volumeMounts: [{name: v, mountPath: /data}]}]
+  YAML
+task: |
+  **LL-693 from Ned Ing:** the claim `flour` in `{{ns}}` (class `{{sc}}`) has been Pending since it was
+  created, so the Pod `mill` never starts. Find out why from the claim's events, and fix the class
+  `{{sc}}` (keeping its name) so `mill` runs.
+hints: []
+checks:
+  - name: StorageClass {{sc}} waits for a consumer
+    jsonpath: {kind: storageclass, name: "{{sc}}", path: "{.volumeBindingMode}", equals: WaitForFirstConsumer}
+  - name: flour is Bound and mill is Ready
+    node_cmd:
+      run: |
+        [ "$(kubectl get pvc flour -n {{ns}} -o jsonpath='{.status.phase}')" = Bound ] || { echo "flour is not Bound"; exit 1; }
+        kubectl wait --for=condition=Ready pod/mill -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "mill is not Ready"; exit 1; }
+solution:
+  imperative:
+    - kubectl describe pvc flour -n {{ns}}   # provisioning fails: no node was specified
+    - kubectl get sc {{sc}} -o yaml > sc.yaml   # change volumeBindingMode to WaitForFirstConsumer
+    - kubectl delete sc {{sc}} && kubectl apply -f sc.yaml
+    - "# the claim's class is fixed too: recreate the claim and the Pod so they pick it up"
+docs:
+  - title: Volume binding mode
+    url: https://kubernetes.io/docs/concepts/storage/storage-classes/#volume-binding-mode
+reset: |
+  kubectl delete sc {{sc}} --ignore-not-found >/dev/null
+solve: |
+  kubectl delete sc {{sc}} >/dev/null
+  printf 'apiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata: {name: {{sc}}}\nprovisioner: rancher.io/local-path\nvolumeBindingMode: WaitForFirstConsumer\n' | kubectl apply -f - >/dev/null
+  kubectl get pvc flour -n {{ns}} -o yaml | grep -v -E 'volume.kubernetes.io/|volume.beta.kubernetes.io/' > /tmp/flour-{{instance}}.yaml
+  kubectl get pod mill -n {{ns}} -o yaml > /tmp/mill-{{instance}}.yaml
+  kubectl delete pod mill -n {{ns}} --wait=true >/dev/null
+  kubectl delete pvc flour -n {{ns}} --wait=true >/dev/null
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: flour}
+  spec: {storageClassName: {{sc}}, accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+  ---
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: mill}
+  spec:
+    volumes: [{name: v, persistentVolumeClaim: {claimName: flour}}]
+    containers: [{name: nginx, image: "nginx:1.27", volumeMounts: [{name: v, mountPath: /data}]}]
+  YAML
+  rm -f /tmp/flour-{{instance}}.yaml /tmp/mill-{{instance}}.yaml
+  kubectl wait --for=condition=Ready pod/mill -n {{ns}} --timeout=150s >/dev/null

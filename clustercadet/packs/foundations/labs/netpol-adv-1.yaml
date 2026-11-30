@@ -1,0 +1,84 @@
+id: netpol-adv-1
+skill: network-policy
+title: Zero trust, DNS kept
+scope: namespace
+target_time: 360
+variables:
+  ns: [vault, safe]
+namespaces: ["{{ns}}", "{{ns}}-out"]
+setup: |
+  kubectl create deployment web --image=nginx:1.27 -n {{ns}}-out >/dev/null
+  kubectl expose deployment web --port=80 -n {{ns}}-out >/dev/null
+  kubectl create deployment keeper --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment keeper --port=80 -n {{ns}} >/dev/null
+  kubectl run probe --image=nginx:1.27 -n {{ns}}-out >/dev/null
+  kubectl rollout status deployment/web -n {{ns}}-out --timeout=120s >/dev/null
+  kubectl rollout status deployment/keeper -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/probe -n {{ns}}-out --timeout=120s >/dev/null
+task: |
+  **LL-821 from Pret Zell:** in `{{ns}}`, deny all incoming and outgoing traffic for every Pod with one
+  policy `deny-all`, then allow only DNS lookups out (UDP and TCP 53 to kube-system) with a policy
+  `allow-dns`. `keeper` must still resolve names, but reach nothing and be reached by nothing.
+hints:
+  - "deny-all: podSelector {}, policyTypes [Ingress, Egress], no rules."
+  - "allow-dns: podSelector {}, policyTypes [Egress], one egress rule to namespace kube-system on UDP and TCP 53."
+  - "kube-system by name: namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}"
+checks:
+  - name: keeper resolves names
+    node_cmd:
+      run: |
+        p=$(kubectl get pod -n {{ns}} -l app=keeper -o name | head -1)
+        kubectl exec -n {{ns}} $p -- getent hosts web.{{ns}}-out.svc.cluster.local >/dev/null || { echo "keeper cannot resolve"; exit 1; }
+  - name: keeper cannot reach web
+    node_cmd:
+      run: |
+        p=$(kubectl get pod -n {{ns}} -l app=keeper -o name | head -1)
+        c=$(kubectl exec -n {{ns}} $p -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://web.{{ns}}-out/ 2>/dev/null)
+        [ "$c" != 200 ] || { echo "keeper still reaches web"; exit 1; }
+  - name: Nothing reaches keeper
+    node_cmd:
+      run: |
+        c=$(kubectl exec probe -n {{ns}}-out -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://keeper.{{ns}}/ 2>/dev/null)
+        [ "$c" != 200 ] || { echo "keeper can still be reached"; exit 1; }
+  - name: The policies deny-all and allow-dns exist
+    node_cmd:
+      run: |
+        n=$(kubectl get netpol -n {{ns}} -o name | sort | tr '\n' ' ')
+        echo " $n" | grep -q 'networkpolicy.networking.k8s.io/allow-dns' && echo " $n" | grep -q 'networkpolicy.networking.k8s.io/deny-all' || { echo "policies: $n"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: deny-all}
+    spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+    ---
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: allow-dns}
+    spec:
+      podSelector: {}
+      policyTypes: [Egress]
+      egress:
+      - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+        ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+docs:
+  - title: Default deny all ingress and all egress traffic
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-and-all-egress-traffic
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: deny-all}
+  spec: {podSelector: {}, policyTypes: [Ingress, Egress]}
+  ---
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: allow-dns}
+  spec:
+    podSelector: {}
+    policyTypes: [Egress]
+    egress:
+    - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+  YAML
+  sleep 4

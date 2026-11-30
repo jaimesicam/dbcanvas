@@ -37,6 +37,6 @@ solution:
     - kubectl patch hpa {{app}} -n {{ns}} -p '{"spec":{"minReplicas":{{min}},"maxReplicas":{{max}}}}'
 docs:
   - title: Horizontal Pod Autoscaling
-    url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+    url: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/
 solve: |
   kubectl patch hpa {{app}} -n {{ns}} -p '{"spec":{"minReplicas":{{min}},"maxReplicas":{{max}}}}'

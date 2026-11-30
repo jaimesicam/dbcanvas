@@ -168,3 +168,89 @@ levels:
     read_more:
       - title: Debugging Kubernetes nodes with crictl
         url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+  advanced:
+    title: Changing the API server's flags safely
+    story: >-
+      **LL-790 from Pret Zell:** security wants every image pulled fresh, a record of who changed
+      what, and events kept longer for incident reviews: all three are API server flags.
+    card:
+      - text: >-
+          The API server's flags are in its static Pod manifest; save the file and the kubelet
+          restarts it (a minute or so; a typo means no API at all, so keep a copy). Admission
+          plugins are added with `--enable-admission-plugins`. Auditing needs
+          `--audit-policy-file` and `--audit-log-path`, and both paths mounted into the Pod with
+          hostPath volumes.
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: pol, label: policy.yaml, sub: on the node, x: 20, y: 75, w: 150, h: 56, tone: data}
+            - {id: man, label: kube-apiserver.yaml, sub: flags + volumes, x: 210, y: 75, w: 190, h: 56}
+            - {id: log, label: audit.log, sub: on the node, x: 440, y: 75, w: 180, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: pol, to: man, label: hostPath}
+            - {id: a2, from: man, to: log, label: hostPath}
+          steps:
+            - caption: The policy file is on the node; the API server runs in a container.
+              travel: a1
+              highlight: [pol, man]
+              predict:
+                q: You add --audit-policy-file but no volume. What happens?
+                options: [The API server cannot read the file and does not start, It reads it from the node anyway, It ignores the flag]
+                answer: 0
+            - caption: Mount the policy in and the log directory out, both as hostPath volumes.
+              travel: a2
+              highlight: [log]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+    concept_checks:
+      - q: Before editing kube-apiserver.yaml, what is the one thing to do?
+        options: [Copy it somewhere outside the manifests folder, Stop the kubelet, Drain the control plane]
+        answer: 0
+        why: A backup outside the folder lets you put it back when the API server will not start.
+      - q: What does the AlwaysPullImages admission plugin change?
+        options: [Every new Pod gets imagePullPolicy Always, Images are pulled at node boot, Pods without a tag are refused]
+        answer: 0
+        why: It mutates Pods so cached images cannot be used without credentials.
+      - q: Which flag sets how long events are kept?
+        options: [--event-ttl, --audit-log-maxage, --events-retention]
+        answer: 0
+        why: Events expire after --event-ttl (1h by default).
+    imperative:
+      - cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/kube-apiserver.yaml.bak
+      - vi /etc/kubernetes/manifests/kube-apiserver.yaml
+      - crictl ps --name kube-apiserver
+      - kubectl get --raw /readyz
+    yaml: |
+      # in the kube-apiserver command
+      - --enable-admission-plugins=NodeRestriction,AlwaysPullImages
+      - --audit-policy-file=/etc/kubernetes/audit/policy.yaml
+      - --audit-log-path=/var/log/kubernetes/audit/audit.log
+      # volumes and volumeMounts
+      - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}
+      - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}
+    know_by_heart:
+      - id: admission
+        kind: flag
+        prompt: The API server flag that turns on more admission plugins
+        answer: --enable-admission-plugins
+        source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/
+      - id: audit-policy
+        kind: flag
+        prompt: The API server flag naming the audit policy
+        answer: --audit-policy-file
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+      - id: event-ttl
+        kind: flag
+        prompt: The API server flag for how long events are kept
+        answer: --event-ttl
+        source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+    look_it_up:
+      - Audit policy levels (None, Metadata, Request, RequestResponse)
+    hook: "Back up, edit, mount what you name, wait for /readyz."
+    labs:
+      guided: cp-adv-1
+      gate: [cp-adv-2, cp-adv-3]
+    read_more:
+      - title: Auditing
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/

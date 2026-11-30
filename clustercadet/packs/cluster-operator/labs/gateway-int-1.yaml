@@ -1,0 +1,47 @@
+id: gateway-int-1
+skill: gateway-api
+title: Testers only
+scope: namespace
+target_time: 300
+variables:
+  ns: [shop, storefront]
+  host: [beta.gw.ladle.test, shop.gw.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment stable --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=stable >/dev/null
+  kubectl create deployment beta --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=beta >/dev/null
+  kubectl expose deployment stable --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl expose deployment beta --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  printf 'apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: store}\nspec:\n  parentRefs: [{name: traefik-gateway, namespace: traefik}]\n  hostnames: [{{host}}]\n  rules:\n  - backendRefs: [{name: stable, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/stable -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/beta -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-711 from Chia Batta:** in the HTTPRoute `store` in `{{ns}}`, send requests for `{{host}}` that
+  carry the header `x-beta: 1` to the Service `beta`; everything else stays on `stable`.
+hints:
+  - "Add a second rule with matches: [{headers: [{name: x-beta, value: \"1\"}]}]."
+  - "Its backendRefs: [{name: beta, port: 80}]. The first rule keeps stable."
+  - "Test: curl -H 'Host: {{host}}' -H 'x-beta: 1' http://{{worker1}}:30080/"
+checks:
+  - name: With x-beta 1, beta answers
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: {{host}}" -H "x-beta: 1" http://{{worker1}}:30080/); [ "$out" = beta ] && exit 0; sleep 3; done
+        echo "with the header: ${out:-nothing}"; exit 1
+  - name: Without it, stable answers
+    node_cmd:
+      run: |
+        out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/)
+        [ "$out" = stable ] || { echo "without the header: ${out:-nothing}"; exit 1; }
+solution:
+  yaml: |
+    rules:
+    - backendRefs: [{name: stable, port: 80}]
+    - matches: [{headers: [{name: x-beta, value: "1"}]}]
+      backendRefs: [{name: beta, port: 80}]
+docs:
+  - title: HTTPRoute matches
+    url: https://gateway-api.sigs.k8s.io/reference/api-types/httproute/
+solve: |
+  kubectl patch httproute store -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/rules/-","value":{"matches":[{"headers":[{"name":"x-beta","value":"1"}]}],"backendRefs":[{"name":"beta","port":80}]}}]' >/dev/null
+  sleep 3

@@ -1,0 +1,38 @@
+id: sc-int-2
+skill: storage-classes
+title: Two defaults
+scope: cluster
+target_time: 240
+variables:
+  ns: [orders, ledger]
+  bad: [fast-ssd, premium]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl annotate sc local-path storageclass.kubernetes.io/is-default-class=true --overwrite >/dev/null
+  sleep 1
+  printf 'apiVersion: storage.k8s.io/v1\nkind: StorageClass\nmetadata:\n  name: {{bad}}\n  annotations: {storageclass.kubernetes.io/is-default-class: "true"}\nprovisioner: example.com/not-installed\nvolumeBindingMode: WaitForFirstConsumer\n' | kubectl apply -f - >/dev/null
+task: |
+  **LL-692 from Fo Kasha:** since someone added `{{bad}}`, new claims without a class never get a
+  volume. `local-path` must be the cluster's only default class. Do not delete `{{bad}}` (the
+  storage team still uses it by name).
+hints: []
+checks:
+  - name: local-path is the only default class
+    node_cmd:
+      run: |
+        d=$(kubectl get sc -o jsonpath='{range .items[*]}{.metadata.name}={.metadata.annotations.storageclass\.kubernetes\.io/is-default-class}{" "}{end}' | tr ' ' '\n' | awk -F= '$2=="true"{print $1}' | tr '\n' ' ')
+        [ "$d" = "local-path " ] || { echo "default classes: ${d:-none}"; exit 1; }
+  - name: "{{bad}} still exists"
+    exists: {kind: storageclass, name: "{{bad}}"}
+solution:
+  imperative:
+    - kubectl get sc   # two (default)
+    - kubectl annotate sc {{bad}} storageclass.kubernetes.io/is-default-class=false --overwrite
+docs:
+  - title: Change the default StorageClass
+    url: https://kubernetes.io/docs/tasks/administer-cluster/change-default-storage-class/
+reset: |
+  kubectl delete sc {{bad}} --ignore-not-found >/dev/null
+  kubectl annotate sc local-path storageclass.kubernetes.io/is-default-class- >/dev/null 2>&1 || true
+solve: |
+  kubectl annotate sc {{bad}} storageclass.kubernetes.io/is-default-class=false --overwrite >/dev/null

@@ -1,0 +1,48 @@
+id: join-int-1
+skill: kubeadm-join
+title: Renew the API server's certificate
+scope: node
+target_time: 300
+setup: |
+  mkdir -p /root/.clustercadet
+  date -d "$(openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -enddate | cut -d= -f2)" +%s > /root/.clustercadet/certs-since-{{instance}}
+  sleep 1
+task: |
+  **LL-761 from Pret Zell:** renew the API server's certificate on {{control_plane}} with kubeadm, and
+  make the running API server use the new one.
+hints:
+  - "kubeadm certs check-expiration shows its name: apiserver."
+  - "kubeadm certs renew apiserver writes the new one; the running server still has the old in memory."
+  - "Restart it: crictl ps --name kube-apiserver -q | xargs crictl stop (the kubelet starts it again)."
+checks:
+  - name: The certificate on disk was renewed
+    node_cmd:
+      run: |
+        s=$(cat /root/.clustercadet/certs-since-{{instance}})
+        na=$(date -d "$(openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -enddate | cut -d= -f2)" +%s)
+        [ "$na" -gt "$s" ] || { echo "/etc/kubernetes/pki/apiserver.crt was not renewed (it still expires at the same time)"; exit 1; }
+  - name: The API server serves it
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do
+          disk=$(openssl x509 -in /etc/kubernetes/pki/apiserver.crt -noout -fingerprint -sha256)
+          live=$(echo | openssl s_client -connect 127.0.0.1:6443 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null)
+          [ -n "$live" ] && [ "$disk" = "$live" ] && exit 0; sleep 3
+        done
+        echo "the API server still serves the old certificate"; exit 1
+solution:
+  imperative:
+    - kubeadm certs check-expiration
+    - kubeadm certs renew apiserver
+    - crictl ps --name kube-apiserver -q | xargs crictl stop
+docs:
+  - title: Manual certificate renewal
+    url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/#manual-certificate-renewal
+reset: |
+  rm -f /root/.clustercadet/certs-since-{{instance}}
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+solve: |
+  kubeadm certs renew apiserver >/dev/null
+  crictl ps --name kube-apiserver -q | xargs -r crictl stop >/dev/null
+  sleep 10
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done

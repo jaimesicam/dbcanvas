@@ -1,0 +1,51 @@
+id: cp-adv-1
+skill: control-plane-components
+title: Always pull
+scope: node
+target_time: 420
+variables:
+  ns: [secure, vault]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+task: |
+  **LL-791 from Pret Zell:** turn on the AlwaysPullImages admission plugin on the API server of
+  {{control_plane}}, keeping the plugins already on. Prove it with a Pod `probe` (image
+  `busybox:1.36`, command `sleep 3600`) in `{{ns}}` created afterwards: it must get
+  imagePullPolicy Always without asking for it.
+hints:
+  - "Back up the manifest first: cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/."
+  - "Find --enable-admission-plugins=NodeRestriction and append ,AlwaysPullImages."
+  - "Wait for kubectl get --raw /readyz, then kubectl run probe --image=busybox:1.36 -n {{ns}} -- sleep 3600."
+checks:
+  - name: The API server is ready
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
+        echo "the API server is not ready"; exit 1
+  - name: AlwaysPullImages is on, NodeRestriction too
+    node_cmd:
+      run: |
+        f=$(grep -- '--enable-admission-plugins=' /etc/kubernetes/manifests/kube-apiserver.yaml)
+        echo "$f" | grep -q AlwaysPullImages && echo "$f" | grep -q NodeRestriction || { echo "$f"; exit 1; }
+  - name: probe got imagePullPolicy Always
+    jsonpath: {kind: pod, name: probe, ns: "{{ns}}", path: "{.spec.containers[0].imagePullPolicy}", equals: Always}
+solution:
+  imperative:
+    - cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/kube-apiserver.yaml.bak
+    - sed -i 's/--enable-admission-plugins=NodeRestriction/--enable-admission-plugins=NodeRestriction,AlwaysPullImages/' /etc/kubernetes/manifests/kube-apiserver.yaml
+    - kubectl get --raw /readyz
+    - kubectl run probe --image=busybox:1.36 -n {{ns}} -- sleep 3600
+docs:
+  - title: AlwaysPullImages
+    url: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#alwayspullimages
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-apiserver.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-apiserver.yaml; rm -f "$b"; fi
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+solve: |
+  sed -i 's/--enable-admission-plugins=NodeRestriction$/--enable-admission-plugins=NodeRestriction,AlwaysPullImages/' /etc/kubernetes/manifests/kube-apiserver.yaml
+  sleep 20
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+  for i in $(seq 1 20); do kubectl run probe --image=busybox:1.36 -n {{ns}} -- sleep 3600 >/dev/null 2>&1 && break; sleep 3; done

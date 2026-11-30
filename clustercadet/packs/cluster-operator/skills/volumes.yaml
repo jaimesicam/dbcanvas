@@ -188,3 +188,89 @@ levels:
         url: https://kubernetes.io/docs/tasks/administer-cluster/change-pv-reclaim-policy/
       - title: Reclaiming
         url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#reclaiming
+  advanced:
+    title: Local disks, subPaths and projected volumes
+    story: >-
+      **LL-800 from Rollin Pinn:** the fast local disk on one worker is for the ledger, two
+      services share one volume without seeing each other's files, and the oven reads all its
+      settings from one folder.
+    card:
+      - text: >-
+          A `local` PersistentVolume is a disk on one node; its `nodeAffinity` names that node, so
+          Pods using it are scheduled there (use a WaitForFirstConsumer class or none). `subPath`
+          mounts one folder of a volume. A `projected` volume puts ConfigMaps, Secrets and Pod
+          fields (downwardAPI) together in one directory.
+        source: https://kubernetes.io/docs/concepts/storage/volumes/#local
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: pv, label: local PV, sub: "nodeAffinity: kube02", x: 20, y: 75, w: 170, h: 56, tone: data}
+            - {id: pvc, label: claim, x: 235, y: 75, w: 130, h: 56}
+            - {id: pod, label: Pod, sub: scheduled to kube02, x: 410, y: 75, w: 210, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: pvc, to: pv}
+            - {id: a2, from: pod, to: pvc}
+          steps:
+            - caption: The volume belongs to one node.
+              highlight: [pv]
+              predict:
+                q: A Pod uses a claim bound to a local PV on kube02. Where can it run?
+                options: [Only on kube02, Anywhere; the data follows, On the control plane]
+                answer: 0
+            - caption: The scheduler honours the volume's node affinity.
+              travel: a2
+              highlight: [pod]
+        source: https://kubernetes.io/docs/concepts/storage/volumes/#local
+    concept_checks:
+      - q: What must a local PersistentVolume have that a hostPath one need not?
+        options: [nodeAffinity naming its node, A StorageClass, A size limit]
+        answer: 0
+        why: The scheduler uses it to place Pods with the disk.
+      - q: Two containers mount the same volume with subPath a and b. What does each see?
+        options: [Only its own folder, The whole volume, Nothing until it is formatted]
+        answer: 0
+        why: subPath mounts just that folder of the volume.
+      - q: Which volume type combines a ConfigMap, a Secret and labels in one directory?
+        options: [projected, emptyDir, configMap with items]
+        answer: 0
+        why: projected merges several sources into one mount.
+    imperative:
+      - kubectl explain pv.spec.local
+      - kubectl explain pod.spec.volumes.projected
+    yaml: |
+      spec:
+        capacity: {storage: 1Gi}
+        accessModes: [ReadWriteOnce]
+        storageClassName: ""
+        local: {path: /mnt/disks/ledger}
+        nodeAffinity:
+          required:
+            nodeSelectorTerms:
+            - matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [kube02]}]
+    know_by_heart:
+      - id: local-affinity
+        kind: path
+        prompt: The PersistentVolume field that ties a local disk to its node
+        answer: spec.nodeAffinity
+        accept: [nodeAffinity]
+        source: https://kubernetes.io/docs/concepts/storage/volumes/#local
+      - id: subpath
+        kind: cloze
+        prompt: "volumeMounts: [{name: data, mountPath: /srv, ____: app-a}] (one folder of the volume)"
+        answer: subPath
+        source: https://kubernetes.io/docs/concepts/storage/volumes/#using-subpath
+      - id: projected
+        kind: cloze
+        prompt: "The volume type that merges ConfigMaps, Secrets and downwardAPI: ____"
+        answer: projected
+        source: https://kubernetes.io/docs/concepts/storage/projected-volumes/
+    look_it_up:
+      - subPathExpr with an environment variable
+    hook: "local = one node; subPath = one folder; projected = one directory from many sources."
+    labs:
+      guided: volumes-adv-1
+      gate: [volumes-adv-2, volumes-adv-3]
+    read_more:
+      - title: Projected volumes
+        url: https://kubernetes.io/docs/concepts/storage/projected-volumes/

@@ -1,0 +1,71 @@
+id: helm-int-3
+skill: helm-kustomize
+title: Production resources by patch
+scope: namespace
+target_time: 300
+variables:
+  ns: [orders-prod, prod]
+  app: [orders, checkout]
+  dir: [orders-kustomize, kustomize]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/{{dir}}; mkdir -p /root/{{dir}}/base /root/{{dir}}/overlays/prod
+  cat > /root/{{dir}}/base/deployment.yaml <<'YAML'
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - {name: app, image: "nginx:1.27"}
+  YAML
+  printf 'resources:\n- deployment.yaml\n' > /root/{{dir}}/base/kustomization.yaml
+  printf 'resources:\n- ../../base\nnamespace: {{ns}}\n' > /root/{{dir}}/overlays/prod/kustomization.yaml
+task: |
+  **LL-723 from Chia Batta:** in the overlay `/root/{{dir}}/overlays/prod`, add a patch that gives the
+  container `app` of `{{app}}` requests of 200m CPU and 128Mi memory (the base must not change),
+  then apply the overlay.
+hints: []
+checks:
+  - name: "{{app}} in {{ns}} requests 200m / 128Mi"
+    node_cmd:
+      run: |
+        v=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}/{.spec.template.spec.containers[0].resources.requests.memory}' 2>/dev/null)
+        [ "$v" = 200m/128Mi ] || { echo "requests: ${v:-none}"; exit 1; }
+  - name: The base is unchanged and the overlay has a patch
+    node_cmd:
+      run: |
+        ! grep -q resources /root/{{dir}}/base/deployment.yaml || { echo "the base was edited"; exit 1; }
+        grep -q -E '^patches:|^patchesStrategicMerge:' /root/{{dir}}/overlays/prod/kustomization.yaml || { echo "the overlay lists no patches"; exit 1; }
+solution:
+  yaml: |
+    # overlays/prod/kustomization.yaml
+    resources: [../../base]
+    namespace: {{ns}}
+    patches:
+    - path: resources.yaml
+    # overlays/prod/resources.yaml
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata: {name: {{app}}}
+    spec:
+      template:
+        spec:
+          containers:
+          - {name: app, resources: {requests: {cpu: 200m, memory: 128Mi}}}
+  imperative:
+    - kubectl apply -k /root/{{dir}}/overlays/prod
+docs:
+  - title: Kustomize patches
+    url: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/#customizing
+reset: |
+  rm -rf /root/{{dir}}
+solve: |
+  d=/root/{{dir}}/overlays/prod
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  template:\n    spec:\n      containers:\n      - {name: app, resources: {requests: {cpu: 200m, memory: 128Mi}}}\n' > $d/resources.yaml
+  printf 'resources:\n- ../../base\nnamespace: {{ns}}\npatches:\n- path: resources.yaml\n' > $d/kustomization.yaml
+  kubectl apply -k $d >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=120s >/dev/null

@@ -1,0 +1,45 @@
+id: helm-int-1
+skill: helm-kustomize
+title: A reviewed values file
+scope: namespace
+target_time: 300
+variables:
+  ns: [shop, web]
+  rel: [storefront, menu]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/charts/{{rel}}-chart; mkdir -p /root/charts
+  helm create /root/charts/{{rel}}-chart >/dev/null
+  sed -i -E 's/^(  tag: ).*/\1"1.27"/' /root/charts/{{rel}}-chart/values.yaml
+  helm install {{rel}} /root/charts/{{rel}}-chart -n {{ns}} --wait --timeout 3m >/dev/null
+  printf 'replicaCount: 3\npodLabels:\n  tier: front\n' > /root/{{rel}}-prod.yaml
+task: |
+  **LL-721 from Chia Batta:** the reviewed values for `{{rel}}` are in `/root/{{rel}}-prod.yaml`.
+  Upgrade the release `{{rel}}` in `{{ns}}` with that file (chart `/root/charts/{{rel}}-chart`).
+hints:
+  - "helm upgrade takes the release, the chart and -f with the values file."
+  - "helm upgrade {{rel}} /root/charts/{{rel}}-chart -n {{ns}} -f /root/{{rel}}-prod.yaml"
+  - "helm get values {{rel}} -n {{ns}} shows what it was given."
+checks:
+  - name: The release was given the file's values
+    node_cmd:
+      run: |
+        v=$(helm get values {{rel}} -n {{ns}} -o json 2>/dev/null)
+        echo "$v" | grep -q '"replicaCount":3' && echo "$v" | grep -q '"tier":"front"' || { echo "the release's values: $v"; exit 1; }
+  - name: 3 Pods labelled tier=front are ready
+    node_cmd:
+      run: |
+        r=$(kubectl get pods -n {{ns}} -l app.kubernetes.io/instance={{rel}},tier=front --field-selector=status.phase=Running --no-headers 2>/dev/null | grep -c ' 1/1 ')
+        [ "$r" = 3 ] || { echo "${r:-0} ready Pods with tier=front"; exit 1; }
+solution:
+  imperative:
+    - helm upgrade {{rel}} /root/charts/{{rel}}-chart -n {{ns}} -f /root/{{rel}}-prod.yaml
+    - helm get values {{rel}} -n {{ns}}
+docs:
+  - title: helm upgrade
+    url: https://helm.sh/docs/helm/helm_upgrade/
+reset: |
+  helm uninstall {{rel}} -n {{ns}} >/dev/null 2>&1 || true
+  rm -rf /root/charts/{{rel}}-chart /root/{{rel}}-prod.yaml
+solve: |
+  helm upgrade {{rel}} /root/charts/{{rel}}-chart -n {{ns}} -f /root/{{rel}}-prod.yaml --wait --timeout 3m >/dev/null

@@ -1,0 +1,41 @@
+id: ext-int-2
+skill: extension-interfaces
+title: The process behind the container
+scope: node
+target_time: 240
+variables:
+  ns: [bakery, profiling]
+  pod: [oven, mixer]
+  file: [oven.pid, container.pid]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  containers:\n  - {name: app, image: "busybox:1.36", command: [sleep, "86400"]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-732 from Pret Zell:** the profiler needs the host PID of the container `app` of the Pod `{{pod}}`
+  in `{{ns}}`, as seen on its node. Write just the number into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds the container's host PID
+    node_cmd:
+      run: |
+        n=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName}')
+        cid=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##')
+        want=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n "crictl inspect $cid" | grep -m1 '"pid":' | tr -dc '0-9')
+        got=$(tr -dc '0-9' < /root/{{file}} 2>/dev/null)
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "found '$got'"; exit 1; }
+solution:
+  imperative:
+    - kubectl get pod {{pod}} -n {{ns}} -o wide   # its node
+    - ssh <node> crictl ps --name app
+    - ssh <node> crictl inspect <id> | grep -m1 '"pid"'
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  n=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName}')
+  cid=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##')
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n "crictl inspect $cid" | grep -m1 '"pid":' | tr -dc '0-9' > /root/{{file}}

@@ -92,3 +92,82 @@ levels:
         url: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
       - title: Container runtimes
         url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+  intermediate:
+    title: Runtime and tool configuration
+    story: >-
+      **LL-750 from Bea Guette:** the image we prepare nodes from is missing pieces: crictl does not
+      know its socket, the kernel module list is incomplete, and containerd was tuned by hand.
+    card:
+      - text: >-
+          A node also needs the kernel modules `overlay` and `br_netfilter` loaded at boot
+          (listed in /etc/modules-load.d), containerd's runc options with `SystemdCgroup = true`
+          in /etc/containerd/config.toml (restart containerd after a change), and crictl told
+          where the runtime's socket is in /etc/crictl.yaml.
+        source: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: mod, label: modules-load.d, sub: "overlay, br_netfilter", x: 20, y: 75, w: 180, h: 56, tone: data}
+            - {id: ctd, label: config.toml, sub: SystemdCgroup = true, x: 230, y: 75, w: 180, h: 56, tone: data}
+            - {id: cri, label: crictl.yaml, sub: runtime-endpoint, x: 440, y: 75, w: 180, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: mod, to: ctd}
+            - {id: a2, from: ctd, to: cri}
+          steps:
+            - caption: Modules for the overlay filesystem and bridged traffic, at every boot.
+              highlight: [mod]
+            - caption: containerd's cgroup driver matches the kubelet's (systemd).
+              travel: a1
+              highlight: [ctd]
+              predict:
+                q: You change config.toml. When does containerd use it?
+                options: [After systemctl restart containerd, At once, After a reboot only]
+                answer: 0
+            - caption: crictl reads its endpoint from crictl.yaml instead of guessing.
+              travel: a2
+              highlight: [cri]
+        source: https://kubernetes.io/docs/setup/production-environment/container-runtimes/#containerd-systemd
+    concept_checks:
+      - q: Which file makes modules load at every boot?
+        options: [A .conf file in /etc/modules-load.d, /etc/sysctl.d/k8s.conf, /etc/containerd/config.toml]
+        answer: 0
+        why: systemd-modules-load reads /etc/modules-load.d at boot.
+      - q: Where does containerd's systemd cgroup setting live?
+        options: [The runc options in /etc/containerd/config.toml, The kubelet config, /etc/default/containerd]
+        answer: 0
+        why: SystemdCgroup is an option of the runc runtime in containerd's config.
+      - q: crictl warns about a default endpoint list. What fixes that for good?
+        options: [runtime-endpoint in /etc/crictl.yaml, An alias, Restarting the kubelet]
+        answer: 0
+        why: crictl reads its configuration from /etc/crictl.yaml.
+    imperative:
+      - cat /etc/modules-load.d/k8s.conf
+      - grep -n SystemdCgroup /etc/containerd/config.toml
+      - systemctl restart containerd
+      - crictl config --set runtime-endpoint=unix:///run/containerd/containerd.sock
+    know_by_heart:
+      - id: modules
+        kind: cloze
+        prompt: "The two kernel modules kubeadm's docs load: overlay and ____"
+        answer: br_netfilter
+        source: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+      - id: systemdcgroup
+        kind: cloze
+        prompt: "In containerd's config.toml: ____ = true"
+        answer: SystemdCgroup
+        source: https://kubernetes.io/docs/setup/production-environment/container-runtimes/#containerd-systemd
+      - id: crictl-yaml
+        kind: path
+        prompt: The file crictl reads its runtime endpoint from
+        answer: /etc/crictl.yaml
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+    look_it_up:
+      - containerd config default, to compare a node's config with the defaults
+    hook: "Modules at boot, systemd cgroups, crictl knows the socket."
+    labs:
+      guided: prep-int-1
+      gate: [prep-int-2, prep-int-3]
+    read_more:
+      - title: Container runtimes
+        url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/

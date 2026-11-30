@@ -1,0 +1,46 @@
+id: gateway-int-2
+skill: gateway-api
+title: The old checkout URL
+scope: namespace
+target_time: 300
+variables:
+  ns: [checkout, till]
+  host: [pay.gw.ladle.test, buy.gw.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment checkout --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=checkout >/dev/null
+  kubectl expose deployment checkout --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  printf 'apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: shop}\nspec:\n  parentRefs: [{name: traefik-gateway, namespace: traefik}]\n  hostnames: [{{host}}]\n  rules:\n  - backendRefs: [{name: checkout, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/checkout -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-712 from Brie Oche:** bookmarks still point at `http://{{host}}/old-checkout`. In the HTTPRoute
+  `shop` in `{{ns}}`, answer that path with a permanent redirect (301) to `/checkout`.
+hints: []
+checks:
+  - name: /old-checkout redirects permanently to /checkout
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do
+          r=$(curl -s -o /dev/null -m 5 -w '%{http_code} %{redirect_url}' -H "Host: {{host}}" http://{{worker1}}:30080/old-checkout)
+          case "$r" in "301 "*"/checkout") exit 0;; esac; sleep 3
+        done
+        echo "/old-checkout answered: $r"; exit 1
+  - name: Other paths still reach checkout
+    node_cmd:
+      run: |
+        out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/checkout)
+        [ "$out" = checkout ] || { echo "/checkout answered: ${out:-nothing}"; exit 1; }
+solution:
+  yaml: |
+    rules:
+    - backendRefs: [{name: checkout, port: 80}]
+    - matches: [{path: {type: PathPrefix, value: /old-checkout}}]
+      filters:
+      - type: RequestRedirect
+        requestRedirect: {path: {type: ReplaceFullPath, replaceFullPath: /checkout}, statusCode: 301}
+docs:
+  - title: HTTP redirects and rewrites
+    url: https://gateway-api.sigs.k8s.io/guides/user-guides/http-redirect-rewrite/
+solve: |
+  kubectl patch httproute shop -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/rules/-","value":{"matches":[{"path":{"type":"PathPrefix","value":"/old-checkout"}}],"filters":[{"type":"RequestRedirect","requestRedirect":{"path":{"type":"ReplaceFullPath","replaceFullPath":"/checkout"},"statusCode":301}}]}}]' >/dev/null
+  sleep 3

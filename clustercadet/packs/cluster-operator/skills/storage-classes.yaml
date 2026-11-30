@@ -105,3 +105,88 @@ levels:
         url: https://kubernetes.io/docs/concepts/storage/storage-classes/
       - title: Change the default StorageClass
         url: https://kubernetes.io/docs/tasks/administer-cluster/change-default-storage-class/
+  intermediate:
+    title: Classes of your own
+    story: >-
+      **LL-690 from Rollin Pinn:** the archive needs a class that keeps volumes after their claims
+      go, someone added a second "default" class, and one class never provisions anything.
+    card:
+      - text: >-
+          A StorageClass's `reclaimPolicy` is given to every volume it provisions (Delete by
+          default). Its `volumeBindingMode` and `provisioner` cannot be changed: delete and
+          recreate the class. With two default classes, a claim with no class gets the newest
+          default. Node-local provisioners need `WaitForFirstConsumer`, so they know the node.
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: sc, label: StorageClass, sub: "reclaimPolicy: Retain", x: 20, y: 75, w: 180, h: 56, tone: data}
+            - {id: pv1, label: PV, sub: Retain, x: 260, y: 20, w: 150, h: 56}
+            - {id: pv2, label: PV, sub: Retain, x: 260, y: 135, w: 150, h: 56}
+            - {id: note, label: patched class, sub: old PVs unchanged, x: 460, y: 75, w: 160, h: 56, hidden: true}
+          arrows:
+            - {id: a1, from: sc, to: pv1}
+            - {id: a2, from: sc, to: pv2}
+          steps:
+            - caption: Every volume the class provisions takes its reclaim policy.
+              travel: a1
+              highlight: [sc, pv1, pv2]
+              predict:
+                q: You change a class's reclaimPolicy. What happens to its existing volumes?
+                options: [Nothing; you cannot even change it, they keep theirs, They all switch, They are recreated]
+                answer: 0
+            - caption: Most of a class is fixed at creation; existing volumes keep what they got.
+              show: [note]
+              highlight: [note]
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/#reclaim-policy
+    concept_checks:
+      - q: How do you change a StorageClass's volumeBindingMode?
+        options: [Delete it and create it again, kubectl patch, kubectl edit]
+        answer: 0
+        why: Those fields are immutable; recreating does not affect volumes already made.
+      - q: Two classes are marked default. Which does a claim without a class get?
+        options: [The most recently created default, The alphabetically first, None; the claim is rejected]
+        answer: 0
+        why: Since 1.26 the newest default wins; better to keep exactly one.
+      - q: Why does a node-local provisioner fail with volumeBindingMode Immediate?
+        options: [It must know the Pod's node before making the volume, Immediate is deprecated, It needs a cloud]
+        answer: 0
+        why: Immediate provisions before scheduling, when no node is chosen yet.
+    imperative:
+      - kubectl get storageclass
+      - kubectl get sc <class> -o yaml
+      - kubectl describe pvc <claim>
+    yaml: |
+      apiVersion: storage.k8s.io/v1
+      kind: StorageClass
+      metadata: {name: archive}
+      provisioner: rancher.io/local-path
+      reclaimPolicy: Retain
+      volumeBindingMode: WaitForFirstConsumer
+    know_by_heart:
+      - id: provisioner
+        kind: cloze
+        prompt: "The provisioner of the local-path class: ____"
+        answer: rancher.io/local-path
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/
+      - id: rp
+        kind: cloze
+        prompt: "StorageClass field for what happens to volumes when their claims go: ____"
+        answer: reclaimPolicy
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/#reclaim-policy
+      - id: immut
+        kind: cloze
+        prompt: "To change a class's volumeBindingMode you ____ it"
+        answer: recreate
+        accept: [delete and recreate, delete and create again]
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/
+    look_it_up:
+      - allowVolumeExpansion and which provisioners support it
+    hook: "A class is set at birth: provisioner, mode, policy. One default only."
+    labs:
+      guided: sc-int-1
+      gate: [sc-int-2, sc-int-3]
+    read_more:
+      - title: Storage classes
+        url: https://kubernetes.io/docs/concepts/storage/storage-classes/

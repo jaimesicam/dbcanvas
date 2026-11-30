@@ -103,3 +103,81 @@ levels:
         url: https://kubernetes.io/docs/concepts/services-networking/ingress/
       - title: Ingress controllers
         url: https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/
+  intermediate:
+    title: TLS, exact paths and a default backend
+    story: >-
+      **LL-700 from Brie Oche:** checkout must be HTTPS, the price list lives at exactly
+      /prices, and unknown hosts should land on a friendly page, not a 404.
+    card:
+      - text: >-
+          An Ingress terminates TLS with a `kubernetes.io/tls` Secret named in `spec.tls`, for
+          the hosts listed there (`kubectl create secret tls` makes one from a cert and key).
+          `pathType: Exact` matches one path only. `spec.defaultBackend` catches requests no
+          rule matches.
+        source: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: c, label: client, sub: "https://pay.ladle.test", x: 20, y: 75, w: 170, h: 56}
+            - {id: ic, label: Ingress controller, sub: secret pay-tls, x: 240, y: 75, w: 170, h: 56}
+            - {id: s, label: Service pay, sub: plain HTTP, x: 460, y: 75, w: 160, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: c, to: ic, label: TLS}
+            - {id: a2, from: ic, to: s, label: HTTP}
+          steps:
+            - caption: The client speaks TLS to the controller, which presents the Secret's certificate.
+              travel: a1
+              highlight: [c, ic]
+              predict:
+                q: Does the pay Service need TLS of its own?
+                options: [No; TLS ends at the controller, Yes; the certificate is passed through, Only for POST requests]
+                answer: 0
+            - caption: Behind the controller, plain HTTP to the Service.
+              travel: a2
+              highlight: [s]
+        source: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+    concept_checks:
+      - q: Which Secret type does an Ingress use for TLS?
+        options: [kubernetes.io/tls, Opaque, kubernetes.io/dockerconfigjson]
+        answer: 0
+        why: A TLS Secret holds tls.crt and tls.key.
+      - q: "pathType Exact, path /prices. Does /prices/today match?"
+        options: ["No", "Yes", Only with a trailing slash]
+        answer: 0
+        why: Exact matches the path itself only.
+      - q: Where do requests go that match no rule?
+        options: [spec.defaultBackend if set, else the controller's own default, The first rule, They are dropped silently]
+        answer: 0
+        why: The default backend catches everything unmatched.
+    imperative:
+      - kubectl create secret tls pay-tls --cert=pay.crt --key=pay.key
+      - kubectl create ingress pay --class=traefik --rule="pay.ladle.test/*=pay:80,tls=pay-tls"
+      - "curl -k --resolve pay.ladle.test:30443:<node-ip> https://pay.ladle.test:30443/"
+    know_by_heart:
+      - id: tls-secret
+        kind: command
+        prompt: Create the TLS Secret pay-tls from pay.crt and pay.key
+        answer: kubectl create secret tls pay-tls --cert=pay.crt --key=pay.key
+        accept: [kubectl create secret tls pay-tls --key=pay.key --cert=pay.crt]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_secret_tls/
+      - id: tls-rule
+        kind: cloze
+        prompt: "kubectl create ingress … --rule=\"pay.ladle.test/*=pay:80,____=pay-tls\""
+        answer: tls
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_ingress/
+      - id: default-backend
+        kind: path
+        prompt: The Ingress field for requests no rule matches
+        answer: spec.defaultBackend
+        accept: [defaultBackend]
+        source: https://kubernetes.io/docs/concepts/services-networking/ingress/#default-backend
+    look_it_up:
+      - openssl req -x509 for a self-signed test certificate
+    hook: "TLS ends at the door; Exact is exact; the default backend catches the rest."
+    labs:
+      guided: ingress-int-1
+      gate: [ingress-int-2, ingress-int-3]
+    read_more:
+      - title: Ingress TLS
+        url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls

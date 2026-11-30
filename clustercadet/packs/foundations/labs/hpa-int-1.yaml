@@ -1,0 +1,56 @@
+id: hpa-int-1
+skill: autoscaling
+title: Scale on memory
+scope: namespace
+target_time: 300
+variables:
+  ns: [images, media]
+  app: [resizer, thumbnails]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl set resources deploy/{{app}} --requests=cpu=50m,memory=64Mi -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-681 from Brie Oche:** autoscale `{{app}}` in `{{ns}}` on memory: an HPA `{{app}}` keeping 70%
+  average memory utilization, between 2 and 6 replicas.
+hints:
+  - "It needs autoscaling/v2 YAML with a Resource metric named memory."
+  - "target: {type: Utilization, averageUtilization: 70}; scaleTargetRef names the Deployment."
+  - "Start from kubectl autoscale deploy {{app}} --min=2 --max=6 --cpu-percent=70 --dry-run=client -o yaml -n {{ns}}, then change cpu to memory."
+checks:
+  - name: HPA {{app}} targets 70% memory
+    node_cmd:
+      run: |
+        v=$(kubectl get hpa {{app}} -n {{ns}} -o jsonpath='{.spec.metrics[?(@.resource.name=="memory")].resource.target.averageUtilization}')
+        [ "$v" = 70 ] || { echo "the memory target is ${v:-not set}"; exit 1; }
+  - name: Between 2 and 6 replicas
+    node_cmd:
+      run: |
+        v=$(kubectl get hpa {{app}} -n {{ns}} -o jsonpath='{.spec.minReplicas}-{.spec.maxReplicas}')
+        [ "$v" = 2-6 ] || { echo "bounds: $v"; exit 1; }
+  - name: It reads the Pods' memory
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do
+          c=$(kubectl get hpa {{app}} -n {{ns}} -o jsonpath='{.status.currentMetrics[?(@.resource.name=="memory")].resource.current.averageUtilization}' 2>/dev/null)
+          [ -n "$c" ] && exit 0; sleep 4
+        done
+        echo "the autoscaler has no memory reading yet"; exit 1
+solution:
+  yaml: |
+    apiVersion: autoscaling/v2
+    kind: HorizontalPodAutoscaler
+    metadata: {name: {{app}}}
+    spec:
+      scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{app}}}
+      minReplicas: 2
+      maxReplicas: 6
+      metrics:
+      - type: Resource
+        resource: {name: memory, target: {type: Utilization, averageUtilization: 70}}
+docs:
+  - title: HorizontalPodAutoscaler walkthrough
+    url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/
+solve: |
+  printf 'apiVersion: autoscaling/v2\nkind: HorizontalPodAutoscaler\nmetadata: {name: {{app}}}\nspec:\n  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: {{app}}}\n  minReplicas: 2\n  maxReplicas: 6\n  metrics:\n  - type: Resource\n    resource: {name: memory, target: {type: Utilization, averageUtilization: 70}}\n' | kubectl apply -n {{ns}} -f - >/dev/null

@@ -1,0 +1,81 @@
+id: volumes-adv-1
+skill: volumes
+title: The fast disk on one node
+scope: cluster
+target_time: 420
+variables:
+  ns: [ledger, accounts]
+  node: ["{{worker1}}", "{{worker2}}"]
+  pv: [ledger-local, accounts-local]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete pv {{pv}} --ignore-not-found --timeout=60s >/dev/null 2>&1 || true
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "mkdir -p /mnt/disks/{{pv}} && echo ledger-{{instance}} > /mnt/disks/{{pv}}/index.html"
+task: |
+  **LL-801 from Rollin Pinn:** `{{node}}` has a fast disk at `/mnt/disks/{{pv}}`. Make it a local
+  PersistentVolume `{{pv}}` (1Gi, ReadWriteOnce, storageClassName `""`) tied to `{{node}}`, claim it
+  in `{{ns}}` as `ledger`, and run a Pod `books` (image `nginx:1.27`) with the claim at
+  `/usr/share/nginx/html`.
+hints:
+  - "spec.local.path is the folder; spec.nodeAffinity.required.nodeSelectorTerms names {{node}} by kubernetes.io/hostname."
+  - "The claim: storageClassName \"\", volumeName {{pv}}, 1Gi, ReadWriteOnce."
+  - "Once the Pod runs it is on {{node}}, and curl to its IP shows the file already on the disk."
+checks:
+  - name: PV {{pv}} is local and tied to {{node}}
+    node_cmd:
+      run: |
+        v=$(kubectl get pv {{pv}} -o jsonpath='{.spec.local.path}|{.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0]}')
+        [ "$v" = "/mnt/disks/{{pv}}|{{node}}" ] || { echo "the PV is $v"; exit 1; }
+  - name: books runs on {{node}} and serves the disk's file
+    node_cmd:
+      run: |
+        [ "$(kubectl get pod books -n {{ns}} -o jsonpath='{.status.phase}/{.spec.nodeName}')" = "Running/{{node}}" ] || { echo "books is not Running on {{node}}"; exit 1; }
+        kubectl exec books -n {{ns}} -- cat /usr/share/nginx/html/index.html | grep -q ledger-{{instance}} || { echo "books does not see the disk"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: PersistentVolume
+    metadata: {name: {{pv}}}
+    spec:
+      capacity: {storage: 1Gi}
+      accessModes: [ReadWriteOnce]
+      storageClassName: ""
+      local: {path: /mnt/disks/{{pv}}}
+      nodeAffinity:
+        required:
+          nodeSelectorTerms:
+          - matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [{{node}}]}]
+docs:
+  - title: local volumes
+    url: https://kubernetes.io/docs/concepts/storage/volumes/#local
+reset: |
+  kubectl delete pv {{pv}} --wait=false >/dev/null 2>&1 || true
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "rm -rf /mnt/disks/{{pv}}" || true
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: v1
+  kind: PersistentVolume
+  metadata: {name: {{pv}}}
+  spec:
+    capacity: {storage: 1Gi}
+    accessModes: [ReadWriteOnce]
+    storageClassName: ""
+    local: {path: /mnt/disks/{{pv}}}
+    nodeAffinity:
+      required:
+        nodeSelectorTerms:
+        - matchExpressions: [{key: kubernetes.io/hostname, operator: In, values: [{{node}}]}]
+  ---
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: ledger, namespace: {{ns}}}
+  spec: {storageClassName: "", volumeName: {{pv}}, accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+  ---
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: books, namespace: {{ns}}}
+  spec:
+    volumes: [{name: d, persistentVolumeClaim: {claimName: ledger}}]
+    containers: [{name: nginx, image: "nginx:1.27", volumeMounts: [{name: d, mountPath: /usr/share/nginx/html}]}]
+  YAML
+  kubectl wait --for=condition=Ready pod/books -n {{ns}} --timeout=120s >/dev/null

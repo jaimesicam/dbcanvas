@@ -1,0 +1,45 @@
+id: ingress-int-2
+skill: ingress
+title: Exactly /prices
+scope: namespace
+target_time: 300
+variables:
+  ns: [menu, shop]
+  host: [menu.ladle.test, board.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment site --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=site-{{instance}} >/dev/null
+  kubectl create deployment prices --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=prices-{{instance}} >/dev/null
+  kubectl expose deployment site --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl expose deployment prices --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/site -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/prices -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-702 from Fo Kasha:** one Ingress `menu` (class `traefik`) in `{{ns}}` for `{{host}}`: exactly
+  `/prices` goes to the Service `prices`; everything else, `/prices/old` included, goes to `site`.
+hints: []
+checks:
+  - name: /prices reaches prices
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/prices); [ "$out" = "prices-{{instance}}" ] && exit 0; sleep 3; done
+        echo "/prices answered: ${out:-nothing}"; exit 1
+  - name: /prices/old reaches site
+    node_cmd:
+      run: |
+        out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/prices/old)
+        [ "$out" = "site-{{instance}}" ] || { echo "/prices/old answered: ${out:-nothing}"; exit 1; }
+  - name: / reaches site
+    node_cmd:
+      run: |
+        out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/)
+        [ "$out" = "site-{{instance}}" ] || { echo "/ answered: ${out:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl create ingress menu --class=traefik --rule="{{host}}/prices=prices:80" --rule="{{host}}/*=site:80" -n {{ns}}
+    - "# a path without * is pathType Exact"
+docs:
+  - title: Path types
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#path-types
+solve: |
+  kubectl create ingress menu --class=traefik --rule="{{host}}/prices=prices:80" --rule="{{host}}/*=site:80" -n {{ns}} >/dev/null

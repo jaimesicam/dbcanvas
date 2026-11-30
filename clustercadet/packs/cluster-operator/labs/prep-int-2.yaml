@@ -1,0 +1,31 @@
+id: prep-int-2
+skill: node-prep
+title: Modules at boot
+scope: node
+target_time: 180
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  file: [k8s.conf, kubernetes.conf]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "mkdir -p /root/.clustercadet/lab-{{instance}}; cp -a /etc/modules-load.d /root/.clustercadet/lab-{{instance}}/ 2>/dev/null; sed -i -E '/^(overlay|br_netfilter)\$/d' /etc/modules-load.d/*.conf 2>/dev/null; true"
+task: |
+  **LL-752 from Bea Guette:** on `{{node}}`, nothing makes `overlay` and `br_netfilter` load at boot any
+  more. Add `/etc/modules-load.d/{{file}}` listing both. (No need to load them now; the node runs.)
+hints: []
+checks:
+  - name: /etc/modules-load.d/{{file}} lists overlay and br_netfilter
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        f=/etc/modules-load.d/{{file}}
+        grep -qx overlay $f 2>/dev/null && grep -qx br_netfilter $f || { echo "$f does not list both"; exit 1; }
+solution:
+  imperative:
+    - "ssh {{node}} \"printf 'overlay\\nbr_netfilter\\n' > /etc/modules-load.d/{{file}}\""
+docs:
+  - title: Install and configure prerequisites
+    url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/#install-and-configure-prerequisites
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "b=/root/.clustercadet/lab-{{instance}}/modules-load.d; if [ -d \$b ]; then rm -f /etc/modules-load.d/{{file}}; cp -a \$b/. /etc/modules-load.d/; rm -rf /root/.clustercadet/lab-{{instance}}; fi" || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "printf 'overlay\nbr_netfilter\n' > /etc/modules-load.d/{{file}}"

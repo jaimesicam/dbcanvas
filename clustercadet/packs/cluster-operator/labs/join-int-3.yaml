@@ -1,0 +1,35 @@
+id: join-int-3
+skill: kubeadm-join
+title: A token that expires on time
+scope: node
+target_time: 180
+variables:
+  why: [holiday-nodes, contractor-build]
+  tok: [hol2h1.0123456789abcdef, con2h1.fedcba9876543210]
+setup: |
+  kubeadm token delete {{tok}} >/dev/null 2>&1 || true
+task: |
+  **LL-763 from Bea Guette:** create the bootstrap token `{{tok}}` with the description `{{why}}`,
+  valid for 2 hours only, for tonight's node joins.
+hints: []
+checks:
+  - name: Token {{tok}} exists with description {{why}}
+    node_cmd:
+      run: kubeadm token list 2>/dev/null | grep "^{{tok}} " | grep -q "{{why}}" || { echo "no token {{tok}} described {{why}}"; exit 1; }
+  - name: It expires within about 2 hours
+    node_cmd:
+      run: |
+        id=$(echo {{tok}} | cut -d. -f1)
+        e=$(kubectl -n kube-system get secret bootstrap-token-$id -o jsonpath='{.data.expiration}' | base64 -d)
+        left=$(( $(date -d "$e" +%s) - $(date +%s) ))
+        [ $left -gt 6000 ] && [ $left -le 7300 ] || { echo "it expires in ${left}s"; exit 1; }
+solution:
+  imperative:
+    - kubeadm token create {{tok}} --ttl 2h --description {{why}}
+docs:
+  - title: kubeadm token create
+    url: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-token/#cmd-token-create
+reset: |
+  kubeadm token delete {{tok}} >/dev/null 2>&1 || true
+solve: |
+  kubeadm token create {{tok}} --ttl 2h --description {{why}} >/dev/null

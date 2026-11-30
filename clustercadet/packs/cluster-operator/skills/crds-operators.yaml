@@ -93,3 +93,90 @@ levels:
         url: https://kubernetes.io/docs/concepts/extend-kubernetes/operator/
       - title: Finalizers
         url: https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/
+  intermediate:
+    title: Making a CRD pleasant to use
+    story: >-
+      **LL-740 from Fo Kasha:** the operator team asks for kubectl to show each Oven's temperature,
+      for a short name, and for status to be written only by the controller.
+    card:
+      - text: >-
+          A CRD version can list `additionalPrinterColumns` (a name, type and JSON path) for
+          `kubectl get`; `names.shortNames` adds aliases. `subresources.status` makes `.status`
+          writable only through the status subresource, so users' edits of the spec cannot
+          overwrite what the controller reports.
+        source: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#additional-printer-columns
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: crd, label: CRD, sub: printer columns, x: 20, y: 75, w: 170, h: 56, tone: data}
+            - {id: get, label: kubectl get ov, x: 240, y: 75, w: 160, h: 56}
+            - {id: out, label: NAME  TEMP  MODE, sub: main  230  bake, x: 440, y: 75, w: 180, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: crd, to: get}
+            - {id: a2, from: get, to: out}
+          steps:
+            - caption: The CRD tells kubectl which fields to show, and by which short name.
+              travel: a1
+              highlight: [crd]
+              predict:
+                q: Where are printer columns defined?
+                options: [In each version of the CRD, In a kubectl plugin, In every custom object]
+                answer: 0
+            - caption: kubectl get then shows them as columns.
+              travel: a2
+              highlight: [out]
+        source: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#additional-printer-columns
+    concept_checks:
+      - q: With the status subresource on, what happens to .status in a kubectl apply of the whole object?
+        options: [It is ignored; status changes only through /status, It overwrites the status, The apply is refused]
+        answer: 0
+        why: The main endpoint ignores status changes once the subresource exists.
+      - q: Where do short names go?
+        options: [spec.names.shortNames, metadata.annotations, "spec.versions[].shortNames"]
+        answer: 0
+        why: Names belong to the CRD as a whole.
+      - q: A printer column's jsonPath is relative to what?
+        options: [The custom object, The CRD, The namespace]
+        answer: 0
+        why: For example .spec.temperature of each object.
+    imperative:
+      - kubectl get crd ovens.kitchen.example -o yaml
+      - kubectl edit crd ovens.kitchen.example
+      - kubectl get ov
+    yaml: |
+      names: {plural: ovens, singular: oven, kind: Oven, shortNames: [ov]}
+      versions:
+      - name: v1
+        served: true
+        storage: true
+        subresources: {status: {}}
+        additionalPrinterColumns:
+        - {name: Temp, type: integer, jsonPath: .spec.temperature}
+    know_by_heart:
+      - id: shortnames
+        kind: path
+        prompt: The CRD field for kubectl aliases such as ov
+        answer: spec.names.shortNames
+        accept: [names.shortNames, shortNames]
+        source: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/
+      - id: columns
+        kind: cloze
+        prompt: "A CRD version's ____ define extra columns for kubectl get"
+        answer: additionalPrinterColumns
+        source: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#additional-printer-columns
+      - id: status
+        kind: path
+        prompt: The CRD version field that turns on the status subresource
+        answer: subresources.status
+        accept: ["spec.versions[].subresources.status", versions.subresources.status]
+        source: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#status-subresource
+    look_it_up:
+      - The scale subresource for kubectl scale on custom objects
+    hook: "Columns to see, short names to type, status for the controller only."
+    labs:
+      guided: crd-int-1
+      gate: [crd-int-2, crd-int-3]
+    read_more:
+      - title: CustomResourceDefinitions
+        url: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/

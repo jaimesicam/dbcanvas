@@ -1,0 +1,46 @@
+id: podnet-int-3
+skill: pod-network
+title: The exporter that cannot find anything
+scope: namespace
+target_time: 300
+variables:
+  ns: [monitoring, metrics]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment prometheus --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment prometheus --port=80 -n {{ns}} >/dev/null
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: exporter}
+  spec:
+    selector: {matchLabels: {app: exporter}}
+    template:
+      metadata: {labels: {app: exporter}}
+      spec:
+        hostNetwork: true
+        containers: [{name: exporter, image: "nginx:1.27", ports: [{containerPort: 80}]}]
+  YAML
+  kubectl rollout status deployment/prometheus -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/exporter -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-773 from Ned Ing:** the `exporter` Deployment in `{{ns}}` must stay on the node's network, but it
+  cannot resolve `prometheus.{{ns}}.svc.cluster.local`. Fix its DNS so it can, keeping hostNetwork.
+hints: []
+checks:
+  - name: The exporter resolves and reaches prometheus
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do c=$(kubectl exec deploy/exporter -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://prometheus.{{ns}}.svc.cluster.local/ 2>/dev/null); [ "$c" = 200 ] && exit 0; sleep 3; done
+        echo "the exporter gets ${c:-nothing}"; exit 1
+  - name: It still uses the node's network
+    jsonpath: {kind: deployment, name: exporter, ns: "{{ns}}", path: "{.spec.template.spec.hostNetwork}", equals: "true"}
+solution:
+  imperative:
+    - "kubectl patch deploy exporter -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"dnsPolicy\":\"ClusterFirstWithHostNet\"}}}}'"
+docs:
+  - title: Pod's DNS policy
+    url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-s-dns-policy
+solve: |
+  kubectl patch deploy exporter -n {{ns}} -p '{"spec":{"template":{"spec":{"dnsPolicy":"ClusterFirstWithHostNet"}}}}' >/dev/null
+  kubectl rollout status deployment/exporter -n {{ns}} --timeout=120s >/dev/null

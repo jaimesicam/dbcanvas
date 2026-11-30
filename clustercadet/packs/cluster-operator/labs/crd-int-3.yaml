@@ -1,0 +1,61 @@
+id: crd-int-3
+skill: crds-operators
+title: Status for the controller only
+scope: cluster
+target_time: 240
+variables:
+  ns: [bakehouse, kitchen]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: apiextensions.k8s.io/v1
+  kind: CustomResourceDefinition
+  metadata: {name: ovens.kitchen.example}
+  spec:
+    group: kitchen.example
+    scope: Namespaced
+    names: {plural: ovens, singular: oven, kind: Oven}
+    versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                temperature: {type: integer}
+                mode: {type: string}
+            status:
+              type: object
+              properties:
+                state: {type: string}
+  YAML
+  kubectl wait --for=condition=Established crd/ovens.kitchen.example --timeout=30s >/dev/null
+  printf 'apiVersion: kitchen.example/v1\nkind: Oven\nmetadata: {name: main}\nspec: {temperature: 230, mode: bake}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-743 from Fo Kasha:** the oven controller reports `.status.state`, and people keep overwriting it
+  with their applies. Enable the status subresource on the CRD `ovens.kitchen.example`, then, as the
+  controller would, set the Oven `main`'s `status.state` to `heating` through it.
+hints: []
+checks:
+  - name: The CRD has the status subresource
+    node_cmd:
+      run: '[ -n "$(kubectl get crd ovens.kitchen.example -o jsonpath="{.spec.versions[0].subresources.status}")" ] || { echo "no status subresource"; exit 1; }'
+  - name: main's state is heating
+    jsonpath: {kind: ovens.kitchen.example, name: main, ns: "{{ns}}", path: "{.status.state}", equals: heating}
+solution:
+  imperative:
+    - "kubectl patch crd ovens.kitchen.example --type=json -p '[{\"op\":\"add\",\"path\":\"/spec/versions/0/subresources\",\"value\":{\"status\":{}}}]'"
+    - "kubectl patch oven main -n {{ns}} --subresource=status --type=merge -p '{\"status\":{\"state\":\"heating\"}}'"
+docs:
+  - title: Status subresource
+    url: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#status-subresource
+reset: |
+  kubectl delete crd ovens.kitchen.example --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  kubectl patch crd ovens.kitchen.example --type=json -p '[{"op":"add","path":"/spec/versions/0/subresources","value":{"status":{}}}]' >/dev/null
+  sleep 3
+  kubectl patch ovens.kitchen.example main -n {{ns}} --subresource=status --type=merge -p '{"status":{"state":"heating"}}' >/dev/null

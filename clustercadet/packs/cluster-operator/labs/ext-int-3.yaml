@@ -1,0 +1,35 @@
+id: ext-int-3
+skill: extension-interfaces
+title: Clean up the image store
+scope: node
+target_time: 240
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  img: ["busybox:1.34", "busybox:1.33"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "crictl pull {{img}} >/dev/null"
+task: |
+  **LL-733 from Bea Guette:** `{{node}}` is low on disk, and `{{img}}` is an old image nothing uses.
+  Remove it from `{{node}}`'s image store, leaving the images in use alone.
+hints: []
+checks:
+  - name: "{{img}} is gone from {{node}}"
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        r=$(echo {{img}} | cut -d: -f1); t=$(echo {{img}} | cut -d: -f2)
+        ! crictl images 2>/dev/null | awk '{print $1":"$2}' | grep -q "$r:$t$" || { echo "{{img}} is still there"; exit 1; }
+  - name: Every Pod on {{node}} still runs
+    node_cmd:
+      run: |
+        bad=$(kubectl get pods -A --field-selector spec.nodeName={{node}} --no-headers | awk '$4 != "Running" && $4 != "Completed"' | head -3)
+        [ -z "$bad" ] || { echo "$bad"; exit 1; }
+solution:
+  imperative:
+    - ssh {{node}} crictl images
+    - ssh {{node}} crictl rmi {{img}}
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "crictl rmi {{img}} >/dev/null"

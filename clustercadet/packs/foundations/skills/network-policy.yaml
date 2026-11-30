@@ -186,3 +186,87 @@ levels:
     read_more:
       - title: Behavior of to and from selectors
         url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+  advanced:
+    title: Lock a namespace down, port by port
+    story: >-
+      **LL-820 from Pret Zell:** the vault namespace goes zero-trust both ways, the ledger opens a
+      range of ports, and policies must survive a port renumbering.
+    card:
+      - text: >-
+          One policy with `podSelector: {}` and both policyTypes and no rules denies all traffic in
+          and out of a namespace; then add back what is needed, DNS first. A port rule may give a
+          range with `port` and `endPort`, or name a container port (`port: http`) so the policy
+          follows the Pods if the number changes.
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#targeting-a-range-of-ports
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: deny, label: deny-all, sub: "Ingress + Egress, {}", x: 20, y: 75, w: 180, h: 56, tone: data}
+            - {id: dns, label: allow DNS, sub: to kube-system:53, x: 240, y: 20, w: 170, h: 56}
+            - {id: app, label: allow ledger, sub: "8000-8010", x: 240, y: 135, w: 170, h: 56}
+            - {id: ok, label: only these flows, x: 460, y: 75, w: 160, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: deny, to: dns}
+            - {id: a2, from: deny, to: app}
+            - {id: a3, from: dns, to: ok}
+            - {id: a4, from: app, to: ok}
+          steps:
+            - caption: Start from nothing in either direction.
+              highlight: [deny]
+              predict:
+                q: After deny-all, what is the first thing every Pod there misses?
+                options: [DNS, The API server, Its own localhost]
+                answer: 0
+            - caption: Add DNS back, then each flow the namespace needs.
+              travel: a1
+              highlight: [dns, app]
+            - caption: Policies add up; nothing else gets through.
+              travel: a4
+              highlight: [ok]
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-policies
+    concept_checks:
+      - q: Which policy denies all traffic in and out of every Pod of a namespace?
+        options: ["podSelector {}, policyTypes [Ingress, Egress], no rules", "podSelector {}, ingress: [{}]", A policy in kube-system]
+        answer: 0
+        why: Selecting all Pods with no allow rules for both types denies everything.
+      - q: "port: 8000, endPort: 8010 allows what?"
+        options: [Every port from 8000 to 8010, Ports 8000 and 8010 only, Nothing; endPort needs a name]
+        answer: 0
+        why: endPort makes the rule a range, inclusive.
+      - q: Why name the port (port http) in a policy?
+        options: [It follows the container's port if the number changes, It is faster, Named ports are required for TCP]
+        answer: 0
+        why: The policy matches each Pod's port by name.
+    imperative:
+      - kubectl get netpol -n <ns>
+      - kubectl describe netpol <name> -n <ns>
+    yaml: |
+      spec:
+        podSelector: {}
+        policyTypes: [Ingress, Egress]
+    know_by_heart:
+      - id: endport
+        kind: cloze
+        prompt: "A port range in a NetworkPolicy: port: 8000 and ____: 8010"
+        answer: endPort
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#targeting-a-range-of-ports
+      - id: types-both
+        kind: cloze
+        prompt: "Deny all both ways: podSelector {} and policyTypes [Ingress, ____]"
+        answer: Egress
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-and-all-egress-traffic
+      - id: named
+        kind: cloze
+        prompt: "ports: [{port: ____}] matches the container port named http"
+        answer: http
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+    look_it_up:
+      - ipBlock with except, for traffic leaving the cluster
+    hook: "Deny both ways, DNS first, then ranges and names."
+    labs:
+      guided: netpol-adv-1
+      gate: [netpol-adv-2, netpol-adv-3]
+    read_more:
+      - title: Default policies
+        url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-policies

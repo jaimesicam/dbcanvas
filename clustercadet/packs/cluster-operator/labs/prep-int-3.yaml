@@ -1,0 +1,51 @@
+id: prep-int-3
+skill: node-prep
+title: containerd's cgroup driver
+scope: node
+target_time: 300
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  mkdir -p /root/.clustercadet/lab-{{instance}}
+  cp -a /etc/containerd/config.toml /root/.clustercadet/lab-{{instance}}/config.toml
+  sed -i -E 's/^([[:space:]]*)SystemdCgroup = true/\1SystemdCgroup = false/' /etc/containerd/config.toml
+  date +%s > /root/.clustercadet/lab-{{instance}}/since
+  EOS
+task: |
+  **LL-753 from Ned Ing:** someone "tuned" containerd's config on `{{node}}`: it would use the cgroupfs
+  driver the next time containerd starts, which does not match the kubelet. Put the systemd cgroup
+  driver back, and restart containerd so it runs with it. The node must be Ready afterwards.
+hints: []
+checks:
+  - name: config.toml sets SystemdCgroup = true
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        grep -q 'SystemdCgroup = true' /etc/containerd/config.toml && ! grep -q 'SystemdCgroup = false' /etc/containerd/config.toml || { echo "SystemdCgroup is not true"; exit 1; }
+  - name: containerd restarted since
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        s=$(cat /root/.clustercadet/lab-{{instance}}/since 2>/dev/null || echo 0)
+        t=$(date -d "$(systemctl show containerd -p ActiveEnterTimestamp --value)" +%s 2>/dev/null || echo 0)
+        [ "$t" -gt "$s" ] || { echo "containerd was not restarted"; exit 1; }
+  - name: "{{node}} is Ready"
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do kubectl get node {{node}} --no-headers | grep -q " Ready" && exit 0; sleep 3; done
+        echo "{{node}} is not Ready"; exit 1
+solution:
+  imperative:
+    - ssh {{node}}
+    - grep -n SystemdCgroup /etc/containerd/config.toml
+    - sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml
+    - systemctl restart containerd
+docs:
+  - title: Configuring the systemd cgroup driver
+    url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/#containerd-systemd
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "b=/root/.clustercadet/lab-{{instance}}/config.toml; if [ -f \$b ] && ! cmp -s \$b /etc/containerd/config.toml; then cp -a \$b /etc/containerd/config.toml; systemctl restart containerd; fi; rm -rf /root/.clustercadet/lab-{{instance}}" || true
+  for i in $(seq 1 45); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 2; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "sed -i 's/SystemdCgroup = false/SystemdCgroup = true/' /etc/containerd/config.toml && sleep 1 && systemctl restart containerd"

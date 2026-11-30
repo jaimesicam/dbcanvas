@@ -1,0 +1,38 @@
+id: helm-int-2
+skill: helm-kustomize
+title: Render before you install
+scope: node
+target_time: 180
+variables:
+  rel: [storefront, menu]
+  file: [rendered.yaml, preview.yaml]
+setup: |
+  rm -rf /root/charts/{{rel}}-chart; mkdir -p /root/charts
+  helm create /root/charts/{{rel}}-chart >/dev/null
+  sed -i -E 's/^(  tag: ).*/\1"1.27"/' /root/charts/{{rel}}-chart/values.yaml
+  rm -f /root/{{file}}
+task: |
+  **LL-722 from Pret Zell:** before anything is installed, the reviewers want to read the manifests.
+  Write what the chart `/root/charts/{{rel}}-chart` would create for a release `{{rel}}` with
+  `replicaCount` 4 into `/root/{{file}}` on {{control_plane}}, without installing anything.
+hints: []
+checks:
+  - name: /root/{{file}} has the Deployment with 4 replicas
+    node_cmd:
+      run: |
+        grep -q 'kind: Deployment' /root/{{file}} 2>/dev/null && grep -q 'replicas: 4' /root/{{file}} || { echo "/root/{{file}} is not the rendered chart with 4 replicas"; exit 1; }
+  - name: Nothing was installed
+    node_cmd:
+      run: |
+        n=$(helm list -A -q 2>/dev/null | grep -cx '{{rel}}')
+        [ "$n" = 0 ] || { echo "a release {{rel}} was installed"; exit 1; }
+solution:
+  imperative:
+    - helm template {{rel}} /root/charts/{{rel}}-chart --set replicaCount=4 > /root/{{file}}
+docs:
+  - title: helm template
+    url: https://helm.sh/docs/helm/helm_template/
+reset: |
+  rm -rf /root/charts/{{rel}}-chart /root/{{file}}
+solve: |
+  helm template {{rel}} /root/charts/{{rel}}-chart --set replicaCount=4 > /root/{{file}}

@@ -102,3 +102,83 @@ levels:
         url: https://kubernetes.io/docs/concepts/services-networking/gateway/
       - title: Gateway API project
         url: https://gateway-api.sigs.k8s.io/
+  intermediate:
+    title: Matches, filters and crossing namespaces
+    story: >-
+      **LL-710 from Chia Batta:** the beta storefront is for testers only, the old checkout URL must
+      redirect, and the payments team won't move their Service into our namespace.
+    card:
+      - text: >-
+          An HTTPRoute rule can match on path, headers or query parameters, and apply filters
+          such as `RequestRedirect` or `RequestHeaderModifier`. A backendRef in another namespace
+          is refused (ResolvedRefs False, RefNotPermitted) until that namespace allows it with a
+          ReferenceGrant naming the route's namespace and kind.
+        source: https://gateway-api.sigs.k8s.io/reference/api-types/referencegrant/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: rt, label: HTTPRoute, sub: in shop, x: 20, y: 75, w: 160, h: 56}
+            - {id: rg, label: ReferenceGrant, sub: "in payments: from shop", x: 230, y: 75, w: 190, h: 56, tone: data, hidden: true}
+            - {id: svc, label: Service pay, sub: in payments, x: 460, y: 75, w: 160, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: rt, to: svc, label: backendRef}
+          steps:
+            - caption: The route in shop names a Service in payments.
+              travel: a1
+              highlight: [rt, svc]
+              predict:
+                q: Without anything else, what does the Gateway do?
+                options: [Refuses the reference; ResolvedRefs is False, Routes to it, Copies the Service into shop]
+                answer: 0
+            - caption: The owners of payments allow it with a ReferenceGrant in their own namespace.
+              show: [rg]
+              highlight: [rg]
+        source: https://gateway-api.sigs.k8s.io/reference/api-types/referencegrant/
+    concept_checks:
+      - q: In which namespace does the ReferenceGrant go?
+        options: [The namespace of the Service being referenced, The route's namespace, The Gateway's namespace]
+        answer: 0
+        why: The target's owners grant access; that is the point.
+      - q: Which filter sends clients to another URL with a 301?
+        options: [RequestRedirect, URLRewrite, RequestMirror]
+        answer: 0
+        why: URLRewrite changes the request on its way in; RequestRedirect answers the client.
+      - q: "A rule matches the header x-beta: 1. A request without it. Where does it go?"
+        options: [To another rule that matches it, if any, To the beta backend anyway, Nowhere ever]
+        answer: 0
+        why: Rules are matched independently; the most specific match wins.
+    imperative:
+      - kubectl get referencegrants -A
+      - kubectl describe httproute <name>
+    yaml: |
+      rules:
+      - matches: [{headers: [{name: x-beta, value: "1"}]}]
+        backendRefs: [{name: beta, port: 80}]
+      - matches: [{path: {type: PathPrefix, value: /old-checkout}}]
+        filters: [{type: RequestRedirect, requestRedirect: {path: {type: ReplaceFullPath, replaceFullPath: /checkout}, statusCode: 301}}]
+    know_by_heart:
+      - id: refgrant
+        kind: cloze
+        prompt: "The object that lets a route use a Service in another namespace: ____"
+        answer: ReferenceGrant
+        source: https://gateway-api.sigs.k8s.io/reference/api-types/referencegrant/
+      - id: redirect
+        kind: cloze
+        prompt: "The HTTPRoute filter that answers with a redirect: ____"
+        answer: RequestRedirect
+        source: https://gateway-api.sigs.k8s.io/guides/user-guides/http-redirect-rewrite/
+      - id: notpermitted
+        kind: cloze
+        prompt: "A cross-namespace backendRef without a grant: ResolvedRefs False, reason ____"
+        answer: RefNotPermitted
+        source: https://gateway-api.sigs.k8s.io/reference/api-types/httproute/
+    look_it_up:
+      - URLRewrite to strip a path prefix
+    hook: "Match to choose, filter to change, grant to cross."
+    labs:
+      guided: gateway-int-1
+      gate: [gateway-int-2, gateway-int-3]
+    read_more:
+      - title: HTTP redirects and rewrites
+        url: https://gateway-api.sigs.k8s.io/guides/user-guides/http-redirect-rewrite/

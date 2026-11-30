@@ -1,0 +1,42 @@
+id: cp-adv-3
+skill: control-plane-components
+title: Keep events for a day
+scope: node
+target_time: 420
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+task: |
+  **LL-793 from Ned Ing:** incident reviews keep finding the events gone. Make the API server on
+  {{control_plane}} keep events for 24 hours, and get it back up with the change.
+hints: []
+checks:
+  - name: The API server is ready
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
+        echo "the API server is not ready"; exit 1
+  - name: The running API server has --event-ttl=24h
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do
+          a=$(crictl ps --name kube-apiserver -q | head -1)
+          [ -n "$a" ] && crictl inspect "$a" 2>/dev/null | grep -q -- '--event-ttl=24h' && exit 0; sleep 3
+        done
+        echo "the running kube-apiserver does not have --event-ttl=24h"; exit 1
+solution:
+  imperative:
+    - cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/kube-apiserver.yaml.bak
+    - "vi /etc/kubernetes/manifests/kube-apiserver.yaml   # add - --event-ttl=24h to the command"
+    - kubectl get --raw /readyz
+docs:
+  - title: kube-apiserver
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-apiserver.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-apiserver.yaml; rm -f "$b"; fi
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+solve: |
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --event-ttl=24h#' /etc/kubernetes/manifests/kube-apiserver.yaml
+  sleep 20
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done

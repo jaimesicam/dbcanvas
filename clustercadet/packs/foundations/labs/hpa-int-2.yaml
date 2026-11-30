@@ -1,0 +1,44 @@
+id: hpa-int-2
+skill: autoscaling
+title: Stop the flapping
+scope: namespace
+target_time: 240
+variables:
+  ns: [storefront, shop]
+  app: [web, front]
+  win: ["300", "600"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl set resources deploy/{{app}} --requests=cpu=50m -n {{ns}} >/dev/null
+  kubectl autoscale deploy/{{app}} --min=2 --max=8 --cpu-percent=60 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-682 from Brie Oche:** the autoscaler `{{app}}` in `{{ns}}` removes Pods the moment traffic dips.
+  Make it wait for {{win}} seconds of lower load before scaling down, and never remove more than
+  one Pod per minute. Keep everything else.
+hints: []
+checks:
+  - name: Scale-down waits {{win}} seconds
+    jsonpath: {kind: hpa, name: "{{app}}", ns: "{{ns}}", path: "{.spec.behavior.scaleDown.stabilizationWindowSeconds}", equals: "{{win}}"}
+  - name: At most one Pod per 60 seconds
+    node_cmd:
+      run: |
+        v=$(kubectl get hpa {{app}} -n {{ns}} -o jsonpath='{range .spec.behavior.scaleDown.policies[*]}{.type}/{.value}/{.periodSeconds} {end}')
+        echo " $v" | grep -q " Pods/1/60 " || { echo "scale-down policies: ${v:-none}"; exit 1; }
+  - name: The bounds and CPU target are unchanged
+    node_cmd:
+      run: |
+        v=$(kubectl get hpa {{app}} -n {{ns}} -o jsonpath='{.spec.minReplicas}-{.spec.maxReplicas}-{.spec.metrics[0].resource.target.averageUtilization}')
+        [ "$v" = 2-8-60 ] || { echo "it is now $v"; exit 1; }
+solution:
+  yaml: |
+    behavior:
+      scaleDown:
+        stabilizationWindowSeconds: {{win}}
+        policies: [{type: Pods, value: 1, periodSeconds: 60}]
+docs:
+  - title: Configurable scaling behavior
+    url: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#configurable-scaling-behavior
+solve: |
+  kubectl patch hpa {{app}} -n {{ns}} -p '{"spec":{"behavior":{"scaleDown":{"stabilizationWindowSeconds":{{win}},"policies":[{"type":"Pods","value":1,"periodSeconds":60}]}}}}' >/dev/null

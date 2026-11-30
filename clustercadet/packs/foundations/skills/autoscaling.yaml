@@ -15,7 +15,7 @@ levels:
           A HorizontalPodAutoscaler changes a Deployment's replicas to keep average CPU use near
           a target, measured against the Pods' CPU requests. It needs metrics-server and Pods
           that request CPU.
-        source: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/
       - scene:
           width: 640
           height: 220
@@ -37,7 +37,7 @@ levels:
             - caption: "desired = ceil(2 × 100% / 50%) = 4. The HPA sets replicas to 4, within its min and max."
               travel: a-s
               highlight: [dep]
-        source: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/#algorithm-details
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#algorithm-details
     concept_checks:
       - q: The Pods have no CPU requests. What does a CPU-based HPA do?
         options: [It cannot compute utilization and does not scale, It uses limits instead, It scales to max]
@@ -65,7 +65,7 @@ levels:
         kind: cloze
         prompt: "A CPU-based HPA needs metrics-server and Pods with CPU ____"
         answer: requests
-        source: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/
     look_it_up:
       - autoscaling/v2 behavior (scale-down stabilization)
     hook: "Requests are the yardstick, metrics-server the meter, the HPA the hand on the dial."
@@ -74,6 +74,96 @@ levels:
       gate: [hpa-basic-2, hpa-basic-3]
     read_more:
       - title: Horizontal Pod Autoscaling
-        url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+        url: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/
       - title: HPA walkthrough
         url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale-walkthrough/
+  intermediate:
+    title: Memory targets and scaling behavior
+    story: >-
+      **LL-680 from Brie Oche:** the image resizer runs out of memory before its CPU moves, and
+      the storefront flaps between 2 and 8 replicas every few minutes.
+    card:
+      - text: >-
+          An autoscaling/v2 HPA can target memory as well as CPU (`averageUtilization` of the
+          requests, or an `averageValue`); with several metrics it follows whichever asks for
+          the most replicas. `behavior` tunes how fast it moves: `scaleDown.stabilizationWindowSeconds`
+          makes it wait for a lasting drop, `policies` cap how many Pods change per period.
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#configurable-scaling-behavior
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: m, label: metrics, sub: "CPU 30% · memory 85%", x: 20, y: 75, w: 180, h: 56, tone: data}
+            - {id: h, label: HPA, sub: target 70% each, x: 240, y: 75, w: 160, h: 56}
+            - {id: r, label: replicas, sub: the larger answer, x: 440, y: 75, w: 180, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: m, to: h}
+            - {id: a2, from: h, to: r}
+          steps:
+            - caption: The HPA computes a replica count for each metric.
+              travel: a1
+              highlight: [m, h]
+              predict:
+                q: CPU says 2 replicas, memory says 5. How many does it run?
+                options: ["5", "2", "The average, 3 or 4"]
+                answer: 0
+            - caption: It takes the largest, so no metric is starved.
+              travel: a2
+              highlight: [r]
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#scaling-on-multiple-metrics
+    concept_checks:
+      - q: Which field makes an HPA wait five minutes of lower load before removing Pods?
+        options: [behavior.scaleDown.stabilizationWindowSeconds, behavior.scaleUp.selectPolicy, minReplicas]
+        answer: 0
+        why: The window keeps the highest recommendation of that period.
+      - q: A memory target of 70% averageUtilization is measured against what?
+        options: [The Pods' memory requests, Their limits, The node's memory]
+        answer: 0
+        why: Utilization targets are a percentage of the requests.
+      - q: Can kubectl autoscale create a memory-based HPA?
+        options: [Recent kubectl can, with --memory-percent; YAML always can, No; only YAML, No; HPAs only use CPU]
+        answer: 0
+        why: Older kubectl only had --cpu-percent; autoscaling/v2 YAML takes any metric.
+    imperative:
+      - kubectl get hpa <name> -o yaml
+      - kubectl describe hpa <name>
+    yaml: |
+      apiVersion: autoscaling/v2
+      kind: HorizontalPodAutoscaler
+      metadata: {name: resizer}
+      spec:
+        scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: resizer}
+        minReplicas: 2
+        maxReplicas: 8
+        metrics:
+        - type: Resource
+          resource: {name: memory, target: {type: Utilization, averageUtilization: 70}}
+        behavior:
+          scaleDown: {stabilizationWindowSeconds: 300}
+    know_by_heart:
+      - id: window
+        kind: path
+        prompt: The HPA field that delays scaling down until the drop lasts
+        answer: spec.behavior.scaleDown.stabilizationWindowSeconds
+        accept: [behavior.scaleDown.stabilizationWindowSeconds]
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#stabilization-window
+      - id: v2
+        kind: cloze
+        prompt: "apiVersion: autoscaling/____ (memory, several metrics, behavior)"
+        answer: v2
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/
+      - id: multi
+        kind: cloze
+        prompt: "With several metrics, the HPA uses the ____ replica count"
+        answer: largest
+        accept: [highest, biggest]
+        source: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#scaling-on-multiple-metrics
+    look_it_up:
+      - scaleUp policies (Pods or Percent per periodSeconds)
+    hook: "v2 measures more; the largest answer wins; behavior slows the swings."
+    labs:
+      guided: hpa-int-1
+      gate: [hpa-int-2, hpa-int-3]
+    read_more:
+      - title: Configurable scaling behavior
+        url: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/#configurable-scaling-behavior

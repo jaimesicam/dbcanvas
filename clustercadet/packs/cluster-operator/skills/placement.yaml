@@ -195,3 +195,83 @@ levels:
         url: https://kubernetes.io/docs/concepts/scheduling-eviction/topology-spread-constraints/
       - title: Pod priority and preemption
         url: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+  advanced:
+    title: Preemption and NoExecute
+    story: >-
+      **LL-810 from Bea Guette:** when the cluster is full the till must get in even if reports have
+      to go, batch jobs may wait but must never push anyone out, and the GPU node evicts what does
+      not belong there.
+    card:
+      - text: >-
+          When a Pod cannot be scheduled, the scheduler may preempt: evict lower-priority Pods from
+          a node to make room. `preemptionPolicy: Never` on a PriorityClass keeps its Pods ahead
+          in the queue without ever evicting anyone. A `NoExecute` taint evicts running Pods that
+          do not tolerate it; `tolerationSeconds` lets a tolerating Pod stay only that long.
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: low, label: report Pod, sub: priority 0, x: 20, y: 75, w: 170, h: 56, tone: data}
+            - {id: node, label: full node, x: 235, y: 75, w: 150, h: 56}
+            - {id: high, label: till Pod, sub: priority 100000, x: 450, y: 75, w: 170, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: high, to: node, label: preempts}
+            - {id: a2, from: node, to: low, label: evicted}
+          steps:
+            - caption: The node is full with a low-priority Pod.
+              highlight: [low, node]
+              predict:
+                q: A higher-priority Pod needs that room. What happens to the report Pod?
+                options: [It is evicted so the till can run, The till waits, Both run over capacity]
+                answer: 0
+            - caption: The scheduler preempts the lower-priority Pod.
+              travel: a1
+              highlight: [high]
+            - caption: The report Pod goes back to Pending.
+              travel: a2
+              highlight: [low]
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/#preemption
+    concept_checks:
+      - q: What does preemptionPolicy Never give a PriorityClass?
+        options: [Queue priority without evicting anyone, No priority at all, Eviction only on other nodes]
+        answer: 0
+        why: Its Pods are scheduled ahead of lower ones but never preempt.
+      - q: A NoExecute taint is added to a node. What happens to running Pods that do not tolerate it?
+        options: [They are evicted, Nothing; only new Pods are affected, They are restarted in place]
+        answer: 0
+        why: NoExecute applies to running Pods too; NoSchedule only to new ones.
+      - q: A Pod tolerates the NoExecute taint with tolerationSeconds 60. What happens?
+        options: [It stays 60 seconds after the taint appears, then is evicted, It stays forever, It is evicted at once]
+        answer: 0
+        why: tolerationSeconds bounds how long a tolerating Pod remains.
+    imperative:
+      - kubectl create priorityclass batch --value=1000 --preemption-policy=Never
+      - kubectl taint node <node> dedicated=gpu:NoExecute
+      - kubectl describe node <node> | grep -A4 Allocatable
+    know_by_heart:
+      - id: never
+        kind: command
+        prompt: A PriorityClass batch, value 1000, that never preempts
+        answer: kubectl create priorityclass batch --value=1000 --preemption-policy=Never
+        accept: [kubectl create priorityclass batch --preemption-policy=Never --value=1000]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_priorityclass/
+      - id: noexecute
+        kind: cloze
+        prompt: "The taint effect that also evicts running Pods: ____"
+        answer: NoExecute
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+      - id: tolsec
+        kind: cloze
+        prompt: "How long a Pod tolerating a NoExecute taint may stay: ____"
+        answer: tolerationSeconds
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/#taint-based-evictions
+    look_it_up:
+      - The built-in not-ready and unreachable NoExecute tolerations every Pod gets
+    hook: "Priority preempts unless told Never; NoExecute evicts, tolerationSeconds delays it."
+    labs:
+      guided: placement-adv-1
+      gate: [placement-adv-2, placement-adv-3]
+    read_more:
+      - title: Pod priority and preemption
+        url: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/

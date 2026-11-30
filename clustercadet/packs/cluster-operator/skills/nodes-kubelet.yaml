@@ -186,3 +186,91 @@ levels:
     read_more:
       - title: Configuring each kubelet with kubeadm
         url: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/kubelet-integration/
+  advanced:
+    title: Tuning a kubelet
+    story: >-
+      **LL-780 from Bea Guette:** the big worker should take more Pods, the small one must start
+      evicting earlier, and both need room kept for the system.
+    card:
+      - text: >-
+          A node's kubelet settings live in /var/lib/kubelet/config.yaml: `maxPods`,
+          `evictionHard` thresholds (such as memory.available), `systemReserved` and
+          `kubeReserved` taken out of what Pods may use. Restart the kubelet after a change, and
+          read what it really runs with from `kubectl get --raw /api/v1/nodes/<node>/proxy/configz`.
+        source: https://kubernetes.io/docs/tasks/administer-cluster/kubelet-config-file/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: cap, label: Capacity, sub: what the node has, x: 20, y: 75, w: 170, h: 56}
+            - {id: res, label: reserved + eviction, sub: "system, kube, threshold", x: 235, y: 75, w: 180, h: 56, tone: data}
+            - {id: alloc, label: Allocatable, sub: what Pods may use, x: 460, y: 75, w: 160, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: cap, to: res, label: minus}
+            - {id: a2, from: res, to: alloc}
+          steps:
+            - caption: Start from the node's capacity.
+              highlight: [cap]
+            - caption: Take away systemReserved, kubeReserved and the hard eviction threshold.
+              travel: a1
+              highlight: [res]
+              predict:
+                q: You raise systemReserved cpu from 0 to 500m. What changes in kubectl describe node?
+                options: [Allocatable cpu drops by 500m, Capacity drops, Nothing until a reboot]
+                answer: 0
+            - caption: What is left is Allocatable; the scheduler only counts that.
+              travel: a2
+              highlight: [alloc]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/
+    concept_checks:
+      - q: Where do you see the configuration a kubelet is actually running with?
+        options: [The node's configz endpoint through the API server, kubectl describe node, The kubeadm-config ConfigMap]
+        answer: 0
+        why: configz reports the live configuration, after defaults and flags.
+      - q: What does evictionHard memory.available<500Mi do?
+        options: [Evicts Pods when free memory falls under 500Mi, Limits every Pod to 500Mi, Reserves 500Mi for the kubelet]
+        answer: 0
+        why: Hard thresholds evict at once when crossed.
+      - q: maxPods is 110 by default. Where does it show for a node?
+        options: [Capacity and Allocatable pods, Only in the kubelet log, In the node's labels]
+        answer: 0
+        why: The kubelet reports pods as a resource of the node.
+    imperative:
+      - vi /var/lib/kubelet/config.yaml
+      - systemctl restart kubelet
+      - kubectl get --raw /api/v1/nodes/<node>/proxy/configz
+      - kubectl describe node <node> | grep -A6 Allocatable
+    yaml: |
+      # /var/lib/kubelet/config.yaml (excerpt)
+      maxPods: 50
+      evictionHard:
+        memory.available: "300Mi"
+      systemReserved:
+        cpu: 200m
+        memory: 256Mi
+    know_by_heart:
+      - id: configz
+        kind: command
+        prompt: Read the live kubelet configuration of kube02
+        answer: kubectl get --raw /api/v1/nodes/kube02/proxy/configz
+        accept: ["kubectl get --raw \"/api/v1/nodes/kube02/proxy/configz\""]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/kubelet-config-file/
+      - id: maxpods
+        kind: cloze
+        prompt: "The kubelet config field for how many Pods a node takes: ____"
+        answer: maxPods
+        source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+      - id: sysres
+        kind: cloze
+        prompt: "Resources kept for the OS and its daemons: ____ in the kubelet config"
+        answer: systemReserved
+        source: https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/
+    look_it_up:
+      - evictionSoft with evictionSoftGracePeriod
+    hook: "Capacity minus reserved minus eviction is Allocatable; configz tells the truth."
+    labs:
+      guided: kubelet-adv-1
+      gate: [kubelet-adv-2, kubelet-adv-3]
+    read_more:
+      - title: Reserve compute resources for system daemons
+        url: https://kubernetes.io/docs/tasks/administer-cluster/reserve-compute-resources/

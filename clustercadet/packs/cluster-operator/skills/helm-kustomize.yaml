@@ -99,3 +99,99 @@ levels:
         url: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
       - title: Helm quickstart
         url: https://helm.sh/docs/intro/quickstart/
+  intermediate:
+    title: Values files, upgrades and patches
+    story: >-
+      **LL-720 from Chia Batta:** releases now go through reviewed values files, and the
+      production overlay needs its own resources without touching the base.
+    card:
+      - text: >-
+          `helm upgrade <release> <chart> -f values.yaml` applies a values file (later `-f` and
+          `--set` win); `helm get values <release>` shows what a release was given, and `helm
+          template` renders without installing. A Kustomize overlay changes a base with
+          `patches`: a strategic-merge patch looks like the object, trimmed to what changes.
+        source: https://helm.sh/docs/helm/helm_upgrade/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: d, label: chart defaults, sub: values.yaml in the chart, x: 20, y: 75, w: 170, h: 56, tone: data}
+            - {id: f, label: "-f prod.yaml", x: 230, y: 75, w: 150, h: 56, tone: data}
+            - {id: s, label: "--set image.tag=1.27", x: 420, y: 75, w: 200, h: 56}
+          arrows:
+            - {id: a1, from: d, to: f, label: overridden by}
+            - {id: a2, from: f, to: s, label: overridden by}
+          steps:
+            - caption: The chart's own values are the base.
+              highlight: [d]
+            - caption: Each -f file overrides what came before.
+              travel: a1
+              highlight: [f]
+              predict:
+                q: prod.yaml says replicaCount 3 and --set says replicaCount=5. Which wins?
+                options: ["5; --set comes last", "3; files beat flags", The chart default]
+                answer: 0
+            - caption: --set overrides them all.
+              travel: a2
+              highlight: [s]
+        source: https://helm.sh/docs/chart_template_guide/values_files/
+    concept_checks:
+      - q: Which command shows the values a release was installed with?
+        options: [helm get values <release>, helm show values <chart>, helm list]
+        answer: 0
+        why: show values reads the chart's defaults; get values reads the release.
+      - q: helm upgrade without -f or --set, on a release installed with --set replicaCount=3. What happens to replicaCount?
+        options: [It goes back to the chart default, It stays 3, helm refuses]
+        answer: 0
+        why: Without --reuse-values, an upgrade starts from the chart's defaults.
+      - q: Where does a Kustomize strategic-merge patch go?
+        options: [The overlay's kustomization.yaml patches list, Inside the base files, A ConfigMap]
+        answer: 0
+        why: The overlay lists patches; the base stays untouched.
+    imperative:
+      - helm upgrade storefront ./chart -n shop -f prod.yaml
+      - helm get values storefront -n shop
+      - helm template storefront ./chart -f prod.yaml
+      - kubectl kustomize overlays/prod
+    yaml: |
+      # overlays/prod/kustomization.yaml
+      resources: [../../base]
+      patches:
+      - path: resources.yaml
+      # overlays/prod/resources.yaml
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata: {name: orders}
+      spec:
+        template:
+          spec:
+            containers:
+            - name: app
+              resources: {requests: {cpu: 200m, memory: 128Mi}}
+    know_by_heart:
+      - id: get-values
+        kind: command
+        prompt: Show the values the release storefront in shop was given
+        answer: helm get values storefront -n shop
+        accept: [helm get values -n shop storefront, helm get values storefront --namespace shop]
+        source: https://helm.sh/docs/helm/helm_get_values/
+      - id: upgrade-f
+        kind: command
+        prompt: Upgrade storefront in shop from ./chart with the values in prod.yaml
+        answer: helm upgrade storefront ./chart -n shop -f prod.yaml
+        accept: [helm upgrade storefront ./chart -f prod.yaml -n shop, helm upgrade -n shop storefront ./chart -f prod.yaml]
+        source: https://helm.sh/docs/helm/helm_upgrade/
+      - id: template
+        kind: cloze
+        prompt: "Render a chart's manifests without installing: helm ____"
+        answer: template
+        source: https://helm.sh/docs/helm/helm_template/
+    look_it_up:
+      - JSON 6902 patches with a target in kustomization.yaml
+    hook: "Defaults, then files, then --set; overlays patch, bases stay."
+    labs:
+      guided: helm-int-1
+      gate: [helm-int-2, helm-int-3]
+    read_more:
+      - title: Values files
+        url: https://helm.sh/docs/chart_template_guide/values_files/

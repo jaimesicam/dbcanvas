@@ -15,7 +15,7 @@ levels:
           The kubelet talks to the container runtime over the CRI (containerd here), the
           network plugin is configured by CNI files in /etc/cni/net.d, and storage drivers plug
           in through CSI. crictl speaks CRI directly, so it works even without the API server.
-        source: https://kubernetes.io/docs/concepts/architecture/cri/
+        source: https://kubernetes.io/docs/concepts/containers/cri/
       - scene:
           width: 640
           height: 220
@@ -85,8 +85,86 @@ levels:
       gate: [ext-basic-2, ext-basic-3]
     read_more:
       - title: Container Runtime Interface
-        url: https://kubernetes.io/docs/concepts/architecture/cri/
+        url: https://kubernetes.io/docs/concepts/containers/cri/
       - title: Network plugins
         url: https://kubernetes.io/docs/concepts/extend-kubernetes/compute-storage-net/network-plugins/
       - title: Debugging Kubernetes nodes with crictl
         url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+  intermediate:
+    title: Images and containers from the node
+    story: >-
+      **LL-730 from Ned Ing:** one node may not pull from the internet, and the profiler needs a
+      container's process ID on its node.
+    card:
+      - text: >-
+          `crictl images` and `crictl pull` work on the node's own image store, the one the
+          kubelet uses; with `imagePullPolicy: Never` a Pod only starts if the image is already
+          there (ErrImageNeverPull otherwise). `crictl ps --name`, then `crictl inspect` shows a
+          container's details, its host PID in `.info.pid`.
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: k, label: kubelet, x: 20, y: 75, w: 130, h: 56}
+            - {id: c, label: containerd, sub: image store, x: 220, y: 75, w: 170, h: 56, tone: data}
+            - {id: cr, label: crictl, sub: same socket, x: 460, y: 75, w: 160, h: 56}
+          arrows:
+            - {id: a1, from: k, to: c, label: CRI}
+            - {id: a2, from: cr, to: c, label: CRI}
+          steps:
+            - caption: The kubelet asks containerd for images and containers over CRI.
+              travel: a1
+              highlight: [k, c]
+              predict:
+                q: You crictl pull an image on a node. Can a Pod with imagePullPolicy Never use it there?
+                options: [Yes; it is the same store the kubelet uses, No; crictl has its own store, Only after a kubelet restart]
+                answer: 0
+            - caption: crictl speaks the same protocol to the same socket.
+              travel: a2
+              highlight: [cr]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+    concept_checks:
+      - q: Which command lists the images on a node?
+        options: [crictl images, kubectl get images, ctr list]
+        answer: 0
+        why: crictl images lists what the CRI runtime has.
+      - q: Where is a container's host PID in crictl inspect's output?
+        options: [.info.pid, .status.pid, .spec.pid]
+        answer: 0
+        why: The runtime's extra info carries the PID.
+      - q: A Pod shows ErrImageNeverPull. What does it need?
+        options: [The image present on its node, A registry secret, A newer kubelet]
+        answer: 0
+        why: Never means the kubelet will not pull it.
+    imperative:
+      - crictl images
+      - crictl pull busybox:1.36
+      - crictl ps --name <container>
+      - crictl inspect <id> | grep -m1 '"pid"'
+    know_by_heart:
+      - id: pull
+        kind: command
+        prompt: Pull busybox:1.36 into the node's image store
+        answer: crictl pull busybox:1.36
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+      - id: images
+        kind: command
+        prompt: List the images on this node
+        answer: crictl images
+        accept: [crictl image ls, crictl img]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+      - id: never
+        kind: cloze
+        prompt: "imagePullPolicy ____ never pulls: the image must already be on the node"
+        answer: Never
+        source: https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy
+    look_it_up:
+      - crictl rmi --prune to free disk space
+    hook: "crictl sees what the kubelet sees: images, containers, PIDs."
+    labs:
+      guided: ext-int-1
+      gate: [ext-int-2, ext-int-3]
+    read_more:
+      - title: Image pull policy
+        url: https://kubernetes.io/docs/concepts/containers/images/#image-pull-policy

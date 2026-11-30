@@ -1,0 +1,34 @@
+id: prep-int-1
+skill: node-prep
+title: crictl, without the guessing
+scope: node
+target_time: 180
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "mkdir -p /root/.clustercadet/lab-{{instance}}; [ -f /etc/crictl.yaml ] && cp -a /etc/crictl.yaml /root/.clustercadet/lab-{{instance}}/; rm -f /etc/crictl.yaml"
+task: |
+  **LL-751 from Bea Guette:** on `{{node}}`, crictl warns that it is guessing the runtime endpoint.
+  Write `/etc/crictl.yaml` so it uses containerd's socket, `unix:///run/containerd/containerd.sock`.
+hints:
+  - "crictl can write its own config: crictl config --set key=value."
+  - "The key is runtime-endpoint."
+  - "ssh {{node}} crictl config --set runtime-endpoint=unix:///run/containerd/containerd.sock"
+checks:
+  - name: /etc/crictl.yaml names containerd's socket
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        grep -q 'runtime-endpoint: *"\?unix:///run/containerd/containerd.sock' /etc/crictl.yaml 2>/dev/null || { echo "/etc/crictl.yaml does not name the socket"; exit 1; }
+  - name: crictl works on {{node}}
+    node_cmd: {on: "{{node}}", run: "crictl ps -q >/dev/null 2>&1 && echo ok", expect: ok}
+solution:
+  imperative:
+    - ssh {{node}} crictl config --set runtime-endpoint=unix:///run/containerd/containerd.sock
+docs:
+  - title: crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "b=/root/.clustercadet/lab-{{instance}}/crictl.yaml; [ -f \$b ] && cp -a \$b /etc/crictl.yaml; rm -rf /root/.clustercadet/lab-{{instance}}" || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "crictl config --set runtime-endpoint=unix:///run/containerd/containerd.sock"

@@ -1,0 +1,61 @@
+id: crd-int-2
+skill: crds-operators
+title: A short name
+scope: cluster
+target_time: 180
+variables:
+  ns: [bakehouse, kitchen]
+  short: [ov, ovn]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: apiextensions.k8s.io/v1
+  kind: CustomResourceDefinition
+  metadata: {name: ovens.kitchen.example}
+  spec:
+    group: kitchen.example
+    scope: Namespaced
+    names: {plural: ovens, singular: oven, kind: Oven}
+    versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              properties:
+                temperature: {type: integer}
+                mode: {type: string}
+            status:
+              type: object
+              properties:
+                state: {type: string}
+  YAML
+  kubectl wait --for=condition=Established crd/ovens.kitchen.example --timeout=30s >/dev/null
+  printf 'apiVersion: kitchen.example/v1\nkind: Oven\nmetadata: {name: main}\nspec: {temperature: 230, mode: bake}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-742 from Chia Batta:** everyone types `kubectl get ovens` a hundred times a day. Make
+  `kubectl get {{short}}` work too, by changing the CRD.
+hints: []
+checks:
+  - name: kubectl get {{short}} lists main
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do kubectl get {{short}} -n {{ns}} 2>/dev/null | grep -q '^main ' && exit 0; sleep 2; done
+        echo "$(kubectl get {{short}} -n {{ns}} 2>&1 | tail -1)"; exit 1
+  - name: It is a short name of the CRD
+    jsonpath: {kind: crd, name: ovens.kitchen.example, path: "{.spec.names.shortNames[0]}", equals: "{{short}}"}
+solution:
+  imperative:
+    - "kubectl patch crd ovens.kitchen.example --type=merge -p '{\"spec\":{\"names\":{\"shortNames\":[\"{{short}}\"]}}}'"
+docs:
+  - title: CustomResourceDefinitions
+    url: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/
+reset: |
+  kubectl delete crd ovens.kitchen.example --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  kubectl patch crd ovens.kitchen.example --type=merge -p '{"spec":{"names":{"shortNames":["{{short}}"]}}}' >/dev/null
+  sleep 3

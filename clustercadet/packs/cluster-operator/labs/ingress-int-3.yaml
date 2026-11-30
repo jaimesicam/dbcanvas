@@ -1,0 +1,34 @@
+id: ingress-int-3
+skill: ingress
+title: A page for everyone else
+scope: namespace
+target_time: 240
+variables:
+  ns: [front, lobby]
+  ing: [catch-all, welcome]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment welcome --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=welcome-{{instance}} >/dev/null
+  kubectl expose deployment welcome --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/welcome -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-703 from Brie Oche:** requests for any host the cluster does not know must get the
+  `welcome` Service in `{{ns}}` instead of a 404. Create an Ingress `{{ing}}` (class `traefik`) in
+  `{{ns}}` with `welcome` as its default backend and no rules.
+hints: []
+checks:
+  - name: An unknown host gets welcome
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: nobody-{{instance}}.example" http://{{worker1}}:30080/anything); [ "$out" = "welcome-{{instance}}" ] && exit 0; sleep 3; done
+        echo "an unknown host gets: ${out:-nothing}"; exit 1
+  - name: "{{ing}} uses a default backend"
+    jsonpath: {kind: ingress, name: "{{ing}}", ns: "{{ns}}", path: "{.spec.defaultBackend.service.name}", equals: welcome}
+solution:
+  imperative:
+    - kubectl create ingress {{ing}} --class=traefik --default-backend=welcome:80 -n {{ns}}
+docs:
+  - title: Default backend
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#default-backend
+solve: |
+  kubectl create ingress {{ing}} --class=traefik --default-backend=welcome:80 -n {{ns}} >/dev/null

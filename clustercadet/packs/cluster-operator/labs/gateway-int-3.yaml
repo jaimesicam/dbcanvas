@@ -1,0 +1,43 @@
+id: gateway-int-3
+skill: gateway-api
+title: A Service next door
+scope: namespace
+target_time: 300
+variables:
+  ns: [shop, front]
+  host: [pay.next.gw.ladle.test, cards.gw.ladle.test]
+namespaces: ["{{ns}}", "{{ns}}-payments"]
+setup: |
+  kubectl create deployment pay --image=hashicorp/http-echo:1.0 -n {{ns}}-payments -- /http-echo -text=pay-{{instance}} >/dev/null
+  kubectl expose deployment pay --port=80 --target-port=5678 -n {{ns}}-payments >/dev/null
+  printf 'apiVersion: gateway.networking.k8s.io/v1\nkind: HTTPRoute\nmetadata: {name: pay}\nspec:\n  parentRefs: [{name: traefik-gateway, namespace: traefik}]\n  hostnames: [{{host}}]\n  rules:\n  - backendRefs: [{name: pay, namespace: {{ns}}-payments, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/pay -n {{ns}}-payments --timeout=120s >/dev/null
+task: |
+  **LL-713 from Chia Batta:** the HTTPRoute `pay` in `{{ns}}` points at the Service `pay` in
+  `{{ns}}-payments`, and `{{host}}` gets nothing. Find why in the route's status and fix it without
+  moving the Service or the route.
+hints: []
+checks:
+  - name: "{{host}} reaches pay"
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/); [ "$out" = "pay-{{instance}}" ] && exit 0; sleep 3; done
+        echo "{{host}} answered: ${out:-nothing}"; exit 1
+  - name: Through a ReferenceGrant in {{ns}}-payments
+    node_cmd:
+      run: |
+        kubectl get referencegrants -n {{ns}}-payments -o jsonpath='{range .items[*]}{.spec.from[*].namespace}{"\n"}{end}' | grep -qx "{{ns}}" || { echo "no ReferenceGrant in {{ns}}-payments allows {{ns}}"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: gateway.networking.k8s.io/v1beta1
+    kind: ReferenceGrant
+    metadata: {name: from-{{ns}}, namespace: {{ns}}-payments}
+    spec:
+      from: [{group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: {{ns}}}]
+      to: [{group: "", kind: Service}]
+docs:
+  - title: ReferenceGrant
+    url: https://gateway-api.sigs.k8s.io/reference/api-types/referencegrant/
+solve: |
+  printf 'apiVersion: gateway.networking.k8s.io/v1beta1\nkind: ReferenceGrant\nmetadata: {name: from-{{ns}}}\nspec:\n  from: [{group: gateway.networking.k8s.io, kind: HTTPRoute, namespace: {{ns}}}]\n  to: [{group: "", kind: Service}]\n' | kubectl apply -n {{ns}}-payments -f - >/dev/null
+  sleep 3

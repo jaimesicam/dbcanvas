@@ -1,0 +1,34 @@
+id: join-int-2
+skill: kubeadm-join
+title: The cluster's settings on record
+scope: node
+target_time: 180
+variables:
+  file: [cluster-settings.txt, pod-subnet.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-762 from Pret Zell:** for the audit, write the pod subnet and the service subnet this cluster
+  was initialized with, as `<pod subnet> <service subnet>` on one line (for example
+  `10.0.0.0/16 10.1.0.0/16`), into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} has both subnets, in order
+    node_cmd:
+      run: |
+        cfg=$(kubectl -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}')
+        p=$(echo "$cfg" | awk '/podSubnet:/{print $2}'); s=$(echo "$cfg" | awk '/serviceSubnet:/{print $2}')
+        got=$(head -1 /root/{{file}} 2>/dev/null | tr -s ' \t' ' ' | sed 's/^ //; s/ $//')
+        [ "$got" = "$p $s" ] || { echo "found '$got'"; exit 1; }
+solution:
+  imperative:
+    - kubectl -n kube-system get cm kubeadm-config -o yaml | grep -E 'podSubnet|serviceSubnet'
+    - echo "<pod subnet> <service subnet>" > /root/{{file}}
+docs:
+  - title: Reconfiguring a kubeadm cluster
+    url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-reconfigure/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  cfg=$(kubectl -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}')
+  echo "$(echo "$cfg" | awk '/podSubnet:/{print $2}') $(echo "$cfg" | awk '/serviceSubnet:/{print $2}')" > /root/{{file}}

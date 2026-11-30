@@ -1,0 +1,57 @@
+id: cp-adv-2
+skill: control-plane-components
+title: Who changed what
+scope: node
+target_time: 600
+variables:
+  ns: [audit, records]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  mkdir -p /etc/kubernetes/audit
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n- level: Metadata\n' > /etc/kubernetes/audit/policy.yaml
+task: |
+  **LL-792 from Pret Zell:** turn on auditing on the API server of {{control_plane}}: the policy is
+  ready in `/etc/kubernetes/audit/policy.yaml`; write the log to
+  `/var/log/kubernetes/audit/audit.log` on the node. Then create a ConfigMap `evidence` in `{{ns}}`:
+  its creation must show up in the log.
+hints: []
+checks:
+  - name: The API server is ready
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
+        echo "the API server is not ready"; exit 1
+  - name: The creation of evidence is in the audit log
+    node_cmd:
+      run: |
+        for i in $(seq 1 10); do grep '"resource":"configmaps"' /var/log/kubernetes/audit/audit.log 2>/dev/null | grep '"namespace":"{{ns}}"' | grep '"name":"evidence"' | grep -q '"verb":"create"' && exit 0; sleep 3; done
+        echo "no create of configmap {{ns}}/evidence in /var/log/kubernetes/audit/audit.log"; exit 1
+solution:
+  yaml: |
+    # command
+    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml
+    - --audit-log-path=/var/log/kubernetes/audit/audit.log
+    # volumeMounts
+    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}
+    - {name: audit-log, mountPath: /var/log/kubernetes/audit}
+    # volumes
+    - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}
+    - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}
+docs:
+  - title: Auditing, log backend
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-apiserver.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-apiserver.yaml; rm -f "$b"; fi
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit
+solve: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}\n    - {name: audit-log, mountPath: /var/log/kubernetes/audit}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
+  sleep 20
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
+  for i in $(seq 1 20); do kubectl create configmap evidence -n {{ns}} >/dev/null 2>&1 && break; sleep 3; done

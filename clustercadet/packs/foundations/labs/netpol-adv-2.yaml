@@ -1,0 +1,52 @@
+id: netpol-adv-2
+skill: network-policy
+title: A range of ports
+scope: namespace
+target_time: 300
+variables:
+  ns: [ledger, books]
+  p: ["8004", "8007"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment ledger --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -listen=:{{p}} -text=ledger >/dev/null
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: ledger}\nspec:\n  selector: {app: ledger}\n  ports: [{port: {{p}}, targetPort: {{p}}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: deny-in}\nspec: {podSelector: {}, policyTypes: [Ingress]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl run client --image=nginx:1.27 --labels=role=client -n {{ns}} >/dev/null
+  kubectl run other --image=nginx:1.27 --labels=role=other -n {{ns}} >/dev/null
+  kubectl rollout status deployment/ledger -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client pod/other -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-822 from Rollin Pinn:** the `ledger` Pods in `{{ns}}` (label `app=ledger`) will move between ports
+  8000 and 8010. Let Pods labelled `role=client` reach them on any port in that range, with one
+  policy `ledger-range`, and nobody else. Keep `deny-in`.
+hints: []
+checks:
+  - name: client reaches ledger
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do o=$(kubectl exec client -n {{ns}} -- curl -s -m 4 http://ledger:{{p}}/ 2>/dev/null); [ "$o" = ledger ] && exit 0; sleep 3; done
+        echo "client gets ${o:-nothing}"; exit 1
+  - name: other is refused
+    node_cmd:
+      run: |
+        o=$(kubectl exec other -n {{ns}} -- curl -s -m 4 http://ledger:{{p}}/ 2>/dev/null)
+        [ "$o" != ledger ] || { echo "other still reaches ledger"; exit 1; }
+  - name: ledger-range covers 8000 to 8010
+    node_cmd:
+      run: |
+        v=$(kubectl get netpol ledger-range -n {{ns}} -o jsonpath='{.spec.ingress[0].ports[0].port}-{.spec.ingress[0].ports[0].endPort}')
+        [ "$v" = 8000-8010 ] || { echo "the range is $v"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      podSelector: {matchLabels: {app: ledger}}
+      policyTypes: [Ingress]
+      ingress:
+      - from: [{podSelector: {matchLabels: {role: client}}}]
+        ports: [{protocol: TCP, port: 8000, endPort: 8010}]
+docs:
+  - title: Targeting a range of ports
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#targeting-a-range-of-ports
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: ledger-range}\nspec:\n  podSelector: {matchLabels: {app: ledger}}\n  policyTypes: [Ingress]\n  ingress:\n  - from: [{podSelector: {matchLabels: {role: client}}}]\n    ports: [{protocol: TCP, port: 8000, endPort: 8010}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 3

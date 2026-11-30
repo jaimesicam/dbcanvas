@@ -1,0 +1,49 @@
+id: ingress-int-1
+skill: ingress
+title: HTTPS for checkout
+scope: namespace
+target_time: 300
+variables:
+  ns: [checkout, payments]
+  host: [pay.ladle.test, till.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  set -e
+  d=/root/tls-{{instance}}; mkdir -p $d
+  openssl req -x509 -newkey rsa:2048 -nodes -days 30 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout $d/tls.key -out $d/tls.crt 2>/dev/null
+  cp $d/tls.key /root/{{host}}.key; cp $d/tls.crt /root/{{host}}.crt
+  kubectl create deployment pay --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=paid-{{instance}} >/dev/null
+  kubectl expose deployment pay --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/pay -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-701 from Brie Oche:** serve `https://{{host}}` for the Service `pay` in `{{ns}}` through the
+  `traefik` class, with the certificate and key in `/root/{{host}}.crt` and `/root/{{host}}.key` on
+  {{control_plane}} (stored as a TLS Secret `pay-tls`). The controller's HTTPS node port is 30443.
+hints:
+  - "First the Secret: kubectl create secret tls pay-tls --cert=... --key=... -n {{ns}}"
+  - "Then an Ingress with a rule for {{host}} and a tls entry naming the Secret; kubectl create ingress takes ,tls=pay-tls at the end of the rule."
+  - "Test: curl -k --resolve {{host}}:30443:<a node's IP> https://{{host}}:30443/"
+checks:
+  - name: The TLS Secret pay-tls exists
+    jsonpath: {kind: secret, name: pay-tls, ns: "{{ns}}", path: "{.type}", equals: kubernetes.io/tls}
+  - name: https://{{host}} serves pay with that certificate
+    node_cmd:
+      run: |
+        ip=$(getent hosts {{worker1}} | awk '{print $1}' | head -1)
+        for i in 1 2 3 4 5; do
+          out=$(curl -s -m 5 --cacert /root/{{host}}.crt --resolve {{host}}:30443:$ip https://{{host}}:30443/ 2>&1)
+          [ "$out" = "paid-{{instance}}" ] && exit 0; sleep 3
+        done
+        echo "https://{{host}} answered: ${out:-nothing}"; exit 1
+solution:
+  imperative:
+    - kubectl create secret tls pay-tls --cert=/root/{{host}}.crt --key=/root/{{host}}.key -n {{ns}}
+    - kubectl create ingress pay --class=traefik --rule="{{host}}/*=pay:80,tls=pay-tls" -n {{ns}}
+docs:
+  - title: Ingress TLS
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+reset: |
+  rm -rf /root/tls-{{instance}} /root/{{host}}.crt /root/{{host}}.key
+solve: |
+  kubectl create secret tls pay-tls --cert=/root/{{host}}.crt --key=/root/{{host}}.key -n {{ns}} >/dev/null
+  kubectl create ingress pay --class=traefik --rule="{{host}}/*=pay:80,tls=pay-tls" -n {{ns}} >/dev/null

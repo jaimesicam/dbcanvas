@@ -1,0 +1,50 @@
+id: kubelet-adv-3
+skill: nodes-kubelet
+title: Room for the system
+scope: node
+target_time: 300
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "mkdir -p /root/.clustercadet/lab-{{instance}} && cp -a /var/lib/kubelet/config.yaml /root/.clustercadet/lab-{{instance}}/config.yaml"
+task: |
+  **LL-783 from Bea Guette:** keep 250m CPU and 256Mi memory of `{{node}}` for the operating system
+  (systemReserved), so Pods cannot take it. The node's allocatable CPU must drop accordingly.
+hints: []
+checks:
+  - name: The running kubelet reserves 250m and 256Mi
+    node_cmd:
+      run: |
+        for i in $(seq 1 10); do
+          v=$(kubectl get --raw /api/v1/nodes/{{node}}/proxy/configz 2>/dev/null | grep -o '"systemReserved":{[^}]*}' | head -1 | grep -o '"cpu":"[^"]*"\|"memory":"[^"]*"' | sort | tr -d '"\n')
+          [ "$v" = "cpu:250mmemory:256Mi" ] && exit 0; sleep 3
+        done
+        echo "the running kubelet has ${v:-nothing}"; exit 1
+  - name: Allocatable CPU is 250m below capacity
+    node_cmd:
+      run: |
+        c=$(kubectl get node {{node}} -o jsonpath='{.status.capacity.cpu}'); a=$(kubectl get node {{node}} -o jsonpath='{.status.allocatable.cpu}')
+        cm=$((c*1000)); case "$a" in *m) am=${a%m};; *) am=$((a*1000));; esac
+        [ $((cm-am)) -ge 250 ] || { echo "capacity ${c}, allocatable ${a}"; exit 1; }
+  - name: "{{node}} is Ready"
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do kubectl get node {{node}} --no-headers | grep -q " Ready" && exit 0; sleep 3; done
+        echo "{{node}} is not Ready"; exit 1
+solution:
+  imperative:
+    - ssh {{node}}
+    - "printf 'systemReserved:\\n  cpu: 250m\\n  memory: 256Mi\\n' >> /var/lib/kubelet/config.yaml"
+    - systemctl restart kubelet
+docs:
+  - title: Set kubelet parameters via a configuration file
+    url: https://kubernetes.io/docs/tasks/administer-cluster/kubelet-config-file/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "b=/root/.clustercadet/lab-{{instance}}/config.yaml; if [ -f \$b ]; then cp -a \$b /var/lib/kubelet/config.yaml; systemctl restart kubelet; fi; rm -rf /root/.clustercadet/lab-{{instance}}" || true
+  for i in $(seq 1 45); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 2; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  printf 'systemReserved:\n  cpu: 250m\n  memory: 256Mi\n' >> /var/lib/kubelet/config.yaml
+  systemctl restart kubelet
+  EOS
+  for i in $(seq 1 40); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 3; done

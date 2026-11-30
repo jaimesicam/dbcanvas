@@ -97,3 +97,82 @@ levels:
         url: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-join/
       - title: Authenticating with bootstrap tokens
         url: https://kubernetes.io/docs/reference/access-authn-authz/bootstrap-tokens/
+  intermediate:
+    title: Certificates and the cluster's configuration
+    story: >-
+      **LL-760 from Pret Zell:** the audit wants the control plane's certificates renewed ahead of
+      time, the cluster's settings on record, and join tokens that expire on schedule.
+    card:
+      - text: >-
+          kubeadm's certificates last a year: `kubeadm certs check-expiration` lists them,
+          `kubeadm certs renew <name>` (or `all`) renews them, and the static Pods must restart to
+          load them. The settings `kubeadm init` used are in the `kubeadm-config` ConfigMap in
+          kube-system. `kubeadm token create --ttl` sets how long a join token lives.
+        source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: chk, label: check-expiration, sub: residual time, x: 20, y: 75, w: 170, h: 56}
+            - {id: ren, label: certs renew apiserver, x: 230, y: 75, w: 180, h: 56, tone: data}
+            - {id: rst, label: restart kube-apiserver, sub: reload the cert, x: 450, y: 75, w: 170, h: 56}
+          arrows:
+            - {id: a1, from: chk, to: ren}
+            - {id: a2, from: ren, to: rst}
+          steps:
+            - caption: See what expires when.
+              highlight: [chk]
+            - caption: Renew writes a new certificate and key on disk.
+              travel: a1
+              highlight: [ren]
+              predict:
+                q: Is the running API server using the new certificate now?
+                options: [No; it must be restarted to load it, Yes; it watches the file, Only for new connections]
+                answer: 0
+            - caption: Restart the static Pod (move its manifest out and back, or crictl stop it).
+              travel: a2
+              highlight: [rst]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/#manual-certificate-renewal
+    concept_checks:
+      - q: Which command shows when each kubeadm certificate expires?
+        options: [kubeadm certs check-expiration, kubectl get csr, openssl s_client]
+        answer: 0
+        why: It lists every certificate kubeadm manages with its expiry and residual time.
+      - q: Where are the settings kubeadm init used?
+        options: [The kubeadm-config ConfigMap in kube-system, /etc/kubernetes/kubeadm.conf, The kubelet config]
+        answer: 0
+        why: kubeadm uploads its ClusterConfiguration there.
+      - q: Does a kubeadm upgrade renew certificates?
+        options: [Yes, by default, No, Only the CA]
+        answer: 0
+        why: kubeadm upgrade apply renews them unless told not to.
+    imperative:
+      - kubeadm certs check-expiration
+      - kubeadm certs renew apiserver
+      - kubectl -n kube-system get cm kubeadm-config -o yaml
+      - kubeadm token create --ttl 2h --description ci
+    know_by_heart:
+      - id: check
+        kind: command
+        prompt: List kubeadm's certificates and when they expire
+        answer: kubeadm certs check-expiration
+        source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/
+      - id: renew
+        kind: command
+        prompt: Renew the API server's certificate
+        answer: kubeadm certs renew apiserver
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-certs/
+      - id: config-cm
+        kind: cloze
+        prompt: "kube-system ConfigMap with kubeadm's ClusterConfiguration: ____"
+        answer: kubeadm-config
+        source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-reconfigure/
+    look_it_up:
+      - kubeadm certs renew all, and which components each certificate belongs to
+    hook: "Check, renew, restart; the config lives in kubeadm-config."
+    labs:
+      guided: join-int-1
+      gate: [join-int-2, join-int-3]
+    read_more:
+      - title: Certificate management with kubeadm
+        url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/

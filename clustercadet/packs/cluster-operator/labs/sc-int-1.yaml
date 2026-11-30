@@ -1,0 +1,69 @@
+id: sc-int-1
+skill: storage-classes
+title: A class that keeps its volumes
+scope: cluster
+target_time: 300
+variables:
+  ns: [archive, recipes]
+  sc: [archive, keep-local]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete sc {{sc}} --ignore-not-found >/dev/null
+task: |
+  **LL-691 from Rollin Pinn:** create a StorageClass `{{sc}}` using the local-path provisioner
+  (`rancher.io/local-path`) whose volumes are kept when their claims are deleted, and which waits
+  for a Pod before provisioning. Prove it: in `{{ns}}`, a 1Gi claim `vault` of that class, used by
+  a Pod `keeper` (image `nginx:1.27`, mounted at `/data`).
+hints:
+  - "kubectl get sc local-path -o yaml is a good start; change the name and reclaimPolicy."
+  - "reclaimPolicy: Retain; volumeBindingMode: WaitForFirstConsumer."
+  - "Then the claim (storageClassName: {{sc}}) and the Pod, in one file."
+checks:
+  - name: StorageClass {{sc}} retains, and waits for a consumer
+    node_cmd:
+      run: |
+        v=$(kubectl get sc {{sc}} -o jsonpath='{.provisioner}/{.reclaimPolicy}/{.volumeBindingMode}')
+        [ "$v" = rancher.io/local-path/Retain/WaitForFirstConsumer ] || { echo "the class is $v"; exit 1; }
+  - name: The claim vault is Bound, and its volume is Retain
+    node_cmd:
+      run: |
+        pv=$(kubectl get pvc vault -n {{ns}} -o jsonpath='{.spec.volumeName}')
+        [ -n "$pv" ] && [ "$(kubectl get pv $pv -o jsonpath='{.spec.persistentVolumeReclaimPolicy}')" = Retain ] || { echo "vault is not bound to a Retain volume"; exit 1; }
+  - name: Pod keeper is Ready
+    ready: {kind: pod, name: keeper, ns: "{{ns}}"}
+solution:
+  yaml: |
+    apiVersion: storage.k8s.io/v1
+    kind: StorageClass
+    metadata: {name: {{sc}}}
+    provisioner: rancher.io/local-path
+    reclaimPolicy: Retain
+    volumeBindingMode: WaitForFirstConsumer
+docs:
+  - title: Storage classes
+    url: https://kubernetes.io/docs/concepts/storage/storage-classes/
+reset: |
+  for pv in $(kubectl get pv -o jsonpath='{range .items[?(@.spec.storageClassName=="{{sc}}")]}{.metadata.name}{" "}{end}'); do kubectl delete pv $pv --wait=false >/dev/null 2>&1; done
+  kubectl delete sc {{sc}} --ignore-not-found >/dev/null
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: storage.k8s.io/v1
+  kind: StorageClass
+  metadata: {name: {{sc}}}
+  provisioner: rancher.io/local-path
+  reclaimPolicy: Retain
+  volumeBindingMode: WaitForFirstConsumer
+  ---
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: vault, namespace: {{ns}}}
+  spec: {storageClassName: {{sc}}, accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}
+  ---
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: keeper, namespace: {{ns}}}
+  spec:
+    volumes: [{name: v, persistentVolumeClaim: {claimName: vault}}]
+    containers: [{name: nginx, image: "nginx:1.27", volumeMounts: [{name: v, mountPath: /data}]}]
+  YAML
+  kubectl wait --for=condition=Ready pod/keeper -n {{ns}} --timeout=150s >/dev/null

@@ -88,3 +88,88 @@ levels:
         url: https://kubernetes.io/docs/concepts/cluster-administration/networking/
       - title: The Kubernetes network model
         url: https://kubernetes.io/docs/concepts/services-networking/
+  intermediate:
+    title: Host networking and host ports
+    story: >-
+      **LL-770 from Ned Ing:** the node exporter must see the node's own network, the legacy scale
+      talks to a fixed port on its node, and the exporter cannot find any Service by name.
+    card:
+      - text: >-
+          `hostNetwork: true` puts a Pod in its node's network namespace: it has the node's IP
+          and sees its interfaces. Such a Pod resolves names like the node does, unless
+          `dnsPolicy: ClusterFirstWithHostNet`. A `hostPort` exposes one container port on the
+          node's IP without a Service, at the price of one such Pod per node.
+        source: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-s-dns-policy
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: n, label: node, sub: 172.20.0.12, x: 20, y: 75, w: 160, h: 56}
+            - {id: hp, label: hostNetwork Pod, sub: IP 172.20.0.12, x: 230, y: 20, w: 180, h: 56, tone: pod}
+            - {id: pp, label: ordinary Pod, sub: IP 192.168.x.y, x: 230, y: 135, w: 180, h: 56, tone: pod}
+            - {id: dns, label: dnsPolicy, sub: ClusterFirstWithHostNet, x: 450, y: 20, w: 170, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: n, to: hp}
+            - {id: a2, from: hp, to: dns}
+          steps:
+            - caption: A hostNetwork Pod shares the node's address and ports.
+              travel: a1
+              highlight: [n, hp]
+              predict:
+                q: Can that Pod resolve my-svc.shop by default?
+                options: [No; it uses the node's resolver unless dnsPolicy says otherwise, Yes; every Pod uses CoreDNS, Only for headless Services]
+                answer: 0
+            - caption: ClusterFirstWithHostNet gives it cluster DNS back.
+              travel: a2
+              highlight: [dns]
+        source: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-s-dns-policy
+    concept_checks:
+      - q: What IP does a hostNetwork Pod get?
+        options: [Its node's IP, An IP from the Pod network, None]
+        answer: 0
+        why: It shares the node's network namespace.
+      - q: Two Pods with hostPort 8088 on one node. What happens to the second?
+        options: [It cannot be scheduled there, It gets 8089, It shares the port]
+        answer: 0
+        why: A host port can be taken once per node and protocol.
+      - q: Which dnsPolicy gives a hostNetwork Pod cluster DNS?
+        options: [ClusterFirstWithHostNet, ClusterFirst, Default]
+        answer: 0
+        why: ClusterFirst falls back to Default behavior for hostNetwork Pods.
+    imperative:
+      - kubectl get pod <pod> -o wide
+      - kubectl explain pod.spec.hostNetwork
+    yaml: |
+      spec:
+        hostNetwork: true
+        dnsPolicy: ClusterFirstWithHostNet
+        containers:
+        - name: exporter
+          ports: [{containerPort: 9100}]
+    know_by_heart:
+      - id: hostnet-dns
+        kind: cloze
+        prompt: "hostNetwork Pod that needs cluster DNS: dnsPolicy: ____"
+        answer: ClusterFirstWithHostNet
+        source: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-s-dns-policy
+      - id: hostnetwork
+        kind: path
+        prompt: The Pod field that puts it in the node's network namespace
+        answer: spec.hostNetwork
+        accept: [hostNetwork]
+        source: https://kubernetes.io/docs/concepts/workloads/pods/
+      - id: hostport
+        kind: path
+        prompt: The container port field that exposes it on the node's IP
+        answer: hostPort
+        accept: [ports.hostPort, "spec.containers[].ports[].hostPort"]
+        source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/
+    look_it_up:
+      - Why hostPort is discouraged (use a Service or a DaemonSet with hostNetwork)
+    hook: "hostNetwork = the node's IP; give it ClusterFirstWithHostNet for cluster names."
+    labs:
+      guided: podnet-int-1
+      gate: [podnet-int-2, podnet-int-3]
+    read_more:
+      - title: Pod's DNS policy
+        url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/#pod-s-dns-policy

@@ -38,6 +38,6 @@ solution:
     - kubectl set resources deploy/{{app}} --requests=cpu=50m -n {{ns}}
 docs:
   - title: Horizontal Pod Autoscaling
-    url: https://kubernetes.io/docs/tasks/run-application/horizontal-pod-autoscale/
+    url: https://kubernetes.io/docs/concepts/workloads/autoscaling/horizontal-pod-autoscale/
 solve: |
   kubectl set resources deploy/{{app}} --requests=cpu=50m -n {{ns}}

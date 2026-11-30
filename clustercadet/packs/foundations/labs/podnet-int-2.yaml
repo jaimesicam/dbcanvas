@@ -1,0 +1,41 @@
+id: podnet-int-2
+skill: pod-network
+title: A fixed port on the node
+scope: namespace
+target_time: 240
+variables:
+  ns: [scales, kitchen]
+  pod: [scale, weigher]
+  port: ["8088", "8099"]
+  node: ["{{worker1}}", "{{worker2}}"]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-772 from Bea Guette:** the legacy scale talks to `{{node}}:{{port}}` and nothing else. In `{{ns}}`,
+  run a Pod `{{pod}}` (image `nginx:1.27`) on `{{node}}` whose port 80 answers on the node's port
+  {{port}}, without a Service and without hostNetwork.
+hints: []
+checks:
+  - name: http://{{node}}:{{port}}/ answers
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do c=$(curl -s -o /dev/null -m 4 -w '%{http_code}' http://{{node}}:{{port}}/); [ "$c" = 200 ] && exit 0; sleep 3; done
+        echo "{{node}}:{{port}} answered ${c:-nothing}"; exit 1
+  - name: Through a hostPort, not hostNetwork
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.containers[0].ports[0].hostPort}/{.spec.hostNetwork}')
+        [ "$v" = "{{port}}/" ] || [ "$v" = "{{port}}/false" ] || { echo "hostPort/hostNetwork: $v"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      nodeName: {{node}}
+      containers:
+      - name: nginx
+        image: nginx:1.27
+        ports: [{containerPort: 80, hostPort: {{port}}}]
+docs:
+  - title: Pod API reference (ports.hostPort)
+    url: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/
+solve: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  nodeName: {{node}}\n  containers:\n  - name: nginx\n    image: nginx:1.27\n    ports: [{containerPort: 80, hostPort: {{port}}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=90s >/dev/null
