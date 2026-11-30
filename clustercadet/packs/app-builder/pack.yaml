@@ -46,9 +46,12 @@ track:
   modules:
     - {module: foundations/W1, area: deployment}
     - {module: foundations/W2, area: config}
+    - {module: foundations/W4, area: deployment}
     - {module: foundations/D4, area: observability}
     - {module: foundations/N1, area: networking}
     - {module: foundations/N2, area: networking}
+    - {module: foundations/N3, area: networking}
+    - {module: foundations/N6, area: networking}
     - module: A1
     - module: A2
     - module: A3

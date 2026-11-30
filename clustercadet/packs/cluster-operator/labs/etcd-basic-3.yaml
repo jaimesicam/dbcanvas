@@ -1,0 +1,31 @@
+id: etcd-basic-3
+skill: etcd-backup
+title: Who is in the etcd cluster?
+scope: node
+target_time: 150
+variables:
+  file: [etcd-members.txt, members.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-177 from Rollin Pinn:** write the names of the etcd members into `/root/{{file}}` on
+  {{control_plane}}, one per line.
+hints: []
+checks:
+  - name: /root/{{file}} lists every etcd member's name
+    node_cmd:
+      run: |
+        want=$(etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key member list 2>/dev/null | awk -F', ' '{print $3}' | sort)
+        got=$(grep -v '^\s*$' /root/{{file}} 2>/dev/null | sed 's/[[:space:]]//g' | sort)
+        [ -n "$want" ] || { echo "etcdctl cannot list the members"; exit 1; }
+        [ "$got" = "$want" ] || { echo "found: $(echo $got), want: $(echo $want)"; exit 1; }
+solution:
+  imperative:
+    - "etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key member list -w table"
+docs:
+  - title: Operating etcd clusters for Kubernetes
+    url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key member list | awk -F', ' '{print $3}' > /root/{{file}}

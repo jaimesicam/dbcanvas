@@ -1,0 +1,100 @@
+id: network-policy
+module: N3
+title: NetworkPolicy
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Only the till may talk to payments
+    story: >-
+      **LL-230 from Pret Zell:** right now any Pod can call the payments service. Only the
+      till should, and nothing else in the cluster.
+    card:
+      - text: >-
+          By default every Pod accepts traffic from everywhere. Once a NetworkPolicy selects a
+          Pod for ingress, only traffic some policy allows gets in. Rules allow; nothing denies.
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+      - sandbox:
+          width: 640
+          height: 230
+          boxes:
+            - {id: till, label: till, sub: "app=till", x: 20, y: 30, w: 140, h: 56, tone: pod}
+            - {id: menu, label: menu, sub: "app=menu", x: 20, y: 150, w: 140, h: 56, tone: pod}
+            - {id: pay, label: payments, sub: "app=payments", x: 460, y: 90, w: 160, h: 56, tone: pod}
+          arrows:
+            - {id: t-ok, from: till, to: pay, label: allowed, hidden: true}
+            - {id: m-ok, from: menu, to: pay, label: allowed, hidden: true}
+          switches:
+            - {id: deny, label: "Policy selecting payments, no rules (default deny)"}
+            - {id: allow, label: "Rule: from Pods with app=till"}
+          outcomes:
+            - when: {deny: false, allow: false}
+              show: [t-ok, m-ok]
+              text: No policy selects payments, so every Pod may reach it.
+            - when: {deny: true, allow: false}
+              highlight: [pay]
+              text: A policy now selects payments for ingress and allows nothing, so all traffic to it is dropped.
+            - when: {allow: true}
+              show: [t-ok]
+              highlight: [till]
+              text: The rule allows Pods labelled app=till. The till gets in; the menu, matching no rule, does not.
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+    concept_checks:
+      - q: "A NetworkPolicy has podSelector: {} and policyTypes: [Ingress], with no rules. What does it do?"
+        options: [Denies all ingress to every Pod in its namespace, Allows everything, Nothing until rules are added]
+        answer: 0
+        why: An empty podSelector selects every Pod; with no ingress rules nothing is allowed in.
+      - q: Two policies select the same Pod; one allows the till, one allows the menu. Who gets in?
+        options: [Both, Neither, Only the first policy's]
+        answer: 0
+        why: Policies add up; traffic allowed by any of them gets in.
+      - q: You add an egress policy to a Pod and its DNS lookups fail. Why?
+        options: [Egress to port 53 must be allowed too, CoreDNS is down, Egress policies block ingress]
+        answer: 0
+        why: Once egress is restricted, DNS (UDP and TCP 53) is blocked unless a rule allows it.
+    imperative:
+      - kubectl get networkpolicy -n shop
+      - kubectl explain networkpolicy.spec.ingress
+    yaml: |
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: payments-from-till, namespace: shop}
+      spec:
+        podSelector: {matchLabels: {app: payments}}
+        policyTypes: [Ingress]
+        ingress:
+        - from:
+          - podSelector: {matchLabels: {app: till}}
+          ports:
+          - {protocol: TCP, port: 80}
+    hand_edits: NetworkPolicy is YAML only.
+    know_by_heart:
+      - id: all-pods
+        kind: cloze
+        prompt: "The podSelector that selects every Pod in the namespace: ____"
+        answer: "{}"
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-traffic
+      - id: types
+        kind: field
+        prompt: The field that says whether a policy covers Ingress, Egress or both
+        answer: spec.policyTypes
+        accept: [policyTypes]
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+      - id: explain
+        kind: command
+        prompt: Show the fields of a NetworkPolicy's ingress rules
+        answer: kubectl explain networkpolicy.spec.ingress
+        accept: [kubectl explain netpol.spec.ingress]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_explain/
+    look_it_up:
+      - namespaceSelector and how it combines with podSelector in one entry
+      - ipBlock for traffic from outside the cluster
+    hook: "Selected means guarded; rules are the guest list; no rule, no entry."
+    labs:
+      guided: netpol-basic-1
+      gate: [netpol-basic-2, netpol-basic-3]
+    read_more:
+      - title: Network policies
+        url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+      - title: Declare network policy
+        url: https://kubernetes.io/docs/tasks/administer-cluster/declare-network-policy/

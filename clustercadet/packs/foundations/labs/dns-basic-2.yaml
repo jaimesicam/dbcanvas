@@ -1,0 +1,34 @@
+id: dns-basic-2
+skill: dns
+title: Write down the full name
+scope: namespace
+target_time: 90
+variables:
+  ns: [bakery, kitchen]
+  svc: [oven, recipes, ledger]
+  file: [fqdn.txt, svc-name.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create service clusterip {{svc}} --tcp=80:80 -n {{ns}}
+  rm -f /root/{{file}}
+task: |
+  **LL-243 from Rollin Pinn:** for the database config, write the fully qualified DNS name of
+  the Service `{{svc}}` in `{{ns}}` into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds the Service's full name
+    node_cmd:
+      run: |
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        got=${got%.}
+        [ "$got" = "{{svc}}.{{ns}}.svc.cluster.local" ] || { echo "found '$got'"; exit 1; }
+solution:
+  imperative:
+    - echo {{svc}}.{{ns}}.svc.cluster.local > /root/{{file}}
+docs:
+  - title: DNS for Services and Pods
+    url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  echo {{svc}}.{{ns}}.svc.cluster.local > /root/{{file}}

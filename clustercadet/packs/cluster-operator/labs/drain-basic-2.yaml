@@ -1,0 +1,29 @@
+id: drain-basic-2
+skill: node-maintenance
+title: Back in service
+scope: cluster
+target_time: 90
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  kubectl drain {{node}} --ignore-daemonsets --delete-emptydir-data --timeout=120s >/dev/null
+task: |
+  **LL-153 from Bea Guette:** the memory is in and `{{node}}` is healthy. Put it back in service
+  so new Pods can be scheduled on it.
+hints: []
+checks:
+  - name: "{{node}} is schedulable"
+    node_cmd:
+      run: |
+        u=$(kubectl get node {{node}} -o jsonpath='{.spec.unschedulable}')
+        [ "$u" != true ] || { echo "{{node}} is still cordoned"; exit 1; }
+solution:
+  imperative:
+    - kubectl uncordon {{node}}
+docs:
+  - title: kubectl uncordon
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_uncordon/
+solve: |
+  kubectl uncordon {{node}}
+reset: |
+  kubectl uncordon {{node}} >/dev/null 2>&1 || true

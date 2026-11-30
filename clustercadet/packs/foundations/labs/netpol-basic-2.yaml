@@ -1,0 +1,52 @@
+id: netpol-basic-2
+skill: network-policy
+title: Lock the namespace
+scope: namespace
+target_time: 180
+variables:
+  ns: [bakery, storefront, orders]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment payments --image=nginx:1.27 -n {{ns}}
+  kubectl expose deployment payments --port=80 -n {{ns}}
+  kubectl run till --image=nginx:1.27 --labels=app=till -n {{ns}}
+  kubectl run menu --image=nginx:1.27 --labels=app=menu -n {{ns}}
+  kubectl rollout status deployment/payments -n {{ns}} --timeout=120s
+  kubectl wait --for=condition=Ready pod/till pod/menu -n {{ns}} --timeout=120s
+task: |
+  **LL-234 from Pret Zell:** start from zero trust: in `{{ns}}`, deny all incoming traffic to
+  every Pod, with one NetworkPolicy named `default-deny-ingress`.
+hints: []
+checks:
+  - name: The policy default-deny-ingress exists
+    exists: {kind: networkpolicy, name: default-deny-ingress, ns: "{{ns}}"}
+  - name: It selects every Pod
+    node_cmd:
+      run: |
+        s=$(kubectl get netpol default-deny-ingress -n {{ns}} -o jsonpath='{.spec.podSelector}')
+        [ "$s" = "{}" ] || { echo "podSelector is $s, not {}"; exit 1; }
+  - name: Even the till is refused now
+    node_cmd:
+      run: |
+        code=$(kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/ 2>/dev/null)
+        [ "$code" != 200 ] || { echo "payments still answers"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: default-deny-ingress}
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress]
+docs:
+  - title: Default deny all ingress traffic
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-traffic
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: default-deny-ingress}
+  spec:
+    podSelector: {}
+    policyTypes: [Ingress]
+  YAML

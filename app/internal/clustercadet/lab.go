@@ -451,6 +451,19 @@ func HealthScript(active []string) string {
 echo "$nodes" | awk '$2 !~ /^Ready/ {print "PROBLEM node " $1 " is " $2}'
 kubectl get pods -n kube-system --no-headers 2>/dev/null | awk '$3 != "Running" && $3 != "Completed" && $3 != "Succeeded" {print "PROBLEM kube-system/" $1 " is " $3}'
 kubectl get pods -n kube-system --no-headers 2>/dev/null | awk '{split($2, r, "/"); if ($3 == "Running" && r[1] != r[2]) print "PROBLEM kube-system/" $1 " is running but not ready (" $2 ")"}'
+echo "$nodes" | awk '$2 ~ /SchedulingDisabled/ {print "PROBLEM node " $1 " is cordoned"}'
+for c in etcd kube-apiserver kube-controller-manager kube-scheduler; do
+  kubectl get pods -n kube-system -l component=$c --no-headers 2>/dev/null | grep -q Running || echo "PROBLEM no $c pod is running (its static Pod manifest is in /etc/kubernetes/manifests)"
+done
+B=/root/.clustercadet/baseline
+if [ -f "$B/taints.txt" ]; then
+  while IFS= read -r line; do
+    node=${line%%=*}; want=",${line#*=}"
+    for t in $(kubectl get node "$node" -o jsonpath='{range .spec.taints[*]}{.key}:{.effect}{" "}{end}' 2>/dev/null); do
+      case "$want" in *",$t,"*) ;; *) echo "PROBLEM node $node has the taint $t, which it did not have at the start" ;; esac
+    done
+  done < "$B/taints.txt"
+fi
 `)
 	sel := LabLabel
 	if len(active) > 0 {

@@ -1,0 +1,101 @@
+id: workload-kinds
+module: W4
+title: Self-healing primitives
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: One per node, or one with a name
+    story: >-
+      **LL-250 from Bea Guette:** we need a log agent on every node, and the order database
+      needs Pods that keep their names and disks. Neither is a plain Deployment.
+    card:
+      - text: >-
+          A DaemonSet runs one Pod on every eligible node, including nodes added later. A
+          StatefulSet gives each Pod a fixed name (db-0, db-1) and starts them in order.
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/
+      - scene:
+          width: 640
+          height: 230
+          boxes:
+            - {id: n1, label: kube02, x: 20, y: 20, w: 190, h: 90, tone: node}
+            - {id: n2, label: kube03, x: 230, y: 20, w: 190, h: 90, tone: node}
+            - {id: n3, label: kube04 (new), x: 440, y: 20, w: 180, h: 90, tone: node, hidden: true}
+            - {id: d1, label: agent, x: 60, y: 60, w: 110, h: 36, tone: pod}
+            - {id: d2, label: agent, x: 270, y: 60, w: 110, h: 36, tone: pod}
+            - {id: d3, label: agent, x: 475, y: 60, w: 110, h: 36, tone: pod, hidden: true}
+            - {id: s0, label: db-0, x: 60, y: 160, w: 110, h: 44, tone: data}
+            - {id: s1, label: db-1, x: 270, y: 160, w: 110, h: 44, tone: data, hidden: true}
+          steps:
+            - caption: The DaemonSet runs one agent per node.
+              highlight: [d1, d2]
+              predict:
+                q: A node joins the cluster. What does the DaemonSet do?
+                options: [Starts an agent on it, Nothing until you scale it, Moves an agent there]
+                answer: 0
+            - caption: A new node gets its agent automatically.
+              show: [n3, d3]
+              highlight: [d3]
+            - caption: The StatefulSet starts db-0 first, and db-1 only once db-0 is ready. If db-1 dies, it comes back as db-1.
+              show: [s1]
+              highlight: [s0, s1]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/
+    concept_checks:
+      - q: How many replicas does a DaemonSet have?
+        options: [One per eligible node; there is no replicas field, Whatever replicas says, Always 1]
+        answer: 0
+        why: The node count decides; you control it with node selectors and tolerations.
+      - q: StatefulSet web has 3 replicas. What are the Pods called?
+        options: ["web-0, web-1, web-2", "web-<random>", "web-a, web-b, web-c"]
+        answer: 0
+        why: StatefulSet Pods get stable ordinal names.
+      - q: How do you make a DaemonSet quickly, without a create command for it?
+        options: [Generate a Deployment's YAML, change kind and remove replicas and strategy, kubectl create daemonset, kubectl run --daemon]
+        answer: 0
+        why: There is no `kubectl create daemonset`; the Deployment skeleton is closest.
+    imperative:
+      - kubectl create deployment agent --image=busybox --dry-run=client -o yaml -- sleep 3600 > agent.yaml
+      - "# edit: kind: DaemonSet, delete replicas, strategy and status"
+      - kubectl apply -f agent.yaml
+    yaml: |
+      apiVersion: apps/v1
+      kind: DaemonSet
+      metadata: {name: agent}
+      spec:
+        selector: {matchLabels: {app: agent}}
+        template:
+          metadata: {labels: {app: agent}}
+          spec:
+            containers:
+            - {name: agent, image: busybox, command: [sleep, "3600"]}
+    hand_edits: DaemonSet and StatefulSet are YAML only; StatefulSet also needs serviceName.
+    know_by_heart:
+      - id: no-create
+        kind: cloze
+        prompt: "To write a DaemonSet fast, generate a ____ and change its kind"
+        answer: Deployment
+        accept: [deployment]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/
+      - id: sts-field
+        kind: field
+        prompt: The StatefulSet field that names its headless Service
+        answer: spec.serviceName
+        accept: [serviceName]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/
+      - id: ds-list
+        kind: command
+        prompt: List the DaemonSets in every namespace
+        answer: kubectl get daemonsets -A
+        accept: [kubectl get ds -A, kubectl get ds --all-namespaces, kubectl get daemonsets --all-namespaces]
+        source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+    look_it_up:
+      - StatefulSet volumeClaimTemplates and podManagementPolicy
+    hook: "DaemonSet: one per node. StatefulSet: one per name, in order."
+    labs:
+      guided: kinds-basic-1
+      gate: [kinds-basic-2, kinds-basic-3]
+    read_more:
+      - title: DaemonSet
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/
+      - title: StatefulSets
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/

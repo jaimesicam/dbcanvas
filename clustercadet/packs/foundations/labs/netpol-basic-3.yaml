@@ -1,0 +1,52 @@
+id: netpol-basic-3
+skill: network-policy
+title: Who broke the till?
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, storefront, orders]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment payments --image=nginx:1.27 -n {{ns}}
+  kubectl expose deployment payments --port=80 -n {{ns}}
+  kubectl run till --image=nginx:1.27 --labels=app=till -n {{ns}}
+  kubectl run menu --image=nginx:1.27 --labels=app=menu -n {{ns}}
+  kubectl rollout status deployment/payments -n {{ns}} --timeout=120s
+  kubectl wait --for=condition=Ready pod/till pod/menu -n {{ns}} --timeout=120s
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: payments-locked}
+  spec:
+    podSelector: {matchLabels: {app: payments}}
+    policyTypes: [Ingress]
+    ingress:
+    - from: [{podSelector: {matchLabels: {app: register}}}]
+  YAML
+task: |
+  **LL-237 from Ned Ing:** since this morning the till in `{{ns}}` cannot reach `payments`,
+  and the menu must stay locked out. Fix it with NetworkPolicy, without deleting
+  `payments-locked`.
+hints: []
+checks:
+  - name: payments-locked still exists
+    exists: {kind: networkpolicy, name: payments-locked, ns: "{{ns}}"}
+  - name: The till reaches payments
+    node_cmd:
+      run: kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/
+      expect: "200"
+  - name: The menu is refused
+    node_cmd:
+      run: |
+        code=$(kubectl exec menu -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/ 2>/dev/null)
+        [ "$code" != 200 ] || { echo "the menu gets in"; exit 1; }
+solution:
+  imperative:
+    - kubectl describe netpol payments-locked -n {{ns}}
+    - kubectl get pod till -n {{ns}} --show-labels
+  tip: "The policy allows app=register; the till is app=till. Fix the policy's selector (or add a second policy)."
+docs:
+  - title: Network policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  kubectl patch netpol payments-locked -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/ingress/0/from/0/podSelector/matchLabels","value":{"app":"till"}}]'

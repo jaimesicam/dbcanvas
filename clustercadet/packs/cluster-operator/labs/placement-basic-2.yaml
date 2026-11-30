@@ -1,0 +1,42 @@
+id: placement-basic-2
+skill: placement
+title: Keep everyone else off
+scope: cluster
+target_time: 180
+variables:
+  ns: [bakery, storefront]
+  node: ["{{worker1}}", "{{worker2}}"]
+  app: [cache, sessions]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=redis:7 -n {{ns}}
+task: |
+  **LL-114 from Bea Guette:** reserve `{{node}}`: taint it `dedicated=cache:NoSchedule` so new
+  Pods stay off it, and let the Deployment `{{app}}` in `{{ns}}` tolerate that taint.
+hints: []
+checks:
+  - name: "{{node}} has the taint dedicated=cache:NoSchedule"
+    node_cmd:
+      run: kubectl get node {{node}} -o jsonpath='{range .spec.taints[*]}{.key}={.value}:{.effect}{"\n"}{end}' | grep -qx 'dedicated=cache:NoSchedule' || { echo "no such taint on {{node}}"; exit 1; }
+  - name: "{{app}} tolerates it"
+    node_cmd:
+      run: |
+        t=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{range .spec.template.spec.tolerations[*]}{.key}={.value}:{.effect}{"\n"}{end}')
+        echo "$t" | grep -qx 'dedicated=cache:NoSchedule' || { echo "no matching toleration"; exit 1; }
+  - name: The rollout finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl taint node {{node}} dedicated=cache:NoSchedule
+  yaml: |
+    tolerations:
+    - {key: dedicated, operator: Equal, value: cache, effect: NoSchedule}
+docs:
+  - title: Taints and tolerations
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+solve: |
+  kubectl taint node {{node}} dedicated=cache:NoSchedule
+  kubectl patch deploy {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"tolerations":[{"key":"dedicated","operator":"Equal","value":"cache","effect":"NoSchedule"}]}}}}'
+reset: |
+  kubectl label node {{node}} disk- dedicated- >/dev/null 2>&1 || true
+  kubectl taint node {{node}} dedicated- >/dev/null 2>&1 || true

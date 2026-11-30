@@ -1,0 +1,94 @@
+id: node-maintenance
+module: L8
+title: Node maintenance
+needs: {kubeadm: true, min_nodes: 3}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Empty a node before you work on it
+    story: >-
+      **LL-150 from Bea Guette:** kube02 needs new memory tonight. Move its work off safely
+      first, then bring it back when it's done.
+    card:
+      - text: >-
+          `kubectl cordon` stops new Pods landing on a node. `kubectl drain` cordons it and
+          evicts its Pods so their controllers recreate them elsewhere. `kubectl uncordon` opens
+          it again.
+        source: https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/
+      - scene:
+          width: 640
+          height: 240
+          boxes:
+            - {id: n2, label: kube02, sub: Ready, x: 20, y: 30, w: 260, h: 180, tone: node}
+            - {id: n3, label: kube03, sub: Ready, x: 360, y: 30, w: 260, h: 180, tone: node}
+            - {id: p1, label: web-1, x: 50, y: 90, w: 90, h: 40, tone: pod}
+            - {id: p2, label: web-2, x: 160, y: 90, w: 90, h: 40, tone: pod}
+            - {id: ds, label: calico-node, sub: DaemonSet, x: 50, y: 150, w: 200, h: 44}
+            - {id: q1, label: web-1, x: 390, y: 90, w: 90, h: 40, tone: pod, hidden: true}
+            - {id: q2, label: web-2, x: 500, y: 90, w: 90, h: 40, tone: pod, hidden: true}
+          steps:
+            - caption: "`kubectl drain kube02 --ignore-daemonsets`: first the node is cordoned (SchedulingDisabled)."
+              highlight: [n2]
+            - caption: Its Pods are evicted; their Deployment recreates them on kube03.
+              hide: [p1, p2]
+              show: [q1, q2]
+              highlight: [q1, q2]
+              predict:
+                q: What happens to the calico-node Pod (a DaemonSet Pod) on kube02?
+                options: ["It stays: --ignore-daemonsets skips it", "It moves to kube03", "drain fails forever"]
+                answer: 0
+            - caption: DaemonSet Pods stay; there is one per node by design. Without --ignore-daemonsets, drain refuses.
+              highlight: [ds]
+            - caption: "After the work, `kubectl uncordon kube02` lets new Pods land there again. Evicted Pods do not move back on their own."
+              highlight: [n2]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/
+    concept_checks:
+      - q: You cordon a node. What happens to the Pods already on it?
+        options: [They keep running, They are evicted, They restart]
+        answer: 0
+        why: Cordon only stops new scheduling; drain is what evicts.
+      - q: drain refuses because of a Pod with no controller. Which flag lets it go ahead (losing that Pod)?
+        options: [--force, --ignore-daemonsets, --grace-period=0]
+        answer: 0
+        why: A bare Pod would not be recreated, so drain needs --force to delete it.
+      - q: drain complains about Pods using emptyDir. Which flag accepts losing that data?
+        options: [--delete-emptydir-data, --force, --ignore-daemonsets]
+        answer: 0
+        why: emptyDir data is deleted with the Pod; drain asks you to confirm with this flag.
+    imperative:
+      - kubectl cordon kube02
+      - kubectl drain kube02 --ignore-daemonsets --delete-emptydir-data
+      - kubectl uncordon kube02
+    know_by_heart:
+      - id: drain
+        kind: command
+        prompt: Drain kube02, skipping DaemonSet Pods and accepting the loss of emptyDir data
+        answer: kubectl drain kube02 --ignore-daemonsets --delete-emptydir-data
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_drain/
+      - id: uncordon
+        kind: command
+        prompt: Let new Pods be scheduled on kube02 again
+        answer: kubectl uncordon kube02
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_uncordon/
+      - id: cordon
+        kind: command
+        prompt: Stop new Pods from being scheduled on kube02, leaving running ones alone
+        answer: kubectl cordon kube02
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cordon/
+      - id: force
+        kind: flag
+        prompt: The drain flag that also deletes Pods no controller manages
+        answer: --force
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_drain/
+    look_it_up:
+      - PodDisruptionBudgets and how drain respects them
+    hook: "Cordon closes the door, drain empties the room, uncordon opens it again."
+    labs:
+      guided: drain-basic-1
+      gate: [drain-basic-2, drain-basic-3]
+    read_more:
+      - title: Safely drain a node
+        url: https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/
+      - title: kubectl drain
+        url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_drain/

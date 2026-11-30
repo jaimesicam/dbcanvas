@@ -1,0 +1,40 @@
+id: cp-basic-2
+skill: control-plane-components
+title: A Deployment with no Pods
+scope: node
+target_time: 240
+variables:
+  ns: [bakery, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-controller-manager.yaml /root/.clustercadet/lab-{{instance}}-kube-controller-manager.yaml
+  sed -i 's#--kubeconfig=/etc/kubernetes/controller-manager.conf#--kubeconfig=/etc/kubernetes/controller-manager.conff#' /etc/kubernetes/manifests/kube-controller-manager.yaml
+  kubectl create deployment web --image=nginx:1.27 -n {{ns}}
+task: |
+  **LL-164 from Ned Ing:** `kubectl create deployment web` in `{{ns}}` worked, but no ReplicaSet and no Pods ever appear. Fix the control plane on {{control_plane}}.
+hints:
+  - The control plane's components are static Pods in /etc/kubernetes/manifests on {{control_plane}}.
+  - Read the broken component's log (kubectl logs -n kube-system, or crictl logs when the API is down).
+  - "The manifest of kube-controller-manager has a wrong value; compare it with the other components' manifests."
+checks:
+  - name: kube-controller-manager is running
+    node_cmd:
+      run: kubectl get pods -n kube-system -l component=kube-controller-manager --no-headers | grep -q '1/1 *Running' || { echo 'kube-controller-manager is not running'; exit 1; }
+  - name: web in {{ns}} is running
+    ready: {kind: deployment, name: web, ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl get pods -n kube-system
+    - crictl ps -a | grep kube-controller-manager
+    - crictl logs <container-id>
+    - vi /etc/kubernetes/manifests/kube-controller-manager.yaml
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-controller-manager.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-controller-manager.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-controller-manager.yaml; rm -f "$b"; fi
+  for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-controller-manager --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done
+solve: |
+  sed -i 's#--kubeconfig=/etc/kubernetes/controller-manager.conff#--kubeconfig=/etc/kubernetes/controller-manager.conf#' /etc/kubernetes/manifests/kube-controller-manager.yaml

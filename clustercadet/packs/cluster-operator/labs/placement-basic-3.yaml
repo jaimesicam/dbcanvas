@@ -1,0 +1,44 @@
+id: placement-basic-3
+skill: placement
+title: Stuck in Pending
+scope: cluster
+target_time: 180
+variables:
+  ns: [bakery, storefront]
+  node: ["{{worker1}}", "{{worker2}}"]
+  app: [cache, sessions]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label node {{node}} disk=ssd --overwrite
+  kubectl taint node {{node}} dedicated=cache:NoSchedule --overwrite
+  kubectl create deployment {{app}} --image=redis:7 -n {{ns}}
+  kubectl patch deploy {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"nodeSelector":{"disk":"ssd"}}}}}'
+task: |
+  **LL-116 from Ned Ing:** the `{{app}}` Pod in `{{ns}}` is stuck in Pending. It belongs on
+  `{{node}}`, which is reserved for it. Get it running there without removing the reservation.
+hints: []
+checks:
+  - name: The taint on {{node}} is still there
+    node_cmd:
+      run: kubectl get node {{node}} -o jsonpath='{range .spec.taints[*]}{.key}:{.effect}{"\n"}{end}' | grep -qx 'dedicated:NoSchedule' || { echo "the reservation was removed"; exit 1; }
+  - name: The rollout finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+  - name: Its Pod runs on {{node}}
+    node_cmd:
+      run: kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[*].spec.nodeName}'
+      expect: "{{node}}"
+solution:
+  imperative:
+    - kubectl describe pod -n {{ns}} -l app={{app}}
+  yaml: |
+    tolerations:
+    - {key: dedicated, operator: Equal, value: cache, effect: NoSchedule}
+  tip: "The scheduler's event on the Pod names the untolerated taint."
+docs:
+  - title: Taints and tolerations
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+solve: |
+  kubectl patch deploy {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"tolerations":[{"key":"dedicated","operator":"Equal","value":"cache","effect":"NoSchedule"}]}}}}'
+reset: |
+  kubectl label node {{node}} disk- dedicated- >/dev/null 2>&1 || true
+  kubectl taint node {{node}} dedicated- >/dev/null 2>&1 || true

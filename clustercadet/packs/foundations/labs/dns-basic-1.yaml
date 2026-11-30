@@ -1,0 +1,43 @@
+id: dns-basic-1
+skill: dns
+title: The right name from another namespace
+scope: namespace
+target_time: 150
+variables:
+  ns: [bakery, kitchen]
+  ns2: [storefront, web]
+  svc: [oven, recipes]
+namespaces: ["{{ns}}", "{{ns2}}"]
+setup: |
+  kubectl create deployment {{svc}} --image=nginx:1.27 -n {{ns}}
+  kubectl expose deployment {{svc}} --port=80 -n {{ns}}
+  kubectl create deployment front --image=nginx:1.27 -n {{ns2}}
+  kubectl rollout status deployment/{{svc}} -n {{ns}} --timeout=120s
+  kubectl rollout status deployment/front -n {{ns2}} --timeout=120s
+  kubectl set env deployment/front -n {{ns2}} UPSTREAM=http://{{svc}}
+  kubectl rollout status deployment/front -n {{ns2}} --timeout=120s
+task: |
+  **LL-241 from Fo Kasha:** the Deployment `front` in `{{ns2}}` calls the URL in its `UPSTREAM`
+  variable, `http://{{svc}}`, and gets nothing: `{{svc}}` lives in `{{ns}}`. Set `UPSTREAM` to a
+  name that works from `{{ns2}}`.
+hints:
+  - A bare name is looked up in the caller's own namespace.
+  - "<service>.<namespace> works from any namespace."
+  - kubectl set env deployment/front -n {{ns2}} UPSTREAM=http://{{svc}}.{{ns}}
+checks:
+  - name: The rollout of front finished
+    ready: {kind: deployment, name: front, ns: "{{ns2}}"}
+  - name: UPSTREAM answers from a front Pod
+    node_cmd:
+      run: |
+        u=$(kubectl exec -n {{ns2}} deploy/front -- printenv UPSTREAM)
+        code=$(kubectl exec -n {{ns2}} deploy/front -- curl -s -o /dev/null -m 4 -w '%{http_code}' "$u")
+        [ "$code" = 200 ] || { echo "UPSTREAM=$u answered ${code:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl set env deployment/front -n {{ns2}} UPSTREAM=http://{{svc}}.{{ns}}
+docs:
+  - title: DNS for Services and Pods
+    url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+solve: |
+  kubectl set env deployment/front -n {{ns2}} UPSTREAM=http://{{svc}}.{{ns}}

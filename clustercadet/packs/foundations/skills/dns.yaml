@@ -1,0 +1,85 @@
+id: dns
+module: N6
+title: CoreDNS
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Names for Services
+    story: >-
+      **LL-240 from Fo Kasha:** the menu calls `oven` and it works, but from the storefront
+      namespace it doesn't. What name should it use?
+    card:
+      - text: >-
+          CoreDNS gives every Service the name `<service>.<namespace>.svc.cluster.local`. A Pod's
+          search path lets it use just `<service>` in its own namespace and `<service>.<namespace>` from others.
+        source: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+      - scene:
+          width: 640
+          height: 230
+          boxes:
+            - {id: pod, label: Pod in storefront, sub: "/etc/resolv.conf", x: 20, y: 85, w: 170, h: 56, tone: pod}
+            - {id: dns, label: CoreDNS, sub: "kube-dns Service", x: 250, y: 85, w: 150, h: 56, tone: control}
+            - {id: svc, label: oven.bakery, sub: 10.96.0.40, x: 460, y: 85, w: 160, h: 56}
+          arrows:
+            - {id: a-q, from: pod, to: dns, label: "oven.bakery?"}
+            - {id: a-a, from: dns, to: svc}
+          steps:
+            - caption: The Pod's resolv.conf points at the kube-dns Service and searches storefront.svc.cluster.local, svc.cluster.local and cluster.local.
+              highlight: [pod]
+              predict:
+                q: "The Pod looks up just `oven`. Which name does it try first?"
+                options: [oven.storefront.svc.cluster.local, oven.bakery.svc.cluster.local, oven.cluster.local only]
+                answer: 0
+            - caption: "`oven` alone becomes oven.storefront.svc.cluster.local, which does not exist. `oven.bakery` becomes oven.bakery.svc.cluster.local, which does."
+              travel: a-q
+              highlight: [dns]
+            - caption: CoreDNS answers with the Service's ClusterIP.
+              travel: a-a
+              highlight: [svc]
+        source: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+    concept_checks:
+      - q: A Pod in namespace shop calls `db`. The Service db is in namespace data. What happens?
+        options: [The lookup fails; use db.data, It finds it, It finds the first db in any namespace]
+        answer: 0
+        why: A bare name is searched in the Pod's own namespace first; other namespaces need the namespace in the name.
+      - q: Where does CoreDNS's configuration live?
+        options: [The coredns ConfigMap in kube-system (the Corefile), /etc/resolv.conf on the nodes, The kube-dns Service]
+        answer: 0
+        why: CoreDNS reads its Corefile from a ConfigMap.
+      - q: Which tool tests a DNS name from inside the cluster?
+        options: ["nslookup from a throwaway Pod (busybox)", "dig on your laptop", "kubectl get dns"]
+        answer: 0
+        why: Only Pods use cluster DNS; test from one.
+    imperative:
+      - kubectl run tmp --image=busybox --rm -it --restart=Never -- nslookup oven.bakery
+      - kubectl get configmap coredns -n kube-system -o yaml
+    know_by_heart:
+      - id: fqdn
+        kind: cloze
+        prompt: "The full name of Service web in namespace shop: ____"
+        answer: web.shop.svc.cluster.local
+        source: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+      - id: nslookup
+        kind: command
+        prompt: Look up web.shop from a throwaway busybox Pod named tmp
+        answer: kubectl run tmp --image=busybox --rm -it --restart=Never -- nslookup web.shop
+        source: https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/
+      - id: corefile
+        kind: command
+        prompt: Show CoreDNS's configuration
+        answer: kubectl get configmap coredns -n kube-system -o yaml
+        accept: [kubectl get cm coredns -n kube-system -o yaml, kubectl -n kube-system get cm coredns -o yaml]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/
+    look_it_up:
+      - Headless Services and Pod DNS names
+      - Corefile plugins (forward, hosts, rewrite)
+    hook: "Same namespace: name. Other namespace: name.namespace. Always works: the full FQDN."
+    labs:
+      guided: dns-basic-1
+      gate: [dns-basic-2, dns-basic-3]
+    read_more:
+      - title: DNS for Services and Pods
+        url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+      - title: Debugging DNS resolution
+        url: https://kubernetes.io/docs/tasks/administer-cluster/dns-debugging-resolution/

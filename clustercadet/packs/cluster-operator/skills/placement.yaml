@@ -1,0 +1,113 @@
+id: placement
+module: W6
+title: Placement
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Choose where a Pod may run
+    story: >-
+      **LL-112 from Bea Guette:** give the cache its own node. Nothing else should land there,
+      and the cache should land nowhere else.
+    card:
+      - text: >-
+          A nodeSelector says which node labels a Pod requires. A taint on a node repels every
+          Pod that does not tolerate it. Use both to reserve a node for one workload.
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+      - sandbox:
+          width: 640
+          height: 230
+          boxes:
+            - {id: pod, label: cache Pod, x: 20, y: 85, w: 140, h: 56, tone: pod}
+            - {id: n2, label: kube02, sub: "disk=ssd", x: 260, y: 20, w: 170, h: 56, tone: node}
+            - {id: n3, label: kube03, sub: no label, x: 260, y: 150, w: 170, h: 56, tone: node}
+            - {id: pend, label: Pending, sub: no node fits, x: 480, y: 85, w: 140, h: 56, hidden: true}
+          arrows:
+            - {id: a2, from: pod, to: n2, hidden: true}
+            - {id: a3, from: pod, to: n3, hidden: true}
+            - {id: ap, from: pod, to: pend, hidden: true}
+          switches:
+            - {id: sel, label: "nodeSelector disk=ssd on the Pod"}
+            - {id: taint, label: "Taint dedicated=cache:NoSchedule on kube02"}
+            - {id: tol, label: "Toleration for that taint on the Pod"}
+          outcomes:
+            - when: {sel: true, taint: true, tol: false}
+              show: [pend, ap]
+              highlight: [pend]
+              text: The selector allows only kube02, and kube02's taint repels the Pod. Nothing fits, so it stays Pending.
+            - when: {sel: true}
+              show: [a2]
+              highlight: [n2]
+              text: The selector allows only kube02 (it is tolerated or untainted), so the Pod lands there.
+            - when: {sel: false, taint: true, tol: false}
+              show: [a3]
+              highlight: [n3]
+              text: No selector, and kube02 repels the Pod, so it lands on kube03. Other Pods are kept off kube02 the same way.
+            - when: {sel: false}
+              show: [a2, a3]
+              highlight: [n2, n3]
+              text: Without a selector either node may be picked. A toleration allows a tainted node; it never attracts the Pod to it.
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+    concept_checks:
+      - q: A Pod tolerates kube02's taint and has no nodeSelector. Where does it run?
+        options: [Any node that fits, Always kube02, Only kube02 or nowhere]
+        answer: 0
+        why: A toleration permits the tainted node; it does not attract the Pod there.
+      - q: kube02 gets the taint key=value:NoSchedule. What happens to Pods already running there?
+        options: [They keep running, They are evicted, They are rescheduled at once]
+        answer: 0
+        why: NoSchedule only affects new scheduling; NoExecute evicts.
+      - q: Why is the control plane node usually left out of scheduling?
+        options: [It has a NoSchedule taint, It has no kubelet, It has no labels]
+        answer: 0
+        why: kubeadm taints it node-role.kubernetes.io/control-plane:NoSchedule.
+    imperative:
+      - kubectl label node kube02 disk=ssd
+      - kubectl taint node kube02 dedicated=cache:NoSchedule
+      - kubectl taint node kube02 dedicated=cache:NoSchedule-
+    yaml: |
+      # in the Pod template's spec:
+      nodeSelector:
+        disk: ssd
+      tolerations:
+      - key: dedicated
+        operator: Equal
+        value: cache
+        effect: NoSchedule
+    hand_edits: nodeSelector and tolerations are YAML only.
+    know_by_heart:
+      - id: label
+        kind: command
+        prompt: Label node kube02 with disk=ssd
+        answer: kubectl label node kube02 disk=ssd
+        accept: [kubectl label nodes kube02 disk=ssd]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/assign-pods-nodes/
+      - id: taint
+        kind: command
+        prompt: Taint kube02 so only Pods tolerating dedicated=cache may be scheduled there
+        answer: kubectl taint node kube02 dedicated=cache:NoSchedule
+        accept: [kubectl taint nodes kube02 dedicated=cache:NoSchedule]
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+      - id: untaint
+        kind: command
+        prompt: Remove that taint from kube02
+        answer: kubectl taint node kube02 dedicated=cache:NoSchedule-
+        accept: [kubectl taint nodes kube02 dedicated=cache:NoSchedule-, kubectl taint node kube02 dedicated-]
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+      - id: tol-field
+        kind: field
+        prompt: Where tolerations go in a Deployment
+        answer: spec.template.spec.tolerations
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+    look_it_up:
+      - "`kubectl explain pod.spec.affinity --recursive`"
+      - The NoExecute effect and tolerationSeconds
+    hook: "Selectors attract, taints repel, tolerations only permit."
+    labs:
+      guided: placement-basic-1
+      gate: [placement-basic-2, placement-basic-3]
+    read_more:
+      - title: Assigning Pods to nodes
+        url: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+      - title: Taints and tolerations
+        url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/

@@ -1,0 +1,55 @@
+id: kinds-basic-1
+skill: workload-kinds
+title: An agent on every node
+scope: namespace
+target_time: 240
+variables:
+  ns: [logging, monitoring]
+  ds: [log-agent, node-agent]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-251 from Bea Guette:** in `{{ns}}`, run a DaemonSet `{{ds}}` (image `busybox`, command
+  `sleep 3600`) so every worker gets one Pod.
+hints:
+  - There is no create command for a DaemonSet; start from a Deployment's YAML.
+  - "kubectl create deployment {{ds}} --image=busybox --dry-run=client -o yaml -- sleep 3600 > ds.yaml; change kind, drop replicas and strategy."
+  - kubectl apply -f ds.yaml -n {{ns}}
+checks:
+  - name: DaemonSet {{ds}} exists
+    exists: {kind: daemonset, name: "{{ds}}", ns: "{{ns}}"}
+  - name: Its Pods run on every schedulable node
+    ready: {kind: daemonset, name: "{{ds}}", ns: "{{ns}}"}
+  - name: One Pod per worker
+    node_cmd:
+      run: |
+        want=$(kubectl get nodes --no-headers | grep -vc control-plane)
+        got=$(kubectl get ds {{ds}} -n {{ns}} -o jsonpath='{.status.numberReady}')
+        [ "$got" -ge "$want" ] || { echo "$got ready, want $want"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: apps/v1
+    kind: DaemonSet
+    metadata: {name: {{ds}}}
+    spec:
+      selector: {matchLabels: {app: {{ds}}}}
+      template:
+        metadata: {labels: {app: {{ds}}}}
+        spec:
+          containers:
+          - {name: agent, image: busybox, command: [sleep, "3600"]}
+docs:
+  - title: DaemonSet
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: apps/v1
+  kind: DaemonSet
+  metadata: {name: {{ds}}}
+  spec:
+    selector: {matchLabels: {app: {{ds}}}}
+    template:
+      metadata: {labels: {app: {{ds}}}}
+      spec:
+        containers:
+        - {name: agent, image: busybox, command: [sleep, "3600"]}
+  YAML

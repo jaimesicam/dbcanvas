@@ -1,0 +1,49 @@
+id: kinds-basic-3
+skill: workload-kinds
+title: The agent that skipped a node
+scope: cluster
+target_time: 240
+variables:
+  ns: [logging, monitoring]
+  node: ["{{worker1}}", "{{worker2}}"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl taint node {{node}} maintenance=yes:NoSchedule --overwrite
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: apps/v1
+  kind: DaemonSet
+  metadata: {name: log-agent}
+  spec:
+    selector: {matchLabels: {app: log-agent}}
+    template:
+      metadata: {labels: {app: log-agent}}
+      spec:
+        containers:
+        - {name: agent, image: busybox, command: [sleep, "3600"]}
+  YAML
+task: |
+  **LL-257 from Ned Ing:** the DaemonSet `log-agent` in `{{ns}}` has no Pod on `{{node}}`, so its
+  logs are missing. `{{node}}` must keep its taint; make the agent run there anyway.
+hints: []
+checks:
+  - name: "{{node}} keeps its maintenance taint"
+    node_cmd:
+      run: kubectl get node {{node}} -o jsonpath='{range .spec.taints[*]}{.key}{"\n"}{end}' | grep -qx maintenance || { echo "the taint was removed"; exit 1; }
+  - name: A log-agent Pod runs on {{node}}
+    node_cmd:
+      run: |
+        n=$(kubectl get pods -n {{ns}} -l app=log-agent --field-selector spec.nodeName={{node}},status.phase=Running --no-headers | grep -c .)
+        [ "$n" -ge 1 ] || { echo "no agent on {{node}}"; exit 1; }
+solution:
+  yaml: |
+    # in the DaemonSet's Pod template:
+    tolerations:
+    - {key: maintenance, operator: Exists, effect: NoSchedule}
+  tip: "A DaemonSet obeys taints like any Pod; tolerate the taint to cover the node."
+docs:
+  - title: Taints and tolerations
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+reset: |
+  kubectl taint node {{node}} maintenance- >/dev/null 2>&1 || true
+solve: |
+  kubectl patch ds log-agent -n {{ns}} -p '{"spec":{"template":{"spec":{"tolerations":[{"key":"maintenance","operator":"Exists","effect":"NoSchedule"}]}}}}'

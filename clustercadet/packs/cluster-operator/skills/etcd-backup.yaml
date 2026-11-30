@@ -1,0 +1,86 @@
+id: etcd-backup
+module: L7
+title: etcd backup and restore
+needs: {kubeadm: true}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Take a snapshot of the cluster's database
+    story: >-
+      **LL-170 from Rollin Pinn:** every object in the cluster lives in etcd. Before anyone
+      touches the control plane, we want a snapshot we can trust.
+    card:
+      - text: >-
+          `etcdctl snapshot save` copies etcd's whole keyspace to one file. etcd only talks TLS,
+          so give it the endpoint and the CA, cert and key from /etc/kubernetes/pki/etcd.
+          `etcdutl snapshot status` checks the file.
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: etcdctl, label: etcdctl, sub: "--cacert --cert --key", x: 20, y: 75, w: 170, h: 56}
+            - {id: etcd, label: etcd, sub: "https://127.0.0.1:2379", x: 250, y: 75, w: 160, h: 56, tone: data}
+            - {id: file, label: snapshot.db, sub: /opt/backup, x: 470, y: 75, w: 150, h: 56, tone: data, hidden: true}
+          arrows:
+            - {id: a-1, from: etcdctl, to: etcd, label: TLS}
+            - {id: a-2, from: etcd, to: file, hidden: true}
+          steps:
+            - caption: etcdctl connects over TLS, presenting a client certificate etcd trusts.
+              travel: a-1
+              highlight: [etcd]
+              predict:
+                q: What happens without --cacert, --cert and --key?
+                options: [The connection is refused or times out, It works anyway on localhost, It saves an empty file]
+                answer: 0
+            - caption: etcd streams its keyspace and etcdctl writes it to the file.
+              show: [file, a-2]
+              travel: a-2
+              highlight: [file]
+            - caption: "`etcdutl snapshot status /opt/backup/snapshot.db` shows its hash, revision and key count."
+              highlight: [file]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#snapshot-using-etcdctl-options
+    concept_checks:
+      - q: Where are etcd's CA and server certificate on a kubeadm control plane?
+        options: [/etc/kubernetes/pki/etcd, /var/lib/etcd, /etc/etcd]
+        answer: 0
+        why: kubeadm keeps etcd's PKI under /etc/kubernetes/pki/etcd.
+      - q: Which tool checks a snapshot file without a running etcd?
+        options: [etcdutl snapshot status, etcdctl endpoint health, kubectl get etcd]
+        answer: 0
+        why: etcdutl works on files; etcdctl talks to a running member.
+      - q: Where does etcd keep its data on a kubeadm control plane?
+        options: [/var/lib/etcd, /etc/kubernetes/manifests, /opt/backup]
+        answer: 0
+        why: The etcd static Pod mounts /var/lib/etcd as its --data-dir.
+    imperative:
+      - ETCDCTL_API=3 etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save /opt/backup/snapshot.db
+      - etcdutl snapshot status /opt/backup/snapshot.db -w table
+    know_by_heart:
+      - id: save
+        kind: command
+        prompt: Save an etcd snapshot to /opt/backup/snapshot.db on a kubeadm control plane
+        answer: etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save /opt/backup/snapshot.db
+        accept: ["ETCDCTL_API=3 etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save /opt/backup/snapshot.db"]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#snapshot-using-etcdctl-options
+      - id: status
+        kind: command
+        prompt: Check the snapshot /opt/backup/snapshot.db
+        answer: etcdutl snapshot status /opt/backup/snapshot.db
+        accept: [etcdutl snapshot status /opt/backup/snapshot.db -w table, etcdutl --write-out=table snapshot status /opt/backup/snapshot.db]
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/
+      - id: pki
+        kind: path
+        prompt: The folder with etcd's CA, server certificate and key on kubeadm
+        answer: /etc/kubernetes/pki/etcd
+        source: https://kubernetes.io/docs/setup/best-practices/certificates/
+    look_it_up:
+      - The exact flag names for the certificates (`etcdctl --help`), or read them from the etcd manifest
+    hook: "Endpoint, CA, cert, key, then save; etcdutl checks the file."
+    labs:
+      guided: etcd-basic-1
+      gate: [etcd-basic-2, etcd-basic-3]
+    read_more:
+      - title: Operating etcd clusters for Kubernetes
+        url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/

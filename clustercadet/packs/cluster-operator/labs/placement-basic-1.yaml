@@ -1,0 +1,43 @@
+id: placement-basic-1
+skill: placement
+title: The cache wants SSDs
+scope: cluster
+target_time: 180
+variables:
+  ns: [bakery, storefront]
+  node: ["{{worker1}}", "{{worker2}}"]
+  app: [cache, sessions]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=redis:7 -n {{ns}}
+task: |
+  **LL-113 from Bea Guette:** `{{node}}` has the fast disks. Label it `disk=ssd`, and make the
+  Deployment `{{app}}` in `{{ns}}` run only on nodes with that label.
+hints:
+  - "`kubectl label node`; then a nodeSelector in the Pod template."
+  - "kubectl patch deploy {{app}} -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"nodeSelector\":{\"disk\":\"ssd\"}}}}}'"
+  - kubectl label node {{node}} disk=ssd
+checks:
+  - name: "{{node}} has the label disk=ssd"
+    jsonpath: {kind: node, name: "{{node}}", path: "{.metadata.labels.disk}", equals: ssd}
+  - name: "{{app}} selects disk=ssd"
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.nodeSelector.disk}", equals: ssd}
+  - name: The rollout finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+  - name: Its Pod runs on {{node}}
+    node_cmd:
+      run: kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[*].spec.nodeName}'
+      expect: "{{node}}"
+solution:
+  imperative:
+    - kubectl label node {{node}} disk=ssd
+    - "kubectl patch deploy {{app}} -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"nodeSelector\":{\"disk\":\"ssd\"}}}}}'"
+docs:
+  - title: Assign Pods to nodes
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/assign-pods-nodes/
+solve: |
+  kubectl label node {{node}} disk=ssd
+  kubectl patch deploy {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"nodeSelector":{"disk":"ssd"}}}}}'
+reset: |
+  kubectl label node {{node}} disk- dedicated- >/dev/null 2>&1 || true
+  kubectl taint node {{node}} dedicated- >/dev/null 2>&1 || true

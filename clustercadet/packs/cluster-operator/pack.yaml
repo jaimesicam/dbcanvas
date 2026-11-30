@@ -37,6 +37,40 @@ modules:
     docs:
       - title: Troubleshooting clusters
         url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+  - code: L8
+    title: Node maintenance
+    area: lifecycle
+    requires: [D1]
+    skills: [node-maintenance]
+    docs:
+      - title: Safely drain a node
+        url: https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/
+  - code: W6
+    title: Placement
+    area: workloads
+    requires: [foundations/W5]
+    skills: [placement]
+    docs:
+      - title: Assigning Pods to nodes
+        url: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+      - title: Taints and tolerations
+        url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+  - code: D2
+    title: Control-plane components
+    area: diagnosis
+    requires: [D1]
+    skills: [control-plane-components]
+    docs:
+      - title: Troubleshooting clusters
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+  - code: L7
+    title: etcd backup and restore
+    area: lifecycle
+    requires: [D2]
+    skills: [etcd-backup]
+    docs:
+      - title: Operating etcd clusters for Kubernetes
+        url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/
 track:
   id: cluster-operator
   title: Cluster Operator
@@ -56,11 +90,18 @@ track:
     - module: L2
     - module: L3
     - module: D1
+    - module: L8
+    - module: D2
+    - module: L7
     - module: foundations/W1
       requires: [L1]
     - module: foundations/W2
+    - module: foundations/W4
     - module: foundations/W5
     - module: foundations/N1
       requires: [L1]
     - module: foundations/N2
+    - module: foundations/N3
+    - module: foundations/N6
     - module: foundations/D4
+    - module: W6

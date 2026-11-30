@@ -1,0 +1,33 @@
+id: drain-basic-3
+skill: node-maintenance
+title: The Pod nobody owns
+scope: cluster
+target_time: 180
+variables:
+  ns: [bakery, storefront]
+  node: ["{{worker1}}", "{{worker2}}"]
+  pod: [scratch, debug-shell, oneoff]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run {{pod}} --image=busybox -n {{ns}} --overrides='{"spec":{"nodeName":"{{node}}"}}' -- sleep 3600
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s
+task: |
+  **LL-155 from Ned Ing:** drain `{{node}}` for a kernel update. A plain drain refuses because of
+  a Pod someone started by hand; it is fine to lose it.
+hints: []
+checks:
+  - name: "{{node}} is cordoned"
+    jsonpath: {kind: node, name: "{{node}}", path: "{.spec.unschedulable}", equals: "true"}
+  - name: The hand-made Pod {{pod}} is gone
+    absent: {kind: pod, name: "{{pod}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl drain {{node}} --ignore-daemonsets --delete-emptydir-data --force
+  tip: "drain names the Pods that block it; --force accepts losing the ones no controller would recreate."
+docs:
+  - title: kubectl drain
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_drain/
+solve: |
+  kubectl drain {{node}} --ignore-daemonsets --delete-emptydir-data --force --timeout=120s
+reset: |
+  kubectl uncordon {{node}} >/dev/null 2>&1 || true

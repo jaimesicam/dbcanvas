@@ -54,3 +54,29 @@ modules:
     docs:
       - title: Logging architecture
         url: https://kubernetes.io/docs/concepts/cluster-administration/logging/
+  - code: N3
+    title: NetworkPolicy
+    area: networking
+    requires: [N2]
+    skills: [network-policy]
+    docs:
+      - title: Network policies
+        url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+  - code: N6
+    title: CoreDNS
+    area: networking
+    requires: [N2]
+    skills: [dns]
+    docs:
+      - title: DNS for Services and Pods
+        url: https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/
+  - code: W4
+    title: Self-healing primitives
+    area: workloads
+    requires: [W1]
+    skills: [workload-kinds]
+    docs:
+      - title: DaemonSet
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/
+      - title: StatefulSets
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/

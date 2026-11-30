@@ -1,0 +1,32 @@
+id: etcd-basic-2
+skill: etcd-backup
+title: Backup before the upgrade
+scope: node
+target_time: 150
+variables:
+  dir: [/opt/backup, /srv/etcd-backups, /var/backups/etcd]
+  file: [snapshot.db, before-upgrade.db, friday.db]
+setup: |
+  rm -f {{dir}}/{{file}}
+task: |
+  **LL-174 from Bea Guette:** upgrade tonight. First, a snapshot of etcd at `{{dir}}/{{file}}` on {{control_plane}} (create the folder if it is missing).
+hints: []
+checks:
+  - name: "{{dir}}/{{file}} exists"
+    file: {path: "{{dir}}/{{file}}"}
+  - name: It is a valid etcd snapshot
+    node_cmd:
+      run: etcdutl snapshot status {{dir}}/{{file}} >/dev/null 2>&1 || { echo "etcdutl cannot read it"; exit 1; }
+solution:
+  imperative:
+    - mkdir -p {{dir}}
+    - etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save {{dir}}/{{file}}
+    - etcdutl snapshot status {{dir}}/{{file}} -w table
+docs:
+  - title: Snapshot using etcdctl options
+    url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#snapshot-using-etcdctl-options
+reset: |
+  rm -f {{dir}}/{{file}}
+solve: |
+  mkdir -p {{dir}}
+  etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save {{dir}}/{{file}}

@@ -1,0 +1,40 @@
+id: cp-basic-1
+skill: control-plane-components
+title: Pods stuck in Pending
+scope: node
+target_time: 240
+variables:
+  ns: [bakery, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-scheduler.yaml /root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  sed -i 's#--kubeconfig=/etc/kubernetes/scheduler.conf#--kubeconfig=/etc/kubernetes/scheduler.conff#' /etc/kubernetes/manifests/kube-scheduler.yaml
+  kubectl create deployment web --image=nginx:1.27 -n {{ns}}
+task: |
+  **LL-161 from Ned Ing:** in `{{ns}}`, the new Deployment `web` has a Pod stuck in Pending, and no workload changed. Find which control-plane component is broken on {{control_plane}} and fix it.
+hints:
+  - The control plane's components are static Pods in /etc/kubernetes/manifests on {{control_plane}}.
+  - Read the broken component's log (kubectl logs -n kube-system, or crictl logs when the API is down).
+  - "The manifest of kube-scheduler has a wrong value; compare it with the other components' manifests."
+checks:
+  - name: kube-scheduler is running
+    node_cmd:
+      run: kubectl get pods -n kube-system -l component=kube-scheduler --no-headers | grep -q '1/1 *Running' || { echo 'kube-scheduler is not running'; exit 1; }
+  - name: web in {{ns}} is running
+    ready: {kind: deployment, name: web, ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl get pods -n kube-system
+    - crictl ps -a | grep kube-scheduler
+    - crictl logs <container-id>
+    - vi /etc/kubernetes/manifests/kube-scheduler.yaml
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-scheduler.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-scheduler.yaml; rm -f "$b"; fi
+  for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done
+solve: |
+  sed -i 's#--kubeconfig=/etc/kubernetes/scheduler.conff#--kubeconfig=/etc/kubernetes/scheduler.conf#' /etc/kubernetes/manifests/kube-scheduler.yaml

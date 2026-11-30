@@ -1,0 +1,93 @@
+id: control-plane-components
+module: D2
+title: Control-plane components
+needs: {kubeadm: true}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: When a control-plane Pod is broken
+    story: >-
+      **LL-160 from Ned Ing:** new Pods sit in Pending and nobody touched the workloads. When
+      the cluster itself misbehaves, look at the control plane's static Pods.
+    card:
+      - text: >-
+          Each control-plane component is a static Pod; a typo in its manifest breaks it. Read
+          its logs with `kubectl logs -n kube-system`, or with `crictl` on the node when the API
+          server itself is down. Fix the manifest and the kubelet restarts it.
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+      - sandbox:
+          width: 640
+          height: 220
+          boxes:
+            - {id: api, label: kube-apiserver, x: 20, y: 30, w: 180, h: 50, tone: control}
+            - {id: sched, label: kube-scheduler, x: 230, y: 30, w: 180, h: 50, tone: control}
+            - {id: cm, label: controller-manager, x: 440, y: 30, w: 180, h: 50, tone: control}
+            - {id: sym, label: "symptom", sub: "everything works", x: 160, y: 130, w: 320, h: 60, tone: data}
+          switches:
+            - {id: api, label: Break the API server}
+            - {id: sched, label: Break the scheduler}
+            - {id: cm, label: Break the controller manager}
+          outcomes:
+            - when: {api: true}
+              highlight: [api]
+              text: "kubectl itself fails (connection refused). Use `crictl ps -a` and `crictl logs` on the control plane."
+            - when: {sched: true, cm: true}
+              highlight: [sched, cm]
+              text: A new Deployment gets no ReplicaSet (controller manager) and Pods would stay Pending (scheduler).
+            - when: {sched: true}
+              highlight: [sched]
+              text: Pods are created but stay Pending with no node; nothing schedules them.
+            - when: {cm: true}
+              highlight: [cm]
+              text: A new Deployment exists, but no ReplicaSet or Pods appear; no controller acts on it.
+            - when: {}
+              highlight: [sym]
+              text: All three run. Break one to see its symptom.
+        source: https://kubernetes.io/docs/concepts/overview/components/
+    concept_checks:
+      - q: kubectl answers "connection refused" on the control plane. How do you see why?
+        options: ["crictl ps -a, then crictl logs on the API server container", "kubectl logs kube-apiserver", "kubectl describe node"]
+        answer: 0
+        why: With the API server down, kubectl has nothing to talk to; crictl talks to the runtime directly.
+      - q: New Pods stay Pending with no events from the scheduler. Which component do you check?
+        options: [kube-scheduler, kube-proxy, CoreDNS]
+        answer: 0
+        why: Assigning Pods to nodes is the scheduler's job.
+      - q: You fix a typo in /etc/kubernetes/manifests/kube-scheduler.yaml. What next?
+        options: [Nothing; the kubelet notices and recreates the Pod, kubectl apply -f the file, systemctl restart kube-scheduler]
+        answer: 0
+        why: The kubelet watches the folder and restarts static Pods whose manifests change.
+    imperative:
+      - kubectl get pods -n kube-system
+      - kubectl logs -n kube-system kube-scheduler-kube01
+      - crictl ps -a | grep kube-apiserver
+      - crictl logs <container-id>
+    know_by_heart:
+      - id: crictl-ps
+        kind: command
+        prompt: On the control plane, list all containers, including the ones that exited
+        answer: crictl ps -a
+        accept: [crictl ps --all]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+      - id: crictl-logs
+        kind: command
+        prompt: Read the log of container abc123 through the runtime
+        answer: crictl logs abc123
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+      - id: static-dir
+        kind: path
+        prompt: Where to fix a broken control-plane component's configuration on kubeadm
+        answer: /etc/kubernetes/manifests
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+    look_it_up:
+      - Each component's flags (the reference pages)
+    hook: "API down: crictl. Pending: scheduler. No ReplicaSet: controller manager."
+    labs:
+      guided: cp-basic-1
+      gate: [cp-basic-2, cp-basic-3]
+    read_more:
+      - title: Troubleshooting clusters
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+      - title: Debugging Kubernetes nodes with crictl
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/

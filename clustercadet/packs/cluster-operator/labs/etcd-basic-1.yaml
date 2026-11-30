@@ -1,0 +1,35 @@
+id: etcd-basic-1
+skill: etcd-backup
+title: The first backup
+scope: node
+target_time: 180
+variables:
+  dir: [/opt/backup, /srv/etcd-backups, /var/backups/etcd]
+  file: [snapshot.db, before-upgrade.db, friday.db]
+setup: |
+  rm -f {{dir}}/{{file}}
+task: |
+  **LL-171 from Rollin Pinn:** on {{control_plane}}, save a snapshot of etcd to `{{dir}}/{{file}}`.
+hints:
+  - etcd needs its endpoint and three TLS files; the etcd manifest shows their paths.
+  - "`etcdctl snapshot save --help`; certificates are in /etc/kubernetes/pki/etcd."
+  - "etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save {{dir}}/{{file}}"
+checks:
+  - name: "{{dir}}/{{file}} exists"
+    file: {path: "{{dir}}/{{file}}"}
+  - name: It is a valid etcd snapshot
+    node_cmd:
+      run: etcdutl snapshot status {{dir}}/{{file}} >/dev/null 2>&1 || { echo "etcdutl cannot read it"; exit 1; }
+solution:
+  imperative:
+    - mkdir -p {{dir}}
+    - etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save {{dir}}/{{file}}
+    - etcdutl snapshot status {{dir}}/{{file}} -w table
+docs:
+  - title: Snapshot using etcdctl options
+    url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#snapshot-using-etcdctl-options
+reset: |
+  rm -f {{dir}}/{{file}}
+solve: |
+  mkdir -p {{dir}}
+  etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key snapshot save {{dir}}/{{file}}

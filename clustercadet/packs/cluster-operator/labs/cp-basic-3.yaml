@@ -1,0 +1,43 @@
+id: cp-basic-3
+skill: control-plane-components
+title: kubectl says connection refused
+scope: node
+target_time: 300
+variables:
+  ns: [bakery, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  sed -i 's#--secure-port=6443#--secure-port=6444#' /etc/kubernetes/manifests/kube-apiserver.yaml
+  sleep 5
+task: |
+  **LL-167 from Ned Ing:** kubectl on {{control_plane}} only says *connection refused*. Bring the API server back. (kubectl will not help you find out why.)
+hints:
+  - The control plane's components are static Pods in /etc/kubernetes/manifests on {{control_plane}}.
+  - Read the broken component's log (kubectl logs -n kube-system, or crictl logs when the API is down).
+  - "The manifest of kube-apiserver has a wrong value; compare it with the other components' manifests."
+checks:
+  - name: The API server answers on 6443
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
+        echo 'the API server does not answer'; exit 1
+  - name: The manifest uses port 6443 again
+    node_cmd:
+      run: grep -q -- '--secure-port=6443' /etc/kubernetes/manifests/kube-apiserver.yaml || { echo 'the manifest still has the wrong port'; exit 1; }
+solution:
+  imperative:
+    - kubectl get pods -n kube-system
+    - crictl ps -a | grep kube-apiserver
+    - crictl logs <container-id>
+    - vi /etc/kubernetes/manifests/kube-apiserver.yaml
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-apiserver.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-apiserver.yaml; rm -f "$b"; fi
+  for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-apiserver --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done
+solve: |
+  sed -i 's#--secure-port=6444#--secure-port=6443#' /etc/kubernetes/manifests/kube-apiserver.yaml

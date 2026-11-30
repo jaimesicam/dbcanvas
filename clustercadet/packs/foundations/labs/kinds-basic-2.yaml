@@ -1,0 +1,56 @@
+id: kinds-basic-2
+skill: workload-kinds
+title: Pods with names
+scope: namespace
+target_time: 300
+variables:
+  ns: [orders, ledger]
+  sts: [db, ledger]
+  replicas: ["2", "3"]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-254 from Rollin Pinn:** in `{{ns}}`, create a headless Service `{{sts}}` (port 80, selector
+  `app={{sts}}`) and a StatefulSet `{{sts}}` using it, with {{replicas}} replicas of `nginx:1.27`.
+hints: []
+checks:
+  - name: Service {{sts}} is headless
+    jsonpath: {kind: service, name: "{{sts}}", ns: "{{ns}}", path: "{.spec.clusterIP}", equals: None}
+  - name: StatefulSet {{sts}} uses it
+    jsonpath: {kind: statefulset, name: "{{sts}}", ns: "{{ns}}", path: "{.spec.serviceName}", equals: "{{sts}}"}
+  - name: All {{replicas}} replicas are ready
+    ready: {kind: statefulset, name: "{{sts}}", ns: "{{ns}}"}
+  - name: The Pods are named {{sts}}-0 onwards
+    exists: {kind: pod, name: "{{sts}}-0", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl create service clusterip {{sts}} --clusterip=None --tcp=80:80 -n {{ns}}
+  yaml: |
+    apiVersion: apps/v1
+    kind: StatefulSet
+    metadata: {name: {{sts}}}
+    spec:
+      serviceName: {{sts}}
+      replicas: {{replicas}}
+      selector: {matchLabels: {app: {{sts}}}}
+      template:
+        metadata: {labels: {app: {{sts}}}}
+        spec:
+          containers: [{name: web, image: "nginx:1.27"}]
+docs:
+  - title: StatefulSets
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/
+solve: |
+  kubectl create service clusterip {{sts}} --clusterip=None --tcp=80:80 -n {{ns}}
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: apps/v1
+  kind: StatefulSet
+  metadata: {name: {{sts}}}
+  spec:
+    serviceName: {{sts}}
+    replicas: {{replicas}}
+    selector: {matchLabels: {app: {{sts}}}}
+    template:
+      metadata: {labels: {app: {{sts}}}}
+      spec:
+        containers: [{name: web, image: "nginx:1.27"}]
+  YAML

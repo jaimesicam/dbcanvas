@@ -1,0 +1,58 @@
+id: netpol-basic-1
+skill: network-policy
+title: Payments from the till only
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, storefront, orders]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment payments --image=nginx:1.27 -n {{ns}}
+  kubectl expose deployment payments --port=80 -n {{ns}}
+  kubectl run till --image=nginx:1.27 --labels=app=till -n {{ns}}
+  kubectl run menu --image=nginx:1.27 --labels=app=menu -n {{ns}}
+  kubectl rollout status deployment/payments -n {{ns}} --timeout=120s
+  kubectl wait --for=condition=Ready pod/till pod/menu -n {{ns}} --timeout=120s
+task: |
+  **LL-231 from Pret Zell:** in `{{ns}}`, only Pods labelled `app=till` may reach the
+  `payments` Pods (label `app=payments`) on TCP 80. The `menu` Pod must be refused.
+hints:
+  - "One NetworkPolicy: podSelector app=payments, policyTypes Ingress, one rule from podSelector app=till."
+  - Start from the example in the docs; it is YAML only.
+  - "kubectl apply -n {{ns}} -f with: spec.podSelector.matchLabels.app=payments, ingress[0].from[0].podSelector.matchLabels.app=till, ports [{port: 80}]"
+checks:
+  - name: The till reaches payments
+    node_cmd:
+      run: kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/
+      expect: "200"
+  - name: The menu is refused
+    node_cmd:
+      run: |
+        code=$(kubectl exec menu -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/ 2>/dev/null)
+        [ "$code" != 200 ] || { echo "the menu still gets a 200"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: payments-from-till, namespace: {{ns}}}
+    spec:
+      podSelector: {matchLabels: {app: payments}}
+      policyTypes: [Ingress]
+      ingress:
+      - from: [{podSelector: {matchLabels: {app: till}}}]
+        ports: [{protocol: TCP, port: 80}]
+docs:
+  - title: Network policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: networking.k8s.io/v1
+  kind: NetworkPolicy
+  metadata: {name: payments-from-till}
+  spec:
+    podSelector: {matchLabels: {app: payments}}
+    policyTypes: [Ingress]
+    ingress:
+    - from: [{podSelector: {matchLabels: {app: till}}}]
+      ports: [{protocol: TCP, port: 80}]
+  YAML
