@@ -1,0 +1,39 @@
+id: logs-int-2
+skill: container-output
+title: Which replica complained?
+scope: namespace
+target_time: 240
+variables:
+  ns: [orders, till]
+  app: [orders, checkout]
+  file: [complainer.txt, bad-replica.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  for i in 1 2 3 4 5; do
+    if [ $i = 3 ]; then msg='ERROR card reader lost'; else msg='ok'; fi
+    printf 'apiVersion: v1\nkind: Pod\nmetadata:\n  name: {{app}}-%s\n  labels: {app: {{app}}}\nspec:\n  containers:\n  - name: app\n    image: busybox:1.36\n    command: [sh, -c, "for n in 1 2 3; do echo tick $n; done; echo %s; sleep 86400"]\n' "$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n')" "$msg" | kubectl apply -n {{ns}} -f - >/dev/null
+  done
+  kubectl wait --for=condition=Ready pod -l app={{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-642 from Ned Ing:** one of the five `{{app}}` Pods in `{{ns}}` (label `app={{app}}`) logged an
+  ERROR. Write the name of that Pod, just the name, into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} names the Pod that logged the error
+    node_cmd:
+      run: |
+        want=$(for p in $(kubectl get pods -n {{ns}} -l app={{app}} -o name); do kubectl logs $p -n {{ns}} | grep -q ERROR && echo ${p#pod/}; done)
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "found '$got'"; exit 1; }
+solution:
+  imperative:
+    - kubectl logs -l app={{app}} -n {{ns}} --prefix | grep ERROR
+    - echo <pod name> > /root/{{file}}
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl logs -l app={{app}} -n {{ns}} --prefix | grep ERROR | sed -E 's#^\[pod/([^/]+)/.*#\1#' > /root/{{file}}

@@ -199,6 +199,103 @@ levels:
         url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
       - title: Referring to resources (resourceNames)
         url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+  advanced:
+    title: New users with certificates
+    story: >-
+      **LL-620 from Pret Zell:** the new contractor needs cluster access with their own name, not
+      a shared admin kubeconfig. Issue them a certificate through the cluster's CA.
+    card:
+      - text: >-
+          Kubernetes has no user objects: a client certificate signed by the cluster CA is a
+          user, its CN the name and its O fields the groups. Submit a CertificateSigningRequest
+          with signerName `kubernetes.io/kube-apiserver-client`, approve it with `kubectl
+          certificate approve`, take the issued certificate from its status, and build a
+          kubeconfig with it.
+        source: https://kubernetes.io/docs/tasks/tls/certificate-issue-client-csr/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: key, label: key + CSR, sub: "openssl, CN=ada", x: 20, y: 75, w: 150, h: 56, tone: data}
+            - {id: csr, label: CertificateSigningRequest, sub: Pending, x: 200, y: 75, w: 200, h: 56}
+            - {id: cert, label: certificate, sub: signed by the CA, x: 430, y: 20, w: 190, h: 56, tone: data, hidden: true}
+            - {id: kc, label: kubeconfig, sub: user ada, x: 430, y: 135, w: 190, h: 56, hidden: true}
+          arrows:
+            - {id: a1, from: key, to: csr, label: kubectl apply}
+            - {id: a2, from: csr, to: cert, label: approve, hidden: true}
+            - {id: a3, from: cert, to: kc, hidden: true}
+          steps:
+            - caption: The user's key and request become a CertificateSigningRequest, Pending.
+              travel: a1
+              highlight: [csr]
+              predict:
+                q: Once the certificate is issued, what can ada do?
+                options: [Authenticate as ada; what she may do is up to RBAC, Everything; she has a cluster certificate, Nothing until a User object exists]
+                answer: 0
+            - caption: An admin approves it; the controller manager signs it with the cluster CA.
+              show: [cert, a2]
+              travel: a2
+              highlight: [cert]
+            - caption: The certificate and key go into a kubeconfig. RBAC still decides what ada may do.
+              show: [kc, a3]
+              travel: a3
+              highlight: [kc]
+        source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/
+    concept_checks:
+      - q: Which part of a client certificate names the user's groups?
+        options: [The O (organization) fields, The CN, The SAN list]
+        answer: 0
+        why: CN is the user name; each O is a group.
+      - q: Which signerName issues certificates for users of the API server?
+        options: [kubernetes.io/kube-apiserver-client, kubernetes.io/kubelet-serving, kubernetes.io/legacy-unknown]
+        answer: 0
+        why: kube-apiserver-client certificates are accepted as client credentials.
+      - q: How do you check who a kubeconfig authenticates as?
+        options: [kubectl auth whoami, kubectl get users, kubectl config view]
+        answer: 0
+        why: auth whoami asks the API server who the request was authenticated as.
+    imperative:
+      - openssl genrsa -out ada.key 2048
+      - openssl req -new -key ada.key -subj "/CN=ada/O=bakers" -out ada.csr
+      - kubectl certificate approve ada
+      - kubectl get csr ada -o jsonpath='{.status.certificate}' | base64 -d > ada.crt
+      - kubectl config set-credentials ada --client-certificate=ada.crt --client-key=ada.key --embed-certs
+      - kubectl auth whoami
+    yaml: |
+      apiVersion: certificates.k8s.io/v1
+      kind: CertificateSigningRequest
+      metadata: {name: ada}
+      spec:
+        request: <base64 of ada.csr, one line>
+        signerName: kubernetes.io/kube-apiserver-client
+        usages: [client auth]
+        expirationSeconds: 86400
+    know_by_heart:
+      - id: approve
+        kind: command
+        prompt: Approve the CertificateSigningRequest ada
+        answer: kubectl certificate approve ada
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_certificate/kubectl_certificate_approve/
+      - id: signer
+        kind: cloze
+        prompt: "signerName: ____ (a certificate for a user of the API server)"
+        answer: kubernetes.io/kube-apiserver-client
+        source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/#kubernetes-signers
+      - id: whoami
+        kind: command
+        prompt: Ask the API server who you are authenticated as
+        answer: kubectl auth whoami
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_whoami/
+    look_it_up:
+      - The openssl subject syntax for several groups (/O=a/O=b)
+      - kubectl config set-cluster with the CA from an existing kubeconfig
+    hook: "CN is the name, O the groups; approve, extract, kubeconfig; RBAC still decides."
+    labs:
+      guided: rbac-adv-1
+      gate: [rbac-adv-2, rbac-adv-3]
+    read_more:
+      - title: Certificates and certificate signing requests
+        url: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/
 gotchas:
   - level: basic
     text: The ServiceAccount subject must name its namespace; `--serviceaccount=reporter` alone is refused.

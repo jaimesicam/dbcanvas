@@ -1,6 +1,7 @@
 id: workload-kinds
 module: W4
 title: Self-healing primitives
+needs: {addons: [local-path]}
 docs_version: "1.35"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
@@ -97,5 +98,89 @@ levels:
     read_more:
       - title: DaemonSet
         url: https://kubernetes.io/docs/concepts/workloads/controllers/daemonset/
+      - title: StatefulSets
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/
+  intermediate:
+    title: StatefulSets with storage, careful rollouts
+    story: >-
+      **LL-650 from Rollin Pinn:** each order-database replica needs its own disk, upgrades must
+      go one replica at a time and stop where we say, and the log agent belongs on SSD nodes
+      only.
+    card:
+      - text: >-
+          A StatefulSet's `volumeClaimTemplates` give each replica its own claim,
+          `<template>-<sts>-<ordinal>`, kept when the Pod is replaced. Its rolling update goes
+          from the highest ordinal down; `partition: N` updates only ordinals N and above, for a
+          canary. A DaemonSet's `nodeSelector` limits it to matching nodes.
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: p0, label: db-0, sub: data-db-0, x: 20, y: 75, w: 180, h: 56, tone: pod}
+            - {id: p1, label: db-1, sub: data-db-1, x: 230, y: 75, w: 180, h: 56, tone: pod}
+            - {id: p2, label: db-2, sub: data-db-2, x: 440, y: 75, w: 180, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: p2, to: p1, label: update order}
+          steps:
+            - caption: Three replicas, each with its own claim.
+              highlight: [p0, p1, p2]
+              predict:
+                q: "With partition: 2, which replicas get a new image?"
+                options: [Only db-2, db-0 and db-1, All three]
+                answer: 0
+            - caption: Updates go from the top ordinal down, stopping at the partition.
+              travel: a1
+              highlight: [p2]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#partitions
+    concept_checks:
+      - q: A StatefulSet is scaled from 3 to 2. What happens to data-db-2?
+        options: [The claim stays, so scaling back up finds the data, It is deleted with the Pod, It moves to db-1]
+        answer: 0
+        why: StatefulSet claims are kept by default when Pods go.
+      - q: Which field lets a StatefulSet update only its highest ordinals?
+        options: [updateStrategy.rollingUpdate.partition, maxSurge, podManagementPolicy]
+        answer: 0
+        why: Ordinals below the partition keep the old revision.
+      - q: How do you keep a DaemonSet to nodes labelled disk=ssd?
+        options: [A nodeSelector in its Pod template, A taint on the other nodes only, replicas]
+        answer: 0
+        why: The DaemonSet only schedules onto nodes its template can run on.
+    imperative:
+      - kubectl get pvc
+      - "kubectl patch sts db -p '{\"spec\":{\"updateStrategy\":{\"rollingUpdate\":{\"partition\":2}}}}'"
+      - kubectl rollout status sts/db
+    yaml: |
+      volumeClaimTemplates:
+      - metadata: {name: data}
+        spec:
+          accessModes: [ReadWriteOnce]
+          storageClassName: local-path
+          resources: {requests: {storage: 1Gi}}
+    know_by_heart:
+      - id: partition
+        kind: path
+        prompt: The StatefulSet field for a canary of the highest ordinals
+        answer: spec.updateStrategy.rollingUpdate.partition
+        accept: [updateStrategy.rollingUpdate.partition, partition]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#partitions
+      - id: vct
+        kind: path
+        prompt: The StatefulSet field that gives each replica its own claim
+        answer: spec.volumeClaimTemplates
+        accept: [volumeClaimTemplates]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#volume-claim-templates
+      - id: claim-name
+        kind: cloze
+        prompt: "The claim of replica 1 of the StatefulSet db, template data: ____"
+        answer: data-db-1
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#stable-storage
+    look_it_up:
+      - persistentVolumeClaimRetentionPolicy to delete claims on scale-down
+    hook: "Own claim per ordinal; update top down; partition stops it."
+    labs:
+      guided: kinds-int-1
+      gate: [kinds-int-2, kinds-int-3]
+    read_more:
       - title: StatefulSets
         url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/

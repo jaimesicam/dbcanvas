@@ -1,0 +1,59 @@
+id: rbac-adv-1
+skill: rbac
+title: Approve and hand over
+scope: node
+target_time: 300
+variables:
+  user: [ada, grace]
+  dir: [/root/users, /root/certs]
+setup: |
+  set -e
+  rm -rf {{dir}}; mkdir -p {{dir}}
+  kubectl delete csr {{user}} --ignore-not-found >/dev/null
+  openssl genrsa -out {{dir}}/{{user}}.key 2048 2>/dev/null
+  openssl req -new -key {{dir}}/{{user}}.key -subj "/CN={{user}}/O=bakers" -out {{dir}}/{{user}}.csr 2>/dev/null
+  printf 'apiVersion: certificates.k8s.io/v1\nkind: CertificateSigningRequest\nmetadata: {name: {{user}}}\nspec:\n  request: %s\n  signerName: kubernetes.io/kube-apiserver-client\n  usages: [client auth]\n  expirationSeconds: 86400\n' "$(base64 -w0 < {{dir}}/{{user}}.csr)" | kubectl apply -f - >/dev/null
+task: |
+  **LL-621 from Pret Zell:** `{{user}}` has sent a certificate request; it is the CSR `{{user}}`, and
+  their key is in `{{dir}}/{{user}}.key`. Approve it, save the issued certificate as
+  `{{dir}}/{{user}}.crt`, and write a kubeconfig `{{dir}}/{{user}}.kubeconfig` that talks to this
+  cluster as `{{user}}`.
+hints:
+  - "kubectl get csr shows it Pending; kubectl certificate approve {{user}}."
+  - "The certificate is base64 in .status.certificate: kubectl get csr {{user}} -o jsonpath='{.status.certificate}' | base64 -d > {{dir}}/{{user}}.crt"
+  - "Start from the admin kubeconfig's cluster: kubectl config view --raw --minify --flatten > {{dir}}/{{user}}.kubeconfig, then set-credentials {{user}} --client-certificate --client-key --embed-certs, and set-context --current --user={{user}} (all with --kubeconfig {{dir}}/{{user}}.kubeconfig)."
+checks:
+  - name: The CSR {{user}} is approved and issued
+    node_cmd:
+      run: |
+        [ -n "$(kubectl get csr {{user}} -o jsonpath='{.status.certificate}')" ] || { echo "no certificate issued yet"; exit 1; }
+  - name: "{{dir}}/{{user}}.crt is the issued certificate"
+    node_cmd:
+      run: |
+        openssl x509 -in {{dir}}/{{user}}.crt -noout -subject 2>/dev/null | grep -q "CN *= *{{user}}" || { echo "{{dir}}/{{user}}.crt is not a certificate for {{user}}"; exit 1; }
+  - name: The kubeconfig authenticates as {{user}}
+    node_cmd:
+      run: |
+        u=$(kubectl --kubeconfig {{dir}}/{{user}}.kubeconfig auth whoami -o jsonpath='{.status.userInfo.username}' 2>&1)
+        [ "$u" = "{{user}}" ] || { echo "it authenticates as: $u"; exit 1; }
+solution:
+  imperative:
+    - kubectl certificate approve {{user}}
+    - kubectl get csr {{user}} -o jsonpath='{.status.certificate}' | base64 -d > {{dir}}/{{user}}.crt
+    - kubectl config view --raw --minify --flatten > {{dir}}/{{user}}.kubeconfig
+    - kubectl --kubeconfig {{dir}}/{{user}}.kubeconfig config set-credentials {{user}} --client-certificate={{dir}}/{{user}}.crt --client-key={{dir}}/{{user}}.key --embed-certs
+    - kubectl --kubeconfig {{dir}}/{{user}}.kubeconfig config set-context --current --user={{user}}
+docs:
+  - title: Normal user
+    url: https://kubernetes.io/docs/tasks/tls/certificate-issue-client-csr/
+reset: |
+  kubectl delete csr {{user}} --ignore-not-found >/dev/null
+  rm -rf {{dir}}
+solve: |
+  set -e
+  kubectl certificate approve {{user}} >/dev/null
+  for i in $(seq 1 20); do [ -n "$(kubectl get csr {{user}} -o jsonpath='{.status.certificate}')" ] && break; sleep 1; done
+  kubectl get csr {{user}} -o jsonpath='{.status.certificate}' | base64 -d > {{dir}}/{{user}}.crt
+  kubectl config view --raw --minify --flatten > {{dir}}/{{user}}.kubeconfig
+  kubectl --kubeconfig {{dir}}/{{user}}.kubeconfig config set-credentials {{user}} --client-certificate={{dir}}/{{user}}.crt --client-key={{dir}}/{{user}}.key --embed-certs >/dev/null
+  kubectl --kubeconfig {{dir}}/{{user}}.kubeconfig config set-context --current --user={{user}} >/dev/null

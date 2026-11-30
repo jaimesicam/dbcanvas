@@ -1,0 +1,68 @@
+id: kinds-int-1
+skill: workload-kinds
+title: A disk per replica
+scope: namespace
+target_time: 300
+variables:
+  ns: [orders, ledger]
+  sts: [db, store]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: {{sts}}}\nspec:\n  clusterIP: None\n  selector: {app: {{sts}}}\n  ports: [{port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-651 from Rollin Pinn:** in `{{ns}}`, run a StatefulSet `{{sts}}` (2 replicas, image `nginx:1.27`,
+  Service `{{sts}}`, label `app={{sts}}`) where each replica has its own 1Gi claim of the class
+  `local-path`, from a template named `data`, mounted at `/usr/share/nginx/html`.
+hints:
+  - "volumeClaimTemplates in the StatefulSet spec: metadata.name data, storageClassName local-path, 1Gi, ReadWriteOnce."
+  - "The container mounts it by that name: volumeMounts: [{name: data, mountPath: /usr/share/nginx/html}]"
+  - "The StatefulSet example in the docs has exactly this shape (with web instead of {{sts}})."
+checks:
+  - name: StatefulSet {{sts}} has 2 ready replicas
+    jsonpath: {kind: statefulset, name: "{{sts}}", ns: "{{ns}}", path: "{.status.readyReplicas}", equals: "2"}
+  - name: data-{{sts}}-0 and data-{{sts}}-1 are Bound, local-path
+    node_cmd:
+      run: |
+        for i in 0 1; do
+          v=$(kubectl get pvc data-{{sts}}-$i -n {{ns}} -o jsonpath='{.status.phase}/{.spec.storageClassName}' 2>/dev/null)
+          [ "$v" = Bound/local-path ] || { echo "data-{{sts}}-$i is ${v:-missing}"; exit 1; }
+        done
+solution:
+  yaml: |
+    apiVersion: apps/v1
+    kind: StatefulSet
+    metadata: {name: {{sts}}}
+    spec:
+      serviceName: {{sts}}
+      replicas: 2
+      selector: {matchLabels: {app: {{sts}}}}
+      template:
+        metadata: {labels: {app: {{sts}}}}
+        spec:
+          containers:
+          - {name: nginx, image: "nginx:1.27", volumeMounts: [{name: data, mountPath: /usr/share/nginx/html}]}
+      volumeClaimTemplates:
+      - metadata: {name: data}
+        spec: {accessModes: [ReadWriteOnce], storageClassName: local-path, resources: {requests: {storage: 1Gi}}}
+docs:
+  - title: StatefulSet components
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#components
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: StatefulSet
+  metadata: {name: {{sts}}}
+  spec:
+    serviceName: {{sts}}
+    replicas: 2
+    selector: {matchLabels: {app: {{sts}}}}
+    template:
+      metadata: {labels: {app: {{sts}}}}
+      spec:
+        containers:
+        - {name: nginx, image: "nginx:1.27", volumeMounts: [{name: data, mountPath: /usr/share/nginx/html}]}
+    volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], storageClassName: local-path, resources: {requests: {storage: 1Gi}}}
+  YAML
+  kubectl rollout status sts/{{sts}} -n {{ns}} --timeout=180s >/dev/null

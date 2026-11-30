@@ -1,0 +1,55 @@
+id: rbac-adv-3
+skill: rbac
+title: Ovens for everyone who can view
+scope: cluster
+target_time: 300
+variables:
+  cr: [oven-viewer, ovens-view]
+  user: [ada, grace]
+setup: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: apiextensions.k8s.io/v1
+  kind: CustomResourceDefinition
+  metadata: {name: ovens.kitchen.example}
+  spec:
+    group: kitchen.example
+    scope: Namespaced
+    names: {plural: ovens, singular: oven, kind: Oven}
+    versions:
+    - name: v1
+      served: true
+      storage: true
+      schema: {openAPIV3Schema: {type: object, x-kubernetes-preserve-unknown-fields: true}}
+  YAML
+  kubectl create clusterrolebinding {{user}}-view --clusterrole=view --user={{user}} >/dev/null
+task: |
+  **LL-623 from Fo Kasha:** everyone who has the built-in `view` ClusterRole should also be able to
+  get, list and watch Ovens (`ovens.kitchen.example`), without editing `view` itself and without new
+  bindings. Create a ClusterRole `{{cr}}` that does it. (`{{user}}` has view, cluster-wide.)
+hints: []
+checks:
+  - name: "{{user}} can list ovens"
+    can_i: {as: "{{user}}", verb: list, resource: ovens.kitchen.example, ns: default, expect: "yes"}
+  - name: "{{user}} cannot delete ovens"
+    can_i: {as: "{{user}}", verb: delete, resource: ovens.kitchen.example, ns: default, expect: "no"}
+  - name: "{{cr}} aggregates into view"
+    jsonpath: {kind: clusterrole, name: "{{cr}}", path: '{.metadata.labels.rbac\.authorization\.k8s\.io/aggregate-to-view}', equals: "true"}
+solution:
+  yaml: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: {{cr}}
+      labels: {rbac.authorization.k8s.io/aggregate-to-view: "true"}
+    rules:
+    - {apiGroups: [kitchen.example], resources: [ovens], verbs: [get, list, watch]}
+docs:
+  - title: Aggregated ClusterRoles
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#aggregated-clusterroles
+reset: |
+  kubectl delete clusterrole {{cr}} --ignore-not-found >/dev/null
+  kubectl delete clusterrolebinding {{user}}-view --ignore-not-found >/dev/null
+  kubectl delete crd ovens.kitchen.example --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: {{cr}}\n  labels: {rbac.authorization.k8s.io/aggregate-to-view: "true"}\nrules:\n- {apiGroups: [kitchen.example], resources: [ovens], verbs: [get, list, watch]}\n' | kubectl apply -f - >/dev/null
+  sleep 3

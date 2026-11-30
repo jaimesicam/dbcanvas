@@ -1,0 +1,48 @@
+id: svcdebug-int-2
+skill: service-debugging
+title: The node's proxy is gone
+scope: cluster
+target_time: 300
+variables:
+  ns: [shop, kitchen]
+  app: [specials, oven]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl -n kube-system patch ds kube-proxy -p '{"spec":{"template":{"spec":{"nodeSelector":{"kubernetes.io/os":"linux","proxy":"enabled"}}}}}' >/dev/null
+  for i in $(seq 1 40); do [ "$(kubectl -n kube-system get pods -l k8s-app=kube-proxy --no-headers 2>/dev/null | wc -l)" = 0 ] && break; sleep 2; done
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment {{app}} --port=80 -n {{ns}} >/dev/null
+  kubectl run caller --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/caller -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-662 from Ned Ing:** the new Service `{{app}}` in `{{ns}}` has endpoints, yet `curl http://{{app}}`
+  from `caller` gets nothing, and older Services still work. Something in kube-system changed
+  this morning. Fix it.
+hints: []
+checks:
+  - name: The caller gets {{app}}
+    node_cmd:
+      run: |
+        for i in $(seq 1 10); do c=$(kubectl exec caller -n {{ns}} -- curl -s -o /dev/null -m 4 -w "%{http_code}" http://{{app}}/ 2>/dev/null); [ "$c" = 200 ] && exit 0; sleep 3; done
+        echo "the caller gets ${c:-nothing}"; exit 1
+  - name: kube-proxy runs on every node
+    node_cmd:
+      run: |
+        n=$(kubectl get nodes --no-headers | wc -l)
+        r=$(kubectl -n kube-system get ds kube-proxy -o jsonpath='{.status.numberReady}')
+        [ "$r" = "$n" ] || { echo "kube-proxy is ready on ${r:-0} of $n nodes"; exit 1; }
+solution:
+  imperative:
+    - kubectl -n kube-system get ds kube-proxy   # DESIRED 0
+    - kubectl -n kube-system get ds kube-proxy -o yaml | grep -A3 nodeSelector
+    - "kubectl -n kube-system patch ds kube-proxy --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/nodeSelector/proxy\"}]'"
+docs:
+  - title: kube-proxy
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-proxy/
+reset: |
+  kubectl -n kube-system patch ds kube-proxy --type=json -p '[{"op":"remove","path":"/spec/template/spec/nodeSelector/proxy"}]' >/dev/null 2>&1 || true
+  kubectl -n kube-system rollout status ds kube-proxy --timeout=120s >/dev/null 2>&1 || true
+solve: |
+  kubectl -n kube-system patch ds kube-proxy --type=json -p '[{"op":"remove","path":"/spec/template/spec/nodeSelector/proxy"}]' >/dev/null
+  kubectl -n kube-system rollout status ds kube-proxy --timeout=120s >/dev/null

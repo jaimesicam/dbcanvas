@@ -94,3 +94,84 @@ levels:
     read_more:
       - title: Debug Services
         url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+  intermediate:
+    title: Probes, kube-proxy and traffic policies
+    story: >-
+      **LL-660 from Ned Ing:** three Service tickets this week, and none of them were the
+      selector: a probe, the node's proxy, and a NodePort that only half the nodes answered.
+    card:
+      - text: >-
+          A Pod failing its readiness probe is left out of its Service's endpoints, though it
+          runs. kube-proxy (a DaemonSet in kube-system) programs every node's rules for Services;
+          without it on a node, new Services do not work from there. `externalTrafficPolicy:
+          Local` makes a NodePort answer only on nodes running one of its Pods.
+        source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: c, label: client, sub: "node:30080", x: 20, y: 75, w: 130, h: 56}
+            - {id: n1, label: worker 1, sub: no Pod here, x: 200, y: 20, w: 180, h: 56}
+            - {id: n2, label: worker 2, sub: the Pod, x: 200, y: 135, w: 180, h: 56, tone: pod}
+            - {id: res, label: Local, sub: only worker 2 answers, x: 440, y: 75, w: 180, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: c, to: n1}
+            - {id: a2, from: c, to: n2}
+          steps:
+            - caption: The client calls the NodePort on worker 1.
+              travel: a1
+              highlight: [c, n1]
+              predict:
+                q: "With externalTrafficPolicy: Local, does worker 1 answer?"
+                options: [No; it has no local Pod and drops the traffic, Yes; it forwards to worker 2, Only for UDP]
+                answer: 0
+            - caption: Local keeps the client's address but answers only where a Pod runs; Cluster forwards.
+              travel: a2
+              highlight: [n2, res]
+        source: https://kubernetes.io/docs/reference/networking/virtual-ips/#external-traffic-policy
+    concept_checks:
+      - q: The Pods are Running but the Service's EndpointSlice lists them as not ready. Likely cause?
+        options: [Their readiness probe fails, The selector is wrong, kube-proxy is down]
+        answer: 0
+        why: Endpoints track readiness; a wrong selector would list nothing at all.
+      - q: Where does kube-proxy run on a kubeadm cluster?
+        options: [As a DaemonSet in kube-system, As a static Pod on the control plane only, Inside the kubelet]
+        answer: 0
+        why: One kube-proxy Pod per node programs that node's rules.
+      - q: Why choose externalTrafficPolicy Local at all?
+        options: [It keeps the client's source IP and avoids a second hop, It is faster to create, It load-balances better]
+        answer: 0
+        why: Traffic is not forwarded to another node, so the source address is kept.
+    imperative:
+      - kubectl get endpointslices -l kubernetes.io/service-name=<svc> -o wide
+      - kubectl -n kube-system get ds kube-proxy
+      - "kubectl patch svc <svc> -p '{\"spec\":{\"externalTrafficPolicy\":\"Cluster\"}}'"
+    know_by_heart:
+      - id: kube-proxy-ds
+        kind: command
+        prompt: Show the kube-proxy DaemonSet
+        answer: kubectl -n kube-system get ds kube-proxy
+        accept: [kubectl get ds kube-proxy -n kube-system, kubectl get daemonset kube-proxy -n kube-system]
+        source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-proxy/
+      - id: etp
+        kind: path
+        prompt: The Service field that makes a NodePort answer only on nodes with a Pod
+        answer: spec.externalTrafficPolicy
+        accept: [externalTrafficPolicy]
+        source: https://kubernetes.io/docs/reference/networking/virtual-ips/#external-traffic-policy
+      - id: notready
+        kind: cloze
+        prompt: "A Pod failing its ____ probe is left out of the Service's endpoints"
+        answer: readiness
+        source: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
+    look_it_up:
+      - internalTrafficPolicy
+    hook: "Not ready, not served; no kube-proxy, no new Services; Local answers only at home."
+    labs:
+      guided: svcdebug-int-1
+      gate: [svcdebug-int-2, svcdebug-int-3]
+    read_more:
+      - title: Debug Services
+        url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+      - title: Virtual IPs and service proxies
+        url: https://kubernetes.io/docs/reference/networking/virtual-ips/

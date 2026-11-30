@@ -1,0 +1,69 @@
+id: incident-int-1
+skill: incidents
+title: No scheduler, no names
+scope: node
+target_time: 900
+variables:
+  ns: [shop, bakesale]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment storefront --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl expose deployment storefront --port=80 -n {{ns}} >/dev/null
+  kubectl run customer --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/storefront -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/customer -n {{ns}} --timeout=120s >/dev/null
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-scheduler.yaml /root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  kubectl -n kube-system get deploy coredns -o jsonpath='{.spec.replicas}' > /root/.clustercadet/coredns-replicas-{{instance}}
+  sed -i 's#--leader-elect=true#--leader-elect=true\n    - --bind-address=not-an-address#' /etc/kubernetes/manifests/kube-scheduler.yaml
+  sleep 10
+  kubectl -n kube-system scale deploy coredns --replicas=0 >/dev/null
+  kubectl delete pod -n {{ns}} -l app=storefront --wait=false >/dev/null
+task: |
+  **LL-611 from Brie Oche:** the storefront is down for customers. From the Pod `customer` in
+  `{{ns}}`, `curl http://storefront` must answer again, with two available replicas. Find and fix
+  everything that is broken.
+hints:
+  - "Bottom up: kubectl get nodes, then kubectl get pods -n kube-system. Two things are wrong there."
+  - "The scheduler crash-loops (read its log: kubectl logs or crictl logs); its manifest has a flag that is not an address. CoreDNS has no replicas."
+  - "Fix /etc/kubernetes/manifests/kube-scheduler.yaml, then kubectl -n kube-system scale deploy coredns --replicas=2."
+checks:
+  - name: Every node is Ready and schedulable
+    node_cmd:
+      run: |
+        bad=$(kubectl get nodes --no-headers | awk '$2 != "Ready" {print $1}')
+        [ -z "$bad" ] || { echo "not Ready or cordoned: $bad"; exit 1; }
+  - name: storefront has 2 replicas, all available
+    jsonpath: {kind: deployment, name: storefront, ns: "{{ns}}", path: "{.status.availableReplicas}", equals: "2"}
+  - name: The customer gets the shop by name
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do c=$(kubectl exec customer -n {{ns}} -- curl -s -o /dev/null -m 4 -w "%{http_code}" http://storefront/ 2>/dev/null); [ "$c" = 200 ] && exit 0; sleep 3; done
+        echo "the customer gets ${c:-nothing}"; exit 1
+  - name: CoreDNS runs with 2 replicas
+    node_cmd:
+      run: |
+        r=$(kubectl -n kube-system get deploy coredns -o jsonpath='{.status.readyReplicas}')
+        [ "${r:-0}" -ge 2 ] || { echo "${r:-0} CoreDNS replicas are ready"; exit 1; }
+solution:
+  imperative:
+    - kubectl get pods -n kube-system
+    - kubectl logs -n kube-system kube-scheduler-{{control_plane}}
+    - "vi /etc/kubernetes/manifests/kube-scheduler.yaml   # remove --bind-address=not-an-address"
+    - kubectl -n kube-system scale deploy coredns --replicas=2
+  tip: "Two faults in kube-system: fix both before looking at the app."
+docs:
+  - title: Troubleshooting clusters
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-scheduler.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-scheduler.yaml; rm -f "$b"; fi
+  r=$(cat /root/.clustercadet/coredns-replicas-{{instance}} 2>/dev/null); [ -n "$r" ] && kubectl -n kube-system scale deploy coredns --replicas=$r >/dev/null 2>&1; rm -f /root/.clustercadet/coredns-replicas-{{instance}}
+  for i in $(seq 1 40); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q "1/1 *Running" && break; sleep 3; done
+  kubectl -n kube-system rollout status deploy coredns --timeout=120s >/dev/null 2>&1 || true
+solve: |
+  sed -i '/--bind-address=not-an-address/d' /etc/kubernetes/manifests/kube-scheduler.yaml
+  kubectl -n kube-system scale deploy coredns --replicas=2 >/dev/null
+  systemctl restart kubelet
+  for i in $(seq 1 60); do kubectl rollout status deployment/storefront -n {{ns}} --timeout=3s >/dev/null 2>&1 && break; sleep 3; done
+  kubectl -n kube-system rollout status deploy coredns --timeout=120s >/dev/null

@@ -1,0 +1,52 @@
+id: resources-int-1
+skill: resources
+title: Defaults for those who forget
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, oven]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-631 from Bea Guette:** in `{{ns}}`, every container that sets nothing must get a request of
+  100m CPU and 64Mi memory, and a limit of 500m CPU and 256Mi memory. Create a LimitRange
+  `defaults` that does it, then create a Deployment `check` (image `nginx:1.27`) with no resources
+  of its own to prove it.
+hints:
+  - "A LimitRange of type Container: defaultRequest is the request, default is the limit."
+  - "It is YAML only; the example in the Limit ranges page is close."
+  - "kubectl create deployment check --image=nginx:1.27 -n {{ns}}, then kubectl get pod -o yaml shows the resources it was given."
+checks:
+  - name: The check Pod got requests 100m / 64Mi
+    node_cmd:
+      run: |
+        v=$(kubectl get pods -n {{ns}} -l app=check -o jsonpath='{.items[0].spec.containers[0].resources.requests.cpu}/{.items[0].spec.containers[0].resources.requests.memory}')
+        [ "$v" = "100m/64Mi" ] || { echo "requests: $v"; exit 1; }
+  - name: and limits 500m / 256Mi
+    node_cmd:
+      run: |
+        v=$(kubectl get pods -n {{ns}} -l app=check -o jsonpath='{.items[0].spec.containers[0].resources.limits.cpu}/{.items[0].spec.containers[0].resources.limits.memory}')
+        [ "$v" = "500m/256Mi" ] || { echo "limits: $v"; exit 1; }
+  - name: The Deployment sets no resources itself
+    node_cmd:
+      run: |
+        r=$(kubectl get deploy check -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].resources}')
+        [ -z "$r" ] || [ "$r" = "{}" ] || { echo "the Deployment sets resources: $r"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: LimitRange
+    metadata: {name: defaults}
+    spec:
+      limits:
+      - type: Container
+        defaultRequest: {cpu: 100m, memory: 64Mi}
+        default: {cpu: 500m, memory: 256Mi}
+  imperative:
+    - kubectl create deployment check --image=nginx:1.27 -n {{ns}}
+docs:
+  - title: Limit ranges
+    url: https://kubernetes.io/docs/concepts/policy/limit-range/
+solve: |
+  printf 'apiVersion: v1\nkind: LimitRange\nmetadata: {name: defaults}\nspec:\n  limits:\n  - type: Container\n    defaultRequest: {cpu: 100m, memory: 64Mi}\n    default: {cpu: 500m, memory: 256Mi}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl create deployment check --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/check -n {{ns}} --timeout=120s >/dev/null

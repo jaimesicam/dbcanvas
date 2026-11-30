@@ -1,0 +1,38 @@
+id: logs-int-3
+skill: container-output
+title: A copy that stays up
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, proofing]
+  pod: [proofer, starter]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  containers:\n  - name: app\n    image: busybox:1.36\n    command: [sh, -c, "test -f /config/recipe || exit 3; sleep 86400"]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 5
+task: |
+  **LL-643 from Rollin Pinn:** `{{pod}}` in `{{ns}}` exits at once, before anyone can look inside. Make
+  a copy of it named `{{pod}}-debug` whose container `app` runs `sleep 3600` instead, so it stays up
+  for inspection. Leave `{{pod}}` as it is.
+hints: []
+checks:
+  - name: "{{pod}}-debug is Running"
+    jsonpath: {kind: pod, name: "{{pod}}-debug", ns: "{{ns}}", path: "{.status.phase}", equals: Running}
+  - name: Its container app runs sleep 3600
+    node_cmd:
+      run: |
+        c=$(kubectl get pod {{pod}}-debug -n {{ns}} -o jsonpath='{.spec.containers[?(@.name=="app")].command}{.spec.containers[?(@.name=="app")].args}')
+        echo "$c" | grep -q 'sleep' && echo "$c" | grep -q 3600 || { echo "app runs $c"; exit 1; }
+  - name: "{{pod}} is unchanged"
+    node_cmd:
+      run: kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.containers[0].command}' | grep -q 'test -f /config/recipe' || { echo "{{pod}} was changed"; exit 1; }
+solution:
+  imperative:
+    - kubectl logs {{pod}} -n {{ns}} --previous
+    - kubectl debug {{pod}} -n {{ns}} --copy-to={{pod}}-debug --container=app -- sleep 3600
+docs:
+  - title: Copying a Pod while changing its command
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#copying-a-pod-while-changing-its-command
+solve: |
+  kubectl debug {{pod}} -n {{ns}} --copy-to={{pod}}-debug --container=app -- sleep 3600 >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}}-debug -n {{ns}} --timeout=60s >/dev/null

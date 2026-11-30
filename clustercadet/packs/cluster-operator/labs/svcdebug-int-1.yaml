@@ -1,0 +1,55 @@
+id: svcdebug-int-1
+skill: service-debugging
+title: Running, but never ready
+scope: namespace
+target_time: 300
+variables:
+  ns: [menu, orders]
+  app: [board, till]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 2
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - name: nginx
+          image: nginx:1.27
+          readinessProbe: {httpGet: {path: /healthz, port: 80}, periodSeconds: 3}
+  YAML
+  kubectl expose deployment {{app}} --port=80 -n {{ns}} >/dev/null
+  kubectl run caller --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl wait --for=condition=Ready pod/caller -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-661 from Ned Ing:** from `caller` in `{{ns}}`, `curl http://{{app}}` is refused, though both
+  `{{app}}` Pods are Running. The Service is right. Find out why and fix the Deployment.
+hints:
+  - "kubectl get pods -n {{ns}}: READY 0/1. kubectl describe pod says why."
+  - "The readiness probe asks for /healthz, which nginx does not have (404)."
+  - "Change the probe's path to / (kubectl edit deploy {{app}} -n {{ns}})."
+checks:
+  - name: The caller gets {{app}}
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do c=$(kubectl exec caller -n {{ns}} -- curl -s -o /dev/null -m 4 -w "%{http_code}" http://{{app}}/ 2>/dev/null); [ "$c" = 200 ] && exit 0; sleep 3; done
+        echo "the caller gets ${c:-nothing}"; exit 1
+  - name: The Deployment still has a readiness probe
+    node_cmd:
+      run: '[ -n "$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath="{.spec.template.spec.containers[0].readinessProbe}")" ] || { echo "the readiness probe was removed"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get endpointslices -l kubernetes.io/service-name={{app}} -n {{ns}}
+    - kubectl describe pod -l app={{app}} -n {{ns}}   # Readiness probe failed: HTTP probe failed with statuscode 404
+    - "kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/containers/0/readinessProbe/httpGet/path\",\"value\":\"/\"}]'"
+docs:
+  - title: Define readiness probes
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-readiness-probes
+solve: |
+  kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/path","value":"/"}]' >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=120s >/dev/null

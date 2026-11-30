@@ -1,0 +1,68 @@
+id: rbac-adv-2
+skill: rbac
+title: A contractor from scratch
+scope: cluster
+target_time: 600
+variables:
+  user: [linus, margaret]
+  ns: [shop, kitchen]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/{{user}}; mkdir -p /root/{{user}}
+  kubectl delete csr {{user}} --ignore-not-found >/dev/null
+task: |
+  **LL-622 from Pret Zell:** the contractor `{{user}}` (group `contractors`) needs to read and change
+  Deployments in `{{ns}}`, and nothing else. Create their key, have the cluster CA sign a client
+  certificate for them (CSR named `{{user}}`), write a working kubeconfig to
+  `/root/{{user}}/kubeconfig`, and grant the access through the group `contractors`.
+hints: []
+checks:
+  - name: The kubeconfig authenticates as {{user}}, in the group contractors
+    node_cmd:
+      run: |
+        out=$(kubectl --kubeconfig /root/{{user}}/kubeconfig auth whoami -o jsonpath='{.status.userInfo.username} {.status.userInfo.groups}' 2>&1)
+        case "$out" in "{{user}} "*contractors*) ;; *) echo "it authenticates as: $out"; exit 1;; esac
+  - name: "{{user}} can update Deployments in {{ns}}"
+    node_cmd:
+      run: kubectl --kubeconfig /root/{{user}}/kubeconfig auth can-i update deployments -n {{ns}}
+      expect: "yes"
+  - name: "{{user}} cannot read Secrets in {{ns}}"
+    node_cmd:
+      run: |
+        o=$(kubectl --kubeconfig /root/{{user}}/kubeconfig auth can-i get secrets -n {{ns}} 2>/dev/null); [ "$o" = no ] || { echo "can-i says $o"; exit 1; }
+  - name: "{{user}} cannot list Deployments in default"
+    node_cmd:
+      run: |
+        o=$(kubectl --kubeconfig /root/{{user}}/kubeconfig auth can-i list deployments -n default 2>/dev/null); [ "$o" = no ] || { echo "can-i says $o"; exit 1; }
+  - name: The access is granted to the group
+    node_cmd:
+      run: |
+        kubectl get rolebinding -n {{ns}} -o jsonpath='{range .items[*]}{range .subjects[*]}{.kind}={.name}{"\n"}{end}{end}' | grep -qx 'Group=contractors' || { echo "no RoleBinding in {{ns}} names the group contractors"; exit 1; }
+solution:
+  imperative:
+    - openssl genrsa -out /root/{{user}}/{{user}}.key 2048
+    - openssl req -new -key /root/{{user}}/{{user}}.key -subj "/CN={{user}}/O=contractors" -out /root/{{user}}/{{user}}.csr
+    - "# a CertificateSigningRequest {{user}} with that request, signerName kubernetes.io/kube-apiserver-client"
+    - kubectl certificate approve {{user}}
+    - kubectl create role deploy-editor --verb=get,list,watch,update,patch --resource=deployments -n {{ns}}
+    - kubectl create rolebinding contractors --role=deploy-editor --group=contractors -n {{ns}}
+docs:
+  - title: Normal user
+    url: https://kubernetes.io/docs/tasks/tls/certificate-issue-client-csr/
+reset: |
+  kubectl delete csr {{user}} --ignore-not-found >/dev/null
+  rm -rf /root/{{user}}
+solve: |
+  set -e
+  d=/root/{{user}}
+  openssl genrsa -out $d/{{user}}.key 2048 2>/dev/null
+  openssl req -new -key $d/{{user}}.key -subj "/CN={{user}}/O=contractors" -out $d/{{user}}.csr 2>/dev/null
+  printf 'apiVersion: certificates.k8s.io/v1\nkind: CertificateSigningRequest\nmetadata: {name: {{user}}}\nspec:\n  request: %s\n  signerName: kubernetes.io/kube-apiserver-client\n  usages: [client auth]\n' "$(base64 -w0 < $d/{{user}}.csr)" | kubectl apply -f - >/dev/null
+  kubectl certificate approve {{user}} >/dev/null
+  for i in $(seq 1 20); do [ -n "$(kubectl get csr {{user}} -o jsonpath='{.status.certificate}')" ] && break; sleep 1; done
+  kubectl get csr {{user}} -o jsonpath='{.status.certificate}' | base64 -d > $d/{{user}}.crt
+  kubectl config view --raw --minify --flatten > $d/kubeconfig
+  kubectl --kubeconfig $d/kubeconfig config set-credentials {{user}} --client-certificate=$d/{{user}}.crt --client-key=$d/{{user}}.key --embed-certs >/dev/null
+  kubectl --kubeconfig $d/kubeconfig config set-context --current --user={{user}} >/dev/null
+  kubectl create role deploy-editor --verb=get,list,watch,update,patch --resource=deployments -n {{ns}} >/dev/null
+  kubectl create rolebinding contractors --role=deploy-editor --group=contractors -n {{ns}} >/dev/null

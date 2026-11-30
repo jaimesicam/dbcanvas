@@ -98,3 +98,82 @@ levels:
         url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
       - title: Debug running pods
         url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/
+  intermediate:
+    title: Debugging Pods that will not help you
+    story: >-
+      **LL-640 from Ned Ing:** the new images have no shell, one service logs from five replicas,
+      and the crash-looping Pod dies before anyone can look inside it.
+    card:
+      - text: >-
+          `kubectl debug -it <pod> --image=busybox --target=<container>` adds an ephemeral
+          container that shares the Pod's processes, even when its image has no shell.
+          `--copy-to=<new> -- sh` makes a copy of the Pod with a command you choose, to poke at
+          one that crashes. `kubectl logs -l app=x --prefix` reads every replica at once.
+        source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: app, label: app container, sub: no shell, x: 20, y: 75, w: 180, h: 56, tone: pod}
+            - {id: dbg, label: ephemeral busybox, sub: --target=app, x: 240, y: 75, w: 180, h: 56, tone: data, hidden: true}
+            - {id: copy, label: a copy, sub: "--copy-to, -- sh", x: 460, y: 75, w: 160, h: 56, hidden: true}
+          arrows:
+            - {id: a1, from: dbg, to: app, label: same processes, hidden: true}
+          steps:
+            - caption: The container has no shell; kubectl exec has nothing to run.
+              highlight: [app]
+              predict:
+                q: How do you get a shell next to it, without restarting the Pod?
+                options: [kubectl debug with an ephemeral container, kubectl exec with a different image, Edit the Pod's containers]
+                answer: 0
+            - caption: An ephemeral container joins the running Pod and sees its processes.
+              show: [dbg, a1]
+              travel: a1
+              highlight: [dbg]
+            - caption: For a Pod that crashes at start, debug a copy that runs a shell instead.
+              show: [copy]
+              highlight: [copy]
+        source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container
+    concept_checks:
+      - q: Can an ephemeral container be removed once added?
+        options: [No; it stays in the Pod spec until the Pod is deleted, Yes; kubectl debug --remove, Yes; it disappears when its shell exits and the record too]
+        answer: 0
+        why: Ephemeral containers cannot be removed from a Pod.
+      - q: What does --target do in kubectl debug?
+        options: [Shares the process namespace of that container, Picks the node, Names the new container]
+        answer: 0
+        why: The debug container then sees the target container's processes.
+      - q: Which flag adds each line's Pod and container name to kubectl logs -l?
+        options: [--prefix, --timestamps, --all-containers]
+        answer: 0
+        why: --prefix shows [pod/name/container] before every line.
+    imperative:
+      - kubectl debug -it <pod> --image=busybox:1.36 --target=<container>
+      - kubectl debug <pod> -it --copy-to=<pod>-debug --container=<container> -- sh
+      - kubectl logs -l app=<app> --prefix --tail=20
+    know_by_heart:
+      - id: ephemeral
+        kind: command
+        prompt: Add a busybox debug container to the Pod oven, sharing the processes of its container app
+        answer: kubectl debug -it oven --image=busybox:1.36 --target=app
+        accept: [kubectl debug oven -it --image=busybox:1.36 --target=app, kubectl debug -it oven --image=busybox --target=app]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/
+      - id: copy-to
+        kind: flag
+        prompt: The kubectl debug flag that makes a copy of the Pod instead of changing it
+        answer: --copy-to
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/
+      - id: prefix
+        kind: flag
+        prompt: The kubectl logs flag that names the Pod and container on every line
+        answer: --prefix
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+    look_it_up:
+      - kubectl debug node/<node> for a shell on a node through a Pod
+    hook: "Ephemeral to look inside, copy-to for a crasher, --prefix for many replicas."
+    labs:
+      guided: logs-int-1
+      gate: [logs-int-2, logs-int-3]
+    read_more:
+      - title: Debug running Pods
+        url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/

@@ -1,0 +1,38 @@
+id: logs-int-1
+skill: container-output
+title: A shell next to a shell-less container
+scope: namespace
+target_time: 240
+variables:
+  ns: [ovens, kitchen]
+  pod: [thermostat, timer]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  containers:\n  - {name: app, image: "registry.k8s.io/pause:3.10"}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-641 from Ned Ing:** the Pod `{{pod}}` in `{{ns}}` runs an image with no shell, so `kubectl exec`
+  gets nowhere. Without restarting it, add a debug container named `debugger` (image
+  `busybox:1.36`) that shares the processes of its container `app`.
+hints:
+  - "kubectl debug adds an ephemeral container to a running Pod."
+  - "--image busybox:1.36, --target=app to share its processes, -c debugger to name it."
+  - "kubectl debug -it {{pod}} -n {{ns}} --image=busybox:1.36 --target=app -c debugger   (exit the shell when done)"
+checks:
+  - name: "{{pod}} has the ephemeral container debugger"
+    jsonpath: {kind: pod, name: "{{pod}}", ns: "{{ns}}", path: "{.spec.ephemeralContainers[0].name}", equals: debugger}
+  - name: It runs busybox:1.36 and targets app
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.ephemeralContainers[0].image}/{.spec.ephemeralContainers[0].targetContainerName}')
+        [ "$v" = "busybox:1.36/app" ] || { echo "it is $v"; exit 1; }
+  - name: "{{pod}} was not restarted"
+    jsonpath: {kind: pod, name: "{{pod}}", ns: "{{ns}}", path: "{.status.containerStatuses[0].restartCount}", equals: "0"}
+solution:
+  imperative:
+    - kubectl debug -it {{pod}} -n {{ns}} --image=busybox:1.36 --target=app -c debugger
+docs:
+  - title: Debugging with an ephemeral debug container
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container
+solve: |
+  kubectl debug {{pod}} -n {{ns}} --image=busybox:1.36 --target=app -c debugger -- sleep 600 >/dev/null

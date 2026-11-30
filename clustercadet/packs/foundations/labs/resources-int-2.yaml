@@ -1,0 +1,54 @@
+id: resources-int-2
+skill: resources
+title: Exit code 137
+scope: namespace
+target_time: 300
+variables:
+  ns: [kitchen, mixers]
+  app: [mixer, dough]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - name: {{app}}
+          image: busybox:1.36
+          command: [sh, -c, "dd if=/dev/zero bs=1M count=100 2>/dev/null | tail >/dev/null || exit 1; echo kneaded; sleep 86400"]
+          resources:
+            requests: {memory: 32Mi, cpu: 50m}
+            limits: {memory: 64Mi, cpu: 200m}
+  YAML
+  for i in $(seq 1 40); do [ "$(kubectl get pods -n {{ns}} -l app={{app}} -o jsonpath='{.items[0].status.containerStatuses[0].restartCount}' 2>/dev/null)" -ge 1 ] 2>/dev/null && break; sleep 3; done
+task: |
+  **LL-632 from Ned Ing:** the `{{app}}` Deployment in `{{ns}}` keeps restarting. Find out why and
+  fix it by changing only its resources, keeping the memory request at 32Mi. Each batch needs
+  100Mi of memory.
+hints: []
+checks:
+  - name: "{{app}} runs without restarting"
+    node_cmd:
+      run: |
+        kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
+        sleep 8
+        p=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+        r=$(kubectl get pod $p -n {{ns}} -o jsonpath='{.status.containerStatuses[0].restartCount}')
+        kubectl logs $p -n {{ns}} 2>/dev/null | grep -q kneaded && [ "$r" = 0 ] || { echo "$p restarted $r times"; exit 1; }
+  - name: The memory request is still 32Mi
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].resources.requests.memory}", equals: 32Mi}
+solution:
+  imperative:
+    - kubectl describe pod -l app={{app}} -n {{ns}}   # Last State Terminated, Reason OOMKilled, Exit Code 137
+    - kubectl set resources deploy/{{app}} --limits=memory=192Mi -n {{ns}}
+docs:
+  - title: Exceed a container's memory limit
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/assign-memory-resource/#exceed-a-container-s-memory-limit
+solve: |
+  kubectl set resources deploy/{{app}} --limits=memory=192Mi -n {{ns}} >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=120s >/dev/null

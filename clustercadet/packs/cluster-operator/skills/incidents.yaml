@@ -87,3 +87,86 @@ levels:
     read_more:
       - title: Monitoring, logging, and debugging
         url: https://kubernetes.io/docs/tasks/debug/
+  intermediate:
+    title: The control plane is part of the outage
+    story: >-
+      **LL-610 from Brie Oche:** another Friday, worse than the last: this time something in the
+      control plane broke too, and DNS with it.
+    card:
+      - text: >-
+          Some faults hide others: with no scheduler, a fixed Deployment still has no Pods; with
+          no CoreDNS, a fixed Service still cannot be found. Walk the layers in order, and after
+          each fix look again from the top: nodes, kube-system, the workload, the Service and
+          its endpoints, policy, DNS.
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: n, label: nodes, x: 20, y: 75, w: 100, h: 56, tone: node}
+            - {id: k, label: kube-system, sub: scheduler · CoreDNS, x: 140, y: 75, w: 150, h: 56, tone: control}
+            - {id: w, label: workload, x: 310, y: 75, w: 100, h: 56, tone: pod}
+            - {id: s, label: Service path, sub: endpoints · policy, x: 430, y: 75, w: 190, h: 56}
+          arrows:
+            - {id: a1, from: n, to: k}
+            - {id: a2, from: k, to: w}
+            - {id: a3, from: w, to: s}
+          steps:
+            - caption: The nodes first.
+              highlight: [n]
+            - caption: Then kube-system; a missing scheduler or CoreDNS breaks everything above it.
+              travel: a1
+              highlight: [k]
+              predict:
+                q: The Deployment is fixed, but its Pods stay Pending with no events. What is left?
+                options: [The scheduler, The Service selector, A NetworkPolicy]
+                answer: 0
+            - caption: Then the workload, then the path to it.
+              travel: a3
+              highlight: [w, s]
+        source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+    concept_checks:
+      - q: Pods are Pending and kubectl describe shows no scheduling events at all. Likely cause?
+        options: [No scheduler is running, The image cannot be pulled, A Service selector is wrong]
+        answer: 0
+        why: Without a scheduler, nothing writes events about placing the Pod.
+      - q: curl http://storefront says "could not resolve host" from every Pod. Which layer?
+        options: [DNS (CoreDNS and the kube-dns Service), The Service's endpoints, The node's kubelet]
+        answer: 0
+        why: A name error comes before any connection is tried.
+      - q: You fixed one fault and the symptom did not change. What next?
+        options: [Look again from the bottom; another fault may hide behind it, Undo the fix, Restart every Pod]
+        answer: 0
+        why: Multi-fault incidents mask each other; re-walk the layers.
+    imperative:
+      - kubectl get nodes
+      - kubectl get pods -n kube-system
+      - kubectl get events -n <ns> --sort-by=.lastTimestamp
+      - kubectl get endpointslices -n <ns>
+    know_by_heart:
+      - id: events
+        kind: command
+        prompt: The events of namespace shop, oldest first, newest last
+        answer: kubectl get events -n shop --sort-by=.lastTimestamp
+        accept: [kubectl get events --sort-by=.lastTimestamp -n shop, "kubectl get events -n shop --sort-by='.lastTimestamp'"]
+        source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+      - id: kube-system
+        kind: command
+        prompt: List the Pods of kube-system
+        answer: kubectl get pods -n kube-system
+        accept: [kubectl get po -n kube-system, kubectl -n kube-system get pods]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+      - id: order
+        kind: cloze
+        prompt: "Triage order: nodes, kube-system, workload, Service path, ____"
+        answer: DNS
+        source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+    look_it_up:
+      - kubectl debug for a Pod with no shell
+    hook: "Some faults hide others; after every fix, look again from the bottom."
+    labs:
+      guided: incident-int-1
+      gate: [incident-int-2, incident-int-3]
+    read_more:
+      - title: Troubleshooting clusters
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/

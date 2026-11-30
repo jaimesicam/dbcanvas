@@ -1,0 +1,56 @@
+id: kinds-int-2
+skill: workload-kinds
+title: Canary on the top replica
+scope: namespace
+target_time: 300
+variables:
+  ns: [orders, ledger]
+  sts: [db, store]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: v1
+  kind: Service
+  metadata: {name: {{sts}}}
+  spec: {clusterIP: None, selector: {app: {{sts}}}, ports: [{port: 80}]}
+  ---
+  apiVersion: apps/v1
+  kind: StatefulSet
+  metadata: {name: {{sts}}}
+  spec:
+    serviceName: {{sts}}
+    replicas: 3
+    selector: {matchLabels: {app: {{sts}}}}
+    template:
+      metadata: {labels: {app: {{sts}}}}
+      spec:
+        containers: [{name: nginx, image: "nginx:1.26"}]
+  YAML
+  kubectl rollout status sts/{{sts}} -n {{ns}} --timeout=180s >/dev/null
+task: |
+  **LL-652 from Rollin Pinn:** try `nginx:1.27` on `{{sts}}-2` only. Update the StatefulSet `{{sts}}` in
+  `{{ns}}` to `nginx:1.27` so that `{{sts}}-2` runs it while `{{sts}}-0` and `{{sts}}-1` stay on
+  `nginx:1.26`.
+hints: []
+checks:
+  - name: "{{sts}}-2 runs nginx:1.27"
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do [ "$(kubectl get pod {{sts}}-2 -n {{ns}} -o jsonpath='{.spec.containers[0].image}/{.status.phase}' 2>/dev/null)" = nginx:1.27/Running ] && exit 0; sleep 3; done
+        echo "{{sts}}-2 runs $(kubectl get pod {{sts}}-2 -n {{ns}} -o jsonpath='{.spec.containers[0].image}')"; exit 1
+  - name: "{{sts}}-0 and {{sts}}-1 still run nginx:1.26"
+    node_cmd:
+      run: |
+        for i in 0 1; do [ "$(kubectl get pod {{sts}}-$i -n {{ns}} -o jsonpath='{.spec.containers[0].image}')" = nginx:1.26 ] || { echo "{{sts}}-$i was updated"; exit 1; }; done
+  - name: The StatefulSet's template is nginx:1.27
+    jsonpath: {kind: statefulset, name: "{{sts}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].image}", equals: "nginx:1.27"}
+solution:
+  imperative:
+    - "kubectl patch sts {{sts}} -n {{ns}} -p '{\"spec\":{\"updateStrategy\":{\"type\":\"RollingUpdate\",\"rollingUpdate\":{\"partition\":2}}}}'"
+    - kubectl set image sts/{{sts}} nginx=nginx:1.27 -n {{ns}}
+docs:
+  - title: Partitioned rolling updates
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#partitions
+solve: |
+  kubectl patch sts {{sts}} -n {{ns}} -p '{"spec":{"updateStrategy":{"type":"RollingUpdate","rollingUpdate":{"partition":2}}}}' >/dev/null
+  kubectl set image sts/{{sts}} nginx=nginx:1.27 -n {{ns}} >/dev/null

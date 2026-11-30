@@ -1,0 +1,38 @@
+id: resources-int-3
+skill: resources
+title: Last to be evicted
+scope: namespace
+target_time: 240
+variables:
+  ns: [checkout, payments]
+  app: [till, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl set resources deploy/{{app}} --requests=cpu=100m,memory=64Mi -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-633 from Brie Oche:** when a node runs short of memory, the `{{app}}` Pods in `{{ns}}` must
+  be the last to go. Give them the Guaranteed QoS class, keeping their requests (100m CPU, 64Mi).
+hints: []
+checks:
+  - name: The {{app}} Pods are Guaranteed
+    node_cmd:
+      run: |
+        kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "{{app}} is still rolling out"; exit 1; }
+        q=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[0].status.qosClass}')
+        [ "$q" = Guaranteed ] || { echo "the QoS class is $q"; exit 1; }
+  - name: The requests are still 100m and 64Mi
+    node_cmd:
+      run: |
+        v=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].resources.requests.cpu}/{.spec.template.spec.containers[0].resources.requests.memory}')
+        [ "$v" = "100m/64Mi" ] || { echo "requests: $v"; exit 1; }
+solution:
+  imperative:
+    - kubectl set resources deploy/{{app}} --limits=cpu=100m,memory=64Mi -n {{ns}}
+docs:
+  - title: Configure Quality of Service for Pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/quality-service-pod/
+solve: |
+  kubectl set resources deploy/{{app}} --limits=cpu=100m,memory=64Mi -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

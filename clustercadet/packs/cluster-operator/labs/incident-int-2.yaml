@@ -1,0 +1,67 @@
+id: incident-int-2
+skill: incidents
+title: Locked, cordoned and misrouted
+scope: node
+target_time: 900
+variables:
+  ns: [shop, bakesale]
+  node: ["{{worker1}}", "{{worker2}}"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment storefront --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl expose deployment storefront --port=80 -n {{ns}} >/dev/null
+  kubectl run customer --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/storefront -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/customer -n {{ns}} --timeout=120s >/dev/null
+  mkdir -p /root/.clustercadet
+  kubectl -n kube-system get deploy coredns -o jsonpath='{.spec.replicas}' > /root/.clustercadet/coredns-replicas-{{instance}}
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: lockdown}\nspec:\n  podSelector: {}\n  policyTypes: [Ingress]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl patch svc storefront -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/ports/0/targetPort","value":8080}]' >/dev/null
+  kubectl cordon {{node}} >/dev/null
+  kubectl -n kube-system scale deploy coredns --replicas=0 >/dev/null
+task: |
+  **LL-612 from Brie Oche:** the storefront is down again. From the Pod `customer` in `{{ns}}`,
+  `curl http://storefront` must answer, with two available replicas, and every node must be
+  Ready and schedulable. The security team's NetworkPolicies stay; you may add one.
+hints: []
+checks:
+  - name: Every node is Ready and schedulable
+    node_cmd:
+      run: |
+        bad=$(kubectl get nodes --no-headers | awk '$2 != "Ready" {print $1}')
+        [ -z "$bad" ] || { echo "not Ready or cordoned: $bad"; exit 1; }
+  - name: storefront has 2 replicas, all available
+    jsonpath: {kind: deployment, name: storefront, ns: "{{ns}}", path: "{.status.availableReplicas}", equals: "2"}
+  - name: The customer gets the shop by name
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do c=$(kubectl exec customer -n {{ns}} -- curl -s -o /dev/null -m 4 -w "%{http_code}" http://storefront/ 2>/dev/null); [ "$c" = 200 ] && exit 0; sleep 3; done
+        echo "the customer gets ${c:-nothing}"; exit 1
+  - name: "{{node}} is schedulable"
+    node_cmd:
+      run: '[ "$(kubectl get node {{node}} -o jsonpath="{.spec.unschedulable}")" != true ] || { echo "{{node}} is cordoned"; exit 1; }'
+  - name: The policy lockdown is still there
+    exists: {kind: networkpolicy, name: lockdown, ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl get nodes; kubectl uncordon {{node}}
+    - kubectl -n kube-system scale deploy coredns --replicas=2
+    - "kubectl patch svc storefront -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/ports/0/targetPort\",\"value\":80}]'"
+    - "# allow the customer in: a NetworkPolicy for app=storefront from run=customer on TCP 80"
+  tip: "Four faults: a node, DNS, the Service port and a policy."
+docs:
+  - title: Debug Services
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/
+reset: |
+  kubectl uncordon {{node}} >/dev/null 2>&1 || true
+  b=/root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  if [ -f "$b" ]; then cmp -s "$b" /etc/kubernetes/manifests/kube-scheduler.yaml || cp -a "$b" /etc/kubernetes/manifests/kube-scheduler.yaml; rm -f "$b"; fi
+  r=$(cat /root/.clustercadet/coredns-replicas-{{instance}} 2>/dev/null); [ -n "$r" ] && kubectl -n kube-system scale deploy coredns --replicas=$r >/dev/null 2>&1; rm -f /root/.clustercadet/coredns-replicas-{{instance}}
+  for i in $(seq 1 40); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q "1/1 *Running" && break; sleep 3; done
+  kubectl -n kube-system rollout status deploy coredns --timeout=120s >/dev/null 2>&1 || true
+solve: |
+  kubectl uncordon {{node}} >/dev/null
+  kubectl -n kube-system scale deploy coredns --replicas=2 >/dev/null
+  kubectl patch svc storefront -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/ports/0/targetPort","value":80}]' >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: storefront-from-customer}\nspec:\n  podSelector: {matchLabels: {app: storefront}}\n  policyTypes: [Ingress]\n  ingress:\n  - from: [{podSelector: {matchLabels: {run: customer}}}]\n    ports: [{protocol: TCP, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl -n kube-system rollout status deploy coredns --timeout=120s >/dev/null

@@ -1,0 +1,42 @@
+id: svcdebug-int-3
+skill: service-debugging
+title: Half the nodes answer
+scope: namespace
+target_time: 300
+variables:
+  ns: [storefront, shop]
+  app: [front, web]
+  node: ["{{worker1}}", "{{worker2}}"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  o={{worker1}}; [ "$o" = "{{node}}" ] && o={{worker2}}
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"nodeSelector":{"kubernetes.io/hostname":"'$o'"}}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: {{app}}-np}\nspec:\n  type: NodePort\n  externalTrafficPolicy: Local\n  selector: {app: {{app}}}\n  ports: [{port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-663 from Brie Oche:** the NodePort Service `{{app}}-np` in `{{ns}}` answers on the node running its
+  Pod but not on `{{node}}`. Every node must answer, without moving or adding Pods.
+hints: []
+checks:
+  - name: "{{node}} answers on the node port"
+    node_cmd:
+      run: |
+        p=$(kubectl get svc {{app}}-np -n {{ns}} -o jsonpath='{.spec.ports[0].nodePort}')
+        for i in 1 2 3 4 5; do c=$(curl -s -o /dev/null -m 4 -w '%{http_code}' http://{{node}}:$p/); [ "$c" = 200 ] && exit 0; sleep 3; done
+        echo "{{node}}:$p answered ${c:-nothing}"; exit 1
+  - name: The Pods were not moved
+    node_cmd:
+      run: |
+        n=$(kubectl get pods -n {{ns}} -l app={{app}} -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort -u | tr '\n' ' ')
+        o={{worker1}}; [ "$o" = "{{node}}" ] && o={{worker2}}
+        [ "$n" = "$o " ] || { echo "the Pods run on: $n"; exit 1; }
+solution:
+  imperative:
+    - kubectl get svc {{app}}-np -n {{ns}} -o yaml   # externalTrafficPolicy Local
+    - "kubectl patch svc {{app}}-np -n {{ns}} -p '{\"spec\":{\"externalTrafficPolicy\":\"Cluster\"}}'"
+docs:
+  - title: External traffic policy
+    url: https://kubernetes.io/docs/reference/networking/virtual-ips/#external-traffic-policy
+solve: |
+  kubectl patch svc {{app}}-np -n {{ns}} -p '{"spec":{"externalTrafficPolicy":"Cluster"}}' >/dev/null
