@@ -1,0 +1,36 @@
+id: anatomy-int-1
+skill: cluster-anatomy
+title: A cache that needs no API server
+scope: node
+target_time: 180
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  pod: [cache, crumbs, warmer]
+  image: ["redis:7", "nginx:1.27", "httpd:2.4"]
+task: |
+  **LL-103 from Bea Guette:** run a static Pod named `{{pod}}` with the image `{{image}}` on
+  `{{node}}`. It must show as Running in `kubectl get pods`.
+hints:
+  - Static Pods are files in the kubelet's manifest folder on that node.
+  - "Generate the manifest with `kubectl run {{pod}} --image={{image}} --dry-run=client -o yaml`, then put it in /etc/kubernetes/manifests on {{node}}."
+  - "kubectl run {{pod}} --image={{image}} --dry-run=client -o yaml | ssh {{node}} 'cat > /etc/kubernetes/manifests/{{pod}}.yaml'"
+checks:
+  - name: A manifest for {{pod}} is in the kubelet's folder on {{node}}
+    node_cmd: {on: "{{node}}", run: "grep -lq 'name: {{pod}}' /etc/kubernetes/manifests/*.yaml || { echo 'no manifest names {{pod}}'; exit 1; }"}
+  - name: The mirror Pod {{pod}}-{{node}} is Ready
+    ready: {kind: pod, name: "{{pod}}-{{node}}", ns: default}
+  - name: It runs {{image}}
+    jsonpath: {kind: pod, name: "{{pod}}-{{node}}", ns: default, path: "{.spec.containers[0].image}", equals: "{{image}}"}
+solution:
+  imperative:
+    - kubectl run {{pod}} --image={{image}} --dry-run=client -o yaml > {{pod}}.yaml
+    - scp {{pod}}.yaml {{node}}:/etc/kubernetes/manifests/
+  tip: "Piping the generated YAML into `ssh {{node}} 'cat > …'` saves the copy step."
+docs:
+  - title: Create static Pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "grep -l 'name: {{pod}}' /etc/kubernetes/manifests/*.yaml 2>/dev/null | xargs -r rm -f"
+  for i in $(seq 1 30); do kubectl get pod {{pod}}-{{node}} -n default >/dev/null 2>&1 || break; sleep 2; done
+solve: |
+  kubectl run {{pod}} --image={{image}} --dry-run=client -o yaml | ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'cat > /etc/kubernetes/manifests/{{pod}}.yaml'

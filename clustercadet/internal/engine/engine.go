@@ -49,6 +49,7 @@ type Engine struct {
 	gate     *gateRun
 	memo     *memoRun
 	review   *reviewRun
+	repair   *Repair
 	feedback *Feedback
 	rev      int // bumped on every change the page should redraw for
 }
@@ -61,6 +62,16 @@ type Feedback struct {
 	Answer  string `json:"answer"`
 	Source  string `json:"source"`
 	Message string `json:"message,omitempty"`
+}
+
+// Repair is a Reset to base or a Re-initialize in progress, or its outcome.
+type Repair struct {
+	Kind    string  `json:"kind"` // base | reinit
+	Running bool    `json:"running"`
+	OK      bool    `json:"ok"`
+	Health  *Health `json:"health,omitempty"`
+	Error   string  `json:"error,omitempty"`
+	action  string
 }
 
 type labRun struct {
@@ -354,6 +365,21 @@ func (e *Engine) result(r Result) {
 		} else if !l.passive {
 			e.event("lab_check", map[string]any{"lab": l.Lab, "skill": l.Skill, "level": l.Level, "kind": l.Kind, "ok": false, "failed": failedNames(r.Checks)})
 		}
+	case "repair":
+		rp := e.repair
+		if rp == nil || rp.action != r.ID {
+			return
+		}
+		rp.Running, rp.OK, rp.Health, rp.Error = false, r.OK, r.Health, r.Error
+		if r.Health != nil {
+			e.health, e.healthAt = r.Health, e.now()
+		}
+		e.event("repair", map[string]any{"kind": rp.Kind, "ok": r.OK})
+		// A lab that was waiting on the cluster tries again.
+		if r.OK && l != nil && l.State == "blocked" {
+			l.State, l.Health = "preflight", nil
+			e.ask("health", "", "", 0)
+		}
 	case "reset":
 		e.closeOpen(act.Instance)
 		if l != nil && l.ID == act.Instance {
@@ -479,6 +505,8 @@ func (e *Engine) Act(m Move) (any, error) {
 		return nil, e.labClose()
 	case "gate-start":
 		return nil, e.gateStart(m.Skill, m.Level)
+	case "test-out":
+		return nil, e.testOut(m.Skill, m.Level)
 	case "gate-answer":
 		return e.gateAnswer(m.Answer)
 	case "gate-concept":
@@ -492,6 +520,27 @@ func (e *Engine) Act(m Move) (any, error) {
 		return e.reviewAnswer(m.Answer)
 	case "review-close":
 		e.review, e.feedback = nil, nil
+		return nil, nil
+	case "repair":
+		if m.Kind != "base" && m.Kind != "reinit" {
+			return nil, fmt.Errorf("repair is base or reinit")
+		}
+		if e.lab != nil && e.lab.State == "ready" {
+			return nil, errors.New("give up the running lab first")
+		}
+		if e.repair != nil && e.repair.Running {
+			return nil, errors.New("a repair is already running")
+		}
+		if !e.online() {
+			return nil, errors.New("DBCanvas has not synced lately; is the stack running?")
+		}
+		e.repair = &Repair{Kind: m.Kind, Running: true}
+		e.repair.action = e.ask("repair", m.Kind, "", 0)
+		return nil, nil
+	case "repair-close":
+		if e.repair != nil && !e.repair.Running {
+			e.repair = nil
+		}
 		return nil, nil
 	case "health-check":
 		if e.lab != nil && (e.lab.State == "blocked") {
@@ -1052,6 +1101,29 @@ func (e *Engine) gateStart(skill, level string) error {
 	e.gate, e.feedback = g, nil
 	e.event("gate_start", map[string]any{"skill": skill, "level": level})
 	return nil
+}
+
+// testOut lets a learner who already knows a Basic level take its gate straight away. A
+// failed gate sends them back to the stage that failed, like any other gate.
+func (e *Engine) testOut(skill, level string) error {
+	if level != Levels[0] {
+		return errors.New("only a Basic level can be tested out of")
+	}
+	if _, _, err := e.mustBeOpen(skill, level); err != nil {
+		return err
+	}
+	ls := e.prog.ensure(skill, level)
+	if masteredStatus(ls.Status) {
+		return errors.New("already mastered")
+	}
+	if ls.GateWait {
+		return errors.New("do one other thing first (a card, a lab, another skill), then retry the gate")
+	}
+	ls.Stage, ls.TestOut = StageGate, true
+	e.event("test_out", map[string]any{"skill": skill, "level": level})
+	e.setCurrent(skill, level, StageGate, "")
+	e.save()
+	return e.gateStart(skill, level)
 }
 
 func (e *Engine) gateAnswer(typed string) (any, error) {

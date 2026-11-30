@@ -1,0 +1,29 @@
+id: jobs-basic-2
+skill: jobs
+title: Warm the cache every morning
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, orders]
+  cj: [cache-warmup, oven-preheat]
+  hour: ["4", "5", "6"]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-204 from Fo Kasha:** in `{{ns}}`, create a CronJob `{{cj}}` (image `busybox`, command
+  `date`) that runs every day at {{hour}}:00.
+hints: []
+checks:
+  - name: CronJob {{cj}} exists
+    exists: {kind: cronjob, name: "{{cj}}", ns: "{{ns}}"}
+  - name: It runs every day at {{hour}}:00
+    jsonpath: {kind: cronjob, name: "{{cj}}", ns: "{{ns}}", path: "{.spec.schedule}", equals: "0 {{hour}} * * *"}
+  - name: It runs busybox
+    jsonpath: {kind: cronjob, name: "{{cj}}", ns: "{{ns}}", path: "{.spec.jobTemplate.spec.template.spec.containers[0].image}", equals: busybox}
+solution:
+  imperative:
+    - kubectl create cronjob {{cj}} --image=busybox --schedule="0 {{hour}} * * *" -n {{ns}} -- date
+docs:
+  - title: CronJob
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/
+solve: |
+  kubectl create cronjob {{cj}} --image=busybox --schedule="0 {{hour}} * * *" -n {{ns}} -- date

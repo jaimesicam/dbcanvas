@@ -1,0 +1,46 @@
+id: deployments-adv-2
+skill: deployments
+title: One release, two changes
+scope: namespace
+target_time: 180
+variables:
+  ns: [bakery, storefront, orders]
+  app: [menu, oven, till]
+  lim: [128Mi, 256Mi]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.26 --replicas=2 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+task: |
+  **LL-121 from Chia Batta:** `{{app}}` in `{{ns}}` needs the image `nginx:1.27` and a memory
+  limit of `{{lim}}`. Ship both in a single rollout: when you are done the Deployment must be on
+  revision 2, rolled out and not paused.
+hints: []
+checks:
+  - name: The template runs nginx:1.27
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].image}", equals: "nginx:1.27"}
+  - name: Memory limit {{lim}}
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].resources.limits.memory}", equals: "{{lim}}"}
+  - name: Exactly one rollout (revision 2)
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: '{.metadata.annotations.deployment\.kubernetes\.io/revision}', equals: "2"}
+  - name: Not paused
+    node_cmd:
+      run: |
+        p=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.paused}')
+        [ "$p" != true ] || { echo "the Deployment is still paused"; exit 1; }
+  - name: The rollout finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl rollout pause deploy/{{app}} -n {{ns}}
+    - kubectl set image deploy/{{app}} nginx=nginx:1.27 -n {{ns}}
+    - kubectl set resources deploy/{{app}} --limits=memory={{lim}} -n {{ns}}
+    - kubectl rollout resume deploy/{{app}} -n {{ns}}
+docs:
+  - title: Pausing and resuming a rollout
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#pausing-and-resuming-a-deployment
+solve: |
+  kubectl rollout pause deploy/{{app}} -n {{ns}}
+  kubectl set image deploy/{{app}} nginx=nginx:1.27 -n {{ns}}
+  kubectl set resources deploy/{{app}} --limits=memory={{lim}} -n {{ns}}
+  kubectl rollout resume deploy/{{app}} -n {{ns}}

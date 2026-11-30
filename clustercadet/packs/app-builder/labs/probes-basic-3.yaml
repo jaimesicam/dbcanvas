@@ -1,0 +1,35 @@
+id: probes-basic-3
+skill: probes
+title: Never ready
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, orders]
+  app: [menu, recipes]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}}
+  kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/readinessProbe","value":{"httpGet":{"path":"/","port":8080},"periodSeconds":5}}]'
+task: |
+  **LL-217 from Ned Ing:** `{{app}}` in `{{ns}}` runs, but its Pod never becomes Ready, so it
+  gets no traffic. nginx serves on port 80. Fix the Deployment so its Pods become Ready, and
+  keep a readiness probe.
+hints: []
+checks:
+  - name: It still has a readiness probe
+    node_cmd:
+      run: |
+        p=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].readinessProbe}')
+        [ -n "$p" ] || { echo "the readiness probe was removed"; exit 1; }
+  - name: The rollout finished with every replica ready
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl describe pod -n {{ns}} -l app={{app}}
+    - kubectl edit deploy {{app}} -n {{ns}}
+  tip: "`kubectl describe pod` shows the probe's failures under Events: connection refused on 8080."
+docs:
+  - title: Configure liveness, readiness and startup probes
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+solve: |
+  kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/containers/0/readinessProbe/httpGet/port","value":80}]'

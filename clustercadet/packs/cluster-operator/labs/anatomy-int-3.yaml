@@ -1,0 +1,30 @@
+id: anatomy-int-3
+skill: cluster-anatomy
+title: A labelled static Pod
+scope: node
+target_time: 180
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  pod: [sensor, thermo, probe]
+  tier: [edge, oven, local]
+task: |
+  **LL-106 from Bea Guette:** on `{{node}}`, run a static Pod `{{pod}}` (image `busybox`,
+  command `sleep 3600`) with the label `tier={{tier}}`.
+hints: []
+checks:
+  - name: The mirror Pod {{pod}}-{{node}} is Ready
+    ready: {kind: pod, name: "{{pod}}-{{node}}", ns: default}
+  - name: It has the label tier={{tier}}
+    jsonpath: {kind: pod, name: "{{pod}}-{{node}}", ns: default, path: "{.metadata.labels.tier}", equals: "{{tier}}"}
+solution:
+  imperative:
+    - "kubectl run {{pod}} --image=busybox --labels=tier={{tier}} --dry-run=client -o yaml --command -- sleep 3600 | ssh {{node}} 'cat > /etc/kubernetes/manifests/{{pod}}.yaml'"
+  tip: "`--labels` and `--command --` cover both requirements without editing YAML."
+docs:
+  - title: Create static Pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "grep -l 'name: {{pod}}' /etc/kubernetes/manifests/*.yaml 2>/dev/null | xargs -r rm -f"
+  for i in $(seq 1 30); do kubectl get pod {{pod}}-{{node}} -n default >/dev/null 2>&1 || break; sleep 2; done
+solve: |
+  kubectl run {{pod}} --image=busybox --labels=tier={{tier}} --dry-run=client -o yaml --command -- sleep 3600 | ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'cat > /etc/kubernetes/manifests/{{pod}}.yaml'

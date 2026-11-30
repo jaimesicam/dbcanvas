@@ -55,13 +55,17 @@ type ModuleFile struct {
 
 // TrackFile is the skill map a pack defines.
 type TrackFile struct {
-	ID      string `yaml:"id" json:"id"`
-	Title   string `yaml:"title" json:"title"`
+	ID    string `yaml:"id" json:"id"`
+	Title string `yaml:"title" json:"title"`
+	// Order sorts the tracks: the lowest is the one a new learner starts on.
+	Order   int    `yaml:"order" json:"order"`
 	Story   string `yaml:"story" json:"story"`
 	Areas   []Area `yaml:"areas" json:"areas"`
 	Modules []struct {
 		Module   string   `yaml:"module" json:"module"`
 		Requires []string `yaml:"requires" json:"requires"`
+		// Area places a module from another pack in one of this track's areas.
+		Area string `yaml:"area" json:"area"`
 	} `yaml:"modules" json:"modules"`
 }
 
@@ -132,40 +136,47 @@ type LevelFile struct {
 // BlockFile is one block of a concept card: exactly one of text, picture, scene, try_it,
 // yaml or before (with after).
 type BlockFile struct {
-	Text    string `yaml:"text" json:"text"`
-	Picture string `yaml:"picture" json:"picture"` // an SVG file in the pack
-	Scene   *Scene `yaml:"scene" json:"scene"`
-	TryIt   string `yaml:"try_it" json:"try_it"`
-	YAML    string `yaml:"yaml" json:"yaml"`
-	Before  string `yaml:"before" json:"before"`
-	After   string `yaml:"after" json:"after"`
-	Caption string `yaml:"caption" json:"caption"`
-	Source  string `yaml:"source" json:"source"`
+	Text    string   `yaml:"text" json:"text"`
+	Picture string   `yaml:"picture" json:"picture"` // an SVG file in the pack
+	Scene   *Scene   `yaml:"scene" json:"scene"`
+	Sandbox *Sandbox `yaml:"sandbox" json:"sandbox"`
+	TryIt   string   `yaml:"try_it" json:"try_it"`
+	YAML    string   `yaml:"yaml" json:"yaml"`
+	Before  string   `yaml:"before" json:"before"`
+	After   string   `yaml:"after" json:"after"`
+	Caption string   `yaml:"caption" json:"caption"`
+	Source  string   `yaml:"source" json:"source"`
+}
+
+// SceneBox is a box in a scene or a sandbox.
+type SceneBox struct {
+	ID     string `yaml:"id" json:"id"`
+	Label  string `yaml:"label" json:"label"`
+	Sub    string `yaml:"sub" json:"sub,omitempty"`
+	X      int    `yaml:"x" json:"x"`
+	Y      int    `yaml:"y" json:"y"`
+	W      int    `yaml:"w" json:"w"`
+	H      int    `yaml:"h" json:"h"`
+	Tone   string `yaml:"tone" json:"tone,omitempty"`
+	Hidden bool   `yaml:"hidden" json:"hidden,omitempty"`
+}
+
+// SceneArrow is an arrow between two boxes.
+type SceneArrow struct {
+	ID     string `yaml:"id" json:"id"`
+	From   string `yaml:"from" json:"from"`
+	To     string `yaml:"to" json:"to"`
+	Label  string `yaml:"label" json:"label,omitempty"`
+	Hidden bool   `yaml:"hidden" json:"hidden,omitempty"`
 }
 
 // Scene is an animated diagram.
 type Scene struct {
-	Width  int `yaml:"width" json:"width"`
-	Height int `yaml:"height" json:"height"`
-	Boxes  []struct {
-		ID     string `yaml:"id" json:"id"`
-		Label  string `yaml:"label" json:"label"`
-		Sub    string `yaml:"sub" json:"sub,omitempty"`
-		X      int    `yaml:"x" json:"x"`
-		Y      int    `yaml:"y" json:"y"`
-		W      int    `yaml:"w" json:"w"`
-		H      int    `yaml:"h" json:"h"`
-		Tone   string `yaml:"tone" json:"tone,omitempty"`
-		Hidden bool   `yaml:"hidden" json:"hidden,omitempty"`
-	} `yaml:"boxes" json:"boxes"`
-	Arrows []struct {
-		ID     string `yaml:"id" json:"id"`
-		From   string `yaml:"from" json:"from"`
-		To     string `yaml:"to" json:"to"`
-		Label  string `yaml:"label" json:"label,omitempty"`
-		Hidden bool   `yaml:"hidden" json:"hidden,omitempty"`
-	} `yaml:"arrows" json:"arrows,omitempty"`
-	Steps []struct {
+	Width  int          `yaml:"width" json:"width"`
+	Height int          `yaml:"height" json:"height"`
+	Boxes  []SceneBox   `yaml:"boxes" json:"boxes"`
+	Arrows []SceneArrow `yaml:"arrows" json:"arrows,omitempty"`
+	Steps  []struct {
 		Caption   string   `yaml:"caption" json:"caption"`
 		Show      []string `yaml:"show" json:"show,omitempty"`
 		Hide      []string `yaml:"hide" json:"hide,omitempty"`
@@ -177,6 +188,29 @@ type Scene struct {
 			Answer  int      `yaml:"answer" json:"answer"`
 		} `yaml:"predict" json:"predict,omitempty"`
 	} `yaml:"steps" json:"steps"`
+}
+
+// Sandbox is a diagram with switches: each combination of switches picks an outcome that
+// shows, hides and highlights parts of the diagram and explains the result in one line.
+type Sandbox struct {
+	Width    int          `yaml:"width" json:"width"`
+	Height   int          `yaml:"height" json:"height"`
+	Boxes    []SceneBox   `yaml:"boxes" json:"boxes"`
+	Arrows   []SceneArrow `yaml:"arrows" json:"arrows,omitempty"`
+	Switches []struct {
+		ID    string `yaml:"id" json:"id"`
+		Label string `yaml:"label" json:"label"`
+		On    bool   `yaml:"on" json:"on,omitempty"`
+	} `yaml:"switches" json:"switches"`
+	// Outcomes are tried in order; the first whose when matches the switches is shown. A
+	// switch a when leaves out matches either way.
+	Outcomes []struct {
+		When      map[string]bool `yaml:"when" json:"when"`
+		Show      []string        `yaml:"show" json:"show,omitempty"`
+		Hide      []string        `yaml:"hide" json:"hide,omitempty"`
+		Highlight []string        `yaml:"highlight" json:"highlight,omitempty"`
+		Text      string          `yaml:"text" json:"text"`
+	} `yaml:"outcomes" json:"outcomes"`
 }
 
 // ConceptCheck is a scenario question.
@@ -480,13 +514,13 @@ func checkLevel(p *Pack, s *SkillFile, lv string, l *LevelFile, bad func(string,
 	words := 0
 	for i, b := range l.Card {
 		kinds := 0
-		for _, set := range []bool{b.Text != "", b.Picture != "", b.Scene != nil, b.TryIt != "", b.YAML != "", b.Before != ""} {
+		for _, set := range []bool{b.Text != "", b.Picture != "", b.Scene != nil, b.Sandbox != nil, b.TryIt != "", b.YAML != "", b.Before != ""} {
 			if set {
 				kinds++
 			}
 		}
 		if kinds != 1 {
-			bad("%s: card block %d must be exactly one of text, picture, scene, try_it, yaml or before/after", where, i+1)
+			bad("%s: card block %d must be exactly one of text, picture, scene, sandbox, try_it, yaml or before/after", where, i+1)
 		}
 		if !docsURL(b.Source) {
 			bad("%s: card block %d needs an https source", where, i+1)
@@ -502,6 +536,9 @@ func checkLevel(p *Pack, s *SkillFile, lv string, l *LevelFile, bad func(string,
 		}
 		if b.Scene != nil {
 			checkScene(where, i+1, b.Scene, bad)
+		}
+		if b.Sandbox != nil {
+			checkSandbox(where, i+1, b.Sandbox, bad)
 		}
 		if (b.Before == "") != (b.After == "") {
 			bad("%s: card block %d: before and after go together", where, i+1)
@@ -588,6 +625,71 @@ func checkScene(where string, n int, sc *Scene, bad func(string, ...any)) {
 		}
 		if p := st.Predict; p != nil && (p.Q == "" || len(p.Options) < 2 || p.Answer < 0 || p.Answer >= len(p.Options)) {
 			bad("%s: scene in block %d: step %d: a prediction needs a question, 2+ options and the right one", where, n, i+1)
+		}
+	}
+}
+
+func checkSandbox(where string, n int, sb *Sandbox, bad func(string, ...any)) {
+	ids := map[string]bool{}
+	for _, b := range sb.Boxes {
+		if b.ID == "" || ids[b.ID] {
+			bad("%s: sandbox in block %d: box %q needs a unique id", where, n, b.ID)
+		}
+		ids[b.ID] = true
+	}
+	boxes := map[string]bool{}
+	for k := range ids {
+		boxes[k] = true
+	}
+	for _, a := range sb.Arrows {
+		if a.ID == "" || ids[a.ID] || !boxes[a.From] || !boxes[a.To] {
+			bad("%s: sandbox in block %d: arrow %q needs a unique id and two boxes", where, n, a.ID)
+		}
+		ids[a.ID] = true
+	}
+	sw := map[string]bool{}
+	for _, s := range sb.Switches {
+		if s.ID == "" || s.Label == "" || sw[s.ID] {
+			bad("%s: sandbox in block %d: switch %q needs a unique id and a label", where, n, s.ID)
+		}
+		sw[s.ID] = true
+	}
+	if len(sb.Switches) == 0 || len(sb.Outcomes) == 0 {
+		bad("%s: sandbox in block %d needs switches and outcomes", where, n)
+	}
+	for i, o := range sb.Outcomes {
+		if o.Text == "" {
+			bad("%s: sandbox in block %d: outcome %d needs a text", where, n, i+1)
+		}
+		for k := range o.When {
+			if !sw[k] {
+				bad("%s: sandbox in block %d: outcome %d names switch %q, which is not there", where, n, i+1, k)
+			}
+		}
+		for _, id := range append(append(append([]string(nil), o.Show...), o.Hide...), o.Highlight...) {
+			if !ids[id] {
+				bad("%s: sandbox in block %d: outcome %d names %q, which is not in the diagram", where, n, i+1, id)
+			}
+		}
+	}
+	// Every combination of switches must have an outcome.
+	for mask := 0; mask < 1<<len(sb.Switches) && len(sb.Switches) <= 6; mask++ {
+		found := false
+		for _, o := range sb.Outcomes {
+			match := true
+			for i, s := range sb.Switches {
+				if want, ok := o.When[s.ID]; ok && want != (mask&(1<<i) != 0) {
+					match = false
+				}
+			}
+			if match {
+				found = true
+				break
+			}
+		}
+		if !found {
+			bad("%s: sandbox in block %d: some combination of switches has no outcome", where, n)
+			break
 		}
 	}
 }
@@ -714,8 +816,12 @@ func crossCheck(p *Pack, packs map[string]*Pack) []error {
 			}
 			pack, code, _ := strings.Cut(g, "/")
 			for _, m := range packs[pack].File.Modules {
-				if m.Code == code && !areas[m.Area] {
-					bad("track %s: module %s is in area %q, which the track does not have", t.ID, g, m.Area)
+				area := m.Area
+				if tm.Area != "" {
+					area = tm.Area
+				}
+				if m.Code == code && !areas[area] {
+					bad("track %s: module %s is in area %q, which the track does not have (set area: on the track's entry)", t.ID, g, area)
 				}
 			}
 			for _, r := range tm.Requires {
@@ -813,12 +919,15 @@ func (s *Set) Catalog() (*Catalog, string) {
 				for _, r := range tm.Requires {
 					req = append(req, ref(id, r))
 				}
-				mods = append(mods, map[string]any{"module": ref(id, tm.Module), "requires": req})
+				mods = append(mods, map[string]any{"module": ref(id, tm.Module), "requires": req, "area": tm.Area})
 			}
-			c.Tracks = append(c.Tracks, map[string]any{"id": t.ID, "pack": id, "title": t.Title, "story": t.Story,
+			c.Tracks = append(c.Tracks, map[string]any{"id": t.ID, "pack": id, "title": t.Title, "story": t.Story, "order": t.Order,
 				"areas": t.Areas, "modules": mods})
 		}
 	}
+	sort.SliceStable(c.Tracks, func(i, j int) bool {
+		return c.Tracks[i].(map[string]any)["order"].(int) < c.Tracks[j].(map[string]any)["order"].(int)
+	})
 	raw, _ := json.Marshal(c)
 	sum := sha256.Sum256(raw)
 	return c, hex.EncodeToString(sum[:8])
@@ -838,6 +947,8 @@ func publicLevel(p *Pack, sk *SkillFile, lv string, l *LevelFile) map[string]any
 			out["kind"], out["svg"] = "picture", p.svg[b.Picture]
 		case b.Scene != nil:
 			out["kind"], out["scene"] = "scene", b.Scene
+		case b.Sandbox != nil:
+			out["kind"], out["sandbox"] = "sandbox", b.Sandbox
 		case b.TryIt != "":
 			out["kind"], out["text"] = "try_it", b.TryIt
 		case b.YAML != "":

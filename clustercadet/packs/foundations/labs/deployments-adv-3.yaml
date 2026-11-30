@@ -1,0 +1,31 @@
+id: deployments-adv-3
+skill: deployments
+title: Fail fast, keep less
+scope: namespace
+target_time: 150
+variables:
+  ns: [bakery, storefront, orders]
+  app: [checkout, basket]
+  deadline: ["120", "180", "300"]
+  keep: ["2", "3", "5"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}}
+task: |
+  **LL-124 from Chia Batta:** `{{app}}` in `{{ns}}` should report a stuck rollout after
+  {{deadline}} seconds instead of ten minutes, and keep only {{keep}} old ReplicaSets to roll
+  back to.
+hints: []
+checks:
+  - name: progressDeadlineSeconds is {{deadline}}
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.progressDeadlineSeconds}", equals: "{{deadline}}"}
+  - name: revisionHistoryLimit is {{keep}}
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.revisionHistoryLimit}", equals: "{{keep}}"}
+solution:
+  imperative:
+    - "kubectl patch deploy {{app}} -n {{ns}} -p '{\"spec\":{\"progressDeadlineSeconds\":{{deadline}},\"revisionHistoryLimit\":{{keep}}}}'"
+docs:
+  - title: Progress deadline seconds
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#progress-deadline-seconds
+solve: |
+  kubectl patch deploy {{app}} -n {{ns}} -p '{"spec":{"progressDeadlineSeconds":{{deadline}},"revisionHistoryLimit":{{keep}}}}'

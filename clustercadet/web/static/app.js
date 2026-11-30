@@ -159,7 +159,16 @@ function renderHeader (v) {
   for (const a of document.querySelectorAll('[data-nav]')) {
     if (a.dataset.nav === S.route.page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
-  $('#track-pill').textContent = v?.track?.title || '';
+  // More than one track: the pill picks which skill map is shown. Progress is shared.
+  const tracks = v?.track?.tracks || [];
+  const pill = $('#track-pill');
+  if (tracks.length > 1) {
+    const want = tracks.map((t) => t.url + t.title).join() + v.track.id;
+    if (pill.dataset.key !== want) {
+      pill.dataset.key = want;
+      pill.innerHTML = `<select id="track-select" aria-label="Track">${tracks.map((t) => `<option value="${h(t.url)}" ${t.url === v.track.id ? 'selected' : ''}>${h(t.title)}</option>`).join('')}</select>`;
+    }
+  } else pill.textContent = v?.track?.title || '';
   const b = $('#due-badge');
   const due = v?.today?.dueCards || 0;
   b.hidden = !due;
@@ -182,6 +191,9 @@ function pageToday (v) {
   let html = t.resume ? `<div class="banner">${h(t.resume)}</div>` : '';
   html += '<div class="grid g2"><div>';
   if (v.lab && !['passed', 'failed'].includes(v.lab.state) || v.lab && v.lab.kind === 'review') html += `<div class="card">${labPanel(v)}</div>`;
+  if (!v.lab && (v.repair || (v.health && !v.health.ok))) {
+    html += `<div class="card"><h3>Cluster health</h3>${v.health && !v.health.ok ? `<ul class="small">${(v.health.problems || []).map((p) => `<li>${h(p)}</li>`).join('')}</ul>` : ''}<button data-act="health-check">Check again</button>${repairPanel(v)}</div>`;
+  }
   const n = t.next;
   if (n) {
     let btn = '';
@@ -354,7 +366,7 @@ function learnView (s, level, L, open, st) {
   const gotchas = (s.gotchas || []).filter((g) => LEVELS.indexOf(g.level) <= gi);
   if (gotchas.length) html += `<div class="card"><h3>Gotchas</h3>${gotchas.map((g) => `<p class="small">${md(g.text)}${src(g.source)}</p>`).join('')}</div>`;
   if ((L.readMore || []).length) html += `<div class="card"><h3>Read more</h3><ul class="small" style="padding-left:18px;margin-bottom:0">${L.readMore.map((d) => `<li>${ext(d.url, d.title)}</li>`).join('')}</ul></div>`;
-  if (open && st && st.stage === 'learn') html += `<div class="card"><p class="small muted">Read the card and play the animation. Next you type the know-by-heart items from memory.</p><button class="primary" data-act="learn-done" data-skill="${h(s.id)}" data-level="${level}">I have it: next</button></div>`;
+  if (open && st && st.stage === 'learn') html += `<div class="card"><p class="small muted">Read the card and play the animation. Next you type the know-by-heart items from memory.</p><div class="row"><button class="primary" data-act="learn-done" data-skill="${h(s.id)}" data-level="${level}">I have it: next</button>${level === 'basic' ? `<button data-act="test-out" data-skill="${h(s.id)}" data-level="${level}" title="Take the gate now: recall, questions and a timed lab">Already know it? Test out</button>` : ''}</div></div>`;
   html += `<div class="card small"><button class="ghost" data-report="${h(s.id)}" data-level="${level}">Report a mismatch with the docs</button></div>`;
   return html + '</div></div>';
 }
@@ -367,6 +379,7 @@ function block (key, b) {
     case 'yaml': return `<div class="block"><pre><code>${h(b.text)}</code></pre>${b.caption ? `<div class="caption">${md(b.caption)}</div>` : ''}${src(b.source)}</div>`;
     case 'before_after': return `<div class="block panes"><div class="pane"><h3>Before</h3><pre><code>${h(b.before)}</code></pre></div><div class="pane"><h3>After</h3><pre><code>${h(b.after)}</code></pre></div>${b.caption ? `<div class="small muted" style="grid-column:1/-1">${md(b.caption)}</div>` : ''}<div style="grid-column:1/-1">${src(b.source)}</div></div>`;
     case 'scene': return `<div class="block">${scene(key, b.scene)}${b.caption ? `<div class="caption">${md(b.caption)}</div>` : ''}${src(b.source)}</div>`;
+    case 'sandbox': return `<div class="block">${sandbox(key, b.sandbox)}${b.caption ? `<div class="caption">${md(b.caption)}</div>` : ''}${src(b.source)}</div>`;
   }
   return '';
 }
@@ -420,6 +433,36 @@ function scene (key, sc) {
     <button class="primary" data-scene-next="${h(key)}" ${!next || predict.includes('data-predict') ? 'disabled' : ''}>${i < 0 ? '▶ Play' : 'Next ▶'}</button>
     <span class="tiny muted">${Math.max(0, i + 1)}/${sc.steps.length}</span>
     <span class="scene-cap" aria-live="polite">${cap}</span></div>${predict}</div>`;
+}
+
+// diagram draws boxes and arrows with some hidden and some highlighted (no steps).
+function diagram (sc, hidden, hl) {
+  const box = (id) => sc.boxes.find((b) => b.id === id);
+  let svg = `<svg viewBox="0 0 ${sc.width || 640} ${sc.height || 300}" role="img" aria-label="Diagram"><defs><marker id="ah" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="#5d5a72"/></marker></defs>`;
+  for (const a of sc.arrows || []) {
+    const f = box(a.from); const t = box(a.to);
+    if (!f || !t) continue;
+    const [x1, y1, x2, y2] = edge(f, t);
+    svg += `<g class="${hidden.has(a.id) ? 'gone' : ''}"><line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" marker-end="url(#ah)"/>${a.label ? `<text class="arrow-label" x="${(x1 + x2) / 2 + 4}" y="${(y1 + y2) / 2 - 4}">${h(a.label)}</text>` : ''}</g>`;
+  }
+  for (const b of sc.boxes) {
+    svg += `<g class="box ${h(b.tone || 'plain')} ${hidden.has(b.id) ? 'gone' : ''} ${hl.has(b.id) ? 'hl' : ''}"><rect x="${b.x}" y="${b.y}" width="${b.w}" height="${b.h}" rx="9"/>
+      <text x="${b.x + b.w / 2}" y="${b.y + (b.sub ? b.h / 2 - 2 : b.h / 2 + 5)}" text-anchor="middle">${h(b.label)}</text>${b.sub ? `<text class="sub" x="${b.x + b.w / 2}" y="${b.y + b.h / 2 + 14}" text-anchor="middle">${h(b.sub)}</text>` : ''}</g>`;
+  }
+  return svg + '</svg>';
+}
+
+// sandbox: switches the learner flips; the first outcome that matches redraws the diagram.
+function sandbox (key, sb) {
+  if (!sb) return '';
+  S.sandboxes = S.sandboxes || {};
+  const on = S.sandboxes[key] = S.sandboxes[key] || Object.fromEntries(sb.switches.map((s) => [s.id, !!s.on]));
+  const o = sb.outcomes.find((x) => Object.entries(x.when || {}).every(([k, v]) => !!on[k] === v)) || { text: '' };
+  const hidden = new Set([...sb.boxes.filter((b) => b.hidden).map((b) => b.id), ...(sb.arrows || []).filter((a) => a.hidden).map((a) => a.id)]);
+  for (const id of o.show || []) hidden.delete(id);
+  for (const id of o.hide || []) hidden.add(id);
+  const sw = sb.switches.map((s) => `<button class="${on[s.id] ? 'primary' : ''}" aria-pressed="${!!on[s.id]}" data-sandbox="${h(key)}" data-switch="${h(s.id)}">${on[s.id] ? '● ' : '○ '}${md(s.label)}</button>`).join('');
+  return `<div class="scene"><div class="tiny muted" style="margin-bottom:6px">Sandbox: flip the switches</div><div class="row">${sw}</div>${diagram(sb, hidden, new Set(o.highlight || []))}<div class="scene-cap" aria-live="polite" style="margin-top:6px">${md(o.text)}</div></div>`;
 }
 
 function edge (f, t) {
@@ -590,10 +633,31 @@ function checkLine (c) {
 }
 
 function blockedView (l) {
+  const v = S.view;
   const probs = (l.health?.problems || []).map((p) => `<li>${h(p)}</li>`).join('');
   return `<div class="badbox"><strong>The cluster is not healthy, so the lab was not set up.</strong><ul class="small">${probs}</ul></div>
-    <p class="small">Fix it from a terminal (the problems above say where to look), then check again. If it cannot be fixed, destroy this stack in DBCanvas (Stacks › this stack › Destroy) and deploy <strong>Kubernetes (kubeadm) + Cluster Cadet</strong> again. Your progress is kept in DBCanvas's data folder.</p>
-    <div class="row"><button class="primary" data-act="health-check">Check again</button><button data-act="lab-close">Close</button></div>`;
+    <p class="small">Fix it yourself from a terminal (the problems above say where to look) and check again, or let Cluster Cadet repair it.</p>
+    <div class="row"><button class="primary" data-act="health-check">Check again</button><button data-act="lab-close">Close</button></div>
+    ${repairPanel(v)}`;
+}
+
+// repairPanel offers the two in-place repairs, in order, and the redeploy steps when both fail.
+function repairPanel (v) {
+  const rp = v.repair;
+  if (rp?.running) return `<div class="card" style="margin-top:12px"><span class="spinner"></span> ${rp.kind === 'reinit' ? 'Re-initializing the cluster with kubeadm (a few minutes)…' : 'Resetting the cluster to its baseline (about a minute)…'}</div>`;
+  let html = '<div class="card" style="margin-top:12px"><h3>Repair the cluster</h3>';
+  if (rp && !rp.ok) html += `<div class="badbox small" style="margin:8px 0">${rp.kind === 'reinit' ? 'Re-initializing' : 'Resetting to base'} did not bring the cluster back: ${h((rp.health?.problems || [rp.error]).filter(Boolean).join('; '))}</div>`;
+  if (rp && rp.ok) html += `<div class="okbox small" style="margin:8px 0">The cluster is healthy again.</div>`;
+  html += `<p class="small"><strong>Reset to base</strong> puts back the static Pod manifests, kubelet config, kubeconfig and node taints Cluster Cadet recorded when it first found the cluster healthy, and removes every lab namespace.</p>
+    <button data-repair="base">Reset to base</button>`;
+  if (rp && !rp.ok) {
+    html += `<p class="small" style="margin-top:12px"><strong>Re-initialize</strong> runs kubeadm reset on every node and builds the cluster again the way DBCanvas deployed it. Everything on the cluster is lost.</p>
+      <button class="danger" data-repair="reinit">Re-initialize the cluster</button>`;
+  }
+  if (rp && !rp.ok && rp.kind === 'reinit') {
+    html += `<div class="warnbox small" style="margin-top:12px"><strong>Only a new stack will help now.</strong> In DBCanvas: Stacks › ${h(v.stack?.name || 'this stack')} › Destroy, then deploy <strong>Kubernetes (kubeadm) + Cluster Cadet</strong> again. Your progress is kept in DBCanvas's data folder, and Cluster Cadet picks up where you left off.</div>`;
+  }
+  return html + '</div>';
 }
 
 // ---------------------------------------------------------------- gate
@@ -690,6 +754,19 @@ document.addEventListener('click', async (ev) => {
     if (d.sceneNext && st?.travel) travel(key, st.travel);
     return;
   }
+  if (d.repair) {
+    const msg = d.repair === 'reinit'
+      ? 'Re-initialize the cluster? kubeadm reset runs on every node; everything you created on the cluster is lost (your progress is not).'
+      : 'Reset the cluster to its baseline? Lab namespaces are deleted, and static Pod manifests, kubelet config and taints go back to how they were.';
+    if (confirm(msg)) await act({ do: 'repair', kind: d.repair });
+    return;
+  }
+  if (d.sandbox) {
+    const st = S.sandboxes[d.sandbox];
+    st[d.switch] = !st[d.switch];
+    render();
+    return;
+  }
   if (d.predict) {
     const key = d.predict; const sc = sceneByKey(key);
     const i = (S.scenes[key] ?? -1) + 1;
@@ -721,12 +798,17 @@ document.addEventListener('click', async (ev) => {
       render();
     }
     if (d.act === 'lab-start' && r && d.skill && S.route.page !== 'skill' && d.kind === 'review') location.hash = skillURL(d.skill, d.level, 'done').slice(1);
+    if (d.act === 'test-out' && r) location.hash = skillURL(d.skill, d.level, 'gate').slice(1);
   }
 });
 
 document.addEventListener('click', (ev) => {
   if (ev.target.closest('[data-gate-close]')) act({ do: 'gate-close' });
 }, true);
+
+document.addEventListener('change', (ev) => {
+  if (ev.target.id === 'track-select') { S.selModule = ''; act({ do: 'track', track: ev.target.value }); }
+});
 
 document.addEventListener('submit', async (ev) => {
   const f = ev.target.closest('[data-card-form]');

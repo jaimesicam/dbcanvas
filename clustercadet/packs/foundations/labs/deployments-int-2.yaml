@@ -1,0 +1,35 @@
+id: deployments-int-2
+skill: deployments
+title: Back to yesterday
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, storefront, orders]
+  app: [menu, oven, till]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.26 --replicas=3 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+  kubectl set image deploy/{{app}} nginx=nginx:1.27 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+task: |
+  **LL-117 from Brie Oche:** customers say today's `{{app}}` (in `{{ns}}`) is broken. Put back
+  the version that ran before the last rollout.
+hints: []
+checks:
+  - name: The template runs nginx:1.26 again
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].image}", equals: "nginx:1.26"}
+  - name: The rollout finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+  - name: It went back by rollout (revision 3)
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: '{.metadata.annotations.deployment\.kubernetes\.io/revision}', equals: "3"}
+solution:
+  imperative:
+    - kubectl rollout history deploy/{{app}} -n {{ns}}
+    - kubectl rollout undo deploy/{{app}} -n {{ns}}
+  tip: "`rollout undo` needs no image name: it reuses the previous revision's template."
+docs:
+  - title: Rolling back a Deployment
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment
+solve: |
+  kubectl rollout undo deploy/{{app}} -n {{ns}}

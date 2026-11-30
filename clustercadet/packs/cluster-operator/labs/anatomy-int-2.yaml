@@ -1,0 +1,39 @@
+id: anatomy-int-2
+skill: cluster-anatomy
+title: The Pod that will not die
+scope: node
+target_time: 150
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  pod: [ghost, leftover, phantom]
+  file: [zz-extra.yaml, test-pod.yaml, debug.yaml]
+setup: |
+  kubectl run {{pod}} --image=nginx:1.27 --dry-run=client -o yaml | ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'cat > /etc/kubernetes/manifests/{{file}}'
+  for i in $(seq 1 60); do kubectl get pod {{pod}}-{{node}} -n default >/dev/null 2>&1 && break; sleep 2; done
+task: |
+  **LL-105 from Ned Ing:** someone keeps deleting the Pod `{{pod}}-{{node}}` and it keeps
+  coming back. Make it go away for good, without touching any other Pod.
+hints: []
+checks:
+  - name: No manifest on {{node}} runs {{pod}}
+    node_cmd: {on: "{{node}}", run: "! grep -lq 'name: {{pod}}' /etc/kubernetes/manifests/*.yaml 2>/dev/null || { echo 'a manifest still names {{pod}}'; exit 1; }"}
+  - name: The Pod {{pod}}-{{node}} is gone
+    absent: {kind: pod, name: "{{pod}}-{{node}}", ns: default}
+  - name: Every node is still Ready
+    node_cmd:
+      run: |
+        bad=$(kubectl get nodes --no-headers | awk '$2 != "Ready" {print $1}')
+        [ -z "$bad" ] || { echo "not Ready: $bad"; exit 1; }
+solution:
+  imperative:
+    - ssh {{node}}
+    - grep -l {{pod}} /etc/kubernetes/manifests/*
+    - rm /etc/kubernetes/manifests/{{file}}
+docs:
+  - title: Create static Pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "rm -f /etc/kubernetes/manifests/{{file}}"
+  for i in $(seq 1 30); do kubectl get pod {{pod}}-{{node}} -n default >/dev/null 2>&1 || break; sleep 2; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "rm -f /etc/kubernetes/manifests/{{file}}"

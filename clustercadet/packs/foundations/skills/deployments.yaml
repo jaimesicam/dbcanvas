@@ -156,6 +156,217 @@ levels:
         url: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
       - title: kubectl create deployment
         url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_deployment/
+  intermediate:
+    title: Roll out a new version, and roll it back
+    story: >-
+      **LL-112 from Chia Batta:** release day. The new menu image goes out without
+      downtime, and if anything looks off, we go back in one command.
+    card:
+      - text: >-
+          Changing the Pod template (`kubectl set image`) starts a rollout: a new ReplicaSet
+          scales up while the old one scales down, within the strategy's limits. maxSurge is how
+          many extra Pods may exist; maxUnavailable how many may be missing. Each rollout is a
+          revision, and `kubectl rollout undo` goes back to the previous one.
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+      - scene:
+          width: 640
+          height: 270
+          boxes:
+            - {id: old, label: ReplicaSet v1, sub: nginx:1.26, x: 20, y: 40, w: 170, h: 56}
+            - {id: new, label: ReplicaSet v2, sub: nginx:1.27, x: 20, y: 170, w: 170, h: 56, hidden: true}
+            - {id: o1, label: v1, x: 260, y: 45, w: 70, h: 44, tone: pod}
+            - {id: o2, label: v1, x: 350, y: 45, w: 70, h: 44, tone: pod}
+            - {id: o3, label: v1, x: 440, y: 45, w: 70, h: 44, tone: pod}
+            - {id: n1, label: v2, x: 260, y: 175, w: 70, h: 44, tone: pod, hidden: true}
+            - {id: n2, label: v2, x: 350, y: 175, w: 70, h: 44, tone: pod, hidden: true}
+            - {id: n3, label: v2, x: 440, y: 175, w: 70, h: 44, tone: pod, hidden: true}
+            - {id: rule, label: "maxSurge 1 · maxUnavailable 0", x: 530, y: 110, w: 100, h: 50, tone: data}
+          steps:
+            - caption: Three v1 Pods are serving. `kubectl set image deploy/menu nginx=nginx:1.27` changes the template.
+              highlight: [old]
+            - caption: The Deployment creates ReplicaSet v2. With maxSurge 1 it may add one Pod above 3.
+              show: [new, n1]
+              highlight: [n1, rule]
+              predict:
+                q: "With maxUnavailable 0, when may the first v1 Pod go?"
+                options: [Once the new v2 Pod is ready, Right away, Only when all three v2 Pods are ready]
+                answer: 0
+            - caption: When v2 Pod 1 is ready, one v1 Pod is removed. Never fewer than 3 ready.
+              hide: [o1]
+              highlight: [o2, o3]
+            - caption: Step by step until v2 has 3 Pods and v1 has none. The old ReplicaSet stays, scaled to 0.
+              hide: [o2, o3]
+              show: [n2, n3]
+              highlight: [new]
+            - caption: "`kubectl rollout undo` scales v1 back up and v2 down the same way."
+              hide: [n1, n2, n3]
+              show: [o1, o2, o3]
+              highlight: [old]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment
+    concept_checks:
+      - q: Which change starts a new rollout?
+        options: [Changing the image in the Pod template, Scaling to 5 replicas, Adding a label to the Deployment itself]
+        answer: 0
+        why: Only changes to .spec.template create a new revision; scaling does not.
+      - q: "maxSurge: 0 and maxUnavailable: 0. What happens on kubectl set image?"
+        options: [The API server refuses it, It updates all Pods at once, It never finishes]
+        answer: 0
+        why: Both cannot be zero, or the rollout could never make progress; validation refuses it.
+      - q: How do you go back to revision 2, not just the previous one?
+        options: ["kubectl rollout undo deploy/menu --to-revision=2", "kubectl rollout restart deploy/menu", "kubectl set image ... revision=2"]
+        answer: 0
+        why: "`--to-revision` picks a revision from `kubectl rollout history`."
+    imperative:
+      - kubectl set image deploy/menu nginx=nginx:1.27
+      - kubectl rollout status deploy/menu
+      - kubectl rollout history deploy/menu
+      - kubectl rollout undo deploy/menu
+    yaml: |
+      spec:
+        strategy:
+          type: RollingUpdate
+          rollingUpdate:
+            maxSurge: 1
+            maxUnavailable: 0
+    hand_edits: "The strategy fields (`kubectl patch` or edit); there is no create flag for them."
+    know_by_heart:
+      - id: set-image
+        kind: command
+        prompt: Change the image of container nginx in Deployment menu to nginx:1.27
+        answer: kubectl set image deploy/menu nginx=nginx:1.27
+        accept: [kubectl set image deployment/menu nginx=nginx:1.27]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_set/kubectl_set_image/
+      - id: undo
+        kind: command
+        prompt: Roll Deployment menu back to its previous revision
+        answer: kubectl rollout undo deploy/menu
+        accept: [kubectl rollout undo deployment/menu, kubectl rollout undo deployment menu]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_undo/
+      - id: history
+        kind: command
+        prompt: List the revisions of Deployment menu
+        answer: kubectl rollout history deploy/menu
+        accept: [kubectl rollout history deployment/menu, kubectl rollout history deployment menu]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_history/
+      - id: max-surge-field
+        kind: field
+        prompt: Where maxSurge goes in a Deployment
+        answer: spec.strategy.rollingUpdate.maxSurge
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#max-surge
+    look_it_up:
+      - Percentages for maxSurge and maxUnavailable, and how they round
+      - The Recreate strategy
+    hook: "Surge adds, unavailable subtracts; undo walks back the same road."
+    labs:
+      guided: deployments-int-1
+      gate: [deployments-int-2, deployments-int-3]
+    read_more:
+      - title: Updating a Deployment
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#updating-a-deployment
+      - title: Rolling back a Deployment
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-a-deployment
+  advanced:
+    title: Rollouts that fail, and rollouts you batch
+    story: >-
+      **LL-116 from Chia Batta:** last release stalled halfway on a typo in the image tag and
+      nobody noticed for an hour. Spot a stuck rollout, recover it, and batch changes so one
+      release is one rollout.
+    card:
+      - text: >-
+          A rollout that cannot finish (a bad image, a failing readiness probe) does not undo
+          itself: the old Pods keep serving while new ones fail. After progressDeadlineSeconds
+          (600 by default) the Deployment reports Progressing=False with reason
+          ProgressDeadlineExceeded, which `kubectl rollout status` turns into an error. Recover
+          with `kubectl rollout undo`. To make several changes as one rollout, `kubectl rollout
+          pause`, change, then `kubectl rollout resume`. revisionHistoryLimit decides how many
+          old ReplicaSets are kept to roll back to.
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#failed-deployment
+      - scene:
+          width: 640
+          height: 260
+          boxes:
+            - {id: v1, label: ReplicaSet v1, sub: "3 ready · serving", x: 20, y: 30, w: 190, h: 56, tone: pod}
+            - {id: v2, label: ReplicaSet v2, sub: "nginx:1.2.7 (typo)", x: 20, y: 170, w: 190, h: 56}
+            - {id: bad, label: ImagePullBackOff, sub: "1 Pod, never ready", x: 280, y: 170, w: 190, h: 56, hidden: true}
+            - {id: cond, label: Progressing=False, sub: ProgressDeadlineExceeded, x: 280, y: 30, w: 190, h: 56, tone: data, hidden: true}
+            - {id: undo, label: rollout undo, x: 510, y: 100, w: 120, h: 56, tone: control, hidden: true}
+          arrows:
+            - {id: a-bad, from: v2, to: bad}
+            - {id: a-undo, from: undo, to: v1, hidden: true}
+          steps:
+            - caption: A typo in the tag. ReplicaSet v2 starts one new Pod (maxSurge), which cannot pull its image.
+              show: [bad]
+              travel: a-bad
+              highlight: [bad]
+              predict:
+                q: What happens to the three v1 Pods meanwhile?
+                options: ["They keep serving; with maxUnavailable 25% of 3, none may go before a new one is ready", "They are all replaced", "They are paused"]
+                answer: 0
+            - caption: v1 keeps serving. Nothing else moves, and nothing undoes itself.
+              highlight: [v1]
+            - caption: After the progress deadline the Deployment says Progressing=False, ProgressDeadlineExceeded.
+              show: [cond]
+              highlight: [cond]
+            - caption: "`kubectl rollout undo` makes v1's template current again; v2 scales to 0."
+              show: [undo, a-undo]
+              hide: [bad]
+              travel: a-undo
+              highlight: [v1]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#failed-deployment
+    concept_checks:
+      - q: A rollout is stuck on ImagePullBackOff. What does the Deployment do on its own?
+        options: [Keeps trying and reports ProgressDeadlineExceeded; it does not undo, Rolls back after 10 minutes, Deletes the old ReplicaSet]
+        answer: 0
+        why: Kubernetes reports the failure but leaves the recovery to you.
+      - q: You pause a Deployment and change its image and its resources. How many new revisions on resume?
+        options: [One, Two, None until you scale]
+        answer: 0
+        why: Paused changes are rolled out together when the Deployment is resumed.
+      - q: "revisionHistoryLimit: 1. How far back can rollout undo go?"
+        options: [One revision, Unlimited, None]
+        answer: 0
+        why: Old ReplicaSets beyond the limit are deleted, and with them the revisions.
+    imperative:
+      - kubectl rollout status deploy/menu --timeout=60s
+      - kubectl rollout undo deploy/menu
+      - kubectl rollout pause deploy/menu
+      - kubectl rollout resume deploy/menu
+      - "kubectl patch deploy menu -p '{\"spec\":{\"progressDeadlineSeconds\":120}}'"
+    know_by_heart:
+      - id: pause
+        kind: command
+        prompt: Pause the rollouts of Deployment menu
+        answer: kubectl rollout pause deploy/menu
+        accept: [kubectl rollout pause deployment/menu, kubectl rollout pause deployment menu]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_pause/
+      - id: resume
+        kind: command
+        prompt: Resume the rollouts of Deployment menu
+        answer: kubectl rollout resume deploy/menu
+        accept: [kubectl rollout resume deployment/menu, kubectl rollout resume deployment menu]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_resume/
+      - id: deadline-reason
+        kind: cloze
+        prompt: "The reason a stuck Deployment reports once its progress deadline passes: ____"
+        answer: ProgressDeadlineExceeded
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#failed-deployment
+      - id: history-field
+        kind: field
+        prompt: The Deployment field that sets how many old ReplicaSets are kept
+        answer: spec.revisionHistoryLimit
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#clean-up-policy
+    look_it_up:
+      - minReadySeconds and how it slows a rollout
+      - "`kubectl rollout restart` (a new revision with the same spec)"
+    hook: "Stuck is not undone: read the condition, undo by hand. Pause to batch, resume to ship."
+    labs:
+      guided: deployments-adv-1
+      gate: [deployments-adv-2, deployments-adv-3]
+    read_more:
+      - title: Failed Deployment
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#failed-deployment
+      - title: Pausing and resuming a rollout
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#pausing-and-resuming-a-deployment
 gotchas:
   - level: basic
     text: "`kubectl scale` changes the live object only; the next `kubectl apply` of an older file sets replicas back."

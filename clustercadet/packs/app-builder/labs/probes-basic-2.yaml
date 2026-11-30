@@ -1,0 +1,33 @@
+id: probes-basic-2
+skill: probes
+title: Restart it when it hangs
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, orders]
+  app: [oven, till]
+  fails: ["2", "3", "5"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}}
+task: |
+  **LL-214 from Ned Ing:** give `{{app}}` in `{{ns}}` a liveness probe: a TCP check on port
+  80, restarting the container after {{fails}} failures in a row. The rollout must finish.
+hints: []
+checks:
+  - name: The liveness probe checks TCP port 80
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].livenessProbe.tcpSocket.port}", equals: "80"}
+  - name: after {{fails}} failures
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].livenessProbe.failureThreshold}", equals: "{{fails}}"}
+  - name: The rollout finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  yaml: |
+    livenessProbe:
+      tcpSocket: {port: 80}
+      failureThreshold: {{fails}}
+docs:
+  - title: Define a TCP liveness probe
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-a-tcp-liveness-probe
+solve: |
+  kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/livenessProbe","value":{"tcpSocket":{"port":80},"failureThreshold":{{fails}}}}]'

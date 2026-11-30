@@ -1,0 +1,98 @@
+id: sidecars
+module: A3
+title: Multi-container Pods
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: A helper beside the app
+    story: >-
+      **LL-220 from Fo Kasha:** the menu app writes its log to a file. A small helper in the
+      same Pod can ship it, and an init step can fetch the recipes before the app starts.
+    card:
+      - text: >-
+          Containers in one Pod share its network (localhost) and can share volumes. Init
+          containers run one by one to completion before the app containers start.
+        source: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+      - scene:
+          width: 640
+          height: 250
+          boxes:
+            - {id: init, label: "init: fetch", sub: runs first, x: 20, y: 95, w: 150, h: 56, tone: control}
+            - {id: vol, label: emptyDir, sub: /data, x: 245, y: 180, w: 150, h: 50, tone: data}
+            - {id: app, label: "app", sub: writes /data/menu.log, x: 245, y: 40, w: 150, h: 56, tone: pod, hidden: true}
+            - {id: side, label: "sidecar: shipper", sub: reads /data, x: 470, y: 40, w: 160, h: 56, tone: pod, hidden: true}
+          arrows:
+            - {id: a-i, from: init, to: vol, label: writes}
+            - {id: a-a, from: app, to: vol, hidden: true}
+            - {id: a-s, from: vol, to: side, hidden: true}
+          steps:
+            - caption: The init container runs first and must finish. It writes the recipes into the shared volume.
+              travel: a-i
+              highlight: [init]
+              predict:
+                q: The init container fails. Do the app containers start?
+                options: [No; the init container is retried first, Yes, Only the sidecar does]
+                answer: 0
+            - caption: Then the app and its sidecar start together, both mounting the same emptyDir.
+              show: [app, side, a-a, a-s]
+              highlight: [app, side]
+            - caption: The app writes its log to the volume; the sidecar reads it from there. They could also talk over localhost.
+              travel: a-s
+              highlight: [vol]
+        source: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+    concept_checks:
+      - q: Two containers in one Pod. How can one reach the other's port 8080?
+        options: [localhost:8080, Only through a Service, Through the node's IP]
+        answer: 0
+        why: Containers of a Pod share one network namespace.
+      - q: A Pod has two init containers. In which order do they run?
+        options: [One after the other, in the order listed, In parallel, In any order]
+        answer: 0
+        why: Init containers run sequentially, each to completion.
+      - q: Which volume type lives exactly as long as the Pod?
+        options: [emptyDir, hostPath, persistentVolumeClaim]
+        answer: 0
+        why: An emptyDir is created with the Pod and deleted with it.
+    imperative:
+      - kubectl run menu --image=nginx:1.27 --dry-run=client -o yaml > menu.yaml
+      - kubectl logs menu -c shipper
+    yaml: |
+      spec:
+        volumes:
+        - {name: data, emptyDir: {}}
+        initContainers:
+        - {name: fetch, image: busybox, command: [sh, -c, "echo recipes > /data/recipes"], volumeMounts: [{name: data, mountPath: /data}]}
+        containers:
+        - {name: app, image: nginx:1.27, volumeMounts: [{name: data, mountPath: /data}]}
+        - {name: shipper, image: busybox, command: [sh, -c, "tail -F /data/menu.log"], volumeMounts: [{name: data, mountPath: /data}]}
+    hand_edits: Extra containers, initContainers and volumes are YAML only.
+    know_by_heart:
+      - id: init-field
+        kind: field
+        prompt: Where init containers go in a Pod spec
+        answer: spec.initContainers
+        source: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+      - id: emptydir
+        kind: cloze
+        prompt: "The volume type that two containers of a Pod share and that goes away with the Pod: ____"
+        answer: emptyDir
+        source: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+      - id: logs-c
+        kind: command
+        prompt: Read the log of container shipper in Pod menu
+        answer: kubectl logs menu -c shipper
+        accept: [kubectl logs menu --container=shipper]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+    look_it_up:
+      - Native sidecars (initContainers with restartPolicy Always)
+      - "`kubectl explain pod.spec.initContainers`"
+    hook: "Same Pod, same localhost, shared volumes; init goes first, alone."
+    labs:
+      guided: sidecars-basic-1
+      gate: [sidecars-basic-2, sidecars-basic-3]
+    read_more:
+      - title: Init containers
+        url: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+      - title: Sidecar containers
+        url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/

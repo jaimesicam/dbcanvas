@@ -61,6 +61,8 @@ type LevelState struct {
 	// CardsHash identifies the know-by-heart answers the gate was passed with; a pack update
 	// that changes them marks the level for a refresh.
 	CardsHash string `json:"cards_hash,omitempty"`
+	// TestOut marks a gate taken directly, by a learner who already knows the skill.
+	TestOut bool `json:"test_out,omitempty"`
 }
 
 // GatePass records a passed gate.

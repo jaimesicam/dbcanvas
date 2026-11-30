@@ -1,0 +1,30 @@
+id: jobs-basic-3
+skill: jobs
+title: Now, not at five
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, orders]
+  cj: [cache-warmup, oven-preheat]
+  run: [warm-now, manual-run]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create cronjob {{cj}} --image=busybox --schedule="0 5 * * *" -n {{ns}} -- sh -c 'echo warmed up'
+task: |
+  **LL-207 from Brie Oche:** a big order came in; the cache must be warm now. Run the CronJob
+  `{{cj}}`'s work in `{{ns}}` right away, as a Job named `{{run}}`, and let it finish.
+hints: []
+checks:
+  - name: Job {{run}} completed
+    jsonpath: {kind: job, name: "{{run}}", ns: "{{ns}}", path: "{.status.succeeded}", equals: "1"}
+  - name: It did the CronJob's work
+    node_cmd:
+      run: kubectl logs job/{{run}} -n {{ns}} | grep -q 'warmed up' || { echo "its log is not the CronJob's output"; exit 1; }
+solution:
+  imperative:
+    - kubectl create job {{run}} --from=cronjob/{{cj}} -n {{ns}}
+docs:
+  - title: kubectl create job
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_job/
+solve: |
+  kubectl create job {{run}} --from=cronjob/{{cj}} -n {{ns}}

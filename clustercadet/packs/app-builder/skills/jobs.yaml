@@ -1,0 +1,106 @@
+id: jobs
+module: A1
+title: Jobs and CronJobs
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Work that finishes
+    story: >-
+      **LL-200 from Fo Kasha:** the night bake report runs once and stops; the cache warm-up
+      runs every morning at 5. Neither is a Deployment.
+    card:
+      - text: >-
+          A Job runs Pods until a set number of them succeed, retrying failures up to
+          backoffLimit. A CronJob creates a Job on a schedule written in cron syntax.
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/job/
+      - scene:
+          width: 640
+          height: 240
+          boxes:
+            - {id: cron, label: CronJob, sub: "0 5 * * *", x: 20, y: 90, w: 140, h: 56, tone: control}
+            - {id: job, label: Job, sub: "completions: 1", x: 230, y: 90, w: 140, h: 56, tone: control, hidden: true}
+            - {id: p1, label: Pod, sub: Failed, x: 450, y: 30, w: 170, h: 50, tone: pod, hidden: true}
+            - {id: p2, label: Pod, sub: Succeeded, x: 450, y: 150, w: 170, h: 50, tone: pod, hidden: true}
+          arrows:
+            - {id: a-cj, from: cron, to: job, label: "05:00", hidden: true}
+            - {id: a-1, from: job, to: p1, hidden: true}
+            - {id: a-2, from: job, to: p2, label: retry, hidden: true}
+          steps:
+            - caption: At 05:00 the CronJob creates a Job.
+              show: [job, a-cj]
+              travel: a-cj
+              highlight: [job]
+            - caption: The Job starts a Pod. It fails.
+              show: [p1, a-1]
+              travel: a-1
+              highlight: [p1]
+              predict:
+                q: What does the Job do after the failure?
+                options: [Starts a new Pod (up to backoffLimit), Marks itself Complete, Waits for the next schedule]
+                answer: 0
+            - caption: It retries with a new Pod, which succeeds. One success is all it wanted, so the Job is Complete.
+              show: [p2, a-2]
+              travel: a-2
+              highlight: [p2]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/
+    concept_checks:
+      - q: What restartPolicy may a Job's Pods have?
+        options: [Never or OnFailure, Always, Any of them]
+        answer: 0
+        why: A Job's Pods must finish, so Always is not allowed.
+      - q: "Which schedule runs every day at 02:30?"
+        options: ["30 2 * * *", "2 30 * * *", "* * 2 30 *"]
+        answer: 0
+        why: "The fields are minute, hour, day of month, month, day of week."
+      - q: How do you run a CronJob's work right now, without waiting?
+        options: ["kubectl create job --from=cronjob/<name> <job-name>", "kubectl rollout restart cronjob/<name>", "kubectl scale cronjob"]
+        answer: 0
+        why: "`--from=cronjob/` makes a one-off Job from its template."
+    imperative:
+      - kubectl create job report --image=busybox -- sh -c 'echo baked'
+      - kubectl create cronjob warmup --image=busybox --schedule="0 5 * * *" -- sh -c 'echo warm'
+      - kubectl create job warmup-now --from=cronjob/warmup
+    yaml: |
+      apiVersion: batch/v1
+      kind: CronJob
+      metadata: {name: warmup}
+      spec:
+        schedule: "0 5 * * *"
+        jobTemplate:
+          spec:
+            template:
+              spec:
+                restartPolicy: OnFailure
+                containers:
+                - {name: warmup, image: busybox, command: [sh, -c, "echo warm"]}
+    hand_edits: completions, parallelism, backoffLimit, activeDeadlineSeconds.
+    know_by_heart:
+      - id: create-job
+        kind: command
+        prompt: Create a Job report from busybox that runs `date`
+        answer: kubectl create job report --image=busybox -- date
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_job/
+      - id: create-cronjob
+        kind: command
+        prompt: Create a CronJob warmup from busybox, every day at 05:00, running `date`
+        answer: kubectl create cronjob warmup --image=busybox --schedule="0 5 * * *" -- date
+        accept: ["kubectl create cronjob warmup --image=busybox --schedule='0 5 * * *' -- date", "kubectl create cj warmup --image=busybox --schedule=\"0 5 * * *\" -- date"]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_cronjob/
+      - id: from-cronjob
+        kind: flag
+        prompt: The flag of kubectl create job that copies a CronJob named warmup
+        answer: --from=cronjob/warmup
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_job/
+    look_it_up:
+      - Cron syntax edge cases (day-of-week numbers, step values)
+      - "`kubectl explain job.spec`"
+    hook: "Deployments keep running, Jobs keep trying, CronJobs keep time."
+    labs:
+      guided: jobs-basic-1
+      gate: [jobs-basic-2, jobs-basic-3]
+    read_more:
+      - title: Jobs
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/job/
+      - title: CronJob
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/

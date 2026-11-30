@@ -38,6 +38,7 @@ type Area struct {
 type TrackModule struct {
 	Module   string   `json:"module"`
 	Requires []string `json:"requires,omitempty"`
+	Area     string   `json:"area,omitempty"` // overrides the module's own area on this track
 }
 
 // Module is a group of skills; IDs are global (<pack>/<code>).
@@ -117,14 +118,35 @@ type LevelLabs struct {
 
 // Block is one block of a concept card. Kind says which fields it uses.
 type Block struct {
-	Kind    string `json:"kind"` // text | picture | scene | try_it | yaml | before_after
-	Text    string `json:"text,omitempty"`
-	Caption string `json:"caption,omitempty"`
-	SVG     string `json:"svg,omitempty"`
-	Before  string `json:"before,omitempty"`
-	After   string `json:"after,omitempty"`
-	Scene   *Scene `json:"scene,omitempty"`
-	Source  string `json:"source"`
+	Kind    string   `json:"kind"` // text | picture | scene | sandbox | try_it | yaml | before_after
+	Text    string   `json:"text,omitempty"`
+	Caption string   `json:"caption,omitempty"`
+	SVG     string   `json:"svg,omitempty"`
+	Before  string   `json:"before,omitempty"`
+	After   string   `json:"after,omitempty"`
+	Scene   *Scene   `json:"scene,omitempty"`
+	Sandbox *Sandbox `json:"sandbox,omitempty"`
+	Source  string   `json:"source"`
+}
+
+// Sandbox is a diagram with switches; the first outcome whose When matches is drawn.
+type Sandbox struct {
+	Width    int         `json:"width"`
+	Height   int         `json:"height"`
+	Boxes    []SceneBox  `json:"boxes"`
+	Arrows   []SceneLine `json:"arrows,omitempty"`
+	Switches []struct {
+		ID    string `json:"id"`
+		Label string `json:"label"`
+		On    bool   `json:"on,omitempty"`
+	} `json:"switches"`
+	Outcomes []struct {
+		When      map[string]bool `json:"when"`
+		Show      []string        `json:"show,omitempty"`
+		Hide      []string        `json:"hide,omitempty"`
+		Highlight []string        `json:"highlight,omitempty"`
+		Text      string          `json:"text"`
+	} `json:"outcomes"`
 }
 
 // Scene is an animated diagram: boxes, arrows, and steps that change them.
@@ -253,6 +275,9 @@ func newIndex(c *Catalog, trackID string) *index {
 		for _, tm := range ix.track.Modules {
 			if m := ix.modules[tm.Module]; m != nil {
 				ix.area[m.ID] = m.Area
+				if tm.Area != "" {
+					ix.area[m.ID] = tm.Area
+				}
 			}
 		}
 	}

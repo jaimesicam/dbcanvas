@@ -259,3 +259,43 @@ func TestContentChangeMarksRefreshNotReset(t *testing.T) {
 		t.Fatalf("status %s refresh %v", ls.Status, ls.NeedsRefresh)
 	}
 }
+
+func TestTestOutGoesStraightToTheGate(t *testing.T) {
+	e, _ := newTestEngine(t)
+	if _, err := e.Act(Move{Do: "test-out", Skill: "base/one", Level: "intermediate"}); err == nil {
+		t.Fatal("only Basic can be tested out of")
+	}
+	if _, err := e.Act(Move{Do: "test-out", Skill: "base/one", Level: "basic"}); err != nil {
+		t.Fatal(err)
+	}
+	if e.gate == nil || e.gate.Phase != "recall" || !e.prog.level("base/one", "basic").TestOut {
+		t.Fatalf("gate %+v", e.gate)
+	}
+}
+
+func TestRepairUnblocksTheLab(t *testing.T) {
+	e, _ := newTestEngine(t)
+	e.open("base/one", "basic")
+	e.prog.ensure("base/one", "basic").Streak = map[string]int{"base/one/c1": 2}
+	if _, err := e.Act(Move{Do: "lab-start", Skill: "base/one", Level: "basic", Kind: "guided"}); err != nil {
+		t.Fatal(err)
+	}
+	syncDo(e, func(a Action) Result {
+		return Result{ID: a.ID, Op: a.Op, Done: true, Health: &Health{OK: false, Problems: []string{"node kube02 is NotReady"}}}
+	})
+	if e.lab.State != "blocked" {
+		t.Fatalf("lab %s", e.lab.State)
+	}
+	if _, err := e.Act(Move{Do: "repair", Kind: "base"}); err != nil {
+		t.Fatal(err)
+	}
+	syncDo(e, okLab) // repair ok -> health asked
+	if e.repair.Running || !e.repair.OK || e.lab.State != "preflight" {
+		t.Fatalf("repair %+v lab %s", e.repair, e.lab.State)
+	}
+	syncDo(e, okLab) // health -> setup
+	syncDo(e, okLab)
+	if e.lab.State != "ready" {
+		t.Fatalf("after the repair the lab should set up: %s", e.lab.State)
+	}
+}

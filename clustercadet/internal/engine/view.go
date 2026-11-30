@@ -25,6 +25,7 @@ type View struct {
 	Review   *CardPrompt                          `json:"review,omitempty"`
 	Feedback *Feedback                            `json:"feedback,omitempty"`
 	Health   *Health                              `json:"health,omitempty"`
+	Repair   *Repair                              `json:"repair,omitempty"`
 	Labs     map[string]*LabProgress              `json:"labs,omitempty"`
 	Current  *Current                             `json:"current,omitempty"`
 }
@@ -133,7 +134,7 @@ func (e *Engine) View(since int) (View, bool) {
 		return View{Rev: e.rev}, false
 	}
 	v := View{Rev: e.rev, Ready: e.cat != nil && e.progOK, Online: e.online(), Stack: e.stack, Nodes: e.nodes,
-		Cluster: e.cluster, CatalogHash: e.catHash, Health: e.health, Lab: e.lab, Feedback: e.feedback}
+		Cluster: e.cluster, CatalogHash: e.catHash, Health: e.health, Lab: e.lab, Feedback: e.feedback, Repair: e.repair}
 	v.Problems = append(v.Problems, e.catErrs...)
 	if e.progErr != "" {
 		v.Problems = append(v.Problems, e.progErr)
@@ -277,7 +278,7 @@ func (e *Engine) trackView() *TrackView {
 		if m == nil {
 			continue
 		}
-		mv := ModuleView{ID: m.ID, Code: m.Code, Title: m.Title, Area: m.Area, Col: colOf(m.ID, 0),
+		mv := ModuleView{ID: m.ID, Code: m.Code, Title: m.Title, Area: e.ix.area[m.ID], Col: colOf(m.ID, 0),
 			Requires: e.ix.requires(m.ID), Levels: map[string]string{}, Skills: m.Skills}
 		for _, l := range Levels {
 			mv.Levels[l] = e.moduleStatus(m.ID, l)
@@ -291,7 +292,7 @@ func (e *Engine) trackView() *TrackView {
 				if s.Levels[l] == nil {
 					continue
 				}
-				if a := counts[m.Area]; a != nil {
+				if a := counts[e.ix.area[m.ID]]; a != nil {
 					a.Total++
 					if e.skillLevelMastered(sid, l) {
 						a.Mastered++

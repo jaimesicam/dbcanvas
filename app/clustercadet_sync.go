@@ -429,13 +429,27 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 		for _, inst := range cfg.Active {
 			active = append(active, inst.ID)
 		}
-		out, err := a.ccExec(ctx, cp, clustercadet.HealthScript(active), nil, 60*time.Second)
-		h := &ccHealth{Problems: clustercadet.ParseHealth(out)}
-		if err != nil {
-			h.Problems = append(h.Problems, "the health check could not run on "+cp.Host+": "+err.Error())
+		h := a.clusterCadetHealth(ctx, cp, active)
+		if h.OK {
+			// The first healthy cluster is the one Reset to base goes back to.
+			a.clusterCadetBaseline(ctx, st, nodeID, nodes)
 		}
-		h.OK = len(h.Problems) == 0
 		res.OK, res.Health = h.OK, h
+	case "repair":
+		var h *ccHealth
+		switch act.Lab {
+		case "base":
+			h = a.clusterCadetResetBase(ctx, st, nodeID, nodes, set)
+		case "reinit":
+			rctx, rcancel := context.WithTimeout(context.Background(), 30*time.Minute)
+			h = a.clusterCadetReinit(rctx, st, nodeID, nodes, set)
+			rcancel()
+		default:
+			res.Error = "unknown repair " + act.Lab
+		}
+		if h != nil {
+			res.OK, res.Health = h.OK, h
+		}
 	case "setup":
 		l, found := set.Lab(act.Lab)
 		if !found {

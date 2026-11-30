@@ -42,6 +42,34 @@ levels:
               travel: a-n2
               highlight: [n2]
         source: https://kubernetes.io/docs/concepts/scheduling-eviction/kube-scheduler/
+      - sandbox:
+          width: 640
+          height: 230
+          boxes:
+            - {id: pod, label: Pod, sub: "limit 300Mi", x: 20, y: 85, w: 140, h: 56, tone: pod}
+            - {id: n1, label: kube02, sub: "512Mi unreserved", x: 250, y: 20, w: 170, h: 56, tone: node}
+            - {id: n2, label: kube03, sub: "3Gi unreserved", x: 250, y: 150, w: 170, h: 56, tone: node}
+            - {id: oom, label: OOMKilled, sub: restarted, x: 480, y: 85, w: 140, h: 56, hidden: true}
+          arrows:
+            - {id: a-n1, from: pod, to: n1, hidden: true}
+            - {id: a-n2, from: pod, to: n2, hidden: true}
+          switches:
+            - {id: big, label: Request 1Gi instead of 256Mi}
+            - {id: over, label: The container uses more than its limit}
+          outcomes:
+            - when: {big: true, over: false}
+              show: [a-n2]
+              highlight: [n2]
+              text: 1Gi does not fit in kube02's 512Mi unreserved, so the scheduler places the Pod on kube03.
+            - when: {big: false, over: false}
+              show: [a-n1]
+              highlight: [n1]
+              text: 256Mi fits on either node; the scheduler may well pick kube02.
+            - when: {over: true}
+              show: [oom]
+              highlight: [oom]
+              text: Whatever node it runs on, a container over its memory limit is OOM-killed and restarted. Requests place; limits police.
+        source: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
       - text: A ResourceQuota caps the total a namespace may request; once it covers memory, every Pod there must state its own.
         source: https://kubernetes.io/docs/concepts/policy/resource-quotas/
     concept_checks:

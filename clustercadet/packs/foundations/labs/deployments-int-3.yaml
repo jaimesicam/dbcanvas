@@ -1,0 +1,30 @@
+id: deployments-int-3
+skill: deployments
+title: Never fewer than wanted
+scope: namespace
+target_time: 150
+variables:
+  ns: [bakery, storefront, orders]
+  app: [checkout, basket]
+  surge: ["1", "2"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=3 -n {{ns}}
+task: |
+  **LL-119 from Chia Batta:** during rollouts, `{{app}}` in `{{ns}}` must never have fewer
+  ready Pods than wanted, and at most {{surge}} extra. Set its rolling update strategy so.
+hints: []
+checks:
+  - name: maxUnavailable is 0
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.strategy.rollingUpdate.maxUnavailable}", equals: "0"}
+  - name: maxSurge is {{surge}}
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.strategy.rollingUpdate.maxSurge}", equals: "{{surge}}"}
+solution:
+  imperative:
+    - "kubectl patch deploy {{app}} -n {{ns}} -p '{\"spec\":{\"strategy\":{\"rollingUpdate\":{\"maxSurge\":{{surge}},\"maxUnavailable\":0}}}}'"
+  tip: "No `set` command covers the strategy; `kubectl patch` with a small JSON is quicker than editing."
+docs:
+  - title: Max surge and max unavailable
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#max-surge
+solve: |
+  kubectl patch deploy {{app}} -n {{ns}} -p '{"spec":{"strategy":{"rollingUpdate":{"maxSurge":{{surge}},"maxUnavailable":0}}}}'

@@ -40,6 +40,7 @@ modules:
 track:
   id: cluster-operator
   title: Cluster Operator
+  order: 1
   story: >-
     You have just joined Load meets Ladle, an online bakery whose traffic spikes every
     Friday bake sale. Bea Guette, the backend lead, runs the cluster with you and sends the

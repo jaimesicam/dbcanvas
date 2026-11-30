@@ -1,0 +1,100 @@
+id: probes
+module: A2
+title: Probes
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Ready for traffic, alive, or neither
+    story: >-
+      **LL-210 from Fo Kasha:** the menu Pod gets traffic before it has loaded the recipes,
+      and when it hangs nobody restarts it. Let Kubernetes ask the app how it is.
+    card:
+      - text: >-
+          A readiness probe decides whether a Pod gets Service traffic; a liveness probe
+          decides whether its container is restarted. Both run on a schedule: an HTTP GET, a
+          TCP connect or a command.
+        source: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
+      - scene:
+          width: 640
+          height: 250
+          boxes:
+            - {id: kubelet, label: kubelet, sub: probes every 10s, x: 20, y: 95, w: 150, h: 56, tone: node}
+            - {id: app, label: menu container, sub: GET /healthz, x: 240, y: 95, w: 170, h: 56, tone: pod}
+            - {id: svc, label: Service endpoints, sub: "Pod listed", x: 470, y: 30, w: 160, h: 56, tone: control}
+            - {id: restart, label: restart, sub: liveness failed 3×, x: 470, y: 160, w: 160, h: 56, hidden: true}
+          arrows:
+            - {id: a-probe, from: kubelet, to: app, label: probe}
+            - {id: a-ready, from: app, to: svc, label: ready}
+            - {id: a-restart, from: kubelet, to: restart, hidden: true}
+          steps:
+            - caption: The kubelet runs the probes. Readiness passes, so the Pod is an endpoint and gets traffic.
+              travel: a-probe
+              highlight: [svc]
+            - caption: Readiness starts failing. The Pod is taken out of the endpoints, but keeps running.
+              hide: [a-ready]
+              highlight: [app]
+              predict:
+                q: Now liveness fails three times in a row (failureThreshold 3). What happens?
+                options: [The kubelet restarts the container, The Pod is deleted, Nothing; liveness only reports]
+                answer: 0
+            - caption: The kubelet kills and restarts the container. Once readiness passes again, traffic comes back.
+              show: [restart, a-restart, a-ready]
+              travel: a-restart
+              highlight: [restart]
+        source: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
+    concept_checks:
+      - q: A readiness probe fails. What happens to the container?
+        options: [Nothing; it just gets no Service traffic, It is restarted, The Pod is rescheduled]
+        answer: 0
+        why: Readiness controls traffic; only liveness restarts.
+      - q: An app needs 90 s to start and its liveness probe begins after 10 s. What goes wrong?
+        options: [It is killed before it ever starts; use a startup probe, Nothing, It never gets traffic but is fine]
+        answer: 0
+        why: A startup probe holds the other probes off until the app has started.
+      - q: Which is NOT a probe mechanism?
+        options: [A Service ping, httpGet, exec]
+        answer: 0
+        why: Probes are httpGet, tcpSocket, grpc or exec, run by the kubelet.
+    imperative:
+      - kubectl create deployment menu --image=nginx:1.27 --dry-run=client -o yaml > menu.yaml
+      - kubectl explain pod.spec.containers.readinessProbe
+    yaml: |
+      # in the container:
+      readinessProbe:
+        httpGet: {path: /, port: 80}
+        periodSeconds: 5
+      livenessProbe:
+        httpGet: {path: /, port: 80}
+        initialDelaySeconds: 10
+        failureThreshold: 3
+    hand_edits: Probes have no imperative flag; generate the Deployment and add them.
+    know_by_heart:
+      - id: ready-field
+        kind: field
+        prompt: Where a container's readiness probe goes in a Pod spec
+        answer: spec.containers[].readinessProbe
+        accept: [spec.containers.readinessProbe, readinessProbe]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+      - id: explain
+        kind: command
+        prompt: Show every field of a liveness probe
+        answer: kubectl explain pod.spec.containers.livenessProbe --recursive
+        accept: [kubectl explain pod.spec.containers.livenessProbe]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_explain/
+      - id: threshold
+        kind: field
+        prompt: The probe field that says how many failures in a row count as failed
+        answer: failureThreshold
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
+    look_it_up:
+      - Every probe field and its default (periodSeconds, timeoutSeconds, successThreshold)
+    hook: "Ready? gets traffic. Alive? gets to live. Started? lets the others ask."
+    labs:
+      guided: probes-basic-1
+      gate: [probes-basic-2, probes-basic-3]
+    read_more:
+      - title: Liveness, readiness and startup probes
+        url: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
+      - title: Configure liveness, readiness and startup probes
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/

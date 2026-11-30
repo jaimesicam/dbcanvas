@@ -29,6 +29,7 @@ h1 { font-size: 24px; } h2 { font-size: 18px; } h3 { font-size: 15px; }
 .brand-name { font-weight: 650; font-size: 16px; }
 .pill { font-size: 12px; color: var(--brand-ink); background: var(--brand-soft); padding: 3px 10px; border-radius: 999px; }
 .pill:empty { display: none; }
+.pill select { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
 .nav { display: flex; gap: 4px; }
 .nav a { text-decoration: none; color: var(--ink); font-size: 14px; padding: 7px 12px; border-radius: 8px; }
 .nav a[aria-current="page"] { color: var(--brand-ink); background: var(--brand-soft); font-weight: 600; }

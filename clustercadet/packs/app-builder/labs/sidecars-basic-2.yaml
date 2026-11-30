@@ -1,0 +1,48 @@
+id: sidecars-basic-2
+skill: sidecars
+title: Recipes before opening
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, orders]
+  pod: [menu, specials]
+  item: [sourdough, focaccia, brioche]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-224 from Fo Kasha:** in `{{ns}}`, create a Pod `{{pod}}`: an init container `fetch`
+  (busybox) writes the word `{{item}}` into `recipe.txt` on an emptyDir volume, and the
+  container `app` (nginx:1.27) mounts that volume at `/usr/share/nginx/html`, so
+  `http://<pod>/recipe.txt` serves it.
+hints: []
+checks:
+  - name: Pod {{pod}} is Ready
+    ready: {kind: pod, name: "{{pod}}", ns: "{{ns}}"}
+  - name: It has an init container fetch
+    jsonpath: {kind: pod, name: "{{pod}}", ns: "{{ns}}", path: "{.spec.initContainers[0].name}", equals: fetch}
+  - name: nginx serves /recipe.txt with {{item}}
+    node_cmd:
+      run: kubectl exec {{pod}} -n {{ns}} -c app -- curl -s http://localhost/recipe.txt | tr -d '[:space:]'
+      expect: "{{item}}"
+solution:
+  yaml: |
+    spec:
+      volumes: [{name: web, emptyDir: {}}]
+      initContainers:
+      - {name: fetch, image: busybox, command: [sh, -c, "echo {{item}} > /web/recipe.txt"], volumeMounts: [{name: web, mountPath: /web}]}
+      containers:
+      - {name: app, image: "nginx:1.27", volumeMounts: [{name: web, mountPath: /usr/share/nginx/html}]}
+docs:
+  - title: Init containers
+    url: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: {{pod}}}
+  spec:
+    volumes: [{name: web, emptyDir: {}}]
+    initContainers:
+    - {name: fetch, image: busybox, command: [sh, -c, "echo {{item}} > /web/recipe.txt"], volumeMounts: [{name: web, mountPath: /web}]}
+    containers:
+    - {name: app, image: "nginx:1.27", volumeMounts: [{name: web, mountPath: /usr/share/nginx/html}]}
+  YAML

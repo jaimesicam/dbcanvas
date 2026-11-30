@@ -1,0 +1,42 @@
+id: deployments-adv-1
+skill: deployments
+title: The stuck release
+scope: namespace
+target_time: 180
+variables:
+  ns: [bakery, storefront, orders]
+  app: [menu, oven, till]
+  typo: ["nginx:1.2.7", "ngnix:1.27", "nginx:1.27-alpine3.0"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.26 --replicas=3 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+  kubectl set image deploy/{{app}} nginx={{typo}} -n {{ns}}
+task: |
+  **LL-118 from Ned Ing:** the last release of `{{app}}` in `{{ns}}` has been "in progress"
+  for a while. Find out what is wrong and get the Deployment back to a finished, healthy
+  rollout on the version that worked.
+hints:
+  - "`kubectl rollout status` and `kubectl get pods`: what state are the new Pods in?"
+  - The previous revision worked; there is a command to go back to it.
+  - kubectl rollout undo deploy/{{app}} -n {{ns}}
+checks:
+  - name: The template runs nginx:1.26
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].image}", equals: "nginx:1.26"}
+  - name: The rollout finished with every replica ready
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+  - name: No Pod is stuck pulling an image
+    node_cmd:
+      run: |
+        bad=$(kubectl get pods -n {{ns}} -l app={{app}} --no-headers | awk '$3 ~ /ImagePull|ErrImage/ {print $1}')
+        [ -z "$bad" ] || { echo "still failing: $bad"; exit 1; }
+solution:
+  imperative:
+    - kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=10s
+    - kubectl get pods -n {{ns}}
+    - kubectl rollout undo deploy/{{app}} -n {{ns}}
+docs:
+  - title: Failed Deployment
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#failed-deployment
+solve: |
+  kubectl rollout undo deploy/{{app}} -n {{ns}}

@@ -1,0 +1,31 @@
+id: jobs-basic-1
+skill: jobs
+title: The night bake report
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, orders]
+  job: [bake-report, oven-audit]
+  word: [loaves, rolls, scones]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-201 from Fo Kasha:** in `{{ns}}`, run a Job `{{job}}` with the image `busybox` that
+  prints `counted {{word}}` and finishes.
+hints:
+  - "`kubectl create job --help`; the command goes after `--`."
+  - kubectl create job {{job}} --image=busybox -n {{ns}} -- sh -c 'echo counted {{word}}'
+  - kubectl create job {{job}} --image=busybox -n {{ns}} -- echo counted {{word}}
+checks:
+  - name: Job {{job}} completed
+    jsonpath: {kind: job, name: "{{job}}", ns: "{{ns}}", path: "{.status.succeeded}", equals: "1"}
+  - name: Its Pod printed "counted {{word}}"
+    node_cmd:
+      run: kubectl logs job/{{job}} -n {{ns}} | grep -qx 'counted {{word}}' || { echo "the log does not say counted {{word}}"; exit 1; }
+solution:
+  imperative:
+    - kubectl create job {{job}} --image=busybox -n {{ns}} -- echo counted {{word}}
+docs:
+  - title: kubectl create job
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_job/
+solve: |
+  kubectl create job {{job}} --image=busybox -n {{ns}} -- echo counted {{word}}

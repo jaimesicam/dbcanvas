@@ -1,0 +1,68 @@
+id: sidecars-basic-3
+skill: sidecars
+title: Ship the log
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, orders]
+  pod: [oven, mixer]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: {{pod}}}
+  spec:
+    containers:
+    - name: app
+      image: busybox
+      command: [sh, -c, "mkdir -p /var/log/app; while true; do echo \"$(date) temp ok\" >> /var/log/app/out.log; sleep 2; done"]
+  YAML
+task: |
+  **LL-227 from Ned Ing:** the Pod `{{pod}}` in `{{ns}}` writes its log to
+  `/var/log/app/out.log` instead of stdout. Recreate it with the same `app` container plus a
+  sidecar `shipper` (busybox) that runs `tail -F /var/log/app/out.log`, sharing the folder
+  through an emptyDir, so `kubectl logs {{pod}} -c shipper` shows the log.
+hints: []
+checks:
+  - name: Pod {{pod}} is Ready
+    ready: {kind: pod, name: "{{pod}}", ns: "{{ns}}"}
+  - name: It has the containers app and shipper
+    node_cmd:
+      run: kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.containers[*].name}'
+      expect: "app shipper"
+  - name: kubectl logs -c shipper shows the app's log
+    node_cmd:
+      run: kubectl logs {{pod}} -n {{ns}} -c shipper --tail=5 | grep -q 'temp ok' || { echo "the shipper's log is empty"; exit 1; }
+solution:
+  imperative:
+    - kubectl get pod {{pod}} -n {{ns}} -o yaml > pod.yaml
+    - kubectl delete pod {{pod}} -n {{ns}}
+    - kubectl apply -f pod.yaml
+  yaml: |
+    spec:
+      volumes: [{name: logs, emptyDir: {}}]
+      containers:
+      - name: app
+        # unchanged, plus:
+        volumeMounts: [{name: logs, mountPath: /var/log/app}]
+      - {name: shipper, image: busybox, command: [sh, -c, "tail -F /var/log/app/out.log"], volumeMounts: [{name: logs, mountPath: /var/log/app}]}
+  tip: "Containers cannot be added to a running Pod: export, delete, edit, apply (or `kubectl replace --force`)."
+docs:
+  - title: Sidecar containers
+    url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+solve: |
+  kubectl delete pod {{pod}} -n {{ns}} --wait=true
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: {{pod}}}
+  spec:
+    volumes: [{name: logs, emptyDir: {}}]
+    containers:
+    - name: app
+      image: busybox
+      command: [sh, -c, "mkdir -p /var/log/app; while true; do echo \"$(date) temp ok\" >> /var/log/app/out.log; sleep 2; done"]
+      volumeMounts: [{name: logs, mountPath: /var/log/app}]
+    - {name: shipper, image: busybox, command: [sh, -c, "tail -F /var/log/app/out.log"], volumeMounts: [{name: logs, mountPath: /var/log/app}]}
+  YAML

@@ -1,0 +1,54 @@
+id: app-builder
+title: App Builder
+version: 2026.12.0
+engine: 1
+requires: [foundations]
+modules:
+  - code: A1
+    title: Jobs and CronJobs
+    area: design
+    requires: [foundations/W1]
+    skills: [jobs]
+    docs:
+      - title: Jobs
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/job/
+      - title: CronJob
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/
+  - code: A2
+    title: Probes
+    area: observability
+    requires: [foundations/W1]
+    skills: [probes]
+    docs:
+      - title: Liveness, readiness and startup probes
+        url: https://kubernetes.io/docs/concepts/configuration/liveness-readiness-startup-probes/
+  - code: A3
+    title: Multi-container Pods
+    area: design
+    requires: [foundations/W1]
+    skills: [sidecars]
+    docs:
+      - title: Sidecar containers
+        url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+track:
+  id: app-builder
+  title: App Builder
+  order: 2
+  story: >-
+    Fo Kasha, Load meets Ladle's app developer, needs the bakery's apps built and shipped
+    the Kubernetes way: batch jobs for the night bake, health checks, helpers beside the app.
+  areas:
+    - {id: design, title: Design and build, share: 20}
+    - {id: deployment, title: Deployment, share: 20}
+    - {id: observability, title: Observability and maintenance, share: 15}
+    - {id: config, title: Configuration and security, share: 25}
+    - {id: networking, title: Services and networking, share: 20}
+  modules:
+    - {module: foundations/W1, area: deployment}
+    - {module: foundations/W2, area: config}
+    - {module: foundations/D4, area: observability}
+    - {module: foundations/N1, area: networking}
+    - {module: foundations/N2, area: networking}
+    - module: A1
+    - module: A2
+    - module: A3

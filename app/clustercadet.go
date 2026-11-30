@@ -42,6 +42,8 @@ type clusterCadetConfig struct {
 	// Active are the lab instances set up on the cluster and not yet reset. Kept here, not
 	// only in memory, so a restart of DBCanvas can still put the cluster back.
 	Active []clustercadet.Instance `json:"active,omitempty"`
+	// BaselineAt is when the cluster's baseline was recorded on its nodes, for Reset to base.
+	BaselineAt string `json:"baselineAt,omitempty"`
 }
 
 // clusterCadetSecrets holds the token the app accepts syncs with.

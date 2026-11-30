@@ -1,0 +1,35 @@
+id: deployments-int-1
+skill: deployments
+title: Release day
+scope: namespace
+target_time: 120
+variables:
+  ns: [bakery, storefront, orders]
+  app: [menu, oven, till]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.26 --replicas=3 -n {{ns}}
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
+task: |
+  **LL-113 from Chia Batta:** roll the Deployment `{{app}}` in `{{ns}}` out to `nginx:1.27`
+  (its container is called `nginx`), without downtime. Wait until the rollout is done.
+hints:
+  - Changing the image of a Deployment's template starts a rollout.
+  - "`kubectl set image --help`"
+  - kubectl set image deploy/{{app}} nginx=nginx:1.27 -n {{ns}} && kubectl rollout status deploy/{{app}} -n {{ns}}
+checks:
+  - name: The template runs nginx:1.27
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].image}", equals: "nginx:1.27"}
+  - name: The rollout finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+  - name: It is revision 2 (one rollout)
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: '{.metadata.annotations.deployment\.kubernetes\.io/revision}', equals: "2"}
+solution:
+  imperative:
+    - kubectl set image deploy/{{app}} nginx=nginx:1.27 -n {{ns}}
+    - kubectl rollout status deploy/{{app}} -n {{ns}}
+docs:
+  - title: Updating a Deployment
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#updating-a-deployment
+solve: |
+  kubectl set image deploy/{{app}} nginx=nginx:1.27 -n {{ns}}

@@ -147,3 +147,212 @@ levels:
         url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
       - title: Debugging Kubernetes nodes with crictl
         url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+  intermediate:
+    title: Static pods, mirror pods and the manifest folder
+    story: >-
+      **LL-102 from Bea Guette:** we want a tiny node-local cache on one worker that runs
+      even when the API server is down. Static pods do exactly that.
+    card:
+      - text: >-
+          The kubelet runs every Pod manifest it finds in its staticPodPath folder, with no
+          API server involved. For each one it creates a read-only mirror Pod in the API, named
+          after the Pod plus the node name, so kubectl can see it.
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+      - scene:
+          width: 640
+          height: 260
+          boxes:
+            - {id: dir, label: /etc/kubernetes/manifests, sub: on kube02, x: 20, y: 30, w: 230, h: 56, tone: data}
+            - {id: kubelet, label: kubelet, sub: staticPodPath, x: 20, y: 160, w: 230, h: 56, tone: node}
+            - {id: pod, label: cache, sub: container running, x: 320, y: 160, w: 140, h: 56, tone: pod, hidden: true}
+            - {id: api, label: API server, sub: mirror cache-kube02, x: 470, y: 30, w: 160, h: 56, tone: control}
+          arrows:
+            - {id: a-watch, from: kubelet, to: dir, label: watches}
+            - {id: a-run, from: kubelet, to: pod, label: runs, hidden: true}
+            - {id: a-mirror, from: kubelet, to: api, label: mirror pod, hidden: true}
+          steps:
+            - caption: The kubelet watches its manifest folder. You drop `cache.yaml` into it.
+              travel: a-watch
+              highlight: [dir]
+            - caption: The kubelet starts the Pod itself. No scheduler, no API server.
+              show: [pod, a-run]
+              travel: a-run
+              highlight: [pod]
+            - caption: It also posts a mirror Pod, `cache-kube02`, so `kubectl get pods` shows it.
+              show: [a-mirror]
+              travel: a-mirror
+              highlight: [api]
+              predict:
+                q: You run `kubectl delete pod cache-kube02`. What happens?
+                options: [The mirror comes back; the Pod never stopped, The Pod stops for good, The manifest file is deleted]
+                answer: 0
+            - caption: Deleting the mirror changes nothing. To stop a static Pod, move its file out of the folder.
+              hide: [pod, a-run, a-mirror]
+              highlight: [dir]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+      - text: >-
+          Generate the manifest as usual (`kubectl run cache --image=redis $do`), then write it
+          into the folder on the node; the file name does not matter, its contents do.
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+    concept_checks:
+      - q: A static Pod named cache runs on kube02. What is its name in `kubectl get pods`?
+        options: [cache-kube02, cache, kube02-cache]
+        answer: 0
+        why: The mirror Pod's name is the Pod's name followed by the node's name.
+      - q: How do you stop a static Pod for good?
+        options: [Remove its manifest from the kubelet's folder, kubectl delete pod, Cordon the node]
+        answer: 0
+        why: The kubelet runs whatever is in the folder; the API only holds a mirror.
+      - q: Where is the static Pod folder configured?
+        options: [staticPodPath in the kubelet's config file, A flag on the API server, The scheduler's config]
+        answer: 0
+        why: It is a kubelet setting; on kubeadm nodes it is in /var/lib/kubelet/config.yaml.
+    imperative:
+      - kubectl run cache --image=redis:7 --dry-run=client -o yaml > cache.yaml
+      - scp cache.yaml kube02:/etc/kubernetes/manifests/
+      - grep staticPodPath /var/lib/kubelet/config.yaml
+    yaml: |
+      # /etc/kubernetes/manifests/cache.yaml on kube02
+      apiVersion: v1
+      kind: Pod
+      metadata:
+        name: cache
+      spec:
+        containers:
+        - name: cache
+          image: redis:7
+    know_by_heart:
+      - id: static-path-field
+        kind: field
+        prompt: The kubelet config field that names the static Pod folder
+        answer: staticPodPath
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+      - id: find-static-path
+        kind: command
+        prompt: On a kubeadm node, find the static Pod folder in the kubelet's config file
+        answer: grep staticPodPath /var/lib/kubelet/config.yaml
+        accept: [grep -i staticpodpath /var/lib/kubelet/config.yaml]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+      - id: mirror-name
+        kind: cloze
+        prompt: "A static Pod web on node kube03 shows in the API as ____"
+        answer: web-kube03
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+    look_it_up:
+      - The other kubelet config fields (`/var/lib/kubelet/config.yaml`)
+    hook: "The kubelet reads the folder; the API server only sees a mirror."
+    labs:
+      guided: anatomy-int-1
+      gate: [anatomy-int-2, anatomy-int-3]
+    read_more:
+      - title: Create static Pods
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+      - title: Set kubelet parameters via a configuration file
+        url: https://kubernetes.io/docs/tasks/administer-cluster/kubelet-config-file/
+  advanced:
+    title: What happens to a request inside the API server
+    story: >-
+      **LL-108 from Pret Zell:** for the security review I need to know what checks a request
+      passes before it is stored, and how this API server is configured to do it.
+    card:
+      - text: >-
+          Every request to the API server goes through the same stages: authentication (who are
+          you?), authorization (may you do this?, RBAC here), admission (mutating then
+          validating plugins, which may change or refuse the object), and only then is it
+          written to etcd. A refusal at any stage stops it there.
+        source: https://kubernetes.io/docs/concepts/security/controlling-access/
+      - scene:
+          width: 640
+          height: 270
+          boxes:
+            - {id: req, label: request, sub: "create pod", x: 10, y: 110, w: 100, h: 50}
+            - {id: authn, label: Authentication, sub: certs · tokens, x: 140, y: 40, w: 150, h: 50, tone: control}
+            - {id: authz, label: Authorization, sub: Node · RBAC, x: 140, y: 180, w: 150, h: 50, tone: control}
+            - {id: adm, label: Admission, sub: mutating → validating, x: 330, y: 110, w: 170, h: 50, tone: control}
+            - {id: etcd, label: etcd, x: 540, y: 110, w: 90, h: 50, tone: data}
+            - {id: deny, label: 403 Forbidden, x: 330, y: 210, w: 170, h: 44, hidden: true}
+          arrows:
+            - {id: a-1, from: req, to: authn}
+            - {id: a-2, from: authn, to: authz}
+            - {id: a-3, from: authz, to: adm}
+            - {id: a-4, from: adm, to: etcd}
+            - {id: a-d, from: authz, to: deny, hidden: true}
+          steps:
+            - caption: "Authentication: the API server works out who is asking, from a client certificate, a token or another configured method."
+              travel: a-1
+              highlight: [authn]
+            - caption: "Authorization: the modes in --authorization-mode (Node,RBAC on kubeadm) decide whether that user may do this verb on this resource."
+              travel: a-2
+              highlight: [authz]
+              predict:
+                q: RBAC has no rule that allows the request. What happens?
+                options: [403 Forbidden; admission never runs, Admission decides instead, It is stored but flagged]
+                answer: 0
+            - caption: Without a matching rule the request ends here with 403 Forbidden.
+              show: [deny, a-d]
+              travel: a-d
+              highlight: [deny]
+            - caption: "When allowed, admission plugins (--enable-admission-plugins) may change the object (defaults, ServiceAccount) and then may still refuse it (quotas, policies)."
+              hide: [deny, a-d]
+              travel: a-3
+              highlight: [adm]
+            - caption: Only a request that passed every stage is written to etcd.
+              travel: a-4
+              highlight: [etcd]
+        source: https://kubernetes.io/docs/concepts/security/controlling-access/
+      - text: >-
+          On kubeadm all of this is configured by flags in the API server's static Pod
+          manifest; reading the manifest answers how this cluster is set up.
+        source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+    concept_checks:
+      - q: A ResourceQuota refuses a Pod. In which stage?
+        options: [Admission (validating), Authorization, Authentication]
+        answer: 0
+        why: ResourceQuota is an admission plugin; it runs after authorization.
+      - q: A request has no valid credentials and anonymous access is off. What is the answer?
+        options: [401 Unauthorized, 403 Forbidden, 404 Not Found]
+        answer: 0
+        why: Failed authentication is 401; failed authorization is 403.
+      - q: Where do you see which admission plugins this kubeadm API server enables?
+        options: [--enable-admission-plugins in /etc/kubernetes/manifests/kube-apiserver.yaml, "kubectl get admission", /var/lib/kubelet/config.yaml]
+        answer: 0
+        why: kubeadm passes the setting as a flag in the API server's static Pod manifest.
+    imperative:
+      - grep -- --authorization-mode /etc/kubernetes/manifests/kube-apiserver.yaml
+      - grep -- --enable-admission-plugins /etc/kubernetes/manifests/kube-apiserver.yaml
+      - grep -- --service-cluster-ip-range /etc/kubernetes/manifests/kube-apiserver.yaml
+    know_by_heart:
+      - id: stages
+        kind: cloze
+        prompt: "The order of the API server's checks: authentication, ____, admission"
+        answer: authorization
+        source: https://kubernetes.io/docs/concepts/security/controlling-access/
+      - id: authz-flag
+        kind: flag
+        prompt: The API server flag that lists the authorization modes
+        answer: --authorization-mode
+        source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+      - id: admission-flag
+        kind: flag
+        prompt: The API server flag that turns on extra admission plugins
+        answer: --enable-admission-plugins
+        source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+      - id: svc-cidr-flag
+        kind: flag
+        prompt: The API server flag that sets the range Service IPs come from
+        answer: --service-cluster-ip-range
+        source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+    look_it_up:
+      - Every API server flag (the kube-apiserver reference)
+      - The list of admission plugins and what each does
+    hook: "Who are you, may you, should we: then etcd. 401, 403, then the admission's own refusal."
+    labs:
+      guided: anatomy-adv-1
+      gate: [anatomy-adv-2, anatomy-adv-3]
+    read_more:
+      - title: Controlling access to the Kubernetes API
+        url: https://kubernetes.io/docs/concepts/security/controlling-access/
+      - title: Admission control
+        url: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/
+      - title: kube-apiserver
+        url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/

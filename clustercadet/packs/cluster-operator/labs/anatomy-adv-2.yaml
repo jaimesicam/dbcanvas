@@ -1,0 +1,34 @@
+id: anatomy-adv-2
+skill: cluster-anatomy
+title: Where do Service IPs come from?
+scope: cluster
+target_time: 120
+variables:
+  file: [service-cidr.txt, svc-range.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-109 from Fo Kasha:** our new Service got an odd IP. Write the value of the API server's `--service-cluster-ip-range` flag into `/root/{{file}}` on
+  {{control_plane}}, exactly as configured.
+hints:
+  - The API server is a static Pod; its flags are in its manifest.
+  - grep -- --service-cluster-ip-range /etc/kubernetes/manifests/kube-apiserver.yaml
+  - "grep -o -- '--service-cluster-ip-range=[^ \"]*' /etc/kubernetes/manifests/kube-apiserver.yaml | cut -d= -f2- > /root/{{file}}"
+checks:
+  - name: /root/{{file}} holds the value of --service-cluster-ip-range
+    node_cmd:
+      run: |
+        want=$(grep -o -- '--service-cluster-ip-range=[^ "]*' /etc/kubernetes/manifests/kube-apiserver.yaml | head -n1 | cut -d= -f2-)
+        got=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        [ -n "$want" ] || { echo "the manifest has no --service-cluster-ip-range"; exit 1; }
+        [ "$got" = "$want" ] || { echo "found '$got'"; exit 1; }
+solution:
+  imperative:
+    - "grep -o -- '--service-cluster-ip-range=[^ \"]*' /etc/kubernetes/manifests/kube-apiserver.yaml | cut -d= -f2- > /root/{{file}}"
+docs:
+  - title: kube-apiserver
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  grep -o -- '--service-cluster-ip-range=[^ "]*' /etc/kubernetes/manifests/kube-apiserver.yaml | head -n1 | cut -d= -f2- > /root/{{file}}

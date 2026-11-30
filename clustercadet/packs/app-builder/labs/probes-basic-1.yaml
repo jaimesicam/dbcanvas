@@ -1,0 +1,40 @@
+id: probes-basic-1
+skill: probes
+title: Traffic only when ready
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakery, orders]
+  app: [menu, recipes]
+  period: ["5", "10"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}}
+task: |
+  **LL-211 from Fo Kasha:** give the container of the Deployment `{{app}}` in `{{ns}}` a
+  readiness probe: an HTTP GET on `/`, port 80, every {{period}} seconds. The rollout must finish.
+hints:
+  - Probes are YAML only. `kubectl edit deploy {{app}} -n {{ns}}`, or `kubectl patch`.
+  - "Under the container: readinessProbe: {httpGet: {path: /, port: 80}, periodSeconds: {{period}}}"
+  - "kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/0/readinessProbe\",\"value\":{\"httpGet\":{\"path\":\"/\",\"port\":80},\"periodSeconds\":{{period}}}}]'"
+checks:
+  - name: The readiness probe GETs /
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].readinessProbe.httpGet.path}", equals: /}
+  - name: on port 80
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].readinessProbe.httpGet.port}", equals: "80"}
+  - name: every {{period}} seconds
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].readinessProbe.periodSeconds}", equals: "{{period}}"}
+  - name: The rollout finished
+    ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl edit deploy {{app}} -n {{ns}}
+  yaml: |
+    readinessProbe:
+      httpGet: {path: /, port: 80}
+      periodSeconds: {{period}}
+docs:
+  - title: Define readiness probes
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-readiness-probes
+solve: |
+  kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/readinessProbe","value":{"httpGet":{"path":"/","port":80},"periodSeconds":{{period}}}}]'

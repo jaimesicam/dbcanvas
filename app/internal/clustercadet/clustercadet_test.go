@@ -14,12 +14,16 @@ func TestRepositoryPacksLoad(t *testing.T) {
 	for _, err := range errs {
 		t.Error(err)
 	}
-	if set == nil || len(set.Packs) < 2 {
+	if set == nil || len(set.Packs) < 3 {
 		t.Fatalf("expected the foundations and cluster-operator packs, got %v", set)
 	}
 	cat, hash := set.Catalog()
-	if hash == "" || len(cat.Tracks) == 0 {
+	if hash == "" || len(cat.Tracks) < 2 {
 		t.Fatalf("catalog: hash %q, %d tracks", hash, len(cat.Tracks))
+	}
+	// The lowest order is the track a new learner starts on.
+	if first := cat.Tracks[0].(map[string]any)["order"].(int); first != 1 {
+		t.Errorf("first track has order %d", first)
 	}
 	raw, _ := json.Marshal(cat)
 	// The app never gets a script: no setup, check or reset text in the catalog.
