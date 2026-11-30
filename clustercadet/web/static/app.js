@@ -99,16 +99,18 @@ async function poll (force) {
     if (text === S.viewText) return;
     S.view = v;
     S.viewText = text;
+    if (v.now) S.skew = Date.parse(v.now) - Date.now();
     render();
   } catch { /* the next poll tries again */ }
 }
 setInterval(poll, 1000);
 
-// The lab timer ticks without redrawing the page.
+// The lab timer and the exam's countdown tick without redrawing the page.
 setInterval(() => {
   const el = $('#lab-timer');
   const l = S.view?.lab;
   if (el && l && l.state === 'ready') el.textContent = fmtSecs((Date.now() - Date.parse(l.started)) / 1000);
+  for (const e of document.querySelectorAll('[data-exam-left]')) e.textContent = fmtLeft(examLeft(S.view?.exam));
 }, 500);
 
 // ---------------------------------------------------------------- routing
@@ -117,6 +119,7 @@ function parseRoute () {
   const p = location.hash.replace(/^#\/?/, '').split('/');
   if (p[0] === 'map') return { page: 'map' };
   if (p[0] === 'reviews') return { page: 'reviews' };
+  if (p[0] === 'rush') return { page: 'exam' };
   if (p[0] === 'skill' && p[1]) return { page: 'skill', skill: decodeURIComponent(p[1]), level: p[2] || '', stage: p[3] || '' };
   return { page: 'today' };
 }
@@ -142,11 +145,17 @@ function render () {
     return;
   }
   let html = problems(v);
+  // A Friday rush's lab is shown on the rush page only: elsewhere it would give its skill,
+  // its checks and its hints away.
+  const pv = v.lab?.kind === 'exam' && S.route.page !== 'exam' ? { ...v, lab: null } : v;
+  const x = v.exam;
+  if (x && x.state !== 'done' && !['exam', 'today'].includes(S.route.page)) html += `<div class="banner">Friday rush in progress: ticket ${x.idx + 1} of ${x.tasks.length}, <span data-exam-left>${fmtLeft(examLeft(x))}</span> left. <a href="#/rush">Back to the rush</a></div>`;
   switch (S.route.page) {
-    case 'map': html += pageMap(v); break;
-    case 'reviews': html += pageReviews(v); break;
-    case 'skill': html += pageSkill(v); break;
-    default: html += pageToday(v);
+    case 'map': html += pageMap(pv); break;
+    case 'reviews': html += pageReviews(pv); break;
+    case 'skill': html += pageSkill(pv); break;
+    case 'exam': html += pageExam(v); break;
+    default: html += pageToday(pv);
   }
   main.innerHTML = html;
   for (const [id, val] of Object.entries(typed)) { const i = document.getElementById(id); if (i && !i.value) i.value = val; }
@@ -195,7 +204,9 @@ function pageToday (v) {
   const t = v.today || {};
   let html = t.resume ? `<div class="banner">${h(t.resume)}</div>` : '';
   html += '<div class="grid g2"><div>';
-  if (v.lab && !['passed', 'failed'].includes(v.lab.state) || v.lab && v.lab.kind === 'review') html += `<div class="card">${labPanel(v)}</div>`;
+  const x = v.exam;
+  if (x && x.state !== 'done') html += `<div class="card next"><div style="flex:1"><div class="label">Friday rush in progress</div><div class="what">Ticket ${x.idx + 1} of ${x.tasks.length} · <span data-exam-left>${fmtLeft(examLeft(x))}</span> left</div></div><a class="btn primary" href="#/rush">Back to the rush</a></div>`;
+  else if (v.lab && v.lab.kind !== 'exam' && (!['passed', 'failed'].includes(v.lab.state) || v.lab.kind === 'review')) html += `<div class="card">${labPanel(v)}</div>`;
   if (!v.lab && (v.repair || (v.health && !v.health.ok))) {
     html += `<div class="card"><h3>Cluster health</h3>${v.health && !v.health.ok ? `<ul class="small">${(v.health.problems || []).map((p) => `<li>${h(p)}</li>`).join('')}</ul>` : ''}<button data-act="health-check">Check again</button>${repairPanel(v)}</div>`;
   }
@@ -813,6 +824,9 @@ document.addEventListener('click', async (ev) => {
   }
   if (d.act) {
     if (d.act === 'lab-giveup' && !confirm('Give up this lab? The solution is shown, and a gate or review lab counts as not passed.')) return;
+    if (d.act === 'exam-start' && !confirm(d.kind === 'full' ? 'Start a full Friday rush? 15 tickets, 1½ to 2 hours, one after the other on your cluster.' : 'Start a short Friday rush? 6 tickets, 30 to 50 minutes.')) return;
+    if (d.act === 'exam-end' && !confirm('End the rush now? The current ticket is checked as it stands, and the tickets after it count as missed.')) return;
+    if (d.act === 'exam-submit' && d.kind !== 'skip' && !confirm('Close this ticket? It is checked as it stands, and you cannot come back to it.')) return;
     if (d.act === 'memo-start' || d.act === 'review-start' || d.act === 'gate-start') { /* fresh feedback */ }
     const r = await act({ do: d.act, skill: d.skill, level: d.level, kind: d.kind });
     if (d.act === 'lab-hint' && r?.hint) {
@@ -822,6 +836,7 @@ document.addEventListener('click', async (ev) => {
     }
     if (d.act === 'lab-start' && r && d.skill && S.route.page !== 'skill' && d.kind === 'review') location.hash = skillURL(d.skill, d.level, 'done').slice(1);
     if (d.act === 'test-out' && r) location.hash = skillURL(d.skill, d.level, 'gate').slice(1);
+    if (d.act === 'exam-start' && r) location.hash = '/rush';
   }
 });
 
@@ -847,3 +862,108 @@ document.addEventListener('submit', async (ev) => {
 });
 
 poll(true);
+
+// ---------------------------------------------------------------- Friday rush (a timed run of tickets)
+
+// examLeft is the task time left: the clock runs only while a task is ready to work on.
+function examLeft (x) {
+  if (!x || x.state === 'done') return 0;
+  let left = x.limit - x.used;
+  const l = S.view?.lab;
+  if (x.state === 'running' && l?.kind === 'exam' && l.state === 'ready') left -= (Date.now() + (S.skew || 0) - Date.parse(l.started)) / 1000;
+  return Math.max(0, left);
+}
+function fmtLeft (s) {
+  s = Math.ceil(s);
+  const hh = Math.floor(s / 3600); const mm = Math.floor((s % 3600) / 60); const ss = s % 60;
+  return hh ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${mm}:${String(ss).padStart(2, '0')}`;
+}
+function areaTitle (v, id) { return (v.track?.areas || []).find((a) => a.id === id)?.title || id; }
+
+function pageExam (v) {
+  const x = v.exam;
+  if (!x) return examIntro(v);
+  if (x.state === 'done') return examResults(v, x);
+  return examRunning(v, x);
+}
+
+function examIntro (v) {
+  const busy = v.lab && !['passed', 'failed', 'error', 'blocked'].includes(v.lab.state);
+  let html = `<div class="card"><h2>Friday rush: ${h(v.track?.title || '')}</h2>
+    <p>The bake sale is on and the tickets pile up. A Friday rush is a timed run of tickets from the whole track, in the proportions of its areas and at any level, including some you have not reached yet:</p>
+    <ul class="small">
+      <li>One ticket at a time on your cluster, with its own terminals. The clock runs while a ticket is on screen; setting up and checking do not count.</li>
+      <li>No hints and no checks. When you close a ticket it is checked as it stands, and you move on; there is no going back.</li>
+      <li>The kubernetes.io docs are allowed. Each ticket is worth points in proportion to its size; ${v.track?.passMark || 66}% of the points means the rush was handled.</li>
+      <li>Your levels and reviews do not change; the debrief shows what to practise.</li>
+    </ul>
+    ${busy ? `<div class="warnbox small">A lab is running. Finish it or give up first.</div>` : ''}
+    <div class="row" style="margin-top:12px"><button class="primary" data-act="exam-start" data-kind="short" ${busy ? 'disabled' : ''}>Short rush: 6 tickets</button>
+      <button data-act="exam-start" data-kind="full" ${busy ? 'disabled' : ''}>Full rush: 15 tickets</button></div>
+    <p class="tiny muted">The clock allows one and a half times the tickets' target times: usually 30 to 50 minutes for a short rush, and 1½ to 2 hours for a full one.</p></div>`;
+  const past = (v.exams || []).slice().reverse();
+  if (past.length) {
+    html += `<div class="card"><h3>Your last rushes</h3><table class="exam-table"><thead><tr><th>When</th><th>Track</th><th>Size</th><th>Points</th><th>Time</th></tr></thead><tbody>${past.map((r) =>
+      `<tr><td>${h(r.at.slice(0, 16).replace('T', ' '))}</td><td>${h((v.track?.tracks || []).find((t) => t.url === r.track)?.title || r.track)}</td><td>${h(r.size)}</td><td class="${r.passed ? 'ok-text' : 'bad-text'}">${r.score}% ${r.passed ? 'handled' : 'not yet'}</td><td>${fmtLeft(r.secs)}</td></tr>`).join('')}</tbody></table></div>`;
+  }
+  return html;
+}
+
+function examDots (x) {
+  return `<div class="exam-dots" aria-label="Tickets">${x.tasks.map((t, i) => `<span class="dot-task ${i === x.idx && x.state !== 'done' ? 'cur' : t.state === 'pending' ? '' : 'done'}" title="Ticket ${i + 1}">${i + 1}</span>`).join('')}</div>`;
+}
+
+function examRunning (v, x) {
+  const t = x.tasks[x.idx];
+  const l = v.lab && v.lab.kind === 'exam' ? v.lab : null;
+  const total = x.tasks.reduce((n, k) => n + k.weight, 0);
+  let html = `<div class="card"><div class="lab-head"><div><div class="tiny muted">Friday rush · ${h(v.track?.title || '')} · ${h(areaTitle(v, t.area))}</div>
+    <h2>Ticket ${x.idx + 1} of ${x.tasks.length}${l?.view?.title ? ': ' + h(l.view.title) : ''}</h2>
+    <div class="tiny muted">Worth ${t.weight} of ${total} points (${Math.round(100 * t.weight / total)}%)</div></div>
+    <div style="text-align:right"><div class="timer" data-exam-left>${fmtLeft(examLeft(x))}</div><div class="tiny muted">left</div></div></div>${examDots(x)}`;
+  if (x.state === 'grading' || !l) {
+    html += `<p><span class="spinner"></span> ${x.timeUp ? 'Time is up. ' : ''}Checking the ticket and cleaning up the cluster…</p></div>`;
+    return html;
+  }
+  const skip = '<button data-act="exam-submit" data-kind="skip">Skip this ticket</button>';
+  switch (l.state) {
+    case 'preflight': return html + '<p><span class="spinner"></span> Checking the cluster is healthy…</p></div>';
+    case 'setup': return html + '<p><span class="spinner"></span> Setting up the ticket on the cluster…</p></div>';
+    case 'blocked': return html + blockedView(l).replace('<button data-act="lab-close">Close</button>', skip) + '</div>';
+    case 'error': return html + `<div class="badbox">This ticket could not be set up: ${h(l.error)}</div><p class="row">${skip}</p></div>`;
+  }
+  html += `<div class="task" style="margin:12px 0">${md(l.view?.task)}</div>`;
+  html += `<div class="row">${nodeButtons(v)}</div>${window.parent === window ? '<p class="tiny muted">Terminals open when Cluster Cadet is opened from DBCanvas (the node menu, Open).</p>' : ''}`;
+  html += `<div class="row" style="margin-top:14px"><button class="primary" data-act="exam-submit">${x.idx + 1 < x.tasks.length ? 'Close this ticket and take the next' : 'Close the last ticket'}</button>
+    <button class="danger" data-act="exam-end">End the rush</button></div>
+    <p class="tiny muted">No checks and no hints until the debrief. The kubernetes.io docs are allowed.</p></div>`;
+  return html;
+}
+
+function examResults (v, x) {
+  const total = x.tasks.reduce((n, k) => n + k.weight, 0);
+  const byArea = {};
+  for (const a of v.track?.areas || []) byArea[a.id] = { got: 0, total: 0 };
+  for (const t of x.tasks) {
+    const a = byArea[t.area] = byArea[t.area] || { got: 0, total: 0 };
+    a.total += t.weight;
+    if (t.state === 'passed') a.got += t.weight;
+  }
+  for (const [id, a] of Object.entries(byArea)) if (!a.total) delete byArea[id];
+  let html = `<div class="card"><div class="lab-head"><div><div class="tiny muted">Friday rush · ${h(v.track?.title || '')} · ${h(x.size)}</div>
+    <h2 class="${x.passed ? 'ok-text' : 'bad-text'}">${x.score}% of the points: ${x.passed ? 'rush handled' : 'the rush got ahead of you'}</h2>
+    <div class="small muted">Handling a rush takes ${x.passMark}%. ${x.timeUp ? 'Time ran out' : `Finished in ${fmtLeft(x.used)}`} of the ${fmtLeft(x.limit)} on the clock.</div></div></div>`;
+  html += `<h3 style="margin-top:14px">By area</h3>${Object.entries(byArea).map(([id, a]) => `<div style="margin-top:8px"><div class="row spread small"><span>${h(areaTitle(v, id))}</span><span class="muted">${a.got}/${a.total} points</span></div><div class="bar"><span style="width:${Math.round(100 * a.got / a.total)}%"></span></div></div>`).join('')}`;
+  html += `<h3 style="margin-top:16px">Tickets</h3><table class="exam-table"><thead><tr><th>#</th><th>Ticket</th><th>Area</th><th>Points</th><th>Time</th><th>Result</th><th></th></tr></thead><tbody>`;
+  x.tasks.forEach((t, i) => {
+    const sk = S.idx.skills[t.skill] || {};
+    const res = t.state === 'passed' ? '<span class="ok-text">✓ passed</span>' : t.state === 'failed' ? '<span class="bad-text">✗ failed</span>' : '<span class="muted">missed</span>';
+    const why = (t.failed || []).length ? `<div class="tiny muted">Not met: ${t.failed.map((f) => md(f)).join('; ')}</div>` : '';
+    const docs = (t.docs || []).length ? `<div class="tiny">${t.docs.map((d) => ext(d.url, d.title)).join(' · ')}</div>` : '';
+    html += `<tr><td>${i + 1}</td><td><strong>${h(t.title)}</strong><div class="tiny muted">${h(sk.title || t.skill)} · ${LEVEL_NAME[t.level] || t.level}</div>${why}${docs}</td><td class="small">${h(areaTitle(v, t.area))}</td><td>${t.state === 'passed' ? t.weight : 0}/${t.weight}</td><td>${t.secs ? fmtSecs(t.secs) : '–'}</td><td>${res}</td>
+      <td>${t.state !== 'passed' ? `<a href="${skillURL(t.skill, t.level)}">Practise</a>` : ''}</td></tr>`;
+  });
+  html += `</tbody></table><p class="tiny muted" style="margin-top:10px">Points are in proportion to each ticket's size. The solutions are on each level's guided and gate labs; practise a level to see them.</p>
+    <div class="row" style="margin-top:12px"><button class="primary" data-act="exam-close">Close</button></div></div>`;
+  return html;
+}

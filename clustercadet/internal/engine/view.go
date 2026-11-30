@@ -3,6 +3,7 @@ package engine
 import (
 	"encoding/json"
 	"sort"
+	"time"
 )
 
 // View is everything the page draws, apart from the catalog itself (CatalogJSON).
@@ -29,6 +30,9 @@ type View struct {
 	Labs     map[string]*LabProgress              `json:"labs,omitempty"`
 	Current  *Current                             `json:"current,omitempty"`
 	Settings Settings                             `json:"settings"`
+	Exam     *examRun                             `json:"exam,omitempty"`
+	Exams    []ExamResult                         `json:"exams,omitempty"`
+	Now      time.Time                            `json:"now"`
 }
 
 // TrackView is the skill map.
@@ -39,6 +43,8 @@ type TrackView struct {
 	Areas   []AreaView   `json:"areas"`
 	Modules []ModuleView `json:"modules"`
 	Tracks  []Link       `json:"tracks"` // every track: Title, URL holds the ID
+	// PassMark is the mock exam's pass mark on this track, in percent.
+	PassMark int `json:"passMark"`
 }
 
 // AreaView is an area with its mastered count.
@@ -133,11 +139,12 @@ func (e *Engine) View(since int) (View, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.viewer = e.now()
-	if since != 0 && since == e.rev && e.lab == nil {
+	if since != 0 && since == e.rev && e.lab == nil && !e.examRunning() {
 		return View{Rev: e.rev}, false
 	}
 	v := View{Rev: e.rev, Ready: e.cat != nil && e.progOK, Online: e.online(), Stack: e.stack, Nodes: e.nodes,
-		Cluster: e.cluster, CatalogHash: e.catHash, Health: e.health, Lab: e.lab, Feedback: e.feedback, Repair: e.repair}
+		Cluster: e.cluster, CatalogHash: e.catHash, Health: e.health, Lab: e.lab, Feedback: e.feedback, Repair: e.repair,
+		Exam: e.exam, Now: e.now()}
 	v.Problems = append(v.Problems, e.catErrs...)
 	if e.progErr != "" {
 		v.Problems = append(v.Problems, e.progErr)
@@ -146,6 +153,9 @@ func (e *Engine) View(since int) (View, bool) {
 		return v, true
 	}
 	v.Labs = e.prog.Labs
+	if n := len(e.prog.Exams); n > 0 {
+		v.Exams = e.prog.Exams[max(0, n-5):]
+	}
 	v.Skills = map[string]map[string]SkillLevelView{}
 	for id, s := range e.ix.skills {
 		lv := map[string]SkillLevelView{}
@@ -252,7 +262,10 @@ func (e *Engine) trackView() *TrackView {
 	if t == nil {
 		return nil
 	}
-	tv := &TrackView{ID: t.ID, Title: t.Title, Story: t.Story}
+	tv := &TrackView{ID: t.ID, Title: t.Title, Story: t.Story, PassMark: t.PassMark}
+	if tv.PassMark == 0 {
+		tv.PassMark = ExamPassMark
+	}
 	for _, tr := range e.cat.Tracks {
 		tv.Tracks = append(tv.Tracks, Link{Title: tr.Title, URL: tr.ID})
 	}

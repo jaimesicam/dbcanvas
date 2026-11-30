@@ -49,6 +49,7 @@ type Engine struct {
 	gate     *gateRun
 	memo     *memoRun
 	review   *reviewRun
+	exam     *examRun
 	repair   *Repair
 	feedback *Feedback
 	rev      int // bumped on every change the page should redraw for
@@ -324,6 +325,9 @@ func (e *Engine) result(r Result) {
 	delete(e.pending, r.ID)
 	e.rev++
 	l := e.lab
+	if act.Instance != "" && e.examResult(r, act) {
+		return
+	}
 	switch r.Op {
 	case "health":
 		h := r.Health
@@ -444,8 +448,9 @@ func (e *Engine) closeOpen(instance string) {
 func (e *Engine) Tick() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
+	e.examTick()
 	l := e.lab
-	if l == nil || l.State != "ready" || l.Checking {
+	if l == nil || l.Kind == "exam" || l.State != "ready" || l.Checking {
 		return
 	}
 	if e.now().Sub(e.viewer) > 15*time.Second || e.now().Sub(l.lastCheck) < 8*time.Second || e.now().Sub(l.Started) < 8*time.Second {
@@ -536,7 +541,7 @@ func (e *Engine) Act(m Move) (any, error) {
 		if m.Kind != "base" && m.Kind != "reinit" {
 			return nil, fmt.Errorf("repair is base or reinit")
 		}
-		if e.lab != nil && e.lab.State == "ready" {
+		if e.lab != nil && e.lab.State == "ready" && e.lab.Kind != "exam" {
 			return nil, errors.New("give up the running lab first")
 		}
 		if e.repair != nil && e.repair.Running {
@@ -600,7 +605,21 @@ func (e *Engine) Act(m Move) (any, error) {
 		e.prog.Settings = &set
 		e.save()
 		return nil, nil
+	case "exam-start":
+		return nil, e.examStart(m.Kind)
+	case "exam-submit":
+		return nil, e.examSubmit(false)
+	case "exam-end":
+		return nil, e.examSubmit(true)
+	case "exam-close":
+		if e.exam != nil && e.exam.State == "done" {
+			e.exam = nil
+		}
+		return nil, nil
 	case "track":
+		if e.examRunning() {
+			return nil, errors.New("finish the Friday rush before switching tracks")
+		}
 		if m.Track != "" {
 			e.prog.Track = m.Track
 			e.reindex()
@@ -870,6 +889,9 @@ func (e *Engine) labStart(skill, level, kind string) error {
 	if err != nil {
 		return err
 	}
+	if e.examRunning() {
+		return errors.New("a Friday rush is running: finish or end it first")
+	}
 	if e.lab != nil && !e.labFinished() {
 		return errors.New("a lab is already running: finish it or give up first")
 	}
@@ -943,6 +965,9 @@ func (e *Engine) labCheck() error {
 	l := e.lab
 	if l == nil || l.State != "ready" {
 		return errors.New("no lab is ready to check")
+	}
+	if l.Kind == "exam" {
+		return errors.New("in a Friday rush, a ticket is checked when you close it")
 	}
 	if l.Checking && !l.passive {
 		return nil
@@ -1061,6 +1086,9 @@ func (e *Engine) labGiveUp() error {
 	if l == nil || e.labFinished() {
 		return errors.New("no lab is running")
 	}
+	if l.Kind == "exam" {
+		return errors.New("in a Friday rush, close the ticket (it is checked as it stands) or end the rush")
+	}
 	l.State, l.Checking = "failed", false
 	e.event("lab", map[string]any{"lab": l.Lab, "skill": l.Skill, "level": l.Level, "kind": l.Kind, "ok": false, "gaveUp": true})
 	ls := e.prog.ensure(l.Skill, l.Level)
@@ -1085,6 +1113,9 @@ func (e *Engine) labClose() error {
 	l := e.lab
 	if l == nil {
 		return nil
+	}
+	if l.Kind == "exam" && e.examRunning() {
+		return errors.New("the Friday rush moves on by itself when you close a ticket")
 	}
 	if !e.labFinished() {
 		return errors.New("finish the lab or give up first")

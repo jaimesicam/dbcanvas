@@ -25,6 +25,8 @@ type Track struct {
 	Story   string        `json:"story,omitempty"`
 	Areas   []Area        `json:"areas"`
 	Modules []TrackModule `json:"modules"`
+	// PassMark is the mock exam's pass mark in percent; 0 means ExamPassMark.
+	PassMark int `json:"passMark,omitempty"`
 }
 
 // Area groups modules; Share is its part of the practice time, in percent.

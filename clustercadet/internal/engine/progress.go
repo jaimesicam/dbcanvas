@@ -22,9 +22,11 @@ type Progress struct {
 	// still owns them.
 	Open []OpenLab `json:"open,omitempty"`
 	// Settings are the learner's choices; Daily counts today's practice against the goal.
-	Settings  *Settings `json:"settings,omitempty"`
-	Daily     *Daily    `json:"daily,omitempty"`
-	UpdatedAt string    `json:"updated_at,omitempty"`
+	Settings *Settings `json:"settings,omitempty"`
+	Daily    *Daily    `json:"daily,omitempty"`
+	// Exams are the last finished mock exams, oldest first.
+	Exams     []ExamResult `json:"exams,omitempty"`
+	UpdatedAt string       `json:"updated_at,omitempty"`
 	// Unknown keeps fields a newer version wrote.
 	extra map[string]json.RawMessage
 }
@@ -134,7 +136,7 @@ func parseProgress(raw []byte) (*Progress, error) {
 	}
 	var all map[string]json.RawMessage
 	if json.Unmarshal(raw, &all) == nil {
-		for _, k := range []string{"schema", "rev", "track", "packs", "skills", "cards", "areas", "days", "labs", "open", "settings", "daily", "updated_at"} {
+		for _, k := range []string{"schema", "rev", "track", "packs", "skills", "cards", "areas", "days", "labs", "open", "settings", "daily", "exams", "updated_at"} {
 			delete(all, k)
 		}
 		if len(all) > 0 {

@@ -58,10 +58,12 @@ type TrackFile struct {
 	ID    string `yaml:"id" json:"id"`
 	Title string `yaml:"title" json:"title"`
 	// Order sorts the tracks: the lowest is the one a new learner starts on.
-	Order   int    `yaml:"order" json:"order"`
-	Story   string `yaml:"story" json:"story"`
-	Areas   []Area `yaml:"areas" json:"areas"`
-	Modules []struct {
+	Order int    `yaml:"order" json:"order"`
+	Story string `yaml:"story" json:"story"`
+	Areas []Area `yaml:"areas" json:"areas"`
+	// PassMark is the score, in percent, that passes a mock exam on this track (66 when unset).
+	PassMark int `yaml:"pass_mark" json:"pass_mark"`
+	Modules  []struct {
 		Module   string   `yaml:"module" json:"module"`
 		Requires []string `yaml:"requires" json:"requires"`
 		// Area places a module from another pack in one of this track's areas.
@@ -550,6 +552,9 @@ func checkPack(p *Pack) []string {
 		if share != 100 {
 			bad("track %s: the area shares add up to %d, not 100", t.ID, share)
 		}
+		if t.PassMark != 0 && (t.PassMark < 50 || t.PassMark > 100) {
+			bad("track %s: pass_mark is a percent from 50 to 100", t.ID)
+		}
 		for _, m := range p.File.Modules {
 			if !areas[m.Area] {
 				bad("module %s: area %q is not one of the track's", m.Code, m.Area)
@@ -983,7 +988,7 @@ func (s *Set) Catalog() (*Catalog, string) {
 				mods = append(mods, map[string]any{"module": ref(id, tm.Module), "requires": req, "area": tm.Area})
 			}
 			c.Tracks = append(c.Tracks, map[string]any{"id": t.ID, "pack": id, "title": t.Title, "story": t.Story, "order": t.Order,
-				"areas": t.Areas, "modules": mods})
+				"areas": t.Areas, "modules": mods, "passMark": t.PassMark})
 		}
 	}
 	sort.SliceStable(c.Tracks, func(i, j int) bool {

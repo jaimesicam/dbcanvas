@@ -198,3 +198,11 @@ body.docked #toast { bottom: calc(38vh + 60px); }
 #toast.show { opacity: 1; }
 
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+.exam-dots { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.dot-task { width: 26px; height: 26px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; border: 1px solid var(--line2); color: var(--muted); background: var(--panel); }
+.dot-task.done { background: var(--soft); color: var(--ink); }
+.dot-task.cur { border-color: var(--brand); background: var(--brand-soft); color: var(--brand-ink); font-weight: 650; }
+.exam-table { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 14px; }
+.exam-table th { text-align: left; font-weight: 600; color: var(--muted); font-size: 12px; border-bottom: 1px solid var(--line); padding: 6px 8px; }
+.exam-table td { border-bottom: 1px solid var(--line); padding: 8px; vertical-align: top; }
