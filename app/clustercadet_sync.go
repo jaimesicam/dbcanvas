@@ -285,14 +285,15 @@ func (a *App) syncClusterCadet(ctx context.Context, st Stack, doc designDoc, n d
 	}
 	run.mu.Unlock()
 
-	// Labs the app no longer owns (it restarted, or the learner closed it) are reset.
+	// Labs the app no longer owns (it restarted, or the learner closed it) are reset; a
+	// self-test's own labs too, once no self-test runs (DBCanvas restarted during one).
 	if linked && resp.Active != nil && (req.Cluster.Error == "" || selfTest) {
 		owned := map[string]bool{}
 		for _, id := range resp.Active {
 			owned[id] = true
 		}
 		for _, inst := range cfg.Active {
-			if !owned[inst.ID] && !strings.HasPrefix(inst.ID, ccSelfTestPrefix) {
+			if !owned[inst.ID] && !(strings.HasPrefix(inst.ID, ccSelfTestPrefix) && ccSelfTestRunning(st.ID, n.ID)) {
 				go a.clusterCadetReset(st, n.ID, nodes, set, inst.ID)
 			}
 		}

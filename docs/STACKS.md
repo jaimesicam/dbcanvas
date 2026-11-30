@@ -423,7 +423,7 @@ dashboard on a host port. Draw an association line from the simulator to its tar
 | **Ledger Sim** | A JDBC order-and-payment ledger. See below. | MySQL-family or PostgreSQL |
 | **Performance Sim** | Stressors that cause replication lag, contention and load, with a live timeline of their effect. See below. | MySQL-family, PostgreSQL, MongoDB or Valkey, on the canvas or in Kubernetes |
 | **Pager Panic** | An on-call game: tickets arrive over a 60-minute shift, and you fix them on the cluster's nodes from a terminal while DBCanvas checks the result. Tickets cover cluster repairs (a stopped kubelet, a broken static pod, an etcd snapshot), application teams' requests (Jobs, autoscaling, rollouts, Helm, Ingress), configuration and security, observability, hardening and supply chain. Arcade, Marathon and Practice modes, and a debrief with each ticket's solution. | A Kubeadm Cluster of 3 or more nodes at the Ready stage, used only by the game. The AppArmor, Falco and kube-bench tickets need the Kubeadm nodes to run as VMs. |
-| **Cluster Cadet** | Learn Kubernetes cluster operations skill by skill on a skill map: short visual concept cards with step-by-step animations, the commands to know by heart memorized by typing them, a guided lab on the real cluster, and a gate (recall, scenario questions, a timed lab without hints) before what depends on it unlocks. Mastered skills come back as spaced reviews; every claim links to the Kubernetes documentation. Progress is kept in DBCanvas's data folder (`clustercadet/`), so the stack can be destroyed and deployed again without losing it. | One Kubeadm Cluster at the Ready stage, used only by Cluster Cadet; 3 nodes recommended. |
+| **Cluster Cadet** | Learn Kubernetes cluster operations skill by skill on a skill map: short visual concept cards with step-by-step animations, the commands to know by heart memorized by typing them, a guided lab on the real cluster, and a gate (recall, scenario questions, a timed lab without hints) before what depends on it unlocks. Mastered skills come back as spaced reviews; every claim links to the Kubernetes documentation. Progress is kept in DBCanvas's data folder (`clustercadet/`), so the stack can be destroyed and deployed again without losing it. | One Kubeadm Cluster at the Ready stage, used only by Cluster Cadet; 3 nodes recommended, one minor release behind the newest for the upgrade module. |
 
 The templates **PSMDB Vector Search + Support Sim** and **PostgreSQL + pgvector + Support Sim**
 deploy a complete vector-search demo.
@@ -922,7 +922,9 @@ rather than Docker's, and kube-proxy leaves the host-wide connection-tracking ta
 Prepared cluster from it (edit it first to change anything else) and the workers pick the kubelet
 settings up when they join.
 
-Pick a release a minor behind the newest to upgrade the cluster: change the apt repository in
+Pick a release a minor behind the newest to upgrade the cluster (**newest of the previous minor**
+in the version list, `"kubeadmVersion": "previous"` in a design, follows the catalog: the Cluster
+Cadet template uses it): change the apt repository in
 `/etc/apt/sources.list.d/kubernetes.list` to the next minor, then follow kubeadm's upgrade
 procedure — the control plane first, then each worker drained, upgraded and uncordoned.
 

@@ -1,0 +1,23 @@
+# Cluster Cadet's content links to kubernetes.io for every claim. This checks that each link
+# still answers and that each #anchor is still on its page: weekly (the docs move), and when
+# a change touches the content packs.
+name: clustercadet-docs
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths: ["clustercadet/packs/**", "scripts/clustercadet-docs-links.sh"]
+
+permissions:
+  contents: read
+
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+      - name: check the documentation links
+        run: scripts/clustercadet-docs-links.sh clustercadet/packs

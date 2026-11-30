@@ -1,0 +1,33 @@
+id: prep-basic-1
+skill: node-prep
+title: Hold the packages
+scope: node
+target_time: 120
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "apt-mark unhold kubelet kubeadm kubectl >/dev/null"
+task: |
+  **LL-161 from Bea Guette:** on `{{node}}`, someone released the hold on the Kubernetes
+  packages. Hold kubelet, kubeadm and kubectl again so an `apt upgrade` cannot move them.
+hints:
+  - "`apt-mark showhold` lists held packages."
+  - ssh {{node}}
+  - apt-mark hold kubelet kubeadm kubectl
+checks:
+  - name: kubelet, kubeadm and kubectl are held on {{node}}
+    node_cmd:
+      on: "{{node}}"
+      run: |
+        h=$(apt-mark showhold)
+        for p in kubelet kubeadm kubectl; do echo "$h" | grep -qx $p || { echo "$p is not held"; exit 1; }; done
+solution:
+  imperative:
+    - ssh {{node}} apt-mark hold kubelet kubeadm kubectl
+docs:
+  - title: Installing kubeadm, kubelet and kubectl
+    url: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/#installing-kubeadm-kubelet-and-kubectl
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "apt-mark hold kubelet kubeadm kubectl >/dev/null"
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} apt-mark hold kubelet kubeadm kubectl

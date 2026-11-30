@@ -1,0 +1,40 @@
+id: ingress-basic-1
+skill: ingress
+title: One host, one shop
+scope: namespace
+target_time: 240
+variables:
+  ns: [shop, storefront]
+  app: [menu, specials]
+  host: [menu.ladle.test, shop.ladle.test]
+  word: [croissant, baguette, focaccia]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text={{word}} >/dev/null
+  kubectl expose deployment {{app}} --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-451 from Brie Oche:** in `{{ns}}`, create an Ingress `{{app}}` of the class `traefik` that
+  sends every path of `{{host}}` to the Service `{{app}}` on port 80. The controller listens on
+  node port 30080 of every node.
+hints:
+  - "`kubectl create ingress` takes --class and --rule=\"host/path=service:port\"; /* means every path."
+  - "kubectl create ingress {{app}} --class=traefik --rule=\"{{host}}/*={{app}}:80\" -n {{ns}}"
+  - "Test it: curl -H 'Host: {{host}}' http://{{worker1}}:30080/"
+checks:
+  - name: Ingress {{app}} is of the class traefik
+    jsonpath: {kind: ingress, name: "{{app}}", ns: "{{ns}}", path: "{.spec.ingressClassName}", equals: traefik}
+  - name: "{{host}} answers through the controller"
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/today); [ "$out" = "{{word}}" ] && exit 0; sleep 2; done
+        echo "http://{{host}}/today answered: ${out:-nothing}"; exit 1
+solution:
+  imperative:
+    - kubectl create ingress {{app}} --class=traefik --rule="{{host}}/*={{app}}:80" -n {{ns}}
+    - "curl -H 'Host: {{host}}' http://{{worker1}}:30080/"
+docs:
+  - title: kubectl create ingress
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_ingress/
+solve: |
+  kubectl create ingress {{app}} --class=traefik --rule="{{host}}/*={{app}}:80" -n {{ns}} >/dev/null

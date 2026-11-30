@@ -1,0 +1,48 @@
+id: prep-basic-2
+skill: node-prep
+title: Forwarding after a reboot
+scope: node
+target_time: 180
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  file: [k8s.conf, 99-forwarding.conf]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  set -e
+  mkdir -p /root/.clustercadet/lab-{{instance}}
+  rm -rf /root/.clustercadet/lab-{{instance}}/sysctl.d
+  cp -a /etc/sysctl.d /root/.clustercadet/lab-{{instance}}/
+  for f in /etc/sysctl.d/*.conf; do [ -f "$f" ] && sed -i -E 's/^([[:space:]]*net\.ipv4\.ip_forward)/# \1/' "$f"; done
+  EOS
+task: |
+  **LL-162 from Bea Guette:** after a reboot `{{node}}` would come up with IP forwarding off:
+  the setting was commented out of /etc/sysctl.d. Add `/etc/sysctl.d/{{file}}` on `{{node}}`
+  setting `net.ipv4.ip_forward = 1`, and apply it.
+hints: []
+checks:
+  - name: /etc/sysctl.d/{{file}} sets net.ipv4.ip_forward = 1
+    node_cmd:
+      on: "{{node}}"
+      run: grep -Eq '^\s*net\.ipv4\.ip_forward\s*=\s*1\s*$' /etc/sysctl.d/{{file}} || { echo "/etc/sysctl.d/{{file}} does not set net.ipv4.ip_forward = 1"; exit 1; }
+  - name: IP forwarding is on
+    node_cmd: {on: "{{node}}", run: "sysctl -n net.ipv4.ip_forward", expect: "1"}
+solution:
+  imperative:
+    - ssh {{node}}
+    - echo 'net.ipv4.ip_forward = 1' >> /etc/sysctl.d/{{file}}
+    - sysctl -p /etc/sysctl.d/{{file}}
+docs:
+  - title: Enable IPv4 packet forwarding
+    url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/#prerequisite-ipv4-forwarding-optional
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  b=/root/.clustercadet/lab-{{instance}}/sysctl.d
+  if [ -d "$b" ]; then
+    rm -f /etc/sysctl.d/{{file}}
+    cp -a "$b/." /etc/sysctl.d/
+    rm -rf /root/.clustercadet/lab-{{instance}}
+  fi
+  sysctl -w net.ipv4.ip_forward=1 >/dev/null
+  EOS
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "echo 'net.ipv4.ip_forward = 1' >> /etc/sysctl.d/{{file}} && sysctl -p /etc/sysctl.d/{{file}} >/dev/null"

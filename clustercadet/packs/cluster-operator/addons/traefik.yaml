@@ -1,0 +1,19 @@
+name: traefik
+title: Traefik (an Ingress controller on node port 30080)
+check: |
+  kubectl get ingressclass traefik >/dev/null 2>&1 && kubectl -n traefik rollout status deploy/traefik --timeout=5s >/dev/null 2>&1
+install: |
+  command -v helm >/dev/null 2>&1 || curl -fsSL --retry 3 https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash >/dev/null
+  helm repo add traefik https://traefik.github.io/charts >/dev/null 2>&1 || true
+  helm repo update traefik >/dev/null
+  helm upgrade --install traefik traefik/traefik --version 43.0.0 -n traefik --create-namespace \
+    --set service.spec.type=NodePort \
+    --set ports.web.nodePort=30080 \
+    --set ports.websecure.nodePort=30443 \
+    --set ingressClass.enabled=true \
+    --set ingressClass.isDefaultClass=false \
+    --wait --timeout 4m >/dev/null
+  kubectl -n traefik rollout status deploy/traefik --timeout=120s >/dev/null
+docs:
+  - title: Ingress controllers
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/

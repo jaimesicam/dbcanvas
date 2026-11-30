@@ -1,0 +1,95 @@
+id: resource-usage
+module: D3
+title: Resource usage
+needs: {addons: [foundations/metrics-server]}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Who is eating the CPU?
+    story: >-
+      **LL-410 from Ned Ing:** the nodes run hot every Friday. Before anyone buys more, find out
+      which Pods are using what.
+    card:
+      - text: >-
+          `kubectl top` shows current CPU (millicores) and memory, as metrics-server collects
+          them from every kubelet about once a minute. `top pod -A --sort-by=cpu` (or `memory`)
+          ranks Pods; `--containers` splits a Pod into its containers; `top node` shows the
+          nodes.
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/
+      - scene:
+          width: 640
+          height: 200
+          boxes:
+            - {id: kl, label: kubelets, sub: cAdvisor stats, x: 20, y: 72, w: 150, h: 56}
+            - {id: ms, label: metrics-server, sub: scrapes every 15–60s, x: 200, y: 72, w: 170, h: 56}
+            - {id: api, label: metrics.k8s.io, sub: via the API server, x: 400, y: 72, w: 140, h: 56, tone: data}
+            - {id: top, label: kubectl top, x: 560, y: 72, w: 70, h: 56}
+          arrows:
+            - {id: a1, from: kl, to: ms}
+            - {id: a2, from: ms, to: api}
+            - {id: a3, from: api, to: top}
+          steps:
+            - caption: Each kubelet measures its containers.
+              highlight: [kl]
+            - caption: metrics-server collects those numbers and keeps only the latest.
+              travel: a1
+              highlight: [ms]
+              predict:
+                q: A Pod started 10 seconds ago. Will kubectl top show it?
+                options: [Probably not yet; wait for the next scrape, Yes; it is live, Never; only Deployments show]
+                answer: 0
+            - caption: It serves them through the API server as the metrics.k8s.io API.
+              travel: a2
+              highlight: [api]
+            - caption: kubectl top reads that API. No history; for trends you need a monitoring system.
+              travel: a3
+              highlight: [top]
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/
+    concept_checks:
+      - q: kubectl top says "Metrics API not available". What is missing?
+        options: [metrics-server (or another metrics API provider), The kubelet, Resource requests]
+        answer: 0
+        why: kubectl top reads metrics.k8s.io, which metrics-server provides.
+      - q: What does 250m CPU mean?
+        options: [A quarter of one CPU core, 250 MB, 250 cores]
+        answer: 0
+        why: m is millicores; 1000m is one core.
+      - q: How do you see which container of a Pod uses the CPU?
+        options: [kubectl top pod <pod> --containers, kubectl describe pod, kubectl logs]
+        answer: 0
+        why: --containers splits the Pod's figures per container.
+    imperative:
+      - kubectl top node
+      - kubectl top pod -A --sort-by=cpu
+      - kubectl top pod -n <ns> --sort-by=memory
+      - kubectl top pod <pod> --containers
+    know_by_heart:
+      - id: top-sort
+        kind: command
+        prompt: Rank the Pods of every namespace by CPU
+        answer: kubectl top pod -A --sort-by=cpu
+        accept: [kubectl top pods -A --sort-by=cpu, kubectl top pod --all-namespaces --sort-by=cpu, kubectl top pods --all-namespaces --sort-by=cpu, kubectl top pod --sort-by=cpu -A]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/kubectl_top_pod/
+      - id: top-containers
+        kind: flag
+        prompt: The kubectl top pod flag that shows each container
+        answer: --containers
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/kubectl_top_pod/
+      - id: top-node
+        kind: command
+        prompt: Show the nodes' CPU and memory use
+        answer: kubectl top node
+        accept: [kubectl top nodes]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/kubectl_top_node/
+    look_it_up:
+      - Selecting Pods by label with kubectl top pod -l
+    hook: "top, sort, split by container."
+    labs:
+      guided: top-basic-1
+      gate: [top-basic-2, top-basic-3]
+    read_more:
+      - title: Resource metrics pipeline
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/
+      - title: kubectl top pod
+        url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/kubectl_top_pod/

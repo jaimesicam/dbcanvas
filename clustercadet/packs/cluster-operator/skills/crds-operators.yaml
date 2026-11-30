@@ -1,0 +1,95 @@
+id: crds-operators
+module: L11
+title: CRDs and operators
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: New kinds of objects
+    story: >-
+      **LL-430 from Fo Kasha:** the new oven controller brings its own object, the Oven. Learn to
+      read its schema, make Ovens, and clean up when the controller is gone.
+    card:
+      - text: >-
+          A CustomResourceDefinition adds a new kind to the API: `kubectl get crd` lists them,
+          `kubectl explain <kind>.spec` shows the schema, and the API server validates custom
+          objects against it. An operator is a controller that watches those objects and acts;
+          finalizers let it clean up before an object goes.
+        source: https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: crd, label: CRD, sub: ovens.kitchen.example, x: 20, y: 75, w: 160, h: 56, tone: data}
+            - {id: api, label: API server, sub: validates the schema, x: 220, y: 75, w: 170, h: 56}
+            - {id: cr, label: "Oven 'main'", sub: "spec.temperature: 230", x: 430, y: 15, w: 190, h: 56, tone: data}
+            - {id: op, label: operator, sub: watches Ovens, x: 430, y: 140, w: 190, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: crd, to: api}
+            - {id: a2, from: api, to: cr}
+            - {id: a3, from: op, to: cr, label: reconciles}
+          steps:
+            - caption: Applying the CRD teaches the API server a new kind, Oven.
+              travel: a1
+              highlight: [crd, api]
+            - caption: Ovens are now stored like any object, and checked against the schema.
+              travel: a2
+              highlight: [cr]
+              predict:
+                q: The operator is uninstalled. Can you still create Ovens?
+                options: [Yes; the CRD is still there but nothing acts on them, No; the kind disappears, Only read them]
+                answer: 0
+            - caption: The operator does the work. Without it, objects with its finalizer cannot finish deleting.
+              travel: a3
+              highlight: [op]
+        source: https://kubernetes.io/docs/concepts/extend-kubernetes/operator/
+    concept_checks:
+      - q: How do you find the fields an Oven accepts?
+        options: [kubectl explain oven.spec, kubectl describe crd --fields, kubectl get oven -o schema]
+        answer: 0
+        why: explain reads the CRD's OpenAPI schema like any built-in kind.
+      - q: An object is stuck Terminating and its operator is gone. What holds it?
+        options: [A finalizer in metadata.finalizers, Its owner reference, A PodDisruptionBudget]
+        answer: 0
+        why: The API server waits for every finalizer to be removed before deleting.
+      - q: What happens to the Ovens if the CRD is deleted?
+        options: [They are deleted with it, They stay as orphans, The API server refuses]
+        answer: 0
+        why: Deleting a CRD deletes all of its custom objects.
+    imperative:
+      - kubectl get crd
+      - kubectl api-resources --api-group=kitchen.example
+      - kubectl explain oven.spec
+      - "kubectl patch oven <name> --type=merge -p '{\"metadata\":{\"finalizers\":null}}'"
+    know_by_heart:
+      - id: get-crd
+        kind: command
+        prompt: List the custom resource definitions
+        answer: kubectl get crd
+        accept: [kubectl get crds, kubectl get customresourcedefinitions]
+        source: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/
+      - id: explain
+        kind: command
+        prompt: Show the fields of an Oven's spec
+        answer: kubectl explain oven.spec
+        accept: [kubectl explain ovens.spec]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_explain/
+      - id: finalizers
+        kind: path
+        prompt: The field that keeps a deleted object around until its controller finishes
+        answer: metadata.finalizers
+        accept: [.metadata.finalizers]
+        source: https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/
+    look_it_up:
+      - The CRD's group, versions and scope (kubectl get crd <name> -o yaml)
+    hook: "CRD adds the noun; the operator adds the verb."
+    labs:
+      guided: crd-basic-1
+      gate: [crd-basic-2, crd-basic-3]
+    read_more:
+      - title: Custom resources
+        url: https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/
+      - title: Operator pattern
+        url: https://kubernetes.io/docs/concepts/extend-kubernetes/operator/
+      - title: Finalizers
+        url: https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/

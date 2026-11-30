@@ -1,0 +1,66 @@
+id: sc-basic-1
+skill: storage-classes
+title: A claim that provisions itself
+scope: namespace
+target_time: 240
+variables:
+  ns: [pantry, cellar]
+  pvc: [dough, starter]
+  pod: [mixer, proofer]
+namespaces: ["{{ns}}"]
+task: |
+  **LL-401 from Rollin Pinn:** in `{{ns}}`, create a 1Gi ReadWriteOnce claim `{{pvc}}` of the
+  class `local-path`, and a Pod `{{pod}}` (image `nginx:1.27`) that mounts it at `/data`.
+hints:
+  - "`kubectl get storageclass` shows the classes."
+  - The claim stays Pending until the Pod uses it; that is the class's WaitForFirstConsumer mode.
+  - Write the claim and the Pod in one file and `kubectl apply -f` it.
+checks:
+  - name: The claim {{pvc}} is Bound
+    jsonpath: {kind: pvc, name: "{{pvc}}", ns: "{{ns}}", path: "{.status.phase}", equals: Bound}
+  - name: of the class local-path
+    jsonpath: {kind: pvc, name: "{{pvc}}", ns: "{{ns}}", path: "{.spec.storageClassName}", equals: local-path}
+  - name: Pod {{pod}} is Ready and mounts it
+    node_cmd:
+      run: |
+        kubectl wait pod/{{pod}} -n {{ns}} --for=condition=Ready --timeout=5s >/dev/null 2>&1 || { echo "{{pod}} is not Ready"; exit 1; }
+        kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.volumes[*].persistentVolumeClaim.claimName}' | grep -qw {{pvc}} || { echo "{{pod}} does not mount {{pvc}}"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata: {name: {{pvc}}}
+    spec:
+      storageClassName: local-path
+      accessModes: [ReadWriteOnce]
+      resources: {requests: {storage: 1Gi}}
+    ---
+    apiVersion: v1
+    kind: Pod
+    metadata: {name: {{pod}}}
+    spec:
+      volumes: [{name: data, persistentVolumeClaim: {claimName: {{pvc}}}}]
+      containers:
+      - {name: web, image: "nginx:1.27", volumeMounts: [{name: data, mountPath: /data}]}
+docs:
+  - title: Dynamic provisioning
+    url: https://kubernetes.io/docs/concepts/storage/dynamic-provisioning/
+solve: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{pvc}}}
+  spec:
+    storageClassName: local-path
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
+  ---
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: {{pod}}}
+  spec:
+    volumes: [{name: data, persistentVolumeClaim: {claimName: {{pvc}}}}]
+    containers:
+    - {name: web, image: "nginx:1.27", volumeMounts: [{name: data, mountPath: /data}]}
+  YAML
+  kubectl wait pod/{{pod}} -n {{ns}} --for=condition=Ready --timeout=120s >/dev/null

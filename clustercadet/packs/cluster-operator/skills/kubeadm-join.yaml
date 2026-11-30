@@ -1,0 +1,99 @@
+id: kubeadm-join
+module: L5
+title: Adding nodes with kubeadm
+needs: {kubeadm: true}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Tokens, joins and resets
+    story: >-
+      **LL-170 from Bea Guette:** the holiday nodes are prepared. Now they have to join, and
+      the old join tokens lying around have to go.
+    card:
+      - text: >-
+          `kubeadm token create --print-join-command` prints the whole join: the API server, a
+          bootstrap token (a kube-system Secret, 24 hours by default) and
+          `--discovery-token-ca-cert-hash`, which pins the cluster's CA.
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-join/
+      - scene:
+          width: 640
+          height: 220
+          boxes:
+            - {id: cp, label: control plane, sub: kubeadm token create, x: 20, y: 80, w: 170, h: 56}
+            - {id: tok, label: bootstrap token, sub: kube-system Secret, x: 235, y: 20, w: 170, h: 56, tone: data}
+            - {id: w, label: new node, sub: kubeadm join, x: 450, y: 80, w: 170, h: 56}
+            - {id: csr, label: kubelet certificate, sub: signed by the CA, x: 235, y: 145, w: 170, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: cp, to: tok}
+            - {id: a2, from: w, to: cp, label: token + CA hash}
+            - {id: a3, from: cp, to: csr}
+            - {id: a4, from: csr, to: w}
+          steps:
+            - caption: The control plane mints a bootstrap token and prints the join command.
+              travel: a1
+              highlight: [cp, tok]
+            - caption: The new node presents the token, and checks the CA against the hash.
+              travel: a2
+              highlight: [w]
+              predict:
+                q: What does --discovery-token-ca-cert-hash protect against?
+                options: [Joining an API server that only pretends to be yours, An expired token, A node joining twice]
+                answer: 0
+            - caption: The kubelet's certificate request is approved and signed by the cluster CA.
+              travel: a3
+              highlight: [csr]
+            - caption: The kubelet now talks to the API server with its own certificate; the token is no longer needed.
+              travel: a4
+              highlight: [w]
+        source: https://kubernetes.io/docs/reference/access-authn-authz/bootstrap-tokens/
+      - text: >-
+          A node that ran `kubeadm reset` has lost its credentials: it joins again with a fresh
+          command.
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-reset/
+    concept_checks:
+      - q: How long does a bootstrap token live by default?
+        options: [24 hours, 1 hour, Forever]
+        answer: 0
+        why: kubeadm token create uses a TTL of 24h unless --ttl says otherwise.
+      - q: Where are bootstrap tokens stored?
+        options: [Secrets in kube-system, A file on the control plane, The kubeadm-config ConfigMap]
+        answer: 0
+        why: Each token is a Secret of type bootstrap.kubernetes.io/token in kube-system.
+      - q: A worker was reset with kubeadm reset. What brings it back?
+        options: [Running a fresh kubeadm join on it, Restarting the kubelet, kubectl uncordon]
+        answer: 0
+        why: Reset removes the node's kubelet credentials; it must join again.
+    imperative:
+      - kubeadm token create --print-join-command
+      - kubeadm token list
+      - kubeadm token delete <id>
+      - kubeadm reset -f
+    know_by_heart:
+      - id: print-join
+        kind: command
+        prompt: Print a complete join command with a new token
+        answer: kubeadm token create --print-join-command
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-token/
+      - id: token-list
+        kind: command
+        prompt: List the bootstrap tokens
+        answer: kubeadm token list
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-token/
+      - id: ca-hash
+        kind: cloze
+        prompt: "kubeadm join 10.0.0.1:6443 --token abcdef.0123456789abcdef ____ sha256:…"
+        answer: --discovery-token-ca-cert-hash
+        source: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-join/
+    look_it_up:
+      - The flags of kubeadm token create (--ttl, --description)
+      - Joining a control-plane node (--control-plane, --certificate-key)
+    hook: "Token to get in, hash to trust the door."
+    labs:
+      guided: join-basic-1
+      gate: [join-basic-2, join-basic-3]
+    read_more:
+      - title: kubeadm join
+        url: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-join/
+      - title: Authenticating with bootstrap tokens
+        url: https://kubernetes.io/docs/reference/access-authn-authz/bootstrap-tokens/

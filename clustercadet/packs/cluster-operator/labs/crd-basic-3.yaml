@@ -1,0 +1,60 @@
+id: crd-basic-3
+skill: crds-operators
+title: Stuck Terminating
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakehouse, kitchen]
+  oven: [old-deck, retired]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: apiextensions.k8s.io/v1
+  kind: CustomResourceDefinition
+  metadata: {name: ovens.kitchen.example}
+  spec:
+    group: kitchen.example
+    scope: Namespaced
+    names: {plural: ovens, singular: oven, kind: Oven}
+    versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [temperature, mode]
+              properties:
+                temperature: {type: integer, minimum: 100, maximum: 300}
+                mode: {type: string, enum: [bake, proof, broil]}
+                racks: {type: integer, minimum: 1, maximum: 6}
+  YAML
+  kubectl wait --for=condition=Established crd/ovens.kitchen.example --timeout=30s >/dev/null
+  printf 'apiVersion: kitchen.example/v1\nkind: Oven\nmetadata:\n  name: {{oven}}\n  finalizers: [kitchen.example/cool-down]\nspec: {temperature: 180, mode: bake}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl delete ovens.kitchen.example {{oven}} -n {{ns}} --wait=false >/dev/null
+task: |
+  **LL-433 from Ned Ing:** the Oven `{{oven}}` in `{{ns}}` was deleted an hour ago and is still
+  there. Its operator was uninstalled last week. Make it go away, without deleting the Oven
+  kind itself.
+hints: []
+checks:
+  - name: Oven {{oven}} is gone
+    absent: {kind: ovens.kitchen.example, name: "{{oven}}", ns: "{{ns}}"}
+  - name: The Oven kind is still there
+    exists: {kind: crd, name: ovens.kitchen.example}
+solution:
+  imperative:
+    - kubectl get oven {{oven}} -n {{ns}} -o jsonpath='{.metadata.finalizers}'
+    - "kubectl patch oven {{oven}} -n {{ns}} --type=merge -p '{\"metadata\":{\"finalizers\":null}}'"
+docs:
+  - title: Finalizers
+    url: https://kubernetes.io/docs/concepts/overview/working-with-objects/finalizers/
+reset: |
+  kubectl patch ovens.kitchen.example {{oven}} -n {{ns}} --type=merge -p '{"metadata":{"finalizers":null}}' >/dev/null 2>&1 || true
+  kubectl delete crd ovens.kitchen.example --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  kubectl patch ovens.kitchen.example {{oven}} -n {{ns}} --type=merge -p '{"metadata":{"finalizers":null}}' >/dev/null
+  kubectl wait --for=delete ovens.kitchen.example/{{oven}} -n {{ns}} --timeout=30s >/dev/null 2>&1 || true

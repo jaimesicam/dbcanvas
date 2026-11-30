@@ -105,6 +105,76 @@ modules:
     docs:
       - title: Monitoring, logging, and debugging
         url: https://kubernetes.io/docs/tasks/debug/
+  - code: L4
+    title: Preparing a node
+    area: lifecycle
+    requires: [D1]
+    skills: [node-prep]
+    docs:
+      - title: Installing kubeadm
+        url: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
+  - code: L5
+    title: kubeadm init and join
+    area: lifecycle
+    requires: [L4]
+    skills: [kubeadm-join]
+    docs:
+      - title: kubeadm join
+        url: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-join/
+  - code: S2
+    title: StorageClasses
+    area: storage
+    requires: [S1]
+    skills: [storage-classes]
+    docs:
+      - title: Storage classes
+        url: https://kubernetes.io/docs/concepts/storage/storage-classes/
+  - code: D3
+    title: Resource usage
+    area: diagnosis
+    requires: [foundations/W5]
+    skills: [resource-usage]
+    docs:
+      - title: Resource metrics pipeline
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/resource-metrics-pipeline/
+  - code: L9
+    title: Helm and Kustomize
+    area: lifecycle
+    requires: [foundations/W2]
+    skills: [helm-kustomize]
+    docs:
+      - title: Declarative management with Kustomize
+        url: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
+      - title: Helm docs
+        url: https://helm.sh/docs/
+  - code: L11
+    title: CRDs and operators
+    area: lifecycle
+    requires: [L9]
+    skills: [crds-operators]
+    docs:
+      - title: Custom resources
+        url: https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/
+      - title: Operator pattern
+        url: https://kubernetes.io/docs/concepts/extend-kubernetes/operator/
+  - code: L6
+    title: Cluster upgrade
+    area: lifecycle
+    requires: [L5, L8]
+    skills: [cluster-upgrade]
+    docs:
+      - title: Upgrading kubeadm clusters
+        url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/
+      - title: Version skew policy
+        url: https://kubernetes.io/releases/version-skew-policy/
+  - code: N4
+    title: Ingress
+    area: networking
+    requires: [foundations/N2]
+    skills: [ingress]
+    docs:
+      - title: Ingress
+        url: https://kubernetes.io/docs/concepts/services-networking/ingress/
 track:
   id: cluster-operator
   title: Cluster Operator
@@ -128,6 +198,9 @@ track:
     - module: D2
     - module: L7
     - module: L10
+    - module: L4
+    - module: L5
+    - module: L6
     - module: foundations/W1
       requires: [L1]
     - module: foundations/W2
@@ -137,6 +210,7 @@ track:
     - module: foundations/N1
       requires: [L1]
     - module: foundations/N2
+    - module: N4
     - module: foundations/N3
     - module: foundations/N6
     - module: D5
@@ -144,3 +218,7 @@ track:
     - module: foundations/D4
     - module: W6
     - module: S1
+    - module: S2
+    - module: D3
+    - module: L9
+    - module: L11

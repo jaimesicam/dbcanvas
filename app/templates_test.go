@@ -35,8 +35,11 @@ func TestBuiltinTemplatesAreDeployableDesigns(t *testing.T) {
 			t.Errorf("%s: pins an architecture", tpl.ID)
 		}
 		for _, pinned := range pinnedVersionKeys {
-			if regexp.MustCompile(`"` + pinned + `"\s*:\s*"[^"]+"`).MatchString(body) {
-				t.Errorf("%s: pins a minor version in %q — leave it \"\" for the catalog default", tpl.ID, pinned)
+			// "previous" follows the catalog too: the newest of the minor before its newest.
+			for _, m := range regexp.MustCompile(`"`+pinned+`"\s*:\s*"([^"]+)"`).FindAllStringSubmatch(body, -1) {
+				if m[1] != "previous" {
+					t.Errorf("%s: pins a minor version in %q — leave it \"\" for the catalog default", tpl.ID, pinned)
+				}
 			}
 		}
 

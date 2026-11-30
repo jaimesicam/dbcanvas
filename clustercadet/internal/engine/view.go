@@ -28,6 +28,7 @@ type View struct {
 	Repair   *Repair                              `json:"repair,omitempty"`
 	Labs     map[string]*LabProgress              `json:"labs,omitempty"`
 	Current  *Current                             `json:"current,omitempty"`
+	Settings Settings                             `json:"settings"`
 }
 
 // TrackView is the skill map.
@@ -80,6 +81,8 @@ type TodayView struct {
 	DueCards int      `json:"dueCards"`
 	DueLabs  []NextUp `json:"dueLabs,omitempty"`
 	Streak   int      `json:"streak"`
+	Goal     int      `json:"goal"`
+	GoalDone int      `json:"goalDone"`
 	Mastered int      `json:"mastered"`
 	Total    int      `json:"total"`
 	Resume   string   `json:"resume,omitempty"`
@@ -169,6 +172,15 @@ func (e *Engine) View(since int) (View, bool) {
 	}
 	v.Track = e.trackView()
 	v.Today = e.todayView()
+	if e.prog.Settings != nil {
+		v.Settings = *e.prog.Settings
+	}
+	if v.Settings.DailyGoal == 0 {
+		v.Settings.DailyGoal = DefaultDailyGoal
+	}
+	if v.Settings.Motion == "" {
+		v.Settings.Motion = "normal"
+	}
 	if t := e.ix.track; t != nil {
 		if ps := e.prog.Packs[t.Pack]; ps != nil {
 			v.Current = ps.Current
@@ -311,6 +323,7 @@ func (e *Engine) trackView() *TrackView {
 func (e *Engine) todayView() TodayView {
 	tv := TodayView{DueCards: len(e.dueCards()), Streak: streak(e.prog.Days, e.today())}
 	today := e.day()
+	tv.Goal, tv.GoalDone = e.prog.goal(today)
 	var refresh, reviews []NextUp
 	for _, sid := range e.trackSkills() {
 		s := e.ix.skills[sid]

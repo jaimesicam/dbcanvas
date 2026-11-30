@@ -134,7 +134,7 @@ var builtinTemplateDefs = []struct {
 	{
 		Slug:        "kubeadm-cluster-cadet",
 		Name:        "Kubernetes (kubeadm) + Cluster Cadet",
-		Description: "A 3-node Kubernetes cluster built with kubeadm — a control plane and two workers, Ready with Calico — and Cluster Cadet linked to it: learn cluster operations skill by skill, with concept cards, typed recall and labs on the real nodes. Progress is kept in DBCanvas's data folder, so the stack can be destroyed and deployed again at any time. Pick a Kubernetes release one minor behind the newest to have an upgrade to practise.",
+		Description: "A 3-node Kubernetes cluster built with kubeadm — a control plane and two workers, Ready with Calico — and Cluster Cadet linked to it: learn cluster operations skill by skill, with concept cards, typed recall and labs on the real nodes. Progress is kept in DBCanvas's data folder, so the stack can be destroyed and deployed again at any time. The cluster starts one minor release behind the newest, so there is an upgrade to practise.",
 		Category:    "Kubernetes",
 		Design:      tplKubeadmClusterCadetDesign,
 	},
@@ -437,7 +437,7 @@ var tplKubeadmClusterCadetDesign = json.RawMessage(`{
     {"id":"tpl-cadet","type":"clustercadet","label":"clustercadet-01","x":700,"y":240}
   ],
   "frames": [
-    {"id":"tpl-kubeadm","type":"kubeadm","label":"kubeadm-01","kubeadmVersion":"","kubeadmStage":"","kubeadmCni":"","x":560,"y":20,"w":400,"h":138}
+    {"id":"tpl-kubeadm","type":"kubeadm","label":"kubeadm-01","kubeadmVersion":"previous","kubeadmStage":"","kubeadmCni":"","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [
     {"id":"tpl-cadet-edge","from":{"node":"tpl-kubeadm","port":"bottom"},"to":{"node":"tpl-cadet","port":"top"},"type":"directional"}

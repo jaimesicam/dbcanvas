@@ -1,0 +1,41 @@
+id: top-basic-2
+skill: resource-usage
+title: The memory hog
+scope: namespace
+target_time: 240
+variables:
+  ns: [freezer, larder]
+  hot: [icing, butter, cream]
+  file: [memory-top.txt, hog.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  for p in icing butter cream; do
+    if [ $p = {{hot}} ]; then cmd='dd if=/dev/zero of=/cache/blob bs=1M count=160 2>/dev/null; sleep 86400'; else cmd='sleep 86400'; fi
+    kubectl run $p -n {{ns}} --image=busybox:1.36 --restart=Never \
+      --overrides='{"spec":{"terminationGracePeriodSeconds":1,"volumes":[{"name":"cache","emptyDir":{"medium":"Memory","sizeLimit":"200Mi"}}],"containers":[{"name":"'$p'","image":"busybox:1.36","command":["sh","-c","'"$cmd"'"],"volumeMounts":[{"name":"cache","mountPath":"/cache"}],"resources":{"requests":{"memory":"16Mi"},"limits":{"memory":"256Mi"}}}]}}' >/dev/null
+  done
+  kubectl wait pod --all -n {{ns}} --for=condition=Ready --timeout=90s >/dev/null
+task: |
+  **LL-412 from Fo Kasha:** something in `{{ns}}` holds far more memory than it should. Write
+  the name of the Pod using the most memory into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} names the Pod using the most memory
+    node_cmd: {run: "tr -d '[:space:]' < /root/{{file}}", expect: "{{hot}}"}
+solution:
+  imperative:
+    - kubectl top pod -n {{ns}} --sort-by=memory
+    - echo <the first Pod> > /root/{{file}}
+docs:
+  - title: kubectl top pod
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/kubectl_top_pod/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  for i in $(seq 1 40); do
+    t=$(kubectl top pod -n {{ns}} --sort-by=memory --no-headers 2>/dev/null | head -1 | awk '{print $1}')
+    n=$(kubectl top pod -n {{ns}} --no-headers 2>/dev/null | wc -l)
+    [ "$n" -ge 3 ] && [ -n "$t" ] && break; sleep 5
+  done
+  echo "$t" > /root/{{file}}

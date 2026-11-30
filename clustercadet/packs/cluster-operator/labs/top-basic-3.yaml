@@ -1,0 +1,45 @@
+id: top-basic-3
+skill: resource-usage
+title: Which container?
+scope: namespace
+target_time: 240
+variables:
+  ns: [shop, checkout]
+  pod: [storefront, till]
+  hot: [web, shipper, cache]
+  file: [busy-container.txt, container.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  cs=""
+  for c in web shipper cache; do
+    if [ $c = {{hot}} ]; then cmd='while :; do :; done'; else cmd='sleep 86400'; fi
+    cs="$cs${cs:+,}{\"name\":\"$c\",\"image\":\"busybox:1.36\",\"command\":[\"sh\",\"-c\",\"$cmd\"],\"resources\":{\"requests\":{\"cpu\":\"10m\"},\"limits\":{\"cpu\":\"300m\"}}}"
+  done
+  kubectl run {{pod}} -n {{ns}} --image=busybox:1.36 --restart=Never \
+    --overrides="{\"spec\":{\"terminationGracePeriodSeconds\":1,\"containers\":[$cs]}}" >/dev/null
+  kubectl wait pod/{{pod}} -n {{ns}} --for=condition=Ready --timeout=90s >/dev/null
+task: |
+  **LL-413 from Ned Ing:** the Pod `{{pod}}` in `{{ns}}` uses a whole lot of CPU, but it runs three
+  containers. Write the name of the container that burns it into `/root/{{file}}` on
+  {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} names the busy container
+    node_cmd: {run: "tr -d '[:space:]' < /root/{{file}}", expect: "{{hot}}"}
+solution:
+  imperative:
+    - kubectl top pod {{pod}} -n {{ns}} --containers
+    - echo <the busy container> > /root/{{file}}
+docs:
+  - title: kubectl top pod
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_top/kubectl_top_pod/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  for i in $(seq 1 40); do
+    t=$(kubectl top pod {{pod}} -n {{ns}} --containers --no-headers 2>/dev/null | sort -k3 -rn | head -1 | awk '{print $2}')
+    n=$(kubectl top pod {{pod}} -n {{ns}} --containers --no-headers 2>/dev/null | wc -l)
+    [ "$n" -ge 3 ] && [ -n "$t" ] && break; sleep 5
+  done
+  echo "$t" > /root/{{file}}

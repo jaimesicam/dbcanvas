@@ -1,0 +1,43 @@
+id: helm-basic-1
+skill: helm-kustomize
+title: Install a chart
+scope: namespace
+target_time: 240
+variables:
+  ns: [shop, web]
+  rel: [storefront, menu]
+  n: ["2", "3"]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/charts/{{rel}}-chart
+  mkdir -p /root/charts
+  helm create /root/charts/{{rel}}-chart >/dev/null
+  sed -i -E 's/^(  tag: ).*/\1"1.27"/' /root/charts/{{rel}}-chart/values.yaml
+task: |
+  **LL-421 from Chia Batta:** install the chart in `/root/charts/{{rel}}-chart` as the release
+  `{{rel}}` in `{{ns}}`, with `replicaCount` set to {{n}}.
+hints:
+  - "`helm install <release> <chart dir> -n <namespace>`"
+  - Set a value with `--set replicaCount={{n}}`.
+  - helm install {{rel}} /root/charts/{{rel}}-chart -n {{ns}} --set replicaCount={{n}}
+checks:
+  - name: The release {{rel}} is deployed in {{ns}}
+    node_cmd:
+      run: |
+        helm status {{rel}} -n {{ns}} 2>/dev/null | grep -q '^STATUS: deployed' || { echo "no deployed release {{rel}} in {{ns}}"; exit 1; }
+  - name: with {{n}} Pods ready
+    node_cmd:
+      run: |
+        r=$(kubectl get deploy -n {{ns}} -l app.kubernetes.io/instance={{rel}} -o jsonpath='{.items[0].status.readyReplicas}' 2>/dev/null)
+        [ "$r" = "{{n}}" ] || { echo "${r:-0} ready"; exit 1; }
+solution:
+  imperative:
+    - helm install {{rel}} /root/charts/{{rel}}-chart -n {{ns}} --set replicaCount={{n}}
+docs:
+  - title: helm install
+    url: https://helm.sh/docs/helm/helm_install/
+reset: |
+  helm uninstall {{rel}} -n {{ns}} >/dev/null 2>&1 || true
+  rm -rf /root/charts/{{rel}}-chart
+solve: |
+  helm install {{rel}} /root/charts/{{rel}}-chart -n {{ns}} --set replicaCount={{n}} --wait --timeout 3m >/dev/null

@@ -211,9 +211,26 @@ function pageToday (v) {
     <div><div class="stat">${t.mastered || 0}<span class="muted small">/${t.total || 0}</span></div><div class="tiny muted">levels mastered</div></div>
     <div><div class="stat">${t.dueCards || 0}</div><div class="tiny muted">cards due</div></div>
     <div><div class="stat">${t.streak || 0}</div><div class="tiny muted">day streak</div></div></div></div>`;
+  html += goalCard(v);
   html += `<div class="card"><h3>Areas</h3>${(v.track?.areas || []).map((a) => `<div style="margin-top:10px"><div class="row spread small"><span>${h(a.title)}</span><span class="muted">${a.mastered}/${a.total}</span></div><div class="bar"><span style="width:${a.total ? Math.round(100 * a.mastered / a.total) : 0}%"></span></div></div>`).join('')}</div>`;
   html += '</div></div>';
   return html;
+}
+
+// goalCard is today's practice against the daily goal, and the learner's settings.
+function goalCard (v) {
+  const t = v.today || {}; const st = v.settings || {};
+  const goal = t.goal || 10; const done = t.goalDone || 0;
+  const pct = Math.min(100, Math.round(100 * done / goal));
+  const opt = (val, cur, label) => `<option value="${val}" ${String(val) === String(cur) ? 'selected' : ''}>${label}</option>`;
+  const goals = [5, 10, 20, 30, 50]; if (!goals.includes(goal)) goals.push(goal);
+  return `<div class="card"><div class="row spread small"><h3 style="margin:0">Today</h3><span class="muted">${done}/${goal} steps${done >= goal ? ' · goal reached' : ''}</span></div>
+    <div class="bar" style="margin-top:8px"><span style="width:${pct}%"></span></div>
+    <p class="tiny muted">A step is a card answered, a stage finished or a lab checked.</p>
+    <div class="row small" style="gap:12px;flex-wrap:wrap">
+      <label>Daily goal <select id="goal-select">${goals.sort((a, b) => a - b).map((g) => opt(g, goal, g + ' steps')).join('')}</select></label>
+      <label>Animations <select id="motion-select">${opt('normal', st.motion, 'normal')}${opt('slow', st.motion, 'slow')}${opt('off', st.motion, 'off')}</select></label>
+    </div></div>`;
 }
 
 function storyCard (v) {
@@ -481,9 +498,10 @@ function travel (key, arrowID) {
   const root = document.querySelector(`[data-scene="${CSS.escape(key)}"]`);
   const g = root?.querySelector(`[data-arrow="${CSS.escape(arrowID)}"] line`);
   const tok = root?.querySelector('[data-token]');
-  if (!g || !tok || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const motion = S.view?.settings?.motion || 'normal';
+  if (!g || !tok || motion === 'off' || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   const x1 = +g.getAttribute('x1'); const y1 = +g.getAttribute('y1'); const x2 = +g.getAttribute('x2'); const y2 = +g.getAttribute('y2');
-  const t0 = performance.now(); const d = 900;
+  const t0 = performance.now(); const d = motion === 'slow' ? 2000 : 900;
   const f = (now) => {
     const p = Math.min(1, (now - t0) / d); const e = p < 0.5 ? 2 * p * p : 1 - Math.pow(-2 * p + 2, 2) / 2;
     tok.setAttribute('cx', x1 + (x2 - x1) * e); tok.setAttribute('cy', y1 + (y2 - y1) * e);
@@ -808,6 +826,8 @@ document.addEventListener('click', (ev) => {
 
 document.addEventListener('change', (ev) => {
   if (ev.target.id === 'track-select') { S.selModule = ''; act({ do: 'track', track: ev.target.value }); }
+  if (ev.target.id === 'goal-select') act({ do: 'settings', goal: +ev.target.value });
+  if (ev.target.id === 'motion-select') act({ do: 'settings', motion: ev.target.value });
 });
 
 document.addEventListener('submit', async (ev) => {

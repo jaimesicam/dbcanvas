@@ -1,0 +1,94 @@
+id: node-prep
+module: L4
+title: Preparing a node
+needs: {kubeadm: true}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: What a node needs before kubeadm
+    story: >-
+      **LL-160 from Bea Guette:** we'll add nodes for the holidays. Before kubeadm can join
+      one, it needs a container runtime, kernel settings and pinned packages.
+    card:
+      - text: >-
+          Before kubeadm: a container runtime (containerd) with the systemd cgroup driver, IP
+          forwarding on (net.ipv4.ip_forward=1), and kubeadm, kubelet and kubectl from the
+          Kubernetes package repository, held so a routine upgrade cannot move them.
+        source: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: rt, label: containerd, sub: SystemdCgroup, x: 20, y: 75, w: 140, h: 56}
+            - {id: sys, label: sysctl, sub: ip_forward=1, x: 180, y: 75, w: 130, h: 56}
+            - {id: pkg, label: packages, sub: kubeadm kubelet kubectl, x: 330, y: 75, w: 160, h: 56}
+            - {id: hold, label: apt-mark hold, x: 510, y: 75, w: 120, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: rt, to: sys}
+            - {id: a2, from: sys, to: pkg}
+            - {id: a3, from: pkg, to: hold}
+          steps:
+            - caption: The runtime first; the kubelet only talks CRI to it.
+              highlight: [rt]
+            - caption: Kernel settings so Pod traffic can be routed between interfaces.
+              travel: a1
+              highlight: [sys]
+            - caption: The three packages, at the cluster's minor version.
+              travel: a2
+              highlight: [pkg]
+              predict:
+                q: Why hold the packages?
+                options: [So apt upgrade cannot move the cluster's version behind your back, To make them faster, kubeadm requires it to run]
+                answer: 0
+            - caption: Held, they move only when you upgrade on purpose (unhold, install, hold again).
+              travel: a3
+              highlight: [hold]
+        source: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+    concept_checks:
+      - q: Why is net.ipv4.ip_forward=1 needed?
+        options: [So the node can forward Pod traffic, So the API server starts, So DNS works on the node]
+        answer: 0
+        why: Pod networking routes packets through the node; Linux drops forwarded packets by default.
+      - q: Where does a persistent sysctl setting go?
+        options: [A file in /etc/sysctl.d, /etc/kubernetes/manifests, /var/lib/kubelet/config.yaml]
+        answer: 0
+        why: Files in /etc/sysctl.d are applied at boot (and with sysctl --system).
+      - q: Which command keeps apt from upgrading kubelet?
+        options: [apt-mark hold kubelet, apt-get pin kubelet, systemctl mask kubelet]
+        answer: 0
+        why: apt-mark hold freezes a package's version.
+    imperative:
+      - apt-mark hold kubelet kubeadm kubectl
+      - apt-mark showhold
+      - sysctl net.ipv4.ip_forward
+      - sysctl --system
+    know_by_heart:
+      - id: hold
+        kind: command
+        prompt: Stop apt from upgrading kubelet, kubeadm and kubectl
+        answer: apt-mark hold kubelet kubeadm kubectl
+        accept: [apt-mark hold kubeadm kubelet kubectl, apt-mark hold kubectl kubeadm kubelet]
+        source: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
+      - id: ip-forward
+        kind: cloze
+        prompt: "The sysctl kubeadm requires on every node: ____ = 1"
+        answer: net.ipv4.ip_forward
+        source: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+      - id: sysctl-dir
+        kind: path
+        prompt: The folder for sysctl settings that survive a reboot
+        answer: /etc/sysctl.d
+        source: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+    look_it_up:
+      - The containerd config for the systemd cgroup driver
+      - The package repository URL for a given minor version
+    hook: "Runtime, kernel, packages, hold."
+    labs:
+      guided: prep-basic-1
+      gate: [prep-basic-2, prep-basic-3]
+    read_more:
+      - title: Installing kubeadm
+        url: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
+      - title: Container runtimes
+        url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/

@@ -468,6 +468,9 @@ type Move struct {
 	Rating string   `json:"rating"`
 	Track  string   `json:"track"`
 	Lines  []string `json:"lines"`
+	// Goal and Motion are the settings move's values.
+	Goal   int    `json:"goal"`
+	Motion string `json:"motion"`
 }
 
 var errNotReady = errors.New("Cluster Cadet is waiting for DBCanvas to send the content packs and your progress")
@@ -569,6 +572,26 @@ func (e *Engine) Act(m Move) (any, error) {
 		}
 		e.event("feedback", map[string]any{"skill": m.Skill, "level": m.Level, "rating": m.Rating})
 		return nil, nil
+	case "settings":
+		set := Settings{}
+		if e.prog.Settings != nil {
+			set = *e.prog.Settings
+		}
+		if m.Goal != 0 {
+			if m.Goal < 1 || m.Goal > 200 {
+				return nil, errors.New("the daily goal is 1 to 200 steps")
+			}
+			set.DailyGoal = m.Goal
+		}
+		if m.Motion != "" {
+			if m.Motion != "normal" && m.Motion != "slow" && m.Motion != "off" {
+				return nil, errors.New("animations are normal, slow or off")
+			}
+			set.Motion = m.Motion
+		}
+		e.prog.Settings = &set
+		e.save()
+		return nil, nil
 	case "track":
 		if m.Track != "" {
 			e.prog.Track = m.Track
@@ -639,6 +662,7 @@ func (e *Engine) trackID() string {
 // practised records a learning event for streaks, area shares and gate waits.
 func (e *Engine) practised(skill, level string) {
 	e.prog.touch(e.day())
+	e.prog.count(e.day())
 	if s := e.ix.skills[skill]; s != nil {
 		if a := e.ix.area[s.Module]; a != "" {
 			e.prog.Areas[a]++

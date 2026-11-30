@@ -1,0 +1,38 @@
+id: join-basic-1
+skill: kubeadm-join
+title: A join command for later
+scope: node
+target_time: 120
+variables:
+  file: [join.sh, join-worker.sh]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-171 from Bea Guette:** the new node comes online tonight. Leave a complete join command
+  (a new token, the CA hash, the API server) in `/root/{{file}}` on {{control_plane}}.
+hints:
+  - kubeadm can create the token and print the whole command in one go.
+  - kubeadm token create --print-join-command > /root/{{file}}
+checks:
+  - name: /root/{{file}} holds a kubeadm join command with a token and the CA hash
+    node_cmd:
+      run: |
+        f=/root/{{file}}
+        grep -q 'kubeadm join' $f 2>/dev/null || { echo "no kubeadm join in $f"; exit 1; }
+        grep -q -- '--discovery-token-ca-cert-hash sha256:' $f || { echo "the CA hash is missing"; exit 1; }
+        t=$(grep -o -- '--token [a-z0-9]\{6\}\.[a-z0-9]\{16\}' $f | awk '{print $2}' | head -1)
+        [ -n "$t" ] || { echo "the token is missing"; exit 1; }
+        kubeadm token list 2>/dev/null | awk 'NR>1{print $1}' | grep -qx "$t" || { echo "token $t does not exist"; exit 1; }
+solution:
+  imperative:
+    - kubeadm token create --print-join-command > /root/{{file}}
+docs:
+  - title: kubeadm token
+    url: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-token/
+reset: |
+  t=$(grep -o -- '--token [a-z0-9]\{6\}\.[a-z0-9]\{16\}' /root/{{file}} 2>/dev/null | awk '{print $2}' | head -1)
+  [ -n "$t" ] && kubeadm token delete "$t" >/dev/null 2>&1
+  rm -f /root/{{file}}
+  true
+solve: |
+  kubeadm token create --print-join-command > /root/{{file}}

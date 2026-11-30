@@ -1,0 +1,69 @@
+id: crd-basic-2
+skill: crds-operators
+title: The manifest the API refuses
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakehouse, kitchen]
+  oven: [rye-line, pizza]
+  file: [oven.yaml, new-oven.yaml]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: apiextensions.k8s.io/v1
+  kind: CustomResourceDefinition
+  metadata: {name: ovens.kitchen.example}
+  spec:
+    group: kitchen.example
+    scope: Namespaced
+    names: {plural: ovens, singular: oven, kind: Oven}
+    versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [temperature, mode]
+              properties:
+                temperature: {type: integer, minimum: 100, maximum: 300}
+                mode: {type: string, enum: [bake, proof, broil]}
+                racks: {type: integer, minimum: 1, maximum: 6}
+  YAML
+  kubectl wait --for=condition=Established crd/ovens.kitchen.example --timeout=30s >/dev/null
+  cat > /root/{{file}} <<'YAML'
+  apiVersion: kitchen.example/v1
+  kind: Oven
+  metadata: {name: {{oven}}}
+  spec:
+    temperature: "hot"
+    mode: roast
+    racks: 4
+  YAML
+task: |
+  **LL-432 from Pret Zell:** `kubectl apply -f /root/{{file}} -n {{ns}}` keeps failing. Fix the
+  manifest so the API accepts it (an Oven at 240 degrees, baking, with its 4 racks) and apply it.
+hints: []
+checks:
+  - name: Oven {{oven}} exists at 240 degrees, in bake mode, with 4 racks
+    node_cmd:
+      run: |
+        v=$(kubectl get ovens.kitchen.example {{oven}} -n {{ns}} -o jsonpath='{.spec.temperature}/{.spec.mode}/{.spec.racks}' 2>/dev/null)
+        [ "$v" = 240/bake/4 ] || { echo "found '$v'"; exit 1; }
+solution:
+  imperative:
+    - kubectl explain oven.spec.mode
+    - "# temperature: 240 (an integer), mode: bake"
+    - kubectl apply -f /root/{{file}} -n {{ns}}
+docs:
+  - title: Validation of custom resources
+    url: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/#validation
+reset: |
+  rm -f /root/{{file}}
+  kubectl delete crd ovens.kitchen.example --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  sed -i -e 's/temperature: "hot"/temperature: 240/' -e 's/mode: roast/mode: bake/' /root/{{file}}
+  kubectl apply -f /root/{{file}} -n {{ns}} >/dev/null

@@ -1,0 +1,71 @@
+id: sc-basic-3
+skill: storage-classes
+title: The class that isn't there
+scope: namespace
+target_time: 300
+variables:
+  ns: [kitchen, bakehouse]
+  app: [oven-log, crumbs]
+  bad: [fast-ssd, premium]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{app}}-data}
+  spec:
+    storageClassName: {{bad}}
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
+  ---
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        volumes: [{name: data, persistentVolumeClaim: {claimName: {{app}}-data}}]
+        containers:
+        - {name: app, image: "nginx:1.27", volumeMounts: [{name: data, mountPath: /data}]}
+  YAML
+task: |
+  **LL-403 from Ned Ing:** the Deployment `{{app}}` in `{{ns}}` has not started since it was
+  created. Find out why and fix it so its Pod runs, keeping the claim's name `{{app}}-data`
+  and using the cluster's `local-path` class.
+hints: []
+checks:
+  - name: The claim {{app}}-data is Bound, of the class local-path
+    node_cmd:
+      run: |
+        [ "$(kubectl get pvc {{app}}-data -n {{ns}} -o jsonpath='{.spec.storageClassName}/{.status.phase}')" = local-path/Bound ] || { echo "the claim is $(kubectl get pvc {{app}}-data -n {{ns}} -o jsonpath='{.spec.storageClassName} {.status.phase}' 2>/dev/null)"; exit 1; }
+  - name: The Deployment {{app}} is available
+    node_cmd:
+      run: kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
+solution:
+  imperative:
+    - kubectl describe pvc {{app}}-data -n {{ns}}
+    - kubectl get pvc {{app}}-data -n {{ns}} -o yaml > c.yaml
+    - "# storageClassName cannot change on an existing claim: edit c.yaml to local-path, then"
+    - kubectl delete pvc {{app}}-data -n {{ns}} --wait=false
+    - kubectl delete pod -l app={{app}} -n {{ns}}
+    - kubectl apply -f c.yaml
+docs:
+  - title: Storage classes
+    url: https://kubernetes.io/docs/concepts/storage/storage-classes/
+solve: |
+  kubectl delete pvc {{app}}-data -n {{ns}} --wait=false >/dev/null
+  kubectl scale deploy/{{app}} -n {{ns}} --replicas=0 >/dev/null
+  kubectl wait --for=delete pvc/{{app}}-data -n {{ns}} --timeout=60s >/dev/null 2>&1 || true
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{app}}-data}
+  spec:
+    storageClassName: local-path
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
+  YAML
+  kubectl scale deploy/{{app}} -n {{ns}} --replicas=1 >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=150s >/dev/null

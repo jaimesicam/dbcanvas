@@ -26,11 +26,13 @@ import (
 
 const ccBaselineDir = "/root/.clustercadet/baseline"
 
-// ccBaselineScript records a node's baseline once. On the control plane it also records each
-// node's taints.
+// ccBaselineScript records a node's baseline: once, and again when the node's kubelet release
+// has changed since (the learner upgraded the cluster; Reset to base must not take it back to
+// the old release's manifests). On the control plane it also records each node's taints.
 const ccBaselineScript = `set -e
 B=` + ccBaselineDir + `
-[ -f "$B/.complete" ] && exit 0
+V="$(kubelet --version 2>/dev/null)"
+[ -f "$B/.complete" ] && [ "$(cat "$B/version" 2>/dev/null)" = "$V" ] && exit 0
 rm -rf "$B" && mkdir -p "$B/manifests" "$B/removed"
 cp -a /etc/kubernetes/manifests/. "$B/manifests/" 2>/dev/null || true
 [ -f /var/lib/kubelet/config.yaml ] && cp -a /var/lib/kubelet/config.yaml "$B/kubelet-config.yaml"
@@ -38,6 +40,7 @@ cp -a /etc/kubernetes/manifests/. "$B/manifests/" 2>/dev/null || true
 if [ -f /etc/kubernetes/admin.conf ]; then
   KUBECONFIG=/etc/kubernetes/admin.conf kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"="}{range .spec.taints[*]}{.key}:{.effect},{end}{"\n"}{end}' > "$B/taints.txt"
 fi
+echo "$V" > "$B/version"
 touch "$B/.complete"
 echo baseline recorded
 `
@@ -101,8 +104,8 @@ systemctl restart containerd
 echo "reset $(hostname)"
 `
 
-// clusterCadetBaseline records every node's baseline once, the first time the cluster is
-// healthy.
+// clusterCadetBaseline records every node's baseline the first time the cluster is healthy, and
+// a node's again when its release changed (only with no lab on the cluster).
 func (a *App) clusterCadetBaseline(ctx context.Context, st Stack, nodeID string, nodes []clusterCadetNode) {
 	dep, err := a.store.GetDeployment(st.ID, nodeID)
 	if err != nil {
@@ -110,7 +113,7 @@ func (a *App) clusterCadetBaseline(ctx context.Context, st Stack, nodeID string,
 	}
 	var cfg clusterCadetConfig
 	json.Unmarshal(dep.Config, &cfg)
-	if cfg.BaselineAt != "" {
+	if cfg.BaselineAt != "" && len(cfg.Active) > 0 {
 		return
 	}
 	for _, n := range nodes {
@@ -118,7 +121,9 @@ func (a *App) clusterCadetBaseline(ctx context.Context, st Stack, nodeID string,
 			return
 		}
 	}
-	a.clusterCadetUpdateConfig(st.ID, nodeID, func(c *clusterCadetConfig) { c.BaselineAt = time.Now().Format(time.RFC3339) })
+	if cfg.BaselineAt == "" {
+		a.clusterCadetUpdateConfig(st.ID, nodeID, func(c *clusterCadetConfig) { c.BaselineAt = time.Now().Format(time.RFC3339) })
+	}
 }
 
 // clusterCadetHealth runs the preflight; it reports the problems it found.

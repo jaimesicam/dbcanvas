@@ -1,0 +1,105 @@
+id: ingress
+module: N4
+title: Ingress
+needs: {addons: [traefik]}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: One door, many shops
+    story: >-
+      **LL-450 from Brie Oche:** every service has its own node port and customers hate it. Put
+      them behind one entrance that routes by host name and path.
+    card:
+      - text: >-
+          An Ingress routes HTTP by host and path to Services. It does nothing alone: an Ingress
+          controller (here Traefik, class `traefik`, on node port 30080) reads the Ingresses of
+          its class and does the routing. `pathType: Prefix` matches a path and everything under
+          it; `Exact` only the path itself.
+        source: https://kubernetes.io/docs/concepts/services-networking/ingress/
+      - scene:
+          width: 640
+          height: 220
+          boxes:
+            - {id: c, label: client, sub: "Host: menu.ladle.test", x: 20, y: 80, w: 150, h: 56}
+            - {id: ic, label: Ingress controller, sub: node port 30080, x: 200, y: 80, w: 170, h: 56}
+            - {id: a, label: Service menu, sub: "/", x: 420, y: 20, w: 190, h: 56, tone: pod}
+            - {id: b, label: Service orders, sub: "/orders", x: 420, y: 145, w: 190, h: 56, tone: pod}
+          arrows:
+            - {id: a1, from: c, to: ic}
+            - {id: a2, from: ic, to: a}
+            - {id: a3, from: ic, to: b}
+          steps:
+            - caption: Every request enters through the controller's one port.
+              travel: a1
+              highlight: [c, ic]
+            - caption: It matches the Host header and the path against the Ingress rules.
+              travel: a2
+              highlight: [a]
+              predict:
+                q: A request for /orders/42 with pathType Prefix on /orders. Where does it go?
+                options: [Service orders, Service menu, Nowhere; 404]
+                answer: 0
+            - caption: Prefix matches /orders and everything under it.
+              travel: a3
+              highlight: [b]
+        source: https://kubernetes.io/docs/concepts/services-networking/ingress/#path-types
+    concept_checks:
+      - q: An Ingress exists but nothing routes. What is the first thing to check?
+        options: [That its ingressClassName names a class a running controller serves, The Pods' liveness probes, The node's taints]
+        answer: 0
+        why: Only a controller of that class acts on the Ingress.
+      - q: What does an Ingress backend point at?
+        options: [A Service and its port, A Pod, A Deployment]
+        answer: 0
+        why: Backends are a Service name with a port number or port name.
+      - q: Which pathType matches /menu but not /menu/today?
+        options: [Exact, Prefix, ImplementationSpecific]
+        answer: 0
+        why: Exact matches the path only; Prefix matches by path elements.
+    imperative:
+      - kubectl create ingress menu --class=traefik --rule="menu.ladle.test/*=menu:80" -n shop
+      - kubectl get ingress -A
+      - kubectl describe ingress menu -n shop
+      - "curl -H 'Host: menu.ladle.test' http://<node>:30080/"
+    yaml: |
+      apiVersion: networking.k8s.io/v1
+      kind: Ingress
+      metadata: {name: menu}
+      spec:
+        ingressClassName: traefik
+        rules:
+        - host: menu.ladle.test
+          http:
+            paths:
+            - {path: /, pathType: Prefix, backend: {service: {name: menu, port: {number: 80}}}}
+    know_by_heart:
+      - id: create-ingress
+        kind: command
+        prompt: "Create the Ingress menu (class traefik) sending menu.ladle.test/* to the Service menu on port 80"
+        answer: kubectl create ingress menu --class=traefik --rule=menu.ladle.test/*=menu:80
+        accept: ["kubectl create ingress menu --class=traefik --rule=\"menu.ladle.test/*=menu:80\"", "kubectl create ingress menu --rule=menu.ladle.test/*=menu:80 --class=traefik"]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_ingress/
+      - id: class-field
+        kind: path
+        prompt: The Ingress field that picks the controller
+        answer: spec.ingressClassName
+        accept: [.spec.ingressClassName, ingressClassName]
+        source: https://kubernetes.io/docs/concepts/services-networking/ingress/#ingress-class
+      - id: path-type
+        kind: cloze
+        prompt: "pathType: ____ (the path and everything under it)"
+        answer: Prefix
+        source: https://kubernetes.io/docs/concepts/services-networking/ingress/#path-types
+    look_it_up:
+      - TLS for an Ingress (a kubernetes.io/tls Secret and spec.tls)
+      - The default backend
+    hook: "Class picks the doorman; rules pick the shop."
+    labs:
+      guided: ingress-basic-1
+      gate: [ingress-basic-2, ingress-basic-3]
+    read_more:
+      - title: Ingress
+        url: https://kubernetes.io/docs/concepts/services-networking/ingress/
+      - title: Ingress controllers
+        url: https://kubernetes.io/docs/concepts/services-networking/ingress-controllers/

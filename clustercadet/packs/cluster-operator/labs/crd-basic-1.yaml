@@ -1,0 +1,62 @@
+id: crd-basic-1
+skill: crds-operators
+title: Make an Oven
+scope: namespace
+target_time: 240
+variables:
+  ns: [bakehouse, kitchen]
+  oven: [main, deck]
+  t: ["220", "250"]
+  mode: [bake, proof]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: apiextensions.k8s.io/v1
+  kind: CustomResourceDefinition
+  metadata: {name: ovens.kitchen.example}
+  spec:
+    group: kitchen.example
+    scope: Namespaced
+    names: {plural: ovens, singular: oven, kind: Oven}
+    versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [temperature, mode]
+              properties:
+                temperature: {type: integer, minimum: 100, maximum: 300}
+                mode: {type: string, enum: [bake, proof, broil]}
+                racks: {type: integer, minimum: 1, maximum: 6}
+  YAML
+  kubectl wait --for=condition=Established crd/ovens.kitchen.example --timeout=30s >/dev/null
+task: |
+  **LL-431 from Fo Kasha:** the cluster now has a kind called Oven. In `{{ns}}`, create an Oven
+  `{{oven}}` at {{t}} degrees in `{{mode}}` mode. Find the field names in its schema.
+hints:
+  - kubectl get crd shows the new definition; kubectl explain oven.spec shows its fields.
+  - "The apiVersion is the CRD's group/version: kitchen.example/v1."
+  - "spec: {temperature: {{t}}, mode: {{mode}}}"
+checks:
+  - name: Oven {{oven}} is at {{t}} degrees
+    jsonpath: {kind: ovens.kitchen.example, name: "{{oven}}", ns: "{{ns}}", path: "{.spec.temperature}", equals: "{{t}}"}
+  - name: in {{mode}} mode
+    jsonpath: {kind: ovens.kitchen.example, name: "{{oven}}", ns: "{{ns}}", path: "{.spec.mode}", equals: "{{mode}}"}
+solution:
+  yaml: |
+    apiVersion: kitchen.example/v1
+    kind: Oven
+    metadata: {name: {{oven}}}
+    spec: {temperature: {{t}}, mode: {{mode}}}
+docs:
+  - title: Custom resource definitions
+    url: https://kubernetes.io/docs/tasks/extend-kubernetes/custom-resources/custom-resource-definitions/
+reset: |
+  kubectl delete crd ovens.kitchen.example --timeout=60s >/dev/null 2>&1 || true
+solve: |
+  printf 'apiVersion: kitchen.example/v1\nkind: Oven\nmetadata: {name: {{oven}}}\nspec: {temperature: {{t}}, mode: {{mode}}}\n' | kubectl apply -n {{ns}} -f - >/dev/null

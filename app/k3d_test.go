@@ -340,7 +340,7 @@ func TestResolveK3SVersion(t *testing.T) {
 	cat := PMMCatalog{
 		Repository: "rancher/k3s",
 		Latest:     "v1.36.2-k3s1",
-		Versions:   []string{"v1.36.2-k3s1", "v1.33.13-k3s1"},
+		Versions:   []string{"v1.36.2-k3s1", "v1.35.7-k3s1", "v1.35.6-k3s1", "v1.33.13-k3s1"},
 	}
 	for _, tc := range []struct {
 		want string
@@ -352,6 +352,7 @@ func TestResolveK3SVersion(t *testing.T) {
 		{"v1.33.13-k3s1", "v1.33.13-k3s1", true},
 		{"v1.31.5-k3s1", "", false}, // not in the catalog: refused, not silently pulled
 		{"garbage", "", false},
+		{"previous", "v1.35.7-k3s1", true}, // the newest of the minor before the newest
 	} {
 		got, ok := cat.resolveK3SVersion(tc.want)
 		if got != tc.tag || ok != tc.ok {

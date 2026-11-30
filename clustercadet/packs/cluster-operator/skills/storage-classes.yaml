@@ -1,0 +1,107 @@
+id: storage-classes
+module: S2
+title: StorageClasses
+needs: {addons: [foundations/local-path]}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Volumes on demand
+    story: >-
+      **LL-400 from Rollin Pinn:** no more hand-made volumes. The cluster now has a provisioner;
+      claims should get their storage by themselves.
+    card:
+      - text: >-
+          A StorageClass names a provisioner. A claim that sets `storageClassName` (or none, when
+          a default class exists) makes that provisioner create a PersistentVolume for it. With
+          `volumeBindingMode: WaitForFirstConsumer` the volume is made only once a Pod uses the
+          claim, on that Pod's node.
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/
+      - scene:
+          width: 640
+          height: 220
+          boxes:
+            - {id: pvc, label: PersistentVolumeClaim, sub: "class local-path", x: 20, y: 80, w: 180, h: 56}
+            - {id: sc, label: StorageClass, sub: WaitForFirstConsumer, x: 235, y: 15, w: 170, h: 56, tone: data}
+            - {id: pod, label: Pod, sub: mounts the claim, x: 235, y: 150, w: 170, h: 56, tone: pod, hidden: true}
+            - {id: pv, label: PersistentVolume, sub: made by the provisioner, x: 440, y: 80, w: 180, h: 56, tone: data, hidden: true}
+          arrows:
+            - {id: a1, from: pvc, to: sc}
+            - {id: a2, from: pod, to: pvc, hidden: true}
+            - {id: a3, from: sc, to: pv, hidden: true}
+            - {id: a4, from: pvc, to: pv, label: Bound, hidden: true}
+          steps:
+            - caption: The claim names a class. No volume exists yet.
+              travel: a1
+              highlight: [pvc, sc]
+              predict:
+                q: With WaitForFirstConsumer, when is the volume made?
+                options: [When a Pod that uses the claim is scheduled, As soon as the claim is created, Never; an admin makes it]
+                answer: 0
+            - caption: The claim stays Pending until a Pod uses it.
+              show: [pod, a2]
+              travel: a2
+              highlight: [pod]
+            - caption: Now the provisioner makes a volume on the Pod's node...
+              show: [pv, a3]
+              travel: a3
+              highlight: [pv]
+            - caption: ...and the claim binds to it.
+              show: [a4]
+              travel: a4
+              highlight: [pvc]
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/#volume-binding-mode
+    concept_checks:
+      - q: How does a StorageClass become the default?
+        options: [The annotation storageclass.kubernetes.io/is-default-class=true, Naming it default, Setting spec.default=true]
+        answer: 0
+        why: Claims without a storageClassName get the class carrying that annotation.
+      - q: A claim names a StorageClass that does not exist. What happens?
+        options: [It stays Pending, It falls back to the default class, It is rejected]
+        answer: 0
+        why: Nothing can provision for it; and storageClassName cannot be changed on an existing claim.
+      - q: A claim with WaitForFirstConsumer is Pending and no Pod uses it. Is that a problem?
+        options: [No; it binds once a Pod uses it, Yes; the provisioner is broken, Yes; the class is wrong]
+        answer: 0
+        why: Pending is the expected state until the first consumer is scheduled.
+    imperative:
+      - kubectl get storageclass
+      - kubectl describe pvc <claim>
+      - kubectl patch storageclass <name> -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+    yaml: |
+      apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata: {name: dough}
+      spec:
+        storageClassName: local-path
+        accessModes: [ReadWriteOnce]
+        resources: {requests: {storage: 1Gi}}
+    know_by_heart:
+      - id: default-annotation
+        kind: cloze
+        prompt: "The annotation that makes a class the default: ____ = \"true\""
+        answer: storageclass.kubernetes.io/is-default-class
+        source: https://kubernetes.io/docs/tasks/administer-cluster/change-default-storage-class/
+      - id: wffc
+        kind: cloze
+        prompt: "volumeBindingMode: ____ (make the volume only when a Pod uses the claim)"
+        answer: WaitForFirstConsumer
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/#volume-binding-mode
+      - id: get-sc
+        kind: command
+        prompt: List the StorageClasses (the default is marked)
+        answer: kubectl get storageclass
+        accept: [kubectl get sc, kubectl get storageclasses]
+        source: https://kubernetes.io/docs/concepts/storage/storage-classes/
+    look_it_up:
+      - allowVolumeExpansion and resizing a claim
+      - The reclaimPolicy of dynamically made volumes
+    hook: "Class names the maker; the first Pod rings the bell."
+    labs:
+      guided: sc-basic-1
+      gate: [sc-basic-2, sc-basic-3]
+    read_more:
+      - title: Storage classes
+        url: https://kubernetes.io/docs/concepts/storage/storage-classes/
+      - title: Change the default StorageClass
+        url: https://kubernetes.io/docs/tasks/administer-cluster/change-default-storage-class/

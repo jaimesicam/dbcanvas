@@ -299,3 +299,41 @@ func TestRepairUnblocksTheLab(t *testing.T) {
 		t.Fatalf("after the repair the lab should set up: %s", e.lab.State)
 	}
 }
+
+// Settings are kept with the progress; each practice step counts toward the day's goal.
+func TestSettingsAndDailyGoal(t *testing.T) {
+	e, c := newTestEngine(t)
+	v, _ := e.View(0)
+	if v.Settings.DailyGoal != DefaultDailyGoal || v.Settings.Motion != "normal" || v.Today.Goal != DefaultDailyGoal || v.Today.GoalDone != 0 {
+		t.Fatalf("defaults: %+v %+v", v.Settings, v.Today)
+	}
+	if _, err := e.Act(Move{Do: "settings", Goal: 500}); err == nil {
+		t.Fatal("a goal of 500 should be refused")
+	}
+	if _, err := e.Act(Move{Do: "settings", Motion: "fast"}); err == nil {
+		t.Fatal("motion fast should be refused")
+	}
+	if _, err := e.Act(Move{Do: "settings", Goal: 3, Motion: "off"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Act(Move{Do: "open", Skill: "base/one", Level: "basic"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.Act(Move{Do: "learn-done", Skill: "base/one", Level: "basic"}); err != nil {
+		t.Fatal(err)
+	}
+	v, _ = e.View(0)
+	if v.Settings.DailyGoal != 3 || v.Settings.Motion != "off" || v.Today.Goal != 3 || v.Today.GoalDone < 1 {
+		t.Fatalf("after: %+v %+v", v.Settings, v.Today)
+	}
+	raw := e.prog.marshal()
+	if !strings.Contains(string(raw), `"settings":{"daily_goal":3,"motion":"off"}`) {
+		t.Fatalf("settings are not in progress.json: %s", raw)
+	}
+	// A new day starts the count again.
+	c.t = c.t.Add(24 * time.Hour)
+	v, _ = e.View(0)
+	if v.Today.GoalDone != 0 {
+		t.Fatalf("a new day should start at 0: %+v", v.Today)
+	}
+}

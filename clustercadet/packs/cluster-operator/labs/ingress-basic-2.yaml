@@ -1,0 +1,53 @@
+id: ingress-basic-2
+skill: ingress
+title: Two shops behind one host
+scope: namespace
+target_time: 300
+variables:
+  ns: [bakery, market]
+  host: [ladle.test, www.ladle.test]
+  ing: [front, entrance]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment menu --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=menu-{{instance}} >/dev/null
+  kubectl create deployment orders --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=orders-{{instance}} >/dev/null
+  kubectl expose deployment menu --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl expose deployment orders --port=8080 --target-port=5678 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/menu -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/orders -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-452 from Chia Batta:** on `{{host}}`, send `/orders` and everything under it to the Service
+  `orders` (port 8080), and everything else to `menu` (port 80). One Ingress, `{{ing}}`, in
+  `{{ns}}`, class `traefik`.
+hints: []
+checks:
+  - name: /orders/42 reaches orders
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/orders/42); [ "$out" = "orders-{{instance}}" ] && exit 0; sleep 2; done
+        echo "/orders/42 answered: ${out:-nothing}"; exit 1
+  - name: /cakes reaches menu
+    node_cmd:
+      run: |
+        out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/cakes)
+        [ "$out" = "menu-{{instance}}" ] || { echo "/cakes answered: ${out:-nothing}"; exit 1; }
+  - name: It is one Ingress, {{ing}}
+    jsonpath: {kind: ingress, name: "{{ing}}", ns: "{{ns}}", path: "{.spec.ingressClassName}", equals: traefik}
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: Ingress
+    metadata: {name: {{ing}}}
+    spec:
+      ingressClassName: traefik
+      rules:
+      - host: {{host}}
+        http:
+          paths:
+          - {path: /orders, pathType: Prefix, backend: {service: {name: orders, port: {number: 8080}}}}
+          - {path: /, pathType: Prefix, backend: {service: {name: menu, port: {number: 80}}}}
+docs:
+  - title: Simple fanout
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#simple-fanout
+solve: |
+  kubectl create ingress {{ing}} --class=traefik --rule="{{host}}/orders*=orders:8080" --rule="{{host}}/*=menu:80" -n {{ns}} >/dev/null

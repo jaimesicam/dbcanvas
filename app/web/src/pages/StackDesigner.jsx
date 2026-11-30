@@ -926,6 +926,14 @@ export function separateFrames(frames) {
   return shifts
 }
 
+// previousMinor is the newest release of the minor before the newest, from a newest-first list:
+// what a kubeadm frame's "previous" installs.
+function previousMinor(versions) {
+  const minor = (v) => Number((/^v\d+\.(\d+)\./.exec(v) || [])[1])
+  const top = minor(versions[0] || '')
+  return versions.find((v) => minor(v) === top - 1) || ''
+}
+
 // layoutPSMDBFrame lays out a sharded cluster as a grouped grid: a top row with
 // the mongos router + the config-server RS members, then one column per shard
 // (its replica-set members stacked below). Sizes adapt to the member count so it
@@ -1377,7 +1385,7 @@ export const frameVersionLabel = (f) => {
   if (f?.type === 'pgstream') return `Percona PostgreSQL ${f?.pgVersion || f?.pgMajor || ''} · streaming${f?.pgSyncStandbys > 0 ? ` · sync ${f.pgSyncStandbys}` : ' · async'}${f?.pgVector ? ' · pgvector' : ''}`.replace(/\s+/g, ' ').trim()
   if (f?.type === 'spock') return `PostgreSQL ${f?.pgVersion || f?.pgMajor || ''} · Spock multi-master${f?.pgVector ? ' · pgvector' : ''}`.replace(/\s+/g, ' ').trim()
   if (f?.type === 'valkeycluster') return `${f?.valkeyMode === 'sentinel' ? 'Valkey Sentinel' : 'Valkey Cluster'} ${f?.valkeyVersion || f?.valkeyMajor || ''}`.trim()
-  if (f?.type === 'kubeadm') return `Kubernetes ${f?.kubeadmVersion || ''} · kubeadm · ${(KUBEADM_STAGES.find((x) => x.value === (f?.kubeadmStage || '')) || KUBEADM_STAGES[0]).label.toLowerCase()}${!f?.kubeadmStage ? ` · ${f?.kubeadmCni || 'calico'}` : ''}`.replace(/\s+/g, ' ').trim()
+  if (f?.type === 'kubeadm') return `Kubernetes ${f?.kubeadmVersion === 'previous' ? 'previous minor' : f?.kubeadmVersion || ''} · kubeadm · ${(KUBEADM_STAGES.find((x) => x.value === (f?.kubeadmStage || '')) || KUBEADM_STAGES[0]).label.toLowerCase()}${!f?.kubeadmStage ? ` · ${f?.kubeadmCni || 'calico'}` : ''}`.replace(/\s+/g, ' ').trim()
   if (f?.type === 'k3d') return `Kubernetes (k3s via k3d)${K3D_OPERATOR_LABEL[f?.k3dOperator] ? ` · ${K3D_OPERATOR_LABEL[f.k3dOperator]}` : ''}${['pg', 'cnpg', 'pgo'].includes(f?.k3dOperator) && f?.k3dPgVector ? ' · pgvector' : ''}`
   return pxcVersionLabel(f)
 }
@@ -13660,6 +13668,7 @@ export function KubeadmFrameForm({ frame: f, frameNodes, patchFrame, deleteFrame
       <Field label="Kubernetes version" help={HELP.kubeadmVersion} hint={deployed ? 'Locked — upgrade it with kubeadm on the nodes.' : 'Newest first; default is the latest.'}>
         <select className={`${inputCls} ${lock}`} value={f.kubeadmVersion || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { kubeadmVersion: e.target.value })}>
           <option value="">latest{versions[0] ? ` (${versions[0]})` : ''}</option>
+          <option value="previous">newest of the previous minor{previousMinor(versions) ? ` (${previousMinor(versions)})` : ''}</option>
           {versions.map((v) => <option key={v} value={v}>{v}</option>)}
         </select>
       </Field>

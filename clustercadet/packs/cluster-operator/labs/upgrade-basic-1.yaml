@@ -1,0 +1,85 @@
+id: upgrade-basic-1
+skill: cluster-upgrade
+title: Upgrade the control plane
+scope: node
+target_time: 900
+setup: |
+  m=$(kubectl get node {{control_plane}} -o jsonpath='{.status.nodeInfo.kubeletVersion}' | sed -E 's/^v1\.([0-9]+)\..*/\1/')
+  sm=$(kubectl version -o json 2>/dev/null | grep -A15 serverVersion | sed -nE 's/.*"minor": "([0-9]+).*/\1/p' | head -1)
+  # Half done (the API server is already newer than the kubelet): let the learner finish.
+  if [ -z "$sm" ] || [ "$sm" -le "$m" ]; then
+    next=$((m+1))
+    if ! curl -fsL --max-time 20 -o /dev/null "https://pkgs.k8s.io/core:/stable:/v1.$next/deb/InRelease"; then
+      echo "This cluster runs Kubernetes 1.$m, the newest minor release: there is nothing to upgrade to. To practise again, destroy the stack and deploy it again with the Kubernetes version set to the newest of the previous minor." >&2
+      exit 1
+    fi
+  fi
+  mkdir -p /root/.clustercadet
+  echo "$m" > /root/.clustercadet/upgrade-from
+task: |
+  **LL-441 from Bea Guette:** the cluster runs an older minor release. Upgrade the control plane
+  `{{control_plane}}` to the newest patch of the next minor version: its components with
+  kubeadm, then its kubelet and kubectl. Keep the packages held, and leave the node schedulable.
+hints:
+  - "First the repository: /etc/apt/sources.list.d/kubernetes.list names one minor, like /v1.36/. Point it at the next one and run apt-get update."
+  - "apt-mark unhold kubeadm; apt-get install -y kubeadm=<version from apt-cache madison kubeadm>; apt-mark hold kubeadm"
+  - "kubeadm upgrade plan shows the target; kubeadm upgrade apply v1.X.Y does it."
+  - "Then: kubectl drain {{control_plane}} --ignore-daemonsets, upgrade kubelet and kubectl the same way, systemctl daemon-reload, systemctl restart kubelet, kubectl uncordon {{control_plane}}."
+checks:
+  - name: The API server runs the next minor
+    node_cmd:
+      run: |
+        from=$(cat /root/.clustercadet/upgrade-from)
+        sm=$(kubectl version -o json | grep -A15 serverVersion | sed -nE 's/.*"minor": "([0-9]+).*/\1/p' | head -1)
+        [ "$sm" = "$((from+1))" ] || { echo "the API server runs 1.$sm"; exit 1; }
+  - name: The kubelet on {{control_plane}} runs the next minor
+    node_cmd:
+      run: |
+        from=$(cat /root/.clustercadet/upgrade-from)
+        v=$(kubectl get node {{control_plane}} -o jsonpath='{.status.nodeInfo.kubeletVersion}')
+        case "$v" in v1.$((from+1)).*) ;; *) echo "the kubelet reports $v"; exit 1;; esac
+  - name: kubeadm, kubelet and kubectl are held
+    node_cmd:
+      run: |
+        h=$(apt-mark showhold)
+        for p in kubelet kubeadm kubectl; do echo "$h" | grep -qx $p || { echo "$p is not held"; exit 1; }; done
+  - name: "{{control_plane}} is Ready and schedulable"
+    node_cmd:
+      run: |
+        [ "$(kubectl get node {{control_plane}} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')" = True ] || { echo "not Ready"; exit 1; }
+        [ "$(kubectl get node {{control_plane}} -o jsonpath='{.spec.unschedulable}')" != true ] || { echo "still cordoned"; exit 1; }
+solution:
+  imperative:
+    - sed -i 's#/v1.OLD/#/v1.NEW/#' /etc/apt/sources.list.d/kubernetes.list && apt-get update
+    - apt-mark unhold kubeadm && apt-get install -y kubeadm=1.NEW.Z-* && apt-mark hold kubeadm
+    - kubeadm upgrade plan
+    - kubeadm upgrade apply -y v1.NEW.Z
+    - kubectl drain {{control_plane}} --ignore-daemonsets --delete-emptydir-data
+    - apt-mark unhold kubelet kubectl && apt-get install -y kubelet=1.NEW.Z-* kubectl=1.NEW.Z-* && apt-mark hold kubelet kubectl
+    - systemctl daemon-reload && systemctl restart kubelet
+    - kubectl uncordon {{control_plane}}
+docs:
+  - title: Upgrading kubeadm clusters
+    url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/
+reset: |
+  kubectl uncordon {{control_plane}} >/dev/null 2>&1 || true
+solve: |
+  set -e
+  export DEBIAN_FRONTEND=noninteractive
+  m=$(cat /root/.clustercadet/upgrade-from)
+  n=$((m+1))
+  sed -i "s#/v1\.$m/#/v1.$n/#" /etc/apt/sources.list.d/kubernetes.list
+  apt-get update -qq
+  pkg=$(apt-cache madison kubeadm | awk '{print $3}' | grep "^1\.$n\." | sort -V | tail -1)
+  apt-mark unhold kubeadm >/dev/null
+  apt-get install -y -qq kubeadm="$pkg" >/dev/null
+  apt-mark hold kubeadm >/dev/null
+  kubeadm upgrade apply -y "v${pkg%%-*}" >/dev/null
+  kubectl drain {{control_plane}} --ignore-daemonsets --delete-emptydir-data --force --timeout=120s >/dev/null
+  apt-mark unhold kubelet kubectl >/dev/null
+  apt-get install -y -qq kubelet="$pkg" kubectl="$pkg" >/dev/null
+  apt-mark hold kubelet kubectl >/dev/null
+  systemctl daemon-reload
+  systemctl restart kubelet
+  for i in $(seq 1 60); do kubectl get node {{control_plane}} >/dev/null 2>&1 && break; sleep 3; done
+  kubectl uncordon {{control_plane}} >/dev/null

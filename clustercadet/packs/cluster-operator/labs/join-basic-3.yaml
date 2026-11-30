@@ -1,0 +1,45 @@
+id: join-basic-3
+skill: kubeadm-join
+title: Bring the node back
+scope: node
+target_time: 300
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+setup: |
+  kubectl drain {{node}} --ignore-daemonsets --delete-emptydir-data --force --timeout=60s >/dev/null 2>&1 || true
+  kubectl delete node {{node}} --wait=true --timeout=30s >/dev/null 2>&1 || true
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} bash -s <<'EOS'
+  kubeadm reset -f >/dev/null 2>&1 || true
+  rm -rf /etc/cni/net.d/* 2>/dev/null
+  ip link delete vxlan.calico 2>/dev/null || true
+  true
+  EOS
+task: |
+  **LL-173 from Ned Ing:** last night someone ran `kubeadm reset` on `{{node}}` and deleted it
+  from the cluster by mistake. Join it again, and make sure it is Ready and schedulable.
+hints: []
+checks:
+  - name: "{{node}} is in the cluster and Ready"
+    jsonpath: {kind: node, name: "{{node}}", path: '{.status.conditions[?(@.type=="Ready")].status}', equals: "True"}
+  - name: "{{node}} is schedulable"
+    node_cmd:
+      run: "[ \"$(kubectl get node {{node}} -o jsonpath='{.spec.unschedulable}')\" != true ] || { echo '{{node}} is cordoned'; exit 1; }"
+solution:
+  imperative:
+    - kubeadm token create --print-join-command
+    - ssh {{node}}
+    - kubeadm join <the command printed above>
+docs:
+  - title: kubeadm join
+    url: https://kubernetes.io/docs/reference/setup-tools/kubeadm/kubeadm-join/
+reset: |
+  if ! kubectl get node {{node}} >/dev/null 2>&1; then
+    j=$(kubeadm token create --print-join-command --ttl 10m)
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "kubeadm reset -f >/dev/null 2>&1; $j >/dev/null 2>&1" || true
+  fi
+  kubectl uncordon {{node}} >/dev/null 2>&1 || true
+  for i in $(seq 1 60); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 3; done
+solve: |
+  j=$(kubeadm token create --print-join-command --ttl 10m)
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "$j"
+  for i in $(seq 1 60); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 3; done

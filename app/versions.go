@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -241,12 +242,37 @@ func (c PMMCatalog) resolveK3SVersion(want string) (string, bool) {
 	if want == "" || want == "latest" {
 		return c.Latest, c.Latest != ""
 	}
+	if want == "previous" {
+		// The newest release of the minor before the newest: a cluster with an upgrade to do.
+		latest, ok := releaseMinor(c.Latest)
+		if !ok {
+			return "", false
+		}
+		for _, v := range c.Versions {
+			if m, ok := releaseMinor(v); ok && m == latest-1 {
+				return v, true
+			}
+		}
+		return "", false
+	}
 	for _, v := range c.Versions {
 		if v == want {
 			return v, true
 		}
 	}
 	return "", false
+}
+
+// releaseMinor is the minor of a release tag: 37 for v1.37.3 or v1.37.3-k3s1.
+var releaseMinorRe = regexp.MustCompile(`^v\d+\.(\d+)\.`)
+
+func releaseMinor(v string) (int, bool) {
+	m := releaseMinorRe.FindStringSubmatch(v)
+	if m == nil {
+		return 0, false
+	}
+	n, err := strconv.Atoi(m[1])
+	return n, err == nil
 }
 
 // k3sImageRef is the image k3d creates a cluster's nodes from.

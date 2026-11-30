@@ -491,7 +491,7 @@ export const HELP = {
     'What this node is. Fixed when the node was added to the canvas — delete it and add the right kind to change it.',
   kubeadmVersion:
     'The Kubernetes release kubeadm, kubelet and kubectl are installed at, from pkgs.k8s.io. Pick one a minor ' +
-    'behind the newest to have an upgrade to do: once deployed, the release changes only the way it does on any ' +
+    'behind the newest ("newest of the previous minor") to have an upgrade to do: once deployed, the release changes only the way it does on any ' +
     'cluster — kubeadm upgrade on the control plane, then each node in turn.',
   kubeadmStage:
     'How far the deploy takes the cluster. Ready: kubeadm init, every worker joined, the pod network installed. ' +

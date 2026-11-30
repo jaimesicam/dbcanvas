@@ -1,0 +1,65 @@
+id: helm-basic-3
+skill: helm-kustomize
+title: A production overlay
+scope: namespace
+target_time: 300
+variables:
+  ns: [orders-prod, prod]
+  app: [orders, checkout]
+  dir: [orders-kustomize, kustomize]
+  n: ["3", "4"]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/{{dir}}
+  mkdir -p /root/{{dir}}/base
+  cat > /root/{{dir}}/base/deployment.yaml <<'YAML'
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 1
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - {name: app, image: "nginx:1.27"}
+  YAML
+  printf 'resources:\n- deployment.yaml\n' > /root/{{dir}}/base/kustomization.yaml
+task: |
+  **LL-423 from Chia Batta:** `/root/{{dir}}/base` holds the `{{app}}` service. Create the overlay
+  `/root/{{dir}}/overlays/prod` that puts it in the namespace `{{ns}}` with {{n}} replicas
+  (leave the base unchanged), and apply the overlay.
+hints: []
+checks:
+  - name: The overlay renders {{app}} into {{ns}} with {{n}} replicas
+    node_cmd:
+      run: |
+        out=$(kubectl kustomize /root/{{dir}}/overlays/prod 2>&1) || { echo "kubectl kustomize failed: $out" | head -3; exit 1; }
+        echo "$out" | grep -q "namespace: {{ns}}" || { echo "the overlay does not set namespace {{ns}}"; exit 1; }
+        echo "$out" | grep -q "replicas: {{n}}" || { echo "the overlay does not set {{n}} replicas"; exit 1; }
+  - name: The base is unchanged
+    node_cmd:
+      run: |
+        grep -q 'replicas: 1' /root/{{dir}}/base/deployment.yaml && ! grep -q namespace /root/{{dir}}/base/*.yaml || { echo "the base was edited"; exit 1; }
+  - name: "{{app}} runs in {{ns}} with {{n}} ready replicas"
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.status.readyReplicas}", equals: "{{n}}"}
+solution:
+  yaml: |
+    # /root/{{dir}}/overlays/prod/kustomization.yaml
+    resources: [../../base]
+    namespace: {{ns}}
+    replicas:
+    - {name: {{app}}, count: {{n}}}
+  imperative:
+    - kubectl apply -k /root/{{dir}}/overlays/prod
+docs:
+  - title: Declarative management with Kustomize
+    url: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
+reset: |
+  rm -rf /root/{{dir}}
+solve: |
+  mkdir -p /root/{{dir}}/overlays/prod
+  printf 'resources:\n- ../../base\nnamespace: {{ns}}\nreplicas:\n- name: {{app}}\n  count: {{n}}\n' > /root/{{dir}}/overlays/prod/kustomization.yaml
+  kubectl apply -k /root/{{dir}}/overlays/prod >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=120s >/dev/null

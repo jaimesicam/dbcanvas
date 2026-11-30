@@ -209,7 +209,7 @@ var catalogKubeadm = []catalogEntry{
 			"2 CPUs on the control plane when CPUs are limited; 2 GB of memory per node is kubeadm's minimum",
 		},
 		Options: []catalogOption{
-			{Field: "kubeadmVersion", Desc: "Kubernetes release vX.Y.Z from GET /api/catalog/kubernetes; \"\" is the catalog's newest. Pick one a minor behind it to have an upgrade to do."},
+			{Field: "kubeadmVersion", Desc: "Kubernetes release vX.Y.Z from GET /api/catalog/kubernetes; \"\" is the catalog's newest, \"previous\" the newest of the minor before it (a cluster with an upgrade to do)."},
 			{Field: "kubeadmStage", Values: []string{"", "initialized", "prepared"}, Desc: "How far the deploy goes: \"\" (ready) runs kubeadm init, joins every worker and installs the pod network; \"initialized\" stops before the pod network, so the nodes are NotReady; \"prepared\" installs everything and runs nothing — kubeadm init --config /root/kubeadm-config.yaml on the control plane, then the joins, are yours."},
 			{Field: "kubeadmCni", Values: []string{"", "flannel"}, Desc: "The pod network a ready cluster gets: \"\" is Calico (enforces NetworkPolicy), \"flannel\" is Flannel (does not).", When: "kubeadmStage is \"\" (ready)"},
 		},

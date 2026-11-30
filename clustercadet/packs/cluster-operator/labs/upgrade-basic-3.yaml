@@ -1,0 +1,76 @@
+id: upgrade-basic-3
+skill: cluster-upgrade
+title: Upgrade the second worker
+scope: node
+target_time: 600
+setup: |
+  sm=$(kubectl version -o json | grep -A15 serverVersion | sed -nE 's/.*"minor": "([0-9]+).*/\1/p' | head -1)
+  wm=$(kubectl get node {{worker2}} -o jsonpath='{.status.nodeInfo.kubeletVersion}' | sed -E 's/^v1\.([0-9]+)\..*/\1/')
+  if [ "$sm" = "$wm" ]; then
+    echo "{{worker2}} already runs the control plane's minor (1.$sm): there is nothing to upgrade. To practise again, destroy the stack and deploy it again with the Kubernetes version set to the newest of the previous minor." >&2
+    exit 1
+  fi
+task: |
+  **LL-443 from Ned Ing:** the control plane is upgraded. Now upgrade the worker `{{worker2}}` to
+  the same release: kubeadm, its node configuration, then the kubelet and kubectl, drained while
+  you do it. Keep the packages held, and leave the node schedulable.
+hints: []
+checks:
+  - name: The kubelet on {{worker2}} runs the control plane's release
+    node_cmd:
+      run: |
+        s=$(kubectl version -o json | grep -A15 serverVersion | sed -nE 's/.*"gitVersion": "([^"]+)".*/\1/p' | head -1)
+        v=$(kubectl get node {{worker2}} -o jsonpath='{.status.nodeInfo.kubeletVersion}')
+        [ "$v" = "$s" ] || { echo "{{worker2}} reports $v, the API server $s"; exit 1; }
+  - name: kubeadm on {{worker2}} is the same release
+    node_cmd:
+      run: |
+        s=$(kubectl version -o json | grep -A15 serverVersion | sed -nE 's/.*"gitVersion": "([^"]+)".*/\1/p' | head -1)
+        v=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} kubeadm version -o short)
+        [ "$v" = "$s" ] || { echo "kubeadm on {{worker2}} is $v"; exit 1; }
+  - name: kubeadm, kubelet and kubectl are held on {{worker2}}
+    node_cmd:
+      on: "{{worker2}}"
+      run: |
+        h=$(apt-mark showhold)
+        for p in kubelet kubeadm kubectl; do echo "$h" | grep -qx $p || { echo "$p is not held"; exit 1; }; done
+  - name: "{{worker2}} is Ready and schedulable"
+    node_cmd:
+      run: |
+        [ "$(kubectl get node {{worker2}} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')" = True ] || { echo "not Ready"; exit 1; }
+        [ "$(kubectl get node {{worker2}} -o jsonpath='{.spec.unschedulable}')" != true ] || { echo "still cordoned"; exit 1; }
+solution:
+  imperative:
+    - kubectl drain {{worker2}} --ignore-daemonsets --delete-emptydir-data
+    - ssh {{worker2}}
+    - sed -i 's#/v1.OLD/#/v1.NEW/#' /etc/apt/sources.list.d/kubernetes.list && apt-get update
+    - apt-mark unhold kubeadm kubelet kubectl && apt-get install -y kubeadm=1.NEW.Z-* && kubeadm upgrade node
+    - apt-get install -y kubelet=1.NEW.Z-* kubectl=1.NEW.Z-* && apt-mark hold kubeadm kubelet kubectl
+    - systemctl daemon-reload && systemctl restart kubelet
+    - exit; kubectl uncordon {{worker2}}
+docs:
+  - title: Upgrade worker nodes
+    url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/upgrading-linux-nodes/
+reset: |
+  kubectl uncordon {{worker2}} >/dev/null 2>&1 || true
+solve: |
+  set -e
+  s=$(kubectl version -o json | grep -A15 serverVersion | sed -nE 's/.*"gitVersion": "v([^"]+)".*/\1/p' | head -1)
+  n=$(echo "$s" | cut -d. -f2)
+  kubectl drain {{worker2}} --ignore-daemonsets --delete-emptydir-data --force --timeout=120s >/dev/null
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} S="$s" N="$n" bash -s <<'EOS'
+  set -e
+  export DEBIAN_FRONTEND=noninteractive
+  sed -i -E "s#/v1\.[0-9]+/#/v1.$N/#" /etc/apt/sources.list.d/kubernetes.list
+  apt-get update -qq
+  pkg=$(apt-cache madison kubeadm | awk '{print $3}' | grep "^$S-" | head -1)
+  apt-mark unhold kubeadm kubelet kubectl >/dev/null
+  apt-get install -y -qq kubeadm="$pkg" >/dev/null
+  kubeadm upgrade node >/dev/null
+  apt-get install -y -qq kubelet="$pkg" kubectl="$pkg" >/dev/null
+  apt-mark hold kubeadm kubelet kubectl >/dev/null
+  systemctl daemon-reload
+  systemctl restart kubelet
+  EOS
+  for i in $(seq 1 60); do kubectl get node {{worker2}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 3; done
+  kubectl uncordon {{worker2}} >/dev/null

@@ -1,0 +1,53 @@
+id: sc-basic-2
+skill: storage-classes
+title: The default class
+scope: cluster
+target_time: 180
+variables:
+  ns: [orders, invoices]
+  pvc: [ledger, receipts]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl annotate storageclass local-path storageclass.kubernetes.io/is-default-class- >/dev/null 2>&1 || true
+  cat <<'YAML' | kubectl apply -n {{ns}} -f -
+  apiVersion: v1
+  kind: PersistentVolumeClaim
+  metadata: {name: {{pvc}}}
+  spec:
+    accessModes: [ReadWriteOnce]
+    resources: {requests: {storage: 1Gi}}
+  ---
+  apiVersion: v1
+  kind: Pod
+  metadata: {name: {{pvc}}-app}
+  spec:
+    volumes: [{name: data, persistentVolumeClaim: {claimName: {{pvc}}}}]
+    containers:
+    - {name: app, image: "nginx:1.27", volumeMounts: [{name: data, mountPath: /data}]}
+  YAML
+task: |
+  **LL-402 from Fo Kasha:** teams keep writing claims with no class, like `{{pvc}}` in `{{ns}}`,
+  and they sit Pending forever. Make `local-path` the cluster's default StorageClass, then get
+  `{{pvc}}` Bound (its Pod `{{pvc}}-app` must run with it).
+hints: []
+checks:
+  - name: local-path is the default StorageClass
+    jsonpath: {kind: storageclass, name: local-path, path: '{.metadata.annotations.storageclass\.kubernetes\.io/is-default-class}', equals: "true"}
+  - name: The claim {{pvc}} is Bound
+    jsonpath: {kind: pvc, name: "{{pvc}}", ns: "{{ns}}", path: "{.status.phase}", equals: Bound}
+  - name: Pod {{pvc}}-app is Ready
+    ready: {kind: pod, name: "{{pvc}}-app", ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl patch storageclass local-path -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}'
+    - "kubectl get pvc {{pvc}} -n {{ns}} -o yaml > c.yaml   # then recreate it: delete the Pod and the claim, apply again"
+docs:
+  - title: Change the default StorageClass
+    url: https://kubernetes.io/docs/tasks/administer-cluster/change-default-storage-class/
+reset: |
+  kubectl annotate storageclass local-path storageclass.kubernetes.io/is-default-class- >/dev/null 2>&1 || true
+solve: |
+  kubectl patch storageclass local-path -p '{"metadata":{"annotations":{"storageclass.kubernetes.io/is-default-class":"true"}}}' >/dev/null
+  # Since 1.28 a claim with no class is assigned the default retroactively; wait for it.
+  for i in $(seq 1 30); do [ "$(kubectl get pvc {{pvc}} -n {{ns}} -o jsonpath='{.status.phase}')" = Bound ] && break; sleep 3; done
+  kubectl wait pod/{{pvc}}-app -n {{ns}} --for=condition=Ready --timeout=120s >/dev/null

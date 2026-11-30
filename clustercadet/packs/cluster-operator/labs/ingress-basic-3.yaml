@@ -1,0 +1,47 @@
+id: ingress-basic-3
+skill: ingress
+title: The Ingress nobody serves
+scope: namespace
+target_time: 300
+variables:
+  ns: [checkout, till]
+  app: [pay, cashier]
+  host: [pay.ladle.test, checkout.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=paid-{{instance}} >/dev/null
+  kubectl expose deployment {{app}} --name={{app}}-svc --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  cat <<'YAML' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: networking.k8s.io/v1
+  kind: Ingress
+  metadata: {name: {{app}}}
+  spec:
+    ingressClassName: nginx
+    rules:
+    - host: {{host}}
+      http:
+        paths:
+        - {path: /, pathType: Prefix, backend: {service: {name: {{app}}, port: {number: 80}}}}
+  YAML
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-453 from Ned Ing:** `{{host}}` returns 404 since the move to the new Ingress controller.
+  The Ingress `{{app}}` in `{{ns}}` is meant to send it to the payment Service. Make it work.
+hints: []
+checks:
+  - name: "{{host}} answers through the controller"
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/); [ "$out" = "paid-{{instance}}" ] && exit 0; sleep 2; done
+        echo "{{host}} answered: ${out:-nothing}"; exit 1
+solution:
+  imperative:
+    - kubectl get ingressclass
+    - kubectl describe ingress {{app}} -n {{ns}}
+    - kubectl get svc -n {{ns}}
+    - "kubectl edit ingress {{app}} -n {{ns}}   # ingressClassName: traefik, backend service {{app}}-svc"
+docs:
+  - title: Ingress class
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#ingress-class
+solve: |
+  kubectl patch ingress {{app}} -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/ingressClassName","value":"traefik"},{"op":"replace","path":"/spec/rules/0/http/paths/0/backend/service/name","value":"{{app}}-svc"}]' >/dev/null

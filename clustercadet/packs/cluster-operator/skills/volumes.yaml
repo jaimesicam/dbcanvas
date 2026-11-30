@@ -103,5 +103,5 @@ levels:
     read_more:
       - title: Persistent volumes
         url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/
-      - title: Configure a Pod to use a PersistentVolume
-        url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-persistent-volume-storage/
+      - title: PersistentVolumeClaims
+        url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#persistentvolumeclaims

@@ -1,0 +1,101 @@
+id: helm-kustomize
+module: L9
+title: Helm and Kustomize
+needs: {addons: [foundations/helm]}
+docs_version: "1.35"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Packages and overlays
+    story: >-
+      **LL-420 from Chia Batta:** the storefront ships as a Helm chart, and the order service as
+      a Kustomize base with an overlay per environment. You will run both.
+    card:
+      - text: >-
+          Helm installs a chart as a release: `helm install <release> <chart> -n <ns> --set k=v`
+          (or `-f values.yaml`). Each `helm upgrade` makes a new revision; `helm rollback
+          <release> <revision>` goes back. Kustomize, built into kubectl, renders a base plus
+          overlays: `kubectl apply -k <dir>`.
+        source: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: r1, label: revision 1, sub: image 1.27, x: 20, y: 75, w: 150, h: 56}
+            - {id: r2, label: revision 2, sub: image 9.99 (broken), x: 200, y: 75, w: 170, h: 56, tone: data}
+            - {id: r3, label: revision 3, sub: "= revision 1", x: 400, y: 75, w: 150, h: 56, hidden: true}
+          arrows:
+            - {id: a1, from: r1, to: r2, label: helm upgrade}
+            - {id: a2, from: r2, to: r3, label: helm rollback 1, hidden: true}
+          steps:
+            - caption: The release starts at revision 1.
+              highlight: [r1]
+            - caption: An upgrade with a bad image makes revision 2; its Pods cannot start.
+              travel: a1
+              highlight: [r2]
+              predict:
+                q: What does helm rollback storefront 1 create?
+                options: [A new revision 3 with revision 1's settings, It deletes revision 2, It reinstalls the chart from scratch]
+                answer: 0
+            - caption: Rollback never rewrites history; it adds revision 3 with revision 1's manifest.
+              show: [r3, a2]
+              travel: a2
+              highlight: [r3]
+        source: https://helm.sh/docs/helm/helm_rollback/
+    concept_checks:
+      - q: Where does Helm keep a release's revisions?
+        options: [Secrets in the release's namespace, A file on the control plane, In the chart]
+        answer: 0
+        why: Helm 3 stores each revision as a Secret in the release's namespace.
+      - q: What does kubectl apply -k <dir> need in that directory?
+        options: [A kustomization.yaml, A Chart.yaml, A values.yaml]
+        answer: 0
+        why: Kustomize reads kustomization.yaml (resources, patches, namespace, replicas…).
+      - q: How do you see what Kustomize would apply, without applying it?
+        options: [kubectl kustomize <dir>, kubectl apply -k <dir> --force, helm template]
+        answer: 0
+        why: kubectl kustomize renders the result to stdout.
+    imperative:
+      - helm install <release> <chart> -n <ns> --set replicaCount=2
+      - helm list -n <ns>
+      - helm history <release> -n <ns>
+      - helm rollback <release> <revision> -n <ns>
+      - kubectl kustomize <dir>
+      - kubectl apply -k <dir>
+    yaml: |
+      # overlays/prod/kustomization.yaml
+      resources: [../../base]
+      namespace: prod
+      replicas:
+      - {name: orders, count: 3}
+    know_by_heart:
+      - id: helm-rollback
+        kind: command
+        prompt: Roll the release storefront in shop back to revision 1
+        answer: helm rollback storefront 1 -n shop
+        accept: [helm rollback -n shop storefront 1, helm rollback storefront 1 --namespace shop]
+        source: https://helm.sh/docs/helm/helm_rollback/
+      - id: helm-history
+        kind: command
+        prompt: List the revisions of the release storefront in shop
+        answer: helm history storefront -n shop
+        accept: [helm history -n shop storefront, helm history storefront --namespace shop]
+        source: https://helm.sh/docs/helm/helm_history/
+      - id: apply-k
+        kind: command
+        prompt: Apply the Kustomize overlay in overlays/prod
+        answer: kubectl apply -k overlays/prod
+        accept: [kubectl apply -k overlays/prod/, kubectl apply -k ./overlays/prod]
+        source: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
+    look_it_up:
+      - helm show values <chart> for a chart's settings
+      - Kustomize patches (patches with target)
+    hook: "Helm counts revisions; Kustomize stacks layers."
+    labs:
+      guided: helm-basic-1
+      gate: [helm-basic-2, helm-basic-3]
+    read_more:
+      - title: Declarative management with Kustomize
+        url: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/kustomization/
+      - title: Helm quickstart
+        url: https://helm.sh/docs/intro/quickstart/

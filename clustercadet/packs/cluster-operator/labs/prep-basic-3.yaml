@@ -1,0 +1,32 @@
+id: prep-basic-3
+skill: node-prep
+title: Which version is installed?
+scope: node
+target_time: 120
+variables:
+  node: ["{{worker1}}", "{{worker2}}"]
+  file: [kubelet-version.txt, versions.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-163 from Pret Zell:** for the audit, write the version of the kubelet installed on
+  `{{node}}` (as `kubelet --version` prints it, for example `Kubernetes v1.x.y`) into
+  `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} holds the kubelet's version on {{node}}
+    node_cmd:
+      run: |
+        want=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} kubelet --version)
+        got=$(sed 's/[[:space:]]*$//' /root/{{file}} 2>/dev/null | head -n1)
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "found '$got'"; exit 1; }
+solution:
+  imperative:
+    - ssh {{node}} kubelet --version > /root/{{file}}
+docs:
+  - title: Installing kubeadm
+    url: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/install-kubeadm/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} kubelet --version > /root/{{file}}

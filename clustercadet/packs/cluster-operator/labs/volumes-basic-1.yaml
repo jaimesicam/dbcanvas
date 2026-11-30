@@ -43,8 +43,8 @@ solution:
       accessModes: [ReadWriteOnce]
       resources: {requests: {storage: 500Mi}}
 docs:
-  - title: Configure a Pod to use a PersistentVolume
-    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-persistent-volume-storage/
+  - title: Persistent volumes
+    url: https://kubernetes.io/docs/concepts/storage/persistent-volumes/#persistent-volumes
 solve: |
   cat <<'YAML' | kubectl apply -f -
   apiVersion: v1

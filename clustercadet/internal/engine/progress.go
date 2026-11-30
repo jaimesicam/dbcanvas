@@ -20,10 +20,31 @@ type Progress struct {
 	Labs   map[string]*LabProgress `json:"labs,omitempty"`  // personal bests per lab
 	// Open are lab instances set up on the cluster and not yet reset, so an app restart
 	// still owns them.
-	Open      []OpenLab `json:"open,omitempty"`
+	Open []OpenLab `json:"open,omitempty"`
+	// Settings are the learner's choices; Daily counts today's practice against the goal.
+	Settings  *Settings `json:"settings,omitempty"`
+	Daily     *Daily    `json:"daily,omitempty"`
 	UpdatedAt string    `json:"updated_at,omitempty"`
 	// Unknown keeps fields a newer version wrote.
 	extra map[string]json.RawMessage
+}
+
+// Settings are the learner's choices, kept with the progress.
+type Settings struct {
+	// DailyGoal is how many practice steps (cards answered, labs checked, stages finished)
+	// make a day's goal; 0 means the default.
+	DailyGoal int `json:"daily_goal,omitempty"`
+	// Motion is how the concept animations play: normal, slow or off.
+	Motion string `json:"motion,omitempty"`
+}
+
+// DefaultDailyGoal is the goal when the learner has not chosen one.
+const DefaultDailyGoal = 10
+
+// Daily counts one day's practice steps.
+type Daily struct {
+	Day  string `json:"day"`
+	Done int    `json:"done"`
 }
 
 // PackState is per-pack state.
@@ -113,7 +134,7 @@ func parseProgress(raw []byte) (*Progress, error) {
 	}
 	var all map[string]json.RawMessage
 	if json.Unmarshal(raw, &all) == nil {
-		for _, k := range []string{"schema", "rev", "track", "packs", "skills", "cards", "areas", "days", "labs", "open", "updated_at"} {
+		for _, k := range []string{"schema", "rev", "track", "packs", "skills", "cards", "areas", "days", "labs", "open", "settings", "daily", "updated_at"} {
 			delete(all, k)
 		}
 		if len(all) > 0 {
@@ -179,6 +200,26 @@ func (p *Progress) ensure(skill, level string) *LevelState {
 		ls[level] = st
 	}
 	return st
+}
+
+// count adds a practice step to the day's count.
+func (p *Progress) count(day string) {
+	if p.Daily == nil || p.Daily.Day != day {
+		p.Daily = &Daily{Day: day}
+	}
+	p.Daily.Done++
+}
+
+// goal is the day's goal and the steps done toward it.
+func (p *Progress) goal(day string) (goal, done int) {
+	goal = DefaultDailyGoal
+	if p.Settings != nil && p.Settings.DailyGoal > 0 {
+		goal = p.Settings.DailyGoal
+	}
+	if p.Daily != nil && p.Daily.Day == day {
+		done = p.Daily.Done
+	}
+	return goal, done
 }
 
 // touch records a day of activity.

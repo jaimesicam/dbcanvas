@@ -1,0 +1,48 @@
+id: helm-basic-2
+skill: helm-kustomize
+title: Roll back the bad upgrade
+scope: namespace
+target_time: 240
+variables:
+  ns: [shop, web]
+  rel: [storefront, menu]
+  bad: ["9.99", "1.27-nope"]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/charts/{{rel}}-chart
+  mkdir -p /root/charts
+  helm create /root/charts/{{rel}}-chart >/dev/null
+  sed -i -E 's/^(  tag: ).*/\1"1.27"/' /root/charts/{{rel}}-chart/values.yaml
+  helm install {{rel}} /root/charts/{{rel}}-chart -n {{ns}} --wait --timeout 3m >/dev/null
+  helm upgrade {{rel}} /root/charts/{{rel}}-chart -n {{ns}} --set image.tag={{bad}} >/dev/null
+task: |
+  **LL-422 from Brie Oche:** someone upgraded the release `{{rel}}` in `{{ns}}` and the storefront
+  is half down. Roll it back with Helm to the revision before that upgrade.
+hints: []
+checks:
+  - name: The release runs the image it had before the upgrade
+    node_cmd:
+      run: |
+        img=$(kubectl get deploy -n {{ns}} -l app.kubernetes.io/instance={{rel}} -o jsonpath='{.items[0].spec.template.spec.containers[0].image}')
+        [ "$img" = "nginx:1.27" ] || { echo "the Deployment runs $img"; exit 1; }
+  - name: The rollback went through Helm
+    node_cmd:
+      run: |
+        helm history {{rel}} -n {{ns}} 2>/dev/null | tail -1 | grep -q 'deployed.*Rollback to 1' || { echo "the latest revision is not a rollback to 1"; exit 1; }
+  - name: Every Pod is ready
+    node_cmd:
+      run: |
+        d=$(kubectl get deploy -n {{ns}} -l app.kubernetes.io/instance={{rel}} -o name | head -1)
+        kubectl rollout status $d -n {{ns}} --timeout=5s >/dev/null 2>&1 || { echo "$d is not rolled out"; exit 1; }
+solution:
+  imperative:
+    - helm history {{rel}} -n {{ns}}
+    - helm rollback {{rel}} 1 -n {{ns}}
+docs:
+  - title: helm rollback
+    url: https://helm.sh/docs/helm/helm_rollback/
+reset: |
+  helm uninstall {{rel}} -n {{ns}} >/dev/null 2>&1 || true
+  rm -rf /root/charts/{{rel}}-chart
+solve: |
+  helm rollback {{rel}} 1 -n {{ns}} --wait --timeout 3m >/dev/null

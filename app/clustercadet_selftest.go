@@ -215,7 +215,7 @@ func (a *App) runClusterCadetSelfTest(st Stack, nodeID string, nodes []clusterCa
 
 // ccSelfTestOne plays one lab. The instance is reset whatever happens.
 func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, cp clusterCadetNode, cl clustercadet.Cluster, l *clustercadet.LabFile, seed int64, run *ccRunner, stage func(string)) (err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	health := func(active []string) error {
 		out, err := a.ccExec(ctx, cp, clustercadet.HealthScript(active), nil, 60*time.Second)
@@ -257,6 +257,12 @@ func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, c
 			}
 		}
 	}()
+	stage("add-ons")
+	if set, _ := clusterCadetPacks(); set != nil {
+		if err = a.clusterCadetAddons(ctx, cp, set, l.ID, run); err != nil {
+			return err
+		}
+	}
 	stage("setup")
 	script, err := clustercadet.SetupScript(l, inst)
 	if err != nil {
@@ -281,7 +287,15 @@ func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, c
 	if err != nil {
 		return err
 	}
-	if _, err := a.ccExec(ctx, cp, solve, []string{"CC_INSTANCE=" + inst.ID}, 3*time.Minute); err != nil {
+	// A solve gets twice the lab's target time, at least 3 and at most 15 minutes (an upgrade
+	// takes a while).
+	solveFor := 2 * time.Duration(l.TargetTime) * time.Second
+	if solveFor < 3*time.Minute {
+		solveFor = 3 * time.Minute
+	} else if solveFor > 15*time.Minute {
+		solveFor = 15 * time.Minute
+	}
+	if _, err := a.ccExec(ctx, cp, solve, []string{"CC_INSTANCE=" + inst.ID}, solveFor); err != nil {
 		return fmt.Errorf("solve: %v", err)
 	}
 	stage("checks after solving")
