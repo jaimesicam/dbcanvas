@@ -1,0 +1,34 @@
+id: dr-cursor
+skill: cluster-operator/crds-operators
+title: "What cursor works from"
+scope: cluster
+target_time: 240
+setup: |
+  kubectl -n assessment get cm inventory >/dev/null 2>&1 || kubectl -n assessment create cm inventory >/dev/null
+  kubectl -n assessment patch cm inventory --type=json -p='[{"op":"remove","path":"/data/cursor-rotates"}]' >/dev/null 2>&1 || true
+task: |
+  Something in `cursor` reconciles relay. It works from an object of a kind Kubernetes does not
+  have by itself.
+
+  Find that kind, read the object, and set `cursor-rotates` in the inventory to how often it rotates
+  relay's signing key, exactly as the object says.
+hints: []
+checks:
+  - name: "`cursor-rotates` in the inventory agrees with the cluster"
+    node_cmd:
+      run: |
+        want=$(kubectl -n cursor get relays.cursor.vantage.io relay -o jsonpath='{.spec.rotateEvery}')
+        got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.cursor-rotates}')
+        [ -n "$got" ] || { echo "the inventory has no cursor-rotates yet"; exit 1; }
+        [ "$got" = "$want" ] || { echo "cursor-rotates is '$got', and the cluster says otherwise"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get crd"
+    - "kubectl -n cursor get relays -o yaml"
+    - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"cursor-rotates\":\"...\"}}'"
+docs:
+  - title: "Custom resources"
+    url: https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/
+solve: |
+  v=$(kubectl -n cursor get relays.cursor.vantage.io relay -o jsonpath='{.spec.rotateEvery}')
+  kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"cursor-rotates\":\"$v\"}}" 

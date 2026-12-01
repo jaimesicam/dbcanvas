@@ -1,0 +1,16 @@
+apiVersion: cursor.vantage.io/v1
+kind: Relay
+metadata:
+  name: relay
+  namespace: cursor
+  annotations: {vantage.io/author: teo}
+spec:
+  target: relay/relay
+  replicas: 1
+  canary: "0xA11C"
+  rotateEvery: 336h
+  backups: nightly, when the API server answers
+  handover: "when a human finishes the chart, create relay/handover-key"
+status:
+  lastReconcile: "2024-12-11T02:31:00Z"
+  error: "Unauthorized"

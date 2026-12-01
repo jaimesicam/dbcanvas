@@ -1,0 +1,42 @@
+id: dr-n-rotate
+skill: cluster-guardian/supply-chain
+title: "Rotate the key"
+scope: cluster
+target_time: 240
+setup: |
+  mkdir -p /root/.clustercadet
+  kubectl -n relay get secret handover-key -o jsonpath='{.data.key}' > /root/.clustercadet/lab-{{instance}}-key.b64
+  kubectl -n relay get secret handover-key -o jsonpath='{.metadata.annotations.vantage\.io/key-version}' > /root/.clustercadet/lab-{{instance}}-key.version
+task: |
+  Every snapshot Oriel already holds has the signing key in it. Rotate it: give the Secret
+  `handover-key` in `relay` a new `key` (any new value; `openssl rand -base64 32` will do), and set
+  its annotation `vantage.io/key-version` to `2`. NRN's alerting will take the new key from the
+  signer.
+hints: []
+checks:
+  - name: handover-key holds a new key
+    node_cmd:
+      run: |
+        now=$(kubectl -n relay get secret handover-key -o jsonpath='{.data.key}')
+        [ -n "$now" ] || { echo "handover-key has no key"; exit 1; }
+        [ "$now" != "$(cat /root/.clustercadet/lab-{{instance}}-key.b64)" ] || { echo "the key is the one every snapshot already holds"; exit 1; }
+  - name: key-version is 2
+    jsonpath: {kind: secret, name: handover-key, ns: relay, path: "{.metadata.annotations.vantage\\.io/key-version}", equals: "2"}
+solution:
+  imperative:
+    - kubectl -n relay create secret generic handover-key --from-literal=key="$(openssl rand -base64 32)" --dry-run=client -o yaml | kubectl replace -f -
+    - kubectl -n relay annotate secret handover-key vantage.io/key-version=2 --overwrite
+docs:
+  - title: Secrets good practices
+    url: https://kubernetes.io/docs/concepts/security/secrets-good-practices/
+reset: |
+  f=/root/.clustercadet/lab-{{instance}}-key
+  if [ -s $f.b64 ]; then
+    kubectl -n relay patch secret handover-key --type=merge -p "{\"data\":{\"key\":\"$(cat $f.b64)\"}}" >/dev/null
+    kubectl -n relay annotate secret handover-key vantage.io/key-version="$(cat $f.version 2>/dev/null || echo 1)" --overwrite >/dev/null
+  fi
+  rm -f $f.b64 $f.version
+solve: |
+  k=$(openssl rand -base64 32 | base64 -w0)
+  kubectl -n relay patch secret handover-key --type=merge -p "{\"data\":{\"key\":\"$k\"}}"
+  kubectl -n relay annotate secret handover-key vantage.io/key-version=2 --overwrite

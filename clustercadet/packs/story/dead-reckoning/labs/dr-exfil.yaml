@@ -1,0 +1,38 @@
+id: dr-exfil
+skill: app-builder/jobs
+title: "The 03:14 check"
+scope: cluster
+target_time: 180
+setup: |
+  kubectl -n assessment get cm inventory >/dev/null 2>&1 || kubectl -n assessment create cm inventory >/dev/null
+  kubectl -n assessment patch cm inventory --type=json -p='[{"op":"remove","path":"/data/missing-per-night"}]' >/dev/null 2>&1 || true
+  kubectl -n relay patch cronjob exfil-check --type=merge -p '{"spec":{"failedJobsHistoryLimit":5}}' >/dev/null
+  for n in 1 2; do kubectl -n relay get job exfil-check-seed$n >/dev/null 2>&1 || kubectl -n relay create job exfil-check-seed$n --from=cronjob/exfil-check >/dev/null; done
+  for i in $(seq 1 40); do [ "$(kubectl -n relay get job exfil-check-seed1 -o jsonpath='{.status.failed}')" = 1 ] && break; sleep 3; done
+task: |
+  Teo's CronJob `exfil-check` in `relay` ran at 03:14 and failed every night. Some of its runs are
+  still there.
+
+  Set `missing-per-night` in the inventory to how many beacons a night it says go missing.
+hints: []
+checks:
+  - name: "`missing-per-night` in the inventory agrees with the cluster"
+    node_cmd:
+      run: |
+        want=$(echo 1)
+        got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.missing-per-night}')
+        [ -n "$got" ] || { echo "the inventory has no missing-per-night yet"; exit 1; }
+        [ "$got" = "$want" ] || { echo "missing-per-night is '$got', and the cluster says otherwise"; exit 1; }
+solution:
+  imperative:
+    - "kubectl -n relay get jobs"
+    - "kubectl -n relay logs job/exfil-check-seed1"
+    - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"missing-per-night\":\"...\"}}'"
+docs:
+  - title: "CronJob"
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/cron-jobs/
+  - title: "Jobs"
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/job/
+solve: |
+  v=$(echo 1)
+  kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"missing-per-night\":\"$v\"}}" 

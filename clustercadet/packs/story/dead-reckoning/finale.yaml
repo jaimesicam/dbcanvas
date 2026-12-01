@@ -1,0 +1,56 @@
+book: chain-of-custody
+title: The night of day 30
+opens: q-handover
+start_clock: "21:10"
+end_clock: "00:00"
+factor: 2
+intro: >-
+  21:10. Ewan from NRN has racked a machine on vh-wk-03's uplink and gone home. The lease ends at
+  midnight. Oriel's engineers have the directors' credential, and they are logged in.
+steps:
+  - id: n-fence
+    lab: dr-n-fence
+    title: Fence the node
+    clock: "21:10"
+    narration: vh-wk-03 has the line to NRN. Nothing else belongs on it.
+  - id: n-move
+    lab: dr-n-move
+    title: Move relay
+    clock: "21:32"
+    narration: relay has to be on the fenced node before anything else happens.
+  - id: n-encrypt
+    lab: dr-n-encrypt
+    title: Useless to whoever copies it
+    clock: "22:05"
+    narration: At 22:40 someone starts a snapshot. What they take should be unreadable.
+    actor: n-snapshot
+  - id: n-rotate
+    lab: dr-n-rotate
+    title: Rotate the key
+    clock: "23:05"
+    narration: Every snapshot they already hold has the signing key in it.
+  - id: n-lock
+    lab: dr-n-lock
+    title: Lock them out
+    clock: "23:25"
+    narration: admin@vantage is following relay's logs. That ends now.
+    actor: n-shut
+  - id: n-cutover
+    lab: dr-n-cutover
+    title: Cutover
+    clock: "23:45"
+    narration: Nothing new on vh-wk-03, and nothing may evict relay down to zero.
+won: >-
+  23:58. Canary 0xA11C reports from vh-wk-03, signed with key version 2. 00:00. The cage goes dark
+  on the buyer's side of the line. relay does not.
+lost: >-
+  00:00. The power went with relay still where they could reach it. No beacon reached NRN after
+  midnight.
+epilogue: >-
+  The account you delivered names three actors: admin@vantage, cursor, and you. Every claim has
+  evidence pinned to it. Priya signed it. Oriel has the buoy feed and its history, which is what
+  they paid for. On day 31 the canary stopped at 04:30. Nothing was automated to stop it. Someone
+  with a key turned it off. Dead reckoning: position known. Fix obtained.
+cleanup: |
+  rm -f /tmp/cc-actor.out
+  true

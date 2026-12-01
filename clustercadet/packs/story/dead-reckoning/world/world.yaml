@@ -1,0 +1,13 @@
+stages:
+  - id: book1
+    title: Vantage as the receiver found it
+    setup: setup-book1.sh
+    verify: verify-book1.sh
+  - id: book2
+    title: The images, Teo's check and the CTO's kubeconfig
+    setup: setup-book2.sh
+    verify: verify-book2.sh
+  - id: book3
+    title: Nothing new; the evidence is already there
+    setup: setup-book3.sh
+    verify: verify-book3.sh

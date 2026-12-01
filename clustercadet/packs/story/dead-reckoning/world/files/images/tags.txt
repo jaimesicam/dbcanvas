@@ -1,0 +1,5 @@
+2024-09-02|clean|relay: forward the emergency channel to the NRN gateway|teo
+2024-10-01|clean|relay: log the canary every 90 s so someone notices when it stops|teo
+2024-10-29|clean|relay: retry when NRN is slow|teo
+2024-10-29|tampered|relay: retry when NRN is slow|oriel-build-01
+2024-11-02-teo|clean|relay: sign everything (signer sidecar). If I'm gone, cursor finishes.|teo

@@ -1,0 +1,47 @@
+id: dr-operator
+skill: app-builder/app-service-accounts
+title: "cursor's token"
+scope: cluster
+target_time: 300
+setup: |
+  kubectl -n cursor delete secret cursor-controller-token --ignore-not-found >/dev/null
+  kubectl -n cursor scale deploy cursor-controller --replicas=0 >/dev/null
+task: |
+  cursor-controller's last reconcile failed with `Unauthorized`. Its Pod mounts a long-lived token
+  from the Secret `cursor-controller-token` in `cursor`, and that Secret is gone.
+
+  Create `cursor-controller-token` as a ServiceAccount token Secret for the ServiceAccount
+  `cursor-controller`, and let the control plane fill it in. Then run cursor-controller with one
+  replica, Ready.
+hints: []
+checks:
+  - name: cursor-controller-token is a ServiceAccount token
+    jsonpath: {kind: secret, name: cursor-controller-token, ns: cursor, path: "{.type}", equals: kubernetes.io/service-account-token}
+  - name: for cursor-controller
+    jsonpath: {kind: secret, name: cursor-controller-token, ns: cursor, path: "{.metadata.annotations.kubernetes\\.io/service-account\\.name}", equals: cursor-controller}
+  - name: The control plane filled in its token
+    node_cmd:
+      run: |
+        kubectl -n cursor get secret cursor-controller-token -o jsonpath='{.data.token}' | grep -q . || { echo "the Secret holds no token"; exit 1; }
+  - name: cursor-controller is Ready
+    ready: {kind: deployment, name: cursor-controller, ns: cursor}
+solution:
+  imperative:
+    - kubectl -n cursor apply -f token.yaml
+    - kubectl -n cursor scale deploy cursor-controller --replicas=1
+  yaml: |
+    apiVersion: v1
+    kind: Secret
+    metadata:
+      name: cursor-controller-token
+      namespace: cursor
+      annotations:
+        kubernetes.io/service-account.name: cursor-controller
+    type: kubernetes.io/service-account-token
+docs:
+  - title: Manually create a long-lived API token for a ServiceAccount
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#manually-create-an-api-token-for-a-serviceaccount
+solve: |
+  printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: cursor-controller-token\n  namespace: cursor\n  annotations:\n    kubernetes.io/service-account.name: cursor-controller\ntype: kubernetes.io/service-account-token\n' | kubectl apply -f -
+  kubectl -n cursor scale deploy cursor-controller --replicas=1
+  kubectl -n cursor rollout status deploy/cursor-controller --timeout=150s

@@ -1,0 +1,34 @@
+id: dr-n-fence
+skill: cluster-operator/placement
+title: "Fence the node"
+scope: cluster
+target_time: 180
+setup: |
+  kubectl taint node {{worker2}} nrn:NoSchedule- >/dev/null 2>&1 || true
+  kubectl label node {{worker2}} nrn- >/dev/null 2>&1 || true
+task: |
+  {{worker2}} is the node with the line NRN's electrician patched in at 21:00. Keep everything off
+  it that does not say it belongs there: taint it `nrn=relay:NoSchedule`, and label it `nrn=yes`.
+hints: []
+checks:
+  - name: "{{worker2}} is tainted nrn=relay:NoSchedule"
+    node_cmd:
+      run: |
+        t=$(kubectl get node {{worker2}} -o jsonpath='{range .spec.taints[*]}{.key}={.value}:{.effect}{" "}{end}')
+        case " $t " in *" nrn=relay:NoSchedule "*) exit 0;; esac
+        echo "{{worker2}} has taints: ${t:-none}"; exit 1
+  - name: "{{worker2}} is labelled nrn=yes"
+    jsonpath: {kind: node, name: "{{worker2}}", path: "{.metadata.labels.nrn}", equals: "yes"}
+solution:
+  imperative:
+    - kubectl taint node {{worker2}} nrn=relay:NoSchedule
+    - kubectl label node {{worker2}} nrn=yes
+docs:
+  - title: Taints and Tolerations
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+reset: |
+  kubectl taint node {{worker2}} nrn:NoSchedule- >/dev/null 2>&1 || true
+  kubectl label node {{worker2}} nrn- >/dev/null 2>&1 || true
+solve: |
+  kubectl taint node {{worker2}} nrn=relay:NoSchedule --overwrite
+  kubectl label node {{worker2}} nrn=yes --overwrite

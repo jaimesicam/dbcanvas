@@ -1,0 +1,43 @@
+id: dr-key
+skill: app-builder/app-service-accounts
+title: "relay's own identity"
+scope: cluster
+target_time: 360
+setup: |
+  kubectl -n relay patch deploy relay --type=json -p='[{"op":"remove","path":"/spec/template/spec/serviceAccountName"}]' >/dev/null 2>&1 || true
+  kubectl -n relay patch deploy relay --type=json -p='[{"op":"remove","path":"/spec/template/spec/serviceAccount"}]' >/dev/null 2>&1 || true
+  [ "$(kubectl -n relay get deploy relay -o jsonpath='{.spec.replicas}')" = 0 ] && kubectl -n relay scale deploy relay --replicas=1 >/dev/null
+  kubectl -n relay rollout status deploy/relay --timeout=150s >/dev/null
+task: |
+  relay runs as the `default` ServiceAccount of `relay`. Give it its own: a ServiceAccount `relay`
+  in `relay` that may get the Secret `handover-key` and no other Secret, through a Role and a
+  RoleBinding. Run relay's Pods as it. The rollout must finish.
+hints: []
+checks:
+  - name: relay runs as the ServiceAccount relay
+    jsonpath: {kind: deployment, name: relay, ns: relay, path: "{.spec.template.spec.serviceAccountName}", equals: relay}
+  - name: It may get handover-key
+    can_i: {as: "system:serviceaccount:relay:relay", verb: get, resource: secrets/handover-key, ns: relay, expect: "yes"}
+  - name: but no other Secret
+    can_i: {as: "system:serviceaccount:relay:relay", verb: get, resource: secrets/readme, ns: relay, expect: "no"}
+  - name: and may not list Secrets
+    can_i: {as: "system:serviceaccount:relay:relay", verb: list, resource: secrets, ns: relay, expect: "no"}
+  - name: relay is Ready
+    ready: {kind: deployment, name: relay, ns: relay}
+solution:
+  imperative:
+    - kubectl -n relay create serviceaccount relay
+    - kubectl -n relay create role handover-reader --verb=get --resource=secrets --resource-name=handover-key
+    - kubectl -n relay create rolebinding handover-reader --role=handover-reader --serviceaccount=relay:relay
+    - kubectl -n relay set serviceaccount deploy relay relay
+docs:
+  - title: Configure Service Accounts for Pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/
+  - title: Using RBAC authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+solve: |
+  kubectl -n relay get sa relay >/dev/null 2>&1 || kubectl -n relay create serviceaccount relay
+  kubectl -n relay get role handover-reader >/dev/null 2>&1 || kubectl -n relay create role handover-reader --verb=get --resource=secrets --resource-name=handover-key
+  kubectl -n relay get rolebinding handover-reader >/dev/null 2>&1 || kubectl -n relay create rolebinding handover-reader --role=handover-reader --serviceaccount=relay:relay
+  kubectl -n relay set serviceaccount deploy relay relay
+  kubectl -n relay rollout status deploy/relay --timeout=150s

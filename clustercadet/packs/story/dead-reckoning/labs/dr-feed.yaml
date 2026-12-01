@@ -1,0 +1,37 @@
+id: dr-feed
+skill: foundations/container-output
+title: "The last tally"
+scope: cluster
+target_time: 150
+setup: |
+  kubectl -n assessment get cm inventory >/dev/null 2>&1 || kubectl -n assessment create cm inventory >/dev/null
+  kubectl -n assessment patch cm inventory --type=json -p='[{"op":"remove","path":"/data/buoys"}]' >/dev/null 2>&1 || true
+  kubectl -n ingest delete job last-tally --ignore-not-found --wait=true >/dev/null
+  kubectl -n ingest create job last-tally --image=busybox:1.36 -- sh -c 'echo "2024-11-12T01:58:03Z tally: polling the network"; echo "2024-11-12T01:58:41Z tally: 140 buoys reporting, 0 silent, 3 in storm mode"; echo "2024-11-12T01:58:41Z tally: next run cancelled (scaled down)"' >/dev/null
+  kubectl -n ingest wait --for=condition=complete job/last-tally --timeout=120s >/dev/null
+task: |
+  ingest is scaled to zero, but its last tally ran before it went: the Job `last-tally` in
+  `ingest`.
+
+  Set `buoys` in the inventory to the number of buoys it says are still reporting.
+hints: []
+checks:
+  - name: "`buoys` in the inventory agrees with the cluster"
+    node_cmd:
+      run: |
+        want=$(echo 140)
+        got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.buoys}')
+        [ -n "$got" ] || { echo "the inventory has no buoys yet"; exit 1; }
+        [ "$got" = "$want" ] || { echo "buoys is '$got', and the cluster says otherwise"; exit 1; }
+solution:
+  imperative:
+    - "kubectl -n ingest logs job/last-tally"
+    - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"buoys\":\"...\"}}'"
+docs:
+  - title: "Logging architecture"
+    url: https://kubernetes.io/docs/concepts/cluster-administration/logging/
+  - title: "Jobs"
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/job/
+solve: |
+  v=$(echo 140)
+  kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"buoys\":\"$v\"}}" 

@@ -1,0 +1,22 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: exfil-check
+  namespace: relay
+  annotations:
+    vantage.io/author: teo
+    vantage.io/note: "compares what relay forwarded with what NRN acknowledged; fails on any difference"
+spec:
+  schedule: "14 3 * * *"
+  suspend: true
+  failedJobsHistoryLimit: 5
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+          - name: check
+            image: busybox:1.36
+            command: ["sh", "-c", "echo 'forwarded 961, acknowledged by NRN 960, missing 1'; echo 'FAIL: one beacon a night is read by something that is not NRN'; exit 1"]

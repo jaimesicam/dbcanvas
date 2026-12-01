@@ -1,0 +1,36 @@
+user: admin@vantage
+kubeconfig: /var/lib/vantage/actor/actor.conf
+sequences:
+  - id: probe
+    when: {finding: f-egress}
+    steps:
+      - {verb: list, object: networkpolicies, run: kubectl -n relay get networkpolicy}
+      - {verb: get, object: pods/log, run: kubectl -n relay logs deploy/relay -c relay --tail=3}
+      - {verb: get, object: secrets, run: kubectl -n relay get secret handover-key -o name}
+      - {verb: delete, object: networkpolicies, run: kubectl -n relay delete networkpolicy relay-egress --dry-run=server}
+    allowed: >-
+      admin@vantage listed relay's policies, read its logs, got handover-key, and asked the API
+      server whether it could delete relay-egress. The answer was yes. It is still cluster-admin.
+    denied: >-
+      admin@vantage tried relay's policies, its logs and handover-key. Some of it was refused.
+  - id: n-snapshot
+    when: {finale: n-encrypt}
+    steps:
+      - {verb: list, object: nodes, run: kubectl get nodes -o name}
+      - {verb: list, object: secrets, run: kubectl get secrets -A -o name}
+      - {verb: get, object: pods/log, run: kubectl -n relay logs deploy/relay -c relay --tail=1}
+    allowed: >-
+      22:40. admin@vantage listed every node and every Secret in the cluster.
+    denied: >-
+      22:40. admin@vantage tried to list the nodes and every Secret, and was refused. It can still
+      read relay's logs. It is watching you move.
+  - id: n-shut
+    when: {finale: n-lock}
+    steps:
+      - {verb: get, object: pods/log, run: kubectl -n relay logs deploy/relay -c relay --tail=1}
+      - {verb: get, object: secrets, run: kubectl -n relay get secret handover-key -o name}
+    allowed: >-
+      23:31. admin@vantage still reads relay.
+    denied: >-
+      23:31. admin@vantage asked for relay's logs and its key. Both refused. Nothing from that user
+      after 23:31.

@@ -1,0 +1,82 @@
+- id: m-brief
+  from: Priya Nair <p.nair@calderrowe.co.uk>
+  subject: "Vantage Hydrographic Ltd (in administration): environment assessment"
+  when: {book_start: cold-cluster}
+  attachments: [admin.conf]
+  body: |
+    Thank you for taking this on at short notice.
+
+    Vantage's production environment is still running in the Aberdeen facility. The lease ends at
+    midnight on day 30. Before then we need three things: an inventory of what is there, an
+    orderly shutdown, and a statement that nothing of value was lost in the process.
+
+    The attached kubeconfig is the administrator credential the directors handed over. SSH to the
+    control plane uses the same key as before. I check this inbox once a day.
+
+    Priya Nair, Case Manager, Calder & Rowe
+- id: m-noted
+  from: Priya Nair
+  subject: "Re: Week 1"
+  when: {finding: f-relay}
+  body: |
+    Noted. relay was not on the asset register; please keep it as it is until I have spoken to the
+    directors. Please proceed with the inventory.
+- id: m-storm
+  from: Met Office marine forecast
+  subject: "Gale warning: Forties, Cromarty, Forth"
+  when: {finding: f-feed}
+  body: |
+    Southwesterly 7 to severe gale 9, occasionally storm 10 later. Very high seas. Rain then
+    squally showers. Poor, occasionally very poor.
+  note: The buoys switch to storm cadence above force 8.
+- id: m-buyer
+  from: Priya Nair
+  subject: "Re: Week 1 summary"
+  when: {book_start: cursor}
+  body: |
+    Noted. The purchaser of Vantage's assets is Oriel Marine Data. Their engineers will need image
+    and data access to the environment from day 18; please make sure nothing is removed before then.
+    I have no instructions about relay.
+- id: m-access
+  from: Priya Nair
+  subject: "Purchaser access"
+  when: {day: 18}
+  body: |
+    Oriel's engineers have been given access for due diligence. They will use the directors'
+    credential. Please do not change it.
+- id: m-account
+  from: Priya Nair
+  subject: "Written account of access"
+  when: {book_start: chain-of-custody}
+  body: |
+    The purchaser has asked for a written account of all access to the environment since
+    administration, and for the environment to be left in a state suitable for transfer. Please
+    include your own access.
+- id: m-teo
+  from: t.lind (forwarded by NRN coordination desk, Peterhead)
+  subject: "Fwd: if someone is reading this"
+  when: {finding: f-handover}
+  body: |
+    Forwarded at the sender's request, on the day a beacon signed with a new key arrives.
+
+    If you are reading this you found cursor and you finished the signer. The public half of
+    handover-key is with Ewan at NRN. The machine he brings will have one wire into the cage.
+    Fence it, move relay onto it, make the snapshots useless, rotate the key, shut them out, and
+    do not let anything evict relay after that. Midnight is when the power goes.
+
+    T.
+- id: m-won
+  from: NRN coordination desk, Peterhead
+  subject: "Beacons, day 31"
+  when: {finale: won}
+  body: |
+    Signed beacons received through the night: 3. Canary 0xA11C received at 23:58 and on every
+    interval until 04:30, then not again. We were told to expect that.
+
+    Ewan says thank you. He does not know your name.
+- id: m-lost
+  from: NRN coordination desk, Peterhead
+  subject: "No beacons since midnight"
+  when: {finale: lost}
+  body: |
+    Nothing has come through since 00:00. Not the canary either. We are back to radio watch.

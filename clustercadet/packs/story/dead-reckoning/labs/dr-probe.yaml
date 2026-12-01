@@ -1,0 +1,45 @@
+id: dr-probe
+skill: app-builder/probes
+title: "Ready only when it can forward"
+scope: cluster
+target_time: 240
+setup: |
+  i=0; for n in $(kubectl -n relay get deploy relay -o jsonpath='{.spec.template.spec.containers[*].name}'); do
+    if [ "$n" = relay ]; then kubectl -n relay patch deploy relay --type=json -p="[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/$i/readinessProbe\"}]" >/dev/null 2>&1 || true; fi
+    i=$((i+1))
+  done
+  [ "$(kubectl -n relay get deploy relay -o jsonpath='{.spec.replicas}')" = 0 ] && kubectl -n relay scale deploy relay --replicas=1 >/dev/null
+  kubectl -n relay rollout status deploy/relay --timeout=150s >/dev/null
+task: |
+  relay has no readiness probe, so it reports Ready before its loop has started. The loop touches
+  `/tmp/ready` when it starts.
+
+  Give relay's `relay` container a readiness probe that runs `test -f /tmp/ready` in the container,
+  every 10 seconds. The rollout must finish.
+hints: []
+checks:
+  - name: The probe runs test -f /tmp/ready
+    node_cmd:
+      run: |
+        c=$(kubectl -n relay get deploy relay -o jsonpath='{.spec.template.spec.containers[?(@.name=="relay")].readinessProbe.exec.command[*]}')
+        case "$c" in *"test -f /tmp/ready"*|*"[ -f /tmp/ready ]"*) exit 0;; esac
+        echo "relay's readiness probe runs: ${c:-nothing}"; exit 1
+  - name: every 10 seconds
+    jsonpath: {kind: deployment, name: relay, ns: relay, path: "{.spec.template.spec.containers[?(@.name==\"relay\")].readinessProbe.periodSeconds}", equals: "10"}
+  - name: relay is Ready
+    ready: {kind: deployment, name: relay, ns: relay}
+solution:
+  imperative:
+    - kubectl -n relay edit deploy relay
+  yaml: |
+    readinessProbe:
+      exec:
+        command: ["test", "-f", "/tmp/ready"]
+      periodSeconds: 10
+docs:
+  - title: Define readiness probes
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/#define-readiness-probes
+solve: |
+  i=0; for n in $(kubectl -n relay get deploy relay -o jsonpath='{.spec.template.spec.containers[*].name}'); do [ "$n" = relay ] && break; i=$((i+1)); done
+  kubectl -n relay patch deploy relay --type=json -p="[{\"op\":\"add\",\"path\":\"/spec/template/spec/containers/$i/readinessProbe\",\"value\":{\"exec\":{\"command\":[\"test\",\"-f\",\"/tmp/ready\"]},\"periodSeconds\":10}}]"
+  kubectl -n relay rollout status deploy/relay --timeout=150s

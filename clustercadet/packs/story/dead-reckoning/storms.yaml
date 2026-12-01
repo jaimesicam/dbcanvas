@@ -1,0 +1,66 @@
+- id: storm-1
+  book: cold-cluster
+  title: The first storm
+  when: {finding: f-feed}
+  factor: 2
+  intro: >-
+    A gale in the Forties. 140 buoys go to storm cadence and five things in the cluster break
+    within the hour. relay needs the node it is on and the DNS it resolves with.
+  tickets:
+    - {lab: hpa-int-1, title: "ingest woke up on a stale autoscaler"}
+    - {lab: placement-adv-2, title: "Batch work must wait, not push"}
+    - {lab: netpol-adv-1, title: "Shut a namespace, keep its DNS"}
+    - {lab: dns-int-2, title: "A name the cluster must answer"}
+    - {lab: resources-adv-1, title: "One priority may not crowd the rest"}
+  debrief: >-
+    A beacon fired at 02:40 from a creel boat off Stonehaven. relay forwarded it. NRN acknowledged.
+  finding:
+    id: f-storm-1
+    module: W6
+    text: >-
+      Under load the scheduler places by requests and priority, not by importance. relay survived
+      the storm because nothing was allowed to push it off its node.
+- id: storm-2
+  book: cursor
+  title: The second storm
+  when: {finding: f-0314}
+  factor: 2
+  intro: >-
+    The second storm comes while relay is half rebuilt. Five things fail in the next hour.
+  tickets:
+    - {lab: sidecars-int-2, title: "A Job that never ends"}
+    - {lab: jobs-int-3, title: "One run at a time"}
+    - {lab: release-adv-3, title: "A canary for one replica only"}
+    - {lab: appsa-int-1, title: "A token for one audience"}
+    - {lab: secctx-int-2, title: "One container, another user"}
+  debrief: >-
+    A real beacon arrived at 03:02. The rebuilt relay forwarded and signed it. That night the 03:14
+    check failed by one, as every night before.
+  finding:
+    id: f-storm-2
+    module: A1
+    text: >-
+      A Job is done when its Pods say so; a container that never exits keeps it running. Teo's
+      check still fails by one: the extra reader is still in.
+- id: storm-3
+  book: chain-of-custody
+  title: The third storm
+  when: {finding: f-layer}
+  factor: 2
+  intro: >-
+    Storm 10 in the Norwegian Sea. Oriel's engineers are in the cluster at the same time.
+  tickets:
+    - {lab: vap-basic-2, title: "Only pinned images"}
+    - {lab: seccomp-basic-1, title: "The runtime's default filter"}
+    - {lab: harden-int-1, title: "A kubelet anyone may ask"}
+    - {lab: netpol-adv-2, title: "A range of ports"}
+    - {lab: audit-int-2, title: "Whose client listed every Secret"}
+  debrief: >-
+    Two beacons fired, both forwarded and signed. admin@vantage logged in at 01:12 and listed
+    Secrets in relay.
+  finding:
+    id: f-storm-3
+    module: G6
+    text: >-
+      Every component that answers on the network must ask who is calling. The kubelet answered
+      anyone until it was told otherwise.

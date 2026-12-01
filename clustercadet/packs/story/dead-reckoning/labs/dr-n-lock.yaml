@@ -1,0 +1,44 @@
+id: dr-n-lock
+skill: cluster-operator/rbac
+title: "Lock them out"
+scope: cluster
+target_time: 240
+setup: |
+  if [ "$(kubectl auth can-i get pods --subresource=log -n relay --as=admin@vantage 2>/dev/null)" != yes ]; then
+    kubectl -n relay get role cto-logs >/dev/null 2>&1 || kubectl -n relay create role cto-logs --verb=get --resource=pods/log >/dev/null
+    kubectl -n relay get rolebinding cto-logs >/dev/null 2>&1 || kubectl -n relay create rolebinding cto-logs --role=cto-logs --user=admin@vantage >/dev/null
+  fi
+task: |
+  admin@vantage is reading relay's logs to follow you. It no longer gets to: take away every
+  permission `admin@vantage` has in `relay`, logs included. Leave everyone else as they are.
+hints: []
+checks:
+  - name: admin@vantage cannot read relay's logs
+    node_cmd:
+      run: |
+        out=$(kubectl auth can-i get pods --subresource=log -n relay --as=admin@vantage 2>/dev/null)
+        [ "$out" = no ] || { echo "admin@vantage may still get pods/log in relay"; exit 1; }
+  - name: nor list relay's Pods
+    can_i: {as: admin@vantage, verb: list, resource: pods, ns: relay, expect: "no"}
+  - name: nor get relay's Secrets
+    can_i: {as: admin@vantage, verb: get, resource: secrets, ns: relay, expect: "no"}
+  - name: relay's own ServiceAccount is untouched
+    node_cmd:
+      run: |
+        kubectl -n relay get sa relay >/dev/null 2>&1 || exit 0
+        out=$(kubectl auth can-i get secrets/handover-key -n relay --as=system:serviceaccount:relay:relay 2>/dev/null)
+        [ "$out" = yes ] || { echo "relay's ServiceAccount can no longer read handover-key"; exit 1; }
+solution:
+  imperative:
+    - kubectl -n relay get rolebinding -o wide | grep admin@vantage
+    - kubectl -n relay delete rolebinding cto-logs
+docs:
+  - title: Using RBAC authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+reset: |
+  kubectl -n relay get role cto-logs >/dev/null 2>&1 || kubectl -n relay create role cto-logs --verb=get --resource=pods/log >/dev/null
+  kubectl -n relay get rolebinding cto-logs >/dev/null 2>&1 || kubectl -n relay create rolebinding cto-logs --role=cto-logs --user=admin@vantage >/dev/null
+solve: |
+  for rb in $(kubectl -n relay get rolebinding -o jsonpath='{range .items[*]}{.metadata.name}{"|"}{range .subjects[*]}{.name}{","}{end}{"\n"}{end}' | grep -F '|' | grep -F 'admin@vantage,' | cut -d'|' -f1); do kubectl -n relay delete rolebinding "$rb"; done
+  kubectl get clusterrolebinding vantage-cto >/dev/null 2>&1 && kubectl delete clusterrolebinding vantage-cto
+  true

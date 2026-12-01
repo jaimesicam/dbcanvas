@@ -1,0 +1,48 @@
+id: dr-revoke
+skill: cluster-operator/rbac
+title: "What the CTO may still do"
+scope: cluster
+target_time: 360
+setup: |
+  kubectl get clusterrolebinding vantage-cto >/dev/null 2>&1 || kubectl create clusterrolebinding vantage-cto --clusterrole=cluster-admin --user=admin@vantage >/dev/null
+  kubectl annotate clusterrolebinding vantage-cto vantage.io/created=2022-08-01 --overwrite >/dev/null
+task: |
+  The receiver agrees: `admin@vantage` keeps read access to relay's logs, for the account, and
+  nothing else. Take away its cluster-wide binding, and let it get the logs of Pods in `relay`
+  (the `pods/log` subresource) and nothing more.
+hints: []
+checks:
+  - name: The vantage-cto binding is gone
+    absent: {kind: clusterrolebinding, name: vantage-cto}
+  - name: admin@vantage may read relay's logs
+    node_cmd:
+      run: |
+        out=$(kubectl auth can-i get pods --subresource=log -n relay --as=admin@vantage 2>/dev/null)
+        [ "$out" = yes ] || { echo "admin@vantage may not get pods/log in relay"; exit 1; }
+  - name: but not relay's Secrets
+    can_i: {as: admin@vantage, verb: get, resource: secrets, ns: relay, expect: "no"}
+  - name: nor delete relay
+    can_i: {as: admin@vantage, verb: delete, resource: deployments, ns: relay, expect: "no"}
+  - name: nor exec into it
+    node_cmd:
+      run: |
+        out=$(kubectl auth can-i create pods --subresource=exec -n relay --as=admin@vantage 2>/dev/null)
+        [ "$out" = no ] || { echo "admin@vantage may still exec into relay's Pods"; exit 1; }
+  - name: nor anything in vault-7
+    can_i: {as: admin@vantage, verb: get, resource: secrets, ns: vault-7, expect: "no"}
+  - name: nor list the nodes
+    can_i: {as: admin@vantage, verb: list, resource: nodes, expect: "no"}
+solution:
+  imperative:
+    - kubectl delete clusterrolebinding vantage-cto
+    - kubectl -n relay create role cto-logs --verb=get --resource=pods/log
+    - kubectl -n relay create rolebinding cto-logs --role=cto-logs --user=admin@vantage
+docs:
+  - title: Using RBAC authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+  - title: Referring to resources
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+solve: |
+  kubectl delete clusterrolebinding vantage-cto
+  kubectl -n relay get role cto-logs >/dev/null 2>&1 || kubectl -n relay create role cto-logs --verb=get --resource=pods/log
+  kubectl -n relay get rolebinding cto-logs >/dev/null 2>&1 || kubectl -n relay create rolebinding cto-logs --role=cto-logs --user=admin@vantage

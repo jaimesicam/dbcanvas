@@ -1,0 +1,60 @@
+id: dr-n-cutover
+skill: cluster-operator/node-maintenance
+title: "Cutover"
+scope: cluster
+target_time: 300
+setup: |
+  kubectl taint node {{worker2}} nrn=relay:NoSchedule --overwrite >/dev/null
+  kubectl label node {{worker2}} nrn=yes --overwrite >/dev/null
+  ns=$(kubectl -n relay get deploy relay -o jsonpath='{.spec.template.spec.nodeSelector.nrn}')
+  [ "$ns" = yes ] || kubectl -n relay patch deploy relay --type=merge -p '{"spec":{"template":{"spec":{"nodeSelector":{"nrn":"yes"},"tolerations":[{"key":"nrn","operator":"Equal","value":"relay","effect":"NoSchedule"}]}}}}' >/dev/null
+  [ "$(kubectl -n relay get deploy relay -o jsonpath='{.spec.replicas}')" = 0 ] && kubectl -n relay scale deploy relay --replicas=1 >/dev/null
+  kubectl -n relay rollout status deploy/relay --timeout=150s >/dev/null
+  kubectl uncordon {{worker2}} >/dev/null
+  kubectl -n relay patch pdb relay --type=json -p='[{"op":"remove","path":"/spec/minAvailable"}]' >/dev/null 2>&1 || true
+  kubectl -n relay patch pdb relay --type=merge -p '{"spec":{"maxUnavailable":1}}' >/dev/null
+task: |
+  Last step. Nothing new may be scheduled on {{worker2}} from now on: cordon it, without moving
+  relay off it. And relay may no longer be evicted down to nothing: change its PodDisruptionBudget
+  `relay` so that at least one Pod must always be available (`minAvailable: 1`, and no
+  `maxUnavailable`). relay must stay Ready on {{worker2}}.
+hints: []
+checks:
+  - name: "{{worker2}} is cordoned"
+    jsonpath: {kind: node, name: "{{worker2}}", path: "{.spec.unschedulable}", equals: "true"}
+  - name: The PDB keeps one relay Pod
+    jsonpath: {kind: pdb, name: relay, ns: relay, path: "{.spec.minAvailable}", equals: "1"}
+  - name: with no maxUnavailable
+    jsonpath: {kind: pdb, name: relay, ns: relay, path: "{.spec.maxUnavailable}", equals: ""}
+  - name: relay is Ready
+    ready: {kind: deployment, name: relay, ns: relay}
+  - name: "relay still runs on {{worker2}}"
+    node_cmd:
+      run: |
+        n=$(kubectl -n relay get pods -l app=relay --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.nodeName}{" "}{end}')
+        [ -n "$n" ] || { echo "no relay Pod is running"; exit 1; }
+        for x in $n; do [ "$x" = {{worker2}} ] || { echo "a relay Pod runs on $x"; exit 1; }; done
+solution:
+  imperative:
+    - kubectl cordon {{worker2}}
+    - kubectl -n relay edit pdb relay
+  yaml: |
+    spec:
+      minAvailable: 1
+docs:
+  - title: Safely drain a node
+    url: https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/
+  - title: Specifying a Disruption Budget
+    url: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
+reset: |
+  kubectl uncordon {{worker2}} >/dev/null 2>&1 || true
+  kubectl -n relay patch pdb relay --type=json -p='[{"op":"remove","path":"/spec/minAvailable"}]' >/dev/null 2>&1 || true
+  kubectl -n relay patch pdb relay --type=merge -p '{"spec":{"maxUnavailable":1}}' >/dev/null 2>&1 || true
+  kubectl -n relay patch deploy relay --type=json -p='[{"op":"remove","path":"/spec/template/spec/nodeSelector"}]' >/dev/null 2>&1 || true
+  kubectl -n relay patch deploy relay --type=json -p='[{"op":"remove","path":"/spec/template/spec/tolerations"}]' >/dev/null 2>&1 || true
+  kubectl taint node {{worker2}} nrn:NoSchedule- >/dev/null 2>&1 || true
+  kubectl label node {{worker2}} nrn- >/dev/null 2>&1 || true
+  kubectl -n relay rollout status deploy/relay --timeout=150s >/dev/null 2>&1 || true
+solve: |
+  kubectl cordon {{worker2}}
+  kubectl -n relay patch pdb relay --type=json -p='[{"op":"remove","path":"/spec/maxUnavailable"},{"op":"add","path":"/spec/minAvailable","value":1}]'

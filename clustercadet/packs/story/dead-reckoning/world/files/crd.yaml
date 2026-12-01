@@ -1,0 +1,28 @@
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  name: relays.cursor.vantage.io
+  annotations:
+    vantage.io/owner: vantage
+spec:
+  group: cursor.vantage.io
+  scope: Namespaced
+  names: {plural: relays, singular: relay, kind: Relay, shortNames: [rl]}
+  versions:
+  - name: v1
+    served: true
+    storage: true
+    additionalPrinterColumns:
+    - {name: Target, type: string, jsonPath: .spec.target}
+    - {name: Canary, type: string, jsonPath: .spec.canary}
+    - {name: Rotate, type: string, jsonPath: .spec.rotateEvery}
+    schema:
+      openAPIV3Schema:
+        type: object
+        properties:
+          spec:
+            type: object
+            x-kubernetes-preserve-unknown-fields: true
+          status:
+            type: object
+            x-kubernetes-preserve-unknown-fields: true

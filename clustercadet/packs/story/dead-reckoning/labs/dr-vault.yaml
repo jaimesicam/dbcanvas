@@ -1,0 +1,31 @@
+id: dr-vault
+skill: foundations/configmaps-secrets
+title: "The one Secret in vault-7"
+scope: cluster
+target_time: 120
+setup: |
+  kubectl -n assessment get cm inventory >/dev/null 2>&1 || kubectl -n assessment create cm inventory >/dev/null
+  kubectl -n assessment patch cm inventory --type=json -p='[{"op":"remove","path":"/data/depends"}]' >/dev/null 2>&1 || true
+task: |
+  vault-7 holds one Secret, `nrn`. Read it.
+
+  Set `depends` in the inventory to its `contact`, decoded, exactly.
+hints: []
+checks:
+  - name: "`depends` in the inventory agrees with the cluster"
+    node_cmd:
+      run: |
+        want=$(kubectl -n vault-7 get secret nrn -o jsonpath='{.data.contact}' | base64 -d)
+        got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.depends}')
+        [ -n "$got" ] || { echo "the inventory has no depends yet"; exit 1; }
+        [ "$got" = "$want" ] || { echo "depends is '$got', and the cluster says otherwise"; exit 1; }
+solution:
+  imperative:
+    - "kubectl -n vault-7 get secret nrn -o jsonpath='{.data.contact}' | base64 -d"
+    - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"depends\":\"...\"}}'"
+docs:
+  - title: "Secrets"
+    url: https://kubernetes.io/docs/concepts/configuration/secret/
+solve: |
+  v=$(kubectl -n vault-7 get secret nrn -o jsonpath='{.data.contact}' | base64 -d)
+  kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"depends\":\"$v\"}}" 

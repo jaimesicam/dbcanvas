@@ -1,0 +1,71 @@
+id: dr-sidecar
+skill: app-builder/sidecars
+title: "The signer"
+scope: cluster
+target_time: 420
+setup: |
+  for list in containers initContainers; do
+    i=0; for n in $(kubectl -n relay get deploy relay -o jsonpath="{.spec.template.spec.$list[*].name}"); do
+      if [ "$n" = signer ]; then kubectl -n relay patch deploy relay --type=json -p="[{\"op\":\"remove\",\"path\":\"/spec/template/spec/$list/$i\"}]" >/dev/null; break; fi
+      i=$((i+1))
+    done
+  done
+  [ "$(kubectl -n relay get deploy relay -o jsonpath='{.spec.replicas}')" = 0 ] && kubectl -n relay scale deploy relay --replicas=1 >/dev/null
+  kubectl -n relay rollout status deploy/relay --timeout=150s >/dev/null
+task: |
+  Teo's chart adds a container beside relay that signs each forwarded beacon. Add it to relay's
+  Deployment:
+
+  - named `signer`, image `busybox:1.36`, command `sh -c 'while true; do sleep 3600; done'`;
+  - the Secret `handover-key` mounted read-only at `/keys`;
+  - running as user 1000, with a read-only root filesystem.
+
+  It may be a regular container or a native sidecar. The rollout must finish.
+hints: []
+checks:
+  - name: signer runs as user 1000
+    node_cmd:
+      run: |
+        u=$(kubectl -n relay exec deploy/relay -c signer -- id -u 2>/dev/null)
+        [ "$u" = 1000 ] || { echo "signer runs as ${u:-nothing (is it running?)}"; exit 1; }
+  - name: signer reads the key at /keys
+    node_cmd:
+      run: |
+        kubectl -n relay exec deploy/relay -c signer -- cat /keys/key 2>/dev/null | grep -q 'VANTAGE RELAY SIGNING KEY' || { echo "signer cannot read /keys/key"; exit 1; }
+  - name: The key is mounted read-only
+    node_cmd:
+      run: |
+        p='{.spec.template.spec.containers[?(@.name=="signer")].volumeMounts[?(@.mountPath=="/keys")].readOnly}{.spec.template.spec.initContainers[?(@.name=="signer")].volumeMounts[?(@.mountPath=="/keys")].readOnly}'
+        [ "$(kubectl -n relay get deploy relay -o jsonpath="$p")" = true ] || { echo "the mount at /keys is not marked readOnly"; exit 1; }
+  - name: signer cannot write its root filesystem
+    node_cmd:
+      run: |
+        if kubectl -n relay exec deploy/relay -c signer -- touch /tmp/.w 2>/dev/null; then echo "signer could write /tmp/.w"; exit 1; fi
+        p='{.spec.template.spec.containers[?(@.name=="signer")].securityContext.readOnlyRootFilesystem}{.spec.template.spec.initContainers[?(@.name=="signer")].securityContext.readOnlyRootFilesystem}'
+        [ "$(kubectl -n relay get deploy relay -o jsonpath="$p")" = true ] || { echo "readOnlyRootFilesystem is not set on signer"; exit 1; }
+  - name: relay is Ready
+    ready: {kind: deployment, name: relay, ns: relay}
+solution:
+  imperative:
+    - kubectl -n relay edit deploy relay
+  yaml: |
+    containers:
+    - name: signer
+      image: busybox:1.36
+      command: ["sh", "-c", "while true; do sleep 3600; done"]
+      securityContext: {runAsUser: 1000, readOnlyRootFilesystem: true}
+      volumeMounts:
+      - {name: keys, mountPath: /keys, readOnly: true}
+    volumes:
+    - name: keys
+      secret: {secretName: handover-key}
+docs:
+  - title: Sidecar containers
+    url: https://kubernetes.io/docs/concepts/workloads/pods/sidecar-containers/
+  - title: Using Secrets as files from a Pod
+    url: https://kubernetes.io/docs/concepts/configuration/secret/#using-secrets-as-files-from-a-pod
+solve: |
+  v=$(kubectl -n relay get deploy relay -o jsonpath='{.spec.template.spec.volumes[?(@.name=="keys")].name}')
+  [ -n "$v" ] || kubectl -n relay patch deploy relay --type=json -p='[{"op":"add","path":"/spec/template/spec/volumes/-","value":{"name":"keys","secret":{"secretName":"handover-key"}}}]'
+  kubectl -n relay patch deploy relay --type=json -p='[{"op":"add","path":"/spec/template/spec/containers/-","value":{"name":"signer","image":"busybox:1.36","command":["sh","-c","while true; do sleep 3600; done"],"securityContext":{"runAsUser":1000,"readOnlyRootFilesystem":true},"volumeMounts":[{"name":"keys","mountPath":"/keys","readOnly":true}]}}]'
+  kubectl -n relay rollout status deploy/relay --timeout=150s

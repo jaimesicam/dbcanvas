@@ -1,0 +1,58 @@
+id: dr-n-move
+skill: cluster-operator/placement
+title: "Move relay"
+scope: cluster
+target_time: 300
+setup: |
+  kubectl taint node {{worker2}} nrn=relay:NoSchedule --overwrite >/dev/null
+  kubectl label node {{worker2}} nrn=yes --overwrite >/dev/null
+  kubectl -n relay patch deploy relay --type=json -p='[{"op":"remove","path":"/spec/template/spec/nodeSelector"}]' >/dev/null 2>&1 || true
+  kubectl -n relay patch deploy relay --type=json -p='[{"op":"remove","path":"/spec/template/spec/tolerations"}]' >/dev/null 2>&1 || true
+  [ "$(kubectl -n relay get deploy relay -o jsonpath='{.spec.replicas}')" = 0 ] && kubectl -n relay scale deploy relay --replicas=1 >/dev/null
+  kubectl -n relay rollout status deploy/relay --timeout=150s >/dev/null
+task: |
+  Move relay onto the fenced node: its Pods must run only on nodes labelled `nrn=yes`, and
+  tolerate the taint `nrn=relay:NoSchedule`. The rollout must finish with relay Ready on
+  {{worker2}}.
+hints: []
+checks:
+  - name: relay selects nrn=yes nodes
+    jsonpath: {kind: deployment, name: relay, ns: relay, path: "{.spec.template.spec.nodeSelector.nrn}", equals: "yes"}
+  - name: relay tolerates nrn=relay:NoSchedule
+    node_cmd:
+      run: |
+        t=$(kubectl -n relay get deploy relay -o jsonpath='{range .spec.template.spec.tolerations[*]}{.key}={.value}:{.effect}:{.operator}{" "}{end}')
+        case " $t " in *" nrn=relay:NoSchedule:Equal "*|*" nrn=relay:NoSchedule: "*|*" nrn=:NoSchedule:Exists "*|*" nrn=::Exists "*) exit 0;; esac
+        echo "relay tolerates: ${t:-nothing}"; exit 1
+  - name: relay is Ready
+    ready: {kind: deployment, name: relay, ns: relay}
+  - name: "Every relay Pod runs on {{worker2}}"
+    node_cmd:
+      run: |
+        n=$(kubectl -n relay get pods -l app=relay --field-selector=status.phase=Running -o jsonpath='{range .items[*]}{.spec.nodeName}{" "}{end}')
+        [ -n "$n" ] || { echo "no relay Pod is running"; exit 1; }
+        for x in $n; do [ "$x" = {{worker2}} ] || { echo "a relay Pod runs on $x"; exit 1; }; done
+solution:
+  imperative:
+    - kubectl -n relay edit deploy relay
+  yaml: |
+    spec:
+      template:
+        spec:
+          nodeSelector: {nrn: "yes"}
+          tolerations:
+          - {key: nrn, operator: Equal, value: relay, effect: NoSchedule}
+docs:
+  - title: Assign Pods to Nodes
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
+  - title: Taints and Tolerations
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+reset: |
+  kubectl -n relay patch deploy relay --type=json -p='[{"op":"remove","path":"/spec/template/spec/nodeSelector"}]' >/dev/null 2>&1 || true
+  kubectl -n relay patch deploy relay --type=json -p='[{"op":"remove","path":"/spec/template/spec/tolerations"}]' >/dev/null 2>&1 || true
+  kubectl taint node {{worker2}} nrn:NoSchedule- >/dev/null 2>&1 || true
+  kubectl label node {{worker2}} nrn- >/dev/null 2>&1 || true
+  kubectl -n relay rollout status deploy/relay --timeout=150s >/dev/null 2>&1 || true
+solve: |
+  kubectl -n relay patch deploy relay --type=merge -p '{"spec":{"template":{"spec":{"nodeSelector":{"nrn":"yes"},"tolerations":[{"key":"nrn","operator":"Equal","value":"relay","effect":"NoSchedule"}]}}}}'
+  kubectl -n relay rollout status deploy/relay --timeout=150s

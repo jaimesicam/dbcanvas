@@ -1,0 +1,65 @@
+id: dr-egress
+skill: foundations/network-policy
+title: "Out to NRN, and nowhere else"
+scope: cluster
+target_time: 420
+setup: |
+  kubectl -n relay delete networkpolicy relay-egress --ignore-not-found >/dev/null
+task: |
+  relay should send to one place: NRN's gateway, `203.0.113.0/24`, on TCP 443. Create a
+  NetworkPolicy `relay-egress` in `relay` that selects relay's Pods (`app=relay`) and lets them send
+  only to that range on TCP 443, plus DNS lookups (UDP and TCP 53). Nothing else may leave.
+hints: []
+checks:
+  - name: relay-egress selects app=relay
+    jsonpath: {kind: networkpolicy, name: relay-egress, ns: relay, path: "{.spec.podSelector.matchLabels.app}", equals: relay}
+  - name: It restricts egress
+    node_cmd:
+      run: |
+        t=$(kubectl -n relay get networkpolicy relay-egress -o jsonpath='{.spec.policyTypes[*]}')
+        case " $t " in *" Egress "*) exit 0;; esac
+        echo "policyTypes is '$t'; Egress is not restricted"; exit 1
+  - name: Only NRN on 443 and DNS on 53 are allowed
+    node_cmd:
+      run: |
+        n=$(kubectl -n relay get networkpolicy relay-egress -o jsonpath='{range .spec.egress[*]}x{end}' | wc -c)
+        [ "$n" -gt 0 ] || { echo "no egress rule: nothing may leave, DNS included"; exit 1; }
+        nrn=0; dns=0
+        for i in $(seq 0 $((n-1))); do
+          ports=$(kubectl -n relay get networkpolicy relay-egress -o jsonpath="{range .spec.egress[$i].ports[*]}{.port}{\" \"}{end}")
+          peers=$(kubectl -n relay get networkpolicy relay-egress -o jsonpath="{range .spec.egress[$i].to[*]}{.ipBlock.cidr}{.ipBlock.except}|{.podSelector}{.namespaceSelector}{\";\"}{end}")
+          [ -n "$ports" ] || { echo "egress rule $((i+1)) allows every port"; exit 1; }
+          only53=1; only443=1
+          for p in $ports; do [ "$p" = 53 ] || only53=0; [ "$p" = 443 ] || only443=0; done
+          if [ $only53 = 1 ]; then dns=1; continue; fi
+          [ $only443 = 1 ] || { echo "egress rule $((i+1)) allows ports $ports"; exit 1; }
+          [ "$peers" = "203.0.113.0/24|;" ] || { echo "egress rule $((i+1)) sends 443 to '${peers:-anywhere}', not only 203.0.113.0/24"; exit 1; }
+          nrn=1
+        done
+        [ $nrn = 1 ] || { echo "nothing allows 203.0.113.0/24 on 443"; exit 1; }
+        [ $dns = 1 ] || { echo "DNS (53) is blocked: relay could not resolve anything"; exit 1; }
+  - name: DNS is allowed over UDP and TCP
+    node_cmd:
+      run: |
+        p=$(kubectl -n relay get networkpolicy relay-egress -o jsonpath='{range .spec.egress[*].ports[?(@.port==53)]}{.protocol}{" "}{end}')
+        case "$p" in *UDP*) ;; *) echo "UDP 53 is not allowed"; exit 1;; esac
+        case "$p" in *TCP*) ;; *) echo "TCP 53 is not allowed"; exit 1;; esac
+solution:
+  imperative:
+    - kubectl -n relay apply -f relay-egress.yaml
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: relay-egress, namespace: relay}
+    spec:
+      podSelector: {matchLabels: {app: relay}}
+      policyTypes: [Egress]
+      egress:
+      - to: [{ipBlock: {cidr: 203.0.113.0/24}}]
+        ports: [{protocol: TCP, port: 443}]
+      - ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+docs:
+  - title: Network Policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: relay-egress, namespace: relay}\nspec:\n  podSelector: {matchLabels: {app: relay}}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 203.0.113.0/24}}]\n    ports: [{protocol: TCP, port: 443}]\n  - ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]\n' | kubectl apply -f -

@@ -1,0 +1,35 @@
+id: dr-forensics
+skill: cluster-guardian/runtime-forensics
+title: "What else runs in relay"
+scope: cluster
+target_time: 360
+setup: |
+  kubectl -n assessment get cm inventory >/dev/null 2>&1 || kubectl -n assessment create cm inventory >/dev/null
+  kubectl -n assessment patch cm inventory --type=json -p='[{"op":"remove","path":"/data/ships-to"}]' >/dev/null 2>&1 || true
+  [ "$(kubectl -n relay get deploy relay -o jsonpath='{.spec.replicas}')" = 0 ] && kubectl -n relay scale deploy relay --replicas=1 >/dev/null
+  kubectl -n relay rollout status deploy/relay --timeout=120s >/dev/null
+task: |
+  Something besides the relay loop runs in relay's `relay` container.
+
+  Find it without stopping relay. Set `ships-to` in the inventory to the host it sends beacons to,
+  as the process has it (the host name alone, no port).
+hints: []
+checks:
+  - name: "`ships-to` in the inventory agrees with the cluster"
+    node_cmd:
+      run: |
+        want=$(echo oriel-ingest.oriel-marine.example)
+        got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.ships-to}')
+        [ -n "$got" ] || { echo "the inventory has no ships-to yet"; exit 1; }
+        [ "$got" = "$want" ] || { echo "ships-to is '$got', and the cluster says otherwise"; exit 1; }
+solution:
+  imperative:
+    - "kubectl -n relay exec deploy/relay -c relay -- ps"
+    - "kubectl -n relay exec deploy/relay -c relay -- cat /opt/relay/ship.sh"
+    - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"ships-to\":\"...\"}}'"
+docs:
+  - title: "Debug running Pods"
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/
+solve: |
+  v=$(echo oriel-ingest.oriel-marine.example)
+  kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"ships-to\":\"$v\"}}" 

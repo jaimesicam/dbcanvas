@@ -1,0 +1,33 @@
+id: dr-audit
+skill: cluster-guardian/audit-logs
+title: "The night relay went"
+scope: cluster
+target_time: 240
+setup: |
+  kubectl -n assessment get cm inventory >/dev/null 2>&1 || kubectl -n assessment create cm inventory >/dev/null
+  kubectl -n assessment patch cm inventory --type=json -p='[{"op":"remove","path":"/data/relay-deleted"}]' >/dev/null 2>&1 || true
+task: |
+  Vantage kept an audit trail at `/var/log/vantage/audit.log` on vh-cp-01, one JSON event per line,
+  in the shape the API server writes them.
+
+  Set `relay-deleted` in the inventory to the `requestReceivedTimestamp` of the request that deleted
+  relay's Deployment, exactly as the trail records it.
+hints: []
+checks:
+  - name: "`relay-deleted` in the inventory agrees with the cluster"
+    node_cmd:
+      run: |
+        want=$(echo 2024-11-12T02:14:07.312Z)
+        got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.relay-deleted}')
+        [ -n "$got" ] || { echo "the inventory has no relay-deleted yet"; exit 1; }
+        [ "$got" = "$want" ] || { echo "relay-deleted is '$got', and the cluster says otherwise"; exit 1; }
+solution:
+  imperative:
+    - "grep '\"verb\":\"delete\"' /var/log/vantage/audit.log | grep '\"resource\":\"deployments\"'"
+    - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"relay-deleted\":\"...\"}}'"
+docs:
+  - title: "Auditing"
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+solve: |
+  v=$(echo 2024-11-12T02:14:07.312Z)
+  kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"relay-deleted\":\"$v\"}}" 

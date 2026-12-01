@@ -1,0 +1,35 @@
+id: dr-inventory
+skill: foundations/configmaps-secrets
+title: "What is Vantage's"
+scope: cluster
+target_time: 150
+setup: |
+  kubectl -n assessment get cm inventory >/dev/null 2>&1 || kubectl -n assessment create cm inventory >/dev/null
+  kubectl -n assessment patch cm inventory --type=json -p='[{"op":"remove","path":"/data/namespaces"}]' >/dev/null 2>&1 || true
+task: |
+  The receiver wants an inventory, and it starts with what is Vantage's. The ConfigMap `inventory`
+  in `assessment` is yours to fill, one key per item.
+
+  Set its key `namespaces` to every namespace Vantage made: they carry the annotation
+  `vantage.io/owner: vantage`. Sorted, separated by commas, no spaces.
+hints: []
+checks:
+  - name: "`namespaces` in the inventory agrees with the cluster"
+    node_cmd:
+      run: |
+        want=$(echo cursor,ingest,ops-teo,relay,vault-7)
+        got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.namespaces}')
+        [ -n "$got" ] || { echo "the inventory has no namespaces yet"; exit 1; }
+        [ "$got" = "$want" ] || { echo "namespaces is '$got', and the cluster says otherwise"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get ns -o custom-columns=NAME:.metadata.name,OWNER:.metadata.annotations.vantage\\.io/owner"
+    - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"namespaces\":\"...\"}}'"
+docs:
+  - title: "Namespaces"
+    url: https://kubernetes.io/docs/concepts/overview/working-with-objects/namespaces/
+  - title: "ConfigMaps"
+    url: https://kubernetes.io/docs/concepts/configuration/configmap/
+solve: |
+  v=$(echo cursor,ingest,ops-teo,relay,vault-7)
+  kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"namespaces\":\"$v\"}}" 

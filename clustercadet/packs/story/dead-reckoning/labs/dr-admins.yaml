@@ -1,0 +1,33 @@
+id: dr-admins
+skill: cluster-operator/rbac
+title: "Who else can do anything"
+scope: cluster
+target_time: 240
+setup: |
+  kubectl -n assessment get cm inventory >/dev/null 2>&1 || kubectl -n assessment create cm inventory >/dev/null
+  kubectl -n assessment patch cm inventory --type=json -p='[{"op":"remove","path":"/data/admins"}]' >/dev/null 2>&1 || true
+task: |
+  Your kubeconfig puts you in `system:masters`. Who else can do anything here?
+
+  Set `admins` in the inventory to every User and ServiceAccount (not Groups) bound to the ClusterRole
+  `cluster-admin` by a ClusterRoleBinding: users by name, ServiceAccounts as
+  `system:serviceaccount:<namespace>:<name>`. Sorted, separated by commas, no spaces.
+hints: []
+checks:
+  - name: "`admins` in the inventory agrees with the cluster"
+    node_cmd:
+      run: |
+        want=$(kubectl get clusterrolebinding -o jsonpath='{range .items[?(@.roleRef.name=="cluster-admin")]}{range .subjects[*]}{.kind}|{.namespace}|{.name}{"\n"}{end}{end}' | awk -F'|' '$1=="User"{print $3} $1=="ServiceAccount"{print "system:serviceaccount:"$2":"$3}' | sort -u | paste -sd, -)
+        got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.admins}')
+        [ -n "$got" ] || { echo "the inventory has no admins yet"; exit 1; }
+        [ "$got" = "$want" ] || { echo "admins is '$got', and the cluster says otherwise"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get clusterrolebinding -o wide | grep cluster-admin"
+    - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"admins\":\"...\"}}'"
+docs:
+  - title: "Using RBAC authorization"
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+solve: |
+  v=$(kubectl get clusterrolebinding -o jsonpath='{range .items[?(@.roleRef.name=="cluster-admin")]}{range .subjects[*]}{.kind}|{.namespace}|{.name}{"\n"}{end}{end}' | awk -F'|' '$1=="User"{print $3} $1=="ServiceAccount"{print "system:serviceaccount:"$2":"$3}' | sort -u | paste -sd, -)
+  kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"admins\":\"$v\"}}" 

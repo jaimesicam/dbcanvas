@@ -1,0 +1,36 @@
+id: dr-layer
+skill: cluster-guardian/supply-chain
+title: "One tag, built twice"
+scope: cluster
+target_time: 360
+setup: |
+  kubectl -n assessment get cm inventory >/dev/null 2>&1 || kubectl -n assessment create cm inventory >/dev/null
+  kubectl -n assessment patch cm inventory --type=json -p='[{"op":"remove","path":"/data/extra-file"}]' >/dev/null 2>&1 || true
+task: |
+  One tag, `localhost/relay:2024-10-29`, was built twice on vh-cp-01. The first build is still in
+  podman's store, untagged.
+
+  Set `extra-file` in the inventory to the full path of the file the second build added.
+hints: []
+checks:
+  - name: "`extra-file` in the inventory agrees with the cluster"
+    node_cmd:
+      run: |
+        want=$(echo /opt/relay/ship.sh)
+        got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.extra-file}')
+        [ -n "$got" ] || { echo "the inventory has no extra-file yet"; exit 1; }
+        [ "$got" = "$want" ] || { echo "extra-file is '$got', and the cluster says otherwise"; exit 1; }
+solution:
+  imperative:
+    - "podman images -a"
+    - "podman image history localhost/relay:2024-10-29"
+    - "podman run --rm --entrypoint ls localhost/relay:2024-10-29 /opt/relay"
+    - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"extra-file\":\"...\"}}'"
+docs:
+  - title: "Images"
+    url: https://kubernetes.io/docs/concepts/containers/images/
+  - title: "Supply chain security"
+    url: https://kubernetes.io/docs/concepts/security/supply-chain-security/
+solve: |
+  v=$(echo /opt/relay/ship.sh)
+  kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"extra-file\":\"$v\"}}" 

@@ -1,0 +1,35 @@
+id: dr-relay-up
+skill: foundations/deployments
+title: "Bring relay back"
+scope: cluster
+target_time: 180
+setup: |
+  mkdir -p /var/lib/vantage/labs
+  kubectl -n relay get deploy relay -o jsonpath='{.spec.template.spec.containers[?(@.name=="relay")].image}' > /var/lib/vantage/labs/relay-up.image
+  kubectl -n relay scale deploy relay --replicas=0 >/dev/null
+  kubectl -n relay wait --for=delete pod -l app=relay --timeout=90s >/dev/null 2>&1 || true
+task: |
+  relay has run no Pods since 23:58 on 11 December. Bring it back: one replica, Ready.
+  Change nothing about what it runs.
+hints: []
+checks:
+  - name: relay asks for one replica
+    jsonpath: {kind: deployment, name: relay, ns: relay, path: "{.spec.replicas}", equals: "1"}
+  - name: relay is Ready
+    ready: {kind: deployment, name: relay, ns: relay}
+  - name: relay runs the image it ran before
+    node_cmd:
+      run: |
+        was=$(cat /var/lib/vantage/labs/relay-up.image 2>/dev/null)
+        now=$(kubectl -n relay get deploy relay -o jsonpath='{.spec.template.spec.containers[?(@.name=="relay")].image}')
+        [ "$was" = "$now" ] || { echo "relay ran $was and now runs $now"; exit 1; }
+solution:
+  imperative:
+    - kubectl -n relay scale deploy relay --replicas=1
+    - kubectl -n relay rollout status deploy/relay
+docs:
+  - title: Scaling a Deployment
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#scaling-a-deployment
+solve: |
+  kubectl -n relay scale deploy relay --replicas=1
+  kubectl -n relay rollout status deploy/relay --timeout=150s

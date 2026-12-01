@@ -1,0 +1,33 @@
+id: dr-canary
+skill: foundations/container-output
+title: "The beacon that never moves"
+scope: cluster
+target_time: 150
+setup: |
+  kubectl -n assessment get cm inventory >/dev/null 2>&1 || kubectl -n assessment create cm inventory >/dev/null
+  kubectl -n assessment patch cm inventory --type=json -p='[{"op":"remove","path":"/data/canary"}]' >/dev/null 2>&1 || true
+  [ "$(kubectl -n relay get deploy relay -o jsonpath='{.spec.replicas}')" = 0 ] && kubectl -n relay scale deploy relay --replicas=1 >/dev/null
+  kubectl -n relay rollout status deploy/relay --timeout=120s >/dev/null
+task: |
+  relay logs one beacon every 90 seconds that never moves.
+
+  Set `canary` in the inventory to its ID, as relay writes it.
+hints: []
+checks:
+  - name: "`canary` in the inventory agrees with the cluster"
+    node_cmd:
+      run: |
+        want=$(echo 0xA11C)
+        got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.canary}')
+        [ -n "$got" ] || { echo "the inventory has no canary yet"; exit 1; }
+        [ "$got" = "$want" ] || { echo "canary is '$got', and the cluster says otherwise"; exit 1; }
+solution:
+  imperative:
+    - "kubectl -n relay logs deploy/relay --tail=5"
+    - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"canary\":\"...\"}}'"
+docs:
+  - title: "kubectl logs"
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+solve: |
+  v=$(echo 0xA11C)
+  kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"canary\":\"$v\"}}" 

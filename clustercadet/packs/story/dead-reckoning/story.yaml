@@ -1,0 +1,847 @@
+id: dead-reckoning
+title: Dead Reckoning
+version: "1.0"
+engine: 1
+tagline: A dead company's cluster, thirty days, and the one thing it is still keeping alive.
+premise: >-
+  Vantage Hydrographic built autonomous ocean buoys and sold sea-state data to shipping insurers.
+  It went into administration eleven weeks ago. Its three nodes are still powered in a cage in
+  Aberdeen, and the lease ends at midnight on day 30. The receiver, Calder & Rowe, wants an
+  inventory, a shutdown and a signed statement that nothing of value was lost. You have one
+  kubeconfig and SSH to one node. Everything else you need to know is inside the cluster.
+
+nodes:
+  control_plane: vh-cp-01
+  worker1: vh-wk-02
+  worker2: vh-wk-03
+
+books:
+  # ------------------------------------------------------------------ Book 1
+  - id: cold-cluster
+    title: The Cold Cluster
+    track: cluster-operator
+    days: [1, 12]
+    world: book1
+    recap: recap/cold-cluster.md
+    opens_with: [q-what]
+    closes_when: [q-backups, q-beacon, q-cursor, q-people]
+    opening: >-
+      Priya Nair's email has a kubeconfig attached and three lines of brief. One node answers. Two
+      do not. Almost everything else is scaled to zero.
+    ending: >-
+      The cluster was never abandoned. Three weeks after the company died something came back,
+      took nine nightly backups, protected relay with a PDB, and left. Two days before you
+      arrived it created a Secret called handover-key. It has cluster-admin too.
+    chapters:
+      - id: ch1
+        title: The one node that answers
+        intro: vh-cp-01 answers over SSH. The control plane runs. Not much else does.
+      - id: ch2
+        title: Two cold nodes
+        intro: vh-wk-02 stopped reporting. vh-wk-03 was cordoned in the middle of a drain.
+      - id: ch3
+        title: The namespace that would not drain
+        intro: The drain stopped on a PodDisruptionBudget in a namespace called relay.
+      - id: ch4
+        title: Reading the dead product
+        intro: ingest was the product. vault-7 is something else.
+      - id: ch5
+        title: The backups that resume
+        intro: Nightly snapshots stop on the day of administration, then start again.
+      - id: ch7
+        title: Cold spare
+        intro: Teo racked a fourth machine and never joined it. Something in the cluster expected one.
+
+  # ------------------------------------------------------------------ Book 2
+  - id: cursor
+    title: Cursor
+    track: app-builder
+    days: [13, 21]
+    world: book2
+    recap: recap/cursor.md
+    opens_with: [q-survive]
+    closes_when: [q-ship, q-health]
+    opening: >-
+      Priya's reply to your report is two lines. Nothing about relay. The buyer's engineers will
+      need image and data access from day 18. The next storm season starts in nine days.
+    ending: >-
+      With the policy in place, the extra subscriber lost its feed, and the audit trail shows it
+      trying to get it back: admin@vantage, the CTO's user. The oldest event you can reach is the
+      same user deleting relay at 02:14 on the night the company died.
+    chapters:
+      - id: ch8
+        title: The registry
+        intro: relay runs an image that was built on vh-cp-01 and pushed nowhere.
+      - id: ch9
+        title: Health
+        intro: During the storm relay was Ready while it forwarded nothing.
+      - id: ch10
+        title: Helpers
+        intro: Teo's chart adds a second container. It needs a Secret that did not exist until day 10.
+      - id: ch11
+        title: Cursor
+        intro: cursor is an operator. Its last reconcile failed.
+      - id: ch12
+        title: The 03:14 job
+        intro: A CronJob that fails every night, on purpose.
+      - id: ch13
+        title: Shipping it
+        intro: relay should send to one place.
+
+  # ------------------------------------------------------------------ Book 3
+  - id: chain-of-custody
+    title: Chain of Custody
+    track: cluster-guardian
+    days: [22, 30]
+    world: book3
+    recap: recap/chain-of-custody.md
+    opens_with: [q-account]
+    closes_when: [q-handover]
+    opening: >-
+      Priya, day 22: the buyer wants a written account of all access since administration, your
+      own included, and the environment left in a state suitable for transfer.
+    ending: >-
+      Relay runs on vh-wk-03 behind a fence, signed with a key only you hold. At 23:58 the canary
+      beacon 0xA11C reported. At 00:00 the cage went dark.
+    chapters:
+      - id: ch14
+        title: The account
+        intro: Who touched what, and when. The trail records who, never what they read.
+      - id: ch15
+        title: The snapshots
+        intro: etcd stores Secrets as they were written.
+      - id: ch16
+        title: What goes in
+        intro: One tag, two builds.
+      - id: ch17
+        title: Runtime
+        intro: The old relay Pod still runs. So does something else inside it.
+      - id: ch18
+        title: The handover
+        intro: Whoever holds the private half of handover-key is relay's operator.
+
+questions:
+  # Book 1
+  - {id: q-what, book: cold-cluster, text: "What is this cluster, and why is it still on?", detail: "The control plane answers. Two of three nodes do not."}
+  - {id: q-nodes, book: cold-cluster, text: "Why are vh-wk-02 and vh-wk-03 not taking work?", detail: "One is NotReady. The other is cordoned."}
+  - {id: q-whose, book: cold-cluster, text: "Who else holds the keys to this cluster?", detail: "Your kubeconfig is admin.conf. Somebody gave it to you; somebody may have given it to others."}
+  - {id: q-relay, book: cold-cluster, text: "Someone protected relay. What is it?", detail: "The drain on vh-wk-03 stopped on relay's PodDisruptionBudget."}
+  - {id: q-people, book: cold-cluster, text: "Teo says people depend on relay. Who?", detail: "The readme in relay is addressed to whoever the receiver sent."}
+  - {id: q-feed, book: cold-cluster, text: "Is the buoy feed still arriving?", detail: "ingest is scaled to zero. The buoys do not know the company is dead."}
+  - {id: q-backups, book: cold-cluster, text: "Who took backups after the company died?", detail: "Snapshots stop on 12 November and resume on 3 December."}
+  - {id: q-beacon, book: cold-cluster, text: "One beacon reports every 90 seconds and never moves. What is it?", detail: "It is not a boat."}
+  - {id: q-cursor, book: cold-cluster, text: "Something is reconciling relay. What?", detail: "The PDB and handover-key were created by a ServiceAccount in cursor."}
+  # Book 2
+  - {id: q-survive, book: cursor, text: "Can relay survive without the cluster it is on?", detail: "The buyer's engineers get image access on day 18."}
+  - {id: q-health, book: cursor, text: "relay was Ready while it forwarded nothing. How?", detail: "A Pod is Ready when Kubernetes is told it is."}
+  - {id: q-diary, book: cursor, text: "The image labels read like a diary. What was Teo building?", detail: "Last label: if I'm gone, cursor finishes."}
+  - {id: q-operator, book: cursor, text: "cursor created the Secret Teo's chart needs. Who is cursor?", detail: "Its last reconcile says Unauthorized."}
+  - {id: q-0314, book: cursor, text: "What does the 03:14 job compare?", detail: "It has failed every night since 12 November."}
+  - {id: q-ship, book: cursor, text: "Something else reads the beacons. Can relay send to NRN and nowhere else?", detail: "One beacon a night goes somewhere NRN never sees."}
+  # Book 3
+  - {id: q-account, book: chain-of-custody, text: "What can I prove, and to whom does this cluster belong?", detail: "Priya wants an account of all access since administration."}
+  - {id: q-cto, book: chain-of-custody, text: "What may admin@vantage still do?", detail: "It is bound to cluster-admin."}
+  - {id: q-secrets, book: chain-of-custody, text: "What do the snapshots give away?", detail: "Nine of them are on vh-cp-01, and they are in the inventory the buyer gets."}
+  - {id: q-image, book: chain-of-custody, text: "relay:2024-10-29 was built twice. What did the second build add?", detail: "The first build is still in the store, untagged."}
+  - {id: q-runtime, book: chain-of-custody, text: "What else runs inside relay?", detail: "Not the relay loop."}
+  - {id: q-handover, book: chain-of-custody, text: "Who is relay's legitimate operator?", detail: "handover-key's public half is with NRN."}
+
+sites:
+  # ================================================================= Book 1
+  - id: s-cp
+    chapter: ch1
+    lab: anatomy-basic-2
+    title: The one node that answers
+    place: vh-cp-01
+    answers: q-what
+    opens: [q-nodes]
+    frame: >-
+      The API server answers, so the control plane runs. On a kubeadm node it runs without the API
+      server's help.
+    task: |
+      On {{control_plane}}, how many static Pod manifests does the kubelet start? Write just the
+      number into `/root/{{file}}`.
+    vars: {file: static-pods.txt}
+    finding:
+      id: f-static
+      module: L1
+      text: >-
+        The control plane is static Pods: manifests on vh-cp-01's disk that the kubelet runs by
+        itself. etcd runs without the API server, so the cluster's memory survived the company.
+    evidence:
+      - id: e-manifests
+        label: ls /etc/kubernetes/manifests on vh-cp-01
+        run: |
+          ls /etc/kubernetes/manifests
+    teo_knew: cluster-operator/cluster-anatomy/basic
+
+  - id: s-inventory
+    chapter: ch1
+    lab: dr-inventory
+    title: What is Vantage's
+    place: assessment
+    answers: q-what
+    opens: [q-whose]
+    frame: Calder & Rowe want an inventory. It starts with what Vantage made.
+    finding:
+      id: f-namespaces
+      module: W2
+      text: >-
+        Five namespaces are Vantage's: cursor, ingest, ops-teo, relay, vault-7. cursor was created
+        on 2 December, three weeks after the company died.
+    evidence:
+      - id: e-ns
+        label: namespaces and their vantage.io/created
+        run: |
+          kubectl get ns -l clustercadet.world=dead-reckoning -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.annotations.vantage\.io/owner,CREATED:.metadata.annotations.vantage\.io/created'
+    teo_knew: foundations/configmaps-secrets/basic
+
+  - id: s-wk02
+    chapter: ch2
+    lab: kubelet-basic-1
+    title: vh-wk-02 stopped reporting
+    place: vh-wk-02
+    answers: q-nodes
+    frame: vh-wk-02 is NotReady. Its machine is powered; ssh to it from vh-cp-01 works.
+    task: |
+      `{{node}}` (vh-wk-02) is NotReady. Find out why and bring it back to Ready. You are root on
+      {{control_plane}}, and `ssh {{node}}` works from there.
+    vars: {node: "{{worker1}}"}
+    finding:
+      id: f-kubelet
+      module: D1
+      text: >-
+        A node is Ready only while its kubelet reports. vh-wk-02's kubelet was not running; the
+        machine itself was fine.
+    teo_knew: cluster-operator/nodes-kubelet/basic
+
+  - id: s-wk03
+    chapter: ch2
+    lab: drain-basic-2
+    title: The drain that stopped
+    place: vh-wk-03
+    answers: q-nodes
+    opens: [q-relay]
+    frame: >-
+      vh-wk-03 was cordoned and drained on 3 December. The annotation says who started the drain.
+    task: |
+      `{{node}}` (vh-wk-03) is healthy, and still cordoned since the drain on 3 December. Put it
+      back in service so new Pods can be scheduled on it.
+    vars: {node: "{{worker2}}"}
+    finding:
+      id: f-drain
+      module: L8
+      text: >-
+        vh-wk-03 was drained by system:serviceaccount:cursor:cursor-controller, not by a person.
+        A drain evicts Pods within their PodDisruptionBudgets; relay's PDB was written by the same
+        account.
+    evidence:
+      - id: e-drain-by
+        label: vh-wk-03 drain annotations
+        run: |
+          kubectl get node "$W2" -o jsonpath='{.metadata.annotations.vantage\.io/drain-started-by}{" at "}{.metadata.annotations.vantage\.io/drain-started}'
+      - id: e-pdb
+        label: relay's PodDisruptionBudget
+        run: |
+          kubectl -n relay get pdb relay -o jsonpath='{.metadata.annotations.vantage\.io/note}{" (created by "}{.metadata.annotations.vantage\.io/created-by}{")"}'
+    teo_knew: cluster-operator/node-maintenance/basic
+
+  - id: s-admins
+    chapter: ch3
+    lab: dr-admins
+    title: Who else can do anything
+    place: cluster-wide
+    answers: q-whose
+    frame: Your kubeconfig is cluster-admin. You are not the only one.
+    finding:
+      id: f-admins
+      module: L3
+      text: >-
+        Two other identities are bound to cluster-admin: admin@vantage, the CTO's user since 2022,
+        and cursor's ServiceAccount, since 2 December.
+    evidence:
+      - id: e-crb
+        label: ClusterRoleBindings to cluster-admin
+        run: |
+          kubectl get clusterrolebinding -o wide | awk 'NR==1 || /cluster-admin/'
+    teo_knew: cluster-operator/rbac/basic
+
+  - id: s-kubeconfig
+    chapter: ch3
+    lab: kubeconfig-adv-2
+    title: The kubeconfig in the drawer
+    place: vh-cp-01
+    answers: q-whose
+    frame: A second kubeconfig was left in root's home on vh-cp-01.
+    task: |
+      `/root/{{file}}` on {{control_plane}} was left behind by someone at Vantage. Before you list it
+      in the inventory, find out whom it authenticates as. Write into `/root/{{out}}` the user name
+      on the first line, and the group from its certificate on the second.
+    vars: {user: t.lind, grp: vantage-sre, file: left-behind.kubeconfig, out: owner.txt}
+    finding:
+      id: f-teo-cert
+      module: L2
+      text: >-
+        A kubeconfig is only a server, a CA and a client certificate. The one left behind is
+        t.lind's, group vantage-sre: Teodora Lind, Vantage's last SRE.
+    teo_knew: cluster-operator/kubeconfig-contexts/advanced
+
+  - id: s-relay-up
+    chapter: ch3
+    lab: dr-relay-up
+    title: Bring relay back
+    place: relay
+    answers: q-relay
+    opens: [q-people, q-feed, q-backups]
+    frame: >-
+      relay is one Deployment, one Service, one PDB and a ConfigMap called readme. It has run no
+      Pods since 23:58 on 11 December.
+    finding:
+      id: f-relay
+      module: W1
+      text: >-
+        relay forwards the buoys' emergency channel to Northshore Rescue Net. Scaling a Deployment
+        back up recreates its Pods from the same template; nothing about it was broken, only
+        stopped.
+    evidence:
+      - id: e-readme
+        label: relay/readme, signed T.
+        run: |
+          kubectl -n relay get cm readme -o jsonpath='{.data.README}'
+      - id: e-relay-log
+        label: relay's first log lines
+        run: |
+          kubectl -n relay logs deploy/relay -c relay --tail=2
+    teo_knew: foundations/deployments/basic
+
+  - id: s-vault
+    chapter: ch4
+    lab: dr-vault
+    title: The one Secret in vault-7
+    place: vault-7
+    answers: q-people
+    frame: vault-7 holds one Secret. Nobody listed it in any asset register.
+    finding:
+      id: f-nrn
+      module: W2
+      text: >-
+        Northshore Rescue Net: fourteen volunteers who coordinate coastal rescue. relay is the only
+        path the beacons take to them. A Secret is base64, not encryption; anyone who can get it can
+        read it.
+    evidence:
+      - id: e-nrn
+        label: vault-7/nrn, decoded
+        run: |
+          for k in contact desk phone; do printf '%s: ' $k; kubectl -n vault-7 get secret nrn -o jsonpath="{.data.$k}" | base64 -d; echo; done
+    teo_knew: foundations/configmaps-secrets/basic
+
+  - id: s-feed
+    chapter: ch4
+    lab: dr-feed
+    title: The last tally
+    place: ingest
+    answers: q-feed
+    frame: ingest was the product. It was scaled down at 01:58 on 12 November.
+    finding:
+      id: f-feed
+      module: D4
+      text: >-
+        140 buoys were reporting when ingest stopped. A finished Job keeps its Pod, and the Pod keeps
+        its log, until something deletes them.
+    teo_knew: foundations/container-output/basic
+
+  - id: s-snapshot
+    chapter: ch5
+    lab: etcd-basic-1
+    title: A backup you took yourself
+    place: vh-cp-01
+    answers: q-backups
+    frame: >-
+      Twelve snapshot files in /var/lib/vantage/backups. Before you trust any of them, take one of
+      your own.
+    task: |
+      On {{control_plane}}, save a snapshot of etcd to `{{dir}}/{{file}}`, beside Vantage's.
+    vars: {dir: /var/lib/vantage/backups, file: etcd-receiver-day-5.db}
+    finding:
+      id: f-snapshots
+      module: L7
+      text: >-
+        Three snapshots end on 12 November. Nine more run from 3 to 11 December at 02:31, while the
+        CronJob in ops-teo was suspended. Something with etcd's client certificate took them.
+    evidence:
+      - id: e-backups
+        label: ls -l /var/lib/vantage/backups
+        run: |
+          ls -l --time-style=+%Y-%m-%dT%H:%M /var/lib/vantage/backups | grep etcd-2024
+      - id: e-cron
+        label: cronjob ops-teo/etcd-backup
+        run: |
+          kubectl -n ops-teo get cronjob etcd-backup -o jsonpath='suspend={.spec.suspend} {.metadata.annotations.vantage\.io/note}'
+    teo_knew: cluster-operator/etcd-backup/basic
+
+  - id: s-restore
+    chapter: ch5
+    lab: etcd-int-1
+    title: Restore, and see what comes back
+    place: vh-cp-01
+    answers: q-backups
+    opens: [q-beacon, q-cursor]
+    frame: You cannot read the old snapshots without knowing what a restore does to a running cluster.
+    task: |
+      Practise on something that does not matter. The ConfigMap `{{cm}}` in `{{ns}}` was deleted a
+      minute ago. A snapshot of etcd taken just before is at `{{dir}}/{{file}}` on
+      {{control_plane}}. Restore the cluster from it so the ConfigMap is back.
+    vars: {ns: salvage, cm: relay-routes, word: nrn-gateway, dir: /var/lib/vantage/backups, file: etcd-drill.db}
+    finding:
+      id: f-restore
+      module: L7
+      text: >-
+        A restore replaces etcd's whole keyspace and the control plane has to start over on it.
+        The restored state is the cluster at the moment of the snapshot: what the December
+        snapshots hold is what cursor saw.
+    teo_knew: cluster-operator/etcd-backup/intermediate
+
+  - id: s-canary
+    chapter: ch5
+    lab: dr-canary
+    title: The beacon that never moves
+    place: relay
+    answers: q-beacon
+    frame: Every 90 seconds relay logs one beacon at the same position.
+    finding:
+      id: f-canary
+      module: D4
+      text: >-
+        Beacon 0xA11C is a canary: a test unit at 57.2010N 2.2003W, in Aberdeen harbour. Something
+        checks that it gets through.
+    teo_knew: foundations/container-output/basic
+
+  - id: s-cursor
+    chapter: ch7
+    lab: dr-cursor
+    title: What cursor works from
+    place: cursor
+    answers: q-cursor
+    frame: >-
+      handover-key, the PDB and the drain all came from cursor-controller. It works from a kind
+      Kubernetes does not have by itself.
+    finding:
+      id: f-cursor
+      module: L11
+      text: >-
+        cursor is an operator. A CustomResourceDefinition adds the kind Relay; the object relay in
+        cursor says: keep relay up, rotate its signing key every 336 hours, confirm canary 0xA11C.
+    evidence:
+      - id: e-relay-cr
+        label: relays.cursor.vantage.io/relay
+        run: |
+          kubectl -n cursor get relays.cursor.vantage.io relay -o jsonpath='{.spec}'
+      - id: e-handover
+        label: relay/handover-key annotations
+        run: |
+          kubectl -n relay get secret handover-key -o jsonpath='{.metadata.annotations}'
+    teo_knew: cluster-operator/crds-operators/basic
+
+  - id: s-spare
+    chapter: ch7
+    lab: join-basic-1
+    title: Cold spare
+    place: vh-cp-01
+    answers: q-cursor
+    frame: Teo's note says the spare machine needs a join command. Hers expired on 12 November.
+    task: |
+      The spare in the cage needs a way in. Leave a complete join command (a new token, the CA
+      hash, the API server) in `/root/{{file}}` on {{control_plane}}.
+    vars: {file: join-spare.sh}
+    finding:
+      id: f-join
+      module: L5
+      text: >-
+        A join needs a bootstrap token, the CA's hash and the API server. Teo's token in ops-teo/join
+        expired with her. She planned for a second cluster.
+    teo_knew: cluster-operator/kubeadm-join/basic
+
+  - id: s-dns
+    chapter: ch4
+    lab: dns-basic-3
+    title: Ask DNS yourself
+    place: cluster DNS
+    optional: true
+    frame: Before you trust anything relay resolves, check the cluster's DNS.
+    task: |
+      In `{{ns}}`, run a busybox Pod named `{{probe}}` that runs `nslookup {{svc}}.{{ns}}.svc.cluster.local`
+      once and exits; leave it in place so you can read it.
+    vars: {ns: soundings, svc: gateway, probe: lookup}
+    finding:
+      id: f-dns
+      module: N6
+      text: Every Service gets a name in cluster DNS, <service>.<namespace>.svc.cluster.local, answered by CoreDNS.
+    teo_knew: foundations/dns/basic
+
+  # ================================================================= Book 2
+  - id: s-images
+    chapter: ch8
+    lab: dr-images
+    title: Built here, pushed nowhere
+    place: vh-cp-01
+    answers: q-survive
+    opens: [q-diary, q-health]
+    frame: relay runs localhost/relay:2024-10-29. The node pulls nothing; the image was imported.
+    finding:
+      id: f-image
+      module: A8
+      text: >-
+        relay runs localhost/relay:2024-10-29 with imagePullPolicy Never. An image's labels travel
+        with it; Teo's commit messages are in them.
+    evidence:
+      - id: e-tags
+        label: relay images in podman's store
+        run: |
+          podman images --format '{{.Repository}}:{{.Tag}}  {{index .Labels "vantage.io/commit"}}' 2>/dev/null | grep relay
+      - id: e-labels
+        label: labels of localhost/relay:2024-11-02-teo
+        run: |
+          podman image inspect --format '{{json .Labels}}' localhost/relay:2024-11-02-teo 2>/dev/null
+    teo_knew: app-builder/container-images/basic
+
+  - id: s-apiver
+    chapter: ch8
+    lab: apiver-basic-1
+    title: Which apiVersion
+    place: vh-cp-01
+    answers: q-survive
+    frame: Teo's chart was written for an older cluster. One of its kinds moved.
+    task: |
+      Teo's chart has a {{kind}} whose apiVersion this cluster no longer serves. Write the
+      apiVersion this cluster serves for the kind `{{kind}}` (group and version, as you would type it
+      in YAML) into `/root/{{file}}` on {{control_plane}}.
+    vars: {kind: PodDisruptionBudget, file: apiversion.txt}
+    finding:
+      id: f-apiver
+      module: A7
+      text: >-
+        A kind lives at one group and version per cluster release; old versions are removed, not
+        kept. kubectl api-resources says what this cluster serves.
+    teo_knew: app-builder/api-versions/basic
+
+  - id: s-probe
+    chapter: ch9
+    lab: dr-probe
+    title: Ready only when it can forward
+    place: relay
+    answers: q-health
+    frame: A Pod with no readiness probe is Ready as soon as its containers start.
+    finding:
+      id: f-probe
+      module: A2
+      text: >-
+        Readiness is what a probe says, or nothing. relay had no probe, so it was Ready before its
+        loop had started.
+    teo_knew: app-builder/probes/basic
+
+  - id: s-probe-drill
+    chapter: ch9
+    lab: probes-basic-1
+    title: A probe over HTTP
+    place: bench
+    optional: true
+    frame: The same idea, over HTTP, on a bench copy.
+    task: |
+      Give the container of the Deployment `{{app}}` in `{{ns}}` a readiness probe: an HTTP GET on
+      `/`, port 80, every {{period}} seconds. The rollout must finish.
+    vars: {ns: bench, app: relay-web, period: "10"}
+    finding:
+      id: f-probe-http
+      module: A2
+      text: A readiness probe may be an HTTP GET, a TCP connect or a command; a failing probe takes the Pod out of its Service.
+    teo_knew: app-builder/probes/basic
+
+  - id: s-sidecar
+    chapter: ch10
+    lab: dr-sidecar
+    title: The signer
+    place: relay
+    answers: q-diary
+    opens: [q-operator]
+    frame: Teo's last labels describe a container that signs every forwarded beacon.
+    finding:
+      id: f-signer
+      module: A3
+      text: >-
+        relay now runs a signer beside it: same Pod, same network, its own filesystem, user 1000,
+        read-only root. It reads handover-key, the Secret cursor created on day 10.
+    teo_knew: app-builder/sidecars/basic
+
+  - id: s-secctx
+    chapter: ch10
+    lab: secctx-basic-1
+    title: Not as root
+    place: bench
+    optional: true
+    frame: The signer must never run as root. Prove you can say so in a Pod's spec.
+    task: |
+      In `{{ns}}`, run a Pod `{{pod}}` (image `busybox:1.36`, command `sleep 86400`) whose container
+      runs as user `{{uid}}` and group `{{gid}}`, and which the kubelet refuses to start if it would
+      run as root.
+    vars: {ns: bench, pod: signer-test, uid: "1000", gid: "3000"}
+    finding:
+      id: f-nonroot
+      module: A4
+      text: runAsNonRoot makes the kubelet refuse a container that would run as UID 0; runAsUser and runAsGroup set who it runs as.
+    teo_knew: app-builder/security-contexts/basic
+
+  - id: s-operator
+    chapter: ch11
+    lab: dr-operator
+    title: cursor's token
+    place: cursor
+    answers: q-operator
+    opens: [q-0314]
+    frame: cursor-controller's last reconcile says Unauthorized.
+    finding:
+      id: f-operator
+      module: A5
+      text: >-
+        cursor runs as its ServiceAccount, with a token the control plane signs. Teo kept cursor's
+        credential, not her own. cursor is hers, and it is still working.
+    evidence:
+      - id: e-cursor-log
+        label: cursor-controller's log
+        run: |
+          kubectl -n cursor logs deploy/cursor-controller --tail=3
+    teo_knew: app-builder/app-service-accounts/basic
+
+  - id: s-exfil
+    chapter: ch12
+    lab: dr-exfil
+    title: The 03:14 check
+    place: relay
+    answers: q-0314
+    opens: [q-ship]
+    frame: exfil-check runs at 03:14 and fails. Teo wrote it to fail.
+    finding:
+      id: f-0314
+      module: A1
+      text: >-
+        Every night relay forwarded one more beacon than NRN acknowledged. A CronJob keeps its last
+        Jobs, and a failed Job keeps its log: Teo left the count where it would be found.
+    evidence:
+      - id: e-exfil-log
+        label: relay/exfil-check, last run
+        run: |
+          kubectl -n relay logs job/exfil-check-seed1 2>/dev/null | tail -2
+    teo_knew: app-builder/jobs/basic
+
+  - id: s-egress
+    chapter: ch13
+    lab: dr-egress
+    title: Out to NRN, and nowhere else
+    place: relay
+    answers: q-ship
+    frame: relay should send to one network. Today nothing stops it sending anywhere.
+    finding:
+      id: f-egress
+      module: N3
+      text: >-
+        Once a NetworkPolicy selects a Pod for egress, only what it allows may leave, DNS included.
+        relay may now reach NRN on 443 and nothing else.
+    teo_knew: foundations/network-policy/intermediate
+
+  - id: s-release
+    chapter: ch13
+    lab: release-basic-3
+    title: Never two at once
+    place: bench
+    optional: true
+    frame: relay must never run two copies that both forward.
+    task: |
+      Two copies of relay would forward every beacon twice. Make the Deployment `{{app}}` in `{{ns}}`
+      stop all old Pods before starting new ones, then release `nginx:1.27`.
+    vars: {ns: bench, app: relay-next}
+    finding:
+      id: f-recreate
+      module: A6
+      text: The Recreate strategy stops every old Pod before starting a new one; RollingUpdate overlaps them.
+    teo_knew: app-builder/release-strategies/basic
+
+  # ================================================================= Book 3
+  - id: s-audit
+    chapter: ch14
+    lab: dr-audit
+    title: The night relay went
+    place: vh-cp-01
+    answers: q-account
+    opens: [q-cto, q-secrets]
+    frame: Vantage kept an audit trail. It starts in 2024.
+    finding:
+      id: f-deleted
+      module: G5
+      text: >-
+        admin@vantage deleted relay at 02:14:07 on 12 November, seven hours after the sale closed,
+        from 81.2.69.160. An audit event records who, what, when and from where; at Metadata level,
+        never the content.
+    evidence:
+      - id: e-delete
+        label: the 02:14 event
+        run: |
+          grep '"verb":"delete"' /var/log/vantage/audit.log | grep '"resource":"deployments"' | head -1
+      - id: e-gets
+        label: gets on relay's Secrets by admin@vantage
+        run: |
+          grep '"username":"admin@vantage"' /var/log/vantage/audit.log | grep '"resource":"secrets"' | wc -l
+    teo_knew: cluster-guardian/audit-logs/basic
+
+  - id: s-audit-on
+    chapter: ch14
+    lab: audit-basic-1
+    title: A trail from tonight
+    place: vh-cp-01
+    answers: q-account
+    frame: Vantage's trail is a file someone kept. From tonight, the API server keeps its own.
+    task: |
+      Turn on auditing on the API server on {{control_plane}} with a policy at
+      `/etc/kubernetes/audit/policy.yaml` and a log at `/var/log/kubernetes/audit/audit.log` (keep 5
+      old files of 50 MB). Log who touches Secrets, but never their content (Metadata), log
+      ConfigMaps in `{{ns}}` with their full request and response, and log nothing else.
+    vars: {ns: custody}
+    finding:
+      id: f-audit-on
+      module: G5
+      text: The API server writes an audit trail only when it is given a policy and a log path; the policy decides what each event holds.
+    teo_knew: cluster-guardian/audit-logs/basic
+
+  - id: s-revoke
+    chapter: ch14
+    lab: dr-revoke
+    title: What the CTO may still do
+    place: cluster-wide
+    answers: q-cto
+    opens: [q-image]
+    frame: admin@vantage is still bound to cluster-admin.
+    finding:
+      id: f-revoke
+      module: L3
+      text: >-
+        RBAC only adds. Deleting the ClusterRoleBinding took cluster-admin away; a Role in relay gives
+        back exactly one thing, pods/log, and nothing else.
+    teo_knew: cluster-operator/rbac/intermediate
+
+  - id: s-encrypt
+    chapter: ch15
+    lab: enc-basic-1
+    title: Unreadable in etcd
+    place: vh-cp-01
+    answers: q-secrets
+    opens: [q-image]
+    frame: Every snapshot on vh-cp-01 holds vault-7/nrn and handover-key as written.
+    task: |
+      Anyone who copies etcd's files can read the Secrets. Make the API server encrypt Secrets at
+      rest with the `aescbc` provider and a key named `key1`, from a config at
+      `/etc/kubernetes/enc/enc.yaml` on {{control_plane}}. Then create the Secret `{{sec}}` in
+      `{{ns}}` (key `token`, any value) and confirm etcd holds it encrypted.
+    vars: {ns: custody-test, sec: probe-token}
+    finding:
+      id: f-at-rest
+      module: G2
+      text: >-
+        Without an EncryptionConfiguration etcd stores Secrets as plain bytes. Encryption applies
+        to what is written after; the nine snapshots already taken keep everything they had.
+    teo_knew: cluster-guardian/secrets-at-rest/basic
+
+  - id: s-layer
+    chapter: ch16
+    lab: dr-layer
+    title: One tag, built twice
+    place: vh-cp-01
+    answers: q-image
+    opens: [q-runtime]
+    frame: The store keeps the first build of relay:2024-10-29, untagged.
+    finding:
+      id: f-layer
+      module: G7
+      text: >-
+        The second relay:2024-10-29, built on oriel-build-01, adds one file: /opt/relay/ship.sh. A
+        tag names whatever was last built under it; only a digest names one image.
+    evidence:
+      - id: e-history
+        label: history of relay:2024-10-29
+        run: |
+          podman image history --no-trunc --format '{{.CreatedBy}}' localhost/relay:2024-10-29 2>/dev/null | head -5 | cut -c1-140
+    teo_knew: cluster-guardian/supply-chain/basic
+
+  - id: s-pin
+    chapter: ch16
+    lab: supply-basic-1
+    title: Exactly this image
+    place: bench
+    answers: q-image
+    frame: A tag can be moved. A digest cannot.
+    task: |
+      A tag like `nginx:1.27` can be moved to other content at any time, as relay's was. Pin `{{app}}`
+      in `{{ns}}` to the exact image its Pods run now, by digest, so the image can never change under
+      it. The rollout must finish.
+    vars: {ns: bench, app: relay-pinned}
+    finding:
+      id: f-digest
+      module: G7
+      text: An image referenced by digest is that content and no other; a tag is a pointer anyone with push access can move.
+    teo_knew: cluster-guardian/supply-chain/basic
+
+  - id: s-forensics
+    chapter: ch17
+    lab: dr-forensics
+    title: What else runs in relay
+    place: relay
+    answers: q-runtime
+    opens: [q-handover]
+    frame: The relay loop is one process. There are more.
+    finding:
+      id: f-ships
+      module: G8
+      text: >-
+        ship.sh batches beacons and sends them to oriel-ingest.oriel-marine.example every night at
+        03:13, one minute before Teo's check. Oriel is the buyer.
+    evidence:
+      - id: e-ps
+        label: processes in relay's container
+        run: |
+          kubectl -n relay exec deploy/relay -c relay -- ps 2>/dev/null | head -6
+      - id: e-outbox
+        label: /tmp/outbox.log in relay
+        run: |
+          kubectl -n relay exec deploy/relay -c relay -- tail -2 /tmp/outbox.log 2>/dev/null
+    teo_knew: cluster-guardian/runtime-forensics/basic
+
+  - id: s-evidence
+    chapter: ch17
+    lab: runtime-int-3
+    title: Evidence before cleanup
+    place: bench
+    optional: true
+    frame: Whatever you remove, keep what it leaves behind first.
+    task: |
+      The Pod `{{pod}}` in `{{ns}}` has to go, but the account needs what it leaves behind. Save its
+      logs to `/root/evidence/{{pod}}.log` and its full object, as YAML, to
+      `/root/evidence/{{pod}}.yaml` on {{control_plane}}; then delete the Pod.
+    vars: {ns: custody, pod: relay-fallback}
+    finding:
+      id: f-preserve
+      module: G8
+      text: A deleted Pod takes its logs with it. Save the logs and the object first.
+    teo_knew: cluster-guardian/runtime-forensics/intermediate
+
+  - id: s-key
+    chapter: ch18
+    lab: dr-key
+    title: relay's own identity
+    place: relay
+    answers: q-handover
+    frame: Whoever runs relay holds handover-key. Nothing else should be able to read it.
+    finding:
+      id: f-handover
+      module: A5
+      text: >-
+        relay runs as its own ServiceAccount, which may read handover-key and nothing else. The
+        public half is with NRN; beacons signed with the private half are the only ones NRN's
+        alerting accepts. Whoever holds it is relay's operator. That is you.
+    teo_knew: app-builder/app-service-accounts/intermediate
