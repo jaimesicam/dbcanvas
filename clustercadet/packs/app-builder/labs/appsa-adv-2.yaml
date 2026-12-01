@@ -33,7 +33,7 @@ solution:
     - kubectl create rolebinding {{sa}} --role=pod-watcher --serviceaccount={{ns}}:{{sa}} -n {{ns}}-shop
 docs:
   - title: RoleBinding examples (a ServiceAccount from another namespace)
-    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-examples
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#kubectl-create-rolebinding
 solve: |
   kubectl create role pod-watcher --verb=list,watch --resource=pods -n {{ns}}-shop >/dev/null
   kubectl create rolebinding {{sa}} --role=pod-watcher --serviceaccount={{ns}}:{{sa}} -n {{ns}}-shop >/dev/null

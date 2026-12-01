@@ -261,4 +261,4 @@ levels:
       gate: [gateway-adv-2, gateway-adv-3]
     read_more:
       - title: HTTPRoute
-        url: https://gateway-api.sigs.k8s.io/api-types/httproute/
+        url: https://gateway-api.sigs.k8s.io/reference/api-types/httproute/
