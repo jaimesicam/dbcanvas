@@ -182,6 +182,11 @@ func TestHealthSweepsOnlyInactiveLabs(t *testing.T) {
 	if !strings.Contains(s, "clustercadet.lab notin (cca,ccb)") {
 		t.Fatalf("health script:\n%s", s)
 	}
+	for _, want := range []string{"tigera-operator|traefik|local-path-storage", "kubectl get apiservices", "is not available, so namespaces cannot be deleted"} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("health script lacks %q:\n%s", want, s)
+		}
+	}
 	if p := ParseHealth("PROBLEM node kube02 is NotReady\nother\n"); len(p) != 1 || p[0] != "node kube02 is NotReady" {
 		t.Fatalf("problems: %v", p)
 	}

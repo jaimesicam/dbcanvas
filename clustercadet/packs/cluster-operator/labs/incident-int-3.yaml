@@ -62,6 +62,10 @@ reset: |
   for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 3; done
   ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "systemctl enable kubelet >/dev/null 2>&1; systemctl start kubelet" || true
   for i in $(seq 1 45); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 2; done
+  # after a control-plane restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
 solve: |
   sed -i -E 's#(--etcd-servers=https://127.0.0.1):2380#\1:2379#' /etc/kubernetes/manifests/kube-apiserver.yaml
   systemctl restart kubelet

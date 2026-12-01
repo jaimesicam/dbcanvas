@@ -39,6 +39,8 @@ reset: |
   for i in $(seq 1 30); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q '1/1 *Running' && exit 0; sleep 3; done
   systemctl restart kubelet
   for i in $(seq 1 60); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q '1/1 *Running' && break; sleep 3; done
+  # after a control-plane restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
 solve: |
   sed -i 's#/etc/kubernetes/scheduler.cnf#/etc/kubernetes/scheduler.conf#g' /etc/kubernetes/manifests/kube-scheduler.yaml
   systemctl restart kubelet

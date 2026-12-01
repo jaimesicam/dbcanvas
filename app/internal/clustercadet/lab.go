@@ -441,8 +441,10 @@ func SolveScript(l *LabFile, inst Instance) (string, error) {
 	return "set -e\nexport KUBECONFIG=" + Kubeconfig + "\n" + solve + "\n", nil
 }
 
-// HealthScript is the preflight: every node Ready, kube-system's pods running, and lab
-// namespaces of instances no longer active swept away. It prints one PROBLEM line per
+// HealthScript is the preflight: every node Ready, the Pods of kube-system and the other
+// system namespaces (Calico, Traefik, local-path) running and ready, every APIService
+// available (an unavailable one stops namespace deletion), and lab namespaces of instances no
+// longer active swept away. It prints one PROBLEM line per
 // problem.
 func HealthScript(active []string) string {
 	var b strings.Builder
@@ -452,6 +454,8 @@ echo "$nodes" | awk '$2 !~ /^Ready/ {print "PROBLEM node " $1 " is " $2}'
 kubectl get pods -n kube-system --no-headers 2>/dev/null | awk '$3 != "Running" && $3 != "Completed" && $3 != "Succeeded" {print "PROBLEM kube-system/" $1 " is " $3}'
 kubectl get pods -n kube-system --no-headers 2>/dev/null | awk '{split($2, r, "/"); if ($3 == "Running" && r[1] != r[2]) print "PROBLEM kube-system/" $1 " is running but not ready (" $2 ")"}'
 echo "$nodes" | awk '$2 ~ /SchedulingDisabled/ {print "PROBLEM node " $1 " is cordoned"}'
+kubectl get pods -A --no-headers 2>/dev/null | awk '$1 != "kube-system" && $1 ~ /^(.*-system|tigera-operator|traefik|local-path-storage)$/ {split($3, r, "/"); if ($4 != "Running" && $4 != "Completed" && $4 != "Succeeded") print "PROBLEM " $1 "/" $2 " is " $4; else if ($4 == "Running" && r[1] != r[2]) print "PROBLEM " $1 "/" $2 " is running but not ready (" $3 ")"}'
+kubectl get apiservices -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.conditions[?(@.type=="Available")].status}{"\n"}{end}' 2>/dev/null | awk 'NF && $2 != "True" {print "PROBLEM the API service " $1 " is not available, so namespaces cannot be deleted"}'
 for c in etcd kube-apiserver kube-controller-manager kube-scheduler; do
   kubectl get pods -n kube-system -l component=$c --no-headers 2>/dev/null | grep -q Running || echo "PROBLEM no $c pod is running (its static Pod manifest is in /etc/kubernetes/manifests)"
 done

@@ -54,6 +54,10 @@ reset: |
     kubectl -n kube-system create cm kubeadm-config --from-file=ClusterConfiguration=$d/ClusterConfiguration --dry-run=client -o yaml | kubectl replace -f - >/dev/null 2>&1 || true
   fi
   rm -rf $d /root/cc.yaml /root/apiserver.crt /root/apiserver.key
+  # after a control-plane restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
 solve: |
   kubectl -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' > /root/cc.yaml
   if sed -n '/^apiServer:/,/^[a-zA-Z]/p' /root/cc.yaml | grep -q '^  certSANs:'; then

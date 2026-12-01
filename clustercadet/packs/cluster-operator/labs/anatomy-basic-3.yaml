@@ -33,5 +33,7 @@ docs:
     url: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/
 reset: |
   rm -f /root/{{file}}
+  # after a control-plane restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
 solve: |
   grep -o -- '--data-dir=[^ "]*' /etc/kubernetes/manifests/etcd.yaml | head -n1 | cut -d= -f2 > /root/{{file}}

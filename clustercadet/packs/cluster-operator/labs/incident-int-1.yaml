@@ -61,6 +61,8 @@ reset: |
   r=$(cat /root/.clustercadet/coredns-replicas-{{instance}} 2>/dev/null); [ -n "$r" ] && kubectl -n kube-system scale deploy coredns --replicas=$r >/dev/null 2>&1; rm -f /root/.clustercadet/coredns-replicas-{{instance}}
   for i in $(seq 1 40); do kubectl get pods -n kube-system -l component=kube-scheduler --no-headers 2>/dev/null | grep -q "1/1 *Running" && break; sleep 3; done
   kubectl -n kube-system rollout status deploy coredns --timeout=120s >/dev/null 2>&1 || true
+  # after a control-plane restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
 solve: |
   sed -i '/--bind-address=not-an-address/d' /etc/kubernetes/manifests/kube-scheduler.yaml
   kubectl -n kube-system scale deploy coredns --replicas=2 >/dev/null

@@ -62,6 +62,8 @@ docs:
 reset: |
   kubectl delete cronjob etcd-backup -n kube-system --ignore-not-found >/dev/null 2>&1
   rm -rf {{dir}}
+  # after a control-plane restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
 solve: |
   img=$(awk '/image:/{print $2; exit}' /etc/kubernetes/manifests/etcd.yaml)
   cat <<YAML | kubectl apply -f - >/dev/null
