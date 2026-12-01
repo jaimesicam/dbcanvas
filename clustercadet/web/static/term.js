@@ -15,6 +15,11 @@ const Term = (() => {
   let tab = null
   let count = 0
   let minimized = false
+  let floating = false
+  let full = false
+  // The dock's height when docked, and its box when undocked; remembered across visits.
+  const keep = (() => { try { return JSON.parse(localStorage.getItem('cc-dock') || '{}') } catch { return {} } })()
+  const save = () => { try { localStorage.setItem('cc-dock', JSON.stringify(keep)) } catch { /* private mode */ } }
   let lines = []
   let buf = ''
   let stackId = 0
@@ -135,29 +140,76 @@ const Term = (() => {
     try { s.fit.fit() } catch { /* not laid out yet */ }
   }
 
+  function layout () {
+    const dock = $('dock')
+    const st = dock.style
+    const root = document.documentElement.style
+    dock.classList.toggle('float', floating)
+    dock.classList.toggle('full', full && !floating)
+    if (floating) {
+      const w = Math.min(keep.w || 760, innerWidth - 16); const hh = Math.min(keep.fh || 420, innerHeight - 16)
+      const x = Math.max(8, Math.min(keep.x ?? innerWidth - w - 24, innerWidth - w - 8))
+      const y = Math.max(8, Math.min(keep.y ?? innerHeight - hh - 24, innerHeight - hh - 8))
+      st.left = x + 'px'; st.top = y + 'px'; st.width = w + 'px'; st.height = hh + 'px'; st.right = 'auto'; st.bottom = 'auto'
+      root.setProperty('--dock-h', '0px')
+    } else {
+      st.left = st.top = st.width = st.height = st.right = st.bottom = ''
+      const hh = full ? innerHeight - 96 : Math.max(140, Math.min(keep.h || Math.round(innerHeight * 0.38), innerHeight - 140))
+      root.setProperty('--dock-h', hh + 'px')
+    }
+  }
+
   function draw () {
     const dock = $('dock')
     if (!dock) return
     dock.hidden = sessions.length === 0
-    document.body.classList.toggle('docked', sessions.length > 0 && !minimized)
+    document.body.classList.toggle('docked', sessions.length > 0 && !minimized && !floating)
     dock.classList.toggle('min', minimized)
+    layout()
     if (tab && !sessions.some((x) => x.id === tab)) tab = sessions[sessions.length - 1]?.id || null
     $('dock-tabs').innerHTML = sessions.map((s) => `<span class="dock-tab ${s.id === tab ? 'on' : ''}" data-tab="${s.id}">
       <span class="dot ${s.status === 'open' ? 'ok' : s.status === 'closed' ? 'bad' : 'warn'}"></span>${esc(s.host)}${s.driving ? '' : ' (watching)'}
       <button class="x" data-close="${s.id}" aria-label="Close the terminal on ${esc(s.host)}">×</button></span>`).join('')
     $('dock-min').textContent = minimized ? '▴ Show' : '▾ Hide'
+    $('dock-float').textContent = floating ? '⇲ Dock' : '⇱ Undock'
+    $('dock-full').textContent = full ? '⤡ Smaller' : '⤢ Stretch'
+    $('dock-full').hidden = floating
     for (const s of sessions) s.el.style.display = s.id === tab && !minimized ? 'block' : 'none'
     requestAnimationFrame(() => fitOne(sessions.find((x) => x.id === tab)))
   }
+
+  // drag follows the pointer from a handle until it is let go; move gets the distance moved.
+  function drag (el, start, move) {
+    if (!el) return
+    el.addEventListener('pointerdown', (ev) => {
+      if (ev.button !== 0 || ev.target.closest('button, .dock-tab')) return
+      const base = start()
+      if (!base) return
+      ev.preventDefault()
+      el.setPointerCapture(ev.pointerId)
+      document.body.classList.add('dragging')
+      const on = (e) => { move(base, e.clientX - ev.clientX, e.clientY - ev.clientY); layout(); fitOne(sessions.find((x) => x.id === tab)) }
+      const off = () => { el.removeEventListener('pointermove', on); el.removeEventListener('pointerup', off); el.removeEventListener('pointercancel', off); document.body.classList.remove('dragging'); save(); draw() }
+      el.addEventListener('pointermove', on); el.addEventListener('pointerup', off); el.addEventListener('pointercancel', off)
+    })
+  }
+  const box = () => { const r = $('dock').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, ph: $('dock-panes').offsetHeight } }
+  // The top edge stretches the docked terminal; undocked, the bar moves it and the corner sizes it.
+  drag($('dock-grip'), () => (floating || minimized) ? null : (full = false, box()), (b, dx, dy) => { keep.h = Math.max(140, b.ph - dy) })
+  drag($('dock-bar'), () => floating ? box() : null, (b, dx, dy) => { keep.x = b.x + dx; keep.y = b.y + dy })
+  drag($('dock-corner'), () => floating ? box() : null, (b, dx, dy) => { keep.w = Math.max(360, b.w + dx); keep.fh = Math.max(200, b.h + dy) })
+  $('dock-grip')?.addEventListener('dblclick', () => { delete keep.h; full = false; save(); draw() })
 
   document.addEventListener('click', (ev) => {
     const c = ev.target.closest('[data-close]')
     if (c) { ev.stopPropagation(); close(c.dataset.close); return }
     const t = ev.target.closest('[data-tab]')
     if (t) { show(t.dataset.tab); return }
-    if (ev.target.closest('#dock-min')) { minimized = !minimized; draw() }
+    if (ev.target.closest('#dock-min')) { minimized = !minimized; draw(); return }
+    if (ev.target.closest('#dock-float')) { floating = !floating; minimized = false; draw(); return }
+    if (ev.target.closest('#dock-full')) { full = !full; minimized = false; draw() }
   })
-  addEventListener('resize', () => fitOne(sessions.find((x) => x.id === tab)))
+  addEventListener('resize', () => { if (sessions.length) { layout(); fitOne(sessions.find((x) => x.id === tab)) } })
   addEventListener('message', (ev) => {
     const m = ev.data
     if (ev.source !== window.parent || ev.origin !== location.origin || !m || m.type !== 'dbcanvas:term-shared') return
@@ -170,6 +222,7 @@ const Term = (() => {
   return {
     available,
     open,
+    any: () => sessions.some((x) => x.status !== 'closed'),
     hello (sid) { if (inDBCanvas && sid && sid !== stackId) { stackId = sid; window.parent.postMessage({ type: 'dbcanvas:term-hello', stackId: sid }, location.origin) } },
     history: () => lines.slice(),
     resetHistory () { lines = []; buf = '' },

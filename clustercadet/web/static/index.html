@@ -26,8 +26,13 @@
 </header>
 <main id="main" tabindex="-1"><p class="muted pad">Loading…</p></main>
 <section id="dock" hidden aria-label="Terminals">
-  <div class="dock-bar"><div id="dock-tabs" class="dock-tabs"></div><button id="dock-min" class="ghost">▾ Hide</button></div>
+  <div id="dock-grip" title="Drag to make the terminal taller or shorter. Double-click for the usual size."></div>
+  <div class="dock-bar" id="dock-bar"><div id="dock-tabs" class="dock-tabs"></div>
+    <button id="dock-float" class="ghost" title="Undock: a window you can move and resize. Again to dock it.">⇱ Undock</button>
+    <button id="dock-full" class="ghost" title="Stretch over the whole page, and back">⤢ Stretch</button>
+    <button id="dock-min" class="ghost">▾ Hide</button></div>
   <div id="dock-panes" class="dock-panes"></div>
+  <div id="dock-corner" title="Drag to resize"></div>
 </section>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/xterm/xterm.js"></script>

@@ -28,6 +28,154 @@ const Story = (() => {
   // para turns blank-line separated text into paragraphs.
   const para = (s) => String(s || '').split(/\n\s*\n/).filter((x) => x.trim()).map((x) => `<p>${md(x.trim())}</p>`).join('');
 
+  // ------------------------------------------------------------ sound
+
+  // Every sound is made here with the Web Audio API: no audio files. The setting is off, fx
+  // (pings and ticks) or all (fx and a quiet sea under everything); it is the reader's.
+  const Sound = (() => {
+    let ctx = null; let sea = null;
+    const mode = () => { try { return localStorage.getItem('cc-sound') || 'fx'; } catch { return 'fx'; } };
+    const ready = () => {
+      if (mode() === 'off') return null;
+      try { ctx = ctx || new (window.AudioContext || window.webkitAudioContext)(); if (ctx.state === 'suspended') ctx.resume(); } catch { ctx = null; }
+      return ctx && ctx.state === 'running' ? ctx : null;
+    };
+    // tone plays one enveloped oscillator; echo repeats it more quietly.
+    function tone (f, { at = 0, dur = 0.5, type = 'sine', vol = 0.12, to = 0, echo = 0 } = {}) {
+      const c = ready(); if (!c) return;
+      for (let i = 0; i <= echo; i++) {
+        const t = c.currentTime + at + i * 0.32; const o = c.createOscillator(); const g = c.createGain();
+        o.type = type; o.frequency.setValueAtTime(f, t); if (to) o.frequency.exponentialRampToValueAtTime(to, t + dur);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol / (1 + i * 2.2), t + 0.012); g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+        o.connect(g).connect(c.destination); o.start(t); o.stop(t + dur + 0.05);
+      }
+    }
+    function noise (dur, vol, freq) {
+      const c = ready(); if (!c) return null;
+      const buf = c.createBuffer(1, c.sampleRate * 2, c.sampleRate); const d = buf.getChannelData(0);
+      for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+      const src = c.createBufferSource(); src.buffer = buf; src.loop = true;
+      const f = c.createBiquadFilter(); f.type = 'lowpass'; f.frequency.value = freq;
+      const g = c.createGain(); g.gain.value = 0.0001;
+      src.connect(f).connect(g).connect(c.destination); src.start();
+      if (dur) { g.gain.exponentialRampToValueAtTime(vol, c.currentTime + dur * 0.4); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + dur); src.stop(c.currentTime + dur + 0.1); }
+      return { src, g, f };
+    }
+    // The sea: low filtered noise that swells slowly, and the canary's ping far off.
+    function ambience () {
+      const want = mode() === 'all' && document.body.classList.contains('dr');
+      if (!want) { if (sea) { try { sea.n.src.stop(); } catch { /* */ } clearInterval(sea.t); sea = null; } return; }
+      if (sea || !ready()) return;
+      const n = noise(0, 0, 420); if (!n) return;
+      const swell = () => { const c = ctx; n.g.gain.cancelScheduledValues(c.currentTime); n.g.gain.setTargetAtTime(0.035 + Math.random() * 0.03, c.currentTime, 2.5); n.f.frequency.setTargetAtTime(300 + Math.random() * 260, c.currentTime, 3); };
+      swell();
+      sea = { n, t: setInterval(() => { swell(); if (Math.random() < 0.5) tone(1320, { dur: 1.4, vol: 0.012, echo: 1 }); }, 7000) };
+    }
+    addEventListener('pointerdown', () => { ready(); ambience(); }, { passive: true });
+    return {
+      mode,
+      next () { const m = { off: 'fx', fx: 'all', all: 'off' }[mode()]; try { localStorage.setItem('cc-sound', m); } catch { /* */ } ready(); ambience(); if (m !== 'off') tone(880, { dur: 0.5, echo: 1 }); return m; },
+      ambience,
+      ping: () => { tone(988, { dur: 1.1, vol: 0.14, echo: 2 }); tone(1976, { dur: 0.5, vol: 0.03 }); }, // a finding: sonar
+      tick: () => tone(660, { dur: 0.12, vol: 0.07, to: 990 }), // a check turned true
+      mail: () => { tone(523, { dur: 0.18, vol: 0.08 }); tone(784, { at: 0.14, dur: 0.3, vol: 0.08 }); },
+      card: () => { tone(110, { dur: 2.2, vol: 0.16, type: 'triangle' }); tone(165, { at: 0.25, dur: 2, vol: 0.08, type: 'triangle' }); },
+      storm: () => { noise(3.2, 0.2, 900); tone(70, { dur: 2.6, vol: 0.2, type: 'sawtooth', to: 50 }); },
+      bad: () => tone(196, { dur: 0.7, vol: 0.12, type: 'triangle', to: 98 }),
+      won: () => { [392, 494, 587, 784].forEach((f, i) => tone(f, { at: i * 0.22, dur: 1.4, vol: 0.09, echo: 1 })); },
+      click: () => tone(420, { dur: 0.05, vol: 0.04, type: 'square' }),
+    };
+  })();
+
+  // ------------------------------------------------------------ motion and the guide
+
+  // The page is redrawn whenever the state changes, which would restart every CSS animation.
+  // once() gives an element its entrance animation one time: a redraw in the middle picks it
+  // up where it was (a negative delay). beat() keeps a repeating animation in step the same way.
+  const seenAt = {};
+  let boot = 0;
+  function once (key, cls, dur = 0.9, wait = 0) {
+    const now = performance.now() / 1000;
+    if (!boot) boot = now;
+    if (!(key in seenAt)) seenAt[key] = now + wait;
+    const el = now - seenAt[key];
+    return el < dur ? { c: ' ' + cls, s: ` style="animation-delay:${(-el).toFixed(2)}s"`, fresh: seenAt[key] - wait > boot + 2 } : { c: '', s: '', fresh: now - seenAt[key] < 20 && seenAt[key] - wait > boot + 2 };
+  }
+  const beat = (period = 1.8) => `animation-delay:-${((performance.now() / 1000) % period).toFixed(2)}s`;
+  const guideOn = () => { try { return localStorage.getItem('cc-guide') !== 'off'; } catch { return true; } };
+  // guide is the one line that says what to do next; it can be turned off.
+  function guide (html) {
+    if (!guideOn() || !html) return '';
+    return `<div class="guide"><span class="guide-dot" style="${beat()}"></span><span class="k">NEXT</span><span>${html}</span></div>`;
+  }
+  const pulse = () => (guideOn() ? ` pulse" style="${beat()}` : '');
+
+  // card shows a full-screen title card for a moment: a new day, a new book, the night's end.
+  function titleCard (kicker, title, sub = '', tone = '') {
+    document.querySelector('.title-card')?.remove();
+    const el = document.createElement('div');
+    el.className = 'title-card ' + tone;
+    el.innerHTML = `<div><div class="k">${h(kicker)}</div><div class="tc-title">${h(title)}</div>${sub ? `<div class="tc-sub">${h(sub)}</div>` : ''}<div class="tc-line"></div></div>`;
+    el.addEventListener('click', () => el.remove());
+    document.body.appendChild(el);
+    if (tone === 'green') Sound.won(); else if (tone === 'red') Sound.storm(); else Sound.card();
+    setTimeout(() => el.classList.add('out'), 2300);
+    setTimeout(() => el.remove(), 3000);
+  }
+
+  // fx notices what changed since the last draw and says so once: a day, a book, mail, questions.
+  let last = null;
+  function fx (v, d) {
+    const sv = v.story; const st = sv?.state;
+    if (!st) { last = 'none'; return; }
+    const okN = (v.lab?.checks || []).filter((c) => c.ok).length;
+    const now = { lab: v.lab?.id || '', ok: okN, labState: v.lab?.state || '', day: st.day, book: st.book, mail: (st.mail || []).length, open: (st.open || []).slice(), findings: (st.findings || []).length, finale: sv.finale, storms: (st.pending || []).length };
+    const was = last; last = now;
+    if (!was) return;
+    const b = book(d, st.book);
+    if (was === 'none') { if (b) titleCard(`BOOK ${d.books.indexOf(b) + 1} · DAY ${st.day}`, b.title, d.title); return; }
+    if (now.book !== was.book && b) titleCard(`BOOK ${d.books.indexOf(b) + 1} · DAY ${st.day}`, b.title, b.track ? '' : '');
+    else if (now.finale !== was.finale && now.finale === 'running') titleCard('DAY 30', d.finale?.title || 'The night', `${d.finale?.startClock || ''} · the lease ends at ${d.finale?.endClock || '00:00'}`, 'red');
+    else if (now.finale !== was.finale && now.finale === 'won') titleCard('23:58', 'Fix obtained', 'Dead reckoning: position known.', 'green');
+    else if (now.finale !== was.finale && now.finale === 'lost') titleCard('00:00', 'The cage is dark', 'The night can be played again.', 'red');
+    else if (now.day !== was.day && now.day <= 30) titleCard(b ? b.title : '', `Day ${now.day}`, `${sv.leaseLeft} ${sv.leaseLeft === 1 ? 'day' : 'days'} left on the lease`);
+    if (now.findings > was.findings) Sound.ping();
+    else if (now.lab === was.lab && now.ok > was.ok) Sound.tick();
+    else if (now.lab === was.lab && now.labState !== was.labState && now.labState === 'failed') Sound.bad();
+    if (now.mail > was.mail) Sound.mail();
+    if (now.storms > was.storms) Sound.storm();
+    const opened = now.open.filter((x) => !was.open.includes(x)).length;
+    if (now.mail > was.mail) toast(`Mail: ${mail(d, st.mail[st.mail.length - 1].id)?.from?.split('<')[0].trim() || 'new'}`);
+    else if (now.storms > was.storms) toast('Weather: a storm is coming in.');
+    else if (opened && now.book === was.book) toast(`${opened} new question${opened > 1 ? 's' : ''} in the log.`);
+  }
+
+  // The chart: Vantage's buoys in the North Sea, and relay's line to NRN once it forwards.
+  function chart (v, d) {
+    const st = v.story.state;
+    const has = (id) => (st.findings || []).some((f) => f.id === id);
+    const relay = has('f-relay'); const canary = has('f-canary'); const nrn = has('f-nrn'); const leak = has('f-ships'); const cut = has('f-egress');
+    let dots = ''; let seed = 7;
+    const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+    for (let i = 0; i < 46; i++) {
+      const x = 150 + rnd() * 250; const y = 14 + rnd() * 150;
+      dots += `<circle class="buoy" cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="1.6" style="animation-delay:-${(rnd() * 6).toFixed(1)}s"/>`;
+    }
+    const t = (performance.now() / 1000) % 6;
+    return `<div class="card chart"><div class="row spread"><div class="k">${has('f-feed') ? '140 BUOYS · 90 s' : 'THE NORTH SEA'}</div><div class="k ${relay ? 'on' : ''}">${relay ? '● relay forwarding' : '○ relay silent'}</div></div>
+      <svg viewBox="0 0 420 180" role="img" aria-label="A chart of the North Sea: the buoys, Aberdeen, and relay's line to Northshore Rescue Net">
+        <path class="coast" d="M0 0 L70 0 L64 22 L82 40 L74 62 L92 84 L80 104 L96 128 L84 150 L98 180 L0 180 Z"/>
+        <g class="grid">${[45, 90, 135].map((y) => `<line x1="0" y1="${y}" x2="420" y2="${y}"/>`).join('')}${[140, 210, 280, 350].map((x) => `<line x1="${x}" y1="0" x2="${x}" y2="180"/>`).join('')}</g>
+        ${dots}
+        <circle class="port" cx="92" cy="84" r="3"/><text x="16" y="88">Aberdeen</text>
+        ${nrn ? '<circle class="port nrn" cx="82" cy="40" r="3"/><text x="14" y="44">Peterhead</text>' : ''}
+        ${relay ? `<path class="link ${nrn ? 'known' : ''}" d="M92 84 Q110 60 82 40" style="animation-delay:-${t.toFixed(2)}s"/>` : ''}
+        ${leak && !cut ? `<path class="link leak" d="M92 84 Q200 190 420 150" style="animation-delay:-${t.toFixed(2)}s"/>` : ''}
+        ${canary ? `<g class="canary"><circle cx="100" cy="88" r="2.4"/><circle class="ring" cx="100" cy="88" r="3" style="animation-delay:-${(t % 3).toFixed(2)}s"/></g>` : relay ? `<circle class="ring" cx="92" cy="84" r="3" style="animation-delay:-${(t % 3).toFixed(2)}s"/>` : ''}
+      </svg>
+      <div class="tiny muted">${leak && !cut ? 'One line leaves the chart to the east.' : canary ? 'Canary 0xA11C, Aberdeen harbour.' : relay ? 'Something answers every 90 seconds.' : 'The buoys still transmit. Nobody is listening.'}</div></div>`;
+  }
+
   // ------------------------------------------------------------ routing and the frame
 
   function handles (v) {
@@ -42,6 +190,7 @@ const Story = (() => {
 
   function header (v) {
     document.body.classList.toggle('dr', v?.mode === 'story' || (v?.ready && !v.mode));
+    Sound.ambience();
     const nav = $('.nav');
     if (!nav.dataset.course) nav.dataset.course = nav.innerHTML;
     if (v?.mode !== 'story') {
@@ -63,6 +212,8 @@ const Story = (() => {
     const day = st.day || 0;
     $('#status').innerHTML = `<span class="k">open questions <b>${open}</b></span><span class="k">findings <b>${(st.findings || []).length}</b></span>` +
       `<span class="k day ${day >= 28 ? 'late' : ''}">day ${day > 30 ? 31 : day} / 30</span>` +
+ `<button class="ghost tiny" data-s="sound" title="Sound: off, fx (pings and ticks), or all (fx and a quiet sea). Made in the browser; no audio files.">sound ${Sound.mode()}</button>` +
+      `<button class="ghost tiny" data-s="guide" title="The NEXT line and the highlighted next step: on or off">guide ${guideOn() ? 'on' : 'off'}</button>` +
       `<button class="ghost tiny" data-s="mode" data-mode="course" title="Switch to the course: the skill map and its levels">course</button>`;
     return true;
   }
@@ -70,12 +221,14 @@ const Story = (() => {
   // ------------------------------------------------------------ pages
 
   function page (v) {
+    if (!v.story?.state) last = 'none';
     if (!v.mode) return chooser(v);
     const d = def();
     if (!d) return '<div class="card">No story is in the content packs.</div>';
     const st = v.story?.state;
     if (!st) return books(v, d);
     const r = route();
+    fx(v, d);
     // A storm's tickets and the night's steps have their own pages; a site's lab is shown on its site.
     const x = v.exam;
     let html = '';
@@ -133,6 +286,20 @@ const Story = (() => {
     const sv = v.story; const st = sv.state;
     const b = book(d, st.book) || {};
     let html = '<div class="grid g2"><div>';
+    const openSites = (d.sites || []).filter((s) => !s.optional && sv.sites[s.id] === 'open');
+    const unreadN = (st.mail || []).filter((m) => !m.read).length;
+    const atSite = v.lab && v.lab.kind === 'site' && !['passed', 'failed'].includes(v.lab.state);
+    const firstMail = unreadN && !(st.findings || []).some((f) => !f.recap);
+    const nextSite = !firstMail && !atSite && !(st.pending || []).length && !sv.world?.running ? openSites[0] : null;
+    html += guide(sv.world?.running ? 'The cluster is being laid out. Read Priya\'s email while you wait: <a href="#/mail">mail</a>.'
+      : sv.world && !sv.world.ok ? 'The world is not whole. Try again below.'
+        : sv.finale === 'open' ? 'Every question is closed but one night. <a href="#/night">Go to the night</a> when you are ready.'
+          : sv.bookDone && sv.nextBook ? 'This book is closed. Begin the next one below.'
+            : atSite ? `You are at a site. <a href="#/site/${h(v.lab.site)}">Go back to it</a>.`
+              : (st.pending || []).length ? 'A storm is waiting. It is five tickets against a clock; go when you have the time.'
+                : firstMail ? 'Read your <a href="#/mail">mail</a> first. Then pick a site under an open question.'
+                  : nextSite ? `Pick any highlighted site under an open question. If you have no preference: <a href="#/site/${h(nextSite.id)}">${h(nextSite.title)}</a>.`
+                    : st.day <= 30 ? 'Nothing is open today. End the day on the right and see what the morning brings.' : '');
     if (sv.world?.running) html += '<div class="card"><span class="spinner"></span> Priya\'s attachment is downloading: the world is being laid out on the cluster. A few minutes.</div>';
     else if (sv.world && !sv.world.ok) html += `<div class="badbox small">The world could not be laid out: ${h((sv.world.problems || []).join('; '))} <button data-s="world">Try again</button></div>`;
     if (sv.bookDone && (!d.finale || d.finale.book !== b.id)) {
@@ -149,30 +316,34 @@ const Story = (() => {
     html += `<div class="row spread" style="margin-top:4px"><h2 style="margin:0">Open questions</h2><span class="muted small">Any order. A question closes when the cluster answers it.</span></div>`;
     const open = (st.open || []).map((id) => q(d, id)).filter((x) => x.id);
     if (!open.length) html += '<p class="muted">No open questions.</p>';
-    for (const qq of open) {
+    for (const [i, qq] of open.entries()) {
       const sites = (d.sites || []).filter((s) => s.answers === qq.id);
-      html += `<div class="card q"><div class="k">${h(chapterLine(d, sites[0]))}</div><h3>${md(qq.text)}</h3>${qq.detail ? `<p class="small muted">${md(qq.detail)}</p>` : ''}
-        <div class="sites">${sites.map((s) => siteLink(v, s)).join('')}</div></div>`;
+      const A = once('q-' + qq.id, 'rise', 0.7, i * 0.08);
+      html += `<div class="card q${A.c}"${A.s}><div class="k">${h(chapterLine(d, sites[0]))}${A.fresh ? ' <span class="new">NEW</span>' : ''}</div><h3>${md(qq.text)}</h3>${qq.detail ? `<p class="small muted">${md(qq.detail)}</p>` : ''}
+        <div class="sites">${sites.map((s) => siteLink(v, s, nextSite && s.id === nextSite.id)).join('')}</div></div>`;
     }
     const recent = (st.findings || []).slice(-5).reverse();
     if (recent.length) {
       html += '<div class="card"><div class="k">RECENT FINDINGS</div>';
       for (const f of recent) {
         const fd = findingDef(d, f.id);
-        html += `<div class="finding-row"><span class="k">day ${f.day}</span><span>${md(fd.text)}${f.own ? `<span class="own">in your words: “${h(f.own)}”</span>` : ''}${f.uncertain ? ' <span class="uncertain">uncertain</span>' : ''}${f.recap ? ' <span class="k">from the recap</span>' : ''}</span></div>`;
+        const A = f.recap ? { c: '', s: '' } : once('fr-' + f.id, 'flash', 2.4);
+        html += `<div class="finding-row${A.c}"${A.s}><span class="k">day ${f.day}</span><span>${md(fd.text)}${f.own ? `<span class="own">in your words: “${h(f.own)}”</span>` : ''}${f.uncertain ? ' <span class="uncertain">uncertain</span>' : ''}${f.recap ? ' <span class="k">from the recap</span>' : ''}</span></div>`;
       }
       html += '<a class="small" href="#/shiplog">All of them on the ship log</a></div>';
     }
     html += '</div><div>';
     const left = sv.leaseLeft;
+    if (d.id === 'dead-reckoning') html += chart(v, d);
     html += `<div class="card"><div class="k">THE LEASE</div><div class="big">${st.day > 30 ? 'ended' : left}</div><div class="muted small">${st.day > 30 ? 'The cage is dark.' : `${left === 1 ? 'day' : 'days'} left after today. The lease ends at midnight on day 30.`}</div>
-      <div class="days">${Array.from({ length: 30 }, (_, i) => `<span class="${i + 1 < st.day ? 'past' : i + 1 === st.day ? 'today' : ''} ${i === 29 ? 'last' : ''}"></span>`).join('')}</div>
+      <div class="days">${Array.from({ length: 30 }, (_, i) => `<span class="${i + 1 < st.day ? 'past' : i + 1 === st.day ? 'today' : ''} ${i === 29 ? 'last' : ''}" title="day ${i + 1}"${i + 1 === st.day ? ` style="${beat(2.4)}"` : ''}></span>`).join('')}</div>
       <button class="ghost tiny" data-s="day-end" ${v.lab && !['passed', 'failed', 'error', 'blocked'].includes(v.lab.state) ? 'disabled' : ''}>End the day</button>
       <p class="tiny muted">A day passes when you end a session. Nothing found is ever lost.</p></div>`;
     const unread = (st.mail || []).filter((m) => !m.read);
     if (unread.length) {
       const m = mail(d, unread[unread.length - 1].id) || {};
-      html += `<div class="card"><div class="k">MAIL · ${unread.length} NEW</div><div class="small" style="margin-top:6px"><strong>${h(m.from)}</strong> · ${h(m.subject)}</div><a class="small" href="#/mail/${h(m.id)}">Read it</a></div>`;
+      const A = once('mail-' + m.id, 'rise', 0.7);
+      html += `<div class="card mail-new${A.c}"${A.s}><div class="k">MAIL · ${unread.length} NEW</div><div class="small" style="margin-top:6px"><strong>${h(m.from)}</strong> · ${h(m.subject)}</div><a class="small" href="#/mail/${h(m.id)}">Read it</a></div>`;
     }
     if (v.today?.dueCards) html += `<div class="card"><div class="k">WHAT DO YOU STILL KNOW?</div><p class="small">${v.today.dueCards} things you found are due to be re-derived, without the log.${sv.uncertain ? ` ${sv.uncertain} finding${sv.uncertain > 1 ? 's are' : ' is'} uncertain.` : ''}</p><a class="btn" href="#/recall">Re-derive</a></div>`;
     html += `<div class="card"><div class="k">THE CLUSTER</div>${nodeLegend(v)}</div>`;
@@ -191,10 +362,10 @@ const Story = (() => {
     return `${b ? b.title : ''} · ${c ? c.title : ''}`;
   }
 
-  function siteLink (v, s) {
+  function siteLink (v, s, next) {
     const state = v.story.sites[s.id];
     const why = v.story.why[s.id];
-    return `<a class="site-link ${state}" href="#/site/${h(s.id)}" ${state === 'locked' ? `title="${h(why)}"` : ''}><span class="k">${state === 'done' ? 'DONE' : state === 'open' ? 'SITE' : 'NOT YET'} · ${h(s.place || '')}</span><span>${h(s.title)}</span></a>`;
+    return `<a class="site-link ${state}${next ? pulse() : ''}" href="#/site/${h(s.id)}" ${state === 'locked' ? `title="${h(why)}"` : ''}><span class="k">${state === 'done' ? 'DONE' : state === 'open' ? 'SITE' : 'NOT YET'} · ${h(s.place || '')}</span><span>${h(s.title)}</span></a>`;
   }
 
   // The ship log: every finding and question, chapter by chapter; later books in the fog.
@@ -214,7 +385,8 @@ const Story = (() => {
           const f = (st.findings || []).find((x) => x.id === s.finding.id);
           const qq = q(d, s.answers);
           if (state === 'done' && f) {
-            html += `<a class="node finding ${sel === s.id ? 'sel' : ''}" href="#/shiplog/${h(s.id)}"><span class="k">FINDING · day ${f.day}${f.uncertain ? ' · uncertain' : ''}</span>${md(s.finding.text)}</a>`;
+            const A = once('n-' + s.id, 'rise', 0.6);
+            html += `<a class="node finding ${sel === s.id ? 'sel' : ''}${A.c}"${A.s} href="#/shiplog/${h(s.id)}"><span class="k">FINDING · day ${f.day}${f.uncertain ? ' · uncertain' : ''}</span>${md(s.finding.text)}</a>`;
           } else if (state === 'open') {
             html += `<a class="node question" href="#/site/${h(s.id)}"><span class="k">OPEN${s.optional ? ' · DIG FURTHER' : ''}</span>${md(s.optional ? s.title : (qq.text || s.title))}</a>`;
           } else {
@@ -257,7 +429,8 @@ const Story = (() => {
       if (state === 'locked') html += `<p class="muted small">${h(v.story.why[s.id] || 'Not yet.')}</p>`;
       else {
         const busy = v.lab && !['passed', 'failed', 'error', 'blocked'].includes(v.lab.state);
-        html += `<button class="primary" data-s="site-enter" data-site="${h(s.id)}" ${busy || v.story.world?.running ? 'disabled' : ''}>${state === 'done' ? 'Go back in' : 'Go in'}</button>
+        if (state !== 'done') html = html.replace('<div class="grid g2"><div>', guide(busy ? 'You are somewhere else on the cluster. Finish there first.' : 'Press <b>Go in</b>. A terminal on the control plane opens at the bottom of the page, and the task appears here.') + '<div class="grid g2"><div>');
+        html += `<button class="primary${state !== 'done' && !busy ? pulse() : ''}" data-s="site-enter" data-site="${h(s.id)}" ${busy || v.story.world?.running ? 'disabled' : ''}>${state === 'done' ? 'Go back in' : 'Go in'}</button>
           ${busy ? '<p class="tiny muted">You are somewhere else on the cluster. Finish there first.</p>' : ''}
           ${v.story.world?.running ? '<p class="tiny muted">The world is still being laid out.</p>' : ''}`;
       }
@@ -266,7 +439,10 @@ const Story = (() => {
     html += '</div><div>';
     const f = (st.findings || []).find((x) => x.id === s.finding.id);
     if (f) {
-      html += `<div class="card found"><div class="k">FINDING · day ${f.day}${f.recap ? ' · from the recap' : ''}</div><p>${md(s.finding.text)}</p>${s.finding.detail ? `<div class="small muted">${para(s.finding.detail)}</div>` : ''}
+      const A = f.recap ? { c: '', s: '' } : once('found-' + f.id, 'reveal', 1.6);
+      const opened = (s.opens || []).map((id) => q(d, id)).filter((x) => x.id && (st.open || []).includes(x.id));
+      html += `<div class="card found${A.c}"${A.s}><div class="row spread"><div class="k">FINDING · day ${f.day}${f.recap ? ' · from the recap' : ''}</div>${A.c ? '<span class="stamp">LOGGED</span>' : ''}</div><p>${md(s.finding.text)}</p>
+        ${opened.length ? `<div class="opened"><div class="k">IT MAKES YOU ASK</div>${opened.map((x) => `<div class="small">→ ${md(x.text)}</div>`).join('')}</div>` : ''}${s.finding.detail ? `<div class="small muted">${para(s.finding.detail)}</div>` : ''}
         <form data-words="${h(f.id)}" class="words"><label class="k" for="w-${h(f.id)}">IN YOUR WORDS</label><input type="text" id="w-${h(f.id)}" value="${h(f.own || '')}" placeholder="what you would tell the next person"><button>Keep</button></form>
         ${evidenceOf(st, s.id)}</div>`;
     }
@@ -302,10 +478,15 @@ const Story = (() => {
     }
     if (s?.frame && l.kind === 'site') html += `<details class="frame"><summary class="k">WHY YOU ARE HERE</summary>${para(s.frame)}</details>`;
     if (l.state === 'ready') {
+      const okN = (l.checks || []).filter((c) => c.ok).length; const allN = (l.checks || []).length;
+      const noTerm = typeof Term !== 'undefined' && Term.available() && !Term.any();
+      html += guide(noTerm ? 'Open a terminal on a node with one of the ⌨ buttons. It docks at the bottom; drag its top edge to stretch it, or undock it.'
+        : okN ? `${okN} of ${allN} confirmed. Keep going; the list below updates by itself.`
+          : 'Do the work in the terminal below. The cluster is looked at every few seconds, and each line under THE CLUSTER WILL CONFIRM turns green when it is true. <b>Look</b> checks now.');
       html += `<div class="row spread"><div class="k">${l.kind === 'finale' ? 'THE NIGHT' : 'AT THE SITE'}</div><div class="timer small" id="lab-timer">${fmtSecs((Date.now() - Date.parse(l.started)) / 1000)}</div></div>`;
       html += `<div class="task">${md(v2.task)}</div>`;
-      html += `<div class="row">${(v.nodes || []).map((n) => `<button data-term="${h(n.nodeId)}" data-host="${h(n.host)}" title="A root terminal on ${h(n.host)}">⌨ ${h(nodeName(v, n.host))}</button>`).join('')}</div>`;
-      html += `<div class="k" style="margin-top:14px">THE CLUSTER WILL CONFIRM</div><ul class="checks">${(l.checks || []).map(checkLine).join('')}</ul>`;
+      html += `<div class="row">${(v.nodes || []).map((n) => `<button class="${noTerm && n.role === 'control-plane' ? 'x' + pulse() : ''}" data-term="${h(n.nodeId)}" data-host="${h(n.host)}" title="A root terminal on ${h(n.host)}">⌨ ${h(nodeName(v, n.host))}</button>`).join('')}</div>`;
+      html += `<div class="row spread" style="margin-top:14px"><div class="k">THE CLUSTER WILL CONFIRM</div><div class="k">${okN} / ${allN}</div></div><div class="meter"><span style="width:${allN ? Math.round(100 * okN / allN) : 0}%"></span></div><ul class="checks">${(l.checks || []).map((c, i) => { const line = checkLine(c); const A = c.ok ? once(`ck-${l.id}-${i}`, 'flash', 1.6) : { c: '', s: '' }; return A.c ? line.replace('<li class="', `<li${A.s} class="${A.c.trim()} `) : line; }).join('')}</ul>`;
       html += `<div class="row" style="margin-top:14px"><button class="primary" data-act="lab-check" ${l.checking ? 'disabled' : ''}>${l.checking ? '<span class="spinner"></span> Looking…' : 'Look'}</button>
         <button class="danger" data-act="lab-giveup">${l.kind === 'finale' ? 'Stop the night' : 'Leave the site'}</button></div>`;
       if (l.error) html += `<div class="warnbox small" style="margin-top:10px">${h(l.error)}</div>`;
@@ -313,14 +494,20 @@ const Story = (() => {
       return html;
     }
     const passed = l.state === 'passed';
+    if (l.kind === 'finale') html += guide(passed && v.story.finale === 'running' ? 'Done. The clock is still running: press <b>The next thing</b>.' : '');
+    else html += guide(!passed ? 'You left the site. Nothing is lost; press <b>Back to the log</b> and come back when you like.'
+      : !l.resetted ? 'Found. The site is being left as you found it; it takes a moment.'
+        : 'Found. Read the finding on the right, and put it in your own words if you like. Then press <b>Back to the log</b>: new questions are waiting there.');
+    const V = passed ? once('verdict-' + l.id, 'reveal', 1.6) : { c: '', s: '' };
+    if (passed) html += `<div class="found-banner${V.c}"${V.s}><span class="tick">✓</span><span class="k">THE CLUSTER CONFIRMS</span></div>`;
     html += `<div class="verdict ${passed ? '' : 'bad-text'}">${passed ? md(l.verdict) : h(l.verdict || 'You left the site.')}</div>`;
     if (passed) html += `<p class="tiny muted">${fmtSecs(l.secs)} at the site.</p>`;
     const sol = v2.solution || {};
     if ((sol.imperative || []).length || sol.yaml) html += `<details class="small"><summary>How Teo would have done it</summary>${cmds(sol.imperative)}${sol.yaml ? `<pre><code>${h(sol.yaml)}</code></pre>` : ''}</details>`;
     if (l.kind === 'finale') {
-      html += '<div class="row" style="margin-top:12px">' + (v.story.finale === 'running' ? '<button class="primary" data-s="finale-next">The next thing</button>' : '') + '</div>';
+      html += '<div class="row" style="margin-top:12px">' + (v.story.finale === 'running' ? `<button class="primary${pulse()}" data-s="finale-next">The next thing <span class="go">→</span></button>` : '') + '</div>';
     } else {
-      html += `<div class="row" style="margin-top:12px"><button class="primary" data-act="lab-close" ${l.resetted ? '' : 'disabled'}>${l.resetted ? 'Back to the log' : '<span class="spinner"></span> Leaving the site as you found it…'}</button></div>`;
+      html += `<div class="row" style="margin-top:12px"><button class="primary${l.resetted ? pulse() : ''}" data-s="site-leave" ${l.resetted ? '' : 'disabled'}>${l.resetted ? '<span class="go back">←</span> Back to the log' : '<span class="spinner"></span> Leaving the site as you found it…'}</button></div>`;
     }
     return html;
   }
@@ -410,9 +597,9 @@ const Story = (() => {
     const fin = d.finale; const sv = v.story; const st = sv.state; const f = st.finale;
     if (!fin) return '';
     if (sv.finale === 'locked') return '<div class="card">Not yet.</div>';
-    let html = `<div class="row spread"><div><div class="k">DAY 30 · THE LEASE ENDS AT 00:00</div><h1 style="margin:0">${h(fin.title)}</h1></div><div class="clock ${sv.finale === 'running' && sv.left < 600 ? 'late' : ''}">${h(sv.clock || fin.startClock)}</div></div>`;
+    let html = `<div class="row spread"><div><div class="k">DAY 30 · THE LEASE ENDS AT 00:00</div><h1 style="margin:0">${h(fin.title)}</h1></div><div class="clock ${sv.finale === 'running' && sv.left < 600 ? 'late' : ''} ${sv.finale === 'running' ? 'run' : ''}" style="${beat(1)}">${h(sv.clock || fin.startClock)}</div></div>`;
     if (sv.finale === 'open') {
-      html += `<div class="card">${para(fin.intro)}<p class="small muted">${fin.steps.length} steps, in order, against the clock. If midnight comes first, the night can be played again.</p><button class="primary" data-s="finale-start">Begin the night</button></div>`;
+      html += `<div class="card">${para(fin.intro)}<p class="small muted">${fin.steps.length} steps, in order, against the clock. If midnight comes first, the night can be played again.</p><button class="primary${pulse()}" data-s="finale-start">Begin the night</button></div>`;
       return html;
     }
     if (sv.finale === 'won' || sv.finale === 'lost') {
@@ -428,7 +615,7 @@ const Story = (() => {
     html += `<div class="card"><div class="k">THE NIGHT · ${f.step} / ${fin.steps.length}</div>${fin.steps.map((s, i) => `<div class="step ${i < f.step ? 'done' : i === f.step ? 'cur' : ''}"><span class="mono">${h(s.clock)}</span><span>${h(s.title)}</span></div>`).join('')}</div>`;
     html += '</div><div>';
     const runs = (st.actor || []).filter((r) => fin.steps.some((s) => s.actor === r.id));
-    html += `<div class="card"><div class="k">AUDIT · LIVE · ${h(d.actor?.user || '')}</div>${runs.length ? runs.map((r) => (r.requests || []).map((x) => `<div class="mono small audit-row ${x.allowed ? '' : 'denied'}"><span>${h(time(x.at).slice(11))}</span><span>${h(x.verb)}</span><span>${h(x.object)}</span><span>${x.allowed ? 'allowed' : 'denied'}</span></div>`).join('')).join('') : '<p class="small muted">Quiet. They do not know tonight is the night.</p>'}</div>`;
+    html += `<div class="card"><div class="k">AUDIT · LIVE · ${h(d.actor?.user || '')}</div>${runs.length ? runs.map((r) => (r.requests || []).map((x, i) => `<div class="mono small audit-row ${x.allowed ? '' : 'denied'}${once(`au-${r.id}-${i}`, 'type', 0.8, i * 0.35).c}" style="animation-delay:${(-(performance.now() / 1000 - seenAt[`au-${r.id}-${i}`])).toFixed(2)}s"><span>${h(time(x.at).slice(11))}</span><span>${h(x.verb)}</span><span>${h(x.object)}</span><span>${x.allowed ? 'allowed' : 'denied'}</span></div>`).join('')).join('') : '<p class="small muted">Quiet. They do not know tonight is the night.</p>'}</div>`;
     html += '</div></div>';
     return html;
   }
@@ -455,6 +642,9 @@ const Story = (() => {
         return;
       }
       case 'site-enter': await act({ do: 'site-enter', site: d.site }); return;
+      case 'site-leave': if (await act({ do: 'lab-close' })) location.hash = '/log'; return;
+      case 'sound': Sound.next(); render(); return;
+      case 'guide': try { localStorage.setItem('cc-guide', guideOn() ? 'off' : 'on'); } catch { /* private mode */ } render(); return;
       case 'story-restart':
         if (await ask({ title: 'Start the story over?', body: 'Every finding, email, piece of evidence and claim is forgotten. What you did on the cluster stays there.', ok: 'Start over' })) {
           if (await act({ do: 'story-restart' })) location.hash = '/';

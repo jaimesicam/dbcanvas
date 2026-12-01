@@ -163,7 +163,20 @@ S.route = parseRoute();
 
 // ---------------------------------------------------------------- render
 
+// render redraws the page and keeps what the reader had opened: a <details> stays open (or
+// shut) across a redraw, and a scrolled <pre> stays where it was.
 function render () {
+  const key = (d, i) => (d.id || d.querySelector('summary')?.textContent.trim() || '') + '#' + i;
+  const state = {}; const count = {};
+  const each = (fn) => { for (const k in count) delete count[k]; for (const d of document.querySelectorAll('#main details')) { const t = d.id || d.querySelector('summary')?.textContent.trim() || ''; count[t] = (count[t] || 0) + 1; fn(d, key(d, count[t])); } };
+  each((d, k) => { state[k] = { open: d.open, top: d.querySelector('pre')?.scrollTop || 0 }; });
+  const y = scrollY;
+  renderPage();
+  each((d, k) => { const o = state[k]; if (!o) return; d.open = o.open; const pre = d.querySelector('pre'); if (pre && o.top) pre.scrollTop = o.top; });
+  if (S.keepScroll !== location.hash) S.keepScroll = location.hash; else if (Math.abs(scrollY - y) > 2) scrollTo(0, y);
+}
+
+function renderPage () {
   const v = S.view;
   // Keep what is being typed across a redraw.
   const focused = document.activeElement?.id;
