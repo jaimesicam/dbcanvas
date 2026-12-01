@@ -1,7 +1,9 @@
 package main
 
 import (
+	"crypto/sha256"
 	"embed"
+	"encoding/hex"
 	"io/fs"
 	"log"
 	"os"
@@ -26,11 +28,12 @@ var bundleEnv = []struct{ path, env string }{
 	{"bighole.tar.gz", "BIGHOLE_TARBALL"},
 }
 
-// applyBundle unpacks the bundle into dataDir/assets/<version> (once) and sets each feature's
-// setting to it where the environment leaves it unset.
+// applyBundle unpacks the bundle into dataDir/assets/<version> (once per content: a rebuild
+// of the same version with other packs unpacks again) and sets each feature's setting to it
+// where the environment leaves it unset.
 func applyBundle(dataDir string) {
 	dest := filepath.Join(dataDir, "assets", appVersion)
-	if _, err := os.Stat(filepath.Join(dest, ".complete")); err != nil {
+	if done, err := os.ReadFile(filepath.Join(dest, ".complete")); err != nil || string(done) != bundleFingerprint() {
 		if err := unpackBundle(dest); err != nil {
 			log.Printf("could not unpack the bundled files into %s: %v", dest, err)
 			return
@@ -68,5 +71,20 @@ func unpackBundle(dest string) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dest, ".complete"), nil, 0o600)
+	return os.WriteFile(filepath.Join(dest, ".complete"), []byte(bundleFingerprint()), 0o600)
+}
+
+// bundleFingerprint is a hash of every bundled file's path and content.
+func bundleFingerprint() string {
+	h := sha256.New()
+	fs.WalkDir(bundleFS, "bundle", func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return nil
+		}
+		b, _ := bundleFS.ReadFile(path)
+		h.Write([]byte(path + "\x00"))
+		h.Write(b)
+		return nil
+	})
+	return hex.EncodeToString(h.Sum(nil))
 }
