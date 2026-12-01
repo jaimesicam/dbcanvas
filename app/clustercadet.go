@@ -44,6 +44,9 @@ type clusterCadetConfig struct {
 	Active []clustercadet.Instance `json:"active,omitempty"`
 	// BaselineAt is when the cluster's baseline was recorded on its nodes, for Reset to base.
 	BaselineAt string `json:"baselineAt,omitempty"`
+	// World is, per story, the last world stage planted on the cluster; a site's reset
+	// checks the world is still whole, and puts back what a lab took away.
+	World map[string]string `json:"world,omitempty"`
 }
 
 // clusterCadetSecrets holds the token the app accepts syncs with.

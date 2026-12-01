@@ -35,6 +35,9 @@ type Instance struct {
 	Lab  string            `json:"lab"`
 	Seed int64             `json:"seed"`
 	Vars map[string]string `json:"vars"`
+	// Story and Site are set when the instance is a story site (or finale step).
+	Story string `json:"story,omitempty"`
+	Site  string `json:"site,omitempty"`
 }
 
 // Draw picks the lab's variables for a seed. Variable values may use the built-ins (for

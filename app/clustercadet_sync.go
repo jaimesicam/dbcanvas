@@ -30,10 +30,16 @@ const (
 // ccAction is one piece of work the app asks for.
 type ccAction struct {
 	ID       string `json:"id"`
-	Op       string `json:"op"` // health | setup | check | reset
+	Op       string `json:"op"` // health | setup | check | reset | repair | world | actor | audit | cleanup
 	Lab      string `json:"lab,omitempty"`
 	Seed     int64  `json:"seed,omitempty"`
 	Instance string `json:"instance,omitempty"`
+	// Story and Site set a lab up as a story site; Stage is the world stage a world action
+	// plants, Seq the actor sequence an actor action runs.
+	Story string `json:"story,omitempty"`
+	Site  string `json:"site,omitempty"`
+	Stage string `json:"stage,omitempty"`
+	Seq   string `json:"seq,omitempty"`
 }
 
 // ccResult is the state of one action, sent until the app acknowledges it.
@@ -46,6 +52,20 @@ type ccResult struct {
 	Lab    *clustercadet.View         `json:"lab,omitempty"`
 	Checks []clustercadet.CheckResult `json:"checks,omitempty"`
 	Health *ccHealth                  `json:"health,omitempty"`
+	// Evidence is what a story site's evidence scripts read, by evidence ID, when its checks
+	// pass; Actor is an actor sequence's requests; Lines are audit lines.
+	Evidence map[string]string `json:"evidence,omitempty"`
+	Actor    []ccActorStep     `json:"actor,omitempty"`
+	Lines    []string          `json:"lines,omitempty"`
+}
+
+// ccActorStep is one request the story's actor made, and whether it was allowed.
+type ccActorStep struct {
+	Verb    string `json:"verb"`
+	Object  string `json:"object"`
+	Allowed bool   `json:"allowed"`
+	Output  string `json:"output,omitempty"`
+	At      string `json:"at"`
 }
 
 type ccHealth struct {
@@ -453,6 +473,17 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 		}
 	case "setup":
 		l, found := set.Lab(act.Lab)
+		var pins map[string]string
+		var siteTask, siteTitle string
+		if act.Site != "" {
+			var err error
+			l, pins, siteTask, siteTitle, err = set.SiteLab(act.Story, act.Site)
+			found = err == nil
+			if err != nil {
+				res.Error = err.Error()
+				break
+			}
+		}
 		if !found {
 			res.Error = "no lab " + act.Lab + " in the content packs"
 			break
@@ -462,10 +493,25 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 			res.Error = err.Error()
 			break
 		}
+		if act.Site != "" {
+			inst.Story, inst.Site = act.Story, act.Site
+			if err := inst.Pin(pins); err != nil {
+				res.Error = err.Error()
+				break
+			}
+		}
 		view, err := clustercadet.ViewOf(l, inst)
 		if err != nil {
 			res.Error = err.Error()
 			break
+		}
+		if siteTask != "" {
+			if t, err := inst.Render(siteTask); err == nil {
+				view.Task = t
+			}
+		}
+		if siteTitle != "" {
+			view.Title = siteTitle
 		}
 		script, err := clustercadet.SetupScript(l, inst)
 		if err != nil {
@@ -506,8 +552,42 @@ func (a *App) clusterCadetDo(st Stack, nodeID string, set *clustercadet.Set, nod
 				res.OK = false
 			}
 		}
+		// A story site that passes is read for its evidence before it is reset.
+		if res.OK && inst.Site != "" {
+			res.Evidence = a.clusterCadetEvidence(ctx, cp, set, cl, inst)
+		}
 	case "reset":
 		a.clusterCadetReset(st, nodeID, nodes, set, act.Instance)
+		res.OK = true
+	case "world":
+		h := a.clusterCadetWorld(ctx, st, nodeID, cp, set, cl, act.Story, act.Stage)
+		res.OK, res.Health = h.OK, h
+	case "actor":
+		steps, err := a.clusterCadetActor(ctx, cp, set, cl, act.Story, act.Seq)
+		if err != nil {
+			res.Error = err.Error()
+			break
+		}
+		res.OK, res.Actor = true, steps
+	case "audit":
+		lines, err := a.clusterCadetAudit(ctx, cp, act.Lab)
+		if err != nil {
+			res.Error = err.Error()
+			break
+		}
+		res.OK, res.Lines = true, lines
+	case "cleanup":
+		if story, ok := set.Story(act.Story); ok {
+			if script := story.CleanupScript(cl); script != "" {
+				run.labMu.Lock()
+				_, err := a.ccExec(ctx, cp, script, nil, 4*time.Minute)
+				run.labMu.Unlock()
+				if err != nil {
+					res.Error = err.Error()
+					break
+				}
+			}
+		}
 		res.OK = true
 	default:
 		res.Error = "unknown action " + act.Op
@@ -556,6 +636,21 @@ func (a *App) clusterCadetReset(st Stack, nodeID string, nodes []clusterCadetNod
 		}
 		c.Active = out
 	})
+	// A lab may have taken part of a story's world with it: put it back.
+	if inst.Story != "" && set != nil {
+		if cp, ok := ccNode(nodes, ""); ok {
+			dep, _ := a.store.GetDeployment(st.ID, nodeID)
+			var cfg clusterCadetConfig
+			json.Unmarshal(dep.Config, &cfg)
+			if stage := cfg.World[inst.Story]; stage != "" {
+				ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+				f := frameByID(buildDoc(st), cfg.Frame)
+				_, cc, _ := a.clusterCadetResolve(st, buildDoc(st), f)
+				a.clusterCadetWorld(ctx, st, nodeID, cp, set, clustercadet.Cluster{ControlPlane: cc.ControlPlane, Workers: cc.Workers}, inst.Story, stage)
+				cancel()
+			}
+		}
+	}
 }
 
 // clearClusterCadet resets every lab still on the cluster when a Cluster Cadet node is

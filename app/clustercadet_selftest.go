@@ -26,6 +26,7 @@ const ccSelfTestPrefix = "ccst"
 
 type ccSelfTestLab struct {
 	Lab     string  `json:"lab"`
+	Site    string  `json:"site,omitempty"`
 	Skill   string  `json:"skill"`
 	State   string  `json:"state"` // pending | running | passed | failed
 	Stage   string  `json:"stage,omitempty"`
@@ -80,6 +81,10 @@ func (a *App) handleClusterCadetSelfTest(w http.ResponseWriter, r *http.Request)
 	var body struct {
 		Labs []string `json:"labs"`
 		Seed int64    `json:"seed"`
+		// Story self-tests a story: its world, then each site (all, or those named) and
+		// each finale step, with the story's names pinned and its evidence read.
+		Story string   `json:"story"`
+		Sites []string `json:"sites"`
 	}
 	if r.ContentLength > 0 {
 		if err := decode(r, &body); err != nil {
@@ -111,6 +116,10 @@ func (a *App) handleClusterCadetSelfTest(w http.ResponseWriter, r *http.Request)
 	set, _ := clusterCadetPacks()
 	if set == nil || len(set.Packs) == 0 {
 		writeErr(w, http.StatusConflict, "no content packs")
+		return
+	}
+	if body.Story != "" {
+		a.startStorySelfTest(w, st, n.ID, nodes, clustercadet.Cluster{ControlPlane: cl.ControlPlane, Workers: cl.Workers}, set, body.Story, body.Sites, body.Seed)
 		return
 	}
 	var labs []*clustercadet.LabFile
@@ -196,7 +205,7 @@ func (a *App) runClusterCadetSelfTest(st Stack, nodeID string, nodes []clusterCa
 	for i, l := range labs {
 		start := time.Now()
 		set(i, func(x *ccSelfTestLab) { x.State, x.Stage = "running", "preflight" })
-		err := a.ccSelfTestOne(st, nodeID, nodes, cp, cl, l, rng.Int63(), run, func(stage string) {
+		err := a.ccSelfTestOne(st, nodeID, nodes, cp, cl, l, nil, rng.Int63(), run, func(stage string) {
 			set(i, func(x *ccSelfTestLab) { x.Stage = stage })
 		})
 		set(i, func(x *ccSelfTestLab) {
@@ -214,7 +223,7 @@ func (a *App) runClusterCadetSelfTest(st Stack, nodeID string, nodes []clusterCa
 }
 
 // ccSelfTestOne plays one lab. The instance is reset whatever happens.
-func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, cp clusterCadetNode, cl clustercadet.Cluster, l *clustercadet.LabFile, seed int64, run *ccRunner, stage func(string)) (err error) {
+func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, cp clusterCadetNode, cl clustercadet.Cluster, l *clustercadet.LabFile, site *ccSelfTestSite, seed int64, run *ccRunner, stage func(string)) (err error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Minute)
 	defer cancel()
 	health := func(active []string) error {
@@ -243,6 +252,12 @@ func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, c
 	inst, err := clustercadet.Draw(l, ccSelfTestPrefix+randHex(4), seed, cl)
 	if err != nil {
 		return err
+	}
+	if site != nil {
+		inst.Story, inst.Site = site.story, site.site
+		if err := inst.Pin(site.pins); err != nil {
+			return err
+		}
 	}
 	a.clusterCadetUpdateConfig(st.ID, nodeID, func(c *clusterCadetConfig) { c.Active = append(c.Active, inst) })
 	defer func() {
@@ -320,6 +335,15 @@ func (a *App) ccSelfTestOne(st Stack, nodeID string, nodes []clusterCadetNode, c
 			return err
 		}
 		if allChecksOK(checks) {
+			if site != nil {
+				stage("evidence")
+				set, _ := clusterCadetPacks()
+				for id, text := range a.clusterCadetEvidence(ctx, cp, set, cl, inst) {
+					if strings.HasPrefix(text, "(could not be read") {
+						return fmt.Errorf("evidence %s: %s", id, text)
+					}
+				}
+			}
 			return nil
 		}
 		if time.Now().After(deadline) {
@@ -376,4 +400,113 @@ func (a *App) ccRunChecks(ctx context.Context, nodes []clusterCadetNode, l *clus
 		}
 	}
 	return checks, nil
+}
+
+// ccSelfTestSite is a story site under self-test.
+type ccSelfTestSite struct {
+	story, site string
+	pins        map[string]string
+}
+
+// startStorySelfTest plants a story's world, then plays each site and finale step: set up
+// with the story's names, solved, checked, its evidence read, reset, and the world checked
+// whole again.
+func (a *App) startStorySelfTest(w http.ResponseWriter, st Stack, nodeID string, nodes []clusterCadetNode, cl clustercadet.Cluster, set *clustercadet.Set, story string, only []string, seed int64) {
+	s, ok := set.Story(story)
+	if !ok {
+		writeErr(w, http.StatusBadRequest, "no story "+story+" in the content packs")
+		return
+	}
+	var ids []string
+	for _, si := range s.File.Sites {
+		ids = append(ids, si.ID)
+	}
+	if s.Finale != nil {
+		for _, step := range s.Finale.Steps {
+			ids = append(ids, step.ID)
+		}
+	}
+	if len(only) > 0 {
+		ids = only
+	}
+	t := &ccSelfTest{Running: true, Started: time.Now()}
+	type item struct {
+		lab  *clustercadet.LabFile
+		site *ccSelfTestSite
+	}
+	var items []item
+	for _, id := range ids {
+		l, pins, _, _, err := set.SiteLab(story, id)
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, err.Error())
+			return
+		}
+		items = append(items, item{l, &ccSelfTestSite{story: story, site: id, pins: pins}})
+		t.Labs = append(t.Labs, &ccSelfTestLab{Lab: l.ID, Site: id, Skill: l.Skill, State: "pending"})
+	}
+	key := ccSelfTestKey(st.ID, nodeID)
+	ccSelfTests.Lock()
+	if old := ccSelfTests.m[key]; old != nil && old.Running {
+		ccSelfTests.Unlock()
+		writeErr(w, http.StatusConflict, "a self-test is already running")
+		return
+	}
+	ccSelfTests.m[key] = t
+	out := ccSelfTestCopy(t)
+	ccSelfTests.Unlock()
+	if seed == 0 {
+		seed = time.Now().UnixNano()
+	}
+	last := ""
+	if n := len(s.World.Stages); n > 0 {
+		last = s.World.Stages[n-1].ID
+	}
+	go func() {
+		run := ccRunnerFor(st.ID, nodeID)
+		cp, _ := ccNode(nodes, "")
+		rng := rand.New(rand.NewSource(seed))
+		mark := func(i int, change func(*ccSelfTestLab)) {
+			ccSelfTests.Lock()
+			change(t.Labs[i])
+			ccSelfTests.Unlock()
+		}
+		world := func() error {
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+			defer cancel()
+			if last == "" {
+				return nil
+			}
+			if h := a.clusterCadetWorld(ctx, st, nodeID, cp, set, cl, story, last); !h.OK {
+				return fmt.Errorf("the world is not whole: %s", strings.Join(h.Problems, "; "))
+			}
+			return nil
+		}
+		werr := world()
+		for i, it := range items {
+			start := time.Now()
+			mark(i, func(x *ccSelfTestLab) { x.State, x.Stage = "running", "preflight" })
+			err := werr
+			if err == nil {
+				err = a.ccSelfTestOne(st, nodeID, nodes, cp, cl, it.lab, it.site, rng.Int63(), run, func(stage string) {
+					mark(i, func(x *ccSelfTestLab) { x.Stage = stage })
+				})
+			}
+			if err == nil {
+				mark(i, func(x *ccSelfTestLab) { x.Stage = "world after reset" })
+				err = world()
+			}
+			mark(i, func(x *ccSelfTestLab) {
+				x.Seconds = time.Since(start).Seconds()
+				if err != nil {
+					x.State, x.Error = "failed", err.Error()
+				} else {
+					x.State, x.Stage = "passed", ""
+				}
+			})
+		}
+		ccSelfTests.Lock()
+		t.Running, t.Finished = false, time.Now()
+		ccSelfTests.Unlock()
+	}()
+	writeJSON(w, http.StatusAccepted, out)
 }

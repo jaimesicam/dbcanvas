@@ -283,6 +283,9 @@ type Pack struct {
 type Set struct {
 	Packs []*Pack
 	labs  map[string]*Pack // lab ID → its pack
+	// Stories are the story packs (packs/story/<id>), and storyLabs their own labs.
+	Stories   []*Story
+	storyLabs map[string]*LabFile
 }
 
 // LabAddons lists the add-ons a lab's skill needs, in order.
@@ -292,9 +295,24 @@ func (s *Set) LabAddons(labID string) ([]*AddonFile, error) {
 	}
 	p, ok := s.labs[labID]
 	if !ok {
+		if sl, isStory := s.storyLabs[labID]; isStory {
+			// A story lab names its skill as <pack>/<skill>.
+			pack, skill, _ := strings.Cut(sl.Skill, "/")
+			for _, q := range s.Packs {
+				if q.File.ID == pack {
+					p, ok = q, true
+					l := *sl
+					l.Skill = skill
+					return addonsOf(s, p, &l), nil
+				}
+			}
+		}
 		return nil, fmt.Errorf("no lab %s", labID)
 	}
-	l := p.Labs[labID]
+	return addonsOf(s, p, p.Labs[labID]), nil
+}
+
+func addonsOf(s *Set, p *Pack, l *LabFile) []*AddonFile {
 	var out []*AddonFile
 	for _, sk := range p.Skills {
 		if sk.ID != l.Skill {
@@ -309,7 +327,7 @@ func (s *Set) LabAddons(labID string) ([]*AddonFile, error) {
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 // Lab finds a lab by ID.
@@ -319,7 +337,8 @@ func (s *Set) Lab(id string) (*LabFile, bool) {
 	}
 	p, ok := s.labs[id]
 	if !ok {
-		return nil, false
+		l, story := s.storyLabs[id]
+		return l, story
 	}
 	return p.Labs[id], true
 }
@@ -335,10 +354,10 @@ func LoadDir(dir string) (*Set, []error) {
 	if err != nil {
 		return nil, []error{err}
 	}
-	set := &Set{labs: map[string]*Pack{}}
+	set := &Set{labs: map[string]*Pack{}, storyLabs: map[string]*LabFile{}}
 	var errs []error
 	for _, e := range entries {
-		if !e.IsDir() {
+		if !e.IsDir() || e.Name() == StoryDir {
 			continue
 		}
 		p, perrs := loadPack(filepath.Join(dir, e.Name()))
@@ -384,6 +403,7 @@ func LoadDir(dir string) (*Set, []error) {
 		}
 		set.Packs = append(set.Packs, p)
 	}
+	errs = append(errs, loadStories(filepath.Join(dir, StoryDir), set)...)
 	return set, errs
 }
 
@@ -915,9 +935,10 @@ func contains(list []string, s string) bool {
 
 // Catalog is what the app gets: every pack without the scripts DBCanvas runs.
 type Catalog struct {
-	Engine int          `json:"engine"`
-	Packs  []PublicPack `json:"packs"`
-	Tracks []any        `json:"tracks"`
+	Engine  int           `json:"engine"`
+	Packs   []PublicPack  `json:"packs"`
+	Tracks  []any         `json:"tracks"`
+	Stories []PublicStory `json:"stories"`
 }
 
 // PublicPack is a pack as the app sees it.
@@ -932,7 +953,7 @@ type PublicPack struct {
 
 // Catalog builds the app's view of the set, and a hash that changes with it.
 func (s *Set) Catalog() (*Catalog, string) {
-	c := &Catalog{Engine: EngineVersion, Packs: []PublicPack{}, Tracks: []any{}}
+	c := &Catalog{Engine: EngineVersion, Packs: []PublicPack{}, Tracks: []any{}, Stories: []PublicStory{}}
 	if s == nil {
 		return c, ""
 	}
@@ -990,6 +1011,9 @@ func (s *Set) Catalog() (*Catalog, string) {
 			c.Tracks = append(c.Tracks, map[string]any{"id": t.ID, "pack": id, "title": t.Title, "story": t.Story, "order": t.Order,
 				"areas": t.Areas, "modules": mods, "passMark": t.PassMark})
 		}
+	}
+	for _, st := range s.Stories {
+		c.Stories = append(c.Stories, publicStory(st))
 	}
 	sort.SliceStable(c.Tracks, func(i, j int) bool {
 		return c.Tracks[i].(map[string]any)["order"].(int) < c.Tracks[j].(map[string]any)["order"].(int)
