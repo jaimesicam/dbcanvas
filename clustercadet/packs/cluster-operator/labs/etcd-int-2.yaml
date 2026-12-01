@@ -32,7 +32,8 @@ checks:
     node_cmd:
       run: |
         [ "$(kubectl get --raw=/readyz 2>/dev/null)" = ok ] || { echo "the API server is not ready"; exit 1; }
-        kubectl -n kube-system get pods -l component=etcd --no-headers 2>/dev/null | grep -q Running || { echo "no etcd Pod is Running"; exit 1; }
+        # the restored data can hold a stale etcd mirror Pod until the kubelet replaces it; ask the runtime too
+        kubectl -n kube-system get pods -l component=etcd --no-headers 2>/dev/null | grep -q Running || crictl ps --name '^etcd$' -q 2>/dev/null | grep -q . || { echo "etcd is not running"; exit 1; }
 solution:
   imperative:
     - etcdutl --data-dir /var/lib/etcd-restore snapshot restore {{dir}}/{{file}}
@@ -59,8 +60,8 @@ reset: |
     for i in $(seq 1 90); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
     # the API server's watch caches are ahead of the restored data: restart the control plane, as the docs say to after a restore
     for c in kube-apiserver kube-controller-manager kube-scheduler; do crictl ps -q --name "^$c\$" 2>/dev/null | xargs -r crictl stop >/dev/null 2>&1; done
-    systemctl restart kubelet
-    sleep 5; for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+    sleep 5; for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && kubectl get nodes >/dev/null 2>&1 && break; sleep 2; done
+    sleep 10; for i in $(seq 1 30); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
   fi
   rm -f {{dir}}/{{file}}
   # after a control-plane restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
