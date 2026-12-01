@@ -45,6 +45,9 @@ type examRun struct {
 	PassMark int        `json:"passMark"`
 	Passed   bool       `json:"passed"`
 	TimeUp   bool       `json:"timeUp,omitempty"`
+	// Kind is rush, or storm for a story's storm (Storm names it).
+	Kind  string `json:"kind,omitempty"`
+	Storm string `json:"storm,omitempty"`
 
 	ending bool // finish after the current task is graded
 }
@@ -238,21 +241,49 @@ func (e *Engine) examStart(size string) error {
 	if len(tasks) == 0 {
 		return errors.New("this track has no labs this stack can run")
 	}
+	if err := e.examStartTasks(tasks, sz.Factor, "rush", ""); err != nil {
+		return err
+	}
+	e.exam.Size = size
+	return nil
+}
+
+// examStartTasks starts a run of the given tasks: a rush, or a story's storm.
+func (e *Engine) examStartTasks(tasks []examTask, factor float64, kind, storm string) error {
+	if e.exam != nil && e.exam.State != "done" {
+		return errors.New("a Friday rush or a storm is already running")
+	}
+	if e.lab != nil && !e.labFinished() {
+		return errors.New("a lab is running: finish it or give up first")
+	}
+	if !e.online() {
+		return errors.New("DBCanvas has not synced lately, so labs cannot run; is the stack running?")
+	}
+	if e.cluster.Error != "" {
+		return errors.New(e.cluster.Error)
+	}
+	if len(tasks) == 0 {
+		return errors.New("there are no tickets this stack can run")
+	}
 	limit := 0
 	for _, t := range tasks {
 		if l := e.ix.labs[t.Lab]; l != nil {
 			limit += l.TargetTime
 		}
 	}
-	limit = int(math.Ceil(float64(limit)*sz.Factor/60)) * 60
-	pass := e.ix.track.PassMark
-	if pass == 0 {
-		pass = ExamPassMark
+	limit = int(math.Ceil(float64(limit)*factor/60)) * 60
+	pass := ExamPassMark
+	track := ""
+	if t := e.ix.track; t != nil {
+		track = t.ID
+		if t.PassMark > 0 {
+			pass = t.PassMark
+		}
 	}
 	e.lab = nil
-	e.exam = &examRun{ID: randID("ex"), Track: e.ix.track.ID, Size: size, State: "running", Tasks: tasks,
-		Started: e.now(), Limit: limit, PassMark: pass}
-	e.event("exam_start", map[string]any{"track": e.exam.Track, "size": size, "tasks": len(tasks), "limit": limit})
+	e.exam = &examRun{ID: randID("ex"), Track: track, State: "running", Tasks: tasks,
+		Started: e.now(), Limit: limit, PassMark: pass, Kind: kind, Storm: storm}
+	e.event("exam_start", map[string]any{"track": track, "kind": kind, "storm": storm, "tasks": len(tasks), "limit": limit})
 	e.examLaunch()
 	return nil
 }
@@ -397,7 +428,11 @@ func (e *Engine) examFinish() {
 	x.Passed = x.Score >= x.PassMark
 	x.State, x.Ended = "done", e.now()
 	res.Score, res.Passed, res.Secs = x.Score, x.Passed, x.Used
-	e.prog.Exams = append(e.prog.Exams, res)
+	if x.Kind == "storm" {
+		e.stormFinished(x)
+	} else {
+		e.prog.Exams = append(e.prog.Exams, res)
+	}
 	if n := len(e.prog.Exams); n > examHistory {
 		e.prog.Exams = e.prog.Exams[n-examHistory:]
 	}

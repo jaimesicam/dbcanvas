@@ -54,10 +54,16 @@ type Cluster struct {
 // Action is one piece of work the app asks DBCanvas to do on the cluster.
 type Action struct {
 	ID       string `json:"id"`
-	Op       string `json:"op"` // health | setup | check | reset
+	Op       string `json:"op"` // health | setup | check | reset | repair | world | actor | audit | cleanup
 	Lab      string `json:"lab,omitempty"`
 	Seed     int64  `json:"seed,omitempty"`
 	Instance string `json:"instance,omitempty"`
+	// Story and Site set a lab up as a story site; Stage is the world stage to plant; Seq
+	// the actor sequence to run.
+	Story string `json:"story,omitempty"`
+	Site  string `json:"site,omitempty"`
+	Stage string `json:"stage,omitempty"`
+	Seq   string `json:"seq,omitempty"`
 }
 
 // Result is the state of one action, resent by DBCanvas until acknowledged.
@@ -70,6 +76,20 @@ type Result struct {
 	Lab    *LabView      `json:"lab,omitempty"`
 	Checks []CheckResult `json:"checks,omitempty"`
 	Health *Health       `json:"health,omitempty"`
+	// Evidence is a passed story site's evidence, by ID; Actor an actor sequence's requests;
+	// Lines audit lines.
+	Evidence map[string]string `json:"evidence,omitempty"`
+	Actor    []ActorRequest    `json:"actor,omitempty"`
+	Lines    []string          `json:"lines,omitempty"`
+}
+
+// ActorRequest is one request the story's actor made.
+type ActorRequest struct {
+	Verb    string `json:"verb"`
+	Object  string `json:"object"`
+	Allowed bool   `json:"allowed"`
+	Output  string `json:"output,omitempty"`
+	At      string `json:"at"`
 }
 
 // LabView is a lab as set up on the cluster, with its variables filled in.

@@ -2,9 +2,10 @@ package engine
 
 // Catalog is every content pack DBCanvas loaded, without the scripts it runs on the cluster.
 type Catalog struct {
-	Engine int     `json:"engine"`
-	Packs  []Pack  `json:"packs"`
-	Tracks []Track `json:"tracks"`
+	Engine  int     `json:"engine"`
+	Packs   []Pack  `json:"packs"`
+	Tracks  []Track `json:"tracks"`
+	Stories []Story `json:"stories,omitempty"`
 }
 
 // Pack is one content pack.
@@ -266,6 +267,14 @@ func newIndex(c *Catalog, trackID string) *index {
 		}
 		for i := range p.Labs {
 			ix.labs[p.Labs[i].ID] = &p.Labs[i]
+		}
+	}
+	for si := range c.Stories {
+		for i := range c.Stories[si].Labs {
+			l := &c.Stories[si].Labs[i]
+			if ix.labs[l.ID] == nil {
+				ix.labs[l.ID] = l
+			}
 		}
 	}
 	for i := range c.Tracks {

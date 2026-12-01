@@ -33,6 +33,11 @@ type View struct {
 	Exam     *examRun                             `json:"exam,omitempty"`
 	Exams    []ExamResult                         `json:"exams,omitempty"`
 	Now      time.Time                            `json:"now"`
+	// Mode is course or story (empty until chosen); Story the story's state when one runs;
+	// Audit the last audit lines asked for.
+	Mode  string     `json:"mode"`
+	Story *StoryView `json:"story,omitempty"`
+	Audit []string   `json:"audit,omitempty"`
 }
 
 // TrackView is the skill map.
@@ -153,6 +158,9 @@ func (e *Engine) View(since int) (View, bool) {
 		return v, true
 	}
 	v.Labs = e.prog.Labs
+	v.Mode = e.prog.Mode
+	v.Story = e.storyView()
+	v.Audit = e.audit
 	if n := len(e.prog.Exams); n > 0 {
 		v.Exams = e.prog.Exams[max(0, n-5):]
 	}

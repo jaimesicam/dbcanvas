@@ -27,6 +27,10 @@ type Progress struct {
 	// Exams are the last finished mock exams, oldest first.
 	Exams     []ExamResult `json:"exams,omitempty"`
 	UpdatedAt string       `json:"updated_at,omitempty"`
+	// Mode is how the learner plays: course (the skill map) or story; empty until chosen.
+	Mode string `json:"mode,omitempty"`
+	// Story is the learner's place in a story.
+	Story *StoryState `json:"story,omitempty"`
 	// Unknown keeps fields a newer version wrote.
 	extra map[string]json.RawMessage
 }
@@ -136,7 +140,7 @@ func parseProgress(raw []byte) (*Progress, error) {
 	}
 	var all map[string]json.RawMessage
 	if json.Unmarshal(raw, &all) == nil {
-		for _, k := range []string{"schema", "rev", "track", "packs", "skills", "cards", "areas", "days", "labs", "open", "settings", "daily", "exams", "updated_at"} {
+		for _, k := range []string{"schema", "rev", "track", "packs", "skills", "cards", "areas", "days", "labs", "open", "settings", "daily", "exams", "updated_at", "mode", "story"} {
 			delete(all, k)
 		}
 		if len(all) > 0 {

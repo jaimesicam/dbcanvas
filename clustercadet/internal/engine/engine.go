@@ -52,6 +52,8 @@ type Engine struct {
 	exam     *examRun
 	repair   *Repair
 	feedback *Feedback
+	world    *worldRun
+	audit    []string
 	rev      int // bumped on every change the page should redraw for
 }
 
@@ -93,6 +95,12 @@ type labRun struct {
 	Best     int           `json:"best,omitempty"`
 	Verdict  string        `json:"verdict,omitempty"`
 	Resetted bool          `json:"resetted"`
+	// Story and Site make the run a story site (or a finale step); Finding is what it wrote,
+	// Evidence what it read off the cluster.
+	Story    string            `json:"story,omitempty"`
+	Site     string            `json:"site,omitempty"`
+	Finding  string            `json:"finding,omitempty"`
+	Evidence map[string]string `json:"evidence,omitempty"`
 
 	checkAction string
 	lastCheck   time.Time
@@ -341,13 +349,17 @@ func (e *Engine) result(r Result) {
 		if l != nil && l.State == "preflight" {
 			if h.OK {
 				l.State = "setup"
-				e.ask("setup", l.Lab, l.ID, e.rng.Int63())
+				e.askSetup(l)
 			} else {
 				l.State, l.Health = "blocked", h
 			}
 		}
 	case "setup":
 		if l == nil || l.ID != act.Instance {
+			return
+		}
+		if l.State != "setup" {
+			// Given up (or the night ended) while it was being set up: its reset is asked.
 			return
 		}
 		if !r.OK || r.Lab == nil {
@@ -371,6 +383,9 @@ func (e *Engine) result(r Result) {
 			l.Error = r.Error
 		} else {
 			l.Error = ""
+		}
+		if r.OK && r.Evidence != nil {
+			l.Evidence = r.Evidence
 		}
 		if r.OK {
 			e.labPassed(l)
@@ -397,6 +412,10 @@ func (e *Engine) result(r Result) {
 		if l != nil && l.ID == act.Instance {
 			l.Resetted = true
 		}
+	case "world", "actor", "cleanup":
+		e.storyResult(r, act)
+	case "audit":
+		e.audit = r.Lines
 	}
 }
 
@@ -449,6 +468,7 @@ func (e *Engine) Tick() {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.examTick()
+	e.finaleTick()
 	l := e.lab
 	if l == nil || l.Kind == "exam" || l.State != "ready" || l.Checking {
 		return
@@ -484,6 +504,13 @@ type Move struct {
 	// Goal and Motion are the settings move's values.
 	Goal   int    `json:"goal"`
 	Motion string `json:"motion"`
+	// The story's moves name a mode, a story, a book, a site, a finding or a storm.
+	Mode  string `json:"mode"`
+	Story string `json:"story"`
+	Book  string `json:"book"`
+	Site  string `json:"site"`
+	ID    string `json:"id"`
+	Text  string `json:"text"`
 }
 
 var errNotReady = errors.New("Cluster Cadet is waiting for DBCanvas to send the content packs and your progress")
@@ -615,6 +642,49 @@ func (e *Engine) Act(m Move) (any, error) {
 		if e.exam != nil && e.exam.State == "done" {
 			e.exam = nil
 		}
+		return nil, nil
+	case "mode":
+		return nil, e.storyMode(m.Mode)
+	case "story-start":
+		return nil, e.storyStart(m.Story, m.Book)
+	case "story-restart":
+		return nil, e.storyRestart()
+	case "site-enter":
+		return nil, e.siteEnter(m.Site)
+	case "words":
+		return nil, e.storyWords(m.ID, m.Text)
+	case "day-end":
+		return nil, e.storyEndDay()
+	case "mail-read":
+		return nil, e.storyMailRead(m.ID)
+	case "claim":
+		return nil, e.storyClaim(m)
+	case "storm-start":
+		return nil, e.stormStart(m.ID)
+	case "finale-start":
+		return nil, e.finaleStart()
+	case "finale-next":
+		return nil, e.finaleNext()
+	case "world":
+		def := e.storyDef()
+		if def == nil || e.prog.Story == nil {
+			return nil, errors.New("no story is running")
+		}
+		if b := def.book(e.prog.Story.Book); b != nil {
+			e.world = nil
+			e.storyWorld(def, b.World)
+		}
+		return nil, nil
+	case "audit":
+		def := e.storyDef()
+		user := ""
+		if def != nil && def.Actor != nil {
+			user = def.Actor.User
+		}
+		if m.Kind == "all" {
+			user = ""
+		}
+		e.askAct(Action{Op: "audit", Lab: user})
 		return nil, nil
 	case "track":
 		if e.examRunning() {
@@ -1012,6 +1082,18 @@ func (e *Engine) labPassed(l *labRun) {
 	}
 	e.practised(l.Skill, l.Level)
 	e.event("lab", map[string]any{"lab": l.Lab, "skill": l.Skill, "level": l.Level, "kind": l.Kind, "ok": true, "secs": l.Secs, "hints": l.Hints, "target": target})
+	switch l.Kind {
+	case "site":
+		e.sitePassed(l)
+		e.ask("reset", l.Lab, l.ID, 0)
+		e.save()
+		return
+	case "finale":
+		// The night's labs stay on the cluster until it ends.
+		e.finaleStepPassed(l)
+		e.save()
+		return
+	}
 	ls := e.prog.ensure(l.Skill, l.Level)
 	s, lv, _ := e.levelOf(l.Skill, l.Level)
 	switch l.Kind {
@@ -1091,6 +1173,16 @@ func (e *Engine) labGiveUp() error {
 	}
 	l.State, l.Checking = "failed", false
 	e.event("lab", map[string]any{"lab": l.Lab, "skill": l.Skill, "level": l.Level, "kind": l.Kind, "ok": false, "gaveUp": true})
+	switch l.Kind {
+	case "site":
+		l.Verdict = "You left the site. Nothing you found is lost; it will be as you left it when you come back."
+		e.ask("reset", l.Lab, l.ID, 0)
+		e.save()
+		return nil
+	case "finale":
+		e.finaleEnd("lost", "You stopped before midnight. Relay stays on the old cluster.")
+		return nil
+	}
 	ls := e.prog.ensure(l.Skill, l.Level)
 	switch l.Kind {
 	case "gate":
@@ -1369,6 +1461,7 @@ func (e *Engine) reviewAnswer(typed string) (any, error) {
 		}
 		e.prog.Cards[id] = schedule(e.prog.Cards[id], g, e.today())
 		e.practised(ref.skill, ref.level)
+		e.storyCard(id, right)
 	}
 	r.Idx++
 	if right {

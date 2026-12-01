@@ -76,6 +76,8 @@ function ask ({ title, body = '', ok = 'OK', cancel = 'Cancel', danger = false, 
   });
 }
 // cmds shows commands one per line; a long one wraps with a hanging indent instead of being cut.
+// plainTicket drops a ticket's sender: the course reads as plain tickets.
+function plainTicket (t) { return String(t || '').replace(/^\*\*(LL-\d+) from [^:*]+:\*\*/, '**Ticket $1:**'); }
 function cmds (list) {
   if (!(list || []).length) return '';
   return `<pre class="cmds"><code>${list.map((c) => `<span class="cmd">${h(c)}</span>`).join('')}</code></pre>`;
@@ -177,6 +179,14 @@ function render () {
     main.innerHTML = `<div class="card"><h2>Waiting for DBCanvas</h2><p class="muted">Cluster Cadet gets its content packs and your saved progress from DBCanvas, which syncs with this app every few seconds once the stack is deployed.</p>${problems(v)}</div>`;
     return;
   }
+  if (Story.handles(v)) {
+    main.innerHTML = problems(v) + Story.page(v);
+    for (const [id, val] of Object.entries(typed)) { const i = document.getElementById(id); if (i && !i.value) i.value = val; }
+    const f = focused && document.getElementById(focused);
+    if (f) f.focus();
+    afterRender();
+    return;
+  }
   let html = problems(v);
   // A Friday rush's lab is shown on the rush page only: elsewhere it would give its skill,
   // its checks and its hints away.
@@ -203,6 +213,7 @@ function problems (v) {
 }
 
 function renderHeader (v) {
+  if (Story.header(v)) return;
   for (const a of document.querySelectorAll('[data-nav]')) {
     if (a.dataset.nav === S.route.page) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
@@ -228,7 +239,8 @@ function renderHeader (v) {
   else if (c.error) cl = `<span title="${h(c.error)}"><span class="dot warn"></span>${h(v.stack?.frame || 'cluster')}: ${h(c.error).slice(0, 60)}</span>`;
   else if (c.controlPlane) cl = `<span><span class="dot ok"></span>${h(v.stack?.frame || 'cluster')} · ${nodes} node${nodes > 1 ? 's' : ''} · ${h(c.version || '')}</span>`;
   const streak = v.today?.streak ? `<span>${v.today.streak}-day streak</span>` : '';
-  $('#status').innerHTML = streak + cl;
+  const story = (S.catalog?.stories || []).length ? '<button class="ghost tiny" data-s="mode" data-mode="story" title="Switch to the story: the same labs, as a story">story</button>' : '';
+  $('#status').innerHTML = streak + cl + story;
 }
 
 // ---------------------------------------------------------------- Today
@@ -284,7 +296,8 @@ function goalCard (v) {
 
 function storyCard (v) {
   const story = v.track?.story;
-  if (!story) return '';
+  // The course reads as plain tickets; the story is a mode of its own.
+  if (!story || v.mode === 'course') return '';
   return `<div class="card"><h3>Load meets Ladle</h3><p class="small muted" style="margin-bottom:0">${md(story)}</p></div>`;
 }
 
@@ -632,7 +645,7 @@ function labPanel (v) {
   }
   const v2 = l.view || {};
   if (l.state === 'ready') {
-    html += `<div class="task" style="margin:12px 0">${md(v2.task)}</div>`;
+    html += `<div class="task" style="margin:12px 0">${md(plainTicket(v2.task))}</div>`;
     html += `<div class="row">${nodeButtons(v)}</div>${window.parent === window ? '<p class="tiny muted">Terminals open when Cluster Cadet is opened from DBCanvas (the node menu, Open).</p>' : ''}`;
     html += `<h3 style="margin-top:14px">Checks</h3><ul class="checks">${(l.checks || []).map(checkLine).join('')}</ul>`;
     const shown = S.hints[l.id] || [];
@@ -967,7 +980,7 @@ function examRunning (v, x) {
     case 'blocked': return html + blockedView(l).replace('<button data-act="lab-close">Close</button>', skip) + '</div>';
     case 'error': return html + `<div class="badbox">This ticket could not be set up: ${h(l.error)}</div><p class="row">${skip}</p></div>`;
   }
-  html += `<div class="task" style="margin:12px 0">${md(l.view?.task)}</div>`;
+  html += `<div class="task" style="margin:12px 0">${md(plainTicket(l.view?.task))}</div>`;
   html += `<div class="row">${nodeButtons(v)}</div>${window.parent === window ? '<p class="tiny muted">Terminals open when Cluster Cadet is opened from DBCanvas (the node menu, Open).</p>' : ''}`;
   html += `<div class="row" style="margin-top:14px"><button class="primary" data-act="exam-submit">${x.idx + 1 < x.tasks.length ? `Submit ticket ${x.idx + 1} and take the next` : 'Submit the last ticket'}</button>
     <button data-act="exam-submit" data-kind="skip">Skip</button>
