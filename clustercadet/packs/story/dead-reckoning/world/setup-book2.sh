@@ -38,7 +38,7 @@ if [ ! -f $I/.built ]; then
   touch $I/.built
 fi
 # relay was restored from the last tag Teo had: the one built twice.
-if [ "$(kubectl -n relay get deploy relay -o jsonpath='{.metadata.annotations.vantage\.io/book2}')" != done ]; then
+if [ "$(kubectl -n relay get deploy relay -o jsonpath='{.metadata.annotations.vantage\.example\.com/book2}')" != done ]; then
   kubectl -n relay patch deploy relay --type=json -p='[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"localhost/relay:2024-10-29"},{"op":"add","path":"/spec/template/spec/containers/0/imagePullPolicy","value":"Never"},{"op":"remove","path":"/spec/template/spec/containers/0/command"},{"op":"replace","path":"/spec/replicas","value":1}]' >/dev/null
   kubectl -n relay annotate deploy relay vantage.example.com/book2=done --overwrite >/dev/null
 fi

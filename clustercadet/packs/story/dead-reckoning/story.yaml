@@ -193,7 +193,7 @@ sites:
       - id: e-ns
         label: namespaces and their vantage.example.com/created
         run: |
-          kubectl get ns -l clustercadet.world=dead-reckoning -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.annotations.vantage\.io/owner,CREATED:.metadata.annotations.vantage\.io/created'
+          kubectl get ns -l clustercadet.world=dead-reckoning -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.annotations.vantage\.example\.com/owner,CREATED:.metadata.annotations.vantage\.example\.com/created'
     teo_knew: foundations/configmaps-secrets/basic
 
   - id: s-wk02
@@ -239,11 +239,11 @@ sites:
       - id: e-drain-by
         label: vh-wk-03 drain annotations
         run: |
-          kubectl get node "$W2" -o jsonpath='{.metadata.annotations.vantage\.io/drain-started-by}{" at "}{.metadata.annotations.vantage\.io/drain-started}'
+          kubectl get node "$W2" -o jsonpath='{.metadata.annotations.vantage\.example\.com/drain-started-by}{" at "}{.metadata.annotations.vantage\.example\.com/drain-started}'
       - id: e-pdb
         label: relay's PodDisruptionBudget
         run: |
-          kubectl -n relay get pdb relay -o jsonpath='{.metadata.annotations.vantage\.io/note}{" (created by "}{.metadata.annotations.vantage\.io/created-by}{")"}'
+          kubectl -n relay get pdb relay -o jsonpath='{.metadata.annotations.vantage\.example\.com/note}{" (created by "}{.metadata.annotations.vantage\.example\.com/created-by}{")"}'
     teo_knew: cluster-operator/node-maintenance/basic
 
   - id: s-admins
@@ -376,7 +376,7 @@ sites:
       - id: e-cron
         label: cronjob ops-teo/etcd-backup
         run: |
-          kubectl -n ops-teo get cronjob etcd-backup -o jsonpath='suspend={.spec.suspend} {.metadata.annotations.vantage\.io/note}'
+          kubectl -n ops-teo get cronjob etcd-backup -o jsonpath='suspend={.spec.suspend} {.metadata.annotations.vantage\.example\.com/note}'
     teo_knew: cluster-operator/etcd-backup/basic
 
   - id: s-restore

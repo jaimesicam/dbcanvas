@@ -228,7 +228,7 @@ levels:
       spec:
         hostAliases:
         - ip: "10.20.30.40"
-          hostnames: [legacy-db, legacy-db.corp]
+          hostnames: [legacy-db, legacy-db.example.com]
     know_by_heart:
       - id: ha
         kind: cloze

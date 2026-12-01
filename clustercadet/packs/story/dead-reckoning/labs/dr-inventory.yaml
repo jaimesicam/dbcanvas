@@ -23,7 +23,7 @@ checks:
         [ "$got" = "$want" ] || { echo "namespaces is '$got', and the cluster says otherwise"; exit 1; }
 solution:
   imperative:
-    - "kubectl get ns -o custom-columns=NAME:.metadata.name,OWNER:.metadata.annotations.vantage\\.io/owner"
+    - "kubectl get ns -o custom-columns=NAME:.metadata.name,OWNER:.metadata.annotations.vantage\\.example\\.com/owner"
     - "kubectl -n assessment patch cm inventory --type merge -p '{\"data\":{\"namespaces\":\"...\"}}'"
 docs:
   - title: "Namespaces"

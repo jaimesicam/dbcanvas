@@ -6,7 +6,7 @@ target_time: 240
 setup: |
   mkdir -p /root/.clustercadet
   kubectl -n relay get secret handover-key -o jsonpath='{.data.key}' > /root/.clustercadet/lab-{{instance}}-key.b64
-  kubectl -n relay get secret handover-key -o jsonpath='{.metadata.annotations.vantage\.io/key-version}' > /root/.clustercadet/lab-{{instance}}-key.version
+  kubectl -n relay get secret handover-key -o jsonpath='{.metadata.annotations.vantage\.example\.com/key-version}' > /root/.clustercadet/lab-{{instance}}-key.version
 task: |
   Every snapshot Oriel already holds has the signing key in it. Rotate it: give the Secret
   `handover-key` in `relay` a new `key` (any new value; `openssl rand -base64 32` will do), and set
@@ -21,7 +21,7 @@ checks:
         [ -n "$now" ] || { echo "handover-key has no key"; exit 1; }
         [ "$now" != "$(cat /root/.clustercadet/lab-{{instance}}-key.b64)" ] || { echo "the key is the one every snapshot already holds"; exit 1; }
   - name: key-version is 2
-    jsonpath: {kind: secret, name: handover-key, ns: relay, path: "{.metadata.annotations.vantage\\.io/key-version}", equals: "2"}
+    jsonpath: {kind: secret, name: handover-key, ns: relay, path: "{.metadata.annotations.vantage\\.example\\.com/key-version}", equals: "2"}
 solution:
   imperative:
     - kubectl -n relay create secret generic handover-key --from-literal=key="$(openssl rand -base64 32)" --dry-run=client -o yaml | kubectl replace -f -
