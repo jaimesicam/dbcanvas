@@ -3,49 +3,49 @@ kind: Namespace
 metadata:
   name: relay
   labels: {clustercadet.world: dead-reckoning}
-  annotations: {vantage.io/owner: vantage, vantage.io/created: "2022-09-19"}
+  annotations: {vantage.example.com/owner: vantage, vantage.example.com/created: "2022-09-19"}
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: ingest
   labels: {clustercadet.world: dead-reckoning}
-  annotations: {vantage.io/owner: vantage, vantage.io/created: "2022-08-03"}
+  annotations: {vantage.example.com/owner: vantage, vantage.example.com/created: "2022-08-03"}
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: vault-7
   labels: {clustercadet.world: dead-reckoning}
-  annotations: {vantage.io/owner: vantage, vantage.io/created: "2023-11-28"}
+  annotations: {vantage.example.com/owner: vantage, vantage.example.com/created: "2023-11-28"}
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: ops-teo
   labels: {clustercadet.world: dead-reckoning}
-  annotations: {vantage.io/owner: vantage, vantage.io/created: "2023-06-14"}
+  annotations: {vantage.example.com/owner: vantage, vantage.example.com/created: "2023-06-14"}
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: cursor
   labels: {clustercadet.world: dead-reckoning}
-  annotations: {vantage.io/owner: vantage, vantage.io/created: "2024-12-02"}
+  annotations: {vantage.example.com/owner: vantage, vantage.example.com/created: "2024-12-02"}
 ---
 apiVersion: v1
 kind: Namespace
 metadata:
   name: assessment
   labels: {clustercadet.world: dead-reckoning}
-  annotations: {vantage.io/owner: calder-rowe, vantage.io/created: "day 1"}
+  annotations: {vantage.example.com/owner: calder-rowe, vantage.example.com/created: "day 1"}
 ---
 apiVersion: v1
 kind: ConfigMap
 metadata:
   name: inventory
   namespace: assessment
-  annotations: {vantage.io/note: "Calder & Rowe environment inventory. One key per item."}
+  annotations: {vantage.example.com/note: "Calder & Rowe environment inventory. One key per item."}
 data:
   cluster: vantage-hydrographic
 ---
@@ -97,7 +97,7 @@ metadata:
   namespace: relay
   labels: {app: relay}
   annotations:
-    vantage.io/scaled-to-zero: "2024-12-11T23:58:40Z"
+    vantage.example.com/scaled-to-zero: "2024-12-11T23:58:40Z"
 spec:
   replicas: 0
   selector: {matchLabels: {app: relay}}
@@ -133,8 +133,8 @@ metadata:
   name: relay
   namespace: relay
   annotations:
-    vantage.io/note: "relay may move. It may not be deleted. T."
-    vantage.io/created-by: system:serviceaccount:cursor:cursor-controller
+    vantage.example.com/note: "relay may move. It may not be deleted. T."
+    vantage.example.com/created-by: system:serviceaccount:cursor:cursor-controller
 spec:
   maxUnavailable: 1
   selector: {matchLabels: {app: relay}}
@@ -145,10 +145,10 @@ metadata:
   name: handover-key
   namespace: relay
   annotations:
-    vantage.io/created-by: system:serviceaccount:cursor:cursor-controller
-    vantage.io/created: "day 10"
-    vantage.io/key-version: "1"
-    vantage.io/public-half: vault-7/nrn (nrn-pubkey)
+    vantage.example.com/created-by: system:serviceaccount:cursor:cursor-controller
+    vantage.example.com/created: "day 10"
+    vantage.example.com/key-version: "1"
+    vantage.example.com/public-half: vault-7/nrn (nrn-pubkey)
 type: Opaque
 stringData:
   key: |
@@ -198,7 +198,7 @@ kind: CronJob
 metadata:
   name: etcd-backup
   namespace: ops-teo
-  annotations: {vantage.io/note: "suspended 2024-11-12"}
+  annotations: {vantage.example.com/note: "suspended 2024-11-12"}
 spec:
   schedule: "30 2 * * *"
   suspend: true
@@ -216,8 +216,8 @@ metadata:
   name: ingest
   namespace: ingest
   annotations:
-    vantage.io/scaled-down-by: teo
-    vantage.io/scaled-down: "2024-11-12"
+    vantage.example.com/scaled-down-by: teo
+    vantage.example.com/scaled-down: "2024-11-12"
 spec:
   replicas: 0
   selector: {matchLabels: {app: ingest}}
@@ -240,7 +240,7 @@ metadata:
   name: cursor-controller
   namespace: cursor
   annotations:
-    vantage.io/last-reconcile: "error: Unauthorized (token expired?)"
+    vantage.example.com/last-reconcile: "error: Unauthorized (token expired?)"
 spec:
   replicas: 0
   selector: {matchLabels: {app: cursor-controller}}

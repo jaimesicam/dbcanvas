@@ -191,7 +191,7 @@ sites:
         on 2 December, three weeks after the company died.
     evidence:
       - id: e-ns
-        label: namespaces and their vantage.io/created
+        label: namespaces and their vantage.example.com/created
         run: |
           kubectl get ns -l clustercadet.world=dead-reckoning -o 'custom-columns=NAME:.metadata.name,OWNER:.metadata.annotations.vantage\.io/owner,CREATED:.metadata.annotations.vantage\.io/created'
     teo_knew: foundations/configmaps-secrets/basic
@@ -433,9 +433,9 @@ sites:
         cursor says: keep relay up, rotate its signing key every 336 hours, confirm canary 0xA11C.
     evidence:
       - id: e-relay-cr
-        label: relays.cursor.vantage.io/relay
+        label: relays.cursor.vantage.example.com/relay
         run: |
-          kubectl -n cursor get relays.cursor.vantage.io relay -o jsonpath='{.spec}'
+          kubectl -n cursor get relays.cursor.vantage.example.com relay -o jsonpath='{.spec}'
       - id: e-handover
         label: relay/handover-key annotations
         run: |
@@ -497,7 +497,7 @@ sites:
       - id: e-tags
         label: relay images in podman's store
         run: |
-          podman images --format '{{.Repository}}:{{.Tag}}  {{index .Labels "vantage.io/commit"}}' 2>/dev/null | grep relay
+          podman images --format '{{.Repository}}:{{.Tag}}  {{index .Labels "vantage.example.com/commit"}}' 2>/dev/null | grep relay
       - id: e-labels
         label: labels of localhost/relay:2024-11-02-teo
         run: |

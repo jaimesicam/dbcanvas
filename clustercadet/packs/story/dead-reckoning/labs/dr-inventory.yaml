@@ -11,7 +11,7 @@ task: |
   in `assessment` is yours to fill, one key per item.
 
   Set its key `namespaces` to every namespace Vantage made: they carry the annotation
-  `vantage.io/owner: vantage`. Sorted, separated by commas, no spaces.
+  `vantage.example.com/owner: vantage`. Sorted, separated by commas, no spaces.
 hints: []
 checks:
   - name: "`namespaces` in the inventory agrees with the cluster"

@@ -17,7 +17,7 @@ checks:
   - name: "`cursor-rotates` in the inventory agrees with the cluster"
     node_cmd:
       run: |
-        want=$(kubectl -n cursor get relays.cursor.vantage.io relay -o jsonpath='{.spec.rotateEvery}')
+        want=$(kubectl -n cursor get relays.cursor.vantage.example.com relay -o jsonpath='{.spec.rotateEvery}')
         got=$(kubectl -n assessment get cm inventory -o jsonpath='{.data.cursor-rotates}')
         [ -n "$got" ] || { echo "the inventory has no cursor-rotates yet"; exit 1; }
         [ "$got" = "$want" ] || { echo "cursor-rotates is '$got', and the cluster says otherwise"; exit 1; }
@@ -30,5 +30,5 @@ docs:
   - title: "Custom resources"
     url: https://kubernetes.io/docs/concepts/extend-kubernetes/api-extension/custom-resources/
 solve: |
-  v=$(kubectl -n cursor get relays.cursor.vantage.io relay -o jsonpath='{.spec.rotateEvery}')
+  v=$(kubectl -n cursor get relays.cursor.vantage.example.com relay -o jsonpath='{.spec.rotateEvery}')
   kubectl -n assessment patch cm inventory --type merge -p "{\"data\":{\"cursor-rotates\":\"$v\"}}" 

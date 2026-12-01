@@ -1,9 +1,9 @@
-apiVersion: cursor.vantage.io/v1
+apiVersion: cursor.vantage.example.com/v1
 kind: Relay
 metadata:
   name: relay
   namespace: cursor
-  annotations: {vantage.io/author: teo}
+  annotations: {vantage.example.com/author: teo}
 spec:
   target: relay/relay
   replicas: 1

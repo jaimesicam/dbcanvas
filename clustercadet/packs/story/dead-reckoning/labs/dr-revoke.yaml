@@ -5,7 +5,7 @@ scope: cluster
 target_time: 360
 setup: |
   kubectl get clusterrolebinding vantage-cto >/dev/null 2>&1 || kubectl create clusterrolebinding vantage-cto --clusterrole=cluster-admin --user=admin@vantage >/dev/null
-  kubectl annotate clusterrolebinding vantage-cto vantage.io/created=2022-08-01 --overwrite >/dev/null
+  kubectl annotate clusterrolebinding vantage-cto vantage.example.com/created=2022-08-01 --overwrite >/dev/null
 task: |
   The receiver agrees: `admin@vantage` keeps read access to relay's logs, for the account, and
   nothing else. Take away its cluster-wide binding, and let it get the logs of Pods in `relay`

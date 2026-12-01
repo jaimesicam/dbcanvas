@@ -228,7 +228,7 @@ levels:
       # /etc/containerd/certs.d/docker.io/hosts.toml
       server = "https://registry-1.docker.io"
 
-      [host."http://mirror.local:5000"]
+      [host."http://mirror.example.com:5000"]
         capabilities = ["pull", "resolve"]
     know_by_heart:
       - id: hosts

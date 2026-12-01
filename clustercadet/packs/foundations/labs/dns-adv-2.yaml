@@ -5,7 +5,7 @@ scope: cluster
 target_time: 360
 variables:
   ns: [orders, ledger]
-  old: [db.shop.internal, sql.shop.internal]
+  old: [db.shop.example.org, sql.shop.example.org]
 namespaces: ["{{ns}}"]
 setup: |
   mkdir -p /root/.clustercadet

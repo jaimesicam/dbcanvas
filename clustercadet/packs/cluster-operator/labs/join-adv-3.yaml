@@ -4,7 +4,7 @@ title: One more name for the API server
 scope: node
 target_time: 600
 variables:
-  san: [api.cluster.corp, k8s.ladle.internal]
+  san: [api.cluster.example.com, k8s.ladle.example.com]
 setup: |
   d=/root/.clustercadet/lab-{{instance}}; mkdir -p $d
   cp -a /etc/kubernetes/pki/apiserver.crt /etc/kubernetes/pki/apiserver.key $d/

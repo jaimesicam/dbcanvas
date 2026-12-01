@@ -4,8 +4,8 @@ metadata:
   name: exfil-check
   namespace: relay
   annotations:
-    vantage.io/author: teo
-    vantage.io/note: "compares what relay forwarded with what NRN acknowledged; fails on any difference"
+    vantage.example.com/author: teo
+    vantage.example.com/note: "compares what relay forwarded with what NRN acknowledged; fails on any difference"
 spec:
   schedule: "14 3 * * *"
   suspend: true

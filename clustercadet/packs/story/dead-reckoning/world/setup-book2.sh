@@ -28,7 +28,7 @@ if [ ! -f $I/.built ]; then
       cp "$WORLD/images/start.sh" ctx/start.sh
       printf 'FROM docker.io/library/busybox:1.36\nCOPY start.sh /opt/relay/start.sh\nRUN chmod +x /opt/relay/start.sh\nENTRYPOINT ["/opt/relay/start.sh"]\n' > ctx/Containerfile
     fi
-    podman build -q --label "vantage.io/commit=$msg" --label "vantage.io/built-by=$who" --label "vantage.io/tag=$tag" -t localhost/relay:$tag ctx >/dev/null
+    podman build -q --label "vantage.example.com/commit=$msg" --label "vantage.example.com/built-by=$who" --label "vantage.example.com/tag=$tag" -t localhost/relay:$tag ctx >/dev/null
   done < "$WORLD/images/tags.txt"
   for tag in 2024-10-29 2024-11-02-teo; do
     podman save localhost/relay:$tag -o $I/relay-$tag.tar >/dev/null
@@ -40,7 +40,7 @@ fi
 # relay was restored from the last tag Teo had: the one built twice.
 if [ "$(kubectl -n relay get deploy relay -o jsonpath='{.metadata.annotations.vantage\.io/book2}')" != done ]; then
   kubectl -n relay patch deploy relay --type=json -p='[{"op":"replace","path":"/spec/template/spec/containers/0/image","value":"localhost/relay:2024-10-29"},{"op":"add","path":"/spec/template/spec/containers/0/imagePullPolicy","value":"Never"},{"op":"remove","path":"/spec/template/spec/containers/0/command"},{"op":"replace","path":"/spec/replicas","value":1}]' >/dev/null
-  kubectl -n relay annotate deploy relay vantage.io/book2=done --overwrite >/dev/null
+  kubectl -n relay annotate deploy relay vantage.example.com/book2=done --overwrite >/dev/null
 fi
 # The CTO's kubeconfig: a client certificate the cluster's CA signed, still trusted.
 A=/var/lib/vantage/actor

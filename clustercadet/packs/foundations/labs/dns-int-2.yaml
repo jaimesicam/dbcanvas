@@ -5,7 +5,7 @@ scope: cluster
 target_time: 300
 variables:
   ns: [probes, checks]
-  host: [stock.ladle.internal, ledger.ladle.internal]
+  host: [stock.ladle.example.com, ledger.ladle.example.com]
   ip: [10.255.0.42, 10.255.7.7]
 namespaces: ["{{ns}}"]
 setup: |

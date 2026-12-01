@@ -1,6 +1,6 @@
 for ns in relay ingest vault-7 ops-teo cursor assessment; do kubectl get ns $ns >/dev/null 2>&1 || echo "PROBLEM namespace $ns is missing"; done
-kubectl get crd relays.cursor.vantage.io >/dev/null 2>&1 || echo "PROBLEM the Relay CRD is missing"
-kubectl -n cursor get relays.cursor.vantage.io relay >/dev/null 2>&1 || echo "PROBLEM the Relay object is missing"
+kubectl get crd relays.cursor.vantage.example.com >/dev/null 2>&1 || echo "PROBLEM the Relay CRD is missing"
+kubectl -n cursor get relays.cursor.vantage.example.com relay >/dev/null 2>&1 || echo "PROBLEM the Relay object is missing"
 kubectl -n relay get deploy relay >/dev/null 2>&1 || echo "PROBLEM relay's Deployment is missing"
 kubectl -n relay get cm readme relay-config >/dev/null 2>&1 || echo "PROBLEM relay's ConfigMaps are missing"
 kubectl -n relay get secret handover-key >/dev/null 2>&1 || echo "PROBLEM handover-key is missing"

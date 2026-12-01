@@ -10,7 +10,7 @@ setup: |
 task: |
   Every snapshot Oriel already holds has the signing key in it. Rotate it: give the Secret
   `handover-key` in `relay` a new `key` (any new value; `openssl rand -base64 32` will do), and set
-  its annotation `vantage.io/key-version` to `2`. NRN's alerting will take the new key from the
+  its annotation `vantage.example.com/key-version` to `2`. NRN's alerting will take the new key from the
   signer.
 hints: []
 checks:
@@ -25,7 +25,7 @@ checks:
 solution:
   imperative:
     - kubectl -n relay create secret generic handover-key --from-literal=key="$(openssl rand -base64 32)" --dry-run=client -o yaml | kubectl replace -f -
-    - kubectl -n relay annotate secret handover-key vantage.io/key-version=2 --overwrite
+    - kubectl -n relay annotate secret handover-key vantage.example.com/key-version=2 --overwrite
 docs:
   - title: Secrets good practices
     url: https://kubernetes.io/docs/concepts/security/secrets-good-practices/
@@ -33,10 +33,10 @@ reset: |
   f=/root/.clustercadet/lab-{{instance}}-key
   if [ -s $f.b64 ]; then
     kubectl -n relay patch secret handover-key --type=merge -p "{\"data\":{\"key\":\"$(cat $f.b64)\"}}" >/dev/null
-    kubectl -n relay annotate secret handover-key vantage.io/key-version="$(cat $f.version 2>/dev/null || echo 1)" --overwrite >/dev/null
+    kubectl -n relay annotate secret handover-key vantage.example.com/key-version="$(cat $f.version 2>/dev/null || echo 1)" --overwrite >/dev/null
   fi
   rm -f $f.b64 $f.version
 solve: |
   k=$(openssl rand -base64 32 | base64 -w0)
   kubectl -n relay patch secret handover-key --type=merge -p "{\"data\":{\"key\":\"$k\"}}"
-  kubectl -n relay annotate secret handover-key vantage.io/key-version=2 --overwrite
+  kubectl -n relay annotate secret handover-key vantage.example.com/key-version=2 --overwrite

@@ -2,7 +2,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: cursor-controller
-  annotations: {vantage.io/created: "2024-12-02"}
+  annotations: {vantage.example.com/created: "2024-12-02"}
 subjects:
 - {kind: ServiceAccount, name: cursor-controller, namespace: cursor}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
@@ -11,7 +11,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding
 metadata:
   name: vantage-cto
-  annotations: {vantage.io/created: "2022-08-01"}
+  annotations: {vantage.example.com/created: "2022-08-01"}
 subjects:
 - {kind: User, name: admin@vantage, apiGroup: rbac.authorization.k8s.io}
 roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}

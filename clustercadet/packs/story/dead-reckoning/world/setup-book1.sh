@@ -1,16 +1,16 @@
 # Book 1: Vantage as the receiver found it. Never overwrites what is there.
 create() { out=$(kubectl create -f "$1" 2>&1) || echo "$out" | grep -v -e AlreadyExists -e 'already exists' | grep . >&2 || true; }
 create "$WORLD/crd.yaml"
-kubectl wait --for condition=established crd/relays.cursor.vantage.io --timeout=60s >/dev/null
+kubectl wait --for condition=established crd/relays.cursor.vantage.example.com --timeout=60s >/dev/null
 create "$WORLD/book1.yaml"
 create "$WORLD/book1-cr.yaml"
 # The bindings are planted once: revoking them is part of the story, and repair must not undo it.
 mkdir -p /var/lib/vantage
 if [ ! -f /var/lib/vantage/.rbac-planted ]; then create "$WORLD/book1-rbac.yaml"; touch /var/lib/vantage/.rbac-planted; fi
-kubectl label node "$CP" vantage.io/name=vh-cp-01 --overwrite >/dev/null
-[ -n "$W1" ] && kubectl label node "$W1" vantage.io/name=vh-wk-02 --overwrite >/dev/null
-[ -n "$W2" ] && kubectl label node "$W2" vantage.io/name=vh-wk-03 --overwrite >/dev/null
-[ -n "$W2" ] && kubectl annotate node "$W2" vantage.io/drain-started-by=system:serviceaccount:cursor:cursor-controller vantage.io/drain-started=2024-12-03T02:20:30Z --overwrite >/dev/null
+kubectl label node "$CP" vantage.example.com/name=vh-cp-01 --overwrite >/dev/null
+[ -n "$W1" ] && kubectl label node "$W1" vantage.example.com/name=vh-wk-02 --overwrite >/dev/null
+[ -n "$W2" ] && kubectl label node "$W2" vantage.example.com/name=vh-wk-03 --overwrite >/dev/null
+[ -n "$W2" ] && kubectl annotate node "$W2" vantage.example.com/drain-started-by=system:serviceaccount:cursor:cursor-controller vantage.example.com/drain-started=2024-12-03T02:20:30Z --overwrite >/dev/null
 # The audit trail Vantage kept.
 mkdir -p /var/log/vantage
 [ -s /var/log/vantage/audit.log ] || cp "$WORLD/audit-seed.jsonl" /var/log/vantage/audit.log

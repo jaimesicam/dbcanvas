@@ -1,5 +1,5 @@
 - id: m-brief
-  from: Priya Nair <p.nair@calderrowe.co.uk>
+  from: Priya Nair <p.nair@calderrowe.example.com>
   subject: "Vantage Hydrographic Ltd (in administration): environment assessment"
   when: {book_start: cold-cluster}
   attachments: [admin.conf]

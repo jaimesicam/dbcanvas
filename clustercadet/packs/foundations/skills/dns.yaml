@@ -142,7 +142,7 @@ levels:
     yaml: |
       # in the Corefile, inside the .:53 { } block
       hosts {
-        10.0.0.42 stock.ladle.internal
+        10.0.0.42 stock.ladle.example.com
         fallthrough
       }
     know_by_heart:
@@ -181,7 +181,7 @@ levels:
       name, and the replicas must find the primary Pod by name.
     card:
       - text: >-
-          A second server block in the Corefile, `legacy.local:53 { forward . <ip> }`, sends one zone
+          A second server block in the Corefile, `legacy.example.net:53 { forward . <ip> }`, sends one zone
           to another DNS server: a stub domain. `rewrite name exact <old> <new>` answers an old name
           with whatever the new one resolves to. A Pod with `hostname` and `subdomain` set, under a
           headless Service of that name, gets its own A record.
@@ -190,8 +190,8 @@ levels:
           width: 640
           height: 210
           boxes:
-            - {id: pod, label: Pod, sub: "stock.legacy.local?", x: 20, y: 75, w: 140, h: 56, tone: pod}
-            - {id: core, label: CoreDNS, sub: "legacy.local:53 { forward }", x: 210, y: 75, w: 200, h: 56, tone: control}
+            - {id: pod, label: Pod, sub: "stock.legacy.example.net?", x: 20, y: 75, w: 140, h: 56, tone: pod}
+            - {id: core, label: CoreDNS, sub: "legacy.example.net:53 { forward }", x: 210, y: 75, w: 200, h: 56, tone: control}
             - {id: leg, label: legacy-dns, sub: the zone's own server, x: 460, y: 20, w: 160, h: 56, tone: data}
             - {id: k8s, label: kubernetes plugin, sub: cluster.local, x: 460, y: 135, w: 160, h: 56}
           arrows:
@@ -203,10 +203,10 @@ levels:
               travel: a1
               highlight: [pod, core]
               predict:
-                q: Which server block answers stock.legacy.local?
-                options: ["The most specific: legacy.local:53", "The first in the file", ".:53, always"]
+                q: Which server block answers stock.legacy.example.net?
+                options: ["The most specific: legacy.example.net:53", "The first in the file", ".:53, always"]
                 answer: 0
-            - caption: Names in legacy.local go to the warehouse's server.
+            - caption: Names in legacy.example.net go to the warehouse's server.
               travel: a2
               highlight: [leg]
             - caption: Everything else is answered as before.
@@ -231,7 +231,7 @@ levels:
       - kubectl -n kube-system logs deploy/coredns | grep -i reload
       - kubectl exec <pod> -- nslookup <name>
     yaml: |
-      legacy.local:53 {
+      legacy.example.net:53 {
           errors
           cache 30
           forward . 10.96.14.2
@@ -239,12 +239,12 @@ levels:
     know_by_heart:
       - id: forward
         kind: cloze
-        prompt: "Send a zone to another server: legacy.local:53 { ____ . 10.96.14.2 }"
+        prompt: "Send a zone to another server: legacy.example.net:53 { ____ . 10.96.14.2 }"
         answer: forward
         source: https://kubernetes.io/docs/tasks/administer-cluster/dns-custom-nameservers/#configuration-of-stub-domain-and-upstream-nameserver-using-coredns
       - id: rewrite
         kind: cloze
-        prompt: "Answer an old name with a new one: ____ name exact db.shop.internal orders-db.orders.svc.cluster.local"
+        prompt: "Answer an old name with a new one: ____ name exact db.shop.example.org orders-db.orders.svc.cluster.local"
         answer: rewrite
         source: https://coredns.io/plugins/rewrite/
       - id: subdomain
