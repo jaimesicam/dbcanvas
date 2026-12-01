@@ -42,6 +42,39 @@ function toast (msg) {
   clearTimeout(toast.t);
   toast.t = setTimeout(() => t.classList.remove('show'), 3200);
 }
+// ask shows an in-page dialog instead of the browser's built-in ones: a title, a short
+// explanation, and two buttons; with input it also takes a line of text. It resolves to true (or
+// the text) when confirmed, and to false (or null) on Cancel, Escape or a click outside.
+function ask ({ title, body = '', ok = 'OK', cancel = 'Cancel', danger = false, input = null }) {
+  return new Promise((resolve) => {
+    const prev = document.activeElement;
+    const wrap = document.createElement('div');
+    wrap.className = 'dlg-back';
+    wrap.innerHTML = `<div class="dlg" role="dialog" aria-modal="true" aria-labelledby="dlg-t">
+      <h3 id="dlg-t">${h(title)}</h3>${body ? `<p class="small muted">${h(body)}</p>` : ''}
+      ${input ? `<input type="text" class="dlg-in" placeholder="${h(input.placeholder || '')}" aria-label="${h(input.label || title)}">` : ''}
+      <div class="row dlg-btns"><button data-dlg="no">${h(cancel)}</button><button class="${danger ? 'primary danger-fill' : 'primary'}" data-dlg="yes">${h(ok)}</button></div></div>`;
+    const field = wrap.querySelector('.dlg-in');
+    const done = (yes) => {
+      wrap.remove(); document.removeEventListener('keydown', key, true);
+      if (prev && prev.focus) prev.focus();
+      resolve(input ? (yes ? field.value.trim() || null : null) : yes);
+    };
+    const key = (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); done(false); }
+      if (e.key === 'Enter' && (input || document.activeElement?.dataset?.dlg !== 'no')) { e.preventDefault(); done(true); }
+      if (e.key === 'Tab') { // keep focus inside the dialog
+        const f = [...wrap.querySelectorAll('input,button')];
+        const i = f.indexOf(document.activeElement);
+        if (e.shiftKey && i <= 0) { e.preventDefault(); f[f.length - 1].focus(); } else if (!e.shiftKey && i === f.length - 1) { e.preventDefault(); f[0].focus(); }
+      }
+    };
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) done(false); const b = e.target.closest('[data-dlg]'); if (b) done(b.dataset.dlg === 'yes'); });
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(wrap);
+    (field || wrap.querySelector('[data-dlg="yes"]')).focus();
+  });
+}
 // cmds shows commands one per line; a long one wraps with a hanging indent instead of being cut.
 function cmds (list) {
   if (!(list || []).length) return '';
@@ -792,7 +825,7 @@ document.addEventListener('click', async (ev) => {
     const msg = d.repair === 'reinit'
       ? 'Re-initialize the cluster? kubeadm reset runs on every node; everything you created on the cluster is lost (your progress is not).'
       : 'Reset the cluster to its baseline? Lab namespaces are deleted, and static Pod manifests, kubelet config and taints go back to how they were.';
-    if (confirm(msg)) await act({ do: 'repair', kind: d.repair });
+    if (await ask({ title: d.repair === 'reinit' ? 'Re-initialize the cluster?' : 'Reset the cluster to its baseline?', body: msg, ok: d.repair === 'reinit' ? 'Re-initialize' : 'Reset', danger: true })) await act({ do: 'repair', kind: d.repair });
     return;
   }
   if (d.sandbox) {
@@ -818,15 +851,17 @@ document.addEventListener('click', async (ev) => {
   if (el.hasAttribute('data-concept-next')) { S.conceptAnswer = null; render(); return; }
   if (d.rate) { await act({ do: 'feedback', skill: d.skill, level: d.level, rating: d.rate }); toast('Thanks: it tunes what comes next.'); return; }
   if (d.report) {
-    const note = prompt('What does not match the docs? (card, command, link)');
+    const note = await ask({ title: 'Report a mismatch with the docs', body: 'What does not match the Kubernetes documentation: the card, a command, or a link?', ok: 'Send', input: { placeholder: 'For example: the drain command needs --ignore-daemonsets' } });
     if (note) { await act({ do: 'report', skill: d.report, level: d.level, note }); toast('Recorded for the authors.'); }
     return;
   }
   if (d.act) {
-    if (d.act === 'lab-giveup' && !confirm('Give up this lab? The solution is shown, and a gate or review lab counts as not passed.')) return;
-    if (d.act === 'exam-start' && !confirm(d.kind === 'full' ? 'Start a full Friday rush? 15 tickets, 1½ to 2 hours, one after the other on your cluster.' : 'Start a short Friday rush? 6 tickets, 30 to 50 minutes.')) return;
-    if (d.act === 'exam-end' && !confirm('End the rush now? The current ticket is checked as it stands, and the tickets after it count as missed.')) return;
-    if (d.act === 'exam-submit' && d.kind !== 'skip' && !confirm('Close this ticket? It is checked as it stands, and you cannot come back to it.')) return;
+    if (d.act === 'lab-giveup' && !await ask({ title: 'Give up this lab?', body: 'The solution is shown, and a gate or review lab counts as not passed.', ok: 'Give up', cancel: 'Keep working', danger: true })) return;
+    if (d.act === 'exam-start' && !await ask({ title: d.kind === 'full' ? 'Start a full Friday rush?' : 'Start a short Friday rush?', body: (d.kind === 'full' ? '15 tickets, 1½ to 2 hours' : '6 tickets, 30 to 50 minutes') + ', one after the other on your cluster. Each ticket is checked when you submit it; the results come in the debrief at the end.', ok: 'Start the rush' })) return;
+    if (d.act === 'exam-end' && !await ask({ title: 'End the rush now?', body: 'The current ticket is checked as it stands, and the tickets after it count as missed.', ok: 'End the rush', cancel: 'Keep going', danger: true })) return;
+    if (d.act === 'exam-submit' && !await ask(d.kind === 'skip'
+      ? { title: 'Skip this ticket?', body: 'It counts as missed, and you cannot come back to it.', ok: 'Skip it', cancel: 'Keep working' }
+      : { title: 'Submit this ticket?', body: 'Your work on the cluster is checked now, as it stands, and you cannot come back to it. The result shows in the debrief at the end of the rush.', ok: 'Submit and check', cancel: 'Keep working' })) return;
     if (d.act === 'memo-start' || d.act === 'review-start' || d.act === 'gate-start') { /* fresh feedback */ }
     const r = await act({ do: d.act, skill: d.skill, level: d.level, kind: d.kind });
     if (d.act === 'lab-hint' && r?.hint) {
@@ -893,7 +928,7 @@ function examIntro (v) {
     <p>The bake sale is on and the tickets pile up. A Friday rush is a timed run of tickets from the whole track, in the proportions of its areas and at any level, including some you have not reached yet:</p>
     <ul class="small">
       <li>One ticket at a time on your cluster, with its own terminals. The clock runs while a ticket is on screen; setting up and checking do not count.</li>
-      <li>No hints and no checks. When you close a ticket it is checked as it stands, and you move on; there is no going back.</li>
+      <li>No hints and no checks while you work. When you submit a ticket it is checked as it stands, and you move on; there is no going back. Every result is in the debrief.</li>
       <li>The kubernetes.io docs are allowed. Each ticket is worth points in proportion to its size; ${v.track?.passMark || 66}% of the points means the rush was handled.</li>
       <li>Your levels and reviews do not change; the debrief shows what to practise.</li>
     </ul>
@@ -910,7 +945,7 @@ function examIntro (v) {
 }
 
 function examDots (x) {
-  return `<div class="exam-dots" aria-label="Tickets">${x.tasks.map((t, i) => `<span class="dot-task ${i === x.idx && x.state !== 'done' ? 'cur' : t.state === 'pending' ? '' : 'done'}" title="Ticket ${i + 1}">${i + 1}</span>`).join('')}</div>`;
+  return `<div class="exam-dots" aria-label="Tickets">${x.tasks.map((t, i) => `<span class="dot-task ${i === x.idx && x.state !== 'done' ? 'cur' : t.state === 'pending' ? '' : 'done'}" title="Ticket ${i + 1}${i === x.idx && x.state !== 'done' ? ': now' : t.state === 'pending' ? '' : ': submitted and checked'}">${i + 1}</span>`).join('')}</div>`;
 }
 
 function examRunning (v, x) {
@@ -922,7 +957,7 @@ function examRunning (v, x) {
     <div class="tiny muted">Worth ${t.weight} of ${total} points (${Math.round(100 * t.weight / total)}%)</div></div>
     <div style="text-align:right"><div class="timer" data-exam-left>${fmtLeft(examLeft(x))}</div><div class="tiny muted">left</div></div></div>${examDots(x)}`;
   if (x.state === 'grading' || !l) {
-    html += `<p><span class="spinner"></span> ${x.timeUp ? 'Time is up. ' : ''}Checking the ticket and cleaning up the cluster…</p></div>`;
+    html += `<p><span class="spinner"></span> ${x.timeUp ? 'Time is up. ' : ''}Checking your work on ticket ${x.idx + 1} and cleaning up the cluster for the next one…</p></div>`;
     return html;
   }
   const skip = '<button data-act="exam-submit" data-kind="skip">Skip this ticket</button>';
@@ -934,9 +969,10 @@ function examRunning (v, x) {
   }
   html += `<div class="task" style="margin:12px 0">${md(l.view?.task)}</div>`;
   html += `<div class="row">${nodeButtons(v)}</div>${window.parent === window ? '<p class="tiny muted">Terminals open when Cluster Cadet is opened from DBCanvas (the node menu, Open).</p>' : ''}`;
-  html += `<div class="row" style="margin-top:14px"><button class="primary" data-act="exam-submit">${x.idx + 1 < x.tasks.length ? 'Close this ticket and take the next' : 'Close the last ticket'}</button>
+  html += `<div class="row" style="margin-top:14px"><button class="primary" data-act="exam-submit">${x.idx + 1 < x.tasks.length ? `Submit ticket ${x.idx + 1} and take the next` : 'Submit the last ticket'}</button>
+    <button data-act="exam-submit" data-kind="skip">Skip</button>
     <button class="danger" data-act="exam-end">End the rush</button></div>
-    <p class="tiny muted">No checks and no hints until the debrief. The kubernetes.io docs are allowed.</p></div>`;
+    <p class="tiny muted">When you are done, submit: your work on the cluster is checked at that moment, and the next ticket is set up. As in a real rush there are no hints and no pass or fail along the way; every result is in the debrief. The kubernetes.io docs are allowed.</p></div>`;
   return html;
 }
 
