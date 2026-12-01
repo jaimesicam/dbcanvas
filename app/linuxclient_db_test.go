@@ -78,7 +78,7 @@ func TestLCDBSteps(t *testing.T) {
 	}
 	// Debian names the psql client package differently.
 	deb := lcDBSteps(designNode{OS: "debian", OSVersion: "12", LCPsql: true})
-	if deb[0].Packages[0] != "percona-postgresql-client-17" {
+	if deb[0].Packages[0] != "percona-postgresql-client-19" {
 		t.Errorf("Debian psql package = %v", deb[0].Packages)
 	}
 	// 9.7 is the series percona-release cannot `setup`; it is enabled by repository name.

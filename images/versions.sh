@@ -247,7 +247,7 @@ EOS
 # skip_if_unavailable=1 matters: not every series exists for every EL release
 # (MySQL 8.0 has no el10 repo, MariaDB has no el10 build before 11.4). Without it
 # one 404 aborts the whole dnf transaction and every later probe returns empty.
-for V in 10.6 10.11 11.4 11.8 12.3; do
+for V in 10.6 10.11 11.4 11.8 12.3 13.0 13.1 13.2; do
   cat >"/etc/yum.repos.d/dbc-mariadb-$V.repo" <<EOF
 [dbc-mariadb-$V]
 name=MariaDB $V
@@ -265,7 +265,7 @@ done
 # mirror.mariadb.org sends each request to a mirror of its choosing, and now and then one fails;
 # with skip_if_unavailable that reads as a series with no builds. One that comes back empty has
 # its metadata fetched again, up to twice, before it is recorded so.
-for V in 10.6 10.11 11.4 11.8 12.3; do
+for V in 10.6 10.11 11.4 11.8 12.3 13.0 13.1 13.2; do
   for try in 1 2; do
     dnf -q --showduplicates list available MariaDB-server 2>/dev/null | grep -qE "^MariaDB-server\.[^ ]+ +${V}\." && break
     dnf -q --disablerepo='*' --enablerepo="dbc-mariadb-$V" --refresh makecache >/dev/null 2>&1
@@ -276,6 +276,9 @@ echo '@@MARIADB1011@@'; elsearch MariaDB-server | grep -E '^10\.11\.' | sort -rV
 echo '@@MARIADB114@@';  elsearch MariaDB-server | grep -E '^11\.4\.'  | sort -rV -u
 echo '@@MARIADB118@@';  elsearch MariaDB-server | grep -E '^11\.8\.'  | sort -rV -u
 echo '@@MARIADB123@@';  elsearch MariaDB-server | grep -E '^12\.3\.'  | sort -rV -u
+echo '@@MARIADB130@@';  elsearch MariaDB-server | grep -E '^13\.0\.'  | sort -rV -u
+echo '@@MARIADB131@@';  elsearch MariaDB-server | grep -E '^13\.1\.'  | sort -rV -u
+echo '@@MARIADB132@@';  elsearch MariaDB-server | grep -E '^13\.2\.'  | sort -rV -u
 # MySQL Community. Note the repo path is mysql-8.4-community on yum but the apt
 # component is mysql-8.4-lts — the two are not spelled the same (see debian_probe).
 # The signing key MUST be RPM-GPG-KEY-mysql-2025: the widely-cited -2023 file is the
@@ -467,7 +470,7 @@ DISTRO="$(. /etc/os-release; echo "$ID")"
 curl -fsSL https://mariadb.org/mariadb_release_signing_key.pgp -o /etc/apt/keyrings/dbc-mariadb.pgp 2>/dev/null
 # RPM-GPG-KEY-mysql-2025, not -2023: same key, but the -2023 copy is expired.
 curl -fsSL https://repo.mysql.com/RPM-GPG-KEY-mysql-2025 2>/dev/null | gpg --batch --yes --dearmor -o /etc/apt/keyrings/dbc-mysql.gpg 2>/dev/null
-for V in 10.6 10.11 11.4 11.8 12.3; do
+for V in 10.6 10.11 11.4 11.8 12.3 13.0 13.1 13.2; do
   echo "deb [signed-by=/etc/apt/keyrings/dbc-mariadb.pgp] https://mirror.mariadb.org/repo/$V/$DISTRO $CODE main" \
     >"/etc/apt/sources.list.d/dbc-mariadb-$V.list"
 done
@@ -483,7 +486,7 @@ apt-get update >/dev/null 2>&1
 # no builds for this release.
 for try in 1 2; do
   miss=0
-  for S in 10.6 10.11 11.4 11.8 12.3; do
+  for S in 10.6 10.11 11.4 11.8 12.3 13.0 13.1 13.2; do
     madison mariadb-server | grep -qE "^${S}\..*\+maria" || miss=1
   done
   [ "$miss" = 0 ] && break
@@ -497,6 +500,9 @@ echo '@@MARIADB1011@@'; madison mariadb-server | grep -E '^10\.11\..*\+maria' | 
 echo '@@MARIADB114@@';  madison mariadb-server | grep -E '^11\.4\..*\+maria'  | sort -rV -u
 echo '@@MARIADB118@@';  madison mariadb-server | grep -E '^11\.8\..*\+maria'  | sort -rV -u
 echo '@@MARIADB123@@';  madison mariadb-server | grep -E '^12\.3\..*\+maria'  | sort -rV -u
+echo '@@MARIADB130@@';  madison mariadb-server | grep -E '^13\.0\..*\+maria'  | sort -rV -u
+echo '@@MARIADB131@@';  madison mariadb-server | grep -E '^13\.1\..*\+maria'  | sort -rV -u
+echo '@@MARIADB132@@';  madison mariadb-server | grep -E '^13\.2\..*\+maria'  | sort -rV -u
 echo '@@MYSQLCE80@@'; madison mysql-community-server | grep -E '^8\.0\.' | sort -rV -u
 echo '@@MYSQLCE84@@'; madison mysql-community-server | grep -E '^8\.4\.' | sort -rV -u
 echo '@@MYSQLCE97@@'; madison mysql-community-server | grep -E '^9\.7\.' | sort -rV -u
@@ -961,7 +967,7 @@ while IFS=$'\t' read -r os version platform arch tag; do
   pg13="" ; pg14="" ; pg15="" ; pg16="" ; pg17="" ; pg18="" ; pg19=""
   vk91=""
   orch=""
-  md106="" ; md1011="" ; md114="" ; md118="" ; md123=""
+  md106="" ; md1011="" ; md114="" ; md118="" ; md123="" ; md130="" ; md131="" ; md132=""
   myc80="" ; myc84="" ; myc97=""
   mc60="" ; mc70="" ; mc80="" ; mc82=""
   gd13="" ; gd14="" ; gd15="" ; gd16="" ; gd17="" ; gd18="" ; gd19=""
@@ -998,6 +1004,9 @@ while IFS=$'\t' read -r os version platform arch tag; do
       md114="$(printf '%s\n' "$out" | section MARIADB114)"
       md118="$(printf '%s\n' "$out" | section MARIADB118)"
       md123="$(printf '%s\n' "$out" | section MARIADB123)"
+      md130="$(printf '%s\n' "$out" | section MARIADB130)"
+      md131="$(printf '%s\n' "$out" | section MARIADB131)"
+      md132="$(printf '%s\n' "$out" | section MARIADB132)"
       myc80="$(printf '%s\n' "$out" | section MYSQLCE80)"
       myc84="$(printf '%s\n' "$out" | section MYSQLCE84)"
       myc97="$(printf '%s\n' "$out" | section MYSQLCE97)"
@@ -1047,11 +1056,14 @@ while IFS=$'\t' read -r os version platform arch tag; do
   d114=$(printf '%s' "$md114" | grep -c . || true)
   d118=$(printf '%s' "$md118" | grep -c . || true)
   d123=$(printf '%s' "$md123" | grep -c . || true)
+  d130=$(printf '%s' "$md130" | grep -c . || true)
+  d131=$(printf '%s' "$md131" | grep -c . || true)
+  d132=$(printf '%s' "$md132" | grep -c . || true)
   c80=$(printf '%s' "$myc80" | grep -c . || true)
   c84=$(printf '%s' "$myc84" | grep -c . || true)
   echo "    ps: ${n80}+${n84}+${n57}  pxc: ${px0}+${px4}+${px7}  proxysql: ${pq2}+${pq3}  psmdb: ${m6}+${m7}+${m8}+${m83}  ppg: ${g13}+${g14}+${g15}+${g16}+${g17}+${g18}+${g19}  valkey: ${vk9}  orchestrator: ${orc}" >&2
   cnt() { printf '%s' "$1" | grep -c . || true; }
-  echo "    mariadb: ${d106}+${d1011}+${d114}+${d118}+${d123}  mysql_community: ${c80}+${c84}" >&2
+  echo "    mariadb: ${d106}+${d1011}+${d114}+${d118}+${d123}+${d130}+${d131}+${d132}  mysql_community: ${c80}+${c84}" >&2
   echo "    upstream_proxysql: $(cnt "$ups2")+$(cnt "$ups3")" >&2
   echo "    haproxy: percona $(cnt "$pha")  pgdg $(cnt "$gha")" >&2
   echo "    mongodb_community: $(cnt "$mc60")+$(cnt "$mc70")+$(cnt "$mc80")+$(cnt "$mc82")  pgdg: $(cnt "$gd13")+$(cnt "$gd14")+$(cnt "$gd15")+$(cnt "$gd16")+$(cnt "$gd17")+$(cnt "$gd18")+$(cnt "$gd19")" >&2
@@ -1142,7 +1154,7 @@ while IFS=$'\t' read -r os version platform arch tag; do
     emit_group percona  percona_postgresql     "13" "$pg13" "14" "$pg14" "15" "$pg15" "16" "$pg16" "17" "$pg17" "18" "$pg18" "19" "$pg19"
     emit_group percona  percona_valkey         "9.1" "$vk91"
     emit_group percona  percona_orchestrator   "3"   "$orch"
-    emit_group upstream mariadb                "10.6" "$md106" "10.11" "$md1011" "11.4" "$md114" "11.8" "$md118" "12.3" "$md123"
+    emit_group upstream mariadb                "10.6" "$md106" "10.11" "$md1011" "11.4" "$md114" "11.8" "$md118" "12.3" "$md123" "13.0" "$md130" "13.1" "$md131" "13.2" "$md132"
     emit_group upstream mysql_community        "8.0" "$myc80" "8.4" "$myc84" "9.7" "$myc97"
     emit_group upstream mongodb_community      "6.0" "$mc60" "7.0" "$mc70" "8.0" "$mc80" "8.2" "$mc82"
     emit_group upstream pgdg_postgresql        "13" "$gd13" "14" "$gd14" "15" "$gd15" "16" "$gd16" "17" "$gd17" "18" "$gd18" "19" "$gd19"

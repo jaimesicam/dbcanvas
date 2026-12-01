@@ -82,27 +82,27 @@ func lcPsqlSeries(os string) []string {
 // lcClusterSyncOn reports whether Percona publishes ClusterSync for a release.
 func lcClusterSyncOn(os string) bool { return !isEL7OS(os) }
 
-// lcMySQLMajor is the series a node installs: what it picked, or 8.4 (the LTS) when it picked
-// nothing — or the release's only one, on CentOS 7.
+// lcMySQLMajor is the series a node installs: what it picked, or 9.7, the newest series, when it
+// picked nothing — or the release's only one, on CentOS 7.
 func lcMySQLMajor(n designNode) string {
 	if m := strings.TrimSpace(n.LCMySQLMajor); m != "" {
 		return m
 	}
-	if s := lcMySQLSeries(n.OS, n.OSVersion); !slices.Contains(s, "8.4") {
+	if s := lcMySQLSeries(n.OS, n.OSVersion); !slices.Contains(s, "9.7") {
 		return s[len(s)-1]
 	}
-	return "8.4"
+	return "9.7"
 }
 
-// lcPsqlMajor is the PostgreSQL series a node installs: what it picked, or 17 by default.
+// lcPsqlMajor is the PostgreSQL series a node installs: what it picked, or 19, the newest, by default.
 func lcPsqlMajor(n designNode) string {
 	if m := strings.TrimSpace(n.LCPsqlMajor); m != "" {
 		return m
 	}
-	if s := lcPsqlSeries(n.OS); !slices.Contains(s, "17") {
+	if s := lcPsqlSeries(n.OS); !slices.Contains(s, "19") {
 		return s[len(s)-1]
 	}
-	return "17"
+	return "19"
 }
 
 // lcWantsDBClients reports whether a node asked for any of the database clients.

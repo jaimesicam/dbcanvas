@@ -910,7 +910,8 @@ func resolveCatalogVersion(images []PXCImage, os, osVer, arch, want string) (str
 			majors = append(majors, m)
 		}
 	}
-	sort.Sort(sort.Reverse(sort.StringSlice(majors)))
+	// Newest first, compared numerically: "10.11" is newer than "9.7" and than "10.6".
+	slices.SortFunc(majors, func(a, b string) int { return rpmVerCmp(b, a) })
 	if len(majors) == 0 {
 		return "", "", fmt.Errorf("no series has any version on %s %s", os, osVer)
 	}

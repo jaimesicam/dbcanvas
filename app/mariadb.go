@@ -80,11 +80,11 @@ type mariadbConfig struct {
 // mysql/mysqld names exist only as aliases.
 func mariadbUnit() string { return "mariadb" }
 
-// mariadbMajorOf normalizes a MariaDB major series. The default tracks the newest
-// long-term series that every image in the matrix can install.
+// mariadbMajorOf normalizes a MariaDB major series. An empty or unknown one falls back to
+// 11.4, the series designs saved without one were made with; new nodes name theirs.
 func mariadbMajorOf(major string) string {
 	switch major {
-	case "10.6", "10.11", "11.4", "11.8", "12.3":
+	case "10.6", "10.11", "11.4", "11.8", "12.3", "13.0", "13.1", "13.2":
 		return major
 	}
 	return "11.4"

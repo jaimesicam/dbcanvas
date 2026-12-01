@@ -5,6 +5,7 @@ import { Badge, Button, Field, inputCls } from '../components/ui'
 import { Icon } from '../components/Icons.jsx'
 import { Help } from '../components/Tooltip.jsx'
 import { HELP } from '../lib/help.js'
+import { newestMajor } from '../lib/majors.js'
 import { DBFileToolChecks } from '../components/FileTools.jsx'
 import { MySQLTuningFields } from '../components/MySQLTuning.jsx'
 
@@ -51,7 +52,7 @@ export function useUpstreamCatalog({ fetchCatalog, obj, majorKey, versionKey, pa
     if (osVer !== obj.osVersion) p.osVersion = osVer
     const e2 = imgs.find((i) => i.os === obj.os && i.osVersion === osVer)
     const majorList = e2 ? Object.keys(e2.versions || {}).filter((m) => (e2.versions[m] || []).length) : []
-    const major = majorList.includes(obj[majorKey]) ? obj[majorKey] : (majorList[0] ?? obj[majorKey])
+    const major = majorList.includes(obj[majorKey]) ? obj[majorKey] : (newestMajor(majorList) ?? obj[majorKey])
     if (major !== obj[majorKey]) p[majorKey] = major
     const minorList = (e2?.versions?.[major]) || []
     if (obj[versionKey] && !minorList.includes(obj[versionKey])) p[versionKey] = ''

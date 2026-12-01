@@ -85,6 +85,7 @@ import { useBrowser } from '../browser/BrowserProvider.jsx'
 import { nodeDesktopPages, nodeWebLinks } from '../lib/nodeLinks.js'
 import { stackRelations, relationPorts, bezierMid, RELATION_KINDS } from '../lib/relations.js'
 import { DIST_MDB, DIST_PGDG, isMDB, isPGDG, distTypeLabel, distNamePrefix, mongoShort, repmgrMajors } from '../lib/distribution.js'
+import { newestMajor } from '../lib/majors.js'
 import { useDialog } from '../components/Dialog.jsx'
 import { ActivityPanel } from '../components/Activity.jsx'
 import { useStackAlerts, HealthButton, StackHistoryPanel, ErrorLogTail, BackupChip } from '../components/StackHistory.jsx'
@@ -281,7 +282,7 @@ export const NODE_TYPES = {
     ports: true, // connectable — the Support Sim and Stock Market Sim link to it
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
-      os: 'oraclelinux', osVersion: '9', psmdbMajor: '8.0', psmdbVersion: '',
+      os: 'oraclelinux', osVersion: '9', psmdbMajor: '8.3', psmdbVersion: '',
       rootPassword: '', pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
@@ -301,7 +302,7 @@ export const NODE_TYPES = {
     ports: true, // connectable — the Stock Market Sim and Ledger Sim link to it
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
-      os: 'oraclelinux', osVersion: '9', psMajor: '8.0', psVersion: '',
+      os: 'oraclelinux', osVersion: '9', psMajor: '9.7', psVersion: '',
       rootPassword: '', gtid: true, pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
@@ -321,7 +322,7 @@ export const NODE_TYPES = {
     ports: true, // connectable — a Stock Market Sim node links to it
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }, { id: 'ubuntu', label: 'Ubuntu' }],
     defaults: {
-      os: 'oraclelinux', osVersion: '9', mariadbMajor: '11.4', mariadbVersion: '',
+      os: 'oraclelinux', osVersion: '9', mariadbMajor: '13.2', mariadbVersion: '',
       rootPassword: '', gtid: true, pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
@@ -360,7 +361,7 @@ export const NODE_TYPES = {
     ports: true, // connectable — a Stock Market Sim node links to it
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }, { id: 'ubuntu', label: 'Ubuntu' }],
     defaults: {
-      os: 'oraclelinux', osVersion: '9', mysqlceMajor: '8.4', mysqlceVersion: '',
+      os: 'oraclelinux', osVersion: '9', mysqlceMajor: '9.7', mysqlceVersion: '',
       rootPassword: '', gtid: true, pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
@@ -399,7 +400,7 @@ export const NODE_TYPES = {
     ports: true, // connectable — the Stock Market Sim, Ledger Sim and pgvector Support Sim link to it
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
-      os: 'oraclelinux', osVersion: '9', pgMajor: '16', pgVersion: '',
+      os: 'oraclelinux', osVersion: '9', pgMajor: '19', pgVersion: '',
       rootPassword: '', pmmNodeId: '', useProxy: false,
       usePgBackRest: false, seaweedfsNodeId: '',
       enableVault: false, openbaoNodeId: '',
@@ -418,7 +419,7 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9',
-      proxysqlMajor: '2', proxysqlVersion: '', mode: 'singlewrite',
+      proxysqlMajor: '3', proxysqlVersion: '', mode: 'singlewrite',
       exportEnabled: false, exportHostPort: 0, pmmNodeId: '', useProxy: false,
     },
   },
@@ -681,8 +682,8 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }, { id: 'ubuntu', label: 'Ubuntu' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', useProxy: false,
-      aioPsMajor: '8.0', aioPsVersion: '', aioPxcMajor: '8.0', aioPxcVersion: '',
-      aioPsmdbMajor: '8.0', aioValkeyMajor: '9.1', aioProxysqlMajor: '2',
+      aioPsMajor: '8.4', aioPsVersion: '', aioPxcMajor: '9.7', aioPxcVersion: '',
+      aioPsmdbMajor: '8.3', aioValkeyMajor: '9.1', aioProxysqlMajor: '3',
       aioInstances: [],
     },
   },
@@ -4601,7 +4602,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const { x: fx, y: fy } = placeAt(200, 200)
     const frame = {
       id: fid, type: 'pxc', label: nextClusterName(frames), x: fx, y: fy, w: 0, h: 0,
-      os: 'oraclelinux', osVersion: '9', pxcMajor: '8.0', pxcVersion: '',
+      os: 'oraclelinux', osVersion: '9', pxcMajor: '9.7', pxcVersion: '',
       rootPassword: '', pmmNodeId: '', useProxy: false, gtid: true,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       enableVault: false, openbaoNodeId: '',
@@ -4636,7 +4637,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const { x: fx, y: fy } = placeAt(200, 200)
     const frame = {
       id: fid, type: 'proxysql', label: nextNamedCluster(frames, 'proxysql-cluster'), x: fx, y: fy, w: 0, h: 0,
-      os: 'oraclelinux', osVersion: '9', proxysqlMajor: '2', proxysqlVersion: '',
+      os: 'oraclelinux', osVersion: '9', proxysqlMajor: '3', proxysqlVersion: '',
       mode: 'singlewrite', pmmNodeId: '', useProxy: false,
     }
     const used = new Set(nodes.filter((n) => n.type === 'proxysql').map((n) => n.label))
@@ -4661,7 +4662,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const { x: fx, y: fy } = placeAt(200, 200)
     const frame = {
       id: fid, type: 'mysql', label: nextNamedCluster(frames, 'psrepl'), x: fx, y: fy, w: 0, h: 0,
-      os: 'oraclelinux', osVersion: '9', psMajor: '8.0', psVersion: '',
+      os: 'oraclelinux', osVersion: '9', psMajor: '9.7', psVersion: '',
       rootPassword: '', pmmNodeId: '', useProxy: false, gtid: true, replMode: 'async',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       enableVault: false, openbaoNodeId: '',
@@ -4748,13 +4749,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     return node
   }
   const addMariaDBCluster = () => addUpstreamCluster('mariadbrepl', UPSTREAM_FRAME_PREFIX['mariadbrepl'], 3,
-    { mariadbMajor: '11.4', mariadbVersion: '', gtid: true, replMode: 'async' }, true)
+    { mariadbMajor: '13.2', mariadbVersion: '', gtid: true, replMode: 'async' }, true)
   const addMariaDBGaleraCluster = () => addUpstreamCluster('mariadbgalera', UPSTREAM_FRAME_PREFIX['mariadbgalera'], 3,
-    { mariadbMajor: '11.4', mariadbVersion: '' }, false)
+    { mariadbMajor: '13.2', mariadbVersion: '' }, false)
   const addMySQLCECluster = () => addUpstreamCluster('mysqlcerepl', UPSTREAM_FRAME_PREFIX['mysqlcerepl'], 3,
-    { mysqlceMajor: '8.4', mysqlceVersion: '', gtid: true, replMode: 'async' }, true)
+    { mysqlceMajor: '9.7', mysqlceVersion: '', gtid: true, replMode: 'async' }, true)
   const addMySQLCEInnoDBCluster = () => addUpstreamCluster('mysqlceinnodb', UPSTREAM_FRAME_PREFIX['mysqlceinnodb'], 3,
-    { mysqlceMajor: '8.4', mysqlceVersion: '', replMode: 'innodbcluster', mysqlRouter: true }, false)
+    { mysqlceMajor: '9.7', mysqlceVersion: '', replMode: 'innodbcluster', mysqlRouter: true }, false)
 
   // A K3D cluster's members are the k3s nodes k3d creates: the first is the server, the rest
   // agents. Default 1 node (a k3s cluster is perfectly happy single-node), resizable to 3.
@@ -4856,7 +4857,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const frame = {
       id: fid, type: 'psmdb', label: nextNamedCluster(frames, distNamePrefix('frame_psmdb', dist, 'psmdb')), x: fx, y: fy, w: 0, h: 0,
       ...(dist ? { distribution: dist } : {}),
-      os: 'oraclelinux', osVersion: '9', psmdbMajor: '8.0', psmdbVersion: '',
+      os: 'oraclelinux', osVersion: '9', psmdbMajor: dist === DIST_MDB ? '8.2' : '8.3', psmdbVersion: '',
       psmdbSetup: setup, rootPassword: '', pmmNodeId: '', useProxy: false,
       enablePBM: false, seaweedfsNodeId: '',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
@@ -4898,7 +4899,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const frame = {
       id: fid, type: 'psmrs', label: nextNamedCluster(frames, distNamePrefix('frame_psmrs', dist, 'psmrs')), x: fx, y: fy, w: 0, h: 0,
       ...(dist ? { distribution: dist } : {}),
-      os: 'oraclelinux', osVersion: '9', psmdbMajor: '8.0', psmdbVersion: '',
+      os: 'oraclelinux', osVersion: '9', psmdbMajor: dist === DIST_MDB ? '8.2' : '8.3', psmdbVersion: '',
       rootPassword: '', pmmNodeId: '', useProxy: false,
       enablePBM: false, seaweedfsNodeId: '',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
@@ -4930,7 +4931,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const frame = {
       id: fid, type: 'patroni', label: nextNamedCluster(frames, distNamePrefix('frame_patroni', dist, 'patroni-cluster')), x: fx, y: fy, w: 0, h: 0,
       ...(dist ? { distribution: dist } : {}),
-      os: 'oraclelinux', osVersion: '9', pgMajor: '16', pgVersion: '',
+      os: 'oraclelinux', osVersion: '9', pgMajor: '19', pgVersion: '',
       rootPassword: '', pmmNodeId: '', useProxy: false,
       usePgBackRest: false, seaweedfsNodeId: '',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
@@ -4959,7 +4960,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const { x: fx, y: fy } = placeAt(200, 200)
     const frame = {
       id: fid, type: 'repmgr', label: nextNamedCluster(frames, 'repmgr-cluster'), x: fx, y: fy, w: 0, h: 0,
-      os: 'oraclelinux', osVersion: '9', pgMajor: '16', pgVersion: '',
+      os: 'oraclelinux', osVersion: '9', pgMajor: '18', pgVersion: '',
       rootPassword: '', pmmNodeId: '', useProxy: false,
       useBarman: false, usePgBackRest: false, seaweedfsNodeId: '',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
@@ -4990,7 +4991,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const frame = {
       id: fid, type: 'pgstream', label: nextNamedCluster(frames, distNamePrefix('frame_pgstream', dist, 'pg-stream')), x: fx, y: fy, w: 0, h: 0,
       ...(dist ? { distribution: dist } : {}),
-      os: 'oraclelinux', osVersion: '9', pgMajor: '17', pgVersion: '',
+      os: 'oraclelinux', osVersion: '9', pgMajor: '19', pgVersion: '',
       pmmNodeId: '', useProxy: false,
       pgSyncStandbys: 0, pgSyncCommit: '', pgNoSlots: false,
       usePgBackRest: false, seaweedfsNodeId: '', seaweedfsBucket: '',
@@ -5020,7 +5021,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const { x: fx, y: fy } = placeAt(200, 200)
     const frame = {
       id: fid, type: 'spock', label: nextNamedCluster(frames, 'spock-cluster'), x: fx, y: fy, w: 0, h: 0,
-      os: 'oraclelinux', osVersion: '9', pgMajor: '16', pgVersion: '',
+      os: 'oraclelinux', osVersion: '9', pgMajor: '19', pgVersion: '',
       pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
     }
@@ -5907,7 +5908,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     { title: 'MongoDB (Community)', items: [
       { blurb: 'A sharded MongoDB Community Server cluster (repo.mongodb.org): shards, config servers and a mongos router.', label: 'MDB Sharded', role: 'Community Server · mongos + config + shards', type: 'psmdb', onClick: () => addMongoDBCluster('standard', DIST_MDB) },
       { blurb: 'A MongoDB Community Server replica set (repo.mongodb.org) — mongod members with automatic elections. PBM backups work with it too.', label: 'MDB Replica Set', role: 'Community Server · automatic elections', type: 'psmrs', onClick: () => addMongoRSCluster(DIST_MDB) },
-      { blurb: 'A standalone MongoDB Community Server, from repo.mongodb.org — for comparing behaviour against PSMDB.', label: 'MDB', role: 'Community Server · standalone', type: 'psm', onClick: () => addNode('psm', { distribution: DIST_MDB }) },
+      { blurb: 'A standalone MongoDB Community Server, from repo.mongodb.org — for comparing behaviour against PSMDB.', label: 'MDB', role: 'Community Server · standalone', type: 'psm', onClick: () => addNode('psm', { distribution: DIST_MDB, psmdbMajor: '8.2' }) },
     ] },
     { title: 'MongoDB Tools', items: [
       { label: 'MClusterAdmin', role: 'MongoDB admin panel', type: 'mclusteradmin', onClick: () => addNode('mclusteradmin') },
@@ -7839,7 +7840,7 @@ function PXCFrameForm({ frame: f, stackId, nodes, frameNodes, patchFrame, delete
     if (osVer !== f.osVersion) patch.osVersion = osVer
     const e2 = imgs.find((i) => i.os === f.os && i.osVersion === osVer)
     const majorList = e2 ? Object.keys(e2.versions || {}).filter((m) => (e2.versions[m] || []).length) : []
-    const major = majorList.includes(f.pxcMajor) ? f.pxcMajor : (majorList[0] ?? f.pxcMajor)
+    const major = majorList.includes(f.pxcMajor) ? f.pxcMajor : (newestMajor(majorList) ?? f.pxcMajor)
     if (major !== f.pxcMajor) patch.pxcMajor = major
     const minorList = (e2?.versions?.[major]) || []
     if (f.pxcVersion && !minorList.includes(f.pxcVersion)) patch.pxcVersion = ''
@@ -8037,7 +8038,7 @@ function MySQLFrameForm({ frame: f, stackId, nodes, frames, edges, patchFrame, d
     if (osVer !== f.osVersion) patch.osVersion = osVer
     const e2 = imgs.find((i) => i.os === f.os && i.osVersion === osVer)
     const majorList = e2 ? Object.keys(e2.versions || {}).filter((m) => (e2.versions[m] || []).length) : []
-    const major = majorList.includes(f.psMajor) ? f.psMajor : (majorList[0] ?? f.psMajor)
+    const major = majorList.includes(f.psMajor) ? f.psMajor : (newestMajor(majorList) ?? f.psMajor)
     if (major !== f.psMajor) patch.psMajor = major
     const minorList = (e2?.versions?.[major]) || []
     if (f.psVersion && !minorList.includes(f.psVersion)) patch.psVersion = ''
@@ -8883,7 +8884,7 @@ function PerconaServerForm({ node: n, nodes, patchNode, deleteNode, dep, deploye
     if (osVer !== n.osVersion) patch.osVersion = osVer
     const e2 = imgs.find((i) => i.os === n.os && i.osVersion === osVer)
     const majorList = e2 ? Object.keys(e2.versions || {}).filter((m) => (e2.versions[m] || []).length) : []
-    const major = majorList.includes(n.psMajor) ? n.psMajor : (majorList[0] ?? n.psMajor)
+    const major = majorList.includes(n.psMajor) ? n.psMajor : (newestMajor(majorList) ?? n.psMajor)
     if (major !== n.psMajor) patch.psMajor = major
     const minorList = (e2?.versions?.[major]) || []
     if (n.psVersion && !minorList.includes(n.psVersion)) patch.psVersion = ''
@@ -10048,8 +10049,8 @@ const lcDefault = (list, want) => (list.includes(want) ? want : list[list.length
 export function DBClientFields({ node: n, patchNode, deployed }) {
   const mySeries = lcMysqlSeries(n.os, n.osVersion)
   const pgSeries = lcPsqlSeries(n.os)
-  const myMajor = n.lcMysqlMajor || lcDefault(mySeries, '8.4')
-  const pgMajor = n.lcPsqlMajor || lcDefault(pgSeries, '17')
+  const myMajor = n.lcMysqlMajor || lcDefault(mySeries, '9.7')
+  const pgMajor = n.lcPsqlMajor || lcDefault(pgSeries, '19')
   const pcsm = lcClusterSyncOn(n.os)
   const box = (key, label, note, extra) => (
     <label className="flex items-start gap-2 text-sm">
@@ -10221,7 +10222,7 @@ function GDBFields({ node: n, patchNode, deployed }) {
   useEffect(() => {
     if (deployed || !n.gdbEnabled || !majors.length) return
     const patch = {}
-    if (!majors.includes(n.gdbMajor)) { patch.gdbMajor = majors[0]; patch.gdbVersion = '' }
+    if (!majors.includes(n.gdbMajor)) { patch.gdbMajor = newestMajor(majors); patch.gdbVersion = '' }
     else if (n.gdbVersion && !minors.includes(n.gdbVersion)) patch.gdbVersion = ''
     if (Object.keys(patch).length) patchNode(n.id, patch)
   }, [imgs, n.id, n.gdbEnabled, n.gdbMajor, n.gdbVersion, deployed]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -13862,7 +13863,7 @@ function ProxySQLForm({ node: n, nodes, frames, edges, patchNode, deleteNode, de
     if (osVer !== n.osVersion) patch.osVersion = osVer
     const e2 = imgs.find((i) => i.os === n.os && i.osVersion === osVer)
     const majorList = e2 ? Object.keys(e2.versions || {}).filter((m) => (e2.versions[m] || []).length) : []
-    const major = majorList.includes(n.proxysqlMajor) ? n.proxysqlMajor : (majorList[0] ?? n.proxysqlMajor)
+    const major = majorList.includes(n.proxysqlMajor) ? n.proxysqlMajor : (newestMajor(majorList) ?? n.proxysqlMajor)
     if (major !== n.proxysqlMajor) patch.proxysqlMajor = major
     const minorList = (e2?.versions?.[major]) || []
     if (n.proxysqlVersion && !minorList.includes(n.proxysqlVersion)) patch.proxysqlVersion = ''
@@ -14044,7 +14045,7 @@ function ProxySQLFrameForm({ frame: f, nodes, frames, edges, patchFrame, deleteF
     if (osVer !== f.osVersion) patch.osVersion = osVer
     const e2 = imgs.find((i) => i.os === f.os && i.osVersion === osVer)
     const majorList = e2 ? Object.keys(e2.versions || {}).filter((m) => (e2.versions[m] || []).length) : []
-    const major = majorList.includes(f.proxysqlMajor) ? f.proxysqlMajor : (majorList[0] ?? f.proxysqlMajor)
+    const major = majorList.includes(f.proxysqlMajor) ? f.proxysqlMajor : (newestMajor(majorList) ?? f.proxysqlMajor)
     if (major !== f.proxysqlMajor) patch.proxysqlMajor = major
     const minorList = (e2?.versions?.[major]) || []
     if (f.proxysqlVersion && !minorList.includes(f.proxysqlVersion)) patch.proxysqlVersion = ''
@@ -14551,7 +14552,7 @@ function MongoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, rebuildClu
     if (osVer !== f.osVersion) patch.osVersion = osVer
     const e2 = imgs.find((i) => i.os === f.os && i.osVersion === osVer)
     const majorList = e2 ? Object.keys(e2.versions || {}).filter((m) => (e2.versions[m] || []).length) : []
-    const major = majorList.includes(f.psmdbMajor) ? f.psmdbMajor : (majorList[0] ?? f.psmdbMajor)
+    const major = majorList.includes(f.psmdbMajor) ? f.psmdbMajor : (newestMajor(majorList) ?? f.psmdbMajor)
     if (major !== f.psmdbMajor) patch.psmdbMajor = major
     const minorList = (e2?.versions?.[major]) || []
     if (f.psmdbVersion && !minorList.includes(f.psmdbVersion)) patch.psmdbVersion = ''
@@ -14725,7 +14726,7 @@ function useMongoCatalog(obj, deployed, patch) {
     if (osVer !== obj.osVersion) p.osVersion = osVer
     const e2 = imgs.find((i) => i.os === obj.os && i.osVersion === osVer)
     const majorList = e2 ? Object.keys(e2.versions || {}).filter((m) => (e2.versions[m] || []).length) : []
-    const major = majorList.includes(obj.psmdbMajor) ? obj.psmdbMajor : (majorList[0] ?? obj.psmdbMajor)
+    const major = majorList.includes(obj.psmdbMajor) ? obj.psmdbMajor : (newestMajor(majorList) ?? obj.psmdbMajor)
     if (major !== obj.psmdbMajor) p.psmdbMajor = major
     const minorList = (e2?.versions?.[major]) || []
     if (obj.psmdbVersion && !minorList.includes(obj.psmdbVersion)) p.psmdbVersion = ''
@@ -14903,7 +14904,7 @@ function usePPGCatalog(obj, deployed, patch, fetchCat = stackApi.ppgCatalog) {
     if (osVer !== obj.osVersion) p.osVersion = osVer
     const e2 = imgs.find((i) => i.os === obj.os && i.osVersion === osVer)
     const majorList = e2 ? Object.keys(e2.versions || {}).filter((m) => (e2.versions[m] || []).length) : []
-    const major = majorList.includes(obj.pgMajor) ? obj.pgMajor : (majorList[0] ?? obj.pgMajor)
+    const major = majorList.includes(obj.pgMajor) ? obj.pgMajor : (newestMajor(majorList) ?? obj.pgMajor)
     if (major !== obj.pgMajor) p.pgMajor = major
     const minorList = (e2?.versions?.[major]) || []
     if (obj.pgVersion && !minorList.includes(obj.pgVersion)) p.pgVersion = ''
@@ -14932,7 +14933,7 @@ function useValkeyCatalog(obj, deployed, patch) {
     if (osVer !== obj.osVersion) p.osVersion = osVer
     const e2 = imgs.find((i) => i.os === obj.os && i.osVersion === osVer)
     const majorList = e2 ? Object.keys(e2.versions || {}).filter((m) => (e2.versions[m] || []).length) : []
-    const major = majorList.includes(obj.valkeyMajor) ? obj.valkeyMajor : (majorList[0] ?? obj.valkeyMajor)
+    const major = majorList.includes(obj.valkeyMajor) ? obj.valkeyMajor : (newestMajor(majorList) ?? obj.valkeyMajor)
     if (major !== obj.valkeyMajor) p.valkeyMajor = major
     const minorList = (e2?.versions?.[major]) || []
     if (obj.valkeyVersion && !minorList.includes(obj.valkeyVersion)) p.valkeyVersion = ''

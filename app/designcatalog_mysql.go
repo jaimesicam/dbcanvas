@@ -205,7 +205,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/ps", "Percona Server"),
 			[]catalogOption{
-				{Field: "psMajor", Default: "8.0", Desc: "Percona Server series (e.g. \"8.0\", \"8.4\"), from GET /api/catalog/ps for the chosen image. Locked once deployed."},
+				{Field: "psMajor", Default: "9.7", Desc: "Percona Server series (e.g. \"8.0\", \"8.4\"), from GET /api/catalog/ps for the chosen image. Locked once deployed."},
 				{Field: "psVersion", Desc: "Exact Percona Server package version (e.g. \"8.4.11-11\"); \"\" is the newest of the series. Locked once deployed."},
 				mysqlCatGTID,
 				mysqlCatUseProxy,
@@ -238,7 +238,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/mariadb", "MariaDB"),
 			[]catalogOption{
-				{Field: "mariadbMajor", Default: "11.4", Desc: "MariaDB series (e.g. \"10.6\", \"10.11\", \"11.4\", \"11.8\"), from GET /api/catalog/mariadb for the chosen image; coverage differs per OS. Locked once deployed."},
+				{Field: "mariadbMajor", Default: "13.2", Desc: "MariaDB series (e.g. \"10.11\", \"11.8\", \"12.3\", \"13.2\"), from GET /api/catalog/mariadb for the chosen image; coverage differs per OS. Locked once deployed."},
 				{Field: "mariadbVersion", Desc: "Exact MariaDB version (e.g. \"11.4.5\"); \"\" is the newest of the series. Locked once deployed."},
 				{Field: "gtid", Default: true, Desc: "Enable GTID-based positioning (MariaDB domain-server-sequence GTIDs)."},
 				mysqlCatUseProxy,
@@ -264,7 +264,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/mysqlce", "MySQL Community"),
 			[]catalogOption{
-				{Field: "mysqlceMajor", Default: "8.4", Desc: "MySQL series (\"8.0\", \"8.4\" or \"9.7\"), from GET /api/catalog/mysqlce for the chosen image. Locked once deployed."},
+				{Field: "mysqlceMajor", Default: "9.7", Desc: "MySQL series (\"8.0\", \"8.4\" or \"9.7\"), from GET /api/catalog/mysqlce for the chosen image. Locked once deployed."},
 				{Field: "mysqlceVersion", Desc: "Exact MySQL version (e.g. \"8.4.5\"); \"\" is the newest of the series. Locked once deployed."},
 				mysqlCatGTID,
 				mysqlCatUseProxy,
@@ -368,7 +368,7 @@ var catalogMySQLFamily = []catalogEntry{
 				{Field: "os", Default: "oraclelinux", Values: []string{"oraclelinux", "ubuntu"}, Desc: "OS family of the image, from GET /api/catalog/proxysql. Locked once deployed.", When: "standalone (a member takes the frame's)"},
 				{Field: "osVersion", Default: "9", Desc: "OS release of the image (e.g. \"9\"), as GET /api/catalog/proxysql lists it. Locked once deployed.", When: "standalone"},
 				{Field: "proxysqlSource", Values: []string{"", "upstream-admin", "upstream-native"}, Default: "", Desc: "Where ProxySQL comes from: \"\" Percona's proxysql2/proxysql3, configured for PXC with its bundled proxysql-admin; \"upstream-admin\" ProxySQL's own package from repo.proxysql.com, with proxysql-admin installed from a percona/proxysql-admin-tool release tag (v2.7.3 or v3.0.6; no PXC 9.x); \"upstream-native\" ProxySQL's own package, configured for PXC natively with mysql_galera_hostgroups. A MySQL replication backend is configured over the admin interface for all three. Versions per source from GET /api/catalog/proxysql?source=…; changing the source clears proxysqlVersion. Locked once deployed.", When: "standalone"},
-				{Field: "proxysqlMajor", Default: "2", Values: []string{"2", "3"}, Desc: "ProxySQL series (proxysql2 or proxysql3), from GET /api/catalog/proxysql for the chosen image. Locked once deployed.", When: "standalone"},
+				{Field: "proxysqlMajor", Default: "3", Values: []string{"2", "3"}, Desc: "ProxySQL series (proxysql2 or proxysql3), from GET /api/catalog/proxysql for the chosen image. Locked once deployed.", When: "standalone"},
 				{Field: "proxysqlVersion", Desc: "Exact ProxySQL package version (e.g. \"2.7.1-1\"); \"\" is the newest of the series. A backend on 8.4 or 9.x needs 2.6 or later; a PXC backend may need a newer proxysql-admin. Locked once deployed.", When: "standalone"},
 				{Field: "mode", Default: "singlewrite", Values: []string{"singlewrite", "loadbal", "rwsplit", "primary"}, Desc: "Routing. With a PXC backend, proxysql-admin's MODE: \"singlewrite\" (one writer) or \"loadbal\" (all members). With a Percona Server or MySQL Community replication backend: \"rwsplit\" (writes to the primary, reads to replicas) or \"primary\" (everything to the primary); the designer snaps the value to the backend's first mode. Locked once deployed.", When: "standalone"},
 				{Field: "useProxy", Desc: "Download packages through the Intranet's Squid proxy.", When: "standalone"},
@@ -424,7 +424,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/pxc", "PXC"),
 			[]catalogOption{
-				{Field: "pxcMajor", Default: "8.0", Desc: "PXC series (e.g. \"8.0\", \"8.4\", \"9.7\"), from GET /api/catalog/pxc for the chosen image. Locked once deployed."},
+				{Field: "pxcMajor", Default: "9.7", Desc: "PXC series (e.g. \"8.0\", \"8.4\", \"9.7\"), from GET /api/catalog/pxc for the chosen image. Locked once deployed."},
 				{Field: "pxcVersion", Desc: "Exact PXC package version (e.g. \"8.0.45-36.1\"); \"\" is the newest of the series. Locked once deployed."},
 				mysqlCatUseProxy,
 				mysqlCatGTID,
@@ -456,7 +456,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/ps", "Percona Server"),
 			[]catalogOption{
-				{Field: "psMajor", Default: "8.0", Desc: "Percona Server series (e.g. \"8.0\", \"8.4\"), from GET /api/catalog/ps for the chosen image. Locked once deployed."},
+				{Field: "psMajor", Default: "9.7", Desc: "Percona Server series (e.g. \"8.0\", \"8.4\"), from GET /api/catalog/ps for the chosen image. Locked once deployed."},
 				{Field: "psVersion", Desc: "Exact Percona Server package version (e.g. \"8.4.11-11\"); \"\" is the newest of the series. Locked once deployed."},
 				{Field: "replMode", Default: "async", Values: []string{"async", "semisync"}, Desc: "\"async\" replication, or \"semisync\" (the primary waits for one replica to acknowledge each commit). Locked once deployed."},
 				mysqlCatUseProxy,
@@ -510,7 +510,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/mariadb", "MariaDB"),
 			[]catalogOption{
-				{Field: "mariadbMajor", Default: "11.4", Desc: "MariaDB series (e.g. \"10.6\", \"10.11\", \"11.4\", \"11.8\"), from GET /api/catalog/mariadb for the chosen image. Locked once deployed."},
+				{Field: "mariadbMajor", Default: "13.2", Desc: "MariaDB series (e.g. \"10.11\", \"11.8\", \"12.3\", \"13.2\"), from GET /api/catalog/mariadb for the chosen image. Locked once deployed."},
 				{Field: "mariadbVersion", Desc: "Exact MariaDB version (e.g. \"11.4.5\"); \"\" is the newest of the series. Locked once deployed."},
 				{Field: "replMode", Default: "async", Values: []string{"async", "semisync"}, Desc: "\"async\" replication, or \"semisync\" (the primary waits for one replica to acknowledge each commit)."},
 				{Field: "gtid", Default: true, Desc: "Replicate with MariaDB GTIDs (MASTER_USE_GTID); the GTID domain is derived from the cluster name. Off: binary-log file/position."},
@@ -535,7 +535,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/mariadb", "MariaDB"),
 			[]catalogOption{
-				{Field: "mariadbMajor", Default: "11.4", Desc: "MariaDB series (e.g. \"10.11\", \"11.4\", \"11.8\"), from GET /api/catalog/mariadb for the chosen image. Locked once deployed."},
+				{Field: "mariadbMajor", Default: "13.2", Desc: "MariaDB series (e.g. \"10.11\", \"11.8\", \"13.2\"), from GET /api/catalog/mariadb for the chosen image. Locked once deployed."},
 				{Field: "mariadbVersion", Desc: "Exact MariaDB version (e.g. \"11.4.5\"); \"\" is the newest of the series. Locked once deployed."},
 				mysqlCatUseProxy,
 			},
@@ -556,7 +556,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/mysqlce", "MySQL Community"),
 			[]catalogOption{
-				{Field: "mysqlceMajor", Default: "8.4", Desc: "MySQL series (\"8.0\", \"8.4\" or \"9.7\"), from GET /api/catalog/mysqlce for the chosen image. Locked once deployed."},
+				{Field: "mysqlceMajor", Default: "9.7", Desc: "MySQL series (\"8.0\", \"8.4\" or \"9.7\"), from GET /api/catalog/mysqlce for the chosen image. Locked once deployed."},
 				{Field: "mysqlceVersion", Desc: "Exact MySQL version (e.g. \"8.4.5\"); \"\" is the newest of the series. Locked once deployed."},
 				{Field: "replMode", Default: "async", Values: []string{"async", "semisync"}, Desc: "\"async\" replication, or \"semisync\" (the primary waits for one replica to acknowledge each commit)."},
 				mysqlCatGTID,
@@ -584,7 +584,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/mysqlce", "MySQL Community"),
 			[]catalogOption{
-				{Field: "mysqlceMajor", Default: "8.4", Desc: "MySQL series (\"8.0\" or \"8.4\"), from GET /api/catalog/mysqlce for the chosen image. Locked once deployed."},
+				{Field: "mysqlceMajor", Default: "9.7", Desc: "MySQL series (\"8.0\" or \"8.4\"), from GET /api/catalog/mysqlce for the chosen image. Locked once deployed."},
 				{Field: "mysqlceVersion", Desc: "Exact MySQL version (e.g. \"8.4.5\"); \"\" is the newest of the series. Locked once deployed."},
 				{Field: "replMode", Default: "innodbcluster", Values: []string{"innodbcluster", "groupreplication"}, Desc: "\"innodbcluster\" (MySQL Shell orchestration and cluster metadata) or \"groupreplication\" (raw Group Replication). Locked once deployed."},
 				{Field: "mysqlRouter", Default: true, Desc: "Install and run MySQL Router on every member (6446 read/write, 6447 read-only)."},
@@ -607,7 +607,7 @@ var catalogMySQLFamily = []catalogEntry{
 			{Field: "os", Default: "oraclelinux", Values: []string{"oraclelinux", "ubuntu"}, Desc: "OS family of the image, from GET /api/catalog/proxysql. Locked once deployed."},
 			{Field: "osVersion", Default: "9", Desc: "OS release of the image (e.g. \"9\"), as GET /api/catalog/proxysql lists it. Locked once deployed."},
 			{Field: "proxysqlSource", Values: []string{"", "upstream-admin", "upstream-native"}, Default: "", Desc: "Where ProxySQL comes from: \"\" Percona's proxysql2/proxysql3, configured for PXC with its bundled proxysql-admin; \"upstream-admin\" ProxySQL's own package from repo.proxysql.com, with proxysql-admin installed from a percona/proxysql-admin-tool release tag (v2.7.3 or v3.0.6; no PXC 9.x); \"upstream-native\" ProxySQL's own package, configured for PXC natively with mysql_galera_hostgroups. A MySQL replication backend is configured over the admin interface for all three. Versions per source from GET /api/catalog/proxysql?source=…; changing the source clears proxysqlVersion. Locked once deployed."},
-			{Field: "proxysqlMajor", Default: "2", Values: []string{"2", "3"}, Desc: "ProxySQL series (proxysql2 or proxysql3), from GET /api/catalog/proxysql for the chosen image. Locked once deployed."},
+			{Field: "proxysqlMajor", Default: "3", Values: []string{"2", "3"}, Desc: "ProxySQL series (proxysql2 or proxysql3), from GET /api/catalog/proxysql for the chosen image. Locked once deployed."},
 			{Field: "proxysqlVersion", Desc: "Exact ProxySQL package version (e.g. \"2.7.1-1\"); \"\" is the newest of the series. A backend on 8.4 or 9.x needs 2.6 or later. Locked once deployed."},
 			{Field: "mode", Default: "singlewrite", Values: []string{"singlewrite", "loadbal", "rwsplit", "primary"}, Desc: "Routing. PXC backend: \"singlewrite\" or \"loadbal\" (proxysql-admin MODE). Percona Server or MySQL Community replication backend: \"rwsplit\" or \"primary\". Locked once deployed."},
 			{Field: "useProxy", Desc: "Download packages through the Intranet's Squid proxy."},

@@ -157,7 +157,7 @@ InnoDB and binary log settings (below) and resource limits.
 | **MySQL** | Oracle's MySQL Community from repo.mysql.com, 8.0 / 8.4 / 9.7. | — |
 | **MySQL Replication** | Async or semi-sync replication. Can be watched by an Orchestrator node, and fronted by ProxySQL or HAProxy. | 2–9, default 3 |
 | **MySQL InnoDB / GR** | Group Replication, as InnoDB Cluster (MySQL Shell + MySQL Router) or raw GR. | 3–9, default 3 |
-| **MariaDB** | MariaDB from mariadb.org, 10.6 / 10.11 / 11.4 / 11.8 / 12.3. | — |
+| **MariaDB** | MariaDB from mariadb.org, 10.6 / 10.11 / 11.4 / 11.8 / 12.3 / 13.0 / 13.1 / 13.2. | — |
 | **MariaDB Replication** | Async or semi-sync replication using MariaDB GTIDs. | 2–9, default 3 |
 | **MariaDB Galera** | Galera cluster with `mariabackup` state transfers. | 3–9, default 3 |
 

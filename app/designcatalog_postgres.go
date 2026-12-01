@@ -25,11 +25,12 @@ var pgcatExport = []catalogOption{
 
 // pgcatPPGVersion are the image and server version fields of the PostgreSQL types that
 // install from the Percona PostgreSQL catalogue.
-func pgcatPPGVersion(what string) []catalogOption {
+// def is the major a new one gets: the newest series it can install.
+func pgcatPPGVersion(what, def string) []catalogOption {
 	return []catalogOption{
 		{Field: "os", Default: "oraclelinux", Desc: "OS family of the image; one of those GET /api/catalog/ppg lists with " + what + " packages."},
 		{Field: "osVersion", Default: "9", Desc: "OS release of the image (e.g. \"9\", \"24.04\"), as GET /api/catalog/ppg lists it for the chosen os."},
-		{Field: "pgMajor", Default: "16", Desc: "PostgreSQL major (\"13\" to \"18\"), from GET /api/catalog/ppg for the chosen image. Changing it clears pgVersion."},
+		{Field: "pgMajor", Default: def, Desc: "PostgreSQL major (\"13\" to \"19\"), from GET /api/catalog/ppg for the chosen image. Changing it clears pgVersion."},
 		{Field: "pgVersion", Desc: "Exact PostgreSQL minor (e.g. \"16.4\"); \"\" is the newest of the major."},
 	}
 }
@@ -182,7 +183,7 @@ var catalogPostgresFamily = []catalogEntry{
 		Options: pgcatOpts(
 			pgcatSizing,
 			pgcatDistribution,
-			pgcatPPGVersion("Percona PostgreSQL"),
+			pgcatPPGVersion("Percona PostgreSQL", "19"),
 			pgcatBackRest,
 			pgcatPercona,
 			pgcatCommon,
@@ -231,7 +232,7 @@ var catalogPostgresFamily = []catalogEntry{
 		},
 		Options: pgcatOpts(
 			pgcatDistribution,
-			pgcatPPGVersion("Percona PostgreSQL"),
+			pgcatPPGVersion("Percona PostgreSQL", "19"),
 			pgcatBackRest,
 			pgcatPercona,
 			pgcatCommon,
@@ -274,7 +275,7 @@ var catalogPostgresFamily = []catalogEntry{
 			"usePgBackRest: a SeaweedFS node with S3 TLS on, set as the backup relation; useBarman: a SeaweedFS node (HTTP or HTTPS) as the backup relation",
 		},
 		Options: pgcatOpts(
-			pgcatPPGVersion("PostgreSQL"),
+			pgcatPPGVersion("PostgreSQL", "18"),
 			[]catalogOption{
 				{Field: "useBarman", Desc: "WAL archiving and base backups with barman-cloud to the SeaweedFS node of the backup relation (works over HTTP). Not with usePgBackRest."},
 				{Field: "usePgBackRest", Desc: "WAL archiving and base backups with pgBackRest to the SeaweedFS node of the backup relation, which must have S3 TLS on. Not with useBarman."},
@@ -310,7 +311,7 @@ var catalogPostgresFamily = []catalogEntry{
 		},
 		Options: pgcatOpts(
 			pgcatDistribution,
-			pgcatPPGVersion("Percona PostgreSQL"),
+			pgcatPPGVersion("Percona PostgreSQL", "19"),
 			pgcatBackRest,
 			[]catalogOption{
 				{Field: "pgSyncStandbys", Default: 0, Desc: "How many standbys must confirm each commit: synchronous_standby_names = 'ANY N (every standby)', applied on the primary once the standbys stream. 0 is asynchronous replication. At most the number of standbys; equal to it, writes stop while any standby is down."},
@@ -351,7 +352,7 @@ var catalogPostgresFamily = []catalogEntry{
 			[]catalogOption{
 				{Field: "os", Default: "oraclelinux", Values: []string{"oraclelinux"}, Desc: "OS family of the image; Oracle Linux only."},
 				{Field: "osVersion", Default: "9", Desc: "Oracle Linux release, as GET /api/catalog/spock lists it."},
-				{Field: "pgMajor", Default: "16", Desc: "PostgreSQL major, \"15\" or later, from GET /api/catalog/spock for the chosen image. Changing it clears pgVersion."},
+				{Field: "pgMajor", Default: "19", Desc: "PostgreSQL major, \"15\" or later, from GET /api/catalog/spock for the chosen image. Changing it clears pgVersion."},
 				{Field: "pgVersion", Desc: "Exact PostgreSQL minor to build; \"\" is the newest of the major."},
 				pgcatQuerySourcePGDG,
 			},

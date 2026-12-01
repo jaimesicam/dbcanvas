@@ -13,6 +13,7 @@ import {
 } from '../lib/aioPorts.js'
 import { HELP } from '../lib/help.js'
 import { repmgrMajors } from '../lib/distribution.js'
+import { newestMajor } from '../lib/majors.js'
 import { useFollowedState } from '../session/SessionProvider.jsx'
 
 // AllInOne.jsx — the All-in-One node's designer form and its deployed manager.
@@ -292,7 +293,7 @@ function VersionPicker({ label, catalog, dist = '', node: n, patchNode, deployed
   const lock = deployed ? 'opacity-70' : ''
   const entry = imgs.find((i) => i.os === n.os && i.osVersion === n.osVersion)
   const majors = entry ? Object.keys(entry.versions || {}).filter((m) => (entry.versions[m] || []).length) : []
-  const major = majorKey ? (n[majorKey] || majors[0] || '') : ''
+  const major = majorKey ? (n[majorKey] || newestMajor(majors) || '') : ''
   const minors = majorKey
     ? (entry?.versions?.[major] || [])
     : Object.values(entry?.versions || {}).flat()
@@ -302,7 +303,7 @@ function VersionPicker({ label, catalog, dist = '', node: n, patchNode, deployed
   useEffect(() => {
     if (deployed || !imgs.length) return
     const patch = {}
-    if (majorKey && majors.length && !majors.includes(n[majorKey])) patch[majorKey] = majors[0]
+    if (majorKey && majors.length && !majors.includes(n[majorKey])) patch[majorKey] = newestMajor(majors)
     const list = majorKey
       ? (entry?.versions?.[patch[majorKey] || major] || [])
       : Object.values(entry?.versions || {}).flat()
@@ -402,12 +403,12 @@ function PGVersionPicker({ inst, node: n, patch, deployed }) {
   const listed = entry ? Object.keys(entry.versions || {}).filter((m) => (entry.versions[m] || []).length) : []
   // repmgr is not packaged for every major PGDG ships (lib/distribution.js REPMGR_MAX_MAJOR).
   const majors = inst.kind === 'repmgr' ? repmgrMajors(listed) : listed
-  const major = inst.pgMajor || majors[0] || '16'
+  const major = inst.pgMajor || newestMajor(majors) || '19'
   const minors = entry?.versions?.[major] || []
 
   useEffect(() => {
     if (deployed || !imgs.length) return
-    if (majors.length && !majors.includes(inst.pgMajor)) patch({ pgMajor: majors[0], pgVersion: '' })
+    if (majors.length && !majors.includes(inst.pgMajor)) patch({ pgMajor: newestMajor(majors), pgVersion: '' })
     else if (inst.pgVersion && !minors.includes(inst.pgVersion)) patch({ pgVersion: '' })
   }, [imgs, inst.pgMajor, inst.pgVersion, n.os, n.osVersion, deployed]) // eslint-disable-line react-hooks/exhaustive-deps
 
