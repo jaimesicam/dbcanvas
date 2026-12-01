@@ -20,6 +20,8 @@ setup: |
   sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
   for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
   for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
   kubectl create serviceaccount reader -n {{ns}} >/dev/null
   kubectl create role secret-reader --verb=get,list --resource=secrets -n {{ns}} >/dev/null
   kubectl create rolebinding secret-reader --role=secret-reader --serviceaccount={{ns}}:reader -n {{ns}} >/dev/null
@@ -57,5 +59,9 @@ reset: |
   for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
   kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
   rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit /root/{{file}}
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
 solve: |
   grep '"verb":"list"' /var/log/kubernetes/audit/audit.log | grep '"resource":"secrets"' | sed -n 's/.*"userAgent":"\([^"]*\)".*/\1/p' | grep -v '^kubectl' | head -1 > /root/{{file}}

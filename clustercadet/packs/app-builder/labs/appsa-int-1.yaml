@@ -26,7 +26,7 @@ checks:
   - name: Valid for one hour, as {{pod}}
     node_cmd:
       run: |
-        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.serviceAccountName}/{.spec.volumes[*].projected.sources[*].serviceAccountToken.expirationSeconds}')
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.serviceAccountName}/{.spec.volumes[*].projected.sources[?(@.serviceAccountToken.audience=="{{aud}}")].serviceAccountToken.expirationSeconds}')
         [ "$v" = "{{pod}}/3600" ] || { echo "serviceAccount/expirationSeconds: $v"; exit 1; }
 solution:
   yaml: |

@@ -20,13 +20,16 @@ setup: |
   sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
   for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
   for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
   kubectl run till --image=nginx:1.27 -n {{ns}} >/dev/null
   kubectl wait --for=condition=Ready pod/till -n {{ns}} --timeout=120s >/dev/null
   for sa in {{culprit}} monitor; do kubectl create serviceaccount $sa -n {{ns}} >/dev/null; done
   kubectl create role exec --verb=get,create --resource=pods,pods/exec -n {{ns}} >/dev/null
   kubectl create rolebinding exec --role=exec --serviceaccount={{ns}}:{{culprit}} --serviceaccount={{ns}}:monitor -n {{ns}} >/dev/null
-  kubectl get pod till -n {{ns}} --token="$(kubectl create token monitor -n {{ns}})" >/dev/null
-  kubectl exec till -n {{ns}} --token="$(kubectl create token {{culprit}} -n {{ns}})" -- cat /etc/hostname >/dev/null
+  A="--kubeconfig=/dev/null --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt"
+  kubectl $A get pod till -n {{ns}} --token="$(kubectl create token monitor -n {{ns}})" >/dev/null
+  kubectl $A exec till -n {{ns}} --token="$(kubectl create token {{culprit}} -n {{ns}})" -- cat /etc/hostname >/dev/null
 task: |
   **LL-944 from Pret Zell:** someone ran a command inside the Pod `till` in `{{ns}}` this morning. Auditing is on
   (`/var/log/kubernetes/audit/audit.log` on {{control_plane}}). Write the user name that did it, exactly as the
@@ -58,5 +61,9 @@ reset: |
   for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
   kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
   rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit /root/{{file}}
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
 solve: |
   grep '"subresource":"exec"' /var/log/kubernetes/audit/audit.log | grep '"name":"till"' | sed -n 's/.*"user":{"username":"\([^"]*\)".*/\1/p' | head -1 > /root/{{file}}

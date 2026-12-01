@@ -85,6 +85,8 @@ reset: |
   else
     echo "some Secrets are still encrypted, so the API server keeps its encryption config, identity first" >&2
   fi
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
 solve: |
   f=/etc/kubernetes/enc/enc.yaml
   sed -i 's/^- resources: \[secrets\]$/- resources: [secrets, configmaps]/' $f

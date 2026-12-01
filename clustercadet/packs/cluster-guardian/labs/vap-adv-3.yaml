@@ -18,7 +18,7 @@ checks:
   - name: "{{ns}}-a allows 2 and rejects 3"
     node_cmd:
       run: |
-        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=3 -n {{ns}}-a --dry-run=server >/dev/null 2>&1 && { echo "3 replicas are admitted in {{ns}}-a"; exit 1; }
+        for i in $(seq 1 10); do kubectl create deployment cc-probe --image=nginx:1.27 --replicas=3 -n {{ns}}-a --dry-run=server >/dev/null 2>&1 || break; [ $i = 10 ] && { echo "3 replicas are admitted in {{ns}}-a"; exit 1; }; sleep 2; done
         kubectl create deployment cc-probe --image=nginx:1.27 --replicas=2 -n {{ns}}-a --dry-run=server >/dev/null 2>&1 || { echo "2 replicas are rejected in {{ns}}-a"; exit 1; }
   - name: "{{ns}}-b, without a ConfigMap, is not limited"
     node_cmd:
@@ -60,4 +60,4 @@ solve: |
     validationActions: [Deny]
     paramRef: {name: team-limits, parameterNotFoundAction: Allow}
   YAML
-  sleep 5
+  sleep 10

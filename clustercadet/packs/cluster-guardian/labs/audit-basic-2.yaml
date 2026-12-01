@@ -20,6 +20,8 @@ setup: |
   sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
   for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
   for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
   for sa in {{culprit}} report-reader stock-sync; do
     kubectl create serviceaccount $sa -n {{ns}} >/dev/null
   done
@@ -27,10 +29,11 @@ setup: |
   kubectl create rolebinding cm-admin --role=cm-admin --serviceaccount={{ns}}:{{culprit}} --serviceaccount={{ns}}:report-reader --serviceaccount={{ns}}:stock-sync -n {{ns}} >/dev/null
   kubectl create configmap prices --from-literal=croissant=2.50 -n {{ns}} >/dev/null
   kubectl create configmap stock --from-literal=flour=40 -n {{ns}} >/dev/null
-  kubectl get configmap prices -n {{ns}} --token="$(kubectl create token report-reader -n {{ns}})" >/dev/null
-  kubectl delete configmap stock -n {{ns}} --token="$(kubectl create token stock-sync -n {{ns}})" >/dev/null
-  kubectl delete configmap prices -n {{ns}} --token="$(kubectl create token {{culprit}} -n {{ns}})" >/dev/null
-  kubectl get configmap prices -n {{ns}} --token="$(kubectl create token report-reader -n {{ns}})" >/dev/null 2>&1 || true
+  A="--kubeconfig=/dev/null --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt"
+  kubectl $A get configmap prices -n {{ns}} --token="$(kubectl create token report-reader -n {{ns}})" >/dev/null
+  kubectl $A delete configmap stock -n {{ns}} --token="$(kubectl create token stock-sync -n {{ns}})" >/dev/null
+  kubectl $A delete configmap prices -n {{ns}} --token="$(kubectl create token {{culprit}} -n {{ns}})" >/dev/null
+  kubectl $A get configmap prices -n {{ns}} --token="$(kubectl create token report-reader -n {{ns}})" >/dev/null 2>&1 || true
 task: |
   **LL-942 from Brie Oche:** the ConfigMap `prices` in `{{ns}}` is gone and nobody admits to it. Auditing is on
   (`/var/log/kubernetes/audit/audit.log` on {{control_plane}}). Write the user name that deleted it, exactly
@@ -63,5 +66,9 @@ reset: |
   for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
   kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
   rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit /root/{{file}}
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
 solve: |
   grep '"verb":"delete"' /var/log/kubernetes/audit/audit.log | grep '"name":"prices"' | sed -n 's/.*"user":{"username":"\([^"]*\)".*/\1/p' | head -1 > /root/{{file}}

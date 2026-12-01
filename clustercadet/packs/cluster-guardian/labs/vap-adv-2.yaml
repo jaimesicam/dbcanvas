@@ -20,7 +20,8 @@ checks:
       run: |
         tpl='{"metadata":{"labels":{"app":"x"}},"spec":{"hostNetwork":true,"containers":[{"name":"c","image":"busybox:1.36"}]}}'
         for k in Deployment StatefulSet DaemonSet; do
-          o=$(printf '{"apiVersion":"apps/v1","kind":"%s","metadata":{"name":"cc-probe"},"spec":{"serviceName":"x","selector":{"matchLabels":{"app":"x"}},"template":%s}}' $k "$tpl" | kubectl apply --dry-run=server -n {{ns}} -f - 2>&1) && { echo "a $k with hostNetwork is admitted"; exit 1; }
+          sn=''; [ $k = StatefulSet ] && sn='"serviceName":"x",'
+          o=$(printf '{"apiVersion":"apps/v1","kind":"%s","metadata":{"name":"cc-probe"},"spec":{%s"selector":{"matchLabels":{"app":"x"}},"template":%s}}' $k "$sn" "$tpl" | kubectl apply --dry-run=server -n {{ns}} -f - 2>&1) && { echo "a $k with hostNetwork is admitted"; exit 1; }
           echo "$o" | grep -q 'hostNetwork is not allowed' || { echo "the $k is rejected with: $(echo "$o" | cut -c1-120)"; exit 1; }
         done
         printf '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"cc-probe"},"spec":{"hostNetwork":true,"containers":[{"name":"c","image":"busybox:1.36"}]}}' | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1 && { echo "a Pod with hostNetwork is admitted"; exit 1; }
@@ -76,4 +77,4 @@ solve: |
     matchResources:
       namespaceSelector: {matchLabels: {hostnet: forbidden}}
   YAML
-  sleep 5
+  sleep 10

@@ -18,6 +18,8 @@ setup: |
   sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
   for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
   for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
   kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
   kubectl create rolebinding {{sa}}-edit --clusterrole=edit --serviceaccount={{ns}}:{{sa}} -n {{ns}} >/dev/null
 task: |
@@ -32,8 +34,9 @@ checks:
       run: |
         for i in $(seq 1 15); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
         l=/var/log/kubernetes/audit/audit.log; s=cc-$(date +%s); t=$(kubectl create token {{sa}} -n {{ns}})
-        kubectl create configmap $s -n {{ns}} --from-literal=k=v --token="$t" >/dev/null 2>&1
-        kubectl get configmap $s -n {{ns}} --token="$t" >/dev/null 2>&1
+        A="--kubeconfig=/dev/null --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt"
+        kubectl $A create configmap $s -n {{ns}} --from-literal=k=v --token="$t" >/dev/null 2>&1
+        kubectl $A get configmap $s -n {{ns}} --token="$t" >/dev/null 2>&1
         kubectl label configmap $s -n {{ns}} by=admin >/dev/null 2>&1
         sleep 4
         u='"username":"system:serviceaccount:{{ns}}:{{sa}}"'
@@ -70,6 +73,10 @@ reset: |
   for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
   kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
   rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
 solve: |
   printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Request\n  users: ["system:serviceaccount:{{ns}}:{{sa}}"]\n- level: None\n  verbs: [get, list, watch]\n- level: Metadata\n' > /etc/kubernetes/audit/policy.yaml
   old=$(crictl ps -q --name kube-apiserver | head -1); crictl stop $old >/dev/null 2>&1

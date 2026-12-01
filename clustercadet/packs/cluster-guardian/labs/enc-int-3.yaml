@@ -80,6 +80,8 @@ reset: |
   else
     echo "some Secrets are still encrypted, so the API server keeps its encryption config, identity first" >&2
   fi
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
 solve: |
   f=/etc/kubernetes/enc/enc.yaml; m=/etc/kubernetes/manifests/kube-apiserver.yaml
   grep -v '^ *- identity: {}' $f | awk '{print} /^ *providers: *$/ && !d {getline n; i=match(n,/[^ ]/); printf "%" (i-1) "s- identity: {}\n", ""; print n; d=1}' > $f.new && cp $f.new $f && rm -f $f.new

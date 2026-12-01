@@ -68,4 +68,4 @@ solve: |
     matchResources:
       namespaceSelector: {matchLabels: {limits: required}}
   YAML
-  sleep 5
+  sleep 10

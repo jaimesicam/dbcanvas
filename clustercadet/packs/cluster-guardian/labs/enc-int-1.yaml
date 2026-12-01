@@ -37,7 +37,7 @@ checks:
       run: |
         n=0
         for k in $(etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get --prefix /registry/secrets/ --keys-only 2>/dev/null); do
-          v=$(etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get "$k" --print-value-only 2>/dev/null | head -c 24 | tr -d '\000')
+          v=$(etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get "$k" --print-value-only 2>/dev/null | head -c 23 | tr -d '\000')
           [ "$v" = "k8s:enc:aescbc:v1:key2:" ] || { n=$((n+1)); last=$k; }
         done
         [ $n = 0 ] || { echo "$n Secrets are not stored with key2, for example $last"; exit 1; }
@@ -83,6 +83,8 @@ reset: |
   else
     echo "some Secrets are still encrypted, so the API server keeps its encryption config, identity first" >&2
   fi
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
 solve: |
   f=/etc/kubernetes/enc/enc.yaml
   restart() { old=$(crictl ps -q --name kube-apiserver | head -1); crictl stop $old >/dev/null 2>&1; for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done; for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done; }

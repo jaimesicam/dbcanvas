@@ -20,7 +20,8 @@ checks:
   - name: /root/{{file}} authenticates as {{sa}}
     node_cmd:
       run: |
-        v=$(kubectl auth whoami --token="$(cat /root/{{file}} 2>/dev/null)" -o jsonpath='{.status.userInfo.username}' 2>/dev/null)
+        A="--kubeconfig=/dev/null --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt"
+        v=$(kubectl $A auth whoami --token="$(cat /root/{{file}} 2>/dev/null)" -o jsonpath='{.status.userInfo.username}' 2>/dev/null)
         [ "$v" = "system:serviceaccount:{{ns}}:{{sa}}" ] || { echo "the token is ${v:-not accepted}"; exit 1; }
   - name: It is valid for 2 hours
     node_cmd:
@@ -32,7 +33,7 @@ checks:
 solution:
   imperative:
     - kubectl create token {{sa}} -n {{ns}} --duration=2h > /root/{{file}}
-    - kubectl auth whoami --token=$(cat /root/{{file}})
+    - "kubectl --kubeconfig=/dev/null --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt --token=$(cat /root/{{file}}) auth whoami   # an empty kubeconfig, so your own client certificate does not win"
 docs:
   - title: kubectl create token
     url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/
