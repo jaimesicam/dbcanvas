@@ -40,4 +40,4 @@ reset: |
 solve: |
   n=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.nodeName}')
   cid=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##')
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n "crictl inspect $cid" | grep -A1 '"containerPath": "/scratch"' | sed -n 's/.*"hostPath": "\(.*\)".*/\1/p' | head -n1 > /root/{{file}}
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n "crictl inspect $cid" | grep -A4 '"containerPath": "/scratch"' | sed -n 's/.*"hostPath": "\(.*\)".*/\1/p' | head -n1 > /root/{{file}}

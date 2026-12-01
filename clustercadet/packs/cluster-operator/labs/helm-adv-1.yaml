@@ -27,7 +27,7 @@ checks:
   - name: Both the chart's and the dependency's Deployments exist
     node_cmd:
       run: |
-        for d in {{rel}} {{rel}}-cache-chart; do kubectl get deployment $d -n {{ns}} >/dev/null 2>&1 || { echo "no Deployment $d in {{ns}}"; exit 1; }; done
+        for d in {{rel}}-{{rel}}-chart {{rel}}-cache-chart; do kubectl get deployment $d -n {{ns}} >/dev/null 2>&1 || { echo "no Deployment $d in {{ns}}"; exit 1; }; done
   - name: Chart.yaml still lists the file:// dependency
     node_cmd:
       run: grep -q 'repository. file://../cache-chart' /root/charts/{{rel}}-chart/Chart.yaml || { echo "the dependency in Chart.yaml changed"; exit 1; }

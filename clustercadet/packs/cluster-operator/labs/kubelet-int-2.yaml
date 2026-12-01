@@ -29,6 +29,9 @@ docs:
     url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
 reset: |
   ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "systemctl enable containerd >/dev/null 2>&1; systemctl start containerd; systemctl restart kubelet" || true
+  # containerd here can lose track of running containers when it restarts; clear what it left behind
+  k=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} 'cs=$(date -d "$(systemctl show containerd -p ActiveEnterTimestamp --value)" +%s 2>/dev/null || echo 0); n=0; for p in $(pgrep -f "containerd-shim-runc-v2 -namespace k8s.io"); do s=$(date -d "$(ps -o lstart= -p $p)" +%s 2>/dev/null || echo $cs); [ "$s" -lt "$cs" ] || continue; for c in $(pgrep -P $p); do kill -9 $c; done; kill -9 $p; n=$((n+1)); done; echo $n' 2>/dev/null || echo 0)
+  if [ "${k:-0}" -gt 0 ]; then kubectl delete pod -A --field-selector spec.nodeName={{node}} --wait=false >/dev/null 2>&1 || true; fi
   for i in $(seq 1 45); do kubectl get node {{node}} --no-headers 2>/dev/null | grep -q " Ready" && break; sleep 2; done
 solve: |
   ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "systemctl enable --now containerd >/dev/null 2>&1"

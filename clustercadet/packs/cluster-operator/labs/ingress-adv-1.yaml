@@ -29,7 +29,7 @@ checks:
     node_cmd:
       run: |
         v=$(kubectl get ingress api -n {{ns}} -o jsonpath='{.spec.ingressClassName}/{.spec.rules[0].host}/{.spec.rules[0].http.paths[0].path}/{.spec.rules[0].http.paths[0].backend.service.name}' 2>/dev/null)
-        [ "$v" = "traefik/{{host}}/api/api" ] || { echo "Ingress api: ${v:-missing}"; exit 1; }
+        [ "$v" = "traefik/{{host}}//api/api" ] || { echo "Ingress api: ${v:-missing}"; exit 1; }
 solution:
   yaml: |
     apiVersion: traefik.io/v1alpha1

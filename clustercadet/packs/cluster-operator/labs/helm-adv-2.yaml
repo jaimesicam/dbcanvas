@@ -22,12 +22,12 @@ checks:
       run: |
         r=$(helm status {{rel}} -n {{ns}} 2>/dev/null | sed -n 's/^REVISION: //p')
         [ "${r:-1}" -ge 2 ] || { echo "the release was not upgraded"; exit 1; }
-        v=$(kubectl get deploy {{rel}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+        v=$(kubectl get deploy {{rel}}-{{rel}}-chart -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
         [ "$v" = nginx:1.27 ] || { echo "the Deployment runs $v"; exit 1; }
   - name: The install-time values are kept
     node_cmd:
       run: |
-        r=$(kubectl get deploy {{rel}} -n {{ns}} -o jsonpath='{.spec.replicas}'); t=$(kubectl get svc {{rel}} -n {{ns}} -o jsonpath='{.spec.type}')
+        r=$(kubectl get deploy {{rel}}-{{rel}}-chart -n {{ns}} -o jsonpath='{.spec.replicas}'); t=$(kubectl get svc {{rel}}-{{rel}}-chart -n {{ns}} -o jsonpath='{.spec.type}')
         [ "$r/$t" = 3/NodePort ] || { echo "replicas $r, Service type $t"; exit 1; }
 solution:
   imperative:

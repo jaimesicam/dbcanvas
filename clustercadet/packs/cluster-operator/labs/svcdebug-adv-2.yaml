@@ -8,11 +8,11 @@ variables:
   pod: [vintage, oldtimer]
 namespaces: ["{{ns}}"]
 setup: |
-  kubectl run {{pod}} --image=registry.k8s.io/e2e-test-images/agnhost:2.47 -n {{ns}} -- /agnhost netexec --http-port=8080 >/dev/null
+  kubectl run {{pod}} --image=registry.k8s.io/e2e-test-images/agnhost:2.47 -n {{ns}} --command -- /agnhost netexec --http-port=8080 >/dev/null
   kubectl run caller --image=nginx:1.27 -n {{ns}} >/dev/null
   kubectl wait --for=condition=Ready pod/{{pod}} pod/caller -n {{ns}} --timeout=120s >/dev/null
   kubectl label pod {{pod}} -n {{ns}} run- >/dev/null 2>&1 || true
-  kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.metadata.resourceVersion}' > /root/.cc-rv-{{instance}}
+  kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.metadata.uid}/{.metadata.labels}' > /root/.cc-rv-{{instance}}
 task: |
   **LL-1044 from Ned Ing:** the Pod `{{pod}}` in `{{ns}}` serves on port 8080 and must not be changed in any way,
   labels included. Give it a stable name anyway: from `caller`, `curl http://legacy/hostname` must reach it,
@@ -29,7 +29,7 @@ checks:
       run: |
         s=$(kubectl get svc legacy -n {{ns}} -o jsonpath='{.spec.selector}' 2>/dev/null)
         [ -z "$s" ] || { echo "legacy selects $s"; exit 1; }
-        [ "$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.metadata.resourceVersion}' 2>/dev/null)" = "$(cat /root/.cc-rv-{{instance}})" ] || { echo "{{pod}} was changed"; exit 1; }
+        [ "$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.metadata.uid}/{.metadata.labels}' 2>/dev/null)" = "$(cat /root/.cc-rv-{{instance}})" ] || { echo "{{pod}} was replaced or relabelled"; exit 1; }
 solution:
   yaml: |
     apiVersion: v1

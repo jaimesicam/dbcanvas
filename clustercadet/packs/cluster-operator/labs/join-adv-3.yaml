@@ -34,7 +34,7 @@ checks:
 solution:
   imperative:
     - kubectl -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' > /root/cc.yaml
-    - "vi /root/cc.yaml   # apiServer: certSANs: [{{san}}]"
+    - "vi /root/cc.yaml   # add {{san}} to apiServer.certSANs (the list may already exist)"
     - kubectl -n kube-system create cm kubeadm-config --from-file=ClusterConfiguration=/root/cc.yaml --dry-run=client -o yaml | kubectl replace -f -
     - mv /etc/kubernetes/pki/apiserver.{crt,key} /root/
     - kubeadm init phase certs apiserver --config /root/cc.yaml
@@ -56,8 +56,12 @@ reset: |
   rm -rf $d /root/cc.yaml /root/apiserver.crt /root/apiserver.key
 solve: |
   kubectl -n kube-system get cm kubeadm-config -o jsonpath='{.data.ClusterConfiguration}' > /root/cc.yaml
-  sed -i 's/^apiServer: {}$/apiServer:/' /root/cc.yaml
-  sed -i '/^apiServer:$/a\  certSANs:\n  - {{san}}' /root/cc.yaml
+  if sed -n '/^apiServer:/,/^[a-zA-Z]/p' /root/cc.yaml | grep -q '^  certSANs:'; then
+    sed -i '/^  certSANs:$/a\  - {{san}}' /root/cc.yaml
+  else
+    sed -i 's/^apiServer: {}$/apiServer:/' /root/cc.yaml
+    sed -i '/^apiServer:$/a\  certSANs:\n  - {{san}}' /root/cc.yaml
+  fi
   kubectl -n kube-system create cm kubeadm-config --from-file=ClusterConfiguration=/root/cc.yaml --dry-run=client -o yaml | kubectl replace -f - >/dev/null
   mv /etc/kubernetes/pki/apiserver.crt /etc/kubernetes/pki/apiserver.key /root/
   kubeadm init phase certs apiserver --config /root/cc.yaml >/dev/null

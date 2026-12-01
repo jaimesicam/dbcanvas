@@ -37,7 +37,7 @@ setup: |
     minAvailable: 2
     selector: {matchLabels: {app: {{app}}}}
   Y
-  for i in $(seq 1 40); do n=$(kubectl get pod {{app}}-0 -n {{ns}} -o jsonpath='{.spec.nodeName}' 2>/dev/null); [ -n "$n" ] && [ "$(kubectl get pod {{app}}-1 -n {{ns}} -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)" = true ] && break; sleep 3; done
+  for i in $(seq 1 40); do n=$(kubectl get pod {{app}}-0 -n {{ns}} -o jsonpath='{.spec.nodeName}' 2>/dev/null || true); [ -n "$n" ] && [ "$(kubectl get pod {{app}}-1 -n {{ns}} -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)" = true ] && break; sleep 3; done
   echo $n > /root/.cc-node-{{instance}}
 task: |
   **LL-1022 from Bea Guette:** the node running `{{app}}-0` in `{{ns}}` needs new memory. `{{app}}-0` never becomes
