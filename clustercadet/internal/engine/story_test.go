@@ -274,3 +274,29 @@ func TestStoryRestart(t *testing.T) {
 		t.Fatalf("restart: %+v %q", e.prog.Story, e.prog.Mode)
 	}
 }
+
+// A story in progress on a cluster this app has not seen (the stack was deployed again) has
+// its world checked, and planted where missing, before anything else.
+func TestStoryWorldOnArrival(t *testing.T) {
+	e, _ := newStoryEngine(t)
+	if _, err := e.Act(Move{Do: "story-start", Story: "st"}); err != nil {
+		t.Fatal(err)
+	}
+	syncDo(e, storyLab)
+	raw := e.prog.marshal()
+	e2 := New()
+	cat := testCatalog()
+	cat.Stories = []Story{testStory()}
+	e2.Sync(SyncRequest{CatalogHash: "h1"})
+	resp := e2.Sync(SyncRequest{CatalogHash: "h1", Catalog: cat, Progress: raw,
+		Cluster: Cluster{ControlPlane: "kube01", Workers: []string{"kube02", "kube03"}}})
+	n := 0
+	for _, a := range resp.Actions {
+		if a.Op == "world" && a.Stage == "w1" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("the world should be checked once on arrival: %+v", resp.Actions)
+	}
+}

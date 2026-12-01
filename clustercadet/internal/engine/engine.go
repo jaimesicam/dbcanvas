@@ -221,6 +221,7 @@ func (e *Engine) Sync(req SyncRequest) SyncResponse {
 	for _, r := range req.Results {
 		e.result(r)
 	}
+	e.storyWorldOnArrival()
 	resp.Ack = e.ack
 	e.ack = nil
 	ids := make([]string, 0, len(e.pending))

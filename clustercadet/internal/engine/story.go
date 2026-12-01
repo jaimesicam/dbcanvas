@@ -550,6 +550,28 @@ func (e *Engine) storyWorld(def *Story, stage string) {
 	e.world.action = e.askAct(Action{Op: "world", Story: def.ID, Stage: stage})
 }
 
+// storyWorldOnArrival checks the world once when this app first meets its cluster with a
+// story in progress: the stack may have been deployed again since the story began, and then
+// the cluster is new and has no world. The check plants what is missing and nothing else.
+func (e *Engine) storyWorldOnArrival() {
+	if e.world != nil || !e.progOK || e.cat == nil || e.prog.Story == nil || e.cluster.ControlPlane == "" {
+		return
+	}
+	if e.examRunning() || (e.lab != nil && !e.labFinished()) {
+		return
+	}
+	def := e.storyDef()
+	if def == nil {
+		return
+	}
+	for _, b := range def.Books {
+		if b.ID == e.prog.Story.Book {
+			e.storyWorld(def, b.World)
+			e.rev++
+		}
+	}
+}
+
 // worldRun is a world being planted, or how it went.
 type worldRun struct {
 	Stage    string   `json:"stage"`
