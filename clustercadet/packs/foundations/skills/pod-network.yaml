@@ -7,7 +7,7 @@ levels:
   basic:
     title: Every Pod has an address
     story: >-
-      **LL-170 from Ned Ing:** the menu can't reach the oven, or so they say. Before blaming
+      **LL-171 from Ned Ing:** the menu can't reach the oven, or so they say. Before blaming
       the network, learn to test it yourself.
     card:
       - text: >-
@@ -91,7 +91,7 @@ levels:
   intermediate:
     title: Host networking and host ports
     story: >-
-      **LL-770 from Ned Ing:** the node exporter must see the node's own network, the legacy scale
+      **LL-771 from Ned Ing:** the node exporter must see the node's own network, the legacy scale
       talks to a fixed port on its node, and the exporter cannot find any Service by name.
     card:
       - text: >-

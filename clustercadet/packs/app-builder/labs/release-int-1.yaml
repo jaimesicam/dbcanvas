@@ -17,7 +17,7 @@ setup: |
   kubectl rollout status deployment/shop -n {{ns}} --timeout=120s >/dev/null
   kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-751 from Brie Oche:** the canary (`shop-canary`, answering `canary`) did well. Promote it: every
+  **LL-1151 from Brie Oche:** the canary (`shop-canary`, answering `canary`) did well. Promote it: every
   request to the Service `shop` in `{{ns}}` must now get `canary`, from 4 replicas of the Deployment
   `shop`, and `shop-canary` must be gone. Keep the Service as it is.
 hints: []

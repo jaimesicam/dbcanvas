@@ -11,7 +11,7 @@ setup: |
   printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  containers:\n  - name: app\n    image: busybox:1.36\n    command: [sh, -c, "while true; do echo level=info msg=baked >> /var/log/app/app.log; sleep 2; done"]\n    volumeMounts: [{name: logs, mountPath: /var/log/app}]\n  volumes: [{name: logs, emptyDir: {}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
   kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-662 from Chia Batta:** the log system only takes JSON. `{{pod}}` in `{{ns}}` writes lines like
+  **LL-1164 from Chia Batta:** the log system only takes JSON. `{{pod}}` in `{{ns}}` writes lines like
   `level=info msg=baked` to `/var/log/app/app.log`. Recreate it with the same `app` container plus an
   adapter container `json` (image `busybox:1.36`) that prints each line on its own output as
   `{"level":"info","msg":"baked"}`.

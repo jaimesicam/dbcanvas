@@ -29,7 +29,7 @@ setup: |
     resources: {requests: {storage: 500Mi}}
   YAML
 task: |
-  **LL-184 from Rollin Pinn:** in `{{ns}}`, run a Pod `{{pod}}` (image `nginx:1.27`) that mounts
+  **LL-1116 from Rollin Pinn:** in `{{ns}}`, run a Pod `{{pod}}` (image `nginx:1.27`) that mounts
   the claim `{{pvc}}` at `/usr/share/nginx/html`.
 hints: []
 checks:

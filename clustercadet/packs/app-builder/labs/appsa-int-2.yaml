@@ -12,7 +12,7 @@ setup: |
   kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
   rm -f /root/{{file}}
 task: |
-  **LL-732 from Bea Guette:** the reporting server outside the cluster needs to call the API as the
+  **LL-1131 from Bea Guette:** the reporting server outside the cluster needs to call the API as the
   ServiceAccount `{{sa}}` in `{{ns}}`. Write a token for it, valid for 2 hours, into `/root/{{file}}` on
   {{control_plane}}.
 hints: []

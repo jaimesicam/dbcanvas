@@ -9,7 +9,7 @@ variables:
 setup: |
   rm -f /root/{{file}}
 task: |
-  **LL-763 from Chia Batta:** the group `{{group}}` may serve more than one version. Write the version this
+  **LL-1123 from Chia Batta:** the group `{{group}}` may serve more than one version. Write the version this
   cluster prefers for it, as `group/version` (for example `apps/v1`), into `/root/{{file}}` on
   {{control_plane}}.
 hints: []

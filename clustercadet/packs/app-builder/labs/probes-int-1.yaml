@@ -10,7 +10,7 @@ namespaces: ["{{ns}}"]
 setup: |
   printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: nginx:1.27\n        command: [sh, -c, "sleep 40; exec nginx -g \\"daemon off;\\""]\n        livenessProbe:\n          httpGet: {path: /, port: 80}\n          periodSeconds: 5\n          failureThreshold: 3\n' | kubectl apply -n {{ns}} -f - >/dev/null
 task: |
-  **LL-621 from Fo Kasha:** `{{app}}` in `{{ns}}` loads its recipes for about 40 seconds before it
+  **LL-1145 from Fo Kasha:** `{{app}}` in `{{ns}}` loads its recipes for about 40 seconds before it
   listens, and its liveness probe kills it long before that, again and again. Let it take up to
   2 minutes to start, without weakening the liveness probe once it runs.
 hints: []

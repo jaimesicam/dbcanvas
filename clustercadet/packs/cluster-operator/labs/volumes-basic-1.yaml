@@ -10,7 +10,7 @@ variables:
   size: [1Gi, 2Gi]
 namespaces: ["{{ns}}"]
 task: |
-  **LL-181 from Rollin Pinn:** create a PersistentVolume `{{pv}}` ({{size}}, ReadWriteOnce,
+  **LL-1115 from Rollin Pinn:** create a PersistentVolume `{{pv}}` ({{size}}, ReadWriteOnce,
   hostPath `/data/{{pvc}}`, storageClassName `""`) and, in `{{ns}}`, a claim `{{pvc}}` for 500Mi
   ReadWriteOnce that binds to it.
 hints:

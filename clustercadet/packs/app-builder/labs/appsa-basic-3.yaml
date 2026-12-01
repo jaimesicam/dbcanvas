@@ -10,7 +10,7 @@ namespaces: ["{{ns}}"]
 setup: |
   kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
 task: |
-  **LL-723 from Ned Ing:** the in-house dashboard runs as the ServiceAccount `{{sa}}` in `{{ns}}`. Let it
+  **LL-1129 from Ned Ing:** the in-house dashboard runs as the ServiceAccount `{{sa}}` in `{{ns}}`. Let it
   list and watch Pods and read their logs in `{{ns}}`, and nothing else. Use a Role `pod-reader` and
   a RoleBinding `{{sa}}-reads-pods`.
 hints: []

@@ -15,7 +15,7 @@ setup: |
   kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s
   kubectl wait --for=condition=Ready pod/caller -n {{ns}} --timeout=120s
 task: |
-  **LL-191 from Ned Ing:** from the Pod `caller` in `{{ns}}`, `curl http://{{app}}` is refused.
+  **LL-1112 from Ned Ing:** from the Pod `caller` in `{{ns}}`, `curl http://{{app}}` is refused.
   The `{{app}}` Pods are fine. Fix the Service.
 hints:
   - Endpoints exist? Then check the port.

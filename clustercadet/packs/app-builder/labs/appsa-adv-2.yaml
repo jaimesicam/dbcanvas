@@ -10,7 +10,7 @@ namespaces: ["{{ns}}", "{{ns}}-shop", "{{ns}}-payments"]
 setup: |
   kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
 task: |
-  **LL-742 from Ned Ing:** the ServiceAccount `{{sa}}` in `{{ns}}` collects Pod status from `{{ns}}-shop`: let
+  **LL-1125 from Ned Ing:** the ServiceAccount `{{sa}}` in `{{ns}}` collects Pod status from `{{ns}}-shop`: let
   it list and watch Pods there, and nowhere else (not in `{{ns}}-payments`, not in its own namespace),
   with a Role `pod-watcher` in `{{ns}}-shop` that grants just those verbs.
 hints: []

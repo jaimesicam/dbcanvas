@@ -12,7 +12,7 @@ setup: |
   sed -i 's#--kubeconfig=/etc/kubernetes/controller-manager.conf#--kubeconfig=/etc/kubernetes/controller-manager.conff#' /etc/kubernetes/manifests/kube-controller-manager.yaml
   kubectl create deployment web --image=nginx:1.27 -n {{ns}}
 task: |
-  **LL-164 from Ned Ing:** `kubectl create deployment web` in `{{ns}}` worked, but no ReplicaSet and no Pods ever appear. Fix the control plane on {{control_plane}}.
+  **LL-1103 from Ned Ing:** `kubectl create deployment web` in `{{ns}}` worked, but no ReplicaSet and no Pods ever appear. Fix the control plane on {{control_plane}}.
 hints:
   - The control plane's components are static Pods in /etc/kubernetes/manifests on {{control_plane}}.
   - Read the broken component's log (kubectl logs -n kube-system, or crictl logs when the API is down).

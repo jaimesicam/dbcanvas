@@ -7,7 +7,7 @@ levels:
   basic:
     title: Know where images come from, and pin them
     story: >-
-      **LL-960 from Pret Zell:** a tag can change under a running app, nobody knows which Pods use
+      **LL-961 from Pret Zell:** a tag can change under a running app, nobody knows which Pods use
       untrusted registries, and nothing stops a new one.
     card:
       - text: >-
@@ -93,7 +93,7 @@ levels:
   intermediate:
     title: Find moving tags, review manifests, require digests
     story: >-
-      **LL-963 from Pret Zell:** some Pods run whatever latest is today, five manifests wait for a
+      **LL-964 from Pret Zell:** some Pods run whatever latest is today, five manifests wait for a
       security review, and the payments namespace must run digests only.
     card:
       - text: >-

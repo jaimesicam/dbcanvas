@@ -8,13 +8,13 @@ variables:
   app: [oven, menu]
 namespaces: ["{{ns}}"]
 setup: |
-  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}}
-  kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/readinessProbe","value":{"httpGet":{"path":"/ready","port":80},"periodSeconds":3}}]'
+  # the probe is there from the first Pod: a patch would leave the old, probe-less Pod serving
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} --dry-run=client -o json | sed 's#"name": "nginx",#"name": "nginx", "readinessProbe": {"httpGet": {"path": "/ready", "port": 80}, "periodSeconds": 3},#' | kubectl apply -n {{ns}} -f -
   kubectl expose deployment {{app}} --port=80 -n {{ns}}
   kubectl run caller --image=nginx:1.27 -n {{ns}}
   kubectl wait --for=condition=Ready pod/caller -n {{ns}} --timeout=120s
 task: |
-  **LL-197 from Ned Ing:** the `{{app}}` Pods in `{{ns}}` are Running, yet the Service has no
+  **LL-1114 from Ned Ing:** the `{{app}}` Pods in `{{ns}}` are Running, yet the Service has no
   endpoints and `caller` gets nothing. nginx serves `/`, not `/ready`. Fix it so `caller`
   gets a 200, keeping a readiness probe.
 hints: []

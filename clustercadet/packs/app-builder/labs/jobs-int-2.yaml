@@ -10,7 +10,7 @@ variables:
   secs: ["60", "90"]
 namespaces: ["{{ns}}"]
 task: |
-  **LL-612 from Pret Zell:** the supplier's API is often down. In `{{ns}}`, run a Job `{{job}}` (image
+  **LL-1140 from Pret Zell:** the supplier's API is often down. In `{{ns}}`, run a Job `{{job}}` (image
   `busybox:1.36`, command `sh -c 'wget -qO- -T 5 http://supplier.invalid/'`) that retries at most
   {{tries}} times, stops trying after {{secs}} seconds whatever happens, and is deleted 10 minutes
   after it finishes.

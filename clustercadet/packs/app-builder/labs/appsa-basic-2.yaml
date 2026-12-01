@@ -11,7 +11,7 @@ setup: |
   kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
   kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-722 from Pret Zell:** `{{app}}` in `{{ns}}` never talks to the Kubernetes API, yet every Pod of
+  **LL-1128 from Pret Zell:** `{{app}}` in `{{ns}}` never talks to the Kubernetes API, yet every Pod of
   it carries an API token. Change the Deployment so its Pods get no token mounted. The rollout
   must finish.
 hints: []

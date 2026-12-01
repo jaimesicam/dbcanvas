@@ -7,7 +7,7 @@ levels:
   basic:
     title: Find it, stop it, keep it from coming back
     story: >-
-      **LL-970 from Ned Ing:** something listens on an odd port, the shop front was defaced from
+      **LL-971 from Ned Ing:** something listens on an odd port, the shop front was defaced from
       inside its container, and a crypto miner is eating a node's CPU.
     card:
       - text: >-
@@ -97,7 +97,7 @@ levels:
   intermediate:
     title: Quarantine, who is root, and evidence first
     story: >-
-      **LL-973 from Pret Zell:** a suspect Pod must be isolated but kept, the review wants every
+      **LL-974 from Pret Zell:** a suspect Pod must be isolated but kept, the review wants every
       process running as root, and a Pod must go only after its evidence is saved.
     card:
       - text: >-

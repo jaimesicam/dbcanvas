@@ -12,7 +12,7 @@ setup: |
   kubectl create deployment {{app}} --image=nginx:1.26 --replicas=3 -n {{ns}} >/dev/null
   kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-753 from Rollin Pinn:** releases of `{{app}}` in `{{ns}}` go too fast to notice a bad Pod. From now
+  **LL-1153 from Rollin Pinn:** releases of `{{app}}` in `{{ns}}` go too fast to notice a bad Pod. From now
   on, a new Pod must stay Ready for {{secs}} seconds before it counts as available, one extra Pod at a
   time, never fewer than 3 available. Then release `nginx:1.27`.
 hints: []

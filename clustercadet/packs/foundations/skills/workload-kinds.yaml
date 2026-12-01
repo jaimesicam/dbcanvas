@@ -8,7 +8,7 @@ levels:
   basic:
     title: One per node, or one with a name
     story: >-
-      **LL-250 from Bea Guette:** we need a log agent on every node, and the order database
+      **LL-251 from Bea Guette:** we need a log agent on every node, and the order database
       needs Pods that keep their names and disks. Neither is a plain Deployment.
     card:
       - text: >-
@@ -103,7 +103,7 @@ levels:
   intermediate:
     title: StatefulSets with storage, careful rollouts
     story: >-
-      **LL-650 from Rollin Pinn:** each order-database replica needs its own disk, upgrades must
+      **LL-651 from Rollin Pinn:** each order-database replica needs its own disk, upgrades must
       go one replica at a time and stop where we say, and the log agent belongs on SSD nodes
       only.
     card:
@@ -187,7 +187,7 @@ levels:
   advanced:
     title: How StatefulSets and DaemonSets change
     story: >-
-      **LL-880 from Rollin Pinn:** the queue restarts one replica at a time for no reason, agents
+      **LL-881 from Rollin Pinn:** the queue restarts one replica at a time for no reason, agents
       must update on our schedule, and scale-downs leave disks behind.
     card:
       - text: >-

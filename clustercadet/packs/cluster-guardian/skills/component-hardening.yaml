@@ -7,7 +7,7 @@ levels:
   basic:
     title: Close what a benchmark flags
     story: >-
-      **LL-950 from Pret Zell:** the benchmark report lists profiling endpoints, an
+      **LL-951 from Pret Zell:** the benchmark report lists profiling endpoints, an
       unauthenticated kubelet port, and kubelets that can change other nodes.
     card:
       - text: >-

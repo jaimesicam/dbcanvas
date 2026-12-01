@@ -8,6 +8,8 @@ variables:
   sec: [card-gateway, psp-token]
 namespaces: ["{{ns}}"]
 setup: |
+  # never overwrite keys an earlier lab may still need to read its data back
+  if [ -e /etc/kubernetes/enc/enc.yaml ] || grep -q -- --encryption-provider-config /etc/kubernetes/manifests/kube-apiserver.yaml; then echo "encryption at rest is still set up from an earlier lab (/etc/kubernetes/enc/enc.yaml): finish or reset that lab first, so its keys are not lost" >&2; exit 1; fi
   mkdir -p /root/.clustercadet
   cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
   rm -rf /etc/kubernetes/enc
@@ -86,6 +88,7 @@ reset: |
   fi
   # the Calico API server can be left with a dead ConfigMap informer after an API server restart
   kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
+  kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
 solve: |
   mkdir -p /etc/kubernetes/enc
   k=$(head -c 32 /dev/urandom | base64)

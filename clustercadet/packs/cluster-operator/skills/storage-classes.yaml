@@ -8,7 +8,7 @@ levels:
   basic:
     title: Volumes on demand
     story: >-
-      **LL-400 from Rollin Pinn:** no more hand-made volumes. The cluster now has a provisioner;
+      **LL-401 from Rollin Pinn:** no more hand-made volumes. The cluster now has a provisioner;
       claims should get their storage by themselves.
     card:
       - text: >-
@@ -108,7 +108,7 @@ levels:
   intermediate:
     title: Classes of your own
     story: >-
-      **LL-690 from Rollin Pinn:** the archive needs a class that keeps volumes after their claims
+      **LL-691 from Rollin Pinn:** the archive needs a class that keeps volumes after their claims
       go, someone added a second "default" class, and one class never provisions anything.
     card:
       - text: >-

@@ -8,7 +8,7 @@ variables:
 setup: |
   rm -f /root/{{file}}
 task: |
-  **LL-743 from Bea Guette:** for the access review, list every resource type in this cluster that
+  **LL-1120 from Bea Guette:** for the access review, list every resource type in this cluster that
   does not live in a namespace, one name per line as `kubectl` prints them with `-o name` (for
   example `nodes`), into `/root/{{file}}` on {{control_plane}}.
 hints: []

@@ -11,7 +11,7 @@ namespaces: ["{{ns}}"]
 setup: |
   printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: busybox:1.36\n        command: [sh, -c, "sleep 15; touch {{file}}; sleep 86400"]\n' | kubectl apply -n {{ns}} -f - >/dev/null
 task: |
-  **LL-622 from Ned Ing:** `{{app}}` in `{{ns}}` has no HTTP port; it creates `{{file}}` once it can take
+  **LL-1146 from Ned Ing:** `{{app}}` in `{{ns}}` has no HTTP port; it creates `{{file}}` once it can take
   work. Give its container a readiness probe that runs a command and passes only while that file
   exists, checked every 5 seconds. The rollout must finish.
 hints: []

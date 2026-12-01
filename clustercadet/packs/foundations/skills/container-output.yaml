@@ -7,7 +7,7 @@ levels:
   basic:
     title: Read what a container said
     story: >-
-      **LL-190 from Ned Ing:** half of every incident is reading the right log. The other half
+      **LL-191 from Ned Ing:** half of every incident is reading the right log. The other half
       is reading it from the right container, and from before the crash.
     card:
       - text: >-
@@ -101,7 +101,7 @@ levels:
   intermediate:
     title: Debugging Pods that will not help you
     story: >-
-      **LL-640 from Ned Ing:** the new images have no shell, one service logs from five replicas,
+      **LL-641 from Ned Ing:** the new images have no shell, one service logs from five replicas,
       and the crash-looping Pod dies before anyone can look inside it.
     card:
       - text: >-

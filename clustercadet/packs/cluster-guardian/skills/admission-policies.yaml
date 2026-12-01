@@ -7,7 +7,7 @@ levels:
   basic:
     title: Rules the API server checks on every write
     story: >-
-      **LL-930 from Pret Zell:** test namespaces run huge Deployments, images arrive with
+      **LL-931 from Pret Zell:** test namespaces run huge Deployments, images arrive with
       `latest`, and a new rule blocked releases on its first day.
     card:
       - text: >-
@@ -97,7 +97,7 @@ levels:
   intermediate:
     title: Parameters, better messages, and debugging a policy
     story: >-
-      **LL-933 from Bea Guette:** the replica limit changes every sprint, developers want to know
+      **LL-934 from Bea Guette:** the replica limit changes every sprint, developers want to know
       which image was refused, and a new policy blocks every Pod.
     card:
       - text: >-

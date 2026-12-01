@@ -8,7 +8,7 @@ levels:
   basic:
     title: Who does what when you create something
     story: >-
-      **LL-100 from Bea Guette:** Welcome aboard! Before you touch anything, get to know
+      **LL-101 from Bea Guette:** Welcome aboard! Before you touch anything, get to know
       the cluster: which part decides, which part runs, and where its pieces live on disk.
     card:
       - text: >-
@@ -150,7 +150,7 @@ levels:
   intermediate:
     title: Static pods, mirror pods and the manifest folder
     story: >-
-      **LL-102 from Bea Guette:** we want a tiny node-local cache on one worker that runs
+      **LL-103 from Bea Guette:** we want a tiny node-local cache on one worker that runs
       even when the API server is down. Static pods do exactly that.
     card:
       - text: >-

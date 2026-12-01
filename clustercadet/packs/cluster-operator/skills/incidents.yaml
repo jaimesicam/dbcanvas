@@ -8,7 +8,7 @@ levels:
   basic:
     title: Friday, everything at once
     story: >-
-      **LL-300 from Brie Oche:** it's the bake sale, the storefront is down, and three things
+      **LL-301 from Brie Oche:** it's the bake sale, the storefront is down, and three things
       broke at once. Triage like Ned: the cluster first, then the path to the app.
     card:
       - text: >-
@@ -90,7 +90,7 @@ levels:
   intermediate:
     title: The control plane is part of the outage
     story: >-
-      **LL-610 from Brie Oche:** another Friday, worse than the last: this time something in the
+      **LL-611 from Brie Oche:** another Friday, worse than the last: this time something in the
       control plane broke too, and DNS with it.
     card:
       - text: >-

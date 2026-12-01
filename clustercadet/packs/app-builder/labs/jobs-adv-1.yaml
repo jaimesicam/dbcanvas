@@ -9,7 +9,7 @@ variables:
   n: ["3", "4"]
 namespaces: ["{{ns}}"]
 task: |
-  **LL-641 from Fo Kasha:** the stocktake splits into {{n}} shards. In `{{ns}}`, run a Job `{{job}}` (image
+  **LL-1136 from Fo Kasha:** the stocktake splits into {{n}} shards. In `{{ns}}`, run a Job `{{job}}` (image
   `busybox:1.36`) whose {{n}} Pods run at the same time, each knowing which shard it owns: Pod number
   N prints `shard N`, with N from 0 to {{n}} minus 1.
 hints: []

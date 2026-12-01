@@ -8,7 +8,7 @@ levels:
   basic:
     title: Gateways and routes
     story: >-
-      **LL-460 from Chia Batta:** the platform team is moving from Ingress to the Gateway API:
+      **LL-461 from Chia Batta:** the platform team is moving from Ingress to the Gateway API:
       they own the Gateway, each team owns its routes.
     card:
       - text: >-
@@ -105,7 +105,7 @@ levels:
   intermediate:
     title: Matches, filters and crossing namespaces
     story: >-
-      **LL-710 from Chia Batta:** the beta storefront is for testers only, the old checkout URL must
+      **LL-711 from Chia Batta:** the beta storefront is for testers only, the old checkout URL must
       redirect, and the payments team won't move their Service into our namespace.
     card:
       - text: >-

@@ -9,7 +9,7 @@ variables:
 setup: |
   rm -f {{dir}}/{{file}}
 task: |
-  **LL-171 from Rollin Pinn:** on {{control_plane}}, save a snapshot of etcd to `{{dir}}/{{file}}`.
+  **LL-1107 from Rollin Pinn:** on {{control_plane}}, save a snapshot of etcd to `{{dir}}/{{file}}`.
 hints:
   - etcd needs its endpoint and three TLS files; the etcd manifest shows their paths.
   - "`etcdctl snapshot save --help`; certificates are in /etc/kubernetes/pki/etcd."

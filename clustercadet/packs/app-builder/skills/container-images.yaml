@@ -8,7 +8,7 @@ levels:
   basic:
     title: Build, change and ship an image
     story: >-
-      **LL-770 from Fo Kasha:** the menu app needs its own image, the security team wants it
+      **LL-1133 from Fo Kasha:** the menu app needs its own image, the security team wants it
       non-root and labelled, and there is no registry yet.
     card:
       - text: >-

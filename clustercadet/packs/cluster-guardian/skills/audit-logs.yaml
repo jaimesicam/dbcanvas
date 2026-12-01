@@ -7,7 +7,7 @@ levels:
   basic:
     title: A trail of who did what
     story: >-
-      **LL-940 from Pret Zell:** the auditor wants to know who touches Secrets, a price list
+      **LL-941 from Pret Zell:** the auditor wants to know who touches Secrets, a price list
       vanished, and the audit log grows by gigabytes a day.
     card:
       - text: >-
@@ -96,7 +96,7 @@ levels:
   intermediate:
     title: Shells, clients and one user under the magnifier
     story: >-
-      **LL-943 from Pret Zell:** someone ran a command inside the till, a scraper listed every
+      **LL-944 from Pret Zell:** someone ran a command inside the till, a scraper listed every
       Secret, and a contractor's every request must be on record.
     card:
       - text: >-

@@ -16,7 +16,7 @@ setup: |
   kubectl rollout status deployment/shop-green -n {{ns}} --timeout=120s >/dev/null
   kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-731 from Brie Oche:** the green release (`shop-green`) in `{{ns}}` is tested and ready. Send all of
+  **LL-1148 from Brie Oche:** the green release (`shop-green`) in `{{ns}}` is tested and ready. Send all of
   the Service `shop`'s traffic to it at once, and none to blue. Leave `shop-blue` running so we can
   switch back in a second.
 hints: []

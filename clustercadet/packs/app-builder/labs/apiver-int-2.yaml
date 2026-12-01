@@ -9,7 +9,7 @@ variables:
 setup: |
   rm -f /root/{{file}}
 task: |
-  **LL-762 from Bea Guette:** for the RBAC review, list every resource type in the API group `{{group}}`, one
+  **LL-1122 from Bea Guette:** for the RBAC review, list every resource type in the API group `{{group}}`, one
   per line as `kubectl` prints them with `-o name`, into `/root/{{file}}` on {{control_plane}}.
 hints: []
 checks:

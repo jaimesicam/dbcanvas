@@ -11,7 +11,7 @@ setup: |
   kubectl create deployment web --image=nginx:1.27 --replicas=4 -n {{ns}}
   kubectl rollout status deployment/web -n {{ns}} --timeout=120s
 task: |
-  **LL-151 from Bea Guette:** `{{node}}` goes down for maintenance. Move every Pod that can
+  **LL-1105 from Bea Guette:** `{{node}}` goes down for maintenance. Move every Pod that can
   move off it, and make sure nothing new lands there. The Deployment `web` in `{{ns}}` must
   stay fully available.
 hints:

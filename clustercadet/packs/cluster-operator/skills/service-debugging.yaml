@@ -7,7 +7,7 @@ levels:
   basic:
     title: Walk the path when a Service does not answer
     story: >-
-      **LL-190 from Ned Ing:** "the oven Service is down" is not a diagnosis. Walk the same
+      **LL-1112 from Ned Ing:** "the oven Service is down" is not a diagnosis. Walk the same
       five checks every time and the cause turns up.
     card:
       - text: >-
@@ -97,7 +97,7 @@ levels:
   intermediate:
     title: Probes, kube-proxy and traffic policies
     story: >-
-      **LL-660 from Ned Ing:** three Service tickets this week, and none of them were the
+      **LL-661 from Ned Ing:** three Service tickets this week, and none of them were the
       selector: a probe, the node's proxy, and a NodePort that only half the nodes answered.
     card:
       - text: >-

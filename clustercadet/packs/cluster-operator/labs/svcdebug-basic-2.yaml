@@ -22,7 +22,7 @@ setup: |
     policyTypes: [Ingress]
   YAML
 task: |
-  **LL-194 from Ned Ing:** from `caller` in `{{ns}}`, `curl http://{{app}}` just hangs. Let
+  **LL-1113 from Ned Ing:** from `caller` in `{{ns}}`, `curl http://{{app}}` just hangs. Let
   `caller` (label `role=caller`) through to `{{app}}`, and keep `lockdown` in place for
   everything else.
 hints: []

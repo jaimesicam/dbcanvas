@@ -13,7 +13,7 @@ setup: |
   kubectl create configmap {{cm}} --from-literal=x=1 -n {{ns}} >/dev/null
   kubectl create configmap supplier-terms --from-literal=x=1 -n {{ns}} >/dev/null
 task: |
-  **LL-741 from Pret Zell:** the ServiceAccount `{{sa}}` in `{{ns}}` may read the ConfigMap `{{cm}}`, and
+  **LL-1124 from Pret Zell:** the ServiceAccount `{{sa}}` in `{{ns}}` may read the ConfigMap `{{cm}}`, and
   watch it for changes, but no other ConfigMap, and it may not list them. Use a Role `{{sa}}` and a
   RoleBinding of the same name.
 hints: []

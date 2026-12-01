@@ -10,7 +10,7 @@ variables:
   p: ["2", "3"]
 namespaces: ["{{ns}}"]
 task: |
-  **LL-611 from Fo Kasha:** in `{{ns}}`, run a Job `{{job}}` (image `busybox:1.36`, command
+  **LL-1139 from Fo Kasha:** in `{{ns}}`, run a Job `{{job}}` (image `busybox:1.36`, command
   `sh -c 'sleep 5; echo baked'`) that must succeed {{n}} times in all, with at most {{p}} Pods
   running at the same time. Let it finish.
 hints: []

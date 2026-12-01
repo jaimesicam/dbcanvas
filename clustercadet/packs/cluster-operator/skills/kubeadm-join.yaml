@@ -8,7 +8,7 @@ levels:
   basic:
     title: Tokens, joins and resets
     story: >-
-      **LL-490 from Bea Guette:** the holiday nodes are prepared. Now they have to join, and
+      **LL-491 from Bea Guette:** the holiday nodes are prepared. Now they have to join, and
       the old join tokens lying around have to go.
     card:
       - text: >-
@@ -100,7 +100,7 @@ levels:
   intermediate:
     title: Certificates and the cluster's configuration
     story: >-
-      **LL-760 from Pret Zell:** the audit wants the control plane's certificates renewed ahead of
+      **LL-761 from Pret Zell:** the audit wants the control plane's certificates renewed ahead of
       time, the cluster's settings on record, and join tokens that expire on schedule.
     card:
       - text: >-

@@ -8,7 +8,7 @@ variables:
   pod: [till, register]
 namespaces: ["{{ns}}"]
 task: |
-  **LL-661 from Ned Ing:** in `{{ns}}`, create a Pod `{{pod}}`. Its container `app` (image `busybox:1.36`,
+  **LL-1163 from Ned Ing:** in `{{ns}}`, create a Pod `{{pod}}`. Its container `app` (image `busybox:1.36`,
   command `sh -c 'wget -qO- -T 2 http://localhost/ && sleep 86400'`) fails if the proxy is not answering
   yet. Run the proxy (`proxy`, image `nginx:1.27`) as a native sidecar, and make sure `app` starts only
   once `proxy` answers HTTP on port 80.

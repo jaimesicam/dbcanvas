@@ -8,7 +8,7 @@ levels:
   basic:
     title: Empty a node before you work on it
     story: >-
-      **LL-150 from Bea Guette:** kube02 needs new memory tonight. Move its work off safely
+      **LL-1105 from Bea Guette:** kube02 needs new memory tonight. Move its work off safely
       first, then bring it back when it's done.
     card:
       - text: >-
@@ -95,7 +95,7 @@ levels:
   intermediate:
     title: Drains that respect the budget
     story: >-
-      **LL-570 from Bea Guette:** the checkout must never drop below two replicas, even while
+      **LL-571 from Bea Guette:** the checkout must never drop below two replicas, even while
       nodes are drained one after another.
     card:
       - text: >-

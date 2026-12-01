@@ -28,7 +28,7 @@ setup: |
     resources: {requests: {storage: 500Mi}}
   YAML
 task: |
-  **LL-187 from Ned Ing:** the claim `{{pvc}}` in `{{ns}}` has been Pending since this morning,
+  **LL-1117 from Ned Ing:** the claim `{{pvc}}` in `{{ns}}` has been Pending since this morning,
   though `{{pv}}` is Available. Get it Bound to `{{pv}}`, keeping its size request.
 hints: []
 checks:

@@ -12,7 +12,7 @@ setup: |
   kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
   kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-651 from Brie Oche:** when a `{{app}}` Pod in `{{ns}}` is stopped, customers mid-payment get cut off.
+  **LL-1142 from Brie Oche:** when a `{{app}}` Pod in `{{ns}}` is stopped, customers mid-payment get cut off.
   Before its container is sent the stop signal, it must first wait 10 seconds (run `sleep 10`), and
   the whole shutdown may take up to {{grace}} seconds. The rollout must finish.
 hints: []

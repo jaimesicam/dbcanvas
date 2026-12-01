@@ -11,7 +11,7 @@ setup: |
   kubectl create deployment {{app}} --image=nginx:1.26 --replicas=2 -n {{ns}} >/dev/null
   kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-733 from Rollin Pinn:** each `{{app}}` release changes the database schema, so old and new
+  **LL-1150 from Rollin Pinn:** each `{{app}}` release changes the database schema, so old and new
   Pods must never run side by side. Make the Deployment `{{app}}` in `{{ns}}` stop all old Pods before
   starting new ones, then release `nginx:1.27`.
 hints: []

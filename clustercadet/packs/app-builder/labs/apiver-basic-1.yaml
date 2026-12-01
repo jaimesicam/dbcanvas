@@ -9,7 +9,7 @@ variables:
 setup: |
   rm -f /root/{{file}}
 task: |
-  **LL-741 from Chia Batta:** a manifest needs the right first line. Write the `apiVersion` this
+  **LL-1118 from Chia Batta:** a manifest needs the right first line. Write the `apiVersion` this
   cluster serves for the kind `{{kind}}` (group and version, as you would type it in YAML) into
   `/root/{{file}}` on {{control_plane}}.
 hints: []

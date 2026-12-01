@@ -8,7 +8,7 @@ variables:
   job: [price-import, catalog-import]
 namespaces: ["{{ns}}"]
 task: |
-  **LL-642 from Pret Zell:** the importer exits with code `42` when the supplier's file is malformed,
+  **LL-1137 from Pret Zell:** the importer exits with code `42` when the supplier's file is malformed,
   and retrying cannot help; any other failure is worth up to 4 retries. In `{{ns}}`, run a Job `{{job}}`
   (image `busybox:1.36`, command `sh -c 'echo malformed file; exit 42'`) that fails at once on exit code
   42, without retrying.

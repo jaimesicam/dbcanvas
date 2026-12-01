@@ -7,7 +7,7 @@ levels:
   basic:
     title: Fewer system calls, less to attack
     story: >-
-      **LL-920 from Pret Zell:** a container that is broken into can ask the kernel for anything.
+      **LL-921 from Pret Zell:** a container that is broken into can ask the kernel for anything.
       Filter its system calls: the runtime's default set everywhere, tighter profiles where the
       security team wrote them.
     card:
@@ -96,7 +96,7 @@ levels:
   intermediate:
     title: A filtered default, exceptions, and your own profile
     story: >-
-      **LL-923 from Pret Zell:** teams forget profiles, a vendor helper cannot run filtered, and the
+      **LL-924 from Pret Zell:** teams forget profiles, a vendor helper cannot run filtered, and the
       receipt service must never change file permissions.
     card:
       - text: >-

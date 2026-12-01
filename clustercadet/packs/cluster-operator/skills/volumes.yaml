@@ -7,7 +7,7 @@ levels:
   basic:
     title: Storage that outlives the Pod
     story: >-
-      **LL-180 from Rollin Pinn:** the recipe archive must survive Pod restarts. With no
+      **LL-1115 from Rollin Pinn:** the recipe archive must survive Pod restarts. With no
       storage class on this cluster, we provide the volume by hand.
     card:
       - text: >-
@@ -108,7 +108,7 @@ levels:
   intermediate:
     title: Reclaim policies and shared scratch space
     story: >-
-      **LL-590 from Rollin Pinn:** the recipe archive's volume must survive its claim being
+      **LL-591 from Rollin Pinn:** the recipe archive's volume must survive its claim being
       deleted, and the archiver and its uploader must share a working folder.
     card:
       - text: >-
@@ -191,7 +191,7 @@ levels:
   advanced:
     title: Local disks, subPaths and projected volumes
     story: >-
-      **LL-800 from Rollin Pinn:** the fast local disk on one worker is for the ledger, two
+      **LL-801 from Rollin Pinn:** the fast local disk on one worker is for the ledger, two
       services share one volume without seeing each other's files, and the oven reads all its
       settings from one folder.
     card:

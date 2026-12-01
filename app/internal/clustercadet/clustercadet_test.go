@@ -182,7 +182,7 @@ func TestHealthSweepsOnlyInactiveLabs(t *testing.T) {
 	if !strings.Contains(s, "clustercadet.lab notin (cca,ccb)") {
 		t.Fatalf("health script:\n%s", s)
 	}
-	for _, want := range []string{"tigera-operator|traefik|local-path-storage", "kubectl get apiservices", "is not available, so namespaces cannot be deleted"} {
+	for _, want := range []string{"tigera-operator|traefik|local-path-storage", "kubectl get apiservices", "is not available, so namespaces cannot be deleted", "-l apiserver=true", "tigera-operator delete pod"} {
 		if !strings.Contains(s, want) {
 			t.Fatalf("health script lacks %q:\n%s", want, s)
 		}

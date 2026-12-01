@@ -8,7 +8,7 @@ levels:
   basic:
     title: One minor at a time
     story: >-
-      **LL-440 from Bea Guette:** our release goes out of support soon. Upgrade the cluster one
+      **LL-441 from Bea Guette:** our release goes out of support soon. Upgrade the cluster one
       minor version, control plane first, then each worker, with the shop staying up.
     card:
       - text: >-

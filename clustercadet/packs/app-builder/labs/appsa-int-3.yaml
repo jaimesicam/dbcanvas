@@ -10,7 +10,7 @@ namespaces: ["{{ns}}"]
 setup: |
   kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
 task: |
-  **LL-733 from Chia Batta:** build Pods in `{{ns}}` run as the ServiceAccount `{{sa}}` and pull from the
+  **LL-1132 from Chia Batta:** build Pods in `{{ns}}` run as the ServiceAccount `{{sa}}` and pull from the
   private registry `registry.ladle.test`. Store the login (user `ci`, password `bake-2026`) as a
   registry Secret `regcred`, and make every new Pod that runs as `{{sa}}` use it without naming it.
 hints: []

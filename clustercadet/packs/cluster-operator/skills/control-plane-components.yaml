@@ -8,7 +8,7 @@ levels:
   basic:
     title: When a control-plane Pod is broken
     story: >-
-      **LL-160 from Ned Ing:** new Pods sit in Pending and nobody touched the workloads. When
+      **LL-1102 from Ned Ing:** new Pods sit in Pending and nobody touched the workloads. When
       the cluster itself misbehaves, look at the control plane's static Pods.
     card:
       - text: >-
@@ -94,7 +94,7 @@ levels:
   intermediate:
     title: When the log is all you have
     story: >-
-      **LL-600 from Ned Ing:** the easy breaks are done. These ones only show in a container's
+      **LL-601 from Ned Ing:** the easy breaks are done. These ones only show in a container's
       log, or in the kubelet's when there is no container at all.
     card:
       - text: >-
@@ -171,7 +171,7 @@ levels:
   advanced:
     title: Changing the API server's flags safely
     story: >-
-      **LL-790 from Pret Zell:** security wants every image pulled fresh, a record of who changed
+      **LL-791 from Pret Zell:** security wants every image pulled fresh, a record of who changed
       what, and events kept longer for incident reviews: all three are API server flags.
     card:
       - text: >-

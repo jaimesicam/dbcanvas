@@ -7,7 +7,7 @@ levels:
   basic:
     title: Names for Services
     story: >-
-      **LL-240 from Fo Kasha:** the menu calls `oven` and it works, but from the storefront
+      **LL-241 from Fo Kasha:** the menu calls `oven` and it works, but from the storefront
       namespace it doesn't. What name should it use?
     card:
       - text: >-
@@ -86,7 +86,7 @@ levels:
   intermediate:
     title: The Corefile and a Pod's resolver
     story: >-
-      **LL-560 from Ned Ing:** the legacy stock system has no DNS of its own, one team wants short
+      **LL-561 from Ned Ing:** the legacy stock system has no DNS of its own, one team wants short
       names across namespaces, and on Friday every lookup in the cluster failed.
     card:
       - text: >-
@@ -177,7 +177,7 @@ levels:
   advanced:
     title: Other zones, old names, one Pod's name
     story: >-
-      **LL-860 from Ned Ing:** the warehouse runs its own DNS zone, old jobs still call a retired
+      **LL-861 from Ned Ing:** the warehouse runs its own DNS zone, old jobs still call a retired
       name, and the replicas must find the primary Pod by name.
     card:
       - text: >-

@@ -11,7 +11,7 @@ setup: |
   kubectl create deployment {{app}} --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
   kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-713 from Pret Zell:** the auditors want `{{app}}` in `{{ns}}` stripped down: its container must
+  **LL-1159 from Pret Zell:** the auditors want `{{app}}` in `{{ns}}` stripped down: its container must
   drop every Linux capability and must not be able to gain more privileges than its parent
   process. The rollout must finish.
 hints: []

@@ -8,7 +8,7 @@ levels:
   basic:
     title: Who is eating the CPU?
     story: >-
-      **LL-410 from Ned Ing:** the nodes run hot every Friday. Before anyone buys more, find out
+      **LL-411 from Ned Ing:** the nodes run hot every Friday. Before anyone buys more, find out
       which Pods are using what.
     card:
       - text: >-

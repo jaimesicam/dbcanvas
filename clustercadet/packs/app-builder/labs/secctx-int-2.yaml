@@ -9,7 +9,7 @@ variables:
   uid: ["3000", "4100"]
 namespaces: ["{{ns}}"]
 task: |
-  **LL-712 from Pret Zell:** in `{{ns}}`, run a Pod `{{pod}}` with two containers, both `busybox:1.36` running
+  **LL-1161 from Pret Zell:** in `{{ns}}`, run a Pod `{{pod}}` with two containers, both `busybox:1.36` running
   `sleep 86400`: `app` and `audit`. The Pod as a whole runs as user 1000 and must never run as root;
   only `audit` runs as user `{{uid}}`.
 hints: []

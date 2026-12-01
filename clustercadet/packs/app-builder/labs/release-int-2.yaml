@@ -15,7 +15,7 @@ setup: |
   kubectl rollout status deployment/shop-blue -n {{ns}} --timeout=120s >/dev/null
   kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-752 from Brie Oche:** green went live an hour ago and checkout is failing. Send all of `shop`'s
+  **LL-1152 from Brie Oche:** green went live an hour ago and checkout is failing. Send all of `shop`'s
   traffic in `{{ns}}` back to blue at once, then stop green's Pods but keep its Deployment for the
   post-mortem.
 hints: []

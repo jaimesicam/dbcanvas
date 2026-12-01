@@ -7,7 +7,7 @@ levels:
   basic:
     title: Keep a number of identical Pods running
     story: >-
-      **LL-110 from Bea Guette:** the menu service is going on the cluster. It has to keep
+      **LL-111 from Bea Guette:** the menu service is going on the cluster. It has to keep
       running when a Pod dies, and we will want more copies on Friday.
     card:
       - text: >-
@@ -159,7 +159,7 @@ levels:
   intermediate:
     title: Roll out a new version, and roll it back
     story: >-
-      **LL-112 from Chia Batta:** release day. The new menu image goes out without
+      **LL-113 from Chia Batta:** release day. The new menu image goes out without
       downtime, and if anything looks off, we go back in one command.
     card:
       - text: >-
@@ -268,7 +268,7 @@ levels:
   advanced:
     title: Rollouts that fail, and rollouts you batch
     story: >-
-      **LL-116 from Chia Batta:** last release stalled halfway on a typo in the image tag and
+      **LL-118 from Chia Batta:** last release stalled halfway on a typo in the image tag and
       nobody noticed for an hour. Spot a stuck rollout, recover it, and batch changes so one
       release is one rollout.
     card:

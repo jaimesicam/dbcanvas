@@ -7,7 +7,7 @@ levels:
   basic:
     title: Who the container runs as, and what it may do
     story: >-
-      **LL-710 from Pret Zell:** the auditors found our containers running as root, writing all
+      **LL-1157 from Pret Zell:** the auditors found our containers running as root, writing all
       over their filesystems, and holding Linux capabilities they never use.
     card:
       - text: >-
@@ -101,7 +101,7 @@ levels:
   intermediate:
     title: Groups for volumes, users per container
     story: >-
-      **LL-710 from Pret Zell:** reports land in files the team cannot read, the audit sidecar
+      **LL-1160 from Pret Zell:** reports land in files the team cannot read, the audit sidecar
       must run as its own user, and a hardened app will not start.
     card:
       - text: >-
@@ -192,7 +192,7 @@ levels:
   advanced:
     title: Exactly the privileges an app needs
     story: >-
-      **LL-720 from Pret Zell:** ping broke when capabilities were dropped, a web server must
+      **LL-1154 from Pret Zell:** ping broke when capabilities were dropped, a web server must
       bind port 80 without root, and the shop front must meet the restricted standard.
     card:
       - text: >-

@@ -7,7 +7,7 @@ levels:
   basic:
     title: Ready for traffic, alive, or neither
     story: >-
-      **LL-210 from Fo Kasha:** the menu Pod gets traffic before it has loaded the recipes,
+      **LL-211 from Fo Kasha:** the menu Pod gets traffic before it has loaded the recipes,
       and when it hangs nobody restarts it. Let Kubernetes ask the app how it is.
     card:
       - text: >-
@@ -101,7 +101,7 @@ levels:
   intermediate:
     title: Slow starters, commands and the probe that kills
     story: >-
-      **LL-620 from Fo Kasha:** the recipe app is killed while it loads, the warmer has no web
+      **LL-1145 from Fo Kasha:** the recipe app is killed while it loads, the warmer has no web
       port at all, and the shop front restarts every minute for no visible reason.
     card:
       - text: >-
@@ -188,7 +188,7 @@ levels:
   advanced:
     title: Start and stop hooks, and a graceful shutdown
     story: >-
-      **LL-650 from Brie Oche:** payments get cut off when Pods stop, the menu needs a banner
+      **LL-1142 from Brie Oche:** payments get cut off when Pods stop, the menu needs a banner
       written at start, and a broken start-up step keeps a Pod restarting.
     card:
       - text: >-

@@ -29,7 +29,7 @@ setup: |
       resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
   YAML
 task: |
-  **LL-742 from Chia Batta:** `kubectl apply -f /root/{{file}}` on {{control_plane}} fails: the manifest
+  **LL-1119 from Chia Batta:** `kubectl apply -f /root/{{file}}` on {{control_plane}} fails: the manifest
   was written for a cluster from 2021. Update the file to API versions this cluster serves, keeping
   everything else, and apply it.
 hints: []

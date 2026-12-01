@@ -8,7 +8,7 @@ levels:
   basic:
     title: What a node needs before kubeadm
     story: >-
-      **LL-160 from Bea Guette:** we'll add nodes for the holidays. Before kubeadm can join
+      **LL-1111 from Bea Guette:** we'll add nodes for the holidays. Before kubeadm can join
       one, it needs a container runtime, kernel settings and pinned packages.
     card:
       - text: >-
@@ -95,7 +95,7 @@ levels:
   intermediate:
     title: Runtime and tool configuration
     story: >-
-      **LL-750 from Bea Guette:** the image we prepare nodes from is missing pieces: crictl does not
+      **LL-751 from Bea Guette:** the image we prepare nodes from is missing pieces: crictl does not
       know its socket, the kernel module list is incomplete, and containerd was tuned by hand.
     card:
       - text: >-

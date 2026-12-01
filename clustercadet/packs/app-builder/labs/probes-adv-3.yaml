@@ -10,7 +10,7 @@ namespaces: ["{{ns}}"]
 setup: |
   printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: nginx:1.27\n        lifecycle:\n          postStart:\n            exec:\n              command: [/usr/local/bin/register-oven, --ready]\n' | kubectl apply -n {{ns}} -f - >/dev/null
 task: |
-  **LL-653 from Ned Ing:** `{{app}}` in `{{ns}}` restarts over and over since someone added a start-up
+  **LL-1144 from Ned Ing:** `{{app}}` in `{{ns}}` restarts over and over since someone added a start-up
   step to it. Find out why from the Pod's events and fix it: the step should run
   `touch /tmp/registered`, still when the container starts.
 hints: []

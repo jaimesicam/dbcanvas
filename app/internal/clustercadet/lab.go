@@ -454,6 +454,15 @@ echo "$nodes" | awk '$2 !~ /^Ready/ {print "PROBLEM node " $1 " is " $2}'
 kubectl get pods -n kube-system --no-headers 2>/dev/null | awk '$3 != "Running" && $3 != "Completed" && $3 != "Succeeded" {print "PROBLEM kube-system/" $1 " is " $3}'
 kubectl get pods -n kube-system --no-headers 2>/dev/null | awk '{split($2, r, "/"); if ($3 == "Running" && r[1] != r[2]) print "PROBLEM kube-system/" $1 " is running but not ready (" $2 ")"}'
 echo "$nodes" | awk '$2 ~ /SchedulingDisabled/ {print "PROBLEM node " $1 " is cordoned"}'
+# Two Calico parts do not recover by themselves after the API server was away for a while: the
+# operator stays in crash-loop back-off, and the Calico API server keeps a ConfigMap informer
+# that never syncs (its APIService then blocks every namespace deletion). Give them a fresh
+# Pod; the checks below still report them until they are back.
+kubectl -n tigera-operator get pods --no-headers 2>/dev/null | awk '$3 == "CrashLoopBackOff" {print $1}' | xargs -r kubectl -n tigera-operator delete pod --wait=false >/dev/null 2>&1
+now=$(date +%s)
+kubectl -n calico-system get pods -l apiserver=true -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[0].ready}{" "}{.metadata.creationTimestamp}{"\n"}{end}' 2>/dev/null | while read -r p r t; do
+  [ "$r" = false ] && [ $((now - $(date -d "$t" +%s 2>/dev/null || echo $now))) -gt 120 ] && kubectl -n calico-system delete pod "$p" --wait=false >/dev/null 2>&1
+done
 kubectl get pods -A --no-headers 2>/dev/null | awk '$1 != "kube-system" && $1 ~ /^(.*-system|tigera-operator|traefik|local-path-storage)$/ {split($3, r, "/"); if ($4 != "Running" && $4 != "Completed" && $4 != "Succeeded") print "PROBLEM " $1 "/" $2 " is " $4; else if ($4 == "Running" && r[1] != r[2]) print "PROBLEM " $1 "/" $2 " is running but not ready (" $3 ")"}'
 kubectl get apiservices -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.conditions[?(@.type=="Available")].status}{"\n"}{end}' 2>/dev/null | awk 'NF && $2 != "True" {print "PROBLEM the API service " $1 " is not available, so namespaces cannot be deleted"}'
 for c in etcd kube-apiserver kube-controller-manager kube-scheduler; do

@@ -8,7 +8,7 @@ levels:
   basic:
     title: Runtime, network and storage plug in
     story: >-
-      **LL-195 from Bea Guette:** the auditors ask which container runtime and which network
+      **LL-196 from Bea Guette:** the auditors ask which container runtime and which network
       plugin we run, and how to prove it on a node.
     card:
       - text: >-
@@ -93,7 +93,7 @@ levels:
   intermediate:
     title: Images and containers from the node
     story: >-
-      **LL-730 from Ned Ing:** one node may not pull from the internet, and the profiler needs a
+      **LL-731 from Ned Ing:** one node may not pull from the internet, and the profiler needs a
       container's process ID on its node.
     card:
       - text: >-

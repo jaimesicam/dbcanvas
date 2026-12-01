@@ -1,6 +1,6 @@
 id: ingress-int-2
 skill: ingress
-title: Exactly /prices
+title: Exactly /pricelist
 scope: namespace
 target_time: 300
 variables:
@@ -16,19 +16,19 @@ setup: |
   kubectl rollout status deployment/prices -n {{ns}} --timeout=120s >/dev/null
 task: |
   **LL-702 from Fo Kasha:** one Ingress `menu` (class `traefik`) in `{{ns}}` for `{{host}}`: exactly
-  `/prices` goes to the Service `prices`; everything else, `/prices/old` included, goes to `site`.
+  `/pricelist` goes to the Service `prices`; everything else, `/pricelist/old` included, goes to `site`.
 hints: []
 checks:
-  - name: /prices reaches prices
+  - name: /pricelist reaches prices
     node_cmd:
       run: |
-        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/prices); [ "$out" = "prices-{{instance}}" ] && exit 0; sleep 3; done
-        echo "/prices answered: ${out:-nothing}"; exit 1
-  - name: /prices/old reaches site
+        for i in 1 2 3 4 5; do out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/pricelist); [ "$out" = "prices-{{instance}}" ] && exit 0; sleep 3; done
+        echo "/pricelist answered: ${out:-nothing}"; exit 1
+  - name: /pricelist/old reaches site
     node_cmd:
       run: |
-        out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/prices/old)
-        [ "$out" = "site-{{instance}}" ] || { echo "/prices/old answered: ${out:-nothing}"; exit 1; }
+        out=$(curl -s -m 5 -H "Host: {{host}}" http://{{worker1}}:30080/pricelist/old)
+        [ "$out" = "site-{{instance}}" ] || { echo "/pricelist/old answered: ${out:-nothing}"; exit 1; }
   - name: / reaches site
     node_cmd:
       run: |
@@ -36,10 +36,10 @@ checks:
         [ "$out" = "site-{{instance}}" ] || { echo "/ answered: ${out:-nothing}"; exit 1; }
 solution:
   imperative:
-    - kubectl create ingress menu --class=traefik --rule="{{host}}/prices=prices:80" --rule="{{host}}/*=site:80" -n {{ns}}
+    - kubectl create ingress menu --class=traefik --rule="{{host}}/pricelist=prices:80" --rule="{{host}}/*=site:80" -n {{ns}}
     - "# a path without * is pathType Exact"
 docs:
   - title: Path types
     url: https://kubernetes.io/docs/concepts/services-networking/ingress/#path-types
 solve: |
-  kubectl create ingress menu --class=traefik --rule="{{host}}/prices=prices:80" --rule="{{host}}/*=site:80" -n {{ns}} >/dev/null
+  kubectl create ingress menu --class=traefik --rule="{{host}}/pricelist=prices:80" --rule="{{host}}/*=site:80" -n {{ns}} >/dev/null

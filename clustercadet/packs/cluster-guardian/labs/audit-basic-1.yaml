@@ -79,6 +79,7 @@ reset: |
   for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
   # the Calico API server can be left with a dead ConfigMap informer after an API server restart
   kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
+  kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
 solve: |
   mkdir -p /etc/kubernetes/audit
   printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Metadata\n  resources: [{group: "", resources: [secrets]}]\n- level: RequestResponse\n  resources: [{group: "", resources: [configmaps]}]\n  namespaces: [{{ns}}]\n- level: None\n' > /etc/kubernetes/audit/policy.yaml

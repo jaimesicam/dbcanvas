@@ -7,7 +7,7 @@ levels:
   basic:
     title: Three standards, three modes, one label each
     story: >-
-      **LL-900 from Pret Zell:** the auditor found privileged Pods next to the card service. Every
+      **LL-901 from Pret Zell:** the auditor found privileged Pods next to the card service. Every
       namespace must say what it allows, and the API server must hold it to that.
     card:
       - text: >-
@@ -98,7 +98,7 @@ levels:
   intermediate:
     title: Versions, the whole cluster, and fixing what is refused
     story: >-
-      **LL-903 from Pret Zell:** upgrades must not tighten rules by surprise, every team should
+      **LL-904 from Pret Zell:** upgrades must not tighten rules by surprise, every team should
       see warnings, and an exporter stopped running when baseline was enforced.
     card:
       - text: >-

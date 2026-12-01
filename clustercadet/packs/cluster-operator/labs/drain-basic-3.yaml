@@ -12,7 +12,7 @@ setup: |
   kubectl run {{pod}} --image=busybox -n {{ns}} --overrides='{"spec":{"nodeName":"{{node}}"}}' -- sleep 3600
   kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s
 task: |
-  **LL-155 from Ned Ing:** drain `{{node}}` for a kernel update. A plain drain refuses because of
+  **LL-1106 from Ned Ing:** drain `{{node}}` for a kernel update. A plain drain refuses because of
   a Pod someone started by hand; it is fine to lose it.
 hints: []
 checks:

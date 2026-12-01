@@ -11,7 +11,7 @@ setup: |
   kubectl create deployment {{app}} --image=nginxinc/nginx-unprivileged:1.27 -n {{ns}} >/dev/null
   kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=180s >/dev/null
 task: |
-  **LL-723 from Pret Zell:** harden `{{app}}` in `{{ns}}` (nginx built to run unprivileged, on port 8080):
+  **LL-1156 from Pret Zell:** harden `{{app}}` in `{{ns}}` (nginx built to run unprivileged, on port 8080):
   never root, no privilege escalation, every capability dropped, the runtime's default seccomp
   profile, and a read-only root filesystem. It must still serve its page on port 8080.
 hints: []

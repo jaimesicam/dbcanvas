@@ -11,7 +11,7 @@ namespaces: ["{{ns}}"]
 setup: |
   kubectl create deployment {{app}} --image=redis:7 -n {{ns}}
 task: |
-  **LL-113 from Bea Guette:** `{{node}}` has the fast disks. Label it `disk=ssd`, and make the
+  **LL-1110 from Bea Guette:** `{{node}}` has the fast disks. Label it `disk=ssd`, and make the
   Deployment `{{app}}` in `{{ns}}` run only on nodes with that label.
 hints:
   - "`kubectl label node`; then a nodeSelector in the Pod template."

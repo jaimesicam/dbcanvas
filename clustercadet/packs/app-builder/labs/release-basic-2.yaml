@@ -10,7 +10,7 @@ setup: |
   printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: shop}\nspec:\n  replicas: 4\n  selector: {matchLabels: {app: shop, track: stable}}\n  template:\n    metadata: {labels: {app: shop, track: stable}}\n    spec:\n      containers: [{name: shop, image: "hashicorp/http-echo:1.0", args: ["-text=stable"]}]\n---\napiVersion: v1\nkind: Service\nmetadata: {name: shop}\nspec:\n  selector: {app: shop}\n  ports: [{port: 80, targetPort: 5678}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
   kubectl rollout status deployment/shop -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-732 from Brie Oche:** try the new shop on about one request in five. In `{{ns}}`, add a
+  **LL-1149 from Brie Oche:** try the new shop on about one request in five. In `{{ns}}`, add a
   Deployment `shop-canary` (1 replica, image `hashicorp/http-echo:1.0`, args `-text=canary`) that the
   Service `shop` sends traffic to alongside the 4 stable replicas. Do not change the Service or
   `shop`.

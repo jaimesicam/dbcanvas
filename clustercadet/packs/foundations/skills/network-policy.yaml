@@ -7,7 +7,7 @@ levels:
   basic:
     title: Only the till may talk to payments
     story: >-
-      **LL-230 from Pret Zell:** right now any Pod can call the payments service. Only the
+      **LL-231 from Pret Zell:** right now any Pod can call the payments service. Only the
       till should, and nothing else in the cluster.
     card:
       - text: >-
@@ -101,7 +101,7 @@ levels:
   intermediate:
     title: Egress, DNS and other namespaces
     story: >-
-      **LL-510 from Pret Zell:** the auditors want the till locked down both ways, and payments
+      **LL-511 from Pret Zell:** the auditors want the till locked down both ways, and payments
       opened only to the storefront team's namespace.
     card:
       - text: >-
@@ -189,7 +189,7 @@ levels:
   advanced:
     title: Lock a namespace down, port by port
     story: >-
-      **LL-820 from Pret Zell:** the vault namespace goes zero-trust both ways, the ledger opens a
+      **LL-821 from Pret Zell:** the vault namespace goes zero-trust both ways, the ledger opens a
       range of ports, and policies must survive a port renumbering.
     card:
       - text: >-

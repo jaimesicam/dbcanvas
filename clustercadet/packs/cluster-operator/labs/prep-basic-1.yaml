@@ -8,7 +8,7 @@ variables:
 setup: |
   ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{node}} "apt-mark unhold kubelet kubeadm kubectl >/dev/null"
 task: |
-  **LL-161 from Bea Guette:** on `{{node}}`, someone released the hold on the Kubernetes
+  **LL-1111 from Bea Guette:** on `{{node}}`, someone released the hold on the Kubernetes
   packages. Hold kubelet, kubeadm and kubectl again so an `apt upgrade` cannot move them.
 hints:
   - "`apt-mark showhold` lists held packages."

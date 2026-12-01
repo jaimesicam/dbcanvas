@@ -7,7 +7,7 @@ levels:
   basic:
     title: Reserve what a container needs, cap what it may take
     story: >-
-      **LL-160 from Bea Guette:** on Friday the oven service ate a whole node's memory.
+      **LL-161 from Bea Guette:** on Friday the oven service ate a whole node's memory.
       Every container gets a reservation and a ceiling from now on.
     card:
       - text: >-
@@ -141,7 +141,7 @@ levels:
   intermediate:
     title: Defaults, OOMKilled and QoS
     story: >-
-      **LL-630 from Bea Guette:** half the teams forget requests, the mixer keeps restarting with
+      **LL-631 from Bea Guette:** half the teams forget requests, the mixer keeps restarting with
       exit code 137, and we need to know which Pods go first when a node runs short.
     card:
       - text: >-

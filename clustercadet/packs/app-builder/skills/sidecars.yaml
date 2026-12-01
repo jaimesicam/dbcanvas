@@ -7,7 +7,7 @@ levels:
   basic:
     title: A helper beside the app
     story: >-
-      **LL-220 from Fo Kasha:** the menu app writes its log to a file. A small helper in the
+      **LL-221 from Fo Kasha:** the menu app writes its log to a file. A small helper in the
       same Pod can ship it, and an init step can fetch the recipes before the app starts.
     card:
       - text: >-
@@ -99,7 +99,7 @@ levels:
   intermediate:
     title: Native sidecars and shared processes
     story: >-
-      **LL-630 from Ned Ing:** the log shipper misses the first lines, a Job never completes
+      **LL-1166 from Ned Ing:** the log shipper misses the first lines, a Job never completes
       because of its proxy, and the tools container cannot see the app it should debug.
     card:
       - text: >-
@@ -187,7 +187,7 @@ levels:
   advanced:
     title: Start order, adapters and ambassadors
     story: >-
-      **LL-660 from Ned Ing:** the till crashes when its proxy is slow to start, the log system
+      **LL-1163 from Ned Ing:** the till crashes when its proxy is slow to start, the log system
       wants JSON, and the till's code can only call localhost.
     card:
       - text: >-

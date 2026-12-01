@@ -12,7 +12,7 @@ setup: |
   sed -i 's#--kubeconfig=/etc/kubernetes/scheduler.conf#--kubeconfig=/etc/kubernetes/scheduler.conff#' /etc/kubernetes/manifests/kube-scheduler.yaml
   kubectl create deployment web --image=nginx:1.27 -n {{ns}}
 task: |
-  **LL-161 from Ned Ing:** in `{{ns}}`, the new Deployment `web` has a Pod stuck in Pending, and no workload changed. Find which control-plane component is broken on {{control_plane}} and fix it.
+  **LL-1102 from Ned Ing:** in `{{ns}}`, the new Deployment `web` has a Pod stuck in Pending, and no workload changed. Find which control-plane component is broken on {{control_plane}} and fix it.
 hints:
   - The control plane's components are static Pods in /etc/kubernetes/manifests on {{control_plane}}.
   - Read the broken component's log (kubectl logs -n kube-system, or crictl logs when the API is down).

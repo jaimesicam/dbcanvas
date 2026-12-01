@@ -8,7 +8,7 @@ levels:
   basic:
     title: One door, many shops
     story: >-
-      **LL-450 from Brie Oche:** every service has its own node port and customers hate it. Put
+      **LL-451 from Brie Oche:** every service has its own node port and customers hate it. Put
       them behind one entrance that routes by host name and path.
     card:
       - text: >-
@@ -106,7 +106,7 @@ levels:
   intermediate:
     title: TLS, exact paths and a default backend
     story: >-
-      **LL-700 from Brie Oche:** checkout must be HTTPS, the price list lives at exactly
+      **LL-701 from Brie Oche:** checkout must be HTTPS, the price list lives at exactly
       /prices, and unknown hosts should land on a friendly page, not a 404.
     card:
       - text: >-

@@ -12,7 +12,7 @@ setup: |
   sed -i 's#--secure-port=6443#--secure-port=6444#' /etc/kubernetes/manifests/kube-apiserver.yaml
   sleep 5
 task: |
-  **LL-167 from Ned Ing:** kubectl on {{control_plane}} only says *connection refused*. Bring the API server back. (kubectl will not help you find out why.)
+  **LL-1104 from Ned Ing:** kubectl on {{control_plane}} only says *connection refused*. Bring the API server back. (kubectl will not help you find out why.)
 hints:
   - The control plane's components are static Pods in /etc/kubernetes/manifests on {{control_plane}}.
   - Read the broken component's log (kubectl logs -n kube-system, or crictl logs when the API is down).
@@ -46,6 +46,7 @@ reset: |
   for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
   # the Calico API server can be left with a dead ConfigMap informer after an API server restart
   kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
+  kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
 solve: |
   sed -i 's#--secure-port=6444#--secure-port=6443#' /etc/kubernetes/manifests/kube-apiserver.yaml
   systemctl restart kubelet

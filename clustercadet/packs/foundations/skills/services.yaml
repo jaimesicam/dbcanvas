@@ -7,7 +7,7 @@ levels:
   basic:
     title: One stable address for changing Pods
     story: >-
-      **LL-180 from Fo Kasha:** the menu keeps losing the oven because oven Pods get new IPs
+      **LL-181 from Fo Kasha:** the menu keeps losing the oven because oven Pods get new IPs
       every rollout. Give the oven one name that never changes.
     card:
       - text: >-
@@ -106,7 +106,7 @@ levels:
   intermediate:
     title: Headless, ExternalName and named ports
     story: >-
-      **LL-550 from Fo Kasha:** the order database needs to find each replica by name, the old
+      **LL-551 from Fo Kasha:** the order database needs to find each replica by name, the old
       payment provider lives outside, and the menu Service broke when a port was renamed.
     card:
       - text: >-
@@ -192,7 +192,7 @@ levels:
   advanced:
     title: Services you wire by hand
     story: >-
-      **LL-850 from Ned Ing:** an old box with no labels needs a Service name, baskets get lost
+      **LL-851 from Ned Ing:** an old box with no labels needs a Service name, baskets get lost
       between replicas, and a printer can only dial one fixed address.
     card:
       - text: >-

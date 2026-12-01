@@ -7,7 +7,7 @@ levels:
   basic:
     title: Work that finishes
     story: >-
-      **LL-200 from Fo Kasha:** the night bake report runs once and stops; the cache warm-up
+      **LL-201 from Fo Kasha:** the night bake report runs once and stops; the cache warm-up
       runs every morning at 5. Neither is a Deployment.
     card:
       - text: >-
@@ -107,7 +107,7 @@ levels:
   intermediate:
     title: Parallel work, limits and overlap
     story: >-
-      **LL-610 from Fo Kasha:** the night bake runs in batches, the supplier sync hangs for hours
+      **LL-1139 from Fo Kasha:** the night bake runs in batches, the supplier sync hangs for hours
       when the API is down, and two stocktakes ran at once last week.
     card:
       - text: >-
@@ -198,7 +198,7 @@ levels:
   advanced:
     title: Shards, failure policies and schedules in a time zone
     story: >-
-      **LL-640 from Fo Kasha:** the stocktake runs as shards, a malformed supplier file should
+      **LL-1136 from Fo Kasha:** the stocktake runs as shards, a malformed supplier file should
       end the import at once, and the night batch must follow Madrid's clock and wait for the
       auditors.
     card:

@@ -10,7 +10,7 @@ namespaces: ["{{ns}}"]
 setup: |
   printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: nginx:1.27\n        livenessProbe:\n          httpGet: {path: /healthz, port: 80}\n          periodSeconds: 5\n          failureThreshold: 2\n' | kubectl apply -n {{ns}} -f - >/dev/null
 task: |
-  **LL-623 from Brie Oche:** `{{app}}` in `{{ns}}` keeps restarting, though nginx serves its page
+  **LL-1147 from Brie Oche:** `{{app}}` in `{{ns}}` keeps restarting, though nginx serves its page
   fine. Find out why from the Pod's events and fix it. It must keep a liveness probe on port 80.
 hints: []
 checks:

@@ -8,7 +8,7 @@ levels:
   basic:
     title: Take a snapshot of the cluster's database
     story: >-
-      **LL-170 from Rollin Pinn:** every object in the cluster lives in etcd. Before anyone
+      **LL-1107 from Rollin Pinn:** every object in the cluster lives in etcd. Before anyone
       touches the control plane, we want a snapshot we can trust.
     card:
       - text: >-
@@ -87,7 +87,7 @@ levels:
   intermediate:
     title: Restore the cluster from a snapshot
     story: >-
-      **LL-500 from Rollin Pinn:** a script deleted half of a namespace. We have this morning's
+      **LL-501 from Rollin Pinn:** a script deleted half of a namespace. We have this morning's
       snapshot. Bring the cluster back to it.
     card:
       - text: >-
@@ -171,7 +171,7 @@ levels:
   advanced:
     title: Keep etcd's backups and disk in shape
     story: >-
-      **LL-870 from Rollin Pinn:** a pile of copied snapshots with scrambled dates, a database file
+      **LL-871 from Rollin Pinn:** a pile of copied snapshots with scrambled dates, a database file
       that never shrinks, and backups that still depend on someone remembering.
     card:
       - text: >-

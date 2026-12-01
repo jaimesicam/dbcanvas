@@ -7,7 +7,7 @@ levels:
   basic:
     title: The apiVersion line, and when it changes
     story: >-
-      **LL-740 from Chia Batta:** old manifests fail to apply, nobody remembers which group a
+      **LL-1118 from Chia Batta:** old manifests fail to apply, nobody remembers which group a
       kind lives in, and the access review wants every resource outside a namespace.
     card:
       - text: >-
@@ -95,7 +95,7 @@ levels:
   intermediate:
     title: Short names, groups and preferred versions
     story: >-
-      **LL-760 from Chia Batta:** typing long resource names is slow, the RBAC review wants every
+      **LL-1121 from Chia Batta:** typing long resource names is slow, the RBAC review wants every
       type in a group, and some groups serve more than one version.
     card:
       - text: >-

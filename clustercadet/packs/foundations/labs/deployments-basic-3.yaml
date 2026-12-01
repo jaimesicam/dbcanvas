@@ -10,7 +10,7 @@ variables:
   replicas: ["2", "3"]
 namespaces: ["{{ns}}"]
 task: |
-  **LL-118 from Bea Guette:** create the Deployment `{{app}}` in `{{ns}}`: image `{{image}}`,
+  **LL-1101 from Bea Guette:** create the Deployment `{{app}}` in `{{ns}}`: image `{{image}}`,
   {{replicas}} replicas, and its container declares port 80. All replicas must be available.
 hints: []
 checks:

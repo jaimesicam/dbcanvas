@@ -12,7 +12,7 @@ setup: |
   printf 'FROM docker.io/library/busybox:1.36\nCOPY menu.txt /menu.txt\nCMD ["sh", "-c", "cat /menu.txt; sleep 86400"]\n' > /root/build/{{app}}/Dockerfile
   podman rmi -f localhost/{{app}}:1.1 >/dev/null 2>&1 || true
 task: |
-  **LL-772 from Pret Zell:** change the Dockerfile in `/root/build/{{app}}` on {{control_plane}} so the image
+  **LL-1134 from Pret Zell:** change the Dockerfile in `/root/build/{{app}}` on {{control_plane}} so the image
   runs as user `1000` by default and carries the label `team={{team}}`, then build it with `podman` as
   `{{app}}:1.1`.
 hints: []

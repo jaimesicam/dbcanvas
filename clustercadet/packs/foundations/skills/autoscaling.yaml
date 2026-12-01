@@ -8,7 +8,7 @@ levels:
   basic:
     title: More Pods when it gets busy
     story: >-
-      **LL-260 from Brie Oche:** Friday traffic triples. The menu should grow on its own and
+      **LL-261 from Brie Oche:** Friday traffic triples. The menu should grow on its own and
       shrink again on Saturday.
     card:
       - text: >-
@@ -80,7 +80,7 @@ levels:
   intermediate:
     title: Memory targets and scaling behavior
     story: >-
-      **LL-680 from Brie Oche:** the image resizer runs out of memory before its CPU moves, and
+      **LL-681 from Brie Oche:** the image resizer runs out of memory before its CPU moves, and
       the storefront flaps between 2 and 8 replicas every few minutes.
     card:
       - text: >-

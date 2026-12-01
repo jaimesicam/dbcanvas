@@ -7,7 +7,7 @@ levels:
   basic:
     title: Blue/green, canary and Recreate
     story: >-
-      **LL-730 from Brie Oche:** some releases must switch all at once, some should meet only a
+      **LL-1148 from Brie Oche:** some releases must switch all at once, some should meet only a
       few customers first, and the schema migrator must never run in two versions at once.
     card:
       - text: >-
@@ -94,7 +94,7 @@ levels:
   intermediate:
     title: Promote, roll back, and slow a release down
     story: >-
-      **LL-750 from Brie Oche:** the canary did well, green broke checkout, and bad Pods slip
+      **LL-1151 from Brie Oche:** the canary did well, green broke checkout, and bad Pods slip
       through releases before anyone notices.
     card:
       - text: >-

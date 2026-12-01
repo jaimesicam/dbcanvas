@@ -7,7 +7,7 @@ levels:
   basic:
     title: Choose where a Pod may run
     story: >-
-      **LL-112 from Bea Guette:** give the cache its own node. Nothing else should land there,
+      **LL-1110 from Bea Guette:** give the cache its own node. Nothing else should land there,
       and the cache should land nowhere else.
     card:
       - text: >-
@@ -114,7 +114,7 @@ levels:
   intermediate:
     title: Spread, keep apart, and who goes first
     story: >-
-      **LL-580 from Bea Guette:** losing one node must never take the whole storefront down, and
+      **LL-581 from Bea Guette:** losing one node must never take the whole storefront down, and
       when the cluster is full, checkout goes before the reports.
     card:
       - text: >-
@@ -198,7 +198,7 @@ levels:
   advanced:
     title: Preemption and NoExecute
     story: >-
-      **LL-810 from Bea Guette:** when the cluster is full the till must get in even if reports have
+      **LL-811 from Bea Guette:** when the cluster is full the till must get in even if reports have
       to go, batch jobs may wait but must never push anyone out, and the GPU node evicts what does
       not belong there.
     card:

@@ -11,7 +11,7 @@ setup: |
   printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: busybox:1.36\n        command: [sleep, "86400"]\n        securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}\n' | kubectl apply -n {{ns}} -f - >/dev/null
   kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
 task: |
-  **LL-721 from Ned Ing:** since `{{app}}` in `{{ns}}` dropped every capability, its `ping` fails with
+  **LL-1154 from Ned Ing:** since `{{app}}` in `{{ns}}` dropped every capability, its `ping` fails with
   "permission denied". Give its container back the one capability ping needs, and only that one;
   everything else stays dropped. The rollout must finish.
 hints: []

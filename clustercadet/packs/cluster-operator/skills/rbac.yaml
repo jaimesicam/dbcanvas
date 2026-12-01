@@ -8,7 +8,7 @@ levels:
   basic:
     title: Let one account read pods in one namespace
     story: >-
-      **LL-130 from Pret Zell:** the reporting job runs as its own ServiceAccount. It may
+      **LL-131 from Pret Zell:** the reporting job runs as its own ServiceAccount. It may
       read what it needs, in its own namespace, and nothing else.
     card:
       - text: "A Role lists what may be done. A RoleBinding gives that Role to someone. No binding, no access."
@@ -113,7 +113,7 @@ levels:
   intermediate:
     title: ClusterRoles, cluster-wide resources and resourceNames
     story: >-
-      **LL-520 from Pret Zell:** the same few permissions keep being copied into every namespace,
+      **LL-521 from Pret Zell:** the same few permissions keep being copied into every namespace,
       the monitoring team needs to read nodes, and one job may touch exactly one ConfigMap.
     card:
       - text: >-
@@ -202,7 +202,7 @@ levels:
   advanced:
     title: New users with certificates
     story: >-
-      **LL-620 from Pret Zell:** the new contractor needs cluster access with their own name, not
+      **LL-621 from Pret Zell:** the new contractor needs cluster access with their own name, not
       a shared admin kubeconfig. Issue them a certificate through the cluster's CA.
     card:
       - text: >-

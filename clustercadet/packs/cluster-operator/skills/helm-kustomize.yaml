@@ -8,7 +8,7 @@ levels:
   basic:
     title: Packages and overlays
     story: >-
-      **LL-420 from Chia Batta:** the storefront ships as a Helm chart, and the order service as
+      **LL-421 from Chia Batta:** the storefront ships as a Helm chart, and the order service as
       a Kustomize base with an overlay per environment. You will run both.
     card:
       - text: >-
@@ -102,7 +102,7 @@ levels:
   intermediate:
     title: Values files, upgrades and patches
     story: >-
-      **LL-720 from Chia Batta:** releases now go through reviewed values files, and the
+      **LL-721 from Chia Batta:** releases now go through reviewed values files, and the
       production overlay needs its own resources without touching the base.
     card:
       - text: >-

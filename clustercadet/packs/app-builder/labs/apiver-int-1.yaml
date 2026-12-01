@@ -9,7 +9,7 @@ variables:
 setup: |
   rm -f /root/{{file}}
 task: |
-  **LL-761 from Chia Batta:** typing `{{res}}` all day is slow. Write the short name kubectl accepts for it,
+  **LL-1121 from Chia Batta:** typing `{{res}}` all day is slow. Write the short name kubectl accepts for it,
   as this cluster defines it, into `/root/{{file}}` on {{control_plane}}.
 hints: []
 checks:

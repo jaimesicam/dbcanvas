@@ -8,7 +8,7 @@ levels:
   basic:
     title: A node goes NotReady
     story: >-
-      **LL-140 from Ned Ing:** pager's going off: a node shows NotReady and its pods are
+      **LL-141 from Ned Ing:** pager's going off: a node shows NotReady and its pods are
       piling up elsewhere. First stop is always the kubelet.
     card:
       - text: >-
@@ -101,7 +101,7 @@ levels:
   intermediate:
     title: Read the kubelet's own logs
     story: >-
-      **LL-530 from Ned Ing:** restarting the kubelet no longer helps: it starts and dies. The
+      **LL-531 from Ned Ing:** restarting the kubelet no longer helps: it starts and dies. The
       reason is in its logs, every time.
     card:
       - text: >-
@@ -189,7 +189,7 @@ levels:
   advanced:
     title: Tuning a kubelet
     story: >-
-      **LL-780 from Bea Guette:** the big worker should take more Pods, the small one must start
+      **LL-781 from Bea Guette:** the big worker should take more Pods, the small one must start
       evicting earlier, and both need room kept for the system.
     card:
       - text: >-

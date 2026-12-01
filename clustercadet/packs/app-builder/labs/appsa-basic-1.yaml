@@ -11,7 +11,7 @@ namespaces: ["{{ns}}"]
 setup: |
   kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
 task: |
-  **LL-721 from Pret Zell:** `{{app}}` in `{{ns}}` runs as the namespace's `default` ServiceAccount, which
+  **LL-1127 from Pret Zell:** `{{app}}` in `{{ns}}` runs as the namespace's `default` ServiceAccount, which
   everyone shares. Create a ServiceAccount `{{sa}}` and make `{{app}}`'s Pods run as it. The rollout
   must finish.
 hints: []

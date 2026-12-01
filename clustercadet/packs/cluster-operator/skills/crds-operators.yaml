@@ -7,7 +7,7 @@ levels:
   basic:
     title: New kinds of objects
     story: >-
-      **LL-430 from Fo Kasha:** the new oven controller brings its own object, the Oven. Learn to
+      **LL-431 from Fo Kasha:** the new oven controller brings its own object, the Oven. Learn to
       read its schema, make Ovens, and clean up when the controller is gone.
     card:
       - text: >-
@@ -96,7 +96,7 @@ levels:
   intermediate:
     title: Making a CRD pleasant to use
     story: >-
-      **LL-740 from Fo Kasha:** the operator team asks for kubectl to show each Oven's temperature,
+      **LL-741 from Fo Kasha:** the operator team asks for kubectl to show each Oven's temperature,
       for a short name, and for status to be written only by the controller.
     card:
       - text: >-
