@@ -1,0 +1,39 @@
+id: images-int-2
+skill: container-images
+title: The exact image, not a tag
+scope: namespace
+target_time: 300
+variables:
+  ns: [storefront, shop]
+  app: [web, front]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  kubectl get pods -n {{ns}} -l app={{app}} -o jsonpath='{.items[0].status.containerStatuses[0].imageID}' | sed 's/.*@//' > /root/.cc-digest-{{instance}}
+task: |
+  **LL-1050 from Pret Zell:** a tag can be moved to a different image at any time. Pin the Deployment `{{app}}`
+  in `{{ns}}` to the exact image its Pods run now, by digest, so a moved `1.27` tag can never change it.
+hints: []
+checks:
+  - name: The Deployment names nginx by the digest its Pods run
+    node_cmd:
+      run: |
+        v=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+        d=$(cat /root/.cc-digest-{{instance}})
+        case "$v" in *nginx*@$d) ;; *) echo "the image is $v (the Pods run $d)"; exit 1;; esac
+  - name: The rollout is complete
+    node_cmd:
+      run: kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "{{app}} has not rolled out"; exit 1; }
+solution:
+  imperative:
+    - kubectl get pods -n {{ns}} -l app={{app}} -o jsonpath='{.items[0].status.containerStatuses[0].imageID}'
+    - kubectl set image deployment/{{app}} -n {{ns}} nginx=docker.io/library/nginx@sha256:<digest>
+docs:
+  - title: Image names (digests)
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-names
+reset: |
+  rm -f /root/.cc-digest-{{instance}}
+solve: |
+  kubectl set image deployment/{{app}} -n {{ns}} nginx=docker.io/library/nginx@$(cat /root/.cc-digest-{{instance}}) >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

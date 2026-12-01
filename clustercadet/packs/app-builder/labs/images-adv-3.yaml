@@ -1,0 +1,69 @@
+id: images-adv-3
+skill: container-images
+title: A user the kubelet cannot check
+scope: namespace
+target_time: 600
+variables:
+  ns: [bakery, kitchen]
+  app: [menu, specials]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/build/{{app}}; mkdir -p /root/build/{{app}}
+  printf 'FROM docker.io/library/busybox:1.36\nRUN adduser -D -u 1000 baker\nUSER baker\nCMD ["sleep", "86400"]\n' > /root/build/{{app}}/Dockerfile
+  podman build -q -t {{app}}:1.1 /root/build/{{app}} >/dev/null
+  podman save -o /root/{{app}}.tar localhost/{{app}}:1.1 >/dev/null
+  scp -q -o BatchMode=yes -o StrictHostKeyChecking=no /root/{{app}}.tar {{worker1}}:/root/ >/dev/null
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'ctr -n k8s.io images import /root/{{app}}.tar >/dev/null'
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        nodeSelector: {kubernetes.io/hostname: {{worker1}}}
+        securityContext: {runAsNonRoot: true}
+        containers:
+        - {name: app, image: "localhost/{{app}}:1.1", imagePullPolicy: Never}
+  Y
+task: |
+  **LL-1054 from Pret Zell:** the `{{app}}` Deployment in `{{ns}}` must run as non-root, and its image does set a
+  non-root user, yet its Pod never starts. Fix the image, not the Deployment's security settings: build it
+  from `/root/build/{{app}}` as `{{app}}:1.2`, make it available on `{{worker1}}` without a registry, and roll
+  the Deployment out with it.
+hints: []
+checks:
+  - name: "{{app}} runs localhost/{{app}}:1.2 as user 1000, with runAsNonRoot and no runAsUser"
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "{{app}} has not rolled out"; exit 1; }
+        v=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}|{.spec.template.spec.securityContext.runAsNonRoot}|{.spec.template.spec.securityContext.runAsUser}{.spec.template.spec.containers[0].securityContext.runAsUser}')
+        [ "$v" = "localhost/{{app}}:1.2|true|" ] || { echo "image|runAsNonRoot|runAsUser = $v"; exit 1; }
+        u=$(kubectl exec deploy/{{app}} -n {{ns}} -- id -u 2>/dev/null)
+        [ "$u" = 1000 ] || { echo "it runs as uid ${u:-?}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl describe pod -n {{ns}} -l app={{app}}   # image has non-numeric user (baker), cannot verify user is non-root"
+    - "sed -i 's/^USER baker$/USER 1000/' /root/build/{{app}}/Dockerfile"
+    - podman build -t {{app}}:1.2 /root/build/{{app}} && podman save -o /root/{{app}}.tar localhost/{{app}}:1.2
+    - scp /root/{{app}}.tar {{worker1}}:/root/ && ssh {{worker1}} ctr -n k8s.io images import /root/{{app}}.tar
+    - kubectl set image deployment/{{app}} -n {{ns}} app=localhost/{{app}}:1.2
+docs:
+  - title: Configure a security context (runAsNonRoot)
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/
+reset: |
+  podman rmi -f localhost/{{app}}:1.1 localhost/{{app}}:1.2 >/dev/null 2>&1 || true
+  rm -rf /root/build/{{app}} /root/{{app}}.tar
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'ctr -n k8s.io images rm localhost/{{app}}:1.1 localhost/{{app}}:1.2; rm -f /root/{{app}}.tar' >/dev/null 2>&1 || true
+solve: |
+  sed -i 's/^USER baker$/USER 1000/' /root/build/{{app}}/Dockerfile
+  podman build -q -t {{app}}:1.2 /root/build/{{app}} >/dev/null
+  podman save -o /root/{{app}}.tar localhost/{{app}}:1.2 >/dev/null
+  scp -q -o BatchMode=yes -o StrictHostKeyChecking=no /root/{{app}}.tar {{worker1}}:/root/ >/dev/null
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'ctr -n k8s.io images import /root/{{app}}.tar >/dev/null'
+  kubectl set image deployment/{{app}} -n {{ns}} app=localhost/{{app}}:1.2 >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

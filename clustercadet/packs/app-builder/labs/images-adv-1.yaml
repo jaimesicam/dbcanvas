@@ -1,0 +1,57 @@
+id: images-adv-1
+skill: container-images
+title: A small change, a fast rebuild
+scope: node
+target_time: 480
+variables:
+  app: [menu, specials]
+setup: |
+  rm -rf /root/build/{{app}}; mkdir -p /root/build/{{app}}
+  printf 'echo "today: soup"\n' > /root/build/{{app}}/app.sh
+  printf 'FROM docker.io/library/busybox:1.36\nCOPY app.sh /app.sh\n# installing the dependencies takes a while\nRUN sleep 20 && echo deps > /deps.txt\nCMD ["sh", "/app.sh"]\n' > /root/build/{{app}}/Dockerfile
+  podman rmi -f localhost/{{app}}:3.0 >/dev/null 2>&1 || true
+task: |
+  **LL-1052 from Fo Kasha:** every one-line change to `app.sh` in `/root/build/{{app}}` on {{control_plane}} makes
+  `podman build` sit through the slow dependency step again. Change the Dockerfile (not the step itself) so
+  that editing `app.sh` reuses the cached dependency layer, and build it as `{{app}}:3.0`. The image must
+  still run `app.sh`.
+hints: []
+checks:
+  - name: The slow step comes before app.sh is copied
+    node_cmd:
+      run: |
+        f=/root/build/{{app}}/Dockerfile
+        r=$(grep -n 'sleep 20' $f | head -1 | cut -d: -f1); c=$(grep -nE '^[[:space:]]*(COPY|ADD).*app\.sh' $f | head -1 | cut -d: -f1)
+        [ -n "$r" ] && [ -n "$c" ] && [ "$r" -lt "$c" ] || { echo "the RUN step is on line ${r:-?}, the COPY of app.sh on line ${c:-?}"; exit 1; }
+  - name: "{{app}}:3.0 exists and runs app.sh"
+    node_cmd:
+      run: |
+        podman image exists localhost/{{app}}:3.0 || { echo "there is no {{app}}:3.0"; exit 1; }
+        o=$(podman run --rm localhost/{{app}}:3.0 2>&1); echo "$o" | grep -q 'today:' || { echo "it prints: $o"; exit 1; }
+  - name: After a change to app.sh, the rebuild uses the cache
+    node_cmd:
+      run: |
+        cd /root/build/{{app}} && cp app.sh /tmp/cc-app-{{instance}}.sh && echo 'echo "and bread"' >> app.sh
+        s=$(date +%s); podman build -t cc-cachecheck-{{instance}} . >/dev/null 2>&1; t=$(( $(date +%s) - s ))
+        cp /tmp/cc-app-{{instance}}.sh app.sh; rm -f /tmp/cc-app-{{instance}}.sh; podman rmi -f cc-cachecheck-{{instance}} >/dev/null 2>&1
+        [ "$t" -lt 15 ] || { echo "the rebuild took $t s: the slow step ran again"; exit 1; }
+solution:
+  yaml: |
+    FROM docker.io/library/busybox:1.36
+    # installing the dependencies takes a while
+    RUN sleep 20 && echo deps > /deps.txt
+    COPY app.sh /app.sh
+    CMD ["sh", "/app.sh"]
+  imperative:
+    - podman build -t {{app}}:3.0 /root/build/{{app}}
+docs:
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/
+  - title: Optimize builds with the cache
+    url: https://docs.docker.com/build/cache/
+reset: |
+  podman rmi -f localhost/{{app}}:3.0 >/dev/null 2>&1 || true
+  rm -rf /root/build/{{app}}
+solve: |
+  printf 'FROM docker.io/library/busybox:1.36\n# installing the dependencies takes a while\nRUN sleep 20 && echo deps > /deps.txt\nCOPY app.sh /app.sh\nCMD ["sh", "/app.sh"]\n' > /root/build/{{app}}/Dockerfile
+  podman build -q -t {{app}}:3.0 /root/build/{{app}} >/dev/null

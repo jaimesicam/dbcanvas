@@ -179,3 +179,75 @@ levels:
     read_more:
       - title: The Kubernetes API
         url: https://kubernetes.io/docs/concepts/overview/kubernetes-api/
+  advanced:
+    title: Field managers, subresources, and apply conflicts
+    story: >-
+      **LL-1058 from Bea Guette:** nobody admits changing the replicas, the robot needs RBAC for
+      subresources, and the pipeline's apply is refused.
+    card:
+      - text: >-
+          The API server records in `metadata.managedFields` which manager owns each field; `-o yaml
+          --show-managed-fields` shows them. Discovery (`kubectl get --raw /apis/<group>/<version>`) lists
+          every resource with its subresources, such as `deployments/scale` and `deployments/status`,
+          which RBAC grants separately. Server-side apply refuses to change a field another manager owns
+          unless you pass `--force-conflicts`, which takes ownership.
+        source: https://kubernetes.io/docs/reference/using-api/server-side-apply/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: ci, label: "apply as ci", sub: replicas 3, x: 20, y: 75, w: 160, h: 56, tone: pod}
+            - {id: api, label: API server, sub: replicas owned by kubectl-scale, x: 240, y: 75, w: 190, h: 56, tone: control}
+            - {id: res, label: conflict, sub: "--force-conflicts takes it", x: 480, y: 75, w: 140, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: ci, to: api}
+            - {id: a2, from: api, to: res}
+          steps:
+            - caption: ci applies a different value for a field it does not own.
+              travel: a1
+              highlight: [api]
+              predict:
+                q: What does the API server answer?
+                options: [A conflict naming the owner, It applies silently, It merges both values]
+                answer: 0
+            - caption: With --force-conflicts, ci becomes the owner.
+              travel: a2
+              highlight: [res]
+        source: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+    concept_checks:
+      - q: Which RBAC resource allows kubectl scale on a Deployment?
+        options: [deployments/scale, deployments, scale]
+        answer: 0
+        why: Subresources are granted by their own name.
+      - q: How do you see field managers in kubectl output?
+        options: ["-o yaml --show-managed-fields", "-o wide", kubectl describe]
+        answer: 0
+        why: They are hidden by default.
+      - q: A server-side apply conflict means
+        options: [Another manager owns a field you are changing, The object does not exist, Your YAML is invalid]
+        answer: 0
+        why: Either force it, or drop the field from your manifest.
+    imperative:
+      - kubectl get deploy web -o yaml --show-managed-fields
+      - kubectl get --raw /apis/apps/v1
+      - kubectl apply --server-side --field-manager=ci --force-conflicts -f deploy.yaml
+    know_by_heart:
+      - id: force
+        kind: cloze
+        prompt: "Take ownership in server-side apply: kubectl apply --server-side --____"
+        answer: force-conflicts
+        source: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+      - id: smf
+        kind: cloze
+        prompt: "Show field managers: kubectl get x -o yaml --____"
+        answer: show-managed-fields
+        source: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+    look_it_up:
+      - The managedFields format (fieldsV1)
+    hook: "Every field has an owner; subresources need their own grant; force only on purpose."
+    labs:
+      guided: apiver-adv-1
+      gate: [apiver-adv-2, apiver-adv-3]
+    read_more:
+      - title: Server-side apply
+        url: https://kubernetes.io/docs/reference/using-api/server-side-apply/

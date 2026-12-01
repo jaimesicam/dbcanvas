@@ -1,0 +1,46 @@
+id: images-adv-2
+skill: container-images
+title: Secrets in the build folder
+scope: node
+target_time: 420
+variables:
+  app: [menu, orders]
+setup: |
+  rm -rf /root/build/{{app}}; mkdir -p /root/build/{{app}}/notes
+  printf 'echo "serving {{app}}"\n' > /root/build/{{app}}/run.sh
+  printf 'DB_PASSWORD=ladle-{{instance}}\n' > /root/build/{{app}}/.env
+  printf 'recipe ideas\n' > /root/build/{{app}}/notes/ideas.txt
+  printf 'FROM docker.io/library/busybox:1.36\nCOPY . /app\nCMD ["sh", "/app/run.sh"]\n' > /root/build/{{app}}/Dockerfile
+  podman rmi -f localhost/{{app}}:4.0 >/dev/null 2>&1 || true
+task: |
+  **LL-1053 from Pret Zell:** the `{{app}}` image built from `/root/build/{{app}}` on {{control_plane}} contains the
+  folder's `.env` file with a database password, and the `notes` folder. Keep the Dockerfile's `COPY . /app`
+  and keep both in the build folder, but make every build leave them out. Build it as `{{app}}:4.0`.
+hints: []
+checks:
+  - name: "{{app}}:4.0 has run.sh but no .env and no notes"
+    node_cmd:
+      run: |
+        podman image exists localhost/{{app}}:4.0 || { echo "there is no {{app}}:4.0"; exit 1; }
+        c=$(podman create localhost/{{app}}:4.0) && l=$(podman export $c | tar -t 2>/dev/null); podman rm $c >/dev/null 2>&1
+        echo "$l" | grep -qx 'app/run.sh' || { echo "app/run.sh is missing"; exit 1; }
+        echo "$l" | grep -qE '^app/(\.env|notes)' && { echo "the image still has: $(echo "$l" | grep -E '^app/(\.env|notes)' | tr '\n' ' ')"; exit 1; }
+        exit 0
+  - name: The Dockerfile and the build folder are unchanged
+    node_cmd:
+      run: |
+        grep -qE '^COPY \. /app$' /root/build/{{app}}/Dockerfile || { echo "the Dockerfile no longer has COPY . /app"; exit 1; }
+        [ -f /root/build/{{app}}/.env ] && [ -f /root/build/{{app}}/notes/ideas.txt ] || { echo ".env or notes was moved"; exit 1; }
+solution:
+  imperative:
+    - "printf '.env\\nnotes/\\n' > /root/build/{{app}}/.containerignore   # .dockerignore works too"
+    - podman build -t {{app}}:4.0 /root/build/{{app}}
+docs:
+  - title: Build context and ignore files
+    url: https://docs.docker.com/build/concepts/context/#dockerignore-files
+reset: |
+  podman rmi -f localhost/{{app}}:4.0 >/dev/null 2>&1 || true
+  rm -rf /root/build/{{app}}
+solve: |
+  printf '.env\nnotes/\n' > /root/build/{{app}}/.containerignore
+  podman build -q -t {{app}}:4.0 /root/build/{{app}} >/dev/null

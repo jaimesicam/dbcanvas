@@ -1,0 +1,41 @@
+id: release-adv-2
+skill: release-strategies
+title: Back to the release that worked
+scope: namespace
+target_time: 360
+variables:
+  ns: [menu, orders]
+  app: [menu, orders]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.25 -n {{ns}} >/dev/null
+  kubectl annotate deployment {{app}} -n {{ns}} kubernetes.io/change-cause="menu v1" --overwrite >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  n=2; for img in nginx:1.26 nginx:1.27 nginx:1.27-alpine; do
+    kubectl set image deployment/{{app}} nginx=$img -n {{ns}} >/dev/null
+    kubectl annotate deployment {{app}} -n {{ns}} kubernetes.io/change-cause="menu v$n" --overwrite >/dev/null
+    kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null; n=$((n+1))
+  done
+task: |
+  **LL-1056 from Brie Oche:** of the last four releases of `{{app}}` in `{{ns}}`, only the one recorded as `menu v2`
+  worked properly; v3 and v4 both broke the prices. Roll the Deployment back to exactly that release.
+hints: []
+checks:
+  - name: "{{app}} runs the menu v2 release"
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "{{app}} has not rolled out"; exit 1; }
+        v=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+        [ "$v" = nginx:1.26 ] || { echo "{{app}} runs $v"; exit 1; }
+solution:
+  imperative:
+    - kubectl rollout history deployment/{{app}} -n {{ns}}
+    - kubectl rollout history deployment/{{app}} -n {{ns}} --revision=2
+    - kubectl rollout undo deployment/{{app}} -n {{ns}} --to-revision=2
+docs:
+  - title: Rolling back to a previous revision
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-back-to-a-previous-revision
+solve: |
+  r=$(kubectl rollout history deployment/{{app}} -n {{ns}} | awk '$2=="menu" && $3=="v2" {print $1}' | tail -1)
+  kubectl rollout undo deployment/{{app}} -n {{ns}} --to-revision=$r >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

@@ -1,0 +1,53 @@
+id: images-int-3
+skill: container-images
+title: Leave the kitchen out of the image
+scope: node
+target_time: 480
+variables:
+  app: [menu, specials]
+setup: |
+  rm -rf /root/build/{{app}}; mkdir -p /root/build/{{app}}/src
+  printf 'Croissant 2.50\nBrioche 3.10\n' > /root/build/{{app}}/src/menu.txt
+  printf 'mkdir -p /out && tr a-z A-Z < /src/menu.txt > /out/menu\n' > /root/build/{{app}}/src/build.sh
+  printf 'FROM docker.io/library/busybox:1.36\nCOPY src/ /src/\nRUN sh /src/build.sh\nCMD ["cat", "/out/menu"]\n' > /root/build/{{app}}/Dockerfile
+  podman rmi -f localhost/{{app}}:2.0 >/dev/null 2>&1 || true
+task: |
+  **LL-1051 from Pret Zell:** the `{{app}}` image built from `/root/build/{{app}}` on {{control_plane}} ships its whole
+  build folder (`/src`). Change the Dockerfile to a multi-stage build so the final image keeps only
+  `/out/menu` from the build stage, and build it with `podman` as `{{app}}:2.0`. It must still print the menu.
+hints: []
+checks:
+  - name: The Dockerfile has a build stage and a final stage
+    node_cmd:
+      run: |
+        n=$(grep -ciE '^[[:space:]]*FROM[[:space:]]' /root/build/{{app}}/Dockerfile)
+        [ "$n" -ge 2 ] || { echo "the Dockerfile has $n FROM lines"; exit 1; }
+  - name: "{{app}}:2.0 prints the menu and has no /src"
+    node_cmd:
+      run: |
+        o=$(podman run --rm localhost/{{app}}:2.0 2>&1)
+        echo "$o" | grep -q CROISSANT || { echo "it prints: $(echo $o | head -c 100)"; exit 1; }
+        podman run --rm --entrypoint ls localhost/{{app}}:2.0 /src >/dev/null 2>&1 && { echo "/src is still in the image"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    FROM docker.io/library/busybox:1.36 AS build
+    COPY src/ /src/
+    RUN sh /src/build.sh
+
+    FROM docker.io/library/busybox:1.36
+    COPY --from=build /out/menu /out/menu
+    CMD ["cat", "/out/menu"]
+  imperative:
+    - podman build -t {{app}}:2.0 /root/build/{{app}}
+docs:
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/
+  - title: Multi-stage builds
+    url: https://docs.docker.com/build/building/multi-stage/
+reset: |
+  podman rmi -f localhost/{{app}}:2.0 >/dev/null 2>&1 || true
+  rm -rf /root/build/{{app}}
+solve: |
+  printf 'FROM docker.io/library/busybox:1.36 AS build\nCOPY src/ /src/\nRUN sh /src/build.sh\n\nFROM docker.io/library/busybox:1.36\nCOPY --from=build /out/menu /out/menu\nCMD ["cat", "/out/menu"]\n' > /root/build/{{app}}/Dockerfile
+  podman build -q -t {{app}}:2.0 /root/build/{{app}} >/dev/null

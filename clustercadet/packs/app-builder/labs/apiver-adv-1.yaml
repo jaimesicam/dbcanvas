@@ -1,0 +1,37 @@
+id: apiver-adv-1
+skill: api-versions
+title: Who changed the replicas?
+scope: namespace
+target_time: 300
+variables:
+  ns: [shop, orders]
+  app: [web, queue]
+  mgr: [night-ops, autoscaler-script]
+  file: [replicas-owner.txt, manager.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} --field-manager=ci-pipeline >/dev/null
+  kubectl label deployment {{app}} -n {{ns}} team=shop --field-manager=ops-console >/dev/null
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"replicas":3}}' --field-manager={{mgr}} >/dev/null
+task: |
+  **LL-1058 from Bea Guette:** someone set the Deployment `{{app}}` in `{{ns}}` to 3 replicas overnight and nobody
+  admits it. The API server records which client manages each field. Write the name of the field manager
+  that owns `spec.replicas` into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} names the manager of spec.replicas
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
+        [ "$v" = "{{mgr}}" ] || { echo "it names ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get deployment {{app}} -n {{ns}} -o yaml --show-managed-fields   # f:replicas under f:spec, not under the status subresource"
+docs:
+  - title: Server-side apply (field management)
+    url: https://kubernetes.io/docs/reference/using-api/server-side-apply/#field-management
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{range .metadata.managedFields[*]}{.manager}|{.subresource}|{.fieldsV1}{"\n"}{end}' | grep -v '^[^|]*|status|' | grep '"f:replicas"' | cut -d'|' -f1 | head -n1 > /root/{{file}}

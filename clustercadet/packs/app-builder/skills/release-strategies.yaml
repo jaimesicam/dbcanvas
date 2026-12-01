@@ -178,3 +178,75 @@ levels:
     read_more:
       - title: Deployments
         url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/
+  advanced:
+    title: Paused rollouts, chosen revisions, and partitions
+    story: >-
+      **LL-1055 from Brie Oche:** a canary inside a rollout, a rollback past more than one bad release, and
+      a canary for a StatefulSet.
+    card:
+      - text: >-
+          `kubectl rollout pause` freezes a Deployment where it is, old and new Pods side by side, until
+          `rollout resume`. `rollout history` lists revisions with their change-cause, and `rollout undo
+          --to-revision=N` returns to any kept one. A StatefulSet's
+          `updateStrategy.rollingUpdate.partition` updates only the Pods with an ordinal at or above it.
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#partitions
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: p0, label: books-0, sub: "1.26", x: 20, y: 75, w: 130, h: 56, tone: pod}
+            - {id: p1, label: books-1, sub: "1.26", x: 180, y: 75, w: 130, h: 56, tone: pod}
+            - {id: p2, label: books-2, sub: "1.27", x: 340, y: 75, w: 130, h: 56, tone: pod}
+            - {id: sts, label: partition 2, sub: StatefulSet, x: 500, y: 75, w: 120, h: 56, tone: control}
+          arrows:
+            - {id: a1, from: sts, to: p2}
+          steps:
+            - caption: The template changes to 1.27 with partition 2.
+              travel: a1
+              highlight: [p2]
+              predict:
+                q: Which Pods are updated?
+                options: [Only books-2, All three, None until the partition is removed]
+                answer: 0
+            - caption: Lower the partition to 0 to finish the release.
+              highlight: [p0, p1]
+        source: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#partitions
+    concept_checks:
+      - q: A Deployment is paused and you change its image. What happens?
+        options: [Nothing until it is resumed, It rolls out at once, The change is refused]
+        answer: 0
+        why: Changes to a paused Deployment wait for resume.
+      - q: How do you return to the third-last release?
+        options: [rollout undo --to-revision=N from rollout history, rollout undo three times, set image back by hand only]
+        answer: 0
+        why: A plain undo only toggles between the last two revisions.
+      - q: "partition: 2 on a 3-replica StatefulSet updates"
+        options: [Pod 2 only, Pods 0 and 1, Two Pods at a time]
+        answer: 0
+        why: Ordinals at or above the partition are updated.
+    imperative:
+      - kubectl rollout pause deployment/<name>
+      - kubectl rollout history deployment/<name> --revision=2
+      - kubectl rollout undo deployment/<name> --to-revision=2
+      - "kubectl patch sts <name> -p '{\"spec\":{\"updateStrategy\":{\"rollingUpdate\":{\"partition\":2}}}}'"
+    know_by_heart:
+      - id: pause
+        kind: command
+        prompt: Pause the rollout of Deployment web
+        answer: kubectl rollout pause deployment/web
+        accept: ["kubectl rollout pause deployment web", "kubectl rollout pause deploy/web", "kubectl rollout pause deploy web"]
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_pause/
+      - id: torev
+        kind: cloze
+        prompt: "kubectl rollout undo deployment/web --____=2"
+        answer: to-revision
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_rollout/kubectl_rollout_undo/
+    look_it_up:
+      - revisionHistoryLimit and how many revisions are kept
+    hook: "Pause to watch, pick the revision, partition the StatefulSet."
+    labs:
+      guided: release-adv-1
+      gate: [release-adv-2, release-adv-3]
+    read_more:
+      - title: Deployments
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/

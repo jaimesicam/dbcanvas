@@ -95,3 +95,162 @@ levels:
     read_more:
       - title: Images
         url: https://kubernetes.io/docs/concepts/containers/images/
+  intermediate:
+    title: Entrypoints, digests and multi-stage builds
+    story: >-
+      **LL-1049 from Fo Kasha:** a Pod must pass its own argument to an image, the security team wants
+      images pinned, and the build folder must stay out of the final image.
+    card:
+      - text: >-
+          An image's ENTRYPOINT is what runs and its CMD the default arguments; in a Pod, `command`
+          replaces the ENTRYPOINT and `args` replaces the CMD. A tag can be moved, a digest
+          (`nginx@sha256:...`) cannot, and a Pod's `imageID` shows the digest it really runs. A multi-stage
+          Dockerfile builds in one stage and copies only the result into the final one with
+          `COPY --from=<stage>`.
+        source: https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: ep, label: ENTRYPOINT, sub: "/bin/echo today:", x: 20, y: 20, w: 170, h: 56, tone: data}
+            - {id: cmd, label: CMD, sub: nothing, x: 20, y: 135, w: 170, h: 56, tone: data}
+            - {id: args, label: Pod args, sub: croissants, x: 240, y: 135, w: 170, h: 56, tone: pod}
+            - {id: out, label: output, sub: "today: croissants", x: 470, y: 75, w: 150, h: 56, tone: control}
+          arrows:
+            - {id: a1, from: args, to: cmd}
+            - {id: a2, from: ep, to: out}
+          steps:
+            - caption: The Pod sets args only.
+              travel: a1
+              highlight: [args]
+              predict:
+                q: What runs?
+                options: ["/bin/echo today: croissants", croissants, "/bin/echo today: nothing"]
+                answer: 0
+            - caption: The entrypoint stays; args take the place of CMD.
+              travel: a2
+              highlight: [out]
+        source: https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/
+    concept_checks:
+      - q: A Pod sets command but not args. What happens to the image's CMD?
+        options: [It is ignored, It is appended, It replaces command]
+        answer: 0
+        why: Setting command drops both ENTRYPOINT and CMD.
+      - q: Which reference cannot change what it points to?
+        options: ["nginx@sha256:...", "nginx:1.27", "nginx:latest"]
+        answer: 0
+        why: A digest names the content itself.
+      - q: In a multi-stage build, what ends up in the image?
+        options: [Only the last stage and what it copies, Every stage, Only the first stage]
+        answer: 0
+        why: Earlier stages are build-time only.
+    imperative:
+      - kubectl run x --image=img --restart=Never -- arg1 arg2
+      - "kubectl get pod x -o jsonpath='{.status.containerStatuses[0].imageID}'"
+      - podman image inspect img
+    yaml: |
+      FROM docker.io/library/busybox:1.36 AS build
+      COPY src/ /src/
+      RUN sh /src/build.sh
+
+      FROM docker.io/library/busybox:1.36
+      COPY --from=build /out/menu /out/menu
+      CMD ["cat", "/out/menu"]
+    know_by_heart:
+      - id: args
+        kind: cloze
+        prompt: "Pod field that replaces the image's CMD: ____"
+        answer: args
+        source: https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/
+      - id: from
+        kind: cloze
+        prompt: "Copy from the stage build: COPY --____=build /out /out"
+        answer: from
+        source: https://docs.docker.com/build/building/multi-stage/
+    look_it_up:
+      - How Kubernetes maps command and args to ENTRYPOINT and CMD (the table in the docs)
+    hook: "args for CMD, command for ENTRYPOINT, digests for certainty, stages for small images."
+    labs:
+      guided: images-int-1
+      gate: [images-int-2, images-int-3]
+    read_more:
+      - title: Images
+        url: https://kubernetes.io/docs/concepts/containers/images/
+  advanced:
+    title: Layer cache, build context, and numeric users
+    story: >-
+      **LL-1052 from Fo Kasha:** rebuilds take ages, a password ended up in an image, and a non-root image
+      still will not start.
+    card:
+      - text: >-
+          Each Dockerfile step is a cached layer, and a change invalidates its step and every step after
+          it: put slow steps that rarely change before the files that change often. Everything in the
+          build folder is sent to the build; a `.containerignore` or `.dockerignore` keeps files out. With
+          `runAsNonRoot`, the kubelet must prove the user is not root, which it can only do for a
+          numeric `USER`.
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+      - scene:
+          width: 640
+          height: 210
+          boxes:
+            - {id: from, label: FROM busybox, sub: cached, x: 20, y: 75, w: 140, h: 56, tone: data}
+            - {id: run, label: RUN slow deps, sub: cached, x: 180, y: 75, w: 140, h: 56, tone: control}
+            - {id: copy, label: COPY app.sh, sub: changed, x: 340, y: 75, w: 140, h: 56, tone: pod}
+            - {id: cmd, label: CMD, sub: rebuilt, x: 500, y: 75, w: 120, h: 56, tone: data}
+          arrows:
+            - {id: a1, from: run, to: copy}
+            - {id: a2, from: copy, to: cmd}
+          steps:
+            - caption: app.sh changes; everything before it comes from the cache.
+              highlight: [from, run]
+              predict:
+                q: If COPY app.sh came before the RUN, what would rerun?
+                options: [The RUN step too, Only the COPY, Nothing]
+                answer: 0
+            - caption: Only the steps from the change onwards are rebuilt.
+              travel: a2
+              highlight: [copy, cmd]
+        source: https://docs.docker.com/build/cache/
+    concept_checks:
+      - q: "USER baker and runAsNonRoot: true. What does the kubelet do?"
+        options: [Refuses to start it, Starts it as baker, Starts it as root]
+        answer: 0
+        why: It cannot verify a user name is non-root; a number like 1000 it can.
+      - q: Where do you list files to keep out of the build context?
+        options: [.containerignore or .dockerignore in the build folder, The Dockerfile, podman.conf]
+        answer: 0
+        why: The ignore file filters what is sent to the build.
+      - q: Which order makes rebuilds fastest?
+        options: ["Slow, rarely changed steps first", Copy all files first, The order does not matter]
+        answer: 0
+        why: A change invalidates its layer and all later ones.
+    imperative:
+      - podman build -t app:1.2 .
+      - podman history app:1.2
+      - "podman create app:1.2 | xargs podman export | tar -t   # what is really in the image"
+    yaml: |
+      # .containerignore
+      .env
+      notes/
+    know_by_heart:
+      - id: ignore
+        kind: path
+        prompt: The file podman reads to leave files out of the build context
+        answer: .containerignore
+        accept: [.dockerignore]
+        source: https://docs.docker.com/build/concepts/context/#dockerignore-files
+      - id: user
+        kind: cloze
+        prompt: "A USER runAsNonRoot can verify: USER ____ (a number, not a name)"
+        answer: "1000"
+        accept: ["1001", "65532"]
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+    look_it_up:
+      - Build cache invalidation rules for COPY and RUN
+    hook: "Slow steps first, ignore the secrets, number the user."
+    labs:
+      guided: images-adv-1
+      gate: [images-adv-2, images-adv-3]
+    read_more:
+      - title: Configure a security context
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/

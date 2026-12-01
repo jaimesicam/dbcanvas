@@ -1,0 +1,49 @@
+id: apiver-adv-3
+skill: api-versions
+title: Two owners for one field
+scope: namespace
+target_time: 360
+variables:
+  ns: [shop, catalog]
+  app: [web, browse]
+namespaces: ["{{ns}}"]
+setup: |
+  cat > /root/{{app}}-deploy.yaml <<'Y'
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 2
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - {name: app, image: "nginx:1.27"}
+  Y
+  kubectl apply --server-side --field-manager=ci -n {{ns}} -f /root/{{app}}-deploy.yaml >/dev/null
+  kubectl scale deployment {{app}} -n {{ns}} --replicas=5 >/dev/null
+  sed -i 's/replicas: 2/replicas: 3/' /root/{{app}}-deploy.yaml
+task: |
+  **LL-1060 from Chia Batta:** the pipeline applies `/root/{{app}}-deploy.yaml` to `{{ns}}` with server-side apply as the
+  field manager `ci`, and today the apply is refused. The file is right (3 replicas) and the pipeline must own
+  that field from now on. Apply it as `ci` so it succeeds and `ci` owns `spec.replicas`.
+hints: []
+checks:
+  - name: "{{app}} has 3 replicas, owned by ci through Apply"
+    node_cmd:
+      run: |
+        r=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.replicas}')
+        [ "$r" = 3 ] || { echo "{{app}} has $r replicas"; exit 1; }
+        kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{range .metadata.managedFields[*]}{.manager}/{.operation} {.fieldsV1}{"\n"}{end}' | grep '^ci/Apply ' | grep -q '"f:replicas"' || { echo "ci does not own spec.replicas"; exit 1; }
+solution:
+  imperative:
+    - "kubectl apply --server-side --field-manager=ci -n {{ns}} -f /root/{{app}}-deploy.yaml   # conflict with kubectl-scale on .spec.replicas"
+    - kubectl apply --server-side --field-manager=ci --force-conflicts -n {{ns}} -f /root/{{app}}-deploy.yaml
+docs:
+  - title: Server-side apply conflicts
+    url: https://kubernetes.io/docs/reference/using-api/server-side-apply/#conflicts
+reset: |
+  rm -f /root/{{app}}-deploy.yaml
+solve: |
+  kubectl apply --server-side --field-manager=ci --force-conflicts -n {{ns}} -f /root/{{app}}-deploy.yaml >/dev/null

@@ -1,0 +1,47 @@
+id: images-int-1
+skill: container-images
+title: Arguments, not a new entrypoint
+scope: namespace
+target_time: 360
+variables:
+  ns: [bakery, kitchen]
+  app: [board, sign]
+  item: [croissants, baguettes]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/build/{{app}}; mkdir -p /root/build/{{app}}
+  printf 'FROM docker.io/library/busybox:1.36\nENTRYPOINT ["/bin/echo", "today:"]\nCMD ["nothing"]\n' > /root/build/{{app}}/Dockerfile
+  podman build -q -t {{app}}:1.0 /root/build/{{app}} >/dev/null
+  podman save -o /root/{{app}}.tar localhost/{{app}}:1.0 >/dev/null
+  scp -q -o BatchMode=yes -o StrictHostKeyChecking=no /root/{{app}}.tar {{worker1}}:/root/ >/dev/null
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'ctr -n k8s.io images import /root/{{app}}.tar >/dev/null'
+task: |
+  **LL-1049 from Fo Kasha:** the image `localhost/{{app}}:1.0` is already on `{{worker1}}` and prints `today: nothing`.
+  In `{{ns}}`, run a Pod `{{app}}` on `{{worker1}}` (never pulling, never restarting) that prints
+  `today: {{item}}`, keeping the image's own entrypoint.
+hints: []
+checks:
+  - name: "{{app}} keeps the entrypoint and passes {{item}} as an argument"
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{app}} -n {{ns}} -o jsonpath='{.spec.containers[0].command}|{.spec.containers[0].args[*]}|{.spec.restartPolicy}|{.spec.nodeName}' 2>/dev/null)
+        [ "$v" = "|{{item}}|Never|{{worker1}}" ] || { echo "{{app}}: command|args|restartPolicy|node = ${v:-missing}"; exit 1; }
+  - name: It printed today, {{item}}
+    node_cmd:
+      run: |
+        for i in $(seq 1 15); do [ "$(kubectl logs {{app}} -n {{ns}} 2>/dev/null)" = "today: {{item}}" ] && exit 0; sleep 2; done
+        echo "its log: $(kubectl logs {{app}} -n {{ns}} 2>&1 | head -c 100)"; exit 1
+solution:
+  imperative:
+    - "podman image inspect localhost/{{app}}:1.0 | grep -A3 -E '\"(Entrypoint|Cmd)\"'   # args replace CMD, command would replace ENTRYPOINT"
+    - kubectl run {{app}} -n {{ns}} --image=localhost/{{app}}:1.0 --image-pull-policy=Never --restart=Never --overrides='{"spec":{"nodeName":"{{worker1}}"}}' -- {{item}}
+docs:
+  - title: Define a command and arguments for a container
+    url: https://kubernetes.io/docs/tasks/inject-data-application/define-command-argument-container/
+reset: |
+  podman rmi -f localhost/{{app}}:1.0 >/dev/null 2>&1 || true
+  rm -rf /root/build/{{app}} /root/{{app}}.tar
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'ctr -n k8s.io images rm localhost/{{app}}:1.0; rm -f /root/{{app}}.tar' >/dev/null 2>&1 || true
+solve: |
+  kubectl run {{app}} -n {{ns}} --image=localhost/{{app}}:1.0 --image-pull-policy=Never --restart=Never --overrides='{"spec":{"nodeName":"{{worker1}}"}}' -- {{item}} >/dev/null
+  sleep 5

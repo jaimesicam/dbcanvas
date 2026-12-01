@@ -1,0 +1,52 @@
+id: release-adv-3
+skill: release-strategies
+title: A canary for a StatefulSet
+scope: namespace
+target_time: 420
+variables:
+  ns: [ledger, inventory]
+  app: [books, stock]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'Y' | kubectl apply -n {{ns}} -f - >/dev/null
+  apiVersion: apps/v1
+  kind: StatefulSet
+  metadata: {name: {{app}}}
+  spec:
+    serviceName: {{app}}
+    replicas: 3
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - {name: app, image: "nginx:1.26"}
+  Y
+  kubectl rollout status statefulset/{{app}} -n {{ns}} --timeout=180s >/dev/null
+task: |
+  **LL-1057 from Rollin Pinn:** release `nginx:1.27` to the StatefulSet `{{app}}` in `{{ns}}`, but only to `{{app}}-2` for
+  now: `{{app}}-0` and `{{app}}-1` must stay on 1.26 until the canary has proved itself, and must not be
+  restarted.
+hints: []
+checks:
+  - name: The StatefulSet holds back ordinals below 2, on nginx:1.27
+    jsonpath: {kind: statefulset, name: "{{app}}", ns: "{{ns}}", path: "{.spec.updateStrategy.rollingUpdate.partition}/{.spec.template.spec.containers[0].image}", equals: "2/nginx:1.27"}
+  - name: "{{app}}-2 runs 1.27; {{app}}-0 and {{app}}-1 run 1.26"
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do
+          v=$(for n in 0 1 2; do kubectl get pod {{app}}-$n -n {{ns}} -o jsonpath='{.spec.containers[0].image}={.status.containerStatuses[0].ready}={.status.containerStatuses[0].restartCount} ' 2>/dev/null; done)
+          [ "$v" = "nginx:1.26=true=0 nginx:1.26=true=0 nginx:1.27=true=0 " ] && exit 0; sleep 2
+        done
+        echo "Pods 0, 1, 2: $v"; exit 1
+solution:
+  imperative:
+    - "kubectl patch statefulset {{app}} -n {{ns}} -p '{\"spec\":{\"updateStrategy\":{\"type\":\"RollingUpdate\",\"rollingUpdate\":{\"partition\":2}}}}'"
+    - kubectl set image statefulset/{{app}} app=nginx:1.27 -n {{ns}}
+docs:
+  - title: StatefulSet partitioned rolling updates
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#partitions
+solve: |
+  kubectl patch statefulset {{app}} -n {{ns}} -p '{"spec":{"updateStrategy":{"type":"RollingUpdate","rollingUpdate":{"partition":2}}}}' >/dev/null
+  kubectl set image statefulset/{{app}} app=nginx:1.27 -n {{ns}} >/dev/null
+  for i in $(seq 1 40); do [ "$(kubectl get pod {{app}}-2 -n {{ns}} -o jsonpath='{.spec.containers[0].image}={.status.containerStatuses[0].ready}' 2>/dev/null)" = nginx:1.27=true ] && break; sleep 3; done
