@@ -67,6 +67,9 @@ type mongoConfig struct {
 	OIDCSampleUsers  string `json:"oidcSampleUsers"` // sample Keycloak users created (for the manager)
 	// Data-at-rest encryption keyed by an OpenBao node (psm standalone only; see dbvault.go).
 	Vault vaultInfo `json:"vault"`
+	// LDAP and Kerberos logins as deployed (dbauth.go, mongoclusterauth.go). Written with
+	// persistDirAuth; carried here so a rewrite of this struct keeps it.
+	DirAuth *dirAuthInfo `json:"dirAuth,omitempty"`
 	// Vector search (psmrs / psmdb frames with VectorSearch on; see mongosearch.go).
 	// SearchHost is the mongot this member's mongod forwards $search/$vectorSearch to
 	// (host:27028); MongotHere is set on the member that runs it.
@@ -222,8 +225,8 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 	mcaAdminPW, mcaROPW := mcaPasswordsFor(doc, frame.ID)
 	mcaSecretsFor(&sec, frame.MCACredentials, mcaAdminPW, mcaROPW)
 	// Cluster members and the mongos router are told to advertise SCRAM-SHA-256 when
-	// those accounts exist — neither can carry an OIDC or directory-auth block, so
-	// there is nothing here for this one to collide with.
+	// those accounts exist. A frame with directory logins renders its own block, which
+	// names both SCRAM mechanisms and is used instead (paramsOf below).
 	mcaParams := mongoMCASetParams(frame.MCACredentials, false, false)
 	secJSON, _ := json.Marshal(sec)
 
@@ -263,17 +266,24 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 			searchAddrOf[i] = fmt.Sprintf("%s:%d", fqdnOf(hosts[shards[i][0].ID], domain), mongotGRPCPort)
 		}
 	}
+	// fa is the frame's directory logins, resolved once the Intranet is up (below); a
+	// member's own block then replaces the SCRAM-only one, which it already includes.
+	var fa *mongoFrameAuth
 	paramsOf := func(n designNode) string {
+		base := mcaParams
+		if p := fa.setParams(n.ID); p != "" {
+			base = p
+		}
 		if !frame.VectorSearch {
-			return mcaParams
+			return base
 		}
 		switch n.Role {
 		case "config":
-			return mcaParams
+			return base
 		case "mongos":
-			return mergeSetParams(mcaParams, mongoSearchSetParams(searchAddrOf[shardIdx[0]]))
+			return mergeSetParams(base, mongoSearchSetParams(searchAddrOf[shardIdx[0]]))
 		default:
-			return mergeSetParams(mcaParams, mongoSearchSetParams(searchAddrOf[n.Shard]))
+			return mergeSetParams(base, mongoSearchSetParams(searchAddrOf[n.Shard]))
 		}
 	}
 
@@ -334,6 +344,13 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 			return
 		}
 
+		// Directory logins: the directory and a keytab per member, before any member starts.
+		var aerr error
+		if fa, aerr = a.resolveMongoFrameAuth(ctx, st, frame, doc, members, hosts, domain, progs[config[0].ID].logln); aerr != nil {
+			failAll("directory authentication: %v", aerr)
+			return
+		}
+
 		// ---- Phase 1 (parallel): container + install + keyFile + config + start mongod ----
 		var wg sync.WaitGroup
 		var mu sync.Mutex
@@ -342,7 +359,7 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 			wg.Add(1)
 			go func(n designNode) {
 				defer wg.Done()
-				if err := a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, replSetOf(n), configDB, intranetID, intranetIP, domain, paramsOf(n), sec, nil, progs[n.ID]); err != nil {
+				if err := a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, replSetOf(n), configDB, intranetID, intranetIP, domain, paramsOf(n), sec, nil, fa.member(n.ID), progs[n.ID]); err != nil {
 					mu.Lock()
 					failed = true
 					mu.Unlock()
@@ -373,7 +390,11 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 		// ---- Phase 3: start mongos + add the shards ----
 		mpr := progs[mongos.ID]
 		mpr.phase("Starting mongos router", 80)
-		if err := a.mongoStartMongos(ctx, st, *mongos, configDB, paramsOf(*mongos), mongoTLSOn(frame), progs[mongos.ID]); err != nil {
+		mongosSec := ""
+		if m := fa.member(mongos.ID); m != nil {
+			mongosSec = m.Security
+		}
+		if err := a.mongoStartMongos(ctx, st, *mongos, configDB, paramsOf(*mongos), mongosSec, mongoTLSOn(frame), progs[mongos.ID]); err != nil {
 			return
 		}
 		var shardSpecs []string
@@ -476,6 +497,12 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 		// ---- Phase 4: finalize ----
 		for _, n := range members {
 			pr := progs[n.ID]
+			if fa.on() {
+				// Accounts are created, and used, through the router: mongos keeps them on
+				// the config replica set, which a direct connection to a shard does not read.
+				router := fqdnOf(hosts[mongos.ID], domain)
+				a.persistDirAuth(st, n.ID, fa.info(router, "mongos", router))
+			}
 			pr.phase("Running", 100)
 			pr.p.Message = "provisioned"
 			pr.save()
@@ -559,8 +586,8 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 	mcaAdminPW, mcaROPW := mcaPasswordsFor(doc, frame.ID)
 	mcaSecretsFor(&sec, frame.MCACredentials, mcaAdminPW, mcaROPW)
 	// Cluster members and the mongos router are told to advertise SCRAM-SHA-256 when
-	// those accounts exist — neither can carry an OIDC or directory-auth block, so
-	// there is nothing here for this one to collide with.
+	// those accounts exist. A frame with directory logins renders its own block, which
+	// names both SCRAM mechanisms and is used instead (paramsOf below).
 	mcaParams := mongoMCASetParams(frame.MCACredentials, false, false)
 	secJSON, _ := json.Marshal(sec)
 
@@ -585,15 +612,26 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 	// Vector search: one mongot, on the first member, which every member's mongod is
 	// pointed at (mongosearch.go). The parameters go into mongod.conf now because
 	// they are read only at startup.
-	memberParams := mcaParams
 	searchAddr := ""
 	var rsHosts []string
 	if frame.VectorSearch {
 		searchAddr = fmt.Sprintf("%s:%d", fqdnOf(hosts[members[0].ID], domain), mongotGRPCPort)
-		memberParams = mergeSetParams(mcaParams, mongoSearchSetParams(searchAddr))
 		for _, n := range members {
 			rsHosts = append(rsHosts, fmt.Sprintf("%s:%d", fqdnOf(hosts[n.ID], domain), mongoPort))
 		}
+	}
+	// fa is the frame's directory logins, resolved once the Intranet is up (below); a
+	// member's own block then replaces the SCRAM-only one, which it already includes.
+	var fa *mongoFrameAuth
+	paramsOf := func(n designNode) string {
+		base := mcaParams
+		if p := fa.setParams(n.ID); p != "" {
+			base = p
+		}
+		if frame.VectorSearch {
+			return mergeSetParams(base, mongoSearchSetParams(searchAddr))
+		}
+		return base
 	}
 
 	for i, n := range members {
@@ -634,6 +672,13 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 			return
 		}
 
+		// Directory logins: the directory and a keytab per member, before any member starts.
+		var aerr error
+		if fa, aerr = a.resolveMongoFrameAuth(ctx, st, frame, doc, members, hosts, domain, progs[members[0].ID].logln); aerr != nil {
+			failAll("directory authentication: %v", aerr)
+			return
+		}
+
 		// Phase 1 (parallel): container + install + keyFile + config + start mongod.
 		var wg sync.WaitGroup
 		var mu sync.Mutex
@@ -642,7 +687,7 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 			wg.Add(1)
 			go func(n designNode) {
 				defer wg.Done()
-				if err := a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, rs, "", intranetID, intranetIP, domain, memberParams, sec, nil, progs[n.ID]); err != nil {
+				if err := a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, rs, "", intranetID, intranetIP, domain, paramsOf(n), sec, nil, fa.member(n.ID), progs[n.ID]); err != nil {
 					mu.Lock()
 					failed = true
 					mu.Unlock()
@@ -710,6 +755,10 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 
 		for _, n := range members {
 			pr := progs[n.ID]
+			if fa.on() {
+				// Accounts are created on the primary and replicate to the set.
+				a.persistDirAuth(st, n.ID, fa.info(fqdnOf(hosts[n.ID], domain), "replset", ""))
+			}
 			pr.phase("Running", 100)
 			pr.p.Message = "provisioned"
 			pr.save()
@@ -870,7 +919,7 @@ func (a *App) provisionMongoStandalone(st Stack, n designNode, doc designDoc) {
 			// stays out of its way rather than producing a duplicate YAML key.
 			setParams = mongoMCASetParams(n.MCACredentials, n.EnableOIDC, n.LdapAuth || n.KerberosAuth)
 		}
-		if err := a.mongoPrepareNode(ctx, st, frame, nn, host, image, major, "", "", intranetID, intranetIP, domain, setParams, sec, mv, pr); err != nil {
+		if err := a.mongoPrepareNode(ctx, st, frame, nn, host, image, major, "", "", intranetID, intranetIP, domain, setParams, sec, mv, nil, pr); err != nil {
 			return
 		}
 		a.reconcileStackDNS(ctx, st.ID)
@@ -971,7 +1020,10 @@ func (a *App) provisionMongoStandalone(st Stack, n designNode, doc designDoc) {
 // vault (nil for none) wires data-at-rest encryption: its token file is staged and its
 // security.vault block goes into mongod.conf *before* the first start — mongod establishes
 // encryption only on an empty dbPath, so it cannot be turned on afterwards.
-func (a *App) mongoPrepareNode(ctx context.Context, st Stack, frame designFrame, n designNode, host, image, major, replSet, configDB, intranetID, intranetIP, domain, setParams string, sec mongoSecrets, vault *mongoVault, pr *pxcProg) error {
+// auth (nil for none) is a cluster member's directory logins, staged the same way: the
+// security.ldap block in the config and the Kerberos keytab in place before the first start
+// (mongoclusterauth.go). A mongos node gets the keytab here and its config in Phase 3.
+func (a *App) mongoPrepareNode(ctx context.Context, st Stack, frame designFrame, n designNode, host, image, major, replSet, configDB, intranetID, intranetIP, domain, setParams string, sec mongoSecrets, vault *mongoVault, auth *mongoMemberAuth, pr *pxcProg) error {
 	if host == "" {
 		host = sanitizeName(n.Label)
 	}
@@ -1108,7 +1160,13 @@ func (a *App) mongoPrepareNode(ctx context.Context, st Stack, frame designFrame,
 		if err := a.runStep(ctx, id, mongoPrepDirsScript, nil, pr.logln); err != nil {
 			return pr.fail("prepare dirs: %v", err)
 		}
+		if err := a.mongoStageKerberos(ctx, id, "mongos", auth, pr); err != nil {
+			return pr.fail("configure Kerberos: %v", err)
+		}
 		return nil
+	}
+	if err := a.mongoStageKerberos(ctx, id, "mongod", auth, pr); err != nil {
+		return pr.fail("configure Kerberos: %v", err)
 	}
 
 	// Write mongod.conf and start mongod. Sharded members carry a clusterRole; a
@@ -1129,7 +1187,11 @@ func (a *App) mongoPrepareNode(ctx context.Context, st Stack, frame designFrame,
 		}
 		vaultBlock = vault.Block
 	}
-	conf := mongodConfYAML(replSet, clusterRole, sec.KeyFile != "", setParams, vaultBlock, mongoTLSOn(frame))
+	secBlock := vaultBlock
+	if auth != nil {
+		secBlock += auth.Security
+	}
+	conf := mongodConfYAML(replSet, clusterRole, sec.KeyFile != "", setParams, secBlock, mongoTLSOn(frame))
 	if err := a.engCtx(ctx).CopyFile(ctx, id, "/etc", "mongod.conf", 0o644, []byte(conf)); err != nil {
 		return pr.fail("write mongod.conf: %v", err)
 	}
@@ -1596,9 +1658,10 @@ func (a *App) mongoRegisterPMM(ctx context.Context, st Stack, node designNode, o
 
 // mongoStartMongos writes mongos.conf + the mongos systemd unit and starts it. tls
 // turns on net.tls with the certificate mongoPrepareNode issued on this node.
-func (a *App) mongoStartMongos(ctx context.Context, st Stack, mongos designNode, configDB, setParams string, tls bool, pr *pxcProg) error {
+// security is the rendered security.ldap sub-block, "" for none.
+func (a *App) mongoStartMongos(ctx context.Context, st Stack, mongos designNode, configDB, setParams, security string, tls bool, pr *pxcProg) error {
 	dep, _ := a.store.GetDeployment(st.ID, mongos.ID)
-	if err := a.engCtx(ctx).CopyFile(ctx, dep.ContainerID, "/etc", "mongos.conf", 0o644, []byte(mongosConfYAML(configDB, setParams, tls))); err != nil {
+	if err := a.engCtx(ctx).CopyFile(ctx, dep.ContainerID, "/etc", "mongos.conf", 0o644, []byte(mongosConfYAML(configDB, setParams, security, tls))); err != nil {
 		return pr.fail("write mongos.conf: %v", err)
 	}
 	if err := a.engCtx(ctx).CopyFile(ctx, dep.ContainerID, "/etc/systemd/system", "mongos.service", 0o644, []byte(mongosUnit)); err != nil {
@@ -1755,7 +1818,9 @@ mk("keycloak/bob@%s","keycloak/developers");`, domain, domain)
 // A sharded cluster is administered through mongos, so the mechanism has to be
 // advertised here as well as on the shards behind it — a router that will not
 // negotiate SCRAM-SHA-256 refuses the panel no matter what the config servers say.
-func mongosConfYAML(configDB, setParams string, tls bool) string {
+// security, when non-empty, is rendered lines for inside the security block (security.ldap;
+// mongoclusterauth.go) — the router authenticates directory users itself.
+func mongosConfYAML(configDB, setParams, security string, tls bool) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "systemLog:\n  destination: file\n  path: %s/mongos.log\n  logAppend: true\n", mongoLogDir)
 	fmt.Fprintf(&b, "net:\n  port: %d\n  bindIpAll: true\n", mongoPort)
@@ -1764,6 +1829,7 @@ func mongosConfYAML(configDB, setParams string, tls bool) string {
 	}
 	fmt.Fprintf(&b, "processManagement:\n  fork: false\n  pidFilePath: %s/mongos.pid\n", mongoRunDir)
 	fmt.Fprintf(&b, "security:\n  keyFile: %s\n", mongoKeyFile)
+	b.WriteString(security)
 	fmt.Fprintf(&b, "sharding:\n  configDB: %s\n", configDB)
 	if setParams != "" {
 		b.WriteString(setParams)

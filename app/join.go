@@ -496,11 +496,27 @@ func (a *App) joinMongoRSFrame(st Stack, frame designFrame, doc designDoc, fresh
 			}
 			return
 		}
+		// The set's directory logins, for the new members: the same config the others
+		// started with, and a keytab of their own.
+		fa, aerr := a.resolveMongoFrameAuth(ctx, st, frame, doc, fresh, hosts, domain, progs[fresh[0].ID].logln)
+		if aerr != nil {
+			for _, n := range fresh {
+				progs[n.ID].fail("directory authentication: %v", aerr)
+			}
+			return
+		}
 		for _, n := range fresh {
 			pr := progs[n.ID]
 			markNodeAction(st.ID, n.ID)
 			n.Role = "member"
-			if a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, rs, "", intranetID, intranetIP, domain, params, sec, nil, pr) != nil {
+			nparams := params
+			if p := fa.setParams(n.ID); p != "" {
+				nparams = p
+				if frame.VectorSearch && searchAddr != "" {
+					nparams = mergeSetParams(p, mongoSearchSetParams(searchAddr))
+				}
+			}
+			if a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, rs, "", intranetID, intranetIP, domain, nparams, sec, nil, fa.member(n.ID), pr) != nil {
 				continue
 			}
 			a.reconcileStackDNS(ctx, st.ID)
@@ -531,6 +547,9 @@ func (a *App) joinMongoRSFrame(st Stack, frame designFrame, doc designDoc, fresh
 			}
 			if frame.EnablePBM {
 				a.mongoSetupPBMAgent(ctx, st, n, frame.OS, sec, pr)
+			}
+			if fa.on() {
+				a.persistDirAuth(st, n.ID, fa.info(fqdnOf(hosts[n.ID], domain), "replset", ""))
 			}
 			pr.phase("Running", 100)
 			pr.p.Message = "provisioned"

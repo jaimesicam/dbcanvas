@@ -15,7 +15,7 @@ func TestMongoDownloadPathsMatchWhatIsDeployed(t *testing.T) {
 	if !strings.Contains(mongod, want) {
 		t.Errorf("mongod.conf does not log to %q:\n%s", mongoLogPath(""), mongod)
 	}
-	router := mongosConfYAML("cfg/h1:27017", "", false)
+	router := mongosConfYAML("cfg/h1:27017", "", "", false)
 	want = "path: " + mongoLogPath("mongos")
 	if !strings.Contains(router, want) {
 		t.Errorf("mongos.conf does not log to %q:\n%s", mongoLogPath("mongos"), router)

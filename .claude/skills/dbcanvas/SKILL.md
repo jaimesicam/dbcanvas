@@ -114,9 +114,9 @@ with an Intranet CA certificate by default (`cert` is accepted and changes nothi
 | option | wires | needs a node of kind |
 | --- | --- | --- |
 | `monitor` | PMM registration | `pmm` |
-| `ldap` | directory authentication | `intranet` (added for you) or `sambaad` |
+| `ldap` | directory authentication; on `psmrs` and `psmdb` every member (and mongos) | `intranet` (added for you) or `sambaad` |
 | `oidc` | Keycloak single sign-on | `keycloak` (the `vnc` desktop it needs is added for you) |
-| `kerberos` | GSSAPI single sign-on | `sambaad` |
+| `kerberos` | GSSAPI single sign-on (`pg`, `psm`, `psmrs`, `psmdb`) | `sambaad` |
 | `vault` | data-at-rest keys; on `pxc` and `ps-repl` every member, one KV mount each | `openbao` |
 | `backup` | pgBackRest / Barman / PBM to S3 | `seaweedfs` |
 | `orchestrator` | topology discovery, failover | `orchestrator` |

@@ -808,8 +808,14 @@ type designFrame struct {
 	// auth_openid_connect against KeycloakNodeID — but set once on the frame and wired into every
 	// member, because the accounts that use them replicate: a member without the plugin loaded
 	// would stop applying the cluster's CREATE USER.
+	//
+	// The Percona Server for MongoDB frames (Type=="psmrs" | "psmdb") use LdapAuth and
+	// LdapDirNodeID the same way, written into every member's mongod.conf and into
+	// mongos.conf before the first start, and add KerberosAuth: a mongodb/<fqdn> keytab per
+	// member from the stack's Samba AD DC (mongoclusterauth.go).
 	LdapAuth       bool   `json:"ldapAuth"`
 	LdapDirNodeID  string `json:"ldapDirNodeId"`
+	KerberosAuth   bool   `json:"kerberosAuth"`
 	EnableOIDC     bool   `json:"enableOIDC"`
 	KeycloakNodeID string `json:"keycloakNodeId"`
 	OIDCRealm      string `json:"oidcRealm"` // "" → "dbcanvas"
@@ -2137,6 +2143,7 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 		out = append(out, pbmFrameIssues(f, doc)...)
 		out = append(out, seaweedBucketIssues("PS MongoDB cluster "+f.Label, f.SeaweedFSNodeID, f.SeaweedFSBucket, doc)...)
 		out = append(out, mongoSearchIssues(f)...)
+		out = append(out, mongoFrameAuthIssues(f, dirNodes)...)
 		img := pxcImage(f.OS, f.OSVersion, f.Arch)
 		if !seenImg[img] {
 			seenImg[img] = true
@@ -2178,6 +2185,7 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 		out = append(out, pbmFrameIssues(f, doc)...)
 		out = append(out, seaweedBucketIssues("PS MongoDB cluster "+f.Label, f.SeaweedFSNodeID, f.SeaweedFSBucket, doc)...)
 		out = append(out, mongoSearchIssues(f)...)
+		out = append(out, mongoFrameAuthIssues(f, dirNodes)...)
 		img := pxcImage(f.OS, f.OSVersion, f.Arch)
 		if !seenImg[img] {
 			seenImg[img] = true

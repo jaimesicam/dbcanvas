@@ -471,10 +471,11 @@ CLI: `dbcanvas ls`, `dbcanvas down STACK` (destroy, keeps the design), `dbcanvas
   several → error asking for `<option>With`. `applyLink` runs on the frame and every member, or on
   each standalone node. Fields written:
   - `monitor` (pmm): `pmmNodeId` on frame or node.
-  - `ldap` (intranet | sambaad): MySQL-auth frames → frame `ldapAuth` + `ldapDirNodeId`; other
-    frames → `useLdap`; standalone nodes → `ldapAuth` + `ldapDirNodeId`.
+  - `ldap` (intranet | sambaad): MySQL-auth and MongoDB-auth frames → frame `ldapAuth` +
+    `ldapDirNodeId`; other frames → `useLdap`; standalone nodes → `ldapAuth` + `ldapDirNodeId`.
   - `oidc` (keycloak): `enableOIDC` + `keycloakNodeId` on MySQL-auth frames or standalone nodes.
   - `kerberos` (sambaad): node `kerberosAuth`; `ldapDirNodeId` set to the DC only when empty.
+    A `psmrs` or `psmdb` frame gets `kerberosAuth` on the frame.
   - `vault` (openbao): `enableVault` + `openbaoNodeId` on the frame or a standalone node, never on
     members.
   - `backup` (seaweedfs): frame `seaweedfsNodeId` plus patroni/pgstream → `usePgBackRest`, repmgr
@@ -5089,6 +5090,50 @@ PBM backups to SeaweedFS; the MClusterAdmin panel; and MongoDB's cluster operati
 
 **Check** — `mongodb_test.go` `TestMongoOIDCIssues`; `dbvault_test.go` (`TestMongoVaultBlockInConf`,
 `TestVaultMountFor`, `TestVaultIssues`).
+
+### Cluster sign-in
+
+**Build**
+- `psmrs` and `psmdb` frames (`mongoAuthFrameType`) carry the standalone node's login fields on
+  the frame; `mongoclusterauth.go` writes them into every member before its first start, so no
+  member restarts after the set has formed.
+- `resolveMongoFrameAuth` runs after the Intranet is up and before phase 1: `resolveDirectory`
+  for `ldapDirNodeId` (LDAP), and for Kerberos the stack's Samba DC plus one `mintKeytab`
+  (`mongodb/<fqdn>`) per member, mongos included, one after the other (the DC exports through one
+  scratch file). An error fails every member.
+- Per member: `mongoMemberAuth{Security, Keytab, Krb5}`. `Security` (`mongoLDAPBlock`) is appended
+  inside `security:` by `mongodConfYAML` (with the vault block) and `mongosConfYAML`.
+  `mongoStageKerberos` (unit `mongod` or `mongos`) installs `cyrus-sasl-gssapi` (Oracle Linux) or
+  `libsasl2-modules-gssapi-mit` (Ubuntu) and the Kerberos client tools, places
+  `/etc/mongod.keytab` and `/etc/krb5.conf`, and writes a `KRB5_KTNAME` drop-in for the unit.
+- setParameter (`mongoAuthSetParameter`): `authenticationMechanisms: SCRAM-SHA-1,SCRAM-SHA-256`
+  + `PLAIN` (LDAP) + `GSSAPI` and `saslHostName: <fqdn>` (Kerberos). It replaces the MCA
+  SCRAM-only block and is merged with the vector-search parameters (`mergeSetParams`).
+- A member added to a deployed replica set (`join.go`) resolves the same settings for itself.
+- `persistDirAuth` on every member at the end: scope `replset` (login host = the member), or
+  `mongos` with the router's FQDN as login host and `primaryFQDN`.
+
+**Contracts**
+- Frame fields `ldapAuth`, `ldapDirNodeId`, `kerberosAuth`; relations ldap and kerberos; compose
+  links `ldap` and `kerberos` on `psmrs` and `psmdb` (not `mdb-rs`, `mdb-sharded`), written to the
+  frame only.
+- Config key `dirAuth` on each member (`mongoConfig.DirAuth` keeps it through a struct rewrite).
+
+**Decisions**
+- Written before the first start rather than applied with a restart — because a restart of a
+  formed set is a rolling restart, and the config is known before any member runs.
+- Accounts are `$external` users created on the replica set's primary, or through mongos on a
+  sharded cluster — because mongos reads users from the config replica set and a direct connection
+  to a shard does not.
+
+**Pitfalls**
+- One `security:` and one `setParameter:` key per file: the LDAP block rides in the security
+  argument, the mechanisms in the single merged block.
+- A server told to offer GSSAPI without the SASL plugin does not start, so the plugin install is
+  fatal here.
+
+**Check** — `mongoclusterauth_test.go` (`TestMongoClusterAuthConfig`, `TestMongoFrameAuthIssues`,
+`TestComposeMongoClusterDirectoryLogins`).
 
 ### Replica set
 

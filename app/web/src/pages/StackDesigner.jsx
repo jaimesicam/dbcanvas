@@ -14152,6 +14152,8 @@ function MongoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, rebuildClu
             </select>
           </div>
         )}
+
+        <MongoFrameLoginFields frame={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
       </SettingsSection>
       <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
         <PBMOptions f={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
@@ -14166,6 +14168,20 @@ function MongoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, rebuildClu
       </SettingsSection>
 
     </div>
+  )
+}
+
+// MongoFrameLoginFields are a PSMDB cluster's logins, in its Security section: the blocks of
+// the standalone PSMDB form, in its order, set once on the frame and written into every
+// member (and the mongos router) before it first starts (app/mongoclusterauth.go). MongoDB
+// Community Server has none of them, as on the standalone form.
+function MongoFrameLoginFields({ frame: f, nodes, patchFrame, deployed }) {
+  if (isMDB(f)) {
+    return <CommunityNote what="LDAP and Kerberos sign-in"
+      why="MongoDB Community Server does not have them (they are MongoDB Enterprise features that PSMDB includes)" />
+  }
+  return (
+    <DirectoryAuthFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed} kerberos={true} />
   )
 }
 
@@ -14336,6 +14352,8 @@ function PSMRSFrameForm({ frame: f, nodes, patchFrame, deleteFrame, deployed }) 
             </select>
           </div>
         )}
+
+        <MongoFrameLoginFields frame={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
       </SettingsSection>
       <SettingsSection title="Backup" summary={backupSummary(f, nodes)}>
         <PBMOptions f={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />

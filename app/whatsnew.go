@@ -98,6 +98,13 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.3",
 		Date:    "2026-12-02",
+		Title:   "PSMDB Replica Set and Sharded: LDAP and Kerberos sign-in",
+		Body:    "A PSMDB Replica Set and a PSMDB Sharded cluster take LDAP (the Intranet's OpenLDAP or Samba AD) and Kerberos (Samba AD) sign-in, in the cluster's Security section. Every member, and the mongos router, is configured before it first starts; with Kerberos each gets its own keytab. A line drawn to the Intranet or Samba AD sets it too, and each member's Directory Login tab shows how to log in.",
+		Doc:     "docs/STACKS.md",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
 		Title:   "dbcanvas kinds lists every kind's opt. fields",
 		Body:    "dbcanvas kinds now lists, under each kind, the fields opt.FIELD=VALUE sets on it and, for a cluster, the fields member.FIELD=VALUE sets on every member. dbcanvas kinds KIND prints one kind with what each field does, its type, values and default, so an entry such as 'ps,version=9.7,opt.installInnodump=true' can be written from the terminal.",
 		Doc:     "docs/CLI.md",

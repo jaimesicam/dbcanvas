@@ -10,7 +10,7 @@ import (
 func TestMongoTLSConf(t *testing.T) {
 	for name, conf := range map[string]string{
 		"mongod": mongodConfYAML("rs0", "", true, "", "", true),
-		"mongos": mongosConfYAML("cfg/h1:27017", "", true),
+		"mongos": mongosConfYAML("cfg/h1:27017", "", "", true),
 	} {
 		if strings.Count(conf, "net:") != 1 {
 			t.Errorf("%s: want exactly one net: key\n%s", name, conf)
@@ -23,7 +23,7 @@ func TestMongoTLSConf(t *testing.T) {
 		}
 	}
 	if strings.Contains(mongodConfYAML("rs0", "", true, "", "", false), "tls:") ||
-		strings.Contains(mongosConfYAML("cfg/h1:27017", "", false), "tls:") {
+		strings.Contains(mongosConfYAML("cfg/h1:27017", "", "", false), "tls:") {
 		t.Error("tls block written with TLS off")
 	}
 }

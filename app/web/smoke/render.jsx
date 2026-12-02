@@ -93,6 +93,7 @@ import { clientCommand, minimapCrowded } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
 import { uploadSummary, uploadDetail, copyWhat, UploadCard } from '../src/dock/Uploads.jsx'
 import { connectionBetween, connectableWith, SERVICE_TYPES } from '../src/lib/connections.js'
+import DbLoginGuide from '../src/components/DbLoginGuide.jsx'
 import { ConnectPopover } from '../src/components/ConnectPopover.jsx'
 import { connEndName } from '../src/pages/StackDesigner.jsx'
 import { laneRows, search as addSearch, suggestFor, placeOf, pathOf } from '../src/lib/addMenu.js'
@@ -4832,6 +4833,28 @@ check('uploads: a copy onto a node says what, where and how far, in words', () =
   if (!/Cancel/.test(card('uploading')) || /Dismiss/.test(card('uploading'))) throw new Error('uploading card')
   if (/Cancel|Dismiss|Show in Files/.test(card('extracting'))) throw new Error('extracting card')
   if (!/Show in Files/.test(card('done')) || !/Dismiss/.test(card('done'))) throw new Error('done card')
+  return 'ok'
+})
+
+check('drag to connect: a PSMDB replica set or sharded cluster takes a directory, with Kerberos from Samba AD', () => {
+  const intra = { obj: { id: 'i', type: 'intranet', label: 'Intranet' }, frame: false }
+  const samba = { obj: { id: 'd', type: 'sambaad', label: 'dc01' }, frame: false }
+  for (const type of ['psmrs', 'psmdb']) {
+    const f = { obj: { id: 'f', type, label: 'mongo-01' }, frame: true }
+    const r = connectionBetween(f, intra)
+    if (!r.ok || r.patch.ldapAuth !== true || r.patch.ldapDirNodeId !== 'i') throw new Error(`${type} to the Intranet: ${JSON.stringify(r)}`)
+    if ((r.choices || []).length) throw new Error(`${type}: the Intranet has no Kerberos to offer`)
+    const k = connectionBetween(samba, f)
+    if (!k.ok || !(k.choices || []).some((c) => c.key === 'kerberosAuth')) throw new Error(`${type} to Samba AD offers no Kerberos`)
+    if (!k.explain.join(' ').includes('every member')) throw new Error(`${type}: the explanation does not say every member`)
+    const mdb = connectionBetween({ obj: { ...f.obj, distribution: 'community' }, frame: true }, intra)
+    if (mdb.ok || !/Community/.test(mdb.why || '')) throw new Error(`${type} community: ${JSON.stringify(mdb)}`)
+  }
+  // The deployed member's Directory Login tab says where the account is created.
+  const guide = (info) => renderToString(<DbLoginGuide engine="psm" info={{ enabled: true, ldap: true, kerberos: true, dirType: 'sambaad', dirFQDN: 'dc01.example.net', realm: 'EXAMPLE.NET', ...info }} />)
+  if (!guide({ nodeFQDN: 'rs-01.example.net', scope: 'replset' }).includes('primary')) throw new Error('replica set scope')
+  const sh = guide({ nodeFQDN: 'mongos.example.net', scope: 'mongos', primaryFQDN: 'mongos.example.net' })
+  if (!sh.includes('through the mongos router, mongos.example.net') || !sh.includes('This cluster')) throw new Error('sharded scope')
   return 'ok'
 })
 

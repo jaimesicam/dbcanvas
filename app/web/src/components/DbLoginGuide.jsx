@@ -4,7 +4,7 @@ import { Icon } from './Icons.jsx'
 // DbLoginGuide — shown on a deployed DB node that was provisioned with directory authentication.
 // The server is already configured; this tab tells the operator how to LOG IN as a directory
 // user (and the one-time step to register that user with the engine). Driven by dep.config.dirAuth
-// { dirType, dirFQDN, nodeFQDN, realm, kerberos, userAttr }; `engine` ∈ {pg, ps, psm}.
+// { dirType, dirFQDN, nodeFQDN, realm, kerberos, userAttr, scope, primaryFQDN }; `engine` ∈ {pg, ps, psm}.
 
 function CopyButton({ text }) {
   const [done, setDone] = useState(false)
@@ -60,8 +60,12 @@ GRANT SELECT ON *.* TO '${u}'@'%';   -- grant what you need` })
 `mysql -h ${node} -u ${u} -p --enable-cleartext-plugin
 # enter ${u}'s directory password at the prompt` })
   } else if (engine === 'psm') {
+    // A cluster member's account is a cluster's: created where the cluster keeps its users.
+    const where = info.scope === 'replset' ? "run as mongo admin on the replica set's primary — it replicates to every member"
+      : info.scope === 'mongos' ? `run as mongo admin through the mongos router, ${info.primaryFQDN}`
+        : 'run as mongo admin'
     if (info.ldap) {
-      blocks.push({ label: "One-time: create the $external user (run as mongo admin)", text:
+      blocks.push({ label: `One-time: create the $external user (${where})`, text:
 `db.getSiblingDB("$external").runCommand({
   createUser: "${u}",
   roles: [ { role: "readWriteAnyDatabase", db: "admin" } ]
@@ -71,7 +75,7 @@ GRANT SELECT ON *.* TO '${u}'@'%';   -- grant what you need` })
   --authenticationDatabase '$external' -u ${u} -p` })
     }
     if (info.kerberos) {
-      blocks.push({ label: "One-time: create the $external user named after the Kerberos principal", text:
+      blocks.push({ label: `One-time: create the $external user named after the Kerberos principal (${where})`, text:
 `db.getSiblingDB("$external").runCommand({
   createUser: "${u}@${realm}",
   roles: [ { role: "readWriteAnyDatabase", db: "admin" } ]
@@ -87,7 +91,7 @@ mongosh --host ${node} --authenticationMechanism GSSAPI \\
   return (
     <div className="space-y-3">
       <div className="rounded-lg bg-surface2 px-3 py-2 text-[11px] leading-snug text-muted">
-        {info.ldap && <>This node authenticates against <span className="font-medium">{dir}</span> (<span className="font-mono">{info.dirFQDN}</span>). </>}
+        {info.ldap && <>{info.scope === 'mongos' ? 'This cluster' : 'This node'} authenticates against <span className="font-medium">{dir}</span> (<span className="font-mono">{info.dirFQDN}</span>). </>}
         {info.kerberos && <>Kerberos SSO uses the Samba AD DC (realm <span className="font-mono">{realm}</span>). </>}
         Create directory users on the Intranet/Samba LDAP tab, then log in here with a directory
         username using {modes}. Replace <span className="font-mono">{u}</span> with a real directory user.

@@ -58,6 +58,8 @@ const isValkey = (h) => h.type === 'valkey' || h.type === 'valkeycluster'
 const MYSQL_FRAMES = ['pxc', 'mysql', 'innodb', 'mariadbrepl', 'mariadbgalera', 'mysqlcerepl', 'mysqlceinnodb']
 const PG_FRAMES = ['patroni', 'repmgr', 'pgstream', 'spock']
 const MONGO_FRAMES = ['psmdb', 'psmrs']
+// A PSMDB standalone node or cluster frame: the three panels with MongoDB's login settings.
+const isMongo = (h) => h.type === 'psm' || MONGO_FRAMES.includes(h.type)
 
 // RULES, one per service. For each: the holders whose panel has the setting (frames and
 // standalone nodes apart, since a ProxySQL node and a ProxySQL cluster are different panels),
@@ -254,9 +256,10 @@ export const RULES = [
     service: ['sambaad', 'intranet'], kind: 'auth', field: 'ldapDirNodeId', section: 'Security',
     cant: 'authenticate users against a directory',
     verb: (h, now) => (now ? 'authenticates users against' : 'will authenticate users against'),
-    frames: set('pxc', 'mysql', 'valkeycluster'),
+    frames: set('pxc', 'mysql', ...MONGO_FRAMES, 'valkeycluster'),
     nodes: set('ps', 'pg', 'psm', 'pmm', 'valkey'),
     refuse: (h, s) => {
+      if (isMongo(h) && h.distribution === 'community') return 'MongoDB Community Server has no LDAP or Kerberos login: they come with PSMDB'
       if (isValkey(h)) {
         if (s.type !== 'intranet') return 'Valkey authenticates against the Intranet\'s OpenLDAP only: draw the line to the Intranet'
         if (h.os === 'ubuntu' || h.os === 'debian') return 'percona-valkey-ldap is not published for Ubuntu: choose Oracle Linux'
@@ -300,13 +303,19 @@ export const RULES = [
           ...(s.type === 'sambaad' ? ['With Kerberos: a \`mongodb/<host>\` principal and keytab from the Samba DC, and GSSAPI.'] : []),
         ]
       }
+      if (MONGO_FRAMES.includes(h.type)) {
+        return [
+          `Adds \`security.ldap\` to every member's mongod.conf${h.type === 'psmdb' ? ' and to mongos.conf' : ''} before the first start, ${bind} (mechanism PLAIN).`,
+          ...(s.type === 'sambaad' ? [`With Kerberos: a \`mongodb/<host>\` principal and keytab from the Samba DC for every member${h.type === 'psmdb' ? ' and the mongos router' : ''}, and GSSAPI.`] : []),
+        ]
+      }
       return [
         `Loads \`authentication_ldap_simple\`${h.type === 'ps' ? '' : ' on every member'} through /etc/my.cnf.`,
         `Points it at ${dc}, ${bind}.`,
       ]
     },
     // Kerberos comes from a Samba DC; the Intranet's OpenLDAP has no KDC.
-    choices: (h, s) => (s.type === 'sambaad' && (h.type === 'pg' || h.type === 'psm') ? [{ key: 'kerberosAuth', label: 'Kerberos (GSSAPI) single sign-on too' }] : []),
+    choices: (h, s) => (s.type === 'sambaad' && (h.type === 'pg' || isMongo(h)) ? [{ key: 'kerberosAuth', label: 'Kerberos (GSSAPI) single sign-on too' }] : []),
   },
   {
     service: ['repository'], kind: 'repository', field: 'repositoryNodeId', section: 'General',

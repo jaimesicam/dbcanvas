@@ -100,7 +100,8 @@ type dirAuthInfo struct {
 	UserAttr string `json:"userAttr"`
 	// Where a directory account has to be registered, for a cluster member: "primary" (async
 	// replication — the replicas are read-only, so PrimaryFQDN) or "galera" (any member, PXC
-	// replicates it). Empty on a standalone node.
+	// replicates it). A MongoDB cluster member has "replset" (the set's primary) or "mongos"
+	// (through the router, PrimaryFQDN; mongoclusterauth.go). Empty on a standalone node.
 	Scope       string `json:"scope,omitempty"`
 	PrimaryFQDN string `json:"primaryFQDN,omitempty"`
 }

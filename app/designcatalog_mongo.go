@@ -89,6 +89,13 @@ var mongoShardedSimEdges = []catalogEdge{
 		Desc: "Drive a simulator's workload against this MongoDB (from the database to the simulator)."},
 }
 
+// mongoFrameAuthOptions are the logins a PSMDB cluster frame configures on every member
+// (mongoclusterauth.go).
+var mongoFrameAuthOptions = []catalogOption{
+	{Field: "ldapAuth", Desc: "LDAP authentication against the directory of the ldap relation (Intranet OpenLDAP or Samba AD DC), on every member and on the mongos router. Written before the members first start."},
+	{Field: "kerberosAuth", Desc: "GSSAPI (Kerberos) sign-in against a Samba AD DC (kerberos relation): a mongodb/<fqdn> keytab on every member and on the mongos router."},
+}
+
 func mongoOpts(groups ...[]catalogOption) []catalogOption {
 	var out []catalogOption
 	for _, g := range groups {
@@ -156,8 +163,8 @@ var catalogMongoFamily = []catalogEntry{
 	{Type: "psmrs", Label: "PSMDB Replica Set", Summary: "A Percona Server for MongoDB replica set; the frame's label is the replica-set name.", Placement: "frame",
 		MemberType: "psmrs", DefaultMembers: 3, MinMembers: 1, MaxMembers: 9,
 		Requires:  []string{"an Intranet node", "a SeaweedFS node when enablePBM is on"},
-		Options:   mongoOpts(mongoVersionOptions, mongoCommonFrameOptions, mongoCertOptions),
-		Relations: []string{"monitor", "repository", "backup"},
+		Options:   mongoOpts(mongoVersionOptions, mongoCommonFrameOptions, mongoCertOptions, mongoFrameAuthOptions),
+		Relations: []string{"monitor", "repository", "ldap", "kerberos", "backup"},
 		Edges:     mongoShardedSimEdges,
 		Actions: []catalogAction{
 			{Method: "POST", Path: "/api/stacks/{id}/frames/{fid}/pbm/backup", Desc: "Run an on-demand PBM backup.", When: "enablePBM is on"},
@@ -169,8 +176,8 @@ var catalogMongoFamily = []catalogEntry{
 		Requires: []string{"an Intranet node", "a SeaweedFS node when enablePBM is on"},
 		Options: mongoOpts([]catalogOption{
 			{Field: "psmdbSetup", Default: "standard", Values: []string{"standard", "minimum"}, Desc: "Topology: standard = 3 shards × 3-member replica sets + 3 config servers + 1 mongos (13 members); minimum = 3 single-member shards + 1 config server + 1 mongos (5 members). The members must match it; members cannot be added or removed otherwise."},
-		}, mongoVersionOptions, mongoCommonFrameOptions, mongoCertOptions),
-		Relations: []string{"monitor", "repository", "backup"},
+		}, mongoVersionOptions, mongoCommonFrameOptions, mongoCertOptions, mongoFrameAuthOptions),
+		Relations: []string{"monitor", "repository", "ldap", "kerberos", "backup"},
 		Edges:     mongoSimEdges,
 		Actions: []catalogAction{
 			{Method: "POST", Path: "/api/stacks/{id}/frames/{fid}/pbm/backup", Desc: "Run an on-demand PBM backup of the whole cluster.", When: "enablePBM is on"},

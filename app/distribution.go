@@ -530,7 +530,8 @@ func distributionStackIssues(doc designDoc) []issue {
 		who := "Cluster " + f.Label
 		switch {
 		case distMongoType(f.Type):
-			out = append(out, distributionIssues(who, f.Type, f.Distribution, distOptions{VectorSearch: f.VectorSearch})...)
+			out = append(out, distributionIssues(who, f.Type, f.Distribution, distOptions{
+				LDAP: f.LdapAuth, Kerberos: f.KerberosAuth, VectorSearch: f.VectorSearch})...)
 			out = append(out, distVersionIssues(who, f.Type, f.Distribution, f.OS, f.OSVersion, f.Arch, f.PSMDBMajor, f.PSMDBVersion)...)
 		case distPGType(f.Type):
 			out = append(out, distributionIssues(who, f.Type, f.Distribution, distOptions{

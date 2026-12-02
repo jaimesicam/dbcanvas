@@ -316,11 +316,11 @@ var composeLinks = []composeLink{
 		Missing: `add {"kind":"intranet"} or {"kind":"sambaad"}`,
 		Apply: func(id string, n *designNode, f *designFrame) {
 			switch {
-			case f != nil && mysqlAuthFrameType(f.Type):
-				f.LdapAuth, f.LdapDirNodeID = true, id // every member, from the frame (clusterauth.go)
+			case f != nil && (mysqlAuthFrameType(f.Type) || mongoAuthFrameType(f.Type)):
+				f.LdapAuth, f.LdapDirNodeID = true, id // every member, from the frame (clusterauth.go, mongoclusterauth.go)
 			case f != nil:
 				f.UseLDAP = true // valkeycluster wires its members from the frame
-			case !mysqlAuthFrameType(n.Type):
+			case !mysqlAuthFrameType(n.Type) && !mongoAuthFrameType(n.Type):
 				n.LdapAuth, n.LdapDirNodeID = true, id
 			}
 		}},
@@ -337,7 +337,7 @@ var composeLinks = []composeLink{
 	{Option: "kerberos", Provides: []string{"sambaad"},
 		Missing: `Kerberos needs a directory that issues tickets — add {"kind":"sambaad"}`,
 		Apply: func(id string, n *designNode, f *designFrame) {
-			if n != nil {
+			if n != nil && !mongoAuthFrameType(n.Type) {
 				// The keytab always comes from the stack's Samba DC (dbauth.go), so Kerberos
 				// needs no directory of its own. The node is pointed at the DC only when
 				// nothing else holds that field: with `ldap` too, LDAP keeps the directory it
@@ -347,6 +347,11 @@ var composeLinks = []composeLink{
 				if n.LdapDirNodeID == "" {
 					n.LdapDirNodeID = id
 				}
+			}
+			if f != nil && mongoAuthFrameType(f.Type) {
+				// A MongoDB cluster's keytabs come from the stack's Samba DC as well, one per
+				// member; the frame's directory field stays LDAP's.
+				f.KerberosAuth = true
 			}
 		}},
 	{Option: "vault", Provides: []string{"openbao"},
@@ -651,8 +656,8 @@ var composeKinds = []composeKind{
 		Catalog:    "percona_server_mongodb",
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) { f.PSMDBMajor, f.PSMDBVersion = major, minor }, CanCert: true,
 		Scalars: []string{"mca"},
-		Links:   []string{"monitor", "backup"},
-		About:   "A Percona Server for MongoDB replica set. mca=true adds the MClusterAdmin accounts; cert=true issues Intranet-CA certificates and turns TLS on (preferTLS)."},
+		Links:   []string{"monitor", "ldap", "kerberos", "backup"},
+		About:   "A Percona Server for MongoDB replica set. mca=true adds the MClusterAdmin accounts; cert=true issues Intranet-CA certificates and turns TLS on (preferTLS). ldap=true and kerberos=true configure every member for directory logins."},
 	{Kind: "valkey-cluster", Type: "valkeycluster", CanShape: true, Frame: true, Members: 3, MinMembers: 3, MaxMembers: 9, Scalars: []string{"replicas"},
 		Catalog:    "percona_valkey",
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) { f.ValkeyVersion = minor },
@@ -726,8 +731,8 @@ var composeKinds = []composeKind{
 		Catalog:    "percona_server_mongodb",
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) { f.PSMDBMajor, f.PSMDBVersion = major, minor },
 		CanCert:    true,
-		Links:      []string{"monitor", "backup"},
-		About:      "A sharded PS MongoDB cluster. setup=standard (13 nodes) or minimum (5). mca=true adds the MClusterAdmin accounts; cert=true issues Intranet-CA certificates and turns TLS on (preferTLS)."},
+		Links:      []string{"monitor", "ldap", "kerberos", "backup"},
+		About:      "A sharded PS MongoDB cluster. setup=standard (13 nodes) or minimum (5). mca=true adds the MClusterAdmin accounts; cert=true issues Intranet-CA certificates and turns TLS on (preferTLS). ldap=true and kerberos=true configure every member and the mongos router for directory logins."},
 
 	// --- community builds -----------------------------------------------------
 	//

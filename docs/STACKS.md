@@ -215,8 +215,8 @@ smaller than the server's memory limit.
 | Type | What you get | Members |
 | --- | --- | --- |
 | **PSMDB** | Percona Server for MongoDB, standalone. LDAP, Kerberos or Keycloak OIDC sign-in, and OpenBao encryption. | — |
-| **PSMDB Replica Set** | A replica set; the frame's label is the set name. PBM backups to SeaweedFS, optional [vector search](#vector-search-on-mongodb-mongot). | 1–9, default 3 |
-| **PSMDB Sharded** | One mongos, a config-server replica set and three shards. | 5 or 13, default 13 |
+| **PSMDB Replica Set** | A replica set; the frame's label is the set name. PBM backups to SeaweedFS, optional [vector search](#vector-search-on-mongodb-mongot). LDAP and Kerberos sign-in on every member. | 1–9, default 3 |
+| **PSMDB Sharded** | One mongos, a config-server replica set and three shards. LDAP and Kerberos sign-in on every member and on mongos. | 5 or 13, default 13 |
 | **MDB** | MongoDB Community Server from repo.mongodb.org, standalone: 6.0, 7.0, 8.0 or 8.2, where the image has them. | — |
 | **MDB Replica Set** | A Community Server replica set. PBM backups to SeaweedFS work as on PSMDB. | 1–9, default 3 |
 | **MDB Sharded** | A Community Server sharded cluster, in the same two topologies. | 5 or 13, default 13 |
@@ -627,13 +627,21 @@ Pick a directory or identity provider in the database's panel and it is wired at
 
 | Method | Provider | Available on |
 | --- | --- | --- |
-| **LDAP** | Intranet OpenLDAP or Samba AD DC | Percona Server (not 5.7), Percona Server Replication, PXC, PostgreSQL, PSMDB, PMM. Valkey: Intranet OpenLDAP, Oracle Linux only. |
-| **Kerberos (GSSAPI)** | Samba AD DC | PostgreSQL, PSMDB |
+| **LDAP** | Intranet OpenLDAP or Samba AD DC | Percona Server (not 5.7), Percona Server Replication, PXC, PostgreSQL, PSMDB (standalone, Replica Set and Sharded), PMM. Valkey: Intranet OpenLDAP, Oracle Linux only. |
+| **Kerberos (GSSAPI)** | Samba AD DC | PostgreSQL, PSMDB (standalone, Replica Set and Sharded) |
 | **Keycloak OIDC** | Keycloak | PMM; PostgreSQL 18; PSMDB; Percona Server and PXC 8.4.11-11 / 9.7.2-2 or newer |
 
 The designer greys out combinations an engine cannot run: PostgreSQL cannot combine LDAP and
 OIDC, and MongoDB cannot combine OIDC with LDAP or Kerberos. MySQL can mix LDAP and OIDC accounts
 on one server.
+
+**LDAP and Kerberos on a PSMDB Replica Set or Sharded cluster.** The settings are in the
+cluster's **Security** section and apply to every member: each member's `mongod.conf`, and
+`mongos.conf` on a sharded cluster, gets the directory before the member first starts, and with
+Kerberos each member and the router gets its own `mongodb/<host>` keytab from the Samba AD DC.
+Directory accounts are `$external` users: create them on the replica set's primary, or through
+the mongos router on a sharded cluster, and log in through the router there. Each member's
+**Directory Login** tab shows the commands.
 
 **Keycloak SSO on Percona Server.** Turning it on keeps a 9.7 node on 9.7 and moves any other to
 the latest 8.4. The deploy creates a realm and a public `mysql` client, sample users `jane` and
@@ -1202,7 +1210,8 @@ service's handle onto the cluster or node. The services are PMM (monitoring), Or
 (topology management), Keycloak (single sign-on), Samba AD and the Intranet (LDAP logins, the
 Intranet through its OpenLDAP), OpenBao (encryption keys), a Repository (package and image
 mirror), SeaweedFS (backups) and Ceph (a K3D cluster's volumes). A line to the Intranet sets it as
-the LDAP directory of a Percona Server, PXC, PostgreSQL, PSMDB or PMM node or cluster, and turns
+the LDAP directory of a Percona Server, PXC, PostgreSQL, PSMDB or PMM node or cluster (a PSMDB
+Replica Set or Sharded cluster included), and turns
 on LDAP authentication on a Valkey node or cluster (Oracle Linux only); Kerberos is offered with
 Samba AD only. While you drag, everything that can take the connection is outlined; next to the pointer,
 a label says what the drop would do ("pxc-01 keeps its encryption keys in bao-01"), or why the
