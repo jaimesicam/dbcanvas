@@ -34,7 +34,7 @@ candidates() {
     case "$repo" in
       dbcanvas-systemd|dbcanvas-intranet|dbcanvas-vnc|dbcanvas-k8scollector|dbcanvas-kubeadm) new="${repo}:${tag}-${RELEASE}" ;;
       # Every demo application images/apps.sh builds (its APPS).
-      dbcanvas-supportsim|dbcanvas-stocksim|dbcanvas-ledgersim|dbcanvas-perfsim|dbcanvas-pagerpanic|dbcanvas-clustercadet) [ "$tag" = latest ] || continue; new="${repo}:${RELEASE}" ;;
+      dbcanvas-stocksim|dbcanvas-perfsim|dbcanvas-pagerpanic|dbcanvas-clustercadet) [ "$tag" = latest ] || continue; new="${repo}:${RELEASE}" ;;
       *) continue ;;
     esac
     [ "$ref" = "$new" ] && continue

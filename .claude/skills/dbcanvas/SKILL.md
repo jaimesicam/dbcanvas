@@ -129,7 +129,7 @@ simulator with no database: compose refuses rather than building those. Add the 
 or name it when there are several:
 
 ```sh
-dbcanvas up pg --ttl 4h --node 'patroni:3,os=el9' --node 'haproxy,os=el9' --node 'pgvectorsim,to=haproxy-01'
+dbcanvas up pg --ttl 4h --node 'patroni:3,os=el9' --node 'haproxy,os=el9' --node 'perfsim,to=haproxy-01'
 ```
 
 - **HAProxy and ProxySQL packages** come from the OS repository unless `source=` says

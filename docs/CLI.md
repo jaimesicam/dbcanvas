@@ -281,7 +281,7 @@ dbcanvas exec k8s-lab k3d-1 -- kubectl get pods -A
 Patroni and repmgr clusters take at least 3 members. A node or cluster with `runtime=vm` runs
 as a virtual machine; see [Nodes that run as virtual machines](VM_NODES.md).
 
-Kubeadm, All in One, the Stock Market Sim, the Ledger Sim and core-dump hosts are not built by
+Kubeadm, All in One, the Stock Market Sim and core-dump hosts are not built by
 compose: build them in the browser, on the canvas or from a template, then `dbcanvas export` the
 stack and keep the file.
 

@@ -110,12 +110,12 @@ source checkout, `make images` (`images/build.sh`) builds them locally instead.
 desktop, the K3D collector and the Kubeadm node come from `images/service.sh`. Their package
 sets never vary, so deploying one is configuration only. The Kubeadm node is built for
 `K8S_PLATFORM` rather than `DOCKER_PLATFORM`, because a Kubernetes node has to run natively.
-The five demo application images come from `images/apps.sh`. They are Go binaries (Ledger Sim
-is a jar) with their frontends embedded: no OS matrix, one tag apiece, and nothing to record in
+The four demo application images come from `images/apps.sh`. They are Go binaries with their
+frontends embedded: no OS matrix, one tag apiece, and nothing to record in
 the version catalogue. `make pull-images` fetches the same set from the registry
 (`scripts/registry.sh`) instead of building it.
 
-Those builds fetch from npm, GitHub, Maven Central and Percona's repositories, so they can fail
+Those builds fetch from npm, GitHub and Percona's repositories, so they can fail
 for reasons that have nothing to do with the machine running them. A failure is reported, and
 the rest still build.
 

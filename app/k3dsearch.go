@@ -88,7 +88,7 @@ func k3dSearchIssues(f designFrame, opCat OperatorCatalog) []issue {
 
 // psmdbSearchStuckReady recognises a cluster that is up but that operator 1.23.x will never
 // call ready. With spec.search on and the replica set exposed (LoadBalancer or ClusterIP — which
-// is how anything outside Kubernetes reaches it, Support Sim included), the operator's status
+// is how anything outside Kubernetes reaches it), the operator's status
 // code lists the replica set's pods by their replset label, and the mongot pod
 // (<cluster>-rs0-search-0) carries that label too. It then looks for a per-pod Service named
 // after the mongot pod, finds none, and leaves status.host empty — and "ready" requires a host.
@@ -172,8 +172,8 @@ const psmdbExtSuffix = "-ext"
 // psmdbSearchServicesYAML is what DBCanvas adds beside the operator's NodePorts: a
 // LoadBalancer per mongod pod (<cluster>-rs0-<i>-ext), selecting the same pod, so each
 // member has its own address on 27017; and one for mongot's metrics and health ports,
-// which the operator keeps in-cluster (its headless <cluster>-rs0-search Service), so the
-// Support Sim's Index Workshop can read them from outside.
+// which the operator keeps in-cluster (its headless <cluster>-rs0-search Service), so they
+// can be read from outside.
 //
 // The names differ from the operator's and the labels are DBCanvas's: the operator
 // createOrUpdates Services by its own names (it took over same-named ones when tried) and
@@ -208,28 +208,4 @@ spec:
 	}
 	svc(cluster+"-"+rs+"-search"+psmdbExtSuffix, cluster+"-"+rs+"-search-0", [][2]any{{"metrics", mongotMetricsPort}, {"health", mongotHealthPort}})
 	return b.String()
-}
-
-// k3dMongotMetrics is the address of a K3D cluster's mongot metrics endpoint, as the
-// Support Sim (outside Kubernetes) can reach it: the -search-ext LoadBalancer DBCanvas
-// created beside the replica set's. "" when there is none — a cluster exposed some other
-// way — and the sim's panel then says mongot is only reachable in-cluster.
-func (a *App) k3dMongotMetrics(ctx context.Context, st Stack, doc designDoc, frameID string) string {
-	cfg, serverID, ok := a.k3dServerConfig(st.ID, doc, frameID)
-	if !ok || cfg.Operator != "psmdb" {
-		return ""
-	}
-	svcs, err := a.k3dServices(ctx, serverID, cfg.Namespace)
-	if err != nil {
-		return ""
-	}
-	svc, found := findService(svcs, cfg.ClusterName+"-rs0-search"+psmdbExtSuffix)
-	if !found {
-		return ""
-	}
-	ep, _, err := a.resolveService(ctx, serverID, svc, mongotMetricsPort, "metrics")
-	if err != nil {
-		return ""
-	}
-	return ep.addr()
 }

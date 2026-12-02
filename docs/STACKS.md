@@ -133,7 +133,7 @@ The version pickers list what the version catalogue records for each OS;
 | Monitoring | PMM 3 · PMM 2 (`EOL=on` only) |
 | Identity & Secrets | Samba AD DC · Keycloak · OpenBao |
 | Storage & Clients | SeaweedFS · Ceph · VNC · Linux Client · Repository |
-| App Simulators | Support Sim (Vector Search) · pgvector Support Sim · Stock Market Sim · Ledger Sim · Performance Sim · Pager Panic · Cluster Cadet |
+| App Simulators | Stock Market Sim · Performance Sim · Pager Panic · Cluster Cadet |
 
 One per stack: Intranet, Samba AD DC, Keycloak, OpenBao and VNC.
 
@@ -417,16 +417,10 @@ dashboard on a host port. Draw an association line from the simulator to its tar
 
 | Simulator | Workload | Link it to |
 | --- | --- | --- |
-| **Support Sim (Vector Search)** | A help desk that embeds tickets in-process (all-MiniLM-L6-v2, 384 dimensions, no API key) and answers, routes and merges them with `$vectorSearch`, scored against `$search` and hybrid search. Tabs: Live Desk, Search Showdown, Vector Lab, Index Workshop, Under the Hood. | PSMDB replica set or sharded cluster with **Vector search** on, or a K3D frame running the MongoDB operator with it on. Without mongot it falls back to an in-app scan. |
-| **pgvector Support Sim** | The same desk on PostgreSQL, using a pgvector column and an HNSW index. Creates a `supportsim` database (or schema). | PostgreSQL, Patroni, repmgr, PostgreSQL Replication or Spock; HAProxy or PgBouncer in front of one; or a K3D frame running a PostgreSQL operator. Turn on pgvector on the target. |
 | **Stock Market Sim** | A stock-exchange app you operate. See below. | Any database (see below) |
-| **Ledger Sim** | A JDBC order-and-payment ledger. See below. | MySQL-family or PostgreSQL |
 | **Performance Sim** | Stressors that cause replication lag, contention and load, with a live timeline of their effect. See below. | MySQL-family, PostgreSQL, MongoDB or Valkey, on the canvas or in Kubernetes |
 | **Pager Panic** | An on-call game: tickets arrive over a 60-minute shift, and you fix them on the cluster's nodes from a terminal while DBCanvas checks the result. Tickets cover cluster repairs (a stopped kubelet, a broken static pod, an etcd snapshot), application teams' requests (Jobs, autoscaling, rollouts, Helm, Ingress), configuration and security, observability, hardening and supply chain. Arcade, Marathon and Practice modes, and a debrief with each ticket's solution. | A Kubeadm Cluster of 3 or more nodes at the Ready stage, used only by the game. The AppArmor, Falco and kube-bench tickets need the Kubeadm nodes to run as VMs. |
 | **Cluster Cadet** | Learn Kubernetes skill by skill on a skill map, in three tracks (Cluster Operator, App Builder, Cluster Guardian), each skill at Basic, Intermediate and Advanced level: short visual concept cards with step-by-step animations, the commands to know by heart memorized by typing them, a guided lab on the real cluster, and a gate (recall, scenario questions, a timed lab without hints) before what depends on it unlocks. Mastered skills come back as spaced reviews, and a timed Friday rush draws tickets from a whole track (no hints or checks until each ticket is closed). Every claim links to the Kubernetes documentation. Progress is kept in DBCanvas's data folder (`clustercadet/`), so the stack can be destroyed and deployed again without losing it. | One Kubeadm Cluster at the Ready stage, used only by Cluster Cadet; 3 nodes recommended, one minor release behind the newest for the upgrade module. |
-
-The templates **PSMDB Vector Search + Support Sim** and **PostgreSQL + pgvector + Support Sim**
-deploy a complete vector-search demo.
 
 **Stock Market Sim** runs the same application on MySQL, PostgreSQL, MongoDB or Valkey, with
 create/edit/delete for securities, portfolios and orders, a printable report and CSV exports.
@@ -445,24 +439,6 @@ create/edit/delete for securities, portfolios and orders, a printable report and
 - **Lab problems**, each only on engines that support it: an idle transaction (up to 24 h), extra
   tables (up to 5,000), temporary-table queries (memory or disk), lock contention (light or heavy,
   with real deadlocks), scan queries, and write pressure (*commits* or *redo*).
-
-**Ledger Sim** drives an order-and-payment ledger over JDBC with a HikariCP pool. Use it to
-compare drivers and pool settings rather than servers.
-
-- **Drivers:** MySQL Connector/J, MariaDB Connector/J and pgJDBC; switch drivers on the dashboard
-  while it runs.
-- **Connection:** linked (MySQL-family or PostgreSQL node, frame, router or K3D frame) or manual
-  (with **Test connection**). The dashboard shows the JDBC URL and every derived property, and lets
-  you edit and re-apply them. A configuration that cannot connect is refused with the driver's
-  SQLState and the working pool is kept.
-- **Pooled or direct:** *direct* opens a fresh connection per transaction, so you can measure
-  what pooling saves. Validate warns if a direct-mode node's workers could exceed
-  `max_connections`.
-- **Workload controls:** HikariCP settings, isolation level, revenue shards, hot-account share and
-  deadlock share. Deadlocks, lock timeouts, retries and errors are counted separately, and a
-  **balance check** shows zero on a consistent ledger.
-- Not for MongoDB or Valkey. Its image is pulled at deploy; in a source checkout,
-  `make ledgersim-image` builds it (it downloads from Maven Central).
 
 **Performance Sim** makes a linked MySQL-family, PostgreSQL, MongoDB or Valkey server or cluster misbehave on purpose and shows
 what each stressor does, to the cluster and to an application running against it. The node has
@@ -1340,8 +1316,8 @@ A **template** is a saved canvas design — nodes, clusters, links and options �
 | --- | --- |
 | Getting started | Starter — Percona Server |
 | MySQL | PXC + ProxySQL + PerfSim · Percona Server replication + Orchestrator · InnoDB Cluster |
-| PostgreSQL | Patroni + HAProxy · PostgreSQL + pgBackRest · PostgreSQL + pgvector + Support Sim |
-| MongoDB | PSMDB replica set + PBM · PSMDB Vector Search + Support Sim · PSMDB sharded cluster |
+| PostgreSQL | Patroni + HAProxy · PostgreSQL + pgBackRest · PostgreSQL + pgvector |
+| MongoDB | PSMDB replica set + PBM · PSMDB Vector Search · PSMDB sharded cluster |
 | Valkey | Valkey Cluster |
 | Kubernetes | Kubernetes — Percona Operator for MySQL (PXC) · Kubernetes — PXC operator, two clusters replicating · Kubernetes (kubeadm) + Pager Panic · Kubernetes (kubeadm) + Cluster Cadet |
 | All in One | All-in-One playground |

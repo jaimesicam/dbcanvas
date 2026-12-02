@@ -73,34 +73,6 @@ var catalogApps = []catalogEntry{
 		},
 	},
 
-	{Type: "supportsim", Label: "Support Sim",
-		Summary:   "MongoDB Vector Search support desk: tickets are embedded in the node (all-MiniLM-L6-v2, 384 dimensions) and answered, routed and merged with $vectorSearch, scored against $search; includes a Search Showdown and a Vector Lab." + catalogSimDashboard,
-		Placement: "standalone",
-		Requires: []string{
-			"an Intranet node",
-			"an association line to a PS MongoDB replica-set or sharded frame (vectorSearch on), or a K3D frame running the MongoDB operator (k3dOperator \"psmdb\", k3dVectorSearch on); without mongot the desk falls back to an in-app scan",
-		},
-		Options: []catalogOption{},
-		Edges: []catalogEdge{
-			{To: []string{"psm", "psmrs", "psmdb", "k3d"}, Type: "directional", Required: true,
-				Desc: "The MongoDB the desk runs on. A standalone psm node works but has no mongot, so $vectorSearch is replaced by an in-app scan; a k3d frame must run the psmdb operator."},
-		},
-	},
-
-	{Type: "pgvectorsim", Label: "pgvector Support Sim",
-		Summary:   "The Support Sim's help desk on PostgreSQL: embeddings in a pgvector column searched through an HNSW index with <=>, alongside keyword search. Creates its own supportsim database." + catalogSimDashboard,
-		Placement: "standalone",
-		Requires: []string{
-			"an Intranet node",
-			"an association line to PostgreSQL: a standalone pg node, a Patroni, repmgr, streaming replication or Spock frame, an HAProxy or PgBouncer node fronting exactly one of those, or a K3D frame running a PostgreSQL operator (pg, cnpg or pgo); without pgVector on the backend it stores real[] and scans in the app",
-		},
-		Options: []catalogOption{},
-		Edges: []catalogEdge{
-			{To: []string{"pg", "patroni", "repmgr", "pgstream", "spock", "haproxy", "pgbouncer", "k3d"}, Type: "directional", Required: true,
-				Desc: "The PostgreSQL the desk runs on. A router must front one PostgreSQL backend; pgVector on that backend (k3dPgVector with the Percona operator on a k3d frame) enables the HNSW index."},
-		},
-	},
-
 	{Type: "stocksim", Label: "Stock Market Sim",
 		Summary: "A stock-exchange application on MySQL, PostgreSQL, MongoDB or Valkey: agents move prices, place orders and settle trades, with browser CRUD, a printable report (/report), CSV exports and optional lab problems that load the target." + catalogSimDashboard +
 			" Before deleting the node, its data can be dropped through the application's own POST /api/control/drop with {\"confirm\": \"<database>\"} on that port.",
@@ -233,54 +205,6 @@ var catalogApps = []catalogEntry{
 		Edges: []catalogEdge{
 			{To: []string{"kubeadm"}, Type: "directional", Required: true,
 				Desc: "The Kubeadm Cluster the labs run on: at the Ready stage, 3 nodes recommended."},
-		},
-	},
-
-	{Type: "ledgersim", Label: "Ledger Sim",
-		Summary:   "An order-and-payment ledger driven over JDBC with a HikariCP pool, on MySQL-family or PostgreSQL databases. The driver, URL properties and pool can be changed on its dashboard while it runs; these options set where it starts." + catalogSimDashboard,
-		Placement: "standalone",
-		Requires: []string{
-			"an Intranet node",
-			"lsMode \"linked\": an association line to a MySQL-family or PostgreSQL node, cluster frame, K3D frame with a MySQL or PostgreSQL operator, or a router fronting exactly one cluster",
-			"lsMode \"manual\": lsHost or lsJdbcUrl",
-		},
-		Options: []catalogOption{
-			{Field: "lsMode", Values: []string{"linked", "manual"}, Default: "linked", Desc: "Where the database is: linked (the association line) or manual (the connection fields, which may point outside the stack). \"\" means linked."},
-			{Field: "lsEngine", Values: []string{"mysql", "postgres"}, Default: "mysql", Desc: "Engine of the manual connection; in linked mode it comes from the target.", When: "lsMode is \"manual\""},
-			{Field: "lsHost", Desc: "Host name or address, e.g. db.example.net.", When: "lsMode is \"manual\""},
-			{Field: "lsPort", Desc: "Port; 0 uses the engine default (3306, 5432).", When: "lsMode is \"manual\""},
-			{Field: "lsUser", Desc: "User name.", When: "lsMode is \"manual\""},
-			{Field: "lsPassword", Desc: "Password; stored in the deployment's secrets.", When: "lsMode is \"manual\""},
-			{Field: "lsLabel", Desc: "Display name for the dashboard header. Not shown in the designer form.", When: "lsMode is \"manual\""},
-			{Field: "lsDriver", Values: []string{"mysql-connector-j", "mariadb-connector-j", "pgjdbc"}, Default: "mysql-connector-j",
-				Desc: "JDBC driver: mysql-connector-j (GPL-2.0 with the Universal FOSS Exception) or mariadb-connector-j (LGPL-2.1) for MySQL-family targets, pgjdbc (BSD-2-Clause) for PostgreSQL. A driver that cannot speak the engine is replaced, with a warning."},
-			{Field: "lsDatabase", Default: "ledgersim", Desc: "The application's database; \"\" is ledgersim. System databases are refused."},
-			{Field: "lsTLS", Values: []string{"disable", "prefer", "require"}, Default: "prefer", Desc: "TLS mode, mapped to each driver's own properties."},
-			{Field: "lsParams", Desc: "Extra driver properties appended verbatim, e.g. socketTimeout=30000&tcpKeepAlive=true."},
-			{Field: "lsJdbcUrl", Desc: "Full JDBC URL handed to the driver verbatim; overrides the other connection fields, in either mode (a linked node can be aimed at one member this way)."},
-			{Field: "lsPoolMode", Values: []string{"pooled", "direct"}, Default: "pooled", Desc: "pooled uses HikariCP; direct opens and closes a connection per transaction."},
-			{Field: "lsPoolMax", Default: 0, Desc: "HikariCP maximumPoolSize, 1–500; 0 is 10.", When: "lsPoolMode is \"pooled\""},
-			{Field: "lsThreads", Default: 0, Desc: "Worker threads, 1–256; 0 is 8."},
-			{Field: "lsIsolation", Values: []string{"", "TRANSACTION_READ_UNCOMMITTED", "TRANSACTION_READ_COMMITTED", "TRANSACTION_REPEATABLE_READ", "TRANSACTION_SERIALIZABLE"}, Default: "",
-				Desc: "Transaction isolation level; \"\" is the driver default (REPEATABLE READ on MySQL, READ COMMITTED on PostgreSQL)."},
-			{Field: "lsRevenueShards", Default: 8, Desc: "Revenue accounts every order credits, 1–8; 1 serialises every transaction on one row."},
-			{Field: "lsDeadlockShare", Default: 0, Desc: "Share of transactions (0–1) that take their two row locks in the opposite order, producing real deadlocks."},
-			{Field: "lsHotShare", Default: 0, Desc: "Share of traffic (0–1) aimed at a handful of hot accounts. Not shown in the designer form."},
-			{Field: "lsCustomers", Default: 0, Desc: "Customer rows seeded, up to 5000000; 0 is 2000. Not shown in the designer form."},
-			{Field: "lsStartPaused", Default: false, Desc: "Deploy without starting the workload; start it from the dashboard."},
-		},
-		Edges: []catalogEdge{
-			{To: []string{
-				"ps", "mariadb", "mysqlce", "pg",
-				"pxc", "mysql", "innodb", "mariadbrepl", "mariadbgalera", "mysqlcerepl", "mysqlceinnodb",
-				"patroni", "repmgr", "pgstream", "spock", "k3d",
-				"haproxy", "proxysql", "pgbouncer",
-			}, Type: "directional",
-				Desc: "The database it drives when lsMode is \"linked\" (required then). A k3d frame must run a MySQL or PostgreSQL operator (pxc, ps, pg, cnpg or pgo); MongoDB and Valkey targets are refused."},
-		},
-		Actions: []catalogAction{
-			{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/ledgersim/test", Desc: "Test a manual JDBC connection with the chosen driver from inside the stack network; works before the node is deployed.",
-				Body: "engine, driver, host, port, user, password, database, tls, params, jdbcUrl", When: "lsMode is \"manual\""},
 		},
 	},
 }

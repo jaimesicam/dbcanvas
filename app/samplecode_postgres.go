@@ -7,7 +7,7 @@ package main
 // the statement that creates one cannot run inside a transaction. So every scenario that needs a
 // schema opens a connection to the maintenance database first, creates the demo database if it is
 // missing, and only then connects to it — which is exactly what a real application's bootstrap
-// does, and exactly what the Ledger Sim node had to learn the hard way against a Patroni cluster.
+// does.
 //
 // The account is the superuser, because a DBCanvas PostgreSQL node provisions no other role. The
 // generated code says so in a comment rather than quietly modelling something no application

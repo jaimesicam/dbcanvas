@@ -6,7 +6,7 @@
 //
 // The panels build these one by one (VNCManager, PMMManager, SimDashboardLink, …), so
 // a node type that gains a web UI there needs a line here too.
-const SIMS = ['mclusteradmin', 'supportsim', 'pgvectorsim', 'ledgersim', 'stocksim', 'perfsim', 'pagerpanic', 'clustercadet']
+const SIMS = ['mclusteradmin', 'stocksim', 'perfsim', 'pagerpanic', 'clustercadet']
 
 export function nodeWebLinks(type, dep) {
   const cfg = dep?.config || {}

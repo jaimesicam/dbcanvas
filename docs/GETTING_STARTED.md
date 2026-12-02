@@ -242,7 +242,7 @@ unless the setting names a fixed `user@`.
 | [**Database Explorer**](DATABASE_EXPLORER.md) | Browse and query any database in your stacks. |
 | [**Query Runner**](QUERY_RUNNER.md) | Runs SQL across nodes in parallel, optionally gated on the processlist. |
 | [**Benchmark**](BENCHMARK.md) | OLTP, OLAP, read-write and read-only workloads with throughput and latency. |
-| **Demo applications** | Canvas nodes that drive continuous traffic — Stock Market Sim, Ledger Sim, Support Sim and pgvector Support Sim — and Performance Sim, whose stressors make a database misbehave on purpose. Connect one to a database and it runs on its own. |
+| **Demo applications** | Canvas nodes that drive continuous traffic — the Stock Market Sim — and Performance Sim, whose stressors make a database misbehave on purpose. Connect one to a database and it runs on its own. |
 
 ## Watching it work
 

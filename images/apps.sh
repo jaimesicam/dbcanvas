@@ -3,9 +3,7 @@
 # Build the demo application images — the first-party simulators a stack can run
 # alongside its databases:
 #
-#   dbcanvas-supportsim:<release>     MongoDB Vector Search Support Desk
 #   dbcanvas-stocksim:<release>       Stock Market Sim (CRUD + reports)
-#   dbcanvas-ledgersim:<release>      Ledger Sim (JDBC + HikariCP)
 #   dbcanvas-perfsim:<release>        Performance Sim (stressors and their impact)
 #   dbcanvas-pagerpanic:<release>     Pager Panic (an on-call game against a Kubeadm Cluster)
 #   dbcanvas-clustercadet:<release>   Cluster Cadet (learn Kubernetes with labs on a Kubeadm Cluster)
@@ -14,11 +12,8 @@
 #
 # Each is a single-binary service with its frontend embedded — no systemd, no OS
 # matrix, one tag apiece — which is why they are not in versions.yaml and not built
-# per OS. Ledger Sim is the one that is not a Go binary: it is a shaded jar on an
-# Eclipse Temurin JRE, because JDBC and HikariCP are the whole point of it. Its
-# build is therefore slower and pulls from Maven Central rather than the Go proxy. A node of
-# one of these types refuses to deploy without its image (see app/stocksim.go and
-# friends), so they are built by `make images` along with everything else a node needs,
+# per OS. A node of one of these types refuses to deploy without its image (see
+# app/stocksim.go and friends), so they are built by `make images` along with everything else a node needs,
 # and published and pulled with the rest (scripts/registry.sh, whose APPS must match).
 #
 # Usage: apps.sh [name ...]        (default: all of them)
@@ -39,7 +34,7 @@ ARCH="${PLATFORM#linux/}"
 HOME_PLATFORM="$(home_platform)" || exit 1
 
 # name → build context, in the order they are built.
-APPS=(supportsim stocksim ledgersim perfsim pagerpanic clustercadet)
+APPS=(stocksim perfsim pagerpanic clustercadet)
 
 declare -a BUILT=() FAILED=()
 

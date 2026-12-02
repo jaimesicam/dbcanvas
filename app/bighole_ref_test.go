@@ -137,7 +137,7 @@ func TestExtraImageCatalogAgreesWithTheScripts(t *testing.T) {
 
 	// And every node type that names a missing image has a catalogue entry, or
 	// missingImageIssue would silently produce a message with no Build button.
-	for _, id := range []string{"supportsim", "stocksim", "intranet", "vnc", "k8scollector"} {
+	for _, id := range []string{"stocksim", "intranet", "vnc", "k8scollector"} {
 		if _, ok := extraImageByID(id); !ok {
 			t.Errorf("no catalogue entry for %q", id)
 		}

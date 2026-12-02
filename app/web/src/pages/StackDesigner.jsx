@@ -279,7 +279,7 @@ export const NODE_TYPES = {
     color: '#059669',
     icon: 'Database',
     singleton: false,
-    ports: true, // connectable — the Support Sim and Stock Market Sim link to it
+    ports: true, // connectable — the Stock Market Sim and Performance Sim link to it
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', psmdbMajor: '8.3', psmdbVersion: '',
@@ -299,7 +299,7 @@ export const NODE_TYPES = {
     color: '#2563eb',
     icon: 'Database',
     singleton: false,
-    ports: true, // connectable — the Stock Market Sim and Ledger Sim link to it
+    ports: true, // connectable — the Stock Market Sim and Performance Sim link to it
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', psMajor: '9.7', psVersion: '',
@@ -397,7 +397,7 @@ export const NODE_TYPES = {
     color: '#336791',
     icon: 'Database',
     singleton: false,
-    ports: true, // connectable — the Stock Market Sim, Ledger Sim and pgvector Support Sim link to it
+    ports: true, // connectable — the Stock Market Sim and Performance Sim link to it
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', pgMajor: '19', pgVersion: '',
@@ -632,39 +632,6 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'mclusteradmin', label: 'ghcr.io/przemekmalkowski/mclusteradmin' }],
     defaults: { viewOnly: false, mcaAdminPassword: '', mcaReadonlyPassword: '' },
   },
-  // Support Sim — the MongoDB Vector Search Support Desk: a help desk whose tickets are
-  // embedded in-process and acted on with $vectorSearch (answer, route, merge, raise an
-  // incident), scored live against keyword search, plus a Vector Lab that teaches the
-  // pieces. First-party image, no OS fields. Links to a PSMDB node or frame — ideally a
-  // replica set / sharded cluster with Vector search on — or to a K3D frame running the
-  // PSMDB operator (see supportSimTarget in app/supportsim.go).
-  supportsim: {
-    label: 'Support Sim',
-    slug: 'supportsim',
-    sub: 'MongoDB Vector Search Support Desk + Vector Lab',
-    color: '#00a37a',
-    icon: 'Flask',
-    singleton: false,
-    ports: true,
-    osOptions: [{ id: 'supportsim', label: 'dbcanvas-supportsim' }],
-    defaults: {},
-  },
-  // pgvector Support Sim — the same help desk and image as Support Sim, run against
-  // PostgreSQL (DB_ENGINE=postgres) with pgvector's HNSW index instead of $vectorSearch.
-  // Links to one PostgreSQL target: a standalone pg node, a Patroni/repmgr/Spock frame,
-  // an HAProxy or PgBouncer node in front of one, or a K3D frame running a PostgreSQL
-  // operator (see pgVectorSimTarget in app/pgvectorsim.go).
-  pgvectorsim: {
-    label: 'pgvector Support Sim',
-    slug: 'pgvectorsim',
-    sub: 'PostgreSQL pgvector Support Desk + Vector Lab',
-    color: '#336791',
-    icon: 'Flask',
-    singleton: false,
-    ports: true,
-    osOptions: [{ id: 'supportsim', label: 'dbcanvas-supportsim' }],
-    defaults: {},
-  },
   // All in One — ONE container running many database instances side by side,
   // instead of one product per node. It carries no connection endpoints
   // (ports:false) on purpose: every relationship an instance has (PMM, LDAP,
@@ -709,26 +676,6 @@ export const NODE_TYPES = {
       ssWorkingSet: '', ssThreads: 0, ssSplitReads: false,
       ssIdleTxn: '', ssExtraTables: 0, ssTempTables: 'off',
       ssLockContention: 'off', ssScanQueries: 0, ssWritePressure: 'off',
-    },
-  },
-  // The Stock Market Sim's JDBC sibling. Same two-mode connection story, but what
-  // it varies is the *client*: which JDBC driver, which URL properties, which
-  // HikariCP settings, which isolation level. Amber rather than teal so the two
-  // are not mistaken for each other on a canvas that holds both.
-  ledgersim: {
-    label: 'Ledger Sim',
-    slug: 'ledgersim',
-    sub: 'JDBC + HikariCP order/payment ledger on MySQL or PostgreSQL',
-    color: '#f59e0b',
-    icon: 'Flask',
-    singleton: false,
-    ports: true,
-    osOptions: [{ id: 'ledgersim', label: 'dbcanvas-ledgersim' }],
-    defaults: {
-      lsMode: 'linked', lsEngine: 'mysql', lsDriver: 'mysql-connector-j',
-      lsTLS: 'prefer', lsDatabase: 'ledgersim', lsPoolMode: 'pooled', lsThreads: 0, lsPoolMax: 0,
-      lsIsolation: '', lsRevenueShards: 8, lsDeadlockShare: 0, lsHotShare: 0,
-      lsCustomers: 0, lsStartPaused: false,
     },
   },
   // Performance Sim: stressors for a MySQL-family, PostgreSQL, MongoDB or Valkey
@@ -779,12 +726,12 @@ export const NODE_TYPES = {
 // database they drive — which is why the line gets a caption of its own ("app
 // connection"), and why MClusterAdmin, a panel that merely *displays* data, is not in
 // here: it carries no connector at all.
-export const SIM_NODE_TYPES = new Set(['stocksim', 'ledgersim', 'supportsim', 'pgvectorsim', 'perfsim', 'pagerpanic', 'clustercadet'])
+export const SIM_NODE_TYPES = new Set(['stocksim', 'perfsim', 'pagerpanic', 'clustercadet'])
 
-// SHELLLESS_TYPES are the apps whose distroless image has no shell or files worth opening, and
-// whose terminals work only inside a DBCanvas window: their menu is opening the page, starting
-// and stopping.
-const SHELLLESS_TYPES = new Set(['pagerpanic', 'clustercadet'])
+// SHELLLESS_TYPES are the apps whose distroless image has no shell or files worth opening: no
+// console, file manager, file upload or docker exec line. Their menu is opening the page,
+// starting and stopping.
+const SHELLLESS_TYPES = new Set(['stocksim', 'perfsim', 'pagerpanic', 'clustercadet'])
 
 // isReplEdge distinguishes the two kinds of line the canvas draws with one edge list: a
 // cross-cluster replication link ('async' / 'bidir'), and everything else — an
@@ -2859,8 +2806,6 @@ const PALETTE_ALIASES = {
   ceph: 'block storage rbd volumes pvc kubernetes k3d resize grow csi',
   intranet: 'dns gateway core',
   linuxclient: 'client host bare vm jump box test tools centos el7',
-  supportsim: 'demo simulation support help desk tickets vector search vectorsearch semantic embeddings ai rag mongot mongo mongodb lab learn',
-  pgvectorsim: 'demo simulation support help desk tickets vector search pgvector hnsw semantic embeddings ai rag postgres postgresql patroni lab learn',
   mclusteradmin: 'mongodb admin panel administration mca mclusteradmin gui web ui manage replica set sharding balancer oplog users roles',
   stocksim: 'demo simulation stock market portfolio trading crud report dashboard external mysql postgres mongodb valkey',
 }
@@ -4187,7 +4132,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // put-archive on a live container. Everything else (a stopped node, a node
   // that was never deployed, empty canvas) refuses the drag so the cursor says
   // "no" rather than the drop failing after the fact.
-  const canDrop = (id) => depByNode[id]?.state === 'running'
+  const canDrop = (id) => depByNode[id]?.state === 'running' && !SHELLLESS_TYPES.has(nodes.find((n) => n.id === id)?.type)
 
   // isFileDrag distinguishes a drag from the desktop from the editor's own
   // pointer drags — dataTransfer.types carries 'Files' only for the former.
@@ -4288,8 +4233,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if ((n.type === 'pxc' || n.type === 'mysql') && n.frameId) return 'replmember'
       if (n.type === 'valkey') return 'valkey'
       if (n.type === 'psm') return 'psm'
-      if (n.type === 'supportsim') return 'supportsim'
-      if (n.type === 'pgvectorsim') return 'pgvectorsim'
       if (n.type === 'ps' && !n.frameId) return 'ps'
       if (n.type === 'pg' && !n.frameId) return 'pg'
       // Standalone MariaDB and MySQL CE had no kind at all until Stock Market
@@ -4297,7 +4240,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if (n.type === 'mariadb' && !n.frameId) return 'mariadb'
       if (n.type === 'mysqlce' && !n.frameId) return 'mysqlce'
       if (n.type === 'stocksim') return 'stocksim'
-      if (n.type === 'ledgersim') return 'ledgersim'
       if (n.type === 'perfsim') return 'perfsim'
       if (n.type === 'pagerpanic') return 'pagerpanic'
       if (n.type === 'clustercadet') return 'clustercadet'
@@ -4407,17 +4349,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     if (k2 === 'pgstream' && k1 === 'pgbouncer') return createFlow(e2, e1, { singleOutgoing: true })
     if (k1 === 'spock' && k2 === 'pgbouncer') return createFlow(e1, e2, { singleOutgoing: true })
     if (k2 === 'spock' && k1 === 'pgbouncer') return createFlow(e2, e1, { singleOutgoing: true })
-    // A standalone PS MongoDB node, a PSMDB replica-set or sharded-cluster frame, or a
-    // K3D frame → Support Sim (its operator is checked by validation: it must be the
-    // MongoDB one). A Support Sim node links to exactly one target, single incoming.
-    if (['psm', 'psmrs', 'psmdb', 'k3d'].includes(k1) && k2 === 'supportsim') return createFlow(e1, e2, { singleOutgoing: true })
-    if (['psm', 'psmrs', 'psmdb', 'k3d'].includes(k2) && k1 === 'supportsim') return createFlow(e2, e1, { singleOutgoing: true })
-    // Any PostgreSQL target → pgvector Support Sim: a pg node, a Patroni/repmgr/Spock
-    // frame, an HAProxy or PgBouncer node fronting one, or a K3D
-    // frame (validation checks that it runs a PostgreSQL operator, and that an HAProxy
-    // fronts PostgreSQL rather than MySQL).
-    if (PGV_LINKABLE_KINDS.has(k1) && k2 === 'pgvectorsim') return createFlow(e1, e2, { singleOutgoing: true })
-    if (PGV_LINKABLE_KINDS.has(k2) && k1 === 'pgvectorsim') return createFlow(e2, e1, { singleOutgoing: true })
     // Any database → Stock Market Sim node. This is the one sim that is not
     // tied to an engine, so its rule is a table rather than a pair of lines per
     // type; SS_LINKABLE_KINDS mirrors stockSimStandaloneTargets and
@@ -4428,10 +4359,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     // simply never uses this rule.
     if (SS_LINKABLE_KINDS.has(k1) && k2 === 'stocksim') return createFlow(e1, e2, { singleOutgoing: true })
     if (SS_LINKABLE_KINDS.has(k2) && k1 === 'stocksim') return createFlow(e2, e1, { singleOutgoing: true })
-    // Ledger Sim links the same way over the JDBC subset of those kinds — one
-    // node drives exactly one database, for the same reason.
-    if (LS_LINKABLE_KINDS.has(k1) && k2 === 'ledgersim') return createFlow(e1, e2, { singleOutgoing: true })
-    if (LS_LINKABLE_KINDS.has(k2) && k1 === 'ledgersim') return createFlow(e2, e1, { singleOutgoing: true })
     // Performance Sim stresses one MySQL-family server or cluster, directly or
     // through the router in front of it; PS_LINKABLE_KINDS mirrors perfSimTargets.
     if (PS_LINKABLE_KINDS.has(k1) && k2 === 'perfsim') return createFlow(e1, e2, { singleOutgoing: true })
@@ -5687,14 +5614,16 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     // The menu says what it is for: the node's name and type, first.
     const me = nodes.find((n) => n.id === id)
     const actions = [{ heading: `${me?.label || id} · ${NODE_TYPES[me?.type]?.label || me?.type || ''}` }]
-    // Pager Panic is a game, not a server: its image has no shell or files worth opening,
-    // no Live figures, and its terminals work only inside a DBCanvas window. So its menu
-    // is Play, and starting and stopping it.
+    // The applications are not servers: their images have no shell or files worth opening and
+    // no Live figures, and the games' terminals work only inside a DBCanvas window. So their
+    // menu is opening the page, and starting and stopping it.
     if (dep && SHELLLESS_TYPES.has(me?.type)) {
       if (dep.state === 'running') {
-        const link = nodeWebLinks(me.type, dep)[0]
+        const links = nodeWebLinks(me.type, dep)
+        const link = links[0]
         if (link && me.type === 'pagerpanic') actions.push({ label: 'Play', help: MENU_HELP.playPagerPanic, fn: () => openBrowser(link.url) })
-        if (link && me.type === 'clustercadet') actions.push({ label: 'Open', help: MENU_HELP.openClusterCadet, fn: () => openBrowser(link.url) })
+        else if (link && me.type === 'clustercadet') actions.push({ label: 'Open', help: MENU_HELP.openClusterCadet, fn: () => openBrowser(link.url) })
+        else if (!guest) for (const l of links) actions.push({ label: l.action, help: MENU_HELP.openNewTab, fn: () => window.open(l.url, '_blank', 'noreferrer') })
         actions.push({ label: 'Stop', help: MENU_HELP.stop, fn: () => nodeAction(id, 'stop') })
         actions.push({ label: 'Restart', help: MENU_HELP.restart, fn: () => nodeAction(id, 'restart') })
       } else if (dep.state === 'stopped' || dep.state === 'error') {
@@ -5962,10 +5891,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       { label: 'Repository', role: 'yum/apt mirror · registry', type: 'repository', onClick: () => addNode('repository') },
     ] },
     { title: 'App Simulators', items: [
-      { label: 'Support Sim (Vector Search)', role: 'MongoDB vector search demo', type: 'supportsim', onClick: () => addNode('supportsim') },
-      { label: 'pgvector Support Sim', role: 'pgvector search demo', type: 'pgvectorsim', onClick: () => addNode('pgvectorsim') },
       { label: 'Stock Market Sim', role: 'trading workload', type: 'stocksim', onClick: () => addNode('stocksim') },
-      { label: 'Ledger Sim', role: 'banking workload over JDBC', type: 'ledgersim', onClick: () => addNode('ledgersim') },
       { label: 'Performance Sim', role: 'stressors · live timeline', type: 'perfsim', onClick: () => addNode('perfsim') },
       { label: 'Pager Panic', role: 'on-call game on a Kubeadm Cluster', type: 'pagerpanic', onClick: () => addNode('pagerpanic') },
       { label: 'Cluster Cadet', role: 'learn Kubernetes with labs on a Kubeadm Cluster', type: 'clustercadet', onClick: () => addNode('clustercadet') },
@@ -10623,217 +10549,6 @@ export function MClusterAdminManager({ dep, onDeleteNode }) {
   )
 }
 
-// SupportSimForm edits a (not-yet-running) Support Sim node: nothing to
-// configure but the link, resolved the way the backend's supportSimTarget does — and a
-// note on whether that target actually has mongot, since without it the desk runs on
-// an in-app scan and the point of the sim is $vectorSearch.
-function SupportSimForm({ node: n, nodes, frames, edges, patchNode, deleteNode, dep, deployed }) {
-  const linked = (() => {
-    for (const e of edges) {
-      const other = e.from.node === n.id ? e.to.node : (e.to.node === n.id ? e.from.node : null)
-      if (!other) continue
-      const pnode = nodes.find((x) => x.id === other && x.type === 'psm')
-      if (pnode) return { kind: 'psm', label: pnode.label, search: false }
-      const f = frames.find((x) => x.id === other && ['psmrs', 'psmdb', 'k3d'].includes(x.type))
-      if (f) return { kind: f.type, label: f.label, search: f.type === 'k3d' ? (f.k3dOperator === 'psmdb' && !!f.k3dVectorSearch) : !!f.vectorSearch, frame: f }
-    }
-    return null
-  })()
-  const KIND_LABEL = { psm: 'PSMDB', psmrs: 'PSMDB Replica Set', psmdb: 'PSMDB Sharded', k3d: 'Kubernetes (PSMDB operator)' }
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold">Support Sim</span>
-        {dep && <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>}
-      </div>
-      <p className="text-xs text-muted">
-        A help desk run on MongoDB Vector Search. Tickets arrive continuously; each is embedded in this
-        node (all-MiniLM-L6-v2, 384 dimensions, no external API) and searched with <span className="font-mono">$vectorSearch</span> to
-        answer it from similar resolved tickets, route it, merge repeats and spot outages, while keyword
-        search (<span className="font-mono">$search</span>) is scored on the same tickets. The dashboard also has a Search
-        Showdown and a hands-on Vector Lab.
-      </p>
-      {linked ? (
-        <>
-          <div className="rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-xs text-primary">
-            Linked to {KIND_LABEL[linked.kind]} <span className="font-mono font-medium">{linked.label}</span>
-          </div>
-          {linked.kind === 'k3d' && linked.frame?.k3dOperator !== 'psmdb' ? (
-            <div className="rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">
-              That Kubernetes frame does not run the Percona Operator for MongoDB.
-            </div>
-          ) : !linked.search && (
-            <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-              {linked.kind === 'psm'
-                ? 'A standalone node cannot run mongot (it needs a replica set). The desk will work on an in-app scan instead of $vectorSearch: use a PSMDB Replica Set (one member is enough) with Vector search on.'
-                : 'Vector search is off on that frame, so the desk will work on an in-app scan instead of $vectorSearch. Tick Vector search on the frame.'}
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">
-          Not linked. Draw an association line from a PSMDB Replica Set or Sharded frame (Vector search on), or a K3D frame running the MongoDB operator, to this node.
-        </div>
-      )}
-      <Field label="Label" help={HELP.label} hint="Becomes the node hostname; must be unique.">
-        <input className={inputCls} value={n.label} disabled={deployed} onChange={(e) => patchNode(n.id, { label: e.target.value })} />
-      </Field>
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
-    </div>
-  )
-}
-
-// SupportSimManager shows a deployed Support Sim's dashboard link and its target.
-function SupportSimManager({ dep, onDeleteNode }) {
-  const cfg = dep?.config || {}
-  const KIND_LABEL = { psm: 'PSMDB', psmrs: 'PSMDB Replica Set', psmdb: 'PSMDB Sharded', k3d: 'Kubernetes (PSMDB operator)' }
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold">Support Sim</span>
-        <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
-      </div>
-      <SimDashboardLink port={cfg.httpPort} />
-      <div className="space-y-2 rounded-lg bg-surface2 px-3 py-2 text-sm">
-        <InfoRow label="Internal URL" help={HELP.depInternalURL}><span className="font-mono text-xs">http://{cfg.fqdn || cfg.hostname}:8095</span></InfoRow>
-        <InfoRow label="Linked to" help={HELP.depLinkedTo}><span className="font-mono text-xs">{cfg.targetName} ({KIND_LABEL[cfg.targetKind] || cfg.targetKind})</span></InfoRow>
-        <InfoRow label="Vector search" help={HELP.vectorSearch}><span className="text-xs">{cfg.vectorSearch ? 'mongot ($vectorSearch)' : 'off: in-app scan'}</span></InfoRow>
-      </div>
-      <p className="text-xs text-muted">Tabs: Live Desk · Search Showdown · Vector Lab · Under the Hood.</p>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
-    </div>
-  )
-}
-
-// PGV_LINKABLE_KINDS are the endpoint kinds a pgvector Support Sim links to — mirrors
-// pgVectorSimTarget in app/pgvectorsim.go.
-const PGV_LINKABLE_KINDS = new Set(['pg', 'patroni', 'repmgr', 'pgstream', 'spock', 'haproxy', 'pgbouncer', 'k3d'])
-const PGV_KIND_LABEL = {
-  pg: 'PostgreSQL', patroni: 'Patroni Cluster', repmgr: 'repmgr Cluster', pgstream: 'PostgreSQL Replication', spock: 'Spock Cluster',
-  haproxy: 'HAProxy', pgbouncer: 'PgBouncer', k3d: 'Kubernetes',
-}
-
-// pgvLinked resolves a pgvector Support Sim's target the way pgVectorSimTarget does, and
-// whether the PostgreSQL behind it has pgvector on (pgVectorSimHasPGVector): for a router,
-// its backend's option; for a K3D frame, the Percona operator's.
-function pgvLinked(n, nodes, frames, edges) {
-  const otherOf = (id) => {
-    const out = []
-    for (const e of edges) {
-      if (e.from.node === id) out.push(e.to.node)
-      else if (e.to.node === id) out.push(e.from.node)
-    }
-    return out
-  }
-  const backendOf = (id) => {
-    for (const o of otherOf(id)) {
-      const f = frames.find((x) => x.id === o && ['patroni', 'repmgr', 'pgstream', 'spock', 'pxc', 'mysql'].includes(x.type))
-      if (f) return { label: f.label, pgVector: !!f.pgVector, pg: ['patroni', 'repmgr', 'pgstream', 'spock'].includes(f.type) }
-      const p = nodes.find((x) => x.id === o && x.type === 'pg' && !x.frameId)
-      if (p) return { label: p.label, pgVector: !!p.pgVector, pg: true }
-    }
-    return null
-  }
-  for (const other of otherOf(n.id)) {
-    const node = nodes.find((x) => x.id === other)
-    if (node && ((node.type === 'pg' && !node.frameId) || (node.type === 'haproxy' && !node.frameId) || node.type === 'pgbouncer')) {
-      if (node.type === 'pg') return { kind: 'pg', label: node.label, pgVector: !!node.pgVector, ok: true }
-      const back = backendOf(node.id)
-      return { kind: node.type, label: node.label, back, pgVector: !!back?.pgVector, ok: !!back?.pg }
-    }
-    const f = frames.find((x) => x.id === other && ['patroni', 'repmgr', 'pgstream', 'spock', 'k3d'].includes(x.type))
-    if (f) {
-      if (f.type === 'k3d') {
-        const ok = ['pg', 'cnpg', 'pgo'].includes(f.k3dOperator)
-        return { kind: 'k3d', label: f.label, frame: f, ok, pgVector: ['pg', 'cnpg', 'pgo'].includes(f.k3dOperator) && !!f.k3dPgVector }
-      }
-      return { kind: f.type, label: f.label, pgVector: !!f.pgVector, ok: true }
-    }
-  }
-  return null
-}
-
-// PGVectorSimForm edits a (not-yet-running) pgvector Support Sim node: nothing to configure
-// but the link, plus a note when the PostgreSQL behind it has no pgvector — the desk then
-// stores embeddings as real[] and scans them in the app.
-function PGVectorSimForm({ node: n, nodes, frames, edges, patchNode, deleteNode, dep, deployed }) {
-  const linked = pgvLinked(n, nodes, frames, edges)
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold">pgvector Support Sim</span>
-        {dep && <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>}
-      </div>
-      <p className="text-xs text-muted">
-        The Support Sim's help desk on PostgreSQL. Tickets arrive continuously; each is embedded in this
-        node (all-MiniLM-L6-v2, 384 dimensions, no external API), stored in a pgvector <span className="font-mono">vector</span> column
-        and searched through an HNSW index with <span className="font-mono">{'<=>'}</span> to answer it from similar resolved
-        tickets, route it, merge repeats and spot outages, while keyword search is scored on the same tickets.
-        The sim creates its own <span className="font-mono">supportsim</span> database when it may.
-      </p>
-      {linked ? (
-        <>
-          <div className="rounded-lg border border-primary/30 bg-primary/10 px-2.5 py-1.5 text-xs text-primary">
-            Linked to {PGV_KIND_LABEL[linked.kind]} <span className="font-mono font-medium">{linked.label}</span>
-            {linked.back && <> in front of <span className="font-mono font-medium">{linked.back.label}</span></>}
-          </div>
-          {!linked.ok ? (
-            <div className="rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">
-              {linked.kind === 'k3d'
-                ? 'That Kubernetes frame does not run a PostgreSQL operator.'
-                : `That ${PGV_KIND_LABEL[linked.kind]} node does not front exactly one PostgreSQL backend.`}
-            </div>
-          ) : !linked.pgVector && (
-            <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
-              {linked.kind === 'k3d' && linked.frame?.k3dOperator !== 'pg'
-                ? 'Only the Percona Operator for PostgreSQL offers pgvector here. Without it the sim stores embeddings as real[] and scans in the app.'
-                : `Turn on pgvector on ${linked.back ? linked.back.label : linked.label} to use HNSW indexes; without it the sim stores embeddings as real[] and scans in the app.`}
-            </div>
-          )}
-        </>
-      ) : (
-        <div className="rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">
-          Not linked. Draw an association line from a PostgreSQL node, a Patroni, repmgr or Spock frame,
-          an HAProxy or PgBouncer node in front of one, or a K3D frame running a PostgreSQL operator, to this node.
-        </div>
-      )}
-      <Field label="Label" help={HELP.label} hint="Becomes the node hostname; must be unique.">
-        <input className={inputCls} value={n.label} disabled={deployed} onChange={(e) => patchNode(n.id, { label: e.target.value })} />
-      </Field>
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
-    </div>
-  )
-}
-
-// PGVectorSimManager shows a deployed pgvector Support Sim's dashboard link and its target.
-function PGVectorSimManager({ dep, onDeleteNode }) {
-  const cfg = dep?.config || {}
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold">pgvector Support Sim</span>
-        <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
-      </div>
-      <SimDashboardLink port={cfg.httpPort} />
-      <div className="space-y-2 rounded-lg bg-surface2 px-3 py-2 text-sm">
-        <InfoRow label="Internal URL" help={HELP.depInternalURL}><span className="font-mono text-xs">http://{cfg.fqdn || cfg.hostname}:8095</span></InfoRow>
-        <InfoRow label="Linked to" help={HELP.depLinkedTo}><span className="font-mono text-xs">{cfg.targetName} ({cfg.targetKind})</span></InfoRow>
-        {cfg.endpoint && <InfoRow label="Endpoint"><span className="font-mono text-xs">{cfg.endpoint}</span></InfoRow>}
-        <InfoRow label="pgvector" help={HELP.pgVector}><span className="text-xs">{cfg.pgVector ? 'on (HNSW index, <=>)' : 'off: real[] + in-app scan'}</span></InfoRow>
-      </div>
-      <p className="text-xs text-muted">Tabs: Live Desk · Search Showdown · Vector Lab · Under the Hood.</p>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
-    </div>
-  )
-}
 
 // SS_ENGINES mirrors stockSimImplementedEngines in app/stocksim.go, which in
 // turn mirrors store.Implemented() inside the sim image. Offering only what the
@@ -11410,311 +11125,6 @@ function StockSimForm({ node: n, nodes, frames, edges, stackId, patchNode, delet
   )
 }
 
-// StockSimManager shows a deployed Stock Market Sim node's dashboard URL and
-// what it is connected to — and is the one node manager that can delete the
-// node's *data* as well as the node. Dropping has to happen first: once the
-// container is gone its API is unreachable, and the data lives in a database
-// dbcanvas may not otherwise have credentials for.
-// ---------------------------------------------------------------- Ledger Sim
-
-// LS_ENGINES / LS_DRIVERS mirror ledgerSimEngines and ledgerSimDrivers in
-// app/ledgersim.go, which in turn mirror Engine and DriverKind in the image.
-// The list is shorter than the Stock Market Sim's because JDBC is: there is no
-// driver worth shipping for MongoDB or Valkey, and offering them here would
-// promise something the JVM cannot load.
-const LS_ENGINES = [
-  { id: 'mysql', label: 'MySQL / Percona Server / PXC', port: 3306 },
-  { id: 'postgres', label: 'PostgreSQL', port: 5432 },
-]
-
-// Two drivers for the MySQL family is the point of this node, not a redundancy:
-// pointing each at one server in turn is the only honest way to tell a driver
-// problem from a server problem. The licence is shown because dbcanvas is
-// GPL-3.0 and which driver ships is a licensing question first — Connector/J is
-// GPLv2-only and combinable here only through Oracle's Universal FOSS Exception,
-// while MariaDB Connector/J reaches the same servers under plain LGPL.
-const LS_DRIVERS = {
-  mysql: [
-    { id: 'mysql-connector-j', label: 'MySQL Connector/J', scheme: 'jdbc:mysql', license: 'GPL-2.0 WITH Universal-FOSS-Exception-1.0' },
-    { id: 'mariadb-connector-j', label: 'MariaDB Connector/J', scheme: 'jdbc:mariadb', license: 'LGPL-2.1-or-later' },
-  ],
-  postgres: [
-    { id: 'pgjdbc', label: 'pgJDBC', scheme: 'jdbc:postgresql', license: 'BSD-2-Clause' },
-  ],
-}
-
-const LS_ISOLATIONS = [
-  { id: '', label: 'Driver default (MySQL: REPEATABLE READ, PostgreSQL: READ COMMITTED)' },
-  { id: 'TRANSACTION_READ_UNCOMMITTED', label: 'READ UNCOMMITTED' },
-  { id: 'TRANSACTION_READ_COMMITTED', label: 'READ COMMITTED' },
-  { id: 'TRANSACTION_REPEATABLE_READ', label: 'REPEATABLE READ' },
-  { id: 'TRANSACTION_SERIALIZABLE', label: 'SERIALIZABLE' },
-]
-
-// LS_LINK_TYPES is SS_LINK_TYPES minus the targets JDBC cannot speak to. The
-// Kubernetes frame stays: which of the six operators it runs is not known until
-// deploy, so a MongoDB operator behind a k3d link is refused there, in a
-// sentence, rather than being un-drawable here for a reason nobody can see.
-export const LS_LINK_TYPES = Object.fromEntries(
-  Object.entries(SS_LINK_TYPES).filter(([k]) => !['psm', 'valkey', 'psmrs', 'psmdb', 'valkeycluster'].includes(k)),
-)
-const LS_LINKABLE_KINDS = new Set(Object.keys(LS_LINK_TYPES))
-
-// lsDriverFor mirrors ledgerSimDriverFor: a driver that cannot speak the engine
-// is a stale form value, so agree with what the backend will actually use.
-// Mirrors ledgerSimThreads: the default has to be the same number the warning
-// above quotes, or the sentence is wrong for anyone who left the field blank.
-function ledgerSimThreadsOf (n) {
-  return n.lsThreads > 0 ? n.lsThreads : 8
-}
-
-function lsDriverFor (engine, driver) {
-  const list = LS_DRIVERS[engine] || []
-  if (!list.length) return ''
-  return list.some((d) => d.id === driver) ? driver : list[0].id
-}
-
-// lsPreviewUrl is the URL shape only — the driver's auto-derived properties are
-// deliberately not reproduced here. They differ per driver and per TLS mode, and
-// a second implementation on the canvas is one that drifts from the image; the
-// dashboard shows the real URL, with every property and why it is there.
-function lsPreviewUrl (engine, driver, host, port, database) {
-  const d = (LS_DRIVERS[engine] || []).find((x) => x.id === driver)
-  const scheme = d ? d.scheme : 'jdbc:mysql'
-  const p = Number(port) || (LS_ENGINES.find((e) => e.id === engine)?.port ?? 3306)
-  return `${scheme}://${host || '<host>'}:${p}/${database || 'ledgersim'}`
-}
-
-function LedgerSimForm ({ node: n, nodes, frames, edges, stackId, patchNode, deleteNode, dep, deployed }) {
-  const mode = n.lsMode === 'manual' ? 'manual' : 'linked'
-  const engine = LS_ENGINES.some((e) => e.id === n.lsEngine) ? n.lsEngine : 'mysql'
-  const driver = lsDriverFor(engine, n.lsDriver)
-  const [test, setTest] = useState(null)
-  const [testing, setTesting] = useState(false)
-
-  // The same undirected edge walk simLinkedTarget does, over the JDBC subset.
-  const linkedTarget = (() => {
-    for (const e of edges) {
-      const other = e.from.node === n.id ? e.to.node : (e.to.node === n.id ? e.from.node : null)
-      if (!other) continue
-      const db = nodes.find((x) => x.id === other && LS_LINK_TYPES[x.type] && !x.frameId)
-      if (db) return { kind: db.type, label: db.label }
-      const fr = frames.find((x) => x.id === other && LS_LINK_TYPES[x.type])
-      if (fr) return { kind: fr.type, label: fr.label, operator: fr.k3dOperator || '' }
-    }
-    return null
-  })()
-
-  const linkedEngine = ssLinkEngine(linkedTarget)
-  const effectiveEngine = mode === 'manual' ? engine : (linkedEngine || engine)
-  const effectiveDriver = lsDriverFor(effectiveEngine, n.lsDriver)
-  const driverDef = (LS_DRIVERS[effectiveEngine] || []).find((d) => d.id === effectiveDriver)
-  // A linked target JDBC has no driver for. Said here as well as at deploy so it
-  // is visible while the line is being drawn, not only after Deploy fails.
-  const linkUnsupported = mode === 'linked' && linkedTarget && linkedEngine &&
-    !LS_ENGINES.some((e) => e.id === linkedEngine)
-
-  async function runTest () {
-    setTesting(true)
-    setTest(null)
-    try {
-      setTest(await stackApi.ledgersimTest(stackId, n.id, {
-        engine, driver, host: n.lsHost || '', port: Number(n.lsPort) || 0,
-        user: n.lsUser || '', password: n.lsPassword || '',
-        database: n.lsDatabase || 'ledgersim', tls: n.lsTLS || 'prefer',
-        params: n.lsParams || '', jdbcUrl: n.lsJdbcUrl || '',
-      }))
-    } catch (err) {
-      setTest({ ok: false, message: err.message || String(err) })
-    } finally {
-      setTesting(false)
-    }
-  }
-
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold">Ledger Sim</span>
-        {dep && <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>}
-      </div>
-      <p className="text-xs text-muted">
-        An order-and-payment ledger driven over JDBC with a HikariCP pool. The driver, the URL
-        properties and the pool are all editable on its dashboard while it runs — this form only
-        sets where it starts.
-      </p>
-
-      <Field label="Label" help={HELP.label}>
-        <input className={inputCls} value={n.label} disabled={deployed} onChange={(e) => patchNode(n.id, { label: e.target.value })} />
-      </Field>
-
-      <Field label="Connection" help={HELP.lsMode}>
-        <select className={inputCls} value={mode} onChange={(e) => patchNode(n.id, { lsMode: e.target.value })}>
-          <option value="linked">Linked to a database on the canvas</option>
-          <option value="manual">Manual — a database anywhere</option>
-        </select>
-      </Field>
-
-      {mode === 'linked' && (
-        <div className="rounded-lg bg-surface2 px-3 py-2 text-xs">
-          {linkedTarget
-            ? <>Linked to <span className="font-mono">{linkedTarget.label}</span> ({LS_LINK_TYPES[linkedTarget.kind]})</>
-            : <span className="text-muted">Draw a line from this node to a MySQL-family or PostgreSQL database, cluster or router.</span>}
-          {linkUnsupported && (
-            <p className="mt-1 text-warn">
-              That target is {linkedEngine}, which has no JDBC driver here. Use a Stock Market Sim node for it.
-            </p>
-          )}
-        </div>
-      )}
-
-      {mode === 'manual' && (
-        <>
-          <Field label="Engine" help={HELP.lsEngine}>
-            <select className={inputCls} value={engine}
-              onChange={(e) => patchNode(n.id, { lsEngine: e.target.value, lsDriver: lsDriverFor(e.target.value, n.lsDriver) })}>
-              {LS_ENGINES.map((e) => <option key={e.id} value={e.id}>{e.label}</option>)}
-            </select>
-          </Field>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Host" help={HELP.lsHost}>
-              <input className={inputCls} value={n.lsHost || ''} placeholder="db.example.net"
-                onChange={(e) => patchNode(n.id, { lsHost: e.target.value })} />
-            </Field>
-            <Field label="Port" help={HELP.lsPort}>
-              <input className={inputCls} type="number" value={n.lsPort || ''}
-                placeholder={String(LS_ENGINES.find((e) => e.id === engine)?.port ?? 3306)}
-                onChange={(e) => patchNode(n.id, { lsPort: Number(e.target.value) || 0 })} />
-            </Field>
-          </div>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="User" help={HELP.lsUser}>
-              <input className={inputCls} value={n.lsUser || ''} onChange={(e) => patchNode(n.id, { lsUser: e.target.value })} />
-            </Field>
-            <Field label="Password" help={HELP.lsPassword}>
-              <input className={inputCls} type="password" value={n.lsPassword || ''}
-                onChange={(e) => patchNode(n.id, { lsPassword: e.target.value })} />
-            </Field>
-          </div>
-        </>
-      )}
-
-      <Field label="JDBC driver" help={HELP.lsDriver}>
-        <select className={inputCls} value={effectiveDriver}
-          onChange={(e) => patchNode(n.id, { lsDriver: e.target.value })}>
-          {(LS_DRIVERS[effectiveEngine] || []).map((d) => (
-            <option key={d.id} value={d.id}>{d.label}</option>
-          ))}
-        </select>
-      </Field>
-      {driverDef && <p className="-mt-1 text-xs text-muted">Licence: {driverDef.license}</p>}
-
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="Database" help={HELP.lsDatabase}>
-          <input className={inputCls} value={n.lsDatabase || ''} placeholder="ledgersim"
-            onChange={(e) => patchNode(n.id, { lsDatabase: e.target.value })} />
-        </Field>
-        <Field label="TLS" help={HELP.lsTLS}>
-          <select className={inputCls} value={n.lsTLS || 'prefer'} onChange={(e) => patchNode(n.id, { lsTLS: e.target.value })}>
-            <option value="disable">disable</option>
-            <option value="prefer">prefer</option>
-            <option value="require">require</option>
-          </select>
-        </Field>
-      </div>
-
-      <div className="rounded-lg bg-surface2 px-3 py-2">
-        <div className="text-xs text-muted">URL shape</div>
-        <code className="block break-all font-mono text-xs">
-          {(n.lsJdbcUrl || '').trim() ||
-            lsPreviewUrl(effectiveEngine, effectiveDriver,
-              mode === 'manual' ? n.lsHost : (linkedTarget?.label || ''),
-              n.lsPort, n.lsDatabase)}
-        </code>
-        <p className="mt-1 text-xs text-muted">
-          The driver's own properties (TLS mode, timezone, key retrieval) are added by the image and
-          shown, with the reason for each, on the dashboard.
-        </p>
-      </div>
-
-      <details className="rounded-lg bg-surface2 px-3 py-2">
-        <summary className="cursor-pointer text-xs font-semibold">Advanced</summary>
-        <div className="mt-2 space-y-2">
-          <Field label="Extra driver properties" help={HELP.lsParams}>
-            <input className={inputCls} value={n.lsParams || ''} placeholder="socketTimeout=30000&amp;tcpKeepAlive=true"
-              onChange={(e) => patchNode(n.id, { lsParams: e.target.value })} />
-          </Field>
-          <Field label="JDBC URL override" help={HELP.lsJdbcUrl}>
-            <input className={inputCls} value={n.lsJdbcUrl || ''} placeholder="jdbc:mysql://host:3306/ledgersim?…"
-              onChange={(e) => patchNode(n.id, { lsJdbcUrl: e.target.value })} />
-          </Field>
-          <Field label="Connections" help={HELP.lsPoolMode}>
-            <select className={inputCls} value={n.lsPoolMode || 'pooled'}
-              onChange={(e) => patchNode(n.id, { lsPoolMode: e.target.value })}>
-              <option value="pooled">Pooled — HikariCP</option>
-              <option value="direct">Direct — a new connection per transaction</option>
-            </select>
-          </Field>
-          {n.lsPoolMode === 'direct' && (
-            <p className="-mt-1 text-xs text-muted">
-              No pool: every transaction opens a connection and closes it. {ledgerSimThreadsOf(n)} workers
-              means up to {ledgerSimThreadsOf(n)} open at once — check the server's max_connections.
-              Switchable on the dashboard too, so one node can measure both.
-            </p>
-          )}
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Pool max" help={HELP.lsPoolMax}>
-              <input className={`${inputCls} ${n.lsPoolMode === 'direct' ? 'opacity-50' : ''}`} type="number"
-                value={n.lsPoolMax || ''} placeholder="10" disabled={n.lsPoolMode === 'direct'}
-                onChange={(e) => patchNode(n.id, { lsPoolMax: Number(e.target.value) || 0 })} />
-            </Field>
-            <Field label="Worker threads" help={HELP.lsThreads}>
-              <input className={inputCls} type="number" value={n.lsThreads || ''} placeholder="8"
-                onChange={(e) => patchNode(n.id, { lsThreads: Number(e.target.value) || 0 })} />
-            </Field>
-          </div>
-          <Field label="Isolation level" help={HELP.lsIsolation}>
-            <select className={inputCls} value={n.lsIsolation || ''} onChange={(e) => patchNode(n.id, { lsIsolation: e.target.value })}>
-              {LS_ISOLATIONS.map((i) => <option key={i.id} value={i.id}>{i.label}</option>)}
-            </select>
-          </Field>
-          <div className="grid grid-cols-2 gap-2">
-            <Field label="Revenue shards" help={HELP.lsRevenueShards}>
-              <input className={inputCls} type="number" min="1" max="8" value={n.lsRevenueShards || ''} placeholder="8"
-                onChange={(e) => patchNode(n.id, { lsRevenueShards: Number(e.target.value) || 0 })} />
-            </Field>
-            <Field label="Deadlock share" help={HELP.lsDeadlockShare}>
-              <input className={inputCls} type="number" min="0" max="1" step="0.05" value={n.lsDeadlockShare || ''} placeholder="0"
-                onChange={(e) => patchNode(n.id, { lsDeadlockShare: Number(e.target.value) || 0 })} />
-            </Field>
-          </div>
-          <label className="flex items-center gap-2 text-xs">
-            <input type="checkbox" checked={!!n.lsStartPaused}
-              onChange={(e) => patchNode(n.id, { lsStartPaused: e.target.checked })} />
-            Deploy without starting the workload
-          </label>
-        </div>
-      </details>
-
-      {mode === 'manual' && (
-        <>
-          <Button variant="secondary" size="sm" className="w-full" disabled={testing} onClick={runTest}>
-            {testing ? 'Testing…' : 'Test connection'}
-          </Button>
-          {test && (
-            <div className={`rounded-lg px-3 py-2 text-xs ${test.ok ? 'bg-ok/10 text-ok' : 'bg-danger/10 text-danger'}`}>
-              <span className="font-mono">{test.ok ? '✓ ' : '✗ '}{test.message}</span>
-            </div>
-          )}
-        </>
-      )}
-
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
-    </div>
-  )
-}
-
 // PS_LINKABLE_KINDS are the endpoint kinds a Performance Sim links to, as
 // endpointKind reports them ('backend' is a PXC or MySQL replication frame);
 // mirrors perfSimTargets in app/perfsim.go.
@@ -12198,46 +11608,11 @@ function ClusterCadetManager ({ dep, stackId, nodeId, onDeleteNode }) {
   )
 }
 
-function LedgerSimManager ({ dep, onDeleteNode }) {
-  const cfg = dep?.config || {}
-  return (
-    <div className="space-y-3">
-      <div className="flex items-center justify-between">
-        <span className="text-sm font-semibold">Ledger Sim</span>
-        <Badge tone={DEPLOY_TONE[dep.state] || 'muted'}>{dep.state}</Badge>
-      </div>
-      <SimDashboardLink port={cfg.httpPort} />
-      <div className="space-y-2 rounded-lg bg-surface2 px-3 py-2 text-sm">
-        <InfoRow label="Internal URL" help={HELP.depInternalURL}>
-          <span className="font-mono text-xs">http://{cfg.fqdn || cfg.hostname}:8094</span>
-        </InfoRow>
-        <InfoRow label="Connected to" help={HELP.depLinkedTo}>
-          <span className="font-mono text-xs">{cfg.targetName} ({SS_TARGET_KIND_LABEL[cfg.targetKind] || cfg.targetKind})</span>
-        </InfoRow>
-        <InfoRow label="Driver" help={HELP.lsDriver}><span className="font-mono text-xs">{cfg.driver}</span></InfoRow>
-        <InfoRow label="Driver licence" help={HELP.lsDriver}><span className="font-mono text-xs">{cfg.driverLicense}</span></InfoRow>
-        <InfoRow label="Database" help={HELP.benchDatabase}><span className="font-mono text-xs">{cfg.engine} / {cfg.database}</span></InfoRow>
-        <InfoRow label="Connections" help={HELP.lsPoolMode}>
-          <span className="font-mono text-xs">{cfg.poolMode === 'direct' ? 'direct — no pool' : `HikariCP, max ${cfg.poolMax}`}</span>
-        </InfoRow>
-        <InfoRow label="Workers" help={HELP.depThreads}><span className="font-mono text-xs">{cfg.threads}</span></InfoRow>
-        <InfoRow label="Isolation" help={HELP.lsIsolation}><span className="font-mono text-xs">{cfg.isolation || 'driver default'}</span></InfoRow>
-      </div>
-      {/* Deliberately labelled as the starting point: the dashboard can change the
-          driver, the URL and the pool without redeploying, so this record would
-          otherwise read as current truth and quietly stop being it. */}
-      <div className="rounded-lg bg-surface2 px-3 py-2">
-        <div className="text-xs text-muted">Deployed pointing at</div>
-        <code className="block break-all font-mono text-xs">{cfg.jdbcUrl}</code>
-        <p className="mt-1 text-xs text-muted">Change it on the dashboard — it applies to the running pool.</p>
-      </div>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
-    </div>
-  )
-}
-
+// StockSimManager shows a deployed Stock Market Sim node's dashboard URL and
+// what it is connected to — and is the one node manager that can delete the
+// node's *data* as well as the node. Dropping has to happen first: once the
+// container is gone its API is unreachable, and the data lives in a database
+// dbcanvas may not otherwise have credentials for.
 function StockSimManager({ dep, onDeleteNode }) {
   const cfg = dep?.config || {}
   const [dropping, setDropping] = useState(false)
@@ -17826,20 +17201,6 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
       }
       return <MClusterAdminForm node={n} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
-    // Support Sim node — the MongoDB Vector Search Support Desk.
-    if (n.type === 'supportsim') {
-      if (dep && dep.state === 'running') {
-        return <SupportSimManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
-      }
-      return <SupportSimForm node={n} nodes={nodes} frames={frames} edges={edges} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
-    }
-    // pgvector Support Sim node — the same desk on PostgreSQL.
-    if (n.type === 'pgvectorsim') {
-      if (dep && dep.state === 'running') {
-        return <PGVectorSimManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
-      }
-      return <PGVectorSimForm node={n} nodes={nodes} frames={frames} edges={edges} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
-    }
     // Stock Market Sim node — the CRUD + report stock-exchange app. Its form
     // takes stackId because, uniquely, it can test a database connection before
     // the node is deployed.
@@ -17860,12 +17221,6 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     if (n.type === 'perfsim') {
       if (dep && dep.state === 'running') return <PerfSimManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
       return <PerfSimForm node={n} nodes={nodes} frames={frames} edges={edges} stackId={stackId} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
-    }
-    if (n.type === 'ledgersim') {
-      if (dep && dep.state === 'running') {
-        return <LedgerSimManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
-      }
-      return <LedgerSimForm node={n} nodes={nodes} frames={frames} edges={edges} stackId={stackId} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     return (
       <div className="space-y-3">

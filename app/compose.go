@@ -477,9 +477,9 @@ type composeKind struct {
 	// (haproxyBackend requires exactly one associated cluster), and every app simulator
 	// came up with nothing to drive.
 	//
-	// Targets are per kind because they genuinely differ — the Support Sim speaks MongoDB,
-	// the pgvector Support Sim PostgreSQL — and the lists here mirror the validator's
-	// own rules in app/intranet.go.
+	// Targets are per kind because they genuinely differ — each simulator speaks the
+	// protocols it speaks — and the lists here mirror the validator's own rules in
+	// app/intranet.go.
 	EdgeTo []string
 	// NoSizing marks a kind that never calls applyVMSize, so cpus/memoryGb would be
 	// silently ignored on it. Refused instead — the audit found nine such types
@@ -790,12 +790,6 @@ var composeKinds = []composeKind{
 	// an error in validateStack, not a warning, so EdgeTo is non-empty and compose
 	// either resolves the target or refuses. The legal targets differ per sim because
 	// each speaks one protocol, and the lists here are the validator's own.
-	{Kind: "supportsim", Type: "supportsim", NoSizing: true, ImageOnly: true,
-		EdgeTo: []string{"psm", "mdb", "psmrs", "mdb-rs", "psmdb", "mdb-sharded", "k3d"},
-		About:  "Support Sim — a help desk run on MongoDB Vector Search ($vectorSearch), with a Vector Lab."},
-	{Kind: "pgvectorsim", Type: "pgvectorsim", NoSizing: true, ImageOnly: true,
-		EdgeTo: []string{"pg", "pg-pgdg", "patroni", "patroni-pgdg", "repmgr", "pg-stream", "pg-stream-pgdg", "spock", "haproxy", "pgbouncer", "k3d"},
-		About:  "pgvector Support Sim — the Support Sim's help desk on PostgreSQL with pgvector (HNSW), directly or through an HAProxy or PgBouncer node."},
 	{Kind: "perfsim", Type: "perfsim", NoSizing: true, ImageOnly: true,
 		EdgeTo: []string{"ps", "mariadb", "mysql", "pxc", "ps-repl", "innodb", "mariadb-repl", "mariadb-galera", "mysql-repl", "mysql-innodb",
 			"pg", "patroni", "repmgr", "pg-stream", "spock", "psm", "psmrs", "psmdb", "valkey", "valkey-cluster", "valkey-sentinel", "haproxy", "proxysql", "pgbouncer"},

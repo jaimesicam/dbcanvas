@@ -90,10 +90,8 @@ requires.
 
 The demo application images built by `images/apps.sh` carry the GPL text as well:
 `apps.sh` stages `LICENSE` and `app/scripts/go-third-party-licenses.sh` into each
-simulator's build context for the build. The Go simulators (perfsim, stocksim,
-supportsim) ship `/usr/share/doc/<name>/LICENSE` and `THIRD_PARTY_LICENSES.txt`;
-ledgersim ships `/opt/ledgersim/LICENSE` beside its `NOTICE`, and its dependencies'
-licences are inside the shaded jar. supportsim's `NOTICE` covers its embedding model.
+simulator's build context for the build. The Go simulators (perfsim, stocksim)
+ship `/usr/share/doc/<name>/LICENSE` and `THIRD_PARTY_LICENSES.txt`.
 pagerpanic (also a Go simulator) embeds xterm.js 6.0.0 and @xterm/addon-fit 0.11.0 (MIT)
 for its in-game terminal; their licence files are beside them in
 `pagerpanic/web/static/vendor/xterm/`, and the game serves them at `vendor/xterm/`.

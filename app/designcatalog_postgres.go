@@ -84,14 +84,14 @@ var pgcatBackRest = []catalogOption{
 
 // pgcatSimEdges are the simulator lines a PostgreSQL node, cluster or pool can draw.
 var pgcatSimEdges = []catalogEdge{
-	{To: []string{"stocksim", "ledgersim", "perfsim"}, Type: "directional",
+	{To: []string{"stocksim", "perfsim"}, Type: "directional",
 		Desc: "Drive a simulator's workload against this PostgreSQL (from the database to the simulator)."},
 }
 
 // pgcatSpockSimEdges are a Spock cluster's. Performance Sim drives it too, with
 // the lag stressors that suit logical replication (see perfsim/internal/pgsql/spock.go).
 var pgcatSpockSimEdges = []catalogEdge{
-	{To: []string{"stocksim", "ledgersim", "perfsim"}, Type: "directional",
+	{To: []string{"stocksim", "perfsim"}, Type: "directional",
 		Desc: "Drive a simulator's workload against this PostgreSQL (from the database to the simulator)."},
 }
 
@@ -404,7 +404,7 @@ var catalogPostgresFamily = []catalogEntry{
 		Edges: pgcatEdges(
 			[]catalogEdge{{To: []string{"pg", "patroni", "repmgr", "pgstream", "spock"}, Type: "directional", Required: true,
 				Desc: "The one PostgreSQL backend the pool fronts: a PostgreSQL node or a Patroni, repmgr, streaming replication or Spock cluster frame (from the backend to the pool)."}},
-			[]catalogEdge{{To: []string{"stocksim", "ledgersim", "perfsim"}, Type: "directional",
+			[]catalogEdge{{To: []string{"stocksim", "perfsim"}, Type: "directional",
 				Desc: "Drive a simulator's workload through this pool (from the pool to the simulator)."}},
 		),
 		Actions: []catalogAction{

@@ -639,7 +639,7 @@ var whatsNewNotes = []releaseNote{
 		Version: "0.0.23",
 		Date:    "2026-10-30",
 		Title:   "Labs and five simulators removed",
-		Body:    "Labs, Traffic Sim, Hotel Sim, Airline Sim, Car Rental Sim and the Unoptimized MySQL Challenge are gone. Support Sim, pgvector Support Sim, Stock Market Sim, Ledger Sim and the new Performance Sim remain.",
+		Body:    "Labs, Traffic Sim, Hotel Sim, Airline Sim, Car Rental Sim and the Unoptimized MySQL Challenge are gone. Stock Market Sim and the new Performance Sim remain.",
 	},
 	{
 		Version: "0.0.23",
@@ -1085,15 +1085,6 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.0.15",
 		Date:    "2026-10-07",
-		Title:   "Support Sim: a help desk on vector search, on MongoDB or pgvector",
-		Body: "A new demo application: a help desk whose search runs on vector search, with a Search Showdown, " +
-			"hybrid tuning, a seven-step Vector Lab and an Index Workshop. It runs on MongoDB's mongot or on " +
-			"PostgreSQL with pgvector, as the Support Sim and pgvector Support Sim nodes, each with a template.",
-		Doc: "docs/STACKS.md",
-	},
-	{
-		Version: "0.0.15",
-		Date:    "2026-10-07",
 		Title:   "Also: Relationships, a toolbar that fits, and desktop polish",
 		Body: "The Database Stacks toolbar's Relationships button draws the settings made in node properties " +
 			"(PMM, Orchestrator, Repository, OpenBao, SeaweedFS, Keycloak, LDAP, Watchtower) as labelled lines, " +
@@ -1292,8 +1283,8 @@ var whatsNewNotes = []releaseNote{
 			"timer asks the cluster who takes writes and reloads the pool, and a failover never " +
 			"drops a client. Pick the pool mode, the read/write routing and, once the node has a " +
 			"certificate, certificate authentication — at the pool and, with a new ordered pg_hba " +
-			"method list, at the PostgreSQL servers behind it. The Car Rental Sim, the Stock Market " +
-			"Sim and the Ledger Sim can all drive a database through it, and each is warned about " +
+			"method list, at the PostgreSQL servers behind it. The Car Rental Sim and the Stock " +
+			"Market Sim can both drive a database through it, and each is warned about " +
 			"the one thing transaction pooling breaks: prepared statements cached per connection. " +
 			"`dbcanvas stack compose` builds it as `pgbouncer`.",
 		Doc: "docs/STACKS.md",

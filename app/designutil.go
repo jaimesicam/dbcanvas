@@ -27,3 +27,13 @@ func mustJSON(v any) []byte {
 	b, _ := json.Marshal(v)
 	return b
 }
+
+// nodeByID finds a design node by id (zero value if absent).
+func nodeByID(doc designDoc, id string) designNode {
+	for _, n := range doc.Nodes {
+		if n.ID == id {
+			return n
+		}
+	}
+	return designNode{}
+}

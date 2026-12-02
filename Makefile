@@ -4,7 +4,7 @@ SHELL := /bin/bash
 # What's New dialog knows whether the owner has seen these notes.
 VERSION ?= $(shell cat VERSION 2>/dev/null || echo dev)
 
-.PHONY: tag release-notes github-release pull-images publish-images adopt-images images versions smoke test-container e2e supportsim-image stocksim-image ledgersim-image perfsim-image pagerpanic-image clustercadet-image intranet-image vnc-image kubeadm-image relaybin catalog dbcanvas bundle
+.PHONY: tag release-notes github-release pull-images publish-images adopt-images images versions smoke test-container e2e stocksim-image perfsim-image pagerpanic-image clustercadet-image intranet-image vnc-image kubeadm-image relaybin catalog dbcanvas bundle
 
 ## tag: create the annotated tag v$(VERSION) on HEAD, the commit this release is built from.
 ## Refuses a dirty tree or a tag that already exists. Local only; github-release publishes.
@@ -195,25 +195,12 @@ kubeadm-image:
 versions:
 	bash images/versions.sh
 
-## supportsim-image: build the MongoDB Vector Search Support Desk demo app image
-## (first-party Go binary + embedded frontend + the all-MiniLM-L6-v2 weights,
-## downloaded at build time) — a Support Sim node needs this.
-supportsim-image:
-	bash images/apps.sh supportsim
-
 ## stocksim-image: build the Stock Market Sim demo app image (first-party Go
 ## binary + embedded static frontend, no systemd) — a Stock Market Sim node
 ## needs this. It speaks several database engines, and
 ## can also be pointed at a database outside the stack entirely.
 stocksim-image:
 	bash images/apps.sh stocksim
-
-## ledgersim-image: build the Ledger Sim demo app image — the JDBC one. A shaded
-## jar (HikariCP + MySQL Connector/J + MariaDB Connector/J + pgJDBC) on an Eclipse
-## Temurin JRE, not a Go binary, so this target is the slow one and needs Maven
-## Central rather than the Go proxy. A Ledger Sim node needs this image.
-ledgersim-image:
-	bash images/apps.sh ledgersim
 
 ## perfsim-image: build the Performance Sim image (first-party Go binary +
 ## embedded dashboard, no systemd). A Performance Sim node needs this.

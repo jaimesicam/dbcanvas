@@ -73,8 +73,7 @@ on the running nodes from the browser or the command line.
 | `app/testdata/` | test fixtures |
 | `images/` | node image Dockerfiles (`debian`, `rhel`, `intranet`, `vnc`, `k8scollector`, `kubeadm`) and `build.sh`, `service.sh`, `apps.sh`, `versions.sh`, `platform.sh`, `adopt.sh` |
 | `scripts/` | `verify.sh`, `release.sh`, `registry.sh`, `e2e.sh`, `e2e/<matrix>.sh`, `screenshots.mjs` |
-| `supportsim/`, `stocksim/`, `perfsim/`, `pagerpanic/` | simulators, each its own Go module |
-| `ledgersim/` | simulator, Java/Maven |
+| `stocksim/`, `perfsim/`, `pagerpanic/`, `clustercadet/` | simulators, each its own Go module |
 | root | `Makefile`, `VERSION`, `versions.yaml` and `versions-arm64.yaml` (committed catalogues), `images.yaml` (generated: what this host built or pulled), `CHANGELOG.md`, `README.md`, `docs/`, `LICENSE` (GPL-3.0), `THIRD_PARTY_NOTICES.md`, `dist/` (build output) |
 
 **Pitfalls**
@@ -129,8 +128,7 @@ forwarders and a bundle of files the features need at run time.
   target continues), then `images/service.sh all` and `images/apps.sh`. Failures after the bases
   are reported and the rest still builds. It writes
   `images.yaml` only. Single images: `intranet-image`, `vnc-image`, `k8scollector-image`,
-  `kubeadm-image`, `supportsim-image`, `stocksim-image`, `ledgersim-image`, `perfsim-image`,
-  `pagerpanic-image`.
+  `kubeadm-image`, `stocksim-image`, `perfsim-image`, `pagerpanic-image`, `clustercadet-image`.
 - `make versions`: `images/versions.sh` probes the images in `images.yaml` into `versions.yaml`
   (amd64) or `versions-arm64.yaml` (`DOCKER_PLATFORM=linux/arm64`); `ONLY` (comma-separated
   `percona`, `upstream`, `haproxy`) re-probes those groups and keeps the others as recorded. It
@@ -1363,8 +1361,7 @@ off takes the \"?\" with them", "tooltip: no call site references help text that
   - `test`: Node 24 (`npm ci`, build, smoke); Go from `go.mod` (gofmt, vet, shellcheck,
     `go test -count=1 -timeout 20m ./`); `bash -n` on `images/*.sh` and `scripts/*.sh`;
   - `container`: empty `web/dist`, container tests;
-  - `sims`: gofmt, vet and test for `supportsim`, `stocksim`, `perfsim`, `pagerpanic`;
-    `mvn package -DskipTests` for `ledgersim` on Temurin 21.
+  - `sims`: gofmt, vet and test for `stocksim`, `perfsim`, `pagerpanic`, `clustercadet`.
 
 **Decisions**
 - Two smoke layers — because `vite build` compiles `<Icon.DoesNotExist />` and only rendering
@@ -1402,8 +1399,8 @@ off takes the \"?\" with them", "tooltip: no call site references help text that
   `release.sh notes`, uploading the four binaries first, then everything else.
 - `scripts/registry.sh` (`IMAGE_REGISTRY`, default `ghcr.io/jaimesicam`; `ONLY` regex filter). The
   image list: 7 systemd bases (oraclelinux 8/9/10, ubuntu 22.04/24.04, debian 12/13), intranet,
-  vnc, k8scollector (the run's platform), kubeadm (`run_k8s_platform`), and 5 apps (supportsim,
-  stocksim, ledgersim, perfsim, pagerpanic).
+  vnc, k8scollector (the run's platform), kubeadm (`run_k8s_platform`), and 4 apps (stocksim,
+  perfsim, pagerpanic, clustercadet).
   - `push`: tag `<registry>/<local>` and `docker push --platform <plat>` where supported; apps are
     pushed as `:v<VER>-<arch>`, then joined with `docker buildx imagetools create` into a multi-arch
     `:v<VER>` from whatever arches the registry holds.

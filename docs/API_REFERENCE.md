@@ -32,7 +32,7 @@ curl -s -H "Authorization: Bearer $DBCANVAS_TOKEN" http://127.0.0.1:8080/api/met
 
 **Building** · [Stacks](#stacks) · [Templates](#templates) · [Nodes](#nodes) · [Clusters & backups](#clusters--backups) · [Version catalogues](#version-catalogues) · [Kubernetes frames](#kubernetes-frames) · [All in One](#all-in-one) · [Repository, Ceph and Linux Client nodes](#repository-ceph-and-linux-client-nodes)
 
-**Running load** · [Data Generator](#data-generator) · [Query Runner](#query-runner) · [Database Explorer](#database-explorer) · [Benchmark](#benchmark) · [Stock Market Sim](#stock-market-sim) · [Sample Client Code](#sample-client-code) · [Ledger Sim](#ledger-sim) · [Performance Sim](#performance-sim) · [Pager Panic](#pager-panic) · [Cluster Cadet](#cluster-cadet)
+**Running load** · [Data Generator](#data-generator) · [Query Runner](#query-runner) · [Database Explorer](#database-explorer) · [Benchmark](#benchmark) · [Stock Market Sim](#stock-market-sim) · [Sample Client Code](#sample-client-code) · [Performance Sim](#performance-sim) · [Pager Panic](#pager-panic) · [Cluster Cadet](#cluster-cadet)
 
 **Finding out what happened** · [Activity](#activity) · [Packet Inspector](#packet-inspector) · [Log Summary](#log-summary) · [FTDC Summary](#ftdc-summary) · [Stalk Summary](#stalk-summary) · [Operator Summary](#operator-summary) · [Diagnostic captures](#diagnostic-captures) · [Operator Debugger](#operator-debugger) · [Core Dump Analyzer](#core-dump-analyzer)
 
@@ -338,15 +338,14 @@ refuses and lists the candidates.
 | `proxysql`, `proxysql-cluster` | `pxc`, `ps-repl`, `mysql-repl` |
 | `haproxy` | one of `patroni`, `patroni-pgdg`, `repmgr`, `pg-stream`, `pg-stream-pgdg`, `spock`, `pxc`, `ps-repl`, `mysql-repl` |
 | `pgbouncer` | one of `pg`, `pg-pgdg`, `patroni`, `patroni-pgdg`, `repmgr`, `pg-stream`, `pg-stream-pgdg`, `spock` |
-| `supportsim` | `psm`, `mdb`, `psmrs`, `mdb-rs`, `psmdb`, `mdb-sharded`, `k3d` |
-| `pgvectorsim` | `pg`, `pg-pgdg`, `patroni`, `patroni-pgdg`, `repmgr`, `pg-stream`, `pg-stream-pgdg`, `spock`, `haproxy`, `pgbouncer`, `k3d` |
+| `perfsim` | `ps`, `mariadb`, `mysql`, `pxc`, `ps-repl`, `innodb`, `mariadb-repl`, `mariadb-galera`, `mysql-repl`, `mysql-innodb`, `pg`, `patroni`, `repmgr`, `pg-stream`, `spock`, `psm`, `psmrs`, `psmdb`, `valkey`, `valkey-cluster`, `valkey-sentinel`, `haproxy`, `proxysql`, `pgbouncer` |
 
 `mclusteradmin` takes no line. MClusterAdmin gets a ready-made
 connection string when the spec has exactly one MongoDB.
 
 ```json
 {"kind": "haproxy", "os": "el9"}
-{"kind": "pgvectorsim", "to": "haproxy-01"}
+{"kind": "perfsim", "to": "haproxy-01"}
 ```
 
 **Shaping the machine.** Per-node options; a kind that would ignore one refuses it.
@@ -375,7 +374,7 @@ takes.
   "nodes": [
     {"kind": "patroni", "count": 3, "os": "el9"},
     {"kind": "pgbouncer", "os": "el9", "mode": "transaction", "cert": true},
-    {"kind": "pgvectorsim", "to": "pgbouncer-01"}
+    {"kind": "perfsim", "to": "pgbouncer-01"}
   ]
 }
 ```
@@ -995,17 +994,6 @@ and run it. See [Sample Client Code](SAMPLE_CODE.md).
 deployment's setting). `action` (`save`, `prepare`, `run`, `reset`) is for `runs`
 only. The job log shows every command and its output; a non-zero exit from the
 program is reported as `ran: true` with the exit code.
-
-## Ledger Sim
-
-The JDBC simulator, configured by deploying and linking it. Its JDBC URL, driver,
-HikariCP settings and workload are changed on its own dashboard while it runs.
-
-| To do this | API |
-| --- | --- |
-| Test a JDBC connection with the chosen driver, from inside the stack network | `POST …/nodes/{nid}/ledgersim/test` |
-
-The answer includes the driver's version string and any `SQLState`.
 
 ## Performance Sim
 

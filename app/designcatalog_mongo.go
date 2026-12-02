@@ -78,14 +78,14 @@ var mongoDataGenActions = []catalogAction{
 
 // mongoSimEdges are the simulator association lines a MongoDB node or frame can draw.
 var mongoSimEdges = []catalogEdge{
-	{To: []string{"supportsim", "stocksim", "perfsim"}, Type: "directional",
+	{To: []string{"stocksim", "perfsim"}, Type: "directional",
 		Desc: "Drive a simulator's workload against this MongoDB (from the database to the simulator)."},
 }
 
 // mongoShardedSimEdges are a sharded cluster's: Performance Sim's lag stressors
 // act on one replica set's members, not yet on a sharded cluster's shards.
 var mongoShardedSimEdges = []catalogEdge{
-	{To: []string{"supportsim", "stocksim"}, Type: "directional",
+	{To: []string{"stocksim"}, Type: "directional",
 		Desc: "Drive a simulator's workload against this MongoDB (from the database to the simulator)."},
 }
 

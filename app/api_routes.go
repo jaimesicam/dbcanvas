@@ -103,7 +103,6 @@ const (
 	gAIO       = "All in One"
 	gSample    = "Sample Client Code"
 	gStockSim  = "Stock Market Sim"
-	gLedgerSim = "Ledger Sim"
 	gPerfSim   = "Performance Sim"
 	gPager     = "Pager Panic"
 	gCadet     = "Cluster Cadet"
@@ -121,7 +120,7 @@ const (
 var apiGroupOrder = []string{
 	gAuth, gPrefs, gUsers, gTokens, gMeta,
 	gStacks, gTemplates, gCatalog, gImages, gNodes, gClusters,
-	gDataGen, gQueryRun, gExplorer, gBench, gSample, gStockSim, gLedgerSim, gPerfSim, gPager, gCadet,
+	gDataGen, gQueryRun, gExplorer, gBench, gSample, gStockSim, gPerfSim, gPager, gCadet,
 	gPkt, gLog, gFTDC, gStalk, gOpSum, gCaptures, gDebug, gGDB,
 	gDash, gNotif, gShare, gKanban,
 	gFS, gCerts, gMail, gLDAP, gDNS, gSamba, gK3D, gAIO, gSeaweed, gOpenBao, gRepo,
@@ -550,14 +549,6 @@ func buildAPIRoutes() []apiRoute {
 		// --- Performance Sim ----------------------------------------------------
 		{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/perfsim/test", Group: gPerfSim, ReadOnly: true, Handler: m((*App).handlePerfSimTest),
 			Summary: "Test a Performance Sim's manual connection from inside the stack network before deploying with it."},
-
-		// --- Ledger Sim ---------------------------------------------------------
-		// Same shape as the Stock Market Sim's check and for the same reason, but the
-		// answer comes from the JDBC image itself: the drivers, the URL composition
-		// and the per-driver TLS mapping all live there, and a Go reimplementation
-		// would be answering a different question. See handleLedgerSimTest.
-		{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/ledgersim/test", Group: gLedgerSim, ReadOnly: true, Handler: m((*App).handleLedgerSimTest),
-			Summary: "Test a hand-entered JDBC connection, with the chosen driver, from inside the stack network before deploying with it."},
 
 		// --- Samba AD DC --------------------------------------------------------
 		{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/samba/users", Group: gSamba, Handler: m((*App).handleSambaUsers),

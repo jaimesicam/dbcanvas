@@ -155,7 +155,7 @@ structure and the issue shape are already built; this area fills them in.
   - PostgreSQL: `pg`, `pgbouncer`; frames `patroni`, `repmgr`, `pgstream`, `spock`.
   - `valkey`, `valkeycluster`; MongoDB `psm`, frames `psmrs`, `psmdb`; `mclusteradmin`.
   - `k3d` and `kubeadm` frames with their members.
-  - Apps: `aio`, `supportsim`, `pgvectorsim`, `stocksim`, `perfsim`, `pagerpanic`, `ledgersim`.
+  - Apps: `aio`, `stocksim`, `perfsim`, `pagerpanic`, `clustercadet`.
 - Placement values: `standalone`, `member` (lives in a frame of `frameTypes`),
   `standalone,member`, `frame`.
 - An option's `type` is not written in the table; it is filled from the Go struct by reflection
@@ -553,9 +553,7 @@ CLI: `dbcanvas ls`, `dbcanvas down STACK` (destroy, keeps the design), `dbcanvas
     (mode; EdgeTo pxc, ps-repl, mysql-repl), `psmdb` and `mdb-sharded` → psmdb (fixed topology;
     setup, mca), `mdb-rs` → psmrs [1–9, 3] (mca), `patroni-pgdg` [3–7, 3] (pgvector, pgbench,
     standbyOf), `pg-stream-pgdg` [2–9, 3] (pgvector, pgbench, syncStandbys).
-  - Simulators and panels (ImageOnly, NoSizing): `supportsim` (EdgeTo psm, mdb, psmrs, mdb-rs,
-    psmdb, mdb-sharded, k3d), `pgvectorsim` (EdgeTo the pg family, haproxy, pgbouncer, k3d),
-    `perfsim` (EdgeTo every MySQL, PostgreSQL, MongoDB and Valkey kind plus haproxy, proxysql,
+  - Simulators and panels (ImageOnly, NoSizing): `perfsim` (EdgeTo every MySQL, PostgreSQL, MongoDB and Valkey kind plus haproxy, proxysql,
     pgbouncer), `mclusteradmin` (viewOnly; no edge).
   - Links per kind are the row's `Links` list (for example ps: monitor, ldap, oidc, backup,
     vault; pg adds kerberos; ps-repl adds orchestrator).
@@ -700,9 +698,9 @@ CLI: `dbcanvas ls`, `dbcanvas down STACK` (destroy, keeps the design), `dbcanvas
 | `innodb-cluster` | InnoDB Cluster | MySQL |
 | `patroni-haproxy` | Patroni + HAProxy | PostgreSQL |
 | `pg-pgbackrest` | PostgreSQL + pgBackRest | PostgreSQL |
-| `pg-pgvector-support-sim` | PostgreSQL + pgvector + Support Sim | PostgreSQL |
+| `pg-pgvector` | PostgreSQL + pgvector | PostgreSQL |
 | `psmdb-replica-set-pbm` | PSMDB replica set + PBM | MongoDB |
-| `psmdb-vector-search` | PSMDB Vector Search + Support Sim | MongoDB |
+| `psmdb-vector-search` | PSMDB Vector Search | MongoDB |
 | `psmdb-sharded` | PSMDB sharded cluster | MongoDB |
 | `valkey-cluster` | Valkey Cluster | Valkey |
 | `k3d-pxc-operator` | Kubernetes — Percona Operator for MySQL (PXC) | Kubernetes |
@@ -715,7 +713,7 @@ CLI: `dbcanvas ls`, `dbcanvas down STACK` (destroy, keeps the design), `dbcanvas
   databases.
 - Sanitizing (`sanitizeTemplateDesign`, `scrubTemplateTree`) walks the raw JSON tree at every depth
   (it reaches nested `aioInstances[]`): blanks secret keys `rootPassword`, `adminPassword`,
-  `vncPassword`, `secretKey`, `ssPassword`, `lsPassword`, `psPassword`, `ssDSN`,
+  `vncPassword`, `secretKey`, `ssPassword`, `psPassword`, `ssDSN`,
   `mcaAdminPassword`, `mcaReadonlyPassword`; blanks host keys `gdbCoreDir`, `gdbLibDir`,
   `devicePath`, `k3dDevicePath`; sets `exportHostPort` to 0. Invalid JSON passes through
   unchanged. Applied on create, on update with a design, and on import.
@@ -1174,7 +1172,7 @@ live `lima_it_test.go` `TestLimaEngineLive` (`LIMA_IT=1 go test ./app -run TestL
     `golang:1.27-bookworm` (`--platform=$BUILDPLATFORM`) to `debian:12-slim`.
   - `dbcanvas-kubeadm:ubuntu-24.04-<k8sArch>-v<VER>`, FROM `ubuntu:24.04`, built for
     `K8S_PLATFORM`.
-  - Demo apps `dbcanvas-{supportsim,stocksim,ledgersim,perfsim,pagerpanic}:v<VER>` (what the app
+  - Demo apps `dbcanvas-{stocksim,perfsim,pagerpanic,clustercadet}:v<VER>` (what the app
     deploys) plus `:v<VER>-<arch>` (`images/apps.sh build_app`).
 - Base Dockerfiles (`images/rhel.Dockerfile`, `images/debian.Dockerfile`): `ARG BASE_IMAGE`;
   `ENV container=docker`; systemd, net-tools, LDAP client, sysstat, git, iproute(-tc), sudo,
@@ -1210,7 +1208,7 @@ live `lima_it_test.go` `TestLimaEngineLive` (`LIMA_IT=1 go test ./app -run TestL
     <src>" when `RemoteImageExists` finds it (cached 10 min, failures 1 min), else the error plus
     the registry's reason.
 - In-app build (`extraimages.go`): `extraImageCatalog()` = intranet, vnc, k8scollector (platform
-  `linux/<platformArch>`), kubeadm (`k8sPlatform()`) buildable; supportsim and stocksim listed,
+  `linux/<platformArch>`), kubeadm (`k8sPlatform()`) buildable; stocksim listed,
   not buildable. A build reads the Dockerfile from `DBCANVAS_IMAGES_DIR` (the bundle), else
   `images/` or `../images`; requires the base image locally for baked images (`BASE_IMAGE`);
   pulls `docker:cli`; creates helper `<instance>-imagebuild-<id>-<n>` with
@@ -1225,7 +1223,7 @@ live `lima_it_test.go` `TestLimaEngineLive` (`LIMA_IT=1 go test ./app -run TestL
 - Env `IMAGE_REGISTRY` (config `imageRegistry`, default `ghcr.io/jaimesicam`), `DOCKER_PLATFORM`,
   `K8S_PLATFORM`, `DBCANVAS_IMAGES_DIR`.
 - Make: `images`, `intranet-image`, `vnc-image`, `k8scollector-image`, `kubeadm-image`,
-  `supportsim-image`, `stocksim-image`, `ledgersim-image`, `perfsim-image`, `pagerpanic-image`,
+  `stocksim-image`, `perfsim-image`, `pagerpanic-image`, `clustercadet-image`,
   `pull-images`, `adopt-images`, `relaybin`. A missing-image message names `make <name>-image`, or
   `make images` for a systemd base (`imageMakeTarget`).
 
@@ -3699,7 +3697,7 @@ replication or MySQL Community replication frame.
   `proxysqlVersion`, `mode`, `useProxy`, `repositoryNodeId`, `pmmNodeId`; node only
   `exportEnabled`, `exportHostPort`, sizing.
 - Edges: backend frame → proxysql (directional, required; the frame takes one association line in
-  all); proxysql → proxysql chain; proxysql → simulator nodes (stocksim, ledgersim, perfsim).
+  all); proxysql → proxysql chain; proxysql → simulator nodes (stocksim, perfsim).
 - Config `proxysqlConfig` (image, os, arch, major, proxysqlVersion, hostname, fqdn, mode,
   backendKind `pxc|mysql|postgresql`, proxysqlCluster, cluster, clusterHost, monitoredBy, source,
   repo, adminPort, mysqlPort, pgPort, ports); secrets `proxysqlSecrets` (admin, app, monitor,
@@ -4381,7 +4379,7 @@ each PostgreSQL topology does for cluster operations and joins.
   `pgCertDir`: `/etc/patroni` for Patroni, the data dir otherwise).
 - Compose kinds `pg`, `pg-pgdg`, `patroni`, `patroni-pgdg`, `repmgr`, `pg-stream`,
   `pg-stream-pgdg`, `spock`, `pgbouncer`, `haproxy` and `proxysql` (PostgreSQL targets),
-  `pgvectorsim`. Node/frame types `pg`, `patroni`, `repmgr`, `pgstream`, `spock`, `pgbouncer`.
+  `perfsim`. Node/frame types `pg`, `patroni`, `repmgr`, `pgstream`, `spock`, `pgbouncer`.
 - Design fields: `pgMajor`, `pgVersion`, `distribution`, `pgHostAuth`, `pgQuerySource`,
   `pgVector`, `pgAudit`, `pgAuditLog`, `pgSetUser`, `pgbenchScale`, `pgTdeWal`, `enableVault`,
   `openBaoNodeId`, `usePgBackRest`, `useBarman`, `seaweedfsNodeId`, `seaweedfsBucket`,
@@ -6282,7 +6280,7 @@ build belong to the engine and catalogue areas; only what is Kubernetes-specific
   `k3dDiskReadMbps`, `k3dDiskWriteMbps`, `k3dDevicePath`, `k3dOperator`, `k3dOperatorVer`,
   `k3dNamespace` (default `default`; the designer sets the operator's name), and per-feature
   fields; relations monitor, repository, backup, storage, vault; edges `async` k3d→k3d and
-  `directional` k3d→stocksim, supportsim, pgvectorsim, perfsim.
+  `directional` k3d→stocksim, perfsim.
 - Compose kind `k3d` (1–3 members via `count`, `opt.<designField>=`); kind `kubeadm` is refused
   ("draw it on the canvas").
 - `GET /api/catalog/k3s` → `{repository, defaultTag, latest, versions[]}`;
@@ -9297,8 +9295,7 @@ cluster is under its corner'; smoke/browser.jsx `driveFit`.
   - PXC/MySQL frame → ProxySQL node or frame; PostgreSQL node or cluster → standalone ProxySQL;
   - Patroni, repmgr, Spock, PXC or MySQL-replication frame → HAProxy (one incoming);
   - PostgreSQL node or cluster → PgBouncer (one incoming);
-  - MongoDB targets → Support Sim; PostgreSQL targets → pgvector Sim; any database → Stock Market
-    Sim; the JDBC subset → Ledger Sim; MySQL family → Performance Sim (each sim one outgoing);
+  - any database → Stock Market Sim; MySQL family → Performance Sim (each sim one outgoing);
   - Kubeadm frame → Pager Panic;
   - ProxySQL ↔ ProxySQL (a chain, any orientation the cardinality allows);
   - member ↔ member of different PXC/Percona Server frames → replication dialog (async or
@@ -9940,8 +9937,8 @@ clear. Handoffs `kanban.open`, `pkt.open`, `scratch.board`.
 ## Application simulators
 
 Simulators are nodes that run an application against a database of the stack: Stock Market Sim
-(`stocksim`), Support Sim (`supportsim`), pgvector Support Sim (`pgvectorsim`), Ledger Sim
-(`ledgersim`), Performance Sim (`perfsim`) and the Pager Panic game (`pagerpanic`). Each is its own
+(`stocksim`), Performance Sim (`perfsim`), the Pager Panic game (`pagerpanic`) and Cluster Cadet
+(`clustercadet`). Each is its own
 image built from its own folder; DBCanvas resolves the target, passes it in the environment, and
 publishes the simulator's dashboard on a host port.
 
@@ -9962,18 +9959,19 @@ publishes the simulator's dashboard on a host port.
 - Credentials go in `Secrets` (`simSecrets{user, password, dsn}` and per-sim equivalents), never in
   `Config`.
 - Each image answers `-healthcheck` (exit 0 when its own `GET /healthz` on 127.0.0.1:$PORT returns
-  200); stocksim, ledgersim and perfsim also answer `-testconn` (connect once with the environment,
+  200); stocksim and perfsim also answer `-testconn` (connect once with the environment,
   print one line, exit 0/1).
-- Connection test (stocksim, ledgersim, perfsim manual mode): a throwaway container
+- Connection test (stocksim, perfsim manual mode): a throwaway container
   `<stackprefix><sim>-testconn-<unixnano>` from the sim image, on the stack network if it exists
   (else Docker's default bridge), with `ExtraHosts: host.docker.internal:host-gateway` and
   `NoRestart`; start, `Exec <binary> -testconn`, return `{"ok": exit==0, "message": stdout or
   stderr}`, always remove. Settings the binary would refuse are answered without a container.
 - Simulators never run as VMs ("this node type cannot run as a VM, only in a container").
-- Canvas: `SIM_NODE_TYPES = {stocksim, ledgersim, supportsim, pgvectorsim, perfsim, pagerpanic}`
+- Canvas: `SIM_NODE_TYPES = {stocksim, perfsim, pagerpanic, clustercadet}`
   (association line captioned "app connection"); `nodeWebLinks` gives every sim and mclusteradmin a
   "Dashboard" link `http://<location.hostname>:<httpPort>/`, stocksim also "Report" (`/report`). Lane
-  apps; codes St/Lg/Su/Pv/Pf/Pp.
+  apps; codes St/Pf/Pp/Cc. `SHELLLESS_TYPES` is the same set: their images are distroless, so
+  their menu has no console, file manager, file upload or docker exec line.
 - Node removal first calls `clearPerfSimConditions`, `clearPerfSimK8s` and `clearPagerPanic` for
   every deployment (no-ops for other types).
 
@@ -9982,23 +9980,18 @@ publishes the simulator's dashboard on a host port.
 | Type | Image | Port | Health wait | Test endpoint (ReadOnly) |
 | --- | --- | --- | --- | --- |
 | stocksim | `dbcanvas-stocksim:v<VERSION>` | 8093 | 60 s | `POST /api/stacks/{id}/nodes/{nid}/stocksim/test` |
-| ledgersim | `dbcanvas-ledgersim:v<VERSION>` | 8094 | 120 s | `POST …/ledgersim/test` |
-| supportsim | `dbcanvas-supportsim:v<VERSION>` | 8095 | 90 s | — |
-| pgvectorsim | `dbcanvas-supportsim:v<VERSION>` | 8095 | 90 s | — |
 | perfsim | `dbcanvas-perfsim:v<VERSION>` | 8096 | 90 s | `POST …/perfsim/test` |
 | pagerpanic | `dbcanvas-pagerpanic:v<VERSION>` | 8097 | 90 s | `POST`/`GET …/pagerpanic/selftest` |
 
 `imageRelease()` = `"v" + appVersion` equals `image_release` in images/platform.sh. Test bodies:
-stocksim `{engine, host, port, user, password, database, tls, params, dsn}`; ledgersim adds
-`driver` and uses `jdbcUrl` for `dsn`; perfsim `{engine, host, port, user, password, database,
-tls}`. Compose kinds `supportsim`, `pgvectorsim`, `perfsim` (each `EdgeTo`, `NoSizing`,
-`ImageOnly`); `stocksim` is unsupported in compose; ledgersim and pagerpanic have no compose kind.
-Built-in templates: "PXC + ProxySQL + PerfSim", "PostgreSQL + pgvector + Support Sim", "PSMDB
-Vector Search + Support Sim", "Kubernetes (kubeadm) + Pager Panic".
+stocksim `{engine, host, port, user, password, database, tls, params, dsn}`; perfsim `{engine,
+host, port, user, password, database, tls}`. Compose kind `perfsim` (`EdgeTo`, `NoSizing`,
+`ImageOnly`); `stocksim` is unsupported in compose; pagerpanic has no compose kind. Built-in
+templates: "PXC + ProxySQL + PerfSim", "Kubernetes (kubeadm) + Pager Panic".
 
 **Decisions**
 - Readiness is an `Exec` of the binary's `-healthcheck` — because the Go images are distroless (no
-  shell, no curl); ledgersim uses the same flag so the contract is one.
+  shell, no curl).
 - The connection test runs from a container on the stack network — because that is the deployed
   node's path; testing from the DBCanvas process tests a different path.
 - Dashboards are published on a host port.
@@ -10006,7 +9999,6 @@ Vector Search + Support Sim", "Kubernetes (kubeadm) + Pager Panic".
 **Pitfalls**
 - A health check that waits for seeding times out against a slow or external database; `/healthz`
   reports reachability only, seeding runs after the listener starts.
-- ledgersim waits 120 s because its dashboard comes up before the JVM's database connection.
 
 **Check** — app/doctor_test.go `TestRegistryAppsMatchBuild`; app/bighole_ref_test.go
 `TestExtraImageCatalogAgreesWithTheScripts`; CI job `sims`.
@@ -10134,8 +10126,8 @@ Vector Search + Support Sim", "Kubernetes (kubeadm) + Pager Panic".
   `k3d-<operator>`; display `<frame label> / <cluster name> (<service>)`.
 - `k3dExposedTiers(frame)` maps each tier a sim could use to its Service type from the design
   (pxc: HAProxy or ProxySQL + PXC pods; ps: HAProxy or Router + primary; psmdb: mongos or replica-set
-  pods; pg/pgo: pgBouncer + primary; cnpg: primary + pooler when enabled). stocksim, supportsim and
-  pgvectorsim warn when every tier is ClusterIP.
+  pods; pg/pgo: pgBouncer + primary; cnpg: primary + pooler when enabled). stocksim warns when every tier
+  is ClusterIP.
 
 **Contracts** — frame fields `K3DOperator`, `K3DExpose`, `K3DExposeHAProxy`, `K3DExposeProxySQL`,
 `K3DExposePXC`, `K3DExposeRouter`, `K3DExposeMySQL`, `K3DExposeMongos`, `K3DExposeReplset`,
@@ -10230,119 +10222,6 @@ CRUD on `/api/securities[/{id}]` (+ `/ticks`), `/api/portfolios[/{id}]` (+ `/hol
 **Check** — app/stocksim_lab_test.go, app/stocksim_load_test.go, app/stocksim_node_test.go
 (`TestStockSimMode`, `TestStockSimEngineAndIssues`, `TestStockSimK3DExposeIssues`),
 app/stocksim_size_test.go; module tests in stocksim/internal/sim and stocksim/internal/store.
-
-### Support Sim and pgvector Support Sim
-
-**Build**
-- One image (`dbcanvas-supportsim`) runs a help desk for a fictional company. Tickets are embedded
-  in-process with all-MiniLM-L6-v2 (384 dimensions, pure Go, weights at `/model`), stored with the
-  vector and searched; the desk answers (5 nearest resolved, cosine ≥ 0.70, ≥ 60 % vote), routes
-  (10-NN team vote), merges repeats (same customer, cosine ≥ 0.70) and raises incidents (4
-  new-problem tickets within 3 min). Keyword and hybrid search are scored against the generator's
-  ground truth. Tabs: Live Desk, Search Showdown, Vector Lab, Index Workshop, Under the Hood.
-- `DB_ENGINE=mongodb` (default; `MONGO_URI`, `MONGO_DB`) uses `$vectorSearch`, `$search`,
-  `$rankFusion`/`$scoreFusion`, or an in-app brute-force scan without mongot (and says so).
-  `postgres` (`POSTGRES_DSN`) uses pgvector `vector(384)` + HNSW (`<=>`), or `real[]` and an in-app
-  scan without pgvector; it creates a `supportsim` database when allowed, else a schema.
-- Support Sim link: a psm node, or a psmrs, psmdb or k3d (psmdb operator) frame; non-K3D through
-  `waitMongoTarget`, K3D through `simK3DTarget` with `k3dMongotMetrics`. Env `MONGO_URI`,
-  `MONGO_DB=supportsim`, `MONGO_TARGET_LABEL`, `PORT=8095`, `MONGOT_METRICS` (`<first member
-  FQDN>:9946` per replica set or shard; empty for K3D or without search, then the sim asks the
-  server for `mongotHost`).
-- pgvector Sim link: standalone pg, haproxy (standalone), any pgbouncer, or a patroni, repmgr,
-  pgstream, spock or k3d frame, through `waitSimTarget` (no split reads), which must resolve to
-  postgres. Env `DB_ENGINE=postgres`, `POSTGRES_DSN`, `MONGO_TARGET_LABEL`, `PORT=8095`.
-- Validation: Support Sim warns when the target has no mongot (`VectorSearch` on the frame,
-  `K3DVectorSearch` on a psmdb K3D frame) and when every K3D tier is ClusterIP (with vector search on
-  a replica set: advise LoadBalancer on Expose · replica set). pgvector Sim errors on HAProxy
-  fronting non-PostgreSQL, an unpooled PgBouncer or a non-PostgreSQL operator; warns when pgvector
-  is off (`PGVector` on node, frame or backend; `K3DPgVector` with pg, cnpg or pgo). Both check the
-  `supportsim` image (`missingImageIssue("supportsim")`).
-
-**Contracts** — `supportSimConfig{image, hostname, fqdn, targetKind, targetName, vectorSearch,
-httpPort}`, `pgVectorSimConfig{image, hostname, fqdn, targetKind, targetName, endpoint, pgVector,
-httpPort}`; image env `MODEL_DIR=/model`, `MONGOT_METRICS`; image API under `/api/` (state, events,
-controls, outage, showdown, embed, similarity, map, builder, freshness, ticket, article,
-hybrid/tune, hybrid/apply, workshop/*).
-
-**Decisions**
-- pgvector Sim reuses the Support Sim image and the shared resolver — so every PostgreSQL shape
-  works the same way.
-- `MONGO_TARGET_LABEL` is the display label for either engine.
-- Model weights are fetched at image build by `supportsim/scripts/fetch-model.sh` at a pinned
-  revision with pinned SHA-256s — because the binary calls no API at run time.
-
-**Check** — app/supportsim_test.go `TestSupportSimIssues`, `TestSupportSimMongotMetrics`,
-`TestSupportSimK3DExposeWarning`; app/pgvectorsim_test.go `TestPGVectorSimIssues`,
-`TestPGVectorSimTemplate`; module tests supportsim/internal/{embed,mongotmetrics,corpus,search,sim}.
-
-### Ledger Sim
-
-**Build**
-- A Java 21 application (shaded jar on `eclipse-temurin:21-jre`; JDK `com.sun.net.httpserver`,
-  HikariCP, MySQL Connector/J, MariaDB Connector/J, pgJDBC, Jackson, slf4j-simple): an order and
-  payment ledger (accounts, orders, order_lines, ledger_entries) driven through JDBC.
-- Engines `mysql` and `postgres`. Drivers: mysql → mysql-connector-j (default),
-  mariadb-connector-j; postgres → pgjdbc. A driver that cannot speak the engine is replaced by the
-  engine's first driver.
-- Modes: `lsMode == "manual"` → manual, else linked. Linked uses `simLinkedTarget` + `waitSimTarget`
-  (no split reads) and fails at deploy unless the engine is mysql or postgres; it passes `DB_HOST`,
-  `DB_PORT`, the resolved account and `DB_PARAMS` = node params plus `prepareThreshold=0` behind a
-  transaction- or statement-mode PgBouncer (unless the node sets it). `lsJdbcUrl` → `JDBC_URL` in
-  both modes, beating every field.
-- Appended env: `DB_NAME` (default `ledgersim`), `LS_LABEL`, `LS_THREADS` (default 8, max 256),
-  `POOL_MODE` (pooled|direct; anything else pooled), `POOL_MAX` (default 10, max 500),
-  `LS_ISOLATION` (blank or a `TRANSACTION_*` name), `LS_REVENUE_SHARDS` (1..8, default 8),
-  `LS_CUSTOMERS` (default 2000, max 5,000,000), `LS_DEADLOCK_SHARE`, `LS_HOT_SHARE` (0..1),
-  `LS_AUTOSTART = !lsStartPaused`, `PORT=8094`.
-- Config records the driver's licence and a display JDBC URL (no derived properties; a pasted URL is
-  stored with `password=`/`pwd=` values masked).
-- The image derives driver properties: Connector/J `sslMode` DISABLED/PREFERRED/REQUIRED,
-  `allowPublicKeyRetrieval=true` unless require, `connectionTimeZone=SERVER`,
-  `characterEncoding=UTF-8`; MariaDB `sslMode` trust (require) or disable; pgJDBC `sslmode`,
-  `ApplicationName=ledgersim`, `targetServerType=primary` with several hosts. Before building the
-  pool it creates the database over a bootstrap connection (best effort, plain identifiers only, not
-  with a URL override).
-- Dashboard API: `/healthz`, `/api/state`, `/api/connection/{test,apply,reset}`, `/api/workload`,
-  `/api/dataset/seed`; URL, driver and pool can change live; a failing configuration is refused and
-  the working pool kept.
-- Validation: manual needs a host or JDBC URL, port 0..65535, and adds an info that it is not
-  verified; linked needs a target whose engine is mysql or postgres; reserved database names are
-  refused; a driver mismatch is a `warning`; unknown isolation, threads outside 0..256, pool outside
-  0..500 and unknown pool mode are errors; direct mode with more than 32 workers is a `warning`
-  about max_connections; pooled with pool < workers is info.
-
-**Contracts** — design fields `lsMode`, `lsEngine`, `lsDriver`, `lsHost`, `lsPort`, `lsUser`,
-`lsPassword`, `lsDatabase`, `lsTLS`, `lsParams`, `lsJdbcUrl`, `lsLabel`, `lsPoolMode`, `lsThreads`,
-`lsPoolMax`, `lsIsolation`, `lsCustomers`, `lsRevenueShards`, `lsDeadlockShare`, `lsHotShare`,
-`lsStartPaused`. Config `ledgerSimConfig{image, hostname, fqdn, httpPort, mode, engine, driver,
-driverLicense, database, targetKind, targetName, jdbcUrl, threads, poolMode, poolMax, isolation,
-revenueShards}`; secrets `{user, password, jdbcUrl}`. Image env also `POOL_MIN_IDLE`,
-`POOL_CONNECTION_TIMEOUT_MS`, `POOL_IDLE_TIMEOUT_MS`, `POOL_MAX_LIFETIME_MS`, `POOL_KEEPALIVE_MS`,
-`POOL_LEAK_DETECTION_MS`, `POOL_AUTOCOMMIT`, `LS_RATE`, `LS_LINES`, `LS_HOT_COUNT`,
-`LS_LOCK_WAIT_SECONDS`, `JAVA_OPTS="-XX:MaxRAMPercentage=70 -XX:+ExitOnOutOfMemoryError"`. Entry
-`/ledgersim` (shell wrapper around `java -jar /opt/ledgersim/ledgersim.jar`).
-
-**Decisions**
-- A JVM simulator — because driver, URL properties, pool and isolation are client facts a Go sim on
-  `database/sql` cannot show.
-- Licences are recorded in `ledgerSimDriverLicenses` (Connector/J GPL-2.0-only WITH
-  Universal-FOSS-Exception-1.0, MariaDB LGPL-2.1-or-later, pgJDBC BSD-2-Clause) — because DBCanvas is
-  GPL-3.0-only.
-- `prepareThreshold=0` behind a transaction-mode PgBouncer — because pgJDBC switches to server-side
-  prepared statements after 5 executions and they fail on another server connection.
-- The canvas does not reproduce the image's derived properties — a second copy would drift.
-
-**Pitfalls** — the image is pulled by `ensureImage` at deploy; Validate has no image check for it.
-
-**Check** — app/ledgersim_test.go `TestLedgerSimDriverFollowsTheEngine`,
-`TestLedgerSimEveryDriverHasALicense`, `TestLedgerSimRefusesTheEnginesJDBCCannotSpeak`,
-`TestLedgerSimManualEnvCarriesTheConnection`, `TestLedgerSimManualEnvFillsInThePort`,
-`TestLedgerSimLinkedEnvHonoursTheURLOverride`, `TestLedgerSimMasksAPastedPassword`,
-`TestLedgerSimIsolationLevels`, `TestLedgerSimExplainsAnUnsupportedLink`,
-`TestLedgerSimNeedsALinkOrAManualConnection`, `TestLedgerSimPoolModeDefaultsToPooled`,
-`TestLedgerSimPoolModeIsValidated`, `TestLedgerSimWarnsAboutDirectModeConnectionCount`,
-`TestLedgerSimPoolSizeAdviceIsOnlyForPooledNodes`; CI `mvn -B -q package -DskipTests`.
 
 ### Performance Sim
 
@@ -10582,34 +10461,28 @@ live Kubeadm cluster, with container nodes and with VM nodes.
 ### Simulator images and modules
 
 **Build**
-- `images/apps.sh [name …]` builds `APPS=(supportsim stocksim ledgersim perfsim pagerpanic)` from
+- `images/apps.sh [name …]` builds `APPS=(stocksim perfsim pagerpanic clustercadet)` from
   each folder: stages `LICENSE` and `app/scripts/go-third-party-licenses.sh` into
   `<app>/.dbcanvas-build/` (removed after), runs `docker build --platform $PLATFORM -t
   dbcanvas-<app>:<release>-<arch>`, and tags the plain `dbcanvas-<app>:<release>` only when
   `PLATFORM` is the Docker host's platform.
-- Make targets `supportsim-image`, `stocksim-image`, `ledgersim-image`, `perfsim-image`,
-  `pagerpanic-image`; `make images` runs them last. `scripts/registry.sh` uses the same `APPS`,
+- Make targets `stocksim-image`, `perfsim-image`, `pagerpanic-image`, `clustercadet-image`;
+  `make images` runs them last. `scripts/registry.sh` uses the same `APPS`,
   pushes the per-arch tags and joins the plain tag into a multi-arch index (`docker buildx
   imagetools create`).
 - At deploy `ensureImage` pulls a missing own image (`dbcanvas-*`, no `/`) from `IMAGE_REGISTRY`;
   the error names `make <name>-image`.
-- Go Dockerfiles (stocksim, supportsim, perfsim, pagerpanic): build stage
+- Go Dockerfiles (stocksim, perfsim, pagerpanic, clustercadet): build stage
   `--platform=$BUILDPLATFORM golang:1.26-alpine`, `CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH
   go build -trimpath -ldflags="-s -w"`, `THIRD_PARTY_LICENSES.txt` generated; runtime
   `gcr.io/distroless/static-debian12`, binary `/<app>`, licences in `/usr/share/doc/<app>/`,
-  `ENV PORT`, `ENTRYPOINT ["/<app>"]`; web assets embedded (`//go:embed web/static`). supportsim
-  adds `curl`, fetches the model into `/model`, copies `NOTICE`, sets `MODEL_DIR=/model`.
-- ledgersim: `maven:3.9-eclipse-temurin-21` (`mvn dependency:go-offline`, `mvn package
-  -DskipTests`) → `eclipse-temurin:21-jre`, jar `/opt/ledgersim/ledgersim.jar`, wrapper `/ledgersim`.
+  `ENV PORT`, `ENTRYPOINT ["/<app>"]`; web assets embedded (`//go:embed web/static`).
 - Each Go sim is its own module (`go 1.25.0`); CI builds them with the app's Go (`go-version-file:
   app/go.mod`). pagerpanic has no external dependencies. Pinned: stocksim mysql v1.10.0, pgx v5.10.0,
   go-redis v9.22.0, mongo-driver v1.17.9, coder/websocket v1.8.15; perfsim the same without
-  websocket; supportsim pgx v5.11.0, mongo-driver v1.17.9; ledgersim Java 21, HikariCP 6.3.0,
-  Connector/J 9.3.0, MariaDB 3.5.3, pgJDBC 42.7.7, slf4j 2.0.17, Jackson 2.19.0, shade plugin 3.6.0.
-- CI job `sims`: for each Go sim `gofmt -l`, `go vet ./...`, `go test -count=1 ./...`; ledgersim
-  `mvn -B -q package -DskipTests`.
-- `extraImageCatalog` lists `supportsim` (needed by supportsim and pgvectorsim) and `stocksim`, not
-  buildable from the UI (they need a checkout).
+  websocket.
+- CI job `sims`: for each Go sim `gofmt -l`, `go vet ./...`, `go test -count=1 ./...`.
+- `extraImageCatalog` lists `stocksim`, not buildable from the UI (it needs a checkout).
 
 **Decisions**
 - One tag per sim, not per OS and not in versions.yaml — because each is a single binary with its
@@ -10624,5 +10497,5 @@ live Kubeadm cluster, with container nodes and with VM nodes.
 **Pitfalls** — `APPS` in `images/apps.sh` and `scripts/registry.sh` must match; image tags must
 match the `*Image` constants and `image_release`.
 
-**Check** — `make stocksim-image` (and the other four); `TestRegistryAppsMatchBuild`,
+**Check** — `make stocksim-image` (and the other three); `TestRegistryAppsMatchBuild`,
 `TestExtraImageCatalogAgreesWithTheScripts`.

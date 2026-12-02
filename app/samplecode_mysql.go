@@ -4,8 +4,7 @@ package main
 // MariaDB, which are one wire protocol and one set of drivers as far as a client is concerned.
 //
 // Two Python drivers are offered on purpose. mysql-connector-python is Oracle's own and is
-// GPL-2.0 with the Universal FOSS Exception — the same licence position as Connector/J, and the
-// same one DBCanvas already documents for the Ledger Sim image. PyMySQL is MIT and pure Python,
+// GPL-2.0 with the Universal FOSS Exception — the same licence position as Connector/J. PyMySQL is MIT and pure Python,
 // which makes it the one to reach for when that exception is not something you want to depend on.
 // Both are installed, never vendored, so neither licence reaches this repository; the note on the
 // dependency says so where a user will see it.

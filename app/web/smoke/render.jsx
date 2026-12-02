@@ -1725,10 +1725,10 @@ check('pgbouncer: cert auth spells out the two things it breaks', () => {
 
 check('pgbouncer: a simulator on a cert-auth pool is called out by name', () => {
   const d = pgbDesign('patroni')
-  d.nodes.push({ id: 'sim1', type: 'pgvectorsim', label: 'pgvectorsim-01' })
+  d.nodes.push({ id: 'sim1', type: 'stocksim', label: 'stocksim-01' })
   d.edges.push({ id: 'e2', from: { node: 'pgb1' }, to: { node: 'sim1' } })
   const html = renderPgb(d, { ...d.nodes[0], pgbAuthType: 'cert', generateCert: true })
-  if (!html.includes('pgvectorsim-01')) throw new Error('the simulator is not named')
+  if (!html.includes('stocksim-01')) throw new Error('the simulator is not named')
   return html
 })
 
@@ -2215,7 +2215,7 @@ check('Health button: a check when nothing is open, else the count', () => {
 })
 
 check('the application simulators are named as such', () => {
-  for (const t of ['stocksim', 'ledgersim', 'supportsim', 'pgvectorsim', 'perfsim']) {
+  for (const t of ['stocksim', 'perfsim', 'pagerpanic', 'clustercadet']) {
     if (!SIM_NODE_TYPES.has(t)) throw new Error(`${t} is a simulator and must carry the app-connection caption`)
     if (!NODE_TYPES[t]?.ports) throw new Error(`${t} needs connection ports for its line to exist`)
   }
@@ -4711,7 +4711,7 @@ check('shared: run history compares two runs, in words and arrows', () => {
 })
 
 check('canvas lanes: each node type has its role lane, in dependency order', () => {
-  const want = { intranet: 'access', vnc: 'access', keycloak: 'identity', supportsim: 'apps', proxysql: 'proxies', pxc: 'data', k3d: 'data', psmrs: 'data', seaweedfs: 'storage', pmm: 'observability' }
+  const want = { intranet: 'access', vnc: 'access', keycloak: 'identity', stocksim: 'apps', proxysql: 'proxies', pxc: 'data', k3d: 'data', psmrs: 'data', seaweedfs: 'storage', pmm: 'observability' }
   for (const [t, l] of Object.entries(want)) if (laneOf(t) !== l) throw new Error(`${t} is in ${laneOf(t)}, want ${l}`)
   if (LANES.map((l) => l.id).join() !== 'access,identity,apps,proxies,data,storage,observability') throw new Error('lane order')
   return 'ok'

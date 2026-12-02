@@ -271,27 +271,6 @@ func TestPgBouncerDSNExtra(t *testing.T) {
 	}
 }
 
-func TestLedgerSimParamsBehindAPool(t *testing.T) {
-	pooled := simResolved{engine: "postgres", noPrepare: true}
-	if got := ledgerSimParams(designNode{}, pooled); got != "prepareThreshold=0" {
-		t.Errorf("pooled with no params: got %q", got)
-	}
-	if got := ledgerSimParams(designNode{LSParams: "ApplicationName=ledger"}, pooled); got != "ApplicationName=ledger&prepareThreshold=0" {
-		t.Errorf("pooled with params: got %q", got)
-	}
-	// Somebody who typed prepareThreshold in has a reason; do not append a second one.
-	if got := ledgerSimParams(designNode{LSParams: "prepareThreshold=3"}, pooled); got != "prepareThreshold=3" {
-		t.Errorf("explicit prepareThreshold must win: got %q", got)
-	}
-	// Direct to a server, or a MySQL endpoint: nothing to add.
-	if got := ledgerSimParams(designNode{}, simResolved{engine: "postgres"}); got != "" {
-		t.Errorf("unpooled: got %q", got)
-	}
-	if got := ledgerSimParams(designNode{}, simResolved{engine: "mysql", noPrepare: true}); got != "" {
-		t.Errorf("mysql: got %q", got)
-	}
-}
-
 // pgBouncerPGMajor keeps the pooler on the backend's own distribution release unless
 // the mismatch is what somebody is demonstrating.
 func TestPgBouncerPGMajorFollowsTheBackend(t *testing.T) {
@@ -410,8 +389,8 @@ func TestPgBouncerComposeKind(t *testing.T) {
 	if !k.takes("mode") {
 		t.Error("the pool mode must be settable from the CLI")
 	}
-	// The pgvector Support Sim reaches its database through the pool as well as directly.
-	cs, _ := composeKindByName("pgvectorsim")
+	// Performance Sim reaches its database through the pool as well as directly.
+	cs, _ := composeKindByName("perfsim")
 	found := false
 	for _, e := range cs.EdgeTo {
 		if e == "pgbouncer" {
@@ -419,7 +398,7 @@ func TestPgBouncerComposeKind(t *testing.T) {
 		}
 	}
 	if !found {
-		t.Errorf("pgvectorsim cannot be linked to a pool: %v", cs.EdgeTo)
+		t.Errorf("perfsim cannot be linked to a pool: %v", cs.EdgeTo)
 	}
 }
 
@@ -511,10 +490,10 @@ func TestPgBouncerCertAuthIssues(t *testing.T) {
 	// "tlsv13 alert certificate required", after deploying successfully.
 	withSim := pgbDoc("patroni")
 	withSim.Nodes[0].PgbAuthType, withSim.Nodes[0].GenerateCert = "cert", true
-	withSim.Nodes = append(withSim.Nodes, designNode{ID: "sim", Type: "pgvectorsim", Label: "pgvectorsim-01"})
+	withSim.Nodes = append(withSim.Nodes, designNode{ID: "sim", Type: "stocksim", Label: "stocksim-01"})
 	withSim.Edges = append(withSim.Edges, designEdge{ID: "es", From: edgeEnd{Node: "pool"}, To: edgeEnd{Node: "sim"}})
 	got = errs(pgBouncerIssues(withSim.Nodes[0], withSim))
-	if len(got) != 1 || !strings.Contains(got[0], "pgvectorsim-01") {
+	if len(got) != 1 || !strings.Contains(got[0], "stocksim-01") {
 		t.Errorf("a linked simulator should be refused under cert auth: %v", got)
 	}
 

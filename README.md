@@ -17,15 +17,13 @@ Use it for testing, demos, training, troubleshooting, benchmarking and applicati
 **An application to run against it.** Link a simulator to a stack:
 
 - Stock Market Sim on MySQL, PostgreSQL, MongoDB or Valkey;
-- Ledger Sim over JDBC;
-- the Support Sims on MongoDB vector search or pgvector;
 - Performance Sim, whose stressors cause replication lag, lock contention, connection storms and
   I/O pressure and chart the effect.
 
 → [Application simulators](docs/STACKS.md#application-simulators)
 
 Fifteen built-in templates start from a working design, including PXC with ProxySQL and the
-Performance Sim, Patroni with HAProxy, sharded PSMDB, vector search with the Support Sim and the
+Performance Sim, Patroni with HAProxy, sharded PSMDB, PSMDB vector search and the
 two-cluster PXC operator replication. All but the Kubeadm one come with a PMM server monitoring
 their databases.
 

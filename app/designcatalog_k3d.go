@@ -123,7 +123,7 @@ var catalogK3D = []catalogEntry{
 		Relations: []string{"monitor", "repository", "backup", "storage", "vault"},
 		Edges: []catalogEdge{
 			{To: []string{"k3d"}, Type: "async", Desc: "Cross-cluster replication from this frame (source) to another K3D frame (replica), drawn frame to frame. With k3dOperator \"pxc\" on both, both need a SeaweedFS backup store; the replica is seeded from a backup of the source, and the source's database Services become LoadBalancer. With k3dOperator \"pg\" on both, the replica is a standby cluster (spec.standby): it streams from the source's primary (made a LoadBalancer) with the source's root CA copied in, and also reads the source's pgBackRest repository when both back up to the same SeaweedFS bucket; a standby already running is deleted with its volumes and created again, and deleting the link promotes it."},
-			{To: []string{"stocksim", "supportsim", "pgvectorsim", "perfsim"}, Type: "directional", Desc: "Drive a simulator against the database the frame's operator runs (from the frame to the simulator). Performance Sim gives each database pod an address of its own with a companion LoadBalancer Service, removed with the sim."},
+			{To: []string{"stocksim", "perfsim"}, Type: "directional", Desc: "Drive a simulator against the database the frame's operator runs (from the frame to the simulator). Performance Sim gives each database pod an address of its own with a companion LoadBalancer Service, removed with the sim."},
 		},
 		Actions: []catalogAction{
 			// Access

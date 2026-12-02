@@ -3,7 +3,7 @@ package main
 // simtarget.go resolves the database a simulator node is linked to: a standalone
 // node, a cluster frame, a proxy or pool in front of one, or an instance on an
 // All-in-One node, to an address, credentials and the engine speaking there.
-// Performance Sim, Ledger Sim, the Support Sims and compose share it; the
+// Performance Sim, Stock Market Sim and compose share it; the
 // Kubernetes frame is resolved in simtarget_k3d.go.
 
 import (
