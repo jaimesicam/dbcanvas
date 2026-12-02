@@ -65,7 +65,7 @@ var whatsNewNotes = []releaseNote{
 		Version: "0.1.3",
 		Date:    "2026-12-02",
 		Title:   "Smaller changes",
-		Body:    "Performance Sim's lag stressors work on MariaDB, and MariaDB replicas' read_only option file is no longer ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version. dbcanvas rm and down take --id to name a stack by its ID alone.",
+		Body:    "Performance Sim's lag stressors work on MariaDB, and MariaDB replicas' read_only option file is no longer ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version. dbcanvas rm and down take --id to name a stack by its ID alone. A stack's lifetime can be any duration from 30 minutes to 30 days (Custom… in the new-stack dialog), and DBCANVAS_DATA can be a folder at any depth.",
 	},
 	{
 		Version: "0.1.2",
