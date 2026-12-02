@@ -213,6 +213,7 @@ func runServer(o serveOpts) error {
 			os.Remove(ctlSocketPath(o.dataDir))
 		}
 	}()
+	go keepCtlSocketFresh(o.ctx, ctlSocketPath(o.dataDir))
 	csrv := &http.Server{Handler: app.ctlSocketHandler(handler), ReadHeaderTimeout: 10 * time.Second}
 	servers = append(servers, csrv)
 	go func() { errc <- csrv.Serve(cl) }()

@@ -20,7 +20,9 @@ that is limited to you, the programs you give a token to, and the guests you inv
 only), and whoever runs it owns it. There are no accounts or passwords.
 
 **The control socket.** Commands talk to the service over `~/.dbcanvas/dbcanvas.sock`, which only
-your user can open. Status, stop, start links and the node passwords are given on this socket
+your user can open. A data folder whose path is too long for a socket has it in
+`/tmp/dbcanvas-<uid>/` instead, a folder both the service and the commands refuse unless it is
+yours, a real folder, and closed to everybody else. Status, stop, start links and the node passwords are given on this socket
 only.
 
 **The browser port.** The service listens on `127.0.0.1` only (port 8080 by default). Every user

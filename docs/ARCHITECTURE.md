@@ -45,7 +45,10 @@ runs per data folder: it holds a lock there, and a second one that finds the loc
 - **Control socket.** The command line talks to the service over
   `~/.dbcanvas/dbcanvas.sock` (`app/ctlsock.go`). The data folder and the socket are the
   owner's alone (0700), and that is the socket's authentication: a request on it acts as the
-  owner.
+  owner. When the data folder's path is too long for a Unix socket (about 100 bytes), the
+  socket is `/tmp/dbcanvas-<uid>/<hash of the data folder>.sock` instead: both sides work the
+  path out alike, refuse that folder unless it is a real folder of the user's with mode 0700,
+  and the service touches it hourly so a `/tmp` cleaner leaves it alone.
 - **Browser port.** It listens on `127.0.0.1` only, port 8080 (`port` in config.yaml); when
   that port is taken a free one is chosen. The browser is signed in with a start link the
   command opens. A browser on another machine comes through the owner's own reverse proxy or

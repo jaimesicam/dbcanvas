@@ -66,8 +66,9 @@ Kept up by: 3 node(s) with containers
 When some of those nodes run as VMs, the line adds how many, for example `Kept up by: 3 node(s)
 with containers; 1 of them VM(s), which reach their stack network only while dbcanvas runs`.
 
-The service is reached on a socket only your user can open, `~/.dbcanvas/dbcanvas.sock`. Its
-log is `~/.dbcanvas/dbcanvas.log`.
+The service is reached on a socket only your user can open, `~/.dbcanvas/dbcanvas.sock` (or, for
+a data folder whose path is too long for a socket, one in `/tmp/dbcanvas-<uid>/`; `dbcanvas
+status` names it). Its log is `~/.dbcanvas/dbcanvas.log`.
 
 ## Signing in: `dbcanvas` and `dbcanvas open`
 

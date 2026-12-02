@@ -135,6 +135,14 @@ func (a *App) doctorChecks(ctx context.Context) []doctorCheck {
 		} else if err == nil {
 			add("data folder", "ok", dir, "")
 		}
+		if sock := ctlSocketPath(dir); filepath.Dir(sock) != dir {
+			// The folder is made when the service starts; one that is there must be this user's own.
+			if _, err := os.Lstat(filepath.Dir(sock)); err == nil && ctlSocketDirProblem(sock) != "" {
+				add("control socket", "fail", ctlSocketDirProblem(sock), "rm -r "+filepath.Dir(sock))
+			} else {
+				add("control socket", "ok", sock+" (the data folder's path is too long for a socket in it)", "")
+			}
+		}
 		var fs syscall.Statfs_t
 		if syscall.Statfs(dir, &fs) == nil {
 			free := int64(fs.Bavail) * int64(fs.Bsize)

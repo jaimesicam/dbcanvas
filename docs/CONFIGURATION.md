@@ -18,7 +18,7 @@ readable by your user only.
 | `dbcanvas.db` | The database: stacks, designs, tokens, settings, history. |
 | `dbcanvas-encryption.key` | The key the database's secrets are encrypted with. See [The encryption key](#the-encryption-key). |
 | `dbcanvas.log` | The service's log. |
-| `dbcanvas.sock` | The service's control socket. |
+| `dbcanvas.sock` | The service's control socket. When the folder's path is too long for a socket, it is in `/tmp/dbcanvas-<uid>/` instead, so `DBCANVAS_DATA` can be any folder; `dbcanvas status` says where. |
 | `versions.yaml`, `versions-arm64.yaml` | A version catalogue downloaded by `dbcanvas versions update`, read ahead of the built-in one. |
 | `assets/<version>/` | Files the binary carries and unpacks on start: node image Dockerfiles, licence texts, Pager Panic banks, Cluster Cadet content packs, Big Hole. |
 | `bin/k3d-<version>` | k3d, downloaded and checksum-verified the first time a K3D cluster is deployed. |

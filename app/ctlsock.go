@@ -2,7 +2,9 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"net"
@@ -20,8 +22,9 @@ import (
 // ctlsock.go — where dbcanvas keeps its data, the lock that lets one engine run at a time,
 // and the control socket the command line uses to talk to a running dbcanvas.
 //
-// The data folder holds the database, its encryption key and the socket. It is the
-// owner's alone (0700), and so is the socket in it, which is the whole of its
+// The data folder holds the database, its encryption key and the socket (or, when the folder's
+// path is too long for one, the socket is in /tmp/dbcanvas-<uid>, see ctlSocketPath). Both are
+// the owner's alone (0700), and so is the socket, which is the whole of its
 // authentication: a request that arrives on it acts as the owner, the account every
 // stack belongs to. Nothing else listens beyond 127.0.0.1.
 
@@ -60,7 +63,84 @@ func ensureDataDir() (string, error) {
 	return dir, nil
 }
 
-func ctlSocketPath(dir string) string { return filepath.Join(dir, "dbcanvas.sock") }
+// ctlSocketMax is the longest control socket path used: a Unix socket's path is limited to 104
+// bytes on macOS and 108 on Linux.
+const ctlSocketMax = 100
+
+// ctlSocketPath is the control socket of the data folder dir: dbcanvas.sock in it, or, when that
+// path would be too long for a Unix socket, a socket named after the folder in a short folder of
+// this user's own (ctlShortDir). The service and the command line work it out the same way, so
+// nothing has to say where it went, and two data folders never share a socket.
+func ctlSocketPath(dir string) string {
+	if p := filepath.Join(dir, "dbcanvas.sock"); len(p) <= ctlSocketMax {
+		return p
+	}
+	sum := sha256.Sum256([]byte(dir))
+	return filepath.Join(ctlShortDir(), hex.EncodeToString(sum[:8])+".sock")
+}
+
+// ctlShortDir is the short folder for control sockets whose data folder's path is too long:
+// /tmp/dbcanvas-<uid>, the user's alone.
+var ctlShortDir = func() string { return fmt.Sprintf("/tmp/dbcanvas-%d", os.Getuid()) }
+
+// ctlSocketDirProblem says why the folder holding the socket at path cannot be trusted, or "".
+// The data folder is checked by ensureDataDir; the short folder is shared ground (/tmp), so it
+// must be a real folder, this user's, and closed to everybody else. Otherwise somebody else
+// could have made it first and put a socket there that the command line would talk to.
+func ctlSocketDirProblem(path string) string {
+	d := filepath.Dir(path)
+	if d != ctlShortDir() {
+		return ""
+	}
+	fi, err := os.Lstat(d)
+	if err != nil {
+		return fmt.Sprintf("%s: %v", d, err)
+	}
+	st, ok := fi.Sys().(*syscall.Stat_t)
+	switch {
+	case !fi.IsDir():
+		return fmt.Sprintf("%s is not a folder (a link or a file is refused): remove it", d)
+	case !ok || int(st.Uid) != os.Getuid():
+		return fmt.Sprintf("%s belongs to another user: remove it, or set DBCANVAS_DATA to a shorter folder", d)
+	case fi.Mode().Perm() != 0o700:
+		return fmt.Sprintf("%s is open to other users (mode %o): make it 0700, or remove it", d, fi.Mode().Perm())
+	}
+	return ""
+}
+
+// ensureCtlSocketDir makes the short folder when the socket goes there, and checks it.
+func ensureCtlSocketDir(path string) error {
+	if d := filepath.Dir(path); d == ctlShortDir() {
+		if err := os.Mkdir(d, 0o700); err != nil && !os.IsExist(err) {
+			return err
+		}
+	}
+	if why := ctlSocketDirProblem(path); why != "" {
+		return errors.New(why)
+	}
+	return nil
+}
+
+// keepCtlSocketFresh touches a control socket kept in the short folder, and the folder, every
+// hour, so a cleaner of /tmp (systemd-tmpfiles, macOS's periodic clean-up) never takes them from
+// a running service. It ends with ctx.
+func keepCtlSocketFresh(ctx context.Context, path string) {
+	if filepath.Dir(path) != ctlShortDir() {
+		return
+	}
+	t := time.NewTicker(time.Hour)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			now := time.Now()
+			os.Chtimes(filepath.Dir(path), now, now)
+			os.Chtimes(path, now, now)
+		}
+	}
+}
 
 // engineLock is held by the one process running the engine: `dbcanvas serve`, or a
 // command that found none running.
@@ -113,9 +193,8 @@ func (l *engineLock) release() {
 // engine lock, so a socket file already there is a previous run's.
 func listenCtlSocket(dir string) (net.Listener, error) {
 	path := ctlSocketPath(dir)
-	// A Unix socket's path is limited to about a hundred bytes.
-	if len(path) > 100 {
-		return nil, fmt.Errorf("the control socket's path is too long for the OS (%d bytes): set DBCANVAS_DATA to a shorter folder", len(path))
+	if err := ensureCtlSocketDir(path); err != nil {
+		return nil, err
 	}
 	os.Remove(path)
 	old := syscall.Umask(0o077)
@@ -171,6 +250,9 @@ func ctlClient(dir string) *http.Client {
 	path := ctlSocketPath(dir)
 	return &http.Client{Transport: &http.Transport{
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			if why := ctlSocketDirProblem(path); why != "" {
+				return nil, errors.New("control socket: " + why)
+			}
 			return (&net.Dialer{Timeout: 2 * time.Second}).DialContext(ctx, "unix", path)
 		},
 	}}
@@ -178,7 +260,11 @@ func ctlClient(dir string) *http.Client {
 
 // ctlReachable reports whether a dbcanvas answers on the control socket.
 func ctlReachable(dir string) bool {
-	c, err := net.DialTimeout("unix", ctlSocketPath(dir), time.Second)
+	path := ctlSocketPath(dir)
+	if ctlSocketDirProblem(path) != "" {
+		return false
+	}
+	c, err := net.DialTimeout("unix", path, time.Second)
 	if err != nil {
 		return false
 	}

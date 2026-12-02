@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"os/user"
+	"path/filepath"
 	"runtime"
 	"strconv"
 	"strings"
@@ -246,7 +247,7 @@ func cliStatus(args []string) error {
 	}
 	if !ctlReachable(dir) {
 		if asJSON {
-			return printJSON(map[string]any{"running": false, "version": appVersion, "dataDir": dir})
+			return printJSON(map[string]any{"running": false, "version": appVersion, "dataDir": dir, "controlSocket": ctlSocketPath(dir)})
 		}
 		fmt.Println("dbcanvas is not running. Any command that needs it starts it (dbcanvas opens the browser).")
 		return nil
@@ -273,7 +274,7 @@ func cliStatus(args []string) error {
 		if err := json.Unmarshal(raw, &m); err != nil {
 			return err
 		}
-		m["running"], m["dataDir"] = true, dir
+		m["running"], m["dataDir"], m["controlSocket"] = true, dir, ctlSocketPath(dir)
 		return printJSON(m)
 	}
 	if err := json.Unmarshal(raw, &st); err != nil {
@@ -281,6 +282,9 @@ func cliStatus(args []string) error {
 	}
 	fmt.Printf("dbcanvas %s is running (pid %d, since %s) at %s/\n", st.Version, st.PID, st.StartedAt, st.URL)
 	fmt.Printf("Instance %s, data in %s\n", st.Instance, dir)
+	if sock := ctlSocketPath(dir); filepath.Dir(sock) != dir {
+		fmt.Printf("Control socket %s (the data folder's path is too long for one)\n", sock)
+	}
 	fmt.Printf("Docker runs on %s; nodes default to %s, Kubernetes nodes run on %s\n", firstNonEmpty(st.HostArch, "an unknown architecture"), st.Default, st.K8s)
 	if st.Updated {
 		fmt.Println("Its binary was updated since it started: it restarts as the new one once no deploy runs and nothing is connected (close browser tabs, or run dbcanvas stop).")
