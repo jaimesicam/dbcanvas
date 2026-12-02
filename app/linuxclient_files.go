@@ -4,8 +4,9 @@ import (
 	"context"
 )
 
-// linuxclient_files.go — innodump, binlogsum, gcache-inspector and mydumper on a Linux Client
-// node. The MySQL-family servers install the same tools with the same scripts; see dbfiletools.go.
+// linuxclient_files.go — innodump, binlogsum, gcache-inspector, mydumper and reval-summary on a
+// Linux Client node. The MySQL-family and Valkey servers install the same tools with the same
+// scripts; see dbfiletools.go.
 //
 // All three read a MySQL server's files offline, with no server running: innodump writes out a
 // table's definition and rows from its .ibd / .MYD / MyRocks files (or a whole datadir), binlogsum
@@ -34,6 +35,15 @@ import (
 //
 //	mydumper            https://github.com/mydumper/mydumper
 //
+// reval-summary is a single bash script (bash 4.2 or later, awk, sed, sort), a summary and health
+// check for Valkey and Redis OSS that also writes an HTML report. Its releases are tags with no
+// assets and no checksums, so its script downloads the one file from the latest release's tag over
+// HTTPS and checks only that it is a bash script that parses. On a Valkey server it collects from
+// the running server with valkey-cli; a Linux Client has no valkey-cli unless one is installed, so
+// there it builds the reports from a collected directory (--from-dir).
+//
+//	reval-summary       https://github.com/nam255199/reval-summary
+//
 // Like the other tools, a failed install never fails the deploy, and what is recorded is read back
 // off the binary afterwards.
 
@@ -43,13 +53,17 @@ type lcFileTool struct {
 	Label string
 	Repo  string // GitHub releases page
 	Pkg   bool   // released as per-OS .rpm/.deb packages rather than a static tarball
+	// Script: the tool is one script in the repository, taken at the latest release's tag; the
+	// release has no assets.
+	Script bool
 }
 
 var (
-	lcToolInnodump        = lcFileTool{"innodump", "innodump", "https://github.com/PrzemekMalkowski/innodump/releases", false}
-	lcToolBinlogsum       = lcFileTool{"binlogsum", "binlogsum", "https://github.com/PrzemekMalkowski/binlogsum/releases", false}
-	lcToolGcacheInspector = lcFileTool{"gcache-inspector", "gcache-inspector", "https://github.com/PrzemekMalkowski/gcache-inspector/releases", false}
-	lcToolMydumper        = lcFileTool{"mydumper", "mydumper", "https://github.com/mydumper/mydumper/releases", true}
+	lcToolInnodump        = lcFileTool{ID: "innodump", Label: "innodump", Repo: "https://github.com/PrzemekMalkowski/innodump/releases"}
+	lcToolBinlogsum       = lcFileTool{ID: "binlogsum", Label: "binlogsum", Repo: "https://github.com/PrzemekMalkowski/binlogsum/releases"}
+	lcToolGcacheInspector = lcFileTool{ID: "gcache-inspector", Label: "gcache-inspector", Repo: "https://github.com/PrzemekMalkowski/gcache-inspector/releases"}
+	lcToolMydumper        = lcFileTool{ID: "mydumper", Label: "mydumper", Repo: "https://github.com/mydumper/mydumper/releases", Pkg: true}
+	lcToolRevalSummary    = lcFileTool{ID: "reval-summary", Label: "reval-summary", Repo: "https://github.com/nam255199/reval-summary/releases", Script: true}
 )
 
 // lcFileTools is what a node's choices install, in the order they run.
@@ -66,6 +80,9 @@ func lcFileTools(n designNode) []lcFileTool {
 	}
 	if n.LCMydumper {
 		out = append(out, lcToolMydumper)
+	}
+	if n.LCRevalSummary {
+		out = append(out, lcToolRevalSummary)
 	}
 	return out
 }
@@ -111,8 +128,11 @@ func lcFileToolEnv(t lcFileTool, arch string, useProxy bool) []string {
 
 // lcFileToolScript is the whole install script for one tool on an OS.
 func lcFileToolScript(os string, t lcFileTool) string {
-	if t.Pkg {
+	switch {
+	case t.Pkg:
 		return lcFileToolsPrelude(os) + lcFileToolsPkgBody
+	case t.Script:
+		return lcFileToolsPrelude(os) + lcFileToolsScriptBody
 	}
 	return lcFileToolsPrelude(os) + lcFileToolsBody
 }
@@ -150,6 +170,29 @@ asset=$(awk '{print $2}' "$TOOL.sha256")
 curl -fsSL -o "$asset" "$REPO/download/$tag/$asset"
 sha256sum -c "$TOOL.sha256" >/dev/null
 tar -xzf "$asset" "$TOOL"
+install -m 0755 "$TOOL" "/usr/local/bin/$TOOL"
+echo "$TOOL $tag installed"
+`
+
+// lcFileToolsScriptBody installs $TOOL, one bash script in the repository behind $REPO, as it is
+// at the latest release's tag. Such a release publishes no checksum to verify against: the file
+// comes over HTTPS from the tag, and the step fails unless it is a bash script that parses.
+const lcFileToolsScriptBody = `
+if [ -n "$PROXY" ]; then
+  export http_proxy="$PROXY" https_proxy="$PROXY" HTTP_PROXY="$PROXY" HTTPS_PROXY="$PROXY"
+  export no_proxy="localhost,127.0.0.1,.$DOMAIN" NO_PROXY="$no_proxy"
+fi
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+cd "$work"
+tag=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "$REPO/latest")
+tag=${tag##*/}
+case "$tag" in v[0-9]*) ;; *) echo "$TOOL: could not resolve the latest release ($tag)" >&2; exit 1 ;; esac
+raw=${REPO%/releases}
+raw="https://raw.githubusercontent.com/${raw#https://github.com/}"
+curl -fsSL -o "$TOOL" "$raw/$tag/$TOOL"
+head -n 1 "$TOOL" | grep -Eq '^#!.*[/ ]bash( |$)' || { echo "$TOOL: $tag/$TOOL is not a bash script" >&2; exit 1; }
+bash -n "$TOOL"
 install -m 0755 "$TOOL" "/usr/local/bin/$TOOL"
 echo "$TOOL $tag installed"
 `

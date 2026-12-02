@@ -136,6 +136,10 @@ var pgcatReplicatedMemberActions = []catalogAction{
 var pgcatFrameBackupStatus = catalogAction{Method: "GET", Path: "/api/stacks/{id}/frames/{fid}/backup-status",
 	Desc: "The cluster's backup engine, how many backups its repository holds, and the newest one (name, type, size, when it finished)."}
 
+// pgcatRevalSummary is reval-summary on a Valkey node, or on every member of a Valkey cluster,
+// installed once the server is running (dbfiletools.go).
+var pgcatRevalSummary = catalogOption{Field: "installRevalSummary", Desc: "Install reval-summary (github.com/nam255199/reval-summary), a summary and health check for Valkey and Redis OSS that prints a text report and writes an HTML one; on a cluster, on every member. The script as it is at the latest GitHub release's tag, in /usr/local/bin; a redeploy installs it on a running server."}
+
 // pgcatValkeyVersion are the image and server version fields of a Valkey node or cluster.
 var pgcatValkeyVersion = []catalogOption{
 	{Field: "os", Default: "oraclelinux", Desc: "OS family of the image; one of those GET /api/catalog/valkey lists with Valkey packages."},
@@ -422,6 +426,7 @@ var catalogPostgresFamily = []catalogEntry{
 				{Field: "rootPassword", Desc: "The default user's password (requirepass); \"\" uses the installation's VALKEY_PASSWORD."},
 				{Field: "useLdap", Desc: "Load the valkey-ldap module and authenticate against the Intranet's OpenLDAP (users under ou=People). Oracle Linux only."},
 				{Field: "useProxy", Desc: "Download packages through the Intranet's Squid proxy."},
+				pgcatRevalSummary,
 				{Field: "exportEnabled", Desc: "Publish Valkey's port 6379 on the host."},
 				{Field: "exportHostPort", Desc: "Host port to publish it on; 0 picks an unused one.", When: "exportEnabled is on"},
 			},
@@ -455,6 +460,7 @@ var catalogPostgresFamily = []catalogEntry{
 				{Field: "rootPassword", Desc: "The default user's password, shared by every member; \"\" uses the installation's VALKEY_PASSWORD."},
 				{Field: "useLdap", Desc: "Load the valkey-ldap module on every member and authenticate against the Intranet's OpenLDAP. Oracle Linux only."},
 				{Field: "useProxy", Desc: "Download packages through the Intranet's Squid proxy."},
+				pgcatRevalSummary,
 			},
 		),
 		Relations: []string{"monitor", "repository"},

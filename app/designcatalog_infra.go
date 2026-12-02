@@ -238,6 +238,7 @@ var catalogInfra = []catalogEntry{
 			{Field: "lcBinlogsum", Default: false, Desc: "Install binlogsum, which summarizes a MySQL or MariaDB binary log from mysqlbinlog's output (latest GitHub release)."},
 			{Field: "lcGcacheInspector", Default: false, Desc: "Install gcache-inspector, which reads a Galera node's galera.cache offline (latest GitHub release)."},
 			{Field: "lcMydumper", Default: false, Desc: "Install mydumper and myloader, parallel logical backup and restore for MySQL and MariaDB (latest GitHub release, the package built for the node's OS release; Ubuntu 22.04 and CentOS 7 have no arm64 build)."},
+			{Field: "lcRevalSummary", Default: false, Desc: "Install reval-summary (github.com/nam255199/reval-summary), a summary and health check for Valkey and Redis OSS with an HTML report: the script as it is at the latest GitHub release's tag, in /usr/local/bin. The node has no valkey-cli unless one is installed, so here it builds the reports from a collected directory (--from-dir)."},
 			{Field: "lcKubectl", Default: false, Desc: "Install kubectl matched to the first K3D frame's k3s version (or the newest in the catalog)."},
 			{Field: "lcHelm", Default: false, Desc: "Install Helm 3."},
 			{Field: "lcCmctl", Default: false, Desc: "Install cmctl, cert-manager's CLI."},

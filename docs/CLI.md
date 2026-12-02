@@ -20,7 +20,8 @@ dbcanvas token create NAME [--scope read|write|admin] [--days 30]
                [--own-stacks] [--label k=v]... [--max-ttl 8h] [--deny TYPE,...]
 dbcanvas token ls | token rm ID
 dbcanvas passwords [NAME]
-dbcanvas kinds [--json]       the compose kinds and their options
+dbcanvas kinds [KIND] [--json]
+                              the compose kinds, their options and opt. fields
 dbcanvas commands [--json]    every command with its arguments and flags
 dbcanvas status [--json]      whether the service runs, and what keeps it up
 dbcanvas stop                 stop the service
@@ -218,8 +219,10 @@ directories and between nodes.
 
 - `--json` on `ls`, `status`, `up` and `exec` prints JSON instead of text. `dbcanvas status
   --json` answers `{"running": false}` without starting the service.
-- `dbcanvas kinds` lists the compose kinds with their options and what they need, from the
-  binary itself; `--json` prints the same as `GET /api/stacks/compose/kinds`.
+- `dbcanvas kinds` lists the compose kinds with their options, what they need and their
+  `opt.` and `member.` fields, from the binary itself; `--json` prints the same as
+  `GET /api/stacks/compose/kinds`. `dbcanvas kinds KIND` prints one kind, with what each field
+  does.
 - `dbcanvas commands --json` lists every command, its arguments, its flags (name, kind, default)
   and whether it starts the service. It is built from the same table as the help and the flag
   parsing, so it is exactly what this build accepts.
@@ -287,7 +290,19 @@ dbcanvas up k8s-lab --node 'k3d:2,opt.k3dOperator=pxc,opt.k3dOperatorVer=1.20.0'
 dbcanvas exec k8s-lab k3d-1 -- kubectl get pods -A
 ```
 
-`dbcanvas kinds` lists the K3D settings that matter most; the design catalogue lists them all.
+`dbcanvas kinds` lists the fields each kind takes, as `opt.:` and, for a cluster, `member.:`.
+`dbcanvas kinds KIND` describes them: each field's type, accepted values, default and what it
+does. The install options of a server are set this way, for example Percona Server 9.7 with
+innodump and binlogsum, or a Valkey Sentinel group with reval-summary on every member:
+
+```sh
+dbcanvas kinds ps
+dbcanvas up lab --node 'ps,version=9.7,opt.installInnodump=true,opt.installBinlogsum=true' --wait
+dbcanvas up cache --node 'valkey-sentinel:3,opt.installRevalSummary=true' --wait
+```
+
+These tools are installed after the server is running, so they can land shortly after `--wait`
+returns.
 
 Patroni and repmgr clusters take at least 3 members. A node or cluster with `runtime=vm` runs
 as a virtual machine; see [Nodes that run as virtual machines](VM_NODES.md).

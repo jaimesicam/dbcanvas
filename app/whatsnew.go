@@ -58,6 +58,20 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.3",
 		Date:    "2026-12-02",
+		Title:   "reval-summary on Valkey servers and the Linux Client",
+		Body:    "A Valkey node, a Valkey Cluster or Sentinel, and the Linux Client can install reval-summary, a summary and health check for Valkey and Redis OSS with an HTML report. Install reval-summary is under Valkey tools in the settings; a cluster installs it on every member once each server is running. It is the script at the project's latest GitHub release tag, in /usr/local/bin. The Linux Client has no valkey-cli of its own, so there it builds the reports from a collected directory.",
+		Doc:     "docs/STACKS.md",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
+		Title:   "dbcanvas kinds lists every kind's opt. fields",
+		Body:    "dbcanvas kinds now lists, under each kind, the fields opt.FIELD=VALUE sets on it and, for a cluster, the fields member.FIELD=VALUE sets on every member. dbcanvas kinds KIND prints one kind with what each field does, its type, values and default, so an entry such as 'ps,version=9.7,opt.installInnodump=true' can be written from the terminal.",
+		Doc:     "docs/CLI.md",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
 		Title:   "Removed: Support Sim, pgvector Support Sim and Ledger Sim, and their templates",
 		Body:    "The Support Sim, pgvector Support Sim and Ledger Sim node types are removed; so are the PostgreSQL + pgvector and PSMDB Vector Search templates, replaced by Percona Operator for PostgreSQL and for MongoDB templates on k3s. Stock Market Sim, Performance Sim, Pager Panic and Cluster Cadet nodes have no Console, Files or Upload files: their menu opens their pages and starts or stops them.",
 	},

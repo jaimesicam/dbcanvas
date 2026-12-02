@@ -1327,6 +1327,83 @@ func TestComposeCatalogueMatchesTheBuilder(t *testing.T) {
 	}
 }
 
+// TestComposeKindsListOptFields: a kind's opt. and member. lists are the catalogued options
+// applyOptions checks them against, each with its type, so what `dbcanvas kinds` prints is what
+// `up --node` accepts.
+func TestComposeKindsListOptFields(t *testing.T) {
+	composeCatalogFixture(t)
+	var doc struct {
+		Kinds []struct {
+			Kind      string          `json:"kind"`
+			Opt       []catalogOption `json:"opt"`
+			MemberOpt []catalogOption `json:"memberOpt"`
+		} `json:"kinds"`
+	}
+	raw, _ := json.Marshal(composeKindsDoc())
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	fields := map[string][2][]string{}
+	for i, d := range doc.Kinds {
+		k := composeKinds[i]
+		var e *catalogEntry
+		if k.Frame {
+			e, _ = designCatalog().frame(k.Type)
+		} else {
+			e, _ = designCatalog().node(k.Type)
+		}
+		if e == nil {
+			t.Errorf("%s: type %q is not catalogued", k.Kind, k.Type)
+			continue
+		}
+		if len(d.Opt) != len(e.Options) {
+			t.Errorf("%s lists %d opt. fields, its catalogue entry has %d", k.Kind, len(d.Opt), len(e.Options))
+		}
+		if !k.Frame && len(d.MemberOpt) > 0 {
+			t.Errorf("%s is not a cluster but lists %d member. fields", k.Kind, len(d.MemberOpt))
+		}
+		var names [2][]string
+		for j, opts := range [][]catalogOption{d.Opt, d.MemberOpt} {
+			for _, o := range opts {
+				if o.Type == "" || o.Desc == "" {
+					t.Errorf("%s: %s has no type or description", k.Kind, o.Field)
+				}
+				names[j] = append(names[j], o.Field)
+			}
+			if !slices.IsSorted(names[j]) {
+				t.Errorf("%s: fields are not sorted: %v", k.Kind, names[j])
+			}
+		}
+		fields[d.Kind] = names
+	}
+	for kind, want := range map[string]string{
+		"ps": "installInnodump", "pxc": "installGcacheInspector", "valkey": "installRevalSummary",
+		"valkey-cluster": "installRevalSummary", "valkey-sentinel": "installRevalSummary",
+	} {
+		if !slices.Contains(fields[kind][0], want) {
+			t.Errorf("%s does not list opt.%s", kind, want)
+		}
+	}
+	if slices.Contains(fields["ps"][0], "installRevalSummary") || slices.Contains(fields["valkey"][0], "installInnodump") {
+		t.Error("a tool is listed on a kind that does not install it")
+	}
+	// And the builder takes them: the option lands on the node, and on the cluster's frame.
+	on := map[string]json.RawMessage{"installRevalSummary": json.RawMessage("true")}
+	ne, _ := designCatalog().node("valkey")
+	fe, _ := designCatalog().frame("valkeycluster")
+	n, f := designNode{Type: "valkey"}, designFrame{Type: "valkeycluster"}
+	if err := withOptions(ne, &n, on); err != nil || !n.InstallRevalSummary {
+		t.Errorf("valkey: opt.installRevalSummary=true gave %v, err %v", n.InstallRevalSummary, err)
+	}
+	if err := withOptions(fe, &f, on); err != nil || !f.InstallRevalSummary {
+		t.Errorf("valkey cluster: opt.installRevalSummary=true gave %v, err %v", f.InstallRevalSummary, err)
+	}
+	pe, _ := designCatalog().node("ps")
+	if err := withOptions(pe, &designNode{Type: "ps"}, on); err == nil {
+		t.Error("ps accepted installRevalSummary")
+	}
+}
+
 func TestComposePgBackRestTurnsOnSeaweedTLS(t *testing.T) {
 	doc, _, _, added, err := buildCompose(composeSpec{Name: "x", Nodes: []composeNodeSpec{
 		{Kind: "patroni", Count: 3, Backup: true}, {Kind: "seaweedfs"},

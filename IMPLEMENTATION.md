@@ -514,8 +514,10 @@ CLI: `dbcanvas ls`, `dbcanvas down STACK` (destroy, keeps the design), `dbcanvas
   whole vocabulary.
 - CLI: `dbcanvas up NAME --node SPEC… [--ttl] [--label k=v]…` builds a stack file
   `{apiVersion, kind:Stack, name, nodes, ttl?, labels?}` (`composeStackFile`) and applies it (see
-  Stack files). `dbcanvas kinds [--json]` prints `composeKindsDoc()` from the binary with no
-  service.
+  Stack files). `dbcanvas kinds [KIND] [--json]` prints `composeKindsDoc()` from the binary with no
+  service: each kind's options, needs, and `opt` / `memberOpt`, the design catalogue's options
+  for its node or frame and for a frame's member type (`composeKindOpts`); with KIND, one kind
+  and each field's type, values, default and description.
 
 **Contracts**
 - `POST /api/stacks/compose` `{name, ttl, dryRun, labels, nodes:[composeNodeSpec]}` →
@@ -5329,7 +5331,9 @@ Sentinel.
 - Types `valkey`, `valkeycluster`; compose kinds `valkey`, `valkey-cluster` (scalar `replicas`),
   `valkey-sentinel`.
 - Fields `valkeyVersion`, `valkeyReplicas`, `valkeyMode` (`""`|`sentinel`), `useLdap`,
-  `rootPassword`, `pmmNodeId`, `exportEnabled`, `exportHostPort`, `useProxy`.
+  `rootPassword`, `pmmNodeId`, `exportEnabled`, `exportHostPort`, `useProxy`,
+  `installRevalSummary` (node, or frame for every member; installed by `reconcileDBFileTools`
+  once the server is running, dbfiletools.go).
 - Config `valkeyConfig` (image, role standalone|cluster|primary|replica, hostname, fqdn,
   exportPort, useLdap, ldapServers, monitoredBy, useProxy, ports).
 - `GET /api/catalog/valkey`; catalogue section `percona_valkey`; env `VALKEY_PASSWORD`,
@@ -5980,7 +5984,9 @@ One node, one container running many database instances side by side.
 - Offline file tools (linuxclient_files.go, scripts shared with dbfiletools.go): `innodump`,
   `binlogsum`, `gcache-inspector` static tarballs from the latest GitHub release (asset chosen from
   `checksums.txt`); `mydumper`/`myloader` per-OS packages checked against the GitHub API digest
-  (installed unchecked, logged, when the API does not answer).
+  (installed unchecked, logged, when the API does not answer); `reval-summary`, one bash script
+  with no release assets, fetched from the latest release's tag on raw.githubusercontent.com and
+  installed if it has a bash shebang and passes `bash -n` (`lcFileToolsScriptBody`).
 - gdb (`gdbEnabled`, `gdbCoreDir`, `gdbLibDir`, `gdbProduct` ps|pxc, `gdbMajor`, `gdbVersion`)
   installs gdb and mounts core and library folders for core-dump analysis
   (`linuxClientInstallGDB`, gdbcore.go); bind sources are probed before create.
@@ -6025,7 +6031,8 @@ One node, one container running many database instances side by side.
 **Contracts**
 - Design: `os` (`oraclelinux|ubuntu|debian|centos`), `osVersion`, `useProxy`, `repositoryNodeId`,
   `lcMysqlClient`, `lcMysqlShell`, `lcMysqlMajor`, `lcMongosh`, `lcPsql`, `lcPsqlMajor`,
-  `lcClusterSync`, `lcInnodump`, `lcBinlogsum`, `lcGcacheInspector`, `lcMydumper`, `lcKubectl`,
+  `lcClusterSync`, `lcInnodump`, `lcBinlogsum`, `lcGcacheInspector`, `lcMydumper`, `lcRevalSummary`,
+  `lcKubectl`,
   `lcHelm`, `lcCmctl`, `lcCfssl`, `bigHole`, the gdb fields. Not a compose kind.
 - Deployment config `linuxClientConfig`: image, os, hostname, fqdn, useProxy, kubectlVersion,
   helmVersion, cmctlVersion, cfsslVersion, dbClients[{tool, label, version}], fileTools[],

@@ -18,7 +18,7 @@ import { BigHoleOption, BigHoleLink } from '../src/components/BigHole.jsx'
 import { renderToString } from 'react-dom/server'
 import { ArchField, archFacts, archCardLabel } from '../src/components/ArchField.jsx'
 import { RuntimeField, SELinuxField, isVMNode, limaShellCommand } from '../src/components/RuntimeField.jsx'
-import { DBFileToolChecks } from '../src/components/FileTools.jsx'
+import { DBFileToolChecks, ValkeyToolChecks } from '../src/components/FileTools.jsx'
 import { MySQLTuningFields, redoOption } from '../src/components/MySQLTuning.jsx'
 import { CARD_TYPES, TlsView, DiffView, GtidView, UnitsView, TimeView, UriView, MongoView, LogFilterView, CompareView, SecretView } from '../src/components/scratch/Cards.jsx'
 import { CardFrame, SuggestMenu, AddCardMenu, BoardTab, cardStyle, LinkLayer } from '../src/pages/Scratchboard.jsx'
@@ -6079,6 +6079,29 @@ check('mysql servers and clusters: InnoDB settings, with the redo option named f
   const node = renderToString(<MySQLTuningFields obj={{ type: 'mariadb' }} onPatch={noop} />)
   if (node.includes('every member') || !node.includes('innodb_log_file_size')) throw new Error('a standalone MariaDB server sets its own innodb_log_file_size')
   if (/<input[^>]*value="[^"]+"/.test(node)) throw new Error('an untouched server must show empty fields (server defaults)')
+  return 'ok'
+})
+
+// reval-summary is offered on a Valkey server or cluster and on the Linux Client, and says where
+// it comes from once ticked: the release tag, with no checksum claimed.
+check('valkey: reval-summary on a server, a cluster and the linux client', () => {
+  const off = renderToString(<ValkeyToolChecks obj={{}} onPatch={noop} />)
+  if (!off.includes('Valkey tools') || !off.includes('Install reval-summary')) throw new Error('a Valkey server must offer reval-summary')
+  if (off.includes('Install innodump') || off.includes('MySQL tools')) throw new Error('a Valkey server does not take the MySQL tools')
+  if (off.includes('release')) throw new Error('the download note belongs to a node that installs it')
+  const node = renderToString(<ValkeyToolChecks obj={{ installRevalSummary: true }} onPatch={noop} />)
+  if (!node.includes('the server') || node.includes('checksum')) throw new Error('a server says it installs on the server, and claims no checksum')
+  const cluster = renderToString(<ValkeyToolChecks obj={{ installRevalSummary: true }} onPatch={noop} cluster />)
+  if (!cluster.includes('every member')) throw new Error('a cluster installs on every member and should say so')
+  if (renderToString(<ValkeyToolChecks obj={{ installRevalSummary: true }} onPatch={noop} deployed />) !== '') throw new Error('a deployed Valkey must not offer it')
+  for (const os of ['oraclelinux', 'debian', 'centos']) {
+    const lc = renderToString(<FileToolFields node={{ id: 'lc7', os }} patchNode={noop} deployed={false} />)
+    if (!lc.includes('Install reval-summary') || !lc.includes('Valkey tools') || !lc.includes('MySQL tools')) throw new Error(`${os} must offer reval-summary beside the MySQL tools`)
+    if (lc.includes('--from-dir')) throw new Error('the note belongs to a node that installs it')
+  }
+  const lcOn = renderToString(<FileToolFields node={{ id: 'lc7', lcRevalSummary: true }} patchNode={noop} deployed={false} />)
+  if (!lcOn.includes('--from-dir') || !lcOn.includes('valkey-cli')) throw new Error('the Linux Client must say it has no valkey-cli and reads a collected directory')
+  if (lcOn.includes('checksum-verified')) throw new Error('reval-summary alone must not show the MySQL tools note')
   return 'ok'
 })
 

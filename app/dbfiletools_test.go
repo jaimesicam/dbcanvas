@@ -25,12 +25,19 @@ func TestDBFileToolsFor(t *testing.T) {
 			{ID: "r1", Type: "mysql", FrameID: "fr", Role: "primary"},
 			{ID: "g1", Type: "mariadbgalera", FrameID: "fg"},
 			{ID: "pg1", Type: "pg", InstallInnodump: true},
+			{ID: "v1", Type: "valkey", InstallRevalSummary: true, InstallInnodump: true},
+			{ID: "v2", Type: "valkey"},
+			{ID: "vc1", Type: "valkeycluster", FrameID: "fv"},
+			{ID: "vs1", Type: "valkeycluster", FrameID: "fs"},
+			{ID: "ps2", Type: "ps", InstallRevalSummary: true},
 		},
 		Frames: []designFrame{
 			{ID: "fx", Type: "pxc", OS: "oraclelinux", UseProxy: true, InstallInnodump: true, InstallGcacheInspector: true},
 			// gcache-inspector on a frame with no galera.cache is ignored.
 			{ID: "fr", Type: "mysql", InstallBinlogsum: true, InstallGcacheInspector: true, InstallMydumper: true},
 			{ID: "fg", Type: "mariadbgalera", InstallInnodump: true, InstallBinlogsum: true, InstallGcacheInspector: true},
+			{ID: "fv", Type: "valkeycluster", OS: "ubuntu", InstallRevalSummary: true, InstallBinlogsum: true},
+			{ID: "fs", Type: "valkeycluster", ValkeyMode: "sentinel"},
 		},
 	}
 	want := map[string]string{
@@ -40,7 +47,12 @@ func TestDBFileToolsFor(t *testing.T) {
 		"x2":  "", // garbd holds no data
 		"r1":  "binlogsum,mydumper",
 		"g1":  "innodump,binlogsum,gcache-inspector",
-		"pg1": "", // not a MySQL-family server
+		"pg1": "",              // not a MySQL-family server
+		"v1":  "reval-summary", // a Valkey server takes reval-summary and none of the MySQL tools
+		"v2":  "",
+		"vc1": "reval-summary", // from its frame
+		"vs1": "",
+		"ps2": "", // reval-summary is for the Valkey types
 	}
 	for _, n := range doc.Nodes {
 		got := dbFileToolsFor(n, doc)
@@ -52,6 +64,9 @@ func TestDBFileToolsFor(t *testing.T) {
 	x1 := dbFileToolsFor(doc.Nodes[2], doc)
 	if x1.os != "oraclelinux" || !x1.useProxy {
 		t.Errorf("member target = %+v, want the frame's OS and proxy", x1)
+	}
+	if vc := dbFileToolsFor(doc.Nodes[9], doc); vc.node.ID != "vc1" || vc.os != "ubuntu" {
+		t.Errorf("Valkey member target = %+v, want the frame's OS", vc)
 	}
 	if ps := dbFileToolsFor(doc.Nodes[0], doc); ps.os != "ubuntu" {
 		t.Errorf("standalone OS = %q, want its own", ps.os)

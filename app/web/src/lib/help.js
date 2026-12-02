@@ -734,7 +734,9 @@ export const HELP = {
     'innodump, binlogsum, gcache-inspector and mydumper, read back off the binaries after the install. The first ' +
     'three read files offline: innodump a table\'s .ibd, .MYD or MyRocks files (or a datadir), binlogsum a binary log ' +
     'from mysqlbinlog\'s output, gcache-inspector a Galera node\'s galera.cache. mydumper and myloader take and ' +
-    'restore a parallel logical backup of a running server. ' +
+    'restore a parallel logical backup of a running server. reval-summary summarizes and health-checks Valkey and ' +
+    'Redis OSS; this node has no valkey-cli unless you install one, so it builds the reports from a collected ' +
+    'directory (--from-dir). ' +
     'Run any of them with --help from the node\'s terminal.',
   depCoreDumps:
     'The host directory holding the core file, mounted read-only inside the analyzer at /coredumps.',

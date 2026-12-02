@@ -9,8 +9,8 @@ func TestLCFileTools(t *testing.T) {
 	if got := lcFileTools(designNode{}); len(got) != 0 {
 		t.Errorf("nothing chosen, nothing to install: %v", got)
 	}
-	got := lcFileTools(designNode{LCInnodump: true, LCBinlogsum: true, LCGcacheInspector: true, LCMydumper: true})
-	if len(got) != 4 || got[0].ID != "innodump" || got[1].ID != "binlogsum" || got[2].ID != "gcache-inspector" || got[3].ID != "mydumper" {
+	got := lcFileTools(designNode{LCInnodump: true, LCBinlogsum: true, LCGcacheInspector: true, LCMydumper: true, LCRevalSummary: true})
+	if len(got) != 5 || got[0].ID != "innodump" || got[1].ID != "binlogsum" || got[2].ID != "gcache-inspector" || got[3].ID != "mydumper" || got[4].ID != "reval-summary" {
 		t.Fatalf("all chosen = %v", got)
 	}
 	for _, tool := range got {
@@ -79,5 +79,40 @@ func TestLCFileToolsPkgScript(t *testing.T) {
 	}
 	if strings.Index(body, "sha256sum -c") > strings.Index(body, "apt-get install -y -qq \"./") {
 		t.Error("the package must be verified before it is installed")
+	}
+}
+
+// reval-summary is one bash script with no release assets: it is taken at the latest release's
+// tag, and reaches PATH only if it is a bash script that parses.
+func TestLCFileToolsScriptBody(t *testing.T) {
+	if !lcToolRevalSummary.Script || lcToolRevalSummary.Pkg || lcToolInnodump.Script || lcToolMydumper.Script {
+		t.Fatal("reval-summary is the script-installed tool, and the only one")
+	}
+	for os, pre := range map[string]string{"oraclelinux": lcFileToolsRHEL, "ubuntu": lcFileToolsDebian, "centos": lcFileToolsEL7} {
+		if got := lcFileToolScript(os, lcToolRevalSummary); got != pre+lcFileToolsScriptBody {
+			t.Errorf("reval-summary on %s must run that OS's preamble and the script body", os)
+		}
+	}
+	body := lcFileToolsScriptBody
+	for _, want := range []string{
+		`if [ -n "$PROXY" ]`,
+		`"$REPO/latest"`,
+		`raw=${REPO%/releases}`,
+		`"https://raw.githubusercontent.com/${raw#https://github.com/}"`,
+		`"$raw/$tag/$TOOL"`,
+		`is not a bash script`,
+		`bash -n "$TOOL"`,
+		`install -m 0755 "$TOOL" "/usr/local/bin/$TOOL"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the script install is missing %q", want)
+		}
+	}
+	if strings.Index(body, "bash -n") > strings.Index(body, "install -m 0755") {
+		t.Error("the script must be checked before it is installed")
+	}
+	env := strings.Join(lcFileToolEnv(lcToolRevalSummary, "arm64", false), " ")
+	if !strings.Contains(env, "TOOL=reval-summary") || !strings.Contains(env, "REPO=https://github.com/nam255199/reval-summary/releases") {
+		t.Errorf("env = %s", env)
 	}
 }

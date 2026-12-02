@@ -1196,6 +1196,31 @@ func (a *App) handleComposeKinds(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, composeKindsDoc())
 }
 
+// composeKindOpts are the catalogued fields a kind's opt. and member. set, sorted by name: the
+// same entries applyOptions checks them against, so what is listed is what is accepted.
+func composeKindOpts(k composeKind) (opt, member []catalogOption) {
+	sorted := func(e *catalogEntry) []catalogOption {
+		out := append([]catalogOption(nil), e.Options...)
+		sort.Slice(out, func(i, j int) bool { return out[i].Field < out[j].Field })
+		return out
+	}
+	if !k.Frame {
+		if e, ok := designCatalog().node(k.Type); ok {
+			opt = sorted(e)
+		}
+		return opt, nil
+	}
+	fe, ok := designCatalog().frame(k.Type)
+	if !ok {
+		return nil, nil
+	}
+	opt = sorted(fe)
+	if me, ok := designCatalog().node(fe.MemberType); ok {
+		member = sorted(me)
+	}
+	return opt, member
+}
+
 // composeKindsDoc builds the spec-language catalogue. Separate from the handler so a
 // test can hold it against the kind table it describes: the two drifted apart once —
 // the catalogue went on advertising cpus and memoryGb for the nine node types that
@@ -1211,6 +1236,10 @@ func composeKindsDoc() map[string]any {
 		Options  []string `json:"options"`
 		Needs    []string `json:"needs,omitempty"`
 		About    string   `json:"about"`
+		// Opt and MemberOpt are what opt.<field>= and member.<field>= take: the design
+		// catalogue's options for the kind's node or cluster, and for a cluster's members.
+		Opt       []catalogOption `json:"opt,omitempty"`
+		MemberOpt []catalogOption `json:"memberOpt,omitempty"`
 	}
 	kinds := make([]kindDoc, 0, len(composeKinds))
 	for _, k := range composeKinds {
@@ -1275,6 +1304,7 @@ func composeKindsDoc() map[string]any {
 			d.Needs = append(d.Needs, "to → "+strings.Join(k.EdgeTo, "|"))
 		}
 		sort.Strings(d.Options)
+		d.Opt, d.MemberOpt = composeKindOpts(k)
 		kinds = append(kinds, d)
 	}
 	unsupported := make([]map[string]string, 0, len(unsupportedKinds))
@@ -1305,6 +1335,7 @@ func composeKindsDoc() map[string]any {
 				"the only legal target is used; with several, name one.",
 			"Network shaping (netLatencyMs, netLossPct, …) applies to the node's own database " +
 				"ports unless netAllTraffic is set. It is what reproduces a slow or lossy link.",
+			"opt.<field>=VALUE sets any field listed under a kind's opt., by its design name; member.<field>=VALUE sets one on every member of a cluster.",
 			"Kinds not listed here are built by starting from a template and editing the design.",
 		},
 	}

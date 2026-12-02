@@ -322,6 +322,17 @@ Each member's panel shows *Standby leader* or *Replica* and the cluster it follo
 | **Valkey Sentinel** | One primary (the first member), the others its replicas, and Valkey Sentinel on every member (port 26379). When the primary fails, a majority of the Sentinels agree and promote a replica. Compose kind `valkey-sentinel`. | 3–9, default 3 |
 | **Valkey Cluster** | A Valkey Cluster of 3–7 shards. **Replicas per shard** (0–2, locked once deployed) gives each shard a primary and that many replicas; with replicas, + and − add or remove a whole shard. | 3–7 with no replicas; 6 or 8 with 1; 9 with 2 |
 
+A Valkey node, Valkey Sentinel or Valkey Cluster can have
+[`reval-summary`](https://github.com/nam255199/reval-summary) installed into `/usr/local/bin`:
+**Install reval-summary**, under **Valkey tools**. It is a summary and health check for Valkey
+and Redis OSS that prints a text report and writes an HTML one with findings and
+recommendations, reading the running server through the node's `valkey-cli`. What is installed
+is the script as it is at the project's latest GitHub release tag; the project publishes no
+checksum, so none is verified. On a cluster the option is on the cluster and installs on every
+member. It is installed once each server is running, at the end of the deploy, and a
+notification says what was installed. It is chosen in the design: a deployed node's form does
+not offer it. In a compose entry it is `opt.installRevalSummary=true`.
+
 ### Kubernetes
 
 | Type | What you get | Members |
@@ -933,6 +944,7 @@ whatever you need, or tick tools to have them installed at deploy:
 | Install binlogsum | [`binlogsum`](https://github.com/PrzemekMalkowski/binlogsum), which summarizes a binary log from `mysqlbinlog` output |
 | Install gcache-inspector | [`gcache-inspector`](https://github.com/PrzemekMalkowski/gcache-inspector), which reads a Galera `galera.cache` offline |
 | Install mydumper | [`mydumper` and `myloader`](https://github.com/mydumper/mydumper), parallel logical backup and restore, from the package for the node's release (none for arm64 Ubuntu 22.04 or CentOS 7) |
+| Install reval-summary | [`reval-summary`](https://github.com/nam255199/reval-summary), a summary and health check for Valkey and Redis OSS with an HTML report: the script at the latest release tag. The node has no `valkey-cli` unless you install one, so it builds the reports from a collected directory (`reval-summary --from-dir DIR`) |
 | MySQL client / MySQL Shell | Percona Server client and `mysqlsh`, series 8.0, 8.4 or 9.7 (8.4 / 9.7 on Debian 13) |
 | mongosh | From Percona Server for MongoDB |
 | psql | Percona Distribution for PostgreSQL client, 13–19 |

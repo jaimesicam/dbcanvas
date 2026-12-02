@@ -7,13 +7,16 @@ import (
 	"strings"
 )
 
-// dbfiletools.go — innodump, binlogsum, gcache-inspector and mydumper on the MySQL-family servers.
+// dbfiletools.go — innodump, binlogsum, gcache-inspector and mydumper on the MySQL-family servers,
+// and reval-summary on the Valkey ones.
 //
 // The Linux Client installs these at provisioning (linuxclient_files.go); a database server
 // is the other place they are wanted, because that is where the files are: the .ibd files, the
 // binary logs, the galera.cache. So a standalone Percona Server, MySQL or MariaDB node, and every
 // data member of a Percona Server, PXC, MySQL or MariaDB cluster, can ask for them too —
-// gcache-inspector only on the two Galera kinds, PXC and MariaDB Galera.
+// gcache-inspector only on the two Galera kinds, PXC and MariaDB Galera. A standalone Valkey node
+// and every member of a Valkey cluster (sharded or Sentinel) can ask for reval-summary, which
+// reads the running server through the valkey-cli already there.
 //
 // They are installed by a phase of their own at the end of the deploy rather than by each
 // provisioner, for the reason reconcileNetem gives: a phase that waits for each server to be
@@ -22,12 +25,17 @@ import (
 // per tool. Installing never fails anything: a server whose tools did not land is still a
 // running server, and the stack's notifications say what happened.
 
-// dbFileToolTypes are the server types that can carry the tools, standalone or member.
+// dbFileToolTypes are the MySQL-family server types that can carry the MySQL tools, standalone
+// or member.
 var dbFileToolTypes = map[string]bool{
 	"ps": true, "mysqlce": true, "mariadb": true, // standalone
 	"pxc": true, "mysql": true, "innodb": true, "mariadbrepl": true, "mariadbgalera": true,
 	"mysqlcerepl": true, "mysqlceinnodb": true, // members
 }
+
+// valkeyToolTypes are the Valkey server types that can carry reval-summary: the standalone node
+// and the member of a Valkey cluster.
+var valkeyToolTypes = map[string]bool{"valkey": true, "valkeycluster": true}
 
 // dbFileToolTarget is one server and what it installs, with what the install script needs.
 type dbFileToolTarget struct {
@@ -41,10 +49,12 @@ type dbFileToolTarget struct {
 // member. An arbitrator (garbd) holds no data, so it gets nothing.
 func dbFileToolsFor(n designNode, doc designDoc) dbFileToolTarget {
 	t := dbFileToolTarget{node: n, os: n.OS, arch: n.Arch, useProxy: n.UseProxy}
-	if !dbFileToolTypes[n.Type] {
+	mysql, valkey := dbFileToolTypes[n.Type], valkeyToolTypes[n.Type]
+	if !mysql && !valkey {
 		return t
 	}
 	innodump, binlogsum, gcache, mydumper := n.InstallInnodump, n.InstallBinlogsum, false, n.InstallMydumper
+	reval := n.InstallRevalSummary
 	if n.FrameID != "" {
 		f := frameByID(doc, n.FrameID)
 		if f.ID == "" || n.Role == "arbitrator" {
@@ -52,6 +62,7 @@ func dbFileToolsFor(n designNode, doc designDoc) dbFileToolTarget {
 		}
 		innodump, binlogsum, mydumper = f.InstallInnodump, f.InstallBinlogsum, f.InstallMydumper
 		gcache = f.InstallGcacheInspector && (f.Type == "pxc" || f.Type == "mariadbgalera")
+		reval = f.InstallRevalSummary
 		t.useProxy = t.useProxy || f.UseProxy
 		if t.os == "" {
 			t.os = f.OS
@@ -59,6 +70,12 @@ func dbFileToolsFor(n designNode, doc designDoc) dbFileToolTarget {
 		if t.arch == "" {
 			t.arch = f.Arch
 		}
+	}
+	if valkey {
+		if reval {
+			t.tools = append(t.tools, lcToolRevalSummary)
+		}
+		return t
 	}
 	if innodump {
 		t.tools = append(t.tools, lcToolInnodump)

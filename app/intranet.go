@@ -121,11 +121,14 @@ type designNode struct {
 	LCBinlogsum       bool `json:"lcBinlogsum"`       // a binary log, from mysqlbinlog's output
 	LCGcacheInspector bool `json:"lcGcacheInspector"` // a Galera node's galera.cache
 	LCMydumper        bool `json:"lcMydumper"`        // mydumper and myloader, from its distro packages
+	LCRevalSummary    bool `json:"lcRevalSummary"`    // a Valkey / Redis OSS summary and health report
 	// The same offline readers on a standalone Percona Server, MySQL or MariaDB node, installed
 	// once it is running (dbfiletools.go). A cluster's members take them from the frame.
 	InstallInnodump  bool `json:"installInnodump"`
 	InstallBinlogsum bool `json:"installBinlogsum"`
 	InstallMydumper  bool `json:"installMydumper"`
+	// reval-summary on a standalone Valkey node, installed the same way.
+	InstallRevalSummary bool `json:"installRevalSummary"`
 	// InnoDB sizing and durability in a standalone Percona Server, MySQL or MariaDB node's
 	// my.cnf (mysqltuning.go). A cluster's members take them from the frame.
 	mysqlTuning
@@ -545,8 +548,9 @@ type designFrame struct {
 	InstallInnodump        bool `json:"installInnodump"`
 	InstallBinlogsum       bool `json:"installBinlogsum"`
 	InstallGcacheInspector bool `json:"installGcacheInspector"`
-	InstallMydumper        bool `json:"installMydumper"` // on every data member, any MySQL kind
-	GenerateCert           bool `json:"generateCert"`    // per-node certs signed by the Intranet CA
+	InstallMydumper        bool `json:"installMydumper"`     // on every data member, any MySQL kind
+	InstallRevalSummary    bool `json:"installRevalSummary"` // on every member of a Valkey cluster
+	GenerateCert           bool `json:"generateCert"`        // per-node certs signed by the Intranet CA
 	// InnoDB sizing and durability written into every member's my.cnf (mysqltuning.go).
 	mysqlTuning
 	CertTTLValue int    `json:"certTtlValue"`
@@ -2777,7 +2781,7 @@ func (a *App) handleDeployStack(w http.ResponseWriter, r *http.Request) {
 		a.reconcileNetem(netCtx, st, doc)
 	}()
 
-	// The offline file readers a MySQL-family server asked for, once it is running. See
+	// The tools a MySQL-family or Valkey server asked for, once it is running. See
 	// dbfiletools.go.
 	toolsCtx, endTools := a.deployScope(st.ID, a.eng(st))
 	go func() {

@@ -58,7 +58,7 @@ var cliCommands = []cliCommand{
 		Summary: "create or update a stack, from a stack file (-f) or from compose entries (NAME --node …), then deploy it",
 		Flags: []cliFlag{
 			{Name: "f", Kind: "string", Value: "FILE", Help: "the stack file (- for standard input)"},
-			{Name: "node", Kind: "list", Value: "SPEC", Help: "a compose entry, e.g. 'pxc:3,version=8.4' (repeatable; with NAME instead of -f)"},
+			{Name: "node", Kind: "list", Value: "SPEC", Help: "a compose entry, e.g. 'pxc:3,version=8.4' or 'ps,version=9.7,opt.installInnodump=true' (repeatable; with NAME instead of -f); `dbcanvas kinds KIND` lists a kind's options and opt. fields"},
 			{Name: "ttl", Kind: "string", Value: "8h", Help: "the stack's lifetime, 30m to 30d: 2h, 6h, 90m, 3d, 2w (with NAME)"},
 			{Name: "label", Kind: "list", Value: "k=v", Help: "a label on the stack (repeatable; with NAME)"},
 			{Name: "platform", Kind: "string", Value: "amd64|arm64", Help: "the architecture of the database nodes that do not choose their own"},
@@ -95,7 +95,9 @@ var cliCommands = []cliCommand{
 	{Name: "token rm", Args: "ID", Service: true, Summary: "revoke an API token"},
 	{Name: "passwords", Args: "[NAME]", Service: true,
 		Summary: "the passwords of the accounts on nodes (root, admin, …): generated on first run, or set in config.yaml's env:"},
-	{Name: "kinds", Summary: "the compose kinds `up --node` takes, with their options", Flags: []cliFlag{jsonFlag}},
+	{Name: "kinds", Args: "[KIND]",
+		Summary: "the compose kinds `up --node` takes, with their options and opt. fields; with KIND, that kind and what each of its opt. fields does",
+		Flags:   []cliFlag{jsonFlag}},
 	{Name: "commands", Summary: "every command with its arguments and flags", Flags: []cliFlag{jsonFlag}},
 	{Name: "status", Summary: "whether the dbcanvas service runs, and what keeps it up", Flags: []cliFlag{jsonFlag}},
 	{Name: "stop", Summary: "stop the service (stacks keep running; it starts again with the next command that needs it)"},
@@ -317,25 +319,28 @@ func cliCommandsList(args []string) error {
 // cliKinds is `dbcanvas kinds`: the compose language, read from this binary (no service).
 func cliKinds(args []string) error {
 	fs := cmdFlags("kinds")
-	if err := fs.Parse(args); err != nil {
-		return err
+	pos, err := parseInterspersed(fs, args)
+	if err != nil {
+		return flagErr(err)
 	}
-	if fs.NArg() > 0 {
+	if len(pos) > 1 {
 		return usageErr("kinds")
 	}
 	doc := composeKindsDoc()
-	if flagBool(fs, "json") {
+	if len(pos) == 0 && flagBool(fs, "json") {
 		return printJSON(doc)
 	}
 	b, _ := json.Marshal(doc)
 	var d struct {
 		Kinds []struct {
-			Kind    string   `json:"kind"`
-			Cluster bool     `json:"cluster"`
-			Members string   `json:"members"`
-			Options []string `json:"options"`
-			Needs   []string `json:"needs"`
-			About   string   `json:"about"`
+			Kind      string          `json:"kind"`
+			Cluster   bool            `json:"cluster"`
+			Members   string          `json:"members"`
+			Options   []string        `json:"options"`
+			Needs     []string        `json:"needs"`
+			About     string          `json:"about"`
+			Opt       []catalogOption `json:"opt"`
+			MemberOpt []catalogOption `json:"memberOpt"`
 		} `json:"kinds"`
 		Unsupported []map[string]string `json:"unsupported"`
 		OSAliases   []string            `json:"osAliases"`
@@ -344,7 +349,64 @@ func cliKinds(args []string) error {
 	}
 	json.Unmarshal(b, &d)
 	sort.Slice(d.Kinds, func(i, j int) bool { return d.Kinds[i].Kind < d.Kinds[j].Kind })
+	one := ""
+	if len(pos) == 1 {
+		one = pos[0]
+		found := false
+		for _, k := range d.Kinds {
+			found = found || k.Kind == one
+		}
+		if !found {
+			return fmt.Errorf("no compose kind %q — `dbcanvas kinds` lists them", one)
+		}
+	}
+	names := func(opts []catalogOption) string {
+		out := make([]string, 0, len(opts))
+		for _, o := range opts {
+			out = append(out, o.Field)
+		}
+		return strings.Join(out, ", ")
+	}
+	// describe prints one line per field: its type, values, default and condition, then what it does.
+	describe := func(prefix string, opts []catalogOption) {
+		for _, o := range opts {
+			facts := []string{o.Type}
+			if len(o.Values) > 0 {
+				vals := make([]string, 0, len(o.Values))
+				for _, v := range o.Values {
+					vals = append(vals, strconv.Quote(v))
+				}
+				facts = append(facts, "one of "+strings.Join(vals, ", "))
+			}
+			if s, ok := o.Default.(string); ok {
+				facts = append(facts, "default "+strconv.Quote(s))
+			} else if o.Default != nil {
+				facts = append(facts, fmt.Sprintf("default %v", o.Default))
+			}
+			if o.When != "" {
+				facts = append(facts, "when "+o.When)
+			}
+			for _, l := range wrapWords(prefix+o.Field+" ("+strings.Join(facts, "; ")+") — "+o.Desc, 96, "      ", "          ") {
+				fmt.Println(l)
+			}
+		}
+	}
 	for _, k := range d.Kinds {
+		if one != "" && k.Kind != one {
+			continue
+		}
+		if one != "" && flagBool(fs, "json") {
+			// The kind's whole entry, as the full document has it.
+			var all struct {
+				Kinds []map[string]any `json:"kinds"`
+			}
+			json.Unmarshal(b, &all)
+			for _, m := range all.Kinds {
+				if m["kind"] == one {
+					return printJSON(m)
+				}
+			}
+		}
 		for _, l := range wrapWords(k.Kind+" — "+k.About, 96, "", "    ") {
 			fmt.Println(l)
 		}
@@ -357,6 +419,30 @@ func cliKinds(args []string) error {
 		for _, n := range k.Needs {
 			fmt.Printf("    needs: %s\n", n)
 		}
+		if one != "" {
+			if len(k.Opt) > 0 {
+				fmt.Println("    opt.<field>=VALUE:")
+				describe("opt.", k.Opt)
+			}
+			if len(k.MemberOpt) > 0 {
+				fmt.Println("    member.<field>=VALUE, on every member:")
+				describe("member.", k.MemberOpt)
+			}
+			continue
+		}
+		if len(k.Opt) > 0 {
+			for _, l := range wrapWords("opt.: "+names(k.Opt), 96, "    ", "      ") {
+				fmt.Println(l)
+			}
+		}
+		if len(k.MemberOpt) > 0 {
+			for _, l := range wrapWords("member.: "+names(k.MemberOpt), 96, "    ", "      ") {
+				fmt.Println(l)
+			}
+		}
+	}
+	if one != "" {
+		return nil
 	}
 	fmt.Println()
 	fmt.Println("An entry is KIND[:COUNT][,OPTION=VALUE|,FLAG]..., e.g. 'pxc:3,version=8.4,os=el9,monitor'.")
@@ -364,6 +450,7 @@ func cliKinds(args []string) error {
 	for _, n := range d.Notes {
 		fmt.Println(n)
 	}
+	fmt.Println("`dbcanvas kinds KIND` says what each of a kind's opt. and member. fields does.")
 	if len(d.Unsupported) > 0 {
 		fmt.Println("\nNot built by compose (start from a template in the browser instead):")
 		for _, u := range d.Unsupported {

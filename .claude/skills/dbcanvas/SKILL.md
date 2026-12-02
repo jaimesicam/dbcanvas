@@ -122,7 +122,7 @@ with an Intranet CA certificate by default (`cert` is accepted and changes nothi
 | `orchestrator` | topology discovery, failover | `orchestrator` |
 
 Ask for one with no provider and the error names the node to add; ask for one a kind does
-not have and the error names the kind. `dbcanvas kinds` shows each kind's options and needs.
+not have and the error names the kind. `dbcanvas kinds` shows each kind's options, needs and `opt.` fields; `dbcanvas kinds KIND` says what each field does.
 
 **`to=` is an association line, not a field.** A ProxySQL or PgBouncer with no backend, a
 simulator with no database: compose refuses rather than building those. Add the target,

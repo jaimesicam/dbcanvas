@@ -2,7 +2,7 @@ import { Fragment, createContext, useCallback, useContext, useEffect, useLayoutE
 import { createPortal } from 'react-dom'
 import { useDock, inScope } from '../dock/Dock.jsx'
 import { Icon } from '../components/Icons.jsx'
-import { FileToolChecks, DBFileToolChecks } from '../components/FileTools.jsx'
+import { FileToolChecks, DBFileToolChecks, ValkeyToolChecks, LCValkeyToolChecks } from '../components/FileTools.jsx'
 import { MySQLTuningFields } from '../components/MySQLTuning.jsx'
 import { Card, Button, Badge, Field, ConfirmButton, InfoRow, inputCls, toneTile, NodeCode } from '../components/ui.jsx'
 import { ArchField, archFacts, archCardLabel } from '../components/ArchField.jsx'
@@ -606,7 +606,7 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }, { id: 'ubuntu', label: 'Ubuntu' }, { id: 'debian', label: 'Debian' }],
     defaults: { os: 'oraclelinux', osVersion: '9', useProxy: false, lcKubectl: false, lcHelm: false, lcCmctl: false, lcCfssl: false,
       lcMysqlClient: false, lcMysqlShell: false, lcMongosh: false, lcPsql: false, lcClusterSync: false,
-      lcInnodump: false, lcBinlogsum: false, lcGcacheInspector: false, lcMydumper: false },
+      lcInnodump: false, lcBinlogsum: false, lcGcacheInspector: false, lcMydumper: false, lcRevalSummary: false },
   },
   // MClusterAdmin — a third-party MongoDB administration panel. Runs upstream's own
   // published image, pulled at deploy like PMM's and Keycloak's, so it carries no
@@ -10043,15 +10043,18 @@ export function DBClientFields({ node: n, patchNode, deployed }) {
   )
 }
 
-// FileToolFields — innodump, binlogsum, gcache-inspector and mydumper on a Linux Client, chosen at
-// design time. The first three are static binaries, so every release offers them; mydumper is a
-// per-release package, which every release but arm64 Ubuntu 22.04 and CentOS 7 has
-// (app/linuxclient_files.go).
+// FileToolFields — innodump, binlogsum, gcache-inspector, mydumper and reval-summary on a Linux
+// Client, chosen at design time. The first three are static binaries and reval-summary a bash
+// script, so every release offers them; mydumper is a per-release package, which every release but
+// arm64 Ubuntu 22.04 and CentOS 7 has (app/linuxclient_files.go).
 export function FileToolFields({ node: n, patchNode, deployed }) {
   return (
-    <FileToolChecks obj={n} deployed={deployed} onPatch={(p) => patchNode(n.id, p)}
-      fields={[{ key: 'lcInnodump', tool: 'innodump' }, { key: 'lcBinlogsum', tool: 'binlogsum' }, { key: 'lcGcacheInspector', tool: 'gcache' }, { key: 'lcMydumper', tool: 'mydumper' }]}
-      footer={<>The latest GitHub release, checksum-verified: the file readers in <span className="font-mono">/usr/local/bin</span>, mydumper in <span className="font-mono">/usr/bin</span>.</>} />
+    <>
+      <FileToolChecks obj={n} deployed={deployed} onPatch={(p) => patchNode(n.id, p)}
+        fields={[{ key: 'lcInnodump', tool: 'innodump' }, { key: 'lcBinlogsum', tool: 'binlogsum' }, { key: 'lcGcacheInspector', tool: 'gcache' }, { key: 'lcMydumper', tool: 'mydumper' }]}
+        footer={<>The latest GitHub release, checksum-verified: the file readers in <span className="font-mono">/usr/local/bin</span>, mydumper in <span className="font-mono">/usr/bin</span>.</>} />
+      <LCValkeyToolChecks obj={n} deployed={deployed} onPatch={(p) => patchNode(n.id, p)} />
+    </>
   )
 }
 
@@ -10270,7 +10273,9 @@ function LinuxClientManager({ dep, onDeleteNode, stackId }) {
             : dbClients.length
               ? "A jump box with database client tools on it. Open its terminal and point them at this stack's databases."
             : fileTools.length
-              ? "A jump box with MySQL file tools on it. Copy a table's files or a galera.cache onto it and read them from its terminal."
+              ? (fileTools.every((c) => c.tool === 'reval-summary')
+                ? "A jump box with reval-summary on it. Copy a collected directory onto it and build the reports from its terminal."
+                : "A jump box with MySQL file tools on it. Copy a table's files or a galera.cache onto it and read them from its terminal.")
             : "No product installed — but Sample Client Code will put a runnable client program on it, install whatever that program needs, and run it against any database in this stack."}
       </p>
       <BigHoleLink port={cfg.bigHolePort} />
@@ -10304,7 +10309,7 @@ function LinuxClientManager({ dep, onDeleteNode, stackId }) {
           </InfoRow>
         )}
         {!!fileTools.length && (
-          <InfoRow label="MySQL tools" help={HELP.depFileTools}>
+          <InfoRow label={fileTools.every((c) => c.tool === 'reval-summary') ? 'Valkey tools' : fileTools.some((c) => c.tool === 'reval-summary') ? 'MySQL and Valkey tools' : 'MySQL tools'} help={HELP.depFileTools}>
             <span className="font-mono text-xs">{fileTools.map((c) => `${c.tool} ${c.version}`).join(' · ')}</span>
           </InfoRow>
         )}
@@ -11776,6 +11781,7 @@ function ValkeyForm({ node: n, nodes, patchNode, deleteNode, dep, deployed }) {
       </label>
       <RepositoryPicker value={n.repositoryNodeId} nodes={nodes} deployed={deployed}
         onChange={(id) => patchNode(n.id, { repositoryNodeId: id })} />
+      <ValkeyToolChecks obj={n} onPatch={(p) => patchNode(n.id, p)} deployed={deployed} />
 
       <Field label="Monitored by (PMM)" help={HELP.pmm} hint="Optional — installs/registers pmm-client.">
         <select className={`${inputCls} ${lock}`} value={n.pmmNodeId || ''} disabled={deployed} onChange={(e) => patchNode(n.id, { pmmNodeId: e.target.value })}>
@@ -12976,6 +12982,7 @@ function ValkeyClusterFrameForm({ frame: f, nodes, frameNodes, patchFrame, delet
         </label>
         <RepositoryPicker value={f.repositoryNodeId} nodes={nodes} deployed={deployed}
           onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
+        <ValkeyToolChecks obj={f} onPatch={(p) => patchFrame(f.id, p)} cluster deployed={deployed} />
       </SettingsSection>
       <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
         {sentinel ? (

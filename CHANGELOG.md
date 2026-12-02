@@ -24,6 +24,18 @@ MariaDB 13.0, 13.1 and 13.2 join the version picker. A new node or cluster now s
 </details>
 
 <details>
+<summary><b>reval-summary on Valkey servers and the Linux Client</b></summary>
+
+A Valkey node, a Valkey Cluster or Valkey Sentinel, and the Linux Client can install [reval-summary](https://github.com/nam255199/reval-summary), a summary and health check for Valkey and Redis OSS that prints a text report and writes an HTML one with findings and recommendations. **Install reval-summary** is under **Valkey tools** in the node's or cluster's settings; on a cluster it installs on every member, once each server is running. It is the script as it is at the project's latest GitHub release tag, in `/usr/local/bin`. On a Valkey server it reads the running server; the Linux Client has no `valkey-cli` of its own, so there it builds the reports from a collected directory (`reval-summary --from-dir DIR`). From the command line: `dbcanvas up lab --node 'valkey-sentinel:3,opt.installRevalSummary=true'`. See [Valkey](docs/STACKS.md#valkey).
+</details>
+
+<details>
+<summary><b>dbcanvas kinds lists every kind's opt. fields</b></summary>
+
+`dbcanvas kinds` now lists, under each kind, the fields `opt.FIELD=VALUE` sets on it and, for a cluster, the fields `member.FIELD=VALUE` sets on every member. `dbcanvas kinds KIND` prints one kind with what each field does, its type, its accepted values and its default: `dbcanvas kinds ps` shows `opt.installInnodump` and `opt.installBinlogsum`, so `dbcanvas up lab --node 'ps,version=9.7,opt.installInnodump=true,opt.installBinlogsum=true'` can be written without opening the browser. `--json` and `GET /api/stacks/compose/kinds` carry the same lists as `opt` and `memberOpt`. See [Compose entries](docs/CLI.md#compose-entries).
+</details>
+
+<details>
 <summary><b>Removed: Support Sim, pgvector Support Sim and Ledger Sim, and their templates</b></summary>
 
 The Support Sim, pgvector Support Sim and Ledger Sim node types are removed. The PostgreSQL + pgvector and PSMDB Vector Search templates, built around them, are removed too, and two templates take their place: Kubernetes — Percona Operator for PostgreSQL and Kubernetes — Percona Operator for MongoDB, each a k3s cluster running the operator with a PMM server monitoring it. The pgvector and Vector search options on PostgreSQL and PSMDB nodes are unchanged. Stock Market Sim, Performance Sim, Pager Panic and Cluster Cadet nodes have no shell: their menu opens their pages and starts, stops and restarts them, without Console, Files or Upload files.
