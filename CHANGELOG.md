@@ -32,7 +32,7 @@ The Support Sim, pgvector Support Sim and Ledger Sim node types are removed. The
 <details>
 <summary><b>Smaller changes</b></summary>
 
-Performance Sim's Delayed replica and Single-threaded applier stressors now work on MariaDB, which needs both replica threads stopped to change them, and a MariaDB applier waiting for a backup lock shows as waiting for the global read lock. The read_only option file on MariaDB replicas is no longer world-writable, which MariaDB ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version.
+Performance Sim's Delayed replica and Single-threaded applier stressors now work on MariaDB, which needs both replica threads stopped to change them, and a MariaDB applier waiting for a backup lock shows as waiting for the global read lock. The read_only option file on MariaDB replicas is no longer world-writable, which MariaDB ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version. `dbcanvas rm` and `dbcanvas down` take `--id ID` to name a stack by its ID alone, never by a name. See [`dbcanvas down STACK` and `dbcanvas rm STACK`](docs/CLI.md#dbcanvas-down-stack-and-dbcanvas-rm-stack).
 </details>
 
 ## 0.1.2

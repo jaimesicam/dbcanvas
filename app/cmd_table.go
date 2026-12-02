@@ -42,6 +42,9 @@ type cliCommand struct {
 
 var jsonFlag = cliFlag{Name: "json", Kind: "bool", Help: "print JSON instead of text"}
 
+// idFlag names a stack by its id alone, instead of the STACK argument, which is a name or an id.
+var idFlag = cliFlag{Name: "id", Kind: "int", Value: "ID", Help: "the stack with this id, instead of STACK (never matched against a name)"}
+
 var cliCommands = []cliCommand{
 	{Name: "open", Service: true,
 		Summary: "open dbcanvas in the browser, signed in (also what `dbcanvas` alone does)",
@@ -64,8 +67,10 @@ var cliCommands = []cliCommand{
 			{Name: "timeout", Kind: "duration", Value: "1h", Default: "1h", Help: "how long --wait waits"},
 			jsonFlag,
 		}},
-	{Name: "down", Args: "STACK", Stack: 1, Service: true, Summary: "remove a stack's containers, keep its design"},
-	{Name: "rm", Args: "STACK", Stack: 1, Service: true, Summary: "delete a stack and everything it deployed"},
+	{Name: "down", Args: "[STACK]", Stack: 1, Service: true, Summary: "remove a stack's containers, keep its design",
+		Flags: []cliFlag{idFlag}},
+	{Name: "rm", Args: "[STACK]", Stack: 1, Service: true, Summary: "delete a stack and everything it deployed",
+		Flags: []cliFlag{idFlag}},
 	{Name: "exec", Args: "STACK NODE -- CMD [ARG...]", Stack: 1, Service: true,
 		Summary: "run a command in a node; its output and exit status are the command's",
 		Flags: []cliFlag{

@@ -12,8 +12,8 @@ dbcanvas export STACK [-o FILE]
 dbcanvas up -f FILE [--platform amd64|arm64] [--dry-run] [--wait] [--timeout 1h] [--json]
 dbcanvas up NAME --node SPEC... [--ttl 8h] [--label k=v]... [--platform …] [--dry-run]
             [--wait] [--timeout 1h] [--json]
-dbcanvas down STACK           remove a stack's containers, keep its design
-dbcanvas rm STACK             delete a stack and everything it deployed
+dbcanvas down STACK | --id ID remove a stack's containers, keep its design
+dbcanvas rm STACK | --id ID   delete a stack and everything it deployed
 dbcanvas exec STACK NODE [--user USER] [--timeout 10m] [-i] [--json] -- CMD [ARG...]
 dbcanvas cp STACK NODE:/path ./file | dbcanvas cp STACK ./file NODE:/path
 dbcanvas token create NAME [--scope read|write|admin] [--days 30]
@@ -156,6 +156,16 @@ running node whose settings changed keeps running as it is, and the plan says so
 
 `down` removes the stack's containers and networks and keeps its design, to deploy again
 later. `rm` removes everything, the design included.
+
+`STACK` is matched as a name first, then as an ID, so a stack called `12` wins over the stack
+whose ID is 12. A script that recorded a stack's ID (from `dbcanvas ls --json` or
+`dbcanvas up --json`) passes `--id ID` instead of `STACK`: it matches the ID alone and never a
+name.
+
+```console
+$ dbcanvas rm --id 12
+Deleted lab and everything it deployed.
+```
 
 ## Working on nodes
 

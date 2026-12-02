@@ -427,6 +427,21 @@ func (c ctl) raw(method, path string, body any) ([]byte, error) {
 }
 
 // findStack resolves a stack by id or name.
+// findStackByID is the stack with this id. Unlike findStack it never looks at names, so a stack
+// called "12" is not stack 12.
+func (c ctl) findStackByID(id int64) (Stack, error) {
+	var stacks []Stack
+	if err := c.do("GET", "/api/stacks", nil, &stacks); err != nil {
+		return Stack{}, err
+	}
+	for _, st := range stacks {
+		if st.ID == id {
+			return st, nil
+		}
+	}
+	return Stack{}, fmt.Errorf("no stack with id %d", id)
+}
+
 func (c ctl) findStack(ref string) (Stack, error) {
 	var stacks []Stack
 	if err := c.do("GET", "/api/stacks", nil, &stacks); err != nil {
@@ -553,17 +568,33 @@ func cliExport(args []string) error {
 	})
 }
 
-// cliStackAction runs one request against a named stack.
+// cliStackAction runs one request against a stack, named by STACK (a name, or an id) or by --id
+// alone.
 func cliStackAction(args []string, name, method, suffix, done string) error {
-	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
-		fmt.Printf("usage: %s\n\n%s\n", usageLine(cliCommandByName(name)), cliCommandByName(name).Summary)
-		return nil
+	fs := cmdFlags(name)
+	pos, err := parseInterspersed(fs, args)
+	if err != nil {
+		return flagErr(err)
 	}
-	if len(args) != 1 || strings.HasPrefix(args[0], "-") {
+	byID := false
+	fs.Visit(func(f *flag.Flag) { byID = byID || f.Name == "id" })
+	id := int64(flagInt(fs, "id"))
+	switch {
+	case byID && id <= 0:
+		return errUsage{name + " --id takes a stack id, a positive number"}
+	case byID && len(pos) > 0:
+		return errUsage{name + " takes STACK or --id ID, not both"}
+	case !byID && len(pos) != 1:
 		return usageErr(name)
 	}
 	return withDBCanvas(func(c ctl) error {
-		st, err := c.findStack(args[0])
+		var st Stack
+		var err error
+		if byID {
+			st, err = c.findStackByID(id)
+		} else {
+			st, err = c.findStack(pos[0])
+		}
 		if err != nil {
 			return err
 		}

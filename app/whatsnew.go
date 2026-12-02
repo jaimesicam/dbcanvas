@@ -65,7 +65,7 @@ var whatsNewNotes = []releaseNote{
 		Version: "0.1.3",
 		Date:    "2026-12-02",
 		Title:   "Smaller changes",
-		Body:    "Performance Sim's lag stressors work on MariaDB, and MariaDB replicas' read_only option file is no longer ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version.",
+		Body:    "Performance Sim's lag stressors work on MariaDB, and MariaDB replicas' read_only option file is no longer ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version. dbcanvas rm and down take --id to name a stack by its ID alone.",
 	},
 	{
 		Version: "0.1.2",
