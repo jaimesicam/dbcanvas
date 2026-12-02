@@ -179,7 +179,7 @@ export const RULES = [
       const out = []
       const moved = versionMove(h, oidcPin(h))
       if (moved) out.push(`Moves ${nameOf(h)} to ${moved}: the version with Keycloak login support.`)
-      if (s.generateCert === false) out.push(`Turn on "Use Intranet CA SSL" on ${nameOf(s)}: an OIDC issuer must be HTTPS.`)
+      if (!s.generateCert) out.push(`Turn on "Use Intranet CA SSL" on ${nameOf(s)}: an OIDC issuer must be HTTPS.`)
       return out
     },
   },

@@ -474,7 +474,8 @@ CLI: `dbcanvas ls`, `dbcanvas down STACK` (destroy, keeps the design), `dbcanvas
   - `ldap` (intranet | sambaad): MySQL-auth and MongoDB-auth frames → frame `ldapAuth` +
     `ldapDirNodeId`; other frames → `useLdap`; standalone nodes → `ldapAuth` + `ldapDirNodeId`.
   - `oidc` (keycloak): `enableOIDC` + `keycloakNodeId` on MySQL-auth frames, MongoDB-auth frames
-    (with `oidcUseAuthClaim`) or standalone nodes.
+    or standalone nodes; a MongoDB frame and a standalone `psm` node also get `oidcUseAuthClaim`
+    true, the designer's default (`opt.oidcUseAuthClaim=false` turns it off).
   - `kerberos` (sambaad): node `kerberosAuth`; `ldapDirNodeId` set to the DC only when empty.
     A `psmrs` or `psmdb` frame gets `kerberosAuth` on the frame.
   - `vault` (openbao): `enableVault` + `openbaoNodeId` on the frame or a standalone node, never on

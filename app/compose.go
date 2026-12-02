@@ -336,6 +336,10 @@ var composeLinks = []composeLink{
 				f.EnableOIDC, f.KeycloakNodeID, f.OIDCUseAuthClaim = true, id, true
 			case n != nil && !mysqlAuthFrameType(n.Type) && !mongoAuthFrameType(n.Type):
 				n.EnableOIDC, n.KeycloakNodeID = true, id
+				if n.Type == "psm" {
+					// The same default as the designer's new node and the cluster frames above.
+					n.OIDCUseAuthClaim = true
+				}
 			}
 		}},
 	{Option: "kerberos", Provides: []string{"sambaad"},

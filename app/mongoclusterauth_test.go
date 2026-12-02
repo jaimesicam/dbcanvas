@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 )
@@ -137,6 +138,12 @@ func TestMongoClusterOIDC(t *testing.T) {
 		if fr.Type == "psmrs" && (!fr.EnableOIDC || fr.KeycloakNodeID == "" || !fr.OIDCUseAuthClaim) {
 			t.Errorf("composed frame: %+v", fr)
 		}
+	}
+	// The standalone node composes with the same default, and opt. turns it off.
+	solo, _, _, _ := composeBuild(t, composeSpec{Name: "s", Nodes: []composeNodeSpec{{Kind: "keycloak"},
+		{Kind: "psm", OIDC: true}, {Kind: "psm", OIDC: true, Options: map[string]json.RawMessage{"oidcUseAuthClaim": json.RawMessage("false")}}}})
+	if ps := nodesOfType(solo, "psm"); len(ps) != 2 || !ps[0].EnableOIDC || !ps[0].OIDCUseAuthClaim || ps[1].OIDCUseAuthClaim {
+		t.Errorf("standalone psm compose: %+v", ps)
 	}
 	for _, n := range built.Nodes {
 		if n.Type == "psmrs" && n.EnableOIDC {

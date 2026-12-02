@@ -222,6 +222,8 @@ smaller than the server's memory limit.
 | **MDB Sharded** | A Community Server sharded cluster, in the same two topologies. | 5 or 13, default 13 |
 | **MClusterAdmin** | A third-party MongoDB web administration panel ([below](#mclusteradmin)). | — |
 
+![A PSMDB replica set's Security section — LDAP and Kerberos from Samba AD and encryption keys in OpenBao, each drawn as a line](screenshots/psmdb-cluster-security.png)
+
 **PSMDB or MDB.** The MDB entries are the same node types running MongoDB's own Community Server
 instead of Percona's build, with their own version list (`GET /api/catalog/psmdb?distribution=community`).
 The Community Server has no LDAP, Kerberos or Keycloak OIDC sign-in and no encryption at rest — those
