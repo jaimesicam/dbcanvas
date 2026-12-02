@@ -85,7 +85,8 @@ func TestTokenApplyStaysInItsStacks(t *testing.T) {
 
 func TestTokenLimitValidate(t *testing.T) {
 	for l, bad := range map[*tokenLimit]bool{
-		{MaxTTL: "8h"}: false, {MaxTTL: "infinity"}: true, {MaxTTL: "3h"}: true, {Deny: []string{" "}}: true,
+		{MaxTTL: "8h"}: false, {MaxTTL: "3h"}: false, {MaxTTL: "infinity"}: true, {MaxTTL: "29m"}: true,
+		{MaxTTL: "31d"}: true, {Deny: []string{" "}}: true,
 	} {
 		if err := l.validate(); (err != nil) != bad {
 			t.Errorf("%+v: %v", *l, err)

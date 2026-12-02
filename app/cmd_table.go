@@ -59,7 +59,7 @@ var cliCommands = []cliCommand{
 		Flags: []cliFlag{
 			{Name: "f", Kind: "string", Value: "FILE", Help: "the stack file (- for standard input)"},
 			{Name: "node", Kind: "list", Value: "SPEC", Help: "a compose entry, e.g. 'pxc:3,version=8.4' (repeatable; with NAME instead of -f)"},
-			{Name: "ttl", Kind: "string", Value: "8h", Help: "the stack's lifetime: 2h, 4h, 8h, 24h, 2w or 30d (with NAME)"},
+			{Name: "ttl", Kind: "string", Value: "8h", Help: "the stack's lifetime, 30m to 30d: 2h, 6h, 90m, 3d, 2w (with NAME)"},
 			{Name: "label", Kind: "list", Value: "k=v", Help: "a label on the stack (repeatable; with NAME)"},
 			{Name: "platform", Kind: "string", Value: "amd64|arm64", Help: "the architecture of the database nodes that do not choose their own"},
 			{Name: "dry-run", Kind: "bool", Help: "show what would change, and change nothing"},
@@ -88,7 +88,7 @@ var cliCommands = []cliCommand{
 			{Name: "days", Kind: "int", Value: "30", Default: "30", Help: "days until it expires; 0 never expires"},
 			{Name: "own-stacks", Kind: "bool", Help: "reach only the stacks this token creates"},
 			{Name: "label", Kind: "list", Value: "k=v", Help: "reach only stacks with this label, which it puts on every stack it creates (repeatable)"},
-			{Name: "max-ttl", Kind: "string", Value: "8h", Help: "the longest a stack it creates may live (2h, 4h, 8h, 24h, 2w, 30d); none extended"},
+			{Name: "max-ttl", Kind: "string", Value: "8h", Help: "the longest a stack it creates may live, 30m to 30d (2h, 6h, 3d, …); none extended"},
 			{Name: "deny", Kind: "string", Value: "TYPE,...", Help: "node types it may not deploy, comma separated"},
 		}},
 	{Name: "token ls", Service: true, Summary: "list API tokens"},

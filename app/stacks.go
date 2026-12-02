@@ -7,38 +7,94 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
-// TTL options and their durations. Every stack expires: the longest lifetime is 30 days,
-// and no extension takes a stack's end further than that from now (maxStackLife).
-var ttlDurations = map[string]time.Duration{
-	"2h":  2 * time.Hour,
-	"4h":  4 * time.Hour,
-	"8h":  8 * time.Hour,
-	"24h": 24 * time.Hour,
-	"2w":  14 * 24 * time.Hour,
-	"30d": 30 * 24 * time.Hour,
+// A stack's TTL is how long it lives: any whole number of minutes from ttlShortest to ttlLongest,
+// written 90m, 6h, 1h30m, 3d or 2w. Every stack expires, and no extension takes a stack's end
+// further than maxStackLife from now. ttlPresets are the quick choices the web page offers.
+var ttlPresets = []string{"2h", "4h", "8h", "24h", "2w", "30d"}
+
+const (
+	ttlShortest = 30 * time.Minute
+	ttlLongest  = "30d"
+	ttlDay      = 24 * time.Hour
+	ttlWeek     = 7 * ttlDay
+)
+
+// maxStackLife is how far from now a stack may end.
+var maxStackLife = 30 * ttlDay
+
+// ttlChoices says what a TTL may be, for a message.
+const ttlChoices = "a duration from 30m to 30d, such as 2h, 6h, 3d or 2w"
+
+var ttlDaysWeeks = regexp.MustCompile(`^([0-9]+)([dw])$`)
+
+// parseTTL reads a TTL and returns its duration and its canonical spelling, or ok false when it
+// is not one DBCanvas gives.
+func parseTTL(ttl string) (d time.Duration, canonical string, ok bool) {
+	ttl = strings.ToLower(strings.TrimSpace(ttl))
+	if m := ttlDaysWeeks.FindStringSubmatch(ttl); m != nil {
+		n, err := strconv.Atoi(m[1])
+		if err != nil || n > 10000 {
+			return 0, "", false
+		}
+		d = time.Duration(n) * ttlDay
+		if m[2] == "w" {
+			d = time.Duration(n) * ttlWeek
+		}
+	} else {
+		var err error
+		if d, err = time.ParseDuration(ttl); err != nil {
+			return 0, "", false
+		}
+	}
+	if d < ttlShortest || d > maxStackLife || d%time.Minute != 0 {
+		return 0, "", false
+	}
+	return d, ttlString(d), true
 }
 
-// ttlLongest is the longest TTL, and maxStackLife how far from now a stack may end.
-const ttlLongest = "30d"
-
-var maxStackLife = ttlDurations[ttlLongest]
-
-// ttlChoices names the TTLs for a message.
-const ttlChoices = "2h, 4h, 8h, 24h, 2w or 30d"
+// ttlString is a duration's canonical TTL: weeks or days from two of them, else hours, else
+// minutes. The presets read as themselves: 24h stays 24h, 30d stays 30d.
+func ttlString(d time.Duration) string {
+	switch {
+	case d >= 2*ttlWeek && d%ttlWeek == 0:
+		return fmt.Sprintf("%dw", d/ttlWeek)
+	case d >= 2*ttlDay && d%ttlDay == 0:
+		return fmt.Sprintf("%dd", d/ttlDay)
+	case d%time.Hour == 0:
+		return fmt.Sprintf("%dh", d/time.Hour)
+	}
+	return fmt.Sprintf("%dm", d/time.Minute)
+}
 
 func validTTL(ttl string) bool {
-	_, ok := ttlDurations[ttl]
+	_, _, ok := parseTTL(ttl)
 	return ok
+}
+
+// canonicalTTL is ttl's canonical spelling, or ttl itself when it is not a valid one.
+func canonicalTTL(ttl string) string {
+	if _, c, ok := parseTTL(ttl); ok {
+		return c
+	}
+	return ttl
+}
+
+// ttlDuration is ttl's duration, or 0 when it is not a valid one.
+func ttlDuration(ttl string) time.Duration {
+	d, _, _ := parseTTL(ttl)
+	return d
 }
 
 // ttlRefusal says why ttl is not a lifetime DBCanvas gives, for an error message.
 func ttlRefusal(ttl string) string {
-	if ttl == "infinity" {
+	if strings.EqualFold(strings.TrimSpace(ttl), "infinity") {
 		return "a stack cannot be kept forever: the longest lifetime is 30d (30 days)"
 	}
 	return fmt.Sprintf("ttl %q: use %s", ttl, ttlChoices)
@@ -46,7 +102,7 @@ func ttlRefusal(ttl string) string {
 
 // expiryFor returns the RFC3339 expiry for a TTL.
 func expiryFor(ttl string) *string {
-	t := time.Now().Add(ttlDurations[ttl]).UTC().Format(time.RFC3339)
+	t := time.Now().Add(ttlDuration(ttl)).UTC().Format(time.RFC3339)
 	return &t
 }
 
@@ -193,6 +249,7 @@ func (a *App) handleCreateStack(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, ttlRefusal(body.TTL))
 		return
 	}
+	body.TTL = canonicalTTL(body.TTL)
 	if why := tokenTTLRefusal(r, body.TTL); why != "" {
 		writeErr(w, http.StatusForbidden, why)
 		return
@@ -416,13 +473,14 @@ func (a *App) handleExtendStack(w http.ResponseWriter, r *http.Request) {
 		By string `json:"by"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil || !validTTL(body.By) {
-		why := "by must be one of the TTLs: " + ttlChoices
+		why := "by must be " + ttlChoices
 		if body.By == "infinity" {
 			why = ttlRefusal(body.By)
 		}
 		writeErr(w, http.StatusBadRequest, why)
 		return
 	}
+	body.By = canonicalTTL(body.By)
 	if why := tokenExtendRefusal(r); why != "" {
 		writeErr(w, http.StatusForbidden, why)
 		return
@@ -439,7 +497,7 @@ func (a *App) handleExtendStack(w http.ResponseWriter, r *http.Request) {
 			from = t
 		}
 	}
-	end := from.Add(ttlDurations[body.By])
+	end := from.Add(ttlDuration(body.By))
 	if limit := now.Add(maxStackLife); end.After(limit) {
 		end = limit
 	}

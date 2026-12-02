@@ -189,7 +189,7 @@ A stack is a design on the canvas plus the containers it deployed.
 | What a deploy would do now | `GET /api/stacks/{id}/deploy/preview` |
 | Deploy | `POST /api/stacks/{id}/deploy` |
 | Live CPU, memory, I/O and replication role per node | `GET /api/stacks/{id}/live` |
-| Extend its lifetime, never more than 30 days from now | `POST /api/stacks/{id}/extend` `{"by": "4h"}` |
+| Extend its lifetime by any TTL, never more than 30 days from now | `POST /api/stacks/{id}/extend` `{"by": "4h"}` |
 | Remove the containers, keep the design (`dbcanvas down STACK`) | `POST /api/stacks/{id}/destroy` |
 | Delete both (`dbcanvas rm STACK`) | `DELETE /api/stacks/{id}` |
 | Follow your stacks' lifecycle | `GET /api/stacks/events` *(SSE)* |
@@ -213,9 +213,10 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' \
   -d "$(jq -n --rawfile f pxc-lab.yaml '{file: $f, dryRun: true}')" $API/stacks/apply
 ```
 
-**Give every scripted stack a TTL**: `2h`, `4h`, `8h`, `24h`, `2w` or `30d`. When
-the TTL runs out, the stack's containers are removed and the stack is marked
-`expired`.
+**Give every scripted stack a TTL**: any whole number of minutes from `30m` to `30d`,
+written `90m`, `6h`, `1h30m`, `3d` or `2w`. DBCanvas stores it in one spelling (`360m` is
+`6h`). `infinity` is refused: every stack expires. When the TTL runs out, the stack's
+containers are removed and the stack is marked `expired`.
 
 ### The design catalogue, and editing a design one piece at a time
 

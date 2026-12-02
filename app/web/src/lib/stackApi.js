@@ -1,6 +1,7 @@
 // Stack Designer API wrapper. Same conventions as lib/api.js: same-origin JSON,
 // cookies ride along, throws Error with .status on non-2xx.
 
+import { TTL_PRESETS, ttlLabel } from './ttl.js'
 import { markStackDeleting, markStackGone, clearStackGone, noteStackError, isStackGoneError } from './stackGone.js'
 
 async function request(method, path, body) {
@@ -83,14 +84,8 @@ function uploadForm(path, form, { onProgress, onSent, signal } = {}) {
 }
 
 
-export const TTL_OPTIONS = [
-  { id: '2h', label: '2 hours' },
-  { id: '4h', label: '4 hours' },
-  { id: '8h', label: '8 hours' },
-  { id: '24h', label: '24 hours' },
-  { id: '2w', label: '2 weeks' },
-  { id: '30d', label: '30 days' },
-]
+// The quick lifetime choices; parseTTL in ttl.js reads any other one.
+export const TTL_OPTIONS = TTL_PRESETS.map((id) => ({ id, label: ttlLabel(id) }))
 
 // catalogURL is a catalogue route with its query: the parameters given, empty ones left out.
 // arch (amd64, arm64) asks for one architecture's catalogue (app/versions.go, catalogArch);

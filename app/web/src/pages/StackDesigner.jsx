@@ -33,6 +33,7 @@ import { sendHandoff, useHandoff } from '../lib/handoff.js'
 import { newReproBoard } from '../lib/kanbanLinks.js'
 import { investigate } from '../lib/sharedTarget.js'
 import { stackGoneState, stackUnavailable, markStackDeleting, useStacksGone, unavailableNotice } from '../lib/stackGone.js'
+import { parseTTL, ttlLabel, TTL_PRESETS } from '../lib/ttl.js'
 import { stackApi, templateApi, imageApi, mongoDownloadURL, k8sPods, isBuiltinTemplate, frameApi, patroniApi, k3dPGPromote, TTL_OPTIONS, DEPLOY_TONE, PRODUCT_OS_FAMILIES } from '../lib/stackApi.js'
 import { kindOf as aioKindOf, familyOf as aioFamilyOf } from '../lib/aioPorts.js'
 import { showEOL, showExperimental, visibleGroups } from '../lib/experimental.js'
@@ -1831,9 +1832,6 @@ export default function StackDesigner() {
 
 // ---------------------------------------------------------------- list view
 
-function ttlLabel(id) {
-  return TTL_OPTIONS.find((t) => t.id === id)?.label ?? id
-}
 
 function expiresIn(iso) {
   if (!iso) return 'never expires'
@@ -1926,6 +1924,7 @@ function StackLabels({ stack, onSaved, editSignal = 0 }) {
 
 function ExpiryChip({ stack, onExtended }) {
   const [open, setOpen] = useState(false)
+  const [customBy, setCustomBy] = useState('')
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
   const [, tick] = useState(0)
@@ -1953,12 +1952,17 @@ function ExpiryChip({ stack, onExtended }) {
         {tone !== 'primary' && <span className="font-semibold">· Extend</span>}
       </button>
       {open && (
-        <div role="menu" className="absolute left-0 top-full z-30 mt-1 w-48 rounded-lg border bg-surface p-1 text-xs shadow-xl">
+        <div role="menu" className="absolute left-0 top-full z-30 mt-1 w-56 rounded-lg border bg-surface p-1 text-xs shadow-xl">
           <div className="px-2 py-1 text-muted">{left == null ? 'Never expires' : `Torn down ${expiresIn(stack.expiresAt).replace('expires ', '')}`}</div>
-          {['2h', '4h', '8h', '24h', '2w', '30d'].map((by) => (
+          {TTL_PRESETS.map((by) => (
             <button key={by} type="button" role="menuitem" disabled={busy} onClick={() => extend(by)}
               className="block w-full rounded px-2 py-1 text-left hover:bg-surface2">Extend by {ttlLabel(by)}</button>
           ))}
+          <form className="flex items-center gap-1 px-2 py-1" onSubmit={(e) => { e.preventDefault(); const p = parseTTL(customBy); if (p) extend(p.id); else setErr('Type a lifetime from 30m to 30d, such as 6h, 90m or 3d.') }}>
+            <input aria-label="Extend by a custom lifetime" value={customBy} onChange={(e) => setCustomBy(e.target.value)} placeholder="Custom: 6h, 90m, 3d"
+              className={`${inputCls} h-7 min-w-0 flex-1 text-xs`} />
+            <Button size="sm" type="submit" disabled={busy || !customBy.trim()}>Extend</Button>
+          </form>
           <div className="px-2 py-1 text-muted">A stack lives at most 30 days from now.</div>
           {err && <div className="px-2 py-1 text-danger">{err}</div>}
         </div>
@@ -2415,7 +2419,8 @@ function StackCard({ r, busy, onAct, onOpen, onChanged, onDelete, onExport, labe
 
 function NewStackModal({ onClose, onCreated, templates, initialTemplateId = '' }) {
   const [name, setName] = useState('')
-  const [ttl, setTtl] = useState('24h')
+  const [ttl, setTtl] = useState('24h') // a preset, or 'custom' with customTtl typed
+  const [customTtl, setCustomTtl] = useState('')
   const [templateId, setTemplateId] = useState(initialTemplateId)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -2424,13 +2429,18 @@ function NewStackModal({ onClose, onCreated, templates, initialTemplateId = '' }
 
   async function submit(e) {
     e.preventDefault()
+    const life = ttl === 'custom' ? parseTTL(customTtl)?.id : ttl
+    if (!life) {
+      setError('Type a lifetime from 30m to 30d, such as 6h, 90m or 3d.')
+      return
+    }
     setBusy(true)
     setError('')
     try {
       // Naming a stack after the template it came from beats "Untitled stack"
       // when someone picks one and skips the name field.
       const fallback = chosen ? chosen.name : 'Untitled stack'
-      const s = await stackApi.create(name.trim(), ttl, undefined, templateId || undefined, fallback)
+      const s = await stackApi.create(name.trim(), life, undefined, templateId || undefined, fallback)
       onCreated(s)
     } catch (err) {
       setError(err.message)
@@ -2461,7 +2471,18 @@ function NewStackModal({ onClose, onCreated, templates, initialTemplateId = '' }
               {TTL_OPTIONS.map((t) => (
                 <option key={t.id} value={t.id}>{t.label}</option>
               ))}
+              <option value="custom">Custom…</option>
             </select>
+            {ttl === 'custom' && (
+              <div className="mt-2">
+                <input aria-label="Custom lifetime" autoFocus value={customTtl} onChange={(e) => setCustomTtl(e.target.value)}
+                  placeholder="30m to 30d, such as 6h, 90m or 3d" className={inputCls} />
+                <div className={`mt-1 text-xs ${customTtl.trim() && !parseTTL(customTtl) ? 'text-danger' : 'text-muted'}`}>
+                  {!customTtl.trim() ? 'Minutes (m), hours (h), days (d) or weeks (w).'
+                    : parseTTL(customTtl) ? `Torn down after ${ttlLabel(customTtl)}.` : 'Not a lifetime from 30m to 30d.'}
+                </div>
+              </div>
+            )}
           </Field>
           <div className="flex justify-end gap-2 pt-1">
             <Button type="button" variant="ghost" onClick={onClose}>Cancel</Button>

@@ -130,7 +130,7 @@ which is the same as a stack file with that `name`, `ttl`, `labels` and `nodes` 
 | `--timeout 1h` | How long `--wait` waits. |
 | `--platform amd64\|arm64` | The architecture of the database nodes that do not choose their own. Overrides the file's `platform:`. |
 | `--node SPEC` | A compose entry, repeatable. With `NAME`, instead of `-f`. |
-| `--ttl 8h` | The stack's lifetime: `2h`, `4h`, `8h`, `24h`, `2w` or `30d`. With `NAME`. |
+| `--ttl 8h` | The stack's lifetime: any whole number of minutes from `30m` to `30d`, such as `6h`, `90m`, `3d` or `2w`. With `NAME`. |
 | `--label k=v` | A label on the stack, repeatable. With `NAME`. |
 | `--json` | Print the plan, whether the deploy started, and with `--wait` each node's final state and error, as one JSON object. |
 
@@ -243,7 +243,7 @@ nodes:
 | Key | |
 | --- | --- |
 | `name` | The stack's name. Required. |
-| `ttl` | How long the stack lives: `2h`, `4h`, `8h`, `24h`, `2w` or `30d`. Every stack expires; extending one never takes it further than 30 days from now. A new stack without one gets the default; an existing stack keeps its own. |
+| `ttl` | How long the stack lives: any whole number of minutes from `30m` to `30d`, such as `6h`, `90m`, `3d` or `2w`. Every stack expires; extending one never takes it further than 30 days from now. A new stack without one gets the default; an existing stack keeps its own. |
 | `labels` | Key/value labels. An empty map clears them. |
 | `platform` | `amd64` or `arm64` for every database node that does not choose its own architecture. |
 | `nodes` | Compose entries, one per node or cluster (below). |

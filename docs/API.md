@@ -89,7 +89,7 @@ A token can be narrowed further:
 | --- | --- | --- |
 | Only the stacks it creates itself | `--own-stacks` | `"ownStacks": true` |
 | Only stacks carrying these labels | `--label tool=ci` (repeatable) | `"labels": {"tool": "ci"}` |
-| The longest a stack it creates may live: `2h`, `4h`, `8h`, `24h`, `2w` or `30d` | `--max-ttl 8h` | `"maxTtl": "8h"` |
+| The longest a stack it creates may live: any lifetime from `30m` to `30d`, such as `6h` or `3d` | `--max-ttl 8h` | `"maxTtl": "8h"` |
 | Node types it may not deploy | `--deny pmm,k3d` | `"deny": ["pmm", "k3d"]` |
 
 - **What a stack-limited token can call:** any route of a stack within its limit, the

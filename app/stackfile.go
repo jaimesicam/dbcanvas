@@ -325,6 +325,10 @@ func (a *App) planStackFile(ctx context.Context, sf stackFile) (stackPlan, json.
 	if sf.TTL != nil && !validTTL(*sf.TTL) {
 		return p, nil, errors.New(ttlRefusal(*sf.TTL))
 	}
+	if sf.TTL != nil {
+		t := canonicalTTL(*sf.TTL)
+		sf.TTL = &t
+	}
 	if err := validateLabels(sf.Labels); err != nil {
 		return p, nil, err
 	}

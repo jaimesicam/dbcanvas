@@ -106,7 +106,7 @@ CREATE TABLE IF NOT EXISTS sessions (
 CREATE TABLE IF NOT EXISTS stacks (
   id               INTEGER PRIMARY KEY AUTOINCREMENT,
   name             TEXT NOT NULL,
-  ttl              TEXT NOT NULL,        -- '2h'|'4h'|'8h'|'24h'|'2w'|'30d'
+  ttl              TEXT NOT NULL,        -- 30m to 30d: '2h', '6h', '90m', '3d', '2w' (stacks.go parseTTL)
   status           TEXT NOT NULL,        -- 'draft'|'deployed'|'expired'
   created_at       TEXT NOT NULL,        -- RFC3339
   expires_at       TEXT,                 -- RFC3339

@@ -1103,6 +1103,7 @@ func (a *App) handleComposeStack(w http.ResponseWriter, r *http.Request) {
 			ttlRefusal(ttl))
 		return
 	}
+	ttl = canonicalTTL(ttl)
 	if why := tokenTTLRefusal(r, ttl); why != "" {
 		writeErr(w, http.StatusForbidden, why)
 		return

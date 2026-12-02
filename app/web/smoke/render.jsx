@@ -236,6 +236,7 @@ import { withEmoji, onlyEmoji } from '../src/lib/emoji.js'
 import { DialogBox } from '../src/components/Dialog.jsx'
 import { UpdateDialog } from '../src/components/UpdateCheck.jsx'
 import { TTL_OPTIONS as STACK_TTLS } from '../src/lib/stackApi.js'
+import { parseTTL, ttlLabel, ttlMs } from '../src/lib/ttl.js'
 import { noteStackError, unavailableNotice, markStackGone } from '../src/lib/stackGone.js'
 import { visibleTabs, resizeRect, handlesOf, pxOf, sharedEdge } from '../src/dock/Dock.jsx'
 
@@ -7350,6 +7351,21 @@ check('stack lifetimes: every one expires, the longest is 30 days', () => {
   if (ids.includes('infinity')) throw new Error('a lifetime that never expires is offered')
   if (ids[ids.length - 1] !== '30d') throw new Error('the longest lifetime is not 30 days: ' + ids.join(','))
   return ids.join(' ')
+})
+
+check('stack lifetimes: a custom one is any whole number of minutes from 30m to 30d, spelled as the server stores it', () => {
+  const ok = { '6h': '6h', '90m': '90m', '1h30m': '90m', '360m': '6h', '24h': '24h', '48h': '2d', '3d': '3d', '14d': '2w', '30d': '30d', '2W': '2w', ' 8h ': '8h', '30m': '30m' }
+  for (const [given, id] of Object.entries(ok)) {
+    if (parseTTL(given)?.id !== id) throw new Error(`${given}: ${JSON.stringify(parseTTL(given))}, want ${id}`)
+  }
+  for (const bad of ['', '29m', '31d', '5w', 'infinity', '0', '6', 'h', '1.5m', '-2h', '6x', '2d3h']) {
+    if (parseTTL(bad)) throw new Error(`${bad} was accepted`)
+  }
+  if (ttlLabel('6h') !== '6 hours' || ttlLabel('90m') !== '90 minutes' || ttlLabel('2w') !== '2 weeks' || ttlLabel('30d') !== '30 days') throw new Error('labels')
+  if (ttlMs('6h') !== 6 * 3600e3 || ttlMs('bogus') !== 0) throw new Error('ttlMs')
+  const life = lifeLeft({ status: 'deployed', ttl: '6h', expiresAt: '2026-01-01T03:00:00Z' }, Date.parse('2026-01-01T00:00:00Z'))
+  if (Math.abs(life.frac - 0.5) > 1e-9) throw new Error('a 6h stack with 3h left is not half way: ' + life.frac)
+  return 'ok'
 })
 
 check('status chip: deploying with n/m ready until every node is, then the stored status', () => {

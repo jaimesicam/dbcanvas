@@ -18,6 +18,11 @@ those that need attention and the drafts. **New stack** starts one, empty or fro
 **Import stack file** reads a stack file (YAML or JSON, as `dbcanvas up -f` takes) and asks
 before it replaces the design of a stack of the same name.
 
+A stack's **lifetime** (TTL) is picked when it is created: 2, 4, 8 or 24 hours, 2 weeks or 30
+days, or **Custom…** for any lifetime from 30 minutes to 30 days, typed as `6h`, `90m`, `3d` or
+`2w`. Every stack expires. The canvas's lifetime chip extends it by one of those, or by a custom
+lifetime typed in its menu, never further than 30 days from now.
+
 Each row is one stack:
 
 | Column | What it shows |

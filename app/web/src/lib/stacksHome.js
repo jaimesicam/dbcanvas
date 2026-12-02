@@ -6,8 +6,7 @@
 // A stack here is a row of GET /api/stacks?detail=1 ({ status, nodes: { total, running, error },
 // types, expiresAt, ttl, … }); its overview is GET /api/stacks/overview's entry ({ load, alerts }).
 
-const H = 3600e3
-export const TTL_MS = { '2h': 2 * H, '4h': 4 * H, '8h': 8 * H, '24h': 24 * H, '2w': 14 * 24 * H, '30d': 30 * 24 * H }
+import { ttlMs } from './ttl.js'
 
 // stackState is a stack's state as the home page names it. live is whether its dot pulses: a
 // deployed stack whose nodes are all up.
@@ -27,7 +26,7 @@ export function stackState(s, ov) {
 export function lifeLeft(s, now = Date.now()) {
   if (s.status !== 'deployed' || !s.expiresAt) return null
   const ms = Math.max(0, Date.parse(s.expiresAt) - now)
-  const total = TTL_MS[s.ttl] || ms || 1
+  const total = ttlMs(s.ttl) || ms || 1
   return { ms, frac: Math.max(0, Math.min(1, ms / total)) }
 }
 

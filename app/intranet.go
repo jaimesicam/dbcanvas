@@ -2804,8 +2804,8 @@ func (a *App) handleDeployStack(w http.ResponseWriter, r *http.Request) {
 // It answers the request itself when it cannot.
 func (a *App) renewExpiredStack(w http.ResponseWriter, st *Stack, u User) bool {
 	ttl := st.TTL
-	dur, ok := ttlDurations[ttl]
-	if !ok {
+	dur := ttlDuration(ttl)
+	if dur == 0 {
 		ttl, dur = ttlLongest, maxStackLife // a lifetime from an older release (infinity)
 	}
 	e := time.Now().Add(dur).UTC().Format(time.RFC3339)

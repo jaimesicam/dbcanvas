@@ -58,9 +58,10 @@ func (l *tokenLimit) validate() error {
 		return nil
 	}
 	if l.MaxTTL != "" {
-		if _, ok := ttlDurations[l.MaxTTL]; !ok {
-			return fmt.Errorf("maxTtl %q: use 2h, 4h, 8h, 24h, 2w or 30d", l.MaxTTL)
+		if !validTTL(l.MaxTTL) {
+			return fmt.Errorf("maxTtl %q: use %s", l.MaxTTL, ttlChoices)
 		}
+		l.MaxTTL = canonicalTTL(l.MaxTTL)
 	}
 	for _, t := range l.Deny {
 		if strings.TrimSpace(t) == "" {
@@ -235,7 +236,7 @@ func tokenTTLRefusal(r *http.Request, ttl string) string {
 	if l == nil || l.MaxTTL == "" {
 		return ""
 	}
-	if ttlDurations[ttl] > ttlDurations[l.MaxTTL] {
+	if ttlDuration(ttl) > ttlDuration(l.MaxTTL) {
 		return fmt.Sprintf("this token's stacks live at most %s; ask for --ttl %s or less", l.MaxTTL, l.MaxTTL)
 	}
 	return ""
