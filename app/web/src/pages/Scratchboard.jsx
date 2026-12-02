@@ -771,7 +771,7 @@ export default function Scratchboard() {
         <Help text={HELP.scratchboard} />
         <Button variant="outline" size="sm" onClick={() => setView({ x: 0, y: 0, z: 1 })} title="Reset pan and zoom">{Math.round(view.z * 100)}%</Button>
         <div className="relative">
-          <Button variant="outline" size="sm" onClick={() => setFileMenu((o) => !o)} title="Export, Markdown, import"><Icon.File size={14} /> Board</Button>
+          <Button variant="outline" size="sm" onClick={() => setFileMenu((o) => !o)} title="Save the board to a file, copy it as Markdown, or load one" aria-haspopup="menu" aria-expanded={fileMenu}><Icon.File size={14} /> Export / import <Icon.Chevron size={12} /></Button>
           {fileMenu && <BoardMenu board={board} onImport={importFile} onCopied={() => setNotice('Copied the board as Markdown')} onClose={() => setFileMenu(false)} />}
         </div>
         <ConfirmButton variant="outline" size="sm" confirmLabel="Close every card?" disabled={!cards.length} onConfirm={clearBoard}>

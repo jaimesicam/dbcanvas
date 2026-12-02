@@ -64,8 +64,8 @@ const RAIL_MAX = 1100
 // Toolbar controls are auto-width: inputCls is w-full, which is right for a form and wrong
 // for a toolbar — full-width selects stacked the header five rows deep and left the board a
 // letterbox, which is how this page first went out.
-const selectCls = `${inputCls.replace('w-full ', '')} w-auto py-1 text-xs`
-const boxCls = `${inputCls.replace('w-full ', '')} py-1 text-xs`
+const selectCls = `${inputCls} w-auto py-1 text-xs`
+const boxCls = `${inputCls} py-1 text-xs`
 
 // TONE_CARD / TONE_ROW paint the four tones the server reports plus the browser's own
 // 'gone'. Backgrounds are tinted rather than solid so that six themes (see index.css) all
@@ -858,6 +858,13 @@ export default function K8sStates() {
     return list.filter((p) => model.byKey?.has(p.key))
   }, [pins, sel, model])
   const maxedObj = objOf(maxed)
+  // No cluster, no kept capture, no upload: the board has no source to read, so the controls that
+  // act on one stay away and the middle of the page says how to get one.
+  const nothing = targets !== null && !targets.length && !dumps.length && !uploads.length
+  const uploadInput = (
+    <input type="file" accept=".gz,.tgz,.tar.gz,application/gzip" className="hidden"
+      onChange={(e) => { onUpload(e.target.files?.[0]); e.target.value = '' }} />
+  )
 
   return (
     <div className={full
@@ -866,12 +873,9 @@ export default function K8sStates() {
       <div className="flex flex-wrap items-center gap-2">
         {/* The workspace head names the page (components/DiagnoseTabs.jsx); the help stays. */}
         <Help text={HELP.k8sStates} />
-        <select className={selectCls} value={key} onChange={(e) => setKey(e.target.value)}
+        {!nothing && <select aria-label="Source" className={selectCls} value={key} onChange={(e) => setKey(e.target.value)}
           title="A live cluster, a kept capture, or an archive you uploaded">
           {targets === null && <option value="">Loading…</option>}
-          {targets !== null && !targets.length && !dumps.length && !uploads.length && (
-            <option value="">Nothing to watch — deploy a cluster or upload a cluster-dump</option>
-          )}
           {(targets || []).length > 0 && (
             <optgroup label="Live clusters">
               {targets.map((t) => (
@@ -895,19 +899,19 @@ export default function K8sStates() {
               {uploads.map((u) => <option key={u.token} value={sourceId('upload', u.token)}>{u.name}</option>)}
             </optgroup>
           )}
-        </select>
+        </select>}
         {live && (
           <select className={selectCls} value={pollMs} onChange={(e) => setPollMs(Number(e.target.value))}
             title="How often the cluster is sampled">
             {POLL_CHOICES.map((c) => <option key={c.value} value={c.value}>{c.label}</option>)}
           </select>
         )}
-        <Button size="sm" variant="ghost" onClick={sample} disabled={!source}>{live ? 'Sample now' : 'Reload'}</Button>
+        {!nothing && <Button size="sm" variant="ghost" onClick={sample} disabled={!source}>{live ? 'Sample now' : 'Reload'}</Button>}
+        {!nothing && <>
         <label className={`cursor-pointer rounded-lg border px-2 py-1 text-xs ${busy ? 'opacity-50' : 'hover:bg-surface2'}`}
           title="Read a pt-k8s-debug-collector cluster-dump from this machine — a cluster this installation has never seen reads exactly the same">
           {busy || 'Upload a cluster-dump'}
-          <input type="file" accept=".gz,.tgz,.tar.gz,application/gzip" className="hidden"
-            onChange={(e) => { onUpload(e.target.files?.[0]); e.target.value = '' }} />
+          {uploadInput}
         </label>
         <label className="flex items-center gap-1 text-xs text-muted"
           title="Keep what is on the board when you load another source, so a second capture arrives as a diff of the first">
@@ -923,14 +927,15 @@ export default function K8sStates() {
           <input type="checkbox" checked={problems} onChange={(e) => setProblems(e.target.checked)} />
           Only what is wrong or changing
         </label>
+        </>}
         <div className="ml-auto flex items-center gap-2">
-          <ToneLegend counts={counts} />
+          {!nothing && <ToneLegend counts={counts} />}
           {goneCount > 0 && (
             <Button size="sm" variant="ghost" onClick={() => { setModel(dismissAllGone(model)); setPins((p) => p.filter((x) => model.byKey.get(x.key) && !model.byKey.get(x.key).gone)) }}>
               {`Dismiss ${goneCount} deleted`}
             </Button>
           )}
-          <Button size="sm" variant="ghost" onClick={() => setView({ x: 24, y: 16, z: 1 })}>Reset view</Button>
+          {!nothing && <Button size="sm" variant="ghost" onClick={() => setView({ x: 24, y: 16, z: 1 })}>Reset view</Button>}
           <button title={full ? 'Leave full screen (Esc)' : 'Fill the window'} onClick={() => setFull((f) => !f)}
             className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg">
             {full ? <Icon.Minimize size={15} /> : <Icon.Maximize size={15} />}
@@ -1009,23 +1014,40 @@ export default function K8sStates() {
                 ))}
               </div>
             </div>
-            {columns.length === 0 && (
+            {columns.length === 0 && nothing && (
+              <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 px-6 text-center">
+                <div className="text-sm font-medium text-fg">Nothing to watch yet</div>
+                <p className="max-w-md text-sm text-muted">
+                  The board reads a Kubernetes cluster deployed from a stack, or a
+                  pt-k8s-debug-collector cluster-dump from this machine.
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  <Button size="sm" onClick={() => { location.hash = 'stacks' }}><Icon.Stacks size={14} /> Open Stacks</Button>
+                  <label className={`ui-btn inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm ${busy ? 'opacity-50' : 'hover:bg-surface2'}`}>
+                    <Icon.Upload size={14} /> {busy || 'Upload a cluster-dump'}
+                    {uploadInput}
+                  </label>
+                </div>
+              </div>
+            )}
+            {columns.length === 0 && !nothing && (
               <div className="absolute inset-0 flex items-center justify-center px-6 text-center text-sm text-muted">
-                {!source ? 'Deploy a Kubernetes frame, or upload a pt-k8s-debug-collector cluster-dump.'
+                {!source ? 'Pick a source above, or upload a pt-k8s-debug-collector cluster-dump.'
                   : model.samples === 0 ? (live ? 'Sampling the cluster…' : 'Reading the capture…')
                     : 'Nothing matches the filters.'}
               </div>
             )}
           </div>
 
-          {/* The rail's width, dragged: a log wants far more room than a property list. */}
-          <div
+          {/* The rail's width, dragged: a log wants far more room than a property list. With no
+              source there is nothing to open in it, so the board has the width. */}
+          {!nothing && <div
             onPointerDown={(e) => { dragRef.current = { kind: 'rail', sx: e.clientX, ow: railW } }}
             title="Drag to resize"
             className="mx-1 w-1.5 shrink-0 cursor-col-resize rounded hover:bg-primary/30"
-          />
+          />}
 
-          <div className="flex shrink-0 flex-col gap-2 overflow-y-auto" style={{ width: railW }}>
+          <div className={`shrink-0 flex-col gap-2 overflow-y-auto ${nothing ? 'hidden' : 'flex'}`} style={{ width: railW }}>
             {filesOpen && meta?.source === 'archive' && (
               <CaptureFiles source={source} onClose={() => setFilesOpen(false)} />
             )}
@@ -1034,7 +1056,7 @@ export default function K8sStates() {
                 pinned={p.pinned} onView={changeView} onPin={togglePin} onMax={setMaxed} onDismiss={dismiss}
                 onClose={p.pinned ? null : () => setSel(null)} />
             ))}
-            {panes.length === 0 && !filesOpen && (
+            {panes.length === 0 && !filesOpen && !nothing && (
               <div className="rounded-lg border border-dashed p-3 text-xs text-muted">
                 Click a card for everything it reports — its state, a container&apos;s log, or its YAML.
                 Pin any of those and it stays here while you look at the rest.

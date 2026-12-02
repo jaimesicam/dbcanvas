@@ -36,6 +36,26 @@ export const LANE_GAP = 96 // between lanes: the channel connections run down
 const UNIT_GAP = 44 // between units in a lane: room for the chips under a card
 const COL_GAP = 40 // between the sub-columns of a wrapped lane
 export const PER_COLUMN = 4 // a lane with more units than this wraps into another column
+// A lane taller than this wraps too: about what a browser window shows of the canvas at 100%.
+// Two clusters with their Live strips, one under the other, are taller than any window, and a
+// stack fitted to that height is drawn too small to read; side by side they fit at full size.
+export const LANE_MAX_H = 640
+
+// laneColumns splits a lane's units, in order, into its sub-columns: a new one after PER_COLUMN
+// units, or when the next unit would take the column past LANE_MAX_H.
+export function laneColumns(units) {
+  const cols = []
+  let col = []
+  let h = 0
+  for (const u of units) {
+    const next = h + (col.length ? UNIT_GAP : 0) + u.h
+    if (col.length && (col.length >= PER_COLUMN || next > LANE_MAX_H)) { cols.push(col); col = []; h = 0 }
+    h += (col.length ? UNIT_GAP : 0) + u.h
+    col.push(u)
+  }
+  if (col.length) cols.push(col)
+  return cols
+}
 
 // layoutLanes places units: [{ key, lane, type, w, h, x, y, pinned }]. It returns { pos: key → { x, y },
 // lanes: [{ id, label, color, x, w, top, bottom }] } — the lanes in use, left to right, with their
@@ -56,8 +76,7 @@ export function layoutLanes(units, { x0 = 0, y0 = 0, links = [] } = {}) {
     const mine = units.filter((u) => u.lane === lane.id)
     if (!mine.length) continue
     const free = order.get(lane.id)
-    const cols = []
-    for (let i = 0; i < free.length; i += PER_COLUMN) cols.push(free.slice(i, i + PER_COLUMN))
+    const cols = laneColumns(free)
     let cx = x
     let bottom = y0 + LANE_TOP
     for (const col of cols) {

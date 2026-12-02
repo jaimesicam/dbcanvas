@@ -91,15 +91,17 @@ import StalkSummaryPage from '../src/pages/StalkSummary.jsx'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
 import { clientCommand, minimapCrowded } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
-import { uploadSummary } from '../src/dock/Uploads.jsx'
-import { relationFor } from '../src/lib/relationDrop.js'
+import { uploadSummary, uploadDetail, copyWhat, UploadCard } from '../src/dock/Uploads.jsx'
+import { connectionBetween, connectableWith, SERVICE_TYPES } from '../src/lib/connections.js'
+import { ConnectPopover } from '../src/components/ConnectPopover.jsx'
+import { connEndName } from '../src/pages/StackDesigner.jsx'
 import { laneRows, search as addSearch, suggestFor, placeOf, pathOf } from '../src/lib/addMenu.js'
 import { nextInDirection, firstItem } from '../src/lib/canvasKeys.js'
 import { dbPods, podsHeight } from '../src/lib/k8sMembers.js'
 import { PodStrip } from '../src/components/PodStrip.jsx'
 import { nodeWebLinks } from '../src/lib/nodeLinks.js'
 import { securitySummary, backupSummary, monitoringSummary, replicationSummary } from '../src/components/SettingsSection.jsx'
-import { LANES, laneOf, layoutLanes, routeEdge, straightBetween, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
+import { LANES, laneOf, layoutLanes, laneColumns, LANE_MAX_H, routeEdge, straightBetween, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
 import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.jsx'
 import { StatusPill as Pill, deployStatus, runStatus, severityStatus, STATUS_TONES } from '../src/components/StatusPill.jsx'
@@ -110,6 +112,7 @@ import { RAIL, RAIL_BOTTOM, railEntryOf, crumbsFor, IconRail, Presence } from '.
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
 import { DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue, openPage, AccountMenu } from '../src/App.jsx'
 import { searchItems, stackNodes } from '../src/lib/search.js'
+import { paletteCommands } from '../src/lib/commands.js'
 import { pageMeta, NotFoundPage } from '../src/components/NotFound.jsx'
 import { showEOL, showExperimental, visible, visibleGroups } from '../src/lib/experimental.js'
 import MySQLManager from '../src/pages/MySQLManager.jsx'
@@ -199,7 +202,7 @@ import { chartPoints, chartLines, fmtSpan, fmtNum, ADVICE_TEXT, ADVICE_FILL, ADV
 import { Field, InfoRow, EmptyState } from '../src/components/ui.jsx'
 import { ActivityCard, AttentionCard, Sparkline, LifeRing, HostFooter, StatusPill } from '../src/components/StacksHome.jsx'
 import { stackState, lifeLeft, lifeText, rowAction, FILTERS, sparkPath, attention, describe, SOON_FRAC } from '../src/lib/stacksHome.js'
-import { notifStack } from '../src/lib/notifApi.js'
+import { notifStack, withNotification } from '../src/lib/notifApi.js'
 import { Help, Hint, place, barRect } from '../src/components/Tooltip.jsx'
 import { SettingsCtx } from '../src/settings/SettingsProvider.jsx'
 import * as nodeFs from 'node:fs'
@@ -459,15 +462,15 @@ check('UpstreamMemberForm (Galera, no role)', () => renderToString(
 check('every frame type describes its own members', () => {
   const galera = new Set(['pxc', 'mariadbgalera'])
   const expected = {
-    pxc: 'Galera data node',
-    mariadbgalera: 'Galera data node',
+    pxc: 'Galera node',
+    mariadbgalera: 'Galera node',
     proxysql: 'ProxySQL',
     mysql: 'Primary',
     mariadbrepl: 'Primary',
     mysqlcerepl: 'Primary',
     innodb: 'Cluster member',
     mysqlceinnodb: 'Cluster member',
-    psmrs: 'replica-set member',
+    psmrs: 'RS member',
     patroni: 'Patroni node',
     repmgr: 'PostgreSQL + repmgr',
     pgstream: 'PostgreSQL · streaming',
@@ -2172,9 +2175,10 @@ check('Live strip: healthy member, member with a problem, down node, no data', (
   if (!/receiver cannot connect/.test(warn)) throw new Error('a member\'s strip does not say what is wrong')
   const down = renderToString(<LiveStrip data={{ ...ok, role: { down: true, error: "Can't connect" } }} node={node} frame={null} />)
   if (!/DB DOWN/.test(down)) throw new Error('a down database is not called down')
-  // Before the first sample: "not running" only when the deployment says so, else a quiet "…".
+  // Before the first sample: "not running" only when the deployment says so, else the strip's
+  // bars pulsing, marked busy.
   const early = renderToString(<LiveStrip data={null} node={node} frame={null} state="running" />)
-  if (/not running/.test(early) || !/…/.test(early)) throw new Error('a running node with no sample yet says "not running"')
+  if (/not running/.test(early) || !/aria-busy="true"/.test(early) || !/animate-pulse/.test(early)) throw new Error('a running node with no sample yet says "not running", or does not read as loading')
   if (!/not running/.test(renderToString(<LiveStrip data={null} node={node} frame={null} state="stopped" />))) throw new Error('a stopped node does not say "not running"')
   if (/not running/.test(renderToString(<ClusterTable frame={{ id: 'f', type: 'mysql', w: 400 }} members={[{ id: 'a', label: 'db-1' }]} live={{}} states={{ a: 'running' }} />))) throw new Error('a running member row with no sample says "not running"')
   return renderToString(<LiveStrip member data={ok} node={node} frame={null} />) + warn + down
@@ -4591,7 +4595,10 @@ check('shell: a page opens once and is kept; the rail reaches every page', () =>
   const back = () => {}
   const c = crumbsFor(NAV, 'stack-designer', { items: [{ label: 'ui-review' }], onRoot: back })
   if (c.map((x) => x.label).join(' / ') !== 'Stacks / ui-review' || c[0].onClick !== back) throw new Error(JSON.stringify(c))
-  if (crumbsFor(NAV, 'ftdc-summary').map((x) => x.label).join(' / ') !== 'Diagnose / FTDC Summary') throw new Error('group crumb missing')
+  // A Diagnose tool is named by its tab, so the crumb and the tab under it say the same word.
+  if (crumbsFor(NAV, 'ftdc-summary').map((x) => x.label).join(' / ') !== 'Diagnose / FTDC') throw new Error('group crumb missing')
+  if (crumbsFor(NAV, 'k8s-states').map((x) => x.label).join(' / ') !== 'Diagnose / Kubernetes states') throw new Error('the Kubernetes board is not named in full in the crumb')
+  if (!/>Kubernetes<\/span>/.test(tabsHtml) || !/aria-label="Kubernetes states"[^>]*>States</.test(tabsHtml)) throw new Error('the Kubernetes tools are not a named group')
   if (crumbsFor(NAV, 'nope').at(-1).label !== 'Page not found') throw new Error('an unknown page has a name')
 
   // Presence: the host and the guests let in, not the ones still waiting.
@@ -4809,31 +4816,106 @@ check('file manager: "Go to…" offers the engine directories first, then the co
   return 'ok'
 })
 
-check('uploads: a copy onto a node says how far it got, in words', () => {
-  const u = { count: 2, label: 'pg-01', dest: '/tmp', sent: 1.5 * 2 ** 20, wire: 3 * 2 ** 20 }
-  const up = uploadSummary({ ...u, phase: 'uploading' })
-  if (!up.startsWith('Copying 2 files to pg-01:/tmp · ') || !/ of /.test(up)) throw new Error(up)
-  if (uploadSummary({ ...u, count: 1, phase: 'done' }) !== 'Copied 1 file to pg-01:/tmp') throw new Error('done')
+check('uploads: a copy onto a node says what, where and how far, in words', () => {
+  const u = { count: 2, label: 'pg-01', dest: '/tmp', sent: 1.5 * 2 ** 20, wire: 3 * 2 ** 20, total: 3 * 2 ** 20 }
+  if (uploadSummary({ ...u, phase: 'uploading' }) !== 'Copying 2 files to pg-01:/tmp') throw new Error('uploading')
+  if (!/^50% · .+ of /.test(uploadDetail({ ...u, phase: 'uploading' }))) throw new Error(uploadDetail({ ...u, phase: 'uploading' }))
+  if (uploadSummary({ ...u, count: 1, what: 'notes.txt', phase: 'done' }) !== 'Copied notes.txt to pg-01:/tmp') throw new Error('done')
   if (!/^Unpacking/.test(uploadSummary({ ...u, phase: 'extracting' }))) throw new Error('extracting')
+  if (!/Too late to cancel/.test(uploadDetail({ ...u, phase: 'extracting' }))) throw new Error('extracting detail')
   if (!/nothing was written/.test(uploadSummary({ ...u, phase: 'cancelled' }))) throw new Error('cancelled')
-  if (!/failed: disk full$/.test(uploadSummary({ ...u, phase: 'error', message: 'disk full' }))) throw new Error('error')
+  if (uploadDetail({ ...u, phase: 'error', message: 'disk full' }) !== 'disk full') throw new Error('error')
+  // What is copied, by name: one file, one folder, or a count.
+  if (copyWhat(['notes.txt']) !== 'notes.txt' || copyWhat(['logs/a.log', 'logs/b.log']) !== 'logs/ (2 files)' || copyWhat(['a', 'b', 'c']) !== '3 files') throw new Error('copyWhat')
+  // The card: Cancel while uploading, Show in Files once done, nothing to press while unpacking.
+  const card = (phase) => renderToString(<UploadCard u={{ ...u, what: 'notes.txt', phase }} onCancel={noop} onClose={noop} />)
+  if (!/Cancel/.test(card('uploading')) || /Dismiss/.test(card('uploading'))) throw new Error('uploading card')
+  if (/Cancel|Dismiss|Show in Files/.test(card('extracting'))) throw new Error('extracting card')
+  if (!/Show in Files/.test(card('done')) || !/Dismiss/.test(card('done'))) throw new Error('done card')
   return 'ok'
 })
 
-check('cluster to node: a line dropped on a service sets the cluster\'s matching setting', () => {
-  const pxc = { id: 'f1', type: 'pxc', label: 'pxc-01' }
-  const pmm = { id: 'm', type: 'pmm', label: 'pmm-01' }
-  const r = relationFor(pxc, pmm)
-  if (!r || r.patch.pmmNodeId !== 'm' || r.sentence !== 'pxc-01 monitored by pmm-01') throw new Error(JSON.stringify(r))
-  // A store for backups switches the cluster's own backup engine on with it.
-  if (!relationFor(pxc, { id: 's', type: 'seaweedfs', label: 'sw' }).patch.useXtraBackup) throw new Error('xtrabackup')
-  if (!relationFor({ ...pxc, type: 'psmrs' }, { id: 's', type: 'seaweedfs', label: 'sw' }).patch.enablePBM) throw new Error('pbm')
-  if (!relationFor({ ...pxc, type: 'patroni' }, { id: 's', type: 'seaweedfs', label: 'sw' }).patch.usePgBackRest) throw new Error('pgbackrest')
-  if (!relationFor(pxc, { id: 'k', type: 'keycloak', label: 'kc' }).patch.enableOIDC) throw new Error('keycloak')
-  // No such setting on that cluster: refused, not written.
-  if (relationFor({ ...pxc, type: 'valkeycluster' }, { id: 'k', type: 'keycloak', label: 'kc' })) throw new Error('valkey has no keycloak setting')
-  if (relationFor(pxc, { id: 'i', type: 'intranet', label: 'intranet' })) throw new Error('the intranet is not a relationship target')
-  if (!relationFor({ ...pxc, pmmNodeId: 'm' }, pmm).already) throw new Error('already set')
+check('drag to connect: a line to a service sets the holder\'s setting, from either end', () => {
+  const pxc = { obj: { id: 'f1', type: 'pxc', label: 'pxc-01', pxcMajor: '8.0' }, frame: true }
+  const pmm = { obj: { id: 'm', type: 'pmm', label: 'pmm-01' }, frame: false }
+  const sw = { obj: { id: 's', type: 'seaweedfs', label: 'sw' }, frame: false }
+  const kc = { obj: { id: 'k', type: 'keycloak', label: 'kc' }, frame: false }
+  const r = connectionBetween(pxc, pmm)
+  if (!r?.ok || r.patch.pmmNodeId !== 'm' || r.sentence !== 'pxc-01 will be monitored by pmm-01') throw new Error(JSON.stringify(r))
+  // From the service's end, the same setting on the same holder.
+  const back = connectionBetween(pmm, pxc)
+  if (back.holder.id !== 'f1' || JSON.stringify(back.patch) !== JSON.stringify(r.patch)) throw new Error('reverse')
+  // A standalone node holds its own settings.
+  const ps = { obj: { id: 'p', type: 'ps', label: 'ps-01' }, frame: false }
+  if (connectionBetween(pmm, ps).patch.pmmNodeId !== 'm') throw new Error('standalone')
+  // A store for backups switches the holder's own backup engine on with it.
+  const xb = connectionBetween(pxc, sw).patch
+  if (!xb.useXtraBackup || !xb.xbPitr) throw new Error('xtrabackup')
+  if (!connectionBetween({ obj: { ...pxc.obj, type: 'psmrs' }, frame: true }, sw).patch.enablePBM) throw new Error('pbm')
+  if (!connectionBetween({ obj: { ...pxc.obj, type: 'patroni' }, frame: true }, sw).patch.usePgBackRest) throw new Error('pgbackrest')
+  if (!connectionBetween({ obj: { ...pxc.obj, type: 'repmgr', useBarman: true }, frame: true }, sw).patch.useBarman) throw new Error('barman')
+  // Keycloak moves the cluster onto a version with the plugin, as the panel's toggle does.
+  const k = connectionBetween(pxc, kc)
+  if (!k.patch.enableOIDC || k.patch.pxcMajor !== '8.4' || !/Moves pxc-01 to PXC 8\.4/.test(k.notes[0])) throw new Error(JSON.stringify(k))
+  // OpenBao turns the keyring file off and says so.
+  const bao = connectionBetween({ obj: { ...pxc.obj, keyringFile: true }, frame: true }, { obj: { id: 'b', type: 'openbao', label: 'bao' }, frame: false })
+  if (bao.patch.keyringFile !== false || !bao.patch.enableVault || !/keyring file/.test(bao.notes[0])) throw new Error('openbao')
+  // Already connected: live, and Disconnect writes the panel's off state.
+  const live = connectionBetween({ obj: { ...pxc.obj, pmmNodeId: 'm' }, frame: true }, pmm)
+  if (!live.live || live.unpatch.pmmNodeId !== '' || live.sentence !== 'pxc-01 is monitored by pmm-01') throw new Error('live')
+  // Pointing at another one of the same kind replaces it.
+  if (connectionBetween({ obj: { ...pxc.obj, pmmNodeId: 'old' }, frame: true }, pmm).replaces !== 'old') throw new Error('replaces')
+  // Two databases: not a connection, a link (tryConnect's business).
+  if (connectionBetween(pxc, ps) !== null) throw new Error('db to db')
+  return 'ok'
+})
+
+check('drag to connect: a holder without the setting is refused with the reason', () => {
+  const kc = { obj: { id: 'k', type: 'keycloak', label: 'kc' }, frame: false }
+  const vk = { obj: { id: 'v', type: 'valkeycluster', label: 'vk-01' }, frame: true }
+  const no = connectionBetween(kc, vk, connEndName)
+  if (no.ok || no.why !== "vk-01 (Valkey cluster) can't log in through Keycloak.") throw new Error(JSON.stringify(no))
+  // PMM 2 is not wired into a stack: nothing is monitored by it, and it is not a service.
+  if (SERVICE_TYPES.has('pmm2')) throw new Error('pmm2')
+  // The intranet is everyone's DNS and CA, not a connection.
+  if (connectionBetween({ obj: { id: 'i', type: 'intranet', label: 'intranet' }, frame: false }, vk) !== null) throw new Error('intranet')
+  // The panel's own blocks: 5.7 has no LDAP plugin; PostgreSQL takes LDAP or Keycloak, not both.
+  const dc = { obj: { id: 'd', type: 'sambaad', label: 'dc' }, frame: false }
+  if (connectionBetween({ obj: { id: 'f', type: 'mysql', label: 'm', psMajor: '5.7' }, frame: true }, dc).ok) throw new Error('5.7 ldap')
+  if (connectionBetween({ obj: { id: 'p', type: 'pg', label: 'pg', enableOIDC: true }, frame: false }, dc).ok) throw new Error('pg ldap+oidc')
+  // Kubernetes: by operator. OpenEverest keeps its own backups; CNPG has no PMM; PSMDB keys
+  // move to OpenBao from operator 1.13.0.
+  const k3d = (o) => ({ obj: { id: 'c', type: 'k3d', label: 'k8s', ...o }, frame: true })
+  const pmm = { obj: { id: 'm', type: 'pmm', label: 'pmm' }, frame: false }
+  if (connectionBetween(k3d({ k3dOperator: 'cnpg' }), pmm).ok) throw new Error('cnpg pmm')
+  if (!connectionBetween(k3d({ k3dOperator: 'pxc' }), pmm).ok) throw new Error('pxc op pmm')
+  const bao = { obj: { id: 'b', type: 'openbao', label: 'bao' }, frame: false }
+  if (connectionBetween(k3d({ k3dOperator: 'psmdb', k3dOperatorVer: '1.12.0' }), bao).ok) throw new Error('psmdb 1.12')
+  if (connectionBetween(k3d({ k3dOperator: 'pg' }), bao).patch.k3dPgTde !== true) throw new Error('pg tde')
+  return 'ok'
+})
+
+check('drag to connect: a line from PMM lights up what it can monitor, and only that', () => {
+  const ends = [
+    { obj: { id: 'f', type: 'pxc', label: 'pxc' }, frame: true },
+    { obj: { id: 'p', type: 'pg', label: 'pg' }, frame: false },
+    { obj: { id: 'b', type: 'pgbouncer', label: 'pgb' }, frame: false },
+    { obj: { id: 'i', type: 'intranet', label: 'intranet' }, frame: false },
+  ]
+  const t = connectableWith({ obj: { id: 'm', type: 'pmm', label: 'pmm' }, frame: false }, ends)
+  if ([...t].sort().join() !== 'f,p') throw new Error([...t].join())
+  return 'ok'
+})
+
+check('drag to connect: the popover explains, offers the extras, and Apply is the default', () => {
+  const c = connectionBetween({ obj: { id: 'p', type: 'pg', label: 'pg-01' }, frame: false }, { obj: { id: 'd', type: 'sambaad', label: 'dc-01' }, frame: false })
+  const html = renderToString(<ConnectPopover conn={c} deployed={false} x={10} y={10} onApply={() => {}} onDisconnect={() => {}} onOpen={() => {}} onClose={() => {}} />).replace(/<!-- -->/g, '')
+  for (const want of ['Setting · Directory login', 'pg-01 will authenticate users against dc-01.', 'pg_hba.conf', 'Kerberos (GSSAPI) single sign-on too', '>Apply<']) {
+    if (!html.includes(want)) throw new Error(`missing ${want}`)
+  }
+  // Deployed: no Apply, and it says where the change is made.
+  const dep = renderToString(<ConnectPopover conn={c} deployed x={10} y={10} onApply={() => {}} onDisconnect={() => {}} onOpen={() => {}} onClose={() => {}} />)
+  if (dep.includes('>Apply<') || !dep.includes('is deployed')) throw new Error('deployed')
   return 'ok'
 })
 
@@ -7670,6 +7752,56 @@ check('proxies are targets of their own: listed as proxies, and never the shared
     { key: 'a', stackId: 1, stackName: 'lab', kind: 'node', node: { id: 'n1', label: 'pxc01' } },
     { key: 'b', stackId: 1, stackName: 'lab', kind: 'node', node: { id: 'n2', label: 'pxc02' } }]} />).replace(/<!-- -->/g, '')
   if (!html.includes('Nodes: lab › pxc01, pxc02')) throw new Error(html.slice(0, 400))
+  return 'ok'
+})
+
+check('⌘K commands: the open stack\'s own first, found by what they do, and none that cannot apply', () => {
+  const on = paletteCommands({ stack: { id: 4, name: 'lab' }, theme: 'dark', canShare: true, canRefresh: true, whatsNew: true })
+  const ids = on.map((c) => c.id)
+  for (const id of ['stack.deploy', 'stack.validate', 'stack.add', 'stack.destroy', 'new-stack', 'theme.light', 'theme.system', 'refresh', 'share', 'shortcuts', 'whats-new']) {
+    if (!ids.includes(id)) throw new Error(`no ${id} command`)
+  }
+  if (ids.includes('theme.dark')) throw new Error('the theme in use is offered as a change')
+  if (!/…$/.test(on.find((c) => c.id === 'stack.destroy').label)) throw new Error('Destroy does not say it asks first')
+  const off = paletteCommands({ theme: 'light' }).map((c) => c.id)
+  if (off.some((id) => id.startsWith('stack.')) || off.includes('share') || off.includes('refresh') || off.includes('whats-new')) throw new Error(`commands with nothing to act on: ${off}`)
+  // Nothing typed: what is about the screen, then the pages. Typed: commands first, by any word.
+  const empty = searchItems('', { nav: NAV, commands: on })
+  const firstPage = empty.findIndex((r) => r.kind === 'page')
+  const hereIds = on.filter((c) => c.here).map((c) => c.id).join()
+  if (empty.slice(0, firstPage).map((r) => r.id).join() !== hereIds || empty.slice(firstPage).some((r) => r.kind !== 'page')) throw new Error('an empty query does not list the commands about this screen, then the pages')
+  if (searchItems('tear down', { nav: NAV, commands: on })[0]?.id !== 'stack.destroy') throw new Error('"tear down" does not find Destroy')
+  if (searchItems('deploy', { nav: NAV, commands: on })[0]?.kind !== 'command') throw new Error('a command is not listed before pages')
+  return on.map((c) => c.label).join(' · ')
+})
+
+check('canvas lanes: a lane taller than a window wraps into a second column', () => {
+  const tall = [{ key: 'a', h: 420 }, { key: 'b', h: 420 }]
+  if (laneColumns(tall).length !== 2) throw new Error('two tall clusters stay in one column')
+  const short = [1, 2, 3, 4].map((i) => ({ key: `n${i}`, h: 56 }))
+  if (laneColumns(short).length !== 1) throw new Error('four small nodes wrap')
+  if (laneColumns([...short, { key: 'n5', h: 56 }]).map((c) => c.length).join() !== '4,1') throw new Error('a fifth node does not start a column')
+  // One unit taller than the limit still stands alone in its column rather than in none.
+  if (laneColumns([{ key: 'x', h: LANE_MAX_H + 200 }, { key: 'y', h: 56 }]).map((c) => c.length).join() !== '1,1') throw new Error('an oversize unit is not a column of its own')
+  const u = (key, o = {}) => ({ key, lane: 'data', x: 0, y: 0, w: 380, h: 420, ...o })
+  const { pos } = layoutLanes([u('a'), u('b', { y: 500 })])
+  if (pos.a.y !== pos.b.y || pos.b.x <= pos.a.x) throw new Error('two tall clusters are not side by side')
+  return 'ok'
+})
+
+check('bell: a deploy\'s result takes the place of its "started" entry', () => {
+  const started = { id: 1, type: 'stack.deploying', stackId: 4, readAt: null }
+  const other = { id: 2, type: 'stack.deploying', stackId: 9, readAt: null }
+  const old = { id: 3, type: 'stack.deployed', stackId: 4, readAt: '2026-01-01T00:00:00Z' }
+  const done = { id: 5, type: 'stack.deployed', stackId: 4, replaces: 'stack.deploying' }
+  const r = withNotification([started, other, old], done)
+  if (r.items.map((x) => x.id).join() !== '5,2,3') throw new Error(`items ${r.items.map((x) => x.id)}`)
+  if (r.unread !== 0) throw new Error(`one unread replaced by one unread is no change, got ${r.unread}`)
+  const plain = withNotification([started], { id: 6, type: 'share.started' })
+  if (plain.items.length !== 2 || plain.unread !== 1) throw new Error('a plain notification is not just added')
+  const read = withNotification([{ ...started, readAt: '2026-01-01T00:00:00Z' }], done)
+  if (read.unread !== 1) throw new Error('replacing a read entry does not count the new one')
+  if (withNotification(Array.from({ length: 60 }, (_, i) => ({ id: 100 + i, type: 'x' })), done).items.length !== 50) throw new Error('the list is not capped')
   return 'ok'
 })
 

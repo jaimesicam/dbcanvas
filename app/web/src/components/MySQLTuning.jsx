@@ -49,8 +49,9 @@ export function MySQLTuningFields({ obj: f, onPatch, deployed, cluster }) {
   return (
     <div className="space-y-2 rounded-lg bg-surface2 p-2">
       <span className="text-xs font-medium text-muted">InnoDB and binary log{cluster ? ' (every member)' : ''}</span>
-      <div className="grid grid-cols-2 gap-2">
-        <Field label="innodb_buffer_pool_size" help={HELP.bufferPoolSize} hint={sizeHint(f.innodbBufferPoolSize) || (deployed ? 'Locked.' : '')}>
+      {/* The labels are variable names, which do not wrap: two columns only where the longest fits. */}
+      <div className="grid grid-cols-[repeat(auto-fit,minmax(14rem,1fr))] gap-2">
+        <Field label="innodb_buffer_pool_size" help={HELP.bufferPoolSize} hint={sizeHint(f.innodbBufferPoolSize) || (deployed ? 'Fixed while it is deployed.' : '')}>
           <input className={`${inputCls} font-mono`} placeholder="default" value={f.innodbBufferPoolSize || ''} disabled={deployed}
             onChange={(e) => onPatch({ innodbBufferPoolSize: e.target.value })} />
         </Field>

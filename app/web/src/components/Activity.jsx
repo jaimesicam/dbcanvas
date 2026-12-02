@@ -197,7 +197,7 @@ export function ActivityPanel({ stackId, node, members, nodeLabel, onOpenNode, f
           <Button size="sm" variant="ghost" onClick={() => { setScrub(null); setRec(null) }}>Back to live</Button>
         </div>
       )}
-      <div className="flex gap-1 overflow-x-auto border-b px-3 pt-2 text-xs" role="tablist">
+      <div className="flex flex-wrap gap-x-1 border-b px-3 pt-2 text-xs" role="tablist">
         {tabs.map(([id, text]) => {
           const n = badgeFor(id, shown)
           return (
@@ -351,7 +351,8 @@ function Overview({ s, series, goto, a }) {
       )}
       <div className="rounded-xl border bg-surface p-3">
         <div className="mb-1 flex items-center gap-3 text-xs"><span className="font-semibold">Last {series.length} snapshots</span>
-          <span style={{ color: 'var(--primary)' }}>● running</span><span style={{ color: 'var(--danger)' }}>● waiting</span></div>
+          <span style={{ color: 'var(--primary)' }}>● running</span><span style={{ color: 'var(--danger)' }}>● waiting</span>
+          {!series.some((p) => p.waiting > 0) && series.length > 1 && <span className="text-muted">none waited</span>}</div>
         <Spark series={series} />
       </div>
     </div>
@@ -365,8 +366,11 @@ function Spark({ series }) {
   const line = (k) => series.map((p, i) => `${(i / (series.length - 1)) * w},${h - (p[k] / max) * (h - 4) - 2}`).join(' ')
   return (
     <svg viewBox={`0 0 ${w} ${h}`} className="h-[70px] w-full" preserveAspectRatio="none" aria-hidden="true">
+      {/* The baseline is the chart's own, in a quiet colour: a waiting line is drawn only when
+          something waited, so a flat red line along zero is never mistaken for an alarm. */}
+      <line x1="0" y1={h - 2} x2={w} y2={h - 2} stroke="var(--border)" strokeWidth="1" vectorEffect="non-scaling-stroke" />
       <polyline points={line('active')} fill="none" stroke="var(--primary)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-      <polyline points={line('waiting')} fill="none" stroke="var(--danger)" strokeWidth="2" vectorEffect="non-scaling-stroke" />
+      {series.some((p) => p.waiting > 0) && <polyline points={line('waiting')} fill="none" stroke="var(--danger)" strokeWidth="2" vectorEffect="non-scaling-stroke" />}
     </svg>
   )
 }

@@ -44,7 +44,7 @@ function Err({ children }) {
   return <div className="mb-2 rounded-lg border border-danger/30 bg-danger/15 px-2.5 py-1.5 text-xs text-danger">{children}</div>
 }
 
-export default function IntranetManager({ stackId, nodeId, dep, onDeleteNode }) {
+export default function IntranetManager({ stackId, nodeId, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const api = intranetApi(stackId, nodeId)
   const { openTerminal } = useTerminals()
@@ -64,7 +64,6 @@ export default function IntranetManager({ stackId, nodeId, dep, onDeleteNode }) 
         <Overview
           cfg={cfg}
           dep={dep}
-          onDeleteNode={onDeleteNode}
           onOpenTerminal={() => openTerminal({ stackId, nodeId, title: 'intranet · root' })}
         />
       )}
@@ -79,7 +78,7 @@ export default function IntranetManager({ stackId, nodeId, dep, onDeleteNode }) 
   )
 }
 
-function Overview({ cfg, dep, onDeleteNode, onOpenTerminal }) {
+function Overview({ cfg, dep, onOpenTerminal }) {
   return (
     <div className="space-y-2 text-sm">
       <KV k="FQDN" help={DEP_HELP.FQDN} v={cfg.fqdn} mono />
@@ -95,9 +94,6 @@ function Overview({ cfg, dep, onDeleteNode, onOpenTerminal }) {
       )}
       <Button variant="outline" size="sm" className="mt-2 w-full" onClick={onOpenTerminal}>
         <Icon.Nodes size={16} /> Open root console
-      </Button>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
       </Button>
     </div>
   )

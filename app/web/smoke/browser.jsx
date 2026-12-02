@@ -547,11 +547,20 @@ async function driveStackEditor() {
   press(pg)
   await settle()
   if (!host.querySelector('[data-side-panel]')) throw new Error('selecting a node did not open the side panel')
-  // The selection's fade says so on the canvas, with the way back.
-  const chip = host.querySelector('[data-focus-chip]')
-  if (!chip || !/Showing pg-01's connections · Esc shows all/.test(chip.textContent)) throw new Error(`no "Showing pg-01's connections" chip: ${chip?.textContent}`)
+  // The panel opens on the selection itself — its settings, or how it is managed — and the canvas
+  // is not faded for that: the fade belongs to the Connections tab, which says so on the canvas.
   const tabNames = [...host.querySelectorAll('[data-side-panel] [role="tab"]')].map((t) => t.textContent)
-  if (tabNames[0] !== 'Connections') throw new Error(`the side panel's first tab is ${tabNames[0]}`)
+  if (!['Settings', 'Manage'].includes(tabNames[0])) throw new Error(`the side panel's first tab is ${tabNames[0]}`)
+  if (tabNames.at(-1) !== 'Connections') throw new Error(`the side panel's tabs are ${tabNames.join(', ')}`)
+  if (host.querySelector('[data-focus-chip]')) throw new Error('the canvas fades for a selection whose Connections tab is not in front')
+  // What can be done to the node is a row of named buttons, Delete in words.
+  const acts = host.querySelector('[data-side-panel] [data-panel-actions]')
+  if (!acts) throw new Error('the side panel has no action row for the selected node')
+  if ([...acts.querySelectorAll('button')].some((b) => !b.textContent.trim())) throw new Error('an action in the side panel is an icon with no word')
+  ;[...host.querySelectorAll('[data-side-panel] [role="tab"]')].find((t) => t.textContent === 'Connections').click()
+  await settle()
+  const chip = host.querySelector('[data-focus-chip]')
+  if (!chip || !/Showing pg-01's connections/.test(chip.textContent)) throw new Error(`no "Showing pg-01's connections" chip: ${chip?.textContent}`)
   if (!host.querySelector('[data-side-panel] [aria-label="Connections"]')?.textContent.includes('DNS · certificates')) throw new Error('Connections does not list the implied DNS · certificates')
   // (✕ rather than Esc here: a page-wide Escape would close the other drives' menus mid-check.)
   host.querySelector('[aria-label="Close the side panel"]').click()
@@ -650,7 +659,8 @@ async function driveStackEditor() {
   ;[...results.querySelectorAll('button')].find((b) => b.textContent === 'Dismiss')?.click()
   await settle()
   if (host.querySelector('[data-validation]')) throw new Error('Dismiss left the validation results')
-  // Table view: the same toolbar — View and the canvas pill stay, canvas-only items greyed.
+  // Table view: the same toolbar — View and the canvas pill stay; the pill keeps Add and the
+  // shortcuts, and drops the zoom and fit that only a canvas has.
   const barBtn = (label) => [...host.querySelectorAll('button')].find((b) => b.textContent.trim().startsWith(label))
   if (!barBtn('Export')) throw new Error('the stack toolbar has no Export')
   barBtn('Table').click()
@@ -658,8 +668,11 @@ async function driveStackEditor() {
   if (!barBtn('View')) throw new Error('the Table view lost the View menu')
   const pill = host.querySelector('[role="toolbar"][aria-label="Canvas tools"]')
   if (!pill || pill.offsetParent === null) throw new Error('the Table view lost the canvas tools')
-  if (!pill.querySelector('[aria-label="Zoom in"]').disabled) throw new Error('zoom is offered in the Table view')
-  if (pill.querySelector('[aria-label="Add a node"]').disabled) throw new Error('Add is not offered in the Table view')
+  if (pill.querySelector('[aria-label="Zoom in"]')) throw new Error('zoom is offered in the Table view')
+  const addBtn = pill.querySelector('[aria-label="Add a node"]')
+  if (!addBtn || addBtn.disabled || !/Add/.test(addBtn.textContent)) throw new Error('Add is not offered, by name, in the Table view')
+  // One action is a button, not a menu holding it.
+  if (!barBtn('Insert template')) throw new Error('Insert template is not a button of its own')
   barBtn('Canvas').click()
   await settle()
   // The canvas from the keyboard: arrows move the selection between cards, Enter opens its menu.

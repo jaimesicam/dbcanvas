@@ -24,6 +24,11 @@ type Notification struct {
 	JobID     string  `json:"jobId,omitempty"`
 	ReadAt    *string `json:"readAt,omitempty"`
 	CreatedAt string  `json:"createdAt"`
+	// Replaces is a type this notification takes the place of for its stack: "Deployment
+	// complete" replaces that stack's "Deployment started", so one deploy is one entry, not
+	// two. Not stored: the replaced rows are deleted, and the live stream carries the word so
+	// an open bell drops them too.
+	Replaces string `json:"replaces,omitempty"`
 }
 
 // ------------------------------------------------------------- store methods
@@ -38,6 +43,13 @@ func (s *Store) CreateNotification(n Notification) (int64, error) {
 		return 0, err
 	}
 	return res.LastInsertId()
+}
+
+// DeleteStackNotifications removes a stack's notifications of one type: the ones a later
+// notification replaces (Notification.Replaces).
+func (s *Store) DeleteStackNotifications(stackID int64, typ string) error {
+	_, err := s.db.Exec("DELETE FROM notifications WHERE stack_id=? AND type=?", stackID, typ)
+	return err
 }
 
 func (s *Store) ListNotifications(limit int) ([]Notification, error) {
@@ -142,6 +154,11 @@ func (a *App) notify(n Notification) {
 		n.Severity = "info"
 	}
 	n.CreatedAt = nowRFC3339()
+	if n.Replaces != "" && n.StackID != 0 {
+		if err := a.store.DeleteStackNotifications(n.StackID, n.Replaces); err != nil {
+			log.Printf("notify: %v", err)
+		}
+	}
 	id, err := a.store.CreateNotification(n)
 	if err != nil {
 		log.Printf("notify: %v", err)
@@ -156,6 +173,10 @@ func (a *App) notifyStack(stackID int64, typ, severity, title, body, nodeID stri
 	a.notify(Notification{Type: typ, Severity: severity,
 		Title: title, Body: body, StackID: stackID, NodeID: nodeID})
 }
+
+// deployStarted is the type of "Deployment started": the one notification that is only true
+// for a while. Whatever ends the run — its outcome, the next deploy, a destroy — replaces it.
+const deployStarted = "stack.deploying"
 
 // ------------------------------------------------------------- HTTP
 

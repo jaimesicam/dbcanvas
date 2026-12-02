@@ -79,7 +79,7 @@ function roleText(cfg) {
   return `shard ${cfg.shard} member (${cfg.replSet})`
 }
 
-export default function MongoDBManager({ stackId, nodeId, frameId, dep, onDeleteNode }) {
+export default function MongoDBManager({ stackId, nodeId, frameId, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const { openTerminal } = useTerminals()
   const cfg = dep.config || {}
@@ -127,9 +127,6 @@ export default function MongoDBManager({ stackId, nodeId, frameId, dep, onDelete
           <KV k={nodeHandleLabel(dep)} help={isVMNode(dep) ? DEP_HELP.VM : DEP_HELP.Container} v={nodeHandle(dep)} mono />
           <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => openTerminal({ stackId, nodeId, title: `${cfg.hostname} · root` })}>
             <Icon.Nodes size={16} /> Open root console
-          </Button>
-          <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-            <Icon.Trash size={16} /> Delete node
           </Button>
         </div>
       )}

@@ -70,7 +70,7 @@ function CodeBlock({ label, text }) {
 
 // SpockManager is the properties-panel console for a deployed Spock cluster member —
 // a writable node in a full-mesh, active-active PostgreSQL cluster.
-export default function SpockManager({ stackId, nodeId, dep, onDeleteNode }) {
+export default function SpockManager({ stackId, nodeId, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const cfg = dep.config || {}
   const sec = dep.secrets || {}
@@ -84,7 +84,7 @@ export default function SpockManager({ stackId, nodeId, dep, onDeleteNode }) {
 
       <PanelTabs tabs={TABS} value={tab} onChange={setTab} />
 
-      {tab === 'overview' && <Overview cfg={cfg} dep={dep} onDeleteNode={onDeleteNode} />}
+      {tab === 'overview' && <Overview cfg={cfg} dep={dep} />}
       {tab === 'creds' && <Creds cfg={cfg} sec={sec} />}
       {tab === 'cert' && <PGCertTab stackId={stackId} nodeId={nodeId} />}
       {tab === 'replication' && <Replication cfg={cfg} sec={sec} />}
@@ -93,7 +93,7 @@ export default function SpockManager({ stackId, nodeId, dep, onDeleteNode }) {
   )
 }
 
-function Overview({ cfg, dep, onDeleteNode }) {
+function Overview({ cfg, dep }) {
   return (
     <div className="space-y-2 text-sm">
       <KV k="Cluster" help={DEP_HELP.Cluster} v={cfg.cluster} mono />
@@ -108,9 +108,6 @@ function Overview({ cfg, dep, onDeleteNode }) {
       <KV k="Host port (5432)" help={DEP_HELP['Host port (5432)']} v={cfg.exportPort ? String(cfg.exportPort) : 'not published'} mono />
       <KV k="Monitored by" help={DEP_HELP['Monitored by']} v={cfg.monitoredBy} mono />
       <KV k={nodeHandleLabel(dep)} help={isVMNode(dep) ? DEP_HELP.VM : DEP_HELP.Container} v={nodeHandle(dep)} mono />
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

@@ -468,7 +468,7 @@ export function ReplicationView({ view, err, note, busy, isServer, onRefresh, on
   )
 }
 
-export default function K3DManager({ stackId, nodeId, frame, dep, onDeleteNode }) {
+export default function K3DManager({ stackId, nodeId, frame, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const { openTerminal } = useTerminals()
   const cfg = dep.config || {}
@@ -687,9 +687,6 @@ export default function K3DManager({ stackId, nodeId, frame, dep, onDeleteNode }
           <Button variant="outline" size="sm" className="w-full"
             onClick={() => openTerminal({ stackId, nodeId, title: `${cfg.hostname} · root` })}>
             <Icon.Nodes size={16} /> Open root console
-          </Button>
-          <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-            <Icon.Trash size={16} /> Delete node
           </Button>
         </div>
       )}

@@ -44,7 +44,7 @@ const FAMILY_COLOR = {
 
 // ---------------------------------------------------------------- the form
 
-export function AllInOneForm({ node: n, nodes, patchNode, deleteNode, dep, deployed }) {
+export function AllInOneForm({ node: n, nodes, patchNode, dep, deployed }) {
   const instances = n.aioInstances || []
   const [cat, setCat] = useState(null)
   const [openId, setOpenId] = useState(null)
@@ -126,7 +126,7 @@ export function AllInOneForm({ node: n, nodes, patchNode, deleteNode, dep, deplo
       </Field>
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={n.os} disabled={deployed} onChange={(e) => patchNode(n.id, { os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -263,9 +263,6 @@ export function AllInOneForm({ node: n, nodes, patchNode, deleteNode, dep, deplo
         </div>
       )}
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -746,7 +743,7 @@ const MGR_TABS = [
   { id: 'ports', label: 'Ports' },
 ]
 
-export function AllInOneManager({ stackId, nodeId, dep, onDeleteNode }) {
+export function AllInOneManager({ stackId, nodeId, dep }) {
   const api = aioApi(stackId, nodeId)
   const { openTerminal } = useTerminals()
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'instances')
@@ -854,9 +851,6 @@ export function AllInOneManager({ stackId, nodeId, dep, onDeleteNode }) {
 
       {tab === 'ports' && <PortsTab rows={rows} />}
 
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

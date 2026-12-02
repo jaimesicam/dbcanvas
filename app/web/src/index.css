@@ -161,8 +161,14 @@ body { margin:0; background:var(--bg); color:var(--fg); font-family:var(--ui-tex
     letter-spacing: var(--ui-heading-tracking);
   }
   .ui-btn, .ui-input { font-family: var(--ui-control); }
-  /* A setting locked because its node is deployed. */
-  .ui-input:disabled { opacity: 0.7; cursor: not-allowed; }
+  /* A field's default size (components/ui.jsx inputCls). It is set here and not as utilities on
+     the element: two utilities for one property are settled by their order in the stylesheet, not
+     by which is written last, so "w-20" beside "w-full" stayed full width and "py-0" beside "py-2"
+     kept the padding. In this layer, whatever size a field is given wins. */
+  .ui-field { width: 100%; padding: 0.5rem 0.75rem; font-size: 0.875rem; line-height: 1.25rem; }
+  /* A setting that cannot be changed now (its node is deployed): it reads as fixed before it is
+     tried — a filled, dashed box — and the hint under it says why. */
+  .ui-input:disabled { opacity: 0.65; cursor: not-allowed; background: var(--surface2) !important; border-style: dashed !important; }
 
   /* Every page. The app has ~45 pages of hand-built tables and controls, so
      the defaults they share are set here once rather than page by page — and in this
@@ -205,6 +211,14 @@ body, .stk-ambient {
   background-image: linear-gradient(135deg, var(--grad-from), var(--grad-to));
   color: var(--grad-fg);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .25), 0 8px 24px -10px var(--grad-from);
+}
+/* Disabled, it is not a paler gradient but plainly not available: flat and grey. */
+.ui-btn.bg-primary:disabled {
+  background-image: none;
+  background-color: var(--surface2);
+  color: var(--muted);
+  box-shadow: inset 0 0 0 1px var(--border);
+  opacity: 1;
 }
 /* A node's tile (lib/engines.js tileStyle, data-engine-tile): the product's gradient square
  * with a white code. */

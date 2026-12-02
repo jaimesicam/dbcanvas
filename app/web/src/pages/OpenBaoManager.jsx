@@ -59,7 +59,7 @@ function Code({ label, text }) {
   )
 }
 
-export default function OpenBaoManager({ dep, stackId, nodeId, onDeleteNode }) {
+export default function OpenBaoManager({ dep, stackId, nodeId }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const { openTerminal } = useTerminals()
   const api = openbaoApi(stackId, nodeId)
@@ -132,9 +132,6 @@ export default function OpenBaoManager({ dep, stackId, nodeId, onDeleteNode }) {
           <Button variant="outline" size="sm" className="mt-2 w-full"
             onClick={() => openTerminal({ stackId, nodeId, title: `${cfg.hostname} · root` })}>
             <Icon.Nodes size={16} /> Open root console
-          </Button>
-          <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-            <Icon.Trash size={16} /> Delete node
           </Button>
         </div>
       )}

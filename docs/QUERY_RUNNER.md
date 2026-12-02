@@ -21,9 +21,9 @@ Open **Query Runner** from the rail's **Data tools** menu, or at `#queryrun`.
 | **Server** | The node this query runs on. Each card can pick a different one. | — |
 | **Database** | Default database or schema. Blank uses the engine default. | blank |
 | **Query** | One SQL statement. | — |
-| **Count (0=∞)** | Total executions across all threads. `0` runs until the time limit. | 1 |
+| **Runs** | Total executions across all threads. `0` runs until the time limit. | 1 |
 | **Threads** | Concurrent connections for this query. | 1 |
-| **Time limit (s)** | Wall-clock cap. The query stops at Count or Time limit, whichever comes first. | 60 |
+| **Time limit (seconds)** | Wall-clock cap. The query stops at Runs or Time limit, whichever comes first. | 60 |
 
 ## Gate a query on what is running
 

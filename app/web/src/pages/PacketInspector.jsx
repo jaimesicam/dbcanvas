@@ -217,7 +217,7 @@ export default function PacketInspector() {
         subtitle="tcpdump runs inside the database node, on the interface carrying its stack address — the only place that sees what the server actually received."
         action={
           <Button variant="subtle" size="sm" onClick={() => setUploadOpen((v) => !v)} disabled={busy}>
-            <Icon.External size={14} /> Upload a capture
+            <Icon.Upload size={14} /> Upload a capture
           </Button>
         }
       >
@@ -291,8 +291,8 @@ export default function PacketInspector() {
         </p>
 
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[2fr_auto]">
-          <Field label="Extra BPF filter" help={TOOL_HELP.piBPF} hint="ANDed with the port filter, e.g. host 172.29.0.5">
-            <input className={`${inputCls} font-mono`} placeholder="(none)" value={opts.filter}
+          <Field label="Extra BPF filter (optional)" help={TOOL_HELP.piBPF} hint="ANDed with the port filter. Empty captures everything on the port.">
+            <input className={`${inputCls} font-mono`} placeholder="host 172.29.0.5" value={opts.filter}
               onChange={(e) => setOpts({ ...opts, filter: e.target.value })} />
           </Field>
           <label className="flex items-end gap-2 pb-2 text-sm">
@@ -309,7 +309,7 @@ export default function PacketInspector() {
             </Button>
           ) : (
             <Button variant="primary" onClick={startCapture} disabled={busy || !target}>
-              <Icon.Search size={16} /> Start capture
+              <Icon.Play size={15} /> Start capture
             </Button>
           )}
           {cap && <CaptureState cap={cap} />}

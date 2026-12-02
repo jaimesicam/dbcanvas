@@ -178,10 +178,11 @@ function QueryCard({ idx, q, targets, live, canRemove, onChange, onRemove }) {
         </Field>
       </div>
 
-      <div className="mt-3 grid grid-cols-3 gap-3">
-        <Field label="Count (0=∞)" help={TOOL_HELP.qrCount}><input type="number" min="0" value={q.count} onChange={(e) => onChange({ count: e.target.value })} className={inputCls} /></Field>
-        <Field label="Threads" help={TOOL_HELP.qrThreads}><input type="number" min="1" max="64" value={q.threads} onChange={(e) => onChange({ threads: e.target.value })} className={inputCls} /></Field>
-        <Field label="Time limit (s)" help={TOOL_HELP.qrTimeLimit}><input type="number" min="1" max="3600" value={q.timeLimitS} onChange={(e) => onChange({ timeLimitS: e.target.value })} className={inputCls} /></Field>
+      {/* Three short numbers: fields their size, side by side, not a third of the page each. */}
+      <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
+        <Field label="Runs" help={TOOL_HELP.qrCount} hint="0 = until the time limit"><input type="number" min="0" value={q.count} onChange={(e) => onChange({ count: e.target.value })} className={`${inputCls} w-32`} /></Field>
+        <Field label="Threads" help={TOOL_HELP.qrThreads}><input type="number" min="1" max="64" value={q.threads} onChange={(e) => onChange({ threads: e.target.value })} className={`${inputCls} w-24`} /></Field>
+        <Field label="Time limit (seconds)" help={TOOL_HELP.qrTimeLimit}><input type="number" min="1" max="3600" value={q.timeLimitS} onChange={(e) => onChange({ timeLimitS: e.target.value })} className={`${inputCls} w-28`} /></Field>
       </div>
 
       <label className="mt-4 flex items-center gap-2 text-sm">

@@ -69,7 +69,7 @@ function VersionPickers({ obj, patch, deployed, majorKey, versionKey, majorLabel
   return (
     <>
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={obj.os} disabled={deployed} onChange={(e) => patch({ os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -109,15 +109,6 @@ function Check({ checked, onChange, label, help, disabled }) {
       <input type="checkbox" checked={checked} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
       <span>{label}</span>{help && <Help text={help} />}
     </label>
-  )
-}
-
-// DeleteButton is the designer's delete action for a node or a cluster.
-function DeleteButton({ onClick, children }) {
-  return (
-    <Button variant="danger" size="sm" className="w-full" onClick={onClick}>
-      <Icon.Trash size={16} /> {children}
-    </Button>
   )
 }
 
@@ -254,7 +245,6 @@ export function MariaDBNodeForm({ node: n, nodes, patchNode, deleteNode, deploye
       <VersionPickers obj={n} patch={patch} deployed={deployed} majorKey="mariadbMajor" versionKey="mariadbVersion" majorLabel="MariaDB" cat={cat} />
       <CommonOptions obj={n} patch={patch} nodes={nodes} deployed={deployed} showGtid />
       <ExportRow node={n} patchNode={patchNode} deployed={deployed} />
-      <DeleteButton onClick={() => deleteNode(n.id)}>Delete node</DeleteButton>
     </div>
   )
 }
@@ -309,7 +299,6 @@ export function MariaDBFrameForm({ frame: f, stackId, nodes, patchFrame, deleteF
         <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} showGtid showRepl cluster part="tuning" />
       </SettingsSection>
 
-      <DeleteButton onClick={() => deleteFrame(f.id)}>Delete cluster</DeleteButton>
     </div>
   )
 }
@@ -358,7 +347,6 @@ export function MariaDBGaleraFrameForm({ frame: f, nodes, patchFrame, deleteFram
         <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} galera cluster part="tuning" />
       </SettingsSection>
 
-      <DeleteButton onClick={() => deleteFrame(f.id)}>Delete cluster</DeleteButton>
     </div>
   )
 }
@@ -385,7 +373,6 @@ export function MySQLCENodeForm({ node: n, nodes, patchNode, deleteNode, deploye
       {encryption}
       {backup}
       <ExportRow node={n} patchNode={patchNode} deployed={deployed} />
-      <DeleteButton onClick={() => deleteNode(n.id)}>Delete node</DeleteButton>
     </div>
   )
 }
@@ -432,7 +419,6 @@ export function MySQLCEFrameForm({ frame: f, stackId, nodes, patchFrame, deleteF
         <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster showGtid showRepl part="tuning" />
       </SettingsSection>
 
-      <DeleteButton onClick={() => deleteFrame(f.id)}>Delete cluster</DeleteButton>
     </div>
   )
 }
@@ -485,7 +471,6 @@ export function MySQLCEInnoDBFrameForm({ frame: f, nodes, patchFrame, deleteFram
         <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} cluster part="tuning" />
       </SettingsSection>
 
-      <DeleteButton onClick={() => deleteFrame(f.id)}>Delete cluster</DeleteButton>
     </div>
   )
 }
@@ -511,7 +496,6 @@ export function UpstreamMemberForm({ node: n, frame, patchNode, deleteNode, depl
         </Field>
       )}
       <ExportRow node={n} patchNode={patchNode} deployed={deployed} />
-      <DeleteButton onClick={() => deleteNode(n.id)}>Delete node</DeleteButton>
     </div>
   )
 }

@@ -204,7 +204,7 @@ export default function LogSummary() {
         subtitle="Read several nodes' logs together. One node's log says what that node could see; three say what the cluster was doing."
         action={
           <Button variant="subtle" size="sm" onClick={() => setUploadOpen((v) => !v)} disabled={busy}>
-            <Icon.External size={14} /> Upload logs
+            <Icon.Upload size={14} /> Upload logs
           </Button>
         }
       >
@@ -233,14 +233,15 @@ export default function LogSummary() {
           </div>
         )}
 
-        <div className="mt-3 flex flex-wrap items-end gap-3">
+        {/* The button under the field, not beside it: the field's hint made "beside" hang below the input's line. */}
+        <div className="mt-3 space-y-3">
           <Field label="Lines per node" help={TOOL_HELP.lsLinesPerNode}
             hint="tail -n · up to 200,000 · a busy server writes thousands a minute, so raise this if the timeline comes back mostly grey">
             <input type="number" min="100" max="200000" className={`${inputCls} w-32`} value={lines}
               onChange={(e) => setLines(e.target.value)} />
           </Field>
-          <Button variant="primary" onClick={collect} disabled={busy || !picked.length}>
-            <Icon.Search size={16} /> Read {picked.length || ''} log{picked.length === 1 ? '' : 's'}
+          <Button variant="primary" onClick={collect} disabled={busy || !picked.length} why={busy ? 'Reading…' : 'Pick at least one node above.'}>
+            <Icon.Logs size={16} /> Read {picked.length || ''} log{picked.length === 1 ? '' : 's'}
           </Button>
         </div>
 

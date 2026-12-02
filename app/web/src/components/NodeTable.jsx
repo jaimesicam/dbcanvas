@@ -63,7 +63,8 @@ function statusOf(dep, data) {
   if (data) {
     const m = metaOf(data)
     if (data.state !== 'running') return { text: (NOT_RUNNING[data.state] || [data.state])[0].toLowerCase(), tone: 'danger', all: m.text }
-    return { text: m.tone ? m.text : 'ok', tone: m.tone || 'success', all: m.all || m.text }
+    // The same word before and after the first Live sample: a healthy node is "running".
+    return { text: m.tone ? m.text : 'running', tone: m.tone || 'success', all: m.all || m.text }
   }
   if (!dep) return { text: 'not deployed', tone: 'muted' }
   return { text: dep.state, tone: STATE_TONE[dep.state] || 'muted' }
@@ -71,7 +72,7 @@ function statusOf(dep, data) {
 
 export default function NodeTable({
   nodes, frames, edges, depByNode, live, lbs, liveOn, selectedId, typeLabel, versionOf, memberSub, frameSub,
-  onSelect, onMenu, onConsole, webLinks, onOpenWeb, onShowOnCanvas,
+  onSelect, onMenu, onConsole, canConsole, noShell, webLinks, onOpenWeb, onShowOnCanvas,
 }) {
   const [q, setQ] = useState('')
   const [only, setOnly] = useState('all') // all | db | attention
@@ -124,7 +125,8 @@ export default function NodeTable({
       return { frame: f, members, nodes: sortMembers(members.filter(keep)) }
     }).filter((g) => g.nodes.length || (!needle && only === 'all'))
     const loose = nodes.filter((n) => !n.frameId).filter(keep).sort(byPos)
-    if (loose.length) groups.push({ loose: true, nodes: loose })
+    // "Not in a cluster" is a heading only where there are clusters to be out of.
+    if (loose.length) groups.push(frames.length ? { loose: true, nodes: loose } : { nodes: loose })
     return groups
   }, [nodes, frames, depByNode, live, q, only, grouped, byId, typeLabel])
 
@@ -204,7 +206,8 @@ export default function NodeTable({
         {show('lag') && <td className={`px-3 py-2 text-right font-mono text-xs tabular-nums ${lag >= 1 ? 'font-semibold text-warning' : ''}`}>{lag != null ? `${lag < 10 ? lag.toFixed(1) : Math.round(lag)} s` : '—'}</td>}
         <td className="px-2 py-1">
           <div className="flex items-center justify-end gap-0.5" onClick={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-            <button type="button" aria-label={`Console on ${n.label}`} title="Root console" disabled={dep?.state !== 'running'}
+            <button type="button" aria-label={`Console on ${n.label}`} title={noShell?.(n) ? 'This node\'s image has no shell' : dep?.containerUp ? 'Root console — the node is not running yet, its container is' : 'Root console'}
+              disabled={canConsole ? !canConsole(n) : dep?.state !== 'running'}
               onClick={() => onConsole(n.id)}
               className="flex h-7 w-7 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-30"><Icon.Terminal size={15} /></button>
             {web.length > 0 && (

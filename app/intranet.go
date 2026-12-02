@@ -2790,8 +2790,8 @@ func (a *App) handleDeployStack(w http.ResponseWriter, r *http.Request) {
 	}()
 
 	a.store.SetStackStatus(st.ID, StackDeployed)
-	a.notifyStack(st.ID, "stack.deploying", "info", "Deployment started",
-		"Provisioning "+st.Name+" — you'll be notified when it completes or fails.", "")
+	a.notify(Notification{Type: deployStarted, Severity: "info", Title: "Deployment started", StackID: st.ID,
+		Body: "Provisioning " + st.Name + ". This entry becomes the result when it finishes.", Replaces: deployStarted})
 	// And on the stack's own timeline (Health), where it sits among the failovers and alerts it
 	// may explain; its end is recorded beside its notification (reportDeployOutcome).
 	a.recordStackEvent(st.ID, "", "deploy", "info", "Deployment started", "", u.Username)
@@ -3645,8 +3645,8 @@ func (a *App) teardownStack(stackID int64) {
 	a.gdbForget(stackID)
 	st, _ := a.store.GetStack(stackID)
 	if st.ID != 0 {
-		a.notifyStack(stackID, "stack.destroyed", "info", "Stack destroyed",
-			st.Name+" and its containers were removed.", "")
+		a.notify(Notification{Type: "stack.destroyed", Severity: "info", Title: "Stack destroyed", StackID: stackID,
+			Body: st.Name + " and its containers were removed.", Replaces: deployStarted})
 	}
 	bg := context.Background()
 	// k3d's containers are named k3d-<cluster>-*, not dbcanvas-<id>-*, so the sweep below would

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Badge, Button, Card, ConfirmButton, Field, inputCls } from '../components/ui.jsx'
+import { Badge, Button, Card, ConfirmButton, Field, inputCls, pageTabs, pageTab } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { CopyButton } from '../components/Secret.jsx'
 import { Help } from '../components/Tooltip.jsx'
@@ -28,7 +28,7 @@ export default function Api() {
 
   return (
     <div className="space-y-3">
-      <div className="flex flex-wrap items-center gap-2">
+      <div className={pageTabs} role="tablist" aria-label="API">
         {[
           { id: 'tokens', label: 'Tokens', icon: 'Key' },
           { id: 'endpoints', label: 'Endpoints', icon: 'Code' },
@@ -36,15 +36,9 @@ export default function Api() {
         ].map((t) => {
           const Ico = Icon[t.icon]
           return (
-            <button
-              key={t.id}
-              onClick={() => setTab(t.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm transition ${
-                tab === t.id ? 'bg-primary/15 text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'
-              }`}
-            >
-              <Ico size={16} />
-              <span className="font-medium">{t.label}</span>
+            <button key={t.id} type="button" role="tab" aria-selected={tab === t.id} onClick={() => setTab(t.id)} className={pageTab(tab === t.id)}>
+              <Ico size={15} />
+              {t.label}
             </button>
           )
         })}
@@ -193,7 +187,7 @@ export function CreateToken({ maxDays, onCreated, onError }) {
           <input className={inputCls} value={limitLabels} onChange={(e) => setLimitLabels(e.target.value)}
             placeholder="and/or labels: tool=ci,host=builder-2" />
         </Field>
-        <Button type="submit" className="w-full" disabled={busy || !name.trim()}>
+        <Button type="submit" className="w-full" disabled={busy || !name.trim()} why="Give the token a name first.">
           <Icon.Plus size={16} /> {busy ? 'Creating…' : 'Create token'}
         </Button>
         <p className="text-xs text-muted">

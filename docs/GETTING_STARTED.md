@@ -106,7 +106,8 @@ Settings live in `~/.dbcanvas/config.yaml`; every one has a working default. See
 
 Every page opens from the **icon rail** on the left: Stacks, Database Explorer, Data tools,
 Diagnose, Scratchboard and Kanban, with API and Settings at the bottom. Data tools and Diagnose open
-a menu of their pages. ⌘K (Ctrl+K) finds any page, stack, node or template.
+a menu of their pages. ⌘K (Ctrl+K) finds any page, stack, node or template, and runs commands
+such as **Deploy** or **Add a node** for the stack on screen.
 
 | Section | Pages |
 | --- | --- |
@@ -150,7 +151,8 @@ The fastest route is a template.
 ![A deployed three-node stack: Intranet, Percona Server and VNC, all running](screenshots/getting-started-deployed.png)
 
 > *`running` means the container is up and provisioning finished. A node that failed shows
-> `error`, and the deployment console shows the failed step.*
+> `error`, and the deployment console shows the failed step. **Console** is there before that: as
+> soon as a node's container runs, on its row of the Deployment panel, its side panel and its menu.*
 
 A first deploy downloads packages, so it takes minutes. Later deploys are faster, especially
 with **Use Intranet proxy** left on, which caches packages.
@@ -167,7 +169,7 @@ whole stack.
    too. (For a column you can keep open: **Settings → Adding nodes → Docked library**.)
 2. **Connect them:** drag from one node's port to another — a database to a PMM server, a
    cluster to the ProxySQL in front of it, a backup tool to a SeaweedFS S3 node.
-3. **Set options** in the **Properties** panel: OS and version, port export, TLS certificate,
+3. **Set options** in the side panel, on its **Settings** tab: OS and version, port export, TLS certificate,
    monitoring.
 4. **Validate**, then **Deploy**.
 
@@ -181,8 +183,8 @@ options.
 
 ![The right-click menu on a running node](screenshots/getting-started-node-menu.png)
 
-The menu is in groups, headed by the node's name. The same actions are icons in the header of the
-node's Properties panel.
+The menu is in groups, headed by the node's name. The same actions are at the top of the node's
+side panel: **Console**, **Files** and **Restart** as buttons, the rest under **More**.
 
 | Group | Actions |
 | --- | --- |
@@ -192,13 +194,13 @@ node's Properties panel.
 | **Lifecycle** | **Stop** / **Restart** / **Start**. Data survives a stop. |
 | **Delete…** | Asks first, naming the node; a deployed node's container and data go with it. |
 
-The node's image, version, credentials, certificate and provisioning steps are in its Properties panel.
+The node's image, version, credentials, certificate and provisioning steps are in its side panel.
 
-**Click a node** to open its panel, then choose **Settings**:
+**Click a node** to open its side panel. A running node opens on **Live details**; choose **Manage**:
 
 ![A deployed Percona Server node's panel](screenshots/getting-started-node-panel.png)
 
-> *Settings › **Overview**: what the node is, its network address, what monitors it, and the image
+> *Manage › **Overview**: what the node is, its network address, what monitors it, and the image
 > and container it runs in.*
 
 The tabs depend on the node type — for example **Overview**, **Credentials**, **Certificate**
@@ -260,7 +262,7 @@ unless the setting names a fixed `user@`.
 - **Export → Save as template…** (designer toolbar) saves the canvas as a reusable template. Passwords,
   host paths and fixed host ports are not saved, so a template can be shared as a `.json` file.
 - **Export → Stack file** downloads the whole stack as one file, to import elsewhere.
-- **More → Insert template** adds a saved topology to the current canvas. Nodes you can only have one
+- **Insert template…** (designer toolbar) adds a saved topology to the current canvas. Nodes you can only have one
   of (Intranet, Keycloak, VNC desktop) are reused, clashing hostnames are renumbered, and the
   changes are reported.
 
@@ -270,8 +272,8 @@ Details: [Templates](STACKS.md#templates--save-a-topology-deploy-it-again).
 
 ![The stack list: each stack's state, engines, nodes, last hour of load and lifetime](screenshots/getting-started-stacks.png)
 
-- **Destroy** (designer toolbar) removes every container and volume but keeps the design, so you
-  can deploy again. Data is lost.
+- **Destroy…** (designer toolbar) removes every container and volume but keeps the design, so you
+  can deploy again. Data is lost. It asks first, naming the stack and how many nodes go.
 - **Delete** (**⋯ → Delete…** on the Stacks page) removes the stack and its containers. Tick several
   rows to delete them together.
 - **Lifetime** — a stack is torn down automatically when it expires.
@@ -282,8 +284,9 @@ If the Stacks page shows more running than you expect, look there first.
 
 | Problem | What to do |
 | --- | --- |
-| **A deploy failed** | Open the deployment console and read the step that failed. The rest of the stack keeps running so you can investigate. |
+| **A deploy failed** | Open the deployment console and read the step that failed. The rest of the stack keeps running so you can investigate, and the failed node's **Console** still opens while its container runs. |
 | **A node shows `error`** | Right-click → **Console** and check the service (`systemctl status`, then its log). The Deployment panel shows how far provisioning got. |
+| **A deploy sits on one step** | Open **Console** on that node's row of the Deployment panel: the node need not be running, only its container. `ps -ef` shows what the set-up is running. |
 | **"Add an Intranet node first"** | Add the Intranet node; the rest of the library becomes available. |
 | **A port is already taken** | A fixed **Host port** clashes with something else. Set it back to `0`. |
 | **A version is missing from a picker** | Run `dbcanvas versions update`. See [Troubleshooting](CONFIGURATION.md#troubleshooting). |

@@ -74,7 +74,7 @@ function KV({ k, v, mono, help }) {
   )
 }
 
-export default function PMMManager({ stackId, nodeId, dep, onDeleteNode }) {
+export default function PMMManager({ stackId, nodeId, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const api = pmmApi(stackId, nodeId)
   const { openTerminal } = useTerminals()
@@ -94,7 +94,6 @@ export default function PMMManager({ stackId, nodeId, dep, onDeleteNode }) {
         <Overview
           cfg={cfg}
           dep={dep}
-          onDeleteNode={onDeleteNode}
           onRootConsole={() => openTerminal({ stackId, nodeId, title: 'pmm · root', user: '0' })}
           onPmmConsole={() => openTerminal({ stackId, nodeId, title: 'pmm · pmm' })}
         />
@@ -107,7 +106,7 @@ export default function PMMManager({ stackId, nodeId, dep, onDeleteNode }) {
   )
 }
 
-function Overview({ cfg, dep, onDeleteNode, onRootConsole, onPmmConsole }) {
+function Overview({ cfg, dep, onRootConsole, onPmmConsole }) {
   return (
     <div className="space-y-2 text-sm">
       <KV k="FQDN" help={DEP_HELP.FQDN} v={cfg.fqdn} mono />
@@ -134,9 +133,6 @@ function Overview({ cfg, dep, onDeleteNode, onRootConsole, onPmmConsole }) {
         </Button>
       </div>
       <p className="text-[11px] text-muted">The PMM console logs in as the unprivileged <span className="font-mono">pmm</span> user; the root console execs as uid 0.</p>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

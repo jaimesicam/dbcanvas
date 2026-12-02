@@ -1,4 +1,4 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAuth } from './auth/AuthProvider.jsx'
 import { PageVisibleProvider } from './lib/usePolling.jsx'
 import { RefreshProvider, runAll } from './lib/useRefresh.jsx'
@@ -22,7 +22,8 @@ import { UploadsProvider } from './dock/Uploads.jsx'
 import { pageMeta, NotFoundPage } from './components/NotFound.jsx'
 import { IconRail, Breadcrumb, CrumbProvider, Presence, crumbsFor } from './components/Shell.jsx'
 import { openStackInDesigner, newStackFromTemplate } from './lib/stackNav.js'
-import { searchItems, stackNodes } from './lib/search.js'
+import { searchItems, stackNodes, GROUPS } from './lib/search.js'
+import { paletteCommands } from './lib/commands.js'
 import { CARD_TYPES } from './components/scratch/Cards.jsx'
 import { sendToScratchboard } from './lib/scratch/bus.js'
 import { stackApi, templateApi } from './lib/stackApi.js'
@@ -30,7 +31,7 @@ import { getSharedTarget, setSharedTarget } from './lib/sharedTarget.js'
 import { engineOf } from './lib/engines.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
 import { ProfileDialog } from './components/ProfileFields.jsx'
-import { notifApi, notifStack } from './lib/notifApi.js'
+import { notifApi, notifStack, withNotification } from './lib/notifApi.js'
 import { Time } from './lib/time.js'
 import WhatsNew, { useWhatsNew } from './components/WhatsNew.jsx'
 import { ShortcutSheet, typingIn } from './components/Shortcuts.jsx'
@@ -98,7 +99,7 @@ export const NAV = [
   { id: 'api', label: 'API', icon: 'Code', page: Api, hint: 'Every endpoint, and the tokens that authenticate against them' },
   // You: name and avatar (what a shared session's guests see), and API tokens. Settings is how the app behaves.
   { id: 'profile', label: 'Profile', icon: 'User', page: Profile, hint: 'Your name, avatar and API tokens' },
-  { id: 'settings', label: 'Settings', icon: 'Settings', page: Settings, hint: 'Terminal & appearance preferences' },
+  { id: 'settings', label: 'Settings', icon: 'Settings', page: Settings, hint: 'How DBCanvas looks and behaves for you, and how this installation is run' },
 ]
 
 // App mounts the providers and Workspace is what lives inside them. They are two
@@ -116,7 +117,7 @@ export default function App({ onSessionEnded }) {
             {/* Node web UIs, through this port (browser/BrowserProvider.jsx). */}
             <BrowserProvider>
               <FilesProvider>
-                {/* Copies onto nodes, each a dock tab with its progress (dock/Uploads.jsx). */}
+                {/* Copies onto nodes, each a card in the corner with its progress (dock/Uploads.jsx). */}
                 <UploadsProvider>
                   <Workspace onSessionEnded={onSessionEnded} />
                 </UploadsProvider>
@@ -146,7 +147,7 @@ export function openPage(opened, id) {
 function Workspace({ onSessionEnded }) {
   const { user, logout, guest } = useAuth()
   const session = useSession()
-  const { system } = useSettings()
+  const { settings, save: saveSettings, system } = useSettings()
   // One filtered list, and everything downstream reads it: the rail, the breadcrumb, the
   // pages that mount, and the command palette. A hidden page is therefore not reachable by
   // #hash either — it is a not-found page — which is the point of hiding it.
@@ -320,6 +321,20 @@ function Workspace({ onSessionEnded }) {
   const crumbs = crumbsFor(nav, active, own[active] || {})
   const canRefresh = !!refreshers.current[active]?.size
 
+  // ⌘K's commands (lib/commands.js). One about the open stack is sent to its canvas, which runs
+  // it as its own toolbar would and says why when it cannot (pages/StackDesigner.jsx).
+  const canShare = !guest && !session.active
+  const commands = paletteCommands({ stack: openStack, theme: settings.theme, canShare, canRefresh, whatsNew: !!whatsNew.data })
+  const runCommand = (id) => {
+    if (id.startsWith('stack.')) { if (openStack) dispatchEvent(new CustomEvent('dbcanvas:stack-command', { detail: { stackId: openStack.id, cmd: id.slice(6) } })) }
+    else if (id === 'new-stack') newStackFromTemplate(open, '')
+    else if (id.startsWith('theme.')) saveSettings({ theme: id.slice(6) }).catch(() => {})
+    else if (id === 'refresh') refreshPage(active)
+    else if (id === 'share') setShareOpen(true)
+    else if (id === 'shortcuts') setShortcutsOpen(true)
+    else if (id === 'whats-new') whatsNew.showAll()
+  }
+
   return (
     <div className="flex h-full text-fg">
       {/* A rail button goes to its page's first screen — #stacks is the list even while a stack
@@ -338,6 +353,7 @@ function Workspace({ onSessionEnded }) {
           onShortcuts={() => setShortcutsOpen(true)}
           guest={guest}
           session={session}
+          shareOff={!system.allowGuestSessions}
           onShare={guest ? null : session.active ? () => setPanelOpen(true) : () => setShareOpen(true)}
           placeLabel={placeLabel}
         />
@@ -400,13 +416,15 @@ function Workspace({ onSessionEnded }) {
       {paletteOpen && (
         <CommandPalette
           items={nav}
+          commands={commands}
           onClose={() => setPaletteOpen(false)}
           onPick={(id) => {
             open(id)
             setPaletteOpen(false)
           }}
           onPickItem={(row) => {
-            if (row.kind === 'inspector') { sendToScratchboard({ type: row.type, input: '' }); open('scratchboard') }
+            if (row.kind === 'command') runCommand(row.id)
+            else if (row.kind === 'inspector') { sendToScratchboard({ type: row.type, input: '' }); open('scratchboard') }
             else if (row.kind === 'template') newStackFromTemplate(open, row.templateId)
             else openStackInDesigner(open, row.stackId, row.kind === 'node' ? row.nodeId : undefined)
             setPaletteOpen(false)
@@ -458,7 +476,7 @@ export function DefaultSecretsNotice({ names }) {
 // page's Refresh, the ⌘K command bar in the middle, then who is in the session, Share,
 // notifications and the account. Above the page and its windows, so its menus
 // open over both.
-function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, onWhatsNew, onShortcuts, guest, session, onShare, placeLabel }) {
+function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, onWhatsNew, onShortcuts, guest, session, onShare, shareOff, placeLabel }) {
   return (
     <header data-app-header className="relative flex h-[52px] shrink-0 items-center gap-3.5 border-b bg-surface/70 px-4 backdrop-blur-xl" style={{ zIndex: 50 }}>
       <Breadcrumb crumbs={crumbs} />
@@ -490,9 +508,14 @@ function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onPro
         )}
         {onShare && (
           // A session covers the whole workspace, so it starts from here, on any page. While one
-          // is running the button shows its panel.
-          <button type="button" onClick={onShare} title={session?.active ? 'Show the shared session' : 'Share a live session of your workspace'}
-            className="ui-btn flex h-8 items-center gap-1.5 rounded-[9px] bg-primary px-3 text-[13px] font-semibold text-primary-fg">
+          // is running the button shows its panel. It is the bar's one filled button only while
+          // it can do what it says: with shared sessions turned off it is an outline, and its
+          // dialog is where they are turned on.
+          <button type="button" onClick={onShare} data-share-button={shareOff && !session?.active ? 'off' : 'on'}
+            title={session?.active ? 'Show the shared session' : shareOff ? 'Shared sessions are turned off — turn them on from here' : 'Share a live session of your workspace'}
+            className={shareOff && !session?.active
+              ? 'flex h-8 items-center gap-1.5 rounded-[9px] border px-3 text-[13px] font-medium text-muted hover:bg-surface2 hover:text-fg'
+              : 'ui-btn flex h-8 items-center gap-1.5 rounded-[9px] bg-primary px-3 text-[13px] font-semibold text-primary-fg'}>
             <Icon.Share size={14} /> <span className="hidden sm:inline">{session?.active ? 'Sharing' : 'Share'}</span>
           </button>
         )}
@@ -537,6 +560,8 @@ function NotificationBell() {
   const [unread, setUnread] = useState(0)
   const [open, setOpen] = useState(false)
   const ref = useOutsideClose(open, setOpen)
+  const itemsRef = useRef(items)
+  itemsRef.current = items
 
   useEffect(() => {
     notifApi.list().then((d) => { setItems(d.items || []); setUnread(d.unread || 0) }).catch(() => {})
@@ -548,8 +573,11 @@ function NotificationBell() {
     es.onmessage = (e) => {
       try {
         const n = JSON.parse(e.data)
-        setItems((prev) => [n, ...prev].slice(0, 50))
-        setUnread((u) => u + 1)
+        // The list is read through a ref so the count changes by what this one message did.
+        const next = withNotification(itemsRef.current, n)
+        itemsRef.current = next.items
+        setItems(next.items)
+        setUnread((u) => Math.max(0, u + next.unread))
       } catch { /* ignore heartbeats */ }
     }
     return () => es.close()
@@ -620,6 +648,10 @@ function NotificationBell() {
               </button>
             ))}
           </div>
+          {/* The list scrolls; say so, since a row cut at the edge is the only other sign. */}
+          {items.length > 5 && (
+            <div className="border-t px-3 py-1.5 text-center text-[11px] text-muted">{items.length} notifications · scroll for older</div>
+          )}
         </div>
       )}
     </div>
@@ -717,9 +749,12 @@ function ProfilePrompt({ user }) {
 // INSPECTORS are Scratchboard's card types as ⌘K lists them.
 const INSPECTORS = Object.entries(CARD_TYPES).map(([type, t]) => ({ type, label: t.label, family: t.family, icon: t.icon }))
 
-export function CommandPalette({ items, onClose, onPick, onPickItem }) {
+export function CommandPalette({ items, commands = [], onClose, onPick, onPickItem }) {
   const [q, setQ] = useState('')
   const [data, setData] = useState({ stacks: [], nodes: [], templates: [] })
+  // What is still being read: stacks and templates first, then the nodes on those stacks. Until
+  // both are in, an empty answer is not yet "no matches".
+  const [loading, setLoading] = useState(true)
   const [at, setAt] = useState(0)
   useEffect(() => {
     let alive = true
@@ -733,22 +768,24 @@ export function CommandPalette({ items, onClose, onPick, onPickItem }) {
       // Designs are read for the first 40 stacks: enough for any one person's lab, and a bound
       // on how many requests one keystroke-to-be costs.
       const full = await Promise.all(list.slice(0, 40).map((s) => stackApi.get(s.id).catch(() => null)))
-      if (alive) setData((d) => ({ ...d, nodes: stackNodes(full.filter(Boolean)) }))
+      if (alive) { setData((d) => ({ ...d, nodes: stackNodes(full.filter(Boolean)) })); setLoading(false) }
     })()
     return () => { alive = false }
   }, [])
-  const rows = searchItems(q, { nav: items, ...data, inspectors: INSPECTORS })
+  const rows = searchItems(q, { nav: items, ...data, inspectors: INSPECTORS, commands })
   const cur = Math.min(at, Math.max(0, rows.length - 1))
   const pick = (row) => (row.kind === 'page' ? onPick(row.id) : onPickItem?.(row))
+  const listRef = useRef(null)
+  useEffect(() => { listRef.current?.querySelector('[aria-selected="true"]')?.scrollIntoView?.({ block: 'nearest' }) }, [cur])
 
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 pt-[12vh]" onMouseDown={onClose}>
       <div
-        className="w-full max-w-lg overflow-hidden rounded-xl border bg-surface shadow-2xl"
+        className="w-full max-w-xl overflow-hidden rounded-xl border bg-surface shadow-2xl"
         onMouseDown={(e) => e.stopPropagation()}
       >
         <div className="flex items-center gap-2 border-b px-3">
-          <Icon.Search size={18} />
+          <Icon.Search size={18} className="shrink-0" />
           <input
             autoFocus
             value={q}
@@ -758,30 +795,44 @@ export function CommandPalette({ items, onClose, onPick, onPickItem }) {
               else if (e.key === 'ArrowDown') { e.preventDefault(); setAt(Math.min(cur + 1, rows.length - 1)) }
               else if (e.key === 'ArrowUp') { e.preventDefault(); setAt(Math.max(cur - 1, 0)) }
             }}
-            placeholder="Jump to a tool, Diagnose tab, inspector, stack, node or template…"
-            aria-label="Search tools, Diagnose tabs, Scratchboard inspectors, stacks, nodes and templates"
+            placeholder="Run a command, or jump to a page, stack, node or template…"
+            aria-label="Run a command, or search pages, Diagnose tabs, Scratchboard inspectors, stacks, nodes and templates"
             className="w-full bg-transparent py-3 text-sm outline-none placeholder:text-muted"
           />
         </div>
-        <div className="max-h-80 overflow-y-auto p-1" role="listbox">
-          {rows.length === 0 && <div className="px-3 py-6 text-center text-sm text-muted">No matches</div>}
+        <div ref={listRef} className="max-h-96 overflow-y-auto p-1" role="listbox">
+          {rows.length === 0 && (
+            <div className="px-3 py-6 text-center text-sm text-muted" role="status">
+              {loading ? 'Looking through your stacks and nodes…' : 'No matches'}
+            </div>
+          )}
           {rows.map((r, i) => {
             const Ico = Icon[r.icon] || Icon.Dashboard
             return (
-              <button
-                key={r.key}
-                role="option"
-                aria-selected={i === cur}
-                onMouseEnter={() => setAt(i)}
-                onClick={() => pick(r)}
-                className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${i === cur ? 'bg-surface2' : ''}`}
-              >
-                <Ico size={18} />
-                <span className="min-w-0 truncate font-medium">{r.label}</span>
-                <span className="ml-auto shrink-0 truncate text-xs text-muted">{r.hint}</span>
-              </button>
+              <Fragment key={r.key}>
+                {(i === 0 || rows[i - 1].kind !== r.kind) && (
+                  <div role="presentation" className="px-3 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-wide text-muted">{GROUPS[r.kind] || ''}</div>
+                )}
+                {/* The name keeps its width and the hint gives way: a long hint used to squeeze
+                    the name, and the icon with it, out of the row. */}
+                <button
+                  role="option"
+                  aria-selected={i === cur}
+                  onMouseEnter={() => setAt(i)}
+                  onClick={() => pick(r)}
+                  className={`flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm ${i === cur ? 'bg-surface2' : ''}`}
+                >
+                  <Ico size={18} className="shrink-0" />
+                  <span className="max-w-[60%] shrink-0 truncate font-medium">{r.label}</span>
+                  <span className="ml-auto min-w-0 truncate text-xs text-muted">{r.hint}</span>
+                </button>
+              </Fragment>
             )
           })}
+          {loading && rows.length > 0 && q.trim() && <div className="px-3 py-2 text-xs text-muted" role="status">Still reading stacks and nodes…</div>}
+        </div>
+        <div className="flex items-center gap-3 border-t px-3 py-1.5 text-[11px] text-muted">
+          <span><kbd className="font-mono">↑↓</kbd> move</span><span><kbd className="font-mono">↵</kbd> {rows[cur]?.kind === 'command' ? 'run' : 'open'}</span><span className="ml-auto"><kbd className="font-mono">esc</kbd> close</span>
         </div>
       </div>
     </div>

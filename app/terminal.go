@@ -14,8 +14,9 @@ import (
 // are raw keystrokes; text frames are control messages (`{"type":"resize",...}`).
 // Container → browser: raw pty output as binary frames.
 func (a *App) handleNodeTerminal(w http.ResponseWriter, r *http.Request) {
-	// Auth + resolve a running node (writes an HTTP error pre-upgrade on failure).
-	dep, _, ok := a.loadRunningNode(w, r)
+	// Auth + resolve a node whose container is up: a running node, or one still being set up
+	// (writes an HTTP error pre-upgrade on failure).
+	dep, ok := a.loadShellNode(w, r)
 	if !ok {
 		return
 	}

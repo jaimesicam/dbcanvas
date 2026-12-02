@@ -18,6 +18,36 @@ A Friday rush is a timed run of tickets drawn from a whole track, one at a time 
 </details>
 
 <details>
+<summary><b>Connect a service by drawing a line</b></summary>
+
+A line drawn between a service (PMM, Orchestrator, Keycloak, Samba AD, OpenBao, a Repository, SeaweedFS or Ceph) and a cluster or node that can use it, from either end, connects them. While dragging, what can take the connection is outlined and a label at the pointer says what it would do, or why a card cannot take it. Dropping opens a box with what DBCanvas sets up for it at deploy, the choices that go with it (Kerberos with LDAP, WAL encryption with OpenBao) and what else it changes; Apply fills in the same setting as the settings panel and opens the panel on it. A line onto an existing connection offers Disconnect. **Connect to** in a node's or cluster's right-click menu lists the same services and opens the same box, without dragging. Every service that a cluster's or node's settings can name now takes a line, on every cluster and node type that has the setting. See [Connect by dragging](docs/STACKS.md#the-canvas).
+</details>
+
+<details>
+<summary><b>The stack canvas: clusters side by side, and a side panel with named actions</b></summary>
+
+A lane whose clusters would stand taller than a window now sets them side by side, so a stack with two or three clusters opens at full size instead of shrunk to fit their height, and the canvas fits again when the side panel opens or changes width. A member card names its role in full (**Galera node**, **RS member**). The side panel opens on a node's settings or, for a deployed one, its live figures. Its header carries the node's name and state, then the actions by name (**Console**, **Files**, **Restart**) with the rest under **More**, grouped, with Delete last. A deployed node's manager is the **Manage** tab; **Connections** is a tab of its own, and only there does the canvas fade what the selection does not touch. Architecture and Runs on are under **Platform**, after the node's own settings. A setting that cannot change while the node is deployed is drawn as fixed and says so. The panel keeps one width across its tabs; Activity opens wider, over the canvas. The pill under the canvas has a labelled **Add** and, in Table view, only what applies there. Canvas or Table is remembered per stack. See [The canvas](docs/STACKS.md#the-canvas).
+</details>
+
+<details>
+<summary><b>⌘K runs commands, and Destroy, Share and notifications say more</b></summary>
+
+⌘K now runs commands as well as opening things: **Deploy**, **Validate**, **Add a node**, **Health and history**, **Destroy…**, Table or Canvas and **Fit** for the stack on screen, and **New stack**, the theme, **Share a live session**, **Keyboard shortcuts** and **What's new** anywhere. Results are grouped (Commands, Go to, Stacks, Nodes, Templates), and while the lists load the palette says so instead of "No matches". **Destroy…** opens a dialog that names the stack and how many nodes it removes. **Share**, when shared sessions are off, offers to turn them on in place. The bell keeps one entry per deploy: the result takes the place of "Deployment started". Until a stack's state is known, the Stacks page and the Deploy button show that they are loading rather than a count of zero or an action.
+</details>
+
+<details>
+<summary><b>A console on a node while it is still being set up</b></summary>
+
+**Console** is offered as soon as a node's container is running, not only once the node is: while packages are being installed and the server configured, and after a set-up that failed, when a shell in the container is where the reason is. It is in the node's side panel, its right-click menu, the Table view, a terminal's **New console** list and on each row of the **Deployment** panel, with the **docker exec command** beside it. The set-up may restart or replace the container, which closes the console. Nodes whose image has no shell never offer one: Stock Sim, Performance Sim, Pager Panic, Cluster Cadet and MClusterAdmin, which no longer shows Console, Files, Upload files or the docker exec command.
+</details>
+
+<details>
+<summary><b>Clearer states on every page</b></summary>
+
+A button that cannot be used says why when pointed at ("Pick a connection first", "Nothing has changed"). Pages with nothing to show yet name the next step and link to it: Core dump, Operator debugger, Kubernetes states, Data Generator and Sample Client Code; controls with nothing to act on stay hidden until there is. Diagnose, Settings and API use one tab style; the Diagnose breadcrumb names the open tab, and the Kubernetes tools are a named group in its tab strip. Every setting under Administration has a Save button. The Database Explorer's tree draws engine names as headings, points its arrows one way per state and explains the star. A field given a width or a height now has it, which fixes clipped selects in the Files window and over-wide number fields; Query Runner's **Count (0=∞)** is **Runs**. Health & history opens under the top bar and names each chart's unit beside its title. Red **Delete node** and **Delete cluster** buttons inside the settings forms are gone: Delete is in the panel's header and the right-click menu.
+</details>
+
+<details>
 <summary><b>MariaDB 13, and new nodes start on the newest series</b></summary>
 
 MariaDB 13.0, 13.1 and 13.2 join the version picker. A new node or cluster now starts on the newest series it can install: Percona Server, PXC and MySQL Community 9.7, MariaDB 13.2, Percona Server for MongoDB 8.3 (MongoDB Community 8.2), PostgreSQL 19 (repmgr 18), ProxySQL 3 from Percona, and MySQL 9.7 and psql 19 on the Linux Client. When a chosen series is not on the image, the picker falls back to the newest one there instead of the oldest. The version catalogue is refreshed for both architectures.
@@ -44,7 +74,7 @@ The Support Sim, pgvector Support Sim and Ledger Sim node types are removed. The
 <details>
 <summary><b>Smaller changes</b></summary>
 
-Performance Sim's Delayed replica and Single-threaded applier stressors now work on MariaDB, which needs both replica threads stopped to change them, and a MariaDB applier waiting for a backup lock shows as waiting for the global read lock. The read_only option file on MariaDB replicas is no longer world-writable, which MariaDB ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version. `dbcanvas rm` and `dbcanvas down` take `--id ID` to name a stack by its ID alone, never by a name. A stack's lifetime can be any duration from 30 minutes to 30 days, such as `6h`, `90m` or `3d`: **Custom…** in the new-stack dialog and in the lifetime chip's menu, `--ttl`, a stack file's `ttl:` and a token's `--max-ttl` all take one. `DBCANVAS_DATA` can be a folder at any depth: when its path is too long for the control socket, the socket is in `/tmp/dbcanvas-<uid>/`, and when it is too long for Lima's sockets, VM nodes are kept in `~/.dbcanvas-lima/<hash>`. See [`dbcanvas down STACK` and `dbcanvas rm STACK`](docs/CLI.md#dbcanvas-down-stack-and-dbcanvas-rm-stack).
+Performance Sim's Delayed replica and Single-threaded applier stressors now work on MariaDB, which needs both replica threads stopped to change them, and a MariaDB applier waiting for a backup lock shows as waiting for the global read lock. The read_only option file on MariaDB replicas is no longer world-writable, which MariaDB ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version. A copy onto a node (a drop on its card, or **Upload files…**) shows as a small card in the corner instead of a window: the file's name and where it goes, its progress with Cancel, then **Show in Files**; a finished copy's card goes by itself. While a stack deploys, nodes and clusters can no longer be added or removed from the canvas's right-click menus, a template or a cluster's +/−: the canvas says the change waits until the deploy finishes, where it used to make a change the stack could not save. `dbcanvas rm` and `dbcanvas down` take `--id ID` to name a stack by its ID alone, never by a name. A stack's lifetime can be any duration from 30 minutes to 30 days, such as `6h`, `90m` or `3d`: **Custom…** in the new-stack dialog and in the lifetime chip's menu, `--ttl`, a stack file's `ttl:` and a token's `--max-ttl` all take one. `DBCANVAS_DATA` can be a folder at any depth: when its path is too long for the control socket, the socket is in `/tmp/dbcanvas-<uid>/`, and when it is too long for Lima's sockets, VM nodes are kept in `~/.dbcanvas-lima/<hash>`. See [`dbcanvas down STACK` and `dbcanvas rm STACK`](docs/CLI.md#dbcanvas-down-stack-and-dbcanvas-rm-stack).
 </details>
 
 ## 0.1.2

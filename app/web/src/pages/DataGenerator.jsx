@@ -185,11 +185,13 @@ export default function DataGenerator() {
       )}
 
       {/* Step 1 — connection */}
-      <Card title="1 · Connection" subtitle="Running PostgreSQL, MySQL/PXC & MongoDB nodes from your Database Stacks">
+      <Card title="1 · Connection">
         {conns === null ? (
           <p className="text-sm text-muted">Loading connections…</p>
         ) : conns.length === 0 ? (
-          <p className="text-sm text-muted">No running database nodes. Deploy a stack with a PostgreSQL (pg / Patroni / repmgr), MySQL (PXC / Percona Server / InnoDB) or MongoDB (replica set / mongos) node first.</p>
+          <EmptyState icon={<Icon.Database size={18} />} title="No database is running"
+            text="The generator fills a table on a running PostgreSQL, MySQL or MongoDB node. Deploy a stack that has one, and it is listed here."
+            action={<Button size="sm" variant="outline" onClick={() => { location.hash = 'stacks' }}><Icon.Stacks size={14} /> Open Stacks</Button>} />
         ) : (
           // The shared target picker (components/TargetPicker.jsx): the node, named as every tool
           // names a target — stack › node.
@@ -202,8 +204,8 @@ export default function DataGenerator() {
       </Card>
 
       {!conn && conns?.length > 0 && (
-        <FirstUse title="Fill a table with realistic test data" steps={[
-          { title: 'Pick a running node', text: 'Any running PostgreSQL, MySQL/PXC or MongoDB node in your Database Stacks — above.' },
+        <FirstUse title="How it goes" steps={[
+          { title: 'Pick a running node', text: 'Under Connection, above: any PostgreSQL, MySQL or MongoDB node that is running.' },
           { title: 'Choose a table', text: 'Browse its databases and pick the table or collection to fill.' },
           { title: 'Shape the columns, then generate', text: 'Each column gets a generator you can change; set the rows, workers and batch size, and watch it fill.' },
         ]} />

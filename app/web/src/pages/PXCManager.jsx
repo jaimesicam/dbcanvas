@@ -56,7 +56,7 @@ function KV({ k, v, mono, help }) {
 }
 
 // xb, when set, is the cluster frame whose XtraBackup backups the Backup tab shows.
-export default function PXCManager({ stackId, nodeId, dep, onDeleteNode, xb = null }) {
+export default function PXCManager({ stackId, nodeId, dep, xb = null }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const { openTerminal } = useTerminals()
   const cfg = dep.config || {}
@@ -74,7 +74,6 @@ export default function PXCManager({ stackId, nodeId, dep, onDeleteNode, xb = nu
 
       {tab === 'overview' && (
         <Overview cfg={cfg} dep={dep} arbiter={arbiter}
-          onDeleteNode={onDeleteNode}
           onOpenTerminal={() => openTerminal({ stackId, nodeId, title: `${cfg.hostname} · root` })} />
       )}
       {tab === 'creds' && !arbiter && <CredsTab cfg={cfg} sec={sec} />}
@@ -93,7 +92,7 @@ export default function PXCManager({ stackId, nodeId, dep, onDeleteNode, xb = nu
   )
 }
 
-function Overview({ cfg, dep, arbiter, onDeleteNode, onOpenTerminal }) {
+function Overview({ cfg, dep, arbiter, onOpenTerminal }) {
   const host = typeof location !== 'undefined' ? location.hostname : 'localhost'
   const exportUrl = cfg.exportPort ? `${host}:${cfg.exportPort}` : null
   return (
@@ -120,9 +119,6 @@ function Overview({ cfg, dep, arbiter, onDeleteNode, onOpenTerminal }) {
       <KV k={nodeHandleLabel(dep)} help={isVMNode(dep) ? DEP_HELP.VM : DEP_HELP.Container} v={nodeHandle(dep)} mono />
       <Button variant="outline" size="sm" className="mt-2 w-full" onClick={onOpenTerminal}>
         <Icon.Nodes size={16} /> Open root console
-      </Button>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
       </Button>
     </div>
   )

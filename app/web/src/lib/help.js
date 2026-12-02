@@ -971,6 +971,7 @@ export const nodeHelp = (type) => NODE_BLURB[type] || ''
 // the labels are shortest and the consequences least obvious.
 export const MENU_HELP = {
   rootConsole: 'A root shell inside the node, in the browser. The same thing you would get from docker exec, without leaving the page.',
+  earlyConsole: 'A root shell in the node\'s container before the node is running: watch what its set-up is doing, or see why it failed. The set-up may restart or replace the container, which closes the console.',
   pmmConsole: 'A shell as the unprivileged pmm user — the account PMM\'s own tooling expects. Use the root console for anything that needs to write outside PMM\'s directories.',
   downloadMongoDiag: 'Download this node\'s diagnostic.data and its mongod.log (mongos.log on a router) as one .tar.gz, holding a single ' +
     '<hostname>_log_diagnostic_data directory — so three members\' bundles unpack side by side instead of over each other. FTDC is what the server was doing, ' +

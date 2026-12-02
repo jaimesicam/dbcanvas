@@ -242,15 +242,17 @@ export function AddNodeMenu({ x, y, items, state, templates = [], design, startL
                       <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[11px] font-semibold ${r.tile ? 'text-white' : 'bg-surface2'}`}
                         style={r.tile ? { background: `linear-gradient(135deg, ${r.tile[0]}, ${r.tile[1]})` } : undefined}>{r.ab}</span>
                     )}
-                    <span className="min-w-0 flex-1">
+                    <span className="min-w-[45%] flex-1">
                       <span className={`flex items-baseline gap-2 ${r.disabled || r.dim ? 'text-muted' : 'text-fg'}`}>
-                        <span className={`truncate ${r.quiet ? '' : 'text-sm font-medium'}`}>{r.label}</span>
-                        {r.path && <span className="truncate text-xs text-muted">{r.path}</span>}
+                        {/* The name keeps its width; the note beside it is what gives way. */}
+                        <span className={`max-w-[70%] shrink-0 truncate ${r.quiet ? '' : 'text-sm font-medium'}`}>{r.label}</span>
+                        {r.path && <span className="min-w-0 truncate text-xs text-muted" title={r.path}>{r.path}</span>}
                       </span>
                       {/* A search result says what it is only on the highlighted row; a reason it cannot be added always shows. */}
                       {r.sub && (!q || on || r.disabled) && <span className="block truncate text-xs text-muted">{r.sub}</span>}
                     </span>
-                    {r.right && <span className={`shrink-0 text-xs ${r.right === 'IN STACK' ? 'rounded bg-primary/10 px-1 font-semibold text-primary' : 'text-muted'}`}>{r.right}</span>}
+                    {/* A long note on the right gives way to the row's name, not the other way round. */}
+                    {r.right && <span title={r.right.length > 24 ? r.right : undefined} className={`min-w-0 truncate text-xs ${r.right === 'IN STACK' ? 'shrink-0 rounded bg-primary/10 px-1 font-semibold text-primary' : 'text-muted'}`}>{r.right}</span>}
                     {r.more && <span aria-hidden="true" className="shrink-0 text-muted">›</span>}
                   </div>
                 </div>

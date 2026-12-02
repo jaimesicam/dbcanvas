@@ -150,7 +150,7 @@ export default function Benchmark() {
               <input value={cfg.database} onChange={(e) => set({ database: e.target.value })} className={inputCls} />
               {!isCrud && (
                 <label className="flex shrink-0 items-center gap-1 text-xs text-muted">
-                  <input type="checkbox" checked={cfg.createDb} onChange={(e) => set({ createDb: e.target.checked })} /> create
+                  <input type="checkbox" checked={cfg.createDb} onChange={(e) => set({ createDb: e.target.checked })} /> Create it if missing
                 </label>
               )}
             </div>
@@ -210,11 +210,12 @@ export default function Benchmark() {
           </div>
         )}
 
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {!isCrud && <Field label="Scale" help={TOOL_HELP.bmScale} hint="× ~360k rows"><input type="number" min="1" max="50" value={cfg.scale} onChange={(e) => set({ scale: e.target.value })} className={inputCls} /></Field>}
-          <Field label="Threads" help={TOOL_HELP.bmThreads}><input type="number" min="1" max="128" value={cfg.threads} onChange={(e) => set({ threads: e.target.value })} className={inputCls} /></Field>
-          <Field label="Duration (s)" help={TOOL_HELP.bmDuration}><input type="number" min="1" max="3600" value={cfg.durationS} onChange={(e) => set({ durationS: e.target.value })} className={inputCls} /></Field>
-          <Field label="Warmup (s)" help={TOOL_HELP.bmWarmup}><input type="number" min="0" max="600" value={cfg.warmupS} onChange={(e) => set({ warmupS: e.target.value })} className={inputCls} /></Field>
+        {/* Short numbers: fields their size, side by side. */}
+        <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
+          {!isCrud && <Field label="Scale" help={TOOL_HELP.bmScale} hint="× ~360k rows"><input type="number" min="1" max="50" value={cfg.scale} onChange={(e) => set({ scale: e.target.value })} className={`${inputCls} w-28`} /></Field>}
+          <Field label="Threads" help={TOOL_HELP.bmThreads}><input type="number" min="1" max="128" value={cfg.threads} onChange={(e) => set({ threads: e.target.value })} className={`${inputCls} w-28`} /></Field>
+          <Field label="Duration (s)" help={TOOL_HELP.bmDuration}><input type="number" min="1" max="3600" value={cfg.durationS} onChange={(e) => set({ durationS: e.target.value })} className={`${inputCls} w-28`} /></Field>
+          <Field label="Warmup (s)" help={TOOL_HELP.bmWarmup}><input type="number" min="0" max="600" value={cfg.warmupS} onChange={(e) => set({ warmupS: e.target.value })} className={`${inputCls} w-28`} /></Field>
         </div>
 
         <div className="mt-3 flex flex-wrap items-center gap-4">

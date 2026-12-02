@@ -217,7 +217,7 @@ export function RepoContentEditor({ value, onChange, cat, disabled = false }) {
 
 // ------------------------------------------------------------------ design form
 
-export function RepositoryForm({ node: n, patchNode, deleteNode, dep, deployed }) {
+export function RepositoryForm({ node: n, patchNode, dep, deployed }) {
   const cat = useRepositoryCatalog()
   const targets = n.repoTargets?.length ? n.repoTargets : ['oraclelinux-9']
   const arches = n.repoArches?.length ? n.repoArches : [cat?.defaultArch || 'amd64']
@@ -295,9 +295,6 @@ export function RepositoryForm({ node: n, patchNode, deleteNode, dep, deployed }
         <Help text={HELP.repoProtocol} />
       </label>
       {!deployed && <p className="text-xs text-muted">Deploying downloads everything listed, so the first deploy takes as long as that takes. You can add more once it is running.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -335,7 +332,7 @@ const TABS = [
   { id: 'log', label: 'Sync log' },
 ]
 
-export function RepositoryManager({ stackId, nodeId, dep, onDeleteNode }) {
+export function RepositoryManager({ stackId, nodeId, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const cfg = dep.config || {}
   const syncing = cfg.sync?.state === 'running'
@@ -349,7 +346,7 @@ export function RepositoryManager({ stackId, nodeId, dep, onDeleteNode }) {
         </div>
       </div>
       <PanelTabs tabs={TABS} value={tab} onChange={setTab} />
-      {tab === 'overview' && <Overview stackId={stackId} nodeId={nodeId} cfg={cfg} dep={dep} onDeleteNode={onDeleteNode} />}
+      {tab === 'overview' && <Overview stackId={stackId} nodeId={nodeId} cfg={cfg} dep={dep} />}
       {tab === 'guide' && <GuideTab cfg={cfg} />}
       {tab === 'add' && <AddTab stackId={stackId} nodeId={nodeId} cfg={cfg} onAdded={() => setTab('log')} />}
       {tab === 'log' && <LogTab cfg={cfg} />}
@@ -379,7 +376,7 @@ function SyncStatus({ cfg }) {
   )
 }
 
-function Overview({ stackId, nodeId, cfg, dep, onDeleteNode }) {
+function Overview({ stackId, nodeId, cfg, dep }) {
   const urls = useUrls(cfg)
   const c = cfg.contents || {}
   const [busy, setBusy] = useState(false)
@@ -452,9 +449,6 @@ function Overview({ stackId, nodeId, cfg, dep, onDeleteNode }) {
         <Icon.Refresh size={14} /> Re-sync from upstream
       </Button>
       <KV k={nodeHandleLabel(dep)} v={nodeHandle(dep)} mono />
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

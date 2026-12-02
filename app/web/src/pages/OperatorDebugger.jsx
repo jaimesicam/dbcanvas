@@ -349,7 +349,8 @@ export function Header({ targets, value, onChange, state, busy, onAttach, onDeta
           Step through the Kubernetes operator itself — no IDE, no clone, no Go toolchain.
         </p>
       </div>
-      <div className="ml-auto flex flex-wrap items-center gap-2">
+      {/* Nothing to pick from and nothing to act on: the controls stay away until there is. */}
+      {targets?.length > 0 && <div className="ml-auto flex flex-wrap items-center gap-2">
         <select aria-label="Debug target" className={`${inputCls} w-72`} value={value} onChange={(e) => onChange(e.target.value)}>
           {(targets || []).map((t) => (
             <option key={`${t.stackId}/${t.frameId}`} value={`${t.stackId}/${t.frameId}`}>
@@ -370,7 +371,7 @@ export function Header({ targets, value, onChange, state, busy, onAttach, onDeta
         <Button variant="outline" size="sm" disabled={!attached || busy === 'reconcile'} onClick={onReconcile}>
           <Icon.Both size={14} /> Force a reconcile
         </Button>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -378,7 +379,7 @@ export function Header({ targets, value, onChange, state, busy, onAttach, onDeta
 export function NoTargets() {
   return (
     <Card title="Nothing to debug yet">
-      <div className="space-y-2 text-sm text-muted">
+      <div className="max-w-3xl space-y-2 text-sm text-muted">
         <p>
           A Kubernetes frame has to be deployed with its operator under a debugger. In the
           Database Stacks designer, select a <span className="font-medium text-fg">K3D cluster</span>{' '}
@@ -395,6 +396,9 @@ export function NoTargets() {
           cluster is being created. The cluster still comes up normally either way — Delve starts
           with <span className="font-mono">--continue</span>, so nothing waits for you to attach.
         </p>
+        <div>
+          <Button size="sm" variant="outline" onClick={() => { location.hash = 'stacks' }}><Icon.Stacks size={14} /> Open Stacks</Button>
+        </div>
       </div>
     </Card>
   )

@@ -18,7 +18,7 @@ import { fmtBytes } from '../lib/dashApi.js'
 // Extra height a card's strip takes: a cluster member's (116px wide, so the bars stack, and the
 // container's address gets a row of its own under them) and a standalone node's (212px, so they
 // sit side by side and the address fits on the role row).
-export const LIVE_MEMBER_EXTRA = 74
+export const LIVE_MEMBER_EXTRA = 78
 export const LIVE_NODE_EXTRA = 48
 
 // The cluster table: its gap under the frame, header and row heights, and the narrowest it gets —
@@ -63,7 +63,7 @@ const SHORT = { primary: 'PRI', replica: 'REP', secondary: 'SEC', member: 'MEMBE
 function ShortRole({ data, node, frame }) {
   const r = data.role
   const chip = (text, style, title) => (
-    <span title={title} className="shrink-0 rounded px-1 py-px text-[9px] font-bold tracking-wide" style={style}>{text}</span>
+    <span title={title} className="shrink-0 whitespace-nowrap rounded px-1 py-px text-[10px] font-bold tracking-wide" style={style}>{text}</span>
   )
   if (data.state !== 'running') {
     const [label, text] = NOT_RUNNING[data.state] || [String(data.state || '').toUpperCase(), '']
@@ -129,9 +129,14 @@ export function noSample(state) {
 export function LiveStrip({ data, node, frame, member, state }) {
   if (!data) {
     const ns = noSample(state)
+    // Waiting for the first sample is drawn as what will be there — the strip's bars, pulsing —
+    // so it reads as "loading", not as a value; "not running" stays in words.
+    const waiting = ns.text === '…'
     return (
-      <div className="flex items-center px-2 text-[10px] text-muted" title={ns.title} style={{ height: member ? LIVE_MEMBER_EXTRA : LIVE_NODE_EXTRA }}>
-        {ns.text}
+      <div className="flex flex-col justify-center gap-1.5 px-2 text-[10px] text-muted" title={ns.title} aria-busy={waiting || undefined} style={{ height: member ? LIVE_MEMBER_EXTRA : LIVE_NODE_EXTRA }}>
+        {waiting
+          ? <><span className="sr-only">{ns.title}</span>{(member ? [0, 1, 2] : [0, 1]).map((i) => <span key={i} aria-hidden="true" className="h-1.5 animate-pulse rounded-full bg-surface2" style={{ width: `${88 - i * 18}%` }} />)}</>
+          : ns.text}
       </div>
     )
   }
@@ -143,13 +148,13 @@ export function LiveStrip({ data, node, frame, member, state }) {
       <div className="flex flex-col gap-[3px] px-2 pb-1.5" style={{ height: LIVE_MEMBER_EXTRA }}>
         <div className="flex h-4 items-center gap-1">
           <ShortRole data={data} node={node} frame={frame} />
-          <span className={`min-w-0 flex-1 truncate text-right text-[9px] ${meta.tone ? '' : 'text-muted'}`} style={metaStyle} title={meta.all || meta.text}>{meta.text}</span>
+          <span className={`min-w-0 flex-1 truncate text-right text-[10px] ${meta.tone ? '' : 'text-muted'}`} style={metaStyle} title={meta.all || meta.text}>{meta.text}</span>
         </div>
         {bars.map((b) => (
-          <div key={b.label} className="flex h-2.5 items-center gap-1" title={b.title}>
-            <span className="w-[22px] shrink-0 font-mono text-[8px] font-semibold text-muted">{b.label}</span>
+          <div key={b.label} className="flex h-[11px] items-center gap-1" title={b.title}>
+            <span className="w-[26px] shrink-0 font-mono text-[9px] font-semibold text-muted">{b.label}</span>
             <Track pct={b.pct} h={3} />
-            <span className="w-[24px] shrink-0 text-right font-mono text-[8px] tabular-nums text-fg">{pctText(b.pct)}</span>
+            <span className="w-[26px] shrink-0 text-right font-mono text-[9px] tabular-nums text-fg">{pctText(b.pct)}</span>
           </div>
         ))}
         <IPLine ip={data.ip} member />
@@ -185,12 +190,12 @@ export function LiveStrip({ data, node, frame, member, state }) {
 // liveNode.IP) — what the other nodes and a packet capture see it as. Absent for a K3D member or
 // a VM, which are not Docker nodes on that network, and then nothing is drawn.
 function IPLine({ ip, member }) {
-  if (!ip) return member ? <div className="h-2.5" /> : null
+  if (!ip) return member ? <div className="h-[11px]" /> : null
   return member
     ? (
-      <div className="flex h-2.5 items-center gap-1" title={`Container address on the stack network: ${ip}`}>
-        <span className="w-[22px] shrink-0 font-mono text-[8px] font-semibold text-muted">IP</span>
-        <span className="min-w-0 flex-1 truncate font-mono text-[8px] tabular-nums text-fg">{ip}</span>
+      <div className="flex h-[11px] items-center gap-1" title={`Container address on the stack network: ${ip}`}>
+        <span className="w-[26px] shrink-0 font-mono text-[9px] font-semibold text-muted">IP</span>
+        <span className="min-w-0 flex-1 truncate font-mono text-[9px] tabular-nums text-fg">{ip}</span>
       </div>
     )
     : <span className="shrink-0 font-mono text-[10px] tabular-nums text-muted" title={`Container address on the stack network: ${ip}`}>{ip}</span>

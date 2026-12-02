@@ -21,6 +21,7 @@ import { Help, Hint } from '../components/Tooltip.jsx'
 import { HELP, MENU_HELP, nodeHelp } from '../lib/help.js'
 import { usePolling, usePageVisible } from '../lib/usePolling.jsx'
 import { usePPGComponents, ppgComponents, ppgAvailable } from '../lib/ppgComponents.js'
+import { cmpDottedVersions, verAtLeast, psOidcMin, psOidcPinPatch, pxcOidcPinPatch, pgOidcPinPatch } from '../lib/versions.js'
 import { useMySQLFeatures, mysqlHas } from '../lib/mysqlFeatures.js'
 import { useLiveStates, LIVE_INTERVALS } from '../lib/useLiveStates.js'
 import { LiveDetailsBody } from '../components/LiveOverlay.jsx'
@@ -69,7 +70,8 @@ import { useTerminals } from '../terminal/TerminalProvider.jsx'
 import { useFiles } from '../dock/Files.jsx'
 import { SettingsSection, generalSummary, replicationSummary, securitySummary, backupSummary, monitoringSummary, tuningSummary } from '../components/SettingsSection.jsx'
 import { useUploads, UPLOAD_DEST } from '../dock/Uploads.jsx'
-import { relationFor, RELATION_TARGETS } from '../lib/relationDrop.js'
+import { connectionBetween, connectableWith, SERVICE_TYPES } from '../lib/connections.js'
+import { ConnectPopover } from '../components/ConnectPopover.jsx'
 import { AddNodeMenu } from '../components/AddNodeMenu.jsx'
 import { nextInDirection, firstItem, ARROWS } from '../lib/canvasKeys.js'
 import { dbPods, podsHeight } from '../lib/k8sMembers.js'
@@ -733,6 +735,11 @@ export const SIM_NODE_TYPES = new Set(['stocksim', 'perfsim', 'pagerpanic', 'clu
 // console, file manager, file upload or docker exec line. Their menu is opening the page,
 // starting and stopping.
 const SHELLLESS_TYPES = new Set(['stocksim', 'perfsim', 'pagerpanic', 'clustercadet'])
+// NO_SHELL_TYPES are every type whose image has no shell — those apps, and MClusterAdmin, whose
+// image is one static binary — so no Console, Files or docker exec line, running or being set
+// up. MClusterAdmin keeps the rest of a node's menu. Mirrors shellLessTypes in app/nodeshell.go.
+const NO_SHELL_TYPES = new Set([...SHELLLESS_TYPES, 'mclusteradmin'])
+const hasShell = (type) => !NO_SHELL_TYPES.has(type)
 
 // isReplEdge distinguishes the two kinds of line the canvas draws with one edge list: a
 // cross-cluster replication link ('async' / 'bidir'), and everything else — an
@@ -1282,15 +1289,15 @@ export function frameMemberSub(f, n, kids = []) {
   if (n?.role === 'arbitrator') return 'Arbitrator · garbd'
   switch (f?.type) {
     case 'proxysql': return 'ProxySQL'
-    case 'pxc': return 'Galera data node'
-    case 'mariadbgalera': return 'Galera data node'
+    case 'pxc': return 'Galera node'
+    case 'mariadbgalera': return 'Galera node'
     case 'mysql':
     case 'mariadbrepl':
     case 'mysqlcerepl': return n?.role === 'primary' ? 'Primary' : 'Secondary · read-only'
     case 'innodb':
     case 'mysqlceinnodb': return f.replMode === 'groupreplication' ? 'GR member' : 'Cluster member'
     case 'psmdb': return n?.role === 'mongos' ? 'mongos router' : n?.role === 'config' ? 'config server' : `shard ${n?.shard} member`
-    case 'psmrs': return 'replica-set member'
+    case 'psmrs': return 'RS member'
     case 'patroni': return 'Patroni node'
     case 'repmgr': return 'PostgreSQL + repmgr'
     case 'pgstream': return 'PostgreSQL · streaming'
@@ -1693,6 +1700,7 @@ export function stackStatusChip(status, deploying, deployments, nodeCount = 0) {
 export default function StackDesigner() {
   const [stacks, setStacks] = useState([])
   const [templates, setTemplates] = useState([])
+  const [templatesLoading, setTemplatesLoading] = useState(true)
   // A stack has an address of its own (#stacks/6, lib/route.js), so a link or a reload opens it.
   const [openId, setOpenIdRaw] = useState(() => (hashPage() === 'stack-designer' ? parseStackSection(hashSection()).stackId : null))
   const [loading, setLoading] = useState(true)
@@ -1724,6 +1732,7 @@ export default function StackDesigner() {
     try {
       setTemplates(await templateApi.list())
     } catch { /* the picker just shows Blank canvas */ }
+    setTemplatesLoading(false)
   }, [])
 
   useEffect(() => {
@@ -1820,6 +1829,7 @@ export default function StackDesigner() {
       templates={templates}
       newFromTemplate={newFromTemplate}
       loading={loading}
+      templatesLoading={templatesLoading}
       error={error}
       notice={notice}
       onOpen={setOpenId}
@@ -1976,7 +1986,7 @@ function ExpiryChip({ stack, onExtended }) {
 // one action that fits it; this machine's figures under them; templates to start from below. A
 // side column says what needs attention and what happened lately. The rules are in
 // lib/stacksHome.js, the drawing in components/StacksHome.jsx.
-function StackList({ stacks, templates, newFromTemplate, loading, error, notice, onOpen, onCreated, onChanged, onTemplatesChanged }) {
+function StackList({ stacks, templates, templatesLoading, newFromTemplate, loading, error, notice, onOpen, onCreated, onChanged, onTemplatesChanged }) {
   const [showNew, setShowNew] = useState(false)
   // A template handed over by ⌘K search, or picked from a card, opens New stack with it chosen.
   const [newTemplateId, setNewTemplateId] = useState('')
@@ -2120,11 +2130,18 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex-1">
             <h1 className="text-[26px] font-semibold tracking-[-0.02em]">Stacks</h1>
-            <p className="mt-1 text-[13.5px] text-muted">
-              {runningN} running · {nodesN} node{nodesN === 1 ? '' : 's'}
-              {attentionN > 0 && <> · <span className="text-warning">{attentionN} need{attentionN === 1 ? 's' : ''} attention</span></>}
-              {' · '}{draftsN} draft{draftsN === 1 ? '' : 's'}
-            </p>
+            {/* Counts are facts: until the list has loaded there are none to state. */}
+            {loading ? (
+              <p className="mt-1 text-[13.5px] text-muted" aria-busy="true">
+                <span className="inline-block h-3 w-52 animate-pulse rounded bg-surface2 align-middle" /><span className="sr-only">Loading stacks</span>
+              </p>
+            ) : (
+              <p className="mt-1 text-[13.5px] text-muted">
+                {runningN} running · {nodesN} node{nodesN === 1 ? '' : 's'}
+                {attentionN > 0 && <> · <span className="text-warning">{attentionN} need{attentionN === 1 ? 's' : ''} attention</span></>}
+                {' · '}{draftsN} draft{draftsN === 1 ? '' : 's'}
+              </p>
+            )}
           </div>
           <input ref={fileRef} type="file" accept=".yaml,.yml,.json" className="hidden" aria-hidden="true" tabIndex={-1}
             onChange={(e) => importFile(e.target.files?.[0])} />
@@ -2148,7 +2165,7 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
             return (
               <button key={f.id} type="button" aria-pressed={on} onClick={() => setOnly(f.id)}
                 className={`h-[30px] rounded-full border px-[11px] text-xs font-medium ${on ? 'border-transparent bg-primary-soft text-primary' : 'text-fg hover:bg-surface2'}`}>
-                {f.label} <span className="font-mono opacity-70">{n}</span>
+                {f.label}{!loading && <> <span className="font-mono opacity-70">{n}</span></>}
               </button>
             )
           })}
@@ -2215,11 +2232,12 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
         <section aria-label="Start from a template">
           <div className="mb-2.5 flex items-baseline gap-2.5">
             <h2 className="text-sm font-semibold">Start from a template</h2>
-            <span className="text-xs text-muted">{builtinN} built-in{templates.length > builtinN ? ` · ${templates.length - builtinN} saved` : ''}</span>
+            {!templatesLoading && <span className="text-xs text-muted">{builtinN} built-in{templates.length > builtinN ? ` · ${templates.length - builtinN} saved` : ''}</span>}
             <button type="button" onClick={() => setAllTemplates((v) => !v)} aria-expanded={allTemplates}
               className="ml-auto text-[12.5px] text-primary hover:underline">{allTemplates ? 'Hide' : 'Manage templates →'}</button>
           </div>
           <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {templatesLoading && shown.length === 0 && [0, 1, 2, 3].map((i) => <div key={i} className="h-[92px] animate-pulse rounded-[14px] bg-surface2" />)}
             {shown.map((t) => (
               <button key={t.id} type="button" onClick={() => { setNewTemplateId(t.id); setShowNew(true) }}
                 className="flex flex-col gap-2.5 rounded-[14px] border bg-surface p-3.5 text-left shadow-sm hover:border-primary/40">
@@ -2243,7 +2261,7 @@ function StackList({ stacks, templates, newFromTemplate, loading, error, notice,
       </div>
 
       <aside className="flex min-w-0 flex-col gap-3.5">
-        <AttentionCard items={needs} onOpen={onOpen} />
+        <AttentionCard items={needs} loading={loading} onOpen={onOpen} />
         <ActivityCard items={activity} onOpen={onOpen} />
       </aside>
 
@@ -2799,7 +2817,7 @@ function TemplateMetaModal({ template, onClose, onSaved }) {
 const PALETTE_KEY = 'dbcanvas-palette'
 const LIVE_KEY = 'dbcanvas-live'
 // LAYOUT_KEY: the stack is shown as its canvas or as a table of its nodes (components/NodeTable.jsx).
-// A viewer preference, like Live, kept per browser rather than per stack.
+// A viewer preference kept in the browser, per stack ("dbcanvas-stack-layout:<stack id>").
 const LAYOUT_KEY = 'dbcanvas-stack-layout'
 const LIVE_MS_KEY = 'dbcanvas-live-ms'
 const LIVE_TABLES_KEY = 'dbcanvas-live-tables'
@@ -3094,7 +3112,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // fitArea is the part of the canvas a fitted stack fills: FIT_MARGIN in from every side, below
   // the toolbar, above the minimap's band.
   const fitArea = (el) => ({ left: FIT_MARGIN, right: el.clientWidth - FIT_MARGIN, top: topInset + FIT_MARGIN, bottom: el.clientHeight - (MINI_H + 12) })
-  const fitView = () => {
+  const fittedFor = () => {
     const el = wrapRef.current
     const b = laneBoxes(lanesRef.current)
     let v
@@ -3109,6 +3127,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       const spare = w - (b.maxX - b.minX) * z
       v = { x: a.left + Math.max(0, spare / 2) - b.minX * z, y: a.top - b.minY * z, z }
     }
+    return v
+  }
+  const fitView = () => {
+    const v = fittedFor()
     fittedView.current = v
     setView(v)
   }
@@ -3125,8 +3147,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     return b.minX * v.z + v.x >= a.left - 1 && b.maxX * v.z + v.x <= a.right + 1
       && b.minY * v.z + v.y >= a.top - 1 && b.maxY * v.z + v.y <= a.bottom + 1
   }
-  // openView is a stack's first view once it is laid out: the saved one when it shows every node,
-  // else the stack fitted to the canvas.
+  // openView is a stack's first view once it is laid out: the saved one when it shows every node
+  // at least as large as a fit would, else the stack fitted to the canvas. (A view saved when the
+  // window was smaller, or the stack laid out taller, shows everything too — smaller than it has to.)
   const savedView = useRef(null)
   const keptView = useRef(null)
   const openViewRef = useRef(null)
@@ -3136,7 +3159,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     if (!wrapRef.current?.clientWidth) { openPending.current = true; return }
     openPending.current = false
     const v = refs.current.view
-    if (savedView.current && showsAll(v)) { keptView.current = v; return }
+    if (savedView.current && showsAll(v) && v.z >= fittedFor().z - 0.02) { keptView.current = v; return }
     keptView.current = null
     fitView()
   }
@@ -3255,8 +3278,18 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const { live, error: liveError, lbs: liveLbs } = useLiveStates(stackId, liveOn, liveMs)
   // Canvas or Table: the same stack, read as a drawing or down a column. The canvas stays mounted
   // while the table shows (hidden), so its view, selection and listeners are where they were.
-  const [layout, setLayout] = useState(() => { try { return localStorage.getItem(LAYOUT_KEY) === 'table' ? 'table' : 'canvas' } catch { return 'canvas' } })
-  useEffect(() => { try { localStorage.setItem(LAYOUT_KEY, layout) } catch { /* */ } }, [layout])
+  // The choice is kept per stack: a stack read as a table stays one, and another stack still opens
+  // as its canvas.
+  const readLayout = () => { try { return localStorage.getItem(`${LAYOUT_KEY}:${stackId}`) === 'table' ? 'table' : 'canvas' } catch { return 'canvas' } }
+  const [layout, setLayout] = useState(readLayout)
+  const layoutFor = useRef(stackId)
+  useEffect(() => {
+    if (layoutFor.current !== stackId) { layoutFor.current = stackId; setLayout(readLayout()); return }
+    try {
+      if (layout === 'table') localStorage.setItem(`${LAYOUT_KEY}:${stackId}`, 'table')
+      else localStorage.removeItem(`${LAYOUT_KEY}:${stackId}`)
+    } catch { /* storage off: the choice lasts while the stack is open */ }
+  }, [layout, stackId]) // eslint-disable-line react-hooks/exhaustive-deps
   const tableView = layout === 'table'
   const [propsW, setPropsW] = useState(0) // the docked Properties column's width, which the table leaves clear
   // Health: the server watcher's open alerts, timeline and trends (components/StackHistory.jsx).
@@ -3303,7 +3336,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [drillDlg, setDrillDlg] = useState(null) // node id
   // The side panel's tab (Node, Live details, Activity), the node it is pinned to, and the session
   // Activity was asked to show (a blocker reached from another member's Activity).
-  const [panelTab, setPanelTab] = useState('connections')
+  // Live details first where the selection has them (a running node), else its settings: the
+  // panel falls back to the first tab the selection has (StackProperties).
+  const [panelTab, setPanelTab] = useState('live')
   const [panelPin, setPanelPin] = useState(null)
   const [activityFocus, setActivityFocus] = useState('')
   // openActivity shows a node's Activity in the side panel, selecting it (and moving a pin to it).
@@ -3354,6 +3389,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // What hangs under a frame, top to bottom: its Live table, its database pods, its addresses.
   const podsTop = (f) => f.h + (tableMembers(f) ? TABLE_GAP + tableHeight(tableMembers(f)) : 0) + TABLE_GAP
   const lbTop = (f) => podsTop(f) + (podCount(f) ? podsHeight(podCount(f), f.w) + TABLE_GAP : 0)
+  const checkingChanges = pendingChanges == null && deployments.length > 0
   const [issues, setIssues] = useState(null) // validate results panel
   // The server's issues for the design as last saved, re-asked quietly after every save
   // (app/issuesubject.go attributes each to its node or frame), so each form shows its own
@@ -3395,6 +3431,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const uploadInput = useRef(null)
   const [uploadFor, setUploadFor] = useState(null) // the node "Upload files…" is picking files for
   const [flash, setFlash] = useState(null) // transient bottom toast ({ tone, text })
+  const [stackDialog, askStack] = useDialog()
+  // What ⌘K runs on the stack on screen (App.jsx sends dbcanvas:stack-command). The handlers are
+  // set further down, once everything they call exists; a command for another stack is not ours.
+  const stackCommands = useRef({})
+  useEffect(() => {
+    const on = (e) => { if (String(e.detail?.stackId) === String(stackId)) stackCommands.current[e.detail.cmd]?.() }
+    addEventListener('dbcanvas:stack-command', on)
+    return () => removeEventListener('dbcanvas:stack-command', on)
+  }, [stackId])
   const [saveTpl, setSaveTpl] = useState(false)   // "Save as template" dialog
   const [insertTpl, setInsertTpl] = useState(false) // "Insert template" dialog
   const { openTerminal, setConsoleNodes } = useTerminals()
@@ -3531,7 +3576,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       h = el.clientHeight
       w = el.clientWidth
       if (openPending.current) openViewRef.current()
-      else if (refs.current.view === fittedView.current) fitRef.current()
+      // Untouched — fitted, or the saved view kept as it showed everything: opened again for the
+      // new size, so the side panel opening never leaves lanes under it.
+      else if (untouchedView()) openViewRef.current()
       else keepSelRef.current?.() // a view the user moved stays, but the selection stays in it
     })
     ro.observe(el)
@@ -3635,9 +3682,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const depByNode = {}
   for (const d of deployments) depByNode[d.nodeId] = d
 
-  // The running nodes a terminal's "New console" offers, in canvas order (PMM as root, as its
-  // node menu's Console does).
-  const consoleSig = nodes.filter((n) => depByNode[n.id]?.state === 'running' && !SHELLLESS_TYPES.has(n.type))
+  // The nodes a terminal's "New console" offers, in canvas order (PMM as root, as its node menu's
+  // Console does): the running ones, and those still being set up whose container is up.
+  const consoleSig = nodes.filter((n) => (depByNode[n.id]?.state === 'running' || depByNode[n.id]?.containerUp) && hasShell(n.type))
     .map((n) => `${n.id}\t${n.label}\t${n.type === 'pmm' ? '0' : ''}\t${n.frameId || ''}`).join('\n')
   useEffect(() => {
     if (!stack?.id || !setConsoleNodes) return
@@ -3663,7 +3710,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
   // A redeploy leaves running and stopped nodes alone (app/deploypreview.go), so on a built stack
   // whose canvas adds, removes and repairs nothing, Deploy does nothing — and said only "Deploy".
-  // Counted after every save and every deployment change.
+  // Counted after every save and every deployment change. Until the first count comes back on
+  // a built stack the button waits ("Checking…") rather than offering a deploy that may do nothing.
   const depKey = deployments.map((d) => `${d.nodeId}:${d.state}`).join(',')
   // stack is null until the first load — this effect runs before the editor's loading return.
   const stackID = stack?.id
@@ -3674,7 +3722,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if (!alive) return
       const n = ['remove', 'create', 'recreate', 'rebuild', 'join'].reduce((t, k) => t + (p[k]?.length || 0), 0)
       setPendingChanges(n + (p.refused?.length ? 1 : 0))
-    }).catch(() => { if (alive) setPendingChanges(null) })
+    }).catch(() => { if (alive) setPendingChanges(-1) }) // not known: Deploy stays a plain Deploy
     return () => { alive = false }
   }, [stackID, saveState, depKey, deploying]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -3782,38 +3830,49 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // Endpoints that expose connection ports: free nodes whose type opts in
   // (def.ports), and the cluster frames in CONNECTABLE_FRAMES. Cluster member
   // nodes connect via their frame, not individually.
-  // relationAt is the service card under the pointer that the cluster fromId can be related to by
-  // a drop: { id, sentence } or null.
-  function relationAt(world, fromId) {
-    const f = refs.current.frames.find((x) => x.id === fromId)
-    if (!f) return null
+  // Drag to connect (lib/connections.js): a line between a service (PMM, OpenBao, Samba AD, …)
+  // and something that uses it sets a setting, from either end; other lines are links.
+  //
+  // endOf is the connection end an id stands for: a free node, or the cluster frame a member
+  // belongs to, since the frame holds the cluster's settings.
+  function endOf(id) {
+    const n = refs.current.nodes.find((x) => x.id === id)
+    if (n && !n.frameId) return { obj: n, frame: false }
+    const f = refs.current.frames.find((x) => x.id === (n ? n.frameId : id))
+    return f ? { obj: f, frame: true } : null
+  }
+  // itemAt is the free node or cluster frame under the pointer, other than the line's own start.
+  function itemAt(world, fromId) {
+    const own = endOf(fromId)?.obj.id
     const { nodeH } = sizeRef.current
     for (const n of refs.current.nodes) {
-      if (n.frameId || !RELATION_TARGETS.has(n.type)) continue
-      if (world.x < n.x || world.x > n.x + NODE_W || world.y < n.y || world.y > n.y + nodeH) continue
-      const r = relationFor(f, n)
-      return r ? { id: n.id, sentence: r.sentence } : null
+      if (n.frameId || n.id === own) continue
+      if (world.x >= n.x && world.x <= n.x + NODE_W && world.y >= n.y && world.y <= n.y + nodeH) return n.id
+    }
+    for (const f of refs.current.frames) {
+      if (f.id === own) continue
+      if (world.x >= f.x && world.x <= f.x + f.w && world.y >= f.y && world.y <= f.y + f.h) return f.id
     }
     return null
   }
-  // relDropRef applies a relationship drop. A ref, because the pointer-up handler that calls it
-  // was set up once and must see this render's design and deployments.
-  const relDropRef = useRef(null)
-  relDropRef.current = (fid, nid) => {
-    const f = refs.current.frames.find((x) => x.id === fid)
-    const n = refs.current.nodes.find((x) => x.id === nid)
-    const r = relationFor(f, n)
-    if (!r) return
-    setSelected({ kind: 'frame', id: fid })
-    if (r.already) { setFlash({ tone: 'ok', text: `${r.sentence} already.` }); return }
-    // A deployed cluster's settings are changed in its panel, where each says whether it can be
-    // applied to the running cluster; a drop would change the design behind the deployment's back.
-    if (refs.current.nodes.some((x) => x.frameId === fid && depByNode[x.id])) {
-      setFlash({ tone: 'err', text: `${f.label} is deployed: change this in its properties.` })
-      return
-    }
-    patchFrame(fid, r.patch)
-    setFlash({ tone: 'ok', text: `${r.sentence}.` })
+  const connEnds = () => [
+    ...refs.current.nodes.filter((n) => !n.frameId).map((n) => ({ obj: n, frame: false })),
+    ...refs.current.frames.map((f) => ({ obj: f, frame: true })),
+  ]
+  // A dropped connection waits in ConnectPopover until it is applied: { holderId, serviceId, x, y }.
+  const [connPop, setConnPop] = useState(null)
+  // The ends a line being drawn could make a connection with, highlighted while it is drawn.
+  const [connTargets, setConnTargets] = useState(null)
+  const connRing = (id) => (connect?.rel && connect.targetId === id
+    ? (connect.bad ? 'ring-2 ring-danger' : 'ring-2 ring-primary')
+    : connTargets?.has(id) ? 'ring-2 ring-primary/40' : '')
+  // openSettingsAt selects a node or cluster, shows its Settings tab, and brings the part of it a
+  // connection set into view (revealConnection, after the panel has rendered it).
+  function openSettingsAt(holderId, isFrame, c) {
+    setPanelPin(null)
+    setPanelTab('node')
+    setSelected({ kind: isFrame ? 'frame' : 'node', id: holderId })
+    setTimeout(() => revealConnection(c), 60)
   }
   function hitPort(world, excludeId) {
     let best = null
@@ -3888,15 +3947,24 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           setFrames((fs) => fs.map((f) => (f.id === d.id ? { ...f, x: nx, y: ny } : f)))
         }
       } else if (d.kind === 'connect') {
-        const tgt = hitPort(w, d.fromId)
         const src = portPoint(rectOf(d.fromId), d.fromPort)
-        // From a cluster, a service's card (PMM, Keycloak, a Repository, …) is a target as well:
-        // the drop sets the cluster's setting for it (lib/relationDrop.js), not a link.
-        const rel = !tgt ? relationAt(w, d.fromId) : null
-        const to = tgt ? portPoint(rectOf(tgt.id), tgt.port) : rel ? portPoint(rectOf(rel.id), 'left') : w
+        d.cx = e.clientX
+        d.cy = e.clientY
+        // Over a service, or from one, the line is a connection (a setting on the end that
+        // holds it); otherwise it is a link, made by snapping to a port.
+        const from = endOf(d.fromId)
+        const overId = itemAt(w, d.fromId)
+        const over = overId ? endOf(overId) : null
+        const conn = from && over ? connectionBetween(from, over, connEndName) : null
+        d.conn = conn ? { ok: conn.ok, holderId: conn.holder.id, serviceId: conn.service.id, why: conn.why } : null
+        const tgt = conn ? null : hitPort(w, d.fromId)
         d.lastTarget = tgt
-        d.relTarget = rel?.id ?? null
-        setConnect({ from: src, to, targetId: tgt?.id ?? rel?.id ?? null, targetPort: tgt?.port ?? null, rel: rel?.sentence ?? null })
+        // A connection ends on the side of the target that faces the line's start.
+        const overPort = conn ? relationPorts(rectOf(d.fromId), rectOf(over.obj.id))[1] : null
+        const to = tgt ? portPoint(rectOf(tgt.id), tgt.port) : conn ? portPoint(rectOf(over.obj.id), overPort) : w
+        setConnect({ from: src, fromPort: d.fromPort, to, toPort: tgt?.port ?? overPort ?? 'left',
+          targetId: tgt?.id ?? (conn ? over.obj.id : null), targetPort: tgt?.port ?? null,
+          rel: conn ? (conn.ok ? conn.sentence : conn.why) : null, bad: !!conn && !conn.ok, cx: e.clientX, cy: e.clientY })
       }
     }
     function onUp() {
@@ -3904,14 +3972,17 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if (d?.moved) { document.body.style.userSelect = ''; getSelection()?.removeAllRanges() }
       if (d?.kind === 'connect') {
         const t = d.lastTarget
-        if (t && t.id !== d.fromId) {
+        if (d.conn?.ok) {
+          setConnPop({ holderId: d.conn.holderId, serviceId: d.conn.serviceId, x: d.cx, y: d.cy })
+        } else if (d.conn) {
+          setFlash({ tone: 'err', text: d.conn.why })
+        } else if (t && t.id !== d.fromId) {
           tryConnect({ node: d.fromId, port: d.fromPort }, { node: t.id, port: t.port })
-        } else if (d.relTarget) {
-          relDropRef.current(d.fromId, d.relTarget)
         }
       }
       dragRef.current = null
       setConnect(null)
+      setConnTargets(null)
     }
     addEventListener('pointermove', onMove)
     addEventListener('pointerup', onUp)
@@ -4061,6 +4132,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const src = portPoint(rectOf(ownerId), port)
     dragRef.current = { kind: 'connect', fromId: ownerId, fromPort: port, lastTarget: null }
     setConnect({ from: src, to: src, targetId: null, targetPort: null })
+    const from = endOf(ownerId)
+    setConnTargets(from ? connectableWith(from, connEnds()) : null)
   }
   // Right-click on empty canvas: offer the whole library, and remember where the
   // pointer was so whatever gets picked lands *there*. Node and frame right-clicks
@@ -4073,6 +4146,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // the right-click on the canvas, and the Glass pill toolbar's Add (at the centre).
   // inLane, when true, opens the menu on the lane under the point (a right-click inside a lane).
   function openAddMenuAt(clientX, clientY, inLane = false) {
+    if (refuseDeploying()) return
     const r = wrapRef.current?.getBoundingClientRect()
     if (!r) return
     const v = refs.current.view
@@ -4153,7 +4227,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // put-archive on a live container. Everything else (a stopped node, a node
   // that was never deployed, empty canvas) refuses the drag so the cursor says
   // "no" rather than the drop failing after the fact.
-  const canDrop = (id) => depByNode[id]?.state === 'running' && !SHELLLESS_TYPES.has(nodes.find((n) => n.id === id)?.type)
+  const canDrop = (id) => depByNode[id]?.state === 'running' && hasShell(nodes.find((n) => n.id === id)?.type)
 
   // isFileDrag distinguishes a drag from the desktop from the editor's own
   // pointer drags — dataTransfer.types carries 'Files' only for the former.
@@ -4466,8 +4540,16 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     if (refuseLocked()) return // every "delete this?" dialog comes through here
     setConfirmDel({ kind, label, count, onConfirm, deployed })
   }
+  // refuseDeploying stops adding or removing a node or cluster while a deploy runs: the server
+  // refuses a design whose node set changed meanwhile (saveStackDesign), so the canvas would
+  // show what can never be saved. Settings, lines and positions can still change.
+  function refuseDeploying() {
+    if (!deploying) return false
+    setFlash({ tone: 'err', text: DEPLOY_LOCK })
+    return true
+  }
   function deleteNode(id) {
-    if (deploying || refuseLocked()) return
+    if (refuseDeploying() || refuseLocked()) return
     const node = nodes.find((n) => n.id === id)
     // PS MongoDB sharded-cluster topology is fixed: members can't be removed
     // individually (delete the whole frame to remove the cluster).
@@ -4500,7 +4582,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setSelected((s) => (s?.kind === 'edge' && s.id === id ? null : s))
   }
   function deleteFrame(id) {
-    if (deploying || refuseLocked()) return
+    if (refuseDeploying() || refuseLocked()) return
     // Always asked, naming the cluster, like a node: the dialog says whether deployed members'
     // containers and volumes go with it, or only the design changes.
     const deployedMembers = nodes.filter((n) => n.frameId === id && depByNode[n.id]).length
@@ -5019,7 +5101,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   }
   // Frame +/- buttons dispatch by frame type.
   function addFrameMember(frame) {
-    if (deploying) return
+    if (refuseDeploying()) return
     if (frame.type === 'proxysql') {
       const r = relayout(frame.id, frames, [...nodes, newProxySQLMember(frame.id)])
       setFrames(r.frames)
@@ -5088,7 +5170,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     }
   }
   function removePXCNode(frameId) {
-    if (deploying) return
+    if (refuseDeploying()) return
     const mine = nodes.filter((n) => n.frameId === frameId)
     if (mine.length <= 1) return // keep at least one node
     // Patroni/repmgr need ≥3 members: never drop below 3.
@@ -5113,7 +5195,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // resizeFrameMembers sets a Valkey Cluster frame to n members, adding new ones
   // or dropping the last ones (and their lines).
   function resizeFrameMembers(frameId, n) {
-    if (deploying) return
+    if (refuseDeploying()) return
     const mine = nodes.filter((x) => x.frameId === frameId)
     let next = [...nodes]
     if (mine.length > n) {
@@ -5128,7 +5210,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     setNodes(r.nodes)
   }
   function removePXCNodeById(frameId, id) {
-    if (deploying) return
+    if (refuseDeploying()) return
     const mine = nodes.filter((n) => n.frameId === frameId)
     if (mine.length <= 1) return // keep at least one node
     const r = relayout(frameId, frames, nodes.filter((n) => n.id !== id))
@@ -5198,6 +5280,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // rename or a skipped singleton is exactly the kind of surprise that shows up
   // much later as a deploy error nobody can trace.
   async function applyTemplate(templateId) {
+    if (refuseDeploying() || refuseLocked()) return
     const t = await templateApi.get(templateId)
     const merged = insertTemplateDesign(t.design || {}, { nodes, frames, edges }, uid)
     setNodes(merged.nodes)
@@ -5266,6 +5349,19 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     } finally {
       setBusy('')
     }
+  }
+
+  // Destroy asks first, in a dialog that says what goes: every node's container and data, and
+  // not the design. The same question whether it is asked from the toolbar or from ⌘K.
+  async function askDestroy() {
+    if (refuseLocked() || busy) return
+    const n = deployments.length
+    const ok = await askStack.confirm({
+      title: `Destroy ${stack.name}?`,
+      body: `${n ? `Its ${n} node${n === 1 ? ' is' : 's are'}` : 'Its nodes are'} removed with their containers and all the data in them. The design stays on the canvas, so it can be deployed again from empty. This cannot be undone.`,
+      confirmLabel: n ? `Destroy ${n} node${n === 1 ? '' : 's'}` : 'Destroy', danger: true,
+    })
+    if (ok) runDestroy()
   }
 
   async function runDestroy() {
@@ -5605,8 +5701,42 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     return out
   }
 
-  // nodeQuickActions is the Properties header's icon bar for a node: the same actions as its
-  // right-click menu's Open, Copy and Lifecycle groups and Delete, as named icon buttons.
+  // connectItems is a node's or cluster's "Connect to": what a line drawn from it could connect it
+  // with (lib/connections.js), each by name and by what it would be. Picking one opens the popover
+  // a dropped line opens, beside the card: the drag's equal for the keyboard, the Table view and
+  // whoever does not drag. A member's are its cluster's.
+  function connectItems(id) {
+    const from = endOf(id)
+    if (!from) return []
+    const own = from.obj.id
+    const out = []
+    for (const e of connEnds()) {
+      if (e.obj.id === own) continue
+      const c = connectionBetween(from, e, connEndName)
+      if (!c?.ok) continue
+      const other = c.service.id === own ? c.holder : c.service
+      out.push({ label: `${other.label} · ${c.title}${c.live ? ' (connected)' : ''}`, help: `${c.sentence}.`, fn: () => {
+        const box = wrapRef.current?.getBoundingClientRect()
+        const r = rectOf(own)
+        const onCanvas = box?.width && r
+        setConnPop({ holderId: c.holder.id, serviceId: c.service.id,
+          x: onCanvas ? box.left + view.x + (r.x + r.w) * view.z : innerWidth / 2 - 190,
+          y: onCanvas ? box.top + view.y + r.y * view.z : innerHeight / 3 })
+      } })
+    }
+    return out
+  }
+  const CONNECT_HELP = 'What this can be connected to — monitoring, keys, sign-in, a repository, backups — each with what DBCanvas sets up for it. The same as drawing a line between the two.'
+
+  // openNodeConsole opens a root console on a node, from the table and the Deployment panel.
+  const openNodeConsole = (id) => {
+    const n = nodes.find((x) => x.id === id)
+    openTerminal({ stackId: stack.id, nodeId: id, title: `${n?.label || 'node'} · root`, user: n?.type === 'pmm' ? '0' : undefined })
+  }
+
+  // nodeQuickActions is the side panel's action row for a node: the same actions as its
+  // right-click menu's Open, Copy and Lifecycle groups and Delete. The ones marked `main` are
+  // buttons with their word; the rest are in the row's More menu, Delete last.
   function nodeQuickActions(id) {
     const node = nodes.find((n) => n.id === id)
     const dep = depByNode[id]
@@ -5614,20 +5744,33 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const out = []
     const running = dep?.state === 'running'
     if (running && !SHELLLESS_TYPES.has(node.type)) {
-      out.push({ label: 'Console', icon: Icon.Terminal, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: node.type === 'pmm' ? '0' : undefined }) })
-      out.push({ label: 'Files', icon: Icon.Folder, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node.label }) })
+      if (hasShell(node.type)) {
+        out.push({ label: 'Console', main: true, icon: Icon.Terminal, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: node.type === 'pmm' ? '0' : undefined }) })
+        out.push({ label: 'Files', main: true, icon: Icon.Folder, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node.label }) })
+      }
       const inv = investigateItems(id)
       if (inv.length) out.push({ label: 'Investigate', icon: Icon.Pulse, items: inv })
-      if (dep.containerName && !isVMNode(dep)) out.push({ label: 'Copy docker exec command', icon: Icon.Copy, fn: () => copyExecCommand(dep.containerName) })
+      if (dep.containerName && !isVMNode(dep) && hasShell(node.type)) out.push({ label: 'Copy docker exec command', icon: Icon.Copy, fn: () => copyExecCommand(dep.containerName) })
       const client = clientCommand(node, dep)
       if (client) out.push({ label: 'Copy client command', icon: Icon.Code, fn: () => copyCommand(client) })
+      out.push({ label: 'Restart', main: true, icon: Icon.Refresh, fn: () => nodeAction(id, 'restart') })
       out.push({ label: 'Stop', icon: Icon.Pause, fn: () => nodeAction(id, 'stop') })
-      out.push({ label: 'Restart', icon: Icon.Refresh, fn: () => nodeAction(id, 'restart') })
-    } else if (dep?.state === 'stopped' || dep?.state === 'error') {
-      out.push({ label: 'Start', icon: Icon.Play, fn: () => nodeAction(id, 'start') })
+    } else if (!running) {
+      // Its container is up although the node is not running yet (being set up, or the set-up
+      // failed): a console in it is how to see what is happening (app/nodeshell.go).
+      if (dep?.containerUp && hasShell(node.type)) {
+        out.push({ label: 'Console', main: true, icon: Icon.Terminal, help: MENU_HELP.earlyConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: node.type === 'pmm' ? '0' : undefined }) })
+        if (dep.containerName && !isVMNode(dep)) out.push({ label: 'Copy docker exec command', icon: Icon.Copy, fn: () => copyExecCommand(dep.containerName) })
+      }
+      if (dep?.state === 'stopped' || dep?.state === 'error') out.push({ label: 'Start', main: true, icon: Icon.Play, fn: () => nodeAction(id, 'start') })
     }
-    if (node.type !== 'psmdb') out.push({ label: 'Delete…', icon: Icon.Trash, danger: true, fn: () => deleteNode(id) })
+    if (node.type !== 'psmdb') out.push({ label: 'Delete…', icon: Icon.Trash, danger: true, disabled: deploying, help: deploying ? DEPLOY_LOCK : dep ? 'Asks first. Its container and data go with it.' : 'Asks first.', fn: () => deleteNode(id) })
     return out
+  }
+  // A cluster's row: Delete cluster….
+  function frameQuickActions(fid) {
+    const deployed = nodes.some((n) => n.frameId === fid && depByNode[n.id])
+    return [{ label: 'Delete cluster…', icon: Icon.Trash, danger: true, disabled: deploying, help: deploying ? DEPLOY_LOCK : deployed ? 'Asks first. Its containers and data go with it.' : 'Asks first.', fn: () => deleteFrame(fid) }]
   }
 
   function nodeMenuActions(id) {
@@ -5663,7 +5806,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           // console; root needs -u 0.
           groups.open.push({ label: 'Root console', help: MENU_HELP.rootConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: '0' }) })
           groups.open.push({ label: 'PMM console', help: MENU_HELP.pmmConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · pmm` }) })
-        } else {
+        } else if (hasShell(node?.type)) {
           groups.open.push({ label: 'Console', help: MENU_HELP.rootConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node?.label || 'node'} · root` }) })
         }
         // A Kubernetes server node has a second console, one layer in: a shell inside a
@@ -5671,7 +5814,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         if (node?.type === 'k3d' && dep.config?.role === 'server') {
           groups.open.push({ label: 'Pod console', help: MENU_HELP.podConsole, key: `pods:${id}`, empty: 'No pods', items: () => podConsoleMenu(id) })
         }
-        groups.open.push({ label: 'Files', help: MENU_HELP.fileManager, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'node' }) })
+        if (hasShell(node?.type)) groups.open.push({ label: 'Files', help: MENU_HELP.fileManager, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node?.label || 'node' }) })
         // Beside Files, for whoever does not drag: the same copy as a drop on its card.
         if (canDrop(id)) groups.open.push({ label: 'Upload files…', help: `Copies files from your machine into ${UPLOAD_DEST} on this node, with the progress in a window. Dropping them on its card does the same.`, fn: () => pickFiles(id) })
         // A SeaweedFS node's buckets are an object store, not a filesystem: they are what you want.
@@ -5711,7 +5854,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         groups.investigate.push(...investigateItems(id))
         // Copy: the same shell from your own terminal, a client command for the database, a tunnel.
         if (isVMNode(dep)) groups.copy.push({ label: 'limactl shell command', help: MENU_HELP.copyLimaShell, fn: () => copyLimaShellCommand(dep.containerId) })
-        else if (dep.containerName) groups.copy.push({ label: 'docker exec command', help: MENU_HELP.copyExec, fn: () => copyExecCommand(dep.containerName) })
+        else if (dep.containerName && hasShell(node?.type)) groups.copy.push({ label: 'docker exec command', help: MENU_HELP.copyExec, fn: () => copyExecCommand(dep.containerName) })
         const client = clientCommand(node, dep)
         if (client) groups.copy.push({ label: 'Client command', help: `Copies ${client} — run it from a node in this stack (a Linux Client, say), which resolves the name.`, fn: () => copyCommand(client) })
         if (system.sshForwarding?.enabled) groups.copy.push({ label: 'SSH tunnel command', help: MENU_HELP.sshTunnel, fn: () => copySSHTunnelCommand(id) })
@@ -5736,8 +5879,14 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         }
         groups.life.push({ label: 'Stop', help: MENU_HELP.stop, fn: () => nodeAction(id, 'stop') })
         groups.life.push({ label: 'Restart', help: MENU_HELP.restart, fn: () => nodeAction(id, 'restart') })
-      } else if (dep.state === 'stopped' || dep.state === 'error') {
-        groups.life.push({ label: 'Start', help: MENU_HELP.start, fn: () => nodeAction(id, 'start') })
+      } else {
+        // Not running yet, with its container up: the console, and the same shell from your own
+        // terminal. Everything else waits for the node.
+        if (dep.containerUp && hasShell(node?.type)) {
+          groups.open.push({ label: 'Console', help: MENU_HELP.earlyConsole, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node?.label || 'node'} · root`, user: node?.type === 'pmm' ? '0' : undefined }) })
+          if (dep.containerName && !isVMNode(dep)) groups.copy.push({ label: 'docker exec command', help: MENU_HELP.copyExec, fn: () => copyExecCommand(dep.containerName) })
+        }
+        if (dep.state === 'stopped' || dep.state === 'error') groups.life.push({ label: 'Start', help: MENU_HELP.start, fn: () => nodeAction(id, 'start') })
       }
       // Live details are a tab of the side panel; its Pin keeps the panel on this node.
       if (liveOn && live?.[id]) {
@@ -5751,9 +5900,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       }
       actions.push({ sep: true })
     }
+    const conn = connectItems(id)
+    if (conn.length) actions.push({ label: 'Connect to', help: CONNECT_HELP, items: conn }, { sep: true })
     // PS MongoDB members are part of a fixed topology — no individual delete.
     if (nodes.find((n) => n.id === id)?.type !== 'psmdb') {
-      actions.push({ label: 'Delete…', danger: true, help: MENU_HELP.deleteNode, fn: () => deleteNode(id) })
+      actions.push({ label: 'Delete…', danger: true, disabled: deploying, help: deploying ? DEPLOY_LOCK : MENU_HELP.deleteNode, fn: () => deleteNode(id) })
     }
     return actions
   }
@@ -5783,8 +5934,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         actions.push({ heading: 'Cluster' }, ...all.slice(at + 1, end < 0 ? undefined : end))
       }
     }
+    const conn = connectItems(fid)
+    if (conn.length) actions.push({ sep: true }, { label: 'Connect to', help: CONNECT_HELP, items: conn })
     actions.push({ sep: true })
-    actions.push({ label: 'Delete cluster…', danger: true, help: 'Asks first, naming the cluster; a deployed cluster\'s containers and volumes go with it.', fn: () => deleteFrame(fid) })
+    actions.push({ label: 'Delete cluster…', danger: true, disabled: deploying, help: deploying ? DEPLOY_LOCK : 'Asks first, naming the cluster; a deployed cluster\'s containers and volumes go with it.', fn: () => deleteFrame(fid) })
     return actions
   }
 
@@ -5816,6 +5969,31 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   if (!stack) return <div className="py-10 text-center text-muted">Loading…</div>
 
   const hasIntranet = nodes.some((n) => n.type === 'intranet')
+  // Each command is the control it names, with the same refusals: one that cannot run says why.
+  const addFromCentre = () => {
+    if (refuseDeploying() || refuseLocked()) return
+    const r = wrapRef.current?.getBoundingClientRect()
+    if (r?.width) openAddMenuAt(r.left + r.width / 2, r.top + r.height / 2)
+    else openAddMenuAt(innerWidth / 2 - 190, innerHeight / 2 - 120)
+  }
+  stackCommands.current = {
+    deploy: () => {
+      const why = deploying ? 'A deploy is already running.' : !nodes.length ? 'Nothing to deploy: the canvas is empty.'
+        : busy ? 'Busy: wait for the current action to finish.' : checkingChanges ? 'Still comparing the canvas with what is deployed.'
+          : pendingChanges === 0 && !expired ? 'Up to date: there is nothing to deploy.' : ''
+      if (why) setFlash({ tone: 'err', text: why }); else runDeploy(false)
+    },
+    validate: () => { if (!busy) runValidate() },
+    add: addFromCentre,
+    fit: () => { setLayout('canvas'); setTimeout(resetView, 0) },
+    table: () => setLayout('table'),
+    canvas: () => setLayout('canvas'),
+    health: () => setHealthTab((t) => t || (stackAlerts.length ? 'alerts' : 'trends')),
+    destroy: () => {
+      if (!(deployments.length > 0 || stack.status === 'deployed')) setFlash({ tone: 'err', text: 'Nothing to destroy: this stack is not deployed.' })
+      else askDestroy()
+    },
+  }
 
   // Node palette: categorized add-buttons (vertical). Used both docked-left and floating.
   const has = (t) => nodes.some((n) => n.type === t)
@@ -5928,6 +6106,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // settings). The builders take no options, so these are applied to what the builder made, once
   // it is on the canvas (the effect below).
   const addPick = (it, at, opts = {}) => {
+    if (refuseDeploying() || refuseLocked()) return
     if (opts.nodes != null || opts.patch || opts.open) {
       pendingAdd.current = { type: it.type, frames: new Set(frames.map((f) => f.id)), nodes: new Set(nodes.map((n) => n.id)), ...opts }
     }
@@ -6152,8 +6331,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const focusUnit = selected?.kind === 'node' ? unitOf(selected.id) : selected?.kind === 'frame' ? selected.id : null
   const selConn = selected && (selected.kind === 'edge' || selected.kind === 'relation') ? selected.id : null
   const shownConns = connections.filter((c) => !c.fanout || c.a === focusUnit || c.b === focusUnit || c.id === selConn)
-  // Selecting a card lights its connections and fades the lines and cards they do not touch.
-  const litUnits = focusUnit ? new Set([focusUnit, ...shownConns.filter((c) => c.a === focusUnit || c.b === focusUnit).flatMap((c) => [c.a, c.b])]) : null
+  // With the panel on Connections, the selected card's connections are lit and the lines and cards
+  // they do not touch fade. On its other tabs the canvas stays as it is: the selection's settings
+  // or figures are what is being read, and every other card's state stays readable.
+  const litUnits = focusUnit && panelTab === 'connections' ? new Set([focusUnit, ...shownConns.filter((c) => c.a === focusUnit || c.b === focusUnit).flatMap((c) => [c.a, c.b])]) : null
   const dimUnit = (id) => !!litUnits && !litUnits.has(id)
   // The implied relationships as badges: { text, title }. A monitored cluster's "PMM" is in its
   // title bar (monitorOf); a monitored card's, and the rest, are under the card.
@@ -6327,16 +6508,16 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   POST has returned, is still provisioning — and the server refuses a second with a 409.
                   An expired stack was torn down at the end of its lifetime; deploying it builds it
                   afresh and starts that lifetime over (app/intranet.go renewExpiredStack). */}
-              <BarHint text={expired ? `Expired and torn down. Deploying rebuilds it, without its old data, for a new ${ttlLabel(stack.ttl).toLowerCase()}.` : deploying ? 'Locked while deploying' : pendingChanges === 0 ? HELP.uiDeployUpToDate : HELP.uiDeploy}>
-                <Button size="sm" variant={pendingChanges === 0 && !expired ? 'outline' : undefined} disabled={!!busy || deploying || nodes.length === 0 || locked || (pendingChanges === 0 && !expired)} onClick={() => runDeploy(false)}>
-                  <Icon.Arrow size={15} /> {expired ? `Redeploy (restarts ${ttlLabel(stack.ttl)})` : deploying ? 'Deploying…' : pendingChanges === 0 ? 'Up to date' : pendingChanges > 0 ? `Deploy ${pendingChanges} change${pendingChanges === 1 ? '' : 's'}` : 'Deploy'}
+              <BarHint text={expired ? `Expired and torn down. Deploying rebuilds it, without its old data, for a new ${ttlLabel(stack.ttl).toLowerCase()}.` : deploying ? 'Locked while deploying' : checkingChanges ? 'Comparing the canvas with what is deployed.' : pendingChanges === 0 ? HELP.uiDeployUpToDate : HELP.uiDeploy}>
+                <Button size="sm" variant={(pendingChanges === 0 || checkingChanges) && !expired ? 'outline' : undefined} disabled={!!busy || deploying || nodes.length === 0 || locked || ((pendingChanges === 0 || checkingChanges) && !expired)} onClick={() => runDeploy(false)}>
+                  <Icon.Arrow size={15} /> {expired ? `Redeploy (restarts ${ttlLabel(stack.ttl)})` : deploying ? 'Deploying…' : checkingChanges ? 'Checking…' : pendingChanges === 0 ? 'Up to date' : pendingChanges > 0 ? `Deploy ${pendingChanges} change${pendingChanges === 1 ? '' : 's'}` : 'Deploy'}
                 </Button>
               </BarHint>
               {(deployments.length > 0 || stack.status === 'deployed') && (
                 <BarHint text={HELP.uiDestroy}>
-                  <ConfirmButton size="sm" variant="outline" disabled={!!busy || locked} confirmLabel="Destroy — sure?" onConfirm={runDestroy}>
-                    <Icon.Trash size={15} /> <span className="@max-3xl:hidden">{busy === 'destroy' ? 'Destroying…' : 'Destroy'}</span>
-                  </ConfirmButton>
+                  <Button size="sm" variant="outline" disabled={!!busy || locked} onClick={askDestroy} aria-label="Destroy…">
+                    <Icon.Trash size={15} /> <span className="@max-3xl:hidden">{busy === 'destroy' ? 'Destroying…' : 'Destroy…'}</span>
+                  </Button>
                 </BarHint>
               )}
             </span>
@@ -6375,8 +6556,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               ]} />
               <BarHint text={HELP.uiUndo}>
                 <span className="inline-flex">
-                  <Button size="sm" variant="ghost" aria-label="Undo" disabled={!hist.current.undo.length && !hist.current.timer} onClick={undo}>↶</Button>
-                  <Button size="sm" variant="ghost" aria-label="Redo" disabled={!hist.current.redo.length} onClick={redo}>↷</Button>
+                  <Button size="sm" variant="ghost" aria-label="Undo" disabled={!hist.current.undo.length && !hist.current.timer} onClick={undo}><span aria-hidden="true" className="text-[17px] leading-none">↶</span></Button>
+                  <Button size="sm" variant="ghost" aria-label="Redo" disabled={!hist.current.redo.length} onClick={redo}><span aria-hidden="true" className="text-[17px] leading-none">↷</span></Button>
                 </span>
               </BarHint>
               {/* Export takes the stack out of this canvas: as a file, or as a template to start
@@ -6385,9 +6566,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 { label: 'Stack file', onClick: exportStackFile, disabled: !!busy || nodes.length === 0, hint: 'The whole stack as one file, to import elsewhere' },
                 { label: 'Save as template…', onClick: () => setSaveTpl(true), disabled: !!busy || nodes.length === 0, hint: 'Passwords, host paths and ports left out' },
               ]} />
-              <BarMenu label="More" items={[
-                { label: 'Insert template', onClick: () => setInsertTpl(true), disabled: !!busy || deploying || locked, hint: 'Merge a saved template into this canvas' },
-              ]} />
+              {/* One action, so a button and not a menu holding it. */}
+              <BarHint text="Merge a saved template into this canvas.">
+                <span className="inline-flex">
+                  <Button size="sm" variant="ghost" onClick={() => setInsertTpl(true)} disabled={!!busy || deploying || locked}
+                    why={deploying ? DEPLOY_LOCK : undefined}>Insert template…</Button>
+                </span>
+              </BarHint>
             </span>
           </div>
         </div>
@@ -6408,10 +6593,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               frameSub={(f, members) => frameSubLabel(f, members, depByNode)}
               onSelect={(id, kind = 'node') => setSelected({ kind, id })}
               onMenu={(e, id) => setMenu({ x: e.clientX, y: e.clientY, id })}
-              onConsole={(id) => {
-                const n = nodes.find((x) => x.id === id)
-                openTerminal({ stackId: stack.id, nodeId: id, title: `${n?.label || 'node'} · root`, user: n?.type === 'pmm' ? '0' : undefined })
-              }}
+              onConsole={openNodeConsole}
+              canConsole={(n) => hasShell(n.type) && (depByNode[n.id]?.state === 'running' || !!depByNode[n.id]?.containerUp)}
+              noShell={(n) => !hasShell(n.type)}
               webLinks={(n) => nodeWebLinks(n.type, depByNode[n.id])}
               onOpenWeb={(l) => (guest ? openInDesktop(l.url) : window.open(l.url, '_blank', 'noreferrer'))}
               onShowOnCanvas={(id) => { setLayout('canvas'); setTimeout(() => focusNode(id), 0) }}
@@ -6512,11 +6696,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                 </marker>
               </defs>
               {drawEdges('lines')}
-              {connect?.rel && (
-                <text x={(connect.from.x + connect.to.x) / 2} y={(connect.from.y + connect.to.y) / 2 - 8} textAnchor="middle" fontSize="12" fill="var(--primary)" data-relation-preview="">{connect.rel}</text>
-              )}
               {connect && (
-                <path d={edgePath(connect.from, 'right', connect.to, 'left')} fill="none" stroke="var(--primary)" strokeWidth="2" strokeDasharray="6 5" />
+                <path d={edgePath(connect.from, connect.fromPort || 'right', connect.to, connect.toPort || 'left')} fill="none"
+                  stroke={connect.bad ? 'var(--danger)' : 'var(--primary)'} strokeWidth="2" strokeDasharray="6 5" />
               )}
             </svg>
 
@@ -6538,7 +6720,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               const kids = nodes.filter((n) => n.frameId === f.id)
               const col = frameColor(f)
               return (
-                <div key={f.id} data-canvas-item="" className={`group absolute ${dimUnit(f.id) ? 'stk-dim' : ''}`} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}
+                <div key={f.id} data-canvas-item="" className={`group absolute rounded-xl ${dimUnit(f.id) ? 'stk-dim' : ''} ${connRing(f.id)}`} style={{ left: f.x, top: f.y, width: f.w, height: f.h }}
 >
                   <div className={`stk-fade absolute inset-0 rounded-xl border-2 border-dashed ${pulseId === f.id ? 'stk-found' : ''}`}
                     style={{ borderColor: on ? 'var(--primary)' : col, background: `color-mix(in srgb, ${col} 7%, transparent)` }} />
@@ -6635,7 +6817,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                               </span>
                               <span className="stk-fade min-w-0 flex-1 truncate font-mono text-xs font-semibold text-fg">{n.label}</span>
                               {/* A row has room for the member's role, which the narrow card kept in its tooltip. */}
-                              {f.type !== 'psmdb' && <span className="stk-fade max-w-[45%] shrink-0 truncate text-[10px] uppercase tracking-wide" style={{ color: isPrimary ? 'var(--primary)' : 'var(--muted)' }}>{sub}</span>}
+                              {f.type !== 'psmdb' && <span className="stk-fade max-w-[58%] shrink-0 truncate text-[10px] uppercase tracking-wide" style={{ color: isPrimary ? 'var(--primary)' : 'var(--muted)' }}>{sub}</span>}
                               {liveOn && <ProblemBadge count={problemCount(live[n.id])} title={(live[n.id]?.role?.problems || []).join('\n')} />}
                               {dep?.state === 'provisioning' ? (
                                 <ProgressRing percent={dep.progress?.percent || 0} size={15} />
@@ -6715,7 +6897,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   onDragLeave={(e) => nodeDragLeave(e, n.id)}
                   onDrop={(e) => nodeDrop(e, n.id)}
                   data-canvas-item=""
-                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm active:cursor-grabbing ${dimUnit(n.id) ? 'stk-dim' : ''} ${on || (connect?.rel && connect.targetId === n.id) ? 'ring-2 ring-primary' : ''} ${dropRing(n.id)} ${pulseId === n.id ? 'stk-found' : ''}`}
+                  className={`stk-node group absolute flex cursor-grab flex-col overflow-hidden rounded-xl border bg-surface shadow-sm active:cursor-grabbing ${dimUnit(n.id) ? 'stk-dim' : ''} ${connRing(n.id) || (on ? 'ring-2 ring-primary' : '')} ${dropRing(n.id)} ${pulseId === n.id ? 'stk-found' : ''}`}
                   style={{ left: n.x, top: n.y, width: NODE_W, height: nodeH, boxShadow: multi.has(n.id) ? '0 0 0 3px var(--primary)' : findSet.has(n.id) && !on ? '0 0 0 3px color-mix(in srgb, var(--primary) 60%, transparent)' : liveOn && !on ? healthRing(live[n.id]) || undefined : undefined }}
                 >
                   <div className="stk-fade h-1 w-full shrink-0" style={{ background: def.color }} />
@@ -6740,7 +6922,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                     </div>
                   </Hint>
                   {liveOn && <LiveStrip data={live[n.id]} node={n} frame={null} state={depByNode[n.id]?.state} />}
-                  {def.ports && (
+                  {(def.ports || SERVICE_TYPES.has(n.type)) && (
                     <PortHandles ownerId={n.id} connecting={!!connect} snapPort={connect?.targetId === n.id ? connect.targetPort : null} onStart={startConnect} />
                   )}
                 </div>
@@ -6806,7 +6988,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
           <Minimap nodes={nodes} frames={frames} nodeH={nodeH} view={view} setView={setView} wrapRef={wrapRef} selectedId={selected?.kind === 'node' ? selected.id : null} corner="left" />
           {/* The legend: what a connection's line says. Bottom left, beside the minimap. */}
-          {!tableView && (
+          {!tableView && (stack.status === 'deployed' || deploying) && (
             <div aria-label="Connection legend" style={{ left: MINI_W + 24 }} className="pointer-events-none absolute bottom-3 z-20 flex flex-col gap-1 rounded-xl border bg-surface/90 px-3 py-2 text-[11px] text-muted backdrop-blur">
               {[['Waiting', 'var(--muted)', '6 5'], ['Configuring', 'var(--warning)', '6 4'], ['Ready', 'var(--success)', ''], ['Failed', 'var(--danger)', ''], ['Implied · for the selection', 'var(--muted)', '1.5 5']].map(([w, c, dash]) => (
                 <span key={w} className="flex items-center gap-2">
@@ -6821,13 +7003,14 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           <div role="status" data-focus-chip="" className="ui-card absolute z-30 flex -translate-x-1/2 items-center gap-2 whitespace-nowrap rounded-full border bg-surface py-1 pl-3 pr-1 text-xs text-muted shadow-lg"
             style={{ left: `max(calc((100% - ${propsW ? propsW + 24 : 0}px) / 2), ${MINI_W + 24 + 190 + 16 + 140}px)`, bottom: (pillsHere ? 60 : 12) + 54 }}
             onPointerDown={(e) => e.stopPropagation()}>
-            <span>Showing <span className="font-semibold text-fg">{unitName(focusUnit)}</span>'s connections · Esc shows all</span>
-            <button type="button" onClick={() => setSelected(null)} className="rounded-full px-2 py-0.5 font-medium text-primary hover:bg-primary/10">Show all</button>
+            <span>Showing <span className="font-semibold text-fg">{unitName(focusUnit)}</span>'s connections</span>
+            <button type="button" onClick={() => setPanelTab('node')} className="rounded-full px-2 py-0.5 font-medium text-primary hover:bg-primary/10">Show all</button>
           </div>
         )}
         {/* The canvas's own tools as one floating pill, bottom centre of the canvas — add a node,
-            zoom and reset. Outside the canvas so the Table view has the same pill: there Add works
-            and zoom has nothing to zoom, so it is greyed rather than gone. */}
+            zoom and reset. Add carries its word: beside the zoom buttons a bare "+" read as a
+            second Zoom in. Outside the canvas so the Table view has Add too; the zoom controls
+            are the canvas's and show only there. */}
         {(
             <div role="toolbar" aria-label="Canvas tools"
               className="ui-card absolute z-30 flex -translate-x-1/2 items-center gap-0.5 rounded-full border bg-surface p-1 shadow-xl"
@@ -6835,7 +7018,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               // the minimised windows' pills while there are any (dock/Dock.jsx).
               style={{ left: `max(calc((100% - ${propsW ? propsW + 24 : 0}px) / 2), ${MINI_W + 24 + 190 + 16 + 140}px)`, bottom: pillsHere ? 60 : 12 }}
               onPointerDown={(e) => e.stopPropagation()} onContextMenu={(e) => e.stopPropagation()}>
-              <button type="button" aria-label="Add a node" title="Add a node here (or right-click the canvas)"
+              <button type="button" aria-label="Add a node" title={deploying ? DEPLOY_LOCK : 'Add a node here (or right-click the canvas)'}
                 disabled={locked || deploying}
                 onClick={(e) => {
                   const r = wrapRef.current?.getBoundingClientRect()
@@ -6843,9 +7026,10 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   if (r?.width) openAddMenuAt(r.left + r.width / 2, r.top + r.height / 2)
                   else { const b = e.currentTarget.getBoundingClientRect(); openAddMenuAt(b.left, b.top - 8) }
                 }}
-                className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40">
-                <Icon.Plus size={17} />
+                className="flex h-9 items-center justify-center gap-1.5 rounded-full pl-3 pr-3.5 text-[13px] font-medium text-fg hover:bg-surface2 disabled:cursor-not-allowed disabled:opacity-40">
+                <Icon.Plus size={16} /> Add
               </button>
+              {!tableView && <>
               <span className="mx-1 h-5 w-px bg-border" />
               <button type="button" aria-label="Zoom out" onClick={() => zoomBy(-1)} disabled={tableView}
                 className="flex h-9 w-9 items-center justify-center rounded-full text-muted hover:bg-surface2 hover:text-fg disabled:opacity-40"><Icon.Minus size={16} /></button>
@@ -6861,6 +7045,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   <Icon.Pin size={13} /> Tidy layout
                 </button>
               )}
+              </>}
               <span className="mx-1 h-5 w-px bg-border" />
               <span title="Drag canvas to pan · scroll to zoom · drag a port to connect · right-click for actions · double-click to fit · Tab in, then arrows, Enter, [ ] and Delete"
                 className="flex h-9 w-9 cursor-help items-center justify-center rounded-full text-muted"><Icon.Help size={16} /></span>
@@ -6873,7 +7058,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       <ConnCtx.Provider value={connInfo}>
       <StackProperties
         deployingNow={deploying}
-        nodeActions={panelSel?.kind === 'node' && !locked ? nodeQuickActions(panelSel.id) : null}
+        nodeActions={locked ? null : panelSel?.kind === 'node' ? nodeQuickActions(panelSel.id) : panelSel?.kind === 'frame' ? frameQuickActions(panelSel.id) : null}
         liveIssues={liveIssues}
         overlay
         top={topInset}
@@ -6909,6 +7094,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         deployOpen={deployPanel === 'open'}
         deployments={deployments}
         onDeployMinimize={() => setDeployPanel('min')}
+        onNodeConsole={openNodeConsole}
         onWidth={setPropsW}
       />
       </ConnCtx.Provider>
@@ -6958,6 +7144,47 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       )}
 
 
+      {/* What the line being drawn would do, beside the pointer and above everything: the
+          sentence for a connection, or why the target cannot take it. */}
+      {connect?.rel && connect.cx != null && createPortal(
+        <div data-relation-preview="" role="status"
+          className={`pointer-events-none fixed z-50 max-w-xs rounded-lg border bg-surface px-2.5 py-1.5 text-xs font-medium shadow-lg ${connect.bad ? 'border-danger/50 text-danger' : 'text-fg'}`}
+          style={{ left: connect.cx + 16, top: connect.cy + 18 }}>
+          {connect.rel}
+        </div>,
+        document.body,
+      )}
+
+      {connPop && (() => {
+        const holder = nodes.find((x) => x.id === connPop.holderId) || frames.find((x) => x.id === connPop.holderId)
+        const service = nodes.find((x) => x.id === connPop.serviceId)
+        const isFrame = frames.some((x) => x.id === connPop.holderId)
+        const c = holder && service ? connectionBetween({ obj: holder, frame: isFrame }, { obj: service, frame: false }, connEndName) : null
+        // The design changed under it (a node deleted, a setting turned off elsewhere): nothing to show.
+        if (!c?.ok) return null
+        const label = (id) => nodes.find((x) => x.id === id)?.label || id
+        const deployed = isFrame ? nodes.some((x) => x.frameId === holder.id && depByNode[x.id]) : !!depByNode[holder.id]
+        const write = (patch) => (isFrame ? patchFrame : patchNode)(holder.id, patch)
+        return (
+          <ConnectPopover key={`${connPop.holderId}>${connPop.serviceId}`} conn={{ ...c, replaces: c.replaces ? label(c.replaces) : '' }}
+            deployed={deployed} x={connPop.x} y={connPop.y}
+            onClose={() => setConnPop(null)}
+            onOpen={() => { setConnPop(null); openSettingsAt(holder.id, isFrame, c) }}
+            onApply={(patch) => {
+              write(patch)
+              setConnPop(null)
+              setFlash({ tone: 'ok', text: `${holder.label} ${c.rule.verb(holder, true)} ${service.label}.` })
+              openSettingsAt(holder.id, isFrame, c)
+            }}
+            onDisconnect={() => {
+              write(c.unpatch)
+              setConnPop(null)
+              setFlash({ tone: 'ok', text: `Disconnected ${holder.label} from ${service.label}.` })
+              openSettingsAt(holder.id, isFrame, c)
+            }} />
+        )
+      })()}
+
       {replPrompt && (
         <ReplicationLinkModal
           prompt={replPrompt} nodes={nodes} frames={frames}
@@ -6983,6 +7210,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       {usersDlg && <DBUsersModal stackId={stack.id} nodeId={usersDlg} onClose={() => setUsersDlg(null)} />}
       {driftDlg && <DriftModal stackId={stack.id} nodeId={driftDlg} onClose={() => setDriftDlg(null)} />}
 
+      {stackDialog}
       {deployPreview && (
         <DeployPreviewModal p={deployPreview} busy={busy === 'deploy'} onConfirm={() => runDeploy(true)} onClose={() => setDeployPreview(null)} />
       )}
@@ -7047,7 +7275,7 @@ const busyRank = (d) => (d.state === 'provisioning' || nodeConfiguring(d) ? 2 : 
 
 // DeploymentConsole is the bottom of the Properties column: what each node's deploy is doing.
 // Its top edge resizes it; it does not come off the column.
-function DeploymentConsole({ deployments, nodes, onMinimize }) {
+function DeploymentConsole({ deployments, nodes, onMinimize, onConsole }) {
   const [height, setHeight] = useState(loadDeployHeight)
   const drag = useRef(null)
   useEffect(() => { try { localStorage.setItem(DEPLOY_KEY, JSON.stringify({ height })) } catch { /* */ } }, [height])
@@ -7068,6 +7296,8 @@ function DeploymentConsole({ deployments, nodes, onMinimize }) {
   const failed = deployments.filter((d) => d.state === 'error')
   const done = !provisioning && deployments.length > 0
   const label = (nid) => nodes.find((n) => n.id === nid)?.label || nid
+  // Its container is up — the node running, or not yet (containerUp) — and its image has a shell.
+  const canConsole = (d) => (d.state === 'running' || d.containerUp) && hasShell(nodes.find((n) => n.id === d.nodeId)?.type)
 
   return (
     <section aria-label="Deployment" className="z-40 flex shrink-0 flex-col overflow-hidden rounded-xl border bg-surface shadow-2xl" style={{ height }}>
@@ -7095,9 +7325,17 @@ function DeploymentConsole({ deployments, nodes, onMinimize }) {
           return (
             <div key={d.nodeId} className="rounded-lg border bg-bg p-2">
               <div className="mb-1 flex items-center gap-2 text-sm">
-                <span className="font-medium">{label(d.nodeId)}</span>
-                <Badge tone={DEPLOY_TONE[d.state] || 'muted'}>{d.state}</Badge>
-                <span className="ml-auto text-xs text-muted">{p.phase || ''}</span>
+                <span className="shrink-0 whitespace-nowrap font-medium">{label(d.nodeId)}</span>
+                <span className="shrink-0"><Badge tone={DEPLOY_TONE[d.state] || 'muted'}>{d.state}</Badge></span>
+                <span className="ml-auto min-w-0 truncate text-xs text-muted" title={p.phase || undefined}>{p.phase || ''}</span>
+                {/* A console as soon as the container is up, set up or not: where to look when a step hangs or fails. */}
+                {onConsole && canConsole(d) && (
+                  <button type="button" aria-label={`Console on ${label(d.nodeId)}`} onClick={() => onConsole(d.nodeId)}
+                    title={d.state === 'running' ? MENU_HELP.rootConsole : MENU_HELP.earlyConsole}
+                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md text-muted hover:bg-surface2 hover:text-fg">
+                    <Icon.Terminal size={14} />
+                  </button>
+                )}
               </div>
               <div className="h-1.5 w-full overflow-hidden rounded-full bg-surface2">
                 <div className={`h-full transition-all ${d.state === 'error' ? 'bg-danger' : d.state === 'running' ? 'bg-success' : 'bg-warning'}`} style={{ width: `${p.percent || 0}%` }} />
@@ -7810,7 +8048,7 @@ function PXCFrameForm({ frame: f, stackId, nodes, frameNodes, patchFrame, delete
           <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patchFrame(f.id, { label: e.target.value })} />
         </Field>
         <div className="grid grid-cols-2 gap-2">
-          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
             <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
               {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -7827,7 +8065,7 @@ function PXCFrameForm({ frame: f, stackId, nodes, frameNodes, patchFrame, delete
           </Field>
         </div>
 
-        <Field label="PXC minor version" help={HELP.minor('PXC')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+        <Field label="PXC minor version" help={HELP.minor('PXC')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
           <select className={`${inputCls} ${lock}`} value={f.pxcVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pxcVersion: e.target.value })}>
             <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
             {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -7915,9 +8153,6 @@ function PXCFrameForm({ frame: f, stackId, nodes, frameNodes, patchFrame, delete
         <MySQLTuningFields obj={f} onPatch={(p) => patchFrame(f.id, p)} deployed={deployed} cluster />
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -8011,7 +8246,7 @@ function MySQLFrameForm({ frame: f, stackId, nodes, frames, edges, patchFrame, d
         </Field>
 
         <div className="grid grid-cols-2 gap-2">
-          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
             <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
               {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -8028,7 +8263,7 @@ function MySQLFrameForm({ frame: f, stackId, nodes, frames, edges, patchFrame, d
           </Field>
         </div>
 
-        <Field label="Percona Server minor version" help={HELP.minor('Percona Server')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+        <Field label="Percona Server minor version" help={HELP.minor('Percona Server')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
           <select className={`${inputCls} ${lock}`} value={f.psVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { psVersion: e.target.value })}>
             <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
             {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -8044,7 +8279,7 @@ function MySQLFrameForm({ frame: f, stackId, nodes, frames, edges, patchFrame, d
           onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
       </SettingsSection>
       <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
-        <Field label="Replication mode" help={HELP.replMode} hint={deployed ? 'Locked.' : 'Semi-sync waits for a replica ack on commit.'}>
+        <Field label="Replication mode" help={HELP.replMode} hint={deployed ? 'Fixed while it is deployed.' : 'Semi-sync waits for a replica ack on commit.'}>
           <select className={`${inputCls} ${lock}`} value={f.replMode || 'async'} disabled={deployed} onChange={(e) => patchFrame(f.id, { replMode: e.target.value })}>
             <option value="async">normal (asynchronous)</option>
             <option value="semisync">semi-synchronous</option>
@@ -8126,9 +8361,6 @@ function MySQLFrameForm({ frame: f, stackId, nodes, frames, edges, patchFrame, d
         <MySQLTuningFields obj={f} onPatch={(p) => patchFrame(f.id, p)} deployed={deployed} cluster />
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -8356,7 +8588,7 @@ function VaultFields({ node: n, nodes, patchNode, deployed }) {
           ? 'keyring_vault plugin (KV v1 — 5.7 predates the v2 API)'
           : 'keyring_vault plugin (KV v2)'
   return (
-    <div className="space-y-2 rounded-lg border border-dashed p-2">
+    <div data-connect="encryption" className="space-y-2 rounded-lg border border-dashed p-2">
       <div className="text-xs font-medium text-muted">Data-at-rest encryption</div>
       <label className={`flex items-center gap-2 text-sm ${none ? 'opacity-70' : ''}`}>
         <input type="checkbox" checked={!!n.enableVault} disabled={none}
@@ -8456,7 +8688,7 @@ export function PatroniVaultFields({ frame: f, nodes, patchFrame, deployed }) {
   const tde = ppgAvailable(usePPGComponents(), 'pg_tde', f)
   const none = deployed || !bao || (!tde.ok && !f.enableVault)
   return (
-    <div className="space-y-2 rounded-lg border border-dashed p-2">
+    <div data-connect="encryption" className="space-y-2 rounded-lg border border-dashed p-2">
       <div className="text-xs font-medium text-muted">Data-at-rest encryption</div>
       <label className={`flex items-center gap-2 text-sm ${none ? 'opacity-70' : ''}`}>
         <input type="checkbox" checked={!!f.enableVault} disabled={none}
@@ -8508,7 +8740,7 @@ export function FrameVaultFields({ frame: f, nodes, patchFrame, deployed }) {
     ? 'component_keyring_vault (KV v2)'
     : 'the keyring_vault plugin (KV v2)'
   return (
-    <div className="space-y-2 rounded-lg border border-dashed p-2">
+    <div data-connect="encryption" className="space-y-2 rounded-lg border border-dashed p-2">
       <div className="text-xs font-medium text-muted">Data-at-rest encryption</div>
       <label className={`flex items-center gap-2 text-sm ${none ? 'opacity-70' : ''}`}>
         <input type="checkbox" checked={!!f.enableVault} disabled={none}
@@ -8564,38 +8796,15 @@ export function FrameVaultFields({ frame: f, nodes, patchFrame, deployed }) {
 // The version stays editable after the pin, so `warn` re-flags a drift inline instead of
 // leaving it to the server's oidcIssues at deploy time. For pg the rule is the PPG component
 // table's (pg_oidc_validator: which majors, which OS), so the warning is the validator's words.
-// psOidcMin mirrors mysqlOIDCMinFor (mysqloidc.go): a series newer than 9.7 inherits it.
+// The version moves themselves are in lib/versions.js, shared with drag-to-connect.
 const pgOidcOk = (n) => ppgAvailable(ppgComponents(), 'pg_oidc_validator', n)
 const PG_OIDC_PIN = {
-  // 18 is the first major with OAuth validator modules; a node already on a later one keeps it.
-  patch: (n) => (Number(n.pgMajor) >= 18 ? { pgMajor: n.pgMajor, pgVersion: '' } : { pgMajor: '18', pgVersion: '' }),
+  patch: pgOidcPinPatch,
   note: <>Uses PostgreSQL 18 or later + <span className="font-mono">pg_oidc_validator</span> (set automatically).</>,
   warn: (n) => { const v = pgOidcOk(n); return v.ok ? null : <>{v.why} — change it above, or turn this off.</> },
 }
-const verFields = (v) => {
-  const out = []
-  for (const f of String(v || '').split(/[.-]/)) {
-    if (!/^\d+$/.test(f)) break
-    out.push(Number(f))
-  }
-  return out
-}
-const verAtLeast = (v, min) => {
-  const got = verFields(v); const want = verFields(min)
-  for (let i = 0; i < want.length; i++) {
-    if (i >= got.length) return false
-    if (got[i] !== want[i]) return got[i] > want[i]
-  }
-  return true
-}
-const psOidcMin = (major) => {
-  const [a, b] = verFields(major)
-  if (a === 8 && b === 4) return '8.4.11-11'
-  if (a === 9 && b === 7) return '9.7.2-2'
-  return a > 9 || (a === 9 && b > 7) ? `${a}.${b}` : null
-}
 const PS_OIDC_PIN = {
-  patch: (n) => ({ psMajor: psOidcMin(n.psMajor || '8.0') ? n.psMajor : '8.4', psVersion: '' }),
+  patch: psOidcPinPatch,
   note: <>Uses the <span className="font-mono">auth_openid_connect</span> plugin, which Percona added in 8.4.11-11 and 9.7.2-2 (minor reset to latest).</>,
   warn: (n) => {
     const major = n.psMajor || '8.0'
@@ -8610,7 +8819,7 @@ const PS_OIDC_PIN = {
 // PXC builds trail Percona Server's, so a series can have the plugin on paper while its newest
 // PXC build still predates it (9.7 did) — the note says so, and validation checks the catalog.
 const PXC_OIDC_PIN = {
-  patch: (f) => ({ pxcMajor: psOidcMin(f.pxcMajor || '8.0') ? f.pxcMajor : '8.4', pxcVersion: '' }),
+  patch: pxcOidcPinPatch,
   note: <>Every member loads <span className="font-mono">auth_openid_connect</span> (PXC 8.4.11-11 / 9.7.2-2 and newer); the bootstrap member creates the accounts and the joiners receive them with their SST.</>,
   warn: (f) => {
     const major = f.pxcMajor || '8.0'
@@ -8853,7 +9062,7 @@ function PerconaServerForm({ node: n, nodes, patchNode, deleteNode, dep, deploye
       <VMSizeFields node={n} patchNode={patchNode} deployed={deployed} />
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={n.os} disabled={deployed} onChange={(e) => patchNode(n.id, { os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -8870,7 +9079,7 @@ function PerconaServerForm({ node: n, nodes, patchNode, deleteNode, dep, deploye
         </Field>
       </div>
 
-      <Field label="Percona Server minor version" help={HELP.minor('Percona Server')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+      <Field label="Percona Server minor version" help={HELP.minor('Percona Server')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
         <select className={`${inputCls} ${lock}`} value={n.psVersion} disabled={deployed} onChange={(e) => patchNode(n.id, { psVersion: e.target.value })}>
           <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
           {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -8934,9 +9143,6 @@ function PerconaServerForm({ node: n, nodes, patchNode, deleteNode, dep, deploye
       <VaultFields node={n} nodes={nodes} patchNode={patchNode} deployed={deployed} />
 
       {!deployed && <p className="text-xs text-muted">Access links and credentials appear here after deploy.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -8971,7 +9177,7 @@ function PostgreSQLForm({ node: n, nodes, patchNode, deleteNode, dep, deployed }
       <VMSizeFields node={n} patchNode={patchNode} deployed={deployed} />
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={n.os} disabled={deployed} onChange={(e) => patchNode(n.id, { os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -8988,7 +9194,7 @@ function PostgreSQLForm({ node: n, nodes, patchNode, deleteNode, dep, deployed }
         </Field>
       </div>
 
-      <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+      <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
         <select className={`${inputCls} ${lock}`} value={n.pgVersion} disabled={deployed} onChange={(e) => patchNode(n.id, { pgVersion: e.target.value })}>
           <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
           {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -9079,9 +9285,6 @@ function PostgreSQLForm({ node: n, nodes, patchNode, deleteNode, dep, deployed }
         </>}
 
       {!deployed && <p className="text-xs text-muted">A single read/write PostgreSQL instance (no replication). Access links and credentials appear here after deploy.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -9442,9 +9645,6 @@ function SeaweedFSForm({ node: n, patchNode, deleteNode, dep, deployed }) {
       )}
 
       {!deployed && <p className="text-xs text-muted">The endpoint URL and copy-paste backup snippets appear here after deploy.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -9528,9 +9728,6 @@ function OpenBaoForm({ node: n, patchNode, deleteNode, dep, deployed }) {
         supports KV v2 only).
       </div>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -9584,9 +9781,6 @@ function KeycloakForm({ node: n, patchNode, deleteNode, dep, deployed }) {
       </div>
 
       {!deployed && <p className="text-xs text-muted">Console URL + admin credentials appear here after deploy.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -9637,9 +9831,6 @@ function SambaForm({ node: n, patchNode, deleteNode, dep, deployed }) {
         require strong auth = no</span>). After deploy, use the LDAP, Kerberos and DB-Auth tabs to manage the
         directory and configure MongoDB / Percona Server / PostgreSQL authentication.
       </div>
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -9648,7 +9839,7 @@ function SambaForm({ node: n, patchNode, deleteNode, dep, deployed }) {
 // No host ports are published: because Keycloak issues tokens for its in-network
 // FQDN, a forwarded port never gave a working console from the host machine. The
 // console is opened from the VNC desktop instead (validateStack requires one).
-function KeycloakManager({ dep, onDeleteNode }) {
+function KeycloakManager({ dep }) {
   const { openInDesktop } = useBrowser()
   const cfg = dep?.config || {}
   const sec = dep?.secrets || {}
@@ -9682,9 +9873,6 @@ function KeycloakManager({ dep, onDeleteNode }) {
           <InfoRow label="Admin password" help={HELP.depPassword}><SecretInline value={sec.adminPassword} /></InfoRow>
         )}
       </div>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -9732,9 +9920,6 @@ function VNCForm({ node: n, patchNode, deleteNode, dep, deployed }) {
       </label>
 
       {!deployed && <p className="text-xs text-muted">The web desktop URL + credentials appear here after deploy.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -9742,7 +9927,7 @@ function VNCForm({ node: n, patchNode, deleteNode, dep, deployed }) {
 // VNCManager shows a deployed VNC node's web desktop URL + credentials.
 // VNCManager is a VNC node's panel. The desktop opens in a window, connected and without noVNC's
 // own bar (browser/BrowserProvider.jsx); its password sits right under the button, to copy.
-function VNCManager({ dep, onDeleteNode }) {
+function VNCManager({ dep }) {
   const cfg = dep?.config || {}
   const sec = dep?.secrets || {}
   const host = typeof location !== 'undefined' ? location.hostname : 'localhost'
@@ -9774,9 +9959,6 @@ function VNCManager({ dep, onDeleteNode }) {
         {cfg.webPort ? <InfoRow label="Web desktop" help={HELP.depConsole}><span className="font-mono text-xs">{host}:{cfg.webPort}/vnc.html</span></InfoRow> : null}
         <InfoRow label="Desktop user" help={HELP.vncUser}><span className="font-mono text-xs">{cfg.vncUser || 'dbadmin'} (sudo)</span></InfoRow>
       </div>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -9819,16 +10001,13 @@ function PMM2Form({ node: n, patchNode, deleteNode, dep, deployed }) {
         </select>
       </Field>
       {!deployed && <p className="text-xs text-muted">The console URL appears here after deploy.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
 
 // PMM2Manager shows a deployed PMM 2 node: where its console is and how to log in. There is
 // nothing to manage past that, by design.
-function PMM2Manager({ dep, onDeleteNode }) {
+function PMM2Manager({ dep }) {
   const cfg = dep?.config || {}
   const sec = dep?.secrets || {}
   const host = typeof location !== 'undefined' ? location.hostname : 'localhost'
@@ -9858,9 +10037,6 @@ function PMM2Manager({ dep, onDeleteNode }) {
         <InfoRow label="Login" help={HELP.depPassword}><span className="font-mono text-xs">{cfg.adminUser || 'admin'}</span></InfoRow>
         {sec.adminPassword && <InfoRow label="Password" help={HELP.depPassword}><SecretInline value={sec.adminPassword} /></InfoRow>}
       </div>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -9927,7 +10103,7 @@ function LinuxClientForm({ node: n, nodes = [], patchNode, deleteNode, dep, depl
       </Field>
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={n.os} disabled={deployed} onChange={(e) => patchNode(n.id, { os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{OS_NAMES[o] || o}</option>)}
           </select>
@@ -9966,9 +10142,6 @@ function LinuxClientForm({ node: n, nodes = [], patchNode, deleteNode, dep, depl
           offered on CentOS 7 (validateStack refuses the combination). */}
       {!el7 && <GDBFields node={n} patchNode={patchNode} deployed={deployed} />}
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -10246,7 +10419,7 @@ function GDBFields({ node: n, patchNode, deployed }) {
 
 // LinuxClientManager shows a deployed Linux Client node's basic connection info — there's
 // no service running on it to manage, just the host it joined the stack as.
-function LinuxClientManager({ dep, onDeleteNode, stackId }) {
+function LinuxClientManager({ dep, stackId }) {
   const cfg = dep?.config || {}
   const gdb = !!cfg.gdbEnabled
   const ready = cfg.gdbStatus === 'ready'
@@ -10354,9 +10527,6 @@ function LinuxClientManager({ dep, onDeleteNode, stackId }) {
           </Button>
         </>
       )}
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -10526,9 +10696,6 @@ export function MClusterAdminForm({ node: n, patchNode, deleteNode, dep, deploye
         </p>
       )}
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -10537,7 +10704,7 @@ export function MClusterAdminForm({ node: n, patchNode, deleteNode, dep, deploye
 // sign in with. No connection string — the panel takes the URI itself, so what
 // DBCanvas can usefully hand over is the credentials, masked, and copyable while
 // still masked (which is how they are actually used).
-export function MClusterAdminManager({ dep, onDeleteNode }) {
+export function MClusterAdminManager({ dep }) {
   const cfg = dep?.config || {}
   const sec = dep?.secrets || {}
   return (
@@ -10568,9 +10735,6 @@ export function MClusterAdminManager({ dep, onDeleteNode }) {
         <InfoRow label="Internal URL" help={HELP.depInternalURL}><span className="font-mono text-xs">http://{cfg.fqdn || cfg.hostname}:8787</span></InfoRow>
         <InfoRow label="Version" help={HELP.depVersion}><span className="font-mono text-xs">{cfg.version || '—'}</span></InfoRow>
       </div>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -11144,9 +11308,6 @@ function StockSimForm({ node: n, nodes, frames, edges, stackId, patchNode, delet
         <input className={inputCls} value={n.label} disabled={deployed} onChange={(e) => patchNode(n.id, { label: e.target.value })} />
       </Field>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -11367,15 +11528,12 @@ function PerfSimForm ({ node: n, nodes, frames, edges, stackId, patchNode, delet
       <Field label="Label" help={HELP.label} hint="Becomes the node hostname; must be unique.">
         <input className={inputCls} value={n.label} disabled={deployed} onChange={(e) => patchNode(n.id, { label: e.target.value })} />
       </Field>
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
 
 // PerfSimManager is a running Performance Sim: its dashboard and what it found.
-function PerfSimManager ({ dep, onDeleteNode }) {
+function PerfSimManager ({ dep }) {
   const cfg = dep?.config || {}
   return (
     <div className="space-y-3">
@@ -11391,9 +11549,6 @@ function PerfSimManager ({ dep, onDeleteNode }) {
         <InfoRow label="Members" help={HELP.perfSimMembers}><span className="font-mono text-xs">{(cfg.members || []).join(', ')}</span></InfoRow>
       </div>
       <p className="text-xs text-muted">Choose stressors on the dashboard. Stopping or deleting the node releases every lock, pause and setting it holds.</p>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -11430,14 +11585,11 @@ function PagerPanicForm ({ node: n, nodes, frames, edges, deleteNode, dep }) {
       </div>
       {problems.map((p) => <p key={p} className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">{p}</p>)}
       <p className="text-xs text-muted">Tickets are real faults: they stop kubelet, edit static pod manifests and scale system Deployments on that cluster, and every one is put back when it closes. Give the game a Kubeadm Cluster of its own. Tasks come from the YAML bank in <span className="font-mono">pagerpanic/banks</span>.</p>
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
 
-function PagerPanicManager ({ dep, stackId, nodeId, onDeleteNode }) {
+function PagerPanicManager ({ dep, stackId, nodeId }) {
   const cfg = dep?.config || {}
   const [test, setTest] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -11506,9 +11658,6 @@ function PagerPanicManager ({ dep, stackId, nodeId, onDeleteNode }) {
         )}
       </div>
       <p className="text-xs text-muted">Removing the node puts back every ticket still on the cluster.</p>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -11551,14 +11700,11 @@ function ClusterCadetForm ({ node: n, nodes, frames, edges, deleteNode, dep }) {
       {problems.map((p) => <p key={p} className="rounded-md border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">{p}</p>)}
       {notes.map((p) => <p key={p} className="text-xs text-muted">{p}</p>)}
       <p className="text-xs text-muted">Labs change the cluster, so give Cluster Cadet a Kubeadm Cluster of its own. Progress is kept in DBCanvas's data folder (<span className="font-mono">clustercadet/</span>), not in the stack: destroy and deploy the stack again at any time. Content comes from the packs in <span className="font-mono">clustercadet/packs</span>.</p>
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
 
-function ClusterCadetManager ({ dep, stackId, nodeId, onDeleteNode }) {
+function ClusterCadetManager ({ dep, stackId, nodeId }) {
   const cfg = dep?.config || {}
   const [test, setTest] = useState(null)
   const [busy, setBusy] = useState(false)
@@ -11627,9 +11773,6 @@ function ClusterCadetManager ({ dep, stackId, nodeId, onDeleteNode }) {
         )}
       </div>
       <p className="text-xs text-muted">Open it here, in a DBCanvas window, so its lab terminals can open. Removing the node resets every lab still on the cluster; the progress stays.</p>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -11744,7 +11887,7 @@ function ValkeyForm({ node: n, nodes, patchNode, deleteNode, dep, deployed }) {
       <VMSizeFields node={n} patchNode={patchNode} deployed={deployed} />
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={n.os} disabled={deployed} onChange={(e) => patchNode(n.id, { os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -11761,7 +11904,7 @@ function ValkeyForm({ node: n, nodes, patchNode, deleteNode, dep, deployed }) {
         </Field>
       </div>
 
-      <Field label="Valkey minor version" help={HELP.minor('Valkey')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+      <Field label="Valkey minor version" help={HELP.minor('Valkey')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
         <select className={`${inputCls} ${lock}`} value={n.valkeyVersion} disabled={deployed} onChange={(e) => patchNode(n.id, { valkeyVersion: e.target.value })}>
           <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
           {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -11802,15 +11945,12 @@ function ValkeyForm({ node: n, nodes, patchNode, deleteNode, dep, deployed }) {
       )}
 
       {!deployed && <p className="text-xs text-muted">Connection info + password appear here after deploy.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
 
 // ValkeyManager shows a deployed standalone Valkey's connection info + credentials.
-function ValkeyManager({ dep, onDeleteNode }) {
+function ValkeyManager({ dep }) {
   const cfg = dep?.config || {}
   const sec = dep?.secrets || {}
   const host = typeof location !== 'undefined' ? location.hostname : 'localhost'
@@ -11857,9 +11997,6 @@ function ValkeyManager({ dep, onDeleteNode }) {
           <div className="text-muted">From the host use <span className="font-mono">-h {host} -p {cfg.exportPort || '&lt;export-port&gt;'}</span> (enable export to reach it from outside the stack).</div>
         </div>
       )}
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -11874,19 +12011,6 @@ const K3D_EXPOSE_OPTIONS = [
 // K3DFrameForm edits a K3D cluster frame: size, the CPU/memory budget for the whole cluster, and
 // what to install on it. CPU/memory are a *total*, split across the nodes — which is why the hints
 // warn in terms of the cluster, not the node.
-// cmpDottedVersions orders two dotted numeric versions the way compareVersions does in
-// app/version.go: segment by segment as integers, a missing segment counting as zero, any
-// non-numeric suffix ignored. String comparison is not good enough for the job it is used for
-// here — "3.10.0" < "3.2.0" lexically, which would hide a feature from the release that has it.
-function cmpDottedVersions(a, b) {
-  const seg = (v, i) => parseInt(String(v).split('.')[i] ?? '0', 10) || 0
-  const n = Math.max(String(a).split('.').length, String(b).split('.').length)
-  for (let i = 0; i < n; i++) {
-    const d = seg(a, i) - seg(b, i)
-    if (d !== 0) return d < 0 ? -1 : 1
-  }
-  return 0
-}
 
 // EVEREST_OPERATORS mirrors everestOperators in app/k3deverest.go: what OpenEverest can install
 // into its database namespace, by frame key.
@@ -12013,7 +12137,7 @@ function K3DFrameForm({ frame: f, nodes, frames = [], frameNodes, patchFrame, de
   const canEncrypt = op === 'pxc' || (op === 'psmdb' && !!psmdbVer && cmpDottedVersions(psmdbVer, '1.13.0') >= 0)
   const encryptionAtRest = canEncrypt ? (
     <>
-      <label className={`flex items-start gap-2 text-sm ${baoNode ? '' : 'opacity-70'}`}>
+      <label data-connect="encryption" className={`flex items-start gap-2 text-sm ${baoNode ? '' : 'opacity-70'}`}>
         <input type="checkbox" className="mt-1" disabled={deployed || !baoNode}
           checked={!!f.k3dVaultEncryption}
           onChange={(e) => patchFrame(f.id, {
@@ -12565,7 +12689,7 @@ function K3DFrameForm({ frame: f, nodes, frames = [], frameNodes, patchFrame, de
                     </span>
                   </label>
 
-                  <label className={`flex items-start gap-2 text-sm ${baoNode ? '' : 'opacity-70'}`}>
+                  <label data-connect="encryption" className={`flex items-start gap-2 text-sm ${baoNode ? '' : 'opacity-70'}`}>
                     <input type="checkbox" className="mt-1" disabled={deployed || !baoNode}
                       checked={!!f.k3dPgTde}
                       onChange={(e) => patchFrame(f.id, {
@@ -12883,9 +13007,6 @@ function K3DFrameForm({ frame: f, nodes, frames = [], frameNodes, patchFrame, de
         )}
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -12952,7 +13073,7 @@ function ValkeyClusterFrameForm({ frame: f, nodes, frameNodes, patchFrame, delet
         </Field>
 
         <div className="grid grid-cols-2 gap-2">
-          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
             <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
               {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -12969,7 +13090,7 @@ function ValkeyClusterFrameForm({ frame: f, nodes, frameNodes, patchFrame, delet
           </Field>
         </div>
 
-        <Field label="Valkey minor version" help={HELP.minor('Valkey')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+        <Field label="Valkey minor version" help={HELP.minor('Valkey')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
           <select className={`${inputCls} ${lock}`} value={f.valkeyVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { valkeyVersion: e.target.value })}>
             <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
             {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -13002,7 +13123,7 @@ function ValkeyClusterFrameForm({ frame: f, nodes, frameNodes, patchFrame, delet
         </p>
         )}
 
-        {!sentinel && <Field label="Replicas per shard" help={HELP.valkeyReplicas} hint={deployed ? 'Locked.' : ''}>
+        {!sentinel && <Field label="Replicas per shard" help={HELP.valkeyReplicas} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={replicas} disabled={deployed} onChange={(e) => setReplicas(Number(e.target.value))}>
             <option value={0}>0 — every member a primary (3–7 nodes)</option>
             <option value={1}>1 — a primary and a replica per shard (6 or 8 nodes)</option>
@@ -13030,9 +13151,6 @@ function ValkeyClusterFrameForm({ frame: f, nodes, frameNodes, patchFrame, delet
         </Field>
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -13077,14 +13195,14 @@ export function KubeadmFrameForm({ frame: f, frameNodes, patchFrame, deleteFrame
         </select>
       </Field>
 
-      <Field label="Stage" help={HELP.kubeadmStage} hint={deployed ? 'Locked.' : stageNote}>
+      <Field label="Stage" help={HELP.kubeadmStage} hint={deployed ? 'Fixed while it is deployed.' : stageNote}>
         <select className={`${inputCls} ${lock}`} value={stage} disabled={deployed} onChange={(e) => patchFrame(f.id, { kubeadmStage: e.target.value })}>
           {KUBEADM_STAGES.map((x) => <option key={x.value} value={x.value}>{x.label}</option>)}
         </select>
       </Field>
 
       {stage === '' && (
-        <Field label="Pod network" help={HELP.kubeadmCni} hint={deployed ? 'Locked.' : ''}>
+        <Field label="Pod network" help={HELP.kubeadmCni} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={f.kubeadmCni || ''} disabled={deployed} onChange={(e) => patchFrame(f.id, { kubeadmCni: e.target.value })}>
             <option value="">Calico — enforces NetworkPolicy</option>
             <option value="flannel">Flannel — does not enforce NetworkPolicy</option>
@@ -13092,16 +13210,13 @@ export function KubeadmFrameForm({ frame: f, frameNodes, patchFrame, deleteFrame
         </Field>
       )}
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
 
 // KubeadmMemberForm is one node of a Kubeadm cluster: its sizing before the deploy, and once
 // deployed its role, release and the commands that come next at the stage the frame stopped at.
-export function KubeadmMemberForm({ stackId, node: n, frame: f, frameNodes, patchNode, dep, deployed, onDeleteNode }) {
+export function KubeadmMemberForm({ stackId, node: n, frame: f, frameNodes, patchNode, dep, deployed }) {
   const cfg = dep?.config || {}
   // Null outside the terminal provider (the smoke renderer); the console button then hides.
   const terms = useTerminals()
@@ -13178,11 +13293,6 @@ export function KubeadmMemberForm({ stackId, node: n, frame: f, frameNodes, patc
         <input className={inputCls} value={n.label} disabled={deployed} onChange={(e) => patchNode(n.id, { label: e.target.value })} />
       </Field>
       {!deployed && <p className="text-xs text-muted">Use the frame +/- to add or remove nodes (1–4).</p>}
-      {dep && onDeleteNode && !isCP && (
-        <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-          <Icon.Trash size={16} /> Delete node
-        </Button>
-      )}
     </div>
   )
 }
@@ -13229,7 +13339,7 @@ const PROXYSQL_SOURCES = [
 function ProxySQLSourceField({ value, deployed, lock, onChange }) {
   const cur = PROXYSQL_SOURCES.find((s) => s.id === (value || '')) || PROXYSQL_SOURCES[0]
   return (
-    <Field label="ProxySQL source" help={HELP.proxysqlSource} hint={deployed ? 'Locked.' : cur.note}>
+    <Field label="ProxySQL source" help={HELP.proxysqlSource} hint={deployed ? 'Fixed while it is deployed.' : cur.note}>
       <select className={`${inputCls} ${lock}`} value={cur.id} disabled={deployed} onChange={(e) => onChange(e.target.value)}>
         {PROXYSQL_SOURCES.map((s) => <option key={s.id} value={s.id}>{s.label}</option>)}
       </select>
@@ -13336,7 +13446,7 @@ function ProxySQLForm({ node: n, nodes, frames, edges, patchNode, deleteNode, de
       )}
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={n.os} disabled={deployed} onChange={(e) => patchNode(n.id, { os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -13354,14 +13464,14 @@ function ProxySQLForm({ node: n, nodes, frames, edges, patchNode, deleteNode, de
       </div>
 
       <ProxySQLSourceField value={src} deployed={deployed} lock={lock} onChange={(v) => patchNode(n.id, { proxysqlSource: v, proxysqlVersion: '' })} />
-      <Field label="ProxySQL minor version" help={HELP.minor('ProxySQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+      <Field label="ProxySQL minor version" help={HELP.minor('ProxySQL')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
         <select className={`${inputCls} ${lock}`} value={n.proxysqlVersion} disabled={deployed} onChange={(e) => patchNode(n.id, { proxysqlVersion: e.target.value })}>
           <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
           {minors.map((v) => <option key={v} value={v}>{v}</option>)}
         </select>
       </Field>
 
-      <Field label="Implementation mode" help={HELP.proxysqlMode} hint={deployed ? 'Locked.' : (modeOpts === PROXY_MODE_OPTS.mysql ? 'How ProxySQL routes traffic to the MySQL primary/replicas.' : 'MODE for proxysql-admin.')}>
+      <Field label="Implementation mode" help={HELP.proxysqlMode} hint={deployed ? 'Fixed while it is deployed.' : (modeOpts === PROXY_MODE_OPTS.mysql ? 'How ProxySQL routes traffic to the MySQL primary/replicas.' : 'MODE for proxysql-admin.')}>
         <select className={`${inputCls} ${lock}`} value={modeOpts.some((m) => m.id === n.mode) ? n.mode : modeOpts[0].id} disabled={deployed} onChange={(e) => patchNode(n.id, { mode: e.target.value })}>
           {modeOpts.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
         </select>
@@ -13392,9 +13502,6 @@ function ProxySQLForm({ node: n, nodes, frames, edges, patchNode, deleteNode, de
       )}
 
       {!deployed && <p className="text-xs text-muted">Access links and credentials appear here after deploy.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -13477,7 +13584,7 @@ function ProxySQLFrameForm({ frame: f, nodes, frames, edges, patchFrame, deleteF
         </Field>
 
         <div className="grid grid-cols-2 gap-2">
-          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
             <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
               {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -13495,14 +13602,14 @@ function ProxySQLFrameForm({ frame: f, nodes, frames, edges, patchFrame, deleteF
         </div>
 
         <ProxySQLSourceField value={src} deployed={deployed} lock={lock} onChange={(v) => patchFrame(f.id, { proxysqlSource: v, proxysqlVersion: '' })} />
-        <Field label="ProxySQL minor version" help={HELP.minor('ProxySQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+        <Field label="ProxySQL minor version" help={HELP.minor('ProxySQL')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
           <select className={`${inputCls} ${lock}`} value={f.proxysqlVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { proxysqlVersion: e.target.value })}>
             <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
             {minors.map((v) => <option key={v} value={v}>{v}</option>)}
           </select>
         </Field>
 
-        <Field label="Implementation mode" help={HELP.proxysqlMode} hint={deployed ? 'Locked.' : (modeOpts === PROXY_MODE_OPTS.mysql ? 'How ProxySQL routes traffic to the MySQL primary/replicas.' : 'MODE for proxysql-admin.')}>
+        <Field label="Implementation mode" help={HELP.proxysqlMode} hint={deployed ? 'Fixed while it is deployed.' : (modeOpts === PROXY_MODE_OPTS.mysql ? 'How ProxySQL routes traffic to the MySQL primary/replicas.' : 'MODE for proxysql-admin.')}>
           <select className={`${inputCls} ${lock}`} value={modeOpts.some((m) => m.id === f.mode) ? f.mode : modeOpts[0].id} disabled={deployed} onChange={(e) => patchFrame(f.id, { mode: e.target.value })}>
             {modeOpts.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
           </select>
@@ -13537,9 +13644,6 @@ function ProxySQLFrameForm({ frame: f, nodes, frames, edges, patchFrame, deleteF
         </Field>
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -13622,7 +13726,7 @@ function InnoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, deployed })
         </Field>
 
         <div className="grid grid-cols-2 gap-2">
-          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
             <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
               {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -13632,7 +13736,7 @@ function InnoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, deployed })
               {osVersions.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
           </Field>
-          <Field label="PDPS repository" help={HELP.pdpsRepo} hint={deployed ? 'Locked.' : 'Sets the Percona Server version.'}>
+          <Field label="PDPS repository" help={HELP.pdpsRepo} hint={deployed ? 'Fixed while it is deployed.' : 'Sets the Percona Server version.'}>
             <select className={`${inputCls} ${lock}`} value={f.pdpsRepo} disabled={deployed} onChange={(e) => patchFrame(f.id, { pdpsRepo: e.target.value })}>
               {repos.length === 0 && <option value="">(run dbcanvas versions update)</option>}
               {repos.map((r) => <option key={r} value={r}>{r}</option>)}
@@ -13649,7 +13753,7 @@ function InnoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, deployed })
           onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
       </SettingsSection>
       <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
-        <Field label="Replication mode" help={HELP.replMode} hint={deployed ? 'Locked.' : 'InnoDB Cluster adds MySQL Shell management + Router metadata.'}>
+        <Field label="Replication mode" help={HELP.replMode} hint={deployed ? 'Fixed while it is deployed.' : 'InnoDB Cluster adds MySQL Shell management + Router metadata.'}>
           <select className={`${inputCls} ${lock}`} value={f.replMode || 'innodbcluster'} disabled={deployed} onChange={(e) => patchFrame(f.id, { replMode: e.target.value })}>
             <option value="innodbcluster">InnoDB Cluster</option>
             <option value="groupreplication">Group Replication</option>
@@ -13696,9 +13800,6 @@ function InnoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, deployed })
         <MySQLTuningFields obj={f} onPatch={(p) => patchFrame(f.id, p)} deployed={deployed} cluster />
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -13978,7 +14079,7 @@ function MongoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, rebuildClu
         </Field>
 
         <div className="grid grid-cols-2 gap-2">
-          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
             <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
               {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -13995,7 +14096,7 @@ function MongoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, rebuildClu
           </Field>
         </div>
 
-        <Field label={`${mongoShort(dist)} minor version`} help={HELP.minor(mongoShort(dist))} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+        <Field label={`${mongoShort(dist)} minor version`} help={HELP.minor(mongoShort(dist))} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
           <select className={`${inputCls} ${lock}`} value={f.psmdbVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { psmdbVersion: e.target.value })}>
             <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
             {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -14019,7 +14120,7 @@ function MongoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, rebuildClu
           onChange={(id) => patchFrame(f.id, { repositoryNodeId: id })} />
       </SettingsSection>
       <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
-        <Field label="Setup" help={HELP.psmdbSetup} hint={deployed ? 'Locked.' : 'Standard is HA; minimum is the smallest working sharded cluster.'}>
+        <Field label="Setup" help={HELP.psmdbSetup} hint={deployed ? 'Fixed while it is deployed.' : 'Standard is HA; minimum is the smallest working sharded cluster.'}>
           <select className={`${inputCls} ${lock}`} value={f.psmdbSetup || 'standard'} disabled={deployed}
             onChange={(e) => rebuildCluster?.(f.id, e.target.value)}>
             <option value="standard">standard — 3 shards × 3-node RS + 3-node config RS (13 nodes)</option>
@@ -14064,9 +14165,6 @@ function MongoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, rebuildClu
         </Field>
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -14148,7 +14246,7 @@ function MongoCatalogFields({ obj, imgs, deployed, patch }) {
   return (
     <>
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={obj.os} disabled={deployed} onChange={(e) => patch(obj.id, { os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -14164,7 +14262,7 @@ function MongoCatalogFields({ obj, imgs, deployed, patch }) {
           </select>
         </Field>
       </div>
-      <Field label={`${mongoShort(obj.distribution)} minor version`} help={HELP.minor(mongoShort(obj.distribution))} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+      <Field label={`${mongoShort(obj.distribution)} minor version`} help={HELP.minor(mongoShort(obj.distribution))} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
         <select className={`${inputCls} ${lock}`} value={obj.psmdbVersion} disabled={deployed} onChange={(e) => patch(obj.id, { psmdbVersion: e.target.value })}>
           <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
           {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -14568,7 +14666,7 @@ function PatroniFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame
         </Field>
 
         <div className="grid grid-cols-2 gap-2">
-          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
             <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
               {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -14584,7 +14682,7 @@ function PatroniFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame
             </select>
           </Field>
         </div>
-        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
           <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
             <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
             {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -14673,9 +14771,6 @@ function PatroniFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame
         </Field>
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -14738,7 +14833,7 @@ function RepmgrFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame,
         </Field>
 
         <div className="grid grid-cols-2 gap-2">
-          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
             <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
               {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -14754,7 +14849,7 @@ function RepmgrFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame,
             </select>
           </Field>
         </div>
-        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
           <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
             <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
             {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -14843,9 +14938,6 @@ function RepmgrFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame,
         </Field>
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -14884,7 +14976,7 @@ export function PGStreamFrameForm({ frame: f, nodes, frameNodes, patchFrame, del
         </Field>
 
         <div className="grid grid-cols-2 gap-2">
-          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
             <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
               {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -14900,7 +14992,7 @@ export function PGStreamFrameForm({ frame: f, nodes, frameNodes, patchFrame, del
             </select>
           </Field>
         </div>
-        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
           <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
             <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
             {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -15001,9 +15093,6 @@ export function PGStreamFrameForm({ frame: f, nodes, frameNodes, patchFrame, del
         </Field>
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -15094,7 +15183,7 @@ function SpockFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame, 
         </Field>
 
         <div className="grid grid-cols-2 gap-2">
-          <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+          <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
             <select className={`${inputCls} ${lock}`} value={f.os} disabled={deployed} onChange={(e) => patchFrame(f.id, { os: e.target.value })}>
               {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
             </select>
@@ -15110,7 +15199,7 @@ function SpockFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame, 
             </select>
           </Field>
         </div>
-        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+        <Field label="PostgreSQL minor version" help={HELP.minor('PostgreSQL')} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
           <select className={`${inputCls} ${lock}`} value={f.pgVersion} disabled={deployed} onChange={(e) => patchFrame(f.id, { pgVersion: e.target.value })}>
             <option value="">latest{minors[0] ? ` (${minors[0]})` : ''}</option>
             {minors.map((v) => <option key={v} value={v}>{v}</option>)}
@@ -15163,9 +15252,6 @@ function SpockFrameForm({ frame: f, nodes, frameNodes, patchFrame, deleteFrame, 
         </Field>
       </SettingsSection>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteFrame(f.id)}>
-        <Icon.Trash size={16} /> Delete cluster
-      </Button>
     </div>
   )
 }
@@ -15286,7 +15372,7 @@ function HAProxyForm({ node: n, nodes, frames, edges, patchNode, deleteNode, dep
       <Field label="Label" help={HELP.label}><input className={inputCls} value={n.label} disabled={deployed} onChange={(e) => patchNode(n.id, { label: e.target.value })} /></Field>
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={n.os} disabled={deployed} onChange={(e) => patchNode(n.id, { os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -15299,7 +15385,7 @@ function HAProxyForm({ node: n, nodes, frames, edges, patchNode, deleteNode, dep
       </div>
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="Package source" help={HELP.haproxySource} hint={deployed ? 'Locked.' : ''}>
+        <Field label="Package source" help={HELP.haproxySource} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={src} disabled={deployed}
             onChange={(e) => patchNode(n.id, { haproxySource: e.target.value, haproxyVersion: '' })}>
             <option value="">OS repository</option>
@@ -15352,9 +15438,6 @@ function HAProxyForm({ node: n, nodes, frames, edges, patchNode, deleteNode, dep
         </Field>
       )}
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -15488,7 +15571,7 @@ export function PgBouncerForm({ node: n, nodes, frames, edges, patchNode, delete
       </Field>
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={n.os} disabled={deployed} onChange={(e) => patchNode(n.id, { os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -15723,9 +15806,6 @@ export function PgBouncerForm({ node: n, nodes, frames, edges, patchNode, delete
       )}
 
       {!deployed && <p className="text-xs text-muted">Pool endpoints and the admin-console command appear here after deploy.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -15779,7 +15859,7 @@ function OrchestratorForm({ node: n, nodes = [], patchNode, deleteNode, dep, dep
       <Field label="Label" help={HELP.label}><input className={inputCls} value={n.label} disabled={deployed} onChange={(e) => patchNode(n.id, { label: e.target.value })} /></Field>
 
       <div className="grid grid-cols-2 gap-2">
-        <Field label="OS" help={HELP.os} hint={deployed ? 'Locked.' : ''}>
+        <Field label="OS" help={HELP.os} hint={deployed ? 'Fixed while it is deployed.' : ''}>
           <select className={`${inputCls} ${lock}`} value={n.os} disabled={deployed} onChange={(e) => patchNode(n.id, { os: e.target.value })}>
             {osFamilies.map((o) => <option key={o} value={o}>{o}</option>)}
           </select>
@@ -15791,7 +15871,7 @@ function OrchestratorForm({ node: n, nodes = [], patchNode, deleteNode, dep, dep
         </Field>
       </div>
 
-      <Field label="Orchestrator version" help={HELP.orchestratorVersion} hint={deployed ? 'Locked.' : 'Newest first; default is the latest.'}>
+      <Field label="Orchestrator version" help={HELP.orchestratorVersion} hint={deployed ? 'Fixed while it is deployed.' : 'Newest first; default is the latest.'}>
         <select className={`${inputCls} ${lock}`} value={n.orchestratorVersion || ''} disabled={deployed}
           onChange={(e) => patchNode(n.id, { orchestratorVersion: e.target.value })}>
           <option value="">latest{versions[0] ? ` (${versions[0]})` : ''}</option>
@@ -15812,16 +15892,13 @@ function OrchestratorForm({ node: n, nodes = [], patchNode, deleteNode, dep, dep
         onChange={(id) => patchNode(n.id, { repositoryNodeId: id })} />
       <p className="text-xs text-muted">The web UI (:3000) is always published to the host, like PMM.</p>
 
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
 
 // OrchestratorManager is the running-node detail view: a link to Orchestrator's web
 // UI (published host port), same "location.hostname + cfg port" idiom as VNCManager.
-function OrchestratorManager({ dep, onDeleteNode }) {
+function OrchestratorManager({ dep }) {
   const cfg = dep?.config || {}
   const host = typeof location !== 'undefined' ? location.hostname : 'localhost'
   const url = cfg.exportPort ? `http://${host}:${cfg.exportPort}/` : null
@@ -15847,9 +15924,6 @@ function OrchestratorManager({ dep, onDeleteNode }) {
         <InfoRow label="Version" help={HELP.depVersion}><span className="font-mono text-xs">{cfg.version || 'latest'}</span></InfoRow>
         <InfoRow label="Alert email" help={HELP.depAlertEmail}><span className="font-mono text-xs">{cfg.alertEmail || 'none'}</span></InfoRow>
       </div>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -15975,9 +16049,6 @@ function PSMStandaloneForm({ node: n, nodes, patchNode, deleteNode, dep, deploye
       </>}
 
       {!deployed && <p className="text-xs text-muted">Access links and credentials appear here after deploy.</p>}
-      <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }
@@ -16103,6 +16174,36 @@ function Minimap({ nodes, frames = [], nodeH = NODE_H, view, setView, wrapRef, s
       </svg>
     </div>
   )
+}
+
+// connEndName names a connection end for a refusal: its label and what it is, "vk-01 (Valkey
+// cluster)". A frame's member type label is a member's ("PXC Node"), so frames use the cluster
+// names Stock Market Sim's picker uses.
+const CONN_FRAME_KINDS = { proxysql: 'ProxySQL cluster', k3d: 'Kubernetes cluster', kubeadm: 'Kubeadm cluster' }
+export function connEndName(e) {
+  const t = e.obj.type
+  const kind = e.frame
+    ? CONN_FRAME_KINDS[t] || SS_LINK_TYPES[t] || `${NODE_TYPES[t]?.label || t} cluster`
+    : NODE_TYPES[t]?.label || t
+  return `${e.obj.label} (${kind})`
+}
+
+// revealConnection brings what a connection set into view in the side panel and pulses it: the
+// field whose picker now names the service, else the block marked data-connect with its kind
+// (encryption has a checkbox, not a picker), else the cluster's settings section, unfolded.
+export function revealConnection(c) {
+  const panel = document.querySelector('[data-stack-properties]')
+  if (!panel) return
+  const section = c.frame ? panel.querySelector(`[data-settings-section="${c.rule.section}"]`) : null
+  const picker = [...panel.querySelectorAll('select')].find((x) => x.value === c.service.id)
+  const el = picker?.closest('label') || panel.querySelector(`[data-connect="${c.rule.kind}"]`) || section
+  if (!el) return
+  const fold = el.closest('[data-settings-section]')?.querySelector('button[aria-expanded="false"]')
+  if (fold) fold.click()
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' })
+  el.classList.remove('stk-found')
+  void el.offsetWidth
+  el.classList.add('stk-found')
 }
 
 function PortHandles({ ownerId, connecting, snapPort, onStart }) {
@@ -16479,6 +16580,9 @@ function MenuPanel({ actions, x, y, w, maxHeight, onClose, cache, depth = 0 }) {
 
 // Exported for the browser smoke check, which drives this with real mouse events —
 // the async load and the nesting only exist at hover time, so SSR cannot see them.
+// What a deploy in progress holds back: nodes and clusters can be added and removed once it ends.
+const DEPLOY_LOCK = 'Adding and removing nodes waits until the deploy finishes.'
+
 export function ContextMenu({ menu, onClose, actions }) {
   // One cache per open of the menu, keyed by an async entry's `key`. It dies with
   // the menu, which is what makes every right-click a fresh look at the cluster.
@@ -16507,54 +16611,112 @@ export function ContextMenu({ menu, onClose, actions }) {
 }
 
 const PROPS_KEY = 'dbcanvas-props-layout'
+// The side panel's widths: as it opens, with a manager's tabs in it, and for Activity's tables.
+const PANEL_W = 360
+const PANEL_W_WIDE = 440
+const PANEL_W_ACTIVITY = 600
 function loadProps() {
   try { return JSON.parse(localStorage.getItem(PROPS_KEY) || '{}') } catch { return {} }
 }
+
+// MANAGED_TYPES are the node types with a manager (pages/*Manager.jsx) once they run.
+const MANAGED_TYPES = new Set(['intranet', 'pmm', 'pxc', 'proxysql', 'mysql', 'ps', 'innodb', 'psmdb', 'psmrs', 'psm', 'seaweedfs', 'patroni', 'haproxy', 'pgbouncer', 'repository', 'pg', 'repmgr', 'pgstream', 'spock', 'aio', 'mariadb', 'mariadbrepl', 'mariadbgalera', 'mysqlce', 'mysqlcerepl', 'mysqlceinnodb'])
+
+// PanelActions is the side panel's action row: the selection's main actions as buttons that
+// say what they do, and the rest behind More. A row of bare icons made Delete one unlabelled
+// 14 px target among nine; here it is the menu's last item, in words, after a rule. One
+// leftover action is a button too: a menu of one is a click for nothing.
+function PanelActions({ actions }) {
+  const main = actions.filter((a) => a.main)
+  const rest = actions.filter((a) => !a.main)
+  const inline = rest.length === 1 ? rest : []
+  const more = rest.length === 1 ? [] : rest
+  const btn = 'inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-xs font-medium disabled:cursor-not-allowed disabled:opacity-40'
+  return (
+    <div role="toolbar" aria-label="Actions" data-panel-actions="" className="mb-3 flex flex-wrap items-center gap-1.5">
+      {[...main, ...inline].map((a) => (
+        <button key={a.label} type="button" onClick={a.fn} disabled={a.disabled} title={a.help}
+          className={`${btn} ${a.danger ? 'text-danger hover:bg-danger/10' : 'text-fg hover:bg-surface2'}`}>
+          <a.icon size={13} /> {a.label}
+        </button>
+      ))}
+      {more.length > 0 && <MoreActions items={more} className={btn} pushed={main.length > 0} />}
+    </div>
+  )
+}
+
+function MoreActions({ items, className, pushed }) {
+  const [open, setOpen] = useState(false)
+  const ref = useRef(null)
+  const menuRef = useRef(null)
+  // On the page, not in the panel: the panel scrolls its own content and would cut the menu off.
+  const [at, setAt] = useState(null)
+  const toggle = () => {
+    const r = ref.current?.getBoundingClientRect()
+    if (r) setAt({ top: r.bottom + 4, right: Math.max(8, innerWidth - r.right) })
+    setOpen((v) => !v)
+  }
+  useEffect(() => {
+    if (!open) return undefined
+    const away = (e) => { if (!ref.current?.contains(e.target) && !menuRef.current?.contains(e.target)) setOpen(false) }
+    const key = (e) => { if (e.key === 'Escape') { e.stopPropagation(); setOpen(false) } }
+    addEventListener('pointerdown', away, true)
+    addEventListener('keydown', key, true)
+    return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key, true) }
+  }, [open])
+  // Groups (Investigate) are listed under their name; a dangerous action comes last, after a rule.
+  const safe = items.filter((x) => !x.danger)
+  const danger = items.filter((x) => x.danger)
+  const row = (x) => (
+    <button key={x.label} type="button" role="menuitem" disabled={x.disabled} onClick={() => { setOpen(false); x.fn() }}
+      title={x.disabled ? undefined : x.help}
+      className={`flex w-full items-start gap-2 rounded-lg px-2.5 py-1.5 text-left disabled:cursor-not-allowed ${x.danger ? 'text-danger hover:bg-danger/10' : 'hover:bg-surface2'} ${x.disabled ? 'opacity-60 hover:bg-transparent' : ''}`}>
+      {x.icon ? <x.icon size={14} className="mt-0.5 shrink-0" /> : <span className="w-3.5 shrink-0" />}
+      <span className="min-w-0">
+        <span className="block">{x.label}</span>
+        {/* Why it cannot be used now, in the row, where it is read (the View menu's way). */}
+        {x.disabled && x.help && <span className="block text-[11px] leading-snug text-muted">{x.help}</span>}
+      </span>
+    </button>
+  )
+  return (
+    <span ref={ref} className={`relative ${pushed ? 'ml-auto' : ''}`}>
+      <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={toggle}
+        className={`${className} ${open ? 'bg-surface2 text-fg' : 'text-fg hover:bg-surface2'}`}>
+        More <Icon.Chevron size={12} />
+      </button>
+      {open && at && createPortal(
+        <div ref={menuRef} role="menu" aria-label="More actions" className="fixed z-50 max-h-[70vh] w-60 overflow-auto rounded-xl border bg-surface p-1 text-sm shadow-xl" style={at}>
+          {safe.map((x) => (x.items ? (
+            <div key={x.label} role="group" aria-label={x.label}>
+              <div className="px-2.5 pb-1 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted">{x.label}</div>
+              {x.items.map(row)}
+            </div>
+          ) : row(x)))}
+          {danger.length > 0 && safe.length > 0 && <div role="separator" className="my-1 border-t" />}
+          {danger.map(row)}
+        </div>,
+        document.body,
+      )}
+    </span>
+  )
+}
+
 
 // StackProperties is the side panel: everything about the selection. Over a node's own form sit
 // two tabs every node type gets without its manager growing one of its own: Live details (while
 // the node has figures) and Activity (its sessions, for the engines app/activity.go reads). Pin
 // keeps the panel on one node while others are selected — what a pinned card on the canvas did
 // before; nothing about a node is drawn over the canvas.
-// QuickGroup is a Properties-header icon that opens a short menu of its own (Investigate): the
-// same items as the right-click menu's group, by name.
-function QuickGroup({ a }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef(null)
-  useEffect(() => {
-    if (!open) return undefined
-    const away = (e) => { if (!ref.current?.contains(e.target)) setOpen(false) }
-    const key = (e) => { if (e.key === 'Escape') setOpen(false) }
-    addEventListener('pointerdown', away, true)
-    addEventListener('keydown', key)
-    return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key) }
-  }, [open])
-  return (
-    <span ref={ref} className="relative">
-      <button type="button" aria-label={a.label} title={`${a.label}: ${a.items.map((x) => x.label.replace('…', '')).join(' · ')}`}
-        aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}
-        className={`rounded-md p-1 ${open ? 'bg-surface2 text-fg' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
-        <a.icon size={14} />
-      </button>
-      {open && (
-        <div role="menu" aria-label={a.label} className="absolute right-0 top-full z-40 mt-1 w-44 rounded-xl border bg-surface p-1 text-sm shadow-xl">
-          <div className="px-2.5 pb-1 pt-1 text-[10px] font-semibold uppercase tracking-wide text-muted">{a.label}</div>
-          {a.items.map((x) => (
-            <button key={x.label} type="button" role="menuitem" title={x.help} onClick={() => { setOpen(false); x.fn() }}
-              className="block w-full rounded-lg px-2.5 py-1.5 text-left hover:bg-surface2">{x.label}</button>
-          ))}
-        </div>
-      )}
-    </span>
-  )
-}
-
-function StackProperties({ nodeActions = null, deployingNow = false, liveIssues = [], overlay = false, top = 0, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth, tab = 'node', onTab, pinned = false, onPin, activity, issues = null, onIssue, onDismissIssues, revalidate, conns = [], onPickConn, onClose }) {
+function StackProperties({ onNodeConsole = null, nodeActions = null, deployingNow = false, liveIssues = [], overlay = false, top = 0, locked, lockedBy, selected, stackId, nodes, edges, frames, depByNode, patchNode, patchFrame, patchEdge, deleteNode, deleteEdge, deleteFrame, resizeFrameMembers, rebuildMongoCluster, live, deployOpen, deployments, onDeployMinimize, onWidth, tab = 'node', onTab, pinned = false, onPin, activity, issues = null, onIssue, onDismissIssues, revalidate, conns = [], onPickConn, onClose }) {
   const liveNode = selected?.kind === 'node' ? nodes.find((x) => x.id === selected.id) : null
   const liveData = live && liveNode ? live[liveNode.id] : null
   const selNode = selected?.kind === 'node' ? nodes.find((n) => n.id === selected.id) : null
   const selDep = selNode ? depByNode[selNode.id] : null
-  const wide = (selDep && selDep.state === 'running' && (selNode.type === 'intranet' || selNode.type === 'pmm' || selNode.type === 'pxc' || selNode.type === 'proxysql' || selNode.type === 'mysql' || selNode.type === 'ps' || selNode.type === 'innodb' || selNode.type === 'psmdb' || selNode.type === 'psmrs' || selNode.type === 'psm' || selNode.type === 'seaweedfs' || selNode.type === 'patroni' || selNode.type === 'haproxy' || selNode.type === 'pgbouncer' || selNode.type === 'repository' || selNode.type === 'pg' || selNode.type === 'repmgr' || selNode.type === 'pgstream' || selNode.type === 'spock' || selNode.type === 'aio' || selNode.type === 'mariadb' || selNode.type === 'mariadbrepl' || selNode.type === 'mariadbgalera' || selNode.type === 'mysqlce' || selNode.type === 'mysqlcerepl' || selNode.type === 'mysqlceinnodb')) || selected?.kind === 'frame'
+  // A running node of these types shows its manager in place of its design form: the tab is
+  // Manage then, and the panel is given a manager's width.
+  const managed = !!selDep && selDep.state === 'running' && MANAGED_TYPES.has(selNode.type)
+  const wide = managed || selected?.kind === 'frame'
 
   const [showDuringDeploy, setShowDuringDeploy] = useState(false)
   useEffect(() => { if (!deployingNow) setShowDuringDeploy(false) }, [deployingNow])
@@ -16562,17 +16724,24 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
   const canActivity = !!selNode && ACTIVITY_TYPES.has(selNode.type) && selNode.role !== 'arbiter' && selDep?.state === 'running'
   // A node or a cluster first says what it is connected to; its settings are the next tab.
   const isUnit = selected?.kind === 'node' || selected?.kind === 'frame'
-  const tabs = [isUnit && ['connections', 'Connections'], ['node', 'Settings'], liveData && ['live', 'Live details'], canActivity && ['activity', 'Activity']].filter(Boolean)
+  // The tabs, in the order they are used: what the selection is set to (or, once it runs, how it
+  // is managed), how it is doing, what its sessions are doing, and what it is connected to. A
+  // running node has a Live details tab from the start — it says it is waiting for its first
+  // sample — so the row of tabs does not change under the pointer a second after it opens.
+  const liveTab = !!liveNode && (!!liveData || selDep?.state === 'running')
+  const tabs = [['node', managed ? 'Manage' : 'Settings'], liveTab && ['live', 'Live details'], canActivity && ['activity', 'Activity'], isUnit && ['connections', 'Connections']].filter(Boolean)
   // A tab the selection does not have (Activity on a proxy-less PMM, Live on a stopped node) reads as Node.
   const propTab = tabs.some(([id]) => id === tab) ? tab : 'node'
   const saved = useRef(loadProps()).current
-  const [width, setWidth] = useState(saved.width || 288)
+  const [ownWidth, setWidth] = useState(saved.width || PANEL_W)
   const drag = useRef(null)
 
-  // give management tabs room when a running Intranet is selected; Activity's session tables more
-  useEffect(() => { if (wide && width < 440) setWidth(440) }, [wide, width])
-  useEffect(() => { if (propTab === 'activity' && width < 600) setWidth(600) }, [propTab, width])
-  useEffect(() => { try { localStorage.setItem(PROPS_KEY, JSON.stringify({ width })) } catch { /* */ } }, [width])
+  // One width for a selection, whatever its tab: the dragged one, or a manager's when the selection
+  // has management tabs. Activity's session tables need more; the panel grows over the canvas for
+  // them and comes back, and the canvas, which is told the selection's width, does not move.
+  const width = Math.max(ownWidth, wide ? PANEL_W_WIDE : 0)
+  const shownWidth = propTab === 'activity' ? Math.max(width, PANEL_W_ACTIVITY) : width
+  useEffect(() => { try { localStorage.setItem(PROPS_KEY, JSON.stringify({ width: ownWidth })) } catch { /* */ } }, [ownWidth])
   // The panel is there only while something is selected (or Validate or a deploy has something
   // to say): the canvas has the whole width otherwise, and refits to what is left beside it.
   const shownAtAll = !!selected || !!issues || deployOpen
@@ -16582,7 +16751,7 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
     const onMove = (e) => {
       const d = drag.current
       if (!d) return
-      setWidth(Math.min(680, Math.max(260, d.w0 + (d.x0 - e.clientX))))
+      setWidth(Math.min(680, Math.max(300, d.w0 + (d.x0 - e.clientX))))
     }
     const onUp = () => { drag.current = null }
     addEventListener('pointermove', onMove)
@@ -16590,37 +16759,42 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
     return () => { removeEventListener('pointermove', onMove); removeEventListener('pointerup', onUp) }
   }, [])
 
+  // The header says what is selected and how it is — its name and its state — and closes or pins
+  // the panel; what can be done to it is the row under it (PanelActions).
+  const selFrame = selected?.kind === 'frame' ? frames.find((f) => f.id === selected.id) : null
+  const frameDeps = selFrame ? nodes.filter((n) => n.frameId === selFrame.id).map((n) => depByNode[n.id]).filter(Boolean) : []
+  const selState = selNode
+    ? (selDep ? (nodeConfiguring(selDep) ? { tone: 'progress', label: 'configuring' } : deployStatus(selDep.state)) : { tone: 'muted', label: 'not deployed' })
+    : selFrame
+      ? (frameDeps.length
+        ? (frameDeps.every((d) => d.state === 'running') ? { tone: 'success', label: 'running' } : frameDeps.some((d) => d.state === 'error') ? { tone: 'danger', label: 'failed' } : { tone: 'warning', label: `${frameDeps.filter((d) => d.state === 'running').length}/${frameDeps.length} running` })
+        : { tone: 'muted', label: 'not deployed' })
+      : null
   const header = (
-    <div className="mb-3 flex items-center justify-between">
-      <h3 className="min-w-0 truncate text-sm font-semibold">{selNode?.label || (selected?.kind === 'frame' && frames.find((f) => f.id === selected.id)?.label) || 'Properties'}</h3>
-      {/* The selected node's actions, the same as its right-click menu's. */}
-      {nodeActions?.length > 0 && (
-        <span role="toolbar" aria-label="Node actions" className="ml-auto mr-1 flex items-center gap-0.5">
-          {nodeActions.map((a) => (a.items ? <QuickGroup key={a.label} a={a} /> : (
-            <button key={a.label} type="button" aria-label={a.label} title={a.label} onClick={a.fn}
-              className={`rounded-md p-1 ${a.danger ? 'text-muted hover:bg-danger/10 hover:text-danger' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
-              <a.icon size={14} />
-            </button>
-          )))}
-        </span>
-      )}
-      {selNode && onPin && (
-        <button type="button" aria-pressed={pinned} onClick={onPin}
-          title={pinned ? `Pinned to ${selNode.label}: selecting another node leaves this panel on it. Click to follow the selection again.` : `Keep this panel on ${selNode.label} while you select other nodes`}
-          className={`rounded p-1 ${pinned ? 'bg-primary-soft text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
-          <Icon.Pin size={14} />
-        </button>
-      )}
-      {onClose && (
-        <button type="button" aria-label="Close the side panel" title="Close (Esc)" onClick={onClose}
-          className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg"><Icon.Close size={14} /></button>
-      )}
-    </div>
+    <>
+      <div className="mb-3 flex items-center gap-2">
+        <h3 className="min-w-0 truncate text-sm font-semibold">{selNode?.label || selFrame?.label || (selected?.kind === 'edge' || selected?.kind === 'relation' ? 'Connection' : 'Properties')}</h3>
+        {selState && <SharedPill tone={selState.tone} label={selState.label} className="shrink-0" />}
+        <span className="flex-1" />
+        {selNode && onPin && (
+          <button type="button" aria-pressed={pinned} aria-label={pinned ? 'Unpin the panel' : 'Pin the panel to this node'} onClick={onPin}
+            title={pinned ? `Pinned to ${selNode.label}: selecting another node leaves this panel on it. Click to follow the selection again.` : `Keep this panel on ${selNode.label} while you select other nodes`}
+            className={`rounded p-1 ${pinned ? 'bg-primary-soft text-primary' : 'text-muted hover:bg-surface2 hover:text-fg'}`}>
+            <Icon.Pin size={14} />
+          </button>
+        )}
+        {onClose && (
+          <button type="button" aria-label="Close the side panel" title="Close (Esc)" onClick={onClose}
+            className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg"><Icon.Close size={14} /></button>
+        )}
+      </div>
+      {nodeActions?.length > 0 && <PanelActions actions={nodeActions} />}
+    </>
   )
   // A disabled fieldset makes every field and button in it read-only in one place,
   // while someone else has control (the design setters refuse the edit as well).
   const body = (
-    <fieldset disabled={locked} className="min-w-0">
+    <fieldset disabled={locked} className="min-w-0" data-stack-properties="">
       {locked && (
         <div className="mb-2 rounded-lg bg-surface2 px-2.5 py-1.5 text-xs text-muted">
           View only — {lockedBy || 'someone else'} has control.
@@ -16642,9 +16816,10 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
           members={selNode.frameId ? nodes.filter((n) => n.frameId === selNode.frameId && n.type === selNode.type && n.role !== 'mongos') : [selNode]}
           focusSession={activity?.focus} nodeLabel={(id) => nodes.find((n) => n.id === id)?.label || id}
           onOpenNode={activity?.onOpenNode} />
+      ) : propTab === 'live' && !liveData ? (
+        <p role="status" className="text-sm text-muted">Waiting for the first live sample of {liveNode.label}…</p>
       ) : propTab === 'live' ? (
         <div className="space-y-2 text-sm">
-          <div className="text-sm font-semibold">{liveNode.label}</div>
           <LiveDetailsBody node={liveNode} frame={liveNode.frameId ? frames.find((f) => f.id === liveNode.frameId) : null} data={liveData} />
           {liveData.role && <PMMLinks node={liveNode} frame={liveNode.frameId ? frames.find((f) => f.id === liveNode.frameId) : null} nodes={nodes} depByNode={depByNode} />}
           {liveData.role && <ErrorLogTail stackId={stackId} nodeId={liveNode.id} />}
@@ -16660,9 +16835,9 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
     // Glass floats the column over the canvas's right edge, below the toolbar. It sizes to its
     // content there, up to the canvas's height. The Deployment panel is its bottom.
     <div data-side-panel="" className={overlay ? 'absolute right-3 z-30 flex flex-col gap-3' : 'relative flex shrink-0 flex-col gap-4'}
-      style={overlay ? { width, top: top || 12, maxHeight: `calc(100% - ${(top || 12) + 12}px)` } : { width }}>
+      style={overlay ? { width: shownWidth, top: top || 12, maxHeight: `calc(100% - ${(top || 12) + 12}px)` } : { width: shownWidth }}>
       <div
-        onPointerDown={(e) => { drag.current = { x0: e.clientX, w0: width } }}
+        onPointerDown={(e) => { drag.current = { x0: e.clientX, w0: shownWidth } }}
         className="absolute left-0 top-0 z-10 h-full w-1.5 -translate-x-1 cursor-ew-resize hover:bg-primary"
         title={HELP.uiDragToResize}
       />
@@ -16675,7 +16850,7 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
           ? <button type="button" onClick={() => setShowDuringDeploy(true)} className="text-xs text-primary hover:underline">Show properties</button>
           : body}
       </div>}
-      {deployOpen && <DeploymentConsole deployments={deployments} nodes={nodes} onMinimize={onDeployMinimize} />}
+      {deployOpen && <DeploymentConsole deployments={deployments} nodes={nodes} onMinimize={onDeployMinimize} onConsole={locked ? null : onNodeConsole} />}
     </div>
   )
 }
@@ -16684,7 +16859,7 @@ function StackProperties({ nodeActions = null, deployingNow = false, liveIssues 
 // connected to — the lines drawn on the canvas, and the implied ones its badges stand for — each
 // row selecting that connection.
 function ConnectionList({ rows, onPick }) {
-  if (!rows.length) return <p className="text-sm text-muted">Not connected to anything yet. Drag from one of its handles to another node, or set a relationship in Settings.</p>
+  if (!rows.length) return <p className="text-sm text-muted">Not connected to anything yet. Drag from one of its handles to another node, or right-click it and choose Connect to.</p>
   return (
     <ul className="space-y-1" aria-label="Connections">
       {rows.map((r) => (
@@ -16766,9 +16941,9 @@ function ConnectionSummary() {
   )
 }
 
-// Body is the selected item's form, under the architecture it runs on (components/ArchField.jsx)
-// and, for the types that may run as a VM, where it runs (components/RuntimeField.jsx) — which
-// no form draws itself.
+// Body is the selected item's form and, under it, its platform: the architecture it runs on
+// (components/ArchField.jsx) and, for the types that may run as a VM, where it runs
+// (components/RuntimeField.jsx) — which no form draws itself.
 function Body(props) {
   const { selected, nodes, frames, depByNode, patchNode, patchFrame, liveIssues } = props
   const form = <BodyForm {...props} />
@@ -16803,7 +16978,21 @@ function Body(props) {
       </>
     }
   }
-  return <>{mine.length > 0 && <SubjectIssues issues={mine} />}{arch && <div className="mb-3">{arch}</div>}{runtime && <div className="mb-3">{runtime}</div>}<RunsAsVMCtx.Provider value={runsAsVM}>{form}</RunsAsVMCtx.Provider></>
+  // What it is comes first — its name, version and options, or its manager — and what it runs on
+  // after: the platform is chosen once, and is fixed from the first deploy.
+  return (
+    <>
+      {mine.length > 0 && <SubjectIssues issues={mine} />}
+      <RunsAsVMCtx.Provider value={runsAsVM}>{form}</RunsAsVMCtx.Provider>
+      {(arch || runtime) && (
+        <section aria-label="Platform" data-platform-fields="" className="mt-4 space-y-3 border-t pt-3">
+          <h4 className="text-[11px] font-semibold uppercase tracking-wide text-muted">Platform</h4>
+          {arch}
+          {runtime}
+        </section>
+      )}
+    </>
+  )
 }
 
 // SubjectIssues are the server's validation issues for the selected node or cluster.
@@ -16934,13 +17123,13 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // features MariaDB does not offer here and render falsy).
     if (n.type === 'mariadb') {
       if (dep && dep.state === 'running') {
-        return <MySQLManager stackId={stackId} nodeId={n.id} engine={n.type} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <MySQLManager stackId={stackId} nodeId={n.id} engine={n.type} dep={dep} />
       }
       return <MariaDBNodeForm node={n} nodes={nodes} patchNode={patchNode} deleteNode={deleteNode} deployed={deployed} />
     }
     if (n.type === 'mysqlce') {
       if (dep && dep.state === 'running') {
-        return <MySQLManager stackId={stackId} nodeId={n.id} engine={n.type} dep={dep} onDeleteNode={() => deleteNode(n.id)} xb={n.useXtraBackup ? { scope: 'nodes', id: n.id } : null} />
+        return <MySQLManager stackId={stackId} nodeId={n.id} engine={n.type} dep={dep} xb={n.useXtraBackup ? { scope: 'nodes', id: n.id } : null} />
       }
       return <MySQLCENodeForm node={n} nodes={nodes} patchNode={patchNode} deleteNode={deleteNode} deployed={deployed}
         encryption={<KeyringFileFields obj={n} patch={(p) => patchNode(n.id, p)} deployed={deployed} major={n.mysqlceMajor || '8.4'} version={n.mysqlceVersion || ''} />}
@@ -16954,8 +17143,8 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
         // understands it (cluster topology, group name, Router RW/RO ports).
         const fr = frames.find((x) => x.id === n.frameId)
         return n.type === 'mysqlceinnodb'
-          ? <InnoDBManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
-          : <MySQLManager stackId={stackId} nodeId={n.id} engine={n.type} dep={dep} onDeleteNode={() => deleteNode(n.id)}
+          ? <InnoDBManager stackId={stackId} nodeId={n.id} dep={dep} />
+          : <MySQLManager stackId={stackId} nodeId={n.id} engine={n.type} dep={dep}
               xb={n.type === 'mysqlcerepl' && fr?.useXtraBackup ? { scope: 'frames', id: fr.id } : null} />
       }
       return (
@@ -16971,7 +17160,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     if (n.type === 'pxc') {
       if (dep && dep.state === 'running') {
         const fr = frames.find((x) => x.id === n.frameId)
-        return <PXCManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} xb={fr?.useXtraBackup ? { scope: 'frames', id: fr.id } : null} />
+        return <PXCManager stackId={stackId} nodeId={n.id} dep={dep} xb={fr?.useXtraBackup ? { scope: 'frames', id: fr.id } : null} />
       }
       return <PXCNodeForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} nodes={nodes} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
@@ -16980,7 +17169,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     if (n.type === 'mysql') {
       if (dep && dep.state === 'running') {
         const fr = frames.find((x) => x.id === n.frameId)
-        return <MySQLManager stackId={stackId} nodeId={n.id} engine={n.type} dep={dep} onDeleteNode={() => deleteNode(n.id)} xb={fr?.useXtraBackup ? { scope: 'frames', id: fr.id } : null} />
+        return <MySQLManager stackId={stackId} nodeId={n.id} engine={n.type} dep={dep} xb={fr?.useXtraBackup ? { scope: 'frames', id: fr.id } : null} />
       }
       return <MySQLMemberForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} nodes={nodes} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
@@ -16988,7 +17177,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // InnoDB Cluster / GR member node.
     if (n.type === 'innodb') {
       if (dep && dep.state === 'running') {
-        return <InnoDBManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <InnoDBManager stackId={stackId} nodeId={n.id} dep={dep} />
       }
       return <InnoDBMemberForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
@@ -16996,7 +17185,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // PS MongoDB sharded-cluster member node.
     if (n.type === 'psmdb') {
       if (dep && dep.state === 'running') {
-        return <MongoDBManager stackId={stackId} nodeId={n.id} frameId={n.frameId} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <MongoDBManager stackId={stackId} nodeId={n.id} frameId={n.frameId} dep={dep} />
       }
       return <MongoDBMemberForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
@@ -17004,7 +17193,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // PS MongoDB replica-set member node.
     if (n.type === 'psmrs') {
       if (dep && dep.state === 'running') {
-        return <MongoDBManager stackId={stackId} nodeId={n.id} frameId={n.frameId} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <MongoDBManager stackId={stackId} nodeId={n.id} frameId={n.frameId} dep={dep} />
       }
       return <PSMRSMemberForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
@@ -17012,7 +17201,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // Standalone PS MongoDB node.
     if (n.type === 'psm') {
       if (dep && dep.state === 'running') {
-        return <MongoDBManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <MongoDBManager stackId={stackId} nodeId={n.id} dep={dep} />
       }
       return <PSMStandaloneForm node={n} nodes={nodes} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
@@ -17020,7 +17209,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // Patroni PostgreSQL cluster member node.
     if (n.type === 'patroni') {
       if (dep && dep.state === 'running') {
-        return <PatroniManager stackId={stackId} nodeId={n.id} frame={frames.find((fr) => fr.id === n.frameId)} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <PatroniManager stackId={stackId} nodeId={n.id} frame={frames.find((fr) => fr.id === n.frameId)} dep={dep} />
       }
       return <PatroniMemberForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
@@ -17028,28 +17217,28 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // Streaming replication member node.
     if (n.type === 'pgstream') {
       if (dep && dep.state === 'running') {
-        return <PGStreamManager stackId={stackId} nodeId={n.id} frame={frames.find((fr) => fr.id === n.frameId)} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <PGStreamManager stackId={stackId} nodeId={n.id} frame={frames.find((fr) => fr.id === n.frameId)} dep={dep} />
       }
       return <PGStreamMemberForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
     // repmgr PostgreSQL cluster member node.
     if (n.type === 'repmgr') {
       if (dep && dep.state === 'running') {
-        return <RepmgrManager stackId={stackId} nodeId={n.id} frame={frames.find((fr) => fr.id === n.frameId)} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <RepmgrManager stackId={stackId} nodeId={n.id} frame={frames.find((fr) => fr.id === n.frameId)} dep={dep} />
       }
       return <RepmgrMemberForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
     // Spock cluster member node.
     if (n.type === 'spock') {
       if (dep && dep.state === 'running') {
-        return <SpockManager stackId={stackId} nodeId={n.id} frame={frames.find((fr) => fr.id === n.frameId)} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <SpockManager stackId={stackId} nodeId={n.id} frame={frames.find((fr) => fr.id === n.frameId)} dep={dep} />
       }
       return <SpockMemberForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
     // k3s node inside a K3D cluster frame.
     if (n.type === 'k3d') {
       if (dep && dep.state === 'running') {
-        return <K3DManager stackId={stackId} nodeId={n.id} frame={frames.find((fr) => fr.id === n.frameId)} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <K3DManager stackId={stackId} nodeId={n.id} frame={frames.find((fr) => fr.id === n.frameId)} dep={dep} />
       }
       return <K3DMemberForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} frameNodes={nodes.filter((x) => x.frameId === n.frameId)} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
@@ -17057,12 +17246,12 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // run on it.
     if (n.type === 'kubeadm') {
       return <KubeadmMemberForm stackId={stackId} node={n} frame={frames.find((fr) => fr.id === n.frameId)} frameNodes={nodes.filter((x) => x.frameId === n.frameId)}
-        patchNode={patchNode} dep={dep} deployed={deployed} onDeleteNode={() => deleteNode(n.id)} />
+        patchNode={patchNode} dep={dep} deployed={deployed} />
     }
     // Valkey cluster member node.
     if (n.type === 'valkeycluster') {
       if (dep && dep.state === 'running') {
-        return <ValkeyManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <ValkeyManager dep={dep} />
       }
       return <ValkeyClusterMemberForm node={n} frame={frames.find((fr) => fr.id === n.frameId)} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
@@ -17070,7 +17259,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // HAProxy node (load balancer for a Patroni cluster).
     if (n.type === 'haproxy') {
       if (dep && dep.state === 'running') {
-        return <HAProxyManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <HAProxyManager stackId={stackId} nodeId={n.id} dep={dep} />
       }
       return <HAProxyForm node={n} nodes={nodes} frames={frames} edges={edges} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
@@ -17078,7 +17267,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // PgBouncer node (connection pooler for a PostgreSQL node or cluster).
     if (n.type === 'pgbouncer') {
       if (dep && dep.state === 'running') {
-        return <PgBouncerManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <PgBouncerManager stackId={stackId} nodeId={n.id} dep={dep} />
       }
       return <PgBouncerForm node={n} nodes={nodes} frames={frames} edges={edges} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
@@ -17088,7 +17277,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // their own "Monitored by (Orchestrator)" picker instead.
     if (n.type === 'orchestrator') {
       if (dep && dep.state === 'running') {
-        return <OrchestratorManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <OrchestratorManager dep={dep} />
       }
       return <OrchestratorForm node={n} nodes={nodes} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
@@ -17097,31 +17286,31 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // instance console (start/stop/logs per instance or per cluster).
     if (n.type === 'aio') {
       if (dep && dep.state === 'running') {
-        return <AllInOneManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <AllInOneManager stackId={stackId} nodeId={n.id} dep={dep} />
       }
-      return <AllInOneForm node={n} nodes={nodes} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
+      return <AllInOneForm node={n} nodes={nodes} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
 
     const def = NODE_TYPES[n.type] || NODE_TYPES.intranet
 
     // Deployed + running Intranet → full management console.
     if (dep && dep.state === 'running' && n.type === 'intranet') {
-      return <IntranetManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+      return <IntranetManager stackId={stackId} nodeId={n.id} dep={dep} />
     }
     // Samba AD DC singleton node.
     if (n.type === 'sambaad') {
       if (dep && dep.state === 'running') {
-        return <SambaManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <SambaManager stackId={stackId} nodeId={n.id} dep={dep} />
       }
       return <SambaForm node={n} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     // Deployed + running PMM → PMM management console.
     if (dep && dep.state === 'running' && n.type === 'pmm') {
-      return <PMMManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+      return <PMMManager stackId={stackId} nodeId={n.id} dep={dep} />
     }
     // Deployed + running ProxySQL → ProxySQL management console.
     if (dep && dep.state === 'running' && n.type === 'proxysql') {
-      return <ProxySQLManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+      return <ProxySQLManager stackId={stackId} nodeId={n.id} dep={dep} />
     }
     // ProxySQL (not yet running): a cluster member shows the per-member form; a
     // standalone node shows the full options form.
@@ -17134,21 +17323,21 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // Standalone Percona Server node.
     if (n.type === 'ps') {
       if (dep && dep.state === 'running') {
-        return <MySQLManager stackId={stackId} nodeId={n.id} engine={n.type} dep={dep} onDeleteNode={() => deleteNode(n.id)} xb={n.useXtraBackup ? { scope: 'nodes', id: n.id } : null} />
+        return <MySQLManager stackId={stackId} nodeId={n.id} engine={n.type} dep={dep} xb={n.useXtraBackup ? { scope: 'nodes', id: n.id } : null} />
       }
       return <PerconaServerForm node={n} nodes={nodes} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     // Standalone PostgreSQL node.
     if (n.type === 'pg') {
       if (dep && dep.state === 'running') {
-        return <PGManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <PGManager stackId={stackId} nodeId={n.id} dep={dep} />
       }
       return <PostgreSQLForm node={n} nodes={nodes} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     // SeaweedFS object-storage node.
     if (n.type === 'seaweedfs') {
       if (dep && dep.state === 'running') {
-        return <SeaweedFSManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <SeaweedFSManager stackId={stackId} nodeId={n.id} dep={dep} />
       }
       return <SeaweedFSForm node={n} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
@@ -17166,58 +17355,55 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
           <div className="rounded-lg border border-warning/30 bg-warning/10 px-2.5 py-1.5 text-xs text-warning">
             Watchtower is no longer supported. Delete this node; the stack will not deploy while it is on the canvas.
           </div>
-          <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-            <Icon.Trash size={16} /> Delete node
-          </Button>
         </div>
       )
     }
     // OpenBao secrets-manager node (Vault-compatible KMS for Percona encryption).
     if (n.type === 'openbao') {
       if (dep && dep.state === 'running') {
-        return <OpenBaoManager dep={dep} stackId={stackId} nodeId={n.id} onDeleteNode={() => deleteNode(n.id)} />
+        return <OpenBaoManager dep={dep} stackId={stackId} nodeId={n.id} />
       }
       return <OpenBaoForm node={n} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     // Keycloak singleton node (OIDC identity provider).
     if (n.type === 'keycloak') {
       if (dep && dep.state === 'running') {
-        return <KeycloakManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <KeycloakManager dep={dep} />
       }
       return <KeycloakForm node={n} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     // VNC desktop node.
     if (n.type === 'vnc') {
       if (dep && dep.state === 'running') {
-        return <VNCManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <VNCManager dep={dep} />
       }
       return <VNCForm node={n} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     // Standalone Valkey node.
     if (n.type === 'valkey') {
       if (dep && dep.state === 'running') {
-        return <ValkeyManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <ValkeyManager dep={dep} />
       }
       return <ValkeyForm node={n} nodes={nodes} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     // Repository node — mirror + registry other nodes install from.
     if (n.type === 'repository') {
       if (dep && dep.state === 'running') {
-        return <RepositoryManager stackId={stackId} nodeId={n.id} dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <RepositoryManager stackId={stackId} nodeId={n.id} dep={dep} />
       }
-      return <RepositoryForm node={n} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
+      return <RepositoryForm node={n} patchNode={patchNode} dep={dep} deployed={deployed} />
     }
     // PMM 2 node — end of life, a version and nothing else.
     if (n.type === 'pmm2') {
       if (dep && dep.state === 'running') {
-        return <PMM2Manager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <PMM2Manager dep={dep} />
       }
       return <PMM2Form node={n} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     // Linux Client node — a bare OS host with no product installed.
     if (n.type === 'linuxclient') {
       if (dep && dep.state === 'running') {
-        return <LinuxClientManager dep={dep} stackId={stackId} onDeleteNode={() => deleteNode(n.id)} />
+        return <LinuxClientManager dep={dep} stackId={stackId} />
       }
       // frames: the Kubernetes clusters on the canvas decide which kubectl this node installs.
       return <LinuxClientForm node={n} nodes={nodes} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} frames={frames} />
@@ -17225,7 +17411,7 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
     // MClusterAdmin node — the MongoDB administration panel.
     if (n.type === 'mclusteradmin') {
       if (dep && dep.state === 'running') {
-        return <MClusterAdminManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+        return <MClusterAdminManager dep={dep} />
       }
       return <MClusterAdminForm node={n} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
@@ -17239,15 +17425,15 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
       return <StockSimForm node={n} nodes={nodes} frames={frames} edges={edges} stackId={stackId} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     if (n.type === 'pagerpanic') {
-      if (dep && dep.state === 'running') return <PagerPanicManager dep={dep} stackId={stackId} nodeId={n.id} onDeleteNode={() => deleteNode(n.id)} />
+      if (dep && dep.state === 'running') return <PagerPanicManager dep={dep} stackId={stackId} nodeId={n.id} />
       return <PagerPanicForm node={n} nodes={nodes} frames={frames} edges={edges} deleteNode={deleteNode} dep={dep} />
     }
     if (n.type === 'clustercadet') {
-      if (dep && dep.state === 'running') return <ClusterCadetManager dep={dep} stackId={stackId} nodeId={n.id} onDeleteNode={() => deleteNode(n.id)} />
+      if (dep && dep.state === 'running') return <ClusterCadetManager dep={dep} stackId={stackId} nodeId={n.id} />
       return <ClusterCadetForm node={n} nodes={nodes} frames={frames} edges={edges} deleteNode={deleteNode} dep={dep} />
     }
     if (n.type === 'perfsim') {
-      if (dep && dep.state === 'running') return <PerfSimManager dep={dep} onDeleteNode={() => deleteNode(n.id)} />
+      if (dep && dep.state === 'running') return <PerfSimManager dep={dep} />
       return <PerfSimForm node={n} nodes={nodes} frames={frames} edges={edges} stackId={stackId} patchNode={patchNode} deleteNode={deleteNode} dep={dep} deployed={deployed} />
     }
     return (
@@ -17278,9 +17464,6 @@ function BodyForm({ selected, stackId, nodes, edges, frames, depByNode, patchNod
         </Field>
         {n.type === 'pmm' && <PMMOptions n={n} nodes={nodes} patchNode={patchNode} deployed={deployed} />}
         {!deployed && <p className="text-xs text-muted">Management tabs (LDAP, email, certificate, credentials, terminal) appear here after deploy.</p>}
-        <Button variant="danger" size="sm" className="w-full" onClick={() => deleteNode(n.id)}>
-          <Icon.Trash size={16} /> Delete node
-        </Button>
       </div>
     )
   }

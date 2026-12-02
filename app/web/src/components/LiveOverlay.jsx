@@ -90,8 +90,8 @@ export function RoleChip({ role, mismatch }) {
   }
   const lead = role.role === 'primary' || (role.role === 'standalone' && role.access === 'rw') || role.role === 'router'
   return (
-    <span className="flex items-center gap-1">
-      <span className="rounded px-1.5 py-px text-[10px] font-bold tracking-wide"
+    <span className="flex shrink-0 items-center gap-1">
+      <span className="whitespace-nowrap rounded px-1.5 py-px text-[10px] font-bold tracking-wide"
         title={role.crossCluster ? `The primary of this cluster, and the replica end of a link from ${crossFrom(role)} in another cluster.` : undefined}
         style={lead
           ? { background: 'color-mix(in srgb, var(--primary) 16%, transparent)', color: 'var(--primary)' }
@@ -100,7 +100,7 @@ export function RoleChip({ role, mismatch }) {
       </span>
       {mismatch && (
         <span title={`The design says ${mismatch}; the server says otherwise — a failover, or a role changed by hand.`}
-          className="rounded px-1 py-px text-[10px] font-semibold" style={warnStyle}>
+          className="whitespace-nowrap rounded px-1 py-px text-[10px] font-semibold" style={warnStyle}>
           ≠ design
         </span>
       )}

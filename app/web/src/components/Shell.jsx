@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { Icon } from './Icons.jsx'
 import { Hint } from './Tooltip.jsx'
 import { Avatar } from './Avatar.jsx'
-import { DIAGNOSE_PAGES, lastDiagnosePage } from '../lib/route.js'
+import { DIAGNOSE_PAGES, DIAGNOSE_TABS, lastDiagnosePage } from '../lib/route.js'
 
 // Shell.jsx — the frame every page sits in: a 60 px icon rail on the left, a 52 px top
 // bar with the breadcrumb, ⌘K, presence, Share and notifications, and one main area. There
@@ -39,7 +39,10 @@ export function crumbsFor(nav, pageId, own = {}) {
   const entry = railEntryOf(pageId)
   const out = []
   if (entry?.group) out.push({ label: entry.label })
-  const name = entry && !entry.group ? entry.label : meta?.label || 'Page not found'
+  // A Diagnose tool is named as its tab is ("Diagnose / Packets"), so the breadcrumb and the tab
+  // under it say the same word.
+  const tabName = DIAGNOSE_TABS.find(([id]) => id === pageId)?.[2]
+  const name = entry && !entry.group ? entry.label : (meta && tabName) || meta?.label || 'Page not found'
   out.push({ label: name, onClick: own.onRoot || null })
   for (const c of own.items || []) out.push(c)
   return out

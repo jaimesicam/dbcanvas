@@ -428,6 +428,7 @@ function ConnectionTree({ gen, stacks, pmmWarning, onPickConnection, onOpenObjec
           <div key={s.stackId} className="mb-1">
             <Row
               depth={0} icon="Stacks" label={s.stackName} badge={`${s.connections}`}
+              badgeTitle={`${s.connections} connection${s.connections === 1 ? '' : 's'}`}
               open={!open.has(`s${s.stackId}`)} onToggle={() => toggle(`s${s.stackId}`)}
             />
             {!open.has(`s${s.stackId}`) && s.groups.map((g) => (
@@ -461,24 +462,38 @@ function TreeSkeleton() {
   )
 }
 
-function Row({ depth = 0, icon, label, detail, badge, open, onToggle, onClick, onContext, active, plain, tone }) {
+// Row is one line of the tree. `plain` is a line that is not a thing to open: an engine heading
+// over the connections of that engine. `note` is a "Loading…" line while a level is read. Neither
+// gets an icon, so neither reads as one more connection in the list; a heading is small capitals,
+// a note is in sentence case.
+function Row({ depth = 0, icon, label, detail, badge, badgeTitle, open, onToggle, onClick, onContext, active, plain, note, tone }) {
   const Ico = Icon[icon] || Icon.File
+  if (plain || note) {
+    return (
+      <div role={note ? 'status' : undefined}
+        className={`px-1.5 ${note ? 'py-1 text-[11px] italic text-muted' : 'pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-wide text-muted'}`}
+        style={{ paddingLeft: 6 + depth * 12 + (note ? 17 : 0) }}>
+        {label}
+      </div>
+    )
+  }
   return (
     <div
       onClick={onClick || onToggle}
       onContextMenu={onContext}
       className={`group flex cursor-pointer items-center gap-1.5 rounded px-1.5 py-1 ${
         active ? 'bg-primary/15 text-primary' : 'hover:bg-surface2'
-      } ${plain ? 'cursor-default text-[11px] uppercase tracking-wide text-muted hover:bg-transparent' : ''}`}
+      }`}
       style={{ paddingLeft: 6 + depth * 12 }}
       title={detail || label}
     >
-      {onToggle && !plain ? (
-        <span className={`shrink-0 text-muted transition-transform ${open ? 'rotate-90' : ''}`}><Icon.Chevron size={11} /></span>
+      {/* One direction per state everywhere in the tree: right while shut, down while open. */}
+      {onToggle ? (
+        <span className={`shrink-0 text-muted transition-transform ${open ? '' : '-rotate-90'}`}><Icon.Chevron size={11} /></span>
       ) : <span className="w-[11px] shrink-0" />}
       <Ico size={13} className={`shrink-0 ${tone || 'text-muted'}`} />
       <span className="min-w-0 flex-1 truncate">{label}</span>
-      {badge && <span className="shrink-0 text-[10px] tabular-nums text-muted">{badge}</span>}
+      {badge && <span title={badgeTitle} className="shrink-0 text-[10px] tabular-nums text-muted">{badge}</span>}
     </div>
   )
 }
@@ -546,6 +561,7 @@ function ConnectionNode({ conn, depth, open, toggle, onPick, onOpenObject, onNew
         label={conn.label}
         detail={conn.note || conn.host}
         badge={conn.preferred ? '★' : ''}
+        badgeTitle="The endpoint to connect through: the address an application would use for this database."
         open={expanded}
         onToggle={() => { toggle(id); onPick(conn) }}
         active={active}
@@ -576,7 +592,7 @@ function ConnectionNode({ conn, depth, open, toggle, onPick, onOpenObject, onNew
             </div>
           </div>
           {err && <div className="px-2 py-1 text-[11px] text-danger" style={{ paddingLeft: 6 + (depth + 1) * 12 }}>{err}</div>}
-          {dbs === null && !err && <Row depth={depth + 1} icon="Database" label="Loading…" plain />}
+          {dbs === null && !err && <Row depth={depth + 1} label="Loading…" note />}
           {(dbs || []).map((d) => (
             <DatabaseNode
               key={d.id} conn={conn} db={d} depth={depth + 1} open={open} toggle={toggle}
@@ -616,7 +632,7 @@ function DatabaseNode({ conn, db, depth, open, toggle, onOpenObject, onNewQuery 
       {expanded && (
         <div>
           {err && <div className="px-2 py-1 text-[11px] text-danger" style={{ paddingLeft: 6 + (depth + 1) * 12 }}>{err}</div>}
-          {!kids && !err && <Row depth={depth + 1} icon="Folder" label="Loading…" plain />}
+          {!kids && !err && <Row depth={depth + 1} label="Loading…" note />}
           {kids && kids.kind === 'schema' && kids.nodes.map((s) => (
             <SchemaNode key={s.id} conn={conn} db={db} schema={s} depth={depth + 1} open={open} toggle={toggle} onOpenObject={onOpenObject} />
           ))}
@@ -651,7 +667,7 @@ function SchemaNode({ conn, db, schema, depth, open, toggle, onOpenObject }) {
       {expanded && (
         <div>
           {err && <div className="px-2 py-1 text-[11px] text-danger" style={{ paddingLeft: 6 + (depth + 1) * 12 }}>{err}</div>}
-          {!page && !err && <Row depth={depth + 1} icon="Folder" label="Loading…" plain />}
+          {!page && !err && <Row depth={depth + 1} label="Loading…" note />}
           {page && (
             <ObjectList conn={conn} database={db.id} schema={schema.id} page={page} depth={depth + 1}
               open={open} toggle={toggle} onOpenObject={onOpenObject} />
@@ -941,7 +957,7 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say }) {
       {tab.running ? (
         <Button size="sm" variant="danger" onClick={onCancel}><Icon.Pause size={12} /> Cancel</Button>
       ) : (
-        <Button size="sm" variant="primary" onClick={() => onRun()} disabled={!tab.connectionId}>
+        <Button size="sm" variant="primary" onClick={() => onRun()} disabled={!tab.connectionId} why="Pick a connection first: from the list on the left, or the box beside this.">
           <Icon.Play size={12} /> Run
           <span className="ml-1 opacity-60">⌘⏎</span>
         </Button>

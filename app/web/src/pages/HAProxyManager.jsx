@@ -54,7 +54,7 @@ function Row({ k, v, link }) {
   )
 }
 
-export default function HAProxyManager({ dep, onDeleteNode }) {
+export default function HAProxyManager({ dep }) {
   const [tab, setTab] = useFollowedState(`tab:${dep?.nodeId}`, 'overview')
   const cfg = dep.config || {}
 
@@ -67,13 +67,13 @@ export default function HAProxyManager({ dep, onDeleteNode }) {
 
       <PanelTabs tabs={TABS} value={tab} onChange={setTab} />
 
-      {tab === 'overview' && <Overview cfg={cfg} dep={dep} onDeleteNode={onDeleteNode} />}
+      {tab === 'overview' && <Overview cfg={cfg} dep={dep} />}
       {tab === 'access' && <AccessTab cfg={cfg} />}
     </div>
   )
 }
 
-function Overview({ cfg, dep, onDeleteNode }) {
+function Overview({ cfg, dep }) {
   const host = typeof location !== 'undefined' ? location.hostname : 'localhost'
   const stats = cfg.statsPort ? `http://${host}:${cfg.statsPort}/` : ''
   const isPXC = cfg.backend === 'pxc'
@@ -98,9 +98,6 @@ function Overview({ cfg, dep, onDeleteNode }) {
           <Icon.External size={15} /> Open stats page (7000)
         </a>
       )}
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

@@ -306,6 +306,8 @@ func (a *App) handleGetStack(w http.ResponseWriter, r *http.Request) {
 	// Fill in the version each running node actually deployed with (once per node, in the
 	// background — it shows up on the next poll). See nodeversion.go.
 	a.ensureNodeVersions(st, deps)
+	// Which nodes that are not running yet have a container a console can be opened in.
+	a.markContainersUp(r.Context(), st, deps)
 	writeJSON(w, http.StatusOK, stackDetail{Stack: st, Deployments: deps})
 }
 

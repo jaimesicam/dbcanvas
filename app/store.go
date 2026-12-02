@@ -474,6 +474,9 @@ type Deployment struct {
 	// read paths so the UI can show/copy the `docker exec` command without
 	// re-deriving the naming rule client-side. UpsertDeployment ignores it.
 	ContainerName string `json:"containerName,omitempty"`
+	// ContainerUp is derived too (nodeshell.go): the node is not running — it is being set up, or
+	// its set-up failed — and its container is, so a console can be opened in it.
+	ContainerUp bool `json:"containerUp,omitempty"`
 }
 
 // CreateStack inserts a new stack. Stack names are unique (ErrStackNameTaken).

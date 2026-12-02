@@ -52,6 +52,39 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.3",
 		Date:    "2026-12-02",
+		Title:   "Connect a service by drawing a line",
+		Body:    "Draw a line between a service (PMM, Orchestrator, Keycloak, Samba AD, OpenBao, a Repository, SeaweedFS or Ceph) and a cluster or node, from either end. What can take it is outlined while you drag, and a box explains what DBCanvas will set up before Apply fills in the setting and opens the settings panel on it. Connect to, in the right-click menu, does the same without dragging.",
+		Doc:     "docs/STACKS.md",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
+		Title:   "The stack canvas: clusters side by side, and a side panel with named actions",
+		Body:    "Clusters in one lane stand side by side, so a stack with several opens at full size. The side panel names its actions (Console, Files, Restart, and the rest under More), opens on settings or live figures, and has Manage and Connections as tabs; the canvas fades unrelated nodes only on Connections. Settings that cannot change while deployed are drawn as fixed.",
+		Doc:     "docs/STACKS.md",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
+		Title:   "⌘K runs commands, and Destroy, Share and notifications say more",
+		Body:    "⌘K runs Deploy, Validate, Add a node, Destroy and more for the stack on screen, with results in groups. Destroy asks in a dialog that names the stack and its nodes. Share offers to turn shared sessions on when they are off. The bell keeps one entry per deploy.",
+		Doc:     "docs/STACKS.md",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
+		Title:   "A console on a node while it is still being set up",
+		Body:    "Console is offered as soon as a node's container is running: while packages are being installed and the server configured, and after a set-up that failed. It is in the side panel, the right-click menu, the Table view, a terminal's New console list and on each row of the Deployment panel. Nodes whose image has no shell (the simulators, Pager Panic, Cluster Cadet and MClusterAdmin) never offer one.",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
+		Title:   "Clearer states on every page",
+		Body:    "Buttons that cannot be used say why. Empty pages name the next step and link to it. Diagnose, Settings and API share one tab style, every Administration setting has Save, and fields keep the width they are given. Delete for a node or cluster is in the side panel's header and the right-click menu, no longer inside the settings form.",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
 		Title:   "MariaDB 13, and new nodes start on the newest series",
 		Body:    "MariaDB 13.0, 13.1 and 13.2 join the version picker, and a new node or cluster starts on the newest series it can install: MySQL-family 9.7, MariaDB 13.2, PSMDB 8.3, PostgreSQL 19 and ProxySQL 3. The version catalogue is refreshed for both architectures.",
 	},
@@ -79,7 +112,7 @@ var whatsNewNotes = []releaseNote{
 		Version: "0.1.3",
 		Date:    "2026-12-02",
 		Title:   "Smaller changes",
-		Body:    "Performance Sim's lag stressors work on MariaDB, and MariaDB replicas' read_only option file is no longer ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version. dbcanvas rm and down take --id to name a stack by its ID alone. A stack's lifetime can be any duration from 30 minutes to 30 days (Custom… in the new-stack dialog), and DBCANVAS_DATA can be a folder at any depth.",
+		Body:    "Performance Sim's lag stressors work on MariaDB, and MariaDB replicas' read_only option file is no longer ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version. A copy onto a node shows as a small card in the corner, with the file's name, its progress and Show in Files. While a stack deploys, its canvas no longer lets nodes be added or removed. dbcanvas rm and down take --id to name a stack by its ID alone. A stack's lifetime can be any duration from 30 minutes to 30 days (Custom… in the new-stack dialog), and DBCANVAS_DATA can be a folder at any depth.",
 	},
 	{
 		Version: "0.1.2",

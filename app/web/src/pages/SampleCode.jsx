@@ -221,7 +221,7 @@ export default function SampleCode() {
 
   if (!nodes.length) {
     return (
-      <Card title="Sample Client Code" subtitle="Runnable client code for a deployment on your canvas">
+      <Card title="No Linux Client is running">
         <p className="text-sm text-muted">
           These samples run on a <span className="font-medium text-fg">Linux Client</span> node, and there is
           no running one in your stacks. It is a bare OS host: DBCanvas installs whatever a sample needs on it
@@ -236,6 +236,12 @@ export default function SampleCode() {
                 <Icon.Plus size={14} /> Add a Linux Client to {st.name}
               </Button>
             ))}
+          </div>
+        )}
+        {/* No running stack to add one to: the way to where one is made. */}
+        {liveStacks?.length === 0 && (
+          <div className="mt-3">
+            <Button size="sm" variant="outline" onClick={() => { location.hash = 'stacks' }}><Icon.Stacks size={14} /> Open Stacks</Button>
           </div>
         )}
       </Card>

@@ -28,6 +28,8 @@ var embeddedFS embed.FS
 type App struct {
 	store  *Store
 	docker *Docker
+	// running is the running containers by name, kept for a moment (nodeshell.go).
+	running runningCache
 	// lima runs the nodes that run as virtual machines; nil when limactl is missing or too old,
 	// and limaWhy says why. Everything else works without it.
 	lima    *Lima

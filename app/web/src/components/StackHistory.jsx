@@ -105,7 +105,7 @@ export function StackHistoryPanel({ stackId, nodes, alerts, rules, intervalSec, 
   usePolling(load, Math.max(15, intervalSec || 30) * 1000, { enabled: tab !== 'rules' })
 
   return createPortal(
-    <div className="fixed inset-y-0 right-0 z-50 flex w-[min(640px,100vw)] flex-col border-l bg-surface shadow-2xl">
+    <div className="fixed bottom-0 right-0 top-[52px] z-50 flex w-[min(640px,100vw)] flex-col border-l border-t bg-surface shadow-2xl">
       <div className="flex items-center gap-2 border-b px-4 py-3">
         <Icon.Monitor size={16} />
         <h3 className="text-sm font-semibold">Health &amp; history</h3>
@@ -253,8 +253,9 @@ function Trends({ samples, events, label, nodeFilter, setNodeFilter, nodes }) {
       {!charts.length && <div className="rounded-xl border bg-surface p-6 text-center text-sm text-muted">No samples yet. The first ones arrive within a sampling interval of the stack being deployed.</div>}
       {charts.map(({ m, points, lines }) => (
         <div key={m.key} className="rounded-xl border bg-surface p-3">
-          <div className="mb-1 text-xs font-semibold">{m.label}</div>
-          <TimeChart points={points} lines={lines} unit={m.unit} height={140} />
+          {/* The unit sits with the name of what is measured, not alone in a corner of the chart. */}
+          <div className="mb-1 text-xs font-semibold">{m.label}{m.unit && <span className="ml-1 font-normal text-muted">({m.unit})</span>}</div>
+          <TimeChart points={points} lines={lines} unit={m.unit} height={140} hideUnit />
         </div>
       ))}
       {marks.length > 0 && (

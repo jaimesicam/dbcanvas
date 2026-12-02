@@ -255,7 +255,6 @@ export default function Kanban() {
       <aside className="flex w-56 shrink-0 flex-col rounded-xl border bg-surface">
         <div className="flex items-center justify-between border-b px-3 py-2">
           <span className="text-sm font-semibold">Boards</span>
-          <button onClick={() => setCreating(true)} title="New board" className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg"><Icon.Plus size={16} /></button>
         </div>
         <div className="min-h-0 flex-1 space-y-0.5 overflow-y-auto p-1.5">
           {boards?.length === 0 && <div className="px-2 py-3 text-xs text-muted">No boards yet.</div>}
@@ -264,9 +263,13 @@ export default function Kanban() {
               onRename={() => renameBoard(b)} onDelete={() => deleteBoard(b)} />
           ))}
         </div>
-        <div className="border-t p-2">
-          <Button variant="outline" size="sm" className="w-full" onClick={() => setCreating(true)}><Icon.Plus size={14} /> New board</Button>
-        </div>
+        {/* One way to make a board at a time: this button once there are boards; before the
+            first, the page's own "New board" in the middle is it. */}
+        {boards?.length > 0 && (
+          <div className="border-t p-2">
+            <Button variant="outline" size="sm" className="w-full" onClick={() => setCreating(true)}><Icon.Plus size={14} /> New board</Button>
+          </div>
+        )}
       </aside>
 
       {/* the board */}

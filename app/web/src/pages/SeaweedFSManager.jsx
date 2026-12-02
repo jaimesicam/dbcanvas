@@ -44,7 +44,7 @@ function KV({ k, v, mono, help }) {
   )
 }
 
-export default function SeaweedFSManager({ stackId, nodeId, dep, onDeleteNode }) {
+export default function SeaweedFSManager({ stackId, nodeId, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const cfg = dep.config || {}
   const sec = dep.secrets || {}
@@ -58,7 +58,7 @@ export default function SeaweedFSManager({ stackId, nodeId, dep, onDeleteNode })
 
       <PanelTabs tabs={TABS} value={tab} onChange={setTab} />
 
-      {tab === 'overview' && <Overview cfg={cfg} dep={dep} onDeleteNode={onDeleteNode} />}
+      {tab === 'overview' && <Overview cfg={cfg} dep={dep} />}
       {tab === 'access' && <AccessTab cfg={cfg} sec={sec} />}
       {tab === 'buckets' && <BucketsTab cfg={cfg} stackId={stackId} nodeId={nodeId} nodeLabel={cfg.hostname || 'SeaweedFS'} />}
       {tab === 'backups' && <BackupsTab cfg={cfg} sec={sec} />}
@@ -230,7 +230,7 @@ function webEndpoint(cfg) {
   return cfg.webPort ? `http://${host}:${cfg.webPort}/ui/index.html` : ''
 }
 
-function Overview({ cfg, dep, onDeleteNode }) {
+function Overview({ cfg, dep }) {
   const web = webEndpoint(cfg)
   return (
     <div className="space-y-2 text-sm">
@@ -248,9 +248,6 @@ function Overview({ cfg, dep, onDeleteNode }) {
           <Icon.External size={15} /> Open web interface (8080)
         </a>
       )}
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

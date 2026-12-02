@@ -111,3 +111,57 @@ func TestDeployOutcomeOnTimeline(t *testing.T) {
 		t.Fatalf("timeline = %+v", ev)
 	}
 }
+
+// One deploy is one notification: its result takes the place of "Deployment started", in the
+// store and, by the word it carries, in a bell that is open. Another stack's is left alone.
+func TestDeployResultReplacesStarted(t *testing.T) {
+	app := newTestApp(t)
+	if _, err := app.store.CreateUser("admin"); err != nil {
+		t.Fatal(err)
+	}
+	st, err := app.store.CreateStack("lab", "2h", nil, []byte(`{"nodes":[{"id":"a","type":"ps","label":"ps-01"}]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, err := app.store.CreateStack("other", "2h", nil, []byte(`{"nodes":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.notify(Notification{Type: deployStarted, Title: "Deployment started", StackID: st.ID, Replaces: deployStarted})
+	app.notify(Notification{Type: deployStarted, Title: "Deployment started", StackID: other.ID, Replaces: deployStarted})
+	// A second deploy before the first settled: still one "started" for the stack.
+	app.notify(Notification{Type: deployStarted, Title: "Deployment started", StackID: st.ID, Replaces: deployStarted})
+	if err := app.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: "a", State: "running"}); err != nil {
+		t.Fatal(err)
+	}
+	sub := notifBus.subscribe()
+	defer notifBus.unsubscribe(sub)
+	app.reportDeployOutcome(st.ID)
+
+	ns, _ := app.store.ListNotifications(50)
+	var mine, theirs []string
+	for _, n := range ns {
+		if n.StackID == st.ID {
+			mine = append(mine, n.Title)
+		} else if n.StackID == other.ID {
+			theirs = append(theirs, n.Title)
+		}
+	}
+	if len(mine) != 1 || mine[0] != "Deployment complete" {
+		t.Fatalf("the stack's notifications = %v, want only the result", mine)
+	}
+	if len(theirs) != 1 || theirs[0] != "Deployment started" {
+		t.Fatalf("another stack's notifications = %v, want its own start untouched", theirs)
+	}
+	if unread, _ := app.store.CountUnread(); unread != 2 {
+		t.Fatalf("unread = %d, want 2", unread)
+	}
+	select {
+	case n := <-sub.ch:
+		if n.Replaces != deployStarted || n.Title != "Deployment complete" {
+			t.Fatalf("pushed = %+v, want the result carrying what it replaces", n)
+		}
+	default:
+		t.Fatal("the result was not pushed to the live stream")
+	}
+}

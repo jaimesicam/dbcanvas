@@ -280,7 +280,8 @@ export default function FileManager({ stackId, nodeId, nodeLabel, go, onClose })
         </div>
 
         <footer className="shrink-0 border-t px-4 py-1.5 text-[11px] text-muted">
-          Acting on the {focus === 'a' ? 'left' : 'right'} pane · {src.selected.size} selected
+          {/* Which pane only matters when there are two. */}
+          {split && `Acting on the ${focus === 'a' ? 'left' : 'right'} pane · `}{src.selected.size} selected
           {split && ` · transfer target: ${labelOf(dst.nodeId)}:${dst.path}`}
         </footer>
       </div>

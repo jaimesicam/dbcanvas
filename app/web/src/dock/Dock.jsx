@@ -39,17 +39,16 @@ export const inScope = (p, scope) => p.page === scope.page && (scope.page !== 's
 export const addressOf = (p) => (p.page === 'stack-designer' && p.stackId != null ? pageAddress('stack-designer', stackSection(p.stackId)) : pageAddress(p.page))
 
 // kindOf is what a surface is, from its id: it decides the window it joins and its first size.
-export const kindOf = (id) => (id.startsWith('term:') ? 'term' : id.startsWith('files:') ? 'files' : id.startsWith('upload:') ? 'upload' : 'web')
+export const kindOf = (id) => (id.startsWith('term:') ? 'term' : id.startsWith('files:') ? 'files' : 'web')
 // Kinds whose surfaces join one window as tabs; a file manager has a window of its own.
-const JOINS = new Set(['term', 'web', 'upload'])
+const JOINS = new Set(['term', 'web'])
 
 // Where a kind first opens, as fractions of the page area: terminals low and wide, files at
-// ~70% of the page, web UIs and desktops at ~90%, a copy's progress small in a corner.
+// ~70% of the page, web UIs and desktops at ~90%.
 export const DEFAULT_RECT = {
   term: { x: 0.1, y: 0.38, w: 0.62, h: 0.56 },
   files: { x: 0.15, y: 0.13, w: 0.7, h: 0.74 },
   web: { x: 0.05, y: 0.05, w: 0.9, h: 0.9 },
-  upload: { x: 0.6, y: 0.68, w: 0.36, h: 0.26 },
 }
 const RECT_KEY = 'dbcanvas-window-rects'
 const loadRects = () => { try { return JSON.parse(localStorage.getItem(RECT_KEY) || '{}') } catch { return {} } }
@@ -325,7 +324,7 @@ export function DockProvider({ children }) {
 
 // DockPanel is one working surface: a tab of a window while it is mounted.
 //
-//   id         stable for the surface's life; its prefix (term:, files:, upload:) is its kind
+//   id         stable for the surface's life; its prefix (term:, files:) is its kind
 //   title      the surface's name: the top bar list's, and the tab's unless tab is given
 //   tab, tip   a shorter label for the tab ("galera02 (2)") and the tooltip that names it in full
 //   icon       an element for the tab
@@ -583,7 +582,7 @@ export function DockArea() {
     const tabs = w.tabs.map((id) => dock.panels.find((p) => p.id === id)).filter((p) => p && p.canClose !== false)
     if (!tabs.length) return
     if (tabs.length > 1) {
-      const what = { term: 'terminal sessions', files: 'file managers', upload: 'copies', web: 'web pages' }[w.kind] || 'tabs'
+      const what = { term: 'terminal sessions', files: 'file managers', web: 'web pages' }[w.kind] || 'tabs'
       const names = tabs.slice(0, 5).map((p) => p.tab || p.title).join(', ') + (tabs.length > 5 ? ', …' : '')
       const ok = await ask.confirm({
         title: `Close ${tabs.length} ${what}?`,
@@ -605,7 +604,7 @@ export function DockArea() {
         const shown = shownOf(w)
         const pane2 = shown.length > 1
         const over = drag?.over === w.id
-        const name = w.kind === 'term' ? 'Terminals' : w.kind === 'files' ? 'Files' : w.kind === 'upload' ? 'Copies' : 'Web pages'
+        const name = w.kind === 'term' ? 'Terminals' : w.kind === 'files' ? 'Files' : 'Web pages'
         // A terminal window is dark while terminals are; a file manager, a web page or a copy follows the theme.
         const termDarkWin = w.kind === 'term' && dock.termDark
         const c = termDarkWin ? DARK : THEMED
@@ -756,7 +755,7 @@ function FloatMenu({ anchor, className, label, children }) {
 }
 
 // windowName is what a window is called in the lists: its kind, or its only tab.
-const KIND_NAME = { term: 'Terminals', files: 'Files', upload: 'Copies', web: 'Web pages' }
+const KIND_NAME = { term: 'Terminals', files: 'Files', web: 'Web pages' }
 export const windowName = (w, panels) => (w.tabs.length > 1 ? KIND_NAME[w.kind] || 'Window' : panels.find((p) => p.id === w.tabs[0])?.title || KIND_NAME[w.kind])
 
 // MinPill is a minimised window at the bottom of the page: its active tab's name and how many

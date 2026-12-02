@@ -52,7 +52,11 @@ release notes shown once per release. Every later area sends notifications throu
 - Hub: each SSE subscriber has a 32-slot channel; a full channel drops the event. The client
   re-fetches the list when its stream opens.
 - The SSE stream writes `: connected`, then `: ping` every 25 s and `data: <json>` per notification.
-- The list returns the newest 50 plus the unread count. Rows are never deleted.
+- The list returns the newest 50 plus the unread count. A row is deleted only when another takes
+  its place: a notification with `Replaces` set (`replaces` in the JSON) removes that stack's rows
+  of the named type before it is inserted. A deploy's result and a destroy replace
+  `stack.deploying`, so one deploy is one entry; the bell does the same to its list when the event
+  arrives (`withNotification`, `lib/notifApi.js`).
 - Types are dotted names chosen by each feature, for example `stack.deploying`, `stack.deployed`,
   `stack.deployfailed`, `stack.destroyed`, `stack.expiring`, `node.error`, `node.removed`,
   `backup.done`, `restore.done`, `restore.failed`, `datagen.done`, `switchover.done`, `live.alert`,
@@ -5507,8 +5511,17 @@ vmbudget_test.go `TestVMBudgetIssue`; nodeversion_test.go (`TestParseVersionBann
 ### Web terminals, file manager and uploads
 
 **Build**
-- Terminal: `GET /api/stacks/{id}/nodes/{nid}/term` websocket, resolved with `loadRunningNode`
-  before the upgrade so errors are HTTP. Browser → node: binary frames are keystrokes, text frames
+- Terminal: `GET /api/stacks/{id}/nodes/{nid}/term` websocket, resolved with `loadShellNode`
+  (nodeshell.go) before the upgrade so errors are HTTP. A console needs the container, not the
+  node: a `running` node resolves as `loadRunningNode` does; a `pending`, `provisioning` or
+  `error` node resolves when the container of its name (`deploymentContainerName`) is running in
+  `ListManaged`, whose id is used for the exec and not saved (the provisioner owns the record).
+  `shellLessTypes` (stocksim, perfsim, pagerpanic, clustercadet, mclusteradmin; mirrored as
+  `NO_SHELL_TYPES` in StackDesigner.jsx) answer 409. `GET /api/stacks/{id}` marks such
+  deployments `containerUp` (`markContainersUp`; the running list is cached for 2 s, and Docker is
+  asked only when a stack has a node that is not running), which is what the side panel, the node
+  menu, the Table view, the terminal's New console list and the Deployment panel's rows offer
+  Console on. Browser → node: binary frames are keystrokes, text frames
   `{"type":"resize","cols","rows"}`; node → browser: raw PTY bytes; read limit 1 MiB; TTY exec via
   `HijackExec`, resized by `ResizeExec`. Command `/bin/sh -c 'if command -v bash >/dev/null 2>&1;
   then exec bash -i; else exec /bin/sh -i; fi'`, `TERM=xterm-256color`, optional `?user=`. The pod
@@ -5534,7 +5547,7 @@ vmbudget_test.go `TestVMBudgetIssue`; nodeversion_test.go (`TestParseVersionBann
   `maxUploadBytes` → 413; paths validated; a tar with intermediate directories (0755) and files
   (0644) streamed into `PutArchiveStream` → `{dest, files, bytes}`. `TMPDIR` is
   `<data dir>/tmp` (0700), emptied at start. `maxUploadBytes` default 4 GiB, clamp 1 MiB–1 TiB.
-  The Uploads dock shows uploading (cancellable), extracting, done.
+  The copy's card (`dock/Uploads.jsx`) shows uploading (cancellable), extracting, done.
 
 **Contracts**
 - Terminal query `user`, `pod`, `namespace`, `container`, `shell`.
@@ -9311,14 +9324,22 @@ cluster is under its corner'; smoke/browser.jsx `driveFit`.
     async standby only.
   Everything else is refused. Association lines have no arrowhead; replication links do
   (double-headed for bidirectional). Cardinality counts association edges only.
-- Dragging from a cluster onto a service card sets the cluster's setting instead of drawing a line
-  (`lib/relationDrop.js`): PMM/PMM2 (`pmmNodeId`), Orchestrator (`orchestratorNodeId`; MySQL,
-  MariaDB, MySQL CE replication), Keycloak (`keycloakNodeId` + `enableOIDC`; PXC, MySQL), OpenBao
-  (`openbaoNodeId` + `enableVault`, `keyringFile` off), Samba AD (`ldapDirNodeId` + `ldapAuth`), Ceph
-  (`cephNodeId` + `k3dStorage ceph`; K3D), Repository (`repositoryNodeId`), SeaweedFS
-  (`seaweedfsNodeId` plus the cluster's backup engine: `useXtraBackup`, `enablePBM` or
-  `usePgBackRest`; repmgr with Barman keeps Barman). The preview names the result ("pxc-01
-  monitored by pmm-01"). A cluster without that setting, or a deployed one, refuses.
+- Drag to connect (`lib/connections.js`, `components/ConnectPopover.jsx`): a line between a
+  service node (PMM, Orchestrator, Keycloak, Samba AD, OpenBao, Repository, SeaweedFS, Ceph) and a
+  holder (a frame, or a standalone node; a member resolves to its frame), in either direction,
+  sets the holder's setting instead of drawing an edge. `RULES` lists per service the holder
+  types whose panel has the setting (no more), its field and section, `refuse` (the panel's own
+  blocks: LDAP on MySQL 5.7, Keycloak vs Samba AD on PG/PSMDB, OIDC and pg_tde version floors,
+  K3D Helm operators), `live`, `patch`/`unpatch`, `choices` (Kerberos, WAL encryption),
+  `notes` (replaces, keyring file off) and `explain` (what deploy does, checked against the Go
+  code). `connectionBetween(a, b)` resolves (holder, service) from either end, or `{ok:false,
+  why}`; `connectableWith(from, ends)` gives the targets to outline while dragging. Service
+  nodes get ports (`SERVICE_TYPES`). While dragging, the label at the pointer is the sentence or
+  the refusal (red); the line ends on the target side facing its start (`relationPorts`). The
+  drop opens the popover (portalled to the body): Apply writes the patch and selects the holder
+  with `revealConnection` scrolling its panel to the field (`data-connect`, the select holding
+  the service's id, else the section); Disconnect writes `unpatch`; a deployed holder only opens
+  its settings. Edge links (`tryConnect`) are unchanged.
 - Replication lines take colour and lag from Live; replication Live sees that the design does not
   draw (failover, re-pointed replica, undrawn source) is drawn as dashed warning arcs under the
   cards with the reason as title.
@@ -9486,13 +9507,25 @@ stay on screen'; smoke/browser.jsx `driveMenuTooltip`.
 
 **Build**
 - The side panel (`StackProperties`) exists only while something is selected or validation/deploy
-  has something to say; width draggable. Tabs: Connections (drawn lines, then implied ones, each
-  selecting that connection), Settings (the form), Live details (running node with figures),
-  Activity (types with sessions; widens to 600 px). Pin keeps it on a node while others are selected.
-  While locked, a disabled fieldset makes everything read-only. Tabs that do not fit go under More.
+  has something to say; width draggable. Header: name, state pill, pin, close; under it
+  `PanelActions`, the node's actions as labelled buttons (those flagged `main` in
+  `nodeQuickActions`: Console, Files, Restart or Start) and `MoreActions` for the rest, a menu
+  portalled to `document.body`, grouped, danger items last. A frame has `frameQuickActions`
+  (Delete cluster…). Tabs, in order: Settings, or Manage for the types in `MANAGED_TYPES` once
+  deployed; Live details (running node; "Waiting for the first live sample" until figures arrive);
+  Activity (types with sessions); Connections (drawn lines, then implied ones). It opens on Live
+  details when there is one, else on the first tab. Widths: `PANEL_W` 360, `PANEL_W_WIDE` 440 for a
+  manager or a cluster, the same on every tab; Activity is drawn `PANEL_W_ACTIVITY` 600 wide over the
+  canvas and does not change the width reported to it. The canvas fades what the selection does not
+  touch (`litUnits`) only while Connections is in front. Pin keeps it on a node while others are
+  selected. While locked, a disabled fieldset makes everything read-only.
+- `Body` draws validation issues, the form, then a Platform section (`ArchField`, `RuntimeField`).
+  Forms and managers hold no Delete button: Delete is in `PanelActions` and the right-click menus.
+  A disabled field is drawn as fixed (`.ui-input:disabled`) with "Fixed while it is deployed."
+- A field's default width, padding and text size are in `.ui-field` (index.css, `@layer base`), not
+  utilities in `inputCls`, so a size written beside `inputCls` wins.
 - Cluster settings are sections General, Replication, Security, Backup, Monitoring, Tuning, each with
-  a one-line summary; folding is remembered per section in this browser. `ArchField` and
-  `RuntimeField` (Docker/VM) sit above forms that may run as VMs.
+  a one-line summary; folding is remembered per section in this browser.
 - Which panel opens (`BodyForm`): a frame opens its frame form by type (proxysql, mysql, innodb,
   mariadbrepl, mariadbgalera, mysqlcerepl, mysqlceinnodb, psmdb, psmrs, patroni, pgstream, repmgr,
   spock, valkeycluster, kubeadm, k3d; default PXC). A node opens its manager when its deployment
@@ -9506,6 +9539,15 @@ stay on screen'; smoke/browser.jsx `driveMenuTooltip`.
   columns "→ x" / "← x" (cluster links once on the header); K3D LB addresses while deployed; live
   figures or dashes; a Columns menu hides optional columns; click selects, right-click opens the node
   menu, double-click shows it on the canvas. The canvas stays mounted, hidden, under the table.
+  Canvas or Table is kept per stack (`dbcanvas-stack-layout:<id>` in localStorage). In Table view
+  the bottom pill keeps Add and the shortcuts and drops zoom and fit.
+- Lanes (`lib/lanes.js`): `laneColumns` starts a new sub-column after `PER_COLUMN` units or when the
+  column would pass `LANE_MAX_H` (640), so tall clusters stand side by side. A saved view is kept on
+  open only when it shows every node at no less than the fitted zoom.
+- Toolbar: Deploy reads "Checking…" (disabled) until the pending-changes preview answers; Destroy…
+  asks through `useDialog` (`askDestroy`); Insert template… is a button. `stackCommands` answers the
+  `dbcanvas:stack-command` window event (deploy, validate, add, fit, table, canvas, health, destroy),
+  which ⌘K sends.
 
 **Check** — smoke/render.jsx 'cluster settings: each section says in one line what it holds';
 smoke/browser.jsx `drivePanelTabs`.
@@ -9533,7 +9575,7 @@ from the canvas into Diagnose; the Settings and Profile pages; and the What's ne
 - One window layer (`DockArea`, `dock/Dock.jsx`) over the page area, right of the rail and below the
   top bar, always rendered. A surface is a `<DockPanel id title tab tip icon status header onClose
   onFocus canClose closeTitle page stackId>` rendered by its owner provider; its kind comes from the
-  id prefix: `term:` terminal, `files:` file manager, `upload:` copy, anything else `web`.
+  id prefix: `term:` terminal, `files:` file manager, anything else `web`.
 - Content is portalled into a holder `<div>` (body, plus a head row for a toolbar such as a browser
   address bar) created once per surface and appended to the layer once; showing, hiding, moving and
   merging change only the holder's style (display, position, size, z-index).
@@ -9672,33 +9714,45 @@ follows the theme by default, "Always dark" keeps it dark, and every colour read
   `files:<stack>:<node>:buckets`.
 - Copies: `startUpload` posts multipart to `/api/stacks/{id}/nodes/{nid}/upload` by XHR (progress
   and abort) into `/tmp`; two phases: uploading (real percentage, Cancel allowed), then extracting
-  (no percentage, no Cancel). Tab id `upload:<stack>:<node>:<n>`; status uploading/extracting →
-  connecting, done → connected, cancelled → closed, error → error.
+  (no percentage, no Cancel). Each copy is a card in the bottom-right corner (portalled to the
+  body, on every page, stacked): what (`copyWhat`: the file, `dir/ (N files)`, or a count), where,
+  the percentage and bytes, Cancel while uploading, Show in Files once done (going to the stack
+  first from another page). Done and cancelled cards go after 6 s unless hovered; errors stay
+  until dismissed.
 
 **Contracts** — `/api/stacks/{id}/nodes/{nid}/fs/*` (list, mkdir, delete, rename, chmod, chown,
 transfer, read, write, upload, download), `GET /api/stacks/{id}/fs/nodes`,
 `POST /api/stacks/{id}/nodes/{nid}/upload`; `useFiles()`, `useUploads()`.
 
 **Decisions** — a copy is cancellable only while uploading — because cancelling during
-extraction leaves a partial copy in the node.
+extraction leaves a partial copy in the node. A copy is a corner card, not a window — because
+it has one line of progress and one action, nothing to arrange, split or keep open.
 
 ### ⌘K command palette
 
 **Build**
 - ⌘K / Ctrl+K toggles it anywhere; Esc closes. On open it reads `stackApi.list()` and
   `templateApi.list()`, then the designs of the first 40 stacks for their nodes.
-- `searchItems(q, …)` (`lib/search.js`) returns rows in the order pages, Scratchboard inspectors,
-  stacks, nodes, templates; at most 8 of each kind except pages; an empty query lists every page.
-  Words are AND-matched, case-insensitive. A Diagnose tool is listed as "Diagnose › <tab>" and found
-  by its tab name.
-- Picking: a page opens it; an inspector opens a new empty Scratchboard card of that type; a stack
-  opens it; a node opens its stack with the node selected; a template opens New stack with it. ↑/↓
-  move; Enter or click opens.
+- `searchItems(q, …)` (`lib/search.js`) returns rows in the order commands, pages, Scratchboard
+  inspectors, stacks, nodes, templates; at most 8 of each kind except pages; an empty query lists
+  the commands about what is on screen (`here`), then every page. Words are AND-matched,
+  case-insensitive. A Diagnose tool is listed as "Diagnose › <tab>" and found by its tab name. Rows
+  are drawn under a heading per kind (`GROUPS`). Until the stack and template lists arrive the
+  palette says it is still looking rather than "No matches".
+- `paletteCommands(…)` (`lib/commands.js`) is the list of commands for what is on screen: the open
+  stack's (`stack.deploy`, `validate`, `add`, `health`, `table`, `canvas`, `fit`, `destroy`),
+  `new-stack`, the two themes not in use, `refresh`, `share`, `shortcuts`, `whats-new`. A stack
+  command is sent to the open editor as a `dbcanvas:stack-command` window event, which runs the same
+  function as the toolbar and says on the canvas why when it cannot.
+- Picking: a command runs; a page opens it; an inspector opens a new empty Scratchboard card of that
+  type; a stack opens it; a node opens its stack with the node selected; a template opens New stack
+  with it. ↑/↓ move; Enter or click opens.
 
 **Decisions** — designs are read for 40 stacks only — to bound what one open costs.
 
 **Check** — smoke/render.jsx '⌘K search: stacks, nodes and templates as well as pages', '⌘K finds
-Diagnose tabs by their tab name and Scratchboard inspectors'.
+Diagnose tabs by their tab name and Scratchboard inspectors', '⌘K commands: the open stack's own
+first, found by what they do, and none that cannot apply'.
 
 ### Investigate
 

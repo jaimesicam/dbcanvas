@@ -75,7 +75,7 @@ function Row({ k, v, secret }) {
 // PGManager is the properties-panel console for a deployed standalone PostgreSQL
 // node: Overview, Credentials (superuser + psql URI when the port is published),
 // and a Backup tab (only when pgBackRest is enabled).
-export default function PGManager({ stackId, nodeId, dep, onDeleteNode }) {
+export default function PGManager({ stackId, nodeId, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const cfg = dep.config || {}
   const sec = dep.secrets || {}
@@ -90,7 +90,7 @@ export default function PGManager({ stackId, nodeId, dep, onDeleteNode }) {
 
       <PanelTabs tabs={TABS.filter((t) => (t.id !== 'backup' || hasBackup) && (t.id !== 'dirlogin' || cfg.dirAuth?.enabled) && (t.id !== 'sso' || cfg.oidc?.enabled) && (t.id !== 'encryption' || cfg.vault?.enabled))} value={tab} onChange={setTab} />
 
-      {tab === 'overview' && <Overview cfg={cfg} dep={dep} onDeleteNode={onDeleteNode} />}
+      {tab === 'overview' && <Overview cfg={cfg} dep={dep} />}
       {tab === 'creds' && <Creds cfg={cfg} sec={sec} />}
       {tab === 'dirlogin' && <DbLoginGuide engine="pg" info={cfg.dirAuth} />}
       {tab === 'sso' && <OidcLoginGuide engine="pg" info={cfg.oidc} secrets={sec} />}
@@ -103,7 +103,7 @@ export default function PGManager({ stackId, nodeId, dep, onDeleteNode }) {
   )
 }
 
-function Overview({ cfg, dep, onDeleteNode }) {
+function Overview({ cfg, dep }) {
   return (
     <div className="space-y-2 text-sm">
       <KV k="FQDN" help={DEP_HELP.FQDN} v={cfg.fqdn} mono />
@@ -118,9 +118,6 @@ function Overview({ cfg, dep, onDeleteNode }) {
       {cfg.pgVector && <KV k="pgvector" help={DEP_HELP.pgvector} v={cfg.pgVector} mono />}
       <KV k="Host port (5432)" help={DEP_HELP['Host port (5432)']} v={cfg.exportPort ? String(cfg.exportPort) : 'not published'} mono />
       <KV k={nodeHandleLabel(dep)} help={isVMNode(dep) ? DEP_HELP.VM : DEP_HELP.Container} v={nodeHandle(dep)} mono />
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

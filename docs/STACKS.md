@@ -85,7 +85,7 @@ The side column lists what **needs attention** (open alerts and failed nodes, ea
    PostgreSQL, the link makes the frame the arrow points at a
    [standby cluster](#patroni-standby-cluster). Monitoring (PMM), backup targets, directories and key stores are picked from
    fields in the database's own panel.
-5. **Set options** in the **Properties** panel on the right. Every field has a **?** that says
+5. **Set options** in the side panel on the right, on its **Settings** tab. Every field has a **?** that says
    what it does and when to change it.
 6. Click **Validate** — a dry run that reports missing links, impossible topologies and host-port
    clashes without building anything. The results are listed at the top of the side panel; click
@@ -618,7 +618,8 @@ containers. A VM node on Oracle Linux has a **SELinux mode** (enforcing or permi
 host's own, so a design follows the host it is deployed on), **amd64** or **arm64**. The one that
 is not the host's runs under emulation, more slowly, and is labelled *emulated*. A cluster member
 runs on its cluster's architecture, Kubernetes nodes (K3D and Kubeadm) on the host's own, and PMM 2
-and MClusterAdmin on amd64 only. A deployed node keeps the architecture it was built with.
+and MClusterAdmin on amd64 only. A deployed node keeps the architecture it was built with. The
+field is under **Platform**, at the foot of a node's or cluster's settings, with **Runs on**.
 
 ## Sign in with a directory or single sign-on
 
@@ -1163,7 +1164,8 @@ MongoDB after `db.adminCommand({ rotateCertificates: 1 })` or a restart.
 MClusterAdmin), **Proxies & HA**, **Data** (databases, clusters, Kubernetes), **Storage & Backup**
 and **Observability** (PMM). A cluster is one block in its lane, its members rows one under another
 (name, role, state), so a cluster grows down rather than across and every lane fits; a lane with
-more than four blocks wraps into another column. Within a lane, a card linked to cards in the next
+more than four blocks, or whose blocks would stand taller than a window, wraps into another column,
+so two clusters in one lane stand side by side. Within a lane, a card linked to cards in the next
 lane stands level with them (a cluster's SeaweedFS beside that cluster), so the lines between two
 lanes do not cross. It re-arranges whenever a card changes size, so nothing overlaps. Drag a card or
 a cluster up or down its own lane to change its place there (it cannot leave its lane, and it drops
@@ -1182,9 +1184,11 @@ deployment log). Click a line for what it is in the side panel. A line's label i
 **keys**, **backup**, **SSO**); hover it for the whole sentence. When several lines from one card, or
 into one card, say the same thing, only the first carries the label. Two clusters in one lane, one
 above the other, are joined straight across the gap between them (replication between them, with its
-label there). Selecting a card or a cluster lights its
+label there). The side panel's **Connections** tab lists
+what the selected card or cluster is connected to; while it is in front, the canvas lights those
 connections and fades the lines and cards they do not touch (a faded card keeps its status dot and
-live figures); "Showing pg-01's connections · Esc shows all" says so on the canvas.
+live figures), and "Showing pg-01's connections" says so on the canvas, with **Show all**. On the
+panel's other tabs the canvas is not faded.
 
 The implied relationships are badges, not lines: the Intranet's **DNS · CA for all N nodes**, a
 **PMM** badge on each monitored cluster's title bar (and under a monitored card), **Repo** under a
@@ -1192,13 +1196,28 @@ card that installs from a Repository, and "monitors 2 targets" under PMM; hover 
 whole sentence. Their lines are drawn, dotted and without a label, only for the selected node or
 cluster.
 
-**Relationships by dragging.** Drag a line from a cluster's handle onto a service's card to set
-the cluster's matching setting, the same one its panel has: PMM (monitored by), Orchestrator
-(topology managed by), Keycloak (SSO), Samba AD (LDAP logins), OpenBao (encryption keys), a
-Repository (installs from), SeaweedFS (backs up to; this also turns on the cluster's backup
-engine) and Ceph (a K3D cluster's volumes). The line names what the drop will do before you let
-go ("pxc-01 monitored by pmm-01"). A cluster without that setting does not take the drop, and a
-deployed cluster's settings are changed in its panel.
+**Connect by dragging.** A service and what uses it can be connected by drawing a line between
+them, from either end: from a cluster's or a node's handle onto a service's card, or from the
+service's handle onto the cluster or node. The services are PMM (monitoring), Orchestrator
+(topology management), Keycloak (single sign-on), Samba AD (LDAP logins), OpenBao (encryption
+keys), a Repository (package and image mirror), SeaweedFS (backups) and Ceph (a K3D cluster's
+volumes). While you drag, everything that can take the connection is outlined; next to the pointer,
+a label says what the drop would do ("pxc-01 keeps its encryption keys in bao-01"), or why the
+card under it cannot take it ("proxysql-01 (ProxySQL) can't log in through Keycloak"), outlined in red.
+
+Dropping opens a box beside the drop with what DBCanvas sets up for that connection at deploy (the
+OpenBao mount and keyring plugin, the PMM user and its Query Analytics source, the LDAP bind, …),
+the choices the settings panel offers with it (Kerberos with LDAP on PostgreSQL and PSMDB, WAL
+encryption with OpenBao on PostgreSQL), and what else it changes (it replaces another PMM server,
+or turns the keyring file off). **Apply** (or Enter) fills in the same setting the panel has, and
+opens the panel on it; **Cancel** (or Esc) leaves the stack as it was. Dropping onto an existing
+connection offers **Disconnect**. A deployed cluster or node is changed in its panel, which says
+what can still be applied to it; the box says so and offers **Open settings**. A connection the
+panel does not offer is refused for the same reason the panel gives, such as LDAP on MySQL 5.7, or
+Keycloak and Samba AD on the same PostgreSQL or PSMDB node.
+
+**Connect to**, in a node's or a cluster's right-click menu, lists the services on the canvas it
+can use and opens the same box for the one picked, without dragging.
 
 **Live and Health.** Once a stack is deployed (or deploying) its cards show their live figures (a quiet "…" until a node's first sample, and "not running" only for a node that is not), and
 the **Health** badge ("No alerts", "2 alerts") opens the alerts, timeline and trends: on **Alerts**
@@ -1210,8 +1229,8 @@ area — below the stack's header, beside the side panel when it is open, above 
 zoomed out from 100% as far as 50% when it needs to be;
 double-clicking empty canvas does the same). Opening a stack fits it the same way. The fitted view
 follows the canvas when the browser window is resized or the side panel opens or closes; once you
-pan or zoom, the view stays where you put it, with the selection kept in it. The legend at the
-bottom left explains the line styles.
+pan or zoom, the view stays where you put it, with the selection kept in it. Once the stack is
+deployed, the legend at the bottom left explains the line styles.
 
 **Keyboard.** Tab reaches the canvas like any control; it starts on the top-left card. The arrow
 keys move to the nearest card in that direction, Enter (or the menu key) opens the selected
@@ -1231,32 +1250,46 @@ view. It never covers the design: while a card or cluster is under its corner it
 **Map** button by itself and opens again once the view moves them clear (click **Map** to see it
 anyway). Its **−** folds it on purpose, remembered in this browser.
 
-**One toolbar.** The stack toolbar and the canvas tools along the bottom are the same in Canvas
-and Table: in the table, what only the canvas has (card detail, re-arranging, zoom) stays where it
-is, greyed. **Export** takes the stack out as a **Stack file** or a template; sharing the live
-session is **Share** in the top bar.
+**One toolbar.** The stack toolbar is the same in Canvas and Table: in the table, what only the
+canvas has (card detail, re-arranging) stays where it is, greyed, with "On the canvas only" under
+it. The tools along the bottom are **Add**, which opens the Add menu in either view, and, on the
+canvas, zoom out, zoom in and **Fit stack**. **Export** takes the stack out as a **Stack file** or a template,
+**Insert template…** merges a saved template into the canvas, and sharing the live session is
+**Share** in the top bar. Canvas or Table is remembered for each stack. **Destroy…** asks first,
+in a dialog that names the stack and how many nodes it removes.
 
 **The side panel.** Everything about the selection is in the column on the right, and nothing about
 a node opens over the canvas. It is there only while something is selected: click a card, a cluster
 or a line, and **✕** or Esc closes it; the canvas ends where it begins and refits to the space left.
-A node or a cluster opens on **Connections** — what it is connected to, the drawn lines first and
-then the implied ones, each one a click away — then **Settings** (its settings and management); a
-running node also has **Live details** (its role, problems, CPU, memory, disk, I/O and network, with
-links into PMM and the tail of its error log) and, for a database or proxy, **Activity**. The pin in
-the panel's header keeps it on that node while you select others; click it again to follow the
-selection. The column is as wide as you drag its left edge. A node's own tabs (Overview,
+Its header is the selection's name and state (**not deployed**, **running**, **stopped**, **failed**),
+the pin and **✕**. Under it is what can be done to the selection, as buttons that say so: **Console**,
+**Files** and **Restart** on a running node (**Start** on a stopped one), and **More** for the rest —
+**Investigate** (Logs, Activity, pt-stalk, Packets, FTDC, those its engine has), the copy commands,
+**Stop** — with **Delete…** last, after a rule; a cluster has **Delete cluster…**. Both ask first, and
+while a deploy runs they are greyed with the reason under them. The tabs follow: **Settings** — or
+**Manage**, once a node with a manager is running (its Overview, Credentials and the rest); for a
+running node **Live details** (its role, problems, CPU, memory, disk, I/O and network, with links
+into PMM and the tail of its error log), which the panel opens on, and for a database or proxy
+**Activity**; and **Connections** — what it is connected to, the drawn lines first and then the
+implied ones, each one a click away. The pin keeps the panel on that node while you select others;
+click it again to follow the selection. The column is as wide as you drag its left edge (360 px to
+start with, 440 px for a manager or a cluster) and keeps that width on every tab but Activity, whose
+tables grow it over the canvas without moving the canvas. A node's own tabs (Overview,
 Credentials, Backup, …) stay on one row; those that do not fit are under **More**, which shows the
 open tab's name when it is one of them. A cluster's settings are in sections, in the same order for
 every engine: **General**, **Replication**, **Security**, **Backup**, **Monitoring** and **Tuning**.
 Each heading says what the section holds now ("PMM: pmm-01", "Certificates · LDAP", "Defaults");
 click it to fold the section, which stays folded for every cluster in this browser. The
 **Deployment** panel is the bottom of the same column: while a deploy runs it opens with the node
-being built at the top, and Properties folds to its header.
+being built at the top, and the selection's part folds to its header. A row has a console button
+once that node's container runs. While a deploy runs, nodes and
+clusters cannot be added or removed (the right-click menus, templates and a cluster's +/− say it
+waits until the deploy finishes); settings, lines and positions can still change.
 
 **Canvas or Table.** The switch in a stack's toolbar shows the same stack as a table: one row per
 node, grouped by cluster with the primary first, with its role, status, address, what it connects
 to and, once deployed, its CPU, memory, disk, QPS/TPS, connections and lag. **Columns** chooses
-what is shown. Click a row to show it in Properties; double-click to find it on the canvas.
+what is shown. Click a row to show it in the side panel; double-click to find it on the canvas.
 The [Stacks page](#the-stacks-page) lists every stack with its state, load and lifetime.
 
 **Addresses.** Once deployed, each Docker node shows the IP address Docker gave its container on
@@ -1275,17 +1308,25 @@ refresh interval.
 `PMM 3.3.1`). It is in the node's properties and in the card's tooltip.
 
 **Web terminals.** Open a root (or service) shell on any node in the browser. Each opens as a tab
-of a [working window](#working-windows), and keeps running while you are elsewhere.
+of a [working window](#working-windows), and keeps running while you are elsewhere. A console needs
+the node's container, not the node: **Console** is offered as soon as the container runs — while
+packages are being installed and the server configured, and after a set-up that failed — in the
+side panel, the right-click menu, the Table view and on the node's row of the **Deployment** panel.
+The set-up may restart or replace the container, which closes the console; open it again. Nodes
+whose image has no shell have no console, file manager or upload: Stock Sim, Performance Sim,
+Pager Panic, Cluster Cadet and MClusterAdmin.
 
 ![A live per-node web terminal, querying the cluster it is running on](screenshots/terminal.png)
 
 **Copy files onto a node.** Drag files or a folder from your desktop over the canvas: every running
 node that can take them is outlined, and the one under the pointer says where a drop goes
-("Drop to copy 2 files → pg-01:/tmp"). Drop, and the copy runs in a [window](#working-windows)
-with its progress; Cancel stops it while it is still uploading, before anything is written to the
-node. **Upload files…** in the node's right-click menu (beside **Files**) does the same without a
-drag. Files land in `/tmp`; when the copy is done, **Open /tmp in Files** shows them in the file
-manager, which moves them on.
+("Drop to copy 2 files → pg-01:/tmp"). Drop, and a card in the bottom-right corner shows the
+copy: what is copied and where, and how far it got; **Cancel** stops it while it is still
+uploading, before anything is written to the node. **Upload files…** in the node's right-click menu
+(beside **Files**) does the same without a drag. Files land in `/tmp`. When the copy is done, the
+card says so and offers **Show in Files**, which opens `/tmp` in the file manager to move them on;
+it goes by itself after a few seconds (not while the pointer is on it). A failed copy's card says
+why and stays until you close it. The card stays on screen while you go to other pages.
 
 ![Dragging a file onto a node](screenshots/file-drop.png)
 
@@ -1438,7 +1479,10 @@ The top bar shows where you are (**Stacks / my-stack**; click **Stacks** to go b
 page, a Diagnose tab (by its tab name too: "ftdc" finds **Diagnose › FTDC**), a Scratchboard card,
 a stack, a node or a deployment template from anywhere: Enter opens a page or a stack, a card opens
 a new one on the Scratchboard, a node opens its stack with the node selected, and a template opens
-**New stack** with it chosen.
+**New stack** with it chosen. It also runs commands, listed first under **Commands**: for the stack
+on screen **Deploy**, **Validate**, **Add a node**, **Health and history**, **Destroy…**, Table or
+Canvas and **Fit**; anywhere **New stack**, the theme, **Share a live session**, **Keyboard
+shortcuts** and **What's new**. A command that cannot run now says why on the canvas.
 Press **?** (outside a text field) for the keyboard shortcuts; your avatar's menu has the same list.
 
 A page you leave keeps its state (scroll position, filters, a run in progress) and stops polling
@@ -1486,7 +1530,7 @@ strip to merge them where you drop it ("Release to merge into this window"). **C
 keyboard marked; click in a pane to type there. Web pages and desktops share a window the same way;
 each file manager has its own. Terminals follow the theme, light in Light and dark in Dark, unless
 **Terminal** in Settings keeps them always dark; their colours are tuned for each, so yellow and
-white stay readable on a light background. File managers, web pages and copies follow the theme.
+white stay readable on a light background. File managers and web pages follow the theme.
 
 A window belongs to where it was opened: the page, and on Stacks the stack. Leaving a stack hides its
 windows, and coming back shows them as you left them — the sessions keep running and a web page

@@ -23,7 +23,7 @@ export const DIAGNOSE_TABS = [
   ['ftdc-summary', 'ftdc', 'FTDC'],
   ['packet-inspector', 'packets', 'Packets'],
   ['core-dump', 'core-dump', 'Core dump'],
-  ['k8s-states', 'k8s', 'Kubernetes'],
+  ['k8s-states', 'k8s', 'Kubernetes states', 'States'],
   ['operator-summary', 'k8s-dump', 'Cluster dump'],
   ['operator-debugger', 'k8s-debugger', 'Operator debugger'],
 ]

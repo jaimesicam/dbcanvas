@@ -215,7 +215,12 @@ export function TerminalProvider({ children }) {
           icon={<Icon.Terminal size={12} />} onClose={() => closeTerminal(s.id)}
           onFocus={() => termsRef.current.get(s.id)?.term.focus()}
           header={!s.shared && s.nodeId && !s.pod ? (
-            <NewConsole session={s} nodes={() => consoleNodes.current.get(s.stackId) || []} openTerminal={openTerminal} />
+            // The row says which node and user this console is on (a tab shows a short name), and
+            // holds the way to another one.
+            <>
+              <span className="min-w-0 truncate font-mono text-[11px] opacity-70" title={labels.get(s.id)?.tip || s.title}>{s.title}</span>
+              <NewConsole session={s} nodes={() => consoleNodes.current.get(s.stackId) || []} openTerminal={openTerminal} />
+            </>
           ) : null}
           canClose={canClose(s)} closeTitle="Only whoever has control can close a shared terminal">
           <TermBody term={termsRef.current.get(s.id)} />

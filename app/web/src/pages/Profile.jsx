@@ -61,7 +61,7 @@ export default function Profile() {
         <div className="min-w-0 flex-1">
           <div className="truncate text-lg font-semibold">{fullName(user)}</div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
-            <span>{user.username}</span>
+            <span>Signed in as <span className="font-medium text-fg">{user.username}</span></span>
             {user.email && <span>· {user.email}</span>}
             {user.createdAt && <span>· since {fmtDate(user.createdAt)}</span>}
           </div>
@@ -73,7 +73,7 @@ export default function Profile() {
         <form onSubmit={save} className="space-y-3">
           <ProfileFields value={p} onChange={(v) => { setP(v); setMsg(null) }} />
           <div className="flex items-center gap-2">
-            <Button type="submit" disabled={busy || !dirty || !profileComplete(p)}>{busy ? 'Saving…' : 'Save'}</Button>
+            <Button type="submit" disabled={busy || !dirty || !profileComplete(p)} why={!profileComplete(p) ? 'Needs a first name, a last name and an email address.' : 'Nothing has changed.'}>{busy ? 'Saving…' : 'Save'}</Button>
             {dirty && <Button type="button" variant="ghost" onClick={() => setP({ firstName: user.firstName || '', lastName: user.lastName || '', email: user.email || '', avatar: user.avatar || '' })}>Undo changes</Button>}
             {msg && <span className={`text-xs ${msg.tone === 'ok' ? 'text-success' : 'text-danger'}`}>{msg.text}</span>}
           </div>

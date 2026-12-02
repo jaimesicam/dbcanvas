@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { DIAGNOSE_TABS } from '../lib/route.js'
 import { getSharedTarget, onSharedTarget } from '../lib/sharedTarget.js'
+import { pageTabs, pageTab } from './ui.jsx'
 
 const ENGINE_NAME = { mysql: 'MySQL', postgres: 'PostgreSQL', mongodb: 'MongoDB', valkey: 'Valkey' }
 
@@ -43,18 +44,23 @@ export default function DiagnoseTabs({ active, nav, onOpen }) {
         {whyNotFor(active, target) && <p role="note" className="mt-2 text-[12.5px] text-warning">{whyNotFor(active, target)}</p>}
       </div>
       <div ref={list} role="tablist" aria-label="Diagnose tools" onKeyDown={key}
-        className="flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b">
-        {tabs.map(([id, , label], i) => {
+        className={pageTabs}>
+        {tabs.map(([id, , label, short], i) => {
           const on = id === active
           const why = whyNotFor(id, target)
           const k8sStart = id === 'k8s-states' && i > 0
           return (
             <span key={id} className="flex items-center">
-              {k8sStart && <span aria-hidden="true" className="mx-2 h-4 w-px bg-current opacity-20" />}
+              {/* The Kubernetes tools are a group with a name, so the first of them can be the
+                  short "States" and the bar before them is not left to be guessed at. */}
+              {k8sStart && <>
+                <span aria-hidden="true" className="mx-2 h-4 w-px bg-current opacity-20" />
+                <span aria-hidden="true" className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Kubernetes</span>
+              </>}
               <button type="button" role="tab" data-tab={id} aria-selected={on} tabIndex={on ? 0 : -1}
-                onClick={() => onOpen(id)} title={why || undefined} aria-description={why || undefined}
-                className={`-mb-px whitespace-nowrap border-b-2 px-3 py-2 text-[13px] ${on ? 'border-primary font-semibold text-fg' : 'border-transparent text-muted hover:text-fg'} ${why && !on ? 'opacity-45' : ''}`}>
-                {label}
+                onClick={() => onOpen(id)} title={why || undefined} aria-description={why || undefined} aria-label={short ? label : undefined}
+                className={`${pageTab(on)} ${why && !on ? 'opacity-45' : ''}`}>
+                {short || label}
               </button>
             </span>
           )

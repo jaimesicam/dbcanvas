@@ -57,7 +57,7 @@ function Note({ tone = 'muted', children }) {
   return <div className={`rounded-lg border px-2.5 py-1.5 text-xs ${c}`}>{children}</div>
 }
 
-export default function SambaManager({ stackId, nodeId, dep, onDeleteNode }) {
+export default function SambaManager({ stackId, nodeId, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const cfg = dep.config || {}
   const sec = dep.secrets || {}
@@ -71,7 +71,7 @@ export default function SambaManager({ stackId, nodeId, dep, onDeleteNode }) {
       </div>
       <PanelTabs tabs={TABS} value={tab} onChange={setTab} />
 
-      {tab === 'overview' && <Overview cfg={cfg} dep={dep} onDeleteNode={onDeleteNode} />}
+      {tab === 'overview' && <Overview cfg={cfg} dep={dep} />}
       {tab === 'ldap' && <LdapTab api={api} cfg={cfg} sec={sec} />}
       {tab === 'kerberos' && <KerberosTab api={api} />}
       {tab === 'cert' && <CertTab api={api} cfg={cfg} />}
@@ -81,7 +81,7 @@ export default function SambaManager({ stackId, nodeId, dep, onDeleteNode }) {
   )
 }
 
-function Overview({ cfg, dep, onDeleteNode }) {
+function Overview({ cfg, dep }) {
   return (
     <div className="space-y-2 text-sm">
       <KV k="Realm" help={DEP_HELP.Realm} v={cfg.realm} mono />
@@ -93,9 +93,6 @@ function Overview({ cfg, dep, onDeleteNode }) {
       <KV k="TLS" help={DEP_HELP.TLS} v={cfg.tls ? 'Intranet-CA cert' : 'self-signed (default)'} />
       <KV k="OS" help={DEP_HELP.OS} v="Ubuntu 24.04" />
       <KV k={nodeHandleLabel(dep)} help={isVMNode(dep) ? DEP_HELP.VM : DEP_HELP.Container} v={nodeHandle(dep)} mono />
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

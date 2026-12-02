@@ -9,8 +9,10 @@ import { ENGINE_TONE, NEUTRAL_TONE, nodeCode } from '../lib/engines.js'
 // are the shapes the app actually repeats. Anything not wearing one still gets the
 // look's radius, borders, elevation and density, because those come from tokens the
 // utilities already read.
+// A field's width, padding and text size come from .ui-field (index.css), so a width or padding
+// added beside inputCls replaces the default rather than competing with it.
 export const inputCls =
-  'ui-input w-full rounded-lg border bg-bg px-3 py-2 text-sm text-fg outline-none ' +
+  'ui-input ui-field rounded-lg border bg-bg text-fg outline-none ' +
   'transition focus:ring-2 focus:ring-primary/30 focus:border-primary placeholder:text-muted'
 
 export function Card({ title, subtitle, action, className = '', children }) {
@@ -112,6 +114,13 @@ export function EmptyState({ icon, title, text, action }) {
   )
 }
 
+// pageTabs and pageTab are the classes of a page's section tabs: one strip with a rule under it,
+// the open tab underlined in the accent. Every page with sections uses them (Diagnose, Settings,
+// API), so a tab looks like a tab wherever it is; a switch between two views of one thing
+// (Canvas / Table, List / Cards) is a segmented control instead.
+export const pageTabs = 'flex items-center gap-1 overflow-x-auto overflow-y-hidden border-b'
+export const pageTab = (on) => `-mb-px inline-flex items-center gap-1.5 whitespace-nowrap border-b-2 px-3 py-2 text-[13px] ${on ? 'border-primary font-semibold text-fg' : 'border-transparent text-muted hover:text-fg'}`
+
 const BTN_VARIANTS = {
   primary: 'bg-primary text-primary-fg hover:opacity-90',
   ghost: 'text-fg hover:bg-surface2',
@@ -125,19 +134,25 @@ const BTN_SIZES = {
   lg: 'text-base px-5 py-2.5 gap-2',
 }
 
+// Button. A disabled one stays under the pointer (it shows not-allowed, and its title) so it can
+// say why: pass `why` — "Pick a connection first" — and it is the button's title while disabled.
+// A disabled primary is drawn flat and grey (index.css), not as a paler primary, which read as
+// a style rather than as "not yet".
 export function Button({
   variant = 'primary',
   size = 'md',
   className = '',
+  why,
   children,
   ...rest
 }) {
   return (
     <button
       className={`ui-btn inline-flex items-center justify-center rounded-lg font-medium transition ` +
-        `active:scale-[.97] disabled:opacity-50 disabled:pointer-events-none ` +
+        `enabled:active:scale-[.97] disabled:opacity-50 disabled:cursor-not-allowed ` +
         `${BTN_VARIANTS[variant] || BTN_VARIANTS.primary} ${BTN_SIZES[size] || BTN_SIZES.md} ${className}`}
       {...rest}
+      title={rest.disabled && why ? why : rest.title}
     >
       {children}
     </button>

@@ -68,7 +68,7 @@ function Row({ k, v, secret }) {
   )
 }
 
-export default function PatroniManager({ stackId, nodeId, frame, dep, onDeleteNode }) {
+export default function PatroniManager({ stackId, nodeId, frame, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const cfg = dep.config || {}
   const sec = dep.secrets || {}
@@ -83,7 +83,7 @@ export default function PatroniManager({ stackId, nodeId, frame, dep, onDeleteNo
 
       <PanelTabs tabs={TABS.filter((t) => (t.id !== 'backup' || hasBackup) && (t.id !== 'encryption' || cfg.vault?.enabled))} value={tab} onChange={setTab} />
 
-      {tab === 'overview' && <Overview cfg={cfg} dep={dep} onDeleteNode={onDeleteNode} />}
+      {tab === 'overview' && <Overview cfg={cfg} dep={dep} />}
       {tab === 'creds' && <Creds cfg={cfg} sec={sec} />}
       {tab === 'cert' && <PGCertTab stackId={stackId} nodeId={nodeId} />}
       {tab === 'backup' && hasBackup && <BackupTab stackId={stackId} frameId={frame?.id} cfg={cfg} />}
@@ -102,7 +102,7 @@ function roleTitle(role) {
   return 'Replica'
 }
 
-function Overview({ cfg, dep, onDeleteNode }) {
+function Overview({ cfg, dep }) {
   return (
     <div className="space-y-2 text-sm">
       <KV k="Cluster" help={DEP_HELP.Cluster} v={cfg.cluster} mono />
@@ -117,9 +117,6 @@ function Overview({ cfg, dep, onDeleteNode }) {
       {cfg.pgVector && <KV k="pgvector" help={DEP_HELP.pgvector} v={cfg.pgVector} mono />}
       <KV k="Host port (5432)" help={DEP_HELP['Host port (5432)']} v={cfg.exportPort ? String(cfg.exportPort) : 'not published'} mono />
       <KV k={nodeHandleLabel(dep)} help={isVMNode(dep) ? DEP_HELP.VM : DEP_HELP.Container} v={nodeHandle(dep)} mono />
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

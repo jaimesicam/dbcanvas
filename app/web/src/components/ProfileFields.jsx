@@ -69,7 +69,7 @@ export function ProfileDialog({ user, firstTime, onSaved, onClose }) {
         {err && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-xs text-danger">{err}</div>}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="outline" onClick={onClose}>{firstTime ? 'Later' : 'Cancel'}</Button>
-          <Button type="submit" variant="primary" disabled={busy || !profileComplete(p)}>{busy ? 'Saving…' : 'Save'}</Button>
+          <Button type="submit" variant="primary" disabled={busy || !profileComplete(p)} why="Needs a first name, a last name and an email address.">{busy ? 'Saving…' : 'Save'}</Button>
         </div>
       </form>
     </div>

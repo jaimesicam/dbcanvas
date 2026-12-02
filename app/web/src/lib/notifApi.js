@@ -36,6 +36,16 @@ export function notifStack(n) {
   return n.stackId
 }
 
+// withNotification is the bell's list after a notification arrives on the live stream: the new
+// one first, and without what it replaces — a deploy's result takes the place of that stack's
+// "Deployment started" (app/notifications.go Replaces), so one deploy is one entry. Returns the
+// list and how the unread count changes: plus the new one, minus the unread it removed.
+export function withNotification(items, n, max = 50) {
+  const gone = n.replaces ? items.filter((x) => x.type === n.replaces && x.stackId === n.stackId) : []
+  const kept = gone.length ? items.filter((x) => !gone.includes(x)) : items
+  return { items: [n, ...kept].slice(0, max), unread: 1 - gone.filter((x) => !x.readAt).length }
+}
+
 // severityTone maps a notification severity to a UI tone / dot color.
 export const SEVERITY_TONE = {
   info: 'muted',

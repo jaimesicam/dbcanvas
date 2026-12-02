@@ -158,7 +158,7 @@ func (a *App) handleShareTermOpen(w http.ResponseWriter, r *http.Request) {
 	r2.URL.RawQuery = q.Encode()
 	r2.SetPathValue("id", strconv.FormatInt(in.StackID, 10))
 	r2.SetPathValue("nid", in.NodeID)
-	dep, _, ok := a.loadRunningNode(w, r2)
+	dep, ok := a.loadShellNode(w, r2)
 	if !ok {
 		return
 	}

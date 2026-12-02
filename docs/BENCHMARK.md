@@ -10,7 +10,7 @@ collections. Open **Benchmark** from the rail's **Data tools** menu, or at `#ben
 
 1. Pick a **Server** — any running MySQL-family, PostgreSQL-family or MongoDB node you can
    access (see [Targets](#targets)).
-2. Set the **Database**. **create** (on by default) creates it if it is missing.
+2. Set the **Database**. **Create it if missing** (on by default) creates the database when it does not exist.
 3. Pick a **Workload**.
 4. Set **Scale**, **Threads**, **Duration (s)** and **Warmup (s)**.
 5. Press **Run benchmark**. **Stop** ends the run early and keeps what was measured.
@@ -59,7 +59,7 @@ CRUD never creates the database, never loads data and never drops your table.
 | Option | Meaning | Default | Limit |
 | --- | --- | --- | --- |
 | **Server** | The node to benchmark. | — | — |
-| **Database** | Where the `bench_*` objects (or your CRUD table) live. **create** creates it if missing. | `dbcanvas_bench` | letters, digits, underscore |
+| **Database** | Where the `bench_*` objects (or your CRUD table) live. **Create it if missing** creates the database when it does not exist. | `dbcanvas_bench` | letters, digits, underscore |
 | **Workload** | See [Workloads](#workloads). | OLTP | — |
 | **Scale** | Dataset size factor (not shown for CRUD). | 1 | 50 |
 | **Threads** | Concurrent workers. | 8 | 128 |

@@ -992,7 +992,8 @@ export function Header({ targets, value, onChange, state, busy, onClose, onRefre
           Read a crashed server's core dump — threads, stack, arguments — without touching the server.
         </p>
       </div>
-      <div className="ml-auto flex flex-wrap items-center gap-2">
+      {/* Nothing to pick from and nothing to act on: the controls stay away until there is. */}
+      {targets?.length > 0 && <div className="ml-auto flex flex-wrap items-center gap-2">
         <select aria-label="Core dump" className={`${inputCls} w-72`} value={value} onChange={(e) => onChange(e.target.value)}>
           {(targets || []).map((t) => (
             <option key={`${t.stackId}/${t.nodeId}`} value={`${t.stackId}/${t.nodeId}`}>
@@ -1007,7 +1008,7 @@ export function Header({ targets, value, onChange, state, busy, onClose, onRefre
         <Button variant="outline" size="sm" disabled={status !== 'ready' || !!busy} onClick={onClose}>
           <Icon.Close size={14} /> Close core
         </Button>
-      </div>
+      </div>}
     </div>
   )
 }
@@ -1015,7 +1016,7 @@ export function Header({ targets, value, onChange, state, busy, onClose, onRefre
 export function NoTargets() {
   return (
     <Card title="Nothing to analyse yet">
-      <div className="space-y-2 text-sm text-muted">
+      <div className="max-w-3xl space-y-2 text-sm text-muted">
         <p>
           A <span className="font-medium text-fg">Linux Client</span> node has to be deployed for
           core-dump analysis. In the Database Stacks designer, add one, tick{' '}
@@ -1028,6 +1029,9 @@ export function NoTargets() {
           than copied. Set the node's OS to the one the crashed server ran: the debug symbols are
           per-build, and an el8 build and an el9 build of one version do not share them.
         </p>
+        <div>
+          <Button size="sm" variant="outline" onClick={() => { location.hash = 'stacks' }}><Icon.Stacks size={14} /> Open Stacks</Button>
+        </div>
       </div>
     </Card>
   )

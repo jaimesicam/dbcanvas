@@ -23,20 +23,30 @@ export function stackNodes(stacks) {
   return out
 }
 
-// searchItems returns the palette's rows for a query, in this order: pages, Scratchboard
+// GROUPS is the heading each kind of row sits under, in the order the rows come.
+export const GROUPS = { command: 'Commands', page: 'Go to', inspector: 'Scratchboard', stack: 'Stacks', node: 'Nodes', template: 'Templates' }
+
+// searchItems returns the palette's rows for a query, in this order: commands, pages, Scratchboard
 // inspectors, stacks, nodes, templates, at most PER_KIND of each but pages. With no query it is
-// every page, as before. Each row is { kind, key, label, hint, icon } plus what opening it needs.
+// the commands for what is on screen (`here`), then every page. Each row is { kind, key, label,
+// hint, icon } plus what opening it needs.
 // A Diagnose tool is listed as its tab ("Diagnose › FTDC"), found by the tab's name as well as
 // the tool's. inspectors are Scratchboard's card types: [{ type, label, family, icon }].
-export function searchItems(q, { nav = [], stacks = [], nodes = [], templates = [], inspectors = [] } = {}) {
+// commands are things the palette does rather than opens: [{ id, label, hint, icon, find, here }],
+// found by their label and their `find` words.
+export function searchItems(q, { nav = [], stacks = [], nodes = [], templates = [], inspectors = [], commands = [] } = {}) {
   const ws = words(q)
+  const commandRows = commands
+    .filter((c) => (ws.length ? matches(`${c.label} ${c.find || ''} command`, ws) : c.here))
+    .slice(0, PER_KIND)
+    .map((c) => ({ kind: 'command', key: `command:${c.id}`, id: c.id, label: c.label, hint: c.hint || '', icon: c.icon || 'Arrow' }))
   const pages = nav
     .map((n) => (DIAGNOSE_TAB[n.id]
       ? { ...n, label: `Diagnose › ${DIAGNOSE_TAB[n.id]}`, find: `${n.label} ${DIAGNOSE_TAB[n.id]} diagnose ${n.hint || ''}` }
       : { ...n, find: `${n.label} ${n.hint || ''}` }))
     .filter((n) => !ws.length || matches(n.find, ws))
     .map((n) => ({ kind: 'page', key: `page:${n.id}`, id: n.id, label: n.label, hint: n.hint || '', icon: n.icon }))
-  if (!ws.length) return pages
+  if (!ws.length) return [...commandRows, ...pages]
   const inspectorRows = inspectors
     .filter((c) => matches(`${c.label} ${c.type} ${c.family || ''} scratchboard`, ws))
     .slice(0, PER_KIND)
@@ -53,5 +63,5 @@ export function searchItems(q, { nav = [], stacks = [], nodes = [], templates = 
     .filter((t) => matches(`${t.name} ${t.description || ''} ${t.category || ''} template`, ws))
     .slice(0, PER_KIND)
     .map((t) => ({ kind: 'template', key: `template:${t.id}`, templateId: t.id, label: t.name, hint: `Template${t.category ? ` · ${t.category}` : ''} · new stack from it`, icon: 'Copy' }))
-  return [...pages, ...inspectorRows, ...stackRows, ...nodeRows, ...tplRows]
+  return [...commandRows, ...pages, ...inspectorRows, ...stackRows, ...nodeRows, ...tplRows]
 }

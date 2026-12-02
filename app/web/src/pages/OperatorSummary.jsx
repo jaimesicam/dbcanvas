@@ -543,7 +543,7 @@ export default function OperatorSummary() {
             <input ref={fileRef} type="file" accept=".gz,.tgz,.tar.gz" className="hidden"
               onChange={(e) => onFile(e.target.files?.[0])} />
             <Button size="sm" variant="outline" className="mt-3" onClick={() => fileRef.current?.click()}>
-              <Icon.External size={15} /> Choose a file
+              <Icon.Upload size={15} /> Choose a file
             </Button>
           </div>
 

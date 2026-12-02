@@ -33,15 +33,20 @@ export function StatusDot({ state }) {
 // Sparkline is a stack's last hour of load. With no samples it says so in a dash and a title —
 // the watcher records history only while the history sampler is on, and only for running stacks.
 export function Sparkline({ load, tone = 'success', w = 110, h = 26 }) {
-  const d = sparkPath(load, w, h)
+  // The line and the figure that gives it a scale: the hour's peak. They share the width given.
+  const lineW = w - 36
+  const d = sparkPath(load, lineW, h)
   if (!d) {
     return <span className="text-xs text-muted" title="No load recorded in the last hour: the stack is not running, or the history sampler is off (Settings › System)">—</span>
   }
   const peak = Math.max(...load)
   return (
-    <svg role="img" aria-label={`Load over the last hour, peak ${peak.toFixed(0)}% CPU`} width={w} height={h} viewBox={`0 0 ${w} ${h}`}>
-      <path d={d} fill="none" stroke={STROKE[tone] || STROKE.success} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
+    <span className="flex items-center gap-1.5" title={`CPU over the last hour. Peak ${peak.toFixed(0)}%.`}>
+      <svg role="img" aria-label={`Load over the last hour, peak ${peak.toFixed(0)}% CPU`} width={lineW} height={h} viewBox={`0 0 ${lineW} ${h}`}>
+        <path d={d} fill="none" stroke={STROKE[tone] || STROKE.success} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span aria-hidden="true" className="w-[30px] shrink-0 text-right font-mono text-[10.5px] tabular-nums text-muted">{peak.toFixed(0)}%</span>
+    </span>
   )
 }
 
@@ -90,7 +95,16 @@ export function HostFooter({ host }) {
 
 // AttentionCard is the side column's first card: what needs a look, each with the way to it.
 // Calm, and short, when there is nothing.
-export function AttentionCard({ items, onOpen }) {
+export function AttentionCard({ items, loading, onOpen }) {
+  // "Nothing needs attention" is a finding, so it waits for the list it is read from.
+  if (loading) {
+    return (
+      <section aria-label="Needs attention" aria-busy="true" className="rounded-2xl border bg-surface p-4 shadow-sm">
+        <div className="h-4 w-40 animate-pulse rounded bg-surface2" />
+        <div className="mt-2 h-3 w-52 animate-pulse rounded bg-surface2" />
+      </section>
+    )
+  }
   if (!items.length) {
     return (
       <section aria-label="Needs attention" className="rounded-2xl border bg-surface p-4 shadow-sm">
@@ -149,7 +163,7 @@ export function ActivityCard({ items, onOpen }) {
                   <span aria-hidden="true" className={`flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-lg ${bg} ${fg}`}><Ico size={13} /></span>
                   <span className="min-w-0 flex-1">
                     <span className="block truncate text-[12.5px]">{n.title}</span>
-                    <span className="block truncate text-[11px] text-muted">{n.body ? `${n.body} · ` : ''}<Time at={n.createdAt} relative /></span>
+                    <span className="block text-[11px] leading-snug text-muted">{n.body ? `${n.body} · ` : ''}<Time at={n.createdAt} relative /></span>
                   </span>
                 </Row>
               </li>

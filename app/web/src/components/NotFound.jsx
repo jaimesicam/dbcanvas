@@ -43,9 +43,10 @@ export function PageFinder({ items, onPick, autoFocus = false, placeholder = 'Fi
               onClick={() => onPick(i.id)}
               className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-left text-sm hover:bg-surface2"
             >
-              <Ico size={16} />
-              <span className="font-medium">{i.label}</span>
-              <span className="ml-auto truncate text-xs text-muted">{i.hint}</span>
+              {/* The icon and the name keep their size; a long description is what gets cut. */}
+              <Ico size={16} className="shrink-0" />
+              <span className="shrink-0 whitespace-nowrap font-medium">{i.label}</span>
+              <span className="ml-auto min-w-0 truncate text-xs text-muted" title={i.hint}>{i.hint}</span>
             </button>
           )
         })}

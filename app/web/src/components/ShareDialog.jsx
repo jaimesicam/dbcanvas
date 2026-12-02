@@ -19,7 +19,14 @@ function loopback(host) {
 
 export default function ShareDialog({ stack, onClose }) {
   const session = useSession()
-  const { system } = useSettings()
+  const { system, saveSystem } = useSettings()
+  const [turningOn, setTurningOn] = useState(false)
+  // Shared sessions are off until they are allowed (Settings → Shared sessions). The dialog
+  // offers the same switch, so Share is never a dead end.
+  const turnOn = async () => {
+    setErr(''); setTurningOn(true)
+    try { await saveSystem({ allowGuestSessions: true }) } catch (e) { setErr(e.message) } finally { setTurningOn(false) }
+  }
   const maxMin = system.maxGuestMinutes || 120
   const choices = DURATIONS.filter((m) => m <= maxMin)
   const [minutes, setMinutes] = useState(choices.includes(60) ? 60 : choices.at(-1) || maxMin)
@@ -57,10 +64,18 @@ export default function ShareDialog({ stack, onClose }) {
         </div>
 
         {!system.allowGuestSessions ? (
-          <p className="text-sm text-muted">
-            Shared sessions are turned off. Turn them on in
-            <span className="font-medium text-fg"> Settings → Shared sessions</span>.
-          </p>
+          <div className="space-y-3 text-sm">
+            <p className="text-muted">
+              Shared sessions are turned off. Turned on, you can start a session and send its link: whoever
+              opens it waits in a lobby until you admit them, and nobody joins without that. The same switch
+              is in <span className="font-medium text-fg">Settings → Shared sessions</span>, where it can be turned off again.
+            </p>
+            {err && <p role="alert" className="text-danger">{err}</p>}
+            <div className="flex justify-end gap-2">
+              <Button variant="ghost" onClick={onClose}>Not now</Button>
+              <Button onClick={turnOn} disabled={turningOn}>{turningOn ? 'Turning on…' : 'Turn on shared sessions'}</Button>
+            </div>
+          </div>
         ) : session.active ? (
           <p className="text-sm text-muted">A session is already running — its panel is open beside the workspace.</p>
         ) : (

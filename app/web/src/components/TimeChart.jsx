@@ -80,7 +80,7 @@ const isBytes = (unit) => unit === 'B' || unit === 'B/s'
 // moment but a distance into something (seconds into a benchmark run).
 // `skipMissing` leaves a line out where a point has no value for it, rather than drawing 0:
 // for lines of different lengths on one axis, like two runs of different durations.
-export default function TimeChart({ points, lines, unit = '', kind = 'line', height = 168, onZoom = null, xLabel = null, skipMissing = false }) {
+export default function TimeChart({ points, lines, unit = '', kind = 'line', height = 168, onZoom = null, xLabel = null, skipMissing = false, hideUnit = false }) {
   const wrapRef = useRef(null)
   const [w, setW] = useState(560)
   const [hover, setHover] = useState(null)
@@ -287,7 +287,8 @@ export default function TimeChart({ points, lines, unit = '', kind = 'line', hei
               {ln.label}
             </span>
           ))}
-          {unit && <span className="ml-auto text-[11px] text-muted">{unit === '%' ? '%' : `(${unit})`}</span>}
+          {/* The unit, unless the chart's own heading names it (hideUnit). */}
+          {unit && !hideUnit && <span className="ml-auto text-[11px] text-muted">{unit === '%' ? '%' : `(${unit})`}</span>}
         </div>
       )}
     </div>

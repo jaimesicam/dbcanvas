@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
-import { Button, Field, Toggle, inputCls } from '../components/ui.jsx'
+import { Button, Field, Toggle, inputCls, pageTabs, pageTab } from '../components/ui.jsx'
 import { Help } from '../components/Tooltip.jsx'
 import { HELP } from '../lib/help.js'
 import { api } from '../lib/api.js'
@@ -117,7 +117,7 @@ function UploadLimit() {
             {SIZE_UNITS.map((u) => <option key={u.id} value={u.id}>{u.id}</option>)}
           </select>
         </div>
-        <Button onClick={apply} disabled={!dirty || busy}>{busy ? 'Saving…' : 'Save'}</Button>
+        <Button onClick={apply} disabled={!dirty || busy} why="Nothing has changed.">{busy ? 'Saving…' : 'Save'}</Button>
         {saved && <span className="flex items-center gap-1 text-xs text-success"><Icon.Check size={14} /> Saved</span>}
       </div>
       {err && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-xs text-danger">{err}</div>}
@@ -171,7 +171,7 @@ function TokenLifetime() {
         </div>
         <span className="text-sm text-muted">days</span>
         <Help text={HELP.maxTokenDays} />
-        <Button onClick={apply} disabled={!dirty || busy}>{busy ? 'Saving…' : 'Save'}</Button>
+        <Button onClick={apply} disabled={!dirty || busy} why="Nothing has changed.">{busy ? 'Saving…' : 'Save'}</Button>
         {saved && <span className="flex items-center gap-1 text-xs text-success"><Icon.Check size={14} /> Saved</span>}
       </div>
       {err && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-xs text-danger">{err}</div>}
@@ -291,9 +291,7 @@ export function GuestSessions() {
           className="w-20 rounded-lg border bg-bg px-2 py-1 text-sm"
         />
         <span className="text-muted">minutes (5 to 120)</span>
-        {dirty && (
-          <Button variant="primary" onClick={() => apply({ maxGuestMinutes: Number(minutes) })} disabled={busy}>Save</Button>
-        )}
+        <Button size="sm" onClick={() => apply({ maxGuestMinutes: Number(minutes) })} disabled={busy || !dirty} why="Nothing has changed.">Save</Button>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">Keep ended sessions</span>
@@ -304,9 +302,7 @@ export function GuestSessions() {
         />
         <span className="text-muted">days (0 keeps them)</span>
         <Help text={HELP.sessionRetention} />
-        {daysDirty && (
-          <Button variant="primary" onClick={() => apply({ sessionRetentionDays: Math.max(0, Math.round(Number(days) || 0)) })} disabled={busy}>Save</Button>
-        )}
+        <Button size="sm" onClick={() => apply({ sessionRetentionDays: Math.max(0, Math.round(Number(days) || 0)) })} disabled={busy || !daysDirty} why="Nothing has changed.">Save</Button>
       </div>
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <span className="text-muted">Purge recordings after</span>
@@ -315,11 +311,9 @@ export function GuestSessions() {
           value={recDays} onChange={(e) => setRecDays(e.target.value)}
           className="w-20 rounded-lg border bg-bg px-2 py-1 text-sm"
         />
-        <span className="text-muted">days (the default; a host can move a recording&apos;s date)</span>
+        <span className="text-muted">days</span>
         <Help text={HELP.recordingRetention} />
-        {recDirty && (
-          <Button variant="primary" onClick={() => apply({ recordingRetentionDays: Math.max(1, Math.round(Number(recDays) || 30)) })} disabled={busy}>Save</Button>
-        )}
+        <Button size="sm" onClick={() => apply({ recordingRetentionDays: Math.max(1, Math.round(Number(recDays) || 30)) })} disabled={busy || !recDirty} why="Nothing has changed.">Save</Button>
       </div>
       {err && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-xs text-danger">{err}</div>}
       <div className="text-xs text-muted">
@@ -358,9 +352,8 @@ export function LiveWatch() {
           value={sec} onChange={(e) => setSec(e.target.value)}
           className="w-20 rounded-lg border bg-bg px-2 py-1 text-sm" />
         <span className="text-muted">seconds (15 to 600; 0 switches it off)</span>
-        {Number(sec) !== system.liveWatchSeconds && (
-          <Button variant="primary" onClick={() => apply(Math.max(0, Math.round(Number(sec) || 0)))} disabled={busy}>Save</Button>
-        )}
+        <Button variant="primary" onClick={() => apply(Math.max(0, Math.round(Number(sec) || 0)))}
+          disabled={busy || Number(sec) === system.liveWatchSeconds} why="Nothing has changed.">Save</Button>
       </div>
       {err && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-xs text-danger">{err}</div>}
     </Row>
@@ -511,10 +504,10 @@ export default function Settings() {
       {err && <div className="rounded-lg border border-danger/30 bg-danger/15 px-3 py-2 text-xs text-danger">{err}</div>}
       {!loaded && <div className="text-xs text-muted">Loading your settings…</div>}
 
-      <div className="flex gap-1 overflow-x-auto border-b text-sm" role="tablist" aria-label="Settings">
+      <div className={pageTabs} role="tablist" aria-label="Settings">
         {tabs.map(([id, text]) => (
           <button key={id} type="button" role="tab" aria-selected={tab === id} onClick={() => pickTab(id)}
-            className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-t-md px-3 py-1.5 ${tab === id ? 'border border-b-0 bg-bg font-semibold text-fg' : 'text-muted hover:text-fg'}`}>
+            className={pageTab(tab === id)}>
             {text}
           </button>
         ))}

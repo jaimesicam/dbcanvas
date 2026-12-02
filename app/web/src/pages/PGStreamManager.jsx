@@ -76,7 +76,7 @@ function syncLabel(cfg) {
 
 // PGStreamManager is the properties-panel console for a deployed member of a streaming
 // replication cluster: PostgreSQL's own physical replication, with no failover manager.
-export default function PGStreamManager({ stackId, nodeId, frame, dep, onDeleteNode }) {
+export default function PGStreamManager({ stackId, nodeId, frame, dep }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const cfg = dep.config || {}
   const sec = dep.secrets || {}
@@ -90,7 +90,7 @@ export default function PGStreamManager({ stackId, nodeId, frame, dep, onDeleteN
 
       <PanelTabs tabs={TABS.filter((t) => t.id !== 'backup' || cfg.backupEngine)} value={tab} onChange={setTab} />
 
-      {tab === 'overview' && <Overview cfg={cfg} dep={dep} onDeleteNode={onDeleteNode} />}
+      {tab === 'overview' && <Overview cfg={cfg} dep={dep} />}
       {tab === 'creds' && <Creds cfg={cfg} sec={sec} />}
       {tab === 'cert' && <PGCertTab stackId={stackId} nodeId={nodeId} />}
       {tab === 'replication' && <Replication cfg={cfg} sec={sec} />}
@@ -100,7 +100,7 @@ export default function PGStreamManager({ stackId, nodeId, frame, dep, onDeleteN
   )
 }
 
-function Overview({ cfg, dep, onDeleteNode }) {
+function Overview({ cfg, dep }) {
   return (
     <div className="space-y-2 text-sm">
       <KV k="Cluster" help={DEP_HELP.Cluster} v={cfg.cluster} mono />
@@ -123,9 +123,6 @@ function Overview({ cfg, dep, onDeleteNode }) {
         The role is the one this member was deployed with. Its live role is on the canvas; a switchover from the
         right-click menu moves the primary and re-points every standby.
       </p>
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

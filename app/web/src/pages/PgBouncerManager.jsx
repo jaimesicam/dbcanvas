@@ -79,7 +79,7 @@ function Row({ k, v, note }) {
   )
 }
 
-export default function PgBouncerManager({ dep, onDeleteNode }) {
+export default function PgBouncerManager({ dep }) {
   const [tab, setTab] = useFollowedState(`tab:${dep?.nodeId}`, 'overview')
   const cfg = dep.config || {}
 
@@ -92,14 +92,14 @@ export default function PgBouncerManager({ dep, onDeleteNode }) {
 
       <PanelTabs tabs={TABS} value={tab} onChange={setTab} />
 
-      {tab === 'overview' && <Overview cfg={cfg} dep={dep} onDeleteNode={onDeleteNode} />}
+      {tab === 'overview' && <Overview cfg={cfg} dep={dep} />}
       {tab === 'access' && <AccessTab cfg={cfg} />}
       {tab === 'pooling' && <PoolingTab cfg={cfg} />}
     </div>
   )
 }
 
-function Overview({ cfg, dep, onDeleteNode }) {
+function Overview({ cfg, dep }) {
   const members = cfg.members || []
   return (
     <div className="space-y-2 text-sm">
@@ -120,9 +120,6 @@ function Overview({ cfg, dep, onDeleteNode }) {
           {members.map((m) => <div key={m} className="font-mono">{m}</div>)}
         </div>
       )}
-      <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-        <Icon.Trash size={16} /> Delete node
-      </Button>
     </div>
   )
 }

@@ -53,7 +53,7 @@ function KV({ k, v, mono, help }) {
 // to say what belongs to this member and what belongs to the cluster (see VaultGuide).
 // xb, when set, is where XtraBackup backups of this node live — { scope: 'nodes' | 'frames', id }
 // (the node itself, or its cluster): see XtraBackupPanel.
-export default function MySQLManager({ stackId, nodeId, engine = 'ps', dep, onDeleteNode, xb = null }) {
+export default function MySQLManager({ stackId, nodeId, engine = 'ps', dep, xb = null }) {
   const [tab, setTab] = useFollowedState(`tab:${nodeId}`, 'overview')
   const { openTerminal } = useTerminals()
   const cfg = dep.config || {}
@@ -98,9 +98,6 @@ export default function MySQLManager({ stackId, nodeId, engine = 'ps', dep, onDe
           <KV k={nodeHandleLabel(dep)} help={isVMNode(dep) ? DEP_HELP.VM : DEP_HELP.Container} v={nodeHandle(dep)} mono />
           <Button variant="outline" size="sm" className="mt-2 w-full" onClick={() => openTerminal({ stackId, nodeId, title: `${cfg.hostname} · root` })}>
             <Icon.Nodes size={16} /> Open root console
-          </Button>
-          <Button variant="danger" size="sm" className="w-full" onClick={onDeleteNode}>
-            <Icon.Trash size={16} /> Delete node
           </Button>
         </div>
       )}

@@ -105,10 +105,11 @@ instances do not see each other.
 
 ## Choose where a node runs
 
-![A Percona Server node set to run on a virtual machine: Runs on, SELinux, the VM's CPUs and memory, and network conditions in its properties](screenshots/vm-node-fields.png)
+![A Percona Server node set to run on a virtual machine: Architecture, Runs on and SELinux under Platform, at the foot of its settings](screenshots/vm-node-fields.png)
 
 In the editor, a node or cluster of a type that can run as a VM has **Runs on** under
-Architecture: *Container (Docker)*, the default, or *Virtual machine (Lima)*. A cluster member
+**Platform**, at the foot of its settings, below Architecture: *Container (Docker)*, the default,
+or *Virtual machine (Lima)*. A cluster member
 follows its cluster unless it picks its own. It cannot change while the node is deployed.
 
 In a stack file, set `runtime: vm` on a cluster or node (`runtime: docker` on a member keeps it in

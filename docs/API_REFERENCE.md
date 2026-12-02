@@ -494,7 +494,9 @@ curl -s -H "$AUTH" -H 'Content-Type: application/json' \
 ![A root console in the browser](screenshots/terminal.png)
 
 On the console WebSocket, binary frames are keystrokes and text frames are
-`{"type":"resize"}` messages.
+`{"type":"resize"}` messages. It opens on a node whose container is running: a `running` node, or
+one still `pending`, `provisioning` or in `error` whose deployment in `GET /api/stacks/{id}` has
+`"containerUp": true`. A node whose image has no shell answers `409`.
 
 **Opening a node's web UI in a window.** `POST /api/browse {"url":
 "http://localhost:32790/vnc.html"}` finds the node publishing that host port, checks
