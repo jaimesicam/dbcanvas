@@ -68,7 +68,8 @@ type mongoConfig struct {
 	// OIDCLoginFQDN is the host a Keycloak login connects to when it is not this node: the
 	// mongos router, on a sharded cluster's members.
 	OIDCLoginFQDN string `json:"oidcLoginFqdn,omitempty"`
-	// Data-at-rest encryption keyed by an OpenBao node (psm standalone only; see dbvault.go).
+	// Data-at-rest encryption keyed by an OpenBao node (the standalone psm node, and the mongod
+	// members of a psmrs or psmdb frame; see dbvault.go).
 	Vault vaultInfo `json:"vault"`
 	// LDAP and Kerberos logins as deployed (dbauth.go, mongoclusterauth.go). Written with
 	// persistDirAuth; carried here so a rewrite of this struct keeps it.
@@ -367,6 +368,12 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 			failAll("authentication: %v", aerr)
 			return
 		}
+		// Encryption at rest: a mount and a token per mongod member, before any starts.
+		vaults, verr := a.prepareMongoFrameVault(ctx, st, frame, members, hosts, progs)
+		if verr != nil {
+			failAll("configure encryption at rest: %v", verr)
+			return
+		}
 
 		// ---- Phase 1 (parallel): container + install + keyFile + config + start mongod ----
 		var wg sync.WaitGroup
@@ -376,7 +383,7 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 			wg.Add(1)
 			go func(n designNode) {
 				defer wg.Done()
-				if err := a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, replSetOf(n), configDB, intranetID, intranetIP, domain, paramsOf(n), sec, nil, fa.member(n.ID), progs[n.ID]); err != nil {
+				if err := a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, replSetOf(n), configDB, intranetID, intranetIP, domain, paramsOf(n), sec, vaults[n.ID], fa.member(n.ID), progs[n.ID]); err != nil {
 					mu.Lock()
 					failed = true
 					mu.Unlock()
@@ -711,6 +718,12 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 			failAll("authentication: %v", aerr)
 			return
 		}
+		// Encryption at rest: a mount and a token per member, before any starts.
+		vaults, verr := a.prepareMongoFrameVault(ctx, st, frame, members, hosts, progs)
+		if verr != nil {
+			failAll("configure encryption at rest: %v", verr)
+			return
+		}
 
 		// Phase 1 (parallel): container + install + keyFile + config + start mongod.
 		var wg sync.WaitGroup
@@ -720,7 +733,7 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 			wg.Add(1)
 			go func(n designNode) {
 				defer wg.Done()
-				if err := a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, rs, "", intranetID, intranetIP, domain, paramsOf(n), sec, nil, fa.member(n.ID), progs[n.ID]); err != nil {
+				if err := a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, rs, "", intranetID, intranetIP, domain, paramsOf(n), sec, vaults[n.ID], fa.member(n.ID), progs[n.ID]); err != nil {
 					mu.Lock()
 					failed = true
 					mu.Unlock()

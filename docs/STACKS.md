@@ -215,8 +215,8 @@ smaller than the server's memory limit.
 | Type | What you get | Members |
 | --- | --- | --- |
 | **PSMDB** | Percona Server for MongoDB, standalone. LDAP, Kerberos or Keycloak OIDC sign-in, and OpenBao encryption. | — |
-| **PSMDB Replica Set** | A replica set; the frame's label is the set name. PBM backups to SeaweedFS, optional [vector search](#vector-search-on-mongodb-mongot). LDAP, Kerberos or Keycloak OIDC sign-in on every member. | 1–9, default 3 |
-| **PSMDB Sharded** | One mongos, a config-server replica set and three shards. LDAP, Kerberos or Keycloak OIDC sign-in on every member and on mongos. | 5 or 13, default 13 |
+| **PSMDB Replica Set** | A replica set; the frame's label is the set name. PBM backups to SeaweedFS, optional [vector search](#vector-search-on-mongodb-mongot). LDAP, Kerberos or Keycloak OIDC sign-in and OpenBao encryption on every member. | 1–9, default 3 |
+| **PSMDB Sharded** | One mongos, a config-server replica set and three shards. LDAP, Kerberos or Keycloak OIDC sign-in on every member and on mongos, and OpenBao encryption on every mongod. | 5 or 13, default 13 |
 | **MDB** | MongoDB Community Server from repo.mongodb.org, standalone: 6.0, 7.0, 8.0 or 8.2, where the image has them. | — |
 | **MDB Replica Set** | A Community Server replica set. PBM backups to SeaweedFS work as on PSMDB. | 1–9, default 3 |
 | **MDB Sharded** | A Community Server sharded cluster, in the same two topologies. | 5 or 13, default 13 |
@@ -672,9 +672,10 @@ later without recreating the data.
 | Percona Server | `component_keyring_vault` on 8.4 / 9.7; the `keyring_vault` plugin on 5.7 / 8.0. |
 | Percona Server Replication, PXC (frame) | Every member, each with its own mount; `default_table_encryption=ON`. |
 | PSMDB (standalone) | `security.vault` |
+| PSMDB Replica Set, PSMDB Sharded (frame) | `security.vault` on every mongod member, each with its own mount (`mongodb-<host>`) and key, written before the member first starts. The mongos router stores no data and is not keyed. |
 | PostgreSQL, Patroni | `pg_tde`, PostgreSQL 17, 18 or 19 only. Tables use `tde_heap` by default (also in `template1`). Optional **Encrypt WAL too**. A Patroni cluster shares one key. |
 
-Not offered on MariaDB or MySQL Community.
+Not offered on MariaDB, MySQL Community or MongoDB Community Server (MDB).
 
 **Encrypted PXC clusters also encrypt cluster traffic** (`pxc_encrypt_cluster_traffic=ON`), with
 one Intranet-CA certificate shared by every member; *Generate per-node certificates* has no

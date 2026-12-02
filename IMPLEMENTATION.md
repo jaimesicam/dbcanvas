@@ -5094,7 +5094,7 @@ PBM backups to SeaweedFS; the MClusterAdmin panel; and MongoDB's cluster operati
 **Check** — `mongodb_test.go` `TestMongoOIDCIssues`; `dbvault_test.go` (`TestMongoVaultBlockInConf`,
 `TestVaultMountFor`, `TestVaultIssues`).
 
-### Cluster sign-in
+### Cluster sign-in and encryption at rest
 
 **Build**
 - `psmrs` and `psmdb` frames (`mongoAuthFrameType`) carry the standalone node's login fields on
@@ -5120,7 +5120,14 @@ PBM backups to SeaweedFS; the MClusterAdmin panel; and MongoDB's cluster operati
   sample `$external` users (off) through `mongoAdminEvalScript` on the replica set's first member,
   or on `mcaShardedAccountHosts` for a sharded cluster, then runs `keycloakSetupScript` once. Best
   effort, logged.
-- A member added to a deployed replica set (`join.go`) resolves the same settings for itself.
+- Encryption at rest (`enableVault`): `prepareMongoFrameVault` runs after the logins are
+  resolved and before phase 1, one member after the other: `prepareMongoVault` with a `psm` view
+  of the member (mount `mongodb-<host>`, secret `<mount>/data/<host>`, its own token), for every
+  mongod member and not mongos. The result is passed to `mongoPrepareNode`, which stages the
+  token file and the `security.vault` block before the first start, and the `vault` summary is
+  written to the member's config. An error fails every member.
+- A member added to a deployed replica set (`join.go`) resolves the same settings for itself,
+  with a mount and key of its own.
 - `persistDirAuth` on every member at the end: scope `replset` (login host = the member), or
   `mongos` with the router's FQDN as login host and `primaryFQDN`.
 
@@ -5130,6 +5137,9 @@ PBM backups to SeaweedFS; the MClusterAdmin panel; and MongoDB's cluster operati
   ldap, kerberos and oidc; compose links `ldap`, `kerberos` and `oidc` on `psmrs` and `psmdb` (not
   `mdb-rs`, `mdb-sharded`), written to the frame only. The `oidc` link sets `oidcUseAuthClaim`
   true; `opt.oidcUseAuthClaim=false` turns it off.
+- Frame fields `enableVault`, `openbaoNodeId`; relation vault; compose link `vault` on `psmrs`
+  and `psmdb`. Config key `vault` on each mongod member. `vaultFrameIssues` requires the OpenBao
+  node; the Community distribution refuses it.
 - Config key `dirAuth` on each member (`mongoConfig.DirAuth` keeps it through a struct rewrite).
 - Config keys oidcEnabled, oidcIssuer, oidcClientId, oidcRealm, oidcAuthClaim, oidcUseAuthClaim,
   oidcSampleUsers on each member, and `oidcLoginFqdn` (the mongos FQDN) on a sharded cluster's;
@@ -5138,6 +5148,8 @@ PBM backups to SeaweedFS; the MClusterAdmin panel; and MongoDB's cluster operati
 **Decisions**
 - Written before the first start rather than applied with a restart — because a restart of a
   formed set is a rolling restart, and the config is known before any member runs.
+- One OpenBao mount per mongod member — because a master key belongs to one server, as on the
+  standalone node.
 - Accounts are `$external` users created on the replica set's primary, or through mongos on a
   sharded cluster — because mongos reads users from the config replica set and a direct connection
   to a shard does not.
@@ -5153,7 +5165,7 @@ PBM backups to SeaweedFS; the MClusterAdmin panel; and MongoDB's cluster operati
   fatal here.
 
 **Check** — `mongoclusterauth_test.go` (`TestMongoClusterAuthConfig`, `TestMongoClusterOIDC`,
-`TestMongoFrameAuthIssues`, `TestComposeMongoClusterDirectoryLogins`).
+`TestMongoFrameAuthIssues`, `TestMongoFrameVault`, `TestComposeMongoClusterDirectoryLogins`).
 
 ### Replica set
 

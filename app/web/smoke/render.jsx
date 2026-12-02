@@ -4862,6 +4862,15 @@ check('drag to connect: a PSMDB replica set or sharded cluster takes a directory
     const dir = connectionBetween({ obj: { ...f.obj, enableOIDC: true }, frame: true }, intra)
     if (dir.ok) throw new Error(`${type}: LDAP beside Keycloak was accepted`)
   }
+  // OpenBao: every mongod member, set before the cluster is deployed.
+  const bao = { obj: { id: 'b', type: 'openbao', label: 'bao-01' }, frame: false }
+  for (const type of ['psmrs', 'psmdb']) {
+    const f = { obj: { id: 'f', type, label: 'mongo-01' }, frame: true }
+    const r = connectionBetween(f, bao)
+    if (!r.ok || r.patch.enableVault !== true || r.patch.openbaoNodeId !== 'b') throw new Error(`${type} to OpenBao: ${JSON.stringify(r)}`)
+    if (!r.explain[0].includes('every mongod member') || !r.notes.join(' ').includes('cluster is deployed')) throw new Error(`${type}: OpenBao explanation`)
+    if (connectionBetween({ obj: { ...f.obj, distribution: 'community' }, frame: true }, bao).ok) throw new Error(`${type} community took OpenBao`)
+  }
   // The deployed member's Directory Login tab says where the account is created.
   const guide = (info) => renderToString(<DbLoginGuide engine="psm" info={{ enabled: true, ldap: true, kerberos: true, dirType: 'sambaad', dirFQDN: 'dc01.example.net', realm: 'EXAMPLE.NET', ...info }} />)
   if (!guide({ nodeFQDN: 'rs-01.example.net', scope: 'replset' }).includes('primary')) throw new Error('replica set scope')

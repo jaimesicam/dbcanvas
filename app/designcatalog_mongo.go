@@ -99,6 +99,7 @@ var mongoFrameAuthOptions = []catalogOption{
 	{Field: "oidcClientId", Default: "mongodb-client", Desc: "OIDC client id, also the token audience.", When: "enableOIDC is on"},
 	{Field: "oidcUseAuthClaim", Default: true, Desc: "Authorize by a group claim (creates the keycloak/developers and keycloak/dbadmins roles); off authorizes by user name in $external.", When: "enableOIDC is on"},
 	{Field: "oidcAuthClaim", Default: "MyClaim", Desc: "Token claim carrying the user's groups.", When: "enableOIDC and oidcUseAuthClaim are on"},
+	{Field: "enableVault", Desc: "Data-at-rest encryption with mongod's security.vault on every mongod member (not mongos), keyed in the OpenBao node of the vault relation with a KV mount per member. Set at first start; cannot be turned on later without re-creating the data."},
 }
 
 func mongoOpts(groups ...[]catalogOption) []catalogOption {
@@ -169,7 +170,7 @@ var catalogMongoFamily = []catalogEntry{
 		MemberType: "psmrs", DefaultMembers: 3, MinMembers: 1, MaxMembers: 9,
 		Requires:  []string{"an Intranet node", "a SeaweedFS node when enablePBM is on"},
 		Options:   mongoOpts(mongoVersionOptions, mongoCommonFrameOptions, mongoCertOptions, mongoFrameAuthOptions),
-		Relations: []string{"monitor", "repository", "ldap", "kerberos", "oidc", "backup"},
+		Relations: []string{"monitor", "repository", "ldap", "kerberos", "oidc", "vault", "backup"},
 		Edges:     mongoShardedSimEdges,
 		Actions: []catalogAction{
 			{Method: "POST", Path: "/api/stacks/{id}/frames/{fid}/pbm/backup", Desc: "Run an on-demand PBM backup.", When: "enablePBM is on"},
@@ -182,7 +183,7 @@ var catalogMongoFamily = []catalogEntry{
 		Options: mongoOpts([]catalogOption{
 			{Field: "psmdbSetup", Default: "standard", Values: []string{"standard", "minimum"}, Desc: "Topology: standard = 3 shards × 3-member replica sets + 3 config servers + 1 mongos (13 members); minimum = 3 single-member shards + 1 config server + 1 mongos (5 members). The members must match it; members cannot be added or removed otherwise."},
 		}, mongoVersionOptions, mongoCommonFrameOptions, mongoCertOptions, mongoFrameAuthOptions),
-		Relations: []string{"monitor", "repository", "ldap", "kerberos", "oidc", "backup"},
+		Relations: []string{"monitor", "repository", "ldap", "kerberos", "oidc", "vault", "backup"},
 		Edges:     mongoSimEdges,
 		Actions: []catalogAction{
 			{Method: "POST", Path: "/api/stacks/{id}/frames/{fid}/pbm/backup", Desc: "Run an on-demand PBM backup of the whole cluster.", When: "enablePBM is on"},

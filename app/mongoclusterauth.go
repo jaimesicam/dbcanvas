@@ -25,6 +25,8 @@ import (
 //     keycloak/<group> roles (or the sample $external users) where the cluster keeps its
 //     users. As on the standalone node, it is not combined with LDAP or Kerberos.
 //
+// Encryption at rest keyed to OpenBao is the frame's too (prepareMongoFrameVault, below).
+//
 // The accounts themselves are $external users. A replica set replicates them from its
 // primary; a sharded cluster keeps them on the config replica set, which mongos reads.
 
@@ -341,4 +343,32 @@ func mongoFrameLabel(f designFrame) string {
 		return "PS MongoDB replica set " + f.Label
 	}
 	return "PS MongoDB cluster " + f.Label
+}
+
+// prepareMongoFrameVault keys every mongod member of a frame with encryption at rest on to the
+// frame's OpenBao node: a KV mount and a token of its own per member, as the standalone node
+// gets (prepareMongoVault), since a master key belongs to one server. mongos stores no data and
+// gets none. It runs before the members are prepared — mongod establishes encryption on an empty
+// dbPath, at its first start — and records each member's vault summary for the manager.
+func (a *App) prepareMongoFrameVault(ctx context.Context, st Stack, frame designFrame, members []designNode, hosts map[string]string, progs map[string]*pxcProg) (map[string]*mongoVault, error) {
+	out := map[string]*mongoVault{}
+	if !mongoAuthFrameType(frame.Type) || !frame.EnableVault {
+		return out, nil
+	}
+	for _, n := range members {
+		if n.Role == "mongos" {
+			continue
+		}
+		pr := progs[n.ID]
+		pr.phase("Preparing encryption keyring (OpenBao)", 10)
+		// The standalone node's view of this member: its mount is mongodb-<host>.
+		view := designNode{ID: n.ID, Type: "psm", Label: n.Label, OS: frame.OS, OpenBaoNodeID: frame.OpenBaoNodeID}
+		mv, info, err := a.prepareMongoVault(ctx, st, view, hosts[n.ID], pr)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", n.Label, err)
+		}
+		out[n.ID] = mv
+		a.persistConfigKey(st, n.ID, "vault", info)
+	}
+	return out, nil
 }

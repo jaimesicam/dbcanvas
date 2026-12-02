@@ -116,9 +116,10 @@ func vaultIssues(n designNode, openbaoIDs map[string]bool) []issue {
 
 // vaultFrameIssues validates a cluster frame's OpenBao selection — the PXC and Percona Server
 // replication frames, whose members are encrypted as a unit (each with its own mount; see
-// mysqlVaultMount).
+// mysqlVaultMount), Patroni, and the PSMDB replica set and sharded frames (a mount per mongod
+// member; mongoclusterauth.go).
 func vaultFrameIssues(f designFrame, openbaoIDs map[string]bool) []issue {
-	if !f.EnableVault || !(mysqlFamilyVaultFrame(f.Type) || f.Type == "patroni") {
+	if !f.EnableVault || !(mysqlFamilyVaultFrame(f.Type) || f.Type == "patroni" || mongoAuthFrameType(f.Type)) {
 		return nil
 	}
 	if !openbaoIDs[f.OpenBaoNodeID] {
@@ -149,6 +150,10 @@ func frameKindLabel(t string) string {
 		return "Percona Server replication cluster"
 	case "patroni":
 		return "Patroni cluster"
+	case "psmrs":
+		return "PS MongoDB replica set"
+	case "psmdb":
+		return "PS MongoDB cluster"
 	}
 	return t
 }

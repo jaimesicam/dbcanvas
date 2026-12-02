@@ -217,3 +217,56 @@ func TestComposeMongoClusterDirectoryLogins(t *testing.T) {
 		}
 	}
 }
+
+// Encryption at rest on a MongoDB frame needs its OpenBao node, is refused under the Community
+// distribution, and is a compose link that lands on the frame.
+func TestMongoFrameVault(t *testing.T) {
+	bao := map[string]bool{"b": true}
+	for _, typ := range []string{"psmrs", "psmdb"} {
+		f := designFrame{ID: "f", Type: typ, Label: "m1", EnableVault: true, OpenBaoNodeID: "b"}
+		if got := vaultFrameIssues(f, bao); len(got) != 0 {
+			t.Errorf("%s linked: %v", typ, got)
+		}
+		f.OpenBaoNodeID = ""
+		if got := vaultFrameIssues(f, bao); len(got) != 1 || !strings.Contains(got[0].Message, "PS MongoDB") || !strings.Contains(got[0].Message, "not linked to an OpenBao node") {
+			t.Errorf("%s unlinked: %v", typ, got)
+		}
+		doc := designDoc{Frames: []designFrame{{ID: "f", Type: typ, Label: "m1", Distribution: distMongoDB, EnableVault: true}}}
+		found := false
+		for _, i := range distributionStackIssues(doc) {
+			found = found || strings.Contains(i.Message, "encryption at rest")
+		}
+		if !found {
+			t.Errorf("%s community frame with encryption was accepted", typ)
+		}
+	}
+	// A member's mount is the standalone node's: one per server.
+	if mount, kv, ver := vaultMountFor(designNode{Type: "psm"}, "rs-02"); mount != "mongodb-rs-02" || kv != "kv-v2" || ver != "2" {
+		t.Errorf("mount = %s %s %s", mount, kv, ver)
+	}
+	composeCatalogFixture(t)
+	built, _, _, _ := composeBuild(t, composeSpec{Name: "v", Nodes: []composeNodeSpec{
+		{Kind: "openbao"}, {Kind: "psmrs", Count: 3, Vault: true}, {Kind: "psmdb", Vault: true}}})
+	n := 0
+	for _, fr := range built.Frames {
+		if mongoAuthFrameType(fr.Type) {
+			n++
+			if !fr.EnableVault || fr.OpenBaoNodeID == "" {
+				t.Errorf("%s frame: vault=%v bao=%q", fr.Type, fr.EnableVault, fr.OpenBaoNodeID)
+			}
+		}
+	}
+	if n != 2 {
+		t.Errorf("built %d MongoDB frames, want 2", n)
+	}
+	for _, nd := range built.Nodes {
+		if mongoAuthFrameType(nd.Type) && (nd.EnableVault || nd.OpenBaoNodeID != "") {
+			t.Errorf("member %s carries the vault setting", nd.Label)
+		}
+	}
+	for _, kind := range []string{"mdb-rs", "mdb-sharded"} {
+		if k, _ := composeKindByName(kind); k.supports("vault") || k.supports("oidc") {
+			t.Errorf("%s offers vault or oidc", kind)
+		}
+	}
+}

@@ -98,8 +98,8 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.3",
 		Date:    "2026-12-02",
-		Title:   "PSMDB Replica Set and Sharded: LDAP, Kerberos and Keycloak sign-in",
-		Body:    "A PSMDB Replica Set and a PSMDB Sharded cluster take LDAP (the Intranet's OpenLDAP or Samba AD) and Kerberos (Samba AD) sign-in, in the cluster's Security section. Every member, and the mongos router, is configured before it first starts; with Kerberos each gets its own keytab. Keycloak OIDC (MONGODB-OIDC) is there too, with the realm, client, groups and sample users created at deploy. A line drawn to the Intranet, Samba AD or Keycloak sets the same thing, and each member's Directory Login or Keycloak SSO tab shows how to log in.",
+		Title:   "PSMDB Replica Set and Sharded: LDAP, Kerberos, Keycloak and OpenBao",
+		Body:    "A PSMDB Replica Set and a PSMDB Sharded cluster take LDAP (the Intranet's OpenLDAP or Samba AD) and Kerberos (Samba AD) sign-in, in the cluster's Security section. Every member, and the mongos router, is configured before it first starts; with Kerberos each gets its own keytab. Keycloak OIDC (MONGODB-OIDC) is there too, with the realm, client, groups and sample users created at deploy. Encrypt with OpenBao keys every mongod member at rest, each with its own mount. A line drawn to the Intranet, Samba AD, Keycloak or OpenBao sets the same thing, and each member's Directory Login, Keycloak SSO or Encryption tab shows the result.",
 		Doc:     "docs/STACKS.md",
 	},
 	{

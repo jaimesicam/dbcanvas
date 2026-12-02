@@ -792,6 +792,10 @@ type designFrame struct {
 	// rows as its source — and every member gets a mount of its OWN (mysqlVaultMount), because a
 	// secret_mount_point may serve exactly one server.
 	//
+	// The Percona Server for MongoDB frames (Type=="psmrs" | "psmdb") use the same flag: every
+	// mongod member gets mongod's security.vault with a mount of its own, before its first start
+	// (mongoclusterauth.go).
+	//
 	// Unlike the K3D flag above this one is staged before the server's first start rather than
 	// applied afterwards: a keyring that arrives later means restarting a member, and restarting
 	// a PXC member means leaving and rejoining the cluster. See dbvault.go.
@@ -2150,6 +2154,7 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 		out = append(out, seaweedBucketIssues("PS MongoDB cluster "+f.Label, f.SeaweedFSNodeID, f.SeaweedFSBucket, doc)...)
 		out = append(out, mongoSearchIssues(f)...)
 		out = append(out, mongoFrameAuthIssues(f, dirNodes, keycloakIDs, keycloakSSL)...)
+		out = append(out, vaultFrameIssues(f, openbaoIDs)...)
 		img := pxcImage(f.OS, f.OSVersion, f.Arch)
 		if !seenImg[img] {
 			seenImg[img] = true
@@ -2192,6 +2197,7 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 		out = append(out, seaweedBucketIssues("PS MongoDB cluster "+f.Label, f.SeaweedFSNodeID, f.SeaweedFSBucket, doc)...)
 		out = append(out, mongoSearchIssues(f)...)
 		out = append(out, mongoFrameAuthIssues(f, dirNodes, keycloakIDs, keycloakSSL)...)
+		out = append(out, vaultFrameIssues(f, openbaoIDs)...)
 		img := pxcImage(f.OS, f.OSVersion, f.Arch)
 		if !seenImg[img] {
 			seenImg[img] = true

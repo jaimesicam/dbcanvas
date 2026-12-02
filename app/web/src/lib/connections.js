@@ -187,9 +187,10 @@ export const RULES = [
     service: ['openbao'], kind: 'encryption', field: 'openbaoNodeId', section: 'Security',
     cant: 'keep encryption keys in OpenBao',
     verb: (h, now) => (now ? 'keeps its encryption keys in' : 'will keep its encryption keys in'),
-    frames: set('pxc', 'mysql', 'patroni', 'k3d'),
+    frames: set('pxc', 'mysql', 'patroni', ...MONGO_FRAMES, 'k3d'),
     nodes: set('ps', 'psm', 'pg'),
     refuse: (h) => {
+      if (isMongo(h) && h.distribution === 'community') return 'MongoDB Community Server has no encryption at rest: it comes with PSMDB'
       if (h.type === 'k3d') return k3dBao(h).why || ''
       if (h.type === 'pg' || h.type === 'patroni') {
         const v = ppgAvailable(ppgComponents(), 'pg_tde', h)
@@ -216,6 +217,12 @@ export const RULES = [
         return [
           `Creates a KV mount \`mongodb-<host>\` on ${bao} and a token for it in \`/etc/mongo/vault.token\`.`,
           'Adds \`security.enableEncryption\` and a \`vault\` block to mongod.conf before the first start.',
+        ]
+      }
+      if (MONGO_FRAMES.includes(h.type)) {
+        return [
+          `Creates a KV mount \`mongodb-<host>\` for every mongod member on ${bao}, with a token for it in \`/etc/mongo/vault.token\`.`,
+          `Adds \`security.enableEncryption\` and a \`vault\` block to each member's mongod.conf before the first start${h.type === 'psmdb' ? '; mongos stores no data and gets none' : ''}.`,
         ]
       }
       if (h.type === 'pg') {
@@ -251,7 +258,7 @@ export const RULES = [
     notes: (h) => {
       const out = []
       if (h.keyringFile) out.push('Turns off the keyring file: a server keeps its keys in one place.')
-      if (h.type === 'psm') out.push('MongoDB writes its master key at first start, so this is set before the node is deployed and cannot be added later without re-creating the data.')
+      if (isMongo(h)) out.push(`MongoDB writes its master key at first start, so this is set before the ${h.type === 'psm' ? 'node' : 'cluster'} is deployed and cannot be added later without re-creating the data.`)
       return out
     },
   },

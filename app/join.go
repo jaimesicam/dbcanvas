@@ -510,6 +510,17 @@ func (a *App) joinMongoRSFrame(st Stack, frame designFrame, doc designDoc, fresh
 			}
 			return
 		}
+		// And a key of their own, when the set is encrypted at rest.
+		for i := range fresh {
+			fresh[i].Role = "member"
+		}
+		vaults, verr := a.prepareMongoFrameVault(ctx, st, frame, fresh, hosts, progs)
+		if verr != nil {
+			for _, n := range fresh {
+				progs[n.ID].fail("configure encryption at rest: %v", verr)
+			}
+			return
+		}
 		for _, n := range fresh {
 			pr := progs[n.ID]
 			markNodeAction(st.ID, n.ID)
@@ -521,7 +532,7 @@ func (a *App) joinMongoRSFrame(st Stack, frame designFrame, doc designDoc, fresh
 					nparams = mergeSetParams(p, mongoSearchSetParams(searchAddr))
 				}
 			}
-			if a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, rs, "", intranetID, intranetIP, domain, nparams, sec, nil, fa.member(n.ID), pr) != nil {
+			if a.mongoPrepareNode(ctx, st, frame, n, hosts[n.ID], image, major, rs, "", intranetID, intranetIP, domain, nparams, sec, vaults[n.ID], fa.member(n.ID), pr) != nil {
 				continue
 			}
 			a.reconcileStackDNS(ctx, st.ID)

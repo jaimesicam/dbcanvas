@@ -14221,13 +14221,46 @@ function MongoOidcFields({ obj: n, nodes, patch, deployed, cluster = false }) {
   )
 }
 
-// MongoFrameLoginFields are a PSMDB cluster's logins, in its Security section: the blocks of
-// the standalone PSMDB form, in its order, set once on the frame and written into every
+// MongoFrameVaultFields is the standalone PSMDB form's "Data-at-rest encryption" block for a
+// PSMDB cluster: every mongod member is encrypted, each with a KV mount of its own, since a
+// master key belongs to one server (app/mongoclusterauth.go). mongos stores no data.
+function MongoFrameVaultFields({ frame: f, nodes, patchFrame, deployed }) {
+  const bao = nodes.find((x) => x.type === 'openbao')
+  const none = deployed || !bao
+  return (
+    <div data-connect="encryption" className="space-y-2 rounded-lg border border-dashed p-2">
+      <div className="text-xs font-medium text-muted">Data-at-rest encryption</div>
+      <label className={`flex items-center gap-2 text-sm ${none ? 'opacity-70' : ''}`}>
+        <input type="checkbox" checked={!!f.enableVault} disabled={none}
+          onChange={(e) => patchFrame(f.id, { enableVault: e.target.checked, openbaoNodeId: e.target.checked ? (bao?.id ?? '') : '' })} />
+        <span>Encrypt with OpenBao</span><Help text={HELP.vault} />
+      </label>
+      {!bao && <p className="text-xs text-muted">Add the OpenBao node to key encryption to it.</p>}
+      {f.enableVault && bao && (
+        <>
+          <p className="text-xs text-muted">
+            Every mongod member{f.type === 'psmdb' ? ' (shards and config servers; mongos stores no data)' : ''} is keyed
+            to <span className="font-mono">{bao.label}</span> with <span className="font-mono">mongod security.vault (KV v2)</span>,
+            each with its own KV mount (<span className="font-mono">mongodb-&lt;host&gt;</span>) and a token scoped to it,
+            and verifies OpenBao with the Intranet CA it already trusts.
+          </p>
+          <p className="text-xs text-muted">
+            MongoDB writes its master key at first start, so encryption is established as the cluster is deployed —
+            it cannot be turned on later without re-creating the data.
+          </p>
+        </>
+      )}
+    </div>
+  )
+}
+
+// MongoFrameLoginFields are a PSMDB cluster's logins and encryption at rest, in its Security
+// section: the blocks of the standalone PSMDB form, in its order, set once on the frame and written into every
 // member (and the mongos router) before it first starts (app/mongoclusterauth.go). MongoDB
 // Community Server has none of them, as on the standalone form.
 function MongoFrameLoginFields({ frame: f, nodes, patchFrame, deployed }) {
   if (isMDB(f)) {
-    return <CommunityNote what="Keycloak OIDC, LDAP and Kerberos sign-in"
+    return <CommunityNote what="Keycloak OIDC, LDAP and Kerberos sign-in and encryption at rest"
       why="MongoDB Community Server does not have them (they are MongoDB Enterprise features that PSMDB includes)" />
   }
   const oidcBlocks = f.enableOIDC ? MONGO_OIDC_BLOCKS_DIR : ''
@@ -14236,6 +14269,7 @@ function MongoFrameLoginFields({ frame: f, nodes, patchFrame, deployed }) {
       <MongoOidcFields obj={f} nodes={nodes} patch={patchFrame} deployed={deployed} cluster />
       <DirectoryAuthFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed} kerberos={true}
         ldapBlocked={oidcBlocks} kerberosBlocked={oidcBlocks} />
+      <MongoFrameVaultFields frame={f} nodes={nodes} patchFrame={patchFrame} deployed={deployed} />
     </>
   )
 }
