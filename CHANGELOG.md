@@ -3,9 +3,41 @@
 What changed in each DBCanvas release, newest first. To upgrade, see
 [Upgrade](README.md#upgrade).
 
-## 0.1.2
+## 0.1.3
 
 <details open>
+<summary><b>Cluster Cadet: learn Kubernetes on a real cluster</b></summary>
+
+Cluster Cadet is a new application node that teaches Kubernetes skill by skill on a Kubeadm Cluster. A skill map covers three tracks, Cluster Operator, App Builder and Cluster Guardian, each skill at Basic, Intermediate and Advanced level: concept cards with step-by-step animations, commands memorized by typing them, a guided lab on the real cluster, and a gate (recall, scenario questions, a timed lab without hints) before what depends on it unlocks. Mastered skills come back as spaced reviews, and a lab can be reset to its base or the cluster repaired. Progress is kept in DBCanvas's data folder, so the stack can be destroyed and deployed again without losing it. Start from the Kubernetes (kubeadm) + Cluster Cadet template. See [Cluster Cadet](docs/STACKS.md#application-simulators).
+</details>
+
+<details>
+<summary><b>Cluster Cadet: Friday rush and Story mode</b></summary>
+
+A Friday rush is a timed run of tickets drawn from a whole track, one at a time with no hints or checks; each ticket is checked when it is submitted, and every result is in the debrief. Story mode sits beside the course: Dead Reckoning, a story in three books, sends you through 34 sites on the cluster with questions, mail, storms, an evidence board and a finale against the clock. The story can be started over without touching the course. Terminals in the page stretch, fill the page or undock into a window. dbcanvas cadet validate, new-lab and selftest help whoever writes content packs. See [Cluster Cadet content](docs/STACKS.md#cluster-cadet-content-dbcanvas-cadet).
+</details>
+
+<details>
+<summary><b>MariaDB 13, and new nodes start on the newest series</b></summary>
+
+MariaDB 13.0, 13.1 and 13.2 join the version picker. A new node or cluster now starts on the newest series it can install: Percona Server, PXC and MySQL Community 9.7, MariaDB 13.2, Percona Server for MongoDB 8.3 (MongoDB Community 8.2), PostgreSQL 19 (repmgr 18), ProxySQL 3 from Percona, and MySQL 9.7 and psql 19 on the Linux Client. When a chosen series is not on the image, the picker falls back to the newest one there instead of the oldest. The version catalogue is refreshed for both architectures.
+</details>
+
+<details>
+<summary><b>Removed: Support Sim, pgvector Support Sim and Ledger Sim</b></summary>
+
+The Support Sim, pgvector Support Sim and Ledger Sim node types are removed. The PostgreSQL + pgvector and PSMDB Vector Search templates keep their database nodes without the sim, and the pgvector extension options are unchanged. Stock Market Sim, Performance Sim, Pager Panic and Cluster Cadet nodes have no shell: their menu opens their pages and starts, stops and restarts them, without Console, Files or Upload files.
+</details>
+
+<details>
+<summary><b>Smaller changes</b></summary>
+
+Performance Sim's Delayed replica and Single-threaded applier stressors now work on MariaDB, which needs both replica threads stopped to change them, and a MariaDB applier waiting for a backup lock shows as waiting for the global read lock. The read_only option file on MariaDB replicas is no longer world-writable, which MariaDB ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version.
+</details>
+
+## 0.1.2
+
+<details>
 <summary><b>A new look: one theme in Dark and Light</b></summary>
 
 DBCanvas has one theme, Canvas, in Dark (the default) and Light, or System to follow your computer's setting. Status colours mean the same thing on every page, node tiles carry their product's colours, and the type is Geist and Geist Mono, which ship with DBCanvas so a lab with no internet access looks the same. Change it in Settings › Preferences or from your avatar's menu. See [Settings](docs/STACKS.md#settings).

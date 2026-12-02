@@ -36,6 +36,38 @@ type releaseNote struct {
 // expanded, and the tests assume the ordering.
 var whatsNewNotes = []releaseNote{
 	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
+		Title:   "Cluster Cadet: learn Kubernetes on a real cluster",
+		Body:    "Cluster Cadet is a new application node that teaches Kubernetes skill by skill on a Kubeadm Cluster, in three tracks (Cluster Operator, App Builder, Cluster Guardian) at Basic, Intermediate and Advanced level: concept cards, commands to type, guided labs on the real cluster, and gates before what depends on them. Progress survives redeploying the stack. Start from the Kubernetes (kubeadm) + Cluster Cadet template.",
+		Doc:     "docs/STACKS.md",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
+		Title:   "Cluster Cadet: Friday rush and Story mode",
+		Body:    "A Friday rush is a timed run of tickets from a whole track, checked when each is submitted. Story mode adds Dead Reckoning, a story in three books played on the cluster, with questions, mail, storms, an evidence board and a finale. Terminals stretch or undock into a window. dbcanvas cadet validate, new-lab and selftest help content authors.",
+		Doc:     "docs/STACKS.md",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
+		Title:   "MariaDB 13, and new nodes start on the newest series",
+		Body:    "MariaDB 13.0, 13.1 and 13.2 join the version picker, and a new node or cluster starts on the newest series it can install: MySQL-family 9.7, MariaDB 13.2, PSMDB 8.3, PostgreSQL 19 and ProxySQL 3. The version catalogue is refreshed for both architectures.",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
+		Title:   "Removed: Support Sim, pgvector Support Sim and Ledger Sim",
+		Body:    "The Support Sim, pgvector Support Sim and Ledger Sim node types are removed; the pgvector and PSMDB Vector Search templates keep their databases. Stock Market Sim, Performance Sim, Pager Panic and Cluster Cadet nodes have no Console, Files or Upload files: their menu opens their pages and starts or stops them.",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-02",
+		Title:   "Smaller changes",
+		Body:    "Performance Sim's lag stressors work on MariaDB, and MariaDB replicas' read_only option file is no longer ignored. DBCanvas unpacks its bundled files again whenever they change, not only on a new version.",
+	},
+	{
 		Version: "0.1.2",
 		Date:    "2026-11-28",
 		Title:   "A new look: one theme in Dark and Light",
