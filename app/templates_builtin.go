@@ -76,25 +76,11 @@ var builtinTemplateDefs = []struct {
 		Design:      tplPGBackRestDesign,
 	},
 	{
-		Slug:        "pg-pgvector",
-		Name:        "PostgreSQL + pgvector",
-		Description: "A standalone Percona Distribution for PostgreSQL 17 node with the pgvector extension created in postgres and template1, so every new database has the vector type, HNSW and IVFFlat indexes and the <=> cosine operator. A PMM server monitors the database.",
-		Category:    "PostgreSQL",
-		Design:      tplPGVectorDesign,
-	},
-	{
 		Slug:        "psmdb-replica-set-pbm",
 		Name:        "PSMDB replica set + PBM",
 		Description: "A 3-member Percona Server for MongoDB replica set with Percona Backup for MongoDB wired to SeaweedFS S3 storage, configured at deploy, and a PMM server monitoring the members.",
 		Category:    "MongoDB",
 		Design:      tplPSMRSPBMDesign,
-	},
-	{
-		Slug:        "psmdb-vector-search",
-		Name:        "PSMDB Vector Search",
-		Description: "A 3-member Percona Server for MongoDB 8.3 replica set with Vector search on (Percona Search for MongoDB, mongot), ready for $vectorSearch and $search queries. A PMM server monitors the replica set.",
-		Category:    "MongoDB",
-		Design:      tplPSMDBVectorDesign,
 	},
 	{
 		Slug:        "psmdb-sharded",
@@ -123,6 +109,20 @@ var builtinTemplateDefs = []struct {
 		Description: "Two k3s clusters, each running the Percona Operator for MySQL (PXC), with a replication link between them. On deploy the second is restored from a backup of the first and then follows it read-only — Percona's \"restore to a new cluster\" and cross-site replication procedures, done for you. Both operators register their databases with a PMM server.",
 		Category:    "Kubernetes",
 		Design:      tplK3DPXCReplicationDesign,
+	},
+	{
+		Slug:        "k3d-pg-operator",
+		Name:        "Kubernetes — Percona Operator for PostgreSQL",
+		Description: "A single-node k3s cluster running the Percona Operator for PostgreSQL, with pgBouncer pooling connections and a LoadBalancer address on the host. The operator registers the database with a PMM server.",
+		Category:    "Kubernetes",
+		Design:      tplK3DPGOperatorDesign,
+	},
+	{
+		Slug:        "k3d-psmdb-operator",
+		Name:        "Kubernetes — Percona Operator for MongoDB",
+		Description: "A single-node k3s cluster running the Percona Operator for MongoDB with a 3-member replica set. The operator registers the database with a PMM server.",
+		Category:    "Kubernetes",
+		Design:      tplK3DPSMDBOperatorDesign,
 	},
 	{
 		Slug:        "kubeadm-pager-panic",
@@ -273,20 +273,6 @@ var tplPGBackRestDesign = json.RawMessage(`{
   "view": {"x":0,"y":0,"z":1}
 }`)
 
-// pgvector is not a preload library, so the standalone node only installs Percona's package
-// and creates the extension in postgres and template1 (pgvector.go); a database created
-// later inherits the extension from template1.
-var tplPGVectorDesign = json.RawMessage(`{
-  "nodes": [
-    {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
-    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
-    {"id":"tpl-pgv","type":"pg","label":"pgvector-01","os":"oraclelinux","osVersion":"9","pgMajor":"17","pgVersion":"","pgVector":true,"pmmNodeId":"tpl-pmm","exportEnabled":false,"exportHostPort":0,"x":300,"y":40}
-  ],
-  "frames": [],
-  "edges": [],
-  "view": {"x":0,"y":0,"z":1}
-}`)
-
 var tplPSMRSPBMDesign = json.RawMessage(`{
   "nodes": [
     {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
@@ -298,21 +284,6 @@ var tplPSMRSPBMDesign = json.RawMessage(`{
   ],
   "frames": [
     {"id":"tpl-psmrs","type":"psmrs","label":"psmrs-01","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.0","psmdbVersion":"","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":false,"enablePBM":true,"seaweedfsNodeId":"tpl-seaweed","seaweedfsBucket":"backups","generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
-  ],
-  "edges": [],
-  "view": {"x":0,"y":0,"z":1}
-}`)
-
-var tplPSMDBVectorDesign = json.RawMessage(`{
-  "nodes": [
-    {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
-    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
-    {"id":"tpl-vs-1","type":"psmrs","label":"vs-1","frameId":"tpl-vsrs","exportEnabled":false,"exportHostPort":0,"x":574,"y":66},
-    {"id":"tpl-vs-2","type":"psmrs","label":"vs-2","frameId":"tpl-vsrs","exportEnabled":false,"exportHostPort":0,"x":702,"y":66},
-    {"id":"tpl-vs-3","type":"psmrs","label":"vs-3","frameId":"tpl-vsrs","exportEnabled":false,"exportHostPort":0,"x":830,"y":66}
-  ],
-  "frames": [
-    {"id":"tpl-vsrs","type":"psmrs","label":"vectors","os":"oraclelinux","osVersion":"9","psmdbMajor":"8.3","psmdbVersion":"","rootPassword":"","pmmNodeId":"tpl-pmm","useProxy":true,"enablePBM":false,"vectorSearch":true,"generateCert":false,"certTtlValue":365,"certTtlUnit":"days","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
@@ -362,6 +333,54 @@ var tplK3DPXCOperatorDesign = json.RawMessage(`{
   "frames": [
     {"id":"tpl-k3d","type":"k3d","label":"k3d-01","k3dNodes":1,"k3dCpus":4,"k3dMemoryGb":8,"k3dK3sVersion":"",
      "k3dOperator":"pxc","k3dOperatorVer":"","k3dNamespace":"default",
+     "k3dProxy":"haproxy","k3dExposePxc":"clusterip","k3dExposeHaproxy":"loadbalancer","k3dExposeProxysql":"loadbalancer",
+     "k3dSharding":false,"k3dExposeReplset":"clusterip","k3dExposeMongos":"loadbalancer",
+     "k3dExposePg":"clusterip","k3dExposePgbouncer":"loadbalancer",
+     "k3dPgoInstances":2,"k3dPgoStorageGb":1,"k3dPgoVersion":"",
+     "k3dClusterType":"group-replication","k3dExposeMysql":"clusterip","k3dExposeRouter":"loadbalancer",
+     "k3dPmmTokenTtlValue":365,"k3dPmmTokenTtlUnit":"days",
+     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false,
+     "pmmNodeId":"tpl-pmm","seaweedfsNodeId":"","x":560,"y":20,"w":400,"h":138}
+  ],
+  "edges": [],
+  "view": {"x":0,"y":0,"z":1}
+}`)
+
+// The Percona Operator for PostgreSQL on the same single-node k3s cluster: the frame's pg fields
+// apply (the primary on a ClusterIP Service, pgBouncer on a LoadBalancer), the rest are ignored.
+var tplK3DPGOperatorDesign = json.RawMessage(`{
+  "nodes": [
+    {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
+    {"id":"tpl-k3s-1","type":"k3d","label":"k3s-1","frameId":"tpl-k3d","x":574,"y":66}
+  ],
+  "frames": [
+    {"id":"tpl-k3d","type":"k3d","label":"k3d-01","k3dNodes":1,"k3dCpus":4,"k3dMemoryGb":8,"k3dK3sVersion":"",
+     "k3dOperator":"pg","k3dOperatorVer":"","k3dNamespace":"default",
+     "k3dProxy":"haproxy","k3dExposePxc":"clusterip","k3dExposeHaproxy":"loadbalancer","k3dExposeProxysql":"loadbalancer",
+     "k3dSharding":false,"k3dExposeReplset":"clusterip","k3dExposeMongos":"loadbalancer",
+     "k3dExposePg":"clusterip","k3dExposePgbouncer":"loadbalancer",
+     "k3dPgoInstances":2,"k3dPgoStorageGb":1,"k3dPgoVersion":"",
+     "k3dClusterType":"group-replication","k3dExposeMysql":"clusterip","k3dExposeRouter":"loadbalancer",
+     "k3dPmmTokenTtlValue":365,"k3dPmmTokenTtlUnit":"days",
+     "k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false,
+     "pmmNodeId":"tpl-pmm","seaweedfsNodeId":"","x":560,"y":20,"w":400,"h":138}
+  ],
+  "edges": [],
+  "view": {"x":0,"y":0,"z":1}
+}`)
+
+// The Percona Operator for MongoDB on the same single-node k3s cluster: an unsharded 3-member
+// replica set (k3dSharding off), its members on ClusterIP Services.
+var tplK3DPSMDBOperatorDesign = json.RawMessage(`{
+  "nodes": [
+    {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-pmm","type":"pmm","label":"pmm-01","version":"","generateCert":true,"x":40,"y":400},
+    {"id":"tpl-k3s-1","type":"k3d","label":"k3s-1","frameId":"tpl-k3d","x":574,"y":66}
+  ],
+  "frames": [
+    {"id":"tpl-k3d","type":"k3d","label":"k3d-01","k3dNodes":1,"k3dCpus":4,"k3dMemoryGb":8,"k3dK3sVersion":"",
+     "k3dOperator":"psmdb","k3dOperatorVer":"","k3dNamespace":"default",
      "k3dProxy":"haproxy","k3dExposePxc":"clusterip","k3dExposeHaproxy":"loadbalancer","k3dExposeProxysql":"loadbalancer",
      "k3dSharding":false,"k3dExposeReplset":"clusterip","k3dExposeMongos":"loadbalancer",
      "k3dExposePg":"clusterip","k3dExposePgbouncer":"loadbalancer",

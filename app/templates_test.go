@@ -352,3 +352,26 @@ func TestClusterCadetRefusesASharedCluster(t *testing.T) {
 		t.Fatal("a cluster shared with Pager Panic should be refused")
 	}
 }
+
+// The PostgreSQL and MongoDB operator templates run their Percona operator on one k3s cluster,
+// registered with the template's PMM server.
+func TestPerconaOperatorTemplates(t *testing.T) {
+	for id, operator := range map[string]string{"builtin:k3d-pg-operator": "pg", "builtin:k3d-psmdb-operator": "psmdb"} {
+		tpl, ok := findBuiltinTemplate(id)
+		if !ok {
+			t.Errorf("%s: missing", id)
+			continue
+		}
+		var doc designDoc
+		if err := json.Unmarshal(tpl.Design, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if len(doc.Frames) != 1 || doc.Frames[0].Type != "k3d" || doc.Frames[0].K3DOperator != operator {
+			t.Errorf("%s: want one k3d frame running %q: %+v", id, operator, doc.Frames)
+			continue
+		}
+		if f := doc.Frames[0]; f.PMMNodeID == "" || !hasNodeType(doc, "pmm") || f.K3DSharding {
+			t.Errorf("%s: PMM %q, sharding %v", id, f.PMMNodeID, f.K3DSharding)
+		}
+	}
+}

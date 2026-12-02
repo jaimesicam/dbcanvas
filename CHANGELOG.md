@@ -24,9 +24,9 @@ MariaDB 13.0, 13.1 and 13.2 join the version picker. A new node or cluster now s
 </details>
 
 <details>
-<summary><b>Removed: Support Sim, pgvector Support Sim and Ledger Sim</b></summary>
+<summary><b>Removed: Support Sim, pgvector Support Sim and Ledger Sim, and their templates</b></summary>
 
-The Support Sim, pgvector Support Sim and Ledger Sim node types are removed. The PostgreSQL + pgvector and PSMDB Vector Search templates keep their database nodes without the sim, and the pgvector extension options are unchanged. Stock Market Sim, Performance Sim, Pager Panic and Cluster Cadet nodes have no shell: their menu opens their pages and starts, stops and restarts them, without Console, Files or Upload files.
+The Support Sim, pgvector Support Sim and Ledger Sim node types are removed. The PostgreSQL + pgvector and PSMDB Vector Search templates, built around them, are removed too, and two templates take their place: Kubernetes — Percona Operator for PostgreSQL and Kubernetes — Percona Operator for MongoDB, each a k3s cluster running the operator with a PMM server monitoring it. The pgvector and Vector search options on PostgreSQL and PSMDB nodes are unchanged. Stock Market Sim, Performance Sim, Pager Panic and Cluster Cadet nodes have no shell: their menu opens their pages and starts, stops and restarts them, without Console, Files or Upload files.
 </details>
 
 <details>

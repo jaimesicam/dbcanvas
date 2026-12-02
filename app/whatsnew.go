@@ -58,8 +58,8 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.3",
 		Date:    "2026-12-02",
-		Title:   "Removed: Support Sim, pgvector Support Sim and Ledger Sim",
-		Body:    "The Support Sim, pgvector Support Sim and Ledger Sim node types are removed; the pgvector and PSMDB Vector Search templates keep their databases. Stock Market Sim, Performance Sim, Pager Panic and Cluster Cadet nodes have no Console, Files or Upload files: their menu opens their pages and starts or stops them.",
+		Title:   "Removed: Support Sim, pgvector Support Sim and Ledger Sim, and their templates",
+		Body:    "The Support Sim, pgvector Support Sim and Ledger Sim node types are removed; so are the PostgreSQL + pgvector and PSMDB Vector Search templates, replaced by Percona Operator for PostgreSQL and for MongoDB templates on k3s. Stock Market Sim, Performance Sim, Pager Panic and Cluster Cadet nodes have no Console, Files or Upload files: their menu opens their pages and starts or stops them.",
 	},
 	{
 		Version: "0.1.3",

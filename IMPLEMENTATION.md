@@ -698,14 +698,15 @@ CLI: `dbcanvas ls`, `dbcanvas down STACK` (destroy, keeps the design), `dbcanvas
 | `innodb-cluster` | InnoDB Cluster | MySQL |
 | `patroni-haproxy` | Patroni + HAProxy | PostgreSQL |
 | `pg-pgbackrest` | PostgreSQL + pgBackRest | PostgreSQL |
-| `pg-pgvector` | PostgreSQL + pgvector | PostgreSQL |
 | `psmdb-replica-set-pbm` | PSMDB replica set + PBM | MongoDB |
-| `psmdb-vector-search` | PSMDB Vector Search | MongoDB |
 | `psmdb-sharded` | PSMDB sharded cluster | MongoDB |
 | `valkey-cluster` | Valkey Cluster | Valkey |
 | `k3d-pxc-operator` | Kubernetes — Percona Operator for MySQL (PXC) | Kubernetes |
 | `k3d-pxc-replication` | Kubernetes — PXC operator, two clusters replicating | Kubernetes |
+| `k3d-pg-operator` | Kubernetes — Percona Operator for PostgreSQL | Kubernetes |
+| `k3d-psmdb-operator` | Kubernetes — Percona Operator for MongoDB | Kubernetes |
 | `kubeadm-pager-panic` | Kubernetes (kubeadm) + Pager Panic | Kubernetes |
+| `kubeadm-cluster-cadet` | Kubernetes (kubeadm) + Cluster Cadet | Kubernetes |
 | `aio-playground` | All-in-One playground | All in One |
 
 - Built-in rules: each has an Intranet node; node ids start `tpl-`; no `arch`; no pinned minor

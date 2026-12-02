@@ -1321,10 +1321,10 @@ A **template** is a saved canvas design — nodes, clusters, links and options �
 | --- | --- |
 | Getting started | Starter — Percona Server |
 | MySQL | PXC + ProxySQL + PerfSim · Percona Server replication + Orchestrator · InnoDB Cluster |
-| PostgreSQL | Patroni + HAProxy · PostgreSQL + pgBackRest · PostgreSQL + pgvector |
-| MongoDB | PSMDB replica set + PBM · PSMDB Vector Search · PSMDB sharded cluster |
+| PostgreSQL | Patroni + HAProxy · PostgreSQL + pgBackRest |
+| MongoDB | PSMDB replica set + PBM · PSMDB sharded cluster |
 | Valkey | Valkey Cluster |
-| Kubernetes | Kubernetes — Percona Operator for MySQL (PXC) · Kubernetes — PXC operator, two clusters replicating · Kubernetes (kubeadm) + Pager Panic · Kubernetes (kubeadm) + Cluster Cadet |
+| Kubernetes | Kubernetes — Percona Operator for MySQL (PXC) · Kubernetes — PXC operator, two clusters replicating · Kubernetes — Percona Operator for PostgreSQL · Kubernetes — Percona Operator for MongoDB · Kubernetes (kubeadm) + Pager Panic · Kubernetes (kubeadm) + Cluster Cadet |
 | All in One | All-in-One playground |
 
 Every one except the two Kubernetes (kubeadm) templates (Pager Panic, Cluster Cadet) includes a PMM server monitoring its databases.
