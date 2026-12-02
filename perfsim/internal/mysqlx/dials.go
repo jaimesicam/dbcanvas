@@ -97,7 +97,7 @@ func (e *Engine) Dials() []core.Dial {
 		Desc:   "Applies everything on one worker. Under enough write load the replica cannot keep up, so lag grows slowly.",
 		Watch:  []string{"Replication lag"},
 		Params: []core.Param{holdParam},
-		SQL:    w("stop") + ";\nSET GLOBAL " + w("workers") + " = " + w("single") + ";\n" + w("start") + ";\n-- the previous value is restored on release"}
+		SQL:    w("pause") + ";\nSET GLOBAL " + w("workers") + " = " + w("single") + ";\n" + w("resume") + ";\n-- the previous value is restored on release"}
 	if galera {
 		single.Desc = "Sets the chosen node's applier to one thread. Its receive queue grows under write load."
 		single.SQL = "SET GLOBAL " + w("applier") + " = 1;\n-- the previous value is restored on release"
@@ -107,7 +107,7 @@ func (e *Engine) Dials() []core.Dial {
 		Desc:   "Holds every event back by a fixed delay. Lag settles at the delay instead of growing.",
 		Watch:  []string{"Replication lag"},
 		Params: []core.Param{{Key: "delay", Label: "Delay", Type: "pills", Opts: []any{30, 60, 300}, Def: 60, Unit: "s"}, holdParam},
-		SQL:    w("stop") + ";\n" + fmt.Sprintf(w("delay"), 0) + ";\n" + w("start") + ";"}
+		SQL:    w("pause") + ";\n" + fmt.Sprintf(w("delay"), 0) + ";\n" + w("resume") + ";"}
 	delay.SQL = strings.Replace(delay.SQL, "= 0", "= {delay}", 1)
 
 	mdl := core.Dial{ID: "mdl", Name: "Open transaction on a replica blocking DDL", Kind: "toggle", Members: "replicas", NeedsTable: "any",

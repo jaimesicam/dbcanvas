@@ -1115,7 +1115,9 @@ mariadb -uroot -p"$ROOT_PW" -e "SET GLOBAL read_only=ON;"
 # is a bare option ("Found option without preceding group") — and because this
 # directory is read by the CLIENT too, a malformed drop-in breaks every later
 # mariadb invocation on the node, not just the server's read_only setting.
-printf '[mysqld]\nread_only=ON\n' >"$CNFDIR/zz-dbcanvas-readonly.cnf"`
+# 0644: the exec shell's umask is 0, and MariaDB ignores a world-writable option file.
+printf '[mysqld]\nread_only=ON\n' >"$CNFDIR/zz-dbcanvas-readonly.cnf"
+chmod 0644 "$CNFDIR/zz-dbcanvas-readonly.cnf"`
 
 // mariadbGaleraBootstrapScript initializes the datadir and starts the seed with
 // galera_new_cluster (equivalently `systemctl start mariadb@bootstrap`), which is

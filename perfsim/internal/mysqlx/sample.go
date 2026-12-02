@@ -176,7 +176,8 @@ func (e *Engine) sampleAsync(ctx context.Context, db *sql.DB, s *memberSample) {
 		s.m.Chip, s.m.ChipText = "bad", "disconnected"
 	case !strings.EqualFold(sqlRun, "Yes"):
 		s.m.Chip, s.m.ChipText = "bad", "applier stopped"
-	case strings.Contains(ls, "global read lock"):
+	case strings.Contains(ls, "global read lock"), strings.Contains(ls, "backup lock"):
+		// MariaDB's applier waits for FLUSH TABLES WITH READ LOCK as a backup lock.
 		s.m.Chip, s.m.ChipText = "bad", "waiting for global read lock"
 	case strings.Contains(ls, "metadata lock"):
 		s.m.Chip, s.m.ChipText = "bad", "waiting on metadata lock"

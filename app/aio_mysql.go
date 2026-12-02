@@ -1240,7 +1240,9 @@ done
   exit 1
 }
 $M -e "SET GLOBAL read_only=ON;"
-printf '[mysqld]\nread_only=ON\n' >"$CNFDIR/zz-readonly.cnf"`
+# 0644: the exec shell's umask is 0, and MariaDB ignores a world-writable option file.
+printf '[mysqld]\nread_only=ON\n' >"$CNFDIR/zz-readonly.cnf"
+chmod 0644 "$CNFDIR/zz-readonly.cnf"`
 
 // aioMariaDBSemisync enables semi-sync on one MariaDB replication group. MariaDB
 // has built the plugin into the server since 10.3, so unlike the MySQL path there
@@ -1269,7 +1271,8 @@ func (a *App) aioMariaDBSemisync(ctx context.Context, id string, primary aioInst
 const aioMariaDBSemisyncScript = `set -e
 M="mariadb --no-defaults --socket=$SOCK -uroot -p$ROOT_PW"
 $M -e "SET GLOBAL $ENABLEVAR=ON;"
-printf '[mysqld]\n%s=ON\n' "$ENABLEVAR" >"$CNFDIR/zz-semisync.cnf"`
+printf '[mysqld]\n%s=ON\n' "$ENABLEVAR" >"$CNFDIR/zz-semisync.cnf"
+chmod 0644 "$CNFDIR/zz-semisync.cnf"`
 
 // aioGaleraPredecessor is the member a Galera member is ordered after: pxc01-n2 after pxc01-n1.
 // The chain makes a node's start and stop sequential. All the members of an All-in-One cluster

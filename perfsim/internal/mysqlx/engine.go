@@ -265,8 +265,15 @@ func words(flavor, version string) map[string]string {
 		w["delay"] = "CHANGE REPLICATION SOURCE TO SOURCE_DELAY = %d"
 		w["workers"] = "replica_parallel_workers"
 	}
+	// What a settings change stops and starts again. MySQL changes SOURCE_DELAY
+	// and the parallel workers with only the SQL thread stopped; MariaDB refuses
+	// CHANGE MASTER and slave_parallel_threads while either thread runs, so both
+	// are stopped, and only the receiver is started again while a dial holds the
+	// applier stopped.
+	w["pause"], w["resume"], w["resumeIO"] = w["stop"], w["start"], ""
 	if flavor == "mariadb" {
 		w["workers"], w["single"] = "slave_parallel_threads", "0"
+		w["pause"], w["resume"], w["resumeIO"] = "STOP SLAVE", "START SLAVE", "START SLAVE IO_THREAD"
 	} else if versionAtLeast(version, 8, 0, 26) {
 		w["applier"] = "wsrep_applier_threads"
 	}

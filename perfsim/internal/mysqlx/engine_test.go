@@ -21,6 +21,14 @@ func TestWords(t *testing.T) {
 	if words("mariadb", "11.4.2")["single"] != "0" || words("mysql", "8.4.0")["single"] != "1" {
 		t.Error("single-threaded value: MariaDB 0, MySQL 1")
 	}
+	// MariaDB changes the delay and the parallel threads only with both replica
+	// threads stopped; MySQL needs only the applier stopped.
+	if w := words("mariadb", "13.1.2"); w["pause"] != "STOP SLAVE" || w["resume"] != "START SLAVE" || w["resumeIO"] != "START SLAVE IO_THREAD" {
+		t.Errorf("mariadb pause/resume: %v", w)
+	}
+	if w := words("percona", "8.4.5"); w["pause"] != "STOP REPLICA SQL_THREAD" || w["resume"] != "START REPLICA SQL_THREAD" || w["resumeIO"] != "" {
+		t.Errorf("percona pause/resume: %v", w)
+	}
 }
 
 // Every dial is listed on every topology; a standalone server has no lag dial

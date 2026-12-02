@@ -80,12 +80,16 @@ func (e *Engine) withApplierStopped(ctx context.Context, db *sql.DB, m string, f
 	a := e.applierOf(m)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if _, err := db.ExecContext(ctx, e.w("stop")); err != nil {
+	if _, err := db.ExecContext(ctx, e.w("pause")); err != nil {
 		return err
 	}
 	err := fn()
-	if a.holds == 0 {
-		if _, err2 := db.ExecContext(ctx, e.w("start")); err == nil {
+	again := e.w("resume")
+	if a.holds > 0 {
+		again = e.w("resumeIO")
+	}
+	if again != "" {
+		if _, err2 := db.ExecContext(ctx, again); err == nil {
 			err = err2
 		}
 	}

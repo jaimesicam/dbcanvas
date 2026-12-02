@@ -1121,7 +1121,8 @@ func (a *App) mariadbReadOnlyFile(ctx context.Context, st Stack, t swTopo, d sql
 	dir, _ := mariadbCnfDir(t.Frame.OS)
 	script := `rm -f "$DIR/zz-dbcanvas-readonly.cnf"`
 	if on {
-		script = `printf '[mysqld]\nread_only=%s\n' "$RO" >"$DIR/zz-dbcanvas-readonly.cnf"`
+		// 0644: the exec shell's umask is 0, and MariaDB ignores a world-writable option file.
+		script = `printf '[mysqld]\nread_only=%s\n' "$RO" >"$DIR/zz-dbcanvas-readonly.cnf" && chmod 0644 "$DIR/zz-dbcanvas-readonly.cnf"`
 	}
 	a.swExec(ctx, st, m, script, []string{"DIR=" + dir, "RO=" + d.roValue()})
 }
