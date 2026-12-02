@@ -11911,7 +11911,7 @@ function ValkeyForm({ node: n, nodes, patchNode, deleteNode, dep, deployed }) {
         </select>
       </Field>
 
-      <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+      <label data-connect="auth" className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
         <input type="checkbox" checked={!!n.useLdap} disabled={deployed || debian} onChange={(e) => patchNode(n.id, { useLdap: e.target.checked })} />
         <span>Enable LDAP auth (Intranet OpenLDAP)</span><Help text={HELP.ldap} />
       </label>
@@ -13136,7 +13136,7 @@ function ValkeyClusterFrameForm({ frame: f, nodes, frameNodes, patchFrame, delet
         </p>}
       </SettingsSection>
       <SettingsSection title="Security" summary={securitySummary(f)}>
-        <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+        <label data-connect="auth" className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
           <input type="checkbox" checked={!!f.useLdap} disabled={deployed || debian} onChange={(e) => patchFrame(f.id, { useLdap: e.target.checked })} />
           <span>Enable LDAP auth (Intranet OpenLDAP)</span><Help text={HELP.ldap} />
         </label>

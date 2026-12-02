@@ -9325,7 +9325,9 @@ cluster is under its corner'; smoke/browser.jsx `driveFit`.
   Everything else is refused. Association lines have no arrowhead; replication links do
   (double-headed for bidirectional). Cardinality counts association edges only.
 - Drag to connect (`lib/connections.js`, `components/ConnectPopover.jsx`): a line between a
-  service node (PMM, Orchestrator, Keycloak, Samba AD, OpenBao, Repository, SeaweedFS, Ceph) and a
+  service node (PMM, Orchestrator, Keycloak, Samba AD, Intranet, OpenBao, Repository, SeaweedFS,
+  Ceph; the Intranet as an LDAP directory beside Samba AD: `ldapAuth` + `ldapDirNodeId`, or
+  `useLdap` on Valkey, which takes the Intranet only and is drawn to it by `stackRelations`) and a
   holder (a frame, or a standalone node; a member resolves to its frame), in either direction,
   sets the holder's setting instead of drawing an edge. `RULES` lists per service the holder
   types whose panel has the setting (no more), its field and section, `refuse` (the panel's own

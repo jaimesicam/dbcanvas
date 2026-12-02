@@ -1199,9 +1199,12 @@ cluster.
 **Connect by dragging.** A service and what uses it can be connected by drawing a line between
 them, from either end: from a cluster's or a node's handle onto a service's card, or from the
 service's handle onto the cluster or node. The services are PMM (monitoring), Orchestrator
-(topology management), Keycloak (single sign-on), Samba AD (LDAP logins), OpenBao (encryption
-keys), a Repository (package and image mirror), SeaweedFS (backups) and Ceph (a K3D cluster's
-volumes). While you drag, everything that can take the connection is outlined; next to the pointer,
+(topology management), Keycloak (single sign-on), Samba AD and the Intranet (LDAP logins, the
+Intranet through its OpenLDAP), OpenBao (encryption keys), a Repository (package and image
+mirror), SeaweedFS (backups) and Ceph (a K3D cluster's volumes). A line to the Intranet sets it as
+the LDAP directory of a Percona Server, PXC, PostgreSQL, PSMDB or PMM node or cluster, and turns
+on LDAP authentication on a Valkey node or cluster (Oracle Linux only); Kerberos is offered with
+Samba AD only. While you drag, everything that can take the connection is outlined; next to the pointer,
 a label says what the drop would do ("pxc-01 keeps its encryption keys in bao-01"), or why the
 card under it cannot take it ("proxysql-01 (ProxySQL) can't log in through Keycloak"), outlined in red.
 

@@ -96,6 +96,14 @@ const RULES = [
   },
 ]
 
+// VALKEY_LDAP is the valkey-ldap module on a Valkey node or cluster, drawn to the Intranet.
+const VALKEY_LDAP = {
+  kind: 'auth',
+  label: () => 'LDAP auth via',
+  short: () => 'LDAP',
+  detail: (s, t) => `${s} authenticates its users against the ${t} directory.`,
+}
+
 const nameOf = (x) => x?.label || x?.name || x?.type || x?.id || '?'
 
 export function stackRelations(nodes = [], frames = []) {
@@ -123,11 +131,16 @@ export function stackRelations(nodes = [], frames = []) {
     }
   }
 
+  // Valkey's LDAP is a checkbox, not a picker: it is always the stack's Intranet.
+  const intranet = nodes.find((n) => n.type === 'intranet')
   const visit = (obj, fromId) => {
     for (const rule of RULES) {
       const to = obj[rule.field]
       if (!to || (rule.when && !rule.when(obj))) continue
       add(fromId, to, rule, obj, nameOf(byId.get(fromId)))
+    }
+    if (intranet && obj.useLdap && (obj.type === 'valkey' || (obj.type === 'valkeycluster' && !obj.frameId))) {
+      add(fromId, intranet.id, VALKEY_LDAP, obj, nameOf(byId.get(fromId)))
     }
   }
 

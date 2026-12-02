@@ -4877,8 +4877,28 @@ check('drag to connect: a holder without the setting is refused with the reason'
   if (no.ok || no.why !== "vk-01 (Valkey cluster) can't log in through Keycloak.") throw new Error(JSON.stringify(no))
   // PMM 2 is not wired into a stack: nothing is monitored by it, and it is not a service.
   if (SERVICE_TYPES.has('pmm2')) throw new Error('pmm2')
-  // The intranet is everyone's DNS and CA, not a connection.
-  if (connectionBetween({ obj: { id: 'i', type: 'intranet', label: 'intranet' }, frame: false }, vk) !== null) throw new Error('intranet')
+  // The Intranet is a directory too: its OpenLDAP takes the same line a Samba AD DC does, from
+  // either end, and writes the same picker. Kerberos is offered with Samba only.
+  const it = { obj: { id: 'i', type: 'intranet', label: 'intranet' }, frame: false }
+  if (!SERVICE_TYPES.has('intranet')) throw new Error('intranet is a service')
+  const pgDir = connectionBetween({ obj: { id: 'p', type: 'pg', label: 'pg' }, frame: false }, it)
+  if (!pgDir.ok || pgDir.patch.ldapAuth !== true || pgDir.patch.ldapDirNodeId !== 'i' || pgDir.choices.length) throw new Error(`pg to intranet: ${JSON.stringify(pgDir)}`)
+  if (!pgDir.explain.join(' ').includes('`uid`') || pgDir.explain.join(' ').includes('Kerberos')) throw new Error('intranet explains OpenLDAP, without Kerberos')
+  const back = connectionBetween(it, { obj: { id: 'x', type: 'pxc', label: 'pxc-01' }, frame: true })
+  if (!back.ok || back.holder.id !== 'x' || back.sentence !== 'pxc-01 will authenticate users against intranet') throw new Error(`intranet to pxc: ${JSON.stringify(back)}`)
+  if (connectionBetween({ obj: { id: 'p', type: 'pg', label: 'pg', ldapAuth: true, ldapDirNodeId: 'd' }, frame: false }, it).replaces !== 'd') throw new Error('intranet replaces the Samba directory')
+  if (!connectionBetween({ obj: { id: 'p', type: 'psm', label: 'm', ldapAuth: true, ldapDirNodeId: 'i' }, frame: false }, it).live) throw new Error('live against the intranet')
+  // Valkey's LDAP is a checkbox for the Intranet alone, on Oracle Linux.
+  const vkDir = connectionBetween(it, vk)
+  if (!vkDir.ok || vkDir.patch.useLdap !== true || 'ldapAuth' in vkDir.patch || vkDir.unpatch.useLdap !== false) throw new Error(`valkey to intranet: ${JSON.stringify(vkDir)}`)
+  if (!vkDir.explain[0].includes('every member')) throw new Error('a Valkey cluster loads the module on every member')
+  if (!connectionBetween({ obj: { ...vk.obj, useLdap: true }, frame: true }, it).live) throw new Error('valkey live')
+  if (connectionBetween({ obj: { ...vk.obj, os: 'ubuntu' }, frame: true }, it).ok) throw new Error('valkey-ldap is Oracle Linux only')
+  const vkAD = connectionBetween(vk, { obj: { id: 'd', type: 'sambaad', label: 'dc' }, frame: false })
+  if (vkAD.ok || !vkAD.why.includes('Intranet')) throw new Error(`valkey to samba: ${JSON.stringify(vkAD)}`)
+  // A node with no directory setting is refused, as for any service.
+  const noDir = connectionBetween(it, { obj: { id: 'h', type: 'haproxy', label: 'ha' }, frame: false }, connEndName)
+  if (noDir.ok || !noDir.why.includes("can't authenticate users against a directory")) throw new Error(`haproxy to intranet: ${JSON.stringify(noDir)}`)
   // The panel's own blocks: 5.7 has no LDAP plugin; PostgreSQL takes LDAP or Keycloak, not both.
   const dc = { obj: { id: 'd', type: 'sambaad', label: 'dc' }, frame: false }
   if (connectionBetween({ obj: { id: 'f', type: 'mysql', label: 'm', psMajor: '5.7' }, frame: true }, dc).ok) throw new Error('5.7 ldap')
@@ -4895,7 +4915,7 @@ check('drag to connect: a holder without the setting is refused with the reason'
   return 'ok'
 })
 
-check('drag to connect: a line from PMM lights up what it can monitor, and only that', () => {
+check('drag to connect: a line from PMM lights up what it can connect to, and only that', () => {
   const ends = [
     { obj: { id: 'f', type: 'pxc', label: 'pxc' }, frame: true },
     { obj: { id: 'p', type: 'pg', label: 'pg' }, frame: false },
@@ -4903,7 +4923,8 @@ check('drag to connect: a line from PMM lights up what it can monitor, and only 
     { obj: { id: 'i', type: 'intranet', label: 'intranet' }, frame: false },
   ]
   const t = connectableWith({ obj: { id: 'm', type: 'pmm', label: 'pmm' }, frame: false }, ends)
-  if ([...t].sort().join() !== 'f,p') throw new Error([...t].join())
+  // The Intranet lights up too, as a directory: PMM can sign people in against its OpenLDAP.
+  if ([...t].sort().join() !== 'f,i,p') throw new Error([...t].join())
   return 'ok'
 })
 

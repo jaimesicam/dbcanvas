@@ -53,7 +53,7 @@ var whatsNewNotes = []releaseNote{
 		Version: "0.1.3",
 		Date:    "2026-12-02",
 		Title:   "Connect a service by drawing a line",
-		Body:    "Draw a line between a service (PMM, Orchestrator, Keycloak, Samba AD, OpenBao, a Repository, SeaweedFS or Ceph) and a cluster or node, from either end. What can take it is outlined while you drag, and a box explains what DBCanvas will set up before Apply fills in the setting and opens the settings panel on it. Connect to, in the right-click menu, does the same without dragging.",
+		Body:    "Draw a line between a service (PMM, Orchestrator, Keycloak, Samba AD, the Intranet as an LDAP directory, OpenBao, a Repository, SeaweedFS or Ceph) and a cluster or node, from either end. What can take it is outlined while you drag, and a box explains what DBCanvas will set up before Apply fills in the setting and opens the settings panel on it. Connect to, in the right-click menu, does the same without dragging.",
 		Doc:     "docs/STACKS.md",
 	},
 	{

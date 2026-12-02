@@ -1,7 +1,7 @@
 // connections.js — drag to connect: what a line drawn between a database (or PMM, or anything
 // else that uses a service) and a service node means. PMM monitors it, Orchestrator manages its
-// topology, Keycloak or Samba AD logs people in, OpenBao keys its encryption, a Repository serves
-// its packages, SeaweedFS keeps its backups, Ceph its volumes.
+// topology, Keycloak, Samba AD or the Intranet's OpenLDAP logs people in, OpenBao keys its
+// encryption, a Repository serves its packages, SeaweedFS keeps its backups, Ceph its volumes.
 //
 // Each of these is a setting in the holder's properties panel; a connection writes the same
 // setting the panel would, with the same companions (the backup engine a store needs, the
@@ -52,6 +52,8 @@ function backupFlag(h) {
   if (h.type === 'repmgr' && h.useBarman) return 'useBarman'
   return 'usePgBackRest'
 }
+
+const isValkey = (h) => h.type === 'valkey' || h.type === 'valkeycluster'
 
 const MYSQL_FRAMES = ['pxc', 'mysql', 'innodb', 'mariadbrepl', 'mariadbgalera', 'mysqlcerepl', 'mysqlceinnodb']
 const PG_FRAMES = ['patroni', 'repmgr', 'pgstream', 'spock']
@@ -247,24 +249,39 @@ export const RULES = [
     },
   },
   {
-    service: ['sambaad'], kind: 'auth', field: 'ldapDirNodeId', section: 'Security',
+    // A directory is a Samba AD DC or the Intranet's OpenLDAP: the same picker in the panel.
+    // Valkey has no picker: its valkey-ldap module is a checkbox, and only for the Intranet.
+    service: ['sambaad', 'intranet'], kind: 'auth', field: 'ldapDirNodeId', section: 'Security',
     cant: 'authenticate users against a directory',
     verb: (h, now) => (now ? 'authenticates users against' : 'will authenticate users against'),
-    frames: set('pxc', 'mysql'),
-    nodes: set('ps', 'pg', 'psm', 'pmm'),
-    refuse: (h) => {
+    frames: set('pxc', 'mysql', 'valkeycluster'),
+    nodes: set('ps', 'pg', 'psm', 'pmm', 'valkey'),
+    refuse: (h, s) => {
+      if (isValkey(h)) {
+        if (s.type !== 'intranet') return 'Valkey authenticates against the Intranet\'s OpenLDAP only: draw the line to the Intranet'
+        if (h.os === 'ubuntu' || h.os === 'debian') return 'percona-valkey-ldap is not published for Ubuntu: choose Oracle Linux'
+        return ''
+      }
       if (h.type === 'mysql' && (h.psMajor || '8.0') === '5.7') return 'Percona Server 5.7 has no authentication_ldap_simple: choose 8.0 or newer'
       if (h.type === 'pg' && h.enableOIDC) return 'PostgreSQL cannot do LDAP and Keycloak logins at once: turn off Keycloak SSO first'
       if (h.type === 'psm' && h.enableOIDC) return 'MongoDB cannot do directory logins and Keycloak at once: turn off Keycloak SSO first'
       return ''
     },
-    live: (h, s) => !!h.ldapAuth && h.ldapDirNodeId === s.id,
-    patch: (h, s) => ({ ldapAuth: true, ldapDirNodeId: s.id }),
-    unpatch: () => ({ ldapAuth: false, ldapDirNodeId: '' }),
+    live: (h, s) => (isValkey(h) ? s.type === 'intranet' && !!h.useLdap : !!h.ldapAuth && h.ldapDirNodeId === s.id),
+    patch: (h, s) => (isValkey(h) ? { useLdap: true } : { ldapAuth: true, ldapDirNodeId: s.id }),
+    unpatch: (h) => (isValkey(h) ? { useLdap: false } : { ldapAuth: false, ldapDirNodeId: '' }),
     title: 'Directory login',
     explain: (h, s) => {
       const dc = nameOf(s)
-      const bind = `binding as \`ldapbind\` and finding users by \`sAMAccountName\`, over LDAP on port 389`
+      if (isValkey(h)) {
+        return [
+          `Loads the \`valkey-ldap\` module${h.type === 'valkey' ? '' : ' on every member'}, pointed at ${dc}'s OpenLDAP on port 389.`,
+          'Directory users under \`ou=People\` log in with their own password; the default user keeps its password.',
+        ]
+      }
+      const bind = s.type === 'intranet'
+        ? `binding as the directory's admin and finding users by \`uid\` under \`ou=People\`, over LDAP on port 389`
+        : `binding as \`ldapbind\` and finding users by \`sAMAccountName\`, over LDAP on port 389`
       if (h.type === 'pmm') {
         return [
           `Writes Grafana's \`ldap.toml\` for ${dc}, ${bind}.`,
@@ -274,13 +291,13 @@ export const RULES = [
       if (h.type === 'pg') {
         return [
           `Adds an \`ldap\` line to pg_hba.conf, ${bind}. The \`postgres\` user keeps its password.`,
-          'With Kerberos: a \`postgres/<host>\` principal and keytab from the Samba DC, and a \`gss\` line in pg_hba.conf.',
+          ...(s.type === 'sambaad' ? ['With Kerberos: a \`postgres/<host>\` principal and keytab from the Samba DC, and a \`gss\` line in pg_hba.conf.'] : []),
         ]
       }
       if (h.type === 'psm') {
         return [
           `Adds \`security.ldap\` to mongod.conf, ${bind} (mechanism PLAIN).`,
-          'With Kerberos: a \`mongodb/<host>\` principal and keytab from the Samba DC, and GSSAPI.',
+          ...(s.type === 'sambaad' ? ['With Kerberos: a \`mongodb/<host>\` principal and keytab from the Samba DC, and GSSAPI.'] : []),
         ]
       }
       return [
@@ -288,7 +305,8 @@ export const RULES = [
         `Points it at ${dc}, ${bind}.`,
       ]
     },
-    choices: (h) => (h.type === 'pg' || h.type === 'psm' ? [{ key: 'kerberosAuth', label: 'Kerberos (GSSAPI) single sign-on too' }] : []),
+    // Kerberos comes from a Samba DC; the Intranet's OpenLDAP has no KDC.
+    choices: (h, s) => (s.type === 'sambaad' && (h.type === 'pg' || h.type === 'psm') ? [{ key: 'kerberosAuth', label: 'Kerberos (GSSAPI) single sign-on too' }] : []),
   },
   {
     service: ['repository'], kind: 'repository', field: 'repositoryNodeId', section: 'General',
@@ -443,11 +461,11 @@ function describe(rule, h, s) {
     frame: !!h.frame,
     live,
     // What it replaces: the holder already points at another node of this kind.
-    replaces: !live && prev && prev !== service.id ? prev : '',
+    replaces: !live && typeof prev === 'string' && prev && prev !== service.id ? prev : '',
     sentence: `${nameOf(holder)} ${rule.verb(holder, live)} ${nameOf(service)}`,
     patch: rule.patch(holder, service),
     unpatch: rule.unpatch(holder, service),
-    choices: (rule.choices?.(holder) || []).map((c) => ({ ...c, on: holder[c.key] ?? c.on ?? false })),
+    choices: (rule.choices?.(holder, service) || []).map((c) => ({ ...c, on: holder[c.key] ?? c.on ?? false })),
     title: rule.title,
     explain: rule.explain(holder, service),
     notes: rule.notes?.(holder, service) || [],
