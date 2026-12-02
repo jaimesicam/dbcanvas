@@ -818,7 +818,13 @@ type designFrame struct {
 	KerberosAuth   bool   `json:"kerberosAuth"`
 	EnableOIDC     bool   `json:"enableOIDC"`
 	KeycloakNodeID string `json:"keycloakNodeId"`
-	OIDCRealm      string `json:"oidcRealm"` // "" → "dbcanvas"
+	OIDCRealm      string `json:"oidcRealm"` // "" → "dbcanvas" ("mongodb" on a MongoDB frame)
+	// MONGODB-OIDC on the Percona Server for MongoDB frames (Type=="psmrs" | "psmdb"), with the
+	// standalone PSMDB node's fields: every member, and mongos, names the Keycloak realm as its
+	// identity provider (mongoclusterauth.go).
+	OIDCClientID     string `json:"oidcClientId"`     // "" → "mongodb-client"
+	OIDCAuthClaim    string `json:"oidcAuthClaim"`    // "" → "MyClaim"
+	OIDCUseAuthClaim bool   `json:"oidcUseAuthClaim"` // authorize by the group claim
 	// Point-in-time recovery, PXC operator only (`backup.pitr` — the binlog collector). It needs
 	// an S3 store, so it rides on SeaweedFSNodeID; K3DPITRBucket is which of that node's buckets
 	// the *binlogs* go to, and giving them their own is the point — two clusters uploading
@@ -2143,7 +2149,7 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 		out = append(out, pbmFrameIssues(f, doc)...)
 		out = append(out, seaweedBucketIssues("PS MongoDB cluster "+f.Label, f.SeaweedFSNodeID, f.SeaweedFSBucket, doc)...)
 		out = append(out, mongoSearchIssues(f)...)
-		out = append(out, mongoFrameAuthIssues(f, dirNodes)...)
+		out = append(out, mongoFrameAuthIssues(f, dirNodes, keycloakIDs, keycloakSSL)...)
 		img := pxcImage(f.OS, f.OSVersion, f.Arch)
 		if !seenImg[img] {
 			seenImg[img] = true
@@ -2185,7 +2191,7 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 		out = append(out, pbmFrameIssues(f, doc)...)
 		out = append(out, seaweedBucketIssues("PS MongoDB cluster "+f.Label, f.SeaweedFSNodeID, f.SeaweedFSBucket, doc)...)
 		out = append(out, mongoSearchIssues(f)...)
-		out = append(out, mongoFrameAuthIssues(f, dirNodes)...)
+		out = append(out, mongoFrameAuthIssues(f, dirNodes, keycloakIDs, keycloakSSL)...)
 		img := pxcImage(f.OS, f.OSVersion, f.Arch)
 		if !seenImg[img] {
 			seenImg[img] = true

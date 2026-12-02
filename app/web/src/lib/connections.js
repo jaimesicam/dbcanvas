@@ -128,11 +128,12 @@ export const RULES = [
     service: ['keycloak'], kind: 'auth', field: 'keycloakNodeId', section: 'Security',
     cant: 'log in through Keycloak',
     verb: (h, now) => (now ? 'accepts Keycloak logins from' : 'will accept Keycloak logins from'),
-    frames: set('pxc', 'mysql'),
+    frames: set('pxc', 'mysql', ...MONGO_FRAMES),
     nodes: set('ps', 'pg', 'psm', 'pmm'),
     refuse: (h) => {
+      if (isMongo(h) && h.distribution === 'community') return 'MongoDB Community Server has no Keycloak login: it comes with PSMDB'
       if (h.type === 'pg' && h.ldapAuth) return 'PostgreSQL cannot do LDAP and Keycloak logins at once: turn off LDAP first'
-      if (h.type === 'psm' && (h.ldapAuth || h.kerberosAuth)) return 'MongoDB cannot do directory logins and Keycloak at once: turn off LDAP and Kerberos first'
+      if (isMongo(h) && (h.ldapAuth || h.kerberosAuth)) return 'MongoDB cannot do directory logins and Keycloak at once: turn off LDAP and Kerberos first'
       if (h.type === 'pg') {
         const v = ppgAvailable(ppgComponents(), 'pg_oidc_validator', { ...h, ...pgOidcPinPatch(h) })
         if (!v.ok) return v.why
@@ -140,7 +141,10 @@ export const RULES = [
       return ''
     },
     live: (h, s) => !!h.enableOIDC && h.keycloakNodeId === s.id,
-    patch: (h, s) => ({ enableOIDC: true, keycloakNodeId: s.id, ...oidcPin(h) }),
+    // A MongoDB cluster stores the group-claim choice its panel shows ticked (the standalone
+    // node gets it when it is added).
+    patch: (h, s) => ({ enableOIDC: true, keycloakNodeId: s.id, ...oidcPin(h),
+      ...(MONGO_FRAMES.includes(h.type) ? { oidcUseAuthClaim: h.oidcUseAuthClaim ?? true } : {}) }),
     unpatch: () => ({ enableOIDC: false, keycloakNodeId: '' }),
     title: 'Single sign-on',
     explain: (h, s) => {
@@ -151,9 +155,10 @@ export const RULES = [
           'Turns on Grafana\'s OAuth login, so PMM shows a Keycloak sign-in button.',
         ]
       }
-      if (h.type === 'psm') {
+      if (isMongo(h)) {
         return [
-          'Turns on \`MONGODB-OIDC\` authentication.',
+          h.type === 'psm' ? 'Turns on \`MONGODB-OIDC\` authentication.'
+            : `Turns on \`MONGODB-OIDC\` authentication on every member${h.type === 'psmdb' ? ' and the mongos router' : ''}, before the first start.`,
           `Creates realm \`${h.oidcRealm || 'mongodb'}\`, client \`${h.oidcClientId || 'mongodb-client'}\`, groups and sample users alice and bob on ${kc}.`,
           'Roles come from the token\'s group claim.',
         ]
@@ -267,7 +272,7 @@ export const RULES = [
       }
       if (h.type === 'mysql' && (h.psMajor || '8.0') === '5.7') return 'Percona Server 5.7 has no authentication_ldap_simple: choose 8.0 or newer'
       if (h.type === 'pg' && h.enableOIDC) return 'PostgreSQL cannot do LDAP and Keycloak logins at once: turn off Keycloak SSO first'
-      if (h.type === 'psm' && h.enableOIDC) return 'MongoDB cannot do directory logins and Keycloak at once: turn off Keycloak SSO first'
+      if (isMongo(h) && h.enableOIDC) return 'MongoDB cannot do directory logins and Keycloak at once: turn off Keycloak SSO first'
       return ''
     },
     live: (h, s) => (isValkey(h) ? s.type === 'intranet' && !!h.useLdap : !!h.ldapAuth && h.ldapDirNodeId === s.id),

@@ -94,6 +94,11 @@ var mongoShardedSimEdges = []catalogEdge{
 var mongoFrameAuthOptions = []catalogOption{
 	{Field: "ldapAuth", Desc: "LDAP authentication against the directory of the ldap relation (Intranet OpenLDAP or Samba AD DC), on every member and on the mongos router. Written before the members first start."},
 	{Field: "kerberosAuth", Desc: "GSSAPI (Kerberos) sign-in against a Samba AD DC (kerberos relation): a mongodb/<fqdn> keytab on every member and on the mongos router."},
+	{Field: "enableOIDC", Desc: "MONGODB-OIDC authentication against the Keycloak node of the oidc relation, on every member and on the mongos router. Cannot be combined with ldapAuth or kerberosAuth."},
+	{Field: "oidcRealm", Default: "mongodb", Desc: "Keycloak realm holding the OIDC client.", When: "enableOIDC is on"},
+	{Field: "oidcClientId", Default: "mongodb-client", Desc: "OIDC client id, also the token audience.", When: "enableOIDC is on"},
+	{Field: "oidcUseAuthClaim", Default: true, Desc: "Authorize by a group claim (creates the keycloak/developers and keycloak/dbadmins roles); off authorizes by user name in $external.", When: "enableOIDC is on"},
+	{Field: "oidcAuthClaim", Default: "MyClaim", Desc: "Token claim carrying the user's groups.", When: "enableOIDC and oidcUseAuthClaim are on"},
 }
 
 func mongoOpts(groups ...[]catalogOption) []catalogOption {
@@ -164,7 +169,7 @@ var catalogMongoFamily = []catalogEntry{
 		MemberType: "psmrs", DefaultMembers: 3, MinMembers: 1, MaxMembers: 9,
 		Requires:  []string{"an Intranet node", "a SeaweedFS node when enablePBM is on"},
 		Options:   mongoOpts(mongoVersionOptions, mongoCommonFrameOptions, mongoCertOptions, mongoFrameAuthOptions),
-		Relations: []string{"monitor", "repository", "ldap", "kerberos", "backup"},
+		Relations: []string{"monitor", "repository", "ldap", "kerberos", "oidc", "backup"},
 		Edges:     mongoShardedSimEdges,
 		Actions: []catalogAction{
 			{Method: "POST", Path: "/api/stacks/{id}/frames/{fid}/pbm/backup", Desc: "Run an on-demand PBM backup.", When: "enablePBM is on"},
@@ -177,7 +182,7 @@ var catalogMongoFamily = []catalogEntry{
 		Options: mongoOpts([]catalogOption{
 			{Field: "psmdbSetup", Default: "standard", Values: []string{"standard", "minimum"}, Desc: "Topology: standard = 3 shards × 3-member replica sets + 3 config servers + 1 mongos (13 members); minimum = 3 single-member shards + 1 config server + 1 mongos (5 members). The members must match it; members cannot be added or removed otherwise."},
 		}, mongoVersionOptions, mongoCommonFrameOptions, mongoCertOptions, mongoFrameAuthOptions),
-		Relations: []string{"monitor", "repository", "ldap", "kerberos", "backup"},
+		Relations: []string{"monitor", "repository", "ldap", "kerberos", "oidc", "backup"},
 		Edges:     mongoSimEdges,
 		Actions: []catalogAction{
 			{Method: "POST", Path: "/api/stacks/{id}/frames/{fid}/pbm/backup", Desc: "Run an on-demand PBM backup of the whole cluster.", When: "enablePBM is on"},

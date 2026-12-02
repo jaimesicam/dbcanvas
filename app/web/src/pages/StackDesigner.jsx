@@ -14171,17 +14171,72 @@ function MongoDBFrameForm({ frame: f, nodes, patchFrame, deleteFrame, rebuildClu
   )
 }
 
+// MONGO_OIDC_BLOCKS_DIR greys out LDAP and Kerberos on a MongoDB that has Keycloak OIDC on.
+const MONGO_OIDC_BLOCKS_DIR = 'MongoDB cannot do directory authentication and Keycloak OIDC at once — turn off Keycloak SSO above to use LDAP or Kerberos.'
+
+// MongoOidcFields is the "Keycloak OIDC authentication (MONGODB-OIDC)" block of the standalone
+// PSMDB form and of the PSMDB cluster forms (`cluster`), where it applies to every member.
+// Ticking it stores the group-claim choice the box shows, so the default it displays is the one
+// that deploys.
+function MongoOidcFields({ obj: n, nodes, patch, deployed, cluster = false }) {
+  const lock = deployed ? 'opacity-70' : ''
+  const keycloakNodes = nodes.filter((x) => x.type === 'keycloak')
+  const dirAuthOn = !!n.ldapAuth || !!n.kerberosAuth
+  const dirAuthLabel = n.ldapAuth && n.kerberosAuth ? 'LDAP and Kerberos' : n.ldapAuth ? 'LDAP' : 'Kerberos'
+  return (
+      <div className="rounded-md border border-border/60 p-2 space-y-2">
+        <label className={`flex items-center gap-2 text-sm ${deployed || dirAuthOn ? 'opacity-70' : ''}`}>
+          <input type="checkbox" checked={!!n.enableOIDC} disabled={deployed || dirAuthOn} onChange={(e) => patch(n.id, e.target.checked ? { enableOIDC: true, oidcUseAuthClaim: n.oidcUseAuthClaim ?? true } : { enableOIDC: false })} />
+          <span>Keycloak OIDC authentication (MONGODB-OIDC)</span><Help text={HELP.oidc} />
+        </label>
+        {dirAuthOn && <p className="text-xs text-muted">MongoDB cannot do directory authentication and Keycloak OIDC at once — turn off {dirAuthLabel} below to use Keycloak SSO.</p>}
+        {n.enableOIDC && (
+          <div className="space-y-2 pl-1">
+            <Field label="Keycloak node" help={HELP.oidc} hint={keycloakNodes.length ? `OIDC identity provider for ${cluster ? 'every member of this cluster' : 'this MongoDB'}.` : 'Add a Keycloak node first.'}>
+              <select className={`${inputCls} ${lock}`} value={n.keycloakNodeId || ''} disabled={deployed || keycloakNodes.length === 0} onChange={(e) => patch(n.id, { keycloakNodeId: e.target.value })}>
+                <option value="">none</option>
+                {keycloakNodes.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
+              </select>
+            </Field>
+            <Field label="Realm" help={HELP.oidcRealm} hint="Keycloak realm holding the OIDC client.">
+              <input className={`${inputCls} ${lock}`} value={n.oidcRealm ?? 'mongodb'} disabled={deployed} onChange={(e) => patch(n.id, { oidcRealm: e.target.value })} />
+            </Field>
+            <Field label="Client ID" help={HELP.oidcClientId} hint="OIDC client id; also used as the token audience.">
+              <input className={`${inputCls} ${lock}`} value={n.oidcClientId ?? 'mongodb-client'} disabled={deployed} onChange={(e) => patch(n.id, { oidcClientId: e.target.value })} />
+            </Field>
+            <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
+              <input type="checkbox" checked={n.oidcUseAuthClaim !== false} disabled={deployed} onChange={(e) => patch(n.id, { oidcUseAuthClaim: e.target.checked })} />
+              <span>Authorize by group claim</span><Help text={HELP.oidc} />
+            </label>
+            {n.oidcUseAuthClaim !== false ? (
+              <Field label="Authorization claim" help={HELP.oidcClaim} hint="Token claim with the user's groups. Creates keycloak/developers + keycloak/dbadmins roles.">
+                <input className={`${inputCls} ${lock}`} value={n.oidcAuthClaim ?? 'MyClaim'} disabled={deployed} onChange={(e) => patch(n.id, { oidcAuthClaim: e.target.value })} />
+              </Field>
+            ) : (
+              <p className="text-xs text-muted">Users are authorized by username — create them in the <span className="font-mono">$external</span> database after deploy.</p>
+            )}
+          </div>
+        )}
+      </div>
+  )
+}
+
 // MongoFrameLoginFields are a PSMDB cluster's logins, in its Security section: the blocks of
 // the standalone PSMDB form, in its order, set once on the frame and written into every
 // member (and the mongos router) before it first starts (app/mongoclusterauth.go). MongoDB
 // Community Server has none of them, as on the standalone form.
 function MongoFrameLoginFields({ frame: f, nodes, patchFrame, deployed }) {
   if (isMDB(f)) {
-    return <CommunityNote what="LDAP and Kerberos sign-in"
+    return <CommunityNote what="Keycloak OIDC, LDAP and Kerberos sign-in"
       why="MongoDB Community Server does not have them (they are MongoDB Enterprise features that PSMDB includes)" />
   }
+  const oidcBlocks = f.enableOIDC ? MONGO_OIDC_BLOCKS_DIR : ''
   return (
-    <DirectoryAuthFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed} kerberos={true} />
+    <>
+      <MongoOidcFields obj={f} nodes={nodes} patch={patchFrame} deployed={deployed} cluster />
+      <DirectoryAuthFields node={f} nodes={nodes} patchNode={patchFrame} deployed={deployed} kerberos={true}
+        ldapBlocked={oidcBlocks} kerberosBlocked={oidcBlocks} />
+    </>
   )
 }
 
@@ -15953,10 +16008,7 @@ function PSMStandaloneForm({ node: n, nodes, patchNode, deleteNode, dep, deploye
   const imgs = useMongoCatalog(n, deployed, patchNode)
   const lock = deployed ? 'opacity-70' : ''
   const pmmNodes = nodes.filter((x) => x.type === 'pmm')
-  const keycloakNodes = nodes.filter((x) => x.type === 'keycloak')
-  const dirAuthOn = !!n.ldapAuth || !!n.kerberosAuth
-  const dirAuthLabel = n.ldapAuth && n.kerberosAuth ? 'LDAP and Kerberos' : n.ldapAuth ? 'LDAP' : 'Kerberos'
-  const oidcBlocks = n.enableOIDC ? 'MongoDB cannot do directory authentication and Keycloak OIDC at once — turn off Keycloak SSO above to use LDAP or Kerberos.' : ''
+  const oidcBlocks = n.enableOIDC ? MONGO_OIDC_BLOCKS_DIR : ''
   return (
     <div className="space-y-3">
       <div className="flex items-center justify-between">
@@ -16025,40 +16077,7 @@ function PSMStandaloneForm({ node: n, nodes, patchNode, deleteNode, dep, deploye
           their own mongod.conf setParameter block, and mongod.conf can only carry one. LDAP and
           Kerberos share a block, so those two coexist. */}
       {!isMDB(n) && <>
-      <div className="rounded-md border border-border/60 p-2 space-y-2">
-        <label className={`flex items-center gap-2 text-sm ${deployed || dirAuthOn ? 'opacity-70' : ''}`}>
-          <input type="checkbox" checked={!!n.enableOIDC} disabled={deployed || dirAuthOn} onChange={(e) => patchNode(n.id, { enableOIDC: e.target.checked })} />
-          <span>Keycloak OIDC authentication (MONGODB-OIDC)</span><Help text={HELP.oidc} />
-        </label>
-        {dirAuthOn && <p className="text-xs text-muted">MongoDB cannot do directory authentication and Keycloak OIDC at once — turn off {dirAuthLabel} below to use Keycloak SSO.</p>}
-        {n.enableOIDC && (
-          <div className="space-y-2 pl-1">
-            <Field label="Keycloak node" help={HELP.oidc} hint={keycloakNodes.length ? 'OIDC identity provider for this MongoDB.' : 'Add a Keycloak node first.'}>
-              <select className={`${inputCls} ${lock}`} value={n.keycloakNodeId || ''} disabled={deployed || keycloakNodes.length === 0} onChange={(e) => patchNode(n.id, { keycloakNodeId: e.target.value })}>
-                <option value="">none</option>
-                {keycloakNodes.map((k) => <option key={k.id} value={k.id}>{k.label}</option>)}
-              </select>
-            </Field>
-            <Field label="Realm" help={HELP.oidcRealm} hint="Keycloak realm holding the OIDC client.">
-              <input className={`${inputCls} ${lock}`} value={n.oidcRealm ?? 'mongodb'} disabled={deployed} onChange={(e) => patchNode(n.id, { oidcRealm: e.target.value })} />
-            </Field>
-            <Field label="Client ID" help={HELP.oidcClientId} hint="OIDC client id; also used as the token audience.">
-              <input className={`${inputCls} ${lock}`} value={n.oidcClientId ?? 'mongodb-client'} disabled={deployed} onChange={(e) => patchNode(n.id, { oidcClientId: e.target.value })} />
-            </Field>
-            <label className={`flex items-center gap-2 text-sm ${deployed ? 'opacity-70' : ''}`}>
-              <input type="checkbox" checked={n.oidcUseAuthClaim !== false} disabled={deployed} onChange={(e) => patchNode(n.id, { oidcUseAuthClaim: e.target.checked })} />
-              <span>Authorize by group claim</span><Help text={HELP.oidc} />
-            </label>
-            {n.oidcUseAuthClaim !== false ? (
-              <Field label="Authorization claim" help={HELP.oidcClaim} hint="Token claim with the user's groups. Creates keycloak/developers + keycloak/dbadmins roles.">
-                <input className={`${inputCls} ${lock}`} value={n.oidcAuthClaim ?? 'MyClaim'} disabled={deployed} onChange={(e) => patchNode(n.id, { oidcAuthClaim: e.target.value })} />
-              </Field>
-            ) : (
-              <p className="text-xs text-muted">Users are authorized by username — create them in the <span className="font-mono">$external</span> database after deploy.</p>
-            )}
-          </div>
-        )}
-      </div>
+      <MongoOidcFields obj={n} nodes={nodes} patch={patchNode} deployed={deployed} />
 
       <DirectoryAuthFields node={n} nodes={nodes} patchNode={patchNode} deployed={deployed} kerberos={true}
         ldapBlocked={oidcBlocks} kerberosBlocked={oidcBlocks} />

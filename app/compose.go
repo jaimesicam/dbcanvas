@@ -330,7 +330,11 @@ var composeLinks = []composeLink{
 			switch {
 			case f != nil && mysqlAuthFrameType(f.Type):
 				f.EnableOIDC, f.KeycloakNodeID = true, id
-			case n != nil && !mysqlAuthFrameType(n.Type):
+			case f != nil && mongoAuthFrameType(f.Type):
+				// Authorize by the group claim, the designer's default; opt.oidcUseAuthClaim=false
+				// (applied after the links) authorizes by user name.
+				f.EnableOIDC, f.KeycloakNodeID, f.OIDCUseAuthClaim = true, id, true
+			case n != nil && !mysqlAuthFrameType(n.Type) && !mongoAuthFrameType(n.Type):
 				n.EnableOIDC, n.KeycloakNodeID = true, id
 			}
 		}},
@@ -656,8 +660,8 @@ var composeKinds = []composeKind{
 		Catalog:    "percona_server_mongodb",
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) { f.PSMDBMajor, f.PSMDBVersion = major, minor }, CanCert: true,
 		Scalars: []string{"mca"},
-		Links:   []string{"monitor", "ldap", "kerberos", "backup"},
-		About:   "A Percona Server for MongoDB replica set. mca=true adds the MClusterAdmin accounts; cert=true issues Intranet-CA certificates and turns TLS on (preferTLS). ldap=true and kerberos=true configure every member for directory logins."},
+		Links:   []string{"monitor", "ldap", "kerberos", "oidc", "backup"},
+		About:   "A Percona Server for MongoDB replica set. mca=true adds the MClusterAdmin accounts; cert=true issues Intranet-CA certificates and turns TLS on (preferTLS). ldap=true and kerberos=true configure every member for directory logins; oidc=true for Keycloak logins instead."},
 	{Kind: "valkey-cluster", Type: "valkeycluster", CanShape: true, Frame: true, Members: 3, MinMembers: 3, MaxMembers: 9, Scalars: []string{"replicas"},
 		Catalog:    "percona_valkey",
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) { f.ValkeyVersion = minor },
@@ -731,8 +735,8 @@ var composeKinds = []composeKind{
 		Catalog:    "percona_server_mongodb",
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) { f.PSMDBMajor, f.PSMDBVersion = major, minor },
 		CanCert:    true,
-		Links:      []string{"monitor", "ldap", "kerberos", "backup"},
-		About:      "A sharded PS MongoDB cluster. setup=standard (13 nodes) or minimum (5). mca=true adds the MClusterAdmin accounts; cert=true issues Intranet-CA certificates and turns TLS on (preferTLS). ldap=true and kerberos=true configure every member and the mongos router for directory logins."},
+		Links:      []string{"monitor", "ldap", "kerberos", "oidc", "backup"},
+		About:      "A sharded PS MongoDB cluster. setup=standard (13 nodes) or minimum (5). mca=true adds the MClusterAdmin accounts; cert=true issues Intranet-CA certificates and turns TLS on (preferTLS). ldap=true and kerberos=true configure every member and the mongos router for directory logins; oidc=true for Keycloak logins instead."},
 
 	// --- community builds -----------------------------------------------------
 	//

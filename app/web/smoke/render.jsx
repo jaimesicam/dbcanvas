@@ -4850,6 +4850,18 @@ check('drag to connect: a PSMDB replica set or sharded cluster takes a directory
     const mdb = connectionBetween({ obj: { ...f.obj, distribution: 'community' }, frame: true }, intra)
     if (mdb.ok || !/Community/.test(mdb.why || '')) throw new Error(`${type} community: ${JSON.stringify(mdb)}`)
   }
+  // Keycloak: the same line, with the group-claim choice the panel shows; not beside a directory.
+  const kc = { obj: { id: 'k', type: 'keycloak', label: 'kc-01' }, frame: false }
+  for (const type of ['psmrs', 'psmdb']) {
+    const f = { obj: { id: 'f', type, label: 'mongo-01' }, frame: true }
+    const r = connectionBetween(kc, f)
+    if (!r.ok || r.patch.enableOIDC !== true || r.patch.keycloakNodeId !== 'k' || r.patch.oidcUseAuthClaim !== true) throw new Error(`${type} to Keycloak: ${JSON.stringify(r.patch)}`)
+    if (!r.explain[0].includes('every member')) throw new Error(`${type}: Keycloak explanation`)
+    const both = connectionBetween({ obj: { ...f.obj, ldapAuth: true }, frame: true }, kc)
+    if (both.ok) throw new Error(`${type}: Keycloak beside LDAP was accepted`)
+    const dir = connectionBetween({ obj: { ...f.obj, enableOIDC: true }, frame: true }, intra)
+    if (dir.ok) throw new Error(`${type}: LDAP beside Keycloak was accepted`)
+  }
   // The deployed member's Directory Login tab says where the account is created.
   const guide = (info) => renderToString(<DbLoginGuide engine="psm" info={{ enabled: true, ldap: true, kerberos: true, dirType: 'sambaad', dirFQDN: 'dc01.example.net', realm: 'EXAMPLE.NET', ...info }} />)
   if (!guide({ nodeFQDN: 'rs-01.example.net', scope: 'replset' }).includes('primary')) throw new Error('replica set scope')

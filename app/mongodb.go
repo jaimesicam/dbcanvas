@@ -57,7 +57,7 @@ type mongoConfig struct {
 	Ports        []int  `json:"ports"`
 	EnablePBM    bool   `json:"enablePBM"`  // Percona Backup for MongoDB → SeaweedFS S3
 	BackupRepo   string `json:"backupRepo"` // e.g. "PBM → SeaweedFS S3 (bucket/prefix)" when enabled
-	// Keycloak OIDC (standalone psm node only).
+	// Keycloak OIDC (the standalone psm node, and the members of a psmrs or psmdb frame).
 	OIDCEnabled      bool   `json:"oidcEnabled"`
 	OIDCIssuer       string `json:"oidcIssuer"`   // https://<keycloak-fqdn>:8443/realms/<realm>
 	OIDCClientID     string `json:"oidcClientId"` // == audience
@@ -65,6 +65,9 @@ type mongoConfig struct {
 	OIDCAuthClaim    string `json:"oidcAuthClaim"` // group claim (when useAuthorizationClaim)
 	OIDCUseAuthClaim bool   `json:"oidcUseAuthClaim"`
 	OIDCSampleUsers  string `json:"oidcSampleUsers"` // sample Keycloak users created (for the manager)
+	// OIDCLoginFQDN is the host a Keycloak login connects to when it is not this node: the
+	// mongos router, on a sharded cluster's members.
+	OIDCLoginFQDN string `json:"oidcLoginFqdn,omitempty"`
 	// Data-at-rest encryption keyed by an OpenBao node (psm standalone only; see dbvault.go).
 	Vault vaultInfo `json:"vault"`
 	// LDAP and Kerberos logins as deployed (dbauth.go, mongoclusterauth.go). Written with
@@ -224,6 +227,13 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 	}
 	mcaAdminPW, mcaROPW := mcaPasswordsFor(doc, frame.ID)
 	mcaSecretsFor(&sec, frame.MCACredentials, mcaAdminPW, mcaROPW)
+	// Keycloak OIDC: the issuer as designed (confirmed against the running Keycloak below)
+	// and the sample users' password, for the members' Keycloak SSO tab.
+	oidcIssuer := mongoFrameOIDCIssuer(frame, doc, hosts, domain)
+	oidcRealm, oidcClientID, oidcAuthClaim := mongoFrameOIDCDefaults(frame)
+	if frame.EnableOIDC {
+		sec.OIDCSamplePassword = keycloakUserPassword()
+	}
 	// Cluster members and the mongos router are told to advertise SCRAM-SHA-256 when
 	// those accounts exist. A frame with directory logins renders its own block, which
 	// names both SCRAM mechanisms and is used instead (paramsOf below).
@@ -266,7 +276,7 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 			searchAddrOf[i] = fmt.Sprintf("%s:%d", fqdnOf(hosts[shards[i][0].ID], domain), mongotGRPCPort)
 		}
 	}
-	// fa is the frame's directory logins, resolved once the Intranet is up (below); a
+	// fa is the frame's logins, resolved once the Intranet is up (below); a
 	// member's own block then replaces the SCRAM-only one, which it already includes.
 	var fa *mongoFrameAuth
 	paramsOf := func(n designNode) string {
@@ -309,6 +319,12 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 			EnablePBM: frame.EnablePBM, BackupRepo: pbmRepo,
 			Ports: []int{mongoPort},
 		}
+		if frame.EnableOIDC {
+			cfg.OIDCEnabled, cfg.OIDCIssuer, cfg.OIDCClientID, cfg.OIDCRealm = true, oidcIssuer, oidcClientID, oidcRealm
+			cfg.OIDCAuthClaim, cfg.OIDCUseAuthClaim, cfg.OIDCSampleUsers = oidcAuthClaim, frame.OIDCUseAuthClaim, mongoOIDCSampleUsers
+			// Users are the cluster's, kept on the config replica set: log in through the router.
+			cfg.OIDCLoginFQDN = fqdnOf(hosts[mongos.ID], domain)
+		}
 		if frame.VectorSearch && n.Role != "config" {
 			cfg.VectorSearch = true
 			if n.Role == "mongos" {
@@ -344,10 +360,11 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 			return
 		}
 
-		// Directory logins: the directory and a keytab per member, before any member starts.
+		// Logins: the directory, a keytab per member and the Keycloak issuer, before any
+		// member starts.
 		var aerr error
 		if fa, aerr = a.resolveMongoFrameAuth(ctx, st, frame, doc, members, hosts, domain, progs[config[0].ID].logln); aerr != nil {
-			failAll("directory authentication: %v", aerr)
+			failAll("authentication: %v", aerr)
 			return
 		}
 
@@ -416,6 +433,10 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 		for _, h := range mcaShardedAccountHosts(config, shards, shardIdx) {
 			a.mongoEnsureMCAUsers(ctx, st, h, sec, progs[h.ID])
 		}
+
+		// ---- Keycloak OIDC: the roles (or sample users) where the cluster keeps its users,
+		// and on each shard for connections made straight to it; then Keycloak itself.
+		a.applyMongoFrameOIDC(ctx, st, fa, mcaShardedAccountHosts(config, shards, shardIdx), sec, domain, progs)
 
 		// ---- Vector search: the mongot account where each mongot authenticates — every
 		// shard's own replica set (it tails that shard's change stream) and the config
@@ -497,7 +518,7 @@ func (a *App) provisionMongoDBFrame(st Stack, frame designFrame, doc designDoc) 
 		// ---- Phase 4: finalize ----
 		for _, n := range members {
 			pr := progs[n.ID]
-			if fa.on() {
+			if fa.dirOn() {
 				// Accounts are created, and used, through the router: mongos keeps them on
 				// the config replica set, which a direct connection to a shard does not read.
 				router := fqdnOf(hosts[mongos.ID], domain)
@@ -585,6 +606,13 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 	}
 	mcaAdminPW, mcaROPW := mcaPasswordsFor(doc, frame.ID)
 	mcaSecretsFor(&sec, frame.MCACredentials, mcaAdminPW, mcaROPW)
+	// Keycloak OIDC: the issuer as designed (confirmed against the running Keycloak below)
+	// and the sample users' password, for the members' Keycloak SSO tab.
+	oidcIssuer := mongoFrameOIDCIssuer(frame, doc, hosts, domain)
+	oidcRealm, oidcClientID, oidcAuthClaim := mongoFrameOIDCDefaults(frame)
+	if frame.EnableOIDC {
+		sec.OIDCSamplePassword = keycloakUserPassword()
+	}
 	// Cluster members and the mongos router are told to advertise SCRAM-SHA-256 when
 	// those accounts exist. A frame with directory logins renders its own block, which
 	// names both SCRAM mechanisms and is used instead (paramsOf below).
@@ -620,7 +648,7 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 			rsHosts = append(rsHosts, fmt.Sprintf("%s:%d", fqdnOf(hosts[n.ID], domain), mongoPort))
 		}
 	}
-	// fa is the frame's directory logins, resolved once the Intranet is up (below); a
+	// fa is the frame's logins, resolved once the Intranet is up (below); a
 	// member's own block then replaces the SCRAM-only one, which it already includes.
 	var fa *mongoFrameAuth
 	paramsOf := func(n designNode) string {
@@ -648,6 +676,10 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 		if cfg.MongotHere {
 			cfg.Ports = append(cfg.Ports, mongotGRPCPort, mongotHealthPort, mongotMetricsPort)
 		}
+		if frame.EnableOIDC {
+			cfg.OIDCEnabled, cfg.OIDCIssuer, cfg.OIDCClientID, cfg.OIDCRealm = true, oidcIssuer, oidcClientID, oidcRealm
+			cfg.OIDCAuthClaim, cfg.OIDCUseAuthClaim, cfg.OIDCSampleUsers = oidcAuthClaim, frame.OIDCUseAuthClaim, mongoOIDCSampleUsers
+		}
 		cfgJSON, _ := json.Marshal(cfg)
 		a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, State: DeployPending, Config: cfgJSON, Secrets: secJSON})
 	}
@@ -672,10 +704,11 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 			return
 		}
 
-		// Directory logins: the directory and a keytab per member, before any member starts.
+		// Logins: the directory, a keytab per member and the Keycloak issuer, before any
+		// member starts.
 		var aerr error
 		if fa, aerr = a.resolveMongoFrameAuth(ctx, st, frame, doc, members, hosts, domain, progs[members[0].ID].logln); aerr != nil {
-			failAll("directory authentication: %v", aerr)
+			failAll("authentication: %v", aerr)
 			return
 		}
 
@@ -711,6 +744,9 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 		// MClusterAdmin: the panel's account on the primary, which replicates it to
 		// the whole set like every other user.
 		a.mongoEnsureMCAUsers(ctx, st, members[0], sec, progs[members[0].ID])
+
+		// Keycloak OIDC: the roles (or sample users) on the primary, then Keycloak itself.
+		a.applyMongoFrameOIDC(ctx, st, fa, members[:1], sec, domain, progs)
 
 		// Vector search: the searchCoordinator account on the primary, then mongot on
 		// the first member. Fatal, unlike PMM and PBM below: a stack designed for
@@ -755,7 +791,7 @@ func (a *App) provisionMongoRSFrame(st Stack, frame designFrame, doc designDoc) 
 
 		for _, n := range members {
 			pr := progs[n.ID]
-			if fa.on() {
+			if fa.dirOn() {
 				// Accounts are created on the primary and replicate to the set.
 				a.persistDirAuth(st, n.ID, fa.info(fqdnOf(hosts[n.ID], domain), "replset", ""))
 			}
@@ -841,7 +877,7 @@ func (a *App) provisionMongoStandalone(st Stack, n designNode, doc designDoc) {
 			}
 		}
 		oidcIssuer = keycloakIssuer(fqdnOf(kcHost, domain), kcSSL) + "/realms/" + realm
-		sampleUsers = "alice (dbadmins), bob (developers)"
+		sampleUsers = mongoOIDCSampleUsers
 		sec.OIDCSamplePassword = keycloakUserPassword()
 	}
 
@@ -1724,6 +1760,9 @@ func mongodConfYAML(replSet, clusterRole string, useKeyFile bool, setParams, vau
 	return b.String()
 }
 
+// mongoOIDCSampleUsers names the Keycloak users keycloakSetupScript creates, for the manager.
+const mongoOIDCSampleUsers = "alice (dbadmins), bob (developers)"
+
 // mongoOIDCDefaults fills the OIDC fields of a psm node with the documented defaults.
 func mongoOIDCDefaults(n designNode) (realm, clientID, authClaim string) {
 	realm = strings.TrimSpace(n.OIDCRealm)
@@ -1785,6 +1824,11 @@ func mongoOIDCSetParameter(issuer, clientID, authClaim string, useAuthClaim bool
 	}
 	if useAuthClaim {
 		m["authorizationClaim"] = authClaim
+	} else {
+		// Authorizing by user name: name the user by the token's email claim, which is
+		// what the $external users are called (mongoOIDCExternalUsersJS). The default,
+		// `sub`, is Keycloak's internal user id.
+		m["principalName"] = "email"
 	}
 	prov, _ := json.Marshal(m)
 	var b strings.Builder
@@ -1807,8 +1851,13 @@ try{a.createRole({role:"keycloak/dbadmins",privileges:[],roles:["root"]})}catch(
 // mongoOIDCExternalUsersJS returns the mongosh script that (idempotently) creates the
 // $external MongoDB users matching the sample Keycloak users, for the username path
 // (useAuthorizationClaim=false). The username is <authNamePrefix>/<email>.
+//
+// The users are granted the keycloak/<group> roles, so those are created first: with
+// the group claim off nothing else has created them, and createUser refuses a role
+// that does not exist.
 func mongoOIDCExternalUsersJS(domain string) string {
-	return fmt.Sprintf(`var e=db.getSiblingDB("$external");
+	return mongoOIDCRolesJS() + fmt.Sprintf(`
+var e=db.getSiblingDB("$external");
 function mk(u,r){try{e.createUser({user:u,roles:[{role:r,db:"admin"}]})}catch(x){if(!/already exists/i.test(x.message))throw x}}
 mk("keycloak/alice@%s","keycloak/dbadmins");
 mk("keycloak/bob@%s","keycloak/developers");`, domain, domain)

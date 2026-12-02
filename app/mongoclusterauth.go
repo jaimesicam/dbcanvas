@@ -19,6 +19,12 @@ import (
 //     of a sharded cluster authenticate to the router), minted on the stack's Samba AD DC,
 //     with GSSAPI among the mechanisms and saslHostName set to the member's FQDN.
 //
+//   - Keycloak OIDC: MONGODB-OIDC among the mechanisms and the realm as the identity
+//     provider (oidcIdentityProviders), on every mongod and on mongos. The realm, client,
+//     groups and sample users are created on Keycloak once the cluster is up, and the
+//     keycloak/<group> roles (or the sample $external users) where the cluster keeps its
+//     users. As on the standalone node, it is not combined with LDAP or Kerberos.
+//
 // The accounts themselves are $external users. A replica set replicates them from its
 // primary; a sharded cluster keeps them on the config replica set, which mongos reads.
 
@@ -39,21 +45,65 @@ type mongoFrameAuth struct {
 	fqdns         map[string]string // node id → FQDN
 	keytabs       map[string][]byte // node id → keytab
 	krb5          []byte
+	oidc          *mongoFrameOIDC // nil without Keycloak OIDC
+}
+
+// mongoFrameOIDC is a frame's resolved Keycloak identity provider.
+type mongoFrameOIDC struct {
+	Realm, ClientID, AuthClaim string
+	UseAuthClaim               bool
+	Issuer                     string // https://<keycloak-fqdn>:8443/realms/<realm>
+	KeycloakID, KeycloakPW     string // the Keycloak container and its admin password
 }
 
 // on reports whether the frame carries any login this file configures.
-func (fa *mongoFrameAuth) on() bool { return fa != nil && (fa.ldapOn || fa.krbOn) }
+func (fa *mongoFrameAuth) on() bool { return fa != nil && (fa.ldapOn || fa.krbOn || fa.oidc != nil) }
+
+// dirOn reports whether the frame has a directory login (LDAP or Kerberos).
+func (fa *mongoFrameAuth) dirOn() bool { return fa != nil && (fa.ldapOn || fa.krbOn) }
+
+// mongoFrameOIDCDefaults fills a frame's OIDC fields with the standalone node's defaults.
+func mongoFrameOIDCDefaults(f designFrame) (realm, clientID, authClaim string) {
+	return mongoOIDCDefaults(designNode{OIDCRealm: f.OIDCRealm, OIDCClientID: f.OIDCClientID, OIDCAuthClaim: f.OIDCAuthClaim})
+}
+
+// mongoFrameOIDCIssuer is the issuer a frame's members will be given, from the design: the
+// linked Keycloak node's FQDN. "" when the frame has no Keycloak OIDC.
+func mongoFrameOIDCIssuer(f designFrame, doc designDoc, hosts map[string]string, domain string) string {
+	if !mongoAuthFrameType(f.Type) || !f.EnableOIDC {
+		return ""
+	}
+	realm, _, _ := mongoFrameOIDCDefaults(f)
+	for _, m := range doc.Nodes {
+		if m.Type == "keycloak" && m.ID == f.KeycloakNodeID {
+			return keycloakIssuer(fqdnOf(hosts[m.ID], domain), m.GenerateCert) + "/realms/" + realm
+		}
+	}
+	return ""
+}
 
 // resolveMongoFrameAuth waits for the frame's directory and mints a keytab per member. It
 // runs once, before the members are prepared in parallel: the Samba DC exports each keytab
 // through one scratch file, so the keytabs are minted one after the other here.
 func (a *App) resolveMongoFrameAuth(ctx context.Context, st Stack, frame designFrame, doc designDoc, members []designNode, hosts map[string]string, domain string, logln func(string)) (*mongoFrameAuth, error) {
 	fa := &mongoFrameAuth{fqdns: map[string]string{}, keytabs: map[string][]byte{}}
-	if !mongoAuthFrameType(frame.Type) || !(frame.LdapAuth || frame.KerberosAuth) {
+	if !mongoAuthFrameType(frame.Type) || !(frame.LdapAuth || frame.KerberosAuth || frame.EnableOIDC) {
 		return fa, nil
 	}
 	for _, n := range members {
 		fa.fqdns[n.ID] = fqdnOf(hosts[n.ID], domain)
+	}
+	if frame.EnableOIDC {
+		// The issuer is Keycloak's own host name: its --hostname fixes the token issuer to
+		// that string, and mongod's configured issuer has to match it exactly.
+		kcHost, kcSSL, kcID, kcPW, ok := a.waitKeycloak(ctx, st.ID, frame.KeycloakNodeID, deployTimeout())
+		if !ok {
+			return nil, fmt.Errorf("Keycloak node is not ready — cannot configure MONGODB-OIDC")
+		}
+		realm, clientID, authClaim := mongoFrameOIDCDefaults(frame)
+		fa.oidc = &mongoFrameOIDC{Realm: realm, ClientID: clientID, AuthClaim: authClaim, UseAuthClaim: frame.OIDCUseAuthClaim,
+			Issuer: keycloakIssuer(kcHost, kcSSL) + "/realms/" + realm, KeycloakID: kcID, KeycloakPW: kcPW}
+		logln("Keycloak OIDC issuer: " + fa.oidc.Issuer)
 	}
 	if frame.LdapAuth {
 		d, err := a.resolveDirectory(ctx, st, doc, frame.LdapDirNodeID)
@@ -87,7 +137,7 @@ func (a *App) resolveMongoFrameAuth(ctx context.Context, st Stack, frame designF
 
 // member returns what to stage on one member, or nil when the frame has no such login.
 func (fa *mongoFrameAuth) member(nodeID string) *mongoMemberAuth {
-	if !fa.on() {
+	if !fa.dirOn() {
 		return nil
 	}
 	m := &mongoMemberAuth{}
@@ -109,7 +159,54 @@ func (fa *mongoFrameAuth) setParams(nodeID string) string {
 	if !fa.on() {
 		return ""
 	}
+	if fa.oidc != nil && !fa.dirOn() {
+		return mongoOIDCSetParameter(fa.oidc.Issuer, fa.oidc.ClientID, fa.oidc.AuthClaim, fa.oidc.UseAuthClaim)
+	}
 	return mongoAuthSetParameter(fa.ldapOn, fa.krbOn, fa.fqdns[nodeID])
+}
+
+// applyMongoFrameOIDC finishes Keycloak OIDC once the cluster is up: the keycloak/<group>
+// roles, or the sample $external users, on each member in holders (the replica set's first
+// member; a sharded cluster's config-server and shard primaries), then the realm, client,
+// groups and sample users on Keycloak. Best effort, as on the standalone node: the cluster
+// is serving, and what failed is said in the log.
+func (a *App) applyMongoFrameOIDC(ctx context.Context, st Stack, fa *mongoFrameAuth, holders []designNode, sec mongoSecrets, domain string, progs map[string]*pxcProg) {
+	if fa == nil || fa.oidc == nil || len(holders) == 0 {
+		return
+	}
+	o := fa.oidc
+	js, what := mongoOIDCExternalUsersJS(domain), "$external users for the sample Keycloak users"
+	if o.UseAuthClaim {
+		js, what = mongoOIDCRolesJS(), "OIDC group roles (keycloak/developers, keycloak/dbadmins)"
+	}
+	for _, h := range holders {
+		pr := progs[h.ID]
+		pr.phase("Configuring Keycloak OIDC", 92)
+		env := []string{"ADMIN_USER=" + sec.AdminUser, "ADMIN_PW=" + sec.AdminPassword, "USER_JS=" + js}
+		if err := a.runStep(ctx, a.containerOf(st.ID, h.ID), mongoAdminEvalScript, env, pr.logln); err != nil {
+			pr.logln("create " + what + " failed: " + err.Error())
+		} else {
+			pr.logln(what + " created")
+		}
+	}
+	pr := progs[holders[0].ID]
+	env := []string{
+		"KC_ADMIN_PW=" + o.KeycloakPW, "REALM=" + o.Realm, "CLIENT_ID=" + o.ClientID, "AUTH_CLAIM=" + o.AuthClaim,
+		"USE_CLAIM=" + boolWord(o.UseAuthClaim), "DOMAIN=" + domain, "SAMPLE_PW=" + sec.OIDCSamplePassword,
+	}
+	if err := a.runStep(ctx, o.KeycloakID, keycloakSetupScript, env, pr.logln); err != nil {
+		pr.logln("Keycloak setup had issues (configure manually in the console): " + err.Error())
+	} else {
+		pr.logln("Keycloak realm/client/groups/users configured (realm " + o.Realm + ")")
+	}
+}
+
+// boolWord is "true" or "false", as the Keycloak set-up script reads it.
+func boolWord(b bool) string {
+	if b {
+		return "true"
+	}
+	return "false"
 }
 
 // mongoAuthSetParameter is the block setParams renders, from plain values.
@@ -199,9 +296,10 @@ printf "[Service]\nEnvironment=KRB5_KTNAME=%s\n" "$KEYTAB" > /etc/systemd/system
 systemctl daemon-reload
 echo "Kerberos: $KEYTAB for $UNIT"`
 
-// mongoFrameAuthIssues validates a MongoDB cluster frame's directory logins: a directory
-// picked for LDAP, and a Samba AD DC in the stack for Kerberos.
-func mongoFrameAuthIssues(f designFrame, dirNodes map[string]string) []issue {
+// mongoFrameAuthIssues validates a MongoDB cluster frame's logins: a directory picked for
+// LDAP, a Samba AD DC in the stack for Kerberos, and for Keycloak OIDC an SSL Keycloak and no
+// directory login beside it.
+func mongoFrameAuthIssues(f designFrame, dirNodes map[string]string, keycloakIDs, keycloakSSL map[string]bool) []issue {
 	if !mongoAuthFrameType(f.Type) {
 		return nil
 	}
@@ -221,6 +319,17 @@ func mongoFrameAuthIssues(f designFrame, dirNodes map[string]string) []issue {
 		}
 		if !hasSamba {
 			out = append(out, issue{Level: "error", Message: label + " has Kerberos enabled, which requires a Samba AD DC node — add a Samba AD DC node or turn off Kerberos"})
+		}
+	}
+	// Keycloak OIDC, with the standalone node's rules (mongoOIDCIssues).
+	if f.EnableOIDC {
+		switch {
+		case !keycloakIDs[f.KeycloakNodeID]:
+			out = append(out, issue{Level: "error", Message: label + " has Keycloak OIDC enabled but is not linked to a Keycloak node — add a Keycloak node and select it"})
+		case !keycloakSSL[f.KeycloakNodeID]:
+			out = append(out, issue{Level: "error", Message: label + " uses Keycloak OIDC, which requires an HTTPS issuer — enable \"Use Intranet CA SSL\" on the Keycloak node"})
+		case f.LdapAuth || f.KerberosAuth:
+			out = append(out, issue{Level: "error", Message: label + " has Keycloak OIDC and directory authentication enabled — MongoDB is set up here with one or the other; turn off Keycloak SSO, or turn off LDAP and Kerberos"})
 		}
 	}
 	return out

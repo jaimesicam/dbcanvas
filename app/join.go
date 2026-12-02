@@ -473,6 +473,11 @@ func (a *App) joinMongoRSFrame(st Stack, frame designFrame, doc designDoc, fresh
 			GenerateCert: frame.GenerateCert, TLS: mongoTLSOn(frame), UseProxy: frame.UseProxy, MonitoredBy: monitoredBy,
 			EnablePBM: frame.EnablePBM, Ports: []int{mongoPort}, VectorSearch: frame.VectorSearch, SearchHost: searchAddr,
 		}
+		if frame.EnableOIDC {
+			realm, clientID, authClaim := mongoFrameOIDCDefaults(frame)
+			cfg.OIDCEnabled, cfg.OIDCIssuer, cfg.OIDCClientID, cfg.OIDCRealm = true, mongoFrameOIDCIssuer(frame, doc, hosts, domain), clientID, realm
+			cfg.OIDCAuthClaim, cfg.OIDCUseAuthClaim, cfg.OIDCSampleUsers = authClaim, frame.OIDCUseAuthClaim, mongoOIDCSampleUsers
+		}
 		if frame.EnablePBM {
 			cfg.BackupRepo = "PBM → SeaweedFS S3"
 		}
@@ -501,7 +506,7 @@ func (a *App) joinMongoRSFrame(st Stack, frame designFrame, doc designDoc, fresh
 		fa, aerr := a.resolveMongoFrameAuth(ctx, st, frame, doc, fresh, hosts, domain, progs[fresh[0].ID].logln)
 		if aerr != nil {
 			for _, n := range fresh {
-				progs[n.ID].fail("directory authentication: %v", aerr)
+				progs[n.ID].fail("authentication: %v", aerr)
 			}
 			return
 		}
@@ -548,7 +553,7 @@ func (a *App) joinMongoRSFrame(st Stack, frame designFrame, doc designDoc, fresh
 			if frame.EnablePBM {
 				a.mongoSetupPBMAgent(ctx, st, n, frame.OS, sec, pr)
 			}
-			if fa.on() {
+			if fa.dirOn() {
 				a.persistDirAuth(st, n.ID, fa.info(fqdnOf(hosts[n.ID], domain), "replset", ""))
 			}
 			pr.phase("Running", 100)

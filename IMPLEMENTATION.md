@@ -473,7 +473,8 @@ CLI: `dbcanvas ls`, `dbcanvas down STACK` (destroy, keeps the design), `dbcanvas
   - `monitor` (pmm): `pmmNodeId` on frame or node.
   - `ldap` (intranet | sambaad): MySQL-auth and MongoDB-auth frames → frame `ldapAuth` +
     `ldapDirNodeId`; other frames → `useLdap`; standalone nodes → `ldapAuth` + `ldapDirNodeId`.
-  - `oidc` (keycloak): `enableOIDC` + `keycloakNodeId` on MySQL-auth frames or standalone nodes.
+  - `oidc` (keycloak): `enableOIDC` + `keycloakNodeId` on MySQL-auth frames, MongoDB-auth frames
+    (with `oidcUseAuthClaim`) or standalone nodes.
   - `kerberos` (sambaad): node `kerberosAuth`; `ldapDirNodeId` set to the DC only when empty.
     A `psmrs` or `psmdb` frame gets `kerberosAuth` on the frame.
   - `vault` (openbao): `enableVault` + `openbaoNodeId` on the frame or a standalone node, never on
@@ -5049,8 +5050,10 @@ PBM backups to SeaweedFS; the MClusterAdmin panel; and MongoDB's cluster operati
   (issuer, audience = clientId, authNamePrefix `keycloak`, clientId, useAuthorizationClaim,
   supportsHumanFlows true, authorizationClaim when on).
   - useAuthorizationClaim on: roles `keycloak/developers` (readWriteAnyDatabase) and
-    `keycloak/dbadmins` (root). Off: `$external` users `keycloak/alice@<domain>` (dbadmins) and
-    `keycloak/bob@<domain>` (developers).
+    `keycloak/dbadmins` (root). Off: `principalName: email` in the provider, the same two roles,
+    and `$external` users `keycloak/alice@<domain>` (dbadmins) and `keycloak/bob@<domain>`
+    (developers) — `mongoOIDCExternalUsersJS` creates the roles first, since the users are
+    granted them.
   - `keycloakSetupScript` (kcadm, idempotent): realm (sslRequired external), public client with
     standard and device-authorization flows, redirect `http://localhost:27097/redirect`, audience
     mapper `mongodb-audience`, group-membership mapper on the claim when used, groups dbadmins and
@@ -5109,15 +5112,28 @@ PBM backups to SeaweedFS; the MClusterAdmin panel; and MongoDB's cluster operati
 - setParameter (`mongoAuthSetParameter`): `authenticationMechanisms: SCRAM-SHA-1,SCRAM-SHA-256`
   + `PLAIN` (LDAP) + `GSSAPI` and `saslHostName: <fqdn>` (Kerberos). It replaces the MCA
   SCRAM-only block and is merged with the vector-search parameters (`mergeSetParams`).
+- Keycloak OIDC (`enableOIDC`): `resolveMongoFrameAuth` waits for the Keycloak node
+  (`waitKeycloak`) and builds the issuer; the member block is the standalone node's
+  `mongoOIDCSetParameter` (MONGODB-OIDC, `oidcIdentityProviders`) on every mongod and on mongos.
+  The Intranet CA is already in each member's trust store from `mongoPrepareNode`. After the MCA
+  accounts, `applyMongoFrameOIDC` creates the `keycloak/<group>` roles (group claim on) or the
+  sample `$external` users (off) through `mongoAdminEvalScript` on the replica set's first member,
+  or on `mcaShardedAccountHosts` for a sharded cluster, then runs `keycloakSetupScript` once. Best
+  effort, logged.
 - A member added to a deployed replica set (`join.go`) resolves the same settings for itself.
 - `persistDirAuth` on every member at the end: scope `replset` (login host = the member), or
   `mongos` with the router's FQDN as login host and `primaryFQDN`.
 
 **Contracts**
-- Frame fields `ldapAuth`, `ldapDirNodeId`, `kerberosAuth`; relations ldap and kerberos; compose
-  links `ldap` and `kerberos` on `psmrs` and `psmdb` (not `mdb-rs`, `mdb-sharded`), written to the
-  frame only.
+- Frame fields `ldapAuth`, `ldapDirNodeId`, `kerberosAuth`, `enableOIDC`, `keycloakNodeId`,
+  `oidcRealm` ("" → `mongodb`), `oidcClientId`, `oidcUseAuthClaim`, `oidcAuthClaim`; relations
+  ldap, kerberos and oidc; compose links `ldap`, `kerberos` and `oidc` on `psmrs` and `psmdb` (not
+  `mdb-rs`, `mdb-sharded`), written to the frame only. The `oidc` link sets `oidcUseAuthClaim`
+  true; `opt.oidcUseAuthClaim=false` turns it off.
 - Config key `dirAuth` on each member (`mongoConfig.DirAuth` keeps it through a struct rewrite).
+- Config keys oidcEnabled, oidcIssuer, oidcClientId, oidcRealm, oidcAuthClaim, oidcUseAuthClaim,
+  oidcSampleUsers on each member, and `oidcLoginFqdn` (the mongos FQDN) on a sharded cluster's;
+  secret `oidcSamplePassword`.
 
 **Decisions**
 - Written before the first start rather than applied with a restart — because a restart of a
@@ -5127,13 +5143,17 @@ PBM backups to SeaweedFS; the MClusterAdmin panel; and MongoDB's cluster operati
   to a shard does not.
 
 **Pitfalls**
+- Keycloak OIDC is refused beside LDAP or Kerberos (`mongoFrameAuthIssues`), as on the
+  standalone node.
+- The designer shows "Authorize by group claim" ticked when the field is unset; ticking Keycloak
+  OIDC, or drawing the line, stores `oidcUseAuthClaim: true` so the deploy matches.
 - One `security:` and one `setParameter:` key per file: the LDAP block rides in the security
   argument, the mechanisms in the single merged block.
 - A server told to offer GSSAPI without the SASL plugin does not start, so the plugin install is
   fatal here.
 
-**Check** — `mongoclusterauth_test.go` (`TestMongoClusterAuthConfig`, `TestMongoFrameAuthIssues`,
-`TestComposeMongoClusterDirectoryLogins`).
+**Check** — `mongoclusterauth_test.go` (`TestMongoClusterAuthConfig`, `TestMongoClusterOIDC`,
+`TestMongoFrameAuthIssues`, `TestComposeMongoClusterDirectoryLogins`).
 
 ### Replica set
 

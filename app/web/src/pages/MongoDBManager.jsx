@@ -279,11 +279,15 @@ mongosh --tls --tlsCAFile ${dir}/ca.crt --tlsCertificateKeyFile client.pem \\
 // Kept apart from "Directory Login" (LDAP/Kerberos), which is a different mechanism and cannot
 // be enabled at the same time.
 function KeycloakSSOTab({ cfg, sec }) {
-  const mongosh = `mongosh --host ${cfg.fqdn} --authenticationMechanism MONGODB-OIDC`
+  // A sharded cluster's members name the router: the cluster's users are reached through it.
+  const viaRouter = !!cfg.oidcLoginFqdn && cfg.oidcLoginFqdn !== cfg.fqdn
+  const mongosh = `mongosh --host ${cfg.oidcLoginFqdn || cfg.fqdn} --authenticationMechanism MONGODB-OIDC`
   return (
     <div className="space-y-3">
       <div className="rounded-lg bg-surface2 px-3 py-2 text-[11px] leading-snug text-muted">
-        This node accepts Keycloak logins over <span className="font-mono">MONGODB-OIDC</span>. Every flow
+        {viaRouter
+          ? <>This cluster accepts Keycloak logins over <span className="font-mono">MONGODB-OIDC</span>, through the mongos router (<span className="font-mono">{cfg.oidcLoginFqdn}</span>). </>
+          : <>This node accepts Keycloak logins over <span className="font-mono">MONGODB-OIDC</span>. </>}Every flow
         opens a browser to Keycloak, so run mongosh where a browser is reachable — the
         <span className="font-medium"> VNC</span> desktop node is the usual place. Manage users and
         groups on the Keycloak node.

@@ -215,8 +215,8 @@ smaller than the server's memory limit.
 | Type | What you get | Members |
 | --- | --- | --- |
 | **PSMDB** | Percona Server for MongoDB, standalone. LDAP, Kerberos or Keycloak OIDC sign-in, and OpenBao encryption. | — |
-| **PSMDB Replica Set** | A replica set; the frame's label is the set name. PBM backups to SeaweedFS, optional [vector search](#vector-search-on-mongodb-mongot). LDAP and Kerberos sign-in on every member. | 1–9, default 3 |
-| **PSMDB Sharded** | One mongos, a config-server replica set and three shards. LDAP and Kerberos sign-in on every member and on mongos. | 5 or 13, default 13 |
+| **PSMDB Replica Set** | A replica set; the frame's label is the set name. PBM backups to SeaweedFS, optional [vector search](#vector-search-on-mongodb-mongot). LDAP, Kerberos or Keycloak OIDC sign-in on every member. | 1–9, default 3 |
+| **PSMDB Sharded** | One mongos, a config-server replica set and three shards. LDAP, Kerberos or Keycloak OIDC sign-in on every member and on mongos. | 5 or 13, default 13 |
 | **MDB** | MongoDB Community Server from repo.mongodb.org, standalone: 6.0, 7.0, 8.0 or 8.2, where the image has them. | — |
 | **MDB Replica Set** | A Community Server replica set. PBM backups to SeaweedFS work as on PSMDB. | 1–9, default 3 |
 | **MDB Sharded** | A Community Server sharded cluster, in the same two topologies. | 5 or 13, default 13 |
@@ -629,7 +629,7 @@ Pick a directory or identity provider in the database's panel and it is wired at
 | --- | --- | --- |
 | **LDAP** | Intranet OpenLDAP or Samba AD DC | Percona Server (not 5.7), Percona Server Replication, PXC, PostgreSQL, PSMDB (standalone, Replica Set and Sharded), PMM. Valkey: Intranet OpenLDAP, Oracle Linux only. |
 | **Kerberos (GSSAPI)** | Samba AD DC | PostgreSQL, PSMDB (standalone, Replica Set and Sharded) |
-| **Keycloak OIDC** | Keycloak | PMM; PostgreSQL 18; PSMDB; Percona Server and PXC 8.4.11-11 / 9.7.2-2 or newer |
+| **Keycloak OIDC** | Keycloak | PMM; PostgreSQL 18; PSMDB (standalone, Replica Set and Sharded); Percona Server and PXC 8.4.11-11 / 9.7.2-2 or newer |
 
 The designer greys out combinations an engine cannot run: PostgreSQL cannot combine LDAP and
 OIDC, and MongoDB cannot combine OIDC with LDAP or Kerberos. MySQL can mix LDAP and OIDC accounts
@@ -642,6 +642,15 @@ Kerberos each member and the router gets its own `mongodb/<host>` keytab from th
 Directory accounts are `$external` users: create them on the replica set's primary, or through
 the mongos router on a sharded cluster, and log in through the router there. Each member's
 **Directory Login** tab shows the commands.
+
+**Keycloak OIDC on a PSMDB Replica Set or Sharded cluster.** **Keycloak OIDC authentication
+(MONGODB-OIDC)** in the cluster's **Security** section has the standalone node's fields (Keycloak
+node, realm, client ID, group claim) and applies to every member and to mongos. The deploy creates
+the realm, the client, the groups `dbadmins` and `developers` and the sample users alice and bob
+on Keycloak, and the `keycloak/dbadmins` and `keycloak/developers` roles on the cluster (or, with
+the group claim off, the two sample `$external` users). Each member's **Keycloak SSO** tab shows
+the `mongosh` command; on a sharded cluster it connects through the mongos router. As on the
+standalone node, Keycloak OIDC is not combined with LDAP or Kerberos.
 
 **Keycloak SSO on Percona Server.** Turning it on keeps a 9.7 node on 9.7 and moves any other to
 the latest 8.4. The deploy creates a realm and a public `mysql` client, sample users `jane` and
