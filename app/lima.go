@@ -129,13 +129,22 @@ func limaHomeFor(dataFolder string) string {
 }
 
 // limaShortHome is the short Lima folder for a data folder, or "" without a home folder.
-var limaShortHome = func(dataFolder string) string {
+func limaShortHome(dataFolder string) string {
+	root := limaShortRoot()
+	if root == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(dataFolder))
+	return filepath.Join(root, hex.EncodeToString(sum[:8]))
+}
+
+// limaShortRoot holds the short Lima folders: ~/.dbcanvas-lima, or "" without a home folder.
+var limaShortRoot = func() string {
 	u, err := os.UserHomeDir()
 	if err != nil || u == "" {
 		return ""
 	}
-	sum := sha256.Sum256([]byte(dataFolder))
-	return filepath.Join(u, ".dbcanvas-lima", hex.EncodeToString(sum[:8]))
+	return filepath.Join(u, ".dbcanvas-lima")
 }
 
 // limaSocketMax is the longest Unix socket path that works everywhere (macOS allows 104 bytes,

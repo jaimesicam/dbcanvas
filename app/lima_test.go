@@ -272,9 +272,9 @@ func TestLimaHomeForADeepDataFolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(base) })
-	old := limaShortHome
-	limaShortHome = func(d string) string { return filepath.Join(base, filepath.Base(old(d))) }
-	t.Cleanup(func() { limaShortHome = old })
+	old := limaShortRoot
+	limaShortRoot = func() string { return base }
+	t.Cleanup(func() { limaShortRoot = old })
 
 	if got := limaHomeFor("/Users/someone/.dbcanvas"); got != "/Users/someone/.dbcanvas/lima" {
 		t.Errorf("a usual data folder: %s", got)
