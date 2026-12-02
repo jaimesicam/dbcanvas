@@ -262,3 +262,40 @@ func TestLimaPublishedPorts(t *testing.T) {
 		t.Errorf("pinnedPorts %v", pins)
 	}
 }
+
+// A data folder too deep for Lima's sockets gets a short Lima folder of its own, a real folder
+// that names the data folder; a usual one keeps <data folder>/lima; DBCANVAS_LIMA_HOME wins.
+func TestLimaHomeForADeepDataFolder(t *testing.T) {
+	t.Setenv("DBCANVAS_LIMA_HOME", "")
+	base, err := os.MkdirTemp("/tmp", "dbcl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(base) })
+	old := limaShortHome
+	limaShortHome = func(d string) string { return filepath.Join(base, filepath.Base(old(d))) }
+	t.Cleanup(func() { limaShortHome = old })
+
+	if got := limaHomeFor("/Users/someone/.dbcanvas"); got != "/Users/someone/.dbcanvas/lima" {
+		t.Errorf("a usual data folder: %s", got)
+	}
+	deep := "/" + strings.Repeat("deep/", 20) + "data"
+	other := deep + "2"
+	h := limaHomeFor(deep)
+	if filepath.Dir(h) != base || limaHomeProblem(h) != "" {
+		t.Fatalf("a deep data folder's Lima folder: %s", h)
+	}
+	if fi, err := os.Lstat(h); err != nil || !fi.IsDir() || fi.Mode().Perm() != 0o700 {
+		t.Errorf("not a private real folder: %v %v", fi, err)
+	}
+	if b, _ := os.ReadFile(filepath.Join(h, "data-folder.txt")); string(b) != deep+"\n" {
+		t.Errorf("data-folder.txt: %q", b)
+	}
+	if limaHomeFor(other) == h || limaHomeFor(deep) != h {
+		t.Error("the short folder is not one per data folder, or not stable")
+	}
+	t.Setenv("DBCANVAS_LIMA_HOME", "/srv/lima")
+	if limaHomeFor(deep) != "/srv/lima" {
+		t.Error("DBCANVAS_LIMA_HOME was not used")
+	}
+}

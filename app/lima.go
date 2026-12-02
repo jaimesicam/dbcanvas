@@ -28,8 +28,8 @@ import (
 // Virtualization framework, on Linux on QEMU with KVM; a VM of the other architecture runs on
 // QEMU under emulation.
 //
-// Lima keeps its instances under its own folder (LimaHome, by default <data folder>/lima), apart
-// from the user's own Lima instances in ~/.lima. Every instance is named "dbc-" plus a hash of
+// Lima keeps its instances under its own folder (LimaHome, by default <data folder>/lima, see
+// limaHomeFor), apart from the user's own Lima instances in ~/.lima. Every instance is named "dbc-" plus a hash of
 // the node's container name — Lima keeps Unix sockets in the instance folder, and their paths
 // must stay short — and the folder holds dbcanvas.json with the container name, so lookups by
 // name work as they do on Docker. The instance name is the "container id" everywhere the Engine
@@ -103,12 +103,39 @@ func NewLima(home string) (*Lima, string) {
 	return &Lima{limactl: lc, ssh: sh, home: home, version: fmt.Sprintf("%d.%d.%d", ver[0], ver[1], ver[2])}, ""
 }
 
-// limaHomeFor is the Lima folder dbcanvas uses: DBCANVAS_LIMA_HOME, else <data folder>/lima.
+// limaHomeFor is the Lima folder dbcanvas uses: DBCANVAS_LIMA_HOME, else <data folder>/lima, or,
+// when that path is too long for Lima's sockets, ~/.dbcanvas-lima/<hash of the data folder>.
+//
+// The short folder is a real one, not a link to <data folder>/lima: Lima resolves a linked
+// LIMA_HOME to its real path, and the sockets would be as long as before. It is named after the
+// data folder, so two data folders never share one, and it holds data-folder.txt naming the data
+// folder it serves, since deleting that folder does not delete these VMs.
 func limaHomeFor(dataFolder string) string {
 	if h := strings.TrimSpace(os.Getenv("DBCANVAS_LIMA_HOME")); h != "" {
 		return h
 	}
-	return filepath.Join(dataFolder, "lima")
+	home := filepath.Join(dataFolder, "lima")
+	if limaHomeProblem(home) == "" {
+		return home
+	}
+	short := limaShortHome(dataFolder)
+	if short == "" || limaHomeProblem(short) != "" {
+		return home // NewLima says why, and how to set DBCANVAS_LIMA_HOME
+	}
+	if os.MkdirAll(short, 0o700) == nil {
+		os.WriteFile(filepath.Join(short, "data-folder.txt"), []byte(dataFolder+"\n"), 0o600)
+	}
+	return short
+}
+
+// limaShortHome is the short Lima folder for a data folder, or "" without a home folder.
+var limaShortHome = func(dataFolder string) string {
+	u, err := os.UserHomeDir()
+	if err != nil || u == "" {
+		return ""
+	}
+	sum := sha256.Sum256([]byte(dataFolder))
+	return filepath.Join(u, ".dbcanvas-lima", hex.EncodeToString(sum[:8]))
 }
 
 // limaSocketMax is the longest Unix socket path that works everywhere (macOS allows 104 bytes,

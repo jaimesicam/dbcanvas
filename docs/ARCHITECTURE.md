@@ -220,7 +220,7 @@ Everything is in the data folder, `~/.dbcanvas` (`DBCANVAS_DATA` overrides it).
 | What a deploy actually applied (K8s manifests) | Archived on the cluster's first node, numbered in apply order |
 | Node images and the version catalogue | The Docker image store; the catalogue embedded in the binary, or an updated one in `~/.dbcanvas` |
 | The bundled files, the service log, the `k3d` binary | `~/.dbcanvas/assets/<version>`, `~/.dbcanvas/dbcanvas.log`, `~/.dbcanvas/bin/k3d-<version>` |
-| VM nodes | Lima's folder, `~/.dbcanvas/lima` (`DBCANVAS_LIMA_HOME` overrides it) |
+| VM nodes | Lima's folder, `~/.dbcanvas/lima` (`DBCANVAS_LIMA_HOME` overrides it; `~/.dbcanvas-lima/<hash>` when the data folder's path is too long for Lima's sockets) |
 | pt-stalk archives, Kubernetes dumps, session recordings, upload staging | `~/.dbcanvas/ptstalk`, `k8sdumps`, `recordings`, `tmp` |
 | The one-service lock | `~/.dbcanvas/engine.lock` |
 

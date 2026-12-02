@@ -199,7 +199,10 @@ stopped. VMs start with the service, so after the machine restarts they come bac
 ## Where the VMs are
 
 In `~/.dbcanvas/lima` (or `DBCANVAS_LIMA_HOME`), apart from your own Lima instances, named
-`dbc-` and a hash of the node's container name. To look at them with Lima itself:
+`dbc-` and a hash of the node's container name. When the data folder's path is too long for
+Lima's sockets, they are in `~/.dbcanvas-lima/<hash of the data folder>` instead, whose
+`data-folder.txt` names the data folder it serves; deleting the data folder does not delete
+it. `dbcanvas doctor` shows which folder is in use. To look at them with Lima itself:
 
 ```
 LIMA_HOME=~/.dbcanvas/lima limactl list
@@ -209,6 +212,6 @@ Removing or expiring a stack deletes its VMs with it.
 
 | Setting | Purpose |
 |---|---|
-| `DBCANVAS_LIMA_HOME` | Where Lima keeps dbcanvas's VMs; keep it short, Lima's socket paths have a length limit. |
+| `DBCANVAS_LIMA_HOME` | Where Lima keeps dbcanvas's VMs; keep it short, Lima's socket paths have a length limit. Without it, a data folder too long for them uses `~/.dbcanvas-lima/<hash>`. |
 | `DBCANVAS_LIMA_TEMPLATE_<OS>_<VER>` | A Lima template of your own for one OS, e.g. `DBCANVAS_LIMA_TEMPLATE_UBUNTU_24_04=/srv/ubuntu.yaml`. |
 | `DBCANVAS_VM_PREVIEW` | Node types to allow as VMs before their support is verified, comma-separated. |

@@ -22,7 +22,7 @@ readable by your user only.
 | `versions.yaml`, `versions-arm64.yaml` | A version catalogue downloaded by `dbcanvas versions update`, read ahead of the built-in one. |
 | `assets/<version>/` | Files the binary carries and unpacks on start: node image Dockerfiles, licence texts, Pager Panic banks, Cluster Cadet content packs, Big Hole. |
 | `bin/k3d-<version>` | k3d, downloaded and checksum-verified the first time a K3D cluster is deployed. |
-| `lima/` | The Lima folder that holds the [VM nodes](VM_NODES.md), apart from your own Lima instances (`DBCANVAS_LIMA_HOME` moves it). |
+| `lima/` | The Lima folder that holds the [VM nodes](VM_NODES.md), apart from your own Lima instances (`DBCANVAS_LIMA_HOME` moves it). When the folder's path is too long for Lima's sockets, it is `~/.dbcanvas-lima/<hash>` instead. |
 | `ptstalk/`, `k8sdumps/`, `recordings/` | pt-stalk archives, Kubernetes diagnostic dumps and shared-session recordings. |
 | `tmp/` | Files being uploaded to nodes. |
 | `engine.lock` | Held by the running service, so only one runs per data folder. |
@@ -75,7 +75,7 @@ brackets) uses the environment's value.
 | `SPOCK_REF` | `v5.0.10` | The pgEdge Spock git ref built for Spock clusters. |
 | `DBCANVAS_IDLE_GRACE` | `10m` | How long the service stays up with no stack containers and nothing using it. |
 | `DBCANVAS_CATALOG_URL` | the project's repository | Where `dbcanvas versions update` downloads catalogues from (a fork or a mirror). |
-| `DBCANVAS_LIMA_HOME` | `~/.dbcanvas/lima` | Where Lima keeps the VM nodes. Keep it short: Lima's socket paths have a length limit. See [VM nodes](VM_NODES.md). |
+| `DBCANVAS_LIMA_HOME` | `~/.dbcanvas/lima` | Where Lima keeps the VM nodes. Keep it short: Lima's socket paths have a length limit. Without it, a data folder whose `lima` path is too long uses `~/.dbcanvas-lima/<hash>`. See [VM nodes](VM_NODES.md). |
 | `DBCANVAS_VM_PREVIEW` | *(empty)* | Node types allowed to run as VMs before their support is verified, comma-separated. See [VM nodes](VM_NODES.md). |
 | `K3D_BIN` | *(empty)* | A k3d binary to use instead of the one downloaded into `bin/`. |
 | `DBCANVAS_NODE_DIAL` | `auto` | How the service reaches node addresses: `direct` (Linux), `tunnel` (through the Docker API, as on macOS) or `auto`. |
