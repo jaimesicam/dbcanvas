@@ -4991,6 +4991,10 @@ check('cluster settings: each section says in one line what it holds', () => {
   if (backupSummary({ seaweedfsNodeId: 's' }, nodes) !== 'None') throw new Error('a store with backups off is not a backup')
   if (backupSummary({ useXtraBackup: true, xbPitr: true, seaweedfsNodeId: 's' }, nodes) !== 'XtraBackup · PITR · to sw-01') throw new Error('backup')
   if (replicationSummary({ id: 'f', type: 'mysql', replMode: 'semisync' }, nodes) !== '3 members · semi-sync · GTID') throw new Error(replicationSummary({ id: 'f', type: 'mysql', replMode: 'semisync' }, nodes))
+  for (const type of ['psmrs', 'psmdb', 'patroni', 'valkeycluster']) {
+    const got = replicationSummary({ id: 'f', type, gtid: true }, nodes)
+    if (/GTID/.test(got)) throw new Error(`${type} replication summary names GTID: ${got}`)
+  }
   return 'ok'
 })
 

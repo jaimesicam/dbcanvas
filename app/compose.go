@@ -623,7 +623,7 @@ var composeKinds = []composeKind{
 		About:  "PgBouncer (percona-pgbouncer), pooling for one PostgreSQL node or one Patroni, repmgr, streaming replication or Spock cluster. mode= is the pool mode: transaction (default), session or statement. cert=true terminates TLS at the pool."},
 	{Kind: "seaweedfs", Type: "seaweedfs", NoSizing: true, Scalars: []string{"buckets", "tls"}, ImageOnly: true, CanCert: true,
 		About: "SeaweedFS S3, as a backup target."},
-	{Kind: "keycloak", Type: "keycloak", NoSizing: true, Singleton: true, ImageOnly: true, About: "Keycloak, as an OIDC identity provider."},
+	{Kind: "keycloak", Type: "keycloak", NoSizing: true, Singleton: true, ImageOnly: true, About: "Keycloak, as an OIDC identity provider. Serves HTTPS with a certificate from the Intranet CA, as one added in the designer does; opt.generateCert=false turns it off."},
 	{Kind: "openbao", Type: "openbao", NoSizing: true, Singleton: true, PinOS: [2]string{"oraclelinux", "9"}, About: "OpenBao, for data-at-rest encryption keys."},
 	{Kind: "sambaad", Type: "sambaad", NoSizing: true, PinOS: [2]string{"ubuntu", "24.04"}, About: "Samba AD DC, as a directory and Kerberos realm."},
 	{Kind: "vnc", Type: "vnc", NoSizing: true, Singleton: true, PinOS: [2]string{"ubuntu", "24.04"}, About: "An Ubuntu desktop with a browser and the database clients."},

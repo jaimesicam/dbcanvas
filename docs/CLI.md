@@ -278,7 +278,8 @@ the simulators.
 
 A `pmm` entry serves HTTPS with a certificate from the Intranet CA by default (`pmm,cert` means
 the same); `pmm,opt.generateCert=false` keeps PMM's own self-signed certificate. `up` on an
-existing stack leaves a deployed PMM's certificate as it was built.
+existing stack leaves a deployed PMM's certificate as it was built. A `keycloak` entry has the
+same default, since an OIDC issuer has to be HTTPS; `keycloak,opt.generateCert=false` turns it off.
 
 Any field the design catalogue lists can be set in a one-line entry too: `opt.FIELD=VALUE`
 sets it on the node (or a cluster's frame), and `member.FIELD=VALUE` on every member of a

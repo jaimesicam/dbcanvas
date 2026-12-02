@@ -538,7 +538,7 @@ func (b *composeBuilder) add(s composeNodeSpec) error {
 		fr := designFrame{
 			ID: "c-" + res.Name, Type: kind.Type, Label: res.Name,
 			OS: os_, OSVersion: osVer, Arch: pinned, Runtime: s.Runtime, SELinux: s.SELinux,
-			GTID: true, UseProxy: s.Proxy,
+			GTID: composeGTIDFrame(kind.Type), UseProxy: s.Proxy,
 			CertTTLValue: 365, CertTTLUnit: "days",
 			X: composeFrameX, Y: float64(composeFrameY + b.nextFrame*(composeFrameH+composeFrameGap)),
 			W: float64(max(400, composeMemberIX*2+composeMemberDX*count)), H: composeFrameH,
@@ -653,10 +653,10 @@ func (b *composeBuilder) add(s composeNodeSpec) error {
 		if s.GTID != nil {
 			n.GTID = *s.GTID
 		}
-		if kind.Kind == "pmm" {
-			// The canvas default: PMM's HTTPS signed by the Intranet CA, which every node
-			// and the stack's desktop browser trust. A PMM that is already deployed keeps
-			// what it was built with, so applying the same entries again leaves it alone.
+		if kind.Kind == "pmm" || kind.Kind == "keycloak" {
+			// The canvas default: PMM's and Keycloak's HTTPS signed by the Intranet CA, which
+			// every node and the stack's desktop browser trust. One that is already deployed
+			// keeps what it was built with, so applying the same entries again leaves it alone.
 			n.GenerateCert = true
 			if prev, ok := b.deployed[n.ID]; ok && prev.Type == n.Type {
 				n.GenerateCert = prev.GenerateCert
@@ -1390,4 +1390,14 @@ func withCatalogDefaults[T any](e *catalogEntry, v *T) error {
 		return err
 	}
 	return json.Unmarshal(raw, v)
+}
+
+// composeGTIDFrame reports whether a cluster of this design type has a GTID setting: the
+// MySQL and MariaDB families. Other clusters leave the field off, as the designer does.
+func composeGTIDFrame(t string) bool {
+	switch t {
+	case "pxc", "mysql", "mysqlcerepl", "innodb", "mysqlceinnodb", "mariadbrepl", "mariadbgalera":
+		return true
+	}
+	return false
 }

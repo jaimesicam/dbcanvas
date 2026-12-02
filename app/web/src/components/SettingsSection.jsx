@@ -98,7 +98,9 @@ export function replicationSummary(f, nodes) {
   const n = nodes.filter((x) => x.frameId === f.id).length
   const parts = [`${n} member${n === 1 ? '' : 's'}`]
   if (f.replMode) parts.push(f.replMode === 'semisync' ? 'semi-sync' : f.replMode)
-  if (f.gtid === true || (f.gtid == null && /^(pxc|mysql|mariadbrepl|mysqlcerepl)$/.test(f.type))) parts.push('GTID')
+  // GTID is a MySQL and MariaDB setting: a MongoDB, PostgreSQL or Valkey cluster never shows it.
+  const gtidFamily = /^(pxc|mysql|mysqlcerepl|innodb|mysqlceinnodb|mariadbrepl|mariadbgalera)$/.test(f.type)
+  if (gtidFamily && (f.gtid === true || (f.gtid == null && /^(pxc|mysql|mariadbrepl|mysqlcerepl)$/.test(f.type)))) parts.push('GTID')
   if (Number(f.pgSyncStandbys) > 0) parts.push(`${f.pgSyncStandbys} synchronous`)
   if (f.mysqlRouter) parts.push('Router')
   return parts.join(' · ')

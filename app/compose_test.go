@@ -987,35 +987,41 @@ func TestComposeSingletons(t *testing.T) {
 	}
 }
 
-// TestComposeOIDCTurnsOnTheIssuerCertificate: an OIDC issuer must be reachable over
-// HTTPS, and the validator refuses the alternative — so compose sets it rather than
-// handing back an error whose fix is mechanical.
+// TestComposeOIDCTurnsOnTheIssuerCertificate: a composed Keycloak serves HTTPS from the
+// Intranet CA, as one added on the canvas does, so it can be an OIDC issuer without
+// another setting. It is the default, not an addition compose reports, and
+// generateCert=false in options switches it off.
 func TestComposeOIDCTurnsOnTheIssuerCertificate(t *testing.T) {
 	composeCatalogFixture(t)
+	off := map[string]json.RawMessage{"generateCert": json.RawMessage(`false`)}
+	reported := func(added []string) bool {
+		for _, a := range added {
+			if strings.Contains(a, "HTTPS") {
+				return true
+			}
+		}
+		return false
+	}
+
 	doc, _, _, added := composeBuild(t, composeSpec{Name: "sso", Nodes: []composeNodeSpec{
 		{Kind: "keycloak"},
 		{Kind: "ps", OS: "el8", OIDC: true},
 	}})
-	kc := nodesOfType(doc, "keycloak")[0]
-	if !kc.GenerateCert {
+	if !nodesOfType(doc, "keycloak")[0].GenerateCert {
 		t.Error("the Keycloak node has no certificate, so it cannot be an HTTPS issuer")
 	}
-	found := false
-	for _, a := range added {
-		if strings.Contains(a, "HTTPS") {
-			found = true
-		}
-	}
-	if !found {
-		t.Errorf("turning the certificate on was not reported: %v", added)
+	if reported(added) {
+		t.Errorf("the default certificate was reported as an addition: %v", added)
 	}
 
-	// Without OIDC it is left alone — a certificate is not free.
-	doc2, _, _, _ := composeBuild(t, composeSpec{Name: "plain", Nodes: []composeNodeSpec{
-		{Kind: "keycloak"},
-	}})
-	if nodesOfType(doc2, "keycloak")[0].GenerateCert {
-		t.Error("a certificate was turned on with nothing using Keycloak as an issuer")
+	// Alone, Keycloak has the certificate by default and options can switch it off.
+	doc2, _, _, _ := composeBuild(t, composeSpec{Name: "plain", Nodes: []composeNodeSpec{{Kind: "keycloak"}}})
+	if !nodesOfType(doc2, "keycloak")[0].GenerateCert {
+		t.Error("keycloak: no Intranet CA certificate by default")
+	}
+	doc3, _, _, _ := composeBuild(t, composeSpec{Name: "plain", Nodes: []composeNodeSpec{{Kind: "keycloak", Options: off}}})
+	if nodesOfType(doc3, "keycloak")[0].GenerateCert {
+		t.Error("keycloak with options.generateCert=false: certificate still on")
 	}
 }
 
@@ -1053,8 +1059,8 @@ func TestComposePMMCertificateDefault(t *testing.T) {
 		}
 	}
 	// Other kinds that take "cert" keep it as an opt-in.
-	doc, _, _, _ := composeBuild(t, composeSpec{Name: "m", Nodes: []composeNodeSpec{{Kind: "keycloak"}}})
-	if nodesOfType(doc, "keycloak")[0].GenerateCert {
+	doc, _, _, _ := composeBuild(t, composeSpec{Name: "m", Nodes: []composeNodeSpec{{Kind: "seaweedfs"}}})
+	if nodesOfType(doc, "seaweedfs")[0].GenerateCert {
 		t.Error("the PMM default reached another kind")
 	}
 	// PMM 2 is not a compose kind, before or after.
@@ -1635,5 +1641,20 @@ func TestDefaultPDPSRepo(t *testing.T) {
 	}
 	if defaultPDPSRepo(nil) != "" {
 		t.Fatal("default from an empty catalogue")
+	}
+}
+
+// TestComposeGTIDOnlyOnMySQLFrames: a composed cluster carries the GTID setting only where
+// the engine has one, so a MongoDB, PostgreSQL or Valkey cluster's summary does not name it.
+func TestComposeGTIDOnlyOnMySQLFrames(t *testing.T) {
+	composeCatalogFixture(t)
+	for kind, want := range map[string]bool{"pxc": true, "ps-repl": true, "psmrs": false, "psmdb": false, "patroni": false} {
+		doc, _, _, _ := composeBuild(t, composeSpec{Name: "g", Nodes: []composeNodeSpec{{Kind: kind}}})
+		if len(doc.Frames) == 0 {
+			t.Fatalf("%s: no frame", kind)
+		}
+		if got := doc.Frames[0].GTID; got != want {
+			t.Errorf("%s: frame gtid %v, want %v", kind, got, want)
+		}
 	}
 }

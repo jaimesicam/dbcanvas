@@ -161,8 +161,8 @@ func TestComposeClusterAuthOnFrame(t *testing.T) {
 					t.Errorf("member %s carries the login flags itself", n.Label)
 				}
 			}
-			if !kc.GenerateCert || !strings.Contains(strings.Join(added, " "), "HTTPS") {
-				t.Errorf("Keycloak was not given a certificate for an HTTPS issuer (added: %v)", added)
+			if !kc.GenerateCert {
+				t.Errorf("Keycloak has no certificate for an HTTPS issuer (added: %v)", added)
 			}
 		})
 	}
