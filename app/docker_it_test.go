@@ -247,7 +247,7 @@ func TestContainerCreateDiskLimits(t *testing.T) {
 	}
 
 	// The device the limits should land on when the design supplies no override.
-	auto, err := d.resolveThrottleDevice(ctx)
+	auto, err := d.resolveThrottleDevice(ctx, ref)
 	if err != nil {
 		t.Fatalf("resolveThrottleDevice: %v", err)
 	}

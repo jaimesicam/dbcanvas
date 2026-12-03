@@ -727,7 +727,7 @@ func (d *Docker) ContainerCreate(ctx context.Context, spec ContainerSpec) (strin
 	// failure here fails the create rather than silently leaving the node unthrottled:
 	// a node whose disk limit wasn't applied is not the node the design asked for.
 	if spec.DeviceReadBPS > 0 || spec.DeviceWriteBPS > 0 {
-		dev, err := d.throttleDeviceFor(ctx, spec.DevicePath)
+		dev, err := d.throttleDeviceFor(ctx, spec.Image, spec.DevicePath)
 		if err != nil {
 			return "", fmt.Errorf("container %s: disk rate limit: %w", spec.Name, err)
 		}

@@ -918,12 +918,18 @@ index on owner.
 **Build**
 - Sizing from the design (`applyVMSize`): `cpus` clamped 1..64; `memoryGb` 1..256 → MiB;
   `deviceReadMbps`/`deviceWriteMbps` 1..16384 → ×2^20 B/s.
-- The throttled device is the block device behind the daemon's `DockerRootDir` (`/info`): stat it on
-  this machine, map `st_dev` to its parent disk through `/sys/dev/block/<maj>:<min>/partition` and
-  `../dev`, name from `uevent` `DEVNAME`; cached per daemon (`throttleCache`). Major 0 (overlay,
-  tmpfs, btrfs) is an error; a root that cannot be stat-ed here (Docker Desktop VM) is the error
-  "disk rate limits need Docker running on this Linux host itself".
-- A user `devicePath` must be under `/dev/` and a block device (`S_IFBLK`, uses `Rdev`).
+- The throttled device is the block device behind the daemon's `DockerRootDir` (`/info`). When that
+  directory and `/sys/dev/block` are on this machine: stat it, map `st_dev` to its parent disk
+  through `/sys/dev/block/<maj>:<min>/partition` and `../dev`, name from `uevent` `DEVNAME`.
+  Otherwise (the daemon runs in a VM, as on macOS, or only its socket is reachable) the same lookup
+  runs on the daemon's machine: `probeThrottleDevice` starts a privileged helper
+  `<instance>-blkdev-<n>` from an image already local, with the root bound read-only at
+  `/dockerroot`, and execs `throttleProbeScript`, which prints `<path> <major> <minor>`. A found
+  device is cached per daemon (`throttleCache`); a failed lookup is not. Major 0 (overlay, tmpfs,
+  btrfs) is an error; a failed lookup on the daemon's machine names the root directory.
+- A user `devicePath` must be under `/dev/` and a block device (`S_IFBLK`, uses `Rdev`), checked
+  here when the daemon's root is on this machine and by the same helper (`DEV=<path>`) when not;
+  a path checked by the helper is cached.
 - Containers DBCanvas did not create (K3D nodes) and runtime changes (Performance Sim conditions)
   use `ApplyDiskLimits[IOPS](image, ids, devPath, r, w[, wiops])`: a privileged helper
   `<instance>-iomax-<n>` from an image already local runs `sleep 300`; `cgroupIOMaxScript` is
@@ -942,8 +948,10 @@ index on owner.
   wedges the node.
 - Helpers that run one-off commands idle on `sleep` and are driven by exec, because the default
   `unless-stopped` restart would relaunch an exiting command.
+- The lookup script keeps to `sh` and `stat -c` formats that coreutils and busybox share: the
+  helper image is whichever the caller has local (a node image, the Intranet image, k3s).
 
-**Check** `blkio_test.go` `TestThrottleDeviceIsTheDaemonRootsOnly`.
+**Check** `blkio_test.go` `TestThrottleDeviceIsTheDaemonRootsOnly`, `TestParseProbedDevice`.
 
 ### Network conditions
 

@@ -29,7 +29,8 @@ import (
 //     io.max, and throttles nothing at all.
 //
 // So the device is resolved once from the daemon's own root directory rather
-// than assumed, and a user-supplied override is validated before use.
+// than assumed, and a user-supplied override is validated before use. Both happen
+// on the machine the daemon runs on, which is not always this one.
 //
 // What the limits actually govern, measured on cgroup v2 + ext4:
 //
@@ -57,33 +58,154 @@ func (t throttleDevice) String() string {
 }
 
 // resolveThrottleDevice finds the block device backing the Docker daemon's root
-// directory. The result never changes for a given daemon, so it is cached.
+// directory. The result never changes for a given daemon, so a found device is cached.
 //
-// DockerRootDir is stat-ed on this machine, and st_dev yields the major:minor that sysfs
-// turns back into a /dev name. That only works where the daemon's root is on this
-// machine's own disks — Docker on a Linux host. Where it is not (Docker Desktop's VM on
-// macOS), there is no device to give the daemon, and the error says so.
-func (d *Docker) resolveThrottleDevice(ctx context.Context) (throttleDevice, error) {
-	d.throttleOnce.Do(func() {
-		d.throttleDev, d.throttleErr = d.detectThrottleDevice(ctx)
-	})
-	return d.throttleDev, d.throttleErr
+// Where the daemon's root is on this machine's own disks (Docker on this Linux host),
+// DockerRootDir is stat-ed here and st_dev yields the major:minor that sysfs turns back
+// into a /dev name. Where it is not (the daemon runs in a VM, as on macOS, or DBCanvas
+// has only its socket), the same lookup runs on the daemon's machine in a helper
+// container started from image, which must already be local there.
+func (d *Docker) resolveThrottleDevice(ctx context.Context, image string) (throttleDevice, error) {
+	d.throttleMu.Lock()
+	defer d.throttleMu.Unlock()
+	if d.throttleOK {
+		return d.throttleDev, nil
+	}
+	dev, err := d.detectThrottleDevice(ctx, image)
+	if err != nil {
+		return throttleDevice{}, err
+	}
+	d.throttleDev, d.throttleOK = dev, true
+	return dev, nil
 }
 
-func (d *Docker) detectThrottleDevice(ctx context.Context) (throttleDevice, error) {
+func (d *Docker) detectThrottleDevice(ctx context.Context, image string) (throttleDevice, error) {
 	root := d.dockerRootDir(ctx)
 	if root == "" {
 		return throttleDevice{}, fmt.Errorf("resolve docker root device: the daemon did not say where its root directory is")
 	}
 	var st syscall.Stat_t
-	if err := syscall.Stat(root, &st); err != nil {
-		return throttleDevice{}, fmt.Errorf("resolve docker root device: %s is not on this machine (%w): disk rate limits need Docker running on this Linux host itself", root, err)
+	if statErr := syscall.Stat(root, &st); statErr != nil || !sysfsHere() {
+		dev, err := d.probeThrottleDevice(ctx, image, root, "")
+		if err != nil {
+			return throttleDevice{}, fmt.Errorf("resolve docker root device: %s is not on this machine, and looking it up on the Docker host failed: %w", root, err)
+		}
+		return dev, nil
 	}
 	dev, err := blockDeviceFor(uint64(st.Dev))
 	if err != nil {
 		return throttleDevice{}, fmt.Errorf("resolve docker root device: %w", err)
 	}
 	return dev, nil
+}
+
+// sysfsHere reports whether this machine has the sysfs block-device tree the local
+// lookup reads. It does not outside Linux.
+func sysfsHere() bool {
+	_, err := os.Stat("/sys/dev/block")
+	return err == nil
+}
+
+// daemonRootHere reports whether the daemon's root directory is on this machine, i.e.
+// whether a /dev path checked here is the one the daemon will see.
+func (d *Docker) daemonRootHere(ctx context.Context) bool {
+	root := d.dockerRootDir(ctx)
+	if root == "" || !sysfsHere() {
+		return false
+	}
+	_, err := os.Stat(root)
+	return err == nil
+}
+
+// throttleProbeScript is the lookup of blockDeviceFor and validateThrottleDevice, run on
+// the daemon's machine. With DEV set it checks that path; otherwise it resolves the disk
+// behind /dockerroot, the daemon's root directory bound in. It prints "<path> <major>
+// <minor>". Plain sh and stat formats that both coreutils and busybox have, because the
+// helper runs from whichever image the caller has local.
+const throttleProbeScript = `set -e
+if [ -n "$DEV" ]; then
+  if [ ! -b "$DEV" ]; then
+    echo "$DEV is not a block device on the Docker host: a rate limit on it would be silently ignored" >&2
+    exit 1
+  fi
+  echo "$DEV $((0x$(stat -c %t "$DEV"))) $((0x$(stat -c %T "$DEV")))"
+  exit 0
+fi
+d=$(stat -c %d /dockerroot)
+maj=$(( (d >> 8) & 0xfff ))
+min=$(( (d & 0xff) | ((d >> 12) & 0xfff00) ))
+if [ "$maj" -eq 0 ]; then
+  echo "filesystem is not on a block device (dev $maj:$min)" >&2
+  exit 1
+fi
+s="/sys/dev/block/$maj:$min"
+if [ -e "$s/partition" ]; then
+  mm=$(cat "$s/../dev")
+  maj=${mm%%:*}
+  min=${mm##*:}
+  s="/sys/dev/block/$maj:$min"
+fi
+name=$(sed -n 's/^DEVNAME=//p' "$s/uevent")
+if [ -z "$name" ]; then
+  echo "no DEVNAME in $s/uevent" >&2
+  exit 1
+fi
+echo "/dev/$name $maj $min"
+`
+
+// probeThrottleDevice runs throttleProbeScript in a short-lived privileged helper, which
+// sees the daemon machine's /dev and /sys. override is a /dev path to check; empty
+// resolves the disk behind root.
+func (d *Docker) probeThrottleDevice(ctx context.Context, image, root, override string) (throttleDevice, error) {
+	if image == "" {
+		return throttleDevice{}, fmt.Errorf("no local image to run the lookup from")
+	}
+	spec := ContainerSpec{
+		Name:       helperName("blkdev", time.Now().UnixNano()),
+		Image:      image,
+		Privileged: true,
+		Cmd:        []string{"sleep", "300"}, // idles and is driven by exec; see ApplyDiskLimitsIOPS
+	}
+	if override == "" {
+		spec.Binds = []string{root + ":/dockerroot:ro"}
+	}
+	cid, err := d.ContainerCreate(ctx, spec)
+	if err != nil {
+		return throttleDevice{}, fmt.Errorf("create device lookup helper: %w", err)
+	}
+	defer func() {
+		rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		d.ContainerRemove(rctx, cid)
+		cancel()
+	}()
+	if err := d.ContainerStart(ctx, cid); err != nil {
+		return throttleDevice{}, fmt.Errorf("start device lookup helper: %w", err)
+	}
+	res, err := d.Exec(ctx, cid, []string{"sh", "-c", throttleProbeScript}, []string{"DEV=" + override})
+	if err != nil {
+		return throttleDevice{}, fmt.Errorf("run device lookup helper: %w", err)
+	}
+	if res.Code != 0 {
+		return throttleDevice{}, fmt.Errorf("%s", strings.TrimSpace(res.Stderr+res.Stdout))
+	}
+	return parseProbedDevice(res.Stdout)
+}
+
+// parseProbedDevice reads throttleProbeScript's "<path> <major> <minor>" line.
+func parseProbedDevice(out string) (throttleDevice, error) {
+	f := strings.Fields(out)
+	if len(f) != 3 || !strings.HasPrefix(f[0], "/dev/") {
+		return throttleDevice{}, fmt.Errorf("unexpected device lookup output %q", strings.TrimSpace(out))
+	}
+	maj, err := strconv.Atoi(f[1])
+	if err != nil {
+		return throttleDevice{}, fmt.Errorf("unexpected device lookup output %q", strings.TrimSpace(out))
+	}
+	min, err := strconv.Atoi(f[2])
+	if err != nil {
+		return throttleDevice{}, fmt.Errorf("unexpected device lookup output %q", strings.TrimSpace(out))
+	}
+	return throttleDevice{Path: f[0], Major: maj, Minor: min}, nil
 }
 
 // dockerRootDir asks the daemon where it stores images, containers and volumes.
@@ -208,12 +330,33 @@ func validateThrottleDevice(path string) (throttleDevice, error) {
 
 // throttleDeviceFor picks the device a node's rate limits apply to: an explicit
 // override when the design supplies one, otherwise the auto-detected device
-// behind the Docker root. Both paths are validated.
-func (d *Docker) throttleDeviceFor(ctx context.Context, override string) (throttleDevice, error) {
-	if override = strings.TrimSpace(override); override != "" {
+// behind the Docker root. Both are checked where the daemon runs: on this machine
+// when its root directory is here, otherwise in a helper container from image.
+func (d *Docker) throttleDeviceFor(ctx context.Context, image, override string) (throttleDevice, error) {
+	override = strings.TrimSpace(override)
+	if override == "" {
+		return d.resolveThrottleDevice(ctx, image)
+	}
+	if !strings.HasPrefix(override, "/dev/") {
+		return throttleDevice{}, fmt.Errorf("device path must be under /dev/, got %q", override)
+	}
+	if d.daemonRootHere(ctx) {
 		return validateThrottleDevice(override)
 	}
-	return d.resolveThrottleDevice(ctx)
+	d.throttleMu.Lock()
+	defer d.throttleMu.Unlock()
+	if dev, ok := d.throttleChecked[override]; ok {
+		return dev, nil
+	}
+	dev, err := d.probeThrottleDevice(ctx, image, "", override)
+	if err != nil {
+		return throttleDevice{}, err
+	}
+	if d.throttleChecked == nil {
+		d.throttleChecked = map[string]throttleDevice{}
+	}
+	d.throttleChecked[override] = dev
+	return dev, nil
 }
 
 // ---------------------------------------------------------------- already-running containers
@@ -297,7 +440,7 @@ func (d *Docker) ApplyDiskLimitsIOPS(ctx context.Context, image string, ids []st
 	if len(ids) == 0 {
 		return "", nil
 	}
-	dev, err := d.throttleDeviceFor(ctx, devPath)
+	dev, err := d.throttleDeviceFor(ctx, image, devPath)
 	if err != nil {
 		return "", err
 	}
@@ -338,10 +481,12 @@ func (d *Docker) ApplyDiskLimitsIOPS(ctx context.Context, image string, ids []st
 	return strings.TrimSpace(res.Stdout), nil
 }
 
-// throttleCache is embedded in Docker; the resolved device is daemon-lifetime
-// stable so it is computed at most once.
+// throttleCache is embedded in Docker. The device behind the daemon's root and the
+// override paths checked on the daemon's machine do not change while the daemon runs,
+// so each is looked up once; a failed lookup is not kept.
 type throttleCache struct {
-	throttleOnce sync.Once
-	throttleDev  throttleDevice
-	throttleErr  error
+	throttleMu      sync.Mutex
+	throttleOK      bool
+	throttleDev     throttleDevice
+	throttleChecked map[string]throttleDevice
 }
