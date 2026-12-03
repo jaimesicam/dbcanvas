@@ -12,6 +12,8 @@ Use it for testing, demos, training, troubleshooting, benchmarking and applicati
 
 ![The DBCanvas workspace: the icon rail, the top bar, a deployed PXC stack on the canvas in role lanes, a node's live details in the side panel, and a minimised console](docs/screenshots/desktop.png)
 
+▶ [Watch a demonstration of DBCanvas on YouTube](https://www.youtube.com/watch?v=mCqryWedAzk)
+
 ## Simulators and templates
 
 **An application to run against it.** Link a simulator to a stack:
