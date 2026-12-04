@@ -82,16 +82,16 @@ func lcPsqlSeries(os string) []string {
 // lcClusterSyncOn reports whether Percona publishes ClusterSync for a release.
 func lcClusterSyncOn(os string) bool { return !isEL7OS(os) }
 
-// lcMySQLMajor is the series a node installs: what it picked, or 9.7, the newest series, when it
+// lcMySQLMajor is the series a node installs: what it picked, or 8.4, the LTS series, when it
 // picked nothing — or the release's only one, on CentOS 7.
 func lcMySQLMajor(n designNode) string {
 	if m := strings.TrimSpace(n.LCMySQLMajor); m != "" {
 		return m
 	}
-	if s := lcMySQLSeries(n.OS, n.OSVersion); !slices.Contains(s, "9.7") {
+	if s := lcMySQLSeries(n.OS, n.OSVersion); !slices.Contains(s, "8.4") {
 		return s[len(s)-1]
 	}
-	return "9.7"
+	return "8.4"
 }
 
 // lcPsqlMajor is the PostgreSQL series a node installs: what it picked, or 19, the newest, by default.

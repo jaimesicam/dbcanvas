@@ -353,3 +353,119 @@ func engScript(ctx context.Context, eng Engine, id, script string, env []string)
 	}
 	return res.Stdout, nil
 }
+
+// ---------------------------------------------------------------- the collected cores, kept
+
+// collectedCoreDir is one directory under GDB_MOUNT_ROOT/dbcanvas: a core a job brought over.
+type collectedCoreDir struct {
+	Name    string `json:"name"`
+	CoreDir string `json:"coreDir"`
+	Bytes   int64  `json:"bytes"`
+	// MountedBy names the analysis client that mounts it, when one is deployed. Such a
+	// directory is not removed: the client would be left reading files that are gone.
+	MountedBy string `json:"mountedBy,omitempty"`
+}
+
+var coreDirName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
+
+// coreStore runs a script in a throwaway container that has the mount root, with the
+// collected-cores directory in $STORE. It is how the app lists and removes what it wrote on
+// the Docker host without ever holding a host path of its own.
+func (a *App) coreStore(ctx context.Context, script string, env []string) (string, error) {
+	root := gdbMountRoot()
+	cid, err := a.docker.ContainerCreate(ctx, ContainerSpec{
+		Name:      helperName("corestore", time.Now().UnixNano()),
+		Image:     intranetImage(""),
+		Cmd:       []string{"sleep", "120"},
+		NoRestart: true,
+		Binds:     []string{root + ":" + gdbProbeMount},
+	})
+	if err != nil {
+		return "", fmt.Errorf("create the helper that reads %s: %w", root, err)
+	}
+	defer a.docker.ContainerRemove(context.WithoutCancel(ctx), cid)
+	if err := a.docker.ContainerStart(ctx, cid); err != nil {
+		return "", fmt.Errorf("start the helper: %w", err)
+	}
+	return engScript(ctx, a.docker, cid, script, append([]string{"STORE=" + path.Join(gdbProbeMount, coreCollectSub)}, env...))
+}
+
+// coreMounts maps a collected directory's name to the deployed client that mounts it.
+func (a *App) coreMounts() map[string]string {
+	out := map[string]string{}
+	prefix := path.Join(gdbMountRoot(), coreCollectSub) + "/"
+	stacks, _ := a.store.ListStacks()
+	for _, s := range stacks {
+		st, err := a.store.GetStack(s.ID)
+		if err != nil {
+			continue
+		}
+		for _, n := range buildDoc(st).Nodes {
+			if n.Type != "linuxclient" || !n.GDBEnabled || !strings.HasPrefix(n.GDBCoreDir, prefix) {
+				continue
+			}
+			if dep, err := a.store.GetDeployment(st.ID, n.ID); err != nil || dep.ContainerID == "" {
+				continue
+			}
+			name, _, _ := strings.Cut(strings.TrimPrefix(n.GDBCoreDir, prefix), "/")
+			out[name] = st.Name + " · " + n.Label
+		}
+	}
+	return out
+}
+
+// handleCollectedCores lists what the collection jobs have left on the Docker host. A core is
+// several hundred megabytes and nothing else removes it, so the page that put it there has to
+// be able to show it and take it away.
+func (a *App) handleCollectedCores(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	out, err := a.coreStore(ctx, `[ -d "$STORE" ] || exit 0
+for d in "$STORE"/*/; do [ -d "$d" ] || continue; printf '%s\t%s\n' "$(du -sb "$d" | cut -f1)" "$(basename "$d")"; done`, nil)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	mounts := a.coreMounts()
+	dirs := []collectedCoreDir{}
+	for _, ln := range strings.Split(out, "\n") {
+		size, name, ok := strings.Cut(strings.TrimSpace(ln), "\t")
+		if !ok || !coreDirName.MatchString(name) {
+			continue
+		}
+		n, _ := strconv.ParseInt(size, 10, 64)
+		dirs = append(dirs, collectedCoreDir{Name: name, Bytes: n, MountedBy: mounts[name],
+			CoreDir: path.Join(gdbMountRoot(), coreCollectSub, name, "cores")})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"collected": dirs, "mountRoot": gdbMountRoot()})
+}
+
+// handleCollectedCoreDelete removes one collected directory: the core, the binary and the
+// libraries. Only a name under GDB_MOUNT_ROOT/dbcanvas, and never one a deployed client mounts.
+func (a *App) handleCollectedCoreDelete(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	name := r.PathValue("name")
+	if !coreDirName.MatchString(name) || strings.Contains(name, "..") {
+		writeErr(w, http.StatusBadRequest, "not the name of a collected core")
+		return
+	}
+	if by := a.coreMounts()[name]; by != "" {
+		writeErr(w, http.StatusConflict, "this core is mounted by "+by+": remove or destroy that analysis client first")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 90*time.Second)
+	defer cancel()
+	if _, err := a.coreStore(ctx, `[ -d "$STORE/$NAME" ] || { echo "no such collected core"; exit 1; }
+rm -rf -- "$STORE/$NAME"`, []string{"NAME=" + name}); err != nil {
+		writeErr(w, http.StatusBadGateway, "remove "+name+": "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"removed": name})
+}

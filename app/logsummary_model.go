@@ -546,6 +546,17 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 		lsResolveMongos(events)
 	case lsFlavourPostgres, lsFlavourPGStream, lsFlavourPatroni:
 		lsResolvePG(events)
+		// One word for one thing. A PostgreSQL server with no replication anywhere in its
+		// log is not the primary of anything: it is up, which a standalone MySQL, mongod
+		// and Valkey beside it call RUNNING. It used to read PRIMARY on its lane while
+		// they read RUNNING, for the same state.
+		if src.Flavour == lsFlavourPostgres {
+			for i := range events {
+				if events[i].State == lsStatePrimaryM {
+					events[i].State = lsStateUp
+				}
+			}
+		}
 	case lsFlavourPXCOperator:
 		lsResolveOperator(events)
 	case lsFlavourPXCPITR:
@@ -568,7 +579,13 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 		// to be primary of, and the word would imply a topology it is not in.
 		lsResolveValkey(src.Flavour, events)
 	default:
-		lsResolveStandalone(events)
+		if src.Engine == pktEngineMongoDB {
+			// A standalone mongod: its own rules name its states, and "Ready for
+			// connections" is the whole of being in service (lsResolveMongo).
+			lsResolveMongo(src.Node, events)
+		} else {
+			lsResolveStandalone(events)
+		}
 	}
 	for i := range events {
 		if events[i].TS == 0 {

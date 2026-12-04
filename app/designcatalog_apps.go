@@ -44,7 +44,7 @@ var catalogApps = []catalogEntry{
 			{Field: "useProxy", Default: false, Desc: "Download packages through the Intranet's Squid proxy."},
 			{Field: "aioPsMajor", Values: []string{"8.0", "8.4"}, Default: "8.4", Desc: "Percona Server major for every ps, psrepl and innodb instance (one install per container).", When: "a Percona Server instance is declared"},
 			{Field: "aioPsVersion", Desc: "Percona Server minor; \"\" is the newest available.", When: "a Percona Server instance is declared"},
-			{Field: "aioPxcMajor", Default: "9.7", Desc: "Percona XtraDB Cluster major for every pxc instance.", When: "a pxc instance is declared"},
+			{Field: "aioPxcMajor", Default: "8.4", Desc: "Percona XtraDB Cluster major for every pxc instance.", When: "a pxc instance is declared"},
 			{Field: "aioPxcVersion", Desc: "Percona XtraDB Cluster minor; \"\" is the newest available.", When: "a pxc instance is declared"},
 			{Field: "aioMariadbMajor", Desc: "MariaDB major for every mariadb, mariadbrepl and mariadbgalera instance; \"\" is the newest the catalogue has.", When: "a MariaDB instance is declared"},
 			{Field: "aioMariadbVersion", Desc: "MariaDB minor; \"\" is the newest available.", When: "a MariaDB instance is declared"},

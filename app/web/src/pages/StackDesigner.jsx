@@ -366,7 +366,7 @@ export const NODE_TYPES = {
     ports: true, // connectable — a Stock Market Sim node links to it
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }, { id: 'ubuntu', label: 'Ubuntu' }],
     defaults: {
-      os: 'oraclelinux', osVersion: '9', mysqlceMajor: '9.7', mysqlceVersion: '',
+      os: 'oraclelinux', osVersion: '9', mysqlceMajor: '8.4', mysqlceVersion: '',
       rootPassword: '', gtid: true, pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
@@ -654,7 +654,7 @@ export const NODE_TYPES = {
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }, { id: 'ubuntu', label: 'Ubuntu' }],
     defaults: {
       os: 'oraclelinux', osVersion: '9', useProxy: false,
-      aioPsMajor: '8.4', aioPsVersion: '', aioPxcMajor: '9.7', aioPxcVersion: '',
+      aioPsMajor: '8.4', aioPsVersion: '', aioPxcMajor: '8.4', aioPxcVersion: '',
       aioPsmdbMajor: '8.3', aioValkeyMajor: '9.1', aioProxysqlMajor: '3',
       aioInstances: [],
     },
@@ -4729,7 +4729,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const { x: fx, y: fy } = placeAt(200, 200)
     const frame = {
       id: fid, type: 'pxc', label: nextClusterName(frames), x: fx, y: fy, w: 0, h: 0,
-      os: 'oraclelinux', osVersion: '9', pxcMajor: '9.7', pxcVersion: '',
+      os: 'oraclelinux', osVersion: '9', pxcMajor: '8.4', pxcVersion: '',
       rootPassword: '', pmmNodeId: '', useProxy: false, gtid: true,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       enableVault: false, openbaoNodeId: '',
@@ -4880,9 +4880,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const addMariaDBGaleraCluster = () => addUpstreamCluster('mariadbgalera', UPSTREAM_FRAME_PREFIX['mariadbgalera'], 3,
     { mariadbMajor: '13.2', mariadbVersion: '' }, false)
   const addMySQLCECluster = () => addUpstreamCluster('mysqlcerepl', UPSTREAM_FRAME_PREFIX['mysqlcerepl'], 3,
-    { mysqlceMajor: '9.7', mysqlceVersion: '', gtid: true, replMode: 'async' }, true)
+    { mysqlceMajor: '8.4', mysqlceVersion: '', gtid: true, replMode: 'async' }, true)
   const addMySQLCEInnoDBCluster = () => addUpstreamCluster('mysqlceinnodb', UPSTREAM_FRAME_PREFIX['mysqlceinnodb'], 3,
-    { mysqlceMajor: '9.7', mysqlceVersion: '', replMode: 'innodbcluster', mysqlRouter: true }, false)
+    { mysqlceMajor: '8.4', mysqlceVersion: '', replMode: 'innodbcluster', mysqlRouter: true }, false)
 
   // A K3D cluster's members are the k3s nodes k3d creates: the first is the server, the rest
   // agents. Default 1 node (a k3s cluster is perfectly happy single-node), resizable to 3.
@@ -10395,7 +10395,7 @@ const lcDefault = (list, want) => (list.includes(want) ? want : list[list.length
 export function DBClientFields({ node: n, patchNode, deployed }) {
   const mySeries = lcMysqlSeries(n.os, n.osVersion)
   const pgSeries = lcPsqlSeries(n.os)
-  const myMajor = n.lcMysqlMajor || lcDefault(mySeries, '9.7')
+  const myMajor = n.lcMysqlMajor || lcDefault(mySeries, '8.4')
   const pgMajor = n.lcPsqlMajor || lcDefault(pgSeries, '19')
   const pcsm = lcClusterSyncOn(n.os)
   const box = (key, label, note, extra) => (

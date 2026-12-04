@@ -33,6 +33,7 @@ var paramDoc = map[string]string{
 	"eid":      "A line's id within the stack's design (its `id` in the design's edges).",
 	"aid":      "A kept pt-stalk archive's numeric id.",
 	"did":      "A kept pt-k8s-debug-collector cluster-dump's numeric id.",
+	"name":     "A collected core's directory name under GDB_MOUNT_ROOT/dbcanvas, as GET /api/gdb/collected lists it.",
 	"job":      "A Data Generator job id, as returned when the job was started.",
 	"inst":     "An instance name inside an All-in-One node.",
 	"no":       "A packet's sequence number within its capture.",

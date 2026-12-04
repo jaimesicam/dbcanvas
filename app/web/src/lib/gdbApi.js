@@ -34,6 +34,10 @@ async function request(method, path, body) {
 // analysis and running right now.
 export const gdbApi = {
   targets: () => request('GET', '/api/gdb/targets').then((r) => r?.targets || []),
+  // The cores collected from nodes onto the Docker host, and removing one. A collected core is
+  // hundreds of megabytes and nothing else takes it away.
+  collected: () => request('GET', '/api/gdb/collected').then((r) => r?.collected || []),
+  removeCollected: (name) => request('DELETE', `/api/gdb/collected/${encodeURIComponent(name)}`),
   // The host directory core and library paths have to be under (GDB_MOUNT_ROOT).
   mountRoot: () => request('GET', '/api/gdb/targets').then((r) => r?.mountRoot || ''),
 }

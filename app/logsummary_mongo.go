@@ -667,6 +667,14 @@ func lsClassifyMongo(r lsMongoRecord) (lsEvent, bool) {
 		// The level is a floor here as elsewhere, but it lifts almost nothing: MongoDB
 		// logs a rollback at "I". The catalogue is doing the work.
 		e.Sev = lsWorse(e.Sev, lsLevelFloor(lsMongoLevel(r.Level)))
+		// MongoDB's msg is a constant ("Listening on", "MongoDB starting"): what happened is
+		// in attr. Where no rule put it into words, the row carries the attributes, so two
+		// "Listening on" rows say which address each was and a start-up says which process.
+		if e.Message == r.Msg {
+			if a := lsMongoAttrText(r.Attr); a != "" {
+				e.Message = r.Msg + ": " + a
+			}
+		}
 		return e, true
 	}
 	// Unrecognised. Keep what the server itself called a problem; drop the rest, which on
@@ -678,6 +686,34 @@ func lsClassifyMongo(r lsMongoRecord) (lsEvent, bool) {
 		return e, true
 	}
 	return lsEvent{}, false
+}
+
+// lsMongoAttrText renders a record's plain attributes as "key=value, …": the scalar ones, in
+// name order, a handful at most. Nested documents are left out; they are what the raw line is
+// for.
+func lsMongoAttrText(attr map[string]json.RawMessage) string {
+	keys := make([]string, 0, len(attr))
+	for k, v := range attr {
+		t := strings.TrimSpace(string(v))
+		if t == "" || t == "null" || t[0] == '{' || t[0] == '[' {
+			continue
+		}
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	if len(keys) > 5 {
+		keys = keys[:5]
+	}
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		v := strings.TrimSpace(string(attr[k]))
+		var str string
+		if json.Unmarshal(attr[k], &str) == nil {
+			v = str
+		}
+		parts = append(parts, k+"="+v)
+	}
+	return lsTruncateLabel(strings.Join(parts, ", "))
 }
 
 // lsMongoLevel maps MongoDB's one-letter severity onto the words the rest of the package
@@ -698,9 +734,26 @@ func lsMongoLevel(s string) string {
 // REPL or ELECTION component and never logs a state transition; a member logs all three
 // within the first second of start-up.
 func lsSniffMongoRS(recs []lsMongoRecord) bool {
+	// The server says so itself when it is not in a set: at start-up its replication
+	// configuration goes to ConfigReplicationDisabled (6015317). Nothing else in the file
+	// outranks that.
+	for _, r := range recs {
+		if r.ID == 6015317 && r.str("newState") == "ConfigReplicationDisabled" {
+			return false
+		}
+	}
 	for _, r := range recs {
 		switch r.Comp {
-		case "REPL", "ELECTION", "ROLLBACK", "REPL_HB", "INITSYNC":
+		case "REPL":
+			// A standalone mongod writes to REPL too: its feature compatibility version is
+			// logged under that component at every start (20459, 5853300). Those four lines
+			// were enough to file a standalone as a replica-set member, with a member's badge
+			// and a finding about replication lag.
+			if r.ID == 20459 || r.ID == 5853300 || strings.Contains(r.Msg, "featureCompatibilityVersion") {
+				continue
+			}
+			return true
+		case "ELECTION", "ROLLBACK", "REPL_HB", "INITSYNC":
 			return true
 		}
 		// The components above are the obvious evidence and they are not always there. A

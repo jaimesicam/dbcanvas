@@ -10,6 +10,7 @@ import {
   accountOf, crashTimeRef, formatAge, serverVerdict, threadWaitInfo,
 } from '../lib/gdbApi.js'
 import { useHandoff, sendHandoff } from '../lib/handoff.js'
+import { useDialog } from '../components/Dialog.jsx'
 import { stalkApi } from '../lib/stalkApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
@@ -1050,6 +1051,21 @@ export function NodeCores({ targets, onOpen }) {
   }
   const where = collectedCore(info?.collect)
   const client = clientForCore(targets, where)
+  // What the collections have left on the Docker host. Listed here, with a way to remove each,
+  // because nothing else shows that they are there or frees the space.
+  const [kept, setKept] = useState(null)
+  const [dialog, ask] = useDialog()
+  const loadKept = useCallback(() => gdbApi.collected().then(setKept).catch(() => setKept([])), [])
+  useEffect(() => { if (open) loadKept() }, [open, loadKept, info?.collect?.status])
+  const removeKept = async (k) => {
+    const ok = await ask.confirm({
+      title: `Remove ${k.name}?`,
+      body: `The collected core, the server binary and its libraries (${formatBytes(k.bytes)}) are deleted from ${k.coreDir.replace(/\/cores$/, '')} on the Docker host. The core on the node itself is not touched.`,
+      confirmLabel: 'Remove', danger: true,
+    })
+    if (!ok) return
+    try { await gdbApi.removeCollected(k.name); await loadKept() } catch (e) { setErr(e.message) }
+  }
   const addClient = () => {
     sendHandoff(`dbcanvas.addNode.${stackId}`, JSON.stringify({ type: 'linuxclient', extra: analysisClientProps(where) }))
     location.hash = `stacks/${stackId}`
@@ -1101,6 +1117,23 @@ export function NodeCores({ targets, onOpen }) {
             </p>
           )}
           {info?.collect?.status === 'error' && <p className="text-xs text-danger">The core was not collected: {info.collect.message}</p>}
+          {dialog}
+          {kept && kept.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Collected cores on the Docker host</div>
+              {kept.map((k) => (
+                <div key={k.name} className="flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs">
+                  <span className="font-mono">{k.name}</span>
+                  <span className="text-muted">{formatBytes(k.bytes)}</span>
+                  {k.mountedBy && <span className="text-muted">· mounted by {k.mountedBy}</span>}
+                  <Button size="sm" variant="subtle" className="ml-auto" disabled={!!k.mountedBy} onClick={() => removeKept(k)}
+                    title={k.mountedBy ? `Mounted by ${k.mountedBy}: remove or destroy that analysis client first` : 'Delete this collected core from the Docker host'}>
+                    Remove
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
           {where && (
             <div className="space-y-2 rounded-lg bg-surface2 p-2.5 text-xs">
               <p>
