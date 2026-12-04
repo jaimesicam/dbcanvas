@@ -120,7 +120,9 @@ export const stackApi = {
   alerts: (id) => request('GET', `/api/stacks/${id}/alerts`),
   setAlertRules: (id, rules) => request('PUT', `/api/stacks/${id}/alert-rules`, rules),
   alertSummary: () => request('GET', '/api/alerts/summary'),
-  extend: (id, by) => request('POST', `/api/stacks/${id}/extend`, { by }),
+  // from 'now' counts the lifetime from this moment (which is how it is shortened); without it
+  // the lifetime is added to what is left.
+  extend: (id, by, from) => request('POST', `/api/stacks/${id}/extend`, from ? { by, from } : { by }),
   update: (id, name, design) => request('PUT', `/api/stacks/${id}`, { name, design }),
   // The stack stops being openable the moment its delete is sent, not at the next poll.
   remove: async (id) => {

@@ -1251,7 +1251,7 @@ func computeOpFindings(m *opModel) {
 		}
 		detail := p.Message
 		if detail == "" && p.Restarts > 0 {
-			detail = fmt.Sprintf("%d restart(s) across its containers.", p.Restarts)
+			detail = fmt.Sprintf("%d %s across its containers.", p.Restarts, plural(p.Restarts, "restart", "restarts"))
 		}
 		add(sev, fmt.Sprintf("Pod %s is %s", p.Name, p.Reason), detail, p.Namespace+"/"+p.Name)
 	}
@@ -1453,7 +1453,7 @@ func computeOpFindings(m *opModel) {
 		}
 	}
 	if initializing > 0 {
-		add("warning", fmt.Sprintf("This capture was taken while %d pod(s) were still starting", initializing),
+		add("warning", fmt.Sprintf("This capture was taken while %d %s still starting", initializing, plural(initializing, "pod was", "pods were")),
 			"kubectl logs fails for the whole pod if any container in it is still initializing, so those pods contributed no log at all — and a database that has not started yet has written no log file to collect either. Take another capture once the cluster is settled.",
 			"capture")
 	}
@@ -1491,7 +1491,7 @@ func computeOpVerdicts(m *opModel) {
 			Detail: "Fix the cluster before reading anything else here: pods cannot be healthy on a node that is not."})
 	default:
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "nodes", Tone: "good",
-			Title:  fmt.Sprintf("All %d nodes Ready", len(m.Nodes)),
+			Title:  fmt.Sprintf("%s Ready", opAll(len(m.Nodes), "node", "nodes")),
 			Detail: "Kubernetes " + m.Kubernetes})
 	}
 
@@ -1507,11 +1507,11 @@ func computeOpVerdicts(m *opModel) {
 	}
 	if short > 0 {
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "workloads", Tone: "bad",
-			Title:  fmt.Sprintf("%d workloads are short of replicas", short),
+			Title:  fmt.Sprintf("%d %s short of replicas", short, plural(short, "workload is", "workloads are")),
 			Detail: strings.Join(shortNames, " · ")})
 	} else if len(m.Workloads) > 0 {
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "workloads", Tone: "good",
-			Title:  fmt.Sprintf("All %d workloads at full replicas", len(m.Workloads)),
+			Title:  fmt.Sprintf("%s at full replicas", opAll(len(m.Workloads), "workload", "workloads")),
 			Detail: "Every Deployment and StatefulSet has the replicas it asked for."})
 	}
 
@@ -1527,7 +1527,7 @@ func computeOpVerdicts(m *opModel) {
 		}
 		sort.Strings(parts)
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "pods", Tone: "bad",
-			Title:  fmt.Sprintf("%d pods need attention", len(m.Pods)),
+			Title:  fmt.Sprintf("%d %s attention", len(m.Pods), plural(len(m.Pods), "pod needs", "pods need")),
 			Detail: strings.Join(parts, " · ")})
 	} else {
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "pods", Tone: "good",
@@ -1552,7 +1552,7 @@ func computeOpVerdicts(m *opModel) {
 				Detail: "A backup that fails silently is discovered when it is needed."})
 		case running > 0:
 			m.Verdicts = append(m.Verdicts, opVerdict{Key: "backups", Tone: "warn",
-				Title:  fmt.Sprintf("%d backup(s) in flight", running),
+				Title:  fmt.Sprintf("%d %s in flight", running, plural(running, "backup", "backups")),
 				Detail: "This capture caught them mid-run, so their outcome is not in it."})
 		default:
 			m.Verdicts = append(m.Verdicts, opVerdict{Key: "backups", Tone: "good",
@@ -1580,13 +1580,13 @@ func computeOpVerdicts(m *opModel) {
 		switch {
 		case expired > 0:
 			m.Verdicts = append(m.Verdicts, opVerdict{Key: "certs", Tone: "bad",
-				Title: fmt.Sprintf("%d certificate(s) have expired", expired), Detail: "TLS between the cluster's own components will already be failing."})
+				Title: fmt.Sprintf("%d %s expired", expired, plural(expired, "certificate has", "certificates have")), Detail: "TLS between the cluster's own components will already be failing."})
 		case soon > 0:
 			m.Verdicts = append(m.Verdicts, opVerdict{Key: "certs", Tone: "warn",
-				Title: fmt.Sprintf("TLS expires in %d days", soonest), Detail: fmt.Sprintf("%d certificate(s) inside 30 days.", soon)})
+				Title: fmt.Sprintf("TLS expires in %d days", soonest), Detail: fmt.Sprintf("%d %s inside 30 days.", soon, plural(soon, "certificate", "certificates"))})
 		case soonest < 1<<30:
 			m.Verdicts = append(m.Verdicts, opVerdict{Key: "certs", Tone: "good",
-				Title: fmt.Sprintf("TLS valid for %d more days", soonest), Detail: fmt.Sprintf("%d certificate(s) read from the capture.", len(m.Certs))})
+				Title: fmt.Sprintf("TLS valid for %d more days", soonest), Detail: fmt.Sprintf("%d %s read from the capture.", len(m.Certs), plural(len(m.Certs), "certificate", "certificates"))})
 		}
 	}
 
@@ -1608,7 +1608,7 @@ func computeOpVerdicts(m *opModel) {
 	case crBad > 0 || opErrors > 0:
 		detail := []string{}
 		if crBad > 0 {
-			detail = append(detail, fmt.Sprintf("%d custom resource(s) not ready", crBad))
+			detail = append(detail, fmt.Sprintf("%d custom %s not ready", crBad, plural(crBad, "resource", "resources")))
 		}
 		if opErrors > 0 {
 			detail = append(detail, fmt.Sprintf("%d error lines in the operator log", opErrors))
@@ -1623,9 +1623,18 @@ func computeOpVerdicts(m *opModel) {
 			Detail: "No errors in the operator log. Either no cluster has been created yet, or the capture was taken with a --resource that does not match this operator."})
 	default:
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "operator", Tone: "good",
-			Title:  fmt.Sprintf("%d custom resource(s) ready", len(m.CRs)),
+			Title:  fmt.Sprintf("%d custom %s ready", len(m.CRs), plural(len(m.CRs), "resource", "resources")),
 			Detail: "No errors in the operator log."})
 	}
+}
+
+// opAll is "All 3 nodes", and for one of them "The node": "All 1 nodes Ready" was how a
+// single-node cluster was reported.
+func opAll(n int, one, many string) string {
+	if n == 1 {
+		return "The " + one
+	}
+	return fmt.Sprintf("All %d %s", n, many)
 }
 
 // opSystemNamespaces are the cluster's own plumbing. Pods and workloads in them

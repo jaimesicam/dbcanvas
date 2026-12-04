@@ -118,15 +118,29 @@ export function Track({ pct, h = 4 }) {
 // only when its deployment says so (state, from the API), else a quiet "…" until the first sample
 // lands — a running node's first few seconds, or a state not read yet.
 export function noSample(state) {
+  // A node that is being built is not "not running": it has not run yet.
+  if (state === 'pending' || state === 'provisioning') return { text: 'being built…', title: 'The node is being deployed: the Deployment panel says what it is doing' }
   return state && state !== 'running'
     ? { text: 'not running', title: `The node is ${state === 'error' ? 'failed' : state}` }
     : { text: '…', title: 'Waiting for the first live sample' }
 }
 
+// agreeWithDeployment makes a card say what its deployment says when the last live sample is
+// older than a Stop or a Start. A sample is a few seconds old; for those seconds a stopped
+// node's card went on showing its role, address and load, and a started one said STOPPED
+// beside a panel that said Running.
+export function agreeWithDeployment(data, state) {
+  if (!data || !state) return data
+  if (state === 'stopped' && data.state === 'running') return { ...data, state: 'stopped', role: null, cpuPercent: 0, memPercent: 0 }
+  if (state === 'running' && data.state && data.state !== 'running') return null
+  return data
+}
+
 // LiveStrip is the card's strip. member: the narrow cluster-member card (bars stacked); otherwise
 // the standalone card (bars side by side). data is absent for a node Live has nothing on yet;
 // state is its deployment's state.
-export function LiveStrip({ data, node, frame, member, state }) {
+export function LiveStrip({ data: sample, node, frame, member, state }) {
+  const data = agreeWithDeployment(sample, state)
   if (!data) {
     const ns = noSample(state)
     // Waiting for the first sample is drawn as what will be there — the strip's bars, pulsing —

@@ -70,7 +70,9 @@ func (a *App) handleGDBTargets(w http.ResponseWriter, r *http.Request) {
 		}
 		return out[i].Label < out[j].Label
 	})
-	writeJSON(w, http.StatusOK, map[string]any{"targets": out})
+	// mountRoot is the host directory both mounted paths must be under, so the form that asks
+	// for them can say so before a deploy refuses one.
+	writeJSON(w, http.StatusOK, map[string]any{"targets": out, "mountRoot": gdbMountRoot()})
 }
 
 // gdbResolveTarget turns a deployed Linux Client into a target, or says which of the ways it can

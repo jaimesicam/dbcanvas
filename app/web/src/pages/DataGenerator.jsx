@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
+import { engineName } from '../lib/engines.js'
 import { Icon } from '../components/Icons.jsx'
 import { Card, Button, Badge, Field, inputCls, EngineDot, FirstUse, EmptyState } from '../components/ui.jsx'
 import { datagenApi, genLabel, BSON_TYPES, mongoChoices, defaultGenFor } from '../lib/datagenApi.js'
@@ -36,7 +37,7 @@ const mfieldToCfg = (f) => ({
 // connTarget is a connection as a target of the shared picker.
 const connTarget = (c) => ({
   key: `${c.stackId}:${c.nodeId}`, stackId: c.stackId, stackName: c.stackName, kind: 'node', engine: c.engine,
-  node: { id: c.nodeId, label: c.label || c.nodeId, type: c.type }, hint: `${c.type} · ${engineLabel(c.engine)}`, conn: c,
+  node: { id: c.nodeId, label: c.label || c.nodeId, type: c.type }, hint: engineName(c.engine, c.type), conn: c,
 })
 
 export default function DataGenerator() {

@@ -473,8 +473,12 @@ func (a *App) handleExtendStack(w http.ResponseWriter, r *http.Request) {
 	}
 	var body struct {
 		By string `json:"by"`
+		// From "now" counts the lifetime from this moment instead of adding it to what is
+		// left, which is how a lifetime is shortened: a lab that is finished early can be
+		// given thirty minutes instead of the day it still had.
+		From string `json:"from"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil || !validTTL(body.By) {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<12)).Decode(&body); err != nil || !validTTL(body.By) || (body.From != "" && body.From != "now") {
 		why := "by must be " + ttlChoices
 		if body.By == "infinity" {
 			why = ttlRefusal(body.By)
@@ -494,7 +498,7 @@ func (a *App) handleExtendStack(w http.ResponseWriter, r *http.Request) {
 	ttl := st.TTL
 	now := time.Now()
 	from := now
-	if st.ExpiresAt != nil {
+	if st.ExpiresAt != nil && body.From != "now" {
 		if t, err := time.Parse(time.RFC3339, *st.ExpiresAt); err == nil && t.After(from) {
 			from = t
 		}
@@ -514,7 +518,11 @@ func (a *App) handleExtendStack(w http.ResponseWriter, r *http.Request) {
 	}
 	a.stackEvent(st, "extended")
 	expiryWarned.Delete(st.ID) // warn again before the new end
-	a.recordStackEvent(st.ID, "", "action", "info", "Lifetime extended: expires "+*exp, "", u.Username)
+	what := "Lifetime extended"
+	if body.From == "now" {
+		what = "Lifetime set"
+	}
+	a.recordStackEvent(st.ID, "", "action", "info", what+": expires "+*exp, "", u.Username)
 	writeJSON(w, http.StatusOK, map[string]any{"ttl": ttl, "expiresAt": exp})
 }
 

@@ -1,3 +1,4 @@
+import { fmtDateTime } from './time.js'
 // FTDC Summary API — read MongoDB's diagnostic.data and turn it into charts.
 
 async function toJSON(res) {
@@ -171,8 +172,9 @@ export function fmtSpan(from, to) {
   return `${(s / 86400).toFixed(1)} days`
 }
 
+// In the zone the account chose (lib/time.js), like the charts beside it: the Window header
+// used to be UTC, unlabelled, over charts drawn in local time.
 export function fmtClock(ts) {
   if (!ts) return '—'
-  const d = new Date(ts * 1000)
-  return d.toISOString().slice(0, 19).replace('T', ' ')
+  return fmtDateTime(ts * 1000)
 }

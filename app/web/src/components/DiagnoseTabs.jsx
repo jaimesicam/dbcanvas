@@ -41,7 +41,15 @@ export default function DiagnoseTabs({ active, nav, onOpen }) {
       <div>
         <h1 className="text-[26px] font-semibold tracking-[-0.02em]">Diagnose</h1>
         <p className="mt-1 text-[13.5px] text-muted">Logs, captures and dumps from one node or a whole cluster, read in one place.</p>
-        {whyNotFor(active, target) && <p role="note" className="mt-2 text-[12.5px] text-warning">{whyNotFor(active, target)}</p>}
+        {/* Which node the tools are following, said where the tabs are: a tab used to be greyed
+            because of a node this page showed nowhere. The line keeps its height whether or not
+            there is something to say, so picking a node does not move what is under the pointer. */}
+        <p role="note" className="mt-2 min-h-[1.2rem] text-[12.5px] text-muted">
+          {target?.label || target?.nodeId
+            ? <>Following <span className="font-medium text-fg">{target.label || target.nodeId}</span>{ENGINE_NAME[target.engine] ? ` (${ENGINE_NAME[target.engine]})` : ''}, the node picked last in any tool. </>
+            : null}
+          {whyNotFor(active, target) && <span className="text-warning">{whyNotFor(active, target)}</span>}
+        </p>
       </div>
       <div ref={list} role="tablist" aria-label="Diagnose tools" onKeyDown={key}
         className={pageTabs}>
@@ -59,8 +67,11 @@ export default function DiagnoseTabs({ active, nav, onOpen }) {
               </>}
               <button type="button" role="tab" data-tab={id} aria-selected={on} tabIndex={on ? 0 : -1}
                 onClick={() => onOpen(id)} title={why || undefined} aria-description={why || undefined} aria-label={short ? label : undefined}
-                className={`${pageTab(on)} ${why && !on ? 'opacity-45' : ''}`}>
+                className={pageTab(on)}>
                 {short || label}
+                {/* A tool that cannot read the followed node is marked, not dimmed: it still
+                    opens, for an upload. */}
+                {why && !on && <span aria-hidden="true" className="ml-1 text-[10px] text-muted">·n/a</span>}
               </button>
             </span>
           )

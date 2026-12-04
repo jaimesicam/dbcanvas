@@ -31,6 +31,12 @@ export const ENGINE_TONE = {
 export const NEUTRAL_TONE = 'var(--muted)'
 
 export const engineOf = (type) => ENGINE_OF[type] || ''
+
+// engineName is what a node is called beside its label in every picker: the engine, in one
+// spelling. The same node used to be "PostgreSQL" on the canvas, "Percona Distribution for
+// PostgreSQL · primary" in the Explorer and "pg · postgres" in the Query Runner.
+export const ENGINE_NAME = { mysql: 'MySQL', postgres: 'PostgreSQL', mongodb: 'MongoDB', valkey: 'Valkey', clickhouse: 'ClickHouse' }
+export const engineName = (engine, type) => ENGINE_NAME[engine] || ENGINE_NAME[engineOf(type)] || engine || type || ''
 export const engineTone = (type) => ENGINE_TONE[engineOf(type)] || NEUTRAL_TONE
 
 // TILE_GRADIENT is a node tile's [from, to], by product.

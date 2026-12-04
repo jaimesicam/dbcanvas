@@ -5,7 +5,7 @@ import { opSummaryApi } from '../lib/opSummaryApi.js'
 import { useHandoff, sendHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { usePolling } from '../lib/usePolling.jsx'
-import { Time } from '../lib/time.js'
+import { Time, fmtDateTime } from '../lib/time.js'
 
 // Operator Summary — read a pt-k8s-debug-collector cluster-dump and say what is
 // wrong with the cluster.
@@ -557,7 +557,7 @@ export default function OperatorSummary() {
   return (
     <div className="space-y-4">
       <Card
-        title="Operator Summary"
+        title="Cluster dump · Operator Summary"
         subtitle="A pt-k8s-debug-collector cluster-dump, distilled: what is not running, what the operator's custom resources say about themselves, and what the operator has been logging."
       >
         <div className="space-y-3">
@@ -631,7 +631,7 @@ export default function OperatorSummary() {
 
       {model && (
         <>
-          <Card title="Verdict" subtitle={`${model.source}${model.kubernetes ? ` · Kubernetes ${model.kubernetes}` : ''}`}>
+          <Card title="Verdict" subtitle={`${String(model.source || '').replace(/\d{4}-\d\d-\d\dT[\d:.]+Z/g, (t) => fmtDateTime(t))}${model.kubernetes ? ` · Kubernetes ${model.kubernetes}` : ''}`}>
             <Verdicts verdicts={model.verdicts} />
           </Card>
 

@@ -35,7 +35,8 @@ import { newReproBoard } from '../lib/kanbanLinks.js'
 import { investigate } from '../lib/sharedTarget.js'
 import { toolsFor, toolAddress } from '../lib/nodeTools.js'
 import { stackGoneState, stackUnavailable, markStackDeleting, useStacksGone, unavailableNotice } from '../lib/stackGone.js'
-import { parseTTL, ttlLabel, TTL_PRESETS } from '../lib/ttl.js'
+import { parseTTL, ttlLabel, ttlMs, TTL_PRESETS } from '../lib/ttl.js'
+import { gdbApi } from '../lib/gdbApi.js'
 import { stackApi, templateApi, imageApi, mongoDownloadURL, k8sPods, isBuiltinTemplate, frameApi, patroniApi, k3dPGPromote, TTL_OPTIONS, DEPLOY_TONE, PRODUCT_OS_FAMILIES } from '../lib/stackApi.js'
 import { kindOf as aioKindOf, familyOf as aioFamilyOf } from '../lib/aioPorts.js'
 import { showEOL, showExperimental, visibleGroups } from '../lib/experimental.js'
@@ -1151,7 +1152,14 @@ export const CARD_TIP_AVOID = '[data-tip-avoid]'
 export function BarHint(props) {
   return <Hint delay={CARD_TIP_DELAY} placement="bottom" anchor={CARD_TIP_AVOID} {...props} />
 }
-const cardState = (dep, built) => (built ? `Running ${built}` : dep ? `Deployment: ${dep.state}` : '')
+// What a card's hover says about the node's state. The version it was built with is only
+// "Running" while it runs: a stopped node's hover used to say "Running PG 19.0".
+const cardState = (dep, built) => {
+  if (!dep) return ''
+  if (dep.state === 'stopped') return built ? `Stopped (${built})` : 'Stopped'
+  if (dep.state !== 'running') return `Deployment: ${dep.state}`
+  return built ? `Running ${built}` : 'Running'
+}
 export function nodeCardTip(n, def, dep, arch) {
   const state = cardState(dep, deployedLabel(n.type, dep))
   return (
@@ -1949,15 +1957,19 @@ function ExpiryChip({ stack, onExtended }) {
   }, [open])
   const left = stack.expiresAt ? new Date(stack.expiresAt) - new Date() : null
   const tone = left == null ? 'primary' : left < 15 * 60e3 ? 'danger' : left < 60 * 60e3 ? 'warning' : 'primary'
-  const extend = async (by) => {
+  const extend = async (by, from) => {
     setBusy(true); setErr('')
-    try { onExtended(await stackApi.extend(stack.id, by)); setOpen(false) } catch (e) { setErr(e.message) } finally { setBusy(false) }
+    try { onExtended(await stackApi.extend(stack.id, by, from)); setOpen(false) } catch (e) { setErr(e.message) } finally { setBusy(false) }
   }
+  // Lifetimes shorter than what is left: the ways to end the stack sooner.
+  const sooner = left == null ? [] : ['30m', '1h', '2h', '8h'].filter((by) => ttlMs(by) < left - 60e3)
   const style = { background: `color-mix(in srgb, var(--${tone}) 15%, transparent)`, color: `var(--${tone})` }
   return (
     <span ref={ref} className="relative inline-flex">
+      {/* The tooltip is the button's own, and only while the menu is closed: as a hint around the
+          chip it opened over the menu's first items. */}
       <button type="button" onClick={() => setOpen((o) => !o)} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-xs font-medium" style={style}
-        aria-haspopup="menu" aria-expanded={open}>
+        aria-haspopup="menu" aria-expanded={open} title={open ? undefined : HELP.uiTTL}>
         {/* "TTL 8h · 7h left": the lifetime it was given, and what is left of it. */}
         TTL {stack.ttl}{left != null && <span className="opacity-80">· {lifeText(Math.max(0, left))} left</span>}
         {tone !== 'primary' && <span className="font-semibold">· Extend</span>}
@@ -1974,6 +1986,15 @@ function ExpiryChip({ stack, onExtended }) {
               className={`${inputCls} h-7 min-w-0 flex-1 text-xs`} />
             <Button size="sm" type="submit" disabled={busy || !customBy.trim()}>Extend</Button>
           </form>
+          {sooner.length > 0 && (
+            <>
+              <div className="mt-1 border-t px-2 pb-0.5 pt-1.5 text-muted">Or end it sooner</div>
+              {sooner.map((by) => (
+                <button key={by} type="button" role="menuitem" disabled={busy} onClick={() => extend(by, 'now')}
+                  className="block w-full rounded px-2 py-1 text-left hover:bg-surface2">Tear down in {ttlLabel(by)}</button>
+              ))}
+            </>
+          )}
           <div className="px-2 py-1 text-muted">A stack lives at most 30 days from now.</div>
           {err && <div className="px-2 py-1 text-danger">{err}</div>}
         </div>
@@ -2244,6 +2265,9 @@ function StackList({ stacks, templates, templatesLoading, newFromTemplate, loadi
             {templatesLoading && shown.length === 0 && [0, 1, 2, 3].map((i) => <div key={i} className="h-[92px] animate-pulse rounded-[14px] bg-surface2" />)}
             {shown.map((t) => (
               <button key={t.id} type="button" onClick={() => { setNewTemplateId(t.id); setShowNew(true) }}
+                // Named for what it does: its content begins with engine tiles, each an image
+                // with a name of its own, and the button was read out as those.
+                aria-label={`New stack from the template ${t.name}, ${t.nodes} node${t.nodes === 1 ? '' : 's'}`} title={t.description || undefined}
                 className="flex flex-col gap-2.5 rounded-[14px] border bg-surface p-3.5 text-left shadow-sm hover:border-primary/40">
                 <span className="flex gap-1">
                   {stackEngines(t.types).slice(0, 4).map((e) => (
@@ -2436,6 +2460,24 @@ function StackCard({ r, busy, onAct, onOpen, onChanged, onDelete, onExport, labe
         <RowActions r={r} busy={busy} onAct={onAct} onOpen={onOpen} onChanged={onChanged} onDelete={onDelete} onExport={onExport} onLabels={() => setLabelsAsk((n) => n + 1)} />
       </div>
     </div>
+  )
+}
+
+// GdbMountRootNote says where an analysis client's two host directories have to be, and whether
+// the ones typed are there.
+export function GdbMountRootNote({ coreDir, libDir }) {
+  const [root, setRoot] = useState('')
+  useEffect(() => { let on = true; gdbApi.mountRoot().then((r) => { if (on) setRoot(r) }).catch(() => {}); return () => { on = false } }, [])
+  if (!root) return null
+  const outside = [coreDir, libDir].filter((p) => p && p.trim() && p !== root && !p.startsWith(`${root}/`))
+  return (
+    <p className={`text-xs ${outside.length ? 'text-warning' : 'text-muted'}`}>
+      Both directories must be under <span className="font-mono">{root}</span> on the Docker host (this installation's{' '}
+      <span className="font-mono">GDB_MOUNT_ROOT</span>).{' '}
+      {outside.length > 0
+        ? <>{outside.join(' and ')} {outside.length === 1 ? 'is' : 'are'} outside it and will be refused.</>
+        : <>On macOS the Docker host is Docker's own VM. A core collected from a node (Diagnose, Core dump) is put under <span className="font-mono">{root}/dbcanvas</span> for you.</>}
+    </p>
   )
 }
 
@@ -3747,8 +3789,16 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const wasDeploying = useRef(false)
   useEffect(() => {
     if (deploying && !wasDeploying.current) setDeployPanel((p) => (p === 'min' ? p : 'open'))
+    // A deploy that ends with nothing failed folds the panel a few seconds later: it had said
+    // what there was to say, and stayed over the lower half of the column until somebody
+    // minimised it. One with an error stays open, because that is what to read next.
+    let fold
+    if (!deploying && wasDeploying.current && !deployments.some((d) => d.state === 'error')) {
+      fold = setTimeout(() => setDeployPanel((p) => (p === 'open' ? 'min' : p)), 6000)
+    }
     wasDeploying.current = deploying
-  }, [deploying])
+    return () => clearTimeout(fold)
+  }, [deploying]) // eslint-disable-line react-hooks/exhaustive-deps
   // Live view follows the stack: on while it is deployed or deploying.
   const liveWanted = stack?.status === 'deployed' || deploying
   useEffect(() => { setLiveOn(liveWanted) }, [liveWanted])
@@ -5358,11 +5408,30 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     a.remove()
   }
 
+  // The Validation panel follows the design. Its findings used to stay as they were until
+  // Validate was pressed again, so a path corrected in the form went on being reported as
+  // wrong. While the panel is open, each saved change is validated again.
+  const validated = useRef('')
+  useEffect(() => {
+    if (saveState !== 'saved' || !issues || !stack?.id || busy) return
+    if (validated.current === lastSaved.current) return
+    const at = lastSaved.current
+    let alive = true
+    stackApi.validate(stack.id).then((r) => {
+      if (!alive) return
+      validated.current = at
+      setIssues((cur) => (cur ? r.issues || [] : cur))
+      setLiveIssues(r.issues || [])
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [saveState, issues === null, stack?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+
   async function runValidate() {
     setBusy('validate')
     try {
       await saveNow()
       const r = await stackApi.validate(stack.id)
+      validated.current = lastSaved.current
       setIssues(r.issues || [])
       setLiveIssues(r.issues || [])
     } catch (err) {
@@ -5661,6 +5730,17 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   }
 
   async function nodeAction(nid, action) {
+    // Stop is asked about first. It sits beside Restart in the menu, takes the database away
+    // from whatever is using it, and one slip of the pointer did it with no question.
+    if (action === 'stop') {
+      const n = nodes.find((x) => x.id === nid)
+      const ok = await askStack.confirm({
+        title: `Stop ${n?.label || 'this node'}?`,
+        body: 'The node is shut down and stays on the canvas, with its data. Anything connected to it loses its connection until you start it again.',
+        confirmLabel: 'Stop', danger: true,
+      })
+      if (!ok) return
+    }
     try {
       const d = await stackApi.nodeAction(stack.id, nid, action)
       setDeployments((ds) => upsertDep(ds, d))
@@ -6048,6 +6128,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   }, [intranetOn])
 
   if (!stack) return <div className="py-10 text-center text-muted">Loading…</div>
+  const stoppedNodes = deployments.filter((d) => d.state === 'stopped').length
 
   const hasIntranet = nodes.some((n) => n.type === 'intranet')
   // Each command is the control it names, with the same refusals: one that cannot run says why.
@@ -6443,9 +6524,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     }
     const monitors = connections.filter((c) => c.rel?.kind === 'monitor' && c.a === id).length
     const serves = connections.filter((c) => c.rel?.kind === 'repository' && c.b === id).length
+    // A node that runs as a virtual machine says so on its card: it has a kernel of its own
+    // (it writes core dumps, loads modules, takes minutes longer to deploy), and it looked
+    // exactly like the containers beside it.
+    const vmUnit = isFrame ? frames.find((f) => f.id === id)?.runtime === 'vm'
+      : (() => { const n = nodes.find((x) => x.id === id); return !!n && (n.runtime || frames.find((f) => f.id === n.frameId)?.runtime) === 'vm' })()
+    if (vmUnit) chips.push({ text: 'VM', title: 'Runs as a virtual machine with its own kernel, not as a container' })
     if (monitors) chips.push({ text: `monitors ${monitors} target${monitors === 1 ? '' : 's'}` })
     if (serves) chips.push({ text: `serves ${serves} node${serves === 1 ? '' : 's'}` })
-    if (intranet && id === intranet.id) chips.push({ text: `DNS · CA for all ${nodes.length} nodes`, title: 'Every node resolves names through the Intranet and trusts its certificate authority' })
+    if (intranet && id === intranet.id) chips.push({ text: nodes.length > 1 ? `DNS · CA for all ${nodes.length} nodes` : 'DNS · CA for the stack', title: 'Every node resolves names through the Intranet and trusts its certificate authority' })
     return chips
   }
   const EDGE_STYLE = {
@@ -6581,7 +6668,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               className="rounded px-1 text-sm font-semibold hover:bg-surface2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:hover:bg-transparent">
               {stack.name}
             </button>
-            <BarHint text={HELP.uiTTL}><span><ExpiryChip stack={stack} onExtended={(r) => setStack((p) => ({ ...p, ttl: r.ttl, expiresAt: r.expiresAt }))} /></span></BarHint>
+            <ExpiryChip stack={stack} onExtended={(r) => setStack((p) => ({ ...p, ttl: r.ttl, expiresAt: r.expiresAt }))} />
             {locked && <Badge tone="muted">Following {session.controllerName || 'the driver'} — view only</Badge>}
             <BarHint text={HELP.uiStackStatus}><span><SharedPill tone={statusChip.tone === 'warning' ? 'progress' : statusChip.tone} label={statusChip.label} /></span></BarHint>
             <div role="group" aria-label="Show the stack as" className="inline-flex overflow-hidden rounded-full border text-xs">
@@ -6596,6 +6683,16 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
             </div>
             {nodes.length === 0 && !libraryColumn && <span className="text-xs text-muted @max-3xl:hidden">Right-click the canvas to add a node</span>}
             <span className="ml-auto flex items-center gap-2">
+              {/* Destroy first, Deploy last: the group is right-aligned, so what appears once a
+                  stack is deployed is added on the left and Deploy stays where it was clicked.
+                  Destroy used to appear exactly under the pointer that had just pressed Deploy. */}
+              {(deployments.length > 0 || stack.status === 'deployed') && (
+                <BarHint text={HELP.uiDestroy}>
+                  <Button size="sm" variant="outline" disabled={!!busy || locked} onClick={askDestroy} aria-label="Destroy…">
+                    <Icon.Trash size={15} /> <span className="@max-3xl:hidden">{busy === 'destroy' ? 'Destroying…' : 'Destroy…'}</span>
+                  </Button>
+                </BarHint>
+              )}
               <BarHint text={HELP.uiValidate}>
                 <Button size="sm" variant="outline" disabled={!!busy} onClick={runValidate}>
                   <Icon.Check size={15} /> {busy === 'validate' ? 'Validating…' : 'Validate'}
@@ -6610,13 +6707,6 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
                   <Icon.Arrow size={15} /> {expired ? `Redeploy (restarts ${ttlLabel(stack.ttl)})` : deploying ? 'Deploying…' : checkingChanges ? 'Checking…' : pendingChanges === 0 ? 'Up to date' : pendingChanges > 0 ? `Deploy ${pendingChanges} change${pendingChanges === 1 ? '' : 's'}` : 'Deploy'}
                 </Button>
               </BarHint>
-              {(deployments.length > 0 || stack.status === 'deployed') && (
-                <BarHint text={HELP.uiDestroy}>
-                  <Button size="sm" variant="outline" disabled={!!busy || locked} onClick={askDestroy} aria-label="Destroy…">
-                    <Icon.Trash size={15} /> <span className="@max-3xl:hidden">{busy === 'destroy' ? 'Destroying…' : 'Destroy…'}</span>
-                  </Button>
-                </BarHint>
-              )}
             </span>
           </div>
           {/* Row 2: how it is doing, and how it is shown. Relationships, Live and Health are always
@@ -6624,16 +6714,18 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
           <div className="flex flex-wrap items-center gap-2 text-xs">
             <BarHint text={`${HELP.uiSaveState} ${edges.length} link${edges.length === 1 ? '' : 's'} · ${relations.length} relationship${relations.length === 1 ? '' : 's'}.`}>
               <span className="whitespace-nowrap text-muted">
-                {saveState === 'saving' ? 'Saving…' : 'Saved'} · {nodes.length} node{nodes.length === 1 ? '' : 's'} · {edges.length + relations.length} connection{edges.length + relations.length === 1 ? '' : 's'}
+                {saveState === 'saving' ? 'Saving…' : 'Saved'} · {nodes.length} node{nodes.length === 1 ? '' : 's'} · {Math.max(edges.length + relations.length, connections.length)} connection{Math.max(edges.length + relations.length, connections.length) === 1 ? '' : 's'}
               </span>
             </BarHint>
             {(stack.status === 'deployed' || deploying) && (
               <BarHint text={HELP.uiHealth}>
                 <button type="button" onClick={() => setHealthTab((t) => (t ? null : stackAlerts.length ? 'alerts' : 'trends'))}
-                  aria-label={`Health: ${stackAlerts.length ? `${stackAlerts.length} alert${stackAlerts.length === 1 ? '' : 's'}` : 'no alerts'}`} aria-expanded={!!healthTab}
+                  aria-label={`Health: ${stackAlerts.length ? `${stackAlerts.length} alert${stackAlerts.length === 1 ? '' : 's'}` : stoppedNodes ? `no alerts, ${stoppedNodes} stopped` : 'no alerts'}`} aria-expanded={!!healthTab}
                   className="rounded-full hover:opacity-80">
-                  <SharedPill tone={stackAlerts.some((a) => a.severity === 'error') ? 'danger' : stackAlerts.length ? 'warning' : 'success'}
-                    label={stackAlerts.length ? `${stackAlerts.length} alert${stackAlerts.length === 1 ? '' : 's'}` : 'No alerts'} />
+                  {/* A node somebody stopped raises no alert, and "No alerts" in green beside it
+                      read as "all is well": the pill says how many are stopped instead. */}
+                  <SharedPill tone={stackAlerts.some((a) => a.severity === 'error') ? 'danger' : stackAlerts.length ? 'warning' : stoppedNodes ? 'muted' : 'success'}
+                    label={stackAlerts.length ? `${stackAlerts.length} alert${stackAlerts.length === 1 ? '' : 's'}` : stoppedNodes ? `No alerts · ${stoppedNodes} stopped` : 'No alerts'} />
                 </button>
               </BarHint>
             )}
@@ -7372,7 +7464,7 @@ const busyRank = (d) => (d.state === 'provisioning' || nodeConfiguring(d) ? 2 : 
 
 // DeploymentConsole is the bottom of the Properties column: what each node's deploy is doing.
 // Its top edge resizes it; it does not come off the column.
-function DeploymentConsole({ deployments, nodes, onMinimize, onConsole }) {
+function DeploymentConsole({ deployments, nodes, frames = [], onMinimize, onConsole }) {
   const [height, setHeight] = useState(loadDeployHeight)
   const drag = useRef(null)
   useEffect(() => { try { localStorage.setItem(DEPLOY_KEY, JSON.stringify({ height })) } catch { /* */ } }, [height])
@@ -7392,7 +7484,26 @@ function DeploymentConsole({ deployments, nodes, onMinimize, onConsole }) {
   const provisioning = deployments.some((d) => d.state === 'pending' || d.state === 'provisioning')
   const failed = deployments.filter((d) => d.state === 'error')
   const done = !provisioning && deployments.length > 0
+  // How long each node has been on its current step, and how long since its log last said
+  // anything. A package install can sit on one line for many minutes; without a clock that
+  // looked the same as a deploy that had stopped.
+  const seen = useRef({})
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!provisioning) return undefined
+    const t = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(t)
+  }, [provisioning])
+  for (const d of deployments) {
+    const p = d.progress || {}
+    const last = Array.isArray(p.log) && p.log.length ? p.log[p.log.length - 1] : ''
+    const s = seen.current[d.nodeId] || (seen.current[d.nodeId] = { phase: p.phase, phaseAt: Date.now(), last, lastAt: Date.now() })
+    if (s.phase !== p.phase) { s.phase = p.phase; s.phaseAt = Date.now() }
+    if (s.last !== last) { s.last = last; s.lastAt = Date.now() }
+  }
+  const dur = (ms) => { const sec = Math.max(0, Math.floor(ms / 1000)); return sec < 60 ? `${sec}s` : `${Math.floor(sec / 60)}m ${String(sec % 60).padStart(2, '0')}s` }
   const label = (nid) => nodes.find((n) => n.id === nid)?.label || nid
+  const isVM = (nid) => { const n = nodes.find((x) => x.id === nid); return !!n && (n.runtime || frames?.find((f) => f.id === n.frameId)?.runtime) === 'vm' }
   // Its container is up — the node running, or not yet (containerUp) — and its image has a shell.
   const canConsole = (d) => (d.state === 'running' || d.containerUp) && hasShell(nodes.find((n) => n.id === d.nodeId)?.type)
 
@@ -7424,7 +7535,13 @@ function DeploymentConsole({ deployments, nodes, onMinimize, onConsole }) {
               <div className="mb-1 flex items-center gap-2 text-sm">
                 <span className="shrink-0 whitespace-nowrap font-medium">{label(d.nodeId)}</span>
                 <span className="shrink-0"><Badge tone={DEPLOY_TONE[d.state] || 'muted'}>{d.state}</Badge></span>
-                <span className="ml-auto min-w-0 truncate text-xs text-muted" title={p.phase || undefined}>{p.phase || ''}</span>
+                <span className="ml-auto min-w-0 truncate text-xs text-muted" title={p.phase || undefined}>
+                  {/* The steps are named for containers; a node that runs as a VM is not one. */}
+                  {isVM(d.nodeId) ? String(p.phase || '').replace(/\bcontainer\b/g, 'virtual machine') : p.phase || ''}
+                  {(d.state === 'provisioning' || nodeConfiguring(d)) && seen.current[d.nodeId] && (
+                    <span className="tabular-nums"> · {dur(now - seen.current[d.nodeId].phaseAt)}</span>
+                  )}
+                </span>
                 {/* A console as soon as the container is up, set up or not: where to look when a step hangs or fails. */}
                 {onConsole && canConsole(d) && (
                   <button type="button" aria-label={`Console on ${label(d.nodeId)}`} onClick={() => onConsole(d.nodeId)}
@@ -7438,9 +7555,21 @@ function DeploymentConsole({ deployments, nodes, onMinimize, onConsole }) {
                 <div className={`h-full transition-all ${d.state === 'error' ? 'bg-danger' : d.state === 'running' ? 'bg-success' : 'bg-warning'}`} style={{ width: `${p.percent || 0}%` }} />
               </div>
               {p.message && <div className={`mt-1 text-xs ${d.state === 'error' ? 'text-danger' : 'text-muted'}`}>{p.message}</div>}
-              {Array.isArray(p.log) && p.log.length > 0 && (
-                <pre className="mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap wrap-anywhere rounded bg-surface2 p-1.5 text-[11px] leading-tight text-muted">{p.log.slice(-12).join('\n')}</pre>
-              )}
+              {/* A node that finished keeps its line and its bar; its log is one click away. The
+                  room goes to what is still being built, or to what failed. */}
+              {Array.isArray(p.log) && p.log.length > 0 && (d.state === 'running' && !nodeConfiguring(d) && provisioning ? (
+                <details className="mt-1 text-[11px] text-muted">
+                  <summary className="cursor-pointer">Log ({p.log.length} lines)</summary>
+                  <pre className="mt-1 max-h-32 overflow-auto whitespace-pre-wrap wrap-anywhere rounded bg-surface2 p-1.5 leading-tight">{p.log.slice(-12).join('\n')}</pre>
+                </details>
+              ) : (
+                <>
+                  <pre className={`mt-1.5 overflow-auto whitespace-pre-wrap wrap-anywhere rounded bg-surface2 p-1.5 text-[11px] leading-tight text-muted ${busyRank(d) === 2 ? 'max-h-72' : 'max-h-32'}`}>{p.log.slice(busyRank(d) === 2 ? -30 : -12).join('\n')}</pre>
+                  {(d.state === 'provisioning' || nodeConfiguring(d)) && seen.current[d.nodeId] && now - seen.current[d.nodeId].lastAt > 20000 && (
+                    <div className="mt-0.5 text-[11px] text-muted" role="status">No new output for {dur(now - seen.current[d.nodeId].lastAt)}: a download or an install that prints nothing while it works. The console button above looks inside the node.</div>
+                  )}
+                </>
+              ))}
             </div>
           )
         })}
@@ -10465,6 +10594,10 @@ function GDBFields({ node: n, patchNode, deployed }) {
 
       {n.gdbEnabled && (
         <>
+          {/* Where the two directories may be: the installation's mount root, read from the
+              server. A path outside it is refused, and on macOS "the Docker host" is Docker's
+              own VM, so the root is a directory inside that VM and not one in Finder. */}
+          <GdbMountRootNote coreDir={n.gdbCoreDir} libDir={n.gdbLibDir} />
           <Field label="Core dump directory (on the Docker host)" help={HELP.gdbCoreDir}
             hint="Mounted read-only at /coredumps. Every core file in it is offered.">
             <input className={`${inputCls} font-mono ${lock}`} disabled={deployed}
@@ -16890,6 +17023,13 @@ function StackProperties({ onNodeConsole = null, nodeActions = null, deployingNo
 
   const [showDuringDeploy, setShowDuringDeploy] = useState(false)
   useEffect(() => { if (!deployingNow) setShowDuringDeploy(false) }, [deployingNow])
+  // A tab that was asked for by name is shown, deploy or not: "Activity…" in a node's menu
+  // during a deploy used to change a tab inside a panel that stayed folded.
+  const lastTab = useRef(tab)
+  useEffect(() => {
+    if (lastTab.current !== tab && deployingNow) setShowDuringDeploy(true)
+    lastTab.current = tab
+  }, [tab, deployingNow])
   const squeezed = deployingNow && deployOpen && !showDuringDeploy
   const canActivity = !!selNode && ACTIVITY_TYPES.has(selNode.type) && selNode.role !== 'arbiter' && selDep?.state === 'running'
   // A node or a cluster first says what it is connected to; its settings are the next tab.
@@ -17020,7 +17160,7 @@ function StackProperties({ onNodeConsole = null, nodeActions = null, deployingNo
           ? <button type="button" onClick={() => setShowDuringDeploy(true)} className="text-xs text-primary hover:underline">Show properties</button>
           : body}
       </div>}
-      {deployOpen && <DeploymentConsole deployments={deployments} nodes={nodes} onMinimize={onDeployMinimize} onConsole={locked ? null : onNodeConsole} />}
+      {deployOpen && <DeploymentConsole deployments={deployments} nodes={nodes} frames={frames} onMinimize={onDeployMinimize} onConsole={locked ? null : onNodeConsole} />}
     </div>
   )
 }

@@ -574,8 +574,11 @@ export function SourceView({ path, source, state, stoppedLine, stoppedFile, onTo
   return (
     <div className={`flex min-h-0 flex-1 flex-col rounded-xl border bg-surface ${maxed ? MAXED_CLS : ''}`}>
       <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2">
-        <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg" title={source?.buildPath || path}>
-          {path || 'no file open'}
+        {/* Cut from the left when it does not fit: the end of a path is the file, and
+            "pkg/controller/pxc/contr…" named a directory and hid which file was open. */}
+        <span className="min-w-0 flex-1 truncate font-mono text-xs text-fg" title={source?.buildPath || path}
+          style={{ direction: 'rtl', textAlign: 'left' }}>
+          <bdi>{path || 'no file open'}</bdi>
         </span>
         <div className="flex items-center gap-1">
           <StepButton label="Continue" icon="Play" disabled={!stopped || !!busy} onClick={() => onStep('continue')} />

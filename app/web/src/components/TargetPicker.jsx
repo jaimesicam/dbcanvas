@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { engineName } from '../lib/engines.js'
 import { Icon } from './Icons.jsx'
 import { EngineDot } from './ui.jsx'
 import { getSharedTarget, setSharedTarget, isSharedTarget, onSharedTarget } from '../lib/sharedTarget.js'
@@ -21,7 +22,7 @@ export function nodeTarget(t, key = `${t.stackId}:${t.nodeId}`) {
   return {
     key, stackId: t.stackId, stackName: t.stackName, kind: t.via ? 'proxy' : 'node', engine: t.engine, cluster: t.cluster || undefined,
     node: { id: t.nodeId, label: t.label || t.nodeId, type: t.type },
-    hint: t.via ? [t.via, t.readOnly ? 'read only' : ''].filter(Boolean).join(' · ') : [t.type, t.engine].filter(Boolean).join(' · '), src: t,
+    hint: t.via ? [t.via, t.readOnly ? 'read only' : ''].filter(Boolean).join(' · ') : engineName(t.engine, t.type), src: t,
   }
 }
 

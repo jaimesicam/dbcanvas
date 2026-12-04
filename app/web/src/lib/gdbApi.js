@@ -34,6 +34,8 @@ async function request(method, path, body) {
 // analysis and running right now.
 export const gdbApi = {
   targets: () => request('GET', '/api/gdb/targets').then((r) => r?.targets || []),
+  // The host directory core and library paths have to be under (GDB_MOUNT_ROOT).
+  mountRoot: () => request('GET', '/api/gdb/targets').then((r) => r?.mountRoot || ''),
 }
 
 // nodeCoresApi: the core files a MySQL-family node of a stack has written, and the job that

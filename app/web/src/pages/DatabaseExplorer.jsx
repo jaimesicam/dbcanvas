@@ -1,4 +1,5 @@
 import { sendToScratchboard } from '../lib/scratch/bus.js'
+import { engineName } from '../lib/engines.js'
 import { Time } from '../lib/time.js'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
@@ -999,7 +1000,7 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say, selRe
           adopt={!tab.connectionId}
           targets={conns.map((c) => ({
             key: c.id, stackId: c.stackId, stackName: c.stackName, engine: c.engine, kind: connKind(c),
-            node: { id: c.nodeId, label: c.label }, hint: [c.product, c.role, c.readOnly ? 'read only' : ''].filter(Boolean).join(' · '),
+            node: { id: c.nodeId, label: c.label }, hint: [engineName(c.engine) || c.product, c.role, c.readOnly ? 'read only' : ''].filter(Boolean).join(' · '),
           }))}
           onChange={(t) => {
             const c = conns.find((x) => x.id === t.key)

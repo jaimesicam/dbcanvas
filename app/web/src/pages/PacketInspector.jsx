@@ -385,6 +385,15 @@ export default function PacketInspector() {
         )}
       </Card>
 
+      {/* The result on screen is of the node it was captured on. When another node is picked
+          above, say so: the page used to show psm-01's packets under a picker that said ps-01. */}
+      {cap?.state === 'ready' && cap.source !== 'upload' && target && cap.nodeId && pktTargetKey(cap) !== target && (
+        <div role="note" className="flex flex-wrap items-center gap-2 rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs">
+          <span>These packets were captured on <span className="font-medium">{cap.label || cap.nodeId}</span>, not on the node picked above.</span>
+          <Button size="sm" variant="subtle" onClick={startCapture} disabled={busy}>Capture the picked node</Button>
+        </div>
+      )}
+
       {/* An empty capture is not an analysis: say why, and offer the step that fills one. */}
       {cap?.state === 'ready' && s && !s.packets && (
         <Card title="Nothing arrived during the capture">

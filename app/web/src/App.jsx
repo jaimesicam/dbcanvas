@@ -657,7 +657,12 @@ function NotificationBell() {
           </div>
           {/* The list scrolls; say so, since a row cut at the edge is the only other sign. */}
           {items.length > 5 && (
-            <div className="border-t px-3 py-1.5 text-center text-[11px] text-muted">{items.length} notifications · scroll for older</div>
+            // The badge counts every unread notification; the list holds the latest fifty. Said
+            // together, so "226" on the bell and "50 notifications" here are not two answers.
+            <div className="border-t px-3 py-1.5 text-center text-[11px] text-muted">
+              The latest {items.length} · scroll for older
+              {unread > items.filter((n) => !n.readAt).length ? ` · ${unread} unread in all` : ''}
+            </div>
           )}
         </div>
       )}

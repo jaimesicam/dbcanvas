@@ -77,6 +77,10 @@ export default function StalkSummary() {
       setCapture({ key: sel, status: 'running', started: new Date().toISOString(), message: '' })
     } catch (e) { setError(e.message || 'Could not start the capture') }
   }
+  // An error belongs to the node it was about: "no capture available" stayed on screen after
+  // another node was picked, and after a capture had been taken.
+  useEffect(() => { setError(null) }, [sel, capture?.status])
+
   // Picking a node says whether a capture is already running on it (started here earlier, or
   // from the node's own panel).
   useEffect(() => {

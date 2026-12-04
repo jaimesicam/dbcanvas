@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { fmtDateTime } from '../lib/time.js'
 import { Button, Badge, inputCls } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { Help } from '../components/Tooltip.jsx'
@@ -383,7 +384,7 @@ export function LogBody({ obj, api, tick }) {
       </div>
       <div className="flex shrink-0 items-center justify-between border-t px-2 py-1 text-[10px] text-muted">
         <span>{data?.truncated ? 'oldest lines dropped — this is a tail' : ''}</span>
-        <span>{data?.readAt ? data.readAt.replace('T', ' ').replace('Z', ' UTC') : ''}</span>
+        <span>{data?.readAt ? fmtDateTime(data.readAt) : ''}</span>
       </div>
     </div>
   )
@@ -444,7 +445,7 @@ export function YamlBody({ obj, api, tick }) {
         {yaml !== '' && <pre className="whitespace-pre">{yaml}</pre>}
       </div>
       <div className="flex shrink-0 items-center justify-end border-t px-2 py-1 text-[10px] text-muted">
-        {data?.readAt ? data.readAt.replace('T', ' ').replace('Z', ' UTC') : ''}
+        {data?.readAt ? fmtDateTime(data.readAt) : ''}
       </div>
     </div>
   )
@@ -632,7 +633,9 @@ export default function K8sStates() {
   const [pins, setPins] = useState(() => [])   // [{ key, view }] — any object, any view
   const [maxed, setMaxed] = useState(null)    // one pane, filling the page
   const [full, setFull] = useState(false)     // the page itself, filling the window
-  const [railW, setRailW] = useState(400)
+  // Wide enough to read a log line or a manifest without every line wrapping ten times, on a
+  // window that has the room; the divider still drags.
+  const [railW, setRailW] = useState(() => (typeof window === 'undefined' ? 400 : Math.round(Math.min(560, Math.max(400, window.innerWidth * 0.36)))))
   const [view, setView] = useState({ x: 24, y: 16, z: 1 })
   const [now, setNow] = useState(() => Date.now())
 
@@ -968,8 +971,8 @@ export default function K8sStates() {
         {warnings > 0 && <span className="text-[11px] text-warning">{`${warnings} warning event(s) on screen`}</span>}
         <span className="ml-auto text-[11px] text-muted">
           {meta?.source === 'archive'
-            ? `capture${meta.label ? ` · ${meta.label}` : ''}${meta.capturedAt ? ` · ${meta.capturedAt.replace('T', ' ').replace('Z', ' UTC')}` : ''}`
-            : meta?.capturedAt ? `sampled ${meta.capturedAt.replace('T', ' ').replace('Z', ' UTC')}` : ''}
+            ? `capture${meta.label ? ` · ${meta.label}` : ''}${meta.capturedAt ? ` · ${fmtDateTime(meta.capturedAt)}` : ''}`
+            : meta?.capturedAt ? `sampled ${fmtDateTime(meta.capturedAt)}` : ''}
         </span>
       </div>
 
