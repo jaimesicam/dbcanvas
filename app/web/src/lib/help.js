@@ -778,7 +778,7 @@ export const HELP = {
     'Open this cluster on the Kubernetes States canvas — every pod, workload, claim, service and custom resource on ' +
     'one board, with what is broken in red and what just changed lit up.',
   uiSaveState: 'The canvas saves itself after every change.',
-  uiTTL: 'When this stack is torn down automatically. Click to extend.',
+  uiTTL: 'When this stack is torn down automatically. Click to extend it or to end it sooner.',
   uiStackStatus: 'Whether this design is deployed and its containers are up.',
   uiMinimap: 'The whole canvas at a glance. Click or drag inside it to jump the view.',
   // Two, one per state: one tooltip for both never said which way the click would go.

@@ -362,7 +362,7 @@ func dexMongoStatement(req dexQueryRequest) string {
 }
 
 func dexCompactJSON(raw json.RawMessage, def string) string {
-	s := strings.TrimSpace(string(raw))
+	s := dexMongoText(raw)
 	if s == "" {
 		return def
 	}
@@ -374,7 +374,7 @@ func dexCompactJSON(raw json.RawMessage, def string) string {
 // be written: {"_id": {"$oid": "..."}} is how a user names a document by its id, and
 // a plain-JSON parser would turn it into a nested object that matches nothing.
 func dexMongoParse(raw json.RawMessage, what string) (bson.D, *dexError) {
-	s := strings.TrimSpace(string(raw))
+	s := dexMongoText(raw)
 	if s == "" || s == "null" {
 		return bson.D{}, nil
 	}
@@ -387,8 +387,24 @@ func dexMongoParse(raw json.RawMessage, what string) (bson.D, *dexError) {
 	return d, nil
 }
 
-func dexMongoParsePipeline(raw json.RawMessage) (mongo.Pipeline, *dexError) {
+// dexMongoText is a fragment as the editor typed it. The Explorer's editor sends what is in
+// its text boxes, so a filter arrives as a JSON string holding the JSON ("{\"a\":1}") and
+// not as the object itself; a client of the API may send either. Read as an object only, every
+// find, aggregate and count typed into the editor failed with "cannot decode string into a
+// primitive.D", whatever was typed, including nothing.
+func dexMongoText(raw json.RawMessage) string {
 	s := strings.TrimSpace(string(raw))
+	if strings.HasPrefix(s, `"`) {
+		var inner string
+		if json.Unmarshal([]byte(s), &inner) == nil {
+			return strings.TrimSpace(inner)
+		}
+	}
+	return s
+}
+
+func dexMongoParsePipeline(raw json.RawMessage) (mongo.Pipeline, *dexError) {
+	s := dexMongoText(raw)
 	if s == "" || s == "null" {
 		return mongo.Pipeline{}, nil
 	}

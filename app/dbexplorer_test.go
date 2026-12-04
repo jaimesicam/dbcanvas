@@ -1109,6 +1109,16 @@ func TestDexMongoParsesExtendedJSON(t *testing.T) {
 		t.Error("$oid should become an ObjectID, not a nested document")
 	}
 	// An empty filter is the empty document, not an error.
+	// The Explorer's editor sends the text of its boxes: the JSON, inside a JSON string.
+	if d, derr := dexMongoParse(json.RawMessage(`"{\"user\": \"x\"}"`), "the filter"); derr != nil || len(d) != 1 || d[0].Key != "user" {
+		t.Fatalf("a filter sent as text: %v %v", d, derr)
+	}
+	if d, derr := dexMongoParse(json.RawMessage(`"{}"`), "the filter"); derr != nil || len(d) != 0 {
+		t.Fatalf("an empty filter sent as text: %v %v", d, derr)
+	}
+	if p, derr := dexMongoParsePipeline(json.RawMessage(`"[{\"$match\": {}}]"`)); derr != nil || len(p) != 1 {
+		t.Fatalf("a pipeline sent as text: %v %v", p, derr)
+	}
 	if d, derr := dexMongoParse(nil, "the filter"); derr != nil || len(d) != 0 {
 		t.Errorf("an absent filter should be {}: %+v %v", d, derr)
 	}
