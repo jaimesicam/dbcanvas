@@ -3,7 +3,7 @@ import { Card, Button, Badge } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { opSummaryApi } from '../lib/opSummaryApi.js'
 import { useHandoff, sendHandoff } from '../lib/handoff.js'
-import { useRefresh } from '../lib/useRefresh.jsx'
+import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { Time } from '../lib/time.js'
 
 // Operator Summary — read a pt-k8s-debug-collector cluster-dump and say what is
@@ -503,7 +503,7 @@ export default function OperatorSummary() {
 
   const reloadDumps = () => opSummaryApi.dumps().then((d) => setDumps(d || [])).catch(() => {})
 
-  useRefresh(reloadDumps)
+  useLiveRefresh(reloadDumps)
 
   useEffect(() => {
     reloadDumps()

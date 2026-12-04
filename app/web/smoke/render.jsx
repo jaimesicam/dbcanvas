@@ -113,6 +113,7 @@ import { RAIL, RAIL_BOTTOM, railEntryOf, crumbsFor, IconRail, Presence } from '.
 import { mongoDownloadURL } from '../src/lib/stackApi.js'
 import { DefaultSecretsNotice, NAV, CommandPalette, profilePromptDue, openPage, AccountMenu } from '../src/App.jsx'
 import { searchItems, stackNodes } from '../src/lib/search.js'
+import { toolsFor } from '../src/lib/nodeTools.js'
 import { paletteCommands } from '../src/lib/commands.js'
 import { pageMeta, NotFoundPage } from '../src/components/NotFound.jsx'
 import { showEOL, showExperimental, visible, visibleGroups } from '../src/lib/experimental.js'
@@ -5264,7 +5265,8 @@ check('refresh: every page with server data offers the top-bar Refresh', () => {
       'k8s-states': 'K8sStates', api: 'Api', profile: 'Profile', kanban: 'Kanban' }[n.id]
     if (!file) { missing.push(`${n.id} (no file mapped — add it here)`); continue }
     const text = readFileSync(new URL(`../src/pages/${file}.jsx`, import.meta.url), 'utf8')
-    if (!/useRefresh\(/.test(text)) missing.push(file)
+    // useLiveRefresh is useRefresh plus a re-read each time the page comes back on screen.
+    if (!/use(Live)?Refresh\(/.test(text)) missing.push(file)
   }
   if (missing.length) throw new Error(`these pages register no refresh: ${missing.join(', ')}`)
 
@@ -6404,10 +6406,20 @@ check('explorer: the page mounts before anything has loaded', () => {
   return html.length + ' bytes'
 })
 
+check('⌘K: a node found also offers what can be done on it', () => {
+  const nodes = [{ stackId: 4, stackName: 'lab', id: 'pg-1', label: 'pg-01', type: 'pg' }, { stackId: 4, stackName: 'lab', id: 'in-1', label: 'Intranet', type: 'intranet' }]
+  const rows = searchItems('pg-01', { nodes })
+  const tools = rows.filter((r) => r.kind === 'nodetool')
+  if (!tools.some((r) => r.label === 'Query pg-01' && r.tool === 'explorer')) throw new Error(`no "Query pg-01": ${JSON.stringify(tools.map((r) => r.label))}`)
+  if (searchItems('intranet', { nodes }).some((r) => r.kind === 'nodetool')) throw new Error('a node with no database offers database tools')
+  if (toolsFor('psm').some((t) => t.id === 'queryrun')) throw new Error('Query Runner is offered for MongoDB, which it cannot reach')
+  return JSON.stringify(tools)
+})
+
 check('explorer: with no stacks, the tree says what to do instead of nothing', () => {
   const html = renderToString(<DbxTree stacks={[]} onPickConnection={noop} onOpenObject={noop} onNewQuery={noop} />)
   if (!html.includes('No running databases')) throw new Error('an empty tree must explain itself')
-  if (!html.includes('Database Stacks')) throw new Error('it should point at where a stack comes from')
+  if (!html.includes('href="#stacks"')) throw new Error('it should link to where a stack comes from')
   // Loading is a third state, and it must not look like "none".
   const loading = renderToString(<DbxTree stacks={null} onPickConnection={noop} onOpenObject={noop} onNewQuery={noop} />)
   if (loading.includes('No running databases')) throw new Error('loading must not read as empty')

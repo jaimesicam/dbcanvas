@@ -27,7 +27,8 @@ import { paletteCommands } from './lib/commands.js'
 import { CARD_TYPES } from './components/scratch/Cards.jsx'
 import { sendToScratchboard } from './lib/scratch/bus.js'
 import { stackApi, templateApi } from './lib/stackApi.js'
-import { getSharedTarget, setSharedTarget } from './lib/sharedTarget.js'
+import { getSharedTarget, setSharedTarget, investigate } from './lib/sharedTarget.js'
+import { NODE_TOOLS, toolAddress } from './lib/nodeTools.js'
 import { engineOf } from './lib/engines.js'
 import { Avatar, fullName } from './components/Avatar.jsx'
 import { ProfileDialog } from './components/ProfileFields.jsx'
@@ -424,6 +425,12 @@ function Workspace({ onSessionEnded }) {
           }}
           onPickItem={(row) => {
             if (row.kind === 'command') runCommand(row.id)
+            else if (row.kind === 'nodetool') {
+              // The node, in every tool, and the tool's page on it (the node menu's "Work with it").
+              const tool = NODE_TOOLS.find((x) => x.id === row.tool)
+              const t = { stackId: row.stackId, nodeId: row.nodeId, label: row.nodeLabel, engine: engineOf(row.nodeType) || undefined }
+              if (tool) { investigate(t); location.hash = toolAddress(tool, t) }
+            }
             else if (row.kind === 'inspector') { sendToScratchboard({ type: row.type, input: '' }); open('scratchboard') }
             else if (row.kind === 'template') newStackFromTemplate(open, row.templateId)
             else openStackInDesigner(open, row.stackId, row.kind === 'node' ? row.nodeId : undefined)

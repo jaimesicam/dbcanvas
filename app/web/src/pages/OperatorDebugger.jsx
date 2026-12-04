@@ -11,7 +11,7 @@ import {
   STATUS_TONE, STATUS_TEXT, goHighlight, TOKEN_CLS, shortFrameName,
 } from '../lib/debugApi.js'
 import { useHandoff } from '../lib/handoff.js'
-import { useRefresh } from '../lib/useRefresh.jsx'
+import { useLiveRefresh } from '../lib/useRefresh.jsx'
 
 // Operator Debugger — step through a Kubernetes operator from inside DBCanvas.
 //
@@ -87,7 +87,7 @@ export default function OperatorDebugger() {
   useEffect(() => { loadTargets() }, [])
   // The session is a live socket and needs no refresh; what goes stale is the list
   // of frames to attach to, and the operator's file list.
-  useRefresh(() => Promise.all([
+  useLiveRefresh(() => Promise.all([
     loadTargets(),
     api && api.sources().then((r) => setFiles(r.files || [])).catch(() => {}),
   ]))
@@ -382,7 +382,7 @@ export function NoTargets() {
       <div className="max-w-3xl space-y-2 text-sm text-muted">
         <p>
           A Kubernetes frame has to be deployed with its operator under a debugger. In the
-          Database Stacks designer, select a <span className="font-medium text-fg">K3D cluster</span>{' '}
+          Stacks designer, select a <span className="font-medium text-fg">K3D cluster</span>{' '}
           frame running any of the four Percona operators —{' '}
           <span className="font-medium text-fg">MySQL (PXC)</span>,{' '}
           <span className="font-medium text-fg">MySQL (Percona Server)</span>,{' '}

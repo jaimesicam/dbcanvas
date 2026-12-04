@@ -10,7 +10,7 @@ import {
   ftdcApi, chartPoints, chartLines, fmtSpan, fmtClock, fmtNum,
   ADVICE_TEXT, ADVICE_FILL, ADVICE_TONE, COMPARE_CHARTS, compareSeries,
 } from '../lib/ftdcApi.js'
-import { useRefresh } from '../lib/useRefresh.jsx'
+import { useLiveRefresh } from '../lib/useRefresh.jsx'
 
 // FTDC Summary — MongoDB's diagnostic.data, charted.
 //
@@ -69,7 +69,7 @@ export default function FTDCSummary() {
   useEffect(() => { loadNodes() }, [])
   // The node list only: the summary on screen is a reading of files, and reading
   // them again is what the page's own Summarize button is for.
-  useRefresh(loadNodes)
+  useLiveRefresh(loadNodes)
 
 
   async function run(fn) {

@@ -4,11 +4,10 @@ import { Card, Button, Badge, Field, inputCls, EmptyState } from '../components/
 import { queryrunApi, targetKey } from '../lib/queryrunApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { TOOL_HELP } from '../lib/help.js'
-import { useRefresh } from '../lib/useRefresh.jsx'
+import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { RunHistory } from '../components/RunHistory.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { useHandoff } from '../lib/handoff.js'
-import { useRefreshOnVisible } from '../lib/useRefresh.jsx'
 
 // Query Runner — define one or more queries, each pointed at a canvas-provisioned DB
 // node (picked from a dropdown), with per-query load parameters (count / threads /
@@ -55,8 +54,7 @@ export default function QueryRunner() {
     loadTargets()
     refreshHistory()
   }, [])
-  useRefresh(() => Promise.all([loadTargets(), refreshHistory()]))
-  useRefreshOnVisible(() => Promise.all([loadTargets(), refreshHistory()]))
+  useLiveRefresh(() => Promise.all([loadTargets(), refreshHistory()]))
 
   // Explorer's "Open in Query Runner": the statement, its server and its database go into the
   // first query when that one is untouched, and into a query of their own otherwise. The target

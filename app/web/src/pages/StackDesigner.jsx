@@ -33,6 +33,7 @@ import {
 import { sendHandoff, useHandoff } from '../lib/handoff.js'
 import { newReproBoard } from '../lib/kanbanLinks.js'
 import { investigate } from '../lib/sharedTarget.js'
+import { toolsFor, toolAddress } from '../lib/nodeTools.js'
 import { stackGoneState, stackUnavailable, markStackDeleting, useStacksGone, unavailableNotice } from '../lib/stackGone.js'
 import { parseTTL, ttlLabel, TTL_PRESETS } from '../lib/ttl.js'
 import { stackApi, templateApi, imageApi, mongoDownloadURL, k8sPods, isBuiltinTemplate, frameApi, patroniApi, k3dPGPromote, TTL_OPTIONS, DEPLOY_TONE, PRODUCT_OS_FAMILIES } from '../lib/stackApi.js'
@@ -3447,6 +3448,21 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   const [uploadFor, setUploadFor] = useState(null) // the node "Upload files…" is picking files for
   const [flash, setFlash] = useState(null) // transient bottom toast ({ tone, text })
   const [stackDialog, askStack] = useDialog()
+  // The stack's name, changed where it is read: the header. The design goes with it unchanged
+  // (the same request a save makes), so a rename never waits for, or loses, an edit.
+  const renameStack = async () => {
+    if (refuseLocked()) return
+    const cur = stackRef.current
+    if (!cur) return
+    const name = await askStack.prompt({ title: 'Rename this stack', label: 'Name', defaultValue: cur.name, confirmLabel: 'Rename' })
+    const next = String(name || '').trim()
+    if (!next || next === cur.name) return
+    try {
+      const d = designRef.current
+      await stackApi.update(cur.id, next, { nodes: d.nodes, edges: d.edges, frames: d.frames, view: refs.current.view })
+      setStack((p) => (p ? { ...p, name: next } : p))
+    } catch (e) { setError(e.message) }
+  }
   // What ⌘K runs on the stack on screen (App.jsx sends dbcanvas:stack-command). The handlers are
   // set further down, once everything they call exists; a command for another stack is not ours.
   const stackCommands = useRef({})
@@ -5723,6 +5739,18 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     return out
   }
 
+  // workItems is a running database node's "Work with it" group: the tools it can be taken to
+  // (lib/nodeTools.js), each opening on this node as the Investigate items do.
+  function workItems(id) {
+    const node = nodes.find((n) => n.id === id)
+    if (!node || depByNode[id]?.state !== 'running') return []
+    const t = { stackId: stack.id, nodeId: id, label: node.label || id, engine: engineOf(node.type) || undefined }
+    return toolsFor(node.type).filter((tool) => tool.id !== 'logs').map((tool) => ({
+      label: tool.label, help: tool.help,
+      fn: () => { investigate(t); location.hash = toolAddress(tool, t) },
+    }))
+  }
+
   // connectItems is a node's or cluster's "Connect to": what a line drawn from it could connect it
   // with (lib/connections.js), each by name and by what it would be. Picking one opens the popover
   // a dropped line opens, beside the card: the drag's equal for the keyboard, the Table view and
@@ -5770,6 +5798,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         out.push({ label: 'Console', main: true, icon: Icon.Terminal, fn: () => openTerminal({ stackId: stack.id, nodeId: id, title: `${node.label} · root`, user: node.type === 'pmm' ? '0' : undefined }) })
         out.push({ label: 'Files', main: true, icon: Icon.Folder, fn: () => openFiles({ stackId: stack.id, nodeId: id, nodeLabel: node.label }) })
       }
+      const work = workItems(id)
+      if (work.length) out.push({ label: 'Work with it', icon: Icon.Table, items: work })
       const inv = investigateItems(id)
       if (inv.length) out.push({ label: 'Investigate', icon: Icon.Pulse, items: inv })
       if (dep.containerName && !isVMNode(dep) && hasShell(node.type)) out.push({ label: 'Copy docker exec command', icon: Icon.Copy, fn: () => copyExecCommand(dep.containerName) })
@@ -5821,7 +5851,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       // Delete after a separator. The node's settings and profile are in Properties (Overview).
       const node = nodes.find((n) => n.id === id)
       const running = dep.state === 'running'
-      const groups = { open: [], investigate: [], copy: [], cluster: [], live: [], download: [], life: [] }
+      const groups = { open: [], work: [], investigate: [], copy: [], cluster: [], live: [], download: [], life: [] }
       if (running) {
         if (node?.type === 'pmm') {
           // The PMM image runs as the unprivileged pmm user, so a plain exec is the pmm
@@ -5873,6 +5903,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         }
         // Investigate: the node's Activity, or the node in the Diagnose workspace on the tool for it
         // (investigateItems) — the same group as the Properties header's.
+        groups.work.push(...workItems(id))
         groups.investigate.push(...investigateItems(id))
         // Copy: the same shell from your own terminal, a client command for the database, a tunnel.
         if (isVMNode(dep)) groups.copy.push({ label: 'limactl shell command', help: MENU_HELP.copyLimaShell, fn: () => copyLimaShellCommand(dep.containerId) })
@@ -5914,7 +5945,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       if (liveOn && live?.[id]) {
         groups.live.push({ label: 'Live details', fn: () => { setSelected({ kind: 'node', id }); setPanelPin((p) => (p ? id : p)); setPanelTab('live') } })
       }
-      const titled = [['open', 'Open'], ['investigate', 'Investigate'], ['copy', 'Copy'], ['cluster', 'Cluster'], ['live', 'Live'], ['download', 'Download'], ['life', 'Lifecycle']]
+      const titled = [['open', 'Open'], ['work', 'Work with it'], ['investigate', 'Investigate'], ['copy', 'Copy'], ['cluster', 'Cluster'], ['live', 'Live'], ['download', 'Download'], ['life', 'Lifecycle']]
       for (const [k, heading] of titled) {
         if (!groups[k].length) continue
         actions.push({ heading })
@@ -6505,7 +6536,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
               the top bar's breadcrumb goes back to the list, and its Share starts a session on this
               stack (useCrumbs). */}
           <div className="flex flex-wrap items-center gap-2">
-            <span className="text-sm font-semibold">{stack.name}</span>
+            <button type="button" onClick={renameStack} disabled={locked}
+              title={locked ? undefined : 'Rename this stack'} aria-label={`Rename ${stack.name}`}
+              className="rounded px-1 text-sm font-semibold hover:bg-surface2 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary disabled:hover:bg-transparent">
+              {stack.name}
+            </button>
             <BarHint text={HELP.uiTTL}><span><ExpiryChip stack={stack} onExtended={(r) => setStack((p) => ({ ...p, ttl: r.ttl, expiresAt: r.expiresAt }))} /></span></BarHint>
             {locked && <Badge tone="muted">Following {session.controllerName || 'the driver'} — view only</Badge>}
             <BarHint text={HELP.uiStackStatus}><span><SharedPill tone={statusChip.tone === 'warning' ? 'progress' : statusChip.tone} label={statusChip.label} /></span></BarHint>

@@ -12,6 +12,7 @@ import { useHandoff, sendHandoff } from '../lib/handoff.js'
 import { ExplainView as PlanView } from '../components/scratch/ExplainCard.jsx'
 import { parseExplain } from '../lib/scratch/explain.js'
 import { useRefreshOnVisible } from '../lib/useRefresh.jsx'
+import { onSharedTarget } from '../lib/sharedTarget.js'
 import {
   ENGINE_LABEL, KIND_ICON, cellText, copyText, dbxApi, fmtBytes, fmtDuration,
   fmtNumber, formatSQL, isDestructiveSQL, isNull, prettyJson, statementAt,
@@ -110,6 +111,20 @@ export default function DatabaseExplorer() {
   // A stack deployed, stopped or destroyed while another page was on screen.
   useRefreshOnVisible(load)
 
+  // "Query in Explorer" on a node (the canvas's node menu, ⌘K): that node's own connection is
+  // shown, in a tab of its own when the one on screen has work in it. Held until the
+  // connections have loaded, and looked for again when they change.
+  const [wanted, setWanted] = useState(null)
+  useEffect(() => onSharedTarget((shared, { follow } = {}) => { if (follow && shared) setWanted(shared) }), [])
+  const pickRef = useRef(null)
+  useEffect(() => {
+    if (!wanted || conns === null) return
+    const c = flatConns.find((x) => Number(x.stackId) === Number(wanted.stackId) && String(x.nodeId) === String(wanted.nodeId) && connKind(x) === 'node')
+      || flatConns.find((x) => Number(x.stackId) === Number(wanted.stackId) && String(x.nodeId) === String(wanted.nodeId))
+    if (c && pickRef.current) pickRef.current(c)
+    setWanted(null)
+  }, [wanted, conns, flatConns])
+
   // Refresh re-reads the connections AND everything expanded under them. Each tree node
   // fetches its children once, on first expand, and keeps what it got — including an
   // error — so re-reading only the connection list left a failed node failed until the
@@ -118,6 +133,7 @@ export default function DatabaseExplorer() {
   // so everything expanded stays expanded.
   const [treeGen, setTreeGen] = useState(0)
   const refreshAll = useCallback(() => { setTreeGen((g) => g + 1); return load() }, [load])
+  rereadConnections.current = refreshAll
   useEffect(() => {
     dbxApi.history(200).then(setHistory).catch(() => {})
     dbxApi.saved().then(setSaved).catch(() => {})
@@ -127,7 +143,12 @@ export default function DatabaseExplorer() {
   useHandoff('dbx-open', (raw) => {
     try {
       const h = JSON.parse(raw)
-      if (h.connectionId) openTab({ connectionId: h.connectionId, database: h.database || '', sql: h.sql || '' })
+      if (h.connectionId) {
+        const t = openTab({ connectionId: h.connectionId, database: h.database || '', sql: h.sql || '', ...(h.title ? { title: h.title } : {}) })
+        // "View the rows": the sender wants them read, not only typed. Run once the connections
+        // are in (run() needs the connection's engine), and re-read the tree for what is new.
+        if (h.run && h.sql) { setAutoRun(t); refreshAll() }
+      }
     } catch { /* a malformed hand-off is not worth an error banner */ }
   })
 
@@ -147,6 +168,7 @@ export default function DatabaseExplorer() {
     if (mine) setActive(mine.key)
     else openTab({ connectionId: c.id, title: c.label })
   }
+  pickRef.current = pickConnection
 
   const openTab = (patch) => {
     const t = newTab(patch)
@@ -202,6 +224,13 @@ export default function DatabaseExplorer() {
     }
     refreshHistory()
   }, [flatConns, patchTab])
+
+  const [autoRun, setAutoRun] = useState(null)
+  useEffect(() => {
+    if (!autoRun || conns === null) return
+    if (flatConns.some((c) => c.id === autoRun.connectionId)) run(autoRun)
+    setAutoRun(null)
+  }, [autoRun, conns, flatConns, run])
 
   const cancel = async (t) => {
     if (!t.queryId) return
@@ -430,7 +459,7 @@ function ConnectionTree({ gen, stacks, pmmWarning, onPickConnection, onOpenObjec
       <div className="p-6 text-center text-sm text-muted">
         <Icon.Database size={22} className="mx-auto mb-2 opacity-40" />
         <p className="font-medium text-fg">No running databases</p>
-        <p className="mt-1">Deploy a stack from <b>Database Stacks</b> and it will appear here — no credentials to enter.</p>
+        <p className="mt-1">Deploy a stack from <a href="#stacks" className="font-medium text-primary hover:underline">Stacks</a> and its databases appear here, each as soon as it is ready. No credentials to enter.</p>
       </div>
     )
   }
@@ -965,6 +994,9 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say, selRe
           picked last in any tool. */}
       <div className="w-[300px] max-w-full">
         <TargetPicker label="Connection" value={tab.connectionId || null} placeholder="Pick a connection"
+          // A tab with a connection keeps it when a node is picked elsewhere ("Query in Explorer"
+          // on another node): the page gives that node a tab of its own (pickConnection).
+          adopt={!tab.connectionId}
           targets={conns.map((c) => ({
             key: c.id, stackId: c.stackId, stackName: c.stackName, engine: c.engine, kind: connKind(c),
             node: { id: c.nodeId, label: c.label }, hint: [c.product, c.role, c.readOnly ? 'read only' : ''].filter(Boolean).join(' · '),
@@ -1281,7 +1313,12 @@ function ResultBody({ tab, conn, res, primary, sets, onOpenValue, onEditRow, pat
   )
 }
 
+// rereadConnections is the page's "read the connections again", for an error that says the
+// connection is gone: the panel is drawn deep in a tab and offers the way out itself.
+const rereadConnections = { current: null }
+
 function ErrorPanel({ err }) {
+  const gone = /connection not found|may have been stopped or removed/i.test(String(err.display || err.message || ''))
   return (
     <div className="h-full overflow-auto p-4">
       <div className="rounded-lg border border-danger/40 bg-danger/5 p-3">
@@ -1296,6 +1333,13 @@ function ErrorPanel({ err }) {
         {err.position > 0 && <p className="mt-1 text-xs text-muted">{`at character ${err.position} of the statement`}</p>}
         {err.detail && <p className="mt-2 text-xs text-muted"><b>Detail:</b> {err.detail}</p>}
         {err.hint && <p className="mt-1 text-xs text-muted"><b>Hint:</b> {err.hint}</p>}
+        {gone && (
+          <div className="mt-3 flex flex-wrap items-center gap-2 text-xs text-muted">
+            <span>The node this tab was on is not running. Start it from its stack, then run this again.</span>
+            <Button size="sm" variant="subtle" onClick={() => rereadConnections.current && rereadConnections.current()}>Read the connections again</Button>
+            <Button size="sm" variant="subtle" onClick={() => { location.hash = 'stacks' }}>Open Stacks</Button>
+          </div>
+        )}
       </div>
     </div>
   )

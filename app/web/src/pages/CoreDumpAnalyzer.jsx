@@ -10,7 +10,7 @@ import {
   accountOf, crashTimeRef, formatAge, serverVerdict, threadWaitInfo,
 } from '../lib/gdbApi.js'
 import { useHandoff } from '../lib/handoff.js'
-import { useRefresh } from '../lib/useRefresh.jsx'
+import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { Time } from '../lib/time.js'
 
 // Core Dump Analyzer — read a mysqld core dump from another server, here.
@@ -177,7 +177,7 @@ export default function CoreDumpAnalyzer() {
   // Refresh re-reads the nodes and the core directory — a server that crashed
   // again since the page opened has left a new core there. The open core and the
   // session on it are left alone: a core file does not change.
-  useRefresh(() => Promise.all([loadTargets(), loadCores()]))
+  useLiveRefresh(() => Promise.all([loadTargets(), loadCores()]))
 
   const call = useCallback(async (c, label) => {
     const s = sessionRef.current
@@ -1019,7 +1019,7 @@ export function NoTargets() {
       <div className="max-w-3xl space-y-2 text-sm text-muted">
         <p>
           A <span className="font-medium text-fg">Linux Client</span> node has to be deployed for
-          core-dump analysis. In the Database Stacks designer, add one, tick{' '}
+          core-dump analysis. In the Stacks designer, add one, tick{' '}
           <span className="font-medium text-fg">Use this client for core-dump analysis</span>, give it
           the host directory holding the core file and the host directory holding the crashed
           server's libraries, and pick the product and version that crashed.

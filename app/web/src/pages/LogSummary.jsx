@@ -13,7 +13,7 @@ import { useHandoff } from '../lib/handoff.js'
 import { getSharedTarget } from '../lib/sharedTarget.js'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { sendToScratchboard } from '../lib/scratch/bus.js'
-import { useRefresh } from '../lib/useRefresh.jsx'
+import { useLiveRefresh } from '../lib/useRefresh.jsx'
 
 // Log Summary — read several database servers' logs as one classified timeline.
 //
@@ -102,7 +102,7 @@ export default function LogSummary() {
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
   // The node list and the kept bundles. The open bundle's timeline is fixed once
   // it is read, so it is not fetched again.
-  useRefresh(() => Promise.all([loadTargets(), refreshBundles()]))
+  useLiveRefresh(() => Promise.all([loadTargets(), refreshBundles()]))
 
   // Operator Summary hands a bundle over here: a cluster-dump's logs are
   // classified by this page's own readers, and the timeline is where they belong.

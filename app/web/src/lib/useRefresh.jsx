@@ -70,3 +70,11 @@ export function useRefreshOnVisible(cb, enabled = true) {
     }
   }, [visible, enabled])
 }
+
+// useLiveRefresh is useRefresh for a page whose lists follow what is running (targets, captures,
+// connections): the same re-read, done by the Refresh button and again each time the page comes
+// back on screen. Not for a page whose refresh could replace what the user is editing.
+export function useLiveRefresh(cb, enabled = true) {
+  useRefresh(cb, enabled)
+  useRefreshOnVisible(cb, enabled)
+}

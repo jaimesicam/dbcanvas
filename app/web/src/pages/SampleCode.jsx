@@ -8,7 +8,7 @@ import {
   sampleApi, sampleNodeApi, nodeKey, LOG_TONE, LOG_PREFIX, TLS_MODES, FILE_LANG, downloadFile,
 } from '../lib/sampleApi.js'
 import { TOOL_HELP } from '../lib/help.js'
-import { useRefresh } from '../lib/useRefresh.jsx'
+import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { TargetPicker } from '../components/TargetPicker.jsx'
 import { getSharedTarget } from '../lib/sharedTarget.js'
 import { stackApi } from '../lib/stackApi.js'
@@ -83,7 +83,7 @@ export default function SampleCode() {
   useEffect(() => { loadWhatExists() }, [])
   // A fresh node list is a fresh `node` object, so `api` changes and the effect
   // below re-reads the endpoints on its own.
-  useRefresh(loadWhatExists)
+  useLiveRefresh(loadWhatExists)
 
   // The node panel's "Sample Client Code" button leaves the Linux Client it wants here. Held as
   // state rather than consumed inside the fetch: arriving at a tab that is already open

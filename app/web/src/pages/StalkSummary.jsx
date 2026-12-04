@@ -5,7 +5,7 @@ import { Icon } from '../components/Icons.jsx'
 import TimeChart from '../components/TimeChart.jsx'
 import { stalkApi } from '../lib/stalkApi.js'
 import { useHandoff } from '../lib/handoff.js'
-import { useRefresh } from '../lib/useRefresh.jsx'
+import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { fmtDateTime } from '../lib/time.js'
 
 // Stalk Summary — upload (or pull from a node) a pt-stalk archive and render it as
@@ -42,7 +42,7 @@ export default function StalkSummary() {
   }, [])
   // The lists, not the summary on screen: a capture is read once, and re-reading
   // it would throw away the comparison and the zoom.
-  useRefresh(() => Promise.all([loadNodes(), reloadArchives()]))
+  useLiveRefresh(() => Promise.all([loadNodes(), reloadArchives()]))
 
   // A node's Diagnostics tab hands a capture over here.
   useHandoff('vs.target', (raw) => {

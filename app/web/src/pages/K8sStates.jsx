@@ -17,7 +17,7 @@ import {
   paneId, samePane, defaultContainer, defaultLogTarget, sortContainers, movePaneView,
   sourceId, parseSourceId, SOURCE_LIVE, hiddenByDefault, countKinds,
 } from '../lib/k8sStates.js'
-import { useRefresh } from '../lib/useRefresh.jsx'
+import { useLiveRefresh } from '../lib/useRefresh.jsx'
 
 // Kubernetes States — a canvas of what a Kubernetes cluster is doing, right now.
 //
@@ -718,7 +718,7 @@ export default function K8sStates() {
   // Refresh re-reads the clusters and captures to pick from, and samples a live
   // cluster now rather than at the next tick — which is also what a paused board
   // (poll interval off) otherwise has no way to do.
-  useRefresh(() => Promise.all([loadSources(), live && sample()]))
+  useLiveRefresh(() => Promise.all([loadSources(), live && sample()]))
 
   // An archive is loaded once, when it becomes the source.
   useEffect(() => {

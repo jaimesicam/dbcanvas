@@ -4,7 +4,7 @@ import { Card, Button, Badge, Field, inputCls, EngineDot, FirstUse, EmptyState }
 import { datagenApi, genLabel, BSON_TYPES, mongoChoices, defaultGenFor } from '../lib/datagenApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { TOOL_HELP } from '../lib/help.js'
-import { useRefresh } from '../lib/useRefresh.jsx'
+import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { TargetPicker } from '../components/TargetPicker.jsx'
 import { sendHandoff } from '../lib/handoff.js'
 
@@ -69,7 +69,7 @@ export default function DataGenerator() {
   // Refresh re-reads the lists down to where the user has got — connections, then
   // that connection's databases, then that database's tables — and stops short of
   // the table's columns, which would throw away the generators picked for them.
-  useRefresh(async () => {
+  useLiveRefresh(async () => {
     await loadConns()
     if (!conn) return
     try {
@@ -494,7 +494,8 @@ function ColumnOptions({ col, gen, cfg, setOpt }) {
   return <div className="flex flex-wrap items-center gap-1">{fields}</div>
 }
 
-// viewRowsFn is the next step after a fill: the rows in Database Explorer, in a new query tab on
+// viewRowsFn is the next step after a fill: the rows in Database Explorer, read (run: a SELECT
+// with a LIMIT) in a new query tab named after the table, on
 // the same node (Explorer names a deployed node "<stack>~n~<node>", app/dbexplorer.go). SQL only:
 // Explorer's MongoDB tab takes a different query, and the collection is a click away in its tree.
 export function viewRowsFn(conn, db, sel) {
@@ -504,7 +505,7 @@ export function viewRowsFn(conn, db, sel) {
   else if (conn.engine === 'postgres') sql = `SELECT * FROM ${sel.schema ? `${q(sel.schema, '"')}.` : ''}${q(sel.table, '"')} LIMIT 100`
   else return null
   return () => {
-    sendHandoff('dbx-open', JSON.stringify({ connectionId: `${conn.stackId}~n~${conn.nodeId}`, database: db || '', sql }))
+    sendHandoff('dbx-open', JSON.stringify({ connectionId: `${conn.stackId}~n~${conn.nodeId}`, database: db || '', sql, title: sel.table, run: true }))
     location.hash = 'database-explorer'
   }
 }

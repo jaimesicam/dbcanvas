@@ -3,6 +3,7 @@
 // and deployment templates. Pure, so the matching and the order can be tested without a
 // browser; the palette (App.jsx CommandPalette) loads the lists.
 import { DIAGNOSE_TABS } from './route.js'
+import { nodeToolRows } from './nodeTools.js'
 
 const PER_KIND = 8
 const DIAGNOSE_TAB = Object.fromEntries(DIAGNOSE_TABS.map(([id, , label]) => [id, label]))
@@ -24,7 +25,7 @@ export function stackNodes(stacks) {
 }
 
 // GROUPS is the heading each kind of row sits under, in the order the rows come.
-export const GROUPS = { command: 'Commands', page: 'Go to', inspector: 'Scratchboard', stack: 'Stacks', node: 'Nodes', template: 'Templates' }
+export const GROUPS = { command: 'Commands', page: 'Go to', inspector: 'Scratchboard', stack: 'Stacks', node: 'Nodes', nodetool: 'On these nodes', template: 'Templates' }
 
 // searchItems returns the palette's rows for a query, in this order: commands, pages, Scratchboard
 // inspectors, stacks, nodes, templates, at most PER_KIND of each but pages. With no query it is
@@ -55,13 +56,16 @@ export function searchItems(q, { nav = [], stacks = [], nodes = [], templates = 
     .filter((s) => matches(`${s.name} stack`, ws))
     .slice(0, PER_KIND)
     .map((s) => ({ kind: 'stack', key: `stack:${s.id}`, stackId: s.id, label: s.name, hint: `Stack${s.status ? ` · ${s.status}` : ''}`, icon: 'Stacks' }))
-  const nodeRows = nodes
-    .filter((n) => matches(`${n.label} ${n.type} ${n.stackName}`, ws))
+  const foundNodes = nodes.filter((n) => matches(`${n.label} ${n.type} ${n.stackName}`, ws))
+  // What can be done on the nodes found, not only where they are: "pg-01" also offers
+  // "Query pg-01" (lib/nodeTools.js).
+  const toolRows = nodeToolRows(foundNodes)
+  const nodeRows = foundNodes
     .slice(0, PER_KIND)
     .map((n) => ({ kind: 'node', key: `node:${n.stackId}/${n.id}`, stackId: n.stackId, nodeId: n.id, label: n.label, hint: `Node · ${n.type} in ${n.stackName}`, icon: 'Server' }))
   const tplRows = templates
     .filter((t) => matches(`${t.name} ${t.description || ''} ${t.category || ''} template`, ws))
     .slice(0, PER_KIND)
     .map((t) => ({ kind: 'template', key: `template:${t.id}`, templateId: t.id, label: t.name, hint: `Template${t.category ? ` · ${t.category}` : ''} · new stack from it`, icon: 'Copy' }))
-  return [...commandRows, ...pages, ...inspectorRows, ...stackRows, ...nodeRows, ...tplRows]
+  return [...commandRows, ...pages, ...inspectorRows, ...stackRows, ...nodeRows, ...toolRows, ...tplRows]
 }
