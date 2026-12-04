@@ -1,0 +1,355 @@
+package main
+
+import (
+	"context"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// gdbcollect.go — bringing a core that a DBCanvas node wrote to the Core dump analyzer.
+//
+// The analyzer was built for a core from somewhere else: mysqld crashed on a server you cannot
+// debug on, so the core and that host's libraries are copied to a directory on the Docker host
+// and a Linux Client node mounts them (gdbcore.go). That route is unchanged, and it is still
+// the route for every core DBCanvas did not produce.
+//
+// What it did not cover is the crash you reproduce here. A node of this stack dumps core, and
+// the file is then inside that node while the analyzer reads a host directory: getting from one
+// to the other took finding the core, collecting mysqld and what `ldd` names, and two copies
+// made outside the app. This file is those steps as one job:
+//
+//  1. find the cores on the node (handleNodeCores),
+//  2. on the node, compress the core and pack mysqld with its shared libraries,
+//  3. write both under GDB_MOUNT_ROOT/dbcanvas/<stack>-<host>/{cores,libs} through a helper
+//     container that has the root mounted — the app itself never touches a host path,
+//  4. say which product, version and OS the analysis client has to be built for, taken from
+//     the node's own design, so the client's symbols match the binary that crashed.
+//
+// The bytes travel through the app in pieces (exec out of the node, the archive API into the
+// helper), because that is the one path that works the same for a container node and a VM node.
+
+const (
+	// Where a node keeps what it is handing over, removed when the job ends.
+	coreStageDir = "/var/tmp/dbcanvas-core"
+	// The subdirectory of GDB_MOUNT_ROOT that collected cores are written under, so they can
+	// never be mistaken for, or written over, a directory somebody filled by hand.
+	coreCollectSub  = "dbcanvas"
+	coreCollectKind = "corecollect"
+	// One piece of a transfer. base64 of it has to fit comfortably in an exec's output.
+	coreChunkMiB       = 16
+	coreCollectTimeout = 40 * time.Minute
+)
+
+// nodeCore is a core file found on a node.
+type nodeCore struct {
+	Path  string `json:"path"`
+	Bytes int64  `json:"bytes"`
+	At    int64  `json:"at"` // modification time, epoch seconds
+}
+
+// coreCollected is where a collected core is, and what has to read it.
+type coreCollected struct {
+	CoreDir   string `json:"coreDir"`
+	LibDir    string `json:"libDir"`
+	Core      string `json:"core"`
+	CoreBytes int64  `json:"coreBytes"` // the core as it lies in CoreDir, uncompressed
+	Libs      int    `json:"libs"`      // shared libraries unpacked beside the binary
+	Product   string `json:"product"`
+	Major     string `json:"major"`
+	Version   string `json:"version"`
+	OS        string `json:"os"`
+	OSVersion string `json:"osVersion"`
+}
+
+// coreListScript prints "<bytes>\t<mtime>\t<path>" for every core file in the places a
+// crashing mysqld leaves one: its data directory (core_file with the kernel's default
+// pattern), systemd-coredump's store, and /var/crash.
+const coreListScript = `D=$(my_print_defaults mysqld 2>/dev/null | sed -n 's/^--datadir=//p' | tail -1)
+[ -n "$D" ] || D=/var/lib/mysql
+for d in "$D" /var/lib/mysql /var/lib/systemd/coredump /var/crash; do
+  [ -d "$d" ] || continue
+  find "$d" -maxdepth 1 -type f \( -name core -o -name 'core.*' -o -name 'core-*' \) -size +1M -printf '%s\t%T@\t%p\n' 2>/dev/null
+done | sort -u -t "$(printf '\t')" -k3,3`
+
+// coreStageScript compresses the core and packs the server binary with every library the
+// loader resolves for it, dereferencing symlinks so the archive holds the files themselves.
+// A core systemd-coredump already compressed is recompressed as gzip, which the helper is
+// certain to be able to read.
+const coreStageScript = `set -e
+T="` + coreStageDir + `"; rm -rf "$T"; mkdir -p "$T"
+[ -f "$CORE" ] || { echo "$CORE is not a file on this node"; exit 1; }
+case "$CORE" in
+  *.zst) zstd -dc "$CORE" | gzip -1 > "$T/core.gz" ;;
+  *.lz4) lz4 -dc "$CORE" | gzip -1 > "$T/core.gz" ;;
+  *.xz)  xz -dc "$CORE" | gzip -1 > "$T/core.gz" ;;
+  *.gz)  cp "$CORE" "$T/core.gz" ;;
+  *)     gzip -1 -c "$CORE" > "$T/core.gz" ;;
+esac
+BIN=$(readlink -f "$(command -v mysqld 2>/dev/null || echo /usr/sbin/mysqld)")
+[ -x "$BIN" ] || { echo "mysqld was not found on this node"; exit 1; }
+{ echo "$BIN"; ldd "$BIN" 2>/dev/null | awk '{for(i=1;i<=NF;i++) if ($i ~ /^\//) print $i}'; } | sort -u > "$T/files"
+tar -czhf "$T/libs.tgz" -T "$T/files" 2>/dev/null
+printf 'core=%s\nlibs=%s\nbin=%s\n' "$(stat -c %s "$T/core.gz")" "$(stat -c %s "$T/libs.tgz")" "$BIN"`
+
+var coreSafePath = regexp.MustCompile(`^/[A-Za-z0-9._/@:+-]+$`)
+
+func coreCollectKey(stackID int64, nodeID string) string {
+	return captureKey(stackID, nodeID, coreCollectKind)
+}
+
+// coreSourceBuild is what the node runs, from its design: the facts an analysis client has to
+// be deployed with for its debug symbols to match.
+func coreSourceBuild(doc designDoc, nid string) coreCollected {
+	out := coreCollected{Product: "ps"}
+	for _, n := range doc.Nodes {
+		if n.ID != nid {
+			continue
+		}
+		out.Major, out.Version, out.OS, out.OSVersion = n.PSMajor, n.PSVersion, n.OS, n.OSVersion
+		for _, f := range doc.Frames {
+			if f.ID != n.FrameID || n.FrameID == "" {
+				continue
+			}
+			out.Major, out.Version = mysqlFrameSeries(f)
+			out.OS, out.OSVersion = f.OS, f.OSVersion
+			if f.Type == "pxc" {
+				out.Product = "pxc"
+			}
+		}
+	}
+	return out
+}
+
+// handleNodeCores lists the core files on a MySQL-family node, with the state of a collection
+// running or finished for it.
+func (a *App) handleNodeCores(w http.ResponseWriter, r *http.Request) {
+	dep, _, ok := a.loadRunningDBNode(w, r, "mysql")
+	if !ok {
+		return
+	}
+	res, err := a.engCtx(r.Context()).Exec(r.Context(), dep.ContainerID, []string{"bash", "-c", coreListScript}, nil)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "look for core files: "+err.Error())
+		return
+	}
+	cores := []nodeCore{}
+	for _, ln := range strings.Split(res.Stdout, "\n") {
+		f := strings.SplitN(strings.TrimSpace(ln), "\t", 3)
+		if len(f) != 3 {
+			continue
+		}
+		size, _ := strconv.ParseInt(f[0], 10, 64)
+		at, _ := strconv.ParseFloat(f[1], 64)
+		cores = append(cores, nodeCore{Path: f[2], Bytes: size, At: int64(at)})
+	}
+	out := map[string]any{"cores": cores, "mountRoot": gdbMountRoot(), "vm": isLimaID(dep.ContainerID)}
+	if v, loaded := a.captures.Load(coreCollectKey(dep.StackID, r.PathValue("nid"))); loaded {
+		out["collect"] = v.(*captureState)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// handleNodeCoreCollect starts the job that brings one core, and the binary and libraries it
+// needs, to the analyzer's directory on the Docker host.
+func (a *App) handleNodeCoreCollect(w http.ResponseWriter, r *http.Request) {
+	dep, _, ok := a.loadRunningDBNode(w, r, "mysql")
+	if !ok {
+		return
+	}
+	var req struct {
+		Path string `json:"path"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || !coreSafePath.MatchString(req.Path) || strings.Contains(req.Path, "..") {
+		writeErr(w, http.StatusBadRequest, "path must be the absolute path of a core file on the node")
+		return
+	}
+	st, err := a.store.GetStack(dep.StackID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "stack not found")
+		return
+	}
+	nid := r.PathValue("nid")
+	key := coreCollectKey(st.ID, nid)
+	if v, loaded := a.captures.Load(key); loaded && v.(*captureState).Status == captureRunning {
+		writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
+		return
+	}
+	doc := buildDoc(st)
+	host := hostnameOf(dep)
+	if host == "" {
+		host = nid
+	}
+	where := coreSourceBuild(doc, nid)
+	dir := path.Join(gdbMountRoot(), coreCollectSub, sanitizeName(fmt.Sprintf("%s-%s", st.Name, host)))
+	where.CoreDir, where.LibDir = path.Join(dir, "cores"), path.Join(dir, "libs")
+	where.Core = strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(strings.TrimSuffix(path.Base(req.Path), ".zst"), ".lz4"), ".xz"), ".gz")
+
+	started := time.Now().UTC().Format(time.RFC3339)
+	a.captures.Store(key, &captureState{Status: captureRunning, Started: started, Name: where.Core, Message: "Packing the core on the node"})
+	eng := a.engCtx(r.Context())
+	go func() {
+		ctx, cancel := context.WithTimeout(withEngine(context.Background(), eng), coreCollectTimeout)
+		defer cancel()
+		progress := func(msg string) {
+			a.captures.Store(key, &captureState{Status: captureRunning, Started: started, Name: where.Core, Message: msg})
+		}
+		state := &captureState{Started: started, Name: where.Core}
+		if err := a.collectNodeCore(ctx, eng, a.docker, dep.ContainerID, req.Path, &where, progress); err != nil {
+			state.Status, state.Message = captureError, lastLines(err.Error(), 400)
+			state.Finished = time.Now().UTC().Format(time.RFC3339)
+			a.captures.Store(key, state)
+			a.notifyStack(st.ID, "capture.error", "error", "Core dump was not collected", host+": "+lastLines(err.Error(), 160), nid)
+			return
+		}
+		js, _ := json.Marshal(where)
+		state.Status, state.Message = captureDone, string(js)
+		state.Finished = time.Now().UTC().Format(time.RFC3339)
+		a.captures.Store(key, state)
+		a.notifyStack(st.ID, "capture.done", "success", "Core dump collected",
+			fmt.Sprintf("%s: %s (%s) is in %s, with mysqld and %d libraries. Open Diagnose, Core dump.",
+				host, where.Core, humanBytes(float64(where.CoreBytes)), where.CoreDir, where.Libs), nid)
+	}()
+	writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
+}
+
+// collectNodeCore runs the job: stage on the node, carry to a helper that has the mount root,
+// unpack there, clean up both ends.
+//
+// Two engines, because the two ends need not be on the same one: the node may be a VM, and the
+// helper is always a container on the Docker host, where the mount root is.
+func (a *App) collectNodeCore(ctx context.Context, src, host Engine, nodeID, corePath string, where *coreCollected, progress func(string)) error {
+	defer src.Exec(context.WithoutCancel(ctx), nodeID, []string{"bash", "-c", "rm -rf " + coreStageDir}, nil)
+	out, err := engScript(ctx, src, nodeID, coreStageScript, []string{"CORE=" + corePath})
+	if err != nil {
+		return fmt.Errorf("pack the core on the node: %w", err)
+	}
+	sizes := map[string]int64{}
+	for _, ln := range strings.Split(out, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(ln), "="); ok {
+			sizes[k], _ = strconv.ParseInt(v, 10, 64)
+		}
+	}
+	if sizes["core"] <= 0 || sizes["libs"] <= 0 {
+		return fmt.Errorf("the node packed nothing: %s", lastLines(out, 200))
+	}
+
+	root := gdbMountRoot()
+	rel := strings.TrimPrefix(strings.TrimPrefix(path.Dir(where.CoreDir), root), "/")
+	dest := path.Join(gdbProbeMount, rel)
+	cid, err := host.ContainerCreate(ctx, ContainerSpec{
+		Name:      helperName("corecollect", time.Now().UnixNano()),
+		Image:     intranetImage(""),
+		Cmd:       []string{"sleep", strconv.Itoa(int(coreCollectTimeout.Seconds()))},
+		NoRestart: true,
+		Binds:     []string{root + ":" + gdbProbeMount},
+	})
+	if err != nil {
+		return fmt.Errorf("create the helper that writes under %s: %w", root, err)
+	}
+	defer host.ContainerRemove(context.WithoutCancel(ctx), cid)
+	if err := host.ContainerStart(ctx, cid); err != nil {
+		return fmt.Errorf("start the helper: %w", err)
+	}
+	in := path.Join(dest, ".incoming")
+	if _, err := engScript(ctx, host, cid, `rm -rf "$IN" && mkdir -p "$IN" "$DEST/cores" "$DEST/libs"`, []string{"IN=" + in, "DEST=" + dest}); err != nil {
+		return fmt.Errorf("prepare %s: %w", where.CoreDir, err)
+	}
+	total := sizes["core"] + sizes["libs"]
+	var done int64
+	for _, f := range []string{"libs.tgz", "core.gz"} {
+		size := sizes[strings.SplitN(f, ".", 2)[0]]
+		if err := carryFile(ctx, src, nodeID, path.Join(coreStageDir, f), host, cid, in, f, size, func(n int64) {
+			done += n
+			progress(fmt.Sprintf("Copying: %s of %s", humanBytes(float64(done)), humanBytes(float64(total))))
+		}); err != nil {
+			return fmt.Errorf("copy %s: %w", f, err)
+		}
+	}
+	progress("Unpacking")
+	got, err := engScript(ctx, host, cid, `set -e
+gunzip -c "$IN/core.gz" > "$DEST/cores/$NAME"
+tar -xzf "$IN/libs.tgz" -C "$DEST/libs"
+rm -rf "$IN"
+chmod -R a+rX "$DEST"
+printf 'core=%s\nlibs=%s\nmysqld=%s\n' "$(stat -c %s "$DEST/cores/$NAME")" "$(find "$DEST/libs" -name '*.so*' | wc -l)" "$(find "$DEST/libs" -name mysqld -type f | wc -l)"`,
+		[]string{"IN=" + in, "DEST=" + dest, "NAME=" + where.Core})
+	if err != nil {
+		return fmt.Errorf("unpack under %s: %w", where.CoreDir, err)
+	}
+	// What arrived is checked, because a job that says "done" over an empty core or a missing
+	// binary sends the reader to an analyzer that can only produce a wrong stack.
+	arrived := map[string]int64{}
+	for _, ln := range strings.Split(got, "\n") {
+		if k, v, ok := strings.Cut(strings.TrimSpace(ln), "="); ok {
+			arrived[k], _ = strconv.ParseInt(strings.TrimSpace(v), 10, 64)
+		}
+	}
+	if arrived["core"] <= 0 {
+		return fmt.Errorf("the core arrived empty in %s", where.CoreDir)
+	}
+	if arrived["mysqld"] == 0 {
+		return fmt.Errorf("mysqld did not arrive in %s", where.LibDir)
+	}
+	where.CoreBytes, where.Libs = arrived["core"], int(arrived["libs"])
+	return nil
+}
+
+// carryFile copies one file from a node to a directory in another container, a piece at a
+// time: read out of the source as base64, written into the destination through the archive
+// API, appended there.
+func carryFile(ctx context.Context, src Engine, srcID, srcPath string, dst Engine, dstID, dstDir, name string, size int64, moved func(int64)) error {
+	if _, err := engScript(ctx, dst, dstID, `: > "$D/$N"`, []string{"D=" + dstDir, "N=" + name}); err != nil {
+		return err
+	}
+	chunk := int64(coreChunkMiB) << 20
+	for off := int64(0); off < size; off += chunk {
+		res, err := src.Exec(ctx, srcID, []string{"bash", "-c",
+			fmt.Sprintf(`dd if="$F" bs=1M skip=%d count=%d status=none | base64 -w0`, off>>20, coreChunkMiB)},
+			[]string{"F=" + srcPath})
+		if err != nil {
+			return err
+		}
+		if res.Code != 0 {
+			return fmt.Errorf("read %s: %s", srcPath, strings.TrimSpace(res.Stderr))
+		}
+		data, err := base64.StdEncoding.DecodeString(strings.TrimSpace(res.Stdout))
+		if err != nil {
+			return fmt.Errorf("decode a piece of %s: %w", srcPath, err)
+		}
+		if len(data) == 0 {
+			break
+		}
+		if err := dst.CopyFile(ctx, dstID, dstDir, ".part", 0o600, data); err != nil {
+			return err
+		}
+		if _, err := engScript(ctx, dst, dstID, `cat "$D/.part" >> "$D/$N" && rm -f "$D/.part"`, []string{"D=" + dstDir, "N=" + name}); err != nil {
+			return err
+		}
+		moved(int64(len(data)))
+	}
+	return nil
+}
+
+// engScript runs a bash script in a container on a given engine and returns its output, with a
+// non-zero exit as an error carrying what the script said.
+func engScript(ctx context.Context, eng Engine, id, script string, env []string) (string, error) {
+	res, err := eng.Exec(ctx, id, []string{"bash", "-c", script}, env)
+	if err != nil {
+		return "", err
+	}
+	if res.Code != 0 {
+		msg := strings.TrimSpace(res.Stderr)
+		if msg == "" {
+			msg = strings.TrimSpace(res.Stdout)
+		}
+		return "", fmt.Errorf("%s", msg)
+	}
+	return res.Stdout, nil
+}

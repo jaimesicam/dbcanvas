@@ -44,6 +44,7 @@ var mysqlCatTuning = []catalogOption{
 	{Field: "innodbBufferPoolSize", Desc: "innodb_buffer_pool_size (on a cluster, every member), as an option-file size (e.g. \"512M\", \"2G\"); \"\" keeps the default. A deploy warns when it is not smaller than the server's memoryGb. Locked once deployed."},
 	{Field: "innodbRedoLogCapacity", Desc: "Redo log size (on a cluster, every member; e.g. \"1G\"): innodb_redo_log_capacity on 8.0.30 and later; innodb_log_file_size, the size of each of the two redo files, on 5.7 and earlier 8.0 minors; innodb_log_file_size, the single redo file, on MariaDB. \"\" keeps the default. Locked once deployed."},
 	{Field: "syncBinlog", Desc: "sync_binlog (on a cluster, every member): 0 leaves flushing the binary log to the OS, 1 syncs it at every commit, N every N commit groups. \"\" keeps the default (1). Locked once deployed."},
+	{Field: "keepCoreDumps", Desc: "true writes core_file into my.cnf (on a cluster, every member), so a crashing mysqld leaves a core file for the Core dump analyzer. On a VM node the core is written to the data directory; a container node shares the Docker host's kernel, whose core_pattern decides where a core goes and often means none is written. Locked once deployed."},
 	{Field: "innodbFlushLogAtTrxCommit", Values: []string{"0", "1", "2"}, Desc: "innodb_flush_log_at_trx_commit (on a cluster, every member): 1 writes and syncs the redo log at every commit, 2 writes at commit and syncs once a second, 0 writes and syncs once a second. \"\" keeps the default (1). Locked once deployed."},
 }
 

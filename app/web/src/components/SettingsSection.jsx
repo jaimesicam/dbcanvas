@@ -82,7 +82,7 @@ export function backupSummary(f, nodes) {
 const TUNING_KEYS = ['innodbBufferPoolSize', 'innodbRedoLogCapacity', 'innodbFlushLogAtTrxCommit', 'syncBinlog', 'maxConnections',
   'sharedBuffers', 'workMem', 'maintenanceWorkMem', 'effectiveCacheSize', 'walLevel', 'maxWalSize', 'wiredTigerCacheSizeGB', 'oplogSizeMB', 'maxmemory', 'maxmemoryPolicy']
 export function tuningSummary(f) {
-  const n = TUNING_KEYS.filter((k) => f[k] != null && String(f[k]).trim() !== '').length
+  const n = TUNING_KEYS.filter((k) => f[k] != null && String(f[k]).trim() !== '').length + (f.keepCoreDumps ? 1 : 0)
   return n ? `${n} setting${n === 1 ? '' : 's'} changed` : 'Defaults'
 }
 

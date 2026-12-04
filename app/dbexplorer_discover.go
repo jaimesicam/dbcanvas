@@ -99,6 +99,9 @@ func dexCapsFor(engine string, readOnly bool) dexCaps {
 		c.EditableRows, c.Transactions = false, false
 	case dexMongoDB:
 		c.Documents = true
+		// find and aggregate have a plan (explain); the Explorer asks for it the same way it
+		// asks a SQL engine, and the same view reads it.
+		c.Explain = true
 		c.EditableRows = !readOnly
 	case dexValkey:
 		c.KeyValue = true

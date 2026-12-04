@@ -1027,7 +1027,17 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say, selRe
           <span className="ml-1 opacity-60">⌘⏎</span>
         </Button>
       )}
-      {caps.explain && !tab.running && (
+      {caps.explain && !tab.running && conn?.engine === 'mongodb' && (
+        // MongoDB explains a find or an aggregate; the other operations have no plan.
+        <Button size="sm" variant="subtle"
+          disabled={!tab.connectionId || !tab.mongo?.collection || !['find', 'aggregate'].includes(tab.mongo?.operation || 'find')}
+          why={!tab.connectionId ? 'Pick a connection first.' : !tab.mongo?.collection ? 'Pick a collection first.' : 'Only find and aggregate have a plan.'}
+          title="Ask MongoDB how it would run this find or aggregate (explain, queryPlanner). The operation itself is not run."
+          onClick={() => onRun({ explain: true })}>
+          Explain
+        </Button>
+      )}
+      {caps.explain && !tab.running && conn?.engine !== 'mongodb' && (
         <Button size="sm" variant="subtle" disabled={!tab.connectionId || !(tab.sql || '').trim()}
           why={!tab.connectionId ? 'Pick a connection first.' : 'Write a statement to explain first.'}
           title="Ask the database for the plan of the selected text, or of every statement in the editor. The statement itself is not run."
@@ -1401,7 +1411,7 @@ function ExplainTab({ tab, onRun }) {
   const res = tab.explain
   if (tab.running && !res) return <div className="p-6 text-sm text-muted">Asking the database for the plan…</div>
   if (!res) {
-    const can = !!tab.connectionId && !!(tab.sql || '').trim()
+    const can = !!tab.connectionId && (!!(tab.sql || '').trim() || (!!tab.mongo?.collection && ['find', 'aggregate'].includes(tab.mongo?.operation || 'find')))
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted">
         <p>No plan yet. <b>Explain</b> asks the database how it would run the statement, without running it.</p>

@@ -302,6 +302,18 @@ func (m *dexMongoAdapter) Query(ctx context.Context, req dexQueryRequest) (dexRe
 	}
 	var set dexResultSet
 	var derr *dexError
+	if req.Explain {
+		set, derr = m.explain(ctx, db, req, limit)
+		res.DurationMs = float64(time.Since(start).Microseconds()) / 1000
+		if derr != nil {
+			derr.ElapsedMs = res.DurationMs
+			res.Error = derr
+			return res, nil
+		}
+		set.Statement = dexMongoStatement(req) + ".explain()"
+		res.Sets = []dexResultSet{set}
+		return res, nil
+	}
 	switch op {
 	case "find":
 		set, derr = m.find(ctx, db, req, limit)
@@ -417,6 +429,71 @@ func (m *dexMongoAdapter) find(ctx context.Context, db string, req dexQueryReque
 	}
 	defer cur.Close(ctx)
 	return dexMongoCursorSet(ctx, cur, limit)
+}
+
+// explain asks the server how it would run a find or an aggregate, without running it: the
+// explain command at queryPlanner verbosity, which plans and stops. The reply is returned whole
+// as the set's payload (relaxed Extended JSON) for the plan view, which reads the winning plan
+// out of it (web/src/lib/scratch/explain.js, mongoPlan).
+func (m *dexMongoAdapter) explain(ctx context.Context, db string, req dexQueryRequest, limit int) (dexResultSet, *dexError) {
+	if req.Mongo.Collection == "" {
+		return dexResultSet{}, &dexError{Engine: dexMongoDB, Message: "a collection is required", Display: "a collection is required"}
+	}
+	var inner bson.D
+	switch req.Mongo.Operation {
+	case "", "find":
+		filter, derr := dexMongoParse(req.Mongo.Filter, "the filter")
+		if derr != nil {
+			return dexResultSet{}, derr
+		}
+		inner = bson.D{{Key: "find", Value: req.Mongo.Collection}, {Key: "filter", Value: filter}, {Key: "limit", Value: int64(limit)}}
+		if proj, derr := dexMongoParse(req.Mongo.Projection, "the projection"); derr != nil {
+			return dexResultSet{}, derr
+		} else if len(proj) > 0 {
+			inner = append(inner, bson.E{Key: "projection", Value: proj})
+		}
+		if sortD, derr := dexMongoParse(req.Mongo.Sort, "the sort"); derr != nil {
+			return dexResultSet{}, derr
+		} else if len(sortD) > 0 {
+			inner = append(inner, bson.E{Key: "sort", Value: sortD})
+		}
+		if req.Mongo.Skip > 0 {
+			inner = append(inner, bson.E{Key: "skip", Value: req.Mongo.Skip})
+		}
+	case "aggregate":
+		pipeline, derr := dexMongoParsePipeline(req.Mongo.Pipeline)
+		if derr != nil {
+			return dexResultSet{}, derr
+		}
+		stages := bson.A{}
+		for _, st := range pipeline {
+			stages = append(stages, st)
+		}
+		inner = bson.D{{Key: "aggregate", Value: req.Mongo.Collection}, {Key: "pipeline", Value: stages}, {Key: "cursor", Value: bson.D{}}}
+	default:
+		msg := "only find and aggregate have a plan to explain"
+		return dexResultSet{}, &dexError{Engine: dexMongoDB, Message: msg, Display: msg}
+	}
+	var out bson.D
+	cmd := bson.D{{Key: "explain", Value: inner}, {Key: "verbosity", Value: "queryPlanner"}}
+	if err := m.client.Database(db).RunCommand(ctx, cmd).Decode(&out); err != nil {
+		return dexResultSet{}, dexMongoError(err, ctx)
+	}
+	// The cluster's signing material rides on every reply and is no part of a plan.
+	plan := out[:0:0]
+	for _, e := range out {
+		switch e.Key {
+		case "$clusterTime", "operationTime", "serverParameters":
+			continue
+		}
+		plan = append(plan, e)
+	}
+	js, err := bson.MarshalExtJSON(plan, false, false)
+	if err != nil {
+		return dexResultSet{}, &dexError{Engine: dexMongoDB, Message: "render the plan: " + err.Error(), Display: "render the plan: " + err.Error()}
+	}
+	return dexResultSet{Kind: dexSetExplain, Columns: []dexColumn{{Name: "explain", SemanticType: "json"}},
+		Rows: [][]any{{string(js)}}, RowCount: 1, Payload: json.RawMessage(js)}, nil
 }
 
 func (m *dexMongoAdapter) aggregate(ctx context.Context, db string, req dexQueryRequest, limit int) (dexResultSet, *dexError) {

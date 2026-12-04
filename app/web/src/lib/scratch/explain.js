@@ -40,7 +40,7 @@ export function parseExplain(text) {
       if (/^[[{]/.test(trimmed)) out = fromJSON(trimmed)
       else if (/^->/.test(trimmed)) out = mysqlTree(t)
       else if (/\(cost=[\d.]+\.\.[\d.]+ rows=\d+ width=\d+\)|\(actual (time|rows)=|^\s*->\s{2}/m.test(t) || /^(Seq|Index|Bitmap|Hash|Nested|Merge|Sort|Aggregate|HashAggregate|GroupAggregate|Limit|Gather|Append|Result|Update|Insert|Delete|Unique|WindowAgg|CTE|Subquery|Materialize|Parallel)\b/.test(trimmed)) out = pgText(t)
-      else return { error: 'Not a plan this card reads: MySQL EXPLAIN (table, \\G, FORMAT=JSON, FORMAT=TREE, ANALYZE) or PostgreSQL EXPLAIN (text or FORMAT JSON)' }
+      else return { error: 'Not a plan this card reads: MySQL EXPLAIN (table, \\G, FORMAT=JSON, FORMAT=TREE, ANALYZE), PostgreSQL EXPLAIN (text or FORMAT JSON) or MongoDB explain()' }
     }
   } catch (e) {
     return { error: e.message }
@@ -102,7 +102,99 @@ function fromJSON(t) {
     ? { ...first.query_plan, query: first.query_plan.query || first.query }
     : first
   if (v2 && (v2.operation || v2.inputs)) return myV2(v2)
-  return { error: 'JSON, but not a MySQL or PostgreSQL plan' }
+  if (first && (first.queryPlanner || Array.isArray(first.stages) || first.shards)) return mongoPlan(first)
+  return { error: 'JSON, but not a MySQL, PostgreSQL or MongoDB plan' }
+}
+
+// ------------------------------------------------------------------ MongoDB
+//
+// explain() of a find or an aggregate. Three shapes reach here:
+//   { queryPlanner: { namespace, winningPlan }, executionStats? }      a find, or a pipeline the
+//                                                                      server folded into one
+//   { stages: [ { $cursor: { queryPlanner, executionStats? } }, { $group: … }, … ] }   a pipeline
+//   { queryPlanner: { winningPlan: { shards: [ { winningPlan } ] } } } through a mongos
+// A winning plan is a chain of stages, outermost first, each with inputStage or inputStages; on
+// 7.0 and later the classic chain is under winningPlan.queryPlan beside the slot-based one.
+const MONGO_STAGE = {
+  COLLSCAN: 'Collection scan', IXSCAN: 'Index scan', FETCH: 'Fetch documents', SORT: 'Sort', SORT_MERGE: 'Merge sorted inputs',
+  PROJECTION_SIMPLE: 'Projection', PROJECTION_DEFAULT: 'Projection', PROJECTION_COVERED: 'Projection (covered by the index)',
+  LIMIT: 'Limit', SKIP: 'Skip', COUNT: 'Count', COUNT_SCAN: 'Count from the index', IDHACK: 'Lookup by _id', EXPRESS_IXSCAN: 'Express index lookup',
+  EXPRESS_CLUSTERED_IXSCAN: 'Express lookup by _id', OR: 'Or', AND_SORTED: 'And (sorted)', AND_HASH: 'And (hash)', SHARDING_FILTER: 'Shard filter',
+  SINGLE_SHARD: 'One shard', SHARD_MERGE: 'Merge the shards', SHARD_MERGE_SORT: 'Merge the shards, sorted', EOF: 'Nothing to read',
+  DISTINCT_SCAN: 'Distinct scan', GROUP: 'Group', TEXT_MATCH: 'Text match', GEO_NEAR_2DSPHERE: 'Geo near', SUBPLAN: 'Sub-plans', CLUSTERED_IXSCAN: 'Clustered index scan',
+}
+const brief = (v) => { const t = typeof v === 'string' ? v : JSON.stringify(v); return t.length > 240 ? `${t.slice(0, 240)}…` : t }
+
+function mongoPlan(doc) {
+  const summary = []
+  const stageNode = (st, ns, stats) => {
+    const code = String(st.stage || 'STAGE')
+    const n = mk(`${MONGO_STAGE[code] || code}${MONGO_STAGE[code] ? ` (${code})` : ''}`, { engine: 'mongodb', access: code })
+    if (code === 'COLLSCAN' || code === 'IXSCAN' || code === 'FETCH' || code === 'IDHACK' || /^EXPRESS/.test(code)) n.relation = ns || null
+    if (st.indexName) n.index = st.indexName
+    if (code === 'COLLSCAN') n.fullScan = true
+    if (code === 'SORT') { n.blockingSort = true; if (st.sortPattern) n.conds.push(['Sort', brief(st.sortPattern)]) }
+    if (st.filter && Object.keys(st.filter).length) n.conds.push(['Filter', brief(st.filter)])
+    if (st.keyPattern) n.conds.push(['Index keys', brief(st.keyPattern)])
+    if (st.indexBounds) n.conds.push(['Bounds', brief(st.indexBounds)])
+    if (st.direction && st.direction !== 'forward') n.notes.push(`direction ${st.direction}`)
+    if (st.limitAmount !== undefined) n.notes.push(`limit ${st.limitAmount}`)
+    if (st.isMultiKey) n.notes.push('multikey index')
+    if (st.usedDisk) n.diskSort = 'the sort used disk'
+    // The same stage in executionStats carries what it did, when the plan was run.
+    if (stats) {
+      n.rowsAct = num(stats.nReturned)
+      n.timeMs = num(stats.executionTimeMillisEstimate)
+      const read = num(stats.docsExamined ?? stats.totalDocsExamined)
+      const keys = num(stats.keysExamined ?? stats.totalKeysExamined)
+      if (read !== null && read > 0) { n.details.push(['Documents examined', fmtN(read)]); n.removed = Math.max(0, read - (n.rowsAct ?? 0)) }
+      if (keys !== null && keys > 0) n.details.push(['Keys examined', fmtN(keys)])
+      if (stats.usedDisk) n.diskSort = 'the sort used disk'
+    }
+    const kids = [st.inputStage, ...(Array.isArray(st.inputStages) ? st.inputStages : []), st.queryPlan].filter((x) => x && typeof x === 'object')
+    const kidStats = stats ? [stats.inputStage, ...(Array.isArray(stats.inputStages) ? stats.inputStages : [])].filter(Boolean) : []
+    kids.forEach((k, i) => n.children.push(stageNode(k, ns, kidStats[i])))
+    return n
+  }
+  const planner = (qp, exec) => {
+    let win = qp.winningPlan || {}
+    if (Array.isArray(win.shards) && win.shards[0]?.winningPlan) win = win.shards[0].winningPlan
+    if (win.queryPlan && !win.stage) win = win.queryPlan
+    if (qp.namespace && !summary.some(([k]) => k === 'Collection')) summary.push(['Collection', qp.namespace])
+    if (Array.isArray(qp.rejectedPlans) && qp.rejectedPlans.length) summary.push(['Rejected plans', String(qp.rejectedPlans.length)])
+    if (exec) {
+      if (exec.nReturned !== undefined) summary.push(['Returned', fmtN(exec.nReturned)])
+      if (exec.totalDocsExamined !== undefined) summary.push(['Documents examined', fmtN(exec.totalDocsExamined)])
+      if (exec.totalKeysExamined !== undefined) summary.push(['Keys examined', fmtN(exec.totalKeysExamined)])
+      if (exec.executionTimeMillis !== undefined) summary.push(['Time', `${fmtN(exec.executionTimeMillis)} ms`])
+    }
+    return stageNode(win, qp.namespace, exec?.executionStages)
+  }
+  let root
+  if (Array.isArray(doc.stages)) {
+    // A pipeline: later stages consume earlier ones, so the last is the root and the first, the
+    // cursor that reads the collection, is the innermost.
+    let below = null
+    for (const st of doc.stages) {
+      const key = Object.keys(st).find((k) => k.startsWith('$')) || 'stage'
+      let n
+      if (key === '$cursor' && st.$cursor?.queryPlanner) n = planner(st.$cursor.queryPlanner, st.$cursor.executionStats)
+      else {
+        n = mk(`Pipeline stage ${key}`, { engine: 'mongodb', access: key })
+        if (st[key] !== undefined) n.conds.push([key, brief(st[key])])
+        if (st.nReturned !== undefined) n.rowsAct = num(st.nReturned)
+        if (st.executionTimeMillisEstimate !== undefined) n.timeMs = num(st.executionTimeMillisEstimate)
+        if (key === '$sort') n.blockingSort = true
+      }
+      if (below) n.children.push(below)
+      below = n
+    }
+    root = below
+  } else if (doc.queryPlanner) {
+    root = planner(doc.queryPlanner, doc.executionStats)
+  }
+  if (!root) return { error: 'A MongoDB explain with no winning plan in it' }
+  return { format: doc.executionStats || doc.stages?.some((s) => s.$cursor?.executionStats) ? 'MongoDB explain (executionStats)' : 'MongoDB explain (queryPlanner)', roots: [root], summary }
 }
 
 // PostgreSQL FORMAT JSON: [{ "Plan": {...}, "Planning Time": n, "Execution Time": n }]
@@ -456,6 +548,8 @@ export function findings(nodes) {
     const read = Math.max(n.rowsEst ?? 0, (n.rowsAct ?? 0) + (n.removed ?? 0))
     if (n.fullScan && read >= BIG_SCAN) add('warning', n, `Full scan of ${n.relation || 'a table'}: about ${fmtN(read)} rows read${n.loops > 1 ? ` per loop, ${fmtN(n.loops)} loops` : ''}.`)
     else if (n.fullScan && n.engine === 'mysql' && n.access === 'ALL') add('muted', n, `Full table scan of ${n.relation || 'a table'} (${fmtN(n.rowsEst)} rows estimated).`)
+    else if (n.fullScan && n.engine === 'mongodb') add('warning', n, `Collection scan (COLLSCAN) of ${n.relation || 'the collection'}: no index serves this filter, so every document is read.`)
+    if (n.blockingSort) add('warning', n, 'Blocking sort: the documents are sorted in memory after they are read, not read in index order. An index on the sort keys removes this stage.')
     if (n.possibleKeys && !n.index) add('warning', n, `possible_keys lists ${n.possibleKeys}, but no index is used (key is NULL).`)
     if (n.filesort) add(n.engine === 'mysql' && n.notes.includes('Using filesort') ? 'warning' : 'muted', n, n.notes.includes('Using filesort') ? 'Using filesort: rows are sorted after they are read, not read in index order.' : 'Sort step: rows are sorted after they are read (filesort).')
     if (n.temporary) add('warning', n, 'Using temporary: an internal temporary table is built.')

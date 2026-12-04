@@ -3534,6 +3534,14 @@ check('next steps: an EXPLAIN as text the EXPLAIN reader reads, and the rows of 
   reads('MySQL JSON v2 (bare)', planText({ payload: v2 }))
   const wrapped = parseExplainPlan(JSON.stringify({ query: 'select 1', query_plan: v2 }))
   if (wrapped.nodes.length !== 2 || !wrapped.summary.some(([k]) => k === 'Query')) throw new Error(`MySQL 9 plan read as ${JSON.stringify(wrapped.summary)} with ${wrapped.nodes.length} node(s)`)
+  // MongoDB explain(): a find's winning plan, and a pipeline whose first stage is the cursor.
+  const mfind = parseExplain(JSON.stringify({ queryPlanner: { namespace: 'shop.orders', winningPlan: { stage: 'SORT', sortPattern: { at: -1 }, inputStage: { stage: 'COLLSCAN', filter: { status: { $eq: 'open' } }, direction: 'forward' } }, rejectedPlans: [] } }))
+  if (mfind.error || mfind.nodes.length !== 2) throw new Error(`MongoDB find plan: ${mfind.error || mfind.nodes.length + ' node(s)'}`)
+  if (!mfind.findings.some((f) => /COLLSCAN/.test(f.text)) || !mfind.findings.some((f) => /Blocking sort/.test(f.text))) throw new Error('a COLLSCAN under a SORT must be reported as both')
+  const mix = parseExplain(JSON.stringify({ queryPlanner: { namespace: 'shop.orders', winningPlan: { isCached: false, queryPlan: { stage: 'FETCH', inputStage: { stage: 'IXSCAN', indexName: 'status_1', keyPattern: { status: 1 } } }, slotBasedPlan: {} } }, executionStats: { nReturned: 3, totalDocsExamined: 3, totalKeysExamined: 3, executionTimeMillis: 1 } }))
+  if (mix.error || mix.nodes[1].index !== 'status_1' || mix.findings.some((f) => /COLLSCAN/.test(f.text))) throw new Error(`MongoDB index plan (7.0 shape): ${mix.error || JSON.stringify(mix.findings)}`)
+  const magg = parseExplain(JSON.stringify({ stages: [{ $cursor: { queryPlanner: { namespace: 'shop.orders', winningPlan: { stage: 'COLLSCAN' } } } }, { $group: { _id: '$status', n: { $sum: 1 } } }] }))
+  if (magg.error || magg.nodes.length !== 2 || !/\$group/.test(magg.nodes[0].type)) throw new Error(`MongoDB aggregate plan: ${magg.error || magg.nodes.map((n) => n.type).join(' > ')}`)
   reads('PostgreSQL JSON', planText({ payload: [{ Plan: { 'Node Type': 'Seq Scan', 'Relation Name': 't', 'Total Cost': 100, 'Plan Rows': 5000, 'Plan Width': 4 } }] }))
   const tree = reads('FORMAT=TREE', planText({ columns: [{ name: 'EXPLAIN' }], rows: [['-> Table scan on t  (cost=505 rows=5000)']] }))
   const tab = reads('tabular EXPLAIN', planText({
@@ -6236,7 +6244,9 @@ check('mysql servers and clusters: InnoDB settings, with the redo option named f
   }
   if (!html.includes('512M or 2G')) throw new Error('a malformed size must say what is expected')
   const locked = renderToString(<MySQLTuningFields obj={{ type: 'pxc' }} onPatch={noop} deployed cluster />)
-  if ((locked.match(/disabled=""/g) || []).length !== 4) throw new Error('a deployed cluster must lock all four fields')
+  // The four settings and the "Keep core dumps" box under them.
+  if ((locked.match(/disabled=""/g) || []).length !== 5) throw new Error('a deployed cluster must lock all four fields and the core-dump box')
+  if (!html.includes('Keep core dumps') || !html.includes('core_file')) throw new Error('the core-dump option must be offered, naming what it writes')
   const node = renderToString(<MySQLTuningFields obj={{ type: 'mariadb' }} onPatch={noop} />)
   if (node.includes('every member') || !node.includes('innodb_log_file_size')) throw new Error('a standalone MariaDB server sets its own innodb_log_file_size')
   if (/<input[^>]*value="[^"]+"/.test(node)) throw new Error('an untouched server must show empty fields (server defaults)')

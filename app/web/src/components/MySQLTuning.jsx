@@ -74,6 +74,18 @@ export function MySQLTuningFields({ obj: f, onPatch, deployed, cluster }) {
         </Field>
       </div>
       <p className="text-[11px] text-muted">Written into {cluster ? "each member's" : "the server's"} {mono('my.cnf')}; empty keeps the server default.</p>
+      <label className="flex items-start gap-2 text-sm">
+        <input type="checkbox" className="mt-1" disabled={deployed} checked={!!f.keepCoreDumps}
+          onChange={(e) => onPatch({ keepCoreDumps: e.target.checked })} />
+        <span>
+          Keep core dumps
+          <span className="block text-xs text-muted">
+            Writes {mono('core_file')}, so a crash leaves a core for Diagnose, Core dump. On a VM node the core is
+            written to the data directory. A container shares this machine's kernel, which decides where cores go,
+            and usually none is written: use a VM node to reproduce a crash.
+          </span>
+        </span>
+      </label>
     </div>
   )
 }

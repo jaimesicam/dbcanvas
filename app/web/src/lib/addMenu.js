@@ -106,7 +106,20 @@ export function search(items, templates, query, state) {
   const tpl = (templates || [])
     .map((t) => ({ kind: 'template', t, name: t.name, path: `Template${t.nodeCount ? ` · ${t.nodeCount} nodes` : ''}`, sub: t.description || '' }))
     .filter((r) => words.every((w) => text(`${r.name} ${r.sub} template`).includes(w)))
-  return [...hits.filter((r) => !r.disabled), ...tpl, ...hits.filter((r) => r.disabled)]
+  // The name decides the order: the entry called exactly what was typed, then names that begin
+  // with it, then names with a word that begins with it, then the rest (matched on a role, a
+  // path or an alias). "valkey" used to put Valkey Cluster and a template above Valkey itself,
+  // in whatever order the catalogue listed them.
+  const q = words.join(' ')
+  const rank = (r) => {
+    const n = text(r.name)
+    if (n === q) return 0
+    if (n.startsWith(q)) return 1
+    if (n.split(/[^a-z0-9]+/).some((w) => w.startsWith(words[0]))) return 2
+    return words.every((w) => n.includes(w)) ? 3 : 4
+  }
+  const byRank = (list) => list.map((r, i) => [rank(r), i, r]).sort((a, b) => a[0] - b[0] || a[1] - b[1]).map((x) => x[2])
+  return [...byRank(hits.filter((r) => !r.disabled)), ...byRank(tpl), ...byRank(hits.filter((r) => r.disabled))]
 }
 
 // suggestFor is "Suggested for this stack": up to three entries, each with the reason this stack

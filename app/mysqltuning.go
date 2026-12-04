@@ -31,6 +31,12 @@ type mysqlTuning struct {
 	InnoDBRedoLogCapacity     cnfValue `json:"innodbRedoLogCapacity"`     // e.g. "1G"; see mysqlRedoOption
 	SyncBinlog                cnfValue `json:"syncBinlog"`                // "0" | "1" | N
 	InnoDBFlushLogAtTrxCommit cnfValue `json:"innodbFlushLogAtTrxCommit"` // "0" | "1" | "2"
+	// KeepCoreDumps writes core_file, so a crashing mysqld leaves a core for the Core dump
+	// analyzer. Where the core lands is the kernel's decision (core_pattern): on a VM node the
+	// kernel is the node's own and the default puts it in the data directory; a container
+	// shares the Docker host's kernel, whose pattern usually points somewhere the container
+	// cannot write, so there the option is recorded and may produce nothing.
+	KeepCoreDumps bool `json:"keepCoreDumps"`
 }
 
 // cnfValue is an option value as the design carries it: a string, or a bare JSON number from an
@@ -156,6 +162,11 @@ func mysqlTuningCnf(f designFrame) string {
 	}
 	if v := f.InnoDBFlushLogAtTrxCommit.str(); v != "" {
 		fmt.Fprintf(&b, "innodb_flush_log_at_trx_commit=%s\n", v)
+	}
+	if f.KeepCoreDumps {
+		// The server raises its own core limit when asked for a core file, so the option is
+		// the whole of it: no unit drop-in, no sysctl.
+		b.WriteString("core_file\n")
 	}
 	return b.String()
 }

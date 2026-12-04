@@ -3627,7 +3627,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // A node another page asked for on this stack (lib/stackNav.js addNodeTo: Sample Client Code's
   // "Add a Linux Client to <stack>"), added once the design has loaded.
   const [askedAdd, setAskedAdd] = useState(null)
-  useHandoff(`dbcanvas.addNode.${stackId}`, (type) => { if (NODE_TYPES[type]) setAskedAdd(type) })
+  // A type, or { type, extra }: a page that knows what the node is for hands over its settings
+  // too (the Core dump page asks for an analysis client for one core).
+  useHandoff(`dbcanvas.addNode.${stackId}`, (raw) => {
+    let ask = raw
+    if (String(raw).startsWith('{')) { try { ask = JSON.parse(raw) } catch { return } }
+    if (NODE_TYPES[typeof ask === 'string' ? ask : ask?.type]) setAskedAdd(ask)
+  })
   const lastSaved = useRef('')
   // The live issues for the design as it was opened (quietValidate above).
   useEffect(() => { if (stack?.id) quietValidate() }, [stack?.id, quietValidate])
@@ -5288,11 +5294,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
 
   useEffect(() => {
     if (!askedAdd || stack?.id !== stackId || locked) return
-    if (NODE_TYPES[askedAdd]?.singleton && nodes.some((n) => n.type === askedAdd)) {
-      setFlash({ tone: 'info', text: `${stack.name} already has a ${NODE_TYPES[askedAdd].label || askedAdd}` })
+    const askType = typeof askedAdd === 'string' ? askedAdd : askedAdd.type
+    const askExtra = typeof askedAdd === 'string' ? {} : (askedAdd.extra || {})
+    if (NODE_TYPES[askType]?.singleton && nodes.some((n) => n.type === askType)) {
+      setFlash({ tone: 'info', text: `${stack.name} already has a ${NODE_TYPES[askType].label || askType}` })
     } else {
-      addNode(askedAdd)
-      setFlash({ tone: 'success', text: `Added a ${NODE_TYPES[askedAdd].label || askedAdd} to the canvas — deploy when you are ready` })
+      addNode(askType, askExtra)
+      setFlash({ tone: 'success', text: askExtra.gdbEnabled
+        ? `Added an analysis client for ${askExtra.gdbCoreDir}: deploy it, then open Diagnose, Core dump`
+        : `Added a ${NODE_TYPES[askType].label || askType} to the canvas — deploy when you are ready` })
     }
     setAskedAdd(null)
   }, [askedAdd, stack?.id]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -6022,6 +6032,21 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       </div>
     )
   }
+  // The pick that was waiting for the Intranet (addPick), repeated once it is on the canvas.
+  // The hooks sit above the early return below; what they call is defined after it, so it is
+  // reached through pickRef, which each full render refreshes.
+  const afterIntranet = useRef(null)
+  const pickRef = useRef(null)
+  const intranetOn = nodes.some((n) => n.type === 'intranet')
+  useEffect(() => {
+    const p = afterIntranet.current
+    const live = pickRef.current
+    if (!p || !intranetOn || !live) return
+    afterIntranet.current = null
+    const it = live.paletteItems.find((x) => x.label === p.label)
+    if (it) live.addPick(it, p.at, p.opts)
+  }, [intranetOn])
+
   if (!stack) return <div className="py-10 text-center text-muted">Loading…</div>
 
   const hasIntranet = nodes.some((n) => n.type === 'intranet')
@@ -6163,6 +6188,17 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // it is on the canvas (the effect below).
   const addPick = (it, at, opts = {}) => {
     if (refuseDeploying() || refuseLocked()) return
+    // A stack with no Intranet gets one with its first node: every node needs it, and refusing
+    // the database until the user had gone back for the Intranet was a rule to learn before
+    // anything could be added. The pick is repeated once the Intranet is on the canvas, by the
+    // entry's label, so it runs against the design that has it (the effect below).
+    if (it.type !== 'intranet' && !hasIntranet) {
+      afterIntranet.current = { label: it.label, at: at ? { x: at.x + 260, y: at.y } : null, opts }
+      dropAt.current = at
+      try { addNode('intranet') } finally { dropAt.current = null }
+      setFlash({ tone: 'info', text: `Added the Intranet with it: every stack needs one (DNS, the certificate authority, the package proxy)` })
+      return
+    }
     if (opts.nodes != null || opts.patch || opts.open) {
       pendingAdd.current = { type: it.type, frames: new Set(frames.map((f) => f.id)), nodes: new Set(nodes.map((n) => n.id)), ...opts }
     }
@@ -6201,6 +6237,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // Flat index for the search box and the recents lookup. Labels are unique across
   // groups, so a label doubles as an entry's stable id in the persisted recents.
   const paletteItems = paletteGroups.flatMap((g) => g.items.map((it) => ({ ...it, group: g.title })))
+  pickRef.current = { paletteItems, addPick }
   // Search matches label + role + category + node type, so "mongo" finds every PSMDB entry via
   // its category. Aliases cover the names people type that appear nowhere in the UI.
   const q = paletteQuery.trim().toLowerCase()
@@ -6216,11 +6253,11 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // palette and the canvas add menu — so an entry can never be offered by one and
   // refused by the other.
   const entryState = (it) => ({
-    disabled: it.off || (it.type !== 'intranet' && !hasIntranet) || deploying,
+    disabled: it.off || deploying,
     reason: deploying
       ? 'Locked while deploying'
       : it.off ? `Already on the canvas: a stack has one ${it.label}`
-      : !hasIntranet && it.type !== 'intranet' ? 'Add an Intranet node first'
+      : !hasIntranet && it.type !== 'intranet' ? `${it.blurb || nodeHelp(it.type) || NODE_TYPES[it.type]?.sub || it.label} The Intranet every stack needs is added with it.`
       : it.blurb || nodeHelp(it.type) || NODE_TYPES[it.type]?.sub || it.label,
   })
   const paletteButton = (it, key) => {
@@ -6228,7 +6265,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     return (
       <Hint key={key} text={reason} placement="right" className="w-full" display="block">
         <button disabled={disabled}
-          onClick={() => { remember(it.label); it.onClick() }}
+          onClick={() => addPick(it, null)}
           style={addBtnStyle(it.type)}
           className="flex w-full items-center gap-1.5 rounded-md px-2 py-1 text-left text-xs font-medium shadow-sm disabled:opacity-40">
           <PaletteEntry label={it.label} role={it.role} />

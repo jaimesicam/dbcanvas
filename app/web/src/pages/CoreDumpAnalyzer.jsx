@@ -3,13 +3,16 @@ import { Icon } from '../components/Icons.jsx'
 import { Button, Badge, Card, inputCls } from '../components/ui.jsx'
 import { Panel, PanelMaximize, EventLog } from '../components/DebugPanel.jsx'
 import {
-  gdbApi, gdbNodeApi, openGDBSession, GDB_STATUS_TONE, GDB_STATUS_TEXT,
+  gdbApi, gdbNodeApi, nodeCoresApi, collectedCore, clientForCore, analysisClientProps, openGDBSession, GDB_STATUS_TONE, GDB_STATUS_TEXT,
   gdbTargetKey, shortFunc, libraryOf, sourceOf, isSystemFrame, formatBytes,
   canExpand, valueSummary, groupThreadStacks, threadStacksAsText,
   isIdleSession, LOG_PRIO, wsrepTone, formatStarted, lsnGap,
   accountOf, crashTimeRef, formatAge, serverVerdict, threadWaitInfo,
 } from '../lib/gdbApi.js'
-import { useHandoff } from '../lib/handoff.js'
+import { useHandoff, sendHandoff } from '../lib/handoff.js'
+import { stalkApi } from '../lib/stalkApi.js'
+import { usePolling } from '../lib/usePolling.jsx'
+import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { Time } from '../lib/time.js'
 
@@ -397,6 +400,8 @@ export default function CoreDumpAnalyzer() {
           <button aria-label="Dismiss" onClick={() => setErr('')} className="shrink-0 opacity-70 hover:opacity-100"><Icon.Close size={14} /></button>
         </div>
       )}
+
+      <NodeCores targets={targets} onOpen={(t) => { setKey(gdbTargetKey(t)); loadTargets() }} />
 
       {targets.length === 0 ? <NoTargets /> : (
         <>
@@ -1009,6 +1014,121 @@ export function Header({ targets, value, onChange, state, busy, onClose, onRefre
           <Icon.Close size={14} /> Close core
         </Button>
       </div>}
+    </div>
+  )
+}
+
+// NodeCores is the in-app route to a core: one a node of your own stacks wrote.
+//
+// The analyzer reads a directory on the Docker host, which is right for a core that came from
+// somewhere else and stays the way to read one. A crash reproduced here leaves its core inside
+// the node instead, and getting it across used to be a search, an ldd and two copies made
+// outside the app. This card is those steps: pick the node, see its cores, bring one over. The
+// job runs on the server and says where it put the core and which build has to read it.
+export function NodeCores({ targets, onOpen }) {
+  const [open, setOpen] = useState(false)
+  const [nodes, setNodes] = useState([])
+  const [sel, setSel] = useState('')
+  const [info, setInfo] = useState(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [stackId, nodeId] = sel ? [Number(sel.split(':')[0]), sel.split(':').slice(1).join(':')] : [0, '']
+  const api = useMemo(() => (sel ? nodeCoresApi(stackId, nodeId) : null), [sel]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => { if (open) stalkApi.nodes().then((n) => setNodes((n || []).filter((x) => !String(x.nodeId).includes('#')))).catch(() => {}) }, [open])
+  const look = useCallback(async () => {
+    if (!api) return
+    try { setInfo(await api.list()); setErr('') } catch (e) { setErr(e.message); setInfo(null) }
+  }, [api])
+  useEffect(() => { setInfo(null); look() }, [look])
+  const running = info?.collect?.status === 'running'
+  usePolling(look, 2000, { enabled: open && running })
+
+  const bring = async (path) => {
+    setBusy(true); setErr('')
+    try { await api.collect(path); await look() } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  const where = collectedCore(info?.collect)
+  const client = clientForCore(targets, where)
+  const addClient = () => {
+    sendHandoff(`dbcanvas.addNode.${stackId}`, JSON.stringify({ type: 'linuxclient', extra: analysisClientProps(where) }))
+    location.hash = `stacks/${stackId}`
+  }
+
+  return (
+    <div className="rounded-xl border bg-surface">
+      <button type="button" aria-expanded={open} onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm">
+        <Icon.Chevron size={13} className={`transition-transform ${open ? '' : '-rotate-90'}`} />
+        <span className="font-medium">Analyse a core from one of your nodes</span>
+        <span className="text-xs text-muted">for a crash reproduced here. A core from another server is still read from a host directory, below.</span>
+      </button>
+      {open && (
+        <div className="space-y-3 border-t px-3 py-3 text-sm">
+          <div className="flex flex-wrap items-end gap-2">
+            <div className="min-w-64">
+              <TargetPicker label="MySQL or PXC node" targets={nodes.map((n) => nodeTarget(n))} value={sel || null}
+                onChange={(t) => setSel(t.key)} placeholder="Pick the node that crashed" empty="No running MySQL or PXC node yet." />
+            </div>
+            <Button size="sm" variant="subtle" disabled={!sel} onClick={look}><Icon.Refresh size={14} /> Look again</Button>
+          </div>
+          {err && <p className="text-xs text-danger">{err}</p>}
+          {sel && info && info.cores.length === 0 && (
+            <p className="text-xs text-muted">
+              No core file on this node. A server writes one only when it was started with <span className="font-mono">core_file</span>{' '}
+              (the node's <span className="font-medium text-fg">Keep core dumps</span> setting){info.vm ? '.' : <>, and this node is a container: it shares this
+              machine's kernel, which decides where cores go and usually writes none. Reproduce the crash on a VM node.</>}
+            </p>
+          )}
+          {sel && info && info.cores.length > 0 && (
+            <ul className="space-y-1.5">
+              {info.cores.map((c) => (
+                <li key={c.path} className="flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs">
+                  <span className="font-mono">{c.path}</span>
+                  <span className="text-muted">{formatBytes(c.bytes)}</span>
+                  <Time at={new Date(c.at * 1000).toISOString()} className="text-muted" />
+                  <Button size="sm" variant="primary" className="ml-auto" disabled={busy || running} onClick={() => bring(c.path)}
+                    title={`Copies the core, mysqld and its libraries to ${info.mountRoot}/dbcanvas on the Docker host, where an analysis client can mount them.`}>
+                    Bring it to the analyzer
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+          {running && (
+            <p className="text-xs text-muted" role="status">
+              {info.collect.message || 'Working'}… It keeps running if you leave this page, and a notification says when it is done.
+            </p>
+          )}
+          {info?.collect?.status === 'error' && <p className="text-xs text-danger">The core was not collected: {info.collect.message}</p>}
+          {where && (
+            <div className="space-y-2 rounded-lg bg-surface2 p-2.5 text-xs">
+              <p>
+                <span className="font-mono">{where.core}</span>{where.coreBytes ? ` (${formatBytes(where.coreBytes)})` : ''} is in{' '}
+                <span className="font-mono">{where.coreDir}</span>, with the server binary and {where.libs || 'its'} libraries in{' '}
+                <span className="font-mono">{where.libDir}</span>.
+              </p>
+              {client ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted">{client.label} already mounts that directory.</span>
+                  <Button size="sm" variant="primary" onClick={() => onOpen(client)}>Open it on {client.label}</Button>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="text-muted">
+                    It needs an analysis client built for the server that crashed: {where.product === 'pxc' ? 'PXC' : 'Percona Server'}{' '}
+                    {where.version || where.major || 'latest'} on {where.os || 'the same OS'} {where.osVersion || ''}.
+                  </span>
+                  <Button size="sm" variant="primary" onClick={addClient}
+                    title="Adds a Linux Client to the stack with these directories and this build filled in. Deploy it, then come back here.">
+                    Add the analysis client to the stack
+                  </Button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   )
 }

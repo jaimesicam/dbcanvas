@@ -1054,6 +1054,10 @@ func buildAPIRoutes() []apiRoute {
 		{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/samplecode/runs/{jid}/stop", Group: gSample, Handler: m((*App).handleSampleCodeStop),
 			Summary: "Stop a running Sample Client Code job. The step already in flight finishes; nothing after it starts."},
 
+		{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/cores", Group: gGDB, Handler: m((*App).handleNodeCores),
+			Summary: "The core files on a MySQL-family node, and the state of the job collecting one for the analyzer."},
+		{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/cores/collect", Group: gGDB, Handler: m((*App).handleNodeCoreCollect),
+			Summary: "Copy a core file from a node, with mysqld and its libraries, to the analyzer's directory on the Docker host."},
 		{Method: "GET", Path: "/api/gdb/targets", Group: gGDB, Handler: m((*App).handleGDBTargets),
 			Summary: "The Linux Client nodes deployed as core-dump analysis hosts."},
 		{Method: "GET", Path: "/api/stacks/{id}/nodes/{nid}/gdb/cores", Group: gGDB, Handler: m((*App).handleGDBCores),

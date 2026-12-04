@@ -637,6 +637,24 @@ func (a *App) watchStack(st Stack, snap map[string]*liveNode, now time.Time) {
 					}
 					row.QPS, row.TPS = lr(l.Queries, prev.queries), lr(l.Commits, prev.commits)
 				}
+				// A database that restarted by itself. The server's query counter only ever
+				// rises while a process lives, so one that went backwards between two
+				// samples is a new process: a crash that systemd recovered from, an OOM
+				// kill, somebody's `systemctl restart`. A SIGSEGV with a clean restart four
+				// seconds later used to pass with nothing on the timeline at all, because
+				// no sample ever caught the server down. Restarts DBCanvas made itself
+				// (busy), a user's Stop, and a planned switchover are not reported.
+				if prev.queries != nil && l.Queries != nil && *l.Queries < *prev.queries && prev.loadAt != 0 &&
+					l.AtMs != prev.loadAt && !busy && !planned && !stoppedByUser[nid] {
+					e := liveEvent{NodeID: nid, At: now.Unix(), Kind: "restart", Severity: "warning",
+						Title: fmt.Sprintf("%s: the database restarted on its own", name),
+						Detail: fmt.Sprintf("Its query counter went back from %d to %d between two samples, which only a new server process does, and DBCanvas did not restart it. "+
+							"If it crashed, the error log says so (Diagnose, Logs) and a core file may have been written (Diagnose, Core dump).", *prev.queries, *l.Queries)}
+					events = append(events, e)
+					if rules.Down && rules.Notify {
+						a.notifyStack(st.ID, "live.restart", "warning", "Database restarted", st.Name+": "+e.Title, nid)
+					}
+				}
 				prev.queries, prev.commits, prev.loadAt = l.Queries, l.Commits, l.AtMs
 			}
 			// A role change, only between two roles the engine actually gave.

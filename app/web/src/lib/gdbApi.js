@@ -36,6 +36,38 @@ export const gdbApi = {
   targets: () => request('GET', '/api/gdb/targets').then((r) => r?.targets || []),
 }
 
+// nodeCoresApi: the core files a MySQL-family node of a stack has written, and the job that
+// brings one (with mysqld and its libraries) to the analyzer's directory on the Docker host.
+export function nodeCoresApi(stackId, nodeId) {
+  const base = `/api/stacks/${stackId}/nodes/${encodeURIComponent(nodeId)}/cores`
+  return {
+    list: () => request('GET', base),
+    collect: (path) => request('POST', `${base}/collect`, { path }),
+  }
+}
+
+// collectedCore reads where a finished collection put the core and what has to read it
+// (product, version, OS), from the job's message. null while it runs or when it failed.
+export function collectedCore(job) {
+  if (job?.status !== 'done') return null
+  try { const w = JSON.parse(job.message); return w?.coreDir ? w : null } catch { return null }
+}
+
+// clientForCore is the analysis client that already mounts a collected core's directory.
+export const clientForCore = (targets, where) =>
+  (targets || []).find((t) => where && t.coreDir === where.coreDir) || null
+
+// analysisClientProps is the Linux Client node that can read a collected core: the same
+// product, version and OS as the server that crashed, because debug symbols belong to one
+// build and no other.
+export function analysisClientProps(where) {
+  return {
+    gdbEnabled: true, gdbCoreDir: where.coreDir, gdbLibDir: where.libDir,
+    gdbProduct: where.product || 'ps', gdbMajor: where.major || '', gdbVersion: where.version || '',
+    ...(where.os ? { os: where.os } : {}), ...(where.osVersion ? { osVersion: where.osVersion } : {}),
+  }
+}
+
 export function gdbNodeApi(stackId, nodeId) {
   const base = `/api/stacks/${stackId}/nodes/${nodeId}/gdb`
   return {
