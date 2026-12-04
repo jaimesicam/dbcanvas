@@ -1324,13 +1324,28 @@ func parsePtSummary(m *vsModel, data []byte) {
 			m.Summary.Facts["host"] = afterBar(line)
 		case strings.HasPrefix(line, "Processors"):
 			// e.g. "Processors | physical = 1, cores = 20, virtual = 20, …"
-			m.Summary.Facts["processors"] = afterBar(line)
+			m.Summary.Facts["processors"] = vsProcessors(afterBar(line))
 		case strings.HasPrefix(line, "Total | ") && m.Summary.Facts["memory"] == "":
 			m.Summary.Facts["memory"] = afterBar(line)
 		case strings.HasPrefix(line, "Kernel |"):
 			m.Summary.Facts["kernel"] = afterBar(line)
 		}
 	}
+}
+
+// vsProcessors tidies pt-summary's processor line. In a container, and on some ARM hosts,
+// /proc/cpuinfo has no "core id", so pt-summary prints "cores = 0" beside nine processors:
+// a count it could not read, shown as a count of none.
+func vsProcessors(line string) string {
+	parts := strings.Split(line, ",")
+	out := parts[:0]
+	for _, p := range parts {
+		if strings.TrimSpace(p) == "cores = 0" {
+			continue
+		}
+		out = append(out, p)
+	}
+	return strings.TrimSpace(strings.Join(out, ","))
 }
 
 func parsePtMysqlSummary(m *vsModel, data []byte) {
@@ -1844,6 +1859,10 @@ func verdictSaturation(m *vsModel) *vsVerdict {
 	return v
 }
 
+// vsCaptureOwnQPS is the query rate under which a capture is taken to be mostly measuring
+// itself: pt-stalk's collectors alone were measured at about 70 statements a second.
+const vsCaptureOwnQPS = 100
+
 // verdictThroughput is context rather than a problem — but without it there is
 // no way to tell which of two captures is the faster server, which is the first
 // thing anybody comparing two of them wants to know.
@@ -1858,6 +1877,20 @@ func verdictThroughput(m *vsModel) *vsVerdict {
 	}
 	v := &vsVerdict{ID: "throughput", Title: "Throughput", Level: vsInfo,
 		Headline: fmt.Sprintf("%s queries/s sustained", compactNum(qps))}
+	// pt-stalk asks the server for its status, variables, process list and InnoDB state every
+	// second while it captures, and those statements are counted like any other. On an idle
+	// server that is the whole figure: "69 queries/s sustained" was the capture reading itself.
+	idle := qps < vsCaptureOwnQPS
+	if idle {
+		v.Headline = fmt.Sprintf("%s queries/s, about what the capture itself asks", compactNum(qps))
+	}
+	defer func() {
+		if idle {
+			v.Detail = "pt-stalk's own collectors run status and process-list statements every second, " +
+				"roughly this many. So the server was close to idle while it was captured, and the " +
+				"rows-read and no-index figures on this page are mostly the capture's own statements too."
+		}
+	}()
 	v.Detail = "What this server actually delivered while it was captured. Compare it against " +
 		"another capture before concluding that any setting helped."
 	if f := m.Series["fsyncs"]; f != nil {

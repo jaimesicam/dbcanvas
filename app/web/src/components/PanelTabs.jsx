@@ -26,7 +26,11 @@ export function PanelTabs({ tabs, value, onChange, label = 'Sections' }) {
       const room = el.clientWidth - 8
       const all = widths.reduce((a, b) => a + b, 0)
       if (all <= room) { setFit(tabs.length); return }
-      let used = more
+      // The More button shows the chosen tab's own name once that tab is among the folded
+      // ones, and "Diagnostics" is wider than "More (8)": room is kept for whichever is wider,
+      // or the row outgrows the panel the moment the tab is chosen.
+      const at = tabs.findIndex((t) => t.id === value)
+      let used = Math.max(more, at >= 0 ? widths[at] + 18 : 0)
       let n = 0
       while (n < widths.length && used + widths[n] <= room) { used += widths[n]; n++ }
       setFit(Math.max(1, n))
@@ -35,7 +39,7 @@ export function PanelTabs({ tabs, value, onChange, label = 'Sections' }) {
     const ro = new ResizeObserver(calc)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [key]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, value]) // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (!open) return undefined
@@ -82,9 +86,13 @@ export function PanelTabs({ tabs, value, onChange, label = 'Sections' }) {
         </div>
       )}
       {/* The measuring copy: every tab and the More button, laid out but never seen. */}
-      <div ref={measure} aria-hidden="true" className="pointer-events-none invisible absolute left-0 top-0 flex flex-nowrap gap-1">
-        {tabs.map((t) => <span key={t.id} className={cls(false)}>{t.label}</span>)}
-        <span className={`${cls(false)} flex items-center gap-1`}>More (99)<Icon.Chevron size={11} /></span>
+      {/* Inside a box of no size: laid out at its full width it was a real, scrollable overflow
+          of the side panel, and choosing a folded tab scrolled the whole panel sideways. */}
+      <div aria-hidden="true" className="pointer-events-none absolute left-0 top-0 h-0 w-0 overflow-hidden">
+        <div ref={measure} className="invisible flex w-max flex-nowrap gap-1">
+          {tabs.map((t) => <span key={t.id} className={cls(false)}>{t.label}</span>)}
+          <span className={`${cls(false)} flex items-center gap-1`}>More (99)<Icon.Chevron size={11} /></span>
+        </div>
       </div>
     </div>
   )

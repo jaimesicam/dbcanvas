@@ -329,6 +329,8 @@ func (a *App) handleK8sCollectStart(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			state.Status, state.Message = captureError, lastLines(err.Error(), 400)
 			a.captures.Store(key, state)
+			a.notifyStack(st.ID, "capture.error", "error", "Cluster dump failed",
+				st.Name+": "+lastLines(err.Error(), 160), "")
 			return
 		}
 		if _, err := a.keepK8sDump(st, frame, dep, data); err != nil {
@@ -340,6 +342,10 @@ func (a *App) handleK8sCollectStart(w http.ResponseWriter, r *http.Request) {
 		state.Message = fmt.Sprintf("cluster-dump.tar.gz ready (%s)", humanBytes(float64(len(data))))
 		state.Finished = time.Now().UTC().Format(time.RFC3339)
 		a.captures.Store(key, state)
+		// A capture is a job: it ends whether or not anybody kept its panel open, so the
+		// ending is announced. Operator Summary lists it under Kept captures.
+		a.notifyStack(st.ID, "capture.done", "success", "Cluster dump ready",
+			st.Name+": "+state.Message+". Open it in Diagnose, Operator Summary.", "")
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
 }
@@ -426,6 +432,56 @@ func (a *App) handleOpSummaryDumps(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"dumps": dumps})
+}
+
+// opCluster is a running Kubernetes cluster a capture can be taken from.
+type opCluster struct {
+	StackID   int64  `json:"stackId"`
+	StackName string `json:"stackName"`
+	FrameID   string `json:"frameId"`
+	Cluster   string `json:"cluster"`
+	Operator  string `json:"operator"`
+	// Capture is the state of the capture job on this cluster: idle | running | done | error.
+	Capture string `json:"capture"`
+	Started string `json:"started,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// handleOpSummaryClusters lists the clusters the Operator Summary page can capture from, so
+// a capture can be started where it is read. It used to start only from deep inside the
+// cluster's own panel on the canvas, and the page it fills offered a file drop and nothing
+// else beside a running cluster.
+func (a *App) handleOpSummaryClusters(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	out := []opCluster{}
+	stacks, _ := a.store.ListStacks()
+	for _, s := range stacks {
+		st, err := a.store.GetStack(s.ID)
+		if err != nil {
+			continue
+		}
+		doc := buildDoc(st)
+		for _, f := range doc.Frames {
+			if f.Type != "k3d" {
+				continue
+			}
+			cfg, containerID, ok := a.k3dServerConfig(st.ID, doc, f.ID)
+			if !ok || containerID == "" {
+				continue
+			}
+			c := opCluster{StackID: st.ID, StackName: st.Name, FrameID: f.ID,
+				Cluster: cfg.ClusterName, Operator: f.K3DOperator, Capture: captureIdle}
+			if v, loaded := a.captures.Load(k8sCollectKey(st.ID, f.ID)); loaded {
+				cs := v.(*captureState)
+				c.Capture, c.Started, c.Message = cs.Status, cs.Started, cs.Message
+			}
+			out = append(out, c)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"clusters": out})
 }
 
 func (a *App) handleOpSummaryFromDump(w http.ResponseWriter, r *http.Request) {

@@ -3,7 +3,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from '../components/Icons.jsx'
 import { Card, Button, Badge, Field, inputCls, EngineChip } from '../components/ui.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
-import { getSharedTarget } from '../lib/sharedTarget.js'
+import { getSharedTarget, investigate } from '../lib/sharedTarget.js'
+import { NODE_TOOLS, toolsFor, toolAddress } from '../lib/nodeTools.js'
 import {
   pktApi, pktTargetKey, pktBytesFmt, PROTO_TONE, isSevereIssue, issueKind,
   PORT_ROLE_TEXT, ENGINE_LABEL, MONGO_KIND_TEXT, TIME_MODES, pktFormatTime, pktDateTime, pktISO, pktTimeOfDay,
@@ -292,7 +293,7 @@ export default function PacketInspector() {
 
         <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-[2fr_auto]">
           <Field label="Extra BPF filter (optional)" help={TOOL_HELP.piBPF} hint="ANDed with the port filter. Empty captures everything on the port.">
-            <input className={`${inputCls} font-mono`} placeholder="host 172.29.0.5" value={opts.filter}
+            <input className={`${inputCls} font-mono`} placeholder="for example: host 172.29.0.5" value={opts.filter}
               onChange={(e) => setOpts({ ...opts, filter: e.target.value })} />
           </Field>
           <label className="flex items-end gap-2 pb-2 text-sm">
@@ -393,8 +394,15 @@ export default function PacketInspector() {
               Put some load on it — a benchmark, or a few queries — and capture again while it runs.
             </p>
             <div className="flex flex-wrap gap-2">
-              <Button size="sm" variant="primary" onClick={() => { location.hash = 'benchmark' }}>Start a benchmark on it</Button>
-              <Button size="sm" variant="subtle" onClick={() => { location.hash = 'queryrun' }}>Run queries on it</Button>
+              {/* Only the tools that can reach this node's engine, and opened on this node:
+                  "Run queries on it" used to open Query Runner on whichever node it had last,
+                  for a MongoDB node it cannot target at all. */}
+              {loadTools(cap).map((tool, i) => (
+                <Button key={tool.id} size="sm" variant={i === 0 ? 'primary' : 'subtle'}
+                  onClick={() => openTool(tool, cap)}>
+                  {tool.id === 'benchmark' ? 'Start a benchmark on it' : tool.id === 'queryrun' ? 'Run queries on it' : 'Run statements on it'}
+                </Button>
+              ))}
               <Button size="sm" variant="subtle" onClick={startCapture} disabled={busy || !target}>Capture again</Button>
             </div>
           </div>
@@ -574,6 +582,37 @@ export function FilePick({ id, accept, file, onPick, onPickMany, placeholder, mu
   )
 }
 
+// loadTools is the tools that can put traffic on a captured node: the benchmark, the Query
+// Runner where it speaks the engine, and the Explorer for one statement at a time.
+export function loadTools(cap) {
+  const order = ['benchmark', 'queryrun', 'explorer']
+  let can = toolsFor(cap?.nodeType || '')
+  if (!can.length) can = NODE_TOOLS.filter((t) => t.engines.includes(cap?.engine))
+  return order.map((id) => can.find((t) => t.id === id)).filter(Boolean)
+}
+
+function openTool(tool, cap) {
+  const t = { stackId: Number(cap.stackId), nodeId: String(cap.nodeId) }
+  if (t.stackId && t.nodeId) { investigate(t); location.hash = toolAddress(tool, t) } else location.hash = tool.page
+}
+
+// Elapsed counts a running capture against the time it was asked for. tcpdump reports its
+// packet count only when it exits, so without this the strip read "0 B captured" and nothing
+// else until the end.
+function Elapsed({ start, wanted }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 500); return () => clearInterval(id) }, [])
+  const t0 = Date.parse(start)
+  if (!Number.isFinite(t0)) return null
+  const sec = Math.max(0, Math.floor((now - t0) / 1000))
+  const left = wanted > 0 ? Math.max(0, wanted - sec) : null
+  return (
+    <span className="tabular-nums" aria-live="off">
+      {sec}s{wanted > 0 ? ` of ${wanted}s` : ''}{left !== null && left > 0 ? ` · ${left}s left` : left === 0 ? ' · finishing' : ''}
+    </span>
+  )
+}
+
 // ---------------------------------------------------------------- capture state
 
 export function CaptureState({ cap }) {
@@ -585,7 +624,8 @@ export function CaptureState({ cap }) {
           nobody chose it and the decoder worked it out from the bytes. */}
       {cap.engine && <EngineChip engine={cap.engine}>{ENGINE_LABEL[cap.engine] || cap.engine}</EngineChip>}
       {cap.iface && <span>iface <span className="font-mono text-fg">{cap.iface}</span></span>}
-      {cap.state === 'capturing' && <span>{pktBytesFmt(cap.bytes)} captured</span>}
+      {cap.state === 'capturing' && <Elapsed start={cap.start} wanted={cap.wantedSeconds} />}
+      {cap.state === 'capturing' && <span>{cap.bytes > 0 ? `${pktBytesFmt(cap.bytes)} written so far` : 'nothing written yet (tcpdump writes in blocks)'}</span>}
       {cap.sizeCapped && <span className="text-warning">stopped at the 192 MB size limit</span>}
       {cap.nodePackets > 0 && <span>{cap.nodePackets.toLocaleString()} packets on node</span>}
       {cap.kernelDropped > 0 && <span className="text-warning">{cap.kernelDropped} dropped by kernel</span>}

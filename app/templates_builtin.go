@@ -1,6 +1,9 @@
 package main
 
-import "encoding/json"
+import (
+	"encoding/json"
+	"strings"
+)
 
 // The built-in deployment templates — the defaults every installation ships with,
 // so the template picker is useful before anyone has saved one of their own.
@@ -102,6 +105,13 @@ var builtinTemplateDefs = []struct {
 		Description: "A single-node k3s cluster running the Percona Operator for MySQL (PXC), with HAProxy fronting the cluster and a LoadBalancer address on the host. The operator registers the database with a PMM server.",
 		Category:    "Kubernetes",
 		Design:      tplK3DPXCOperatorDesign,
+	},
+	{
+		Slug:        "k3d-pxc-operator-debug",
+		Name:        "Kubernetes — PXC operator, debuggable",
+		Description: "The PXC operator template with the operator running under Delve, for the Operator Debugger: breakpoints, call stack and variables in the reconcile loop. The operator is rebuilt from its release's source with the optimiser off, which adds a few minutes to the deploy. The debugger's port is not published to the host; tick that on the cluster's settings if an external IDE should attach.",
+		Category:    "Kubernetes",
+		Design:      tplK3DPXCOperatorDebugDesign,
 	},
 	{
 		Slug:        "k3d-pxc-replication",
@@ -320,6 +330,14 @@ var tplValkeyClusterDesign = json.RawMessage(`{
   "edges": [],
   "view": {"x":0,"y":0,"z":1}
 }`)
+
+// The debuggable variant is the PXC operator template with Delve on. Debugging is a deploy-time
+// decision (the operator is compiled from source, and k3d fixes a cluster's ports when it
+// creates it), so a running cluster cannot be made debuggable: the template is how to get one
+// without knowing which box to tick first.
+var tplK3DPXCOperatorDebugDesign = json.RawMessage(strings.Replace(string(tplK3DPXCOperatorDesign),
+	`"k3dDebug":false,"k3dDebugPort":40000,"k3dDebugNoPublish":false`,
+	`"k3dDebug":true,"k3dDebugPort":40000,"k3dDebugNoPublish":true`, 1))
 
 // A single k3s node is enough for an operator — k3dNodes is 1 by default and the
 // operator's own CR asks for the database members. k3dOperatorVer is left "" so

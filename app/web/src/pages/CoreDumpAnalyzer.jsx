@@ -644,7 +644,7 @@ export const GDB_SNIPPETS = {
 // GdbSnippet is a collapsed "how this section was read" disclosure under a Server-state section: the
 // exact gdb for it, copied with one click. Mirrors GdbRecipe, smaller, and defaults closed because
 // most of the time you are reading the values, not reproducing them.
-export function GdbSnippet({ label, code }) {
+export function GdbSnippet({ label, code, plural = false }) {
   const [open, setOpen] = useState(false)
   const [copied, setCopied] = useState(false)
   const copy = async () => {
@@ -656,7 +656,7 @@ export function GdbSnippet({ label, code }) {
       <div className="flex items-center justify-between px-3 py-1">
         <button onClick={() => setOpen((v) => !v)} className="flex items-center gap-1 font-mono text-[10px] text-muted hover:text-fg">
           <Icon.Chevron size={11} className={`transition-transform ${open ? '' : '-rotate-90'}`} />
-          {`gdb — how ${label} was read`}
+          {`gdb — how ${label} ${plural ? 'were' : 'was'} read`}
         </button>
         {open && (
           <button onClick={copy} title="Copy the gdb commands" className="flex items-center gap-1 font-mono text-[10px] text-muted hover:text-fg">
@@ -719,14 +719,14 @@ export function ServerStateView({ state, busy, data, error, onThread }) {
         <StatTile label="InnoDB history" value={data.innodb?.historyListLength != null ? data.innodb.historyListLength.toLocaleString() : '—'}
           sub={gap != null ? `redo since checkpoint ${formatBytes(gap)}` : ''} tone={data.innodb?.historyListLength > 100000 ? 'warning' : 'muted'} />
       </div>
-      <GdbSnippet label="these tiles" code={GDB_SNIPPETS.meta} />
+      <GdbSnippet label="these tiles" plural code={GDB_SNIPPETS.meta} />
 
       {data.wsrep && <WsrepCard w={data.wsrep} />}
       {data.wsrep && <GdbSnippet label="the cluster card" code={GDB_SNIPPETS.wsrep} />}
       <LockWaits innodb={data.innodb} sessions={data.sessions || []} onThread={onThread} />
-      <GdbSnippet label="InnoDB transactions" code={GDB_SNIPPETS.trx} />
+      <GdbSnippet label="InnoDB transactions" plural code={GDB_SNIPPETS.trx} />
       <Sessions sessions={data.sessions || []} crashRef={crashRef} onThread={onThread} />
-      <GdbSnippet label="the sessions" code={GDB_SNIPPETS.sessions} />
+      <GdbSnippet label="the sessions" plural code={GDB_SNIPPETS.sessions} />
       <ErrorLogView events={data.errorLog || []} />
       <GdbSnippet label="the error log" code={GDB_SNIPPETS.errorLog} />
 
@@ -1791,7 +1791,11 @@ export function SourceView({ source, frame }) {
           {(source?.path || frame.file).replace(/^.*\/percona-server-[^/]*\//, '')}</span>
       )}
       bodyClass="min-h-0 flex-1 overflow-auto p-0">
-      {!hasLoc ? (
+      {!frame ? (
+        // Nothing is selected yet: saying the frame "was compiled without debug information"
+        // before there is a frame blamed a build for an empty page.
+        <p className="p-3 text-[11px] text-muted">Pick a core, then a frame in the stack: its source is shown here.</p>
+      ) : !hasLoc ? (
         <p className="p-3 text-[11px] text-muted">
           This frame has no source location{frame?.from ? <> — it is in <span className="font-mono">{libraryOf(frame.from)}</span>,
             which has no debug information on this node</> : ' — it was compiled without debug information'}.

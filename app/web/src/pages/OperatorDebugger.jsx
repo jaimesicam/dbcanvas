@@ -10,7 +10,7 @@ import {
   debugApi, debugFrameApi, openDebugSession,
   STATUS_TONE, STATUS_TEXT, goHighlight, TOKEN_CLS, shortFrameName,
 } from '../lib/debugApi.js'
-import { useHandoff } from '../lib/handoff.js'
+import { useHandoff, sendHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 
 // Operator Debugger — step through a Kubernetes operator from inside DBCanvas.
@@ -397,6 +397,10 @@ export function NoTargets() {
           with <span className="font-mono">--continue</span>, so nothing waits for you to attach.
         </p>
         <div>
+          <Button size="sm" variant="primary" onClick={() => { sendHandoff('stk-new-template', 'k3d-pxc-operator-debug'); location.hash = 'stacks' }}
+            title="Opens New stack with the debuggable PXC operator template chosen: name it and deploy.">
+            <Icon.Plus size={14} /> New debuggable stack
+          </Button>{' '}
           <Button size="sm" variant="outline" onClick={() => { location.hash = 'stacks' }}><Icon.Stacks size={14} /> Open Stacks</Button>
         </div>
       </div>

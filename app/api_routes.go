@@ -512,6 +512,8 @@ func buildAPIRoutes() []apiRoute {
 		// ---- Operator Summary ----
 		{Method: "GET", Path: "/api/opsummary/dumps", Group: gOpSum, Handler: m((*App).handleOpSummaryDumps),
 			Summary: "Every cluster-dump you have kept, newest first — they outlive the clusters they came from."},
+		{Method: "GET", Path: "/api/opsummary/clusters", Group: gOpSum, Handler: m((*App).handleOpSummaryClusters),
+			Summary: "The running Kubernetes clusters a cluster-dump can be captured from, and whether a capture is running on each."},
 		{Method: "POST", Path: "/api/opsummary/upload", Group: gOpSum, Media: mediaMultipart, Handler: m((*App).handleOpSummaryUpload),
 			Summary: "Upload a pt-k8s-debug-collector cluster-dump and distil it into workload health, custom-resource status and operator errors."},
 		{Method: "POST", Path: "/api/opsummary/dumps/{did}", Group: gOpSum, ReadOnly: true, Handler: m((*App).handleOpSummaryFromDump),

@@ -593,12 +593,30 @@ func lsFindingUnavailability(b *lsBundle) []lsFinding {
 		if s.Engine == pktEngineOperator || s.Engine == pktEngineK8sEvents {
 			continue
 		}
+		// mysqld.post.processing.log is the one-off mysqld an entrypoint runs to upgrade the
+		// data directory before the real server starts. It never served anybody, and a
+		// cluster-dump charged it with the whole window, under the file's name, per pod.
+		if strings.HasSuffix(s.Name, "mysqld.post.processing.log") {
+			continue
+		}
+		// A source is measured from its own first record. Before that its log says nothing,
+		// and when several nodes are read together the window starts at the earliest of them:
+		// a server installed five minutes after its neighbour was being charged five minutes
+		// of DOWN for the time before it existed.
+		first := lsFirstEventTS(b, s.Idx)
 		r := row{src: s.Idx, why: map[string]float64{}}
 		for _, p := range b.Phases {
 			if p.Src != s.Idx || lsStateServes(p.State) {
 				continue
 			}
-			d := p.To - p.From
+			from := p.From
+			if first > 0 && from < first {
+				from = first
+			}
+			d := p.To - from
+			if d <= 0 {
+				continue
+			}
 			// UNKNOWN is "the log had not said yet", not "the node was down". Counting
 			// it would report a node that was fine before the first transition as
 			// unavailable for the whole lead-in.
@@ -648,9 +666,53 @@ func lsFindingUnavailability(b *lsBundle) []lsFinding {
 		Title: "Time spent not answering queries",
 		Detail: strings.Join(parts, " · ") +
 			fmt.Sprintf(" — over a %s window.", lsDur(window)),
-		Advice:  "Only SYNCED serves. A node in JOINED has the data but is still applying its backlog and is holding flow control on everyone else while it does; a node in DONOR is busy feeding a joiner. Neither belongs in a load balancer's pool, and a proxy that only checks the port will send traffic to both.",
+		Advice:  lsUnavailabilityAdvice(b, srcs),
 		Sources: srcs,
 	}}
+}
+
+// lsFirstEventTS is the time of a source's first timed event, 0 when it has none.
+func lsFirstEventTS(b *lsBundle, src int) float64 {
+	first := 0.0
+	for _, e := range b.Events {
+		if e.Src != src || e.TS == 0 {
+			continue
+		}
+		if first == 0 || e.TS < first {
+			first = e.TS
+		}
+	}
+	return first
+}
+
+// lsUnavailabilityAdvice says what "serving" means for the nodes the finding names. The Galera
+// paragraph was printed under every bundle, so a PostgreSQL server, a MongoDB member and a
+// standalone MySQL were told that only SYNCED serves.
+func lsUnavailabilityAdvice(b *lsBundle, srcs []int) string {
+	named := map[int]bool{}
+	for _, i := range srcs {
+		named[i] = true
+	}
+	galera, other := false, false
+	for _, s := range b.Sources {
+		if !named[s.Idx] {
+			continue
+		}
+		if s.Flavour == lsFlavourGalera {
+			galera = true
+		} else {
+			other = true
+		}
+	}
+	const galeraText = "Only SYNCED serves. A node in JOINED has the data but is still applying its backlog and is holding flow control on everyone else while it does; a node in DONOR is busy feeding a joiner. Neither belongs in a load balancer's pool, and a proxy that only checks the port will send traffic to both."
+	const plainText = "A server serves while it is up and in service: RUNNING for one that stands alone, PRIMARY or SECONDARY for a replica-set member, PRIMARY or STANDBY for PostgreSQL. STARTING and DOWN are time the application could not use it. A start-up or a restart you asked for accounts for a short stretch of both; anything longer, or any you did not ask for, is worth opening in the timeline."
+	switch {
+	case galera && other:
+		return galeraText + " For the nodes that are not Galera members: " + plainText
+	case galera:
+		return galeraText
+	}
+	return plainText
 }
 
 // lsFindingTransfer — state transfers, and the expensive kind in particular.

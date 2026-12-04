@@ -110,6 +110,9 @@ func (a *App) startCapture(eng Engine, stackID int64, nodeID, kind, containerID,
 		if err != nil {
 			st.Status = captureError
 			st.Message = lastLines(err.Error(), 300)
+			if kind == "ptstalk" {
+				a.notifyStack(stackID, "capture.error", "error", "pt-stalk capture failed", name+": "+lastLines(err.Error(), 160), nodeID)
+			}
 		} else {
 			st.Status = captureDone
 			st.Message = strings.TrimSpace(out)
@@ -118,6 +121,12 @@ func (a *App) startCapture(eng Engine, stackID int64, nodeID, kind, containerID,
 			// start one immediately.
 			for _, fn := range onDone {
 				fn(withEngine(context.Background(), eng))
+			}
+			// A capture is a job: it ends whether or not its panel is still open, so the
+			// ending is announced where the user is.
+			if kind == "ptstalk" {
+				a.notifyStack(stackID, "capture.done", "success", "pt-stalk capture ready",
+					name+" is kept. Open it in Diagnose, pt-stalk.", nodeID)
 			}
 		}
 		a.captures.Store(key, st)

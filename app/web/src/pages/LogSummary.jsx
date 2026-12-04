@@ -287,8 +287,13 @@ export default function LogSummary() {
           />
 
           <Card
-            title="Cluster timeline"
-            subtitle="One lane per node, filled with the state it was in. Click for a readout of every node at that instant; drag to narrow the verdict above and the events below to that window."
+            /* "Cluster" only when something read here is a member of one. Three unrelated
+               standalones picked together are three servers on one clock, and the page
+               should not imply they share a fate. */
+            title={bundle.sources.some((src) => FLAVOUR_LABEL[src.flavour]) ? 'Cluster timeline' : bundle.sources.length > 1 ? 'Node timeline' : 'Timeline'}
+            subtitle={(bundle.sources.length > 1 && !bundle.sources.some((src) => FLAVOUR_LABEL[src.flavour])
+              ? 'These servers are not members of one cluster: the lanes share a clock and nothing else. '
+              : '') + 'One lane per node, filled with the state it was in. Click for a readout of every node at that instant; drag to narrow the verdict above and the events below to that window.'}
             action={<Legend />}
           >
             <Swimlane

@@ -2351,6 +2351,14 @@ func fdChartRouterPool(d *ftdcData) *fdChart {
 	if inUse == nil {
 		return nil
 	}
+	// Every mongod records connPoolStats, sharded or not. On a server that is in no sharded
+	// cluster there are no shards for the pool to reach, and the chart was a title about
+	// something the server does not have.
+	switch fdRole(d) {
+	case "mongos router", "config server", "shard member":
+	default:
+		return nil
+	}
 	c := &fdChart{ID: "routerPool", Group: "Sharding", Title: "Router connections to the shards", Unit: "conns · per second",
 		Why: "The pool the router keeps OUT to the shards, which is not the pool of clients coming in. Connections being created continuously rather than reused is the shape to look for: it means the pool is being torn down and rebuilt, usually because a shard keeps changing primary or dropping connections, and every rebuild costs a handshake and an authentication."}
 	c.Series = append(c.Series, fdSeries{Name: "in use", Points: inUse})
@@ -2576,7 +2584,7 @@ func fdChartWaiting(d *ftdcData) *fdChart {
 	}
 	c := &fdChart{ID: "waiting", Group: "Work", Title: "Time operations spent waiting", Unit: "ms per operation",
 		Why: "The part of each operation's life the server was NOT working on it — total latency minus working time, per operation. Waiting for an execution ticket, for a lock, for something else to finish. The latency chart above shows the whole cost; this shows the part of it no amount of query tuning will remove. It exists for every operation, not only the ones that crossed slowms and got a log line."}
-	worstGap, worstName := 0.0, ""
+	worstGap, worstName, rawGap := 0.0, "", 0.0
 	for _, p := range pairs {
 		if d.Series[p.work+".latency"] == nil {
 			continue // pre-8.0 capture: opWorkingTime does not exist
@@ -2599,9 +2607,23 @@ func fdChartWaiting(d *ftdcData) *fdChart {
 		// dividing one peak by another invents a ratio that never happened.
 		latTot := fdMax(fdFloats(d, p.lat+".latency", 1)) - fdMin(fdFloats(d, p.lat+".latency", 1))
 		workTot := fdMax(fdFloats(d, p.work+".latency", 1)) - fdMin(fdFloats(d, p.work+".latency", 1))
+		opsTot := fdMax(fdFloats(d, p.lat+".ops", 1)) - fdMin(fdFloats(d, p.lat+".ops", 1))
 		if latTot > 0 {
-			if gap := (latTot - workTot) / latTot * 100; gap > worstGap {
+			gap := (latTot - workTot) / latTot * 100
+			// A share needs something to be a share of. An idle server's handful of commands
+			// each wait a few hundred microseconds on nothing in particular, and 97% of
+			// 0.4 ms was being reported as a server that queues its work. The share counts
+			// only where the wait is long enough to feel (a millisecond per operation, on
+			// average) and there were enough operations for an average to mean anything.
+			waitMs := 0.0
+			if opsTot > 0 {
+				waitMs = (latTot - workTot) / opsTot / 1000
+			}
+			if waitMs >= fdWaitFloorMs && opsTot >= fdWaitMinOps && gap > worstGap {
 				worstGap, worstName = gap, p.name
+			}
+			if gap > rawGap {
+				rawGap = gap
 			}
 		}
 	}
@@ -2623,12 +2645,24 @@ func fdChartWaiting(d *ftdcData) *fdChart {
 	case worstGap >= 15:
 		c.Advice = &fdAdvice{Level: "warn",
 			Headline: fmt.Sprintf("%.0f%% of %s time was waiting rather than working (peak %s ms per operation)", worstGap, worstName, fdAmt(worstMs))}
+	case worstName == "" && rawGap >= 15:
+		// Mostly waiting, and too little of it to matter: said plainly, so the chart's own
+		// shape does not look like a finding that the page forgot to report.
+		c.Advice = &fdAdvice{Level: "ok",
+			Headline: fmt.Sprintf("Too little work to judge: waiting peaked at %s ms per operation", fdAmt(worstMs))}
 	default:
 		c.Advice = &fdAdvice{Level: "ok",
 			Headline: fmt.Sprintf("Operations spent %s of their time working; waiting peaked at %s ms", fdPctV(100-worstGap), fdAmt(worstMs))}
 	}
 	return c
 }
+
+// The floor under the waiting share: an average wait of a millisecond per operation, over at
+// least fifty operations in the window.
+const (
+	fdWaitFloorMs = 1.0
+	fdWaitMinOps  = 50
+)
 
 // fdChartAdmission — what admission control actually cost, and how it kept resizing itself.
 //
@@ -2719,7 +2753,7 @@ func fdChartTCP(d *ftdcData) *fdChart {
 			Headline: fmt.Sprintf("%s of segments sent were retransmitted", fdPctV(share)),
 			Detail:   "Above about 1% the network is losing packets in a way that shows up as latency everywhere at once — heartbeats, replication and client traffic all pay it.",
 			Action:   "This is not a MongoDB problem to tune. Take it to whoever owns the path between these hosts."}
-	case share >= 0.1:
+	case share >= 0.1 && lost >= fdRetransMin:
 		c.Advice = &fdAdvice{Level: "warn",
 			Headline: fmt.Sprintf("%.0f retransmitted segments (%s of traffic)", lost, fdPctV(share)),
 			Detail:   "Not enough to explain a stall on its own, but it is loss, and loss on a replica-set link shows up as heartbeat and replication latency before it shows up anywhere else."}
@@ -2732,6 +2766,20 @@ func fdChartTCP(d *ftdcData) *fdChart {
 		c.Advice = &fdAdvice{Level: "ok", Headline: "No retransmits, refused connects or resets"}
 	}
 	return c
+}
+
+// fdRetransMin is how many retransmitted segments it takes before a share of traffic is worth
+// a warning: on an idle server eight lost segments are a visible percentage of almost nothing.
+const fdRetransMin = 100
+
+// fdDiskMinHours is the shortest window a free-space slope is projected from when the server
+// started inside it.
+const fdDiskMinHours = 1.0
+
+// fdStartedInWindow reports whether the capture begins within mongod's first ten minutes.
+func fdStartedInWindow(d *ftdcData) bool {
+	up := fdFloats(d, "serverStatus.uptime", 1)
+	return len(up) > 0 && fdMin(up) < 600
 }
 
 // fdChartProcessPressure — how much of the time THIS process was stalled.
@@ -3022,6 +3070,14 @@ func fdChartDiskSpace(d *ftdcData) *fdChart {
 		first, last := m.pts[0], m.pts[len(m.pts)-1]
 		span := d.span().Hours()
 		if span <= 0 || last >= first {
+			continue
+		}
+		// A straight line needs a server that has settled. In the first minutes of a
+		// node's life the slope is the package install and the initial sync, and "473 GiB
+		// left, under a day at this rate" was the result. So a window under an hour that
+		// begins inside the process's first ten minutes is not projected, unless almost
+		// nothing is left (5 GiB): then the level matters, not the slope.
+		if span < fdDiskMinHours && fdStartedInWindow(d) && last > 5 {
 			continue
 		}
 		rate := (first - last) / span // GiB per hour

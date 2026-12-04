@@ -23,6 +23,12 @@ export const stalkApi = {
     fd.append('file', file)
     return toJSON(await fetch('/api/stalksummary/upload', { method: 'POST', body: fd, credentials: 'same-origin' }))
   },
+  // A capture is a job on the server: it keeps running, is kept as an archive and raises a
+  // notification when it ends, whether or not this page is still open.
+  captureStatus: async (stackId, nodeId) =>
+    toJSON(await fetch(`/api/stacks/${stackId}/nodes/${nodeId}/ptstalk`, { credentials: 'same-origin' })),
+  captureStart: async (stackId, nodeId) =>
+    toJSON(await fetch(`/api/stacks/${stackId}/nodes/${nodeId}/ptstalk`, { method: 'POST', credentials: 'same-origin' })),
   fromNode: async (stackId, nodeId) =>
     toJSON(await fetch(`/api/stacks/${stackId}/nodes/${nodeId}/stalksummary`, { method: 'POST', credentials: 'same-origin' })),
 

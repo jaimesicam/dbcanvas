@@ -218,6 +218,24 @@ func pktValidateFilter(f string) error {
 	return nil
 }
 
+// pktToolIface widens the automatic choice to every interface where DBCanvas's own tools
+// reach a node from inside it.
+//
+// Where the host cannot route to a stack network (macOS), Query Runner, Benchmark and the
+// Explorer are tunnelled through an exec in the node's own container (stackDial's relay), so
+// their connections arrive on loopback although they are addressed to the stack address. A
+// capture on the stack interface alone saw none of it: the page said "Nothing arrived",
+// offered to run queries, and 118,000 statements later said it again. `any` sees both. Inside
+// a container nothing is bridged, so no packet is seen twice, and the decoder reads the
+// cooked frames. A VM node is relayed through another container, so its traffic is on the
+// stack interface already and the choice is left alone.
+func pktToolIface(iface, containerID string) string {
+	if nodeDialMode() == nodeDialTunnel && !isLimaID(containerID) && iface != "lo" {
+		return "any"
+	}
+	return iface
+}
+
 // pktResolveIface asks the node which interface carries its stack address.
 func (a *App) pktResolveIface(ctx context.Context, containerID string) (string, error) {
 	if isLimaID(containerID) {
@@ -265,6 +283,7 @@ func (a *App) pktStartCapture(ctx context.Context, containerID, id string, req p
 		if iface, err = a.pktResolveIface(ctx, containerID); err != nil {
 			return "", "", err
 		}
+		iface = pktToolIface(iface, containerID)
 	} else if !pktSafeName.MatchString(iface) {
 		return "", "", fmt.Errorf("invalid interface name")
 	}

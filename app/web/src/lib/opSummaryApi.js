@@ -33,6 +33,13 @@ export const opSummaryApi = {
   fromCluster: async (stackId, frameId) =>
     toJSON(await fetch(`/api/stacks/${stackId}/frames/${frameId}/k3d/opsummary`, { method: 'POST', credentials: 'same-origin' })),
 
+  // The running clusters a capture can be taken from, each with its capture job's state.
+  clusters: async () =>
+    (await toJSON(await fetch('/api/opsummary/clusters', { credentials: 'same-origin' })))?.clusters || [],
+  // Start a capture as a job on the server. It is kept, and announced, when it ends.
+  capture: async (stackId, frameId) =>
+    toJSON(await fetch(`/api/stacks/${stackId}/frames/${frameId}/k3d/collect`, { method: 'POST', credentials: 'same-origin' })),
+
   downloadURL: (id) => `/api/k8sdumps/${id}/download`,
   remove: async (id) =>
     toJSON(await fetch(`/api/k8sdumps/${id}`, { method: 'DELETE', credentials: 'same-origin' })),

@@ -201,6 +201,42 @@ func gdbFaultFrame(frames []miFrame) int {
 	return -1
 }
 
+// gdbBlockingCalls are the system calls a thread sleeps in. None of them dereferences memory the
+// server owns in a way that can fault while it waits.
+var gdbBlockingCalls = map[string]string{
+	"poll": "poll", "__poll": "poll", "ppoll": "ppoll", "__ppoll": "ppoll",
+	"epoll_wait": "epoll_wait", "epoll_pwait": "epoll_wait", "select": "select", "__select": "select",
+	"pselect": "pselect", "nanosleep": "nanosleep", "clock_nanosleep": "nanosleep",
+	"__clock_nanosleep": "nanosleep", "sigwait": "sigwait", "sigwaitinfo": "sigwaitinfo",
+	"sigtimedwait": "sigtimedwait", "__sigtimedwait": "sigtimedwait",
+	"accept": "accept", "accept4": "accept", "io_getevents": "io_getevents",
+}
+
+// gdbWaitingIn names the blocking system call the signal interrupted, "" when it interrupted
+// anything else. It reads the first frames below gdb's signal-handler marker (the whole stack's
+// first frames when there is no marker): the call itself and the inlined wrapper around it.
+func gdbWaitingIn(frames []miFrame) string {
+	start := 0
+	for i, f := range frames {
+		if strings.Contains(f.Func, gdbSignalHandlerMark) {
+			start = i + 1
+			break
+		}
+	}
+	seen := 0
+	for i := start; i < len(frames) && seen < 3; i++ {
+		fn := shortFuncName(frames[i].Func)
+		if fn == "" || fn == "??" || gdbHandlerFrames[fn] {
+			continue
+		}
+		seen++
+		if call, ok := gdbBlockingCalls[fn]; ok {
+			return call
+		}
+	}
+	return ""
+}
+
 // gdbLibcHelper names the byte-shuffling functions a bad pointer most often dies inside. They are
 // where the fault *lands*; the frame above them is where it was caused.
 func gdbLibcHelper(fn string) bool {
@@ -547,6 +583,30 @@ func gdbClassify(v *gdbVerdict, frames []miFrame, start, period, reps int, signa
 			v.Evidence = append(v.Evidence, "it was called from "+shortFuncName(caller.Func)+locSuffix(*caller))
 		}
 		v.Evidence = append(v.Evidence, fmt.Sprintf("the signal is %s (%s)", signal, orUnknown(sigText)))
+
+	// A fault signal that arrived while the thread was parked in a blocking system call. poll()
+	// and its relatives dereference nothing of the server's: a thread waiting in one cannot fault
+	// on a pointer, so the signal was delivered to the process (kill -SEGV, a supervisor, a test
+	// harness) rather than raised by this code. The core cannot name the sender, because the
+	// server's handler re-raises the signal and the recorded sender is then mysqld itself. This
+	// case exists because the bad-pointer text below was printed, confidently, for exactly such
+	// a core: "a freed object, an index past the end" about a thread that was asleep.
+	case (signal == "SIGSEGV" || signal == "SIGBUS") && gdbWaitingIn(frames) != "":
+		call := gdbWaitingIn(frames)
+		v.Class = "signal-while-waiting"
+		v.Culprit = fault
+		v.Headline = fmt.Sprintf("%s was delivered while the thread waited in %s().", signal, call)
+		v.Why = fmt.Sprintf("The thread that received the signal was blocked in %s(), a system call "+
+			"that reads none of the server's memory, so it did not fault on a pointer here. The "+
+			"signal was most likely sent to the process from outside (kill -%s, a supervisor, a "+
+			"test), or raised by another thread. The core does not say who sent it: the server's "+
+			"own handler re-raises the signal before the core is written. Look at what was done to "+
+			"the process at that moment, and at the other threads, before reading this as a bug in "+
+			"the code on this stack.", call, strings.TrimPrefix(signal, "SIG"))
+		v.Evidence = append(v.Evidence,
+			fmt.Sprintf("the signal is %s (%s)", signal, orUnknown(sigText)),
+			"the frame the signal interrupted is "+call+"(), a blocking system call",
+			fmt.Sprintf("the stack is %d frames deep, with no repeating cycle", v.Depth))
 
 	// A memory fault that is not a stack overflow and not an obvious null: a bad pointer or a bad
 	// length. Which of the two is worth saying, because a fault inside memcpy is nearly always a

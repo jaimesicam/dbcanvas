@@ -96,6 +96,9 @@ type opModel struct {
 	// same bundle with Log Summary without re-reading the archive. Unexported: it
 	// is the raw log text and has no business in the JSON that goes to a browser.
 	logInputs []lsInput
+	// crCreated is when the earliest custom resource was created: the start of the creation
+	// window opFoldCreation reads the logs against.
+	crCreated time.Time
 }
 
 // opDeployment is the "what am I actually looking at" header: which operator, at
@@ -189,6 +192,8 @@ type opLogs struct {
 	BundleID string         `json:"bundleId,omitempty"`
 	Findings []opLogFinding `json:"findings,omitempty"`
 	Worst    []opLogEvent   `json:"worst,omitempty"`
+	// Folded is how many start-up warnings were folded into the creation line.
+	Folded int `json:"folded,omitempty"`
 }
 
 type opLogFinding struct {
@@ -606,7 +611,15 @@ func readOpArchive(gzData []byte) (opFiles, error) {
 func (f opFiles) items(name string) []json.RawMessage {
 	data, ok := f[name]
 	if !ok || len(data) == 0 {
-		return nil
+		// percona-toolkit 3.7 moved the cluster-scoped resources into cluster-scope/. A
+		// capture taken by DBCanvas itself is one of those, and without this it was told
+		// that it "has no nodes.yaml" every time.
+		if !strings.Contains(name, "/") {
+			data, ok = f["cluster-scope/"+name]
+		}
+		if !ok || len(data) == 0 {
+			return nil
+		}
 	}
 	var l k8sList
 	if err := yaml.Unmarshal(data, &l); err != nil {
@@ -652,13 +665,30 @@ func (f opFiles) crFiles(ns string) []string {
 			continue
 		}
 		stem := strings.TrimSuffix(base, ".yaml")
-		// A CR dump is <plural>.<group>; a core resource is a bare plural.
-		if strings.Contains(stem, ".") {
+		// A CR dump is <plural>.<group>; a core resource is a bare plural. From
+		// percona-toolkit 3.7 the collector writes a custom resource under its bare plural
+		// too (perconaxtradbclusters.yaml), so those are recognised by name: without it a
+		// running cluster was reported as "0 custom resource(s) ready".
+		if strings.Contains(stem, ".") || opIsCRPlural(stem) {
 			out = append(out, base)
 		}
 	}
 	sort.Strings(out)
 	return out
+}
+
+// opIsCRPlural reports whether a bare plural names an operator's custom resource rather than
+// a core one. Percona's all start with "percona"; the two community PostgreSQL operators'
+// are listed.
+func opIsCRPlural(plural string) bool {
+	if strings.HasPrefix(plural, "percona") {
+		return true
+	}
+	switch plural {
+	case "postgresclusters", "clusters", "pgupgrades", "poolers", "scheduledbackups":
+		return true
+	}
+	return false
 }
 
 // ---------------------------------------------------------------- parsing
@@ -699,7 +729,9 @@ func parseOpDump(gzData []byte, source string) (*opModel, error) {
 	parseOpRBAC(m, files)
 	m.logInputs = opLogInputs(files)
 	if len(m.logInputs) > 0 {
-		m.Logs = opDigestLogs(lsBuild(m.logInputs))
+		b := lsBuild(m.logInputs)
+		m.Logs = opDigestLogs(b)
+		opFoldCreation(m, b)
 	}
 
 	m.Available["nodes"] = len(m.Nodes) > 0
@@ -822,7 +854,12 @@ func podProblem(p k8sPod) (reason, message string) {
 		}
 	}
 	switch p.Status.Phase {
-	case "Running", "Succeeded":
+	case "Succeeded":
+		// A pod that ran to completion is finished, not unready: its Ready condition is
+		// False with reason PodCompleted for as long as it is kept. A Job's pod (k3s's
+		// helm-install, a backup) was being listed as needing attention for having worked.
+		return "", ""
+	case "Running":
 		// Running but not Ready is still a problem — a failing readiness probe
 		// keeps a pod out of its Service while everything here looks fine.
 		for _, c := range p.Status.Conditions {
@@ -992,13 +1029,22 @@ func parseOpCRs(m *opModel, f opFiles) {
 			}
 			for _, raw := range f.items(ns + "/" + file) {
 				var head struct {
-					Kind     string          `json:"kind"`
-					Metadata k8sMeta         `json:"metadata"`
-					Spec     json.RawMessage `json:"spec"`
-					Status   json.RawMessage `json:"status"`
+					APIVersion string          `json:"apiVersion"`
+					Kind       string          `json:"kind"`
+					Metadata   k8sMeta         `json:"metadata"`
+					Spec       json.RawMessage `json:"spec"`
+					Status     json.RawMessage `json:"status"`
 				}
 				if json.Unmarshal(raw, &head) != nil {
 					continue
+				}
+				if t, err := time.Parse(time.RFC3339, head.Metadata.CreationTimestamp); err == nil &&
+					(m.crCreated.IsZero() || t.Before(m.crCreated)) {
+					m.crCreated = t
+				}
+				if group == "" {
+					// A bare-plural file carries its group in each item instead.
+					group, _, _ = strings.Cut(head.APIVersion, "/")
 				}
 				cr := opCR{
 					Kind: firstNonEmpty(head.Kind, plural), Group: group,
@@ -1438,7 +1484,7 @@ func computeOpVerdicts(m *opModel) {
 	switch {
 	case len(m.Nodes) == 0:
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "nodes", Tone: "warn", Title: "No node data",
-			Detail: "The capture has no nodes.yaml — it may have been taken with a kubeconfig that cannot list nodes."})
+			Detail: "The capture has no nodes.yaml, so node health was not read. A collector whose kubeconfig cannot list nodes leaves it out; errors.txt in the archive says what it could not get."})
 	case notReady > 0:
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "nodes", Tone: "bad",
 			Title:  fmt.Sprintf("%d of %d nodes are not Ready", notReady, len(m.Nodes)),
@@ -1569,6 +1615,12 @@ func computeOpVerdicts(m *opModel) {
 		}
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "operator", Tone: "bad",
 			Title: "The operator is not reconciling cleanly", Detail: strings.Join(detail, " · ")})
+	case len(m.CRs) == 0:
+		// An operator and nothing for it to manage: not a pass, and not a fault this page
+		// can name. Said as what it is.
+		m.Verdicts = append(m.Verdicts, opVerdict{Key: "operator", Tone: "warn",
+			Title:  "An operator is running, and the capture holds no custom resource",
+			Detail: "No errors in the operator log. Either no cluster has been created yet, or the capture was taken with a --resource that does not match this operator."})
 	default:
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "operator", Tone: "good",
 			Title:  fmt.Sprintf("%d custom resource(s) ready", len(m.CRs)),

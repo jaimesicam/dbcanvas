@@ -4,6 +4,7 @@ import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { Icon } from '../components/Icons.jsx'
 import TimeChart from '../components/TimeChart.jsx'
 import { stalkApi } from '../lib/stalkApi.js'
+import { usePolling } from '../lib/usePolling.jsx'
 import { useHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { fmtDateTime } from '../lib/time.js'
@@ -53,6 +54,41 @@ export default function StalkSummary() {
     setError(null); setLoading(true); setModel(null)
     try { setModel(await fn()) } catch (e) { setError(e.message || 'Failed to parse archive') } finally { setLoading(false) }
   }
+  // A capture started here. { key, status: running|done|error, started, message }. The job is
+  // the server's: this only watches it, so leaving the page loses nothing.
+  const [capture, setCapture] = useState(null)
+  const watching = capture?.status === 'running'
+  usePolling(async () => {
+    if (!capture) return
+    const [s, n] = capture.key.split(':')
+    try {
+      const st = await stalkApi.captureStatus(Number(s), n)
+      if (st.status === 'running') { setCapture((c) => (c ? { ...c, started: st.started || c.started } : c)); return }
+      setCapture((c) => (c ? { ...c, status: st.status === 'done' ? 'done' : 'error', message: st.message || '' } : c))
+      if (st.status === 'done') { reloadArchives(); loadNode(Number(s), n) }
+    } catch { /* keep watching: the next poll says */ }
+  }, 2000, { enabled: watching })
+  async function captureNow() {
+    if (!sel) return
+    const [s, n] = sel.split(':')
+    setError(null)
+    try {
+      await stalkApi.captureStart(Number(s), n)
+      setCapture({ key: sel, status: 'running', started: new Date().toISOString(), message: '' })
+    } catch (e) { setError(e.message || 'Could not start the capture') }
+  }
+  // Picking a node says whether a capture is already running on it (started here earlier, or
+  // from the node's own panel).
+  useEffect(() => {
+    if (!sel || capture?.key === sel) return
+    let live = true
+    const [s, n] = sel.split(':')
+    stalkApi.captureStatus(Number(s), n).then((st) => {
+      if (live && st?.status === 'running') setCapture({ key: sel, status: 'running', started: st.started, message: '' })
+    }).catch(() => {})
+    return () => { live = false }
+  }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
+
   const loadUpload = (file) => file && run(() => stalkApi.upload(file))
   const loadNode = (stackId, nodeId) => run(() => stalkApi.fromNode(stackId, nodeId))
   const loadArchive = (id) => { setCmp(null); return run(() => stalkApi.fromArchive(id)) }
@@ -104,10 +140,24 @@ export default function StalkSummary() {
             <TargetPicker label="MySQL or PXC node" targets={nodes.map((n) => nodeTarget(n))}
               value={sel || null} onChange={(t) => setSel(t.key)}
               placeholder="Pick a MySQL / PXC node" empty="No running MySQL or PXC node yet." />
-            <Button size="sm" disabled={!sel} onClick={() => { const [s, n] = sel.split(':'); loadNode(Number(s), n) }}>
-              <Icon.Arrow size={15} /> Analyze pt-stalk
-            </Button>
-            <p className="text-[11px] text-muted">Runs on the archive from that node's last pt-stalk capture (Diagnostics tab).</p>
+            <div className="flex flex-wrap gap-2">
+              <Button size="sm" variant="primary" disabled={!sel || watching} onClick={captureNow}
+                title={!sel ? 'Pick a node first' : watching ? 'A capture is running' : 'Run pt-stalk on this node now: two samples, 30 seconds apart'}>
+                <Icon.Play size={15} /> {watching ? 'Capturing…' : 'Capture now'}
+              </Button>
+              <Button size="sm" disabled={!sel || watching} onClick={() => { const [s, n] = sel.split(':'); loadNode(Number(s), n) }}>
+                <Icon.Arrow size={15} /> Analyze the last capture
+              </Button>
+            </div>
+            {capture && capture.key === sel ? (
+              <p className="text-[11px] text-muted" role="status">
+                {capture.status === 'running' && <>pt-stalk is running on this node (about a minute). <CaptureClock since={capture.started} /> It keeps running if you leave this page, and a notification says when it is done.</>}
+                {capture.status === 'done' && 'Capture finished: it is kept below and opened here.'}
+                {capture.status === 'error' && <span className="text-danger">The capture failed: {capture.message || 'no message'}</span>}
+              </p>
+            ) : (
+              <p className="text-[11px] text-muted">Capture now runs pt-stalk on the node (about a minute) and opens the result. Analyze reads the node's last capture.</p>
+            )}
           </div>
         </div>
       </Card>
@@ -1148,4 +1198,13 @@ function StackedStatesChart({ series }) {
   const lines = keep.map((k, i) => cl(k, k, i))
   if (rest.length) lines.push(cl('other', 'other', 7))
   return <TimeChart points={points} lines={lines} kind="stacked" />
+}
+
+// CaptureClock counts the seconds since a capture began.
+function CaptureClock({ since }) {
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => { const id = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(id) }, [])
+  const t0 = Date.parse(since)
+  if (!Number.isFinite(t0)) return null
+  return <span className="tabular-nums">{Math.max(0, Math.floor((now - t0) / 1000))}s so far. </span>
 }

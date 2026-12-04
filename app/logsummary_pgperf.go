@@ -250,7 +250,7 @@ func lsPGPerfAdvice(p *lsPGPerf, window float64) []lsPXCTip {
 			Key: "what this log was allowed to record", Is: "no records from " + strings.Join(off, ", "),
 			Sev:  lsSevInfo,
 			Want: "turn them on before you need them — `log_min_duration_statement` at a few hundred ms, `log_temp_files: 0`, `log_lock_waits: on`, `log_checkpoints: on`",
-			Why: "All three operators ship with these off or unset, so the absence of slow queries, temp files and lock waits in this window is not evidence that there were none — it is evidence that nobody asked. " +
+			Why: "PostgreSQL ships with these off or unset, and so do the operators that deploy it, so the absence of slow queries, temp files and lock waits in this window is not evidence that there were none — it is evidence that nobody asked. " +
 				"That is the difference between a quiet log and a healthy server, and it is the one thing on this page you can fix before the next incident rather than during it.",
 		})
 	}

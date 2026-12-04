@@ -125,7 +125,7 @@ func fdConfigAdvice(d *ftdcData, m *fdModel) []fdConfig {
 				Current: "no cache, no eviction, no journal",
 				Suggest: "tune the shards, not this",
 				Why:     "A mongos holds no data. Its own limits are connections and its task-executor pools; everything about memory, eviction and durability belongs to the members behind it.",
-				Effect:  "Measured on this hardware: sizing the three shards' caches to the host budget (6 GiB each, 1 GiB for the config server) took a sharded cluster from 595 TPS to 942 TPS at p95 43 ms, without touching the router at all."})
+				Effect:  "Measured on a reference host: sizing the three shards' caches to the host budget (6 GiB each, 1 GiB for the config server) took a sharded cluster from 595 TPS to 942 TPS at p95 43 ms, without touching the router at all."})
 		}
 		out = append(out, fdHostConfig(d)...)
 		return out
@@ -153,7 +153,7 @@ func fdConfigAdvice(d *ftdcData, m *fdModel) []fdConfig {
 			Suggest: fmt.Sprintf("pin it. Across EVERY mongod on this %.0f GiB host, the caches should total about %.0f GiB — divide that between them, and weight it towards the member actually serving the workload rather than splitting it evenly", memMB/1024, budget),
 			Why: fmt.Sprintf("The host had %s MiB of memory available at its worst, %s MiB of swap in use, and paged %s pages/s. mongod sizes its cache from the machine's total memory as though it were alone on it; every other mongod, and everything else on the box, is invisible to that calculation.",
 				fdAmt(availMB), fdAmt(swapUsed), fdAmt(swapIn+swapOut)),
-			Effect: "Measured on this hardware: three members each deriving 14.19 GiB on a 29.4 GiB host ran at 111 TPS with p95 710 ms and ended with the primary aborting on a fatal RSTL timeout. Pinning them to 6/6/6 gave 377 TPS; moving the same total to 10/5/5, with the weight on the primary, gave 637 TPS at p95 71 ms — 5.7× the default, with no other change."})
+			Effect: "Measured on a reference host: three members each deriving 14.19 GiB on a 29.4 GiB host ran at 111 TPS with p95 710 ms and ended with the primary aborting on a fatal RSTL timeout. Pinning them to 6/6/6 gave 377 TPS; moving the same total to 10/5/5, with the weight on the primary, gave 637 TPS at p95 71 ms — 5.7× the default, with no other change."})
 	case fill >= 90 && readIn >= 50 && availMB > 4096 && swapIn+swapOut < 100:
 		// The opposite case: the cache is the constraint and the host has room.
 		add(fdConfig{Level: "warn",
@@ -161,7 +161,7 @@ func fdConfigAdvice(d *ftdcData, m *fdModel) []fdConfig {
 			Current: fmt.Sprintf("%.0f GiB", cacheGB),
 			Suggest: fmt.Sprintf("%.0f GiB while the host still has %s MiB free", cacheGB*1.5, fdAmt(availMB)),
 			Why:     fmt.Sprintf("The cache ran %s full and the engine read %s MiB/s back off the device — the working set does not fit. The host is not short of memory, so this is a ceiling you chose rather than one the machine imposed.", fdPctV(fill), fdAmt(readIn)),
-			Effect:  "Measured on this hardware: raising the primary's cache from 6 GiB to 10 GiB while dropping the secondaries to 5 GiB took the same workload from 377 TPS to 637 TPS at p95 71 ms — the member serving the workload is the one that needs the memory."})
+			Effect:  "Measured on a reference host: raising the primary's cache from 6 GiB to 10 GiB while dropping the secondaries to 5 GiB took the same workload from 377 TPS to 637 TPS at p95 71 ms — the member serving the workload is the one that needs the memory."})
 	case pinned && fill < 50 && availMB > 4096:
 		add(fdConfig{Level: "ok",
 			Setting: "storage.wiredTiger.engineConfig.cacheSizeGB",
@@ -180,7 +180,7 @@ func fdConfigAdvice(d *ftdcData, m *fdModel) []fdConfig {
 				Current: "default",
 				Suggest: "leave them — the device is the limit",
 				Why:     fmt.Sprintf("Application threads did %s of the eviction, which normally means eviction is short of threads. Not here: %s was %s busy. More eviction threads would queue on the same device.", fdPctV(appShare), diskDev, fdPctV(diskBusy)),
-				Effect:  "Measured on this hardware: with the disk saturated, application threads did 78% of eviction and adding cache — not eviction threads — is what moved throughput."})
+				Effect:  "Measured on a reference host: with the disk saturated, application threads did 78% of eviction and adding cache — not eviction threads — is what moved throughput."})
 		} else {
 			add(fdConfig{Level: "warn",
 				Setting: "eviction=(threads_min,threads_max)",
@@ -204,7 +204,7 @@ func fdConfigAdvice(d *ftdcData, m *fdModel) []fdConfig {
 				Current: fmt.Sprintf("operations waited up to %s ms for admission", fdAmt(admitMs)),
 				Suggest: "fix the cache or the device first; do not raise the ticket count",
 				Why:     "Tickets exhausted with a real wait behind them means the engine cannot retire work fast enough. More tickets would add concurrency to a component that is already the bottleneck, which reliably makes latency worse.",
-				Effect:  "Measured on this hardware: admission waits fell from 121 ms to 3.5 ms when the cache was sized correctly — the ticket count was never touched."})
+				Effect:  "Measured on a reference host: admission waits fell from 121 ms to 3.5 ms when the cache was sized correctly — the ticket count was never touched."})
 		}
 	}
 
@@ -215,7 +215,7 @@ func fdConfigAdvice(d *ftdcData, m *fdModel) []fdConfig {
 			Current: fmt.Sprintf("journal syncs averaging up to %s ms", fdAmt(journalMs)),
 			Suggest: "raise the commit interval only if the durability window allows; otherwise this is hardware",
 			Why:     fmt.Sprintf("Every write with j:true waits for one of these. %s was %s busy at its worst, so the syncs are slow because the device is, not because they are frequent.", diskDev, fdPctV(diskBusy)),
-			Effect:  "Measured on this hardware: journal syncs went from 57 ms to 1001 ms as throughput rose 5.7× — the faster the server ran, the more it was waiting on the disk. That is the ceiling this box has."})
+			Effect:  "Measured on a reference host: journal syncs went from 57 ms to 1001 ms as throughput rose 5.7× — the faster the server ran, the more it was waiting on the disk. That is the ceiling this box has."})
 	}
 
 	// ================================================================= the oplog
@@ -225,7 +225,7 @@ func fdConfigAdvice(d *ftdcData, m *fdModel) []fdConfig {
 			Current: fmt.Sprintf("the oplog held %s of the cache (%s MiB)", fdPctV(oplogShare), fdAmt(oplogInCache/(1<<20))),
 			Suggest: "size the cache for the working set PLUS the oplog, or lower the write rate",
 			Why:     "The oplog is a collection and lives in the same cache as the data. A quarter of the cache spent on it is a quarter the working set does not get.",
-			Effect:  "Measured on this hardware: at the default cache the oplog held 42% of it; after sizing the cache the same oplog held 1.4%."})
+			Effect:  "Measured on a reference host: at the default cache the oplog held 42% of it; after sizing the cache the same oplog held 1.4%."})
 	}
 
 	// ================================================================= compression
@@ -235,7 +235,7 @@ func fdConfigAdvice(d *ftdcData, m *fdModel) []fdConfig {
 			Current: "snappy (default)",
 			Suggest: "zstd is worth ONE experiment, and may well be a wash",
 			Why:     fmt.Sprintf("%s was %s busy while %s of the CPU was idle, which is the shape where trading CPU for I/O usually pays.", diskDev, fdPctV(diskBusy), fdPctV(cpuIdle)),
-			Effect:  "Measured on this hardware it did not pay: zstd for collections and journal moved 637 TPS to 623 TPS — inside the noise — while p99 improved from 120 ms to 82 ms. Change it for the tail latency if that is what you are buying, not for throughput."})
+			Effect:  "Measured on a reference host it did not pay: zstd for collections and journal moved 637 TPS to 623 TPS — inside the noise — while p99 improved from 120 ms to 82 ms. Change it for the tail latency if that is what you are buying, not for throughput."})
 	}
 
 	out = append(out, fdHostConfig(d)...)

@@ -4,6 +4,7 @@ import { Icon } from '../components/Icons.jsx'
 import { opSummaryApi } from '../lib/opSummaryApi.js'
 import { useHandoff, sendHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
+import { usePolling } from '../lib/usePolling.jsx'
 import { Time } from '../lib/time.js'
 
 // Operator Summary — read a pt-k8s-debug-collector cluster-dump and say what is
@@ -503,10 +504,41 @@ export default function OperatorSummary() {
 
   const reloadDumps = () => opSummaryApi.dumps().then((d) => setDumps(d || [])).catch(() => {})
 
-  useLiveRefresh(reloadDumps)
+  // The running clusters, and the capture job on each. A capture runs on the server: this
+  // page starts it and watches it, and opens the result if it is still here when it ends.
+  const [clusters, setClusters] = useState([])
+  const opening = useRef(new Set())
+  const reloadClusters = () => opSummaryApi.clusters().then((list) => {
+    setClusters(list || [])
+    for (const c of list || []) {
+      const key = `${c.stackId}:${c.frameId}`
+      if (c.capture === 'running' || !opening.current.has(key)) continue
+      opening.current.delete(key)
+      if (c.capture === 'done') {
+        opSummaryApi.dumps().then((d) => {
+          setDumps(d || [])
+          const mine = (d || []).find((x) => Number(x.stackId) === Number(c.stackId) && x.frameId === c.frameId)
+          if (mine) run(() => opSummaryApi.fromDump(mine.id))
+        }).catch(() => {})
+      } else if (c.capture === 'error') setError(`The capture of ${c.cluster} failed: ${c.message || 'no message'}`)
+    }
+  }).catch(() => {})
+  const anyRunning = clusters.some((c) => c.capture === 'running')
+  usePolling(reloadClusters, 2500, { enabled: anyRunning })
+  async function captureCluster(c) {
+    setError(null)
+    try {
+      opening.current.add(`${c.stackId}:${c.frameId}`)
+      await opSummaryApi.capture(c.stackId, c.frameId)
+      await reloadClusters()
+    } catch (e) { opening.current.delete(`${c.stackId}:${c.frameId}`); setError(e.message) }
+  }
+
+  useLiveRefresh(() => Promise.all([reloadDumps(), reloadClusters()]))
 
   useEffect(() => {
     reloadDumps()
+    reloadClusters()
     // A K3D node's Diagnostics tab hands the page a capture to open, the same way
     // pt-stalk's card hands one to Stalk Summary.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -546,6 +578,29 @@ export default function OperatorSummary() {
               <Icon.Upload size={15} /> Choose a file
             </Button>
           </div>
+
+          {clusters.length > 0 && (
+            <div className="space-y-1.5">
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Capture a running cluster</div>
+              {clusters.map((c) => (
+                <div key={`${c.stackId}:${c.frameId}`} className="flex flex-wrap items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs">
+                  <span className="font-mono">{c.cluster}</span>
+                  {c.operator && <Badge tone="primary">{c.operator}</Badge>}
+                  <span className="text-muted">· {c.stackName}</span>
+                  {c.capture === 'running' && (
+                    <span className="text-muted" role="status">
+                      capturing{c.started ? <>, started <Time at={c.started} /></> : ''}: it keeps running if you leave, and a notification says when it is done
+                    </span>
+                  )}
+                  <Button size="sm" variant={c.capture === 'running' ? 'subtle' : 'primary'} className="ml-auto"
+                    disabled={c.capture === 'running'} onClick={() => captureCluster(c)}
+                    title="Run pt-k8s-debug-collector against this cluster. Usually under a minute; the result is kept below and opened here.">
+                    {c.capture === 'running' ? 'Capturing…' : 'Capture now'}
+                  </Button>
+                </div>
+              ))}
+            </div>
+          )}
 
           {dumps.length > 0 && (
             <div className="space-y-1.5">

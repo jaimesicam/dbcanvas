@@ -22,9 +22,11 @@ package main
 // which is the whole reason that dependency is already here.
 
 import (
+	"fmt"
 	"path"
 	"sort"
 	"strings"
+	"time"
 
 	"sigs.k8s.io/yaml"
 )
@@ -101,7 +103,12 @@ func opLogInputs(f opFiles) []lsInput {
 		// stdout that wraps it. The collector copies these off the filesystem — and
 		// only for the MySQL family, which is why a PXC capture carries a real
 		// server log and a MongoDB or PostgreSQL one does not.
-		case base == "mysqld-error.log" || base == "mysqld.post.processing.log":
+		// mysqld.post.processing.log used to be read here too. It is the one-off mysqld the
+		// image's entrypoint runs before the real server starts, not a member: read as one it
+		// appeared twice in "a member left the cluster cleanly", was charged with downtime,
+		// and its few seconds of coverage made "these logs do not cover a common period"
+		// true of every healthy capture.
+		case base == "mysqld-error.log":
 			if len(parts) < 3 || isSystemNamespace(ns) {
 				continue
 			}
@@ -175,6 +182,94 @@ func opDigestLogs(b *lsBundle) *opLogs {
 		out.Worst = append(out.Worst, row)
 	}
 	return out
+}
+
+// The creation window: how long after a cluster's custom resource was created its start-up is
+// still read as start-up, and how young a whole capture has to be for a finding with no time
+// of its own to be folded with it.
+const (
+	opCreationWindow  = 15 * time.Minute
+	opCreationCapture = 30 * time.Minute
+)
+
+// opFoldCreation folds what a first start always logs into one line.
+//
+// A capture of a healthy cluster ten minutes old carried ten warnings, each written as an
+// incident: a new cluster was bootstrapped, a member left cleanly, a full state transfer ran,
+// a member was shut down with no primary component (the liveness probe, before the first
+// member was up). All true, all expected, all "warning", so nothing ranked and the reader had
+// to know Galera to see that nothing was wrong.
+//
+// It folds only when the outcome is known to be good (every custom resource ready, no
+// workload short of replicas) and only the warnings that fall inside the window after the
+// resource was created. Anything "bad" is left where it was, and so is anything later.
+func opFoldCreation(m *opModel, b *lsBundle) {
+	if m.Logs == nil || b == nil || len(m.CRs) == 0 {
+		return
+	}
+	// When the cluster began: the resource's own creation time, or, where the collector
+	// did not keep it, the bootstrap the members logged.
+	began, fromLog := m.crCreated, false
+	if began.IsZero() {
+		for _, f := range b.Finding {
+			if f.ID == "bootstrap" && f.At > 0 {
+				began, fromLog = time.Unix(int64(f.At), 0), true
+				break
+			}
+		}
+	}
+	if began.IsZero() {
+		return
+	}
+	for _, cr := range m.CRs {
+		if st := strings.ToLower(cr.State); st != "" && st != "ready" {
+			return
+		}
+	}
+	for _, w := range m.Workloads {
+		if w.short() {
+			return
+		}
+	}
+	created := float64(began.Unix())
+	edge := created + opCreationWindow.Seconds()
+	young := b.Summary.LastTS > 0 && b.Summary.LastTS <= created+opCreationCapture.Seconds()
+	var keep []opLogFinding
+	var folded []string
+	for i, f := range b.Finding {
+		if i >= len(m.Logs.Findings) {
+			break
+		}
+		// A finding with no time of its own is folded only when it is one of the readings a
+		// start-up always produces (members not yet serving, the operator's log silent about
+		// what the members did, sources that began minutes apart) and the whole capture is
+		// young. Advice about configuration has no time either, and is not start-up noise.
+		timeless := f.At == 0 && young && (f.ID == "unavailable" || f.ID == "disjoint" || f.ID == "pxcop-operator-silent")
+		inWindow := (f.At > 0 && f.At <= edge) || timeless
+		// One "bad" finding is start-up too: the first member's initialisation server is
+		// stopped seconds after it bootstraps, with no primary component and nothing in
+		// the operator's log, which is exactly what a liveness-probe kill looks like later
+		// in a cluster's life. Within two minutes of the beginning it is the entrypoint.
+		initStop := f.ID == "pxcop-probe-restart" && f.At > 0 && f.At <= created+120
+		if (f.Sev == lsSevWarn && inWindow) || initStop || (f.ID == "disjoint" && timeless) {
+			folded = append(folded, strings.TrimRight(f.Title, "."))
+			continue
+		}
+		keep = append(keep, m.Logs.Findings[i])
+	}
+	if len(folded) < 2 {
+		return
+	}
+	note := opLogFinding{
+		Severity: lsSevInfo,
+		Title: fmt.Sprintf("The cluster was %s at %s: %d start-up notes folded into this line",
+			map[bool]string{false: "created", true: "bootstrapped"}[fromLog], began.UTC().Format("15:04 UTC"), len(folded)),
+		Detail: "This is what a first start logs: a bootstrap, members joining one at a time by state transfer, probes failing until each one is up. " +
+			"Every custom resource is ready and every workload has its replicas, so none of it is reported as a warning. Folded: " +
+			strings.Join(folded, "; ") + ". The Log Summary timeline has each one.",
+	}
+	m.Logs.Findings = append([]opLogFinding{note}, keep...)
+	m.Logs.Folded = len(folded)
 }
 
 // opAnalyse parses an archive and registers its logs as a Log Summary bundle, so

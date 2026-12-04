@@ -412,7 +412,11 @@ export function serverVerdict(data, state) {
     // not a stall, is the story; echo its headline and point at it. A gcore snapshot has neither and
     // falls through to the server-centric summary below (verdict.headline/culprit get set either way).
     headline = state.verdict?.headline || `${state.signal}${state.signalText ? ` — ${state.signalText}` : ''}`
-    why = 'No lock pile-up and the cluster view is clean — this reads as a genuine crash, not a stall. The stack tab has the fault.'
+    // A signal delivered while the thread slept in a system call is not a fault in the server's
+    // code, and "a genuine crash" said the opposite of what the stack tab had just concluded.
+    why = state.verdict?.class === 'signal-while-waiting'
+      ? 'No lock pile-up and the cluster view is clean. The signal reached a thread that was waiting in a system call, so it was probably sent to the process rather than caused by it. The stack tab has the reasoning.'
+      : 'No lock pile-up and the cluster view is clean — this reads as a genuine crash, not a stall. The stack tab has the fault.'
   } else if (running.length) {
     headline = `${running.length} session${running.length === 1 ? ' was' : 's were'} running when the core was taken`
     why = 'No lock pile-up, a clean cluster view, and no recorded crash signal — a snapshot of a healthy server.'

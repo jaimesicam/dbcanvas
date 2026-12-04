@@ -221,14 +221,14 @@ func lsPGOpFindingPerformance(b *lsBundle) []lsFinding {
 		var lines []string
 		for _, t := range tips {
 			sev = lsWorse(sev, t.Sev)
-			lines = append(lines, fmt.Sprintf("%s — %s → %s. %s", t.Key, t.Is, t.Want, t.Why))
+			lines = append(lines, fmt.Sprintf("%s — %s → %s. %s", lsUpperFirst(t.Key), t.Is, t.Want, t.Why))
 		}
 		out = append(out, lsFinding{
 			ID: "pgperf-" + strconv.Itoa(s.Idx), Sev: sev,
 			Title: "How " + lsNode(b, s.Idx) + " was performing, from its own log",
 			Detail: "PostgreSQL prints no configuration, so none of this is a lint of settings — it is what the server reported about itself.\n\n" +
 				strings.Join(lines, "\n\n"),
-			Advice: "Measured on three operator-managed clusters driven with pgbench at identical scale: all three ship the same PostgreSQL defaults (`shared_buffers=128MB`, `max_wal_size=1GB`, `work_mem=4MB`), and raising them moved throughput by between −8% and +1.6%. " +
+			Advice: "In a reference test on three operator-managed clusters driven with pgbench at identical scale: all three ship the same PostgreSQL defaults (`shared_buffers=128MB`, `max_wal_size=1GB`, `work_mem=4MB`), and raising them moved throughput by between −8% and +1.6%. " +
 				"That is why nothing here says to raise a setting because it looks small. Change what the server complained about, and measure.",
 			Sources: []int{s.Idx},
 		})
@@ -276,4 +276,12 @@ func lsPGOpFindingRestore(b *lsBundle) []lsFinding {
 		}}
 	}
 	return nil
+}
+
+// lsUpperFirst capitalises a tip's key where it begins a sentence of its own.
+func lsUpperFirst(s string) string {
+	if s == "" || s[0] < 'a' || s[0] > 'z' {
+		return s
+	}
+	return string(s[0]-32) + s[1:]
 }

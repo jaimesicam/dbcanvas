@@ -1041,6 +1041,14 @@ func gdbNoSourceError(file string) error {
 			"built with, which is not installed on this node — the frame's arguments and locals on "+
 			"the right are what this frame has to show", base)
 	}
+	// A header of the C library (bits/poll2.h, sysdeps/…): not server source, so no server
+	// debugsource package carries it and asking for one sends the reader nowhere.
+	if strings.Contains(file, "/usr/include/") || strings.Contains(file, "/sysdeps/") ||
+		strings.Contains(file, "glibc") || strings.HasPrefix(file, "../") {
+		return fmt.Errorf("%s is a system library header, not server source: it comes from the C "+
+			"library's own development files, which are not on this node — the frame's arguments "+
+			"and locals on the right are what this frame has to show", base)
+	}
 	return fmt.Errorf("%s is not on this node — install the debugsource package for this exact "+
 		"version (the node installs it at deploy time when the version matches)", base)
 }

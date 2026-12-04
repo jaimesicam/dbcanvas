@@ -1996,6 +1996,9 @@ function StackList({ stacks, templates, templatesLoading, newFromTemplate, loadi
     setNewTemplateId(newFromTemplate.id)
     setShowNew(true)
   }, [newFromTemplate])
+  // Another page asks for a new stack from a built-in template, by slug (the Operator
+  // Debugger's empty state: "New debuggable stack").
+  useHandoff('stk-new-template', (slug) => { setNewTemplateId(`builtin:${slug}`); setShowNew(true) })
   const [allTemplates, setAllTemplates] = useState(false)
   const [dialogEl, ask] = useDialog()
 
@@ -4849,7 +4852,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       k3dVaultEncryption: false,
       k3dClusterType: 'group-replication', k3dExposeMysql: 'clusterip', k3dExposeRouter: 'loadbalancer',
       k3dPmmTokenTtlValue: 365, k3dPmmTokenTtlUnit: 'days',
-      k3dDebug: false, k3dDebugPort: 40000, k3dDebugNoPublish: false,
+      k3dDebug: false, k3dDebugPort: 40000, k3dDebugNoPublish: true,
       pmmNodeId: '', seaweedfsNodeId: '',
     }
     const r = relayout(fid, [...frames, frame], [...nodes, newK3DMember(fid)])
@@ -12933,14 +12936,16 @@ function K3DFrameForm({ frame: f, nodes, frames = [], frameNodes, patchFrame, de
             <label className="flex items-start gap-2 text-sm">
               <input type="checkbox" className="mt-1" disabled={deployed}
                 checked={!!f.k3dDebug}
-                onChange={(e) => patchFrame(f.id, { k3dDebug: e.target.checked })} />
+                // Turning Delve on does not publish its port: the built-in debugger needs no
+                // host port, and a fixed one collides when two clusters are debugged at once.
+                // The box below asks for it.
+                onChange={(e) => patchFrame(f.id, e.target.checked ? { k3dDebug: true, k3dDebugNoPublish: true } : { k3dDebug: false })} />
               <span>
                 Run the operator under Delve
                 <span className="block text-xs text-muted">
                   Compiles the operator from the tag's source with the optimiser off
                   (<span className="font-mono">-gcflags=all=-N -l</span>), runs that binary under
-                  <span className="font-mono"> dlv</span>, and publishes the debugger's port to the host so an IDE
-                  can attach — no <span className="font-mono">kubectl port-forward</span> to keep alive. The pod
+                  <span className="font-mono"> dlv</span>, for the built-in Operator Debugger. The pod
                   keeps the released image; only its command changes. Adds a few minutes for the build.
                 </span>
               </span>

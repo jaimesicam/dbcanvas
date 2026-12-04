@@ -157,6 +157,7 @@ func lsFindingMongoCacheBudget(b *lsBundle) []lsFinding {
 	var total float64
 	var parts []string
 	var srcs []int
+	var names []string
 	derived := 0
 	for _, s := range b.Sources {
 		if s.MongoCfg == nil || s.MongoCfg.CacheMB <= 0 {
@@ -167,6 +168,7 @@ func lsFindingMongoCacheBudget(b *lsBundle) []lsFinding {
 			derived++
 		}
 		parts = append(parts, fmt.Sprintf("%s %.1f GiB", lsNode(b, s.Idx), s.MongoCfg.CacheMB/1024))
+		names = append(names, lsNode(b, s.Idx))
 		srcs = append(srcs, s.Idx)
 	}
 	if len(parts) == 0 {
@@ -178,7 +180,7 @@ func lsFindingMongoCacheBudget(b *lsBundle) []lsFinding {
 		return []lsFinding{{
 			ID: "mongo-cache-config", Sev: "info",
 			Title:   fmt.Sprintf("WiredTiger cache configured at %.1f GiB", total/1024),
-			Detail:  fmt.Sprintf("%s opened its storage engine with cache_size=%.0fM.", parts[0], total),
+			Detail:  fmt.Sprintf("%s opened its storage engine with cache_size=%.0fM (%.1f GiB).", names[0], total, total/1024),
 			Advice:  "That is the whole cache this member can use. If other database processes share the machine, check that their caches plus this one still fit — mongod sizes its own cache from the machine's total memory and cannot see its neighbours.",
 			Sources: srcs,
 		}}
@@ -191,11 +193,11 @@ func lsFindingMongoCacheBudget(b *lsBundle) []lsFinding {
 		// these members took half the MACHINE — the same machine, all of them.
 		f.Sev = "bad"
 		f.Title = fmt.Sprintf("%d members each sized their cache as though alone on the host — %.1f GiB between them", derived, total/1024)
-		f.Advice = "None of them has cacheSizeGB set, so each derived its cache from the machine's total memory: half of RAM minus a gigabyte, computed as if it were the only process there. Running as containers on one host, that is the same memory promised several times over. Pin storage.wiredTiger.engineConfig.cacheSizeGB on every member so the total leaves the host around 8 GiB for everything else, and weight it towards the member serving the workload rather than splitting it evenly. Measured on this hardware: three members deriving 14.19 GiB each on a 29.4 GiB host gave 111 TPS at p95 710 ms and ended with the primary aborting on a replication-lock timeout; 6/6/6 gave 377 TPS; 10/5/5 gave 637 TPS at p95 71 ms."
+		f.Advice = "None of them has cacheSizeGB set, so each derived its cache from the machine's total memory: half of RAM minus a gigabyte, computed as if it were the only process there. Running as containers on one host, that is the same memory promised several times over. Pin storage.wiredTiger.engineConfig.cacheSizeGB on every member so the total leaves the host around 8 GiB for everything else, and weight it towards the member serving the workload rather than splitting it evenly. Measured on a reference host: three members deriving 14.19 GiB each on a 29.4 GiB host gave 111 TPS at p95 710 ms and ended with the primary aborting on a replication-lock timeout; 6/6/6 gave 377 TPS; 10/5/5 gave 637 TPS at p95 71 ms."
 	} else {
 		f.Sev = "info"
 		f.Title = fmt.Sprintf("%d members ask for %.1f GiB of cache between them", len(parts), total/1024)
-		f.Advice = "These caches were set deliberately. They are claims on the same host's memory, so what matters is the total: leave the machine around 8 GiB beyond the sum for the heap, connections and the file-system cache the engine reads its own blocks through. Weighting the total towards the member serving the workload beats splitting it evenly — measured on this hardware, the same 20 GiB gave 377 TPS as 6/6/6 and 637 TPS as 10/5/5."
+		f.Advice = "These caches were set deliberately. They are claims on the same host's memory, so what matters is the total: leave the machine around 8 GiB beyond the sum for the heap, connections and the file-system cache the engine reads its own blocks through. Weighting the total towards the member serving the workload beats splitting it evenly — measured on a reference host, the same 20 GiB gave 377 TPS as 6/6/6 and 637 TPS as 10/5/5."
 	}
 	return []lsFinding{f}
 }

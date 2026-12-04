@@ -96,24 +96,48 @@ func vsConfigAdvice(m *vsModel) []vsConfig {
 
 	// ================================================== innodb_buffer_pool_size
 	pool, hasPool := m.varNum("innodb_buffer_pool_size")
+	// What the capture itself says about the pool, so the advice cannot contradict the verdict
+	// above it (verdictBufferPool): a pool that never filled and that nothing missed did not
+	// limit this workload, whatever its size.
+	var poolFree, poolTotal float64
+	if s := m.Series["bufferPool"]; s != nil {
+		poolFree, poolTotal = seriesMedian(s, "freePages"), seriesMedian(s, "totalPages")
+	}
+	poolRoomy := poolTotal > 0 && poolFree/poolTotal*100 >= bufferPoolRoomyPct
 	switch {
+	case hasPool && ram > 0 && pool <= 256<<20 && ram >= 4<<30 && missPct < 1 && poolRoomy:
+		// The default, on a server whose data still fits in it. True, worth knowing, and not a
+		// problem this capture shows: said as information, where "critical" would argue with
+		// the verdict that the pool is not the constraint.
+		want := vsPoolTarget(ram)
+		add(vsConfig{Level: vsInfo, Variable: "innodb_buffer_pool_size",
+			Current: humanBytes(pool),
+			Suggest: fmt.Sprintf("leave it for this workload; raise it before the data outgrows it (%s to start on this %s host, less if other database processes share it)", humanBytes(want), humanBytes(ram)),
+			Why: fmt.Sprintf("This is the MySQL default. In this capture it limited nothing: %.0f%% of the pool was never allocated and %.1f%% of %s page requests/s missed it. It becomes the limit once the working set is larger than %s.",
+				poolFree/poolTotal*100, missPct, compactNum(reqs), humanBytes(pool)),
+			Effect: "In a reference test (a 29.4 GiB host, a 1.4 M-row OLTP workload) the same default gave 19.8 TPS where 8 GiB gave 727: that is what it costs once the data no longer fits, not before."})
 	case hasPool && ram > 0 && pool <= 256<<20 && ram >= 4<<30:
 		// The MySQL default is 128 MiB and has been since machines had 512 MiB of
 		// memory. It is the single most consequential unset variable in the file.
 		want := vsPoolTarget(ram)
+		cost := fmt.Sprintf("The pool served %s requests/s with %s misses/s (%.1f%%)", compactNum(reqs), compactNum(misses), missPct)
+		if misses > 0 {
+			cost += " — every one of those misses is a page InnoDB had to go and find because there was nowhere to keep it."
+		} else {
+			cost += ", and it is full: the next page this workload needs that is not in it has to be read from disk."
+		}
 		add(vsConfig{Level: vsCrit, Variable: "innodb_buffer_pool_size",
 			Current: humanBytes(pool),
-			Suggest: fmt.Sprintf("%s to start — but that is half of this %s machine, so divide it if other database processes share the host, and weight it towards the one serving the workload", humanBytes(want), humanBytes(ram)),
-			Why: fmt.Sprintf("%s of RAM on this host and InnoDB is allowed %s of it. The pool served %s requests/s with %s misses/s (%.1f%%) — every one of those misses is a page InnoDB had to go and find because there was nowhere to keep it.",
-				humanBytes(ram), humanBytes(pool), compactNum(reqs), compactNum(misses), missPct),
-			Effect: "Measured on this hardware (29.4 GiB, 20 threads, Percona Server 8.0.46, a 1.4 M-row OLTP workload with a second application on the same server): 19.8 TPS at p95 4.7 s with the 128 MiB default, and 727 TPS at p95 105 ms with the source at 8 GiB and its two replicas at 2 GiB each — 12 GiB across three servers on one host, not 16 GiB each. Nothing else changed. On an asynchronous replication stack this was the largest single difference measured; on a Galera cluster whose commits were already the bottleneck, the same change was worth 9%."})
+			Suggest: fmt.Sprintf("%s to start — but that is half of this %s machine (in a container the figure is the whole host's), so divide it if other database processes share the host, and weight it towards the one serving the workload", humanBytes(want), humanBytes(ram)),
+			Why:     fmt.Sprintf("%s of RAM on this host and InnoDB is allowed %s of it. %s", humanBytes(ram), humanBytes(pool), cost),
+			Effect:  "Measured on a reference host, not this one (29.4 GiB, 20 threads, Percona Server 8.0.46, a 1.4 M-row OLTP workload with a second application on the same server): 19.8 TPS at p95 4.7 s with the 128 MiB default, and 727 TPS at p95 105 ms with the source at 8 GiB and its two replicas at 2 GiB each — 12 GiB across three servers on one host, not 16 GiB each. Nothing else changed. On an asynchronous replication stack this was the largest single difference measured; on a Galera cluster whose commits were already the bottleneck, the same change was worth 9%."})
 	case hasPool && ram > 0 && pool < ram/4 && missPct >= 1:
 		add(vsConfig{Level: vsWarn, Variable: "innodb_buffer_pool_size",
 			Current: humanBytes(pool),
 			Suggest: fmt.Sprintf("%s, if nothing else on this %s machine needs the memory", humanBytes(pool*2), humanBytes(ram)),
 			Why: fmt.Sprintf("%.1f%% of page requests missed the pool (%s/s). The working set is larger than the pool and the host has memory left to give it.",
 				missPct, compactNum(misses)),
-			Effect: "Measured on this hardware: the same workload ran at 19.8 TPS with a 128 MiB pool and 727 TPS with an 8 GiB one — 37x, from this setting alone."})
+			Effect: "Measured on a reference host: the same workload ran at 19.8 TPS with a 128 MiB pool and 727 TPS with an 8 GiB one — 37x, from this setting alone."})
 	case hasPool && missPct < 0.5 && reqs > 0:
 		add(vsConfig{Level: vsOK, Variable: "innodb_buffer_pool_size",
 			Current: humanBytes(pool),
@@ -217,7 +241,7 @@ func vsConfigAdvice(m *vsModel) []vsConfig {
 				Current: fmt.Sprintf("%.0f — one thread applying everything the source produces", workers),
 				Suggest: "8 (with binlog_transaction_dependency_tracking=WRITESET on the source)",
 				Why:     fmt.Sprintf("This replica was %s behind at its worst. The source commits in parallel across many connections and a single applier replays them one at a time, so the gap grows with the write rate rather than with the size of any one transaction.", vsDur(lag)),
-				Effect:  "Measured on this hardware: with one applier the replica fell behind by 43 seconds every minute and reached 23 minutes of lag; with 8 workers and WRITESET dependency tracking on the source it cleared that entire backlog in under three minutes and finished a 180 s run at 2,074 TPS with zero lag. The primary gave up 15% of its throughput to do it — which is the honest price, and it is the difference between a replica you can fail over to and one you cannot.",
+				Effect:  "Measured on a reference host: with one applier the replica fell behind by 43 seconds every minute and reached 23 minutes of lag; with 8 workers and WRITESET dependency tracking on the source it cleared that entire backlog in under three minutes and finished a 180 s run at 2,074 TPS with zero lag. The primary gave up 15% of its throughput to do it — which is the honest price, and it is the difference between a replica you can fail over to and one you cannot.",
 				Risk:    "Parallel apply needs replica_preserve_commit_order=ON (the default since 8.0.27) to keep the replica's commit order identical to the source's. Without it, a reader on the replica can see transactions in an order the source never had."})
 		case hasW && workers <= 1:
 			add(vsConfig{Level: vsWarn, Variable: "replica_parallel_workers",
@@ -251,7 +275,7 @@ func vsConfigAdvice(m *vsModel) []vsConfig {
 				Current: fmt.Sprintf("%.0f — one thread applying everything the cluster produces", th),
 				Suggest: "8, or the number of cores",
 				Why:     fmt.Sprintf("Flow control had the writers paused %.0f%% of the time. Every node applies every write set, and with one applier a node that falls behind does not lag quietly the way an asynchronous replica does — it throttles the entire cluster down to its own speed.", fcPaused),
-				Effect:  "Measured on this hardware: a 3-node PXC 8.0.46 cluster at the shipped defaults spent 99.9% of the capture paused by flow control and delivered 31 TPS. With 8 appliers, a 2 GiB gcache and gcs.fc_limit=500 — durability relaxed in the same step — it spent 0.0% paused and delivered 2,032 TPS at p99 31 ms."})
+				Effect:  "Measured on a reference host: a 3-node PXC 8.0.46 cluster at the shipped defaults spent 99.9% of the capture paused by flow control and delivered 31 TPS. With 8 appliers, a 2 GiB gcache and gcs.fc_limit=500 — durability relaxed in the same step — it spent 0.0% paused and delivered 2,032 TPS at p99 31 ms."})
 		case hasTh && th <= 1:
 			add(vsConfig{Level: vsWarn, Variable: "wsrep_slave_threads",
 				Current: fmt.Sprintf("%.0f", th),
@@ -271,7 +295,7 @@ func vsConfigAdvice(m *vsModel) []vsConfig {
 				Current: g,
 				Suggest: "2G, or enough to cover the longest restart you expect",
 				Why:     "The gcache is the window a restarted node can rejoin through with an incremental transfer. Once it has wrapped, the node needs a full state transfer instead — which copies the entire dataset from a donor that is serving traffic while it does.",
-				Effect:  "Measured on this hardware: raising it to 2 GiB alongside 8 appliers and gcs.fc_limit=500 took flow-control pause from 18.8% to 0.0% and p99 from 87 ms to 31 ms."})
+				Effect:  "Measured on a reference host: raising it to 2 GiB alongside 8 appliers and gcs.fc_limit=500 took flow-control pause from 18.8% to 0.0% and p99 from 87 ms to 31 ms."})
 		}
 	}
 	return out

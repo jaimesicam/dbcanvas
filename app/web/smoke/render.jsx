@@ -3683,7 +3683,9 @@ check('core dump: every server-state section carries its own gdb', () => {
   }
   const html = renderToString(<GdbServerState state={{ status: 'ready', core: 'c' }} busy={false} data={data} error="" onThread={noop} />)
   for (const label of ['these tiles', 'the cluster card', 'InnoDB transactions', 'the sessions', 'the error log']) {
-    if (!html.includes(`gdb — how ${label} was read`)) throw new Error(`no gdb disclosure for ${label}`)
+    // Plural labels read "were": "how these tiles was read" was on the page for months.
+    if (!html.includes(`gdb — how ${label} was read`) && !html.includes(`gdb — how ${label} were read`)) throw new Error(`no gdb disclosure for ${label}`)
+    if (html.includes('these tiles was read') || html.includes('the sessions was read')) throw new Error('a plural label is read with "was"')
   }
   return html
 })

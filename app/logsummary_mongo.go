@@ -769,6 +769,28 @@ func lsResolveMongo(node string, events []lsEvent) {
 			e.State = ""
 		}
 	}
+	// A mongod that never states a replica-set state is not in a set: it stands alone, and
+	// "Ready for connections" is then the whole of being in service. Without this a
+	// standalone server sat in STARTING from its first record to the end of the window, and
+	// was reported as never having answered a query. For a member, the set's own records
+	// move it on from STARTING (STARTUP2, SECONDARY, PRIMARY), and 23015 is left alone: it
+	// says nothing about whether the member has joined.
+	inSet := false
+	for i := range events {
+		switch events[i].State {
+		case "", lsStateStarting, lsStateDown:
+		default:
+			inSet = true
+		}
+	}
+	if inSet {
+		return
+	}
+	for i := range events {
+		if events[i].Code == "23015" && events[i].State == "" {
+			events[i].State = lsStateUp
+		}
+	}
 }
 
 // lsMongoDur renders a duration the way an operator says one, so a build that took eight
