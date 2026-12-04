@@ -3184,7 +3184,15 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // (histSkip). Nodes, links and clusters are restored; what was deployed is not touched.
   const hist = useRef({ undo: [], redo: [], base: null, timer: null, skip: true })
   const [, setHistTick] = useState(0)
+  // histSkip: the next state is not a step and starts the history's base again (a reload, an
+  // undo or redo itself). Only for a caller that then really sets new state: a skip left
+  // standing would swallow the user's next change instead.
   const histSkip = () => { hist.current.skip = true }
+  // histAuto marks arrays a layout pass is about to set. They are not steps of their own, and
+  // they must not cost one either: a pass that follows an added or deleted node arrives while
+  // that change is still settling, and the step that is recorded is the change with its layout.
+  const autoSnaps = useRef(new WeakSet())
+  const histAuto = (...arrays) => { for (const a of arrays) if (a) autoSnaps.current.add(a) }
   useEffect(() => {
     const h = hist.current
     const snap = { nodes, edges, frames }
@@ -3195,12 +3203,19 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       h.base = snap
       return
     }
+    const b = h.base
+    const auto = autoSnaps.current
+    const layoutOnly = snap.edges === b.edges
+      && (snap.nodes === b.nodes || auto.has(snap.nodes))
+      && (snap.frames === b.frames || auto.has(snap.frames))
+    // A layout pass with nothing settling: where the cards stand now is the new base.
+    if (layoutOnly && !h.timer) { h.base = snap; return }
     clearTimeout(h.timer)
     h.timer = setTimeout(() => {
       h.timer = null
-      const b = h.base
-      if (b.nodes === snap.nodes && b.edges === snap.edges && b.frames === snap.frames) return
-      h.undo.push(b)
+      const base = h.base
+      if (base.nodes === snap.nodes && base.edges === snap.edges && base.frames === snap.frames) return
+      h.undo.push(base)
       if (h.undo.length > 100) h.undo.shift()
       h.redo = []
       h.base = snap
@@ -3315,7 +3330,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       fz = r.frames
       nz = r.nodes
     }
-    histSkip()
+    histAuto(fz, nz)
     setFramesRaw(fz)
     setNodesRaw(nz)
   }, [memberH]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -3526,8 +3541,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
       return { ...n, x: p.x, y: p.y }
     })
     if (!changed) return
-    histSkip()
-    setFramesRaw(fs.map((f) => (move[f.id] ? { ...f, x: f.x + move[f.id].dx, y: f.y + move[f.id].dy } : f)))
+    const nextFrames = fs.map((f) => (move[f.id] ? { ...f, x: f.x + move[f.id].dx, y: f.y + move[f.id].dy } : f))
+    histAuto(nextFrames, nextNodes)
+    setFramesRaw(nextFrames)
     setNodesRaw(nextNodes)
   }
   useEffect(() => {
@@ -3550,10 +3566,13 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     h.timer = null
     h.undo.push(designRef.current)
     h.redo = []
-    histSkip()
+    const unpinnedNodes = ns.map((n) => (n.pinned ? { ...n, pinned: false } : n))
+    const unpinnedFrames = fs.map((f) => (f.pinned ? { ...f, pinned: false } : f))
+    histAuto(unpinnedNodes, unpinnedFrames)
+    h.base = { nodes: unpinnedNodes, edges: designRef.current.edges, frames: unpinnedFrames }
     tidyFit.current = true
-    setNodesRaw(ns.map((n) => (n.pinned ? { ...n, pinned: false } : n)))
-    setFramesRaw(fs.map((f) => (f.pinned ? { ...f, pinned: false } : f)))
+    setNodesRaw(unpinnedNodes)
+    setFramesRaw(unpinnedFrames)
     setHistTick((t) => t + 1)
   }
 
@@ -3630,6 +3649,9 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         fz = r.frames
         nz = r.nodes
       }
+      // A reload starts the history again, and a change still settling does not survive it.
+      clearTimeout(hist.current.timer)
+      hist.current.timer = null
       histSkip()
       hist.current.undo = []
       hist.current.redo = []

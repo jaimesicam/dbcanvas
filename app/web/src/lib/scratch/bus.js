@@ -8,7 +8,8 @@
 const queue = []
 const subs = new Set()
 
-// sendToScratchboard queues { type, title, input, state } for the board and switches to it. type
+// sendToScratchboard queues { type, title, input, state, back } for the board and switches to it.
+// back ({ hash, label }) asks the board for a button back to the page that sent it. type
 // is optional (the board picks the card that fits the input); state is merged over the card's own
 // starting state (e.g. the TLS Inspector's separate ca.crt).
 export function sendToScratchboard(item) {

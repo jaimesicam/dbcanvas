@@ -2,6 +2,7 @@
 //
 // Reads, as they are pasted (client borders and headers included):
 //   - MySQL EXPLAIN FORMAT=JSON — the classic query_block form and explain_json_format_version=2
+//     (bare, or wrapped in query_plan as MySQL 9 prints it)
 //   - MySQL EXPLAIN FORMAT=TREE and EXPLAIN ANALYZE (`-> ...` lines)
 //   - MySQL tabular EXPLAIN, `|`-bordered or the `\G` vertical form
 //   - PostgreSQL EXPLAIN / EXPLAIN (ANALYZE, BUFFERS) text, as psql prints it, and FORMAT JSON
@@ -95,7 +96,12 @@ function fromJSON(t) {
   const first = Array.isArray(v) ? v[0] : v
   if (first && first.Plan) return pgJSON(Array.isArray(v) ? v : [v])
   if (first && first.query_block) return { format: 'MySQL FORMAT=JSON', roots: [myBlock(first.query_block)], summary: first.query_block.cost_info ? [['Query cost', first.query_block.cost_info.query_cost]] : [] }
-  if (first && (first.operation || first.inputs)) return myV2(first)
+  // MySQL 9 wraps the version-2 plan: { query, query_plan: { operation, inputs, … }, query_type,
+  // json_schema_version }. 8.4 with explain_json_format_version=2 prints the plan bare.
+  const v2 = first && first.query_plan && typeof first.query_plan === 'object'
+    ? { ...first.query_plan, query: first.query_plan.query || first.query }
+    : first
+  if (v2 && (v2.operation || v2.inputs)) return myV2(v2)
   return { error: 'JSON, but not a MySQL or PostgreSQL plan' }
 }
 

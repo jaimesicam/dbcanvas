@@ -9,6 +9,9 @@ import { useDialog } from '../components/Dialog.jsx'
 import { DbxGrid, ValueViewer } from '../components/DbxGrid.jsx'
 import { DbxChart } from '../components/DbxChart.jsx'
 import { useHandoff, sendHandoff } from '../lib/handoff.js'
+import { ExplainView as PlanView } from '../components/scratch/ExplainCard.jsx'
+import { parseExplain } from '../lib/scratch/explain.js'
+import { useRefreshOnVisible } from '../lib/useRefresh.jsx'
 import {
   ENGINE_LABEL, KIND_ICON, cellText, copyText, dbxApi, fmtBytes, fmtDuration,
   fmtNumber, formatSQL, isDestructiveSQL, isNull, prettyJson, statementAt,
@@ -48,6 +51,9 @@ const newTab = (patch = {}) => {
     command: '',
     limit: DEFAULT_LIMIT,
     result: null,
+    // The last Explain, kept apart from the last result: asking for a plan does not throw the rows
+    // away, and the Explain view never has rows to mistake for a plan.
+    explain: null,
     running: false,
     queryId: '',
     view: 'results',
@@ -101,6 +107,8 @@ export default function DatabaseExplorer() {
   }, [])
 
   useEffect(() => { load() }, [load])
+  // A stack deployed, stopped or destroyed while another page was on screen.
+  useRefreshOnVisible(load)
 
   // Refresh re-reads the connections AND everything expanded under them. Each tree node
   // fetches its children once, on first expand, and keeps what it got — including an
@@ -124,6 +132,21 @@ export default function DatabaseExplorer() {
   })
 
   const say = (m) => { setToast(m); setTimeout(() => setToast(''), 2500) }
+
+  // A click on a connection in the tree. A tab that is still empty takes the connection; a tab
+  // with work in it is left alone, and the connection gets (or returns to) a tab of its own:
+  // a statement written for one server is never left one keystroke from running on another.
+  const pickConnection = (c) => {
+    if (tab.connectionId === c.id) return
+    const empty = !tab.object && !tab.result && !tab.explain && !(tab.sql || '').trim() && !(tab.command || '').trim()
+    if (!tab.connectionId || empty) {
+      patchTab(tab.key, { connectionId: c.id, database: '', schema: '', result: null, explain: null, armed: false, title: c.label })
+      return
+    }
+    const mine = tabs.find((t) => t.connectionId === c.id && !t.object)
+    if (mine) setActive(mine.key)
+    else openTab({ connectionId: c.id, title: c.label })
+  }
 
   const openTab = (patch) => {
     const t = newTab(patch)
@@ -169,12 +192,13 @@ export default function DatabaseExplorer() {
       req.sql = (override && override.sql) || t.sql
       if (!req.sql.trim()) { say('Nothing to run.'); return }
     }
-    patchTab(t.key, { running: true, queryId, view: override && override.explain ? 'explain' : 'results' })
+    const slot = override && override.explain ? 'explain' : 'result'
+    patchTab(t.key, { running: true, queryId, view: slot === 'explain' ? 'explain' : 'results' })
     try {
       const res = await dbxApi.query(req)
-      patchTab(t.key, { running: false, result: res, queryId: '' })
+      patchTab(t.key, { running: false, [slot]: res, queryId: '' })
     } catch (e) {
-      patchTab(t.key, { running: false, queryId: '', result: { engine, error: { engine, message: e.message, display: e.message } } })
+      patchTab(t.key, { running: false, queryId: '', [slot]: { engine, error: { engine, message: e.message, display: e.message } } })
     }
     refreshHistory()
   }, [flatConns, patchTab])
@@ -248,7 +272,7 @@ export default function DatabaseExplorer() {
               gen={treeGen}
               stacks={conns} pmmWarning={pmmWarning}
               onRefresh={load}
-              onPickConnection={(c) => patchTab(tab.key, { connectionId: c.id, database: '', schema: '', title: c.label })}
+              onPickConnection={pickConnection}
               onOpenObject={openObject}
               onNewQuery={(c, database, schema) => openTab({ connectionId: c.id, database: database || '', schema: schema || '', title: `${c.label}` })}
               activeConnId={tab.connectionId}
@@ -795,6 +819,8 @@ function TabBody({ tab, conn, conns, editorH, setEditorH, patch, onRun, onCancel
   const engine = conn ? conn.engine : ''
   const caps = (conn && conn.capabilities) || {}
   const res = tab.result
+  // What is selected in the SQL editor, for Explain: the bar's button cannot see the textarea.
+  const selRef = useRef(null)
   // The Run button asks before a destructive statement, as the keyboard shortcut does.
   const [confirm, setConfirm] = useState(null)
   const runFromBar = (o) => {
@@ -819,14 +845,14 @@ function TabBody({ tab, conn, conns, editorH, setEditorH, patch, onRun, onCancel
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">
-      <QueryBar tab={tab} conn={conn} conns={conns} patch={patch} onRun={runFromBar} onCancel={onCancel} onSave={onSave} say={say} />
+      <QueryBar tab={tab} conn={conn} conns={conns} patch={patch} onRun={runFromBar} onCancel={onCancel} onSave={onSave} say={say} selRef={selRef} />
       {conn && conn.readOnly && <ReadOnlyBanner tab={tab} conn={conn} patch={patch} onArmChange={onArmChange} />}
       <div className="shrink-0 overflow-auto border-b" style={{ height: editorH }}>
         {engine === 'mongodb'
           ? <MongoEditor tab={tab} patch={patch} onRun={onRun} />
           : engine === 'valkey'
             ? <ValkeyEditor tab={tab} patch={patch} onRun={onRun} />
-            : <SqlEditor tab={tab} patch={patch} onRun={onRun} readOnly={!!(conn && conn.readOnly && !tab.armed)} />}
+            : <SqlEditor tab={tab} patch={patch} onRun={onRun} selRef={selRef} readOnly={!!(conn && conn.readOnly && !tab.armed)} />}
       </div>
       <Splitter horizontal onDrag={(dy) => setEditorH((h) => Math.min(640, Math.max(90, h + dy)))} />
 
@@ -841,7 +867,9 @@ function TabBody({ tab, conn, conns, editorH, setEditorH, patch, onRun, onCancel
           </button>
         ))}
         <div className="flex-1" />
-        {res && <ResultSummary res={res} />}
+        {tab.view === 'explain'
+          ? tab.explain && <ResultSummary res={tab.explain} plan />
+          : res && <ResultSummary res={res} />}
       </div>
 
       <div className="min-h-0 flex-1 overflow-hidden">
@@ -863,8 +891,13 @@ function TabBody({ tab, conn, conns, editorH, setEditorH, patch, onRun, onCancel
   )
 }
 
-function ResultSummary({ res }) {
+function ResultSummary({ res, plan }) {
   if (res.error) return <span className="text-xs text-danger">error · {fmtDuration(res.error.elapsedMs || res.durationMs)}</span>
+  // A plan's "rows" are lines of JSON or of text: only the time means anything.
+  if (plan) {
+    const n = (res.sets || []).length
+    return <span className="text-xs tabular-nums text-muted">{fmtDuration(res.durationMs)}{n > 1 ? ` · ${n} plans` : ''}</span>
+  }
   const rows = (res.sets || []).reduce((a, s) => a + (s.rowCount || 0), 0)
   const aff = (res.sets || []).reduce((a, s) => a + (s.affectedRows || 0), 0)
   return (
@@ -922,7 +955,7 @@ function ReadOnlyBanner({ tab, conn, patch, onArmChange }) {
   )
 }
 
-function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say }) {
+function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say, selRef }) {
   const caps = (conn && conn.capabilities) || {}
   const [dialog, ask] = useDialog()
   return (
@@ -940,7 +973,7 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say }) {
             const c = conns.find((x) => x.id === t.key)
             // Arming belongs to the connection it was granted for, so changing the
             // connection disarms — you do not inherit a write unlock by switching.
-            patch({ connectionId: t.key, database: '', schema: '', result: null, armed: false, title: c ? c.label : tab.title })
+            patch({ connectionId: t.key, database: '', schema: '', result: null, explain: null, armed: false, title: c ? c.label : tab.title })
           }} />
       </div>
       <DatabasePicker tab={tab} conn={conn} patch={patch} />
@@ -963,7 +996,13 @@ function QueryBar({ tab, conn, conns, patch, onRun, onCancel, onSave, say }) {
         </Button>
       )}
       {caps.explain && !tab.running && (
-        <Button size="sm" variant="subtle" onClick={() => onRun({ explain: true })} disabled={!tab.connectionId}>
+        <Button size="sm" variant="subtle" disabled={!tab.connectionId || !(tab.sql || '').trim()}
+          why={!tab.connectionId ? 'Pick a connection first.' : 'Write a statement to explain first.'}
+          title="Ask the database for the plan of the selected text, or of every statement in the editor. The statement itself is not run."
+          onClick={() => {
+            const sel = selRef && selRef.current ? selRef.current() : ''
+            onRun(sel ? { explain: true, sql: sel } : { explain: true })
+          }}>
           Explain
         </Button>
       )}
@@ -1025,9 +1064,16 @@ function DatabasePicker({ tab, conn, patch }) {
 
 // ------------------------------------------------------------------ editors
 
-function SqlEditor({ tab, patch, onRun, readOnly }) {
+function SqlEditor({ tab, patch, onRun, readOnly, selRef }) {
   const ref = useRef(null)
   const [confirm, setConfirm] = useState(null)
+  // The bar's Explain reads the selection through this.
+  if (selRef) {
+    selRef.current = () => {
+      const el = ref.current
+      return el ? String(el.value || '').slice(el.selectionStart, el.selectionEnd).trim() : ''
+    }
+  }
 
   const submit = (selectionOnly) => {
     const el = ref.current
@@ -1180,6 +1226,9 @@ function ResultBody({ tab, conn, res, primary, sets, onOpenValue, onEditRow, pat
   if (tab.view === 'indexes' && tab.object) return <IndexesView detail={detail} />
   if (tab.view === 'ddl' && tab.object) return <DDLView detail={detail} />
 
+  // The Explain view reads the last Explain and nothing else: rows are never shown as a plan.
+  if (tab.view === 'explain') return <ExplainTab tab={tab} onRun={onRun} />
+
   if (!res) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 p-8 text-center text-sm text-muted">
@@ -1197,12 +1246,6 @@ function ResultBody({ tab, conn, res, primary, sets, onOpenValue, onEditRow, pat
   if (tab.view === 'chart') {
     return <DbxChart columns={(primary && primary.columns) || []} rows={(primary && primary.rows) || []} name={tab.title} />
   }
-  if (tab.view === 'explain') {
-    const ex = sets.find((s) => s.kind === 'explain') || primary
-    if (!ex) return <div className="p-6 text-sm text-muted">Press <b>Explain</b> to ask this database for a plan.</div>
-    return <ExplainView set={ex} />
-  }
-
   return (
     <div className="flex h-full min-h-0 flex-col">
       {sets.length > 1 && (
@@ -1299,24 +1342,88 @@ export function planText(set) {
   return [cols, ...rows.map((r) => r.map(cell))].map((r) => `| ${r.join(' | ')} |`).join('\n')
 }
 
-function ExplainView({ set }) {
-  // The next step for a plan: Scratchboard's EXPLAIN reader, which draws it as a tree and says
-  // what in it is worth a look. Handed over in memory (lib/scratch/bus.js), never through
-  // browser storage, like everything else that goes onto the board.
-  const toScratch = () => {
-    const stmt = String(set.statement || '').replace(/\s+/g, ' ').trim()
-    sendToScratchboard({ type: 'explain', title: stmt ? `EXPLAIN ${stmt.length > 60 ? `${stmt.slice(0, 59)}…` : stmt}` : 'EXPLAIN', input: planText(set) })
-  }
-  return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex items-center gap-3 border-b px-3 py-1.5 text-xs text-muted">
-        <span className="flex-1">The plan as the database reported it. <b>EXPLAIN</b> only — never <code>ANALYZE</code>, which would run the statement.</span>
-        <Button size="sm" variant="subtle" onClick={toScratch}>Read it in Scratchboard</Button>
+// typedExplain: the statement was already an EXPLAIN (or DESCRIBE), so it went as written.
+const typedExplain = (stmt) => /^\s*(EXPLAIN|DESCRIBE|DESC)\b/i.test(stmt || '')
+// explainRuns: an EXPLAIN ANALYZE, in either spelling. That one executes the statement.
+const explainRuns = (stmt) => /^\s*EXPLAIN\s*(\([^)]*\bANALYZE\b[^)]*\)|ANALYZE\b)/i.test(stmt || '')
+// explainTitle names a plan by its statement, without the EXPLAIN it may already start with.
+export const explainTitle = (stmt) => {
+  const q = String(stmt || '').replace(/\s+/g, ' ').trim().replace(/^EXPLAIN\s*(\([^)]*\)\s*)?((ANALYZE|VERBOSE|FORMAT\s*=\s*\w+)\s+)*/i, '')
+  return q ? `EXPLAIN ${q.length > 60 ? `${q.slice(0, 59)}…` : q}` : 'EXPLAIN'
+}
+
+// ExplainTab is the Explain view: the last plan asked for on this tab, one pane per statement.
+function ExplainTab({ tab, onRun }) {
+  const res = tab.explain
+  if (tab.running && !res) return <div className="p-6 text-sm text-muted">Asking the database for the plan…</div>
+  if (!res) {
+    const can = !!tab.connectionId && !!(tab.sql || '').trim()
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center text-sm text-muted">
+        <p>No plan yet. <b>Explain</b> asks the database how it would run the statement, without running it.</p>
+        <Button size="sm" variant="primary" disabled={!can} why="Write a statement to explain first."
+          onClick={() => onRun({ explain: true })}>Explain</Button>
       </div>
-      <div className="min-h-0 flex-1 overflow-auto">
-        {set.payload
+    )
+  }
+  if (res.error) return <ErrorPanel err={res.error} />
+  const sets = res.sets || []
+  if (!sets.length) return <div className="p-6 text-sm text-muted">The database returned no plan.</div>
+  return (
+    <div className="flex h-full min-h-0 flex-col overflow-auto">
+      {sets.map((s, i) => (
+        <div key={i} className={sets.length > 1 ? 'shrink-0 border-b' : 'min-h-0 flex-1'}>
+          <ExplainPane set={s} many={sets.length > 1} />
+        </div>
+      ))}
+    </div>
+  )
+}
+
+// ExplainPane draws one plan: read (the tree and what in it is worth a look, from the same reader
+// as Scratchboard's EXPLAIN card) or as the database returned it. A plan the reader does not
+// know is shown raw, with the reason.
+function ExplainPane({ set, many }) {
+  const text = useMemo(() => planText(set), [set])
+  const parsed = useMemo(() => (text.trim() ? parseExplain(text) : { error: 'No plan returned.' }), [text])
+  const readable = !parsed.error
+  const [raw, setRaw] = useState(false)
+  const [focus, setFocus] = useState(null)
+  const showRaw = raw || !readable
+  const stmt = String(set.statement || '')
+  // Handed over in memory (lib/scratch/bus.js), never through browser storage, like everything
+  // else that goes onto the board. `back` is where the board's "Back" returns to.
+  const toScratch = () => sendToScratchboard({ type: 'explain', title: explainTitle(stmt), input: text, back: { hash: 'database-explorer', label: 'Back to the query' } })
+  const cols = set.columns || []
+  return (
+    <div className={`flex min-h-0 flex-col ${many ? '' : 'h-full'}`}>
+      <div className="flex shrink-0 flex-wrap items-center gap-2 border-b px-3 py-1.5 text-xs text-muted">
+        <span className="min-w-0 flex-1">
+          {many && <code className="mr-2 text-fg">{stmt.replace(/\s+/g, ' ').slice(0, 80)}</code>}
+          {explainRuns(stmt)
+            ? <span className="text-warning">Sent as written: <b>EXPLAIN ANALYZE</b> ran the statement to measure it.</span>
+            : typedExplain(stmt)
+              ? <span>Sent as written. The statement itself was not run.</span>
+              : <span>The plan only: the statement itself was not run.</span>}
+        </span>
+        <div className="inline-flex overflow-hidden rounded-md border" role="group" aria-label="How to show the plan">
+          <button type="button" disabled={!readable} aria-pressed={!showRaw} onClick={() => setRaw(false)}
+            title={readable ? 'The plan as a tree, with what is worth a look' : parsed.error}
+            className={`px-2 py-0.5 ${!showRaw ? 'bg-surface2 font-medium text-fg' : ''} ${readable ? '' : 'opacity-50'}`}>Plan</button>
+          <button type="button" aria-pressed={showRaw} onClick={() => setRaw(true)}
+            className={`border-l px-2 py-0.5 ${showRaw ? 'bg-surface2 font-medium text-fg' : ''}`}>Raw</button>
+        </div>
+        <Button size="sm" variant="subtle" onClick={toScratch} title="Keep this plan on the Scratchboard, to compare it with another or to share it">Send to Scratchboard</Button>
+      </div>
+      <div className={`min-h-0 ${many ? '' : 'flex-1'} overflow-auto`}>
+        {!showRaw && <div className="p-3"><PlanView res={parsed} focus={focus} onFocus={(id) => setFocus((f) => (f === id ? null : id))} /></div>}
+        {showRaw && !readable && <div className="border-b px-3 py-1.5 text-xs text-muted">Shown as the database returned it: {parsed.error}.</div>}
+        {showRaw && (set.payload
           ? <pre className="p-3 font-mono text-xs leading-relaxed">{prettyJson(typeof set.payload === 'string' ? set.payload : JSON.stringify(set.payload))}</pre>
-          : <DbxGrid columns={set.columns || []} rows={set.rows || []} name="explain" emptyLabel="No plan returned." />}
+          // A text plan is one column, a line per row: text, with its indentation, not a grid.
+          : cols.length === 1
+            ? <pre className="p-3 font-mono text-xs leading-relaxed">{(set.rows || []).map((r) => String(r[0] ?? '')).join('\n') || 'No plan returned.'}</pre>
+            : <div className={many ? 'h-64' : 'h-full'}><DbxGrid columns={cols} rows={set.rows || []} name="explain" emptyLabel="No plan returned." /></div>)}
       </div>
     </div>
   )

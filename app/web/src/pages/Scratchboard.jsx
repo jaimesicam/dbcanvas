@@ -575,7 +575,27 @@ export default function Scratchboard() {
   spawnRef.current = spawn
 
   // Content handed over from other pages, in memory, onto the board that is open.
-  useEffect(() => subscribeScratchboard((item) => spawn(item.type || suggest(item.input)[0]?.type || 'note', item.input, { title: item.title, state: item.state })), [spawn])
+  // The same thing sent again (the plan of the same statement, explained once more) goes back
+  // into its card rather than adding a second one. item.back is where the sender wants a way
+  // back to: Explorer's query, for a plan.
+  const cardsRef = useRef(cards)
+  cardsRef.current = cards
+  const [back, setBack] = useState(null) // { hash, label }
+  useEffect(() => subscribeScratchboard((item) => {
+    const type = item.type || suggest(item.input)[0]?.type || 'note'
+    if (item.back && item.back.hash) setBack(item.back)
+    const same = item.title ? cardsRef.current.find((c) => c.type === type && c.title === item.title) : null
+    if (same) {
+      setCards((cs) => {
+        const top = topZ(cs)
+        return cs.map((c) => (c.id === same.id ? { ...c, z: top + 1, collapsed: false, state: { ...c.state, input: item.input, ...(item.state || {}) } } : c))
+      })
+      setFlash(same.id)
+      setNotice('Updated the card it was already on')
+      return
+    }
+    setFlash(spawn(type, item.input, { title: item.title, state: item.state }))
+  }), [spawn, setCards])
 
   const patchCard = (id, fn) => setCards((cs) => cs.map((c) => (c.id === id ? fn(c) : c)))
   const focus = (id) => setCards((cs) => {
@@ -764,6 +784,11 @@ export default function Scratchboard() {
           )}
         </div>
         <span className="flex-1" />
+        {back && (
+          <Button variant="outline" size="sm" onClick={() => { const h = back.hash; setBack(null); location.hash = h }}>
+            <Icon.ArrowLeft size={14} /> {back.label || 'Back'}
+          </Button>
+        )}
         {notice && <span className="text-[11px] text-success">{notice}</span>}
         <Button variant="outline" size="sm" disabled={!lastUndo} onClick={runUndo} title={lastUndo ? `Undo ${lastUndo.label} (Ctrl/⌘+Z)` : 'Nothing to undo'}>
           <Icon.ArrowLeft size={14} /> Undo

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef } from 'react'
+import { usePageVisible } from './usePolling.jsx'
 
 // useRefresh.jsx — the Refresh button in the top bar, and how a page gets one.
 //
@@ -50,4 +51,22 @@ export function runAll(fns) {
   return Promise.allSettled([...fns].map((fn) => {
     try { return Promise.resolve(fn()) } catch (e) { return Promise.reject(e) }
   }))
+}
+
+// useRefreshOnVisible calls cb each time the page comes back on screen (not on mount: the page
+// loads itself then). For the lists that go stale behind a mounted tab: which nodes are running,
+// which captures exist. A stack deployed from another page is then there on arrival, without
+// the Refresh button. cb must only re-read from the server; it is held in a ref.
+export function useRefreshOnVisible(cb, enabled = true) {
+  const visible = usePageVisible()
+  const cbRef = useRef(cb)
+  cbRef.current = cb
+  const seen = useRef(false)
+  useEffect(() => {
+    if (!visible) return
+    if (!seen.current) { seen.current = true; return }
+    if (enabled && typeof cbRef.current === 'function') {
+      try { Promise.resolve(cbRef.current()).catch(() => {}) } catch { /* a refresh that throws is not worth a blank page */ }
+    }
+  }, [visible, enabled])
 }

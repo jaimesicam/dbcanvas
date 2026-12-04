@@ -19,9 +19,11 @@ export function copy(text) {
 // by hand; the next change to its text fits it to the text again.
 export function Input({ value, onChange, placeholder, label, rows = 5, maxRows = 30, onSelectText }) {
   const ref = useRef(null)
-  useLayoutEffect(() => {
+  const fit = () => {
     const t = ref.current
-    if (!t) return
+    // Not laid out (the board is on a page that is not on screen): there is nothing to measure,
+    // and measuring anyway fits the field to a height of zero. The observer below fits it later.
+    if (!t || !t.clientWidth) return
     t.style.height = 'auto'
     const cs = getComputedStyle(t)
     const line = parseFloat(cs.lineHeight) || 14
@@ -30,7 +32,22 @@ export function Input({ value, onChange, placeholder, label, rows = 5, maxRows =
     const want = t.scrollHeight + border
     t.style.height = `${Math.min(want, max)}px`
     t.style.overflowY = want > max ? 'auto' : 'hidden'
-  }, [value, maxRows])
+  }
+  useLayoutEffect(fit, [value, maxRows])
+  // A card that arrives while the board is hidden (sent from another page) is fitted when the
+  // field first has a width.
+  useEffect(() => {
+    const t = ref.current
+    if (!t || typeof ResizeObserver === 'undefined') return undefined
+    let had = t.clientWidth > 0
+    const ro = new ResizeObserver(() => {
+      const has = t.clientWidth > 0
+      if (has && !had) fit()
+      had = has
+    })
+    ro.observe(t)
+    return () => ro.disconnect()
+  }, [])
   return (
     <textarea aria-label={label} ref={ref} className={area} rows={rows} value={value} placeholder={placeholder} spellCheck={false}
       onChange={(e) => onChange(e.target.value)}

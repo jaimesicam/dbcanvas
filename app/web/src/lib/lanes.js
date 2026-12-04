@@ -128,6 +128,8 @@ function laneOrder(units, links) {
     near.get(b).push(a)
   }
   const used = LANES.map((l) => l.id).filter((id) => out.get(id).length)
+  // A stack with nothing on it yet has no lane to start from.
+  if (!used.length) return out
   const anchor = used.includes('data') ? used.indexOf('data') : 0
   // Where a unit stands in its lane, 0 (top) to 1 (bottom), once its lane is ordered.
   const rank = new Map()

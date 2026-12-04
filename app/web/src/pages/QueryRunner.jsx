@@ -7,6 +7,8 @@ import { TOOL_HELP } from '../lib/help.js'
 import { useRefresh } from '../lib/useRefresh.jsx'
 import { RunHistory } from '../components/RunHistory.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
+import { useHandoff } from '../lib/handoff.js'
+import { useRefreshOnVisible } from '../lib/useRefresh.jsx'
 
 // Query Runner — define one or more queries, each pointed at a canvas-provisioned DB
 // node (picked from a dropdown), with per-query load parameters (count / threads /
@@ -54,6 +56,30 @@ export default function QueryRunner() {
     refreshHistory()
   }, [])
   useRefresh(() => Promise.all([loadTargets(), refreshHistory()]))
+  useRefreshOnVisible(() => Promise.all([loadTargets(), refreshHistory()]))
+
+  // Explorer's "Open in Query Runner": the statement, its server and its database go into the
+  // first query when that one is untouched, and into a query of their own otherwise. The target
+  // is held until the targets have loaded, so a key is never set that the picker cannot show.
+  const [handed, setHanded] = useState(null)
+  useHandoff('qr-sql', (raw) => {
+    try {
+      const h = JSON.parse(raw)
+      if (h && (h.sql || h.nodeId)) setHanded(h)
+    } catch { /* a malformed hand-off is not worth an error banner */ }
+  })
+  useEffect(() => {
+    if (!handed || targets === null) return
+    const t = targets.find((x) => String(x.stackId) === String(handed.stackId) && x.nodeId === handed.nodeId)
+    const patch = { database: handed.database || '', ...(handed.sql && handed.sql.trim() ? { sql: handed.sql } : {}), ...(t ? { target: targetKey(t) } : {}) }
+    setQueries((qs) => {
+      const first = qs[0]
+      const untouched = qs.length === 1 && first.sql.trim() === newQuery().sql && !first.database
+      return untouched ? [{ ...first, ...patch }] : [...qs, { ...newQuery(), ...patch }]
+    })
+    setHanded(null)
+    if (!t) setErr('That server is not one the Query Runner can reach right now; pick a server for the statement.')
+  }, [handed, targets])
 
   const refreshHistory = () => queryrunApi.history().then((h) => setHistory(Array.isArray(h) ? h : [])).catch(() => {})
 

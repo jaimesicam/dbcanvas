@@ -3527,6 +3527,12 @@ check('next steps: an EXPLAIN as text the EXPLAIN reader reads, and the rows of 
     return text
   }
   const json = reads('MySQL JSON', planText({ payload: { query_block: { select_id: 1, table: { table_name: 't', access_type: 'ALL', rows_examined_per_scan: 5000 } } } }))
+  // MySQL 9 prints the version-2 plan wrapped in query_plan; 8.4 with the variable set prints it bare.
+  const v2 = { operation: 'Sort: t.a', access_type: 'sort', inputs: [{ operation: 'Table scan on t', access_type: 'table', table_name: 't', estimated_rows: 5000, estimated_total_cost: 505 }] }
+  reads('MySQL 9 JSON (query_plan)', planText({ payload: { query: '/* select#1 */ select 1', query_plan: v2, query_type: 'select', json_schema_version: '2.0' } }))
+  reads('MySQL JSON v2 (bare)', planText({ payload: v2 }))
+  const wrapped = parseExplainPlan(JSON.stringify({ query: 'select 1', query_plan: v2 }))
+  if (wrapped.nodes.length !== 2 || !wrapped.summary.some(([k]) => k === 'Query')) throw new Error(`MySQL 9 plan read as ${JSON.stringify(wrapped.summary)} with ${wrapped.nodes.length} node(s)`)
   reads('PostgreSQL JSON', planText({ payload: [{ Plan: { 'Node Type': 'Seq Scan', 'Relation Name': 't', 'Total Cost': 100, 'Plan Rows': 5000, 'Plan Width': 4 } }] }))
   const tree = reads('FORMAT=TREE', planText({ columns: [{ name: 'EXPLAIN' }], rows: [['-> Table scan on t  (cost=505 rows=5000)']] }))
   const tab = reads('tabular EXPLAIN', planText({
