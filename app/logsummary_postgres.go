@@ -614,9 +614,31 @@ func lsClassifyPG(r lsRecord) (lsEvent, bool) {
 	// catalogue above has to do the work.
 	if floor := lsLevelFloor(r.Level); lsSevRank[floor] >= lsSevRank[lsSevWarn] {
 		e.Sev = floor
+		// A statement the server refused is the client's mistake, logged at ERROR like a
+		// fault of the server's own. Left at that level, somebody's typo in a query tool was
+		// the only "bad" event of a healthy server's log and sorted above everything else.
+		if lsPGClientError(r.Text) {
+			e.Class, e.Sev = lsClassClient, lsSevWarn
+			e.Meaning = "The server refused a statement a client sent: a mistake in the statement or a missing object or privilege, not a fault in the server."
+		}
 		return e, true
 	}
 	return lsEvent{}, false
+}
+
+// lsPGClientError recognises the errors that are about a statement rather than about the
+// server: SQLSTATE classes 42 (syntax, undefined objects, privileges), 22 (data) and 23
+// (constraints), by the phrases PostgreSQL uses for them.
+func lsPGClientError(text string) bool {
+	t := strings.ToLower(text)
+	for _, p := range []string{"syntax error at", "does not exist", "permission denied for", "duplicate key value",
+		"violates ", "invalid input syntax", "division by zero", "is ambiguous", "must appear in the group by",
+		"cannot be cast", "value too long for type", "out of range"} {
+		if strings.Contains(t, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // lsEnrichPG pulls the numbers out of a matched record. The timeline is the one that

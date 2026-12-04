@@ -893,7 +893,16 @@ func lsBuildPhases(b *lsBundle) []lsPhase {
 		// server that carried on and had nothing to say; a log that starts late is a
 		// server this bundle knows nothing about until it does. See lsCoverEnd for the
 		// other half of the same idea.
-		if inferred && src.FirstTS > start {
+		//
+		// The same holds for a log that BEGINS with a start-up. "Down before it started" is
+		// true of the instant before, and says nothing about the minutes before that: read
+		// beside a neighbour whose log starts earlier, a server installed five minutes later
+		// was drawn as five minutes of DOWN, in red, for time in which it did not exist.
+		// (The start-up need not be the very first record: an initialising server logs a few
+		// lines before it. What matters is that DOWN was read off a start-up inside the
+		// excerpt, and so describes the excerpt, not the time before it.)
+		beginsWithStart := seed == lsStateDown && !inferred && lsHasStartup(b, src.Idx)
+		if (inferred || beginsWithStart) && src.FirstTS > start {
 			track = append(track, lsPhase{
 				Src: src.Idx, From: start, To: src.FirstTS,
 				State: "UNKNOWN", Sev: lsSevInfo,
@@ -945,6 +954,16 @@ func lsBuildPhases(b *lsBundle) []lsPhase {
 		out = append(out, track...)
 	}
 	return out
+}
+
+// lsHasStartup reports whether a source's excerpt contains its server starting.
+func lsHasStartup(b *lsBundle, src int) bool {
+	for _, e := range b.Events {
+		if e.Src == src && e.Class == lsClassStartup && strings.HasPrefix(e.Label, "Server starting") {
+			return true
+		}
+	}
+	return false
 }
 
 // lsSeedState works out what state a source was in before its log says anything, and

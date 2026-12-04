@@ -1611,7 +1611,7 @@ func computeOpVerdicts(m *opModel) {
 			detail = append(detail, fmt.Sprintf("%d custom %s not ready", crBad, plural(crBad, "resource", "resources")))
 		}
 		if opErrors > 0 {
-			detail = append(detail, fmt.Sprintf("%d error lines in the operator log", opErrors))
+			detail = append(detail, fmt.Sprintf("%d error %s in the operator log", opErrors, plural(opErrors, "line", "lines")))
 		}
 		m.Verdicts = append(m.Verdicts, opVerdict{Key: "operator", Tone: "bad",
 			Title: "The operator is not reconciling cleanly", Detail: strings.Join(detail, " · ")})
@@ -1628,11 +1628,11 @@ func computeOpVerdicts(m *opModel) {
 	}
 }
 
-// opAll is "All 3 nodes", and for one of them "The node": "All 1 nodes Ready" was how a
+// opAll is "All 3 nodes", and for one of them "The node is": "All 1 nodes Ready" was how a
 // single-node cluster was reported.
 func opAll(n int, one, many string) string {
 	if n == 1 {
-		return "The " + one
+		return "The " + one + " is"
 	}
 	return fmt.Sprintf("All %d %s", n, many)
 }
