@@ -18,13 +18,13 @@ const ADDRESS = { 'stack-designer': 'stacks' }
 // (#log-summary, #k8s-states, …) still open them, and are rewritten to the new one.
 // [page id, tab address, tab label]
 export const DIAGNOSE_TABS = [
-  ['log-summary', 'logs', 'Logs'],
-  ['stalk-summary', 'pt-stalk', 'pt-stalk'],
+  ['log-summary', 'logs', 'Log Summary'],
+  ['stalk-summary', 'pt-stalk', 'Stalk Summary'],
   ['ftdc-summary', 'ftdc', 'FTDC'],
   ['packet-inspector', 'packets', 'Packets'],
   ['core-dump', 'core-dump', 'Core dump'],
   ['k8s-states', 'k8s', 'Kubernetes states', 'States'],
-  ['operator-summary', 'k8s-dump', 'Cluster dump'],
+  ['operator-summary', 'k8s-dump', 'Operator Summary'],
   ['operator-debugger', 'k8s-debugger', 'Operator debugger'],
 ]
 export const DIAGNOSE_PAGES = DIAGNOSE_TABS.map(([id]) => id)

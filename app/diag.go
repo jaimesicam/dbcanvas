@@ -126,7 +126,7 @@ func (a *App) startCapture(eng Engine, stackID int64, nodeID, kind, containerID,
 			// ending is announced where the user is.
 			if kind == "ptstalk" {
 				a.notifyStack(stackID, "capture.done", "success", "pt-stalk capture ready",
-					name+" is kept. Open it in Diagnose, pt-stalk.", nodeID)
+					name+" is kept. Open it in Diagnose, Stalk Summary.", nodeID)
 			}
 		}
 		a.captures.Store(key, st)

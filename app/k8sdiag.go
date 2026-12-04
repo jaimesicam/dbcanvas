@@ -345,7 +345,7 @@ func (a *App) handleK8sCollectStart(w http.ResponseWriter, r *http.Request) {
 		// A capture is a job: it ends whether or not anybody kept its panel open, so the
 		// ending is announced. Operator Summary lists it under Kept captures.
 		a.notifyStack(st.ID, "capture.done", "success", "Cluster dump ready",
-			st.Name+": "+state.Message+". Open it in Diagnose, Cluster dump.", "")
+			st.Name+": "+state.Message+". Open it in Diagnose, Operator Summary.", "")
 	}()
 	writeJSON(w, http.StatusAccepted, map[string]any{"status": captureRunning})
 }

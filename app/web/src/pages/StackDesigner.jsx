@@ -307,7 +307,7 @@ export const NODE_TYPES = {
     ports: true, // connectable — the Stock Market Sim and Performance Sim link to it
     osOptions: [{ id: 'oraclelinux', label: 'Oracle Linux' }],
     defaults: {
-      os: 'oraclelinux', osVersion: '9', psMajor: '9.7', psVersion: '',
+      os: 'oraclelinux', osVersion: '9', psMajor: '8.4', psVersion: '',
       rootPassword: '', gtid: true, pmmNodeId: '', useProxy: false,
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       exportEnabled: false, exportHostPort: 0,
@@ -4789,7 +4789,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     const { x: fx, y: fy } = placeAt(200, 200)
     const frame = {
       id: fid, type: 'mysql', label: nextNamedCluster(frames, 'psrepl'), x: fx, y: fy, w: 0, h: 0,
-      os: 'oraclelinux', osVersion: '9', psMajor: '9.7', psVersion: '',
+      os: 'oraclelinux', osVersion: '9', psMajor: '8.4', psVersion: '',
       rootPassword: '', pmmNodeId: '', useProxy: false, gtid: true, replMode: 'async',
       generateCert: false, certTtlValue: 365, certTtlUnit: 'days',
       enableVault: false, openbaoNodeId: '',

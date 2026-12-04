@@ -206,7 +206,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/ps", "Percona Server"),
 			[]catalogOption{
-				{Field: "psMajor", Default: "9.7", Desc: "Percona Server series (e.g. \"8.0\", \"8.4\"), from GET /api/catalog/ps for the chosen image. Locked once deployed."},
+				{Field: "psMajor", Default: "8.4", Desc: "Percona Server series (e.g. \"8.0\", \"8.4\"), from GET /api/catalog/ps for the chosen image. Locked once deployed."},
 				{Field: "psVersion", Desc: "Exact Percona Server package version (e.g. \"8.4.11-11\"); \"\" is the newest of the series. Locked once deployed."},
 				mysqlCatGTID,
 				mysqlCatUseProxy,
@@ -457,7 +457,7 @@ var catalogMySQLFamily = []catalogEntry{
 		Options: mysqlCatOpts(
 			mysqlCatImage("/api/catalog/ps", "Percona Server"),
 			[]catalogOption{
-				{Field: "psMajor", Default: "9.7", Desc: "Percona Server series (e.g. \"8.0\", \"8.4\"), from GET /api/catalog/ps for the chosen image. Locked once deployed."},
+				{Field: "psMajor", Default: "8.4", Desc: "Percona Server series (e.g. \"8.0\", \"8.4\"), from GET /api/catalog/ps for the chosen image. Locked once deployed."},
 				{Field: "psVersion", Desc: "Exact Percona Server package version (e.g. \"8.4.11-11\"); \"\" is the newest of the series. Locked once deployed."},
 				{Field: "replMode", Default: "async", Values: []string{"async", "semisync"}, Desc: "\"async\" replication, or \"semisync\" (the primary waits for one replica to acknowledge each commit). Locked once deployed."},
 				mysqlCatUseProxy,

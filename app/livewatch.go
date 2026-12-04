@@ -649,7 +649,7 @@ func (a *App) watchStack(st Stack, snap map[string]*liveNode, now time.Time) {
 					e := liveEvent{NodeID: nid, At: now.Unix(), Kind: "restart", Severity: "warning",
 						Title: fmt.Sprintf("%s: the database restarted on its own", name),
 						Detail: fmt.Sprintf("Its query counter went back from %d to %d between two samples, which only a new server process does, and DBCanvas did not restart it. "+
-							"If it crashed, the error log says so (Diagnose, Logs) and a core file may have been written (Diagnose, Core dump).", *prev.queries, *l.Queries)}
+							"If it crashed, the error log says so (Diagnose, Log Summary) and a core file may have been written (Diagnose, Core dump).", *prev.queries, *l.Queries)}
 					events = append(events, e)
 					if rules.Down && rules.Notify {
 						a.notifyStack(st.ID, "live.restart", "warning", "Database restarted", st.Name+": "+e.Title, nid)

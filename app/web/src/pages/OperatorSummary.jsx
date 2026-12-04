@@ -557,7 +557,7 @@ export default function OperatorSummary() {
   return (
     <div className="space-y-4">
       <Card
-        title="Cluster dump · Operator Summary"
+        title="Operator Summary"
         subtitle="A pt-k8s-debug-collector cluster-dump, distilled: what is not running, what the operator's custom resources say about themselves, and what the operator has been logging."
       >
         <div className="space-y-3">
