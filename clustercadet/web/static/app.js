@@ -727,7 +727,12 @@ function autoTerminal (v) {
   S.labsSeen = S.labsSeen || {};
   if (!l) return;
   const seen = S.labsSeen[l.id] = S.labsSeen[l.id] || {};
-  if (l.state === 'setup' && !seen.reset) { seen.reset = true; Term.resetHistory(); }
+  // A new lab starts with clean terminals. Not when a lab ends: its screen is still there to read.
+  // The start is the first sight of the lab while it is being set up, or just after: a quick
+  // setup can be over between two looks. A lab found already running (the page was reloaded)
+  // keeps its screen.
+  const starting = l.state === 'preflight' || l.state === 'setup' || (l.state === 'ready' && Date.now() - Date.parse(l.started) < 8000);
+  if (starting && !seen.reset) { seen.reset = true; Term.resetHistory(); Term.fresh(); }
   if (l.state === 'ready' && !seen.opened) {
     seen.opened = true;
     const cp = (v.nodes || []).find((n) => n.role === 'control-plane');

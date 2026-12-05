@@ -78,6 +78,13 @@ const Term = (() => {
     sessions.push(s)
     const enc = new TextEncoder()
     const send = (m) => { if (s.status !== 'closed') s.port.postMessage(m) }
+    // fresh wipes the screen and what scrolled off it, then has the shell draw its prompt
+    // again: Ctrl-U drops a half-typed line and Ctrl-L redraws. The shell itself is not
+    // restarted, so its directory and an ssh to another node stay as they are.
+    s.fresh = () => {
+      term.reset()
+      if (s.status === 'open' && s.driving) send({ type: 'data', data: enc.encode('\x15\x0c') })
+    }
     s.ended = (why) => {
       if (s.status === 'closed') return
       s.status = 'closed'
@@ -241,5 +248,8 @@ const Term = (() => {
     hello (sid) { if (inDBCanvas && sid && sid !== stackId) { stackId = sid; window.parent.postMessage({ type: 'dbcanvas:term-hello', stackId: sid }, location.origin) } },
     history: () => lines.slice(),
     resetHistory () { lines = []; buf = '' },
+    // fresh clears every open terminal: a new lab starts on a clean screen. What the last lab
+    // left on screen stays until then, to be looked at.
+    fresh () { for (const s of sessions) if (s.status !== 'closed') s.fresh() },
   }
 })()
