@@ -194,10 +194,25 @@ const Term = (() => {
     })
   }
   const box = () => { const r = $('dock').getBoundingClientRect(); return { x: r.left, y: r.top, w: r.width, h: r.height, ph: $('dock-panes').offsetHeight } }
-  // The top edge stretches the docked terminal; undocked, the bar moves it and the corner sizes it.
+  // The top edge stretches the docked terminal; undocked, the bar moves it and its edges size it.
   drag($('dock-grip'), () => (floating || minimized) ? null : (full = false, box()), (b, dx, dy) => { keep.h = Math.max(140, b.ph - dy) })
   drag($('dock-bar'), () => floating ? box() : null, (b, dx, dy) => { keep.x = b.x + dx; keep.y = b.y + dy })
-  drag($('dock-corner'), () => floating ? box() : null, (b, dx, dy) => { keep.w = Math.max(360, b.w + dx); keep.fh = Math.max(200, b.h + dy) })
+  // Undocked, every edge and corner sizes the window, the way a window on a desktop does: an
+  // edge moves that side, and the opposite side stays where it is.
+  const MIN_W = 360; const MIN_H = 200
+  const size = (dir) => (b, dx, dy) => {
+    if (dir.includes('e')) keep.w = Math.max(MIN_W, Math.min(b.w + dx, innerWidth - b.x - 8))
+    if (dir.includes('s')) keep.fh = Math.max(MIN_H, Math.min(b.h + dy, innerHeight - b.y - 8))
+    if (dir.includes('w')) { const w = Math.max(MIN_W, Math.min(b.w - dx, b.x + b.w - 8)); keep.w = w; keep.x = b.x + b.w - w }
+    if (dir.includes('n')) { const hh = Math.max(MIN_H, Math.min(b.h - dy, b.y + b.h - 8)); keep.fh = hh; keep.y = b.y + b.h - hh }
+  }
+  for (const dir of ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']) {
+    const el = document.createElement('div')
+    el.className = 'dock-edge ' + dir
+    el.title = 'Drag to resize'
+    $('dock')?.appendChild(el)
+    drag(el, () => floating && !minimized ? box() : null, size(dir))
+  }
   $('dock-grip')?.addEventListener('dblclick', () => { delete keep.h; full = false; save(); draw() })
 
   document.addEventListener('click', (ev) => {

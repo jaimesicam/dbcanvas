@@ -316,7 +316,24 @@ function storyCard (v) {
 
 // ---------------------------------------------------------------- skill map
 
-const COL_W = 184; const ROW_PAD = 12;
+const COL_W = 168; const ROW_PAD = 12;
+// Every chip is one height and a row is that plus a gap, so a two-line title cannot run into
+// the chip under it.
+const CHIP_H = 80; const ROW_H = 92;
+
+// moduleState is what a module's chip says at a glance, from its levels: where the learner
+// can go now comes first, then what is done, then why not.
+function moduleState (m) {
+  const ls = LEVELS.map((l) => m.levels[l]).filter((x) => x && x !== 'none');
+  const done = ls.filter((x) => x === 'mastered' || x === 'fluent').length;
+  if (ls.includes('in_progress')) return { cls: 'progress', label: 'In progress' };
+  if (ls.includes('unlocked')) return { cls: 'ready', label: done ? `Ready · ${done}/${ls.length}` : 'Ready' };
+  if (ls.length && done === ls.length) return { cls: 'done', label: '✓ Mastered' };
+  if (done) return { cls: 'part', label: `${done}/${ls.length} mastered` };
+  if (ls.includes('needs')) return { cls: 'locked', label: 'Not on this stack' };
+  if (!ls.length) return { cls: 'locked', label: 'Coming later' };
+  return { cls: 'locked', label: 'Locked' };
+}
 
 function pageMap (v) {
   const t = v.track;
@@ -332,20 +349,25 @@ function pageMap (v) {
     const chips = ms.map((m) => {
       const k = m.col;
       const slot = used[k] = (used[k] ?? -1) + 1;
-      const allLocked = LEVELS.every((l) => ['locked', 'none'].includes(m.levels[l]));
-      return `<button class="chip ${allLocked ? 'locked' : ''} ${sel && sel.id === m.id ? 'sel' : ''}" data-module="${h(m.id)}" style="left:${m.col * COL_W}px;top:${ROW_PAD + slot * 74}px" aria-label="${h(m.code + ' ' + m.title)}">
-        <span class="code">${h(m.code)}</span><span class="t">${h(m.title)}</span>
+      const ms2 = moduleState(m);
+      return `<button class="chip ${ms2.cls} ${sel && sel.id === m.id ? 'sel' : ''}" data-module="${h(m.id)}" style="left:${m.col * COL_W}px;top:${ROW_PAD + slot * ROW_H}px;height:${CHIP_H}px" aria-label="${h(m.code + ' ' + m.title + ': ' + ms2.label.replace('✓ ', ''))}" title="${h(m.title)}">
+        <span class="chead"><span class="code">${h(m.code)}</span><span class="state">${ms2.cls === 'locked' ? LOCK : ''}${h(ms2.label)}</span></span><span class="t">${h(m.title)}</span>
         <span class="dots">${LEVELS.map((l) => `<span class="lv ${m.levels[l]}" title="${LEVEL_NAME[l]}: ${STATUS_NAME[m.levels[l]] || m.levels[l]}"></span>`).join('')}</span></button>`;
     }).join('');
-    const h2 = Math.max(1, ...Object.values(used).map((n) => n + 1)) * 74 + ROW_PAD;
+    const h2 = Math.max(1, ...Object.values(used).map((n) => n + 1)) * ROW_H + ROW_PAD;
     lanes += `<div class="lane" data-area="${h(a.id)}"><div class="lane-title">${h(a.title)}<small>${a.mastered}/${a.total} mastered</small></div><div class="lane-cells" style="height:${h2}px;min-width:${(Math.max(0, ...ms.map((m) => m.col)) + 1) * COL_W}px">${chips}</div></div>`;
   }
-  const legend = `<div class="legend"><span>Dots: Basic · Intermediate · Advanced</span>
+  const legend = `<div class="legend"><span class="key ready">Ready</span><span class="key progress">In progress</span><span class="key done">Mastered</span><span class="key locked">${LOCK}Locked</span>
+    <span class="sep"></span><span>Dots: Basic · Intermediate · Advanced</span>
     <span><span class="lv"></span>locked</span><span><span class="lv unlocked"></span>ready</span><span><span class="lv in_progress"></span>in progress</span><span><span class="lv mastered"></span>mastered</span><span><span class="lv fluent"></span>fluent</span><span><span class="lv none"></span>coming later</span></div>`;
-  return `<div class="grid g2"><div class="card"><div class="row spread"><h2>${h(t.title)}</h2>${legend}</div>
-    <div class="map-wrap" style="margin-top:14px"><div class="lanes" id="lanes">${lanes}<svg class="edges" id="edges"></svg></div></div></div>
-    <div class="side">${moduleSide(v, sel)}</div></div>`;
+  return `<div class="grid map-grid ${sel ? 'picked' : ''}"><div class="card"><div class="row spread"><h2>${h(t.title)}</h2>${legend}</div>
+    <p class="small muted" style="margin:8px 0 0">${sel ? '' : 'Pick a module to see its skills and what it requires. Locked skills can still be read; the gate decides when they count.'}</p>
+    <div class="map-wrap" style="margin-top:10px"><div class="lanes" id="lanes">${lanes}<svg class="edges" id="edges"></svg></div></div></div>
+    ${sel ? `<div class="side">${moduleSide(v, sel)}</div>` : ''}</div>`;
 }
+
+// LOCK is a small padlock for a chip that cannot be started yet.
+const LOCK = '<svg class="lock" viewBox="0 0 12 12" width="10" height="10" aria-hidden="true"><rect x="2.2" y="5.4" width="7.6" height="5.4" rx="1.2" fill="currentColor"/><path d="M4 5.4V3.9a2 2 0 0 1 4 0v1.5" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>';
 
 function moduleSide (v, m) {
   if (!m) return '<div class="card"><h3>Pick a module</h3><p class="small muted">Select a module to see its skills and what it requires. Locked skills can still be read; the gate decides when they count.</p></div>';
@@ -385,8 +407,10 @@ function drawEdges () {
       const a = pos[r]; const b = pos[m.id];
       if (!a || !b) continue;
       const hot = S.selModule === m.id || S.selModule === r;
+      // A link into a module that can be worked on is drawn; one into a locked module is faint.
+      const open = moduleState(m).cls !== 'locked';
       const mx = (a.x2 + b.x1) / 2;
-      paths += `<path class="${hot ? 'hot' : ''}" d="M${a.x2},${a.y} C${mx},${a.y} ${mx},${b.y} ${b.x1},${b.y}"/>`;
+      paths += `<path class="${hot ? 'hot' : open ? 'open' : ''}" d="M${a.x2},${a.y} C${mx},${a.y} ${mx},${b.y} ${b.x1},${b.y}"/>`;
     }
   }
   svg.innerHTML = paths;
