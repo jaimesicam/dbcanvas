@@ -408,6 +408,7 @@ function pageSkill (v) {
   // Opening a level that can be started puts it in progress (and makes it current).
   if (open && !st.stage && !mastered && S.openedFor !== s.id + level) { S.openedFor = s.id + level; act({ do: 'open', skill: s.id, level }); }
   let stage = S.route.stage || (mastered ? 'done' : st.stage || 'learn');
+  if (v.memo && v.memo.done && v.memo.skill === s.id && v.memo.level === level && !S.route.stage && !mastered) stage = 'memorize';
   if (v.gate && v.gate.skill === s.id && v.gate.level === level && !S.route.stage) stage = 'gate';
   if (v.lab && v.lab.skill === s.id && v.lab.level === level && !S.route.stage) stage = v.lab.kind === 'gate' ? 'gate' : v.lab.kind === 'review' ? 'done' : 'guided';
 
@@ -427,11 +428,11 @@ function pageSkill (v) {
     const cls = i < reached ? 'done' : i === reached ? 'cur' : '';
     return `<button class="${cls}" aria-pressed="${stage === k}" data-href="${skillURL(s.id, level, k)}" ${i > reached ? 'disabled' : ''}>${i < reached ? '✓ ' : ''}${name}</button>`;
   }).join('')}${mastered ? `<button class="done" aria-pressed="${stage === 'done'}" data-href="${skillURL(s.id, level, 'done')}">★ Mastered</button>` : ''}</div>`;
-  if (st.lastFail && stage === st.stage) html += `<div class="warnbox small" style="margin-bottom:14px">Last gate attempt failed at <strong>${h(st.lastFail.failed)}</strong>${st.gateWait ? '. Do one other thing (a card, a lab, another skill) before retrying.' : '.'}</div>`;
+  if (st.lastFail && stage === st.stage && stage !== 'gate') html += `<div class="warnbox small" style="margin-bottom:14px">The last gate attempt failed at <strong>${h(st.lastFail.failed)}</strong>. ${{ learn: 'Read the card again', memorize: 'Type the cards right twice in a row again', guided: 'Do the guided lab once more' }[stage] || 'Finish this stage'}, and the gate opens again.</div>`;
   switch (stage) {
     case 'memorize': html += memorizeView(v, s, level, L, st); break;
     case 'guided': html += guidedView(v, s, level, L, st); break;
-    case 'gate': html += gateView(v, s, level, L, st); break;
+    case 'gate': html += mastered && !(v.gate && v.gate.skill === s.id && v.gate.level === level) ? doneView(v, s, level, L, st) : gateView(v, s, level, L, st); break;
     case 'done': html += doneView(v, s, level, L, st); break;
     default: html += learnView(s, level, L, true, st);
   }
@@ -458,7 +459,7 @@ function learnView (s, level, L, open, st) {
   const gotchas = (s.gotchas || []).filter((g) => LEVELS.indexOf(g.level) <= gi);
   if (gotchas.length) html += `<div class="card"><h3>Gotchas</h3>${gotchas.map((g) => `<p class="small">${md(g.text)}${src(g.source)}</p>`).join('')}</div>`;
   if ((L.readMore || []).length) html += `<div class="card"><h3>Read more</h3><ul class="small" style="padding-left:18px;margin-bottom:0">${L.readMore.map((d) => `<li>${ext(d.url, d.title)}</li>`).join('')}</ul></div>`;
-  if (open && st && st.stage === 'learn') html += `<div class="card"><p class="small muted">Read the card and play the animation. Next you type the know-by-heart items from memory.</p><div class="row"><button class="primary" data-act="learn-done" data-skill="${h(s.id)}" data-level="${level}">I have it: next</button>${level === 'basic' ? `<button data-act="test-out" data-skill="${h(s.id)}" data-level="${level}" title="Take the gate now: recall, questions and a timed lab">Already know it? Test out</button>` : ''}</div></div>`;
+  if (open && st && st.stage === 'learn') html += `<div class="card"><p class="small muted">${st.lastFail ? 'Read the card again, then go on.' : 'Read the card and play the animation. Next you type the know-by-heart items from memory.'}</p><div class="row"><button class="primary" data-act="learn-done" data-skill="${h(s.id)}" data-level="${level}">I have it: next</button>${level === 'basic' && !st.lastFail ? `<button data-act="test-out" data-skill="${h(s.id)}" data-level="${level}" title="Take the gate now: recall, questions and a timed lab">Already know it? Test out</button>` : ''}</div></div>`;
   html += `<div class="card small"><button class="ghost" data-report="${h(s.id)}" data-level="${level}">Report a mismatch with the docs</button></div>`;
   return html + '</div></div>';
 }
@@ -598,15 +599,21 @@ function memorizeView (v, s, level, L, st) {
   let html = `<div class="grid g2"><div class="card"><div class="row spread"><h2>Memorize</h2>${streaks}</div><p class="small muted">Type each item from memory. Each one needs two right answers in a row. Flags may come in any order.</p>`;
   if (!m) {
     const done = (L.knowByHeart || []).every((c) => (st.streak?.[c.id] || 0) >= 2) || st.stage !== 'memorize';
-    html += done ? `<div class="okbox">Every card is memorized. <a href="${skillURL(s.id, level, st.stage)}">Go on to the ${st.stage === 'gate' ? 'gate' : 'guided lab'}</a>.</div><p><button data-act="memo-start" data-skill="${h(s.id)}" data-level="${level}">Practise them again</button></p>` : `<button class="primary" data-act="memo-start" data-skill="${h(s.id)}" data-level="${level}">Start</button>`;
+    html += done ? `<div class="okbox">Every card is memorized. <a href="${skillURL(s.id, level, st.stage)}">${stageGo(st.stage)}</a>.</div><p><button data-act="memo-start" data-skill="${h(s.id)}" data-level="${level}">Practise them again</button></p>` : `<button class="primary" data-act="memo-start" data-skill="${h(s.id)}" data-level="${level}">Start</button>`;
   } else if (m.done) {
-    html += `<div class="okbox">Every card typed right twice in a row. They join your review queue.</div><p><a class="btn" href="${skillURL(s.id, level, 'guided')}">Next: the guided lab</a></p>`;
+    html += `<div class="okbox">${m.practice ? 'Practice done: every card typed right.' : 'Every card typed right twice in a row. They join your review queue.'}</div><p class="row"><a class="btn" href="${skillURL(s.id, level, st.stage)}" data-memo-close>${stageGo(st.stage, true)}</a>${m.practice ? `<button data-act="memo-start" data-skill="${h(s.id)}" data-level="${level}">Practise them again</button>` : ''}</p>`;
   } else {
-    html += cardForm('memo', m, 'memo-answer');
+    html += (m.practice ? '<p class="tiny muted">Practice: nothing here changes your progress.</p>' : '') + cardForm('memo', m, 'memo-answer');
   }
-  html += feedback(v) + '</div>';
+  html += feedback(v, 'memo', s.id, level) + '</div>';
   html += `<div><div class="card"><h3>Why typed?</h3><p class="small muted" style="margin-bottom:0">The terminal grades what you type, not what you recognise. Typing it here is the same recall the lab needs.</p></div>${L.hook ? `<div class="card"><h3>Memory hook</h3><p class="small" style="margin:0">${md(L.hook)}</p></div>` : ''}</div></div>`;
   return html;
+}
+
+// stageGo words the way on from a finished stage to the one the level is on.
+function stageGo (stage, next) {
+  const to = { learn: 'the card', memorize: 'memorizing', guided: 'the guided lab', gate: 'the gate' }[stage] || 'the level';
+  return next ? 'Next: ' + to : (stage === 'learn' ? 'Back to ' : 'Go on to ') + to;
 }
 
 function cardForm (id, p, move) {
@@ -616,9 +623,11 @@ function cardForm (id, p, move) {
     <div class="tiny muted" style="margin-top:6px">Press <span class="kbd">Enter</span> to check.</div></form>`;
 }
 
-function feedback (v) {
+// feedback shows the answer to the last card typed, on the page that asked it only.
+function feedback (v, mode, skill, level) {
   const f = v.feedback;
-  if (!f) return '';
+  if (!f || (f.mode || mode) !== mode) return '';
+  if (skill && f.skill && (f.skill !== skill || f.level !== level)) return '';
   return `<div class="fb ${f.ok ? 'okbox' : 'badbox'} small">${f.ok ? '✓ Right' : '✗ Not quite'}: <code>${h(f.answer)}</code>${f.ok ? '' : ` (you typed <code>${h(f.typed)}</code>)`} ${ext(f.source, 'verify')}${f.message ? '<br>' + h(f.message) : ''}</div>`;
 }
 
@@ -632,8 +641,8 @@ function guidedView (v, s, level, L, st) {
   else {
     const lab = S.idx.labs[L.labs.guided] || {};
     html += `<h2>Guided lab${lab.title ? ': ' + h(lab.title) : ''}</h2><p class="small muted">A real task on ${h(v.stack?.frame || 'the cluster')}. Hints and docs are allowed and never block a pass. ${lab.targetTime ? 'Target time ' + fmtSecs(lab.targetTime) + '.' : ''}</p>
-      ${st.guidedPassed ? '<div class="okbox small" style="margin-bottom:10px">Passed already. The gate is open; another rep never hurts.</div>' : ''}
-      <button class="primary" data-act="lab-start" data-skill="${h(s.id)}" data-level="${level}" data-kind="guided">Start the lab</button>`;
+      ${st.guidedPassed ? `<div class="okbox small" style="margin-bottom:10px">Passed already. ${st.stage === 'gate' ? `<a href="${skillURL(s.id, level, 'gate')}">The gate is open</a>` : 'The gate is open'}; another rep never hurts.</div>` : ''}
+      <button class="${st.guidedPassed ? '' : 'primary'}" data-act="lab-start" data-skill="${h(s.id)}" data-level="${level}" data-kind="guided">Start the lab</button>`;
   }
   return html + '</div>';
 }
@@ -762,24 +771,29 @@ function gateView (v, s, level, L, st) {
     const n = (L.knowByHeart || []).length;
     const recall = Math.round(100 * (s.gate?.recallMin || 0.9));
     html += `<h2>The gate</h2><p class="small">Three parts, in one sitting:</p><ol class="small"><li><strong>Recall:</strong> all ${n} card(s) from memory, at least ${recall}% right first time; misses retyped.</li><li><strong>Understanding:</strong> ${Math.min(2, (L.conceptChecks || []).length)} scenario question(s).</li><li><strong>Lab:</strong> a fresh variant, no hints, within ${s.gate?.labTimeFactor || 2}× the target time.</li></ol>`;
-    html += st.gateWait ? '<div class="warnbox small">Do one other thing first (a card, a lab, another skill), then retry.</div>' : `<button class="primary" data-act="gate-start" data-skill="${h(s.id)}" data-level="${level}">Start the gate</button>`;
+    html += st.gateWait ? `<div class="warnbox small">Do one other thing first, then retry: ${n ? `<a href="${skillURL(s.id, level, 'memorize')}">practise the cards</a>, ` : ''}a review, a lab or another skill.</div>` : `<button class="primary" data-act="gate-start" data-skill="${h(s.id)}" data-level="${level}">Start the gate</button>`;
   } else if (g.phase === 'recall' || g.phase === 'fix') {
-    html += `<h2>Gate · ${g.phase === 'recall' ? 'Recall' : 'Fix the misses'}</h2>${g.phase === 'fix' ? '<p class="small muted">Recall passed. Type the ones you missed correctly once.</p>' : ''}${cardForm('gate', g.prompt, 'gate-answer')}${feedback(v)}`;
-  } else if (g.phase === 'concepts') {
-    const q = g.concept;
+    html += `<h2>Gate · ${g.phase === 'recall' ? 'Recall' : 'Fix the misses'}</h2>${g.phase === 'fix' ? '<p class="small muted">Recall passed. Type the ones you missed correctly once.</p>' : ''}${cardForm('gate', g.prompt, 'gate-answer')}${feedback(v, 'gate', s.id, level)}`;
+  } else if (g.phase === 'concepts' || (g.phase === 'lab' && S.conceptAnswer && !v.lab)) {
+    // The question just answered stays, with why, until Next: the gate has moved on already.
     const a = S.conceptAnswer;
-    html += `<h2>Gate · Understanding</h2><p class="prompt">${md(q.q)}</p><div class="stack">${q.options.map((o, i) => `<button style="width:100%;justify-content:flex-start" data-concept="${i}" ${a ? 'disabled' : ''}>${md(o)}</button>`).join('')}</div>`;
-    if (a) html += `<div class="fb ${a.ok ? 'okbox' : 'badbox'} small">${a.ok ? '✓ Right.' : '✗ Not this time.'} ${md(a.why)}</div><p><button data-concept-next>Next</button></p>`;
+    const q = a ? a.q : g.concept;
+    html += `<h2>Gate · Understanding</h2><p class="prompt">${md(q.q)}</p><div class="stack">${q.options.map((o, i) => `<button style="width:100%;justify-content:flex-start" data-concept="${i}" ${a ? 'disabled' : ''}>${a && i === a.picked ? '✓ ' : ''}${md(o)}</button>`).join('')}</div>`;
+    if (a) html += `<div class="fb okbox small">✓ Right. ${md(a.why)}</div><p><button class="primary" data-concept-next>${g.phase === 'lab' ? 'Next: the gate lab' : 'Next question'}</button></p>`;
   } else if (g.phase === 'lab') {
     if (v.lab && v.lab.kind === 'gate' && v.lab.skill === s.id) html += labPanel(v);
     else html += `<h2>Gate · Lab</h2><p class="small">Recall and understanding passed. Last part: a fresh lab, no hints, within ${s.gate?.labTimeFactor || 2}× the target time.</p><button class="primary" data-act="lab-start" data-skill="${h(s.id)}" data-level="${level}" data-kind="gate">Start the gate lab</button>`;
   } else if (g.phase === 'passed') {
     if (v.lab && v.lab.kind === 'gate') html += labPanel(v);
-    html += `<div class="okbox" style="margin-top:12px"><strong>${LEVEL_NAME[level]} mastered.</strong> What it unlocks is open on the skill map; it comes back as a review lab when it is due.</div><p class="row"><a class="btn" href="#/map">Skill map</a><a class="btn" href="#/today">Today</a><button data-act="gate-close">Close the gate</button></p>`;
+    html += `<div class="okbox" style="margin-top:12px"><strong>${LEVEL_NAME[level]} mastered.</strong> What it unlocks is open on the skill map; it comes back as a review lab when it is due.</div><p class="row"><a class="btn" href="#/map" data-gate-close>Skill map</a><a class="btn" href="#/today" data-gate-close>Today</a><button data-act="gate-close">Close the gate</button></p>`;
   } else if (g.phase === 'failed') {
     if (v.lab && v.lab.kind === 'gate' && v.lab.skill === s.id) html += labPanel(v);
     const back = { recall: 'memorize', understanding: 'learn', lab: 'guided' }[g.failed];
-    html += `<div class="badbox" style="margin-top:12px"><strong>Not yet: ${h(g.failed)}.</strong> ${md(g.why || '')}</div><p class="small">Back to the ${h(back)} stage. Retry the gate after one other activity, so it is recall and not guessing.</p><p class="row"><a class="btn" href="${skillURL(s.id, level, back)}" data-gate-close>Back to ${h(back)}</a></p>`;
+    const missed = (g.missed || []).map((id) => (L.knowByHeart || []).find((c) => c.id === id)?.prompt).filter(Boolean);
+    const todo = { recall: 'Type the cards you missed right twice in a row again', understanding: 'Read the card again', lab: 'Do the guided lab once more' }[g.failed];
+    html += `<div class="badbox" style="margin-top:12px"><strong>Not yet: ${h(g.failed)}.</strong> ${md(g.why || '')}</div>${g.failed === 'recall' ? feedback(v, 'gate', s.id, level) : ''}`;
+    if (g.failed === 'recall' && missed.length) html += `<p class="small" style="margin-bottom:4px">Missed:</p><ul class="small" style="padding-left:18px">${missed.map((m) => `<li>${md(m)}</li>`).join('')}</ul>`;
+    html += `<p class="small">${todo}, then the gate opens again.</p><p class="row"><a class="btn" href="${skillURL(s.id, level, back)}" data-gate-close>Back to ${{ recall: 'memorizing', understanding: 'the card', lab: 'the guided lab' }[g.failed]}</a></p>`;
   }
   html += '</div><div class="card"><h3>Why a gate?</h3><p class="small muted" style="margin-bottom:0">What comes next builds on this. The gate checks you can do it from memory, understand why, and do it on the cluster in time, before the next skill unlocks.</p></div></div>';
   return html;
@@ -813,7 +827,7 @@ function pageReviews (v) {
     const s = S.idx.skills[r.skill];
     html += `<div class="tiny muted">${h(s?.title || '')} (${h(r.level)})</div>${cardForm('review', r, 'review-answer')}`;
   }
-  html += feedback(v) + '</div>';
+  html += feedback(v, 'review') + '</div>';
   html += `<div class="card"><h3>Labs due</h3>${(v.today?.dueLabs || []).length ? v.today.dueLabs.map((d) => `<div class="skill-row"><span class="small">${h(d.text)}</span><button data-act="lab-start" data-skill="${h(d.skill)}" data-level="${d.level}" data-kind="review">Start</button></div>`).join('') : '<p class="small muted">None today.</p>'}</div></div>`;
   return html;
 }
@@ -870,8 +884,11 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (d.concept !== undefined) {
+    const q = S.view?.gate?.concept;
     const r = await act({ do: 'gate-concept', option: +d.concept });
-    if (r) { S.conceptAnswer = r; render(); }
+    // A wrong answer ends the gate, and its page says why.
+    S.conceptAnswer = r && r.ok && q ? { ...r, q, picked: +d.concept } : null;
+    render();
     return;
   }
   if (el.hasAttribute('data-concept-next')) { S.conceptAnswer = null; render(); return; }
@@ -882,20 +899,32 @@ document.addEventListener('click', async (ev) => {
     return;
   }
   if (d.act) {
-    if (d.act === 'lab-giveup' && !await ask({ title: 'Give up this lab?', body: 'The solution is shown, and a gate or review lab counts as not passed.', ok: 'Give up', cancel: 'Keep working', danger: true })) return;
+    if (d.act === 'lab-giveup') {
+      // The words fit what is being left: a course lab, a story site or the story's last night.
+      const kind = S.view?.lab?.kind;
+      const q = kind === 'site' ? { title: 'Leave the site?', body: 'Nothing you found is lost. The site is put back as you found it, and you can go back in at any time.', ok: 'Leave', cancel: 'Stay' }
+        : kind === 'finale' ? { title: 'Stop the night?', body: 'The night ends here, as lost. Day 30 can be played again.', ok: 'Stop the night', cancel: 'Keep going' }
+          : { title: 'Give up this lab?', body: kind === 'gate' ? 'The solution is shown, the gate counts as not passed, and one more guided lab opens it again.' : kind === 'review' ? 'The solution is shown, and the review counts as not passed: it comes back sooner.' : 'The solution is shown. You can start the lab again at any time.', ok: 'Give up', cancel: 'Keep working' };
+      if (!await ask({ ...q, danger: true })) return;
+    }
     if (d.act === 'exam-start' && !await ask({ title: d.kind === 'full' ? 'Start a full Friday rush?' : 'Start a short Friday rush?', body: (d.kind === 'full' ? '15 tickets, 1½ to 2 hours' : '6 tickets, 30 to 50 minutes') + ', one after the other on your cluster. Each ticket is checked when you submit it; the results come in the debrief at the end.', ok: 'Start the rush' })) return;
     if (d.act === 'exam-end' && !await ask({ title: 'End the rush now?', body: 'The current ticket is checked as it stands, and the tickets after it count as missed.', ok: 'End the rush', cancel: 'Keep going', danger: true })) return;
     if (d.act === 'exam-submit' && !await ask(d.kind === 'skip'
       ? { title: 'Skip this ticket?', body: 'It counts as missed, and you cannot come back to it.', ok: 'Skip it', cancel: 'Keep working' }
       : { title: 'Submit this ticket?', body: 'Your work on the cluster is checked now, as it stands, and you cannot come back to it. The result shows in the debrief at the end of the rush.', ok: 'Submit and check', cancel: 'Keep working' })) return;
-    if (d.act === 'memo-start' || d.act === 'review-start' || d.act === 'gate-start') { /* fresh feedback */ }
+    if (d.act === 'gate-start' || d.act === 'test-out') S.conceptAnswer = null;
+    const lab = S.view?.lab;
     const r = await act({ do: d.act, skill: d.skill, level: d.level, kind: d.kind });
+    // A passed guided lab opens the gate: the page follows the level there, off a pinned stage.
+    if (d.act === 'lab-close' && r && lab && lab.kind === 'guided' && lab.state === 'passed' && S.route.page === 'skill' && S.route.stage === 'guided') location.hash = skillURL(lab.skill, lab.level).slice(1);
     if (d.act === 'lab-hint' && r?.hint) {
       const l = S.view.lab;
       (S.hints[l.id] = S.hints[l.id] || []).push(r.hint);
       render();
     }
     if (d.act === 'lab-start' && r && d.skill && S.route.page !== 'skill' && d.kind === 'review') location.hash = skillURL(d.skill, d.level, 'done').slice(1);
+    // The level moves on from the card, so the page follows it rather than staying on a pinned stage.
+    if (d.act === 'learn-done' && r && S.route.stage) location.hash = skillURL(d.skill, d.level).slice(1);
     if (d.act === 'test-out' && r) location.hash = skillURL(d.skill, d.level, 'gate').slice(1);
     if (d.act === 'exam-start' && r) location.hash = '/rush';
   }
@@ -903,6 +932,7 @@ document.addEventListener('click', async (ev) => {
 
 document.addEventListener('click', (ev) => {
   if (ev.target.closest('[data-gate-close]')) act({ do: 'gate-close' });
+  if (ev.target.closest('[data-memo-close]')) act({ do: 'memo-close' });
 }, true);
 
 document.addEventListener('change', (ev) => {

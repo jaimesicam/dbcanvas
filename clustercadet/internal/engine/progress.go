@@ -267,12 +267,10 @@ func streak(days []string, today time.Time) int {
 }
 
 // clearGateWaits clears every failed gate's wait: any activity counts as the other one.
-func (p *Progress) clearGateWaits(except string) {
-	for sk, ls := range p.Skills {
-		for lv, st := range ls {
-			if st.GateWait && sk+"#"+lv != except {
-				st.GateWait = false
-			}
+func (p *Progress) clearGateWaits() {
+	for _, ls := range p.Skills {
+		for _, st := range ls {
+			st.GateWait = false
 		}
 	}
 }

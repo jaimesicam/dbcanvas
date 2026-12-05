@@ -363,3 +363,155 @@ func TestNewerProgressOnDiskIsLoaded(t *testing.T) {
 		t.Fatalf("the other app's progress should be loaded: goal %d, %s", v.Settings.DailyGoal, resp.Progress)
 	}
 }
+
+// atGate puts base/one basic at the gate the way a learner gets there: the card typed right
+// twice (which leaves a finished memorize run behind) and the guided lab passed.
+func atGate(t *testing.T) (*Engine, *LevelState) {
+	t.Helper()
+	e, _ := newTestEngine(t)
+	for _, m := range []Move{{Do: "open", Skill: "base/one", Level: "basic"}, {Do: "learn-done", Skill: "base/one", Level: "basic"},
+		{Do: "memo-answer", Answer: "--dry-run=client -o yaml"}, {Do: "memo-answer", Answer: "--dry-run=client -o yaml"}} {
+		if _, err := e.Act(m); err != nil {
+			t.Fatalf("%s: %v", m.Do, err)
+		}
+	}
+	ls := e.prog.level("base/one", "basic")
+	ls.GuidedPassed, ls.Stage = true, StageGate
+	return e, ls
+}
+
+func passConcepts(t *testing.T, e *Engine) {
+	t.Helper()
+	_, l, _ := e.levelOf("base/one", "basic")
+	for e.gate.Phase == "concepts" {
+		if _, err := e.Act(Move{Do: "gate-concept", Option: l.ConceptChecks[e.gate.Concepts[e.gate.CIdx]].Answer}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// A failed recall sends the learner back to Memorize with the missed cards to type again:
+// the run finished before the gate must not show as done, and typing them opens the gate.
+func TestGateRecallFailureAsksTheMissedCardsAgain(t *testing.T) {
+	e, ls := atGate(t)
+	if v, _ := e.View(0); v.Memo == nil || !v.Memo.Done {
+		t.Fatalf("the finished memorize run should show as done before the gate: %+v", v.Memo)
+	}
+	e.Act(Move{Do: "gate-start", Skill: "base/one", Level: "basic"})
+	e.Act(Move{Do: "gate-answer", Answer: "nope"})
+	if e.gate.Failed != "recall" || ls.Stage != StageMemorize {
+		t.Fatalf("gate %+v, stage %s", e.gate, ls.Stage)
+	}
+	if v, _ := e.View(0); v.Memo != nil {
+		t.Fatalf("after a failed recall no memorize run may show as done: %+v", v.Memo)
+	}
+	e.Act(Move{Do: "gate-close"})
+	if v, _ := e.View(0); v.Feedback != nil {
+		t.Fatalf("the gate's last answer must not follow the learner to Memorize: %+v", v.Feedback)
+	}
+	if _, err := e.Act(Move{Do: "memo-start", Skill: "base/one", Level: "basic"}); err != nil {
+		t.Fatal(err)
+	}
+	if e.memo.Card != "base/one/c1" || e.memo.practice {
+		t.Fatalf("the missed card should be asked: %+v", e.memo)
+	}
+	e.Act(Move{Do: "memo-answer", Answer: "--dry-run=client -o yaml"})
+	e.Act(Move{Do: "memo-answer", Answer: "--dry-run=client -o yaml"})
+	// The guided lab was passed already, so the level is back at the gate, and typing the
+	// cards was the "one other thing" the retry waits for.
+	if ls.Stage != StageGate || ls.GateWait {
+		t.Fatalf("after retyping: stage %s, wait %v", ls.Stage, ls.GateWait)
+	}
+	if _, err := e.Act(Move{Do: "gate-start", Skill: "base/one", Level: "basic"}); err != nil {
+		t.Fatalf("the gate should open again: %v", err)
+	}
+}
+
+// A wrong answer in the understanding part sends the learner back to the card; reading it
+// again leads to the gate, not to a Memorize stage with nothing left to type.
+func TestGateUnderstandingFailureComesBackToTheGate(t *testing.T) {
+	e, ls := atGate(t)
+	e.Act(Move{Do: "gate-start", Skill: "base/one", Level: "basic"})
+	e.Act(Move{Do: "gate-answer", Answer: "--dry-run=client -o yaml"})
+	_, l, _ := e.levelOf("base/one", "basic")
+	e.Act(Move{Do: "gate-concept", Option: 1 - l.ConceptChecks[e.gate.Concepts[0]].Answer})
+	if e.gate.Failed != "understanding" || ls.Stage != StageLearn || !ls.GateWait {
+		t.Fatalf("gate %+v, stage %s", e.gate, ls.Stage)
+	}
+	e.Act(Move{Do: "gate-close"})
+	if _, err := e.Act(Move{Do: "learn-done", Skill: "base/one", Level: "basic"}); err != nil {
+		t.Fatal(err)
+	}
+	if ls.Stage != StageGate || ls.GateWait {
+		t.Fatalf("after reading the card again: stage %s, wait %v", ls.Stage, ls.GateWait)
+	}
+	if v, _ := e.View(0); v.Memo != nil {
+		t.Fatalf("no memorize run should be open: %+v", v.Memo)
+	}
+}
+
+// A gate lab given up asks for one more guided rep, so the guided lab no longer counts as
+// passed and the gate stays shut until it is.
+func TestGateLabFailureAsksForOneMoreRep(t *testing.T) {
+	e, ls := atGate(t)
+	e.Act(Move{Do: "gate-start", Skill: "base/one", Level: "basic"})
+	e.Act(Move{Do: "gate-answer", Answer: "--dry-run=client -o yaml"})
+	passConcepts(t, e)
+	if _, err := e.Act(Move{Do: "lab-start", Skill: "base/one", Level: "basic", Kind: "gate"}); err != nil {
+		t.Fatal(err)
+	}
+	syncDo(e, okLab)
+	syncDo(e, okLab)
+	if _, err := e.Act(Move{Do: "lab-giveup"}); err != nil {
+		t.Fatal(err)
+	}
+	if e.gate.Failed != "lab" || ls.Stage != StageGuided || ls.GuidedPassed {
+		t.Fatalf("gate %+v, stage %s, guided passed %v", e.gate, ls.Stage, ls.GuidedPassed)
+	}
+	if _, err := e.Act(Move{Do: "stage", Skill: "base/one", Level: "basic", Stage: StageGate}); err == nil {
+		t.Fatal("the gate must wait for the guided rep")
+	}
+	// Closing the gate puts its finished lab away too.
+	e.Act(Move{Do: "gate-close"})
+	if e.gate != nil || e.lab != nil {
+		t.Fatalf("gate %+v, lab %+v", e.gate, e.lab)
+	}
+}
+
+// Practising memorized cards again asks each one and changes neither streaks nor the stage.
+func TestPractiseAgainChangesNothing(t *testing.T) {
+	e, ls := atGate(t)
+	if _, err := e.Act(Move{Do: "memo-start", Skill: "base/one", Level: "basic"}); err != nil {
+		t.Fatal(err)
+	}
+	if e.memo.Card != "base/one/c1" || !e.memo.practice {
+		t.Fatalf("a practice run should ask the card: %+v", e.memo)
+	}
+	e.Act(Move{Do: "memo-answer", Answer: "wrong"})
+	if e.memo.Card != "base/one/c1" || ls.Streak["base/one/c1"] != 2 || ls.Stage != StageGate {
+		t.Fatalf("a miss in practice: card %q, streak %d, stage %s", e.memo.Card, ls.Streak["base/one/c1"], ls.Stage)
+	}
+	e.Act(Move{Do: "memo-answer", Answer: "--dry-run=client -o yaml"})
+	if v, _ := e.View(0); v.Memo == nil || !v.Memo.Done || !v.Memo.Practice {
+		t.Fatalf("the practice run should be done: %+v", v.Memo)
+	}
+	e.Act(Move{Do: "memo-close"})
+	if e.memo != nil {
+		t.Fatal("a finished run is put away")
+	}
+}
+
+// Progress saved by an earlier engine can sit on Memorize with every card typed, or on
+// Guided with the lab passed, after a failed gate: loading it moves the level on.
+func TestParkedProgressIsSettled(t *testing.T) {
+	e := New()
+	c := &clock{t: time.Date(2026, 11, 30, 10, 0, 0, 0, time.UTC)}
+	e.now = c.now
+	e.Sync(SyncRequest{CatalogHash: "h1"})
+	prog := `{"skills":{"base/one":{"basic":{"status":"in_progress","stage":"memorize","streak":{"base/one/c1":2},"guided_passed":true,"gate_wait":true}}}}`
+	e.Sync(SyncRequest{CatalogHash: "h1", Catalog: testCatalog(), Progress: json.RawMessage(prog)})
+	ls := e.prog.level("base/one", "basic")
+	if ls == nil || ls.Stage != StageGate {
+		t.Fatalf("parked level: %+v", ls)
+	}
+}

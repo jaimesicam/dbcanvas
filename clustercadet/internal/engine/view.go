@@ -119,6 +119,8 @@ type CardPrompt struct {
 	Left   int    `json:"left"`
 	Total  int    `json:"total"`
 	Done   bool   `json:"done"`
+	// Practice marks a memorize run over cards that are all memorized already.
+	Practice bool `json:"practice,omitempty"`
 }
 
 // GateView is a gate attempt.
@@ -215,7 +217,17 @@ func (e *Engine) View(since int) (View, bool) {
 					v.Memo.Left++
 				}
 			}
+			if m.practice {
+				v.Memo.Practice, v.Memo.Left = true, len(m.queue)
+				if m.Card != "" {
+					v.Memo.Left++
+				}
+			}
 			v.Memo.Done = m.Card == ""
+			// A run with no card left to ask, of a level that is not memorized, is stale.
+			if v.Memo.Done && !m.practice && v.Memo.Left > 0 {
+				v.Memo = nil
+			}
 		}
 	}
 	if r := e.review; r != nil {

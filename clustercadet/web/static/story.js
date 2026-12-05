@@ -495,7 +495,7 @@ const Story = (() => {
     }
     const passed = l.state === 'passed';
     if (l.kind === 'finale') html += guide(passed && v.story.finale === 'running' ? 'Done. The clock is still running: press <b>The next thing</b>.' : '');
-    else html += guide(!passed ? 'You left the site. Nothing is lost; press <b>Back to the log</b> and come back when you like.'
+    else html += guide(!passed ? 'You left the site. Nothing is lost: press <b>Go back in</b> to try again now, or <b>Back to the log</b> and come back when you like.'
       : !l.resetted ? 'Found. The site is being left as you found it; it takes a moment.'
         : 'Found. Read the finding on the right, and put it in your own words if you like. Then press <b>Back to the log</b>: new questions are waiting there.');
     const V = passed ? once('verdict-' + l.id, 'reveal', 1.6) : { c: '', s: '' };
@@ -507,7 +507,7 @@ const Story = (() => {
     if (l.kind === 'finale') {
       html += '<div class="row" style="margin-top:12px">' + (v.story.finale === 'running' ? `<button class="primary${pulse()}" data-s="finale-next">The next thing <span class="go">→</span></button>` : '') + '</div>';
     } else {
-      html += `<div class="row" style="margin-top:12px"><button class="primary${l.resetted ? pulse() : ''}" data-s="site-leave" ${l.resetted ? '' : 'disabled'}>${l.resetted ? '<span class="go back">←</span> Back to the log' : '<span class="spinner"></span> Leaving the site as you found it…'}</button></div>`;
+      html += `<div class="row" style="margin-top:12px"><button class="primary${l.resetted ? pulse() : ''}" data-s="site-leave" ${l.resetted ? '' : 'disabled'}>${l.resetted ? '<span class="go back">←</span> Back to the log' : '<span class="spinner"></span> Leaving the site as you found it…'}</button>${!passed && l.resetted && l.site ? `<button data-s="site-enter" data-site="${h(l.site)}">Go back in</button>` : ''}</div>`;
     }
     return html;
   }

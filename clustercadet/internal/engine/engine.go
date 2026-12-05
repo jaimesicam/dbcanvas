@@ -59,6 +59,10 @@ type Engine struct {
 
 // Feedback is the answer to the learner's last typed card.
 type Feedback struct {
+	// Mode is where the card was asked (memo, gate or review), so no other page shows it.
+	Mode    string `json:"mode"`
+	Skill   string `json:"skill,omitempty"`
+	Level   string `json:"level,omitempty"`
 	Card    string `json:"card"`
 	OK      bool   `json:"ok"`
 	Typed   string `json:"typed"`
@@ -128,6 +132,10 @@ type memoRun struct {
 	Level string `json:"level"`
 	Card  string `json:"card"`
 	last  string
+	// practice is a run over cards that are all memorized already: each is asked until
+	// typed right once, and no streak or stage changes.
+	practice bool
+	queue    []string
 }
 
 type reviewRun struct {
@@ -280,9 +288,38 @@ func (e *Engine) reindex() {
 		ps.ContentVersion = p.Version
 		changed = true
 	}
+	if e.settleStages() {
+		changed = true
+	}
 	if changed {
 		e.save()
 	}
+}
+
+// settleStages moves a level in progress off a stage it has nothing left to do on: every
+// card already typed right twice at Memorize, or the guided lab already passed at Guided.
+// Progress saved by an earlier engine can be parked there after a failed gate.
+func (e *Engine) settleStages() bool {
+	changed := false
+	for id, s := range e.ix.skills {
+		for lv, l := range s.Levels {
+			ls := e.prog.level(id, lv)
+			if ls == nil || l == nil || masteredStatus(ls.Status) {
+				continue
+			}
+			st := ls.Stage
+			if st == StageMemorize && e.memorized(id, lv, l) {
+				st = e.stageAfter(id, lv, l, ls, StageMemorize)
+			}
+			if st == StageGuided && (ls.GuidedPassed || l.Labs.Guided == "") {
+				st = StageGate
+			}
+			if st != ls.Stage {
+				ls.Stage, changed = st, true
+			}
+		}
+	}
+	return changed
 }
 
 // cardsHash identifies a level's know-by-heart answers.
@@ -555,8 +592,20 @@ func (e *Engine) Act(m Move) (any, error) {
 		return e.gateAnswer(m.Answer)
 	case "gate-concept":
 		return e.gateConcept(m.Option)
+	case "memo-close":
+		// A finished run is put away, so the level shows the stage it is on.
+		if e.memo != nil && e.memo.Card == "" {
+			e.memo = nil
+			e.dropFeedback("memo")
+		}
+		return nil, nil
 	case "gate-close":
 		e.gate = nil
+		e.dropFeedback("gate")
+		// The gate's lab, once over, goes with it.
+		if l := e.lab; l != nil && l.Kind == "gate" && e.labFinished() {
+			e.labClose()
+		}
 		return nil, nil
 	case "review-start":
 		return nil, e.reviewStart()
@@ -766,7 +815,16 @@ func (e *Engine) practised(skill, level string) {
 			e.prog.Areas[a]++
 		}
 	}
-	e.prog.clearGateWaits(skill + "#" + level)
+	// Anything practised is the "one other thing" a failed gate waits for: the cards or the
+	// lab of the level that failed count too, or the first skill of a track, with nothing
+	// else unlocked, could never be retried.
+	e.prog.clearGateWaits()
+}
+
+func (e *Engine) dropFeedback(mode string) {
+	if e.feedback != nil && e.feedback.Mode == mode {
+		e.feedback = nil
+	}
 }
 
 func (e *Engine) open(skill, level string) error {
@@ -845,6 +903,19 @@ func nextStage(l *Level, after string) string {
 	}
 }
 
+// stageAfter is nextStage without the stages the level has behind it already: sent back by
+// a failed gate, cards still known and a guided lab already passed are not asked for twice.
+func (e *Engine) stageAfter(skill, level string, l *Level, ls *LevelState, after string) string {
+	st := nextStage(l, after)
+	if st == StageMemorize && e.memorized(skill, level, l) {
+		st = nextStage(l, StageMemorize)
+	}
+	if st == StageGuided && ls.GuidedPassed {
+		st = StageGate
+	}
+	return st
+}
+
 func (e *Engine) learnDone(skill, level string) error {
 	_, l, err := e.mustBeOpen(skill, level)
 	if err != nil {
@@ -852,7 +923,7 @@ func (e *Engine) learnDone(skill, level string) error {
 	}
 	ls := e.prog.ensure(skill, level)
 	if !masteredStatus(ls.Status) && ls.Stage == StageLearn {
-		ls.Stage = nextStage(l, StageLearn)
+		ls.Stage = e.stageAfter(skill, level, l, ls, StageLearn)
 	}
 	e.practised(skill, level)
 	e.event("learn", map[string]any{"skill": skill, "level": level})
@@ -860,6 +931,9 @@ func (e *Engine) learnDone(skill, level string) error {
 	e.save()
 	if ls.Stage == StageMemorize {
 		return e.memoStart(skill, level)
+	}
+	if e.memo != nil && e.memo.Skill == skill && e.memo.Level == level {
+		e.memo = nil
 	}
 	return nil
 }
@@ -876,6 +950,14 @@ func (e *Engine) memoStart(skill, level string) error {
 	}
 	e.prog.ensure(skill, level)
 	e.memo = &memoRun{Skill: skill, Level: level}
+	if e.memorized(skill, level, l) {
+		e.memo.practice = true
+		for _, c := range l.KnowByHeart {
+			e.memo.queue = append(e.memo.queue, c.ID)
+		}
+		q := e.memo.queue
+		e.rng.Shuffle(len(q), func(i, j int) { q[i], q[j] = q[j], q[i] })
+	}
 	e.feedback = nil
 	e.memoNext()
 	return nil
@@ -888,6 +970,13 @@ func (e *Engine) memoNext() {
 	_, l, err := e.levelOf(m.Skill, m.Level)
 	if err != nil {
 		e.memo = nil
+		return
+	}
+	if m.practice {
+		m.Card = ""
+		if len(m.queue) > 0 {
+			m.Card, m.queue = m.queue[0], m.queue[1:]
+		}
 		return
 	}
 	ls := e.prog.ensure(m.Skill, m.Level)
@@ -924,12 +1013,26 @@ func (e *Engine) memoAnswer(typed string) (any, error) {
 		ls.Streak = map[string]int{}
 	}
 	right := gradeCard(ref.card, typed)
+	if m.practice {
+		e.feedback = &Feedback{Mode: "memo", Skill: m.Skill, Level: m.Level, Card: m.Card, OK: right, Typed: typed, Answer: ref.card.Answer, Source: ref.card.Source}
+		e.practised(m.Skill, m.Level)
+		e.event("card", map[string]any{"skill": m.Skill, "level": m.Level, "card": m.Card, "ok": right, "answer": trim(typed, 500), "mode": "practice"})
+		if !right {
+			m.queue = append(m.queue, m.Card) // asked again at the end
+		}
+		e.memoNext()
+		if m.Card == "" {
+			e.feedback.Message = "Practice done: every card typed right."
+		}
+		e.save()
+		return e.feedback, nil
+	}
 	if right {
 		ls.Streak[m.Card]++
 	} else {
 		ls.Streak[m.Card] = 0
 	}
-	e.feedback = &Feedback{Card: m.Card, OK: right, Typed: typed, Answer: ref.card.Answer, Source: ref.card.Source}
+	e.feedback = &Feedback{Mode: "memo", Skill: m.Skill, Level: m.Level, Card: m.Card, OK: right, Typed: typed, Answer: ref.card.Answer, Source: ref.card.Source}
 	e.practised(m.Skill, m.Level)
 	e.event("card", map[string]any{"skill": m.Skill, "level": m.Level, "card": m.Card, "ok": right, "answer": trim(typed, 500), "mode": "memorize"})
 	_, l, _ := e.levelOf(m.Skill, m.Level)
@@ -941,7 +1044,7 @@ func (e *Engine) memoAnswer(typed string) (any, error) {
 			}
 		}
 		if ls.Stage == StageMemorize {
-			ls.Stage = nextStage(l, StageMemorize)
+			ls.Stage = e.stageAfter(m.Skill, m.Level, l, ls, StageMemorize)
 		}
 		e.feedback.Message = "Every card typed right twice in a row."
 		e.setCurrent(m.Skill, m.Level, ls.Stage, "")
@@ -1298,7 +1401,7 @@ func (e *Engine) gateAnswer(typed string) (any, error) {
 		return nil, errors.New("that card is no longer in the pack")
 	}
 	right := gradeCard(ref.card, typed)
-	e.feedback = &Feedback{Card: id, OK: right, Typed: typed, Answer: ref.card.Answer, Source: ref.card.Source}
+	e.feedback = &Feedback{Mode: "gate", Skill: g.Skill, Level: g.Level, Card: id, OK: right, Typed: typed, Answer: ref.card.Answer, Source: ref.card.Source}
 	e.event("card", map[string]any{"skill": g.Skill, "level": g.Level, "card": id, "ok": right, "answer": trim(typed, 500), "mode": "gate-" + g.Phase})
 	if g.Phase == "recall" {
 		if right {
@@ -1406,7 +1509,12 @@ func (e *Engine) gateFailed(g *gateRun, ls *LevelState, what string, missed []st
 	case "understanding":
 		ls.Stage = StageLearn
 	case "lab":
-		ls.Stage = StageGuided
+		// One more guided rep opens the gate again.
+		ls.Stage, ls.GuidedPassed = StageGuided, false
+	}
+	// A memorize run that finished before the gate is not this stage's answer any more.
+	if m := e.memo; m != nil && m.Skill == g.Skill && m.Level == g.Level {
+		e.memo = nil
 	}
 	e.event("gate", map[string]any{"skill": g.Skill, "level": g.Level, "ok": false, "failed": what, "missed": missed})
 	e.setCurrent(g.Skill, g.Level, ls.Stage, "")
@@ -1452,7 +1560,7 @@ func (e *Engine) reviewAnswer(typed string) (any, error) {
 		return nil, errors.New("that card is no longer in the pack")
 	}
 	right := gradeCard(ref.card, typed)
-	e.feedback = &Feedback{Card: id, OK: right, Typed: typed, Answer: ref.card.Answer, Source: ref.card.Source}
+	e.feedback = &Feedback{Mode: "review", Card: id, OK: right, Typed: typed, Answer: ref.card.Answer, Source: ref.card.Source}
 	e.event("card", map[string]any{"skill": ref.skill, "level": ref.level, "card": id, "ok": right, "answer": trim(typed, 500), "mode": "review"})
 	if !r.wrong[id] {
 		g := Good
