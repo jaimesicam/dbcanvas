@@ -1,8 +1,9 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { useAuth } from './auth/AuthProvider.jsx'
-import { PageVisibleProvider } from './lib/usePolling.jsx'
+import { PageVisibleProvider, PageFocusProvider } from './lib/usePolling.jsx'
 import { RefreshProvider, runAll } from './lib/useRefresh.jsx'
-import { hashPage, pageAddress, isCanonicalHash, DIAGNOSE_PAGES, rememberDiagnosePage, hashTarget, withTarget } from './lib/route.js'
+import { hashPage, pageAddress, returnAddress, isCanonicalHash, DIAGNOSE_PAGES, rememberDiagnosePage, lastDiagnosePage, hashTarget, withTarget } from './lib/route.js'
+import { paneOpen, paneBeside, paneClose, paneSwap, loadSplit, saveSplit, clampRatio } from './lib/panes.js'
 import DiagnoseTabs from './components/DiagnoseTabs.jsx'
 import PageHead from './components/PageHead.jsx'
 import { useTheme, THEMES } from './theme/ThemeProvider.jsx'
@@ -156,18 +157,71 @@ function Workspace({ onSessionEnded }) {
     .filter((n) => !guest || !GUEST_HIDDEN.has(n.id))
 
   const dock = useDock()
-  const [active, setActive] = useState(() => hashPage() || HOME_PAGE)
-  const [opened, setOpened] = useState(() => [hashPage() || HOME_PAGE])
+  // The main area shows the focused page, and optionally another beside it (lib/panes.js).
+  // `active` is the focused one: the address, the breadcrumb, Refresh and ⌘K are about it.
+  const [panes, setPanes] = useState(() => {
+    const first = hashPage() || HOME_PAGE
+    const saved = loadSplit()
+    const beside = saved.other && saved.other !== first ? saved.other : null
+    return { active: first, other: beside, activeLeft: beside ? saved.activeLeft : true }
+  })
+  // Each page's address as of leaving it (see the address effect below). After a reload the
+  // page beside starts from the one it was saved with.
+  const left = useRef(null)
+  if (!left.current) {
+    const saved = loadSplit()
+    left.current = saved.other && saved.address ? { [saved.other]: saved.address } : {}
+  }
+  const [ratio, setRatio] = useState(() => loadSplit().ratio)
+  const active = panes.active
+  // A page beside this one that is not offered here (hidden by a setting, or a guest's) is
+  // simply not shown.
+  const other = panes.other && nav.some((n) => n.id === panes.other) ? panes.other : null
+  const [opened, setOpened] = useState(() => [panes.active, ...(panes.other ? [panes.other] : [])])
   const [paletteOpen, setPaletteOpen] = useState(false)
   // What each page says it has open, for the breadcrumb (components/Shell.jsx useCrumbs).
   const [own, setOwn] = useState({})
   const crumbSetters = useRef({})
   const crumbSetterFor = (id) => (crumbSetters.current[id] ??= (v) => setOwn((o) => ({ ...o, [id]: v })))
 
+  const activeRef = useRef(active)
+  activeRef.current = active
+  const panesRef = useRef(panes)
+  panesRef.current = panes
+  // quiet marks a change of focus between the two panes, as against going somewhere: the
+  // address follows it without a history entry (see the address effect below).
+  const quiet = useRef(false)
   const open = useCallback((id) => {
+    activeRef.current = id
     setOpened((o) => openPage(o, id))
-    setActive(id)
+    setPanes((p) => paneOpen(p, id))
   }, [])
+  // openBeside shows the page in the other pane and goes to it.
+  const openBeside = useCallback((id) => {
+    activeRef.current = id
+    setOpened((o) => openPage(o, id))
+    setPanes((p) => paneBeside(p, id))
+  }, [])
+  // focusPane is a press or a Tab into the pane that is not focused.
+  const focusPane = useCallback((id) => {
+    if (panesRef.current.other !== id) return
+    quiet.current = true
+    activeRef.current = id
+    setPanes((p) => paneOpen(p, id))
+  }, [])
+  // The pages used, most recent first: what Split offers beside the page on screen.
+  const recent = useRef([])
+  useEffect(() => { recent.current = [active, ...recent.current.filter((x) => x !== active)].slice(0, 8) }, [active])
+  const splitOpen = useCallback(() => {
+    const cur = panesRef.current.active
+    const ok = (id) => id !== cur && nav.some((n) => n.id === id)
+    const pick = recent.current.find(ok) || [cur === 'stack-designer' ? lastDiagnosePage() : 'stack-designer', HOME_PAGE].find(ok)
+    if (!pick) return
+    setOpened((o) => openPage(o, pick))
+    setPanes((p) => ({ active: p.active, other: pick, activeLeft: true }))
+  }, [nav])
+  const splitClose = useCallback(() => setPanes(paneClose), [])
+  const splitSwap = useCallback(() => { setPanes(paneSwap); setRatio((r) => 100 - r) }, [])
 
   // Refresh. Each page registers what "read it again" means for it (see lib/useRefresh.jsx);
   // the top bar shows one button, for the page on screen. The sets live in a ref because
@@ -216,11 +270,11 @@ function Workspace({ onSessionEnded }) {
     let t = null
     const on = () => {
       clearTimeout(t)
-      t = setTimeout(() => refreshPage(active), 400)
+      t = setTimeout(() => { refreshPage(active); if (other) refreshPage(other) }, 400)
     }
     addEventListener('dbcanvas:invalidate', on)
     return () => { clearTimeout(t); removeEventListener('dbcanvas:invalidate', on) }
-  }, [active, refreshPage])
+  }, [active, other, refreshPage])
 
   // A Pager Panic page asked for its stack (BrowserProvider passes it on).
   useEffect(() => {
@@ -235,17 +289,35 @@ function Workspace({ onSessionEnded }) {
   }, [guest, session.ended, onSessionEnded])
   const [panelOpen, setPanelOpen] = useState(true)
   const [shareOpen, setShareOpen] = useState(false)
+  const mainRef = useRef(null)
   const showPanel = session.active || (session.ended && session.isHost)
   useEffect(() => { if (session.active) setPanelOpen(true) }, [session.active])
 
   // The hash carries the page on screen, so links work and a refresh comes back to it.
+  // Coming back to a page lands where it was left (#stacks/6, not #stacks): left holds each
+  // page's address as of leaving it. A change of focus between two panes rewrites the address
+  // in place: it is not somewhere new to go Back from, and a hashchange would close the menu
+  // the same press is about to open.
+  const leave = (hash) => {
+    const was = hash && hashPage(hash)
+    if (was) left.current[was] = returnAddress(was, hash)
+  }
   useEffect(() => {
-    if (active && hashPage() !== active) location.hash = pageAddress(active)
+    const swap = quiet.current
+    quiet.current = false
+    if (active && hashPage() !== active) {
+      const to = left.current[active] || pageAddress(active)
+      leave(location.hash)
+      if (swap) history.replaceState(null, '', to)
+      else location.hash = to
     // An old spelling of the page on screen (#log-summary for #diagnose/logs) is rewritten in
     // place: the same page, so no new history entry.
-    else if (active && !isCanonicalHash(active)) history.replaceState(null, '', withTarget(pageAddress(active), hashTarget()))
+    } else if (active && !isCanonicalHash(active)) history.replaceState(null, '', withTarget(pageAddress(active), hashTarget()))
     rememberDiagnosePage(active)
   }, [active])
+  // The split is kept for a reload, with where the page beside was left. After the effect
+  // above, which is what notes that.
+  useEffect(() => { saveSplit(panes, ratio, panes.other ? left.current[panes.other] || '' : '') }, [panes, ratio])
   // An address that names a node (?target=, lib/route.js) picks it in every tool, the way
   // Investigate does: on load, and on every change of address. Investigate has already set it,
   // with its name and engine; a pasted link has only the ids, so those are read from the stack.
@@ -269,16 +341,21 @@ function Workspace({ onSessionEnded }) {
   }, [])
   // A hash that names the page on screen is the effect above writing it — the browser fires
   // hashchange for our own write too — so it is not navigation.
-  const activeRef = useRef(active)
-  activeRef.current = active
+  // An address that names another page is navigation from inside a page — Investigate, a
+  // link, a notification, Back. With two panes it opens beside the page it came from, which
+  // is how a node picked on the canvas shows up in the tool next to it.
   useEffect(() => {
-    const onHash = () => {
+    const onHash = (e) => {
+      const at = e?.oldURL ? e.oldURL.indexOf('#') : -1
+      if (at >= 0) leave(e.oldURL.slice(at))
       const id = hashPage() || HOME_PAGE
-      if (id !== activeRef.current) open(id)
+      if (id === activeRef.current) return
+      if (panesRef.current.other) openBeside(id)
+      else open(id)
     }
     addEventListener('hashchange', onHash)
     return () => removeEventListener('hashchange', onHash)
-  }, [open])
+  }, [open, openBeside]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // "?" outside a text field opens the shortcut sheet (components/Shortcuts.jsx).
   const [shortcutsOpen, setShortcutsOpen] = useState(false)
@@ -300,8 +377,13 @@ function Workspace({ onSessionEnded }) {
 
   // Where the user is, for the working windows: a working surface belongs to the page — and on Database
   // Stacks the stack — it was opened from, and shows only there.
-  const openStack = active === 'stack-designer' ? own['stack-designer']?.stack ?? null : null
-  useLayoutEffect(() => { dock?.setScope({ page: active, stackId: openStack?.id ?? null }) }, [active, openStack?.id, dock])
+  // With two pages side by side, both are where the user is.
+  const stackAt = (id) => (id === 'stack-designer' ? own['stack-designer']?.stack ?? null : null)
+  const openStack = stackAt(active)
+  const besideStackId = other ? stackAt(other)?.id ?? null : null
+  useLayoutEffect(() => {
+    dock?.setScope({ page: active, stackId: openStack?.id ?? null, also: other ? { page: other, stackId: besideStackId } : null })
+  }, [active, openStack?.id, other, besideStackId, dock])
   // The stacks seen this visit, by id, so the top bar's list can say whose surfaces they are.
   const stackNames = useRef({})
   if (openStack) stackNames.current[openStack.id] = openStack.name
@@ -325,12 +407,15 @@ function Workspace({ onSessionEnded }) {
   // ⌘K's commands (lib/commands.js). One about the open stack is sent to its canvas, which runs
   // it as its own toolbar would and says why when it cannot (pages/StackDesigner.jsx).
   const canShare = !guest && !session.active
-  const commands = paletteCommands({ stack: openStack, theme: settings.theme, canShare, canRefresh, whatsNew: !!whatsNew.data })
+  const commands = paletteCommands({ stack: openStack, theme: settings.theme, canShare, canRefresh, whatsNew: !!whatsNew.data, split: !!other })
   const runCommand = (id) => {
     if (id.startsWith('stack.')) { if (openStack) dispatchEvent(new CustomEvent('dbcanvas:stack-command', { detail: { stackId: openStack.id, cmd: id.slice(6) } })) }
     else if (id === 'new-stack') newStackFromTemplate(open, '')
     else if (id.startsWith('theme.')) saveSettings({ theme: id.slice(6) }).catch(() => {})
     else if (id === 'refresh') refreshPage(active)
+    else if (id === 'split.open') splitOpen()
+    else if (id === 'split.close') splitClose()
+    else if (id === 'split.swap') splitSwap()
     else if (id === 'share') setShareOpen(true)
     else if (id === 'shortcuts') setShortcutsOpen(true)
     else if (id === 'whats-new') whatsNew.showAll()
@@ -338,14 +423,21 @@ function Workspace({ onSessionEnded }) {
 
   return (
     <div className="flex h-full text-fg">
-      {/* A rail button goes to its page's first screen — #stacks is the list even while a stack
-          is open — so it sets the address, which the page follows. */}
-      <IconRail nav={nav} active={active} onOpen={(id) => { location.hash = pageAddress(id); open(id) }} />
+      {/* A rail button goes back to its page as it was left — the stack that was open is still
+          open. Pressed for the page already on screen it goes to that page's first screen
+          (#stacks is the list), by the address, which the page follows. Shift or Alt opens the
+          page beside the one on screen. */}
+      <IconRail nav={nav} active={active} onOpen={(id, e) => {
+        if (e && (e.shiftKey || e.altKey)) openBeside(id)
+        else if (id === active) location.hash = pageAddress(id)
+        else open(id)
+      }} />
       <div className="flex min-w-0 flex-1 flex-col">
         <TopBar
           crumbs={crumbs}
           onRefresh={canRefresh ? () => refreshPage(active) : null}
           refreshing={!!refreshing[active]}
+          split={{ on: !!other, beside: other ? pageMeta(nav, other).label : '', onOpen: splitOpen, onClose: splitClose, onSwap: splitSwap }}
           onSearch={() => setPaletteOpen(true)}
           user={user}
           onLogout={logout}
@@ -361,21 +453,35 @@ function Workspace({ onSessionEnded }) {
         <DefaultSecretsNotice names={system?.defaultSecrets} />
         {/* The page, and over it the working windows (dock/Dock.jsx): they stay inside it. */}
         <div className="relative flex min-h-0 flex-1 flex-col">
-        <main className="relative min-h-0 flex-1 overflow-auto">
+        <main ref={mainRef} className="relative flex min-h-0 flex-1">
           {/* Every page opened so far stays mounted and is hidden rather than unmounted, so
               it keeps its scroll position, its filters and its in-flight view.
-              PageVisibleProvider is what stops a hidden one from polling. */}
+              PageVisibleProvider is what stops a hidden one from polling.
+              One page is shown, or two side by side (lib/panes.js): each is a pane that
+              scrolls by itself, the focused one marked along its top edge. A page is mounted
+              once and never moves in the tree; which side it is on is its order. */}
           {opened.map((id) => {
             const meta = pageMeta(nav, id)
             const on = id === active
+            const beside = id === other
+            const shown = on || beside
+            const pane = !shown ? 'hidden'
+              : `relative min-w-0 overflow-auto ${beside ? 'shrink-0 grow-0 max-md:hidden' : 'flex-1'}${other ? ` border-t-2 ${on ? 'border-primary' : 'border-transparent'}` : ''}`
+            const place = !shown || !other ? undefined
+              : beside ? { order: panes.activeLeft ? 2 : 0, flexBasis: `calc(${panes.activeLeft ? 100 - ratio : ratio}% - 3px)` }
+                : { order: panes.activeLeft ? 0 : 2 }
             return (
-              // A page opts into filling the main area with `fill` on its NAV entry, and into
-              // drawing to its edges with `bare`. Only opt-in: `h-full` is an exact height, so
-              // imposing it on every page would cap the long ones instead of letting <main>
-              // scroll them. A host-only page is an empty box in the mirror (session/Mirror.jsx).
-              <div key={id} className={`${on ? 'animate-fade-in' : 'hidden'}${meta.fill ? ' h-full' : ''}${meta.bare ? '' : ' p-5'}`} aria-hidden={!on}
+              <section key={id} className={pane} style={place} aria-hidden={!shown} aria-label={other && shown ? meta.label : undefined}
+                data-pane={!other || !shown ? undefined : on ? 'focused' : 'beside'}
+                onPointerDownCapture={beside ? () => focusPane(id) : undefined} onFocusCapture={beside ? () => focusPane(id) : undefined}>
+              {/* A page opts into filling the main area with `fill` on its NAV entry, and into
+                  drawing to its edges with `bare`. Only opt-in: `h-full` is an exact height, so
+                  imposing it on every page would cap the long ones instead of letting the pane
+                  scroll them. A host-only page is an empty box in the mirror (session/Mirror.jsx). */}
+              <div className={`${shown ? 'animate-fade-in' : ''}${meta.fill ? ' h-full' : ''}${meta.bare ? '' : ' p-5'}`}
                 data-mirror-private={GUEST_HIDDEN.has(id) ? '' : undefined}>
-                <PageVisibleProvider visible={on}>
+                <PageVisibleProvider visible={shown}>
+                <PageFocusProvider focused={on}>
                   <RefreshProvider register={registerFor(id)}>
                     <CrumbProvider value={crumbSetterFor(id)}>
                       {meta.notFound ? <NotFoundPage id={id} nav={nav} />
@@ -384,7 +490,7 @@ function Workspace({ onSessionEnded }) {
                           // tool. A tool that fills the main area fills what the head leaves.
                           ? (
                             <div className={meta.fill ? 'flex h-full flex-col' : ''}>
-                              <DiagnoseTabs active={id} nav={nav} onOpen={open} />
+                              <DiagnoseTabs active={id} nav={nav} onOpen={open} onOpenBeside={openBeside} />
                               <div className={meta.fill ? 'min-h-0 flex-1' : ''}><PageBody Page={meta.page} /></div>
                             </div>
                           )
@@ -397,10 +503,30 @@ function Workspace({ onSessionEnded }) {
                             )}
                     </CrumbProvider>
                   </RefreshProvider>
+                </PageFocusProvider>
                 </PageVisibleProvider>
               </div>
+              </section>
             )
           })}
+          {other && (
+            // The line between the panes: drag it, or use the arrow keys; a double click evens them.
+            <div role="separator" aria-orientation="vertical" aria-label="Resize the two panes" tabIndex={0}
+              aria-valuenow={Math.round(ratio)} aria-valuemin={25} aria-valuemax={75}
+              title="Drag to resize · double-click for equal halves" style={{ order: 1 }}
+              className="relative z-[1] w-[6px] shrink-0 cursor-col-resize touch-none border-x bg-surface2/70 hover:bg-primary/40 focus:bg-primary/40 focus:outline-none max-md:hidden"
+              onPointerDown={(e) => { e.preventDefault(); e.currentTarget.setPointerCapture(e.pointerId) }}
+              onPointerMove={(e) => {
+                if (!e.currentTarget.hasPointerCapture(e.pointerId) || !mainRef.current) return
+                const r = mainRef.current.getBoundingClientRect()
+                if (r.width > 0) setRatio(clampRatio(((e.clientX - r.left) / r.width) * 100))
+              }}
+              onDoubleClick={() => setRatio(50)}
+              onKeyDown={(e) => {
+                const d = { ArrowLeft: -2, ArrowRight: 2 }[e.key]
+                if (d) { e.preventDefault(); setRatio((v) => clampRatio(v + d)) }
+              }} />
+          )}
         </main>
         <DockArea />
         </div>
@@ -483,7 +609,7 @@ export function DefaultSecretsNotice({ names }) {
 // page's Refresh, the ⌘K command bar in the middle, then who is in the session, Share,
 // notifications and the account. Above the page and its windows, so its menus
 // open over both.
-function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, onWhatsNew, onShortcuts, guest, session, onShare, shareOff, placeLabel }) {
+function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onProfile, onWhatsNew, onShortcuts, guest, session, onShare, shareOff, placeLabel, split }) {
   return (
     <header data-app-header className="relative flex h-[52px] shrink-0 items-center gap-3.5 border-b bg-surface/70 px-4 backdrop-blur-xl" style={{ zIndex: 50 }}>
       <Breadcrumb crumbs={crumbs} />
@@ -493,6 +619,24 @@ function TopBar({ crumbs, onRefresh, refreshing, onSearch, user, onLogout, onPro
           className="flex shrink-0 items-center justify-center rounded-lg p-1.5 text-muted hover:bg-surface2 hover:text-fg disabled:opacity-60">
           <Icon.Refresh size={15} className={refreshing ? 'animate-spin' : ''} />
         </button>
+      )}
+      {/* Two pages side by side (lib/panes.js). Not on a narrow window, where only the
+          focused page shows. */}
+      {split && (
+        <div className="flex shrink-0 items-center max-md:hidden">
+          <button type="button" onClick={split.on ? split.onClose : split.onOpen} aria-pressed={split.on} data-split-button
+            aria-label={split.on ? 'Close the other pane' : 'Show another page beside this one'}
+            title={split.on ? `Close ${split.beside}, the page beside this one` : 'Split: show another page beside this one. Shift-click a page on the rail to choose which.'}
+            className={`flex items-center justify-center rounded-lg p-1.5 hover:bg-surface2 ${split.on ? 'text-primary' : 'text-muted hover:text-fg'}`}>
+            <Icon.Split size={15} />
+          </button>
+          {split.on && (
+            <button type="button" onClick={split.onSwap} aria-label="Swap the two panes" title="Swap the two panes"
+              className="flex items-center justify-center rounded-lg p-1.5 text-muted hover:bg-surface2 hover:text-fg">
+              <Icon.SwapSides size={15} />
+            </button>
+          )}
+        </div>
       )}
       <div className="flex min-w-0 flex-1 justify-center">
         <button type="button" onClick={onSearch} aria-label="Search or run a command (⌘K)"

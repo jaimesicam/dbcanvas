@@ -386,6 +386,12 @@ export const Icon = {
       <rect x="3" y="5" width="18" height="14" rx="2" /><path d="M12 5v14" />
     </Svg>
   ),
+  // SwapSides: two arrows passing each other — the panes change places.
+  SwapSides: (p) => (
+    <Svg {...p}>
+      <path d="M5 8h14" /><polyline points="15 4 19 8 15 12" /><path d="M19 16H5" /><polyline points="9 12 5 16 9 20" />
+    </Svg>
+  ),
   // Snap: a window with its lower half marked — put it on a half or the whole page.
   Snap: (p) => (
     <Svg {...p}>

@@ -34,7 +34,7 @@ import { scratchboardApi } from '../lib/scratchboardApi.js'
 import { useSettings } from '../settings/SettingsProvider.jsx'
 import { useHandoff } from '../lib/handoff.js'
 import { recorder } from '../session/recorder.js'
-import { usePageVisible } from '../lib/usePolling.jsx'
+import { usePageVisible, usePageFocused } from '../lib/usePolling.jsx'
 import { CARD_TYPES, CARD_FAMILIES } from '../components/scratch/Cards.jsx'
 
 let seq = 0
@@ -339,6 +339,8 @@ export default function Scratchboard() {
   const [recording, setRecording] = useState(recorder.get().status !== 'idle')
   const wrapRef = useRef(null)
   const visible = usePageVisible()
+  // Pastes and keys outside a field are this page's only while it is the one worked in.
+  const focused = usePageFocused()
 
   const board = boards.find((b) => b.id === activeId) || boards[0]
   const cards = board.cards
@@ -631,7 +633,7 @@ export default function Scratchboard() {
     return () => clearTimeout(t)
   }, [pasted])
   useEffect(() => {
-    if (!visible) return
+    if (!visible || !focused) return
     const onPaste = (e) => {
       if (inField(e.target)) return
       if (!wrapRef.current) return
@@ -651,12 +653,13 @@ export default function Scratchboard() {
     }
     addEventListener('paste', onPaste)
     return () => removeEventListener('paste', onPaste)
-  }, [visible])
+  }, [visible, focused])
 
   // Escape closes the menus; Delete closes the top card and Ctrl/Cmd+Z undoes, when no field has
   // the focus.
   useEffect(() => {
     if (!visible) { setMenu(null); setAddMenu(null); return }
+    if (!focused) return
     const onKey = (e) => {
       if (e.key === 'Escape') { setMenu(null); setAddMenu(null); setFileMenu(false) }
       if (inField(e.target)) return
@@ -671,7 +674,7 @@ export default function Scratchboard() {
     }
     addEventListener('keydown', onKey)
     return () => removeEventListener('keydown', onKey)
-  }, [visible, cards, board.id, closeCard, runUndo])
+  }, [visible, focused, cards, board.id, closeCard, runUndo])
 
   // Wheel zoom, anchored at the cursor; a wheel over a card's own scrolling content scrolls it.
   useEffect(() => {

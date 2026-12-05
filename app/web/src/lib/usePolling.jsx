@@ -36,6 +36,19 @@ export function usePageVisible() {
   return useContext(PageVisibleCtx)
 }
 
+// PageFocusCtx says whether the page is the one being worked in. It differs from visible only
+// when two pages are side by side (lib/panes.js): both are on screen and keep polling, but a
+// key pressed outside any field — Delete, undo — is for the focused one alone.
+const PageFocusCtx = createContext(true)
+
+export function PageFocusProvider({ focused, children }) {
+  return <PageFocusCtx.Provider value={focused}>{children}</PageFocusCtx.Provider>
+}
+
+export function usePageFocused() {
+  return useContext(PageFocusCtx)
+}
+
 // browserActive is the tab-level half of the question.
 function browserActive() {
   if (typeof document === 'undefined') return true

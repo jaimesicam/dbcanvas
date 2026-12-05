@@ -89,6 +89,20 @@ export function pageAddress(id, section = '') {
   return `#${section ? `${base}/${section}` : base}`
 }
 
+// returnAddress is where coming back to a page lands: the address it was left at, so the
+// stack that was open is still open, rather than the page's first screen. Two things are not
+// brought back: the node an address named (?target=, or a stack's selected node), because
+// naming it again would pick it again over whatever was picked since. '' when the address is
+// not this page's.
+export function returnAddress(id, hash) {
+  if (!hash || hashPage(hash) !== id) return ''
+  if (id === 'stack-designer') {
+    const { stackId } = parseStackSection(hashSection(hash))
+    return pageAddress(id, stackSection(stackId))
+  }
+  return `#${pathOf(hash)}`
+}
+
 // stackAddress and parseStackSection are the stack page's section: a stack, and optionally
 // the node selected on it. A node id is encoded, so one with a slash or a space survives.
 export function stackSection(stackId, nodeId) {

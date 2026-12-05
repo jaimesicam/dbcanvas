@@ -22,7 +22,8 @@ export function whyNotFor(pageId, target) {
 // is a page of its own (App.jsx keeps every opened page mounted), so a capture being read in
 // one tab keeps going while another is shown. The Kubernetes tools sit together at the end.
 // Arrow keys move between tabs, Home and End jump to the ends.
-export default function DiagnoseTabs({ active, nav, onOpen }) {
+// Shift or Alt on a tab opens the tool beside the page on screen (lib/panes.js): two tools at once.
+export default function DiagnoseTabs({ active, nav, onOpen, onOpenBeside }) {
   const list = useRef(null)
   const [target, setTarget] = useState(getSharedTarget)
   useEffect(() => onSharedTarget(setTarget), [])
@@ -66,7 +67,7 @@ export default function DiagnoseTabs({ active, nav, onOpen }) {
                 <span aria-hidden="true" className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-muted">Kubernetes</span>
               </>}
               <button type="button" role="tab" data-tab={id} aria-selected={on} tabIndex={on ? 0 : -1}
-                onClick={() => onOpen(id)} title={why || undefined} aria-description={why || undefined} aria-label={short ? label : undefined}
+                onClick={(e) => ((e.shiftKey || e.altKey) && onOpenBeside ? onOpenBeside(id) : onOpen(id))} title={why || undefined} aria-description={why || undefined} aria-label={short ? label : undefined}
                 className={pageTab(on)}>
                 {short || label}
                 {/* A tool that cannot read the followed node is marked, not dimmed: it still

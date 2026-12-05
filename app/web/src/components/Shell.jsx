@@ -144,7 +144,7 @@ function RailGroup({ entry, nav, active, onOpen }) {
           {pages.map((p) => {
             const Ico = Icon[p.icon] || Icon.Dashboard
             return (
-              <button key={p.id} role="menuitem" type="button" onClick={() => { setOpen(false); onOpen(p.id) }}
+              <button key={p.id} role="menuitem" type="button" onClick={(e) => { setOpen(false); onOpen(p.id, e) }}
                 className={`flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left hover:bg-surface2 focus:bg-surface2 focus:outline-none ${p.id === active ? 'text-primary' : 'text-fg'}`}>
                 <Ico size={16} className="mt-0.5 shrink-0" />
                 <span className="min-w-0">
@@ -172,10 +172,10 @@ export function IconRail({ nav, active, onOpen }) {
     return r.pages.includes(last) && has(last) ? last : r.pages.find(has)
   }
   const item = (r) => r.direct
-    ? r.pages.some(has) && <RailButton key={r.group} label={r.label} icon={r.icon} active={r.pages.includes(active)} onClick={() => onOpen(directTo(r))} />
+    ? r.pages.some(has) && <RailButton key={r.group} label={r.label} icon={r.icon} active={r.pages.includes(active)} onClick={(e) => onOpen(directTo(r), e)} />
     : r.group
     ? <RailGroup key={r.group} entry={r} nav={nav} active={active} onOpen={onOpen} />
-    : has(r.page) && <RailButton key={r.page} label={r.label} icon={r.icon} active={active === r.page} onClick={() => onOpen(r.page)} />
+    : has(r.page) && <RailButton key={r.page} label={r.label} icon={r.icon} active={active === r.page} onClick={(e) => onOpen(r.page, e)} />
   return (
     <nav aria-label="Main" className="relative z-[46] flex w-[60px] shrink-0 flex-col items-center gap-1.5 border-r bg-surface/70 py-3 backdrop-blur-xl">
       <div aria-hidden="true" className="mb-2 flex h-8 w-8 items-center justify-center rounded-[9px] text-white shadow-[0_4px_14px_-2px_var(--grad-from)]"
