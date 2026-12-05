@@ -22,7 +22,7 @@ export function whyNotFor(pageId, target) {
 // is a page of its own (App.jsx keeps every opened page mounted), so a capture being read in
 // one tab keeps going while another is shown. The Kubernetes tools sit together at the end.
 // Arrow keys move between tabs, Home and End jump to the ends.
-// Shift or Alt on a tab opens the tool beside the page on screen (lib/panes.js): two tools at once.
+// Shift or Alt on a tab opens the tool in the second pane (lib/panes.js): two tools at once.
 export default function DiagnoseTabs({ active, nav, onOpen, onOpenBeside }) {
   const list = useRef(null)
   const [target, setTarget] = useState(getSharedTarget)

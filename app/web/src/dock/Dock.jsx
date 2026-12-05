@@ -33,10 +33,7 @@ const DockCtx = createContext(null)
 export const useDock = () => useContext(DockCtx)
 
 // inScope reports whether a surface shows where the user is now.
-// With two pages side by side (lib/panes.js) that is either of them: scope.also is the place
-// beside the focused one.
-const atPlace = (p, at) => p.page === at.page && (at.page !== 'stack-designer' || (p.stackId ?? null) === (at.stackId ?? null))
-export const inScope = (p, scope) => atPlace(p, scope) || (!!scope.also && atPlace(p, scope.also))
+export const inScope = (p, scope) => p.page === scope.page && (scope.page !== 'stack-designer' || (p.stackId ?? null) === (scope.stackId ?? null))
 
 // addressOf is where a surface lives, as the address that shows it.
 export const addressOf = (p) => (p.page === 'stack-designer' && p.stackId != null ? pageAddress('stack-designer', stackSection(p.stackId)) : pageAddress(p.page))
@@ -157,11 +154,7 @@ export function DockProvider({ children }) {
   const handlers = useRef(new Map()) // id -> { onClose, icon }
   const zTop = useRef(1)
 
-  const setScope = useCallback((s) => setScopeState((cur) => {
-    const also = s.also?.page ? { page: s.also.page, stackId: s.also.stackId ?? null } : null
-    const sameAlso = (cur.also?.page ?? '') === (also?.page ?? '') && (cur.also?.stackId ?? null) === (also?.stackId ?? null)
-    return cur.page === s.page && (cur.stackId ?? null) === (s.stackId ?? null) && sameAlso ? cur : { page: s.page, stackId: s.stackId ?? null, also }
-  }), [])
+  const setScope = useCallback((s) => setScopeState((cur) => (cur.page === s.page && (cur.stackId ?? null) === (s.stackId ?? null) ? cur : { page: s.page, stackId: s.stackId ?? null })), [])
 
   // Whether terminals are dark now (lib/terminalTheme.js): their windows and slots wear the dark
   // palette then, and the page's own otherwise.

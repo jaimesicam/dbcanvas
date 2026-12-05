@@ -12,7 +12,7 @@ export const SHORTCUTS = [
     [[MOD, 'K'], 'Search pages, stacks, nodes and templates'],
     [['?'], 'This list of shortcuts'],
     [['Esc'], 'Close the menu or dialog that is open'],
-    [['Shift', 'click'], 'On the rail or a Diagnose tab: open the page beside the one on screen'],
+    [['Shift', 'click'], 'On the rail or a Diagnose tab: open the page in the second pane'],
   ] },
   { area: 'Stacks canvas', keys: [
     [[MOD, 'Z'], 'Undo a change to the design'],

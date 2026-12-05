@@ -85,8 +85,7 @@ import { SessionContext, useFollowedState } from '../src/session/SessionProvider
 import { Mark as DrawMark } from '../src/session/DrawLayer.jsx'
 import { guestURL } from '../src/lib/guest.js'
 import { hashPage, hashSection, pageAddress, returnAddress, stackSection, parseStackSection, isCanonicalHash, DIAGNOSE_TABS, hashTarget, withTarget } from '../src/lib/route.js'
-import { paneOpen, paneBeside, paneClose, paneSwap, clampRatio } from '../src/lib/panes.js'
-import { inScope } from '../src/dock/Dock.jsx'
+import { EMBEDDED, paneSrc, clampRatio } from '../src/lib/panes.js'
 import DiagnoseTabs, { whyNotFor } from '../src/components/DiagnoseTabs.jsx'
 import PageHead from '../src/components/PageHead.jsx'
 import StalkSummaryPage from '../src/pages/StalkSummary.jsx'
@@ -7856,7 +7855,7 @@ check('proxies are targets of their own: listed as proxies, and never the shared
   return 'ok'
 })
 
-check('shell: coming back to a page lands where it was left, and two pages sit side by side', () => {
+check('shell: coming back to a page lands where it was left, and a second pane opens beside the app', () => {
   // The rail used to go to #stacks, which is the list: a stack left open was closed by coming
   // back to it. The address a page was left at is where coming back lands.
   if (returnAddress('stack-designer', '#stacks/6') !== '#stacks/6') throw new Error(returnAddress('stack-designer', '#stacks/6'))
@@ -7867,39 +7866,20 @@ check('shell: coming back to a page lands where it was left, and two pages sit s
   if (returnAddress('settings', '#settings/administration') !== '#settings/administration') throw new Error('a page\'s section is lost')
   if (returnAddress('settings', '#stacks/6') !== '') throw new Error('another page\'s address was kept for this one')
 
-  // One pane: navigation replaces the page. Beside: a split, the page that was there stays on
-  // its side, and the focus goes to the new one.
-  let p = { active: 'stack-designer', other: null, activeLeft: true }
-  p = paneOpen(p, 'benchmark')
-  if (p.active !== 'benchmark' || p.other) throw new Error(JSON.stringify(p))
-  p = paneBeside({ active: 'stack-designer', other: null, activeLeft: true }, 'k8s-states')
-  if (p.active !== 'k8s-states' || p.other !== 'stack-designer' || p.activeLeft) throw new Error(`beside: ${JSON.stringify(p)}`)
-  // A page is in one pane at most: asking for the one beside moves the focus, not the page.
-  const back = paneOpen(p, 'stack-designer')
-  if (back.active !== 'stack-designer' || back.other !== 'k8s-states' || !back.activeLeft) throw new Error(`focus: ${JSON.stringify(back)}`)
-  // Navigation in a split replaces the focused pane and leaves the other alone.
-  const nav2 = paneOpen(back, 'log-summary')
-  if (nav2.active !== 'log-summary' || nav2.other !== 'k8s-states' || !nav2.activeLeft) throw new Error(`open in a split: ${JSON.stringify(nav2)}`)
-  // Beside, again, from the stack on the left: the tool on the right is replaced; the stack stays left.
-  const again = paneBeside(back, 'operator-summary')
-  if (again.active !== 'operator-summary' || again.other !== 'stack-designer' || again.activeLeft) throw new Error(`beside in a split: ${JSON.stringify(again)}`)
-  if (paneBeside(back, 'stack-designer') !== back) throw new Error('a page was opened beside itself')
-  const swapped = paneSwap(back)
-  if (swapped.active !== back.active || swapped.activeLeft === back.activeLeft) throw new Error('swap moved the focus or nothing')
-  const closed = paneClose(again)
-  if (closed.active !== 'operator-summary' || closed.other) throw new Error(`close: ${JSON.stringify(closed)}`)
+  // The second pane is this app again, marked as the pane, on the address it was given: the
+  // same stack as the app beside it, if that is what was on screen.
+  if (!/\?pane=1#stacks\/6$/.test(paneSrc('#stacks/6'))) throw new Error(paneSrc('#stacks/6'))
+  if (!/\?pane=1#diagnose\/k8s-dump$/.test(paneSrc('diagnose/k8s-dump'))) throw new Error(paneSrc('diagnose/k8s-dump'))
+  if (!/\?pane=1$/.test(paneSrc(''))) throw new Error(paneSrc(''))
+  if (EMBEDDED) throw new Error('an app that is not in a frame says it is the pane')
   if (clampRatio(5) !== 25 || clampRatio(95) !== 75 || clampRatio('x') !== 50) throw new Error('a pane can be dragged to nothing')
 
-  // A terminal opened from the stack stays on screen while the tool beside it has the focus.
-  const term = { page: 'stack-designer', stackId: 6 }
-  if (inScope(term, { page: 'k8s-states', stackId: null })) throw new Error('a stack\'s window shows on another page')
-  if (!inScope(term, { page: 'k8s-states', stackId: null, also: { page: 'stack-designer', stackId: 6 } })) throw new Error('the window of the page beside is hidden')
-  if (inScope(term, { page: 'k8s-states', stackId: null, also: { page: 'stack-designer', stackId: 7 } })) throw new Error('another stack\'s window shows')
-
+  // ⌘K offers the split where it can be had, and not in the pane itself.
   const cmds = (o) => paletteCommands(o).map((c) => c.id)
-  if (!cmds({}).includes('split.open') || cmds({}).includes('split.close')) throw new Error('⌘K does not offer the split')
-  if (!cmds({ split: true }).includes('split.close') || !cmds({ split: true }).includes('split.swap') || cmds({ split: true }).includes('split.open')) throw new Error('⌘K in a split')
-  return 'left address kept, panes, window scope'
+  if (cmds({}).some((id) => id.startsWith('split.'))) throw new Error('the pane, or a guest, is offered a split')
+  if (!cmds({ split: 'off' }).includes('split.open') || cmds({ split: 'off' }).includes('split.close')) throw new Error('⌘K does not offer the split')
+  if (!cmds({ split: 'on' }).includes('split.close') || cmds({ split: 'on' }).includes('split.open')) throw new Error('⌘K with the pane open')
+  return 'left address kept, pane address, commands'
 })
 
 check('⌘K commands: the open stack\'s own first, found by what they do, and none that cannot apply', () => {

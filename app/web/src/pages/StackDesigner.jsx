@@ -11,7 +11,6 @@ import { useCrumbs } from '../components/Shell.jsx'
 import { LANES, LANE_TOP, laneOf, layoutLanes, routeEdge, straightBetween, roundedPath, labelPoint, edgeState } from '../lib/lanes.js'
 import { StatusPill as SharedPill, deployStatus } from '../components/StatusPill.jsx'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection, withTarget } from '../lib/route.js'
-import { besideAddress } from '../lib/panes.js'
 import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
 import { Avatar } from '../components/Avatar.jsx'
 import { relTime, notifApi } from '../lib/notifApi.js'
@@ -20,7 +19,7 @@ import { StatusPill, StatusDot, Sparkline, LifeRing, HostFooter, AttentionCard, 
 import { dashApi } from '../lib/dashApi.js'
 import { Help, Hint } from '../components/Tooltip.jsx'
 import { HELP, MENU_HELP, nodeHelp } from '../lib/help.js'
-import { usePolling, usePageVisible, usePageFocused } from '../lib/usePolling.jsx'
+import { usePolling, usePageVisible } from '../lib/usePolling.jsx'
 import { usePPGComponents, ppgComponents, ppgAvailable } from '../lib/ppgComponents.js'
 import { cmpDottedVersions, verAtLeast, psOidcMin, psOidcPinPatch, pxcOidcPinPatch, pgOidcPinPatch } from '../lib/versions.js'
 import { useMySQLFeatures, mysqlHas } from '../lib/mysqlFeatures.js'
@@ -1712,9 +1711,7 @@ export default function StackDesigner() {
   const [templates, setTemplates] = useState([])
   const [templatesLoading, setTemplatesLoading] = useState(true)
   // A stack has an address of its own (#stacks/6, lib/route.js), so a link or a reload opens it.
-  // …or, when this page is the one beside another after a reload, from where it was left
-  // (lib/panes.js): the address bar has only the focused page's.
-  const [openId, setOpenIdRaw] = useState(() => parseStackSection(hashSection(hashPage() === 'stack-designer' ? undefined : besideAddress('stack-designer') || '#')).stackId)
+  const [openId, setOpenIdRaw] = useState(() => (hashPage() === 'stack-designer' ? parseStackSection(hashSection()).stackId : null))
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
@@ -4126,11 +4123,8 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // delete key, and Ctrl/⌘+F for find — only while this stack's page is the one shown: pages stay
   // mounted when you leave them, and a key pressed on another page is not meant for this canvas.
   const pageShown = usePageVisible()
-  // With another page beside this one, the keys are this page's only while it is the one
-  // being worked in.
-  const pageFocused = usePageFocused()
   const pageShownRef = useRef(pageShown)
-  pageShownRef.current = pageShown && pageFocused
+  pageShownRef.current = pageShown
   useEffect(() => {
     function onKey(e) {
       if (!pageShownRef.current) return
