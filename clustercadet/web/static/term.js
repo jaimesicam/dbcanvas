@@ -20,6 +20,14 @@ const Term = (() => {
   // The dock's height when docked, and its box when undocked; remembered across visits.
   const keep = (() => { try { return JSON.parse(localStorage.getItem('cc-dock') || '{}') } catch { return {} } })()
   const save = () => { try { localStorage.setItem('cc-dock', JSON.stringify(keep)) } catch { /* private mode */ } }
+  // The text size, from the bar's A− and A+: one for every terminal, under the same key as
+  // DBCanvas's own terminals (app/web/src/lib/terminalFont.js), so either one sets both.
+  const FONT_KEY = 'dbcanvas-term-font-size'
+  const FONT_DEFAULT = 13
+  const FONT_SIZES = [10, 11, 12, 13, 14, 15, 16, 18, 20, 22, 24]
+  const clampFont = (v) => { const n = Math.round(Number(v)); return !Number.isFinite(n) || n <= 0 ? FONT_DEFAULT : Math.max(FONT_SIZES[0], Math.min(FONT_SIZES[FONT_SIZES.length - 1], n)) }
+  const readFont = () => { try { return clampFont(localStorage.getItem(FONT_KEY) ?? FONT_DEFAULT) } catch { return FONT_DEFAULT } }
+  let fontSize = readFont()
   let lines = []
   let buf = ''
   let stackId = 0
@@ -70,7 +78,7 @@ const Term = (() => {
     const el = document.createElement('div')
     el.className = 'term-host'
     $('dock-panes').appendChild(el)
-    const term = new window.Terminal({ fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', fontSize: 13, lineHeight: 1.1, cursorBlink: true, scrollback: 5000, theme: THEME })
+    const term = new window.Terminal({ fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', fontSize, lineHeight: 1.1, cursorBlink: true, scrollback: 5000, theme: THEME })
     const fit = new window.FitAddon.FitAddon()
     term.loadAddon(fit)
     term.open(el)
@@ -181,9 +189,28 @@ const Term = (() => {
     $('dock-float').textContent = floating ? '⇲ Dock' : '⇱ Undock'
     $('dock-full').textContent = full ? '⤡ Smaller' : '⤢ Stretch'
     $('dock-full').hidden = floating
+    $('dock-size').textContent = fontSize + ' px'
+    $('dock-smaller').disabled = fontSize <= FONT_SIZES[0]
+    $('dock-larger').disabled = fontSize >= FONT_SIZES[FONT_SIZES.length - 1]
     for (const s of sessions) s.el.style.display = s.id === tab && !minimized ? 'block' : 'none'
     requestAnimationFrame(() => fitOne(sessions.find((x) => x.id === tab)))
   }
+
+  // applyFont sets every terminal to the size; the one shown is fitted again at once (its box did
+  // not change), the others when they are shown. save is false for a change made elsewhere.
+  function applyFont (n, store) {
+    n = clampFont(n)
+    if (n !== fontSize) {
+      fontSize = n
+      for (const s of sessions) { try { s.term.options.fontSize = n } catch { /* disposed */ } }
+      if (store) {
+        try { if (n === FONT_DEFAULT) localStorage.removeItem(FONT_KEY); else localStorage.setItem(FONT_KEY, String(n)) } catch { /* private mode */ }
+      }
+    }
+    draw()
+  }
+  const stepFont = (dir) => applyFont(dir > 0 ? (FONT_SIZES.find((x) => x > fontSize) ?? fontSize) : ([...FONT_SIZES].reverse().find((x) => x < fontSize) ?? fontSize), true)
+  addEventListener('storage', (e) => { if (e.key === FONT_KEY || e.key === null) applyFont(readFont(), false) })
 
   // drag follows the pointer from a handle until it is let go; move gets the distance moved.
   function drag (el, start, move) {
@@ -228,6 +255,9 @@ const Term = (() => {
     const t = ev.target.closest('[data-tab]')
     if (t) { show(t.dataset.tab); return }
     if (ev.target.closest('#dock-min')) { minimized = !minimized; draw(); return }
+    if (ev.target.closest('#dock-smaller')) { stepFont(-1); return }
+    if (ev.target.closest('#dock-larger')) { stepFont(1); return }
+    if (ev.target.closest('#dock-size')) { applyFont(FONT_DEFAULT, true); return }
     if (ev.target.closest('#dock-float')) { floating = !floating; minimized = false; draw(); return }
     if (ev.target.closest('#dock-full')) { full = !full; minimized = false; draw() }
   })

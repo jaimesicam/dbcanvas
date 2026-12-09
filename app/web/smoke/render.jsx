@@ -245,6 +245,7 @@ import { TTL_OPTIONS as STACK_TTLS } from '../src/lib/stackApi.js'
 import { parseTTL, ttlLabel, ttlMs } from '../src/lib/ttl.js'
 import { noteStackError, unavailableNotice, markStackGone } from '../src/lib/stackGone.js'
 import { visibleTabs, resizeRect, handlesOf, pxOf, sharedEdge } from '../src/dock/Dock.jsx'
+import { clampFontSize, stepFontSize, TERM_FONT_DEFAULT } from '../src/lib/terminalFont.js'
 
 const noop = () => {}
 let failures = 0
@@ -2150,6 +2151,14 @@ check('window resize: every edge and corner, the minimum kept, the far edge stil
   const left = pxOf({ mode: 'left' }, 1000, 800, { x: 0.6, y: 0.5 }), right = pxOf({ mode: 'right' }, 1000, 800, { x: 0.6, y: 0.5 })
   if (left.w !== 600 || right.x !== 600 || right.w !== 400) throw new Error('snapped halves do not meet at the split')
   if (sharedEdge('left') !== 'r' || sharedEdge('right') !== 'l' || sharedEdge('bottom') !== 't' || sharedEdge('free')) throw new Error('shared edges')
+  return 'ok'
+})
+
+check('terminal text size: stepped through the list, kept in range, the default for junk', () => {
+  if (stepFontSize(13, 1) !== 14 || stepFontSize(16, 1) !== 18 || stepFontSize(13, -1) !== 12) throw new Error('steps')
+  if (stepFontSize(24, 1) !== 24 || stepFontSize(10, -1) !== 10) throw new Error('ends')
+  if (stepFontSize(17, 1) !== 18 || stepFontSize(17, -1) !== 16) throw new Error('a size between steps')
+  if (clampFontSize('abc') !== TERM_FONT_DEFAULT || clampFontSize(null) !== TERM_FONT_DEFAULT || clampFontSize(99) !== 24 || clampFontSize('3') !== 10) throw new Error('clamp')
   return 'ok'
 })
 

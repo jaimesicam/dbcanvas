@@ -463,3 +463,9 @@ body.dr { background:
 @keyframes dr-rise { from { opacity: 0; transform: translateY(14px); } }
 body.dr #toast { background: #1b2130; color: #e6e9f0; border: 1px solid var(--brand); font-family: var(--mono); font-size: 13px; border-radius: 4px; }
 body.dr .status { gap: 10px; }
+/* Text size (term.js applyFont): A−, the size (a click for the usual one), A+. */
+.dock-font { display: inline-flex; align-items: center; gap: 2px; }
+.dock-font button { color: #cfcbe6; font-size: 12px; padding: 4px 6px; white-space: nowrap; }
+.dock-font button:disabled { opacity: .4; cursor: default; }
+#dock-size { font: 11px var(--mono); min-width: 44px; }
+#dock-larger { font-size: 14px; }

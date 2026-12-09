@@ -9,6 +9,7 @@ import { termClaimed } from '../lib/termClaims.js'
 import { DockPanel, useDock } from '../dock/Dock.jsx'
 import { stackUnavailable } from '../lib/stackGone.js'
 import { useTerminalDark, xtermOptions } from '../lib/terminalTheme.js'
+import { useTermFontSize } from '../lib/terminalFont.js'
 
 // A top-level terminal manager. Because the provider lives above the page switch, xterm
 // instances and their WebSockets stay mounted across navigation — a session is not reset when
@@ -54,6 +55,21 @@ export function TerminalProvider({ children }) {
       if (t.host) t.host.style.background = o.theme.background
     }
   }, [termDark])
+  // The text size (lib/terminalFont.js, set from a terminal window's top bar): a new terminal
+  // opens at it, and the open ones change to it at once. A shown one is fitted again here (its box
+  // did not change, so nothing else would); a hidden one is fitted when it is shown.
+  const fontSize = useTermFontSize()
+  const fontSizeRef = useRef(fontSize)
+  fontSizeRef.current = fontSize
+  useEffect(() => {
+    for (const t of termsRef.current.values()) {
+      try {
+        if (t.term.options.fontSize === fontSize) continue
+        t.term.options.fontSize = fontSize
+        if (t.opened && t.host.offsetWidth && t.host.offsetHeight) t.fit.fit()
+      } catch { /* disposed */ }
+    }
+  }, [fontSize])
   const counter = useRef(0)
 
   const setStatus = useCallback((id, status) => {
@@ -71,7 +87,7 @@ export function TerminalProvider({ children }) {
   // attach creates a session from a socket URL: the xterm, its host div, its window tab.
   const attach = useCallback(({ id, title, url, shared, stackId, nodeId, user, pod }) => {
     const term = new Terminal({
-      fontSize: 13, cursorBlink: true, convertEol: false,
+      fontSize: fontSizeRef.current, cursorBlink: true, convertEol: false,
       fontFamily: TERM_FONT, ...xtermOptions(termDarkRef.current),
     })
     const fit = new FitAddon()

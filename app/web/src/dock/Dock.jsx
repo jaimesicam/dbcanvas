@@ -4,6 +4,7 @@ import { Icon } from '../components/Icons.jsx'
 import { useDialog } from '../components/Dialog.jsx'
 import { pageAddress, stackSection } from '../lib/route.js'
 import { useTerminalDark } from '../lib/terminalTheme.js'
+import { TERM_FONT_DEFAULT, TERM_FONT_SIZES, setTermFontSize, stepFontSize, useTermFontSize } from '../lib/terminalFont.js'
 
 // Dock.jsx — working windows: node terminals, the file managers, node web UIs and VNC desktops,
 // and copies onto nodes, each a tab of a floating window inside the page (right of the rail,
@@ -402,6 +403,9 @@ export function DockArea() {
   dragRef.current = drag
   const [snapFor, setSnapFor] = useState(null) // the window whose Snap menu is open
   const snapBtn = useRef(null)
+  const [textFor, setTextFor] = useState(null) // the terminal window whose Text size menu is open
+  const textBtn = useRef(null)
+  const fontSize = useTermFontSize()
   const [dialog, ask] = useDialog()
   const [hoverEdge, setHoverEdge] = useState(null) // the window whose edge the pointer is on
   // A tab or a window press is pending until it moves; a resize is a drag from the start.
@@ -574,6 +578,14 @@ export function DockArea() {
     addEventListener('pointerdown', away, true)
     return () => removeEventListener('pointerdown', away, true)
   }, [snapFor])
+  useEffect(() => {
+    if (!textFor) return undefined
+    const away = (e) => { if (!e.target.closest?.('[data-text-menu],[data-float-menu]')) setTextFor(null) }
+    const key = (e) => { if (e.key === 'Escape') setTextFor(null) }
+    addEventListener('pointerdown', away, true)
+    addEventListener('keydown', key)
+    return () => { removeEventListener('pointerdown', away, true); removeEventListener('keydown', key) }
+  }, [textFor])
 
   if (!dock) return null
   const closeTab = (id) => dock.handlers.current.get(id)?.onClose?.()
@@ -638,6 +650,29 @@ export function DockArea() {
                   className={`flex h-7 items-center gap-1.5 rounded-lg px-2 text-[11.5px] ${w.split ? c.on : c.btnTone}`}>
                   <Icon.Split size={13} /> Split
                 </button>
+              )}
+              {w.kind === 'term' && (
+                // Text size: every terminal's, in this browser (lib/terminalFont.js). The menu stays
+                // open while the size is stepped, so the change can be watched.
+                <div className="relative" data-text-menu="">
+                  <button type="button" aria-label={`Text size: ${fontSize} px`} title={`Text size (${fontSize} px)`} aria-haspopup="menu" aria-expanded={textFor === w.id}
+                    ref={textFor === w.id ? textBtn : undefined}
+                    onClick={() => setTextFor(textFor === w.id ? null : w.id)} className={c.btn}><Icon.Text size={14} /></button>
+                  {textFor === w.id && (
+                    <FloatMenu anchor={textBtn} label="Text size" className={`w-48 rounded-xl border p-1.5 text-sm shadow-xl ${c.menu}`}>
+                      <div className={`px-1.5 pb-1 text-[11px] ${c.faint}`}>Text size, every terminal</div>
+                      <div className="flex items-center gap-1">
+                        <button type="button" role="menuitem" aria-label="Smaller text" title="Smaller" disabled={fontSize <= TERM_FONT_SIZES[0]}
+                          onClick={() => setTermFontSize(stepFontSize(fontSize, -1))} className={`${c.btn} text-xs disabled:opacity-40`}>A−</button>
+                        <span aria-live="polite" data-term-font-size="" className="flex-1 text-center font-mono text-xs tabular-nums">{fontSize} px</span>
+                        <button type="button" role="menuitem" aria-label="Larger text" title="Larger" disabled={fontSize >= TERM_FONT_SIZES[TERM_FONT_SIZES.length - 1]}
+                          onClick={() => setTermFontSize(stepFontSize(fontSize, 1))} className={`${c.btn} text-[15px] disabled:opacity-40`}>A+</button>
+                      </div>
+                      <button type="button" role="menuitem" disabled={fontSize === TERM_FONT_DEFAULT} onClick={() => setTermFontSize(TERM_FONT_DEFAULT)}
+                        className={`mt-1 block w-full rounded-lg px-2.5 py-1.5 text-left text-xs ${c.hover} disabled:opacity-40 disabled:hover:bg-transparent`}>Reset to {TERM_FONT_DEFAULT} px</button>
+                    </FloatMenu>
+                  )}
+                </div>
               )}
               <div className="relative" data-snap-menu="">
                 <button type="button" aria-label="Snap: left, right, bottom or full page" aria-haspopup="menu" aria-expanded={snapFor === w.id}
