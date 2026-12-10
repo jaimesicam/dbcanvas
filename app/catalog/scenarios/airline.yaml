@@ -1,0 +1,204 @@
+# An airline: airports, routes, aircraft flying rotations, passengers, bookings with their
+# tickets and seats, and baggage.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: airline
+title: Airline
+description: Airports and routes, a fleet flying rotations for three weeks back and two ahead, passengers, bookings with tickets and seats, and baggage. An aircraft leaves from where it last landed and never flies two flights at once, no seat is sold twice or a cabin oversold, no passenger is on two flights at once, and delays carry through a rotation.
+database: airline
+version: 1
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: airports
+    rows: "20, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: iata, type: char(3), unique: true}
+      - {name: name, type: string(100)}
+      - {name: city, type: string(80)}
+      - {name: country_code, type: char(2)}
+      - {name: is_hub, type: bool}
+  - name: aircraft_types
+    rows: "5, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: model, type: string(20), unique: true}
+      - {name: seats_business, type: int}
+      - {name: seats_economy, type: int}
+      - {name: range_km, type: int}
+  - name: aircraft
+    rows: "4 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: type_id, type: ref, ref: aircraft_types.id}
+      - {name: registration, type: string(10), unique: true}
+      - {name: in_service_since, type: date}
+  - name: routes
+    rows: "about 60, fixed: hubs to everywhere and back"
+    fixed: true
+    unique: [[origin_id, destination_id]]
+    columns:
+      - {name: id, type: id}
+      - {name: origin_id, type: ref, ref: airports.id}
+      - {name: destination_id, type: ref, ref: airports.id}
+      - {name: flight_no, type: string(8), unique: true}
+      - {name: distance_km, type: int, fill: "great-circle distance"}
+    indexes: [[destination_id]]
+  - name: flights
+    rows: "about 600 × scale: each aircraft's rotation, three weeks back and two ahead"
+    columns:
+      - {name: id, type: id}
+      - {name: route_id, type: ref, ref: routes.id}
+      - {name: aircraft_id, type: ref, ref: aircraft.id}
+      - {name: scheduled_departure, type: timestamp}
+      - {name: scheduled_arrival, type: timestamp, fill: "by distance, at 800 km/h plus taxiing"}
+      - {name: actual_departure, type: timestamp, nullable: true, fill: "once departed; late when the previous leg was"}
+      - {name: actual_arrival, type: timestamp, nullable: true}
+      - {name: status, type: enum, values: [scheduled, departed, arrived, cancelled], fill: "from the time; cancellations in out-and-back pairs"}
+    indexes: [[aircraft_id, scheduled_departure], [route_id, scheduled_departure], [scheduled_departure]]
+  - name: passengers
+    rows: "20,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: email, type: string(255), unique: true}
+      - {name: date_of_birth, type: date}
+      - {name: frequent_flyer_no, type: string(12), nullable: true, unique: true, fill: "35% are members"}
+    indexes: [[last_name, first_name]]
+  - name: bookings
+    rows: "about 35,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: record_locator, type: char(6), unique: true}
+      - {name: booker_id, type: ref, ref: passengers.id}
+      - {name: status, type: enum, values: [confirmed, cancelled], fill: "cancelled 4"}
+      - {name: total, type: "decimal(10,2)", fill: "the sum of its tickets' fares"}
+      - {name: created_at, type: timestamp, fill: "before its first flight"}
+    indexes: [[booker_id]]
+  - name: tickets
+    rows: "a seat per passenger per flight: one-way or a return, for 1 to 4 people"
+    unique: [[flight_id, seat]]
+    columns:
+      - {name: id, type: id}
+      - {name: booking_id, type: ref, ref: bookings.id}
+      - {name: passenger_id, type: ref, ref: passengers.id}
+      - {name: flight_id, type: ref, ref: flights.id}
+      - {name: cabin, type: enum, values: [business, economy], fill: "business 8"}
+      - {name: seat, type: string(4), nullable: true, fill: "row and letter; NULL once refunded"}
+      - {name: fare, type: "decimal(8,2)", fill: "by distance and cabin"}
+      - {name: status, type: enum, values: [issued, used, no_show, refunded], fill: "from the flight and the booking"}
+    indexes: [[flight_id, cabin], [passenger_id]]
+  - name: baggage
+    rows: "0 to 2 bags per ticket that flew"
+    columns:
+      - {name: id, type: id}
+      - {name: ticket_id, type: ref, ref: tickets.id}
+      - {name: tag_no, type: string(10), unique: true}
+      - {name: weight_kg, type: "decimal(4,1)"}
+      - {name: status, type: enum, values: [delivered, lost], fill: "lost 1 in 200"}
+    indexes: [[ticket_id]]
+checks:
+  - name: an aircraft leaving from somewhere other than where it last landed, or before it got there
+    sql: >-
+      SELECT id FROM (SELECT f.id, f.scheduled_departure, r.origin_id,
+          LAG(r.destination_id) OVER (PARTITION BY f.aircraft_id ORDER BY f.scheduled_departure) AS prev_dest,
+          LAG(f.scheduled_arrival) OVER (PARTITION BY f.aircraft_id ORDER BY f.scheduled_departure) AS prev_arr
+        FROM flights f JOIN routes r ON r.id = f.route_id WHERE f.status <> 'cancelled') x
+      WHERE prev_dest IS NOT NULL AND (prev_dest <> origin_id OR prev_arr > scheduled_departure)
+  - name: a cabin with more tickets than seats
+    sql: >-
+      SELECT f.id FROM flights f JOIN aircraft a ON a.id = f.aircraft_id JOIN aircraft_types t ON t.id = a.type_id
+      JOIN (SELECT flight_id, SUM(CASE WHEN cabin = 'business' THEN 1 ELSE 0 END) AS biz, SUM(CASE WHEN cabin = 'economy' THEN 1 ELSE 0 END) AS eco
+            FROM tickets WHERE status <> 'refunded' GROUP BY flight_id) k ON k.flight_id = f.id
+      WHERE k.biz > t.seats_business OR k.eco > t.seats_economy
+  - name: a passenger on two flights at once
+    sql: >-
+      SELECT a.id FROM tickets a JOIN tickets b ON b.passenger_id = a.passenger_id AND b.id <> a.id AND a.status <> 'refunded' AND b.status <> 'refunded'
+      JOIN flights fa ON fa.id = a.flight_id JOIN flights fb ON fb.id = b.flight_id
+      WHERE fa.scheduled_departure < fb.scheduled_arrival AND fb.scheduled_departure < fa.scheduled_arrival
+  - name: a booking whose total is not the sum of its fares
+    sql: SELECT b.id FROM bookings b JOIN (SELECT booking_id, SUM(fare) AS s FROM tickets GROUP BY booking_id) t ON t.booking_id = b.id WHERE t.s <> b.total
+  - name: a ticket whose status does not follow its flight and booking, or a refunded one keeping its seat
+    sql: >-
+      SELECT t.id FROM tickets t JOIN flights f ON f.id = t.flight_id JOIN bookings b ON b.id = t.booking_id
+      WHERE ((f.status = 'cancelled' OR b.status = 'cancelled') <> (t.status = 'refunded'))
+         OR (t.status IN ('used', 'no_show') AND f.status <> 'arrived')
+         OR (t.status = 'issued' AND f.status = 'arrived')
+         OR ((t.status = 'refunded') <> (t.seat IS NULL))
+         OR b.created_at > f.scheduled_departure
+  - name: a flight whose times disagree with its status
+    sql: >-
+      SELECT id FROM flights WHERE scheduled_arrival <= scheduled_departure
+         OR (status IN ('scheduled', 'cancelled') AND actual_departure IS NOT NULL)
+         OR (status = 'departed' AND (actual_departure IS NULL OR actual_arrival IS NOT NULL))
+         OR (status = 'arrived' AND (actual_arrival IS NULL OR actual_arrival <= actual_departure))
+         OR actual_departure > (SELECT MAX(as_of) FROM _dbcanvas_dataset) OR actual_arrival > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+  - name: a bag on a ticket that did not fly
+    sql: SELECT g.id FROM baggage g JOIN tickets t ON t.id = g.ticket_id WHERE t.status <> 'used'
+queries:
+  - name: Passengers per flight on each route, last three weeks
+    sql: >-
+      SELECT o.iata AS from_iata, d.iata AS to_iata, COUNT(DISTINCT f.id) AS flights, ROUND(1.0 * COUNT(t.id) / COUNT(DISTINCT f.id), 1) AS pax_per_flight
+      FROM flights f JOIN routes r ON r.id = f.route_id JOIN airports o ON o.id = r.origin_id JOIN airports d ON d.id = r.destination_id
+      LEFT JOIN tickets t ON t.flight_id = f.id AND t.status = 'used'
+      WHERE f.status = 'arrived' GROUP BY o.iata, d.iata ORDER BY flights DESC LIMIT 20
+  - name: On-time performance per airport (departures within 15 minutes)
+    mysql: >-
+      SELECT a.iata, COUNT(*) AS departures, ROUND(100 * AVG(TIMESTAMPDIFF(MINUTE, f.scheduled_departure, f.actual_departure) <= 15), 1) AS on_time_pct
+      FROM flights f JOIN routes r ON r.id = f.route_id JOIN airports a ON a.id = r.origin_id WHERE f.actual_departure IS NOT NULL GROUP BY a.iata ORDER BY on_time_pct
+    postgres: >-
+      SELECT a.iata, COUNT(*) AS departures, ROUND(100 * AVG(CASE WHEN f.actual_departure - f.scheduled_departure <= interval '15 minutes' THEN 1 ELSE 0 END), 1) AS on_time_pct
+      FROM flights f JOIN routes r ON r.id = f.route_id JOIN airports a ON a.id = r.origin_id WHERE f.actual_departure IS NOT NULL GROUP BY a.iata ORDER BY on_time_pct
+  - name: One aircraft's day
+    sql: >-
+      SELECT f.scheduled_departure, o.iata AS from_iata, d.iata AS to_iata, f.status, f.actual_departure, f.actual_arrival
+      FROM flights f JOIN routes r ON r.id = f.route_id JOIN airports o ON o.id = r.origin_id JOIN airports d ON d.id = r.destination_id
+      WHERE f.aircraft_id = (SELECT MIN(id) FROM aircraft) ORDER BY f.scheduled_departure LIMIT 30
+  - name: Seat map of the next full flight
+    sql: >-
+      SELECT t.seat, t.cabin, p.last_name FROM tickets t JOIN passengers p ON p.id = t.passenger_id
+      WHERE t.flight_id = (SELECT flight_id FROM tickets t2 JOIN flights f ON f.id = t2.flight_id WHERE f.status = 'scheduled' GROUP BY flight_id ORDER BY COUNT(*) DESC LIMIT 1)
+        AND t.seat IS NOT NULL ORDER BY t.seat
+  - name: Revenue per route
+    sql: >-
+      SELECT o.iata AS from_iata, d.iata AS to_iata, SUM(t.fare) AS revenue FROM tickets t JOIN flights f ON f.id = t.flight_id JOIN routes r ON r.id = f.route_id
+      JOIN airports o ON o.id = r.origin_id JOIN airports d ON d.id = r.destination_id WHERE t.status <> 'refunded' GROUP BY o.iata, d.iata ORDER BY revenue DESC LIMIT 20
+  - name: Frequent flyers, last three weeks
+    sql: >-
+      SELECT p.frequent_flyer_no, p.last_name, COUNT(*) AS flights FROM tickets t JOIN passengers p ON p.id = t.passenger_id
+      WHERE t.status = 'used' AND p.frequent_flyer_no IS NOT NULL GROUP BY p.id, p.frequent_flyer_no, p.last_name ORDER BY flights DESC LIMIT 20
+  - name: Lost bags
+    sql: >-
+      SELECT g.tag_no, g.weight_kg, p.last_name, f.scheduled_departure FROM baggage g JOIN tickets t ON t.id = g.ticket_id
+      JOIN passengers p ON p.id = t.passenger_id JOIN flights f ON f.id = t.flight_id WHERE g.status = 'lost' ORDER BY f.scheduled_departure
+  - name: No-shows per route
+    sql: >-
+      SELECT r.flight_no, COUNT(*) AS no_shows FROM tickets t JOIN flights f ON f.id = t.flight_id JOIN routes r ON r.id = f.route_id
+      WHERE t.status = 'no_show' GROUP BY r.flight_no ORDER BY no_shows DESC LIMIT 20
+  - name: "Slow on purpose: passengers by date of birth (no index)"
+    sql: SELECT id, first_name, last_name FROM passengers WHERE date_of_birth BETWEEN '1990-01-01' AND '1990-01-31'
+  - name: "Slow on purpose: heavy bags (no index on weight)"
+    sql: SELECT tag_no, weight_kg FROM baggage WHERE weight_kg > 30 ORDER BY weight_kg DESC LIMIT 50
+mongodb:
+  collections:
+    - {name: airports, from: airports}
+    - {name: aircraft_types, from: aircraft_types}
+    - {name: aircraft, from: aircraft}
+    - {name: routes, from: routes}
+    - {name: flights, from: flights}
+    - {name: passengers, from: passengers}
+    - name: bookings
+      from: bookings
+      embed:
+        - {table: tickets, as: tickets, key: booking_id}
+    - {name: baggage, from: baggage}
+  indexes:
+    - {collection: flights, keys: ["aircraft_id:1", "scheduled_departure:1"]}
+    - {collection: bookings, keys: ["record_locator:1"], unique: true}
+    - {collection: bookings, keys: ["tickets.flight_id:1"]}
+    - {collection: bookings, keys: ["tickets.passenger_id:1"]}
+    - {collection: baggage, keys: ["tag_no:1"], unique: true}

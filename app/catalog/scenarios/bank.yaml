@@ -1,0 +1,199 @@
+# A retail bank kept by double entry: every transaction is two or more postings that sum to
+# zero, and every balance is the sum of its postings.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: bank
+title: Retail bank
+description: Branches, customers with checking, savings and credit accounts, cards, merchants, two years of transactions kept by double entry, and loans paid month by month. Every transaction balances to zero, every balance is the sum of its postings, and no savings or checking account goes below zero.
+database: bank
+version: 1
+noAppend: "a second load would open the bank's own ledger accounts again"
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: branches
+    rows: "8, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: char(4), unique: true}
+      - {name: name, type: string(80), unique: true}
+      - {name: city, type: string(80)}
+  - name: customers
+    rows: "3,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: branch_id, type: ref, ref: branches.id}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: email, type: string(255), unique: true}
+      - {name: date_of_birth, type: date, fill: "aged 18 to 85"}
+      - {name: kyc_status, type: enum, values: [verified, pending, rejected], fill: "verified 95, pending 4, rejected 1"}
+      - {name: created_at, type: timestamp, fill: "within six years"}
+    indexes: [[last_name, first_name], [branch_id]]
+  - name: accounts
+    rows: "about 1.6 per customer, and the bank's own ledger accounts"
+    columns:
+      - {name: id, type: id}
+      - {name: customer_id, type: ref, ref: customers.id, nullable: true, fill: "NULL for the bank's own accounts"}
+      - {name: account_no, type: char(12), unique: true}
+      - {name: type, type: enum, values: [checking, savings, credit, internal]}
+      - {name: currency, type: char(3), fill: "USD"}
+      - {name: status, type: enum, values: [open, frozen, closed], fill: "open 95, frozen 2, closed 3"}
+      - {name: credit_limit, type: "decimal(14,2)", nullable: true, fill: "credit accounts only"}
+      - {name: balance, type: "decimal(16,2)", fill: "the sum of its postings"}
+      - {name: opened_at, type: timestamp, fill: "after the customer joined"}
+    indexes: [[customer_id]]
+  - name: cards
+    rows: "one per checking or credit account, mostly"
+    columns:
+      - {name: id, type: id}
+      - {name: account_id, type: ref, ref: accounts.id, fill: "a checking or credit account"}
+      - {name: token, type: string(24), unique: true, fill: "tok_ and 20 hex digits: the card number itself is not stored"}
+      - {name: last4, type: char(4), fill: "the last four digits of a Luhn-valid number"}
+      - {name: brand, type: enum, values: [visa, mastercard, amex]}
+      - {name: expires_on, type: date}
+      - {name: status, type: enum, values: [active, blocked, expired]}
+    indexes: [[account_id]]
+  - name: merchants
+    rows: "400, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(120)}
+      - {name: mcc, type: char(4), fill: "merchant category code"}
+      - {name: category, type: string(40)}
+      - {name: city, type: string(80)}
+  - name: transactions
+    rows: "about 60,000 × scale over two years, in time order"
+    columns:
+      - {name: id, type: id}
+      - {name: kind, type: enum, values: [deposit, withdrawal, transfer, card_payment, fee, interest, loan_disbursement, loan_payment]}
+      - {name: description, type: string(160)}
+      - {name: merchant_id, type: ref, ref: merchants.id, nullable: true, fill: "card payments"}
+      - {name: card_id, type: ref, ref: cards.id, nullable: true, fill: "card payments"}
+      - {name: created_at, type: timestamp}
+    indexes: [[created_at], [merchant_id]]
+  - name: postings
+    rows: "two or more per transaction"
+    columns:
+      - {name: id, type: id}
+      - {name: transaction_id, type: ref, ref: transactions.id}
+      - {name: account_id, type: ref, ref: accounts.id}
+      - {name: amount, type: "decimal(14,2)", fill: "signed: credits positive, debits negative; a transaction's sum to zero"}
+      - {name: balance_after, type: "decimal(16,2)", fill: "the account's running balance"}
+    indexes: [[account_id, id], [transaction_id]]
+  - name: loans
+    rows: "about 15% of customers"
+    columns:
+      - {name: id, type: id}
+      - {name: customer_id, type: ref, ref: customers.id}
+      - {name: account_id, type: ref, ref: accounts.id, fill: "the checking account it was paid into"}
+      - {name: principal, type: "decimal(14,2)"}
+      - {name: rate_pct, type: "decimal(5,2)", fill: "yearly"}
+      - {name: term_months, type: int}
+      - {name: started_on, type: date}
+      - {name: outstanding, type: "decimal(14,2)", fill: "principal less the principal paid"}
+      - {name: status, type: enum, values: [active, paid_off]}
+    indexes: [[customer_id]]
+  - name: loan_payments
+    rows: "one per month since the loan started"
+    columns:
+      - {name: id, type: id}
+      - {name: loan_id, type: ref, ref: loans.id}
+      - {name: transaction_id, type: ref, ref: transactions.id}
+      - {name: due_on, type: date}
+      - {name: principal_part, type: "decimal(14,2)"}
+      - {name: interest_part, type: "decimal(14,2)", fill: "a month of interest on what was outstanding"}
+    indexes: [[loan_id, due_on]]
+checks:
+  - name: a transaction whose postings do not sum to zero, or that has fewer than two
+    sql: SELECT t.id FROM transactions t LEFT JOIN postings p ON p.transaction_id = t.id GROUP BY t.id HAVING COUNT(p.id) < 2 OR SUM(p.amount) <> 0
+  - name: an account whose balance is not the sum of its postings
+    sql: >-
+      SELECT a.id FROM accounts a LEFT JOIN (SELECT account_id, SUM(amount) AS s FROM postings GROUP BY account_id) p ON p.account_id = a.id
+      WHERE a.balance <> COALESCE(p.s, 0)
+  - name: a posting whose running balance is not the sum so far
+    sql: >-
+      SELECT id FROM (SELECT id, balance_after, SUM(amount) OVER (PARTITION BY account_id ORDER BY id) AS running FROM postings) x
+      WHERE balance_after <> running
+  - name: a customer account below zero, or a credit account past its limit
+    sql: >-
+      SELECT p.id FROM postings p JOIN accounts a ON a.id = p.account_id
+      WHERE (a.type IN ('checking', 'savings') AND p.balance_after < 0) OR (a.type = 'credit' AND p.balance_after < -a.credit_limit)
+  - name: a card on a savings or bank account, or a card payment through another account's card
+    sql: >-
+      SELECT c.id FROM cards c JOIN accounts a ON a.id = c.account_id WHERE a.type NOT IN ('checking', 'credit')
+      UNION ALL
+      SELECT t.id FROM transactions t JOIN cards c ON c.id = t.card_id
+      WHERE NOT EXISTS (SELECT 1 FROM postings p WHERE p.transaction_id = t.id AND p.account_id = c.account_id AND p.amount < 0)
+  - name: a loan whose outstanding is not its principal less the principal paid, or a payment that does not match its transaction
+    sql: >-
+      SELECT l.id FROM loans l LEFT JOIN (SELECT loan_id, SUM(principal_part) AS paid FROM loan_payments GROUP BY loan_id) p ON p.loan_id = l.id
+      WHERE l.outstanding <> l.principal - COALESCE(p.paid, 0) OR (l.status = 'paid_off') <> (l.outstanding = 0)
+      UNION ALL
+      SELECT lp.id FROM loan_payments lp JOIN postings p ON p.transaction_id = lp.transaction_id JOIN loans l ON l.id = lp.loan_id
+      WHERE p.account_id = l.account_id AND -p.amount <> lp.principal_part + lp.interest_part
+  - name: an account opened before its customer joined, or a posting before its account opened
+    sql: >-
+      SELECT a.id FROM accounts a JOIN customers c ON c.id = a.customer_id WHERE a.opened_at < c.created_at
+      UNION ALL
+      SELECT p.id FROM postings p JOIN accounts a ON a.id = p.account_id JOIN transactions t ON t.id = p.transaction_id WHERE t.created_at < a.opened_at
+queries:
+  - name: A customer's statement, last 30 days
+    mysql: >-
+      SELECT t.created_at, t.kind, t.description, p.amount, p.balance_after FROM postings p JOIN transactions t ON t.id = p.transaction_id
+      WHERE p.account_id = (SELECT account_id FROM postings GROUP BY account_id ORDER BY COUNT(*) DESC LIMIT 1 OFFSET 5)
+        AND t.created_at >= DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 30 DAY) ORDER BY p.id
+    postgres: >-
+      SELECT t.created_at, t.kind, t.description, p.amount, p.balance_after FROM postings p JOIN transactions t ON t.id = p.transaction_id
+      WHERE p.account_id = (SELECT account_id FROM postings GROUP BY account_id ORDER BY COUNT(*) DESC LIMIT 1 OFFSET 5)
+        AND t.created_at >= (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '30 days' ORDER BY p.id
+  - name: Deposits held per branch
+    sql: >-
+      SELECT b.name, a.type, COUNT(*) AS accounts, SUM(a.balance) AS held FROM accounts a JOIN customers c ON c.id = a.customer_id JOIN branches b ON b.id = c.branch_id
+      WHERE a.type IN ('checking', 'savings') GROUP BY b.name, a.type ORDER BY b.name, a.type
+  - name: Card spending by merchant category
+    sql: >-
+      SELECT m.category, COUNT(*) AS payments, -SUM(p.amount) AS spent FROM transactions t JOIN merchants m ON m.id = t.merchant_id
+      JOIN cards c ON c.id = t.card_id JOIN postings p ON p.transaction_id = t.id AND p.account_id = c.account_id GROUP BY m.category ORDER BY spent DESC
+  - name: The bank's own ledger
+    sql: SELECT a.account_no, a.balance FROM accounts a WHERE a.type = 'internal' ORDER BY a.account_no
+  - name: Loans by status and rate
+    sql: SELECT status, COUNT(*) AS loans, SUM(principal) AS lent, SUM(outstanding) AS outstanding, ROUND(AVG(rate_pct), 2) AS avg_rate FROM loans GROUP BY status
+  - name: Customers with the largest balances
+    sql: >-
+      SELECT c.first_name, c.last_name, SUM(a.balance) AS total FROM customers c JOIN accounts a ON a.customer_id = c.id
+      WHERE a.type IN ('checking', 'savings') GROUP BY c.id, c.first_name, c.last_name ORDER BY total DESC LIMIT 20
+  - name: Credit accounts closest to their limit
+    sql: >-
+      SELECT a.account_no, a.balance, a.credit_limit, ROUND(-100 * a.balance / a.credit_limit, 1) AS used_pct
+      FROM accounts a WHERE a.type = 'credit' AND a.balance < 0 ORDER BY used_pct DESC LIMIT 20
+  - name: Transactions per kind per month
+    mysql: SELECT DATE_FORMAT(created_at, '%Y-%m') AS month, kind, COUNT(*) AS n FROM transactions GROUP BY month, kind ORDER BY month, kind
+    postgres: SELECT to_char(created_at, 'YYYY-MM') AS month, kind, COUNT(*) AS n FROM transactions GROUP BY month, kind ORDER BY month, kind
+  - name: "Slow on purpose: large postings (no index on amount)"
+    sql: SELECT id, account_id, amount FROM postings WHERE amount > 5000 OR amount < -5000 ORDER BY amount DESC LIMIT 50
+  - name: "Slow on purpose: descriptions mentioning a word"
+    sql: SELECT id, kind, description FROM transactions WHERE LOWER(description) LIKE '%coffee%' LIMIT 50
+mongodb:
+  collections:
+    - {name: branches, from: branches}
+    - {name: customers, from: customers}
+    - {name: accounts, from: accounts}
+    - {name: cards, from: cards}
+    - {name: merchants, from: merchants}
+    - name: transactions
+      from: transactions
+      embed:
+        - {table: postings, as: postings, key: transaction_id}
+    - name: loans
+      from: loans
+      embed:
+        - {table: loan_payments, as: payments, key: loan_id}
+  indexes:
+    - {collection: accounts, keys: ["account_no:1"], unique: true}
+    - {collection: accounts, keys: ["customer_id:1"]}
+    - {collection: transactions, keys: ["postings.account_id:1", "created_at:1"]}
+    - {collection: transactions, keys: ["created_at:-1"]}
+    - {collection: cards, keys: ["account_id:1"]}

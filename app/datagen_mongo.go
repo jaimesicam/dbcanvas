@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"sort"
@@ -173,11 +175,49 @@ func (a *App) mongoCollectionMeta(ctx context.Context, c dbConn, db, coll string
 	}
 
 	cols := inferDocFields(docs, len(docs))
+	// A validator's $jsonSchema describes the collection better than a sample does.
+	if schema := mongoValidatorSchema(ctx, client.Database(db), coll); schema != nil {
+		cols = mergeSchemaFields(jsonSchemaFields(schema), cols)
+	}
 	if len(cols) == 0 {
 		cols = []dgColumn{{Name: "_id", UDT: "objectId", DataType: "objectId"}}
 	}
+	// Unique indexes: _id always, and every single-field unique index.
+	uniq := map[string]bool{"_id": true}
+	if specs, err := client.Database(db).Collection(coll).Indexes().ListSpecifications(ctx); err == nil {
+		for _, sp := range specs {
+			if sp.Unique == nil || !*sp.Unique {
+				continue
+			}
+			var keys bson.D
+			if bson.Unmarshal(sp.KeysDocument, &keys) == nil && len(keys) == 1 {
+				uniq[keys[0].Key] = true
+			}
+		}
+	}
+	// References: a field named after another collection of the database.
+	colls := map[string]bool{}
+	if names, err := client.Database(db).ListCollectionNames(ctx, bson.D{}); err == nil {
+		for _, n := range names {
+			colls[n] = true
+		}
+	}
 	for i := range cols {
-		fillMongoGen(&cols[i])
+		if uniq[cols[i].Name] {
+			cols[i].IsUnique = true
+			cols[i].IsPrimaryKey = cols[i].Name == "_id"
+		}
+		if cols[i].Note == "" {
+			fillMongoGen(&cols[i])
+		}
+		if ref := mongoRefCollection(cols[i].Name, colls, coll); ref != "" && cols[i].UDT == "objectId" {
+			cols[i].Generator = genMongoRef
+			if cols[i].Suggest == nil {
+				cols[i].Suggest = map[string]any{}
+			}
+			cols[i].Suggest["collection"] = ref
+			cols[i].Note = "refers to " + ref
+		}
 	}
 	return dgTableMeta{Database: db, Table: coll, Columns: cols}, nil
 }
@@ -325,38 +365,19 @@ func fillMongoGen(c *dgColumn) {
 // are no column defaults in MongoDB, so there is no genDefault).
 var mongoBaseChoices = []string{genAuto, genSkip, genConstant, genMongoNull}
 
-// stringGenByName maps a field name to a semantic string generator using the same regexes the
-// SQL inferrer uses ("" = no match).
+// stringGenByName maps a field name to a semantic string generator, by the SQL inferrer's
+// text rules ("" = no match).
 func stringGenByName(name string) string {
-	switch {
-	case reEmail.MatchString(name):
-		return genEmail
-	case reFirst.MatchString(name):
-		return genFirstName
-	case reLast.MatchString(name):
-		return genLastName
-	case reUser.MatchString(name):
-		return genUsername
-	case rePhone.MatchString(name):
-		return genPhone
-	case reCity.MatchString(name):
-		return genCity
-	case reCountry.MatchString(name):
-		return genCountry
-	case reCompany.MatchString(name):
-		return genCompany
-	case reJob.MatchString(name):
-		return genJobTitle
-	case reURL.MatchString(name):
-		return genURL
-	case reIP.MatchString(name):
-		return genIP
-	case reAddr.MatchString(name):
-		return genAddress
-	case reName.MatchString(name):
-		return genFullName
+	g := inferGenerator(dgColumn{Name: name, UDT: "text", DataType: "text", Nullable: true}, dgTableMeta{})
+	switch g {
+	case genText, genBool, genEnum:
+		return ""
+	case genSentence, genParagraph:
+		if !reProse.MatchString(name) {
+			return ""
+		}
 	}
-	return ""
+	return g
 }
 
 // mongoInferGenerator picks the best default generator for a field, given its BSON type and name.
@@ -378,8 +399,14 @@ func mongoInferGenerator(c dgColumn) string {
 	case "double":
 		return genDouble
 	case "int":
+		if c.IsUnique {
+			return genSeqInt
+		}
 		return genRandInt
 	case "long":
+		if c.IsUnique {
+			return genSeqInt
+		}
 		return genInt64
 	case "decimal":
 		return genDecimal128
@@ -415,17 +442,15 @@ func mongoGeneratorChoices(c dgColumn) []string {
 	head := func(opts ...string) []string { return append(opts, mongoBaseChoices...) }
 	switch c.UDT {
 	case "objectId":
-		return head(genObjectID)
+		return head(genObjectID, genMongoRef)
 	case "string":
-		return append(head(genText, genLorem), genFirstName, genLastName, genFullName,
-			genUsername, genEmail, genPhone, genCity, genCountry, genCompany, genJobTitle,
-			genAddress, genURL, genUuid, genEnum)
+		return append(head(genText, genLorem, genMongoRef), mongoStringGens...)
 	case "double":
 		return head(genDouble, genDecimal128, genRandInt)
 	case "int":
-		return head(genRandInt, genSeqInt, genInt64)
+		return head(genRandInt, genSeqInt, genInt64, genMongoRef)
 	case "long":
-		return head(genInt64, genRandInt, genSeqInt)
+		return head(genInt64, genRandInt, genSeqInt, genMongoRef)
 	case "decimal":
 		return head(genDecimal128, genDouble)
 	case "bool":
@@ -452,27 +477,181 @@ func mongoGeneratorChoices(c dgColumn) []string {
 	return head(genText)
 }
 
+// mongoStringGens are the string generators a String field offers, shared with SQL text
+// columns (the values come from the same code, so a name or a city reads the same on both).
+var mongoStringGens = []string{genFirstName, genLastName, genFullName, genUsername, genEmail, genPhone,
+	genStreet, genAddress, genCity, genRegion, genPostcode, genCountry, genCountryCode, genCompany, genJobTitle,
+	genURL, genHostname, genIP, genIPv6, genMAC, genUuid, genULID, genSKU, genEAN13, genISBN, genCurrency, genGender,
+	genColor, genProduct, genCategory, genSlug, genToken, genHexHash, genPwHash, genUserAgent, genHTTPMethod,
+	genHTTPStatus, genMime, genTitle, genSentence, genParagraph, genPattern, genOneOf, genWeighted, genEnum, genTSDevice}
+
+var mongoStringGenSet = func() map[string]bool {
+	m := map[string]bool{genText: true, genLorem: true}
+	for _, g := range mongoStringGens {
+		m[g] = true
+	}
+	return m
+}()
+
+// knownMongoGens is every generator id a MongoDB field accepts.
+var knownMongoGens = func() map[string]bool {
+	m := map[string]bool{genAuto: true, genSkip: true, genConstant: true, genNull: true, genObjectID: true,
+		genRandInt: true, genSeqInt: true, genInt64: true, genDouble: true, genDecimal128: true, genBool: true,
+		genBSONDate: true, genBSONTS: true, genBinary: true, genBSONUUID: true, genRegex: true, genJavaScript: true,
+		genEmbedded: true, genArray: true, genMinKey: true, genMaxKey: true, genMongoRef: true}
+	for g := range mongoStringGenSet {
+		m[g] = true
+	}
+	return m
+}()
+
 // -------------------------------------------------------------------- config resolution
 
 // resolveMongoGens turns the client's authoritative field schema into top-level generators,
-// recursively resolving embedded documents and array elements. A field with genSkip is dropped.
-// This is what lets the UI add fields or define a schema on an empty collection — the client
-// schema, not a fresh sample, drives generation.
-func resolveMongoGens(cfg dgGenConfig) []colGen {
+// recursively resolving embedded documents and array elements, and refuses a field whose
+// generator or options cannot work. A skipped field is dropped.
+func resolveMongoGens(cfg dgGenConfig) ([]colGen, error) {
 	var out []colGen
+	var errs []string
 	for _, cc := range cfg.Columns {
 		if cc.Skip || cc.Generator == genSkip {
 			continue
 		}
+		if err := validateMongoField(cc, cc.Name); err != nil {
+			errs = append(errs, err.Error())
+			continue
+		}
 		out = append(out, colGen{col: mongoColOf(cc), gen: mongoGenOf(cc), opts: optsOr(cc.Options)})
 	}
-	return out
+	if len(errs) > 0 {
+		return nil, dgInputError{strings.Join(errs, "; ")}
+	}
+	return out, nil
 }
 
-// mongoColOf converts a client field config into a dgColumn (recursing into nested shapes) so the
-// value emitter has the BSON type and sub-schema it needs.
+// validateMongoField checks one field and everything nested in it.
+func validateMongoField(cc dgColConfig, path string) error {
+	if path == "" {
+		path = "(element)"
+	}
+	if cc.Skip || cc.Generator == genSkip {
+		return nil
+	}
+	gen := mongoGenOf(cc)
+	if !knownMongoGens[gen] {
+		return inputErr("field %s: unknown generator %q", path, gen)
+	}
+	g := colGen{col: dgColumn{Name: path, UDT: cc.UDT, Nullable: true, Generators: []string{gen}}, gen: gen, opts: optsOr(cc.Options)}
+	ranges := map[string][2]float64{"nullPct": {0, 100}, "len": {0, 16 << 20}, "devices": {1, 1_000_000}, "truePct": {0, 100}}
+	for k, rg := range ranges {
+		f, ok, err := numOpt(g.opts, k)
+		if err != nil {
+			return inputErr("field %s: %v", path, err)
+		}
+		if ok && (f < rg[0] || f > rg[1]) {
+			return inputErr("field %s: %s must be between %v and %v", path, k, rg[0], rg[1])
+		}
+	}
+	lo, hasLo, err := numOpt(g.opts, "min")
+	if err != nil {
+		return inputErr("field %s: %v", path, err)
+	}
+	hi, hasHi, err := numOpt(g.opts, "max")
+	if err != nil {
+		return inputErr("field %s: %v", path, err)
+	}
+	if hasLo && hasHi && lo > hi {
+		return inputErr("field %s: min (%v) is larger than max (%v)", path, lo, hi)
+	}
+	if cc.UDT == "int" && gen == genRandInt && ((hasLo && lo < math.MinInt32) || (hasHi && hi > math.MaxInt32)) {
+		return inputErr("field %s is Int32, which holds %d to %d: use Int64 for a wider range", path, math.MinInt32, math.MaxInt32)
+	}
+	if gen == genMongoRef && strings.TrimSpace(g.optS("collection", "")) == "" {
+		return inputErr("field %s: a reference names the collection it takes values from", path)
+	}
+	if gen == genConstant {
+		if _, err := mongoConstant(cc.UDT, g.optS("value", "")); err != nil {
+			return inputErr("field %s: %v", path, err)
+		}
+	}
+	if gen == genPattern {
+		if p := g.optS("pattern", ""); p != "" {
+			if _, err := parsePattern(p); err != nil {
+				return inputErr("field %s: %v", path, err)
+			}
+		}
+	}
+	for _, f := range cc.Fields {
+		if err := validateMongoField(f, path+"."+f.Name); err != nil {
+			return err
+		}
+	}
+	if cc.Elem != nil {
+		if err := validateMongoField(*cc.Elem, path+"[]"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// mongoConstant parses a constant for a BSON type, so a number stays a number and a date a
+// date: a constant never changes the field's type.
+func mongoConstant(udt, v string) (any, error) {
+	v = strings.TrimSpace(v)
+	switch udt {
+	case "int":
+		n, err := strconv.ParseInt(v, 10, 32)
+		if err != nil {
+			return nil, fmt.Errorf("the constant %q is not an Int32", v)
+		}
+		return int32(n), nil
+	case "long":
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("the constant %q is not an Int64", v)
+		}
+		return n, nil
+	case "double":
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return nil, fmt.Errorf("the constant %q is not a number", v)
+		}
+		return f, nil
+	case "decimal":
+		d, err := primitive.ParseDecimal128(v)
+		if err != nil {
+			return nil, fmt.Errorf("the constant %q is not a decimal", v)
+		}
+		return d, nil
+	case "bool":
+		b, err := strconv.ParseBool(v)
+		if err != nil {
+			return nil, fmt.Errorf("the constant %q is not true or false", v)
+		}
+		return b, nil
+	case "date":
+		t, ok := parseWhen(v, time.Now().UTC())
+		if !ok {
+			return nil, fmt.Errorf("the constant %q is not a date (use 2026-01-31 or 2026-01-31T10:00:00Z)", v)
+		}
+		return primitive.NewDateTimeFromTime(t), nil
+	case "objectId":
+		id, err := primitive.ObjectIDFromHex(v)
+		if err != nil {
+			return nil, fmt.Errorf("the constant %q is not a 24-character hex ObjectId", v)
+		}
+		return id, nil
+	case "string", "":
+		return v, nil
+	}
+	return nil, fmt.Errorf("a %s field cannot take a constant", udt)
+}
+
+// mongoColOf converts a client field config into a dgColumn (recursing into nested shapes),
+// keeping each nested field's own options and skip.
 func mongoColOf(cc dgColConfig) dgColumn {
-	c := dgColumn{Name: cc.Name, UDT: cc.UDT, DataType: cc.UDT, Nullable: true, Generator: mongoGenOf(cc)}
+	c := dgColumn{Name: cc.Name, UDT: cc.UDT, DataType: cc.UDT, Nullable: true, Generator: mongoGenOf(cc),
+		Options: optsOr(cc.Options), Skip: cc.Skip || cc.Generator == genSkip}
 	for _, f := range cc.Fields {
 		c.Fields = append(c.Fields, mongoColOf(f))
 	}
@@ -484,7 +663,7 @@ func mongoColOf(cc dgColConfig) dgColumn {
 }
 
 func mongoGenOf(cc dgColConfig) string {
-	if cc.Generator != "" {
+	if cc.Generator != "" && cc.Generator != genAuto {
 		return cc.Generator
 	}
 	return mongoInferGenerator(dgColumn{Name: cc.Name, UDT: cc.UDT})
@@ -503,97 +682,121 @@ func optsOr(m map[string]any) map[string]any {
 func mongoDoc(gens []colGen, ctx *genCtx) bson.D {
 	doc := make(bson.D, 0, len(gens))
 	for _, g := range gens {
-		if v, include := mongoValue(g.col, g.gen, g.opts, ctx); include {
-			doc = append(doc, bson.E{Key: g.col.Name, Value: v})
+		v, include := mongoValue(g.col, g.gen, g.opts, ctx)
+		if !include {
+			continue
 		}
+		if s, isStr := v.(string); isStr && g.col.IsUnique && g.gen != genConstant && uniqueCapable(g.gen) {
+			v = withToken(s, g.gen, uniqueToken(ctx.uniq, ctx.row), 0)
+		}
+		doc = append(doc, bson.E{Key: g.col.Name, Value: v})
 	}
 	return doc
 }
 
 // mongoValue produces one BSON value for a field as a native Go/driver value. The bool return
 // is whether the field is included at all: genSkip omits the key entirely, whereas genNull
-// includes it with a BSON null. Recurses into embedded documents and array elements.
+// includes it with a BSON null. Recurses into embedded documents and array elements, each
+// with its own options.
 func mongoValue(c dgColumn, gen string, opts map[string]any, ctx *genCtx) (any, bool) {
 	r := ctx.rng
-	optF := func(k string, def float64) float64 {
-		if v, ok := opts[k]; ok {
-			if f, ok := v.(float64); ok {
-				return f
-			}
-		}
-		return def
+	if opts == nil {
+		opts = c.Options
 	}
-	optS := func(k, def string) string {
-		if v, ok := opts[k]; ok {
-			if s, ok := v.(string); ok && s != "" {
-				return s
-			}
-		}
-		return def
-	}
-
-	if gen == genSkip {
+	g := colGen{col: c, gen: gen, opts: optsOr(opts)}
+	if gen == genSkip || c.Skip {
 		return nil, false
 	}
 	if c.Nullable {
-		if p := optF("nullPct", 0); p > 0 && r.Float64()*100 < p {
+		if p := g.optF("nullPct", 0); p > 0 && r.Float64()*100 < p {
 			return nil, true // BSON null
 		}
 	}
+	if gen == genMongoRef {
+		// The values were sampled before the job (mongoGensFor, mongoResolveRefs).
+		if vals, ok := g.opts[mongoRefKey].([]any); ok && len(vals) > 0 {
+			return vals[r.Intn(len(vals))], true
+		}
+		return nil, true
+	}
 	if gen == genAuto || gen == "" {
 		gen = mongoInferGenerator(c)
+		g.gen = gen
 	}
+	if mongoStringGenSet[gen] {
+		// The same values as a SQL text column.
+		sc := dgColumn{Name: c.Name, UDT: "text", DataType: "text", Enum: c.Enum}
+		lit := colGen{col: sc, gen: gen, opts: g.opts}.valueRaw(ctx)
+		if lit == "NULL" {
+			return nil, true
+		}
+		if strings.HasPrefix(lit, "'") {
+			return displayLit(lit), true
+		}
+		return lit, true
+	}
+	clamp32 := func(x int64) int64 { return minI(maxI(x, math.MinInt32), math.MaxInt32) }
 
 	switch gen {
 	case genMongoNull:
 		return nil, true
 	case genObjectID:
-		return primitive.NewObjectID(), true
+		return primitive.NewObjectIDFromTimestamp(randBetween(r, ctx.nowT().AddDate(-2, 0, 0), ctx.nowT())), true
 	case genConstant:
-		switch c.UDT {
-		case "int":
-			return int32(optF("value", 0)), true
-		case "long":
-			return int64(optF("value", 0)), true
-		case "double", "decimal":
-			return optF("value", 0), true
-		case "bool":
-			return optS("value", "false") == "true", true
-		default:
-			return optS("value", ""), true
+		v, err := mongoConstant(c.UDT, g.optS("value", ""))
+		if err != nil {
+			return g.optS("value", ""), true
 		}
+		return v, true
 
 	// numbers
 	case genRandInt:
-		lo, hi := int64(optF("min", 0)), int64(optF("max", 1_000_000))
-		return int32(lo + r.Int63n(maxI(hi-lo, 1))), true
+		if c.UDT == "long" {
+			lo, hi := int64(g.optF("min", 0)), int64(g.optF("max", 1_000_000))
+			return lo + r.Int63n(maxI(hi-lo+1, 1)), true
+		}
+		lo, hi := clamp32(int64(g.optF("min", 0))), clamp32(int64(g.optF("max", 1_000_000)))
+		return int32(lo + r.Int63n(maxI(hi-lo+1, 1))), true
 	case genSeqInt:
-		return int32(int64(optF("start", 1)) + ctx.row), true
+		start := c.SeqStart
+		if g.hasOpt("start") || start == 0 {
+			start = int64(g.optF("start", 1))
+		}
+		v := start + ctx.row
+		if c.UDT == "long" || v > math.MaxInt32 {
+			return v, true // past Int32's range the value is an Int64, never a wrapped negative
+		}
+		return int32(v), true
 	case genInt64:
-		lo, hi := int64(optF("min", 0)), int64(optF("max", 1_000_000_000))
-		return lo + r.Int63n(maxI(hi-lo, 1)), true
+		lo, hi := int64(g.optF("min", 0)), int64(g.optF("max", 1_000_000_000))
+		return lo + r.Int63n(maxI(hi-lo+1, 1)), true
 	case genDouble:
-		lo, hi := optF("min", 0), optF("max", 10000)
+		lo, hi := g.optF("min", 0), g.optF("max", 10000)
 		return lo + r.Float64()*(hi-lo), true
 	case genDecimal128:
-		lo, hi := optF("min", 0), optF("max", 10000)
-		d, err := primitive.ParseDecimal128(strconv.FormatFloat(lo+r.Float64()*(hi-lo), 'f', 4, 64))
+		lo, hi := g.optF("min", 0), g.optF("max", 10000)
+		d, err := primitive.ParseDecimal128(strconv.FormatFloat(lo+r.Float64()*(hi-lo), 'f', 2, 64))
 		if err != nil {
 			return primitive.NewDecimal128(0, 0), true
 		}
 		return d, true
 	case genBool:
-		return r.Intn(2) == 0, true
+		return r.Float64()*100 < g.optF("truePct", 50), true
 
 	// time
 	case genBSONDate:
-		return primitive.NewDateTimeFromTime(randDate(r).UTC()), true
+		from, to := g.timeWindow(ctx)
+		return primitive.NewDateTimeFromTime(randBetween(r, from, to)), true
 	case genBSONTS:
-		return primitive.Timestamp{T: uint32(randDate(r).Unix()), I: uint32(ctx.row)}, true
+		from, to := g.timeWindow(ctx)
+		return primitive.Timestamp{T: uint32(randBetween(r, from, to).Unix()), I: uint32(ctx.row)}, true
 
 	// binary / special
 	case genBinary:
-		n := int(optF("len", 12))
+		n := int(g.optF("len", 12))
+		if n < 0 {
+			n = 0
+		}
 		b := make([]byte, n)
 		r.Read(b)
 		return primitive.Binary{Subtype: 0x00, Data: b}, true
@@ -616,84 +819,58 @@ func mongoValue(c dgColumn, gen string, opts map[string]any, ctx *genCtx) (any, 
 	case genEmbedded:
 		sub := make(bson.D, 0, len(c.Fields))
 		for _, f := range c.Fields {
-			if v, inc := mongoValue(f, f.Generator, nil, ctx); inc {
+			if v, inc := mongoValue(f, f.Generator, f.Options, ctx); inc {
 				sub = append(sub, bson.E{Key: f.Name, Value: v})
 			}
 		}
 		return sub, true
 	case genArray:
-		n := int(optF("len", 0))
-		if n <= 0 {
-			n = 1 + r.Intn(4)
+		lo, hi := int(g.optF("minLen", 1)), int(g.optF("maxLen", 4))
+		if n := int(g.optF("len", 0)); n > 0 {
+			lo, hi = n, n
 		}
+		if hi < lo {
+			hi = lo
+		}
+		n := lo + r.Intn(hi-lo+1)
 		arr := make(bson.A, 0, n)
 		for i := 0; i < n; i++ {
 			if c.Elem == nil {
 				arr = append(arr, pick(r, words))
 				continue
 			}
-			if v, inc := mongoValue(*c.Elem, c.Elem.Generator, nil, ctx); inc {
+			if v, inc := mongoValue(*c.Elem, c.Elem.Generator, c.Elem.Options, ctx); inc {
 				arr = append(arr, v)
 			}
 		}
 		return arr, true
-
-	// strings (reuse the shared corpus)
-	case genUuid:
-		return randUUID(r), true
-	case genFirstName:
-		return pick(r, firstNames), true
-	case genLastName:
-		return pick(r, lastNames), true
-	case genFullName:
-		return pick(r, firstNames) + " " + pick(r, lastNames), true
-	case genUsername:
-		return strings.ToLower(pick(r, firstNames)) + strconv.Itoa(r.Intn(1000)), true
-	case genEmail:
-		return strings.ToLower(pick(r, firstNames)+"."+pick(r, lastNames)) + strconv.Itoa(r.Intn(1000)) + "@" + sampleDomain(r), true
-	case genPhone:
-		return fmt.Sprintf("+1-%03d-%03d-%04d", 200+r.Intn(800), r.Intn(1000), r.Intn(10000)), true
-	case genCity:
-		return pick(r, cities), true
-	case genCountry:
-		return pick(r, countries), true
-	case genCompany:
-		return pick(r, companies), true
-	case genJobTitle:
-		return pick(r, jobTitles), true
-	case genAddress:
-		return fmt.Sprintf("%d %s %s", 1+r.Intn(9999), pick(r, lastNames), pick(r, streets)), true
-	case genURL:
-		return "https://" + sampleDomain(r) + "/" + pick(r, words), true
-	case genIP:
-		return fmt.Sprintf("%d.%d.%d.%d", r.Intn(256), r.Intn(256), r.Intn(256), 1+r.Intn(254)), true
-	case genMAC:
-		return fmt.Sprintf("%02x:%02x:%02x:%02x:%02x:%02x", r.Intn(256), r.Intn(256), r.Intn(256), r.Intn(256), r.Intn(256), r.Intn(256)), true
-	case genEnum:
-		if len(c.Enum) > 0 {
-			return pick(r, c.Enum), true
-		}
-		return pick(r, statuses), true
-	case genLorem:
-		return lorem(r, 3+r.Intn(10)), true
-	case genText:
-		return pick(r, words) + " " + pick(r, words) + " " + pick(r, words), true
 	}
 	return pick(r, words), true
 }
 
-// mongoPreview renders a handful of sample documents as relaxed Extended JSON — the same shape
-// the generator will insert, so the user sees BSON types (ObjectId, dates, Decimal128…) rendered
-// the way mongosh would show them.
-func (a *App) mongoPreview(w http.ResponseWriter, gens []colGen, seed int64) {
+// handleMongoPreview renders a handful of sample documents as relaxed Extended JSON — the same
+// shape the generator will insert, so the user sees BSON types (ObjectId, dates, Decimal128…)
+// rendered the way mongosh would show them.
+func (a *App) handleMongoPreview(w http.ResponseWriter, r *http.Request, c dbConn, cfg dgGenConfig) {
+	gens, err := a.mongoGensFor(r.Context(), c, cfg)
+	if err != nil {
+		writeDGErr(w, err)
+		return
+	}
+	seed := cfg.Seed
 	if seed == 0 {
 		seed = time.Now().UnixNano()
 	}
-	gc := &genCtx{rng: newRand(seed), engine: "mongodb", uniq: "preview",
-		tsStart: time.Now().Add(-720 * time.Hour), tsStep: time.Minute}
+	now, err := cfg.asOf()
+	if err != nil {
+		writeDGErr(w, err)
+		return
+	}
+	p := &dgPlan{seed: seed, nonce: jobNonce(cfg.Seed, "preview"), now: now}
+	gc := p.newCtx("mongodb", 0)
 	docs := make([]json.RawMessage, 0, 5)
 	for i := 0; i < 5; i++ {
-		gc.row = int64(i)
+		gc.beginRow(int64(i))
 		b, err := bson.MarshalExtJSON(mongoDoc(gens, gc), false, false)
 		if err != nil {
 			continue
@@ -703,46 +880,156 @@ func (a *App) mongoPreview(w http.ResponseWriter, gens []colGen, seed int64) {
 	writeJSON(w, http.StatusOK, map[string]any{"documents": docs})
 }
 
+// mongoGensFor resolves the request's fields: the client's schema when it sent one, else the
+// sampled one. Unique indexes come from the collection either way, and a sequential unique
+// field starts after the largest value already there.
+func (a *App) mongoGensFor(ctx context.Context, c dbConn, cfg dgGenConfig) ([]colGen, error) {
+	meta, err := a.mongoCollectionMeta(ctx, c, cfg.Database, cfg.Table)
+	if err != nil {
+		return nil, err
+	}
+	var gens []colGen
+	if len(cfg.Columns) > 0 {
+		if gens, err = resolveMongoGens(cfg); err != nil {
+			return nil, err
+		}
+	} else {
+		for _, col := range meta.Columns {
+			if col.Name == "_id" {
+				continue
+			}
+			gens = append(gens, colGen{col: col, gen: col.Generator, opts: map[string]any{}})
+		}
+	}
+	uniq := map[string]bool{}
+	for _, col := range meta.Columns {
+		if col.IsUnique {
+			uniq[col.Name] = true
+		}
+	}
+	for i := range gens {
+		g := &gens[i]
+		g.col.IsUnique = uniq[g.col.Name]
+		if g.gen == genSeqInt && !g.hasOpt("start") {
+			g.col.SeqStart = a.mongoMaxInt(ctx, c, cfg.Database, cfg.Table, g.col.Name) + 1
+		}
+	}
+	if err := a.mongoResolveRefs(ctx, c, cfg, gens); err != nil {
+		return nil, err
+	}
+	return gens, nil
+}
+
+// mongoMaxInt is the largest numeric value of a field, 0 when there is none.
+func (a *App) mongoMaxInt(ctx context.Context, c dbConn, db, coll, field string) int64 {
+	client, closer, err := a.mongoClientFor(ctx, c)
+	if err != nil {
+		return 0
+	}
+	defer closer()
+	var doc bson.M
+	err = client.Database(db).Collection(coll).FindOne(ctx,
+		bson.M{field: bson.M{"$type": "number"}},
+		options.FindOne().SetSort(bson.D{{Key: field, Value: -1}}).SetProjection(bson.M{field: 1})).Decode(&doc)
+	if err != nil {
+		return 0
+	}
+	switch v := doc[field].(type) {
+	case int32:
+		return int64(v)
+	case int64:
+		return v
+	case float64:
+		return int64(v)
+	}
+	return 0
+}
+
 // -------------------------------------------------------------------- job runner
+
+// startMongoJob validates the fields and starts a MongoDB generation job.
+func (a *App) startMongoJob(w http.ResponseWriter, r *http.Request, st Stack, c dbConn, cfg dgGenConfig) {
+	gens, err := a.mongoGensFor(r.Context(), c, cfg)
+	if err != nil {
+		writeDGErr(w, err)
+		return
+	}
+	if len(gens) == 0 {
+		writeErr(w, http.StatusBadRequest, "no fields to generate: add one, or untick skip")
+		return
+	}
+	id := newJobID()
+	j, ctx := a.newJob(id, st, r.PathValue("nid"), c.Engine, "table", cfg)
+	j.Database, j.Table, j.Total, j.Seed = cfg.Database, cfg.Table, cfg.Rows, cfg.Seed
+	j.Mode, j.TargetBytes = cfg.Mode, cfg.TargetBytes
+	if cfg.openEnded() {
+		j.Total = 0
+	}
+	go a.runGenMongoJob(ctx, c, cfg, gens, j)
+	writeJSON(w, http.StatusOK, map[string]any{"jobId": j.ID})
+}
 
 // runGenMongoJob is the MongoDB analogue of runGenJob: workers build batches of documents and
 // InsertMany them (unordered, so one bad document does not sink the batch). It shares one client
-// (the driver pools connections and is goroutine-safe) and reuses the row-range handout, seeding,
-// progress counters, cancel, and notification scaffolding.
-func (a *App) runGenMongoJob(ctx context.Context, c dbConn, cfg dgGenConfig, meta dgTableMeta, gens []colGen, job *dgJob) {
+// (the driver pools connections and is goroutine-safe), and each batch's values depend only on
+// the seed and the batch's first row.
+func (a *App) runGenMongoJob(ctx context.Context, c dbConn, cfg dgGenConfig, gens []colGen, job *dgJob) {
+	defer a.finishJob(job)
 	defer func() {
-		job.End = time.Now()
-		if job.Status == "running" {
-			job.Status = "done"
-		}
-		switch job.Status {
-		case "done":
-			a.notifyStack(job.StackID, "datagen.done", "success", "Data generation completed",
-				fmt.Sprintf("Inserted %s documents into %s.", fmtInt(atomic.LoadInt64(&job.Inserted)), job.Table), "")
-		case "error":
-			a.notifyStack(job.StackID, "datagen.error", "error", "Data generation failed",
-				job.Table+": "+job.Message, "")
-		case "canceled":
-			a.notifyStack(job.StackID, "datagen.canceled", "warning", "Data generation canceled",
-				fmt.Sprintf("%s — inserted %s documents before cancel.", job.Table, fmtInt(atomic.LoadInt64(&job.Inserted))), "")
+		if rec := recover(); rec != nil {
+			job.fail(fmt.Sprintf("internal error: %v", rec))
 		}
 	}()
 
 	client, closer, err := a.mongoClientFor(ctx, c)
 	if err != nil {
-		job.Status = "error"
-		job.Message = err.Error()
+		job.fail(err.Error())
 		return
 	}
 	defer closer()
 	coll := client.Database(cfg.Database).Collection(cfg.Table)
 
+	// Run modes (datagen_modes.go).
+	meta := dgTableMeta{Database: cfg.Database, Table: cfg.Table}
+	if cfg.Truncate {
+		job.setPhase("emptying the collection")
+		if err := a.truncateTable(ctx, c, cfg.Database, meta); err != nil {
+			job.fail("emptying the collection failed, so nothing was written — " + err.Error())
+			return
+		}
+		job.setPhase("")
+	}
+	if cfg.Mode == "size" {
+		start, err := a.tableBytes(ctx, c, cfg.Database, meta)
+		if err != nil {
+			job.fail(err.Error())
+			return
+		}
+		job.startSizeGate(sizeCalibRows(cfg.TargetBytes - start))
+		sizeDone := make(chan struct{})
+		go a.watchSize(ctx, c, cfg.Database, meta, job, start, sizeDone)
+		defer func() { close(sizeDone); a.endSize(c, cfg.Database, meta, job) }()
+	}
+	limit := newDGRate(cfg.RateLimit)
+	if cfg.RateLimit > 0 && int64(cfg.Batch) > max64(1, cfg.RateLimit/4) {
+		cfg.Batch = int(max64(1, cfg.RateLimit/4))
+	}
+
 	seed := cfg.Seed
+	nonceSeed := cfg.Seed
+	if seed != 0 {
+		// As for SQL (preparePlan): a seeded run into a collection that already has documents
+		// mixes the count into the seed, so a second run does not repeat the unique values.
+		if n, err := coll.EstimatedDocumentCount(ctx); err == nil && n > 0 {
+			seed = mixSeed(cfg.Seed, n)
+			nonceSeed = seed
+		}
+	}
 	if seed == 0 {
 		seed = time.Now().UnixNano()
 	}
-	// Hand out globally unique row-index ranges so sequential generators never overlap across
-	// workers. take() returns (count, startIndex).
+	now, _ := cfg.asOf()
+	p := &dgPlan{seed: seed, nonce: jobNonce(nonceSeed, job.ID), now: now}
 	var next int64
 	var remMu sync.Mutex
 	take := func() (int64, int64) {
@@ -755,6 +1042,9 @@ func (a *App) runGenMongoJob(ctx context.Context, c dbConn, cfg dgGenConfig, met
 		if next+n > cfg.Rows {
 			n = cfg.Rows - next
 		}
+		if n = job.takeCapped(next, n); n <= 0 {
+			return 0, 0
+		}
 		start := next
 		next += n
 		return n, start
@@ -763,10 +1053,13 @@ func (a *App) runGenMongoJob(ctx context.Context, c dbConn, cfg dgGenConfig, met
 	var wg sync.WaitGroup
 	for wkr := 0; wkr < cfg.Threads; wkr++ {
 		wg.Add(1)
-		go func(wkr int) {
+		go func() {
 			defer wg.Done()
-			gc := &genCtx{rng: newRand(seed + int64(wkr)*1_000_003), engine: "mongodb", uniq: job.ID,
-				tsStart: time.Now().Add(-720 * time.Hour), tsStep: time.Minute}
+			defer func() {
+				if rec := recover(); rec != nil {
+					job.fail(fmt.Sprintf("internal error: %v", rec))
+				}
+			}()
 			for {
 				if ctx.Err() != nil {
 					return
@@ -775,30 +1068,54 @@ func (a *App) runGenMongoJob(ctx context.Context, c dbConn, cfg dgGenConfig, met
 				if n <= 0 {
 					return
 				}
+				if !limit.wait(ctx, n) {
+					return
+				}
+				gc := p.newCtx("mongodb", start)
 				docs := make([]any, 0, n)
 				for i := int64(0); i < n; i++ {
-					gc.row = start + i
+					gc.beginRow(start + i)
 					docs = append(docs, mongoDoc(gens, gc))
 				}
 				res, err := coll.InsertMany(ctx, docs, options.InsertMany().SetOrdered(false))
-				inserted := n
+				inserted := int64(0)
 				if res != nil {
 					inserted = int64(len(res.InsertedIDs))
 				}
 				if err != nil {
+					if job.isStopped() || ctx.Err() != nil {
+						atomic.AddInt64(&job.Inserted, inserted)
+						return
+					}
+					// An unordered bulk write inserts what it can; count the rest as failed.
+					var bwe mongo.BulkWriteException
+					if errors.As(err, &bwe) {
+						inserted = n - int64(len(bwe.WriteErrors))
+					}
 					atomic.AddInt64(&job.Inserted, inserted)
-					atomic.AddInt64(&job.Errors, n-inserted)
-					job.Message = truncErr(err.Error())
+					job.addErr(n-inserted, mongoErrSummary(err), "")
 					if cfg.StopOnError {
-						job.Status = "error"
-						job.cancel()
+						job.fail(mongoErrSummary(err))
 						return
 					}
 					continue
 				}
 				atomic.AddInt64(&job.Inserted, inserted)
 			}
-		}(wkr)
+		}()
 	}
 	wg.Wait()
+}
+
+// mongoErrSummary is the first write error of a bulk write, without the rest of the list.
+func mongoErrSummary(err error) string {
+	var bwe mongo.BulkWriteException
+	if errors.As(err, &bwe) && len(bwe.WriteErrors) > 0 {
+		msg := bwe.WriteErrors[0].Message
+		if n := len(bwe.WriteErrors); n > 1 {
+			msg = fmt.Sprintf("%s (and %d more like it)", msg, n-1)
+		}
+		return msg
+	}
+	return err.Error()
 }

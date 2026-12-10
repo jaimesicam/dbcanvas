@@ -1,0 +1,275 @@
+# A restaurant group: locations with their tables and staff, the menu with its recipes and
+# ingredients, suppliers and stock, staff shifts, reservations, and orders with their lines and
+# payments.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: restaurant
+title: Restaurant group
+description: Five locations with their tables and staff, a menu with recipes and ingredients, suppliers and stock, six months of shifts, reservations and orders. A table is never booked twice at once, every order is taken by a server on shift, and bills add up.
+database: restaurant
+version: 1
+noAppend: "the locations' tables and staff are shared, so new reservations and shifts would clash with the old ones"
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: locations
+    rows: "5, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: char(3), unique: true}
+      - {name: name, type: string(80), unique: true}
+      - {name: city, type: string(80)}
+      - {name: tax_pct, type: "decimal(4,2)", fill: "the city's sales tax"}
+      - {name: opened_on, type: date}
+  - name: dining_tables
+    rows: "30 per location, fixed"
+    fixed: true
+    unique: [[location_id, table_no]]
+    columns:
+      - {name: id, type: id}
+      - {name: location_id, type: ref, ref: locations.id}
+      - {name: table_no, type: int}
+      - {name: seats, type: int, fill: "2, 4, 6 or 8"}
+      - {name: area, type: enum, values: [indoor, patio, bar], fill: "indoor 60, patio 25, bar 15"}
+  - name: staff
+    rows: "24 per location, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: location_id, type: ref, ref: locations.id}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: role, type: enum, values: [manager, chef, cook, server, host, bartender]}
+      - {name: hourly_rate, type: "decimal(6,2)", fill: "by role"}
+      - {name: hired_on, type: date}
+    indexes: [[location_id, role]]
+  - name: shifts
+    rows: "about 3,600 × scale: lunch and dinner every day for six months"
+    columns:
+      - {name: id, type: id}
+      - {name: staff_id, type: ref, ref: staff.id}
+      - {name: location_id, type: ref, ref: locations.id, fill: "the staff member's"}
+      - {name: starts_at, type: timestamp}
+      - {name: ends_at, type: timestamp, fill: "6 to 7 hours later; never overlapping the same person's next shift"}
+    indexes: [[location_id, starts_at], [staff_id, starts_at]]
+  - name: menu_categories
+    rows: "12, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(40), unique: true}
+      - {name: position, type: int}
+  - name: menu_items
+    rows: "125, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: category_id, type: ref, ref: menu_categories.id}
+      - {name: name, type: string(100), unique: true}
+      - {name: price, type: "decimal(8,2)"}
+      - {name: is_vegetarian, type: bool}
+      - {name: is_available, type: bool, fill: "95% true"}
+    indexes: [[category_id]]
+  - name: suppliers
+    rows: "40, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(120), unique: true}
+      - {name: email, type: string(255)}
+      - {name: phone, type: string(30)}
+  - name: ingredients
+    rows: "97, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: supplier_id, type: ref, ref: suppliers.id}
+      - {name: name, type: string(80), unique: true}
+      - {name: unit, type: enum, values: [g, ml, piece]}
+      - {name: cost_per_unit, type: "decimal(10,4)"}
+  - name: recipe_items
+    rows: "3 to 7 per menu item"
+    fixed: true
+    primaryKey: [menu_item_id, ingredient_id]
+    columns:
+      - {name: menu_item_id, type: ref, ref: menu_items.id}
+      - {name: ingredient_id, type: ref, ref: ingredients.id}
+      - {name: quantity, type: "decimal(10,2)"}
+    indexes: [[ingredient_id]]
+  - name: inventory
+    rows: "one per location and ingredient"
+    fixed: true
+    primaryKey: [location_id, ingredient_id]
+    columns:
+      - {name: location_id, type: ref, ref: locations.id}
+      - {name: ingredient_id, type: ref, ref: ingredients.id}
+      - {name: on_hand, type: "decimal(12,2)"}
+      - {name: reorder_level, type: "decimal(12,2)"}
+  - name: reservations
+    rows: "about 10,000 × scale, the last six months and the next two weeks"
+    columns:
+      - {name: id, type: id}
+      - {name: location_id, type: ref, ref: locations.id}
+      - {name: table_id, type: ref, ref: dining_tables.id, fill: "a table of that location with enough seats, free at the time"}
+      - {name: customer_name, type: string(120)}
+      - {name: phone, type: string(30)}
+      - {name: party_size, type: int, fill: "2 (40), 3 to 4 (40), 5 to 8 (20)"}
+      - {name: reserved_for, type: timestamp, fill: "lunch or dinner, on the quarter hour"}
+      - {name: duration_minutes, type: int, fill: "90 or 120"}
+      - {name: status, type: enum, values: [booked, seated, completed, cancelled, no_show], fill: "past: completed 82, cancelled 10, no_show 8; future: booked"}
+      - {name: created_at, type: timestamp, fill: "before reserved_for"}
+    indexes: [[location_id, reserved_for], [table_id, reserved_for]]
+  - name: orders
+    rows: "about 30,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: location_id, type: ref, ref: locations.id}
+      - {name: table_id, type: ref, ref: dining_tables.id, nullable: true, fill: "NULL for takeaway (20%)"}
+      - {name: reservation_id, type: ref, ref: reservations.id, nullable: true, fill: "the completed reservation it came from"}
+      - {name: server_id, type: ref, ref: staff.id, fill: "a server on shift at that location"}
+      - {name: status, type: enum, values: [open, paid, voided], fill: "paid 96, voided 2; open only today"}
+      - {name: opened_at, type: timestamp}
+      - {name: closed_at, type: timestamp, nullable: true, fill: "NULL while open"}
+      - {name: subtotal, type: "decimal(10,2)", fill: "the sum of its lines"}
+      - {name: tax, type: "decimal(10,2)", fill: "subtotal × the location's tax, rounded"}
+      - {name: tip, type: "decimal(10,2)", fill: "10 to 22% when paid by card"}
+      - {name: total, type: "decimal(10,2)", fill: "subtotal + tax + tip"}
+    indexes: [[location_id, opened_at], [server_id, opened_at], [status]]
+  - name: order_items
+    rows: "1 to 8 per order"
+    columns:
+      - {name: id, type: id}
+      - {name: order_id, type: ref, ref: orders.id}
+      - {name: menu_item_id, type: ref, ref: menu_items.id, fill: "a long tail: a few dishes sell most"}
+      - {name: quantity, type: int}
+      - {name: unit_price, type: "decimal(8,2)", fill: "the menu price"}
+      - {name: line_total, type: "decimal(10,2)", fill: "quantity × unit_price"}
+      - {name: notes, type: string(120), nullable: true, fill: "8%: no onions, extra spicy, …"}
+    indexes: [[order_id], [menu_item_id]]
+  - name: payments
+    rows: "one per paid order, two for a split bill (10%)"
+    columns:
+      - {name: id, type: id}
+      - {name: order_id, type: ref, ref: orders.id}
+      - {name: method, type: enum, values: [card, cash, mobile], fill: "card 70, cash 18, mobile 12"}
+      - {name: amount, type: "decimal(10,2)", fill: "they add up to the order's total"}
+      - {name: paid_at, type: timestamp, fill: "when the order closed"}
+    indexes: [[order_id]]
+checks:
+  - name: two live reservations of a table at the same time
+    mysql: >-
+      SELECT a.id FROM reservations a JOIN reservations b ON b.table_id = a.table_id AND b.id <> a.id
+        AND b.status NOT IN ('cancelled') AND a.status NOT IN ('cancelled')
+      WHERE b.reserved_for < DATE_ADD(a.reserved_for, INTERVAL a.duration_minutes MINUTE)
+        AND a.reserved_for < DATE_ADD(b.reserved_for, INTERVAL b.duration_minutes MINUTE)
+    postgres: >-
+      SELECT a.id FROM reservations a JOIN reservations b ON b.table_id = a.table_id AND b.id <> a.id
+        AND b.status NOT IN ('cancelled') AND a.status NOT IN ('cancelled')
+      WHERE b.reserved_for < a.reserved_for + a.duration_minutes * interval '1 minute'
+        AND a.reserved_for < b.reserved_for + b.duration_minutes * interval '1 minute'
+  - name: a reservation for more people than the table seats, or at another location's table
+    sql: SELECT r.id FROM reservations r JOIN dining_tables t ON t.id = r.table_id WHERE r.party_size > t.seats OR t.location_id <> r.location_id
+  - name: a reservation whose status does not fit its time
+    sql: >-
+      SELECT id FROM reservations WHERE (status = 'booked' AND reserved_for < (SELECT MAX(as_of) FROM _dbcanvas_dataset))
+         OR (status IN ('completed', 'no_show', 'seated') AND reserved_for > (SELECT MAX(as_of) FROM _dbcanvas_dataset))
+         OR created_at > reserved_for
+  - name: an order whose lines, tax or total do not add up
+    sql: >-
+      SELECT o.id FROM orders o LEFT JOIN (SELECT order_id, SUM(line_total) AS s FROM order_items GROUP BY order_id) i ON i.order_id = o.id
+      JOIN locations l ON l.id = o.location_id
+      WHERE COALESCE(i.s, 0) <> o.subtotal OR o.total <> o.subtotal + o.tax + o.tip OR o.tax <> ROUND(o.subtotal * l.tax_pct / 100, 2)
+  - name: an order line whose total is not quantity × price, or not the menu price
+    sql: SELECT i.id FROM order_items i JOIN menu_items m ON m.id = i.menu_item_id WHERE i.line_total <> i.quantity * i.unit_price OR i.unit_price <> m.price
+  - name: a paid order whose payments do not add up, or an unpaid order with a payment
+    sql: >-
+      SELECT o.id FROM orders o LEFT JOIN (SELECT order_id, SUM(amount) AS s, MIN(paid_at) AS first_paid FROM payments GROUP BY order_id) p ON p.order_id = o.id
+      WHERE (o.status = 'paid' AND (p.s IS NULL OR p.s <> o.total OR o.closed_at IS NULL OR p.first_paid < o.opened_at))
+         OR (o.status <> 'paid' AND p.s IS NOT NULL)
+  - name: an order taken by someone who was not a server on shift there
+    sql: >-
+      SELECT o.id FROM orders o JOIN staff s ON s.id = o.server_id
+      WHERE s.role <> 'server' OR s.location_id <> o.location_id
+         OR NOT EXISTS (SELECT 1 FROM shifts h WHERE h.staff_id = o.server_id AND h.starts_at <= o.opened_at AND h.ends_at > o.opened_at)
+  - name: two shifts of one person at once, or a shift at another location
+    sql: >-
+      SELECT a.id FROM shifts a JOIN shifts b ON b.staff_id = a.staff_id AND b.id <> a.id AND b.starts_at < a.ends_at AND a.starts_at < b.ends_at
+      UNION ALL SELECT h.id FROM shifts h JOIN staff s ON s.id = h.staff_id WHERE s.location_id <> h.location_id OR h.ends_at <= h.starts_at
+  - name: an order from a reservation at another table, or a table of another location
+    sql: >-
+      SELECT o.id FROM orders o LEFT JOIN reservations r ON r.id = o.reservation_id LEFT JOIN dining_tables t ON t.id = o.table_id
+      WHERE (r.id IS NOT NULL AND (r.table_id <> o.table_id OR r.status <> 'completed')) OR t.location_id <> o.location_id
+queries:
+  - name: Revenue per location per week
+    mysql: SELECT l.name, YEARWEEK(o.opened_at, 3) AS week, SUM(o.total) AS revenue, COUNT(*) AS orders FROM orders o JOIN locations l ON l.id = o.location_id WHERE o.status = 'paid' GROUP BY l.name, week ORDER BY week, l.name
+    postgres: SELECT l.name, to_char(o.opened_at, 'IYYY-IW') AS week, SUM(o.total) AS revenue, COUNT(*) AS orders FROM orders o JOIN locations l ON l.id = o.location_id WHERE o.status = 'paid' GROUP BY l.name, week ORDER BY week, l.name
+  - name: Best-selling dishes
+    sql: SELECT m.name, SUM(i.quantity) AS sold, SUM(i.line_total) AS revenue FROM order_items i JOIN menu_items m ON m.id = i.menu_item_id GROUP BY m.id, m.name ORDER BY sold DESC LIMIT 20
+  - name: Busiest hours
+    mysql: SELECT HOUR(opened_at) AS hour, COUNT(*) AS orders FROM orders GROUP BY hour ORDER BY hour
+    postgres: SELECT EXTRACT(HOUR FROM opened_at) AS hour, COUNT(*) AS orders FROM orders GROUP BY hour ORDER BY hour
+  - name: Servers by sales and average tip
+    sql: >-
+      SELECT s.first_name, s.last_name, l.code, COUNT(*) AS orders, SUM(o.total) AS sales, ROUND(AVG(CASE WHEN o.subtotal > 0 THEN o.tip * 100 / o.subtotal END), 1) AS tip_pct
+      FROM orders o JOIN staff s ON s.id = o.server_id JOIN locations l ON l.id = s.location_id WHERE o.status = 'paid'
+      GROUP BY s.id, s.first_name, s.last_name, l.code ORDER BY sales DESC LIMIT 20
+  - name: Ingredients below their reorder level
+    sql: SELECT l.code, g.name, v.on_hand, v.reorder_level, p.name AS supplier FROM inventory v JOIN locations l ON l.id = v.location_id JOIN ingredients g ON g.id = v.ingredient_id JOIN suppliers p ON p.id = g.supplier_id WHERE v.on_hand < v.reorder_level ORDER BY l.code, g.name
+  - name: Cost of each dish against its price
+    sql: >-
+      SELECT m.name, m.price, ROUND(SUM(r.quantity * g.cost_per_unit), 2) AS cost, ROUND(100 * SUM(r.quantity * g.cost_per_unit) / m.price, 1) AS cost_pct
+      FROM menu_items m JOIN recipe_items r ON r.menu_item_id = m.id JOIN ingredients g ON g.id = r.ingredient_id GROUP BY m.id, m.name, m.price ORDER BY cost_pct DESC LIMIT 20
+  - name: No-shows by party size
+    sql: SELECT party_size, COUNT(*) AS reservations, SUM(CASE WHEN status = 'no_show' THEN 1 ELSE 0 END) AS no_shows FROM reservations WHERE status <> 'booked' GROUP BY party_size ORDER BY party_size
+  - name: Tonight's bookings
+    mysql: >-
+      SELECT l.code, t.table_no, r.reserved_for, r.party_size, r.customer_name FROM reservations r JOIN locations l ON l.id = r.location_id JOIN dining_tables t ON t.id = r.table_id
+      WHERE r.status = 'booked' AND DATE(r.reserved_for) = (SELECT DATE(DATE_ADD(MAX(as_of), INTERVAL 1 DAY)) FROM _dbcanvas_dataset) ORDER BY l.code, r.reserved_for
+    postgres: >-
+      SELECT l.code, t.table_no, r.reserved_for, r.party_size, r.customer_name FROM reservations r JOIN locations l ON l.id = r.location_id JOIN dining_tables t ON t.id = r.table_id
+      WHERE r.status = 'booked' AND r.reserved_for::date = (SELECT (MAX(as_of) + interval '1 day')::date FROM _dbcanvas_dataset) ORDER BY l.code, r.reserved_for
+  - name: "Slow on purpose: orders over 200 (no index on total)"
+    sql: SELECT id, location_id, total, opened_at FROM orders WHERE total > 200 ORDER BY total DESC LIMIT 50
+  - name: "Slow on purpose: line notes mentioning allergies"
+    sql: SELECT order_id, notes FROM order_items WHERE LOWER(notes) LIKE '%allerg%' LIMIT 50
+mongodb:
+  collections:
+    - name: locations
+      from: locations
+      embed:
+        - {table: dining_tables, as: tables, key: location_id}
+    - {name: staff, from: staff}
+    - {name: shifts, from: shifts}
+    - {name: menu_categories, from: menu_categories}
+    - name: menu_items
+      from: menu_items
+      embed:
+        - table: recipe_items
+          as: recipe
+          key: menu_item_id
+          denormalize:
+            - {as: ingredient, ref: ingredient_id, table: ingredients, fields: [name, unit]}
+      denormalize:
+        - {as: category, ref: category_id, table: menu_categories, fields: [name]}
+    - {name: suppliers, from: suppliers}
+    - {name: ingredients, from: ingredients}
+    - {name: inventory, from: inventory}
+    - {name: reservations, from: reservations}
+    - name: orders
+      from: orders
+      embed:
+        - table: order_items
+          as: items
+          key: order_id
+          denormalize:
+            - {as: item, ref: menu_item_id, table: menu_items, fields: [name]}
+        - {table: payments, as: payments, key: order_id}
+  indexes:
+    - {collection: orders, keys: ["location_id:1", "opened_at:-1"]}
+    - {collection: orders, keys: ["server_id:1", "opened_at:-1"]}
+    - {collection: orders, keys: ["items.menu_item_id:1"]}
+    - {collection: reservations, keys: ["location_id:1", "reserved_for:1"]}
+    - {collection: reservations, keys: ["table_id:1", "reserved_for:1"]}
+    - {collection: shifts, keys: ["staff_id:1", "starts_at:1"]}
+    - {collection: inventory, keys: ["location_id:1", "ingredient_id:1"], unique: true}

@@ -1,118 +1,66 @@
 package main
 
 import (
-	"context"
 	"net/http"
-	"slices"
-	"strings"
-
-	"go.mongodb.org/mongo-driver/bson"
+	"time"
 )
 
-// datagen_sample.go — a sample schema for a node that has nothing to fill yet.
+// datagen_sample.go — a sample data set for a node that has nothing to fill yet.
 //
-// The Data Generator fills an existing table; it does not design one. A freshly deployed
-// server has no database of its own (MySQL lists none, PostgreSQL only "postgres", MongoDB
-// none), so step 2 had nothing to offer. This creates one small, related pair to start from:
-// dbcanvas_sample with customers and orders (orders.customer_id references customers, so the
-// generator's foreign-key handling has something to follow). Every statement is
-// IF NOT EXISTS or checked first: running it again changes nothing, and it never drops or
-// alters what is already there.
+// A freshly deployed server has no database of its own, so the page's step 2 had nothing to
+// offer. "Create a sample schema" makes dbcanvas_sample with customers and orders — the
+// starter scenario (catalog/scenarios/starter.yaml), filled at scale 1 — and opens it.
+// When dbcanvas_sample already exists nothing changes: it never drops or alters a database.
 
 const sampleDB = "dbcanvas_sample"
 
-// sampleTables is the SQL that creates the sample tables, for an engine ("mysql" or
-// "postgres"). Both tables have a primary key, which PXC's strict mode requires.
-func sampleTables(engine string) string {
-	if engine == "mysql" {
-		return `CREATE DATABASE IF NOT EXISTS ` + sampleDB + `;
-USE ` + sampleDB + `;
-CREATE TABLE IF NOT EXISTS customers (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  name VARCHAR(100) NOT NULL,
-  email VARCHAR(255) NOT NULL,
-  city VARCHAR(100),
-  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB;
-CREATE TABLE IF NOT EXISTS orders (
-  id INT AUTO_INCREMENT PRIMARY KEY,
-  customer_id INT NOT NULL,
-  amount DECIMAL(10,2) NOT NULL,
-  status VARCHAR(20) NOT NULL,
-  ordered_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  CONSTRAINT fk_orders_customer FOREIGN KEY (customer_id) REFERENCES customers(id)
-) ENGINE=InnoDB;
-`
-	}
-	return `CREATE TABLE IF NOT EXISTS customers (
-  id SERIAL PRIMARY KEY,
-  name VARCHAR(100) NOT NULL,
-  email VARCHAR(255) NOT NULL,
-  city VARCHAR(100),
-  created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-CREATE TABLE IF NOT EXISTS orders (
-  id SERIAL PRIMARY KEY,
-  customer_id INT NOT NULL REFERENCES customers(id),
-  amount NUMERIC(10,2) NOT NULL,
-  status VARCHAR(20) NOT NULL,
-  ordered_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
-`
-}
-
-// createSampleSchema creates dbcanvas_sample on the node, whichever engine it runs.
-func (a *App) createSampleSchema(ctx context.Context, c dbConn) error {
-	switch c.Engine {
-	case "mongodb":
-		client, closer, err := a.mongoClientFor(ctx, c)
-		if err != nil {
-			return err
-		}
-		defer closer()
-		db := client.Database(sampleDB)
-		have, err := db.ListCollectionNames(ctx, bson.M{})
-		if err != nil {
-			return err
-		}
-		for _, coll := range []string{"customers", "orders"} {
-			if slices.Contains(have, coll) {
-				continue
-			}
-			if err := db.CreateCollection(ctx, coll); err != nil {
-				return err
-			}
-		}
-		return nil
-	case "mysql":
-		// The script makes and selects its own database; "mysql" is one that always exists to start in.
-		return a.execSQL(ctx, c, "mysql", sampleTables("mysql"))
-	default:
-		// PostgreSQL has no CREATE DATABASE IF NOT EXISTS, and CREATE DATABASE cannot run in a
-		// transaction block, so the check and the create are separate statements.
-		var have []string
-		if err := a.queryJSON(ctx, c, "postgres",
-			`SELECT COALESCE(json_agg(datname),'[]') FROM pg_database WHERE datname=`+sqlLit(sampleDB), &have); err != nil {
-			return err
-		}
-		if len(have) == 0 {
-			if err := a.execSQL(ctx, c, "postgres", "CREATE DATABASE "+sampleDB+";"); err != nil && !strings.Contains(err.Error(), "already exists") {
-				return err
-			}
-		}
-		return a.execSQL(ctx, c, sampleDB, sampleTables("postgres"))
-	}
-}
-
-// handleDataGenSampleSchema creates the sample schema and says where it is.
+// handleDataGenSampleSchema creates the sample data set, waits for it, and says where it is.
 func (a *App) handleDataGenSampleSchema(w http.ResponseWriter, r *http.Request) {
-	c, ok := a.loadDGNode(w, r)
+	st, _, ok := a.loadOwnedStack(w, r)
 	if !ok {
 		return
 	}
-	if err := a.createSampleSchema(r.Context(), c); err != nil {
+	nid := r.PathValue("nid")
+	c, ok := a.dgConnFor(st, nid)
+	if !ok {
+		writeErr(w, http.StatusConflict, "node is not running, or is not a database the Data Generator can target")
+		return
+	}
+	d, err := scenarioByName("starter")
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"database": sampleDB, "tables": []string{"customers", "orders"}})
+	tables := []string{"customers", "orders"}
+	t, err := a.scnTarget(r.Context(), c, sampleDB)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if t.Exists && !t.Empty {
+		writeJSON(w, http.StatusOK, map[string]any{"database": sampleDB, "tables": tables, "existed": true})
+		return
+	}
+	q := scnRequest{Scenario: "starter", Database: sampleDB, Scale: 1}
+	if err := q.normalize(d); err != nil {
+		writeDGErr(w, err)
+		return
+	}
+	j := a.startScenario(st, nid, c, d, q, t)
+	deadline := time.Now().Add(2 * time.Minute)
+	for time.Now().Before(deadline) {
+		if s := j.snapshot(); s.Status != "running" {
+			if s.Status != "done" {
+				writeErr(w, http.StatusInternalServerError, "creating the sample data set failed: "+s.Message)
+				return
+			}
+			break
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-time.After(300 * time.Millisecond):
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"database": sampleDB, "tables": tables, "jobId": j.ID})
 }

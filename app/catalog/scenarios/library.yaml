@@ -1,0 +1,259 @@
+# A public library: branches, a catalogue of books with their authors, physical copies,
+# members, loans, holds and fines.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: library
+title: Public library
+description: Branches, a catalogue of books and authors, copies on the shelves, members, three years of loans, holds and fines. A copy is never on loan twice at once and every late return has its fine.
+database: library
+version: 1
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: branches
+    rows: "5, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: char(3), unique: true}
+      - {name: name, type: string(80), unique: true}
+      - {name: city, type: string(80)}
+      - {name: line1, type: string(120), fill: "street address"}
+      - {name: is_main, type: bool, fill: "true for the central library only"}
+      - {name: opened_on, type: date}
+  - name: publishers
+    rows: "200, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(120), unique: true, fill: "surname + Press, Books, House, Publishing"}
+      - {name: country_code, type: char(2)}
+  - name: genres
+    rows: "30, fixed: 6 roots with 4 children each"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: parent_id, type: ref, ref: genres.id, nullable: true}
+      - {name: name, type: string(60), unique: true}
+    indexes: [[parent_id]]
+  - name: authors
+    rows: "2,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: birth_year, type: int, nullable: true, fill: "1890 to 2000 (10% NULL)"}
+      - {name: country_code, type: char(2), nullable: true, fill: "ISO country (5% NULL)"}
+    indexes: [[last_name, first_name]]
+  - name: books
+    rows: "10,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: isbn, type: char(13), unique: true, fill: "ISBN-13 with a valid check digit"}
+      - {name: title, type: string(200)}
+      - {name: publisher_id, type: ref, ref: publishers.id}
+      - {name: genre_id, type: ref, ref: genres.id, fill: "a leaf genre"}
+      - {name: language, type: char(2), fill: "en 80, es 6, fr 5, de 4, it 3, ja 2"}
+      - {name: published_year, type: int, fill: "skewed to recent years"}
+      - {name: pages, type: int, fill: "log-normal, shorter for children's books"}
+      - {name: format, type: enum, values: [hardcover, paperback, ebook, audiobook], fill: "hardcover 30, paperback 55, ebook 10, audiobook 5"}
+      - {name: details, type: json, fill: "edition, series (often none), keywords"}
+    indexes: [[publisher_id], [genre_id], [title]]
+  - name: book_authors
+    rows: "1 to 3 per book (75, 18, 7); prolific authors write more"
+    primaryKey: [book_id, author_id]
+    columns:
+      - {name: book_id, type: ref, ref: books.id}
+      - {name: author_id, type: ref, ref: authors.id}
+      - {name: position, type: int, fill: "1 for the first author"}
+    indexes: [[author_id]]
+  - name: copies
+    rows: "about 25,000 × scale: print books only, more copies of popular books"
+    columns:
+      - {name: id, type: id}
+      - {name: book_id, type: ref, ref: books.id}
+      - {name: branch_id, type: ref, ref: branches.id, fill: "central library 35%, the others share the rest"}
+      - {name: barcode, type: char(14), unique: true}
+      - {name: acquired_on, type: date, fill: "after the book was published, within 15 years"}
+      - {name: shelf_condition, type: enum, values: [new, good, fair, worn], fill: "by age"}
+      - {name: status, type: enum, values: [available, on_loan, missing, withdrawn], fill: "on_loan exactly when the copy has an open loan; missing 1, withdrawn 2"}
+    indexes: [[book_id], [branch_id, status]]
+  - name: members
+    rows: "5,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: card_no, type: string(12), unique: true, fill: "LB- and nine digits"}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: email, type: string(255), unique: true}
+      - {name: phone, type: string(30), nullable: true, fill: "20% NULL"}
+      - {name: birth_date, type: date, fill: "aged 6 to 90 when they joined"}
+      - {name: home_branch_id, type: ref, ref: branches.id}
+      - {name: joined_at, type: timestamp, fill: "within ten years, in id order"}
+      - {name: status, type: enum, values: [active, suspended, expired], fill: "active 85, suspended 5, expired 10"}
+    indexes: [[last_name, first_name], [home_branch_id]]
+  - name: loans
+    rows: "about 50,000 × scale over three years: per copy, one after another"
+    columns:
+      - {name: id, type: id}
+      - {name: copy_id, type: ref, ref: copies.id, fill: "popular books borrowed most"}
+      - {name: member_id, type: ref, ref: members.id, fill: "a long tail: a few members borrow most; joined before the loan"}
+      - {name: branch_id, type: ref, ref: branches.id, fill: "the copy's branch"}
+      - {name: loaned_at, type: timestamp}
+      - {name: due_at, type: timestamp, fill: "21 days per period: loaned_at + 21 × (1 + renewals)"}
+      - {name: returned_at, type: timestamp, nullable: true, fill: "NULL while on loan; never overlaps the copy's next loan"}
+      - {name: renewals, type: int, fill: "0 (80), 1 (15), 2 (5)"}
+    indexes: [[copy_id, loaned_at], [member_id, loaned_at], [returned_at, due_at]]
+  - name: fines
+    rows: "one per late return, about 4,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: loan_id, type: ref, ref: loans.id, unique: true}
+      - {name: member_id, type: ref, ref: members.id, fill: "the loan's member"}
+      - {name: amount, type: "decimal(6,2)", fill: "0.25 per day late, at most 10.00"}
+      - {name: issued_at, type: timestamp, fill: "when the copy came back"}
+      - {name: status, type: enum, values: [open, paid, waived], fill: "paid 70, waived 10, open 20"}
+      - {name: paid_at, type: timestamp, nullable: true, fill: "set only when paid"}
+    indexes: [[member_id, status]]
+  - name: holds
+    rows: "5,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: book_id, type: ref, ref: books.id, fill: "print books, popular ones most"}
+      - {name: member_id, type: ref, ref: members.id, fill: "an active member who had joined by then"}
+      - {name: pickup_branch_id, type: ref, ref: branches.id, fill: "the member's home branch 70%"}
+      - {name: placed_at, type: timestamp, fill: "within the last year"}
+      - {name: status, type: enum, values: [waiting, ready, fulfilled, cancelled, expired], fill: "waiting 20, ready 8, fulfilled 55, cancelled 12, expired 5"}
+      - {name: ready_at, type: timestamp, nullable: true, fill: "set once a copy is set aside"}
+      - {name: closed_at, type: timestamp, nullable: true, fill: "set for fulfilled, cancelled and expired"}
+    indexes: [[book_id, status, placed_at], [member_id]]
+checks:
+  - name: two loans of the same copy at the same time
+    sql: >-
+      SELECT a.id FROM loans a JOIN loans b ON b.copy_id = a.copy_id AND b.id <> a.id
+      WHERE b.loaned_at < COALESCE(a.returned_at, '9999-12-31') AND a.loaned_at < COALESCE(b.returned_at, '9999-12-31')
+  - name: a loan before the member joined or the copy was bought, or after the data set's date
+    sql: >-
+      SELECT l.id FROM loans l JOIN members m ON m.id = l.member_id JOIN copies c ON c.id = l.copy_id
+      WHERE l.loaned_at < m.joined_at OR l.loaned_at < c.acquired_on OR l.loaned_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+         OR l.branch_id <> c.branch_id
+  - name: a loan returned before it started, or due before it started
+    sql: SELECT id FROM loans WHERE returned_at < loaned_at OR due_at <= loaned_at
+  - name: a copy marked on loan without an open loan, or an open loan on a copy not marked on loan
+    sql: >-
+      SELECT c.id FROM copies c
+      LEFT JOIN (SELECT copy_id, COUNT(*) AS n FROM loans WHERE returned_at IS NULL GROUP BY copy_id) o ON o.copy_id = c.id
+      WHERE (c.status = 'on_loan') <> (o.copy_id IS NOT NULL) OR o.n > 1
+  - name: an open loan held by a member who is not active
+    sql: SELECT l.id FROM loans l JOIN members m ON m.id = l.member_id WHERE l.returned_at IS NULL AND m.status <> 'active'
+  - name: a fine for the wrong amount or member, or a late return with no fine
+    mysql: >-
+      SELECT f.id FROM fines f JOIN loans l ON l.id = f.loan_id
+      WHERE l.returned_at IS NULL OR f.member_id <> l.member_id OR DATEDIFF(l.returned_at, l.due_at) < 1
+         OR f.amount <> LEAST(DATEDIFF(l.returned_at, l.due_at) * 0.25, 10.00)
+      UNION ALL
+      SELECT l.id FROM loans l LEFT JOIN fines f ON f.loan_id = l.id WHERE DATEDIFF(l.returned_at, l.due_at) >= 1 AND f.id IS NULL
+    postgres: >-
+      SELECT f.id FROM fines f JOIN loans l ON l.id = f.loan_id
+      WHERE l.returned_at IS NULL OR f.member_id <> l.member_id
+         OR ((l.returned_at AT TIME ZONE 'UTC')::date - (l.due_at AT TIME ZONE 'UTC')::date) < 1
+         OR f.amount <> LEAST(((l.returned_at AT TIME ZONE 'UTC')::date - (l.due_at AT TIME ZONE 'UTC')::date) * 0.25, 10.00)
+      UNION ALL
+      SELECT l.id FROM loans l LEFT JOIN fines f ON f.loan_id = l.id
+      WHERE ((l.returned_at AT TIME ZONE 'UTC')::date - (l.due_at AT TIME ZONE 'UTC')::date) >= 1 AND f.id IS NULL
+  - name: a fine whose payment disagrees with its status
+    sql: SELECT id FROM fines WHERE (status = 'paid') <> (paid_at IS NOT NULL) OR paid_at < issued_at
+  - name: a book with no author, or a copy of a book that is not in print
+    sql: >-
+      SELECT b.id FROM books b LEFT JOIN book_authors a ON a.book_id = b.id WHERE a.book_id IS NULL
+      UNION ALL SELECT c.id FROM copies c JOIN books b ON b.id = c.book_id WHERE b.format NOT IN ('hardcover', 'paperback')
+  - name: a hold whose dates disagree with its status
+    sql: >-
+      SELECT id FROM holds
+      WHERE (status = 'waiting' AND (ready_at IS NOT NULL OR closed_at IS NOT NULL))
+         OR (status = 'ready' AND (ready_at IS NULL OR closed_at IS NOT NULL))
+         OR (status IN ('fulfilled', 'expired') AND (ready_at IS NULL OR closed_at IS NULL))
+         OR (status = 'cancelled' AND closed_at IS NULL)
+         OR ready_at < placed_at OR closed_at < placed_at OR closed_at < ready_at
+queries:
+  - name: Most borrowed books in the last year
+    mysql: >-
+      SELECT b.title, COUNT(*) AS loans FROM loans l JOIN copies c ON c.id = l.copy_id JOIN books b ON b.id = c.book_id
+      WHERE l.loaned_at >= DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 1 YEAR)
+      GROUP BY b.id, b.title ORDER BY loans DESC LIMIT 20
+    postgres: >-
+      SELECT b.title, COUNT(*) AS loans FROM loans l JOIN copies c ON c.id = l.copy_id JOIN books b ON b.id = c.book_id
+      WHERE l.loaned_at >= (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '1 year'
+      GROUP BY b.id, b.title ORDER BY loans DESC LIMIT 20
+  - name: Overdue right now
+    sql: >-
+      SELECT m.card_no, m.last_name, b.title, l.due_at FROM loans l JOIN members m ON m.id = l.member_id
+      JOIN copies c ON c.id = l.copy_id JOIN books b ON b.id = c.book_id
+      WHERE l.returned_at IS NULL AND l.due_at < (SELECT MAX(as_of) FROM _dbcanvas_dataset) ORDER BY l.due_at
+  - name: Loans per branch per month
+    mysql: SELECT br.name, DATE_FORMAT(l.loaned_at, '%Y-%m') AS month, COUNT(*) AS loans FROM loans l JOIN branches br ON br.id = l.branch_id GROUP BY br.name, month ORDER BY month, br.name
+    postgres: SELECT br.name, to_char(l.loaned_at, 'YYYY-MM') AS month, COUNT(*) AS loans FROM loans l JOIN branches br ON br.id = l.branch_id GROUP BY br.name, month ORDER BY month, br.name
+  - name: Members owing the most
+    sql: SELECT m.card_no, m.first_name, m.last_name, SUM(f.amount) AS owed FROM fines f JOIN members m ON m.id = f.member_id WHERE f.status = 'open' GROUP BY m.id, m.card_no, m.first_name, m.last_name ORDER BY owed DESC LIMIT 20
+  - name: Longest hold queues
+    sql: SELECT b.title, COUNT(*) AS waiting FROM holds h JOIN books b ON b.id = h.book_id WHERE h.status = 'waiting' GROUP BY b.id, b.title ORDER BY waiting DESC LIMIT 20
+  - name: Copies never borrowed
+    sql: SELECT c.barcode, b.title, c.acquired_on FROM copies c JOIN books b ON b.id = c.book_id LEFT JOIN loans l ON l.copy_id = c.id WHERE l.id IS NULL ORDER BY c.acquired_on LIMIT 50
+  - name: Most borrowed authors
+    sql: >-
+      SELECT a.first_name, a.last_name, COUNT(*) AS loans FROM loans l JOIN copies c ON c.id = l.copy_id
+      JOIN book_authors ba ON ba.book_id = c.book_id AND ba.position = 1 JOIN authors a ON a.id = ba.author_id
+      GROUP BY a.id, a.first_name, a.last_name ORDER BY loans DESC LIMIT 20
+  - name: Average loan length by genre
+    mysql: >-
+      SELECT g.name, ROUND(AVG(TIMESTAMPDIFF(HOUR, l.loaned_at, l.returned_at)) / 24, 1) AS avg_days, COUNT(*) AS loans
+      FROM loans l JOIN copies c ON c.id = l.copy_id JOIN books b ON b.id = c.book_id JOIN genres g ON g.id = b.genre_id
+      WHERE l.returned_at IS NOT NULL GROUP BY g.id, g.name ORDER BY avg_days DESC
+    postgres: >-
+      SELECT g.name, ROUND(AVG(EXTRACT(EPOCH FROM l.returned_at - l.loaned_at) / 86400)::numeric, 1) AS avg_days, COUNT(*) AS loans
+      FROM loans l JOIN copies c ON c.id = l.copy_id JOIN books b ON b.id = c.book_id JOIN genres g ON g.id = b.genre_id
+      WHERE l.returned_at IS NOT NULL GROUP BY g.id, g.name ORDER BY avg_days DESC
+  - name: "Slow on purpose: loans in the last 30 days (no index on loaned_at alone)"
+    mysql: SELECT COUNT(*) FROM loans WHERE loaned_at >= DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 30 DAY)
+    postgres: SELECT COUNT(*) FROM loans WHERE loaned_at >= (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '30 days'
+  - name: "Slow on purpose: titles containing a word (a leading wildcard cannot use the index)"
+    sql: SELECT id, title FROM books WHERE LOWER(title) LIKE '%night%' ORDER BY title
+mongodb:
+  collections:
+    - {name: branches, from: branches}
+    - {name: publishers, from: publishers}
+    - name: genres
+      from: genres
+      denormalize:
+        - {as: parent, ref: parent_id, table: genres, fields: [name]}
+    - {name: authors, from: authors}
+    - name: books
+      from: books
+      embed:
+        - table: book_authors
+          as: authors
+          key: book_id
+          denormalize:
+            - {as: author, ref: author_id, table: authors, fields: [first_name, last_name]}
+      denormalize:
+        - {as: publisher, ref: publisher_id, table: publishers, fields: [name]}
+        - {as: genre, ref: genre_id, table: genres, fields: [name]}
+    - {name: copies, from: copies}
+    - {name: members, from: members}
+    - name: loans
+      from: loans
+      embed:
+        - {table: fines, as: fine, key: loan_id, one: true}
+    - {name: holds, from: holds}
+  indexes:
+    - {collection: books, keys: ["isbn:1"], unique: true}
+    - {collection: books, keys: ["authors.author._id:1"]}
+    - {collection: books, keys: ["genre._id:1"]}
+    - {collection: copies, keys: ["barcode:1"], unique: true}
+    - {collection: copies, keys: ["book_id:1"]}
+    - {collection: members, keys: ["card_no:1"], unique: true}
+    - {collection: members, keys: ["email:1"], unique: true}
+    - {collection: loans, keys: ["copy_id:1", "loaned_at:-1"]}
+    - {collection: loans, keys: ["member_id:1", "loaned_at:-1"]}
+    - {collection: loans, keys: ["returned_at:1", "due_at:1"]}
+    - {collection: holds, keys: ["book_id:1", "status:1", "placed_at:1"]}

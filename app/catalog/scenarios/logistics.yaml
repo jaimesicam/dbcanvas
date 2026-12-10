@@ -1,0 +1,221 @@
+# A distributor: suppliers and their products, warehouses with stock counted at the start of
+# the window, purchase orders received into stock, and shipments out of it carried by parcel
+# and freight carriers with their tracking events.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: logistics
+title: Logistics
+description: Suppliers, products and five warehouses; purchase orders received into stock and shipments out of it over four months, with carriers and tracking events. Stock on hand is exactly the count plus what was received minus what was shipped and never goes below zero, a purchase order's status follows its lines, and a shipment's status is its latest event.
+database: logistics
+version: 1
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: warehouses
+    rows: "5, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: char(3), unique: true}
+      - {name: city, type: string(60)}
+      - {name: country_code, type: char(2)}
+  - name: carriers
+    rows: "6, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: string(8), unique: true}
+      - {name: name, type: string(60)}
+      - {name: mode, type: enum, values: [parcel, freight, express]}
+      - {name: promised_days, type: int}
+  - name: suppliers
+    rows: "60, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(100), unique: true}
+      - {name: country_code, type: char(2)}
+      - {name: lead_days, type: int}
+  - name: products
+    rows: "2,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: sku, type: string(12), unique: true}
+      - {name: name, type: string(100)}
+      - {name: category, type: string(40)}
+      - {name: supplier_id, type: ref, ref: suppliers.id}
+      - {name: unit_cost, type: "decimal(10,2)"}
+      - {name: weight_kg, type: "decimal(7,2)"}
+    indexes: [[supplier_id], [category]]
+  - name: stock_levels
+    rows: "each product in two to four warehouses"
+    unique: [[product_id, warehouse_id]]
+    columns:
+      - {name: id, type: id}
+      - {name: product_id, type: ref, ref: products.id}
+      - {name: warehouse_id, type: ref, ref: warehouses.id}
+      - {name: counted_qty, type: int, fill: "at the stock count that opens the window"}
+      - {name: counted_at, type: timestamp}
+      - {name: on_hand, type: int, fill: "the count, plus receipts, minus shipments picked up since"}
+      - {name: reserved, type: int, fill: "on shipments not yet picked up"}
+      - {name: reorder_point, type: int}
+    indexes: [[warehouse_id]]
+  - name: purchase_orders
+    rows: "about 2,500 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: po_number, type: string(12), unique: true}
+      - {name: supplier_id, type: ref, ref: suppliers.id}
+      - {name: warehouse_id, type: ref, ref: warehouses.id}
+      - {name: ordered_at, type: timestamp}
+      - {name: expected_on, type: date, fill: "after the supplier's lead time"}
+      - {name: status, type: enum, values: [open, partial, received, cancelled], fill: "from its lines"}
+      - {name: total, type: "decimal(12,2)", fill: "the sum of its lines"}
+    indexes: [[supplier_id], [warehouse_id, status]]
+  - name: po_lines
+    rows: "3 to 12 per order"
+    unique: [[po_id, product_id]]
+    columns:
+      - {name: id, type: id}
+      - {name: po_id, type: ref, ref: purchase_orders.id}
+      - {name: product_id, type: ref, ref: products.id, fill: "made by the order's supplier, stocked at its warehouse"}
+      - {name: qty_ordered, type: int}
+      - {name: qty_received, type: int, fill: "short now and then"}
+      - {name: unit_cost, type: "decimal(10,2)"}
+      - {name: received_at, type: timestamp, nullable: true}
+    indexes: [[product_id]]
+  - name: shipments
+    rows: "about 15,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: tracking_no, type: string(20), unique: true}
+      - {name: warehouse_id, type: ref, ref: warehouses.id}
+      - {name: carrier_id, type: ref, ref: carriers.id}
+      - {name: destination_city, type: string(60)}
+      - {name: destination_country, type: char(2)}
+      - {name: created_at, type: timestamp}
+      - {name: promised_on, type: date}
+      - {name: shipped_at, type: timestamp, nullable: true, fill: "when the carrier picked it up"}
+      - {name: delivered_at, type: timestamp, nullable: true}
+      - {name: status, type: enum, values: [label_created, picked_up, in_transit, out_for_delivery, delivered, exception, returned], fill: "its latest event"}
+    indexes: [[warehouse_id, created_at], [carrier_id, status], [status]]
+  - name: shipment_lines
+    rows: "1 to 3 per shipment"
+    unique: [[shipment_id, product_id]]
+    columns:
+      - {name: id, type: id}
+      - {name: shipment_id, type: ref, ref: shipments.id}
+      - {name: product_id, type: ref, ref: products.id, fill: "in stock at the shipment's warehouse"}
+      - {name: qty, type: int}
+    indexes: [[product_id]]
+  - name: shipment_events
+    rows: "4 to 8 per shipment"
+    unique: [[shipment_id, event_at]]
+    columns:
+      - {name: id, type: id}
+      - {name: shipment_id, type: ref, ref: shipments.id}
+      - {name: event_at, type: timestamp}
+      - {name: status, type: enum, values: [label_created, picked_up, in_transit, out_for_delivery, delivered, exception, returned]}
+      - {name: location, type: string(60)}
+checks:
+  - name: stock on hand that is not the count plus receipts minus shipments, below zero, or less than what is reserved
+    sql: >-
+      SELECT s.id FROM stock_levels s
+      LEFT JOIN (SELECT p.warehouse_id, l.product_id, SUM(l.qty_received) AS q FROM po_lines l JOIN purchase_orders p ON p.id = l.po_id
+                 WHERE l.received_at IS NOT NULL GROUP BY p.warehouse_id, l.product_id) rc ON rc.warehouse_id = s.warehouse_id AND rc.product_id = s.product_id
+      LEFT JOIN (SELECT h.warehouse_id, sl.product_id, SUM(CASE WHEN h.shipped_at IS NOT NULL THEN sl.qty ELSE 0 END) AS out_q,
+                   SUM(CASE WHEN h.shipped_at IS NULL THEN sl.qty ELSE 0 END) AS res_q
+                 FROM shipment_lines sl JOIN shipments h ON h.id = sl.shipment_id GROUP BY h.warehouse_id, sl.product_id) sh ON sh.warehouse_id = s.warehouse_id AND sh.product_id = s.product_id
+      WHERE s.on_hand <> s.counted_qty + COALESCE(rc.q, 0) - COALESCE(sh.out_q, 0) OR s.reserved <> COALESCE(sh.res_q, 0)
+         OR s.on_hand < 0 OR s.reserved > s.on_hand
+  - name: a shipment line or order line for a product its warehouse does not stock, or an order line for another supplier's product
+    sql: >-
+      SELECT sl.id FROM shipment_lines sl JOIN shipments h ON h.id = sl.shipment_id LEFT JOIN stock_levels s ON s.product_id = sl.product_id AND s.warehouse_id = h.warehouse_id WHERE s.id IS NULL
+      UNION ALL SELECT l.id FROM po_lines l JOIN purchase_orders p ON p.id = l.po_id JOIN products pr ON pr.id = l.product_id
+        LEFT JOIN stock_levels s ON s.product_id = l.product_id AND s.warehouse_id = p.warehouse_id WHERE s.id IS NULL OR pr.supplier_id <> p.supplier_id
+  - name: a purchase order whose status or total does not follow its lines, or a line received early, late or over
+    sql: >-
+      SELECT p.id FROM purchase_orders p JOIN (SELECT po_id, SUM(qty_ordered * unit_cost) AS total, COUNT(*) AS n, COUNT(received_at) AS got,
+          MIN(received_at) AS first_in, MAX(received_at) AS last_in, MAX(CASE WHEN qty_received > qty_ordered OR (received_at IS NULL AND qty_received <> 0) THEN 1 ELSE 0 END) AS bad
+        FROM po_lines GROUP BY po_id) l ON l.po_id = p.id
+      WHERE l.total <> p.total OR l.bad = 1 OR l.first_in < p.ordered_at OR l.last_in > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+         OR NOT (l.got = l.n AND p.status = 'received' OR l.got > 0 AND l.got < l.n AND p.status = 'partial' OR l.got = 0 AND p.status IN ('cancelled', 'open'))
+         OR p.ordered_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+  - name: a shipment whose status is not its latest event, or whose pickup and delivery times are not its events'
+    sql: >-
+      SELECT h.id FROM shipments h
+      JOIN (SELECT shipment_id, MIN(event_at) AS first_at, MAX(event_at) AS last_at FROM shipment_events GROUP BY shipment_id) e ON e.shipment_id = h.id
+      JOIN shipment_events le ON le.shipment_id = h.id AND le.event_at = e.last_at
+      JOIN shipment_events fe ON fe.shipment_id = h.id AND fe.event_at = e.first_at
+      LEFT JOIN shipment_events pu ON pu.shipment_id = h.id AND pu.status = 'picked_up'
+      LEFT JOIN shipment_events dl ON dl.shipment_id = h.id AND dl.status = 'delivered'
+      WHERE le.status <> h.status OR fe.status <> 'label_created' OR fe.event_at <> h.created_at
+         OR (h.shipped_at IS NULL) <> (pu.id IS NULL) OR pu.event_at <> h.shipped_at
+         OR (h.delivered_at IS NULL) <> (dl.id IS NULL) OR dl.event_at <> h.delivered_at
+         OR e.last_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+  - name: a shipment with no lines or no events
+    sql: >-
+      SELECT h.id FROM shipments h WHERE NOT EXISTS (SELECT 1 FROM shipment_lines l WHERE l.shipment_id = h.id)
+         OR NOT EXISTS (SELECT 1 FROM shipment_events e WHERE e.shipment_id = h.id)
+queries:
+  - name: Products below their reorder point
+    sql: >-
+      SELECT w.code, p.sku, p.name, s.on_hand, s.reserved, s.reorder_point FROM stock_levels s JOIN products p ON p.id = s.product_id JOIN warehouses w ON w.id = s.warehouse_id
+      WHERE s.on_hand - s.reserved < s.reorder_point ORDER BY s.on_hand - s.reserved - s.reorder_point LIMIT 30
+  - name: On-time delivery per carrier
+    mysql: >-
+      SELECT c.name, COUNT(*) AS delivered, ROUND(100.0 * SUM(CASE WHEN DATE(h.delivered_at) <= h.promised_on THEN 1 ELSE 0 END) / COUNT(*), 1) AS on_time_pct
+      FROM shipments h JOIN carriers c ON c.id = h.carrier_id WHERE h.status = 'delivered' GROUP BY c.name ORDER BY on_time_pct DESC
+    postgres: >-
+      SELECT c.name, COUNT(*) AS delivered, ROUND(100.0 * SUM(CASE WHEN h.delivered_at::date <= h.promised_on THEN 1 ELSE 0 END) / COUNT(*), 1) AS on_time_pct
+      FROM shipments h JOIN carriers c ON c.id = h.carrier_id WHERE h.status = 'delivered' GROUP BY c.name ORDER BY on_time_pct DESC
+  - name: Shipments stuck in transit for more than five days
+    mysql: >-
+      SELECT h.tracking_no, c.name AS carrier, h.status, h.shipped_at FROM shipments h JOIN carriers c ON c.id = h.carrier_id
+      WHERE h.status IN ('in_transit', 'exception') AND h.shipped_at < (SELECT MAX(as_of) FROM _dbcanvas_dataset) - INTERVAL 5 DAY ORDER BY h.shipped_at LIMIT 30
+    postgres: >-
+      SELECT h.tracking_no, c.name AS carrier, h.status, h.shipped_at FROM shipments h JOIN carriers c ON c.id = h.carrier_id
+      WHERE h.status IN ('in_transit', 'exception') AND h.shipped_at < (SELECT MAX(as_of) FROM _dbcanvas_dataset) - INTERVAL '5 days' ORDER BY h.shipped_at LIMIT 30
+  - name: Tracking of one shipment
+    sql: >-
+      SELECT e.event_at, e.status, e.location FROM shipment_events e WHERE e.shipment_id = (SELECT MIN(id) FROM shipments WHERE status = 'delivered') ORDER BY e.event_at
+  - name: Open purchase orders by supplier
+    sql: >-
+      SELECT s.name, COUNT(*) AS open_orders, SUM(p.total) AS value FROM purchase_orders p JOIN suppliers s ON s.id = p.supplier_id
+      WHERE p.status IN ('open', 'partial') GROUP BY s.name ORDER BY value DESC LIMIT 20
+  - name: Short deliveries per supplier
+    sql: >-
+      SELECT s.name, SUM(l.qty_ordered - l.qty_received) AS units_short, COUNT(*) AS order_lines FROM po_lines l JOIN purchase_orders p ON p.id = l.po_id
+      JOIN suppliers s ON s.id = p.supplier_id WHERE l.received_at IS NOT NULL AND l.qty_received < l.qty_ordered GROUP BY s.name ORDER BY units_short DESC LIMIT 20
+  - name: Units shipped per warehouse and category
+    sql: >-
+      SELECT w.code, p.category, SUM(sl.qty) AS units FROM shipment_lines sl JOIN shipments h ON h.id = sl.shipment_id JOIN warehouses w ON w.id = h.warehouse_id
+      JOIN products p ON p.id = sl.product_id WHERE h.shipped_at IS NOT NULL GROUP BY w.code, p.category ORDER BY units DESC LIMIT 30
+  - name: Best-selling products
+    sql: >-
+      SELECT p.sku, p.name, SUM(sl.qty) AS units FROM shipment_lines sl JOIN products p ON p.id = sl.product_id GROUP BY p.id, p.sku, p.name ORDER BY units DESC LIMIT 20
+  - name: "Slow on purpose: heavy products (no index on weight)"
+    sql: SELECT sku, name, weight_kg FROM products WHERE weight_kg > 40 ORDER BY weight_kg DESC LIMIT 50
+  - name: "Slow on purpose: events at one location (no index)"
+    sql: SELECT shipment_id, event_at, status FROM shipment_events WHERE location = 'Memphis, US' ORDER BY event_at DESC LIMIT 50
+mongodb:
+  collections:
+    - {name: warehouses, from: warehouses}
+    - {name: carriers, from: carriers}
+    - {name: suppliers, from: suppliers}
+    - {name: products, from: products}
+    - {name: stock_levels, from: stock_levels}
+    - name: purchase_orders
+      from: purchase_orders
+      embed:
+        - {table: po_lines, as: lines, key: po_id}
+    - name: shipments
+      from: shipments
+      embed:
+        - {table: shipment_lines, as: lines, key: shipment_id}
+        - {table: shipment_events, as: events, key: shipment_id}
+  indexes:
+    - {collection: stock_levels, keys: ["product_id:1", "warehouse_id:1"], unique: true}
+    - {collection: shipments, keys: ["tracking_no:1"], unique: true}
+    - {collection: shipments, keys: ["status:1", "carrier_id:1"]}
+    - {collection: purchase_orders, keys: ["supplier_id:1", "status:1"]}

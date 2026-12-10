@@ -1,0 +1,231 @@
+# A college: departments, teachers, courses, three terms of sections with their timetable,
+# students enrolled in them, assignments and grades, and attendance for the term in progress.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: school
+title: School
+description: Departments, teachers and courses; three terms of sections with a timetable; students enrolled four or five courses a term, assignments and grades, final scores for the terms that ended, and attendance for the term in progress. No teacher, room or student is in two places at once, no section is over capacity, and every final score is what the grades add up to.
+database: school
+version: 1
+noAppend: "the terms, courses and rooms are shared, so a second timetable would clash with the first"
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: terms
+    rows: "3, fixed: two that ended and the one in progress"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(20), unique: true}
+      - {name: starts_on, type: date}
+      - {name: ends_on, type: date}
+  - name: departments
+    rows: "8, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: char(4), unique: true}
+      - {name: name, type: string(60)}
+      - {name: building, type: char(1)}
+  - name: teachers
+    rows: "48 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: department_id, type: ref, ref: departments.id}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: email, type: string(255), unique: true}
+      - {name: hired_on, type: date}
+  - name: courses
+    rows: "64, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: department_id, type: ref, ref: departments.id}
+      - {name: code, type: string(10), unique: true}
+      - {name: title, type: string(100)}
+      - {name: credits, type: int}
+  - name: students
+    rows: "1,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: student_no, type: char(8), unique: true}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: email, type: string(255), unique: true}
+      - {name: date_of_birth, type: date}
+      - {name: enrolled_on, type: date, fill: "the start of their first term"}
+      - {name: status, type: enum, values: [active, graduated, withdrawn], fill: "graduated or withdrawn after an earlier term"}
+    indexes: [[last_name, first_name]]
+  - name: sections
+    rows: "about 130 a term × scale"
+    unique: [[course_id, term_id, section_no]]
+    columns:
+      - {name: id, type: id}
+      - {name: course_id, type: ref, ref: courses.id}
+      - {name: term_id, type: ref, ref: terms.id}
+      - {name: section_no, type: int}
+      - {name: teacher_id, type: ref, ref: teachers.id, fill: "from the course's department, never two sections at once"}
+      - {name: room, type: string(6), fill: "in the department's building, never two sections at once"}
+      - {name: days, type: string(3), fill: "MWF or TR"}
+      - {name: starts_at, type: char(5), fill: "one of the timetable's slots"}
+      - {name: capacity, type: int}
+    indexes: [[term_id, days, starts_at], [teacher_id]]
+  - name: enrollments
+    rows: "four or five sections per student per term"
+    unique: [[student_id, section_id]]
+    columns:
+      - {name: id, type: id}
+      - {name: student_id, type: ref, ref: students.id}
+      - {name: section_id, type: ref, ref: sections.id}
+      - {name: enrolled_at, type: timestamp, fill: "in the two weeks before the term"}
+      - {name: status, type: enum, values: [enrolled, completed, dropped], fill: "dropped 4, in the first four weeks"}
+      - {name: dropped_on, type: date, nullable: true}
+      - {name: final_score, type: "decimal(5,2)", nullable: true, fill: "the weighted grades, once the term ended"}
+      - {name: letter, type: char(1), nullable: true}
+    indexes: [[section_id]]
+  - name: assignments
+    rows: "6 per section: four homeworks, a midterm and a final"
+    columns:
+      - {name: id, type: id}
+      - {name: section_id, type: ref, ref: sections.id}
+      - {name: title, type: string(40)}
+      - {name: due_at, type: timestamp}
+      - {name: max_points, type: int}
+      - {name: weight, type: int, fill: "percent of the final score; 100 per section"}
+    indexes: [[section_id]]
+  - name: grades
+    rows: "one per assignment due and enrollment not dropped"
+    unique: [[assignment_id, enrollment_id]]
+    columns:
+      - {name: id, type: id}
+      - {name: assignment_id, type: ref, ref: assignments.id}
+      - {name: enrollment_id, type: ref, ref: enrollments.id}
+      - {name: points, type: "decimal(5,1)", fill: "0 when nothing was handed in"}
+      - {name: submitted_at, type: timestamp, nullable: true}
+      - {name: late, type: bool}
+    indexes: [[enrollment_id]]
+  - name: attendance
+    rows: "the term in progress: one per class met per student"
+    unique: [[enrollment_id, class_date]]
+    columns:
+      - {name: id, type: id}
+      - {name: enrollment_id, type: ref, ref: enrollments.id}
+      - {name: class_date, type: date}
+      - {name: status, type: enum, values: [present, late, absent, excused], fill: "absent more often for weaker students"}
+    indexes: [[class_date]]
+checks:
+  - name: a teacher or a room in two sections at the same time
+    sql: >-
+      SELECT a.id FROM sections a JOIN sections b ON b.term_id = a.term_id AND b.days = a.days AND b.starts_at = a.starts_at AND b.id > a.id
+      WHERE b.teacher_id = a.teacher_id OR b.room = a.room
+  - name: a section taught outside its course's department, or with more students than seats
+    sql: >-
+      SELECT s.id FROM sections s JOIN courses c ON c.id = s.course_id JOIN teachers t ON t.id = s.teacher_id
+      LEFT JOIN (SELECT section_id, COUNT(*) AS n FROM enrollments WHERE status <> 'dropped' GROUP BY section_id) e ON e.section_id = s.id
+      WHERE t.department_id <> c.department_id OR e.n > s.capacity
+  - name: a student in two sections at the same time, or twice in one course in a term
+    sql: >-
+      SELECT a.id FROM enrollments a JOIN sections sa ON sa.id = a.section_id
+      JOIN enrollments b ON b.student_id = a.student_id AND b.id > a.id AND b.status <> 'dropped' AND a.status <> 'dropped'
+      JOIN sections sb ON sb.id = b.section_id AND sb.term_id = sa.term_id
+      WHERE (sb.days = sa.days AND sb.starts_at = sa.starts_at) OR sb.course_id = sa.course_id
+  - name: an enrollment whose status, final score or letter does not follow its term and grades
+    sql: >-
+      SELECT e.id FROM enrollments e JOIN sections s ON s.id = e.section_id JOIN terms t ON t.id = s.term_id
+      LEFT JOIN (SELECT g.enrollment_id, SUM(g.points * a.weight / a.max_points) AS score FROM grades g JOIN assignments a ON a.id = g.assignment_id GROUP BY g.enrollment_id) x ON x.enrollment_id = e.id
+      WHERE (e.status = 'completed') <> (t.ends_on < (SELECT MAX(as_of) FROM _dbcanvas_dataset) AND e.status <> 'dropped')
+         OR (e.status = 'dropped') <> (e.dropped_on IS NOT NULL)
+         OR (e.status = 'completed') <> (e.final_score IS NOT NULL)
+         OR (e.status = 'completed' AND ABS(x.score - e.final_score) > 0.006)
+         OR (e.final_score IS NULL) <> (e.letter IS NULL)
+         OR e.letter <> CASE WHEN e.final_score >= 90 THEN 'A' WHEN e.final_score >= 80 THEN 'B' WHEN e.final_score >= 70 THEN 'C' WHEN e.final_score >= 60 THEN 'D' ELSE 'F' END
+         OR e.enrolled_at > t.starts_on
+  - name: a grade that is too high, not yet due, for a dropped enrollment, or flagged late wrongly
+    sql: >-
+      SELECT g.id FROM grades g JOIN assignments a ON a.id = g.assignment_id JOIN enrollments e ON e.id = g.enrollment_id
+      WHERE g.points > a.max_points OR g.points < 0 OR a.due_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset) OR e.status = 'dropped'
+         OR (g.submitted_at IS NULL AND (g.points <> 0 OR g.late)) OR (g.submitted_at IS NOT NULL AND g.late <> (g.submitted_at > a.due_at))
+         OR e.section_id <> a.section_id
+  - name: an assignment due that someone still enrolled has no grade for
+    sql: >-
+      SELECT a.id FROM assignments a JOIN enrollments e ON e.section_id = a.section_id AND e.status <> 'dropped'
+      LEFT JOIN grades g ON g.assignment_id = a.id AND g.enrollment_id = e.id
+      WHERE a.due_at <= (SELECT MAX(as_of) FROM _dbcanvas_dataset) AND g.id IS NULL
+  - name: attendance on a day the section does not meet, outside the term, in the future or after dropping
+    mysql: >-
+      SELECT d.id FROM attendance d JOIN enrollments e ON e.id = d.enrollment_id JOIN sections s ON s.id = e.section_id JOIN terms t ON t.id = s.term_id
+      WHERE d.class_date < t.starts_on OR d.class_date > t.ends_on OR d.class_date >= DATE((SELECT MAX(as_of) FROM _dbcanvas_dataset))
+         OR d.class_date >= e.dropped_on OR LOCATE(SUBSTRING('UMTWRFS', DAYOFWEEK(d.class_date), 1), s.days) = 0
+    postgres: >-
+      SELECT d.id FROM attendance d JOIN enrollments e ON e.id = d.enrollment_id JOIN sections s ON s.id = e.section_id JOIN terms t ON t.id = s.term_id
+      WHERE d.class_date < t.starts_on OR d.class_date > t.ends_on OR d.class_date >= (SELECT MAX(as_of) FROM _dbcanvas_dataset)::date
+         OR d.class_date >= e.dropped_on OR POSITION(SUBSTRING('UMTWRFS' FROM EXTRACT(DOW FROM d.class_date)::int + 1 FOR 1) IN s.days) = 0
+  - name: a student who is not active enrolled in the term in progress, or an active one who is not
+    sql: >-
+      SELECT st.id FROM students st LEFT JOIN (SELECT DISTINCT e.student_id FROM enrollments e JOIN sections s ON s.id = e.section_id
+        WHERE s.term_id = (SELECT MAX(id) FROM terms) AND e.status <> 'dropped') cur ON cur.student_id = st.id
+      WHERE (st.status = 'active') <> (cur.student_id IS NOT NULL)
+queries:
+  - name: Timetable of one student this term
+    sql: >-
+      SELECT s.days, s.starts_at, c.code, c.title, s.room, t.last_name AS teacher FROM enrollments e JOIN sections s ON s.id = e.section_id
+      JOIN courses c ON c.id = s.course_id JOIN teachers t ON t.id = s.teacher_id
+      WHERE e.student_id = (SELECT MIN(id) FROM students WHERE status = 'active') AND s.term_id = (SELECT MAX(id) FROM terms) AND e.status <> 'dropped'
+      ORDER BY s.days, s.starts_at
+  - name: Grade distribution per course, last term
+    sql: >-
+      SELECT c.code, e.letter, COUNT(*) AS students FROM enrollments e JOIN sections s ON s.id = e.section_id JOIN courses c ON c.id = s.course_id
+      WHERE e.status = 'completed' AND s.term_id = (SELECT MAX(id) - 1 FROM terms) GROUP BY c.code, e.letter ORDER BY c.code, e.letter LIMIT 50
+  - name: GPA per student (A=4 … F=0), top 20
+    sql: >-
+      SELECT st.student_no, st.last_name, ROUND(AVG(CASE e.letter WHEN 'A' THEN 4 WHEN 'B' THEN 3 WHEN 'C' THEN 2 WHEN 'D' THEN 1 ELSE 0 END), 2) AS gpa, COUNT(*) AS courses
+      FROM enrollments e JOIN students st ON st.id = e.student_id WHERE e.status = 'completed'
+      GROUP BY st.id, st.student_no, st.last_name HAVING COUNT(*) >= 6 ORDER BY gpa DESC, courses DESC LIMIT 20
+  - name: Attendance rate per section this term, lowest first
+    sql: >-
+      SELECT c.code, s.section_no, ROUND(100.0 * SUM(CASE WHEN d.status IN ('present', 'late') THEN 1 ELSE 0 END) / COUNT(*), 1) AS attendance_pct
+      FROM attendance d JOIN enrollments e ON e.id = d.enrollment_id JOIN sections s ON s.id = e.section_id JOIN courses c ON c.id = s.course_id
+      GROUP BY c.code, s.section_no ORDER BY attendance_pct LIMIT 20
+  - name: Teacher load per term
+    sql: >-
+      SELECT tm.name AS term, t.last_name, COUNT(DISTINCT s.id) AS sections, COUNT(e.id) AS students FROM sections s JOIN teachers t ON t.id = s.teacher_id
+      JOIN terms tm ON tm.id = s.term_id LEFT JOIN enrollments e ON e.section_id = s.id AND e.status <> 'dropped'
+      GROUP BY tm.name, t.id, t.last_name ORDER BY students DESC LIMIT 20
+  - name: Fill rate of sections this term
+    sql: >-
+      SELECT c.code, s.section_no, s.capacity, COUNT(e.id) AS enrolled FROM sections s JOIN courses c ON c.id = s.course_id
+      LEFT JOIN enrollments e ON e.section_id = s.id AND e.status <> 'dropped' WHERE s.term_id = (SELECT MAX(id) FROM terms)
+      GROUP BY c.code, s.section_no, s.capacity ORDER BY enrolled DESC LIMIT 20
+  - name: Late or missing homework per student, this term
+    sql: >-
+      SELECT st.student_no, SUM(CASE WHEN g.late THEN 1 ELSE 0 END) AS late, SUM(CASE WHEN g.submitted_at IS NULL THEN 1 ELSE 0 END) AS missing
+      FROM grades g JOIN enrollments e ON e.id = g.enrollment_id JOIN students st ON st.id = e.student_id JOIN sections s ON s.id = e.section_id
+      WHERE s.term_id = (SELECT MAX(id) FROM terms) GROUP BY st.id, st.student_no ORDER BY missing DESC, late DESC LIMIT 20
+  - name: "Slow on purpose: students by date of birth (no index)"
+    sql: SELECT id, first_name, last_name FROM students WHERE date_of_birth BETWEEN '2005-01-01' AND '2005-03-31'
+  - name: "Slow on purpose: absences per student (no index on status)"
+    sql: >-
+      SELECT e.student_id, COUNT(*) AS absences FROM attendance d JOIN enrollments e ON e.id = d.enrollment_id WHERE d.status = 'absent'
+      GROUP BY e.student_id ORDER BY absences DESC LIMIT 20
+mongodb:
+  collections:
+    - {name: terms, from: terms}
+    - {name: departments, from: departments}
+    - {name: teachers, from: teachers}
+    - {name: courses, from: courses}
+    - {name: students, from: students}
+    - name: sections
+      from: sections
+      embed:
+        - {table: assignments, as: assignments, key: section_id}
+    - name: enrollments
+      from: enrollments
+      embed:
+        - {table: grades, as: grades, key: enrollment_id}
+    - {name: attendance, from: attendance}
+  indexes:
+    - {collection: sections, keys: ["term_id:1", "days:1", "starts_at:1"]}
+    - {collection: enrollments, keys: ["student_id:1"]}
+    - {collection: enrollments, keys: ["section_id:1"]}
+    - {collection: attendance, keys: ["enrollment_id:1", "class_date:1"], unique: true}

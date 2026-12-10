@@ -1,0 +1,295 @@
+# An online store.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: ecommerce
+title: Online store
+description: Customers and addresses, a category tree, products with variants and stock, carts, orders with their lines, payments, shipments and reviews. Totals add up and every review has a delivered purchase behind it.
+database: ecommerce
+version: 1
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: customers
+    rows: "2,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: email, type: string(255), unique: true}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: phone, type: string(32), nullable: true}
+      - {name: status, type: enum, values: [active, pending, disabled]}
+      - {name: marketing_opt_in, type: bool}
+      - {name: created_at, type: timestamp}
+      - {name: last_login_at, type: timestamp, nullable: true}
+      - {name: updated_at, type: timestamp}
+  - name: addresses
+    rows: "1 to 3 per customer"
+    columns:
+      - {name: id, type: id}
+      - {name: customer_id, type: ref, ref: customers.id}
+      - {name: label, type: enum, values: [home, work, other]}
+      - {name: recipient, type: string(120)}
+      - {name: line1, type: string(120)}
+      - {name: line2, type: string(120), nullable: true}
+      - {name: city, type: string(80)}
+      - {name: region, type: string(80)}
+      - {name: postal_code, type: string(16)}
+      - {name: country_code, type: char(2)}
+      - {name: is_default, type: bool}
+      - {name: created_at, type: timestamp}
+    indexes: [[customer_id]]
+  - name: categories
+    rows: "40, fixed (8 roots with 4 children each)"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: parent_id, type: ref, ref: categories.id, nullable: true}
+      - {name: name, type: string(80), unique: true}
+      - {name: slug, type: string(80), unique: true}
+      - {name: position, type: int}
+  - name: products
+    rows: "1,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: category_id, type: ref, ref: categories.id}
+      - {name: sku, type: string(20), unique: true}
+      - {name: name, type: string(160)}
+      - {name: description, type: text}
+      - {name: brand, type: string(60)}
+      - {name: price, type: "decimal(10,2)"}
+      - {name: cost, type: "decimal(10,2)"}
+      - {name: currency, type: char(3)}
+      - {name: weight_grams, type: int}
+      - {name: attributes, type: json}
+      - {name: is_active, type: bool}
+      - {name: created_at, type: timestamp}
+      - {name: updated_at, type: timestamp}
+    indexes: [[category_id]]
+  - name: product_variants
+    rows: "1 to 4 per product"
+    columns:
+      - {name: id, type: id}
+      - {name: product_id, type: ref, ref: products.id}
+      - {name: sku, type: string(28), unique: true}
+      - {name: option_name, type: string(30)}
+      - {name: option_value, type: string(30)}
+      - {name: price, type: "decimal(10,2)"}
+      - {name: barcode, type: char(13), unique: true}
+    indexes: [[product_id]]
+  - name: warehouses
+    rows: "3, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: char(3), unique: true}
+      - {name: name, type: string(80)}
+      - {name: city, type: string(80)}
+      - {name: country_code, type: char(2)}
+  - name: inventory
+    rows: "one per variant per warehouse"
+    primaryKey: [variant_id, warehouse_id]
+    columns:
+      - {name: variant_id, type: ref, ref: product_variants.id}
+      - {name: warehouse_id, type: ref, ref: warehouses.id}
+      - {name: quantity, type: int}
+      - {name: reorder_level, type: int}
+      - {name: updated_at, type: timestamp}
+  - name: coupons
+    rows: "50, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: string(20), unique: true}
+      - {name: kind, type: enum, values: [percent, fixed]}
+      - {name: value, type: "decimal(10,2)"}
+      - {name: valid_from, type: date}
+      - {name: valid_to, type: date}
+      - {name: max_uses, type: int, nullable: true}
+      - {name: is_active, type: bool}
+  - name: carts
+    rows: "500 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: customer_id, type: ref, ref: customers.id, nullable: true}
+      - {name: session_token, type: char(32), unique: true}
+      - {name: created_at, type: timestamp}
+      - {name: updated_at, type: timestamp}
+  - name: cart_items
+    rows: "1 to 5 per cart"
+    unique: [[cart_id, variant_id]]
+    columns:
+      - {name: id, type: id}
+      - {name: cart_id, type: ref, ref: carts.id}
+      - {name: variant_id, type: ref, ref: product_variants.id}
+      - {name: quantity, type: int}
+      - {name: added_at, type: timestamp}
+  - name: orders
+    rows: "10,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: order_number, type: string(20), unique: true}
+      - {name: customer_id, type: ref, ref: customers.id}
+      - {name: status, type: enum, values: [pending, paid, shipped, delivered, cancelled, refunded]}
+      - {name: shipping_address_id, type: ref, ref: addresses.id}
+      - {name: billing_address_id, type: ref, ref: addresses.id}
+      - {name: coupon_id, type: ref, ref: coupons.id, nullable: true}
+      - {name: subtotal, type: "decimal(12,2)"}
+      - {name: discount_total, type: "decimal(12,2)"}
+      - {name: shipping_total, type: "decimal(12,2)"}
+      - {name: tax_total, type: "decimal(12,2)"}
+      - {name: grand_total, type: "decimal(12,2)"}
+      - {name: currency, type: char(3)}
+      - {name: placed_at, type: timestamp}
+      - {name: updated_at, type: timestamp}
+    indexes: [[customer_id, placed_at], [status, placed_at]]
+  - name: order_items
+    rows: "1 to 6 per order"
+    unique: [[order_id, variant_id]]
+    columns:
+      - {name: id, type: id}
+      - {name: order_id, type: ref, ref: orders.id}
+      - {name: variant_id, type: ref, ref: product_variants.id}
+      - {name: product_name, type: string(160)}
+      - {name: sku, type: string(28)}
+      - {name: quantity, type: int}
+      - {name: unit_price, type: "decimal(10,2)"}
+      - {name: line_total, type: "decimal(12,2)"}
+    indexes: [[variant_id]]
+  - name: payments
+    rows: "by order status"
+    columns:
+      - {name: id, type: id}
+      - {name: order_id, type: ref, ref: orders.id}
+      - {name: method, type: enum, values: [card, paypal, cash_on_delivery, bank_transfer]}
+      - {name: status, type: enum, values: [captured, refunded, voided]}
+      - {name: amount, type: "decimal(12,2)"}
+      - {name: provider_ref, type: string(40), unique: true}
+      - {name: card_last4, type: char(4), nullable: true}
+      - {name: paid_at, type: timestamp}
+    indexes: [[order_id]]
+  - name: shipments
+    rows: "one per shipped, delivered or refunded order"
+    columns:
+      - {name: id, type: id}
+      - {name: order_id, type: ref, ref: orders.id, unique: true}
+      - {name: warehouse_id, type: ref, ref: warehouses.id}
+      - {name: carrier, type: string(40)}
+      - {name: tracking_number, type: string(30), unique: true}
+      - {name: status, type: enum, values: [in_transit, delivered]}
+      - {name: shipped_at, type: timestamp}
+      - {name: delivered_at, type: timestamp, nullable: true}
+  - name: reviews
+    rows: "3,000 × scale, from delivered order lines"
+    unique: [[product_id, customer_id]]
+    columns:
+      - {name: id, type: id}
+      - {name: product_id, type: ref, ref: products.id}
+      - {name: customer_id, type: ref, ref: customers.id}
+      - {name: order_id, type: ref, ref: orders.id}
+      - {name: rating, type: int}
+      - {name: title, type: string(120)}
+      - {name: body, type: text, nullable: true}
+      - {name: created_at, type: timestamp}
+    indexes: [[product_id, created_at]]
+checks:
+  - name: an order whose subtotal differs from the sum of its lines
+    sql: SELECT o.id FROM orders o JOIN (SELECT order_id, SUM(line_total) AS s FROM order_items GROUP BY order_id) i ON i.order_id = o.id WHERE i.s <> o.subtotal
+  - name: an order whose grand total does not add up
+    sql: SELECT id FROM orders WHERE grand_total <> subtotal - discount_total + shipping_total + tax_total
+  - name: an order line whose total is not quantity × unit price
+    sql: SELECT id FROM order_items WHERE line_total <> quantity * unit_price
+  - name: an order whose shipping or billing address belongs to another customer
+    sql: SELECT o.id FROM orders o JOIN addresses s ON s.id = o.shipping_address_id JOIN addresses b ON b.id = o.billing_address_id WHERE s.customer_id <> o.customer_id OR b.customer_id <> o.customer_id
+  - name: a shipped or delivered order with no shipment, or a pending order with a payment or shipment
+    sql: >-
+      SELECT o.id FROM orders o LEFT JOIN shipments s ON s.order_id = o.id
+      WHERE (o.status IN ('shipped','delivered') AND s.id IS NULL)
+         OR (o.status = 'pending' AND (s.id IS NOT NULL OR EXISTS (SELECT 1 FROM payments p WHERE p.order_id = o.id)))
+  - name: a captured payment whose amount differs from the order's grand total
+    sql: SELECT p.id FROM payments p JOIN orders o ON o.id = p.order_id WHERE p.status = 'captured' AND p.amount <> o.grand_total
+  - name: a shipment delivered before it shipped, or shipped before it was paid
+    sql: >-
+      SELECT s.id FROM shipments s WHERE s.delivered_at < s.shipped_at
+         OR EXISTS (SELECT 1 FROM payments p WHERE p.order_id = s.order_id AND p.status = 'captured' AND s.shipped_at < p.paid_at)
+  - name: a review with no delivered order line for that customer and product
+    sql: >-
+      SELECT r.id FROM reviews r WHERE NOT EXISTS (SELECT 1 FROM orders o JOIN order_items i ON i.order_id = o.id
+        JOIN product_variants v ON v.id = i.variant_id
+        WHERE o.id = r.order_id AND o.customer_id = r.customer_id AND v.product_id = r.product_id AND o.status IN ('delivered','refunded'))
+  - name: a customer with no default address, or more than one
+    sql: SELECT c.id FROM customers c LEFT JOIN addresses a ON a.customer_id = c.id AND a.is_default GROUP BY c.id HAVING COUNT(a.id) <> 1
+  - name: a timestamp after the data set's date, or an updated_at earlier than its created_at
+    mysql: >-
+      SELECT id FROM customers WHERE updated_at < created_at OR created_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+      UNION ALL SELECT id FROM products WHERE updated_at < created_at
+      UNION ALL SELECT id FROM orders WHERE placed_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset) OR updated_at < placed_at
+      UNION ALL SELECT id FROM carts WHERE updated_at < created_at
+    postgres: >-
+      SELECT id FROM customers WHERE updated_at < created_at OR created_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+      UNION ALL SELECT id FROM products WHERE updated_at < created_at
+      UNION ALL SELECT id FROM orders WHERE placed_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset) OR updated_at < placed_at
+      UNION ALL SELECT id FROM carts WHERE updated_at < created_at
+queries:
+  - name: Revenue by month
+    mysql: SELECT DATE_FORMAT(placed_at, '%Y-%m') AS month, COUNT(*) AS orders, SUM(grand_total) AS revenue FROM orders WHERE status NOT IN ('cancelled','refunded') GROUP BY month ORDER BY month
+    postgres: SELECT to_char(placed_at, 'YYYY-MM') AS month, COUNT(*) AS orders, SUM(grand_total) AS revenue FROM orders WHERE status NOT IN ('cancelled','refunded') GROUP BY month ORDER BY month
+  - name: Best-selling products
+    sql: SELECT p.name, SUM(i.quantity) AS units, SUM(i.line_total) AS revenue FROM order_items i JOIN product_variants v ON v.id = i.variant_id JOIN products p ON p.id = v.product_id GROUP BY p.id, p.name ORDER BY units DESC LIMIT 20
+  - name: Top customers
+    sql: SELECT c.email, COUNT(o.id) AS orders, SUM(o.grand_total) AS spend FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id, c.email ORDER BY spend DESC LIMIT 20
+  - name: Average rating per category
+    sql: SELECT cat.name, ROUND(AVG(r.rating), 2) AS rating, COUNT(*) AS reviews FROM reviews r JOIN products p ON p.id = r.product_id JOIN categories cat ON cat.id = p.category_id GROUP BY cat.id, cat.name ORDER BY rating DESC
+  - name: Stock below reorder level
+    sql: SELECT v.sku, w.code AS warehouse, i.quantity, i.reorder_level FROM inventory i JOIN product_variants v ON v.id = i.variant_id JOIN warehouses w ON w.id = i.warehouse_id WHERE i.quantity < i.reorder_level ORDER BY i.quantity LIMIT 50
+  - name: Delivery time by carrier
+    mysql: SELECT carrier, COUNT(*) AS shipments, ROUND(AVG(TIMESTAMPDIFF(HOUR, shipped_at, delivered_at)) / 24, 1) AS avg_days FROM shipments WHERE delivered_at IS NOT NULL GROUP BY carrier ORDER BY avg_days
+    postgres: SELECT carrier, COUNT(*) AS shipments, ROUND(AVG(EXTRACT(EPOCH FROM delivered_at - shipped_at) / 86400)::numeric, 1) AS avg_days FROM shipments WHERE delivered_at IS NOT NULL GROUP BY carrier ORDER BY avg_days
+  - name: "Slow on purpose: orders in a date range (no index on placed_at alone)"
+    mysql: SELECT COUNT(*), SUM(grand_total) FROM orders WHERE placed_at >= DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 30 DAY)
+    postgres: SELECT COUNT(*), SUM(grand_total) FROM orders WHERE placed_at >= (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '30 days'
+  - name: "Slow on purpose: products by brand (no index on brand)"
+    sql: SELECT brand, COUNT(*) AS products, ROUND(AVG(price), 2) AS avg_price FROM products WHERE brand LIKE 'N%' GROUP BY brand ORDER BY products DESC
+mongodb:
+  collections:
+    - name: customers
+      from: customers
+      embed:
+        - {table: addresses, as: addresses, key: customer_id}
+    - name: categories
+      from: categories
+      denormalize:
+        - {as: parent, ref: parent_id, table: categories, fields: [name]}
+    - name: products
+      from: products
+      embed:
+        - {table: product_variants, as: variants, key: product_id}
+      denormalize:
+        - {as: category, ref: category_id, table: categories, fields: [name]}
+    - {name: inventory, from: inventory}
+    - {name: warehouses, from: warehouses}
+    - {name: coupons, from: coupons}
+    - name: carts
+      from: carts
+      embed:
+        - {table: cart_items, as: items, key: cart_id}
+    - name: orders
+      from: orders
+      embed:
+        - {table: order_items, as: items, key: order_id}
+        - {table: payments, as: payments, key: order_id}
+        - {table: shipments, as: shipment, key: order_id, one: true}
+      denormalize:
+        - {as: customer, ref: customer_id, table: customers, fields: [email]}
+        - {as: shipping_address, ref: shipping_address_id, table: addresses, fields: [recipient, line1, line2, city, region, postal_code, country_code]}
+        - {as: billing_address, ref: billing_address_id, table: addresses, fields: [recipient, line1, line2, city, region, postal_code, country_code]}
+    - {name: reviews, from: reviews}
+  indexes:
+    - {collection: orders, keys: ["customer._id:1", "placed_at:-1"]}
+    - {collection: orders, keys: ["status:1", "placed_at:-1"]}
+    - {collection: orders, keys: ["items.variant_id:1"]}
+    - {collection: orders, keys: ["order_number:1"], unique: true}
+    - {collection: products, keys: ["category._id:1"]}
+    - {collection: products, keys: ["variants.sku:1"], unique: true}
+    - {collection: products, keys: ["sku:1"], unique: true}
+    - {collection: customers, keys: ["email:1"], unique: true}
+    - {collection: reviews, keys: ["product_id:1", "created_at:-1"]}

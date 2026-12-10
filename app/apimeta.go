@@ -61,11 +61,14 @@ var paramDocByPrefix = map[string]map[string]string{
 	"/api/stalksummary/archive": {"aid": "A kept pt-stalk archive's numeric id."},
 	"/api/share/sessions": {"sid": "The shared session's numeric id.", "gid": "A guest's numeric id within the session.",
 		"tid": "A shared terminal's id within the session."},
-	"/api/share/recordings": {"rid": "A session recording's numeric id."},
-	"/api/join":             {"token": "The share link's token — the last part of the link the host sent."},
-	"/api/kanban/boards":    {"id": "The board's numeric id."},
-	"/api/kanban/columns":   {"cid": "The column's numeric id."},
-	"/api/kanban/cards":     {"kid": "The card's numeric id."},
+	"/api/share/recordings":  {"rid": "A session recording's numeric id."},
+	"/api/join":              {"token": "The share link's token — the last part of the link the host sent."},
+	"/api/kanban/boards":     {"id": "The board's numeric id."},
+	"/api/kanban/columns":    {"cid": "The column's numeric id."},
+	"/api/kanban/cards":      {"kid": "The card's numeric id."},
+	"/api/datagen/scenarios": {"name": "A Data Generator scenario's name (starter, ecommerce, hr, …), as GET /api/datagen/scenarios lists it."},
+	"/api/datagen/stacks":    {"db": "A database on the node that a Data Generator scenario created (it carries the _dbcanvas_dataset marker)."},
+	"/api/datagen/templates": {"tid": "A saved Data Generator template's id, as GET /api/datagen/templates lists it."},
 }
 
 // endpointParam is one path wildcard.

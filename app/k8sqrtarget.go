@@ -141,6 +141,9 @@ func k8sDataGenUsable(e k8sEndpoint) bool {
 		return e.Execable() && e.Role == "primary"
 	case dexMongoDB:
 		return e.Reachable() && e.Kind != "config"
+	case dexMySQL:
+		// Dialled (datagen_direct.go), so it needs an address; a replica tier refuses writes.
+		return e.Reachable() && e.Role != "replica" && e.Kind != "member"
 	}
 	return false
 }
@@ -185,6 +188,11 @@ func (a *App) k8sDBConn(st Stack, target string) (dbConn, bool) {
 		c := dbConn{Engine: e.Engine, Super: e.User, Password: e.Pass, StackID: st.ID, eng: a.docker}
 		if e.Engine == dexMongoDB {
 			c.Addr, c.Port = e.Addr, e.Port
+			return c, true
+		}
+		if e.Engine == dexMySQL {
+			c.ContainerID = e.ServerID
+			c.Direct = a.mysqlDirect("k8s:"+e.ID(), st.ID, e.ServerID, fmt.Sprintf("%s:%d", e.Addr, e.Port), e.User, e.Pass)
 			return c, true
 		}
 		c.ContainerID = e.ServerID

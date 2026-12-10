@@ -1,0 +1,153 @@
+# Sensors in the field: sites, devices with their sensors, three days of readings every 15
+# minutes, and the alerts the readings raised.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: iot
+title: IoT sensors
+description: Sites, devices and their sensors, three days of readings every quarter hour (a time series, with gaps where devices went quiet), and alerts. A device reports only between its installation and the last time it was seen, and every alert opens on a reading above its threshold and records the highest reading until it cleared.
+database: iot
+version: 1
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: sites
+    rows: "12, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(80), unique: true}
+      - {name: city, type: string(80)}
+      - {name: kind, type: enum, values: [factory, warehouse, office, datacenter]}
+  - name: devices
+    rows: "200 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: site_id, type: ref, ref: sites.id}
+      - {name: serial, type: string(20), unique: true}
+      - {name: model, type: enum, values: [env-100, env-200, pwr-10, vib-3]}
+      - {name: firmware, type: string(20)}
+      - {name: status, type: enum, values: [online, offline, retired], fill: "online 88, offline 9, retired 3"}
+      - {name: installed_at, type: timestamp, fill: "mostly long ago; 10% during the three days"}
+      - {name: last_seen_at, type: timestamp, fill: "its latest reading"}
+    indexes: [[site_id], [status]]
+  - name: sensors
+    rows: "1 to 4 per device, by model"
+    unique: [[device_id, kind]]
+    columns:
+      - {name: id, type: id}
+      - {name: device_id, type: ref, ref: devices.id}
+      - {name: kind, type: enum, values: [temperature, humidity, pressure, power, vibration]}
+      - {name: unit, type: string(10)}
+      - {name: min_valid, type: "decimal(10,2)", fill: "the physical range: no reading falls outside it"}
+      - {name: max_valid, type: "decimal(10,2)"}
+      - {name: alert_above, type: "decimal(10,2)", fill: "the alert threshold"}
+  - name: readings
+    rows: "about 105,000 × scale: every 15 minutes for three days, with gaps; a hypertable where TimescaleDB is installed"
+    primaryKey: [sensor_id, recorded_at]
+    hypertable: {time: recorded_at, chunk: 1 day}
+    columns:
+      - {name: sensor_id, type: ref, ref: sensors.id}
+      - {name: recorded_at, type: timestamp, fill: "on the quarter hour"}
+      - {name: value, type: "decimal(10,2)", fill: "a daily cycle, noise, and now and then an excursion"}
+    indexes: [[recorded_at]]
+  - name: alerts
+    rows: "a few hundred: one per excursion above a threshold"
+    columns:
+      - {name: id, type: id}
+      - {name: sensor_id, type: ref, ref: sensors.id}
+      - {name: severity, type: enum, values: [warning, critical], fill: "critical when the peak is 20% over the threshold"}
+      - {name: status, type: enum, values: [open, acknowledged, resolved], fill: "resolved once the readings came back"}
+      - {name: threshold, type: "decimal(10,2)", fill: "the sensor's alert_above"}
+      - {name: peak_value, type: "decimal(10,2)", fill: "the highest reading while it was open"}
+      - {name: opened_at, type: timestamp, fill: "the first reading above the threshold"}
+      - {name: closed_at, type: timestamp, nullable: true, fill: "the first reading back below it"}
+    indexes: [[sensor_id, opened_at], [status]]
+checks:
+  - name: a reading before its device was installed or after it was last seen, or outside its sensor's range
+    sql: >-
+      SELECT r.sensor_id FROM readings r JOIN sensors s ON s.id = r.sensor_id JOIN devices d ON d.id = s.device_id
+      WHERE r.recorded_at < d.installed_at OR r.recorded_at > d.last_seen_at OR r.value < s.min_valid OR r.value > s.max_valid
+  - name: a device whose last_seen_at is not its latest reading, or whose status disagrees with it
+    mysql: >-
+      SELECT d.id FROM devices d LEFT JOIN (SELECT s.device_id, MAX(r.recorded_at) AS last FROM readings r JOIN sensors s ON s.id = r.sensor_id GROUP BY s.device_id) x ON x.device_id = d.id
+      WHERE (x.last IS NOT NULL AND x.last <> d.last_seen_at)
+         OR (d.status = 'online' AND d.last_seen_at < DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 1 HOUR))
+         OR (d.status <> 'online' AND d.last_seen_at >= DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 1 HOUR))
+    postgres: >-
+      SELECT d.id FROM devices d LEFT JOIN (SELECT s.device_id, MAX(r.recorded_at) AS last FROM readings r JOIN sensors s ON s.id = r.sensor_id GROUP BY s.device_id) x ON x.device_id = d.id
+      WHERE (x.last IS NOT NULL AND x.last <> d.last_seen_at)
+         OR (d.status = 'online' AND d.last_seen_at < (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '1 hour')
+         OR (d.status <> 'online' AND d.last_seen_at >= (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '1 hour')
+  - name: an alert that did not open on a reading above its threshold
+    sql: >-
+      SELECT a.id FROM alerts a LEFT JOIN readings r ON r.sensor_id = a.sensor_id AND r.recorded_at = a.opened_at
+      JOIN sensors s ON s.id = a.sensor_id
+      WHERE r.value IS NULL OR r.value <= a.threshold OR a.threshold <> s.alert_above
+  - name: an alert whose peak is not the highest reading while it was open
+    sql: >-
+      SELECT a.id FROM alerts a WHERE a.peak_value <> (SELECT MAX(r.value) FROM readings r
+        WHERE r.sensor_id = a.sensor_id AND r.recorded_at >= a.opened_at AND (a.closed_at IS NULL OR r.recorded_at < a.closed_at))
+  - name: an alert whose status disagrees with its closing, or two open at once on a sensor
+    sql: >-
+      SELECT id FROM alerts WHERE (status = 'resolved') <> (closed_at IS NOT NULL) OR closed_at <= opened_at
+      UNION ALL
+      SELECT a.id FROM alerts a JOIN alerts b ON b.sensor_id = a.sensor_id AND b.id <> a.id
+      WHERE a.opened_at < COALESCE(b.closed_at, '9999-12-31') AND b.opened_at < COALESCE(a.closed_at, '9999-12-31')
+queries:
+  - name: Hourly average temperature per site, last day
+    mysql: >-
+      SELECT t.name, DATE_FORMAT(r.recorded_at, '%Y-%m-%d %H:00') AS hour, ROUND(AVG(r.value), 2) AS avg_temp
+      FROM readings r JOIN sensors s ON s.id = r.sensor_id JOIN devices d ON d.id = s.device_id JOIN sites t ON t.id = d.site_id
+      WHERE s.kind = 'temperature' AND r.recorded_at >= DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 1 DAY)
+      GROUP BY t.name, hour ORDER BY t.name, hour
+    postgres: >-
+      SELECT t.name, date_trunc('hour', r.recorded_at) AS hour, ROUND(AVG(r.value), 2) AS avg_temp
+      FROM readings r JOIN sensors s ON s.id = r.sensor_id JOIN devices d ON d.id = s.device_id JOIN sites t ON t.id = d.site_id
+      WHERE s.kind = 'temperature' AND r.recorded_at >= (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '1 day'
+      GROUP BY t.name, hour ORDER BY t.name, hour
+  - name: Latest reading of every sensor of one device
+    sql: >-
+      SELECT s.kind, s.unit, r.value, r.recorded_at FROM sensors s JOIN readings r ON r.sensor_id = s.id
+      WHERE s.device_id = (SELECT MIN(id) FROM devices WHERE status = 'online')
+        AND r.recorded_at = (SELECT MAX(r2.recorded_at) FROM readings r2 WHERE r2.sensor_id = s.id)
+  - name: Open alerts, worst first
+    sql: >-
+      SELECT t.name AS site, d.serial, s.kind, a.severity, a.peak_value, a.threshold, a.opened_at FROM alerts a
+      JOIN sensors s ON s.id = a.sensor_id JOIN devices d ON d.id = s.device_id JOIN sites t ON t.id = d.site_id
+      WHERE a.status <> 'resolved' ORDER BY a.severity DESC, a.peak_value - a.threshold DESC
+  - name: Devices gone quiet
+    sql: SELECT t.name, d.serial, d.model, d.last_seen_at FROM devices d JOIN sites t ON t.id = d.site_id WHERE d.status = 'offline' ORDER BY d.last_seen_at
+  - name: Missing readings per device (gaps in the series)
+    mysql: >-
+      SELECT d.serial, COUNT(*) AS readings, (TIMESTAMPDIFF(MINUTE, GREATEST(d.installed_at, MIN(r.recorded_at)), MAX(r.recorded_at)) DIV 15 + 1) * COUNT(DISTINCT s.id) - COUNT(*) AS missing
+      FROM readings r JOIN sensors s ON s.id = r.sensor_id JOIN devices d ON d.id = s.device_id GROUP BY d.id, d.serial, d.installed_at ORDER BY missing DESC LIMIT 20
+    postgres: >-
+      SELECT d.serial, COUNT(*) AS readings, ((EXTRACT(EPOCH FROM MAX(r.recorded_at) - GREATEST(d.installed_at, MIN(r.recorded_at))) / 900)::int + 1) * COUNT(DISTINCT s.id) - COUNT(*) AS missing
+      FROM readings r JOIN sensors s ON s.id = r.sensor_id JOIN devices d ON d.id = s.device_id GROUP BY d.id, d.serial, d.installed_at ORDER BY missing DESC LIMIT 20
+  - name: Alerts per sensor kind and severity
+    sql: SELECT s.kind, a.severity, COUNT(*) AS alerts FROM alerts a JOIN sensors s ON s.id = a.sensor_id GROUP BY s.kind, a.severity ORDER BY alerts DESC
+  - name: Power use per site (kWh, from 15-minute kW readings)
+    sql: >-
+      SELECT t.name, ROUND(SUM(r.value) / 4, 1) AS kwh FROM readings r JOIN sensors s ON s.id = r.sensor_id JOIN devices d ON d.id = s.device_id JOIN sites t ON t.id = d.site_id
+      WHERE s.kind = 'power' GROUP BY t.name ORDER BY kwh DESC
+  - name: Firmware in the field
+    sql: SELECT model, firmware, COUNT(*) AS devices FROM devices GROUP BY model, firmware ORDER BY model, devices DESC
+  - name: "Slow on purpose: readings above a value (no index on value)"
+    sql: SELECT sensor_id, recorded_at, value FROM readings WHERE value > 1000 ORDER BY value DESC LIMIT 50
+  - name: "Slow on purpose: readings on the hour (a function on the column cannot use its index)"
+    mysql: SELECT COUNT(*), AVG(value) FROM readings WHERE MINUTE(recorded_at) = 0
+    postgres: SELECT COUNT(*), AVG(value) FROM readings WHERE EXTRACT(MINUTE FROM recorded_at) = 0
+mongodb:
+  collections:
+    - {name: sites, from: sites}
+    - name: devices
+      from: devices
+      embed:
+        - {table: sensors, as: sensors, key: device_id}
+    - {name: readings, from: readings}
+    - {name: alerts, from: alerts}
+  indexes:
+    - {collection: readings, keys: ["sensor_id:1", "recorded_at:1"], unique: true}
+    - {collection: readings, keys: ["recorded_at:1"]}
+    - {collection: alerts, keys: ["sensor_id:1", "opened_at:-1"]}
+    - {collection: devices, keys: ["serial:1"], unique: true}

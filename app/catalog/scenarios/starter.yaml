@@ -1,0 +1,49 @@
+# The starter data set: what "Create a sample schema" makes. Same database name, tables and
+# columns as the sample schema had, arriving filled.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: starter
+title: Starter
+description: Customers and their orders, with a long tail of repeat buyers. Small and quick; the sample schema, filled.
+database: dbcanvas_sample
+version: 1
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: customers
+    rows: "1,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(100), fill: "full name"}
+      - {name: email, type: string(255), unique: true, fill: "first.last + number at a made-up domain"}
+      - {name: city, type: string(100), nullable: true, fill: "city (5% NULL)"}
+      - {name: created_at, type: timestamp, fill: "within the last 3 years"}
+    indexes: []
+  - name: orders
+    rows: "5,000 × scale, a long tail per customer"
+    columns:
+      - {name: id, type: id}
+      - {name: customer_id, type: ref, ref: customers.id}
+      - {name: amount, type: "decimal(10,2)", fill: "log-normal, median 48, 5.00 to 2,500.00"}
+      - {name: status, type: string(20), fill: "completed 78, pending 8, shipped 6, cancelled 5, refunded 3"}
+      - {name: ordered_at, type: timestamp, fill: "after the customer's created_at"}
+    indexes: [[customer_id, ordered_at]]
+checks:
+  - name: an order earlier than its customer
+    sql: SELECT o.id FROM orders o JOIN customers c ON c.id = o.customer_id WHERE o.ordered_at < c.created_at
+  - name: an order without a customer
+    sql: SELECT o.id FROM orders o LEFT JOIN customers c ON c.id = o.customer_id WHERE c.id IS NULL
+queries:
+  - name: Top customers by spend
+    sql: SELECT c.id, c.name, SUM(o.amount) AS spend, COUNT(*) AS orders FROM customers c JOIN orders o ON o.customer_id = c.id GROUP BY c.id, c.name ORDER BY spend DESC LIMIT 20
+  - name: Orders per status
+    sql: SELECT status, COUNT(*) AS orders, SUM(amount) AS total FROM orders GROUP BY status ORDER BY orders DESC
+  - name: Customers with no orders
+    sql: SELECT c.id, c.name FROM customers c LEFT JOIN orders o ON o.customer_id = c.id WHERE o.id IS NULL
+mongodb:
+  collections:
+    - {name: customers, from: customers}
+    - {name: orders, from: orders}
+  indexes:
+    - {collection: customers, keys: ["email:1"], unique: true}
+    - {collection: orders, keys: ["customer_id:1", "ordered_at:-1"]}

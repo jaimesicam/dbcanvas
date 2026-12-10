@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"regexp"
+	"sort"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // Data Generator — generates realistic test data for tables in databases provisioned by
-// Database Stacks. This is the PostgreSQL implementation (pg / patroni / repmgr nodes).
+// Database Stacks: PostgreSQL here, MySQL in datagen_mysql.go, MongoDB in datagen_mongo.go,
+// and whole related schemas (scenarios) in datagen_scn*.go.
 // All SQL runs via `docker exec psql` inside the node container, so it works whether or
 // not the DB port is published to the host, and reuses the deployment's superuser creds.
 //
@@ -41,6 +44,9 @@ type dbConn struct {
 	// which is how the Data Generator reaches a cluster it did not create without
 	// every query helper below having to know Kubernetes exists.
 	Prefix []string
+	// OwnClient: Direct is set, and the node's own client in ContainerID still works too,
+	// so the bulk paths (COPY, LOAD DATA) that need the server's container stay on.
+	OwnClient bool
 	// Env is extra environment for every client invocation. A Kubernetes connection
 	// needs KUBECONFIG, because its "client" is really kubectl and k3s keeps the
 	// admin kubeconfig somewhere kubectl does not look by default.
@@ -53,6 +59,9 @@ type dbConn struct {
 	// Port matters only for the network-dialed engine (MongoDB); the exec-based
 	// ones select their server through Args. 0 = the engine's default.
 	Port int
+	// Direct, when set, reaches the database over a dialled connection instead of a
+	// client in a container: a proxy endpoint (datagen_direct.go).
+	Direct *dgDirect
 	// Addr is the address to dial, set when there is no container to resolve one
 	// from. A database an operator deployed is a pod behind a Service, and the
 	// Service's own address — a MetalLB LoadBalancer IP, or a k3s node with a
@@ -107,6 +116,9 @@ func engineForType(t string) string {
 }
 
 func (a *App) dbConnFor(st Stack, target string) (dbConn, bool) {
+	if _, ok := proxySplitTarget(target); ok {
+		return a.proxyDBConn(st, target)
+	}
 	if _, ok := k8sSplitTarget(target); ok {
 		return a.k8sDBConn(st, target)
 	}
@@ -174,11 +186,17 @@ func (s pgSecrets) Super() string {
 // PostgreSQL: psql runs as the postgres OS user (matching the image's local `peer` auth).
 // MySQL: the mysql client authenticates as root via MYSQL_PWD (no password on argv).
 func (a *App) queryJSON(ctx context.Context, c dbConn, db, sql string, out any) error {
+	if c.Direct != nil {
+		return a.directQueryJSON(ctx, c, db, sql, out)
+	}
 	var res ExecResult
 	var err error
 	if c.Engine == "mysql" {
-		res, err = c.engine().ExecInput(ctx, c.ContainerID, "",
-			append(c.client("mysql"), "-u", c.Super, "-N", "--raw", "-B"),
+		args := append(c.client("mysql"), "-u", c.Super, "-N", "--raw", "-B")
+		if db != "" {
+			args = append(args, "-D", db)
+		}
+		res, err = c.engine().ExecInput(ctx, c.ContainerID, "", args,
 			append([]string{"MYSQL_PWD=" + c.Password}, c.Env...), []byte(sql))
 	} else {
 		res, err = c.engine().ExecAs(ctx, c.ContainerID, c.pgExecUser(),
@@ -200,6 +218,9 @@ func (a *App) queryJSON(ctx context.Context, c dbConn, db, sql string, out any) 
 // execSQL runs a statement (INSERT etc.). SQL is piped via stdin — not argv — so large
 // multi-row INSERT batches can't hit the OS argument-length limit.
 func (a *App) execSQL(ctx context.Context, c dbConn, db, sql string) error {
+	if c.Direct != nil {
+		return a.directExec(ctx, c, db, sql)
+	}
 	var res ExecResult
 	var err error
 	if c.Engine == "mysql" {
@@ -226,8 +247,12 @@ type dgConnection struct {
 	StackName string `json:"stackName"`
 	NodeID    string `json:"nodeId"`
 	Label     string `json:"label"`
-	Engine    string `json:"engine"` // "postgres"
-	Type      string `json:"type"`   // pg | patroni | repmgr
+	Engine    string `json:"engine"` // postgres | mysql | mongodb
+	Type      string `json:"type"`   // the node type (pg, patroni, ps, pxc, psmrs, …)
+	// Role is "replica" for a member that refuses writes (it is listed, marked, so the
+	// picker can say why rather than let an insert fail), "proxy" for a proxy endpoint.
+	Role string `json:"role,omitempty"`
+	Via  string `json:"via,omitempty"` // a proxy: what it fronts ("Percona XtraDB Cluster")
 }
 
 // handleDataGenConnections lists running PostgreSQL nodes across the user's stacks.
@@ -246,6 +271,14 @@ func (a *App) handleDataGenConnections(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		doc := buildDoc(st)
+		// The Explorer's view of the stack: each member's role, and the proxy endpoints.
+		dex := a.dexStackTargets(context.Background(), st)
+		roles := map[string]string{}
+		for _, t := range dex {
+			if t.Conn.NodeID != "" && t.Conn.Role == "replica" {
+				roles[t.Conn.NodeID] = "replica"
+			}
+		}
 		for _, n := range doc.Nodes {
 			// An All-in-One node offers one connection per database instance.
 			if n.Type == "aio" {
@@ -283,11 +316,32 @@ func (a *App) handleDataGenConnections(w http.ResponseWriter, r *http.Request) {
 			}
 			out = append(out, dgConnection{
 				StackID: st.ID, StackName: st.Name, NodeID: n.ID,
-				Label: n.Label, Engine: engine, Type: n.Type,
+				Label: n.Label, Engine: engine, Type: n.Type, Role: roles[n.ID],
 			})
 		}
 		// The databases an operator deployed inside this stack's Kubernetes frames.
 		out = append(out, a.k8sDataGenConnections(context.Background(), st)...)
+		// Standalone Valkey nodes: keys rather than rows (datagen_valkey_run.go).
+		out = append(out, a.valkeyConnections(context.Background(), st, dex)...)
+		// Proxy endpoints that take writes, reached over a dialled connection (datagen_direct.go).
+		for _, t := range dex {
+			c := t.Conn
+			if !isProxyConnKind(c.Kind) || c.ReadOnly || c.Role == "replica" || (c.Engine != dexMySQL && c.Engine != dexPostgres) {
+				continue
+			}
+			out = append(out, dgConnection{
+				StackID: st.ID, StackName: st.Name, NodeID: proxyTargetID(c.ID),
+				Label: c.Label, Engine: c.Engine, Type: c.Kind, Role: "proxy", Via: c.Product,
+			})
+		}
+		// Which members refuse writes right now (a Patroni leader moves).
+		for id, role := range a.liveRoles(st, out) {
+			for i := range out {
+				if out[i].StackID == st.ID && out[i].NodeID == id {
+					out[i].Role = role
+				}
+			}
+		}
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -298,7 +352,7 @@ func (a *App) loadDGNode(w http.ResponseWriter, r *http.Request) (dbConn, bool) 
 	if !ok {
 		return dbConn{}, false
 	}
-	c, ok := a.dbConnFor(st, r.PathValue("nid"))
+	c, ok := a.dgConnFor(st, r.PathValue("nid"))
 	if !ok {
 		writeErr(w, http.StatusConflict, "node is not running, or is not a database the Data Generator can target")
 		return dbConn{}, false
@@ -312,24 +366,7 @@ func (a *App) handleDataGenDatabases(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	var dbs []string
-	var err error
-	if c.Engine == "mongodb" {
-		dbs, err = a.mongoDatabases(r.Context(), c)
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, dbs)
-		return
-	}
-	if c.Engine == "mysql" {
-		err = a.queryJSON(r.Context(), c, "",
-			`SELECT COALESCE(JSON_ARRAYAGG(schema_name),JSON_ARRAY()) FROM information_schema.schemata WHERE schema_name NOT IN ('mysql','information_schema','performance_schema','sys')`, &dbs)
-	} else {
-		err = a.queryJSON(r.Context(), c, "postgres",
-			`SELECT COALESCE(json_agg(datname ORDER BY datname),'[]') FROM pg_database WHERE datistemplate=false AND datallowconn`, &dbs)
-	}
+	dbs, err := a.dgDatabases(r.Context(), c)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -337,78 +374,163 @@ func (a *App) handleDataGenDatabases(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, dbs)
 }
 
-type dgTable struct {
-	Schema  string `json:"schema"`
-	Table   string `json:"table"`
-	EstRows int64  `json:"estRows"`
+// dgDatabases lists a node's user databases.
+func (a *App) dgDatabases(ctx context.Context, c dbConn) ([]string, error) {
+	var dbs []string
+	var err error
+	switch c.Engine {
+	case "mongodb":
+		return a.mongoDatabases(ctx, c)
+	case "mysql":
+		err = a.queryJSON(ctx, c, "",
+			`SELECT COALESCE(JSON_ARRAYAGG(schema_name),JSON_ARRAY()) FROM information_schema.schemata WHERE schema_name NOT IN ('mysql','information_schema','performance_schema','sys')`, &dbs)
+	default:
+		err = a.queryJSON(ctx, c, "postgres",
+			`SELECT COALESCE(json_agg(datname ORDER BY datname),'[]') FROM pg_database WHERE datistemplate=false AND datallowconn`, &dbs)
+	}
+	if dbs == nil {
+		dbs = []string{}
+	}
+	return dbs, err
 }
 
-// handleDataGenTables lists user tables (schema + estimated row count) in a database.
+type dgTable struct {
+	Schema      string `json:"schema"`
+	Table       string `json:"table"`
+	EstRows     int64  `json:"estRows"`
+	Exact       bool   `json:"exact,omitempty"`       // the count is exact, not an estimate
+	Partitioned bool   `json:"partitioned,omitempty"` // a partitioned parent (its partitions are not listed)
+}
+
+// handleDataGenTables lists user tables (schema + row count) in a database. Partitions are
+// left out: a partitioned table is filled through its parent.
 func (a *App) handleDataGenTables(w http.ResponseWriter, r *http.Request) {
 	c, ok := a.loadDGNode(w, r)
 	if !ok {
 		return
 	}
-	db := dbParam(r)
-	var tables []dgTable
-	var q string
-	if c.Engine == "mongodb" {
-		tables, err := a.mongoCollections(r.Context(), c, db)
-		if err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		writeJSON(w, http.StatusOK, tables)
+	db, ok := dbParam(w, r, c)
+	if !ok {
 		return
 	}
-	if c.Engine == "mysql" {
-		q = fmt.Sprintf(`SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('schema',table_schema,'table',table_name,'estRows',IFNULL(table_rows,0))),JSON_ARRAY())
-		  FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema=%s ORDER BY table_name`, sqlLit(db))
-	} else {
-		q = `SELECT COALESCE(json_agg(t),'[]') FROM (
-		  SELECT n.nspname AS schema, c.relname AS table, GREATEST(c.reltuples,0)::bigint AS "estRows"
-		  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
-		  WHERE c.relkind IN ('r','p') AND n.nspname NOT IN ('pg_catalog','information_schema','_timescaledb_internal','_timescaledb_catalog','_timescaledb_config','timescaledb_information','timescaledb_experimental')
-		  ORDER BY n.nspname, c.relname) t`
-	}
-	if err := a.queryJSON(r.Context(), c, db, q, &tables); err != nil {
+	all, err := a.dgTables(r.Context(), c, db)
+	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
+	}
+	// A scenario's marker table records how the data set was made; random rows in it
+	// would make the data set unrecognisable, so it is not offered as a target.
+	tables := make([]dgTable, 0, len(all))
+	for _, t := range all {
+		if t.Table != scnMarker {
+			tables = append(tables, t)
+		}
 	}
 	writeJSON(w, http.StatusOK, tables)
 }
 
+func (a *App) dgTables(ctx context.Context, c dbConn, db string) ([]dgTable, error) {
+	if c.Engine == "mongodb" {
+		return a.mongoCollections(ctx, c, db)
+	}
+	var tables []dgTable
+	var q string
+	if c.Engine == "mysql" {
+		// information_schema caches table_rows for a day by default; read it fresh.
+		q = fmt.Sprintf(`SET SESSION information_schema_stats_expiry=0;
+		SELECT COALESCE(JSON_ARRAYAGG(JSON_OBJECT('schema',table_schema,'table',table_name,'estRows',IFNULL(table_rows,0))),JSON_ARRAY())
+		  FROM information_schema.tables WHERE table_type='BASE TABLE' AND table_schema=%s`, sqlLitFor("mysql", db))
+	} else {
+		// reltuples is -1 until a table is analyzed and lags after a fill; a small table is
+		// counted exactly instead.
+		q = `SELECT COALESCE(json_agg(t ORDER BY t.schema, t.table),'[]') FROM (
+		  SELECT n.nspname AS schema, c.relname AS table, c.relkind='p' AS partitioned,
+		    (c.relpages < 2000 OR c.reltuples < 0) AS exact,
+		    CASE WHEN c.relpages < 2000 OR c.reltuples < 0 THEN
+		      (xpath('/row/n/text()', query_to_xml(format('SELECT count(*) AS n FROM %I.%I', n.nspname, c.relname), false, true, '')))[1]::text::bigint
+		    ELSE c.reltuples::bigint END AS "estRows"
+		  FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+		  WHERE c.relkind IN ('r','p') AND NOT c.relispartition
+		    AND n.nspname NOT IN ('pg_catalog','information_schema','_timescaledb_internal','_timescaledb_catalog','_timescaledb_config','timescaledb_information','timescaledb_experimental')
+		    AND n.nspname NOT LIKE 'pg_toast%' AND n.nspname NOT LIKE 'pg_temp%') t`
+	}
+	if err := a.queryJSON(ctx, c, db, q, &tables); err != nil {
+		return nil, err
+	}
+	if tables == nil {
+		tables = []dgTable{}
+	}
+	sort.Slice(tables, func(i, j int) bool {
+		if tables[i].Schema != tables[j].Schema {
+			return tables[i].Schema < tables[j].Schema
+		}
+		return tables[i].Table < tables[j].Table
+	})
+	return tables, nil
+}
+
 // -------------------------------------------------------------------- columns + inference
 
+// dgFK is one column's place in a foreign key. A composite key's columns share Constraint;
+// Index is the column's position in it, so all of them take their values from one parent row.
 type dgFK struct {
-	Schema string `json:"schema"`
-	Table  string `json:"table"`
-	Column string `json:"column"`
+	Schema     string   `json:"schema"`
+	Table      string   `json:"table"`
+	Column     string   `json:"column"` // the referenced column this one matches
+	Constraint string   `json:"constraint"`
+	Columns    []string `json:"columns"`    // this table's columns in the key, in order
+	RefColumns []string `json:"refColumns"` // the referenced columns, in the same order
+	Index      int      `json:"index"`
+	Self       bool     `json:"self,omitempty"` // references its own table
+}
+
+// dgPartBound is what a partitioned table's partitions accept for the partition key: the
+// generator draws a partition, then a value inside it, so every row has a home.
+type dgPartBound struct {
+	TimeRanges [][2]time.Time `json:"timeRanges,omitempty"`
+	IntRanges  [][2]int64     `json:"intRanges,omitempty"`
+	Values     []string       `json:"values,omitempty"`
 }
 
 type dgColumn struct {
 	Name         string   `json:"name"`
-	DataType     string   `json:"dataType"` // formatted type e.g. varchar(50), numeric(10,2)
-	UDT          string   `json:"udt"`      // underlying udt name (int4, varchar, vector, timestamptz…)
+	DataType     string   `json:"dataType"` // formatted type e.g. varchar(50), numeric(10,2); a domain's own name
+	UDT          string   `json:"udt"`      // underlying type name (int4, varchar, vector, timestamptz…); a domain's base type
 	Nullable     bool     `json:"nullable"`
 	Default      string   `json:"default"`
 	IsIdentity   bool     `json:"isIdentity"`
 	IsGenerated  bool     `json:"isGenerated"`
 	IsPrimaryKey bool     `json:"isPrimaryKey"`
-	IsUnique     bool     `json:"isUnique"`
+	IsUnique     bool     `json:"isUnique"` // unique on its own (a single-column unique index or primary key)
 	CharLen      int      `json:"charLen"`
 	NumPrecision int      `json:"numPrecision"`
 	NumScale     int      `json:"numScale"`
 	VectorDim    int      `json:"vectorDim"` // >0 for pgvector columns
 	FK           *dgFK    `json:"fk"`
-	Enum         []string `json:"enum"` // enum labels when the type is an enum
+	Enum         []string `json:"enum"` // enum labels when the type is an enum (or a MySQL SET's members)
 	Generator    string   `json:"generator"`
 	Generators   []string `json:"generators"` // choices offered in the combobox
+	// Kind is the type family that decides the generators (see typeKind); "unsupported"
+	// means no generator fits the type and the column must be left to the database or
+	// given a constant.
+	Kind      string       `json:"kind,omitempty"`
+	Domain    string       `json:"domain,omitempty"` // the domain the column's type is, when it is one
+	Check     *dgCheck     `json:"check,omitempty"`
+	SRID      int          `json:"srid,omitempty"`
+	Partition *dgPartBound `json:"partition,omitempty"`
 	// MongoDB only. UDT carries the BSON type ("objectId","string","double","int","long",
 	// "decimal","bool","date","timestamp","binData","regex","null","object","array",
 	// "minKey","maxKey"). Nested shapes recurse through these:
-	Fields []dgColumn `json:"fields,omitempty"` // sub-fields when UDT=="object" (embedded document)
-	Elem   *dgColumn  `json:"elem,omitempty"`   // element schema when UDT=="array"
+	// Suggest is options the page starts the field's generator with (a reference's
+	// collection, a JSON Schema's enum values or range); Note says where the field came from.
+	Suggest map[string]any `json:"suggest,omitempty"`
+	Note    string         `json:"note,omitempty"`
+	Fields  []dgColumn     `json:"fields,omitempty"` // sub-fields when UDT=="object" (embedded document)
+	Elem    *dgColumn      `json:"elem,omitempty"`   // element schema when UDT=="array"
+	// Options and Skip carry a nested MongoDB field's settings through generation.
+	Options  map[string]any `json:"-"`
+	Skip     bool           `json:"-"`
+	SeqStart int64          `json:"-"` // MongoDB: where a sequential field continues from
 }
 
 type dgTableMeta struct {
@@ -418,6 +540,15 @@ type dgTableMeta struct {
 	IsHypertable bool       `json:"isHypertable"`
 	TimeColumn   string     `json:"timeColumn"`
 	Columns      []dgColumn `json:"columns"`
+	// UniqueGroups are the multi-column unique keys (a composite primary key included);
+	// single-column ones are the columns' IsUnique.
+	UniqueGroups  [][]string `json:"uniqueGroups,omitempty"`
+	Partitioned   bool       `json:"partitioned,omitempty"`
+	StorageEngine string     `json:"storageEngine,omitempty"` // MySQL: InnoDB, MyISAM, …
+	Warnings      []string   `json:"warnings,omitempty"`
+	// Signature identifies the table's shape (datagen_templates.go): saved templates with
+	// the same one are offered for it.
+	Signature string `json:"signature,omitempty"`
 }
 
 // handleDataGenColumns introspects one table's columns + metadata and infers a generator.
@@ -426,139 +557,392 @@ func (a *App) handleDataGenColumns(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	meta, err := a.tableMeta(r.Context(), c, dbParam(r), r.URL.Query().Get("schema"), r.URL.Query().Get("table"))
+	db, ok := dbParam(w, r, c)
+	if !ok {
+		return
+	}
+	meta, err := a.tableMeta(r.Context(), c, db, r.URL.Query().Get("schema"), r.URL.Query().Get("table"))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	meta.Signature = templateSignature(c.Engine, meta.Columns)
 	writeJSON(w, http.StatusOK, meta)
 }
 
 // tableMeta introspects a table and fills each column's inferred generator + choices,
 // dispatching to the engine-specific implementation.
 func (a *App) tableMeta(ctx context.Context, c dbConn, db, schema, table string) (dgTableMeta, error) {
-	if c.Engine == "mongodb" {
+	if !nameOK(table) {
+		return dgTableMeta{}, fmt.Errorf("a table name is required")
+	}
+	var meta dgTableMeta
+	var err error
+	switch c.Engine {
+	case "mongodb":
 		return a.mongoCollectionMeta(ctx, c, db, table)
+	case "mysql":
+		meta, err = a.myTableMeta(ctx, c, db, schema, table)
+	default:
+		if db == "" {
+			db = "postgres"
+		}
+		meta, err = a.pgTableMeta(ctx, c, db, schema, table)
 	}
-	if c.Engine == "mysql" {
-		return a.myTableMeta(ctx, c, db, schema, table)
+	if err != nil {
+		return meta, err
 	}
-	return a.pgTableMeta(ctx, c, db, schema, table)
+	if len(meta.Columns) == 0 {
+		return meta, fmt.Errorf("table %s.%s was not found, or has no columns", meta.Schema, table)
+	}
+	finishMeta(&meta)
+	return meta, nil
 }
 
-// pgTableMeta introspects a PostgreSQL table's columns + constraints + pgvector/TimescaleDB
-// metadata and fills each column's inferred generator + choices.
-func (a *App) pgTableMeta(ctx context.Context, c dbConn, db, schema, table string) (dgTableMeta, error) {
-	if !identOK(schema) || !identOK(table) {
-		return dgTableMeta{}, fmt.Errorf("invalid schema/table")
+// finishMeta fills each column's kind, inferred generator and choices, once the column
+// metadata, keys and checks are all known.
+func finishMeta(meta *dgTableMeta) {
+	for i := range meta.Columns {
+		col := &meta.Columns[i]
+		col.Kind = colKind(*col)
+		if len(col.Enum) > 0 {
+			col.Kind = kText
+		}
+		col.Generator = inferGenerator(*col, *meta)
+		col.Generators = generatorChoices(*col, *meta)
+		if col.Kind == kUnsupported && !hasDBDefault(*col) {
+			meta.Warnings = append(meta.Warnings, fmt.Sprintf(
+				"%s is of type %s, which the generator cannot fill, and it is NOT NULL with no default: give it a Constant, or the insert fails",
+				col.Name, col.DataType))
+		}
+		if col.Check != nil && !col.Check.Handled {
+			meta.Warnings = append(meta.Warnings, fmt.Sprintf("%s has a CHECK constraint the generator cannot read (%s); the test insert shows whether the values pass",
+				col.Name, col.Check.Expr))
+		}
+		if col.FK != nil && col.FK.Self && !col.Nullable {
+			meta.Warnings = append(meta.Warnings, fmt.Sprintf("%s references its own table and is NOT NULL, so new rows can only point at rows that already exist", col.Name))
+		}
 	}
+}
 
-	// Column metadata (types, nullability, default, identity, generated, precision/len,
-	// pgvector dimension, enum labels).
-	var cols []dgColumn
+// pgTableMeta introspects a PostgreSQL table's columns, keys, checks, partitions and
+// pgvector/TimescaleDB metadata.
+func (a *App) pgTableMeta(ctx context.Context, c dbConn, db, schema, table string) (dgTableMeta, error) {
+	if schema == "" {
+		schema = "public"
+	}
+	meta := dgTableMeta{Database: db, Schema: schema, Table: table}
+	rel := fmt.Sprintf(`(SELECT c.oid FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace WHERE n.nspname=%s AND c.relname=%s)`,
+		sqlLit(schema), sqlLit(table))
+
+	// Columns. The "true" type is a domain's base type; DataType keeps the domain's name.
+	var cols []struct {
+		dgColumn
+		DomainChecks []string `json:"domainChecks"`
+		IsDomain     bool     `json:"isDomain"`
+	}
 	colQ := fmt.Sprintf(`SELECT COALESCE(json_agg(x ORDER BY x.ord),'[]') FROM (
 	  SELECT a.attnum AS ord, a.attname AS name,
-	    format_type(a.atttypid,a.atttypmod) AS "dataType",
-	    t.typname AS udt,
+	    format_type(tt.oid, information_schema._pg_truetypmod(a.*, t.*)) AS "dataType",
+	    tt.typname AS udt,
+	    t.typtype='d' AS "isDomain",
+	    CASE WHEN t.typtype='d' THEN t.typname ELSE '' END AS domain,
 	    NOT a.attnotnull AS nullable,
 	    COALESCE(pg_get_expr(ad.adbin, ad.adrelid),'') AS default,
 	    (a.attidentity <> '') AS "isIdentity",
 	    (a.attgenerated <> '') AS "isGenerated",
-	    COALESCE(information_schema._pg_char_max_length(a.atttypid,a.atttypmod),0) AS "charLen",
-	    COALESCE(information_schema._pg_numeric_precision(a.atttypid,a.atttypmod),0) AS "numPrecision",
-	    COALESCE(information_schema._pg_numeric_scale(a.atttypid,a.atttypmod),0) AS "numScale",
-	    CASE WHEN t.typname IN ('vector','halfvec','sparsevec')
+	    COALESCE(information_schema._pg_char_max_length(tt.oid, information_schema._pg_truetypmod(a.*, t.*)),0) AS "charLen",
+	    COALESCE(information_schema._pg_numeric_precision(tt.oid, information_schema._pg_truetypmod(a.*, t.*)),0) AS "numPrecision",
+	    COALESCE(information_schema._pg_numeric_scale(tt.oid, information_schema._pg_truetypmod(a.*, t.*)),0) AS "numScale",
+	    CASE WHEN tt.typname IN ('vector','halfvec','sparsevec')
 	         THEN COALESCE(NULLIF(regexp_replace(format_type(a.atttypid,a.atttypmod),'[^0-9]','','g'),'')::int,0) ELSE 0 END AS "vectorDim",
-	    CASE WHEN t.typtype='e' THEN (SELECT json_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid=a.atttypid) ELSE NULL END AS enum
+	    CASE WHEN tt.typtype='e' THEN (SELECT json_agg(e.enumlabel ORDER BY e.enumsortorder) FROM pg_enum e WHERE e.enumtypid=tt.oid) ELSE NULL END AS enum,
+	    CASE WHEN t.typtype='d' THEN (SELECT json_agg(pg_get_constraintdef(dc.oid)) FROM pg_constraint dc WHERE dc.contypid=t.oid) ELSE NULL END AS "domainChecks"
 	  FROM pg_attribute a
-	  JOIN pg_class c ON c.oid=a.attrelid
-	  JOIN pg_namespace n ON n.oid=c.relnamespace
 	  JOIN pg_type t ON t.oid=a.atttypid
+	  JOIN pg_type tt ON tt.oid=information_schema._pg_truetypid(a.*, t.*)
 	  LEFT JOIN pg_attrdef ad ON ad.adrelid=a.attrelid AND ad.adnum=a.attnum
-	  WHERE n.nspname=%s AND c.relname=%s AND a.attnum>0 AND NOT a.attisdropped) x`,
-		sqlLit(schema), sqlLit(table))
+	  WHERE a.attrelid=%s AND a.attnum>0 AND NOT a.attisdropped) x`, rel)
 	if err := a.queryJSON(ctx, c, db, colQ, &cols); err != nil {
-		return dgTableMeta{}, err
+		return meta, err
 	}
 
-	// Primary key + unique columns.
-	pk := map[string]bool{}
-	uniq := map[string]bool{}
-	var keyRows []struct {
-		Column string `json:"column"`
-		Kind   string `json:"kind"`
+	// Unique keys and the primary key, as column lists.
+	var keys []struct {
+		PK   bool     `json:"pk"`
+		Cols []string `json:"cols"`
 	}
-	a.queryJSON(ctx, c, db, fmt.Sprintf(`SELECT COALESCE(json_agg(k),'[]') FROM (
-	  SELECT a.attname AS column, CASE WHEN i.indisprimary THEN 'pk' ELSE 'unique' END AS kind
-	  FROM pg_index i JOIN pg_class c ON c.oid=i.indrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-	  JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey)
-	  WHERE n.nspname=%s AND c.relname=%s AND (i.indisprimary OR i.indisunique)) k`,
-		sqlLit(schema), sqlLit(table)), &keyRows)
-	for _, k := range keyRows {
-		if k.Kind == "pk" {
-			pk[k.Column] = true
-		}
-		uniq[k.Column] = true
+	if err := a.queryJSON(ctx, c, db, fmt.Sprintf(`SELECT COALESCE(json_agg(json_build_object('pk', i.indisprimary,
+	    'cols', (SELECT json_agg(a.attname ORDER BY k.ord) FROM unnest(i.indkey) WITH ORDINALITY k(attnum, ord)
+	             JOIN pg_attribute a ON a.attrelid=i.indrelid AND a.attnum=k.attnum))),'[]')
+	  FROM pg_index i WHERE i.indrelid=%s AND (i.indisprimary OR i.indisunique) AND i.indpred IS NULL AND i.indexprs IS NULL`, rel), &keys); err != nil {
+		return meta, fmt.Errorf("reading keys: %v", err)
 	}
 
-	// Foreign keys (single-column).
-	fks := map[string]*dgFK{}
+	// Foreign keys, one entry per constraint with its columns in order.
 	var fkRows []struct {
-		Column    string `json:"column"`
-		RefSchema string `json:"refSchema"`
-		RefTable  string `json:"refTable"`
-		RefColumn string `json:"refColumn"`
+		Name      string   `json:"name"`
+		RefSchema string   `json:"refSchema"`
+		RefTable  string   `json:"refTable"`
+		Cols      []string `json:"cols"`
+		RefCols   []string `json:"refCols"`
 	}
-	a.queryJSON(ctx, c, db, fmt.Sprintf(`SELECT COALESCE(json_agg(f),'[]') FROM (
-	  SELECT att.attname AS column, rn.nspname AS "refSchema", rc.relname AS "refTable", ratt.attname AS "refColumn"
-	  FROM pg_constraint con
-	  JOIN pg_class c ON c.oid=con.conrelid JOIN pg_namespace n ON n.oid=c.relnamespace
-	  JOIN pg_class rc ON rc.oid=con.confrelid JOIN pg_namespace rn ON rn.oid=rc.relnamespace
-	  JOIN pg_attribute att ON att.attrelid=con.conrelid AND att.attnum=con.conkey[1]
-	  JOIN pg_attribute ratt ON ratt.attrelid=con.confrelid AND ratt.attnum=con.confkey[1]
-	  WHERE con.contype='f' AND array_length(con.conkey,1)=1 AND n.nspname=%s AND c.relname=%s) f`,
-		sqlLit(schema), sqlLit(table)), &fkRows)
-	for _, f := range fkRows {
-		fks[f.Column] = &dgFK{Schema: f.RefSchema, Table: f.RefTable, Column: f.RefColumn}
-	}
-
-	// TimescaleDB hypertable detection + its time column.
-	meta := dgTableMeta{Database: db, Schema: schema, Table: table}
-	var hyper []struct {
-		TimeColumn string `json:"timeColumn"`
-	}
-	a.queryJSON(ctx, c, db, fmt.Sprintf(`SELECT COALESCE(json_agg(h),'[]') FROM (
-	  SELECT column_name AS "timeColumn" FROM timescaledb_information.dimensions
-	  WHERE hypertable_schema=%s AND hypertable_name=%s AND dimension_type='Time' LIMIT 1) h`,
-		sqlLit(schema), sqlLit(table)), &hyper)
-	if len(hyper) == 1 {
-		meta.IsHypertable = true
-		meta.TimeColumn = hyper[0].TimeColumn
+	if err := a.queryJSON(ctx, c, db, fmt.Sprintf(`SELECT COALESCE(json_agg(json_build_object('name', con.conname,
+	    'refSchema', rn.nspname, 'refTable', rc.relname,
+	    'cols', (SELECT json_agg(a.attname ORDER BY k.ord) FROM unnest(con.conkey) WITH ORDINALITY k(attnum, ord)
+	             JOIN pg_attribute a ON a.attrelid=con.conrelid AND a.attnum=k.attnum),
+	    'refCols', (SELECT json_agg(a.attname ORDER BY k.ord) FROM unnest(con.confkey) WITH ORDINALITY k(attnum, ord)
+	             JOIN pg_attribute a ON a.attrelid=con.confrelid AND a.attnum=k.attnum))),'[]')
+	  FROM pg_constraint con JOIN pg_class rc ON rc.oid=con.confrelid JOIN pg_namespace rn ON rn.oid=rc.relnamespace
+	  WHERE con.contype='f' AND con.conrelid=%s`, rel), &fkRows); err != nil {
+		return meta, fmt.Errorf("reading foreign keys: %v", err)
 	}
 
-	for i := range cols {
-		cols[i].IsPrimaryKey = pk[cols[i].Name]
-		cols[i].IsUnique = uniq[cols[i].Name]
-		cols[i].FK = fks[cols[i].Name]
-		cols[i].Generators = generatorChoices(cols[i], meta)
-		cols[i].Generator = inferGenerator(cols[i], meta)
+	// Table CHECK constraints.
+	var checks []struct {
+		Name string `json:"name"`
+		Def  string `json:"def"`
 	}
-	meta.Columns = cols
+	if err := a.queryJSON(ctx, c, db, fmt.Sprintf(`SELECT COALESCE(json_agg(json_build_object('name', conname, 'def', pg_get_constraintdef(oid))),'[]')
+	  FROM pg_constraint WHERE contype='c' AND conrelid=%s`, rel), &checks); err != nil {
+		return meta, fmt.Errorf("reading CHECK constraints: %v", err)
+	}
+
+	// Partitioning: the key column and every leaf partition's bound.
+	var part []struct {
+		Strategy string   `json:"strategy"`
+		Key      string   `json:"key"`
+		Bounds   []string `json:"bounds"`
+	}
+	if err := a.queryJSON(ctx, c, db, fmt.Sprintf(`SELECT COALESCE(json_agg(json_build_object('strategy', pt.partstrat,
+	    'key', (SELECT a.attname FROM pg_attribute a WHERE a.attrelid=pt.partrelid AND a.attnum=pt.partattrs[0]),
+	    'bounds', (SELECT json_agg(pg_get_expr(pc.relpartbound, pc.oid)) FROM pg_inherits i JOIN pg_class pc ON pc.oid=i.inhrelid WHERE i.inhparent=pt.partrelid))),'[]')
+	  FROM pg_partitioned_table pt WHERE pt.partrelid=%s`, rel), &part); err != nil {
+		return meta, fmt.Errorf("reading partitions: %v", err)
+	}
+
+	// TimescaleDB hypertable, only where the extension is installed.
+	var hasTS []string
+	a.queryJSON(ctx, c, db, `SELECT COALESCE(json_agg(extname),'[]') FROM pg_extension WHERE extname='timescaledb'`, &hasTS)
+	if len(hasTS) > 0 {
+		var hyper []struct {
+			TimeColumn string `json:"timeColumn"`
+		}
+		if err := a.queryJSON(ctx, c, db, fmt.Sprintf(`SELECT COALESCE(json_agg(h),'[]') FROM (
+		  SELECT column_name AS "timeColumn" FROM timescaledb_information.dimensions
+		  WHERE hypertable_schema=%s AND hypertable_name=%s AND dimension_type='Time' LIMIT 1) h`,
+			sqlLit(schema), sqlLit(table)), &hyper); err == nil && len(hyper) == 1 {
+			meta.IsHypertable = true
+			meta.TimeColumn = hyper[0].TimeColumn
+		}
+	}
+
+	meta.Columns = make([]dgColumn, len(cols))
+	for i, x := range cols {
+		col := x.dgColumn
+		for _, dc := range x.DomainChecks {
+			for _, ck := range parseChecks(col.Domain, dc) {
+				col.Check = mergeCheck(col.Check, ck)
+			}
+		}
+		meta.Columns[i] = col
+	}
+	applyKeys(&meta, keys2(keys))
+	applyFKs(&meta, schema, table, fkRows2(fkRows))
+	for _, ck := range checks {
+		applyCheck(&meta, ck.Name, ck.Def)
+	}
+	if len(part) == 1 {
+		meta.Partitioned = true
+		applyPartition(&meta, part[0].Strategy, part[0].Key, part[0].Bounds)
+	}
 	return meta, nil
 }
 
-// dbParam returns the ?db= query value, defaulting to postgres.
-func dbParam(r *http.Request) string {
-	db := r.URL.Query().Get("db")
-	if !identOK(db) {
-		return "postgres"
-	}
-	return db
+type dgKey struct {
+	PK   bool
+	Cols []string
 }
 
-var identRe = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_$]*$`)
+type dgFKRow struct {
+	Name, RefSchema, RefTable string
+	Cols, RefCols             []string
+}
 
-func identOK(s string) bool { return s != "" && len(s) <= 63 && identRe.MatchString(s) }
+func keys2[T any](in []T) []dgKey {
+	var out []dgKey
+	for _, k := range in {
+		b, _ := json.Marshal(k)
+		var x struct {
+			PK   bool     `json:"pk"`
+			Cols []string `json:"cols"`
+		}
+		json.Unmarshal(b, &x)
+		out = append(out, dgKey{PK: x.PK, Cols: x.Cols})
+	}
+	return out
+}
 
-// sqlLit renders a Postgres string literal (single-quote escaped).
+func fkRows2[T any](in []T) []dgFKRow {
+	var out []dgFKRow
+	for _, k := range in {
+		b, _ := json.Marshal(k)
+		var x struct {
+			Name      string   `json:"name"`
+			RefSchema string   `json:"refSchema"`
+			RefTable  string   `json:"refTable"`
+			Cols      []string `json:"cols"`
+			RefCols   []string `json:"refCols"`
+		}
+		json.Unmarshal(b, &x)
+		out = append(out, dgFKRow{Name: x.Name, RefSchema: x.RefSchema, RefTable: x.RefTable, Cols: x.Cols, RefCols: x.RefCols})
+	}
+	return out
+}
+
+// applyKeys marks primary-key members, columns unique on their own, and multi-column keys.
+func applyKeys(meta *dgTableMeta, keys []dgKey) {
+	idx := colIndex(meta)
+	for _, k := range keys {
+		if k.PK {
+			for _, n := range k.Cols {
+				if i, ok := idx[n]; ok {
+					meta.Columns[i].IsPrimaryKey = true
+				}
+			}
+		}
+		if len(k.Cols) == 1 {
+			if i, ok := idx[k.Cols[0]]; ok {
+				meta.Columns[i].IsUnique = true
+			}
+		} else if len(k.Cols) > 1 {
+			meta.UniqueGroups = append(meta.UniqueGroups, k.Cols)
+		}
+	}
+}
+
+// applyFKs attaches each foreign key to its columns.
+func applyFKs(meta *dgTableMeta, schema, table string, fks []dgFKRow) {
+	idx := colIndex(meta)
+	for _, f := range fks {
+		if len(f.Cols) == 0 || len(f.Cols) != len(f.RefCols) {
+			continue
+		}
+		for pos, n := range f.Cols {
+			i, ok := idx[n]
+			if !ok {
+				continue
+			}
+			meta.Columns[i].FK = &dgFK{Schema: f.RefSchema, Table: f.RefTable, Column: f.RefCols[pos],
+				Constraint: f.Name, Columns: f.Cols, RefColumns: f.RefCols, Index: pos,
+				Self: f.RefSchema == schema && f.RefTable == table}
+		}
+	}
+}
+
+// applyCheck attaches what a table CHECK constraint says to the columns it names.
+func applyCheck(meta *dgTableMeta, name, def string) {
+	idx := colIndexLower(meta)
+	for col, ck := range parseChecks(name, def) {
+		if i, ok := idx[col]; ok {
+			meta.Columns[i].Check = mergeCheck(meta.Columns[i].Check, ck)
+		}
+	}
+}
+
+func colIndex(meta *dgTableMeta) map[string]int {
+	m := map[string]int{}
+	for i, c := range meta.Columns {
+		m[c.Name] = i
+	}
+	return m
+}
+
+func colIndexLower(meta *dgTableMeta) map[string]int {
+	m := map[string]int{}
+	for i, c := range meta.Columns {
+		m[strings.ToLower(c.Name)] = i
+	}
+	return m
+}
+
+var reBoundRange = mustRe(`(?i)FOR VALUES FROM \((.*)\) TO \((.*)\)`)
+var reBoundIn = mustRe(`(?i)FOR VALUES IN \((.*)\)`)
+
+// applyPartition reads a PostgreSQL partitioned table's bounds for its key column. A DEFAULT
+// partition takes anything, so it leaves the key unconstrained.
+func applyPartition(meta *dgTableMeta, strategy, key string, bounds []string) {
+	idx := colIndex(meta)
+	i, ok := idx[key]
+	if !ok {
+		return
+	}
+	pb := &dgPartBound{}
+	parseT := func(s string) (time.Time, bool) {
+		s = strings.Trim(strings.TrimSpace(s), "'")
+		for _, l := range []string{"2006-01-02 15:04:05-07", "2006-01-02 15:04:05.999999-07", "2006-01-02 15:04:05", "2006-01-02"} {
+			if t, err := time.Parse(l, s); err == nil {
+				return t.UTC(), true
+			}
+		}
+		return time.Time{}, false
+	}
+	for _, b := range bounds {
+		if strings.EqualFold(strings.TrimSpace(b), "DEFAULT") {
+			return
+		}
+		switch {
+		case reBoundRange.MatchString(b):
+			m := reBoundRange.FindStringSubmatch(b)
+			lo, hi := strings.TrimSpace(m[1]), strings.TrimSpace(m[2])
+			if tl, ok := parseT(lo); ok {
+				th, ok2 := parseT(hi)
+				if !ok2 {
+					th = tl.AddDate(1, 0, 0)
+				}
+				pb.TimeRanges = append(pb.TimeRanges, [2]time.Time{tl, th})
+			} else if il, err := strconv.ParseInt(strings.Trim(lo, "'"), 10, 64); err == nil {
+				ih, err := strconv.ParseInt(strings.Trim(hi, "'"), 10, 64)
+				if err != nil {
+					ih = il + 1_000_000
+				}
+				pb.IntRanges = append(pb.IntRanges, [2]int64{il, ih})
+			} else if strings.EqualFold(lo, "MINVALUE") {
+				if th, ok := parseT(hi); ok {
+					pb.TimeRanges = append(pb.TimeRanges, [2]time.Time{th.AddDate(-1, 0, 0), th})
+				}
+			}
+		case reBoundIn.MatchString(b):
+			pb.Values = append(pb.Values, quotedList(reBoundIn.FindStringSubmatch(b)[1])...)
+		}
+	}
+	if len(pb.TimeRanges)+len(pb.IntRanges)+len(pb.Values) > 0 {
+		meta.Columns[i].Partition = pb
+	}
+}
+
+// nameOK accepts any identifier a server would: not empty, no NUL, of sensible length.
+// Every name is quoted (qIdent) or passed as a literal (sqlLit) wherever it is used.
+func nameOK(s string) bool { return s != "" && len(s) <= 128 && !strings.ContainsRune(s, 0) }
+
+// dbParam returns the ?db= value. An empty one is the engine's default (postgres on
+// PostgreSQL); a malformed one is refused, never replaced.
+func dbParam(w http.ResponseWriter, r *http.Request, c dbConn) (string, bool) {
+	db := r.URL.Query().Get("db")
+	if db == "" {
+		if c.Engine == "postgres" {
+			return "postgres", true
+		}
+		writeErr(w, http.StatusBadRequest, "db is required")
+		return "", false
+	}
+	if !nameOK(db) {
+		writeErr(w, http.StatusBadRequest, "invalid database name")
+		return "", false
+	}
+	return db, true
+}
+
+// sqlLit renders a PostgreSQL string literal (single-quote escaped). MySQL callers use
+// sqlLitFor("mysql", …), which also escapes backslashes.
 func sqlLit(s string) string { return "'" + strings.ReplaceAll(s, "'", "''") + "'" }

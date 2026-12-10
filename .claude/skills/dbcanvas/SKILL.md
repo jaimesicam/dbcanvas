@@ -294,8 +294,22 @@ RUN=$(api -X POST "$URL/api/benchmark/runs" \
 api "$URL/api/benchmark/runs/$RUN" | jq '{status, message, tps, qps}'
 ```
 
-The Data Generator (`/api/datagen/…/generate`) fills tables with realistic data, and the
-Query Runner (`/api/queryrun/runs`) runs SQL on several nodes at once.
+The Data Generator fills tables with realistic data, and the Query Runner
+(`/api/queryrun/runs`) runs SQL on several nodes at once. For test data, prefer the command:
+
+```sh
+dbcanvas datagen scenarios                                   # starter, ecommerce, hr, library, blog, helpdesk, restaurant, bank, hotel, iot, airline, school, hospital, logistics
+dbcanvas datagen run repro-1234 ps-01 --scenario ecommerce --scale 2 --seed 42 --wait
+dbcanvas datagen fill repro-1234 pg-01 appdb.public.events --rows 1000000 --workers 8 --wait
+dbcanvas datagen fill repro-1234 ps-01 appdb.orders --until-size 5GiB --wait   # or --trickle --rate 50
+dbcanvas datagen jobs repro-1234
+```
+
+A scenario creates its database (with foreign keys, indexes and checks) and refuses one it did not
+make; `--recreate` replaces one it did, and `--add` loads more rows into it (starter, ecommerce, library, iot,
+airline and logistics; the others refuse, saying why). A lab can arrive loaded: `dbcanvas up lab --node ps --data ps-01=library:seed=42`
+(or a stack file's `data:` list) deploys, waits, then loads and checks each data set. The API behind it is `/api/datagen/…` (`generate`,
+`generate-set` for several existing tables in foreign-key order, `scenario`, `jobs`).
 
 ### D. Find out what happened
 

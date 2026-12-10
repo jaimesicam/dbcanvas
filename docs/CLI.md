@@ -134,10 +134,17 @@ which is the same as a stack file with that `name`, `ttl`, `labels` and `nodes` 
 | `--node SPEC` | A compose entry, repeatable. With `NAME`, instead of `-f`. |
 | `--ttl 8h` | The stack's lifetime: any whole number of minutes from `30m` to `30d`, such as `6h`, `90m`, `3d` or `2w`. With `NAME`. |
 | `--label k=v` | A label on the stack, repeatable. With `NAME`. |
+| `--data NODE=SCENARIO` | Load a [Data Generator](DATA_GENERATOR.md#scenarios) scenario onto a node once it is up, such as `ps-01=library:scale=5,seed=42` (options `scale`, `seed`, `db`, `asOf`, `enumTypes`). Repeatable; with `NAME`, like a file's `data:`. `up` then waits for the nodes and the data. |
 | `--json` | Print the plan, whether the deploy started, and with `--wait` each node's final state and error, as one JSON object. |
 
 Without `--wait`, `up` returns once the deploy has started; `dbcanvas ls` and the browser show
-its progress.
+its progress. With data to load (`--data`, or a file's `data:`) it always waits: it deploys,
+waits for the nodes, then creates each data set, prints its rows and checks, and exits non-zero
+when one did not load in full. Each scenario name is checked before anything is deployed.
+
+```sh
+dbcanvas up shop-lab --node 'ps,version=8.4' --node pg --data ps-01=ecommerce --data 'pg-01=ecommerce:scale=2,seed=7' --ttl 4h
+```
 
 ```console
 $ dbcanvas up -f pxc-lab.yaml --dry-run
@@ -242,6 +249,8 @@ platform: arm64        # optional: the database nodes' architecture
 nodes:
   - pxc:3,version=8.4,os=el9,monitor
   - pmm
+data:                  # optional: Data Generator scenarios to load once the nodes are up
+  - pxc-01=library:scale=5,seed=42
 ```
 
 | Key | |
@@ -252,6 +261,7 @@ nodes:
 | `platform` | `amd64` or `arm64` for every database node that does not choose its own architecture. |
 | `nodes` | Compose entries, one per node or cluster (below). |
 | `design` | The full canvas document, as `dbcanvas export` writes it. Give `nodes` or `design`, not both. |
+| `data` | Data sets `dbcanvas up` loads once the nodes are up: `NODE=SCENARIO[:scale=N,seed=N,db=NAME,asOf=DATE]`, or a map with `node`, `scenario`, `scale`, `seed`, `db`, `asOf`. NODE is the node's label (`ps-01`). Applying the file from the browser ignores it: the Data Generator's Scenario tab does the same by hand. |
 
 ### Compose entries
 

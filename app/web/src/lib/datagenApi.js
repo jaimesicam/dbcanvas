@@ -49,14 +49,57 @@ export const datagenApi = {
     request('GET', `${base(sid, nid)}/columns?db=${encodeURIComponent(db)}&schema=${encodeURIComponent(schema)}&table=${encodeURIComponent(table)}`),
   // Creates dbcanvas_sample (customers, orders) on a node with nothing to fill; idempotent.
   sampleSchema: (sid, nid) => request('POST', `${base(sid, nid)}/sample-schema`),
-  preview: (sid, nid, cfg) => request('POST', `${base(sid, nid)}/preview`, cfg),
+  preview: (sid, nid, cfg, rows = 10) => request('POST', `${base(sid, nid)}/preview?rows=${rows}`, cfg),
   generate: (sid, nid, cfg) => request('POST', `${base(sid, nid)}/generate`, cfg),
+  testInsert: (sid, nid, cfg) => request('POST', `${base(sid, nid)}/test-insert`, cfg),
   job: (jobId) => request('GET', `/api/datagen/jobs/${jobId}`),
   cancel: (jobId) => request('POST', `/api/datagen/jobs/${jobId}/cancel`),
+  jobs: (stackId) => request('GET', `/api/datagen/jobs${stackId ? `?stackId=${encodeURIComponent(stackId)}` : ''}`),
+  // Scenarios: related schemas created and filled in one job (app/datagen_scn*.go).
+  scenarios: () => request('GET', '/api/datagen/scenarios'),
+  scenario: (name, engine) => request('GET', `/api/datagen/scenarios/${encodeURIComponent(name)}?engine=${encodeURIComponent(engine || '')}`),
+  scenarioPreview: (sid, nid, body) => request('POST', `${base(sid, nid)}/scenario/preview`, body),
+  scenarioRun: (sid, nid, body) => request('POST', `${base(sid, nid)}/scenario`, body),
+  // Valkey: keys rather than rows (app/datagen_valkey.go).
+  valkeyPreview: (sid, nid, body) => request('POST', `${base(sid, nid)}/valkey/preview`, body),
+  valkeyRun: (sid, nid, body) => request('POST', `${base(sid, nid)}/valkey`, body),
+  datasets: (sid, nid) => request('GET', `${base(sid, nid)}/datasets`),
+  // Several existing tables in one job, parents first (app/datagen_set.go).
+  setPlan: (sid, nid, body) => request('POST', `${base(sid, nid)}/generate-set/plan`, body),
+  setRun: (sid, nid, body) => request('POST', `${base(sid, nid)}/generate-set`, body),
+  // Saved column templates (app/datagen_templates.go), matched to a table by its signature.
+  templates: (engine, signature) => request('GET', `/api/datagen/templates?engine=${encodeURIComponent(engine || '')}&signature=${encodeURIComponent(signature || '')}`),
+  saveTemplate: (body) => request('POST', '/api/datagen/templates', body),
+  deleteTemplate: (id) => request('DELETE', `/api/datagen/templates/${encodeURIComponent(id)}`),
+  importTemplate: async (text) => {
+    const res = await fetch('/api/datagen/templates', { method: 'POST', headers: { 'Content-Type': 'application/yaml' }, credentials: 'same-origin', body: text })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`)
+    return data
+  },
+  // A scenario defined in YAML alone, kept in ~/.dbcanvas/scenarios.
+  importScenario: async (text, replace) => {
+    const res = await fetch(`/api/datagen/scenarios${replace ? '?replace=1' : ''}`, { method: 'POST', headers: { 'Content-Type': 'application/yaml' }, credentials: 'same-origin', body: text })
+    const data = await res.json().catch(() => null)
+    if (!res.ok) throw new Error((data && data.error) || `Request failed (${res.status})`)
+    return data
+  },
+  deleteScenario: (name) => request('DELETE', `/api/datagen/scenarios/${encodeURIComponent(name)}`),
+  // Run a finished job again: the same settings, so the same seed.
+  rerun: (job) => request('POST', jobEndpoint(job), job.config || {}),
+  dropDataset: (sid, nid, db) => request('DELETE', `${base(sid, nid)}/datasets/${encodeURIComponent(db)}?confirm=${encodeURIComponent(db)}`),
 }
+
+// The API path a finished job's settings were sent to, for "Copy as API call".
+export const jobEndpoint = (j) =>
+  j.kind === 'scenario' ? `${base(j.stackId, j.nodeId)}/scenario`
+    : j.kind === 'set' ? `${base(j.stackId, j.nodeId)}/generate-set`
+    : j.kind === 'valkey' ? `${base(j.stackId, j.nodeId)}/valkey`
+      : `${base(j.stackId, j.nodeId)}/generate`
 
 // Human labels for the generator combobox options.
 export const GENERATOR_LABELS = {
+  mongo_ref: 'Reference (another collection)',
   auto: 'Auto-detect',
   skip: 'Skip column',
   default: 'Use database default',
@@ -108,6 +151,60 @@ export const GENERATOR_LABELS = {
   maxkey: 'MaxKey',
   embedded: 'Embedded document',
   array: 'Array',
+  // Types and realistic-data generators
+  year: 'Year',
+  timeofday: 'Time of day',
+  interval: 'Interval',
+  bytes: 'Random bytes',
+  uuid_bin: 'UUID as bytes',
+  bits: 'Bit string',
+  set: 'Set members',
+  geo_point: 'Geographic point',
+  range: 'Range',
+  array_of: 'Array of values',
+  xml: 'XML fragment',
+  ipv6: 'IPv6 address',
+  street: 'Street address',
+  region: 'State / region',
+  postcode: 'Postal code',
+  country_code: 'Country code (ISO)',
+  lat: 'Latitude',
+  lon: 'Longitude',
+  gender: 'Gender',
+  age: 'Age',
+  dob: 'Date of birth',
+  recent: 'Recent timestamp',
+  after: 'After another column',
+  price: 'Price',
+  pct: 'Percentage',
+  normal: 'Normal distribution',
+  sentence: 'Sentence',
+  paragraph: 'Paragraph',
+  title: 'Title',
+  pattern: 'Pattern',
+  oneof: 'One of a list',
+  weighted: 'Weighted list',
+  sku: 'SKU',
+  currency: 'Currency code',
+  ean13: 'EAN-13 barcode',
+  isbn: 'ISBN-13',
+  token: 'Token',
+  hexhash: 'Hex hash',
+  pwhash: 'Password hash',
+  hostname: 'Hostname',
+  useragent: 'User agent',
+  http_method: 'HTTP method',
+  http_status: 'HTTP status',
+  mime: 'MIME type',
+  slug: 'Slug',
+  color: 'Color',
+  product: 'Product name',
+  category: 'Category',
+  ulid: 'ULID',
+  uuid7: 'UUID v7 (time-ordered)',
+  self_tree: 'Tree of this table',
+  expr: 'Computed from other columns',
+  copy: 'Copy of another column',
 }
 
 export const genLabel = (id) => GENERATOR_LABELS[id] || id
@@ -133,16 +230,22 @@ export const BSON_TYPES = [
   { udt: 'maxKey', label: 'MaxKey', gen: 'maxkey' },
 ]
 
+// The string generators a String field offers (mirrors mongoStringGens on the server).
+const MONGO_STRING_GENS = ['firstname', 'lastname', 'fullname', 'username', 'email', 'phone', 'street', 'address', 'city', 'region',
+  'postcode', 'country', 'country_code', 'company', 'jobtitle', 'url', 'hostname', 'ipaddr', 'ipv6', 'macaddr', 'uuid', 'ulid', 'sku',
+  'ean13', 'isbn', 'currency', 'gender', 'color', 'product', 'category', 'slug', 'token', 'hexhash', 'pwhash', 'useragent',
+  'http_method', 'http_status', 'mime', 'title', 'sentence', 'paragraph', 'pattern', 'oneof', 'weighted', 'enum', 'ts_device']
+
 // The combobox choices per BSON type (mirrors mongoGeneratorChoices on the server).
 const MONGO_BASE = ['auto', 'skip', 'constant', 'null']
 export const mongoChoices = (udt) => {
   const head = (...opts) => [...opts, ...MONGO_BASE]
   switch (udt) {
-    case 'objectId': return head('objectid')
-    case 'string': return [...head('text', 'lorem'), 'firstname', 'lastname', 'fullname', 'username', 'email', 'phone', 'city', 'country', 'company', 'jobtitle', 'address', 'url', 'uuid', 'enum']
+    case 'objectId': return head('objectid', 'mongo_ref')
+    case 'string': return [...head('text', 'lorem', 'mongo_ref'), ...MONGO_STRING_GENS]
     case 'double': return head('double', 'decimal128', 'randint')
-    case 'int': return head('randint', 'seqint', 'int64')
-    case 'long': return head('int64', 'randint', 'seqint')
+    case 'int': return head('randint', 'seqint', 'int64', 'mongo_ref')
+    case 'long': return head('int64', 'randint', 'seqint', 'mongo_ref')
     case 'decimal': return head('decimal128', 'double')
     case 'bool': return head('bool')
     case 'date': return head('bson_date')

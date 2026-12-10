@@ -1,0 +1,194 @@
+# A customer-support helpdesk: organizations and their users raise tickets, agents answer
+# them under SLA policies.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: helpdesk
+title: Helpdesk
+description: Organizations and their users, agents, SLA policies, and two years of tickets with their conversation and tags. A ticket's status matches its timestamps, its first response is its first agent reply, and its SLA flag is exactly what its policy says.
+database: helpdesk
+version: 1
+noAppend: "organization names would repeat"
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: sla_policies
+    rows: "4, fixed: one per priority"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: priority, type: enum, values: [low, normal, high, urgent], unique: true}
+      - {name: first_response_hours, type: int}
+      - {name: resolution_hours, type: int}
+  - name: organizations
+    rows: "300 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(120), unique: true}
+      - {name: domain, type: string(120), unique: true}
+      - {name: plan, type: enum, values: [free, team, business, enterprise], fill: "free 35, team 35, business 22, enterprise 8"}
+      - {name: created_at, type: timestamp, fill: "within six years"}
+  - name: users
+    rows: "5,000 × scale: a few organizations have most of them"
+    columns:
+      - {name: id, type: id}
+      - {name: organization_id, type: ref, ref: organizations.id, nullable: true, fill: "10% NULL: people writing in on their own"}
+      - {name: name, type: string(120)}
+      - {name: email, type: string(255), unique: true, fill: "at the organization's domain"}
+      - {name: created_at, type: timestamp, fill: "after the organization"}
+    indexes: [[organization_id]]
+  - name: agents
+    rows: "50, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(120)}
+      - {name: email, type: string(255), unique: true}
+      - {name: team, type: enum, values: [tier1, tier2, billing], fill: "tier1 60, tier2 30, billing 10"}
+      - {name: is_active, type: bool, fill: "90% true"}
+      - {name: created_at, type: timestamp}
+  - name: tags
+    rows: "31, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(40), unique: true}
+  - name: tickets
+    rows: "20,000 × scale over two years"
+    columns:
+      - {name: id, type: id}
+      - {name: requester_id, type: ref, ref: users.id, fill: "a user who had joined by then; a long tail"}
+      - {name: organization_id, type: ref, ref: organizations.id, nullable: true, fill: "the requester's"}
+      - {name: assignee_id, type: ref, ref: agents.id, nullable: true, fill: "NULL while new"}
+      - {name: sla_policy_id, type: ref, ref: sla_policies.id, fill: "the policy of its priority"}
+      - {name: subject, type: string(200)}
+      - {name: priority, type: enum, values: [low, normal, high, urgent], fill: "low 25, normal 50, high 20, urgent 5"}
+      - {name: status, type: enum, values: [new, open, pending, solved, closed], fill: "by age: recent tickets are still open"}
+      - {name: channel, type: enum, values: [email, web, chat, phone], fill: "email 45, web 30, chat 18, phone 7"}
+      - {name: created_at, type: timestamp}
+      - {name: first_response_at, type: timestamp, nullable: true, fill: "the first agent reply; NULL while new"}
+      - {name: solved_at, type: timestamp, nullable: true, fill: "set for solved and closed"}
+      - {name: updated_at, type: timestamp, fill: "the last comment"}
+      - {name: sla_breached, type: bool, fill: "the first response or the resolution came later than the policy allows"}
+      - {name: satisfaction, type: int, nullable: true, fill: "1 to 5 on 30% of solved and closed tickets"}
+    indexes: [[requester_id, created_at], [organization_id, created_at], [assignee_id, status], [status, priority, created_at]]
+  - name: ticket_comments
+    rows: "about 75,000 × scale: the request, the first reply, then back and forth"
+    columns:
+      - {name: id, type: id}
+      - {name: ticket_id, type: ref, ref: tickets.id}
+      - {name: author_type, type: enum, values: [requester, agent]}
+      - {name: user_id, type: ref, ref: users.id, nullable: true, fill: "the requester, when the requester wrote it"}
+      - {name: agent_id, type: ref, ref: agents.id, nullable: true, fill: "set when an agent wrote it"}
+      - {name: body, type: text}
+      - {name: is_public, type: bool, fill: "agents' internal notes are not (15%)"}
+      - {name: created_at, type: timestamp}
+    indexes: [[ticket_id, created_at], [agent_id]]
+  - name: ticket_tags
+    rows: "0 to 3 per ticket"
+    primaryKey: [ticket_id, tag_id]
+    columns:
+      - {name: ticket_id, type: ref, ref: tickets.id}
+      - {name: tag_id, type: ref, ref: tags.id}
+    indexes: [[tag_id]]
+checks:
+  - name: a ticket whose organization is not its requester's
+    sql: >-
+      SELECT t.id FROM tickets t JOIN users u ON u.id = t.requester_id
+      WHERE (t.organization_id IS NULL) <> (u.organization_id IS NULL) OR t.organization_id <> u.organization_id
+  - name: a ticket whose status disagrees with its timestamps
+    sql: >-
+      SELECT id FROM tickets
+      WHERE (status = 'new' AND (assignee_id IS NOT NULL OR first_response_at IS NOT NULL))
+         OR (status <> 'new' AND (assignee_id IS NULL OR first_response_at IS NULL))
+         OR (status IN ('solved', 'closed')) <> (solved_at IS NOT NULL)
+         OR first_response_at < created_at OR solved_at < first_response_at OR updated_at < created_at
+         OR (satisfaction IS NOT NULL AND status NOT IN ('solved', 'closed'))
+         OR created_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+  - name: a ticket whose first response is not its first agent comment
+    sql: >-
+      SELECT t.id FROM tickets t LEFT JOIN (SELECT ticket_id, MIN(created_at) AS first_reply FROM ticket_comments WHERE author_type = 'agent' GROUP BY ticket_id) c
+        ON c.ticket_id = t.id
+      WHERE (t.first_response_at IS NULL) <> (c.first_reply IS NULL) OR t.first_response_at <> c.first_reply
+  - name: a comment by the wrong person, or before its ticket
+    sql: >-
+      SELECT c.id FROM ticket_comments c JOIN tickets t ON t.id = c.ticket_id
+      WHERE (c.author_type = 'requester' AND (c.user_id IS NULL OR c.agent_id IS NOT NULL OR c.user_id <> t.requester_id))
+         OR (c.author_type = 'agent' AND (c.agent_id IS NULL OR c.user_id IS NOT NULL))
+         OR c.created_at < t.created_at
+  - name: an SLA flag that disagrees with the ticket's policy
+    mysql: >-
+      SELECT t.id FROM tickets t JOIN sla_policies p ON p.id = t.sla_policy_id
+      WHERE p.priority <> t.priority
+         OR t.sla_breached <> COALESCE(TIMESTAMPDIFF(SECOND, t.created_at, t.first_response_at) > p.first_response_hours * 3600
+                                    OR TIMESTAMPDIFF(SECOND, t.created_at, t.solved_at) > p.resolution_hours * 3600, 0)
+    postgres: >-
+      SELECT t.id FROM tickets t JOIN sla_policies p ON p.id = t.sla_policy_id
+      WHERE p.priority <> t.priority
+         OR t.sla_breached <> COALESCE(EXTRACT(EPOCH FROM t.first_response_at - t.created_at) > p.first_response_hours * 3600
+                                    OR EXTRACT(EPOCH FROM t.solved_at - t.created_at) > p.resolution_hours * 3600, false)
+  - name: a user who joined before their organization existed
+    sql: SELECT u.id FROM users u JOIN organizations o ON o.id = u.organization_id WHERE u.created_at < o.created_at
+queries:
+  - name: Open tickets by priority and age
+    mysql: >-
+      SELECT priority, COUNT(*) AS open_tickets, ROUND(AVG(TIMESTAMPDIFF(HOUR, created_at, (SELECT MAX(as_of) FROM _dbcanvas_dataset))), 1) AS avg_age_hours
+      FROM tickets WHERE status IN ('new', 'open', 'pending') GROUP BY priority ORDER BY FIELD(priority, 'urgent', 'high', 'normal', 'low')
+    postgres: >-
+      SELECT priority, COUNT(*) AS open_tickets, ROUND(AVG(EXTRACT(EPOCH FROM (SELECT MAX(as_of) FROM _dbcanvas_dataset) - created_at) / 3600)::numeric, 1) AS avg_age_hours
+      FROM tickets WHERE status IN ('new', 'open', 'pending') GROUP BY priority ORDER BY array_position(ARRAY['urgent','high','normal','low'], priority::text)
+  - name: SLA breaches per month
+    mysql: SELECT DATE_FORMAT(created_at, '%Y-%m') AS month, COUNT(*) AS tickets, SUM(sla_breached) AS breached FROM tickets GROUP BY month ORDER BY month
+    postgres: SELECT to_char(created_at, 'YYYY-MM') AS month, COUNT(*) AS tickets, SUM(CASE WHEN sla_breached THEN 1 ELSE 0 END) AS breached FROM tickets GROUP BY month ORDER BY month
+  - name: Agents by tickets solved and satisfaction
+    sql: >-
+      SELECT a.name, a.team, COUNT(*) AS solved, ROUND(AVG(t.satisfaction), 2) AS satisfaction
+      FROM tickets t JOIN agents a ON a.id = t.assignee_id WHERE t.status IN ('solved', 'closed') GROUP BY a.id, a.name, a.team ORDER BY solved DESC
+  - name: First response by channel (hours; the median on PostgreSQL, the mean on MySQL)
+    mysql: SELECT channel, COUNT(*) AS tickets, ROUND(AVG(TIMESTAMPDIFF(MINUTE, created_at, first_response_at)) / 60, 1) AS avg_hours FROM tickets WHERE first_response_at IS NOT NULL GROUP BY channel
+    postgres: SELECT channel, COUNT(*) AS tickets, ROUND((percentile_cont(0.5) WITHIN GROUP (ORDER BY EXTRACT(EPOCH FROM first_response_at - created_at)) / 3600)::numeric, 1) AS median_hours FROM tickets WHERE first_response_at IS NOT NULL GROUP BY channel
+  - name: Organizations raising the most tickets
+    sql: SELECT o.name, o.plan, COUNT(*) AS tickets FROM tickets t JOIN organizations o ON o.id = t.organization_id GROUP BY o.id, o.name, o.plan ORDER BY tickets DESC LIMIT 20
+  - name: Busiest tags this quarter
+    mysql: >-
+      SELECT g.name, COUNT(*) AS tickets FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id JOIN tickets t ON t.id = tt.ticket_id
+      WHERE t.created_at >= DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 90 DAY) GROUP BY g.id, g.name ORDER BY tickets DESC
+    postgres: >-
+      SELECT g.name, COUNT(*) AS tickets FROM ticket_tags tt JOIN tags g ON g.id = tt.tag_id JOIN tickets t ON t.id = tt.ticket_id
+      WHERE t.created_at >= (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '90 days' GROUP BY g.id, g.name ORDER BY tickets DESC
+  - name: A ticket's conversation
+    sql: >-
+      SELECT c.created_at, c.author_type, COALESCE(u.name, a.name) AS author, c.is_public, c.body FROM ticket_comments c
+      LEFT JOIN users u ON u.id = c.user_id LEFT JOIN agents a ON a.id = c.agent_id
+      WHERE c.ticket_id = (SELECT ticket_id FROM ticket_comments GROUP BY ticket_id ORDER BY COUNT(*) DESC LIMIT 1) ORDER BY c.created_at
+  - name: Each agent's open queue
+    sql: SELECT a.name, COUNT(*) AS open_tickets FROM tickets t JOIN agents a ON a.id = t.assignee_id WHERE t.status IN ('open', 'pending') GROUP BY a.id, a.name ORDER BY open_tickets DESC
+  - name: "Slow on purpose: tickets updated in the last week (no index on updated_at)"
+    mysql: SELECT COUNT(*) FROM tickets WHERE updated_at >= DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 7 DAY)
+    postgres: SELECT COUNT(*) FROM tickets WHERE updated_at >= (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '7 days'
+  - name: "Slow on purpose: subjects containing a word"
+    sql: SELECT id, subject FROM tickets WHERE LOWER(subject) LIKE '%refund%' LIMIT 50
+mongodb:
+  collections:
+    - {name: sla_policies, from: sla_policies}
+    - {name: organizations, from: organizations}
+    - {name: users, from: users}
+    - {name: agents, from: agents}
+    - {name: tags, from: tags}
+    - name: tickets
+      from: tickets
+      embed:
+        - {table: ticket_comments, as: comments, key: ticket_id}
+        - table: ticket_tags
+          as: tags
+          key: ticket_id
+          denormalize:
+            - {as: tag, ref: tag_id, table: tags, fields: [name]}
+      denormalize:
+        - {as: requester, ref: requester_id, table: users, fields: [name, email]}
+  indexes:
+    - {collection: users, keys: ["email:1"], unique: true}
+    - {collection: tickets, keys: ["requester._id:1", "created_at:-1"]}
+    - {collection: tickets, keys: ["organization_id:1", "created_at:-1"]}
+    - {collection: tickets, keys: ["assignee_id:1", "status:1"]}
+    - {collection: tickets, keys: ["status:1", "priority:1", "created_at:1"]}
+    - {collection: tickets, keys: ["tags.tag._id:1"]}

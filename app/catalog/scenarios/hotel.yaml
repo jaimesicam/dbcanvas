@@ -1,0 +1,185 @@
+# A hotel group: hotels with room types and rooms, guests, a year of bookings and the next two
+# months, payments and housekeeping.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: hotel
+title: Hotel group
+description: Six hotels with room types and rooms, guests, a year of bookings and two months ahead, payments and housekeeping. A room is never booked for two stays at once, a party fits its room, the total is nights × rate, and guests who have left have paid in full.
+database: hotel
+version: 1
+noAppend: "new rooms would take room numbers the hotels already use"
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: hotels
+    rows: "6, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: char(3), unique: true}
+      - {name: name, type: string(100), unique: true}
+      - {name: city, type: string(80)}
+      - {name: stars, type: int, fill: "3 to 5"}
+  - name: room_types
+    rows: "4 per hotel, fixed"
+    fixed: true
+    unique: [[hotel_id, name]]
+    columns:
+      - {name: id, type: id}
+      - {name: hotel_id, type: ref, ref: hotels.id}
+      - {name: name, type: string(40), fill: "Standard, Deluxe, Family, Suite"}
+      - {name: capacity, type: int}
+      - {name: base_rate, type: "decimal(8,2)", fill: "by type and the hotel's stars"}
+  - name: rooms
+    rows: "60 per hotel × scale"
+    unique: [[hotel_id, number]]
+    columns:
+      - {name: id, type: id}
+      - {name: hotel_id, type: ref, ref: hotels.id}
+      - {name: room_type_id, type: ref, ref: room_types.id, fill: "one of the hotel's own types"}
+      - {name: number, type: string(6), fill: "floor and door: 304"}
+      - {name: floor, type: int}
+      - {name: out_of_service, type: bool, fill: "2% true"}
+    indexes: [[room_type_id]]
+  - name: guests
+    rows: "8,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: email, type: string(255), unique: true}
+      - {name: phone, type: string(30), nullable: true}
+      - {name: country_code, type: char(2)}
+      - {name: loyalty_tier, type: enum, values: [none, silver, gold, platinum], fill: "none 70, silver 18, gold 9, platinum 3"}
+      - {name: created_at, type: timestamp}
+    indexes: [[last_name, first_name]]
+  - name: bookings
+    rows: "about 32,000 × scale: each room's calendar, stay after stay"
+    columns:
+      - {name: id, type: id}
+      - {name: guest_id, type: ref, ref: guests.id, fill: "a long tail: some guests come back often"}
+      - {name: hotel_id, type: ref, ref: hotels.id}
+      - {name: room_id, type: ref, ref: rooms.id}
+      - {name: check_in, type: date}
+      - {name: check_out, type: date, fill: "1 to 10 nights later"}
+      - {name: adults, type: int}
+      - {name: children, type: int}
+      - {name: status, type: enum, values: [confirmed, checked_in, checked_out, cancelled, no_show], fill: "from the dates; 8% cancelled, 2% no-shows"}
+      - {name: channel, type: enum, values: [direct, ota, phone, corporate], fill: "direct 35, ota 45, phone 8, corporate 12"}
+      - {name: nightly_rate, type: "decimal(8,2)", fill: "the type's rate, higher on weekends and in summer"}
+      - {name: total, type: "decimal(10,2)", fill: "nights × nightly_rate"}
+      - {name: created_at, type: timestamp, fill: "before check_in"}
+    indexes: [[room_id, check_in], [hotel_id, check_in], [guest_id]]
+  - name: payments
+    rows: "a deposit or the full amount, by status"
+    columns:
+      - {name: id, type: id}
+      - {name: booking_id, type: ref, ref: bookings.id}
+      - {name: amount, type: "decimal(10,2)"}
+      - {name: method, type: enum, values: [card, cash, transfer, voucher]}
+      - {name: paid_at, type: timestamp}
+    indexes: [[booking_id]]
+  - name: housekeeping
+    rows: "a cleaning on every departure"
+    columns:
+      - {name: id, type: id}
+      - {name: room_id, type: ref, ref: rooms.id}
+      - {name: task_date, type: date}
+      - {name: kind, type: enum, values: [clean, deep_clean, inspection]}
+      - {name: status, type: enum, values: [pending, done]}
+      - {name: done_by, type: string(80), nullable: true, fill: "set when done"}
+    indexes: [[room_id, task_date]]
+checks:
+  - name: two live bookings of a room on the same night
+    sql: >-
+      SELECT a.id FROM bookings a JOIN bookings b ON b.room_id = a.room_id AND b.id <> a.id
+      WHERE a.status <> 'cancelled' AND b.status <> 'cancelled' AND a.check_in < b.check_out AND b.check_in < a.check_out
+  - name: a booking at another hotel's room, a room of another hotel's type, or more guests than the room holds
+    sql: >-
+      SELECT b.id FROM bookings b JOIN rooms r ON r.id = b.room_id JOIN room_types t ON t.id = r.room_type_id
+      WHERE r.hotel_id <> b.hotel_id OR t.hotel_id <> r.hotel_id OR b.adults + b.children > t.capacity OR b.adults < 1
+  - name: a total that is not nights × the nightly rate, or a stay of no nights
+    mysql: SELECT id FROM bookings WHERE DATEDIFF(check_out, check_in) < 1 OR total <> DATEDIFF(check_out, check_in) * nightly_rate
+    postgres: SELECT id FROM bookings WHERE check_out - check_in < 1 OR total <> (check_out - check_in) * nightly_rate
+  - name: a booking whose status does not fit its dates
+    mysql: >-
+      SELECT b.id FROM bookings b, (SELECT DATE(MAX(as_of)) AS today FROM _dbcanvas_dataset) d
+      WHERE (b.status = 'confirmed' AND b.check_in <= d.today) OR (b.status = 'checked_in' AND NOT (b.check_in <= d.today AND b.check_out > d.today))
+         OR (b.status IN ('checked_out', 'no_show') AND b.check_out > d.today) OR b.created_at > b.check_in
+    postgres: >-
+      SELECT b.id FROM bookings b, (SELECT MAX(as_of)::date AS today FROM _dbcanvas_dataset) d
+      WHERE (b.status = 'confirmed' AND b.check_in <= d.today) OR (b.status = 'checked_in' AND NOT (b.check_in <= d.today AND b.check_out > d.today))
+         OR (b.status IN ('checked_out', 'no_show') AND b.check_out > d.today) OR b.created_at::date > b.check_in
+  - name: a stay that has ended without being paid in full, a cancelled one with payments, or more paid than due
+    sql: >-
+      SELECT b.id FROM bookings b LEFT JOIN (SELECT booking_id, SUM(amount) AS paid FROM payments GROUP BY booking_id) p ON p.booking_id = b.id
+      WHERE (b.status = 'checked_out' AND COALESCE(p.paid, 0) <> b.total) OR (b.status = 'cancelled' AND p.paid IS NOT NULL)
+         OR COALESCE(p.paid, 0) > b.total
+  - name: a departure with no cleaning booked for the room that day
+    sql: >-
+      SELECT b.id FROM bookings b WHERE b.status = 'checked_out'
+        AND NOT EXISTS (SELECT 1 FROM housekeeping h WHERE h.room_id = b.room_id AND h.task_date = b.check_out AND h.kind = 'clean')
+queries:
+  - name: Occupancy per hotel, last 30 nights
+    mysql: >-
+      SELECT h.name, ROUND(100 * SUM(DATEDIFF(LEAST(b.check_out, d.today), GREATEST(b.check_in, d.today - INTERVAL 30 DAY))) / (30 * (SELECT COUNT(*) FROM rooms r WHERE r.hotel_id = h.id)), 1) AS occupancy_pct
+      FROM hotels h JOIN bookings b ON b.hotel_id = h.id, (SELECT DATE(MAX(as_of)) AS today FROM _dbcanvas_dataset) d
+      WHERE b.status IN ('checked_in', 'checked_out') AND b.check_out > d.today - INTERVAL 30 DAY AND b.check_in < d.today GROUP BY h.id, h.name ORDER BY occupancy_pct DESC
+    postgres: >-
+      SELECT h.name, ROUND(100.0 * SUM(LEAST(b.check_out, d.today) - GREATEST(b.check_in, d.today - 30)) / (30 * (SELECT COUNT(*) FROM rooms r WHERE r.hotel_id = h.id)), 1) AS occupancy_pct
+      FROM hotels h JOIN bookings b ON b.hotel_id = h.id, (SELECT MAX(as_of)::date AS today FROM _dbcanvas_dataset) d
+      WHERE b.status IN ('checked_in', 'checked_out') AND b.check_out > d.today - 30 AND b.check_in < d.today GROUP BY h.id, h.name ORDER BY occupancy_pct DESC
+  - name: Arrivals tomorrow
+    mysql: >-
+      SELECT h.code, r.number, g.last_name, b.adults, b.children, b.check_out FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN rooms r ON r.id = b.room_id JOIN guests g ON g.id = b.guest_id
+      WHERE b.status = 'confirmed' AND b.check_in = (SELECT DATE(MAX(as_of)) + INTERVAL 1 DAY FROM _dbcanvas_dataset) ORDER BY h.code, r.number
+    postgres: >-
+      SELECT h.code, r.number, g.last_name, b.adults, b.children, b.check_out FROM bookings b JOIN hotels h ON h.id = b.hotel_id JOIN rooms r ON r.id = b.room_id JOIN guests g ON g.id = b.guest_id
+      WHERE b.status = 'confirmed' AND b.check_in = (SELECT MAX(as_of)::date + 1 FROM _dbcanvas_dataset) ORDER BY h.code, r.number
+  - name: Free rooms tonight
+    mysql: >-
+      SELECT h.code, t.name, COUNT(*) AS free_rooms FROM rooms r JOIN hotels h ON h.id = r.hotel_id JOIN room_types t ON t.id = r.room_type_id
+      WHERE NOT r.out_of_service AND NOT EXISTS (SELECT 1 FROM bookings b, (SELECT DATE(MAX(as_of)) AS today FROM _dbcanvas_dataset) d
+        WHERE b.room_id = r.id AND b.status <> 'cancelled' AND b.check_in <= d.today AND b.check_out > d.today) GROUP BY h.code, t.name ORDER BY h.code, t.name
+    postgres: >-
+      SELECT h.code, t.name, COUNT(*) AS free_rooms FROM rooms r JOIN hotels h ON h.id = r.hotel_id JOIN room_types t ON t.id = r.room_type_id
+      WHERE NOT r.out_of_service AND NOT EXISTS (SELECT 1 FROM bookings b, (SELECT MAX(as_of)::date AS today FROM _dbcanvas_dataset) d
+        WHERE b.room_id = r.id AND b.status <> 'cancelled' AND b.check_in <= d.today AND b.check_out > d.today) GROUP BY h.code, t.name ORDER BY h.code, t.name
+  - name: Revenue per room type
+    sql: SELECT h.code, t.name, SUM(b.total) AS revenue, ROUND(AVG(b.nightly_rate), 2) AS avg_rate FROM bookings b JOIN rooms r ON r.id = b.room_id JOIN room_types t ON t.id = r.room_type_id JOIN hotels h ON h.id = t.hotel_id WHERE b.status = 'checked_out' GROUP BY h.code, t.name ORDER BY revenue DESC
+  - name: Booking channels and cancellations
+    sql: SELECT channel, COUNT(*) AS bookings, SUM(CASE WHEN status = 'cancelled' THEN 1 ELSE 0 END) AS cancelled FROM bookings GROUP BY channel ORDER BY bookings DESC
+  - name: Most frequent guests
+    sql: SELECT g.first_name, g.last_name, g.loyalty_tier, COUNT(*) AS stays FROM bookings b JOIN guests g ON g.id = b.guest_id WHERE b.status = 'checked_out' GROUP BY g.id, g.first_name, g.last_name, g.loyalty_tier ORDER BY stays DESC LIMIT 20
+  - name: Outstanding balances of guests in house
+    sql: >-
+      SELECT b.id, b.total, COALESCE(SUM(p.amount), 0) AS paid, b.total - COALESCE(SUM(p.amount), 0) AS due FROM bookings b LEFT JOIN payments p ON p.booking_id = b.id
+      WHERE b.status = 'checked_in' GROUP BY b.id, b.total ORDER BY due DESC LIMIT 20
+  - name: Housekeeping still to do
+    sql: SELECT h.code, r.number, k.kind, k.task_date FROM housekeeping k JOIN rooms r ON r.id = k.room_id JOIN hotels h ON h.id = r.hotel_id WHERE k.status = 'pending' ORDER BY k.task_date, h.code, r.number
+  - name: "Slow on purpose: bookings made on a weekday (function on the column)"
+    mysql: SELECT DAYOFWEEK(created_at) AS weekday, COUNT(*) FROM bookings GROUP BY weekday ORDER BY weekday
+    postgres: SELECT EXTRACT(DOW FROM created_at) AS weekday, COUNT(*) FROM bookings GROUP BY weekday ORDER BY weekday
+  - name: "Slow on purpose: guests by email domain"
+    sql: SELECT id, email FROM guests WHERE email LIKE '%.example.org' LIMIT 50
+mongodb:
+  collections:
+    - name: hotels
+      from: hotels
+      embed:
+        - {table: room_types, as: room_types, key: hotel_id}
+    - {name: rooms, from: rooms}
+    - {name: guests, from: guests}
+    - name: bookings
+      from: bookings
+      embed:
+        - {table: payments, as: payments, key: booking_id}
+      denormalize:
+        - {as: guest, ref: guest_id, table: guests, fields: [first_name, last_name, loyalty_tier]}
+    - {name: housekeeping, from: housekeeping}
+  indexes:
+    - {collection: bookings, keys: ["room_id:1", "check_in:1"]}
+    - {collection: bookings, keys: ["hotel_id:1", "check_in:1"]}
+    - {collection: bookings, keys: ["guest._id:1"]}
+    - {collection: guests, keys: ["email:1"], unique: true}
+    - {collection: housekeeping, keys: ["room_id:1", "task_date:1"]}

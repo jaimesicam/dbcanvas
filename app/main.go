@@ -111,6 +111,8 @@ func runServer(o serveOpts) error {
 		go app.resumeVMs(context.Background())
 	}
 	applyBundle(o.dataDir)
+	// People's own Data Generator scenarios (datagen_scn_yaml.go).
+	userScenarioDir = filepath.Join(o.dataDir, "scenarios")
 	app.detectPlatforms(context.Background())
 	// The node accounts' passwords: generated once, kept sealed (nodepasswords.go).
 	if err := app.applyNodePasswords(); err != nil {

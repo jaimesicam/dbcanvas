@@ -1,0 +1,270 @@
+# A hospital: departments, doctors, wards with beds, patients, outpatient appointments,
+# inpatient stays, diagnoses (ICD-10 codes), prescriptions, lab results and invoices.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: hospital
+title: Hospital
+description: Departments, doctors and wards; patients with a year of outpatient appointments (and four weeks booked ahead), inpatient stays in a bed, ICD-10 diagnoses, prescriptions and lab results tied to a visit or a stay, and an invoice for each visit and each stay that ended. No doctor or patient is booked twice at once, no bed holds two patients, lab flags follow the reference ranges, and invoices add up.
+database: hospital
+version: 1
+noAppend: "new wards would take room numbers already in use"
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: departments
+    rows: "9, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(40), unique: true}
+      - {name: floor, type: int}
+      - {name: consult_fee, type: "decimal(8,2)"}
+      - {name: daily_rate, type: "decimal(8,2)", nullable: true, fill: "NULL where the department has no ward"}
+  - name: doctors
+    rows: "54 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: department_id, type: ref, ref: departments.id}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: license_no, type: string(12), unique: true}
+      - {name: hired_on, type: date}
+  - name: rooms
+    rows: "6 per ward × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: department_id, type: ref, ref: departments.id}
+      - {name: room_no, type: string(6), unique: true}
+      - {name: beds, type: int, fill: "1 or 2"}
+  - name: diagnoses
+    rows: "45, fixed: five ICD-10 codes per department"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: icd10, type: string(8), unique: true}
+      - {name: description, type: string(80)}
+      - {name: department_id, type: ref, ref: departments.id}
+  - name: medications
+    rows: "30, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(40), unique: true}
+      - {name: form, type: enum, values: [tablet, capsule, syrup, injection, cream, inhaler]}
+      - {name: strength, type: string(20)}
+  - name: lab_tests
+    rows: "14, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: string(8), unique: true}
+      - {name: name, type: string(40)}
+      - {name: unit, type: string(12)}
+      - {name: ref_low, type: "decimal(8,2)"}
+      - {name: ref_high, type: "decimal(8,2)"}
+  - name: patients
+    rows: "6,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: mrn, type: char(9), unique: true}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: date_of_birth, type: date}
+      - {name: sex, type: enum, values: [F, M]}
+      - {name: blood_type, type: enum, values: [O+, O-, A+, A-, B+, B-, AB+, AB-]}
+      - {name: insurance, type: enum, values: [none, public, private], fill: "pays 0%, 80% or 90% of an invoice"}
+      - {name: phone, type: string(20)}
+    indexes: [[last_name, first_name], [date_of_birth]]
+  - name: appointments
+    rows: "about 30,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: patient_id, type: ref, ref: patients.id}
+      - {name: doctor_id, type: ref, ref: doctors.id, fill: "the patient's usual doctor in the department, on a day they work"}
+      - {name: scheduled_at, type: timestamp, fill: "half-hour slots, weekdays 08:00–16:30"}
+      - {name: status, type: enum, values: [scheduled, completed, no_show, cancelled]}
+      - {name: diagnosis_id, type: ref, ref: diagnoses.id, nullable: true, fill: "from the doctor's department, once completed"}
+    indexes: [[doctor_id, scheduled_at], [patient_id, scheduled_at], [scheduled_at]]
+  - name: admissions
+    rows: "about 3,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: patient_id, type: ref, ref: patients.id}
+      - {name: department_id, type: ref, ref: departments.id}
+      - {name: room_id, type: ref, ref: rooms.id}
+      - {name: bed, type: int}
+      - {name: doctor_id, type: ref, ref: doctors.id, fill: "the attending doctor, from the department"}
+      - {name: kind, type: enum, values: [emergency, elective, maternity]}
+      - {name: diagnosis_id, type: ref, ref: diagnoses.id}
+      - {name: admitted_at, type: timestamp}
+      - {name: discharged_at, type: timestamp, nullable: true, fill: "NULL while still in"}
+    indexes: [[room_id, admitted_at], [patient_id], [discharged_at]]
+  - name: prescriptions
+    rows: "half of visits, every stay"
+    columns:
+      - {name: id, type: id}
+      - {name: patient_id, type: ref, ref: patients.id}
+      - {name: doctor_id, type: ref, ref: doctors.id}
+      - {name: appointment_id, type: ref, ref: appointments.id, nullable: true}
+      - {name: admission_id, type: ref, ref: admissions.id, nullable: true, fill: "a visit or a stay, never both"}
+      - {name: medication_id, type: ref, ref: medications.id}
+      - {name: dose, type: string(40)}
+      - {name: days_supply, type: int}
+      - {name: refills, type: int}
+      - {name: prescribed_at, type: timestamp}
+    indexes: [[patient_id], [appointment_id], [admission_id]]
+  - name: lab_results
+    rows: "a third of visits, every stay"
+    columns:
+      - {name: id, type: id}
+      - {name: patient_id, type: ref, ref: patients.id}
+      - {name: doctor_id, type: ref, ref: doctors.id, fill: "who ordered it"}
+      - {name: appointment_id, type: ref, ref: appointments.id, nullable: true}
+      - {name: admission_id, type: ref, ref: admissions.id, nullable: true}
+      - {name: test_id, type: ref, ref: lab_tests.id}
+      - {name: collected_at, type: timestamp}
+      - {name: resulted_at, type: timestamp, nullable: true, fill: "2 to 48 hours later; NULL while pending"}
+      - {name: value, type: "decimal(8,2)", nullable: true}
+      - {name: flag, type: enum, values: ["L", "N", "H"], nullable: true, fill: "from the test's reference range"}
+    indexes: [[patient_id, collected_at], [appointment_id], [admission_id]]
+  - name: invoices
+    rows: "one per completed visit and per stay that ended"
+    columns:
+      - {name: id, type: id}
+      - {name: patient_id, type: ref, ref: patients.id}
+      - {name: appointment_id, type: ref, ref: appointments.id, nullable: true, unique: true}
+      - {name: admission_id, type: ref, ref: admissions.id, nullable: true, unique: true}
+      - {name: issued_on, type: date}
+      - {name: amount, type: "decimal(10,2)", fill: "the fee or nights × daily rate, plus 45.00 a lab test"}
+      - {name: insurance_covered, type: "decimal(10,2)"}
+      - {name: patient_due, type: "decimal(10,2)"}
+      - {name: status, type: enum, values: [open, paid, overdue], fill: "overdue when unpaid after 30 days"}
+      - {name: paid_on, type: date, nullable: true}
+    indexes: [[patient_id], [status, issued_on]]
+checks:
+  - name: a doctor or a patient booked twice at once
+    sql: >-
+      SELECT a.id FROM appointments a JOIN appointments b ON b.scheduled_at = a.scheduled_at AND b.id > a.id
+        AND (b.doctor_id = a.doctor_id OR b.patient_id = a.patient_id)
+      WHERE a.status <> 'cancelled' AND b.status <> 'cancelled'
+  - name: an appointment whose status, time or diagnosis disagree, or a doctor booked outside working hours
+    sql: >-
+      SELECT a.id FROM appointments a JOIN doctors d ON d.id = a.doctor_id LEFT JOIN diagnoses x ON x.id = a.diagnosis_id JOIN patients p ON p.id = a.patient_id
+      WHERE (a.scheduled_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)) <> (a.status = 'scheduled' OR (a.status = 'cancelled' AND a.scheduled_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)))
+         OR (a.status = 'completed') <> (a.diagnosis_id IS NOT NULL) OR x.department_id <> d.department_id
+         OR (d.department_id = (SELECT id FROM departments WHERE name = 'Obstetrics') AND p.sex <> 'F')
+  - name: a bed holding two patients, a patient in two beds, or a bed or doctor from another department
+    sql: >-
+      SELECT a.id FROM admissions a JOIN rooms r ON r.id = a.room_id JOIN doctors d ON d.id = a.doctor_id JOIN diagnoses x ON x.id = a.diagnosis_id
+      WHERE a.bed < 1 OR a.bed > r.beds OR r.department_id <> a.department_id OR d.department_id <> a.department_id OR x.department_id <> a.department_id
+         OR a.discharged_at <= a.admitted_at OR a.admitted_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset) OR a.discharged_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+         OR EXISTS (SELECT 1 FROM admissions b WHERE b.id <> a.id AND ((b.room_id = a.room_id AND b.bed = a.bed) OR b.patient_id = a.patient_id)
+              AND b.admitted_at < COALESCE(a.discharged_at, '9999-12-31') AND a.admitted_at < COALESCE(b.discharged_at, '9999-12-31'))
+  - name: a prescription outside its visit or stay, by another doctor, or tied to neither or both
+    sql: >-
+      SELECT p.id FROM prescriptions p LEFT JOIN appointments a ON a.id = p.appointment_id LEFT JOIN admissions m ON m.id = p.admission_id
+      WHERE (p.appointment_id IS NULL) = (p.admission_id IS NULL) OR a.status <> 'completed'
+         OR p.doctor_id <> COALESCE(a.doctor_id, m.doctor_id) OR p.patient_id <> COALESCE(a.patient_id, m.patient_id)
+         OR p.prescribed_at < COALESCE(a.scheduled_at, m.admitted_at) OR p.prescribed_at > COALESCE(m.discharged_at, (SELECT MAX(as_of) FROM _dbcanvas_dataset))
+  - name: a lab result outside its visit or stay, with a flag that does not follow the range, or a result in the future
+    sql: >-
+      SELECT l.id FROM lab_results l JOIN lab_tests t ON t.id = l.test_id LEFT JOIN appointments a ON a.id = l.appointment_id LEFT JOIN admissions m ON m.id = l.admission_id
+      WHERE (l.appointment_id IS NULL) = (l.admission_id IS NULL) OR a.status <> 'completed'
+         OR l.doctor_id <> COALESCE(a.doctor_id, m.doctor_id) OR l.patient_id <> COALESCE(a.patient_id, m.patient_id)
+         OR l.collected_at < COALESCE(a.scheduled_at, m.admitted_at) OR l.collected_at > COALESCE(m.discharged_at, (SELECT MAX(as_of) FROM _dbcanvas_dataset))
+         OR (l.resulted_at IS NULL) <> (l.value IS NULL) OR (l.value IS NULL) <> (l.flag IS NULL)
+         OR l.resulted_at <= l.collected_at OR l.resulted_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+         OR NOT (l.value < t.ref_low AND l.flag = 'L' OR l.value > t.ref_high AND l.flag = 'H' OR l.value BETWEEN t.ref_low AND t.ref_high AND l.flag = 'N')
+  - name: an invoice that does not add up, or a visit or stay without its invoice
+    mysql: >-
+      SELECT i.id FROM invoices i JOIN patients p ON p.id = i.patient_id LEFT JOIN appointments a ON a.id = i.appointment_id LEFT JOIN doctors d ON d.id = a.doctor_id
+        LEFT JOIN admissions m ON m.id = i.admission_id JOIN departments dp ON dp.id = COALESCE(d.department_id, m.department_id)
+        LEFT JOIN (SELECT appointment_id, COUNT(*) AS n FROM lab_results WHERE appointment_id IS NOT NULL GROUP BY appointment_id) la ON la.appointment_id = i.appointment_id
+        LEFT JOIN (SELECT admission_id, COUNT(*) AS n FROM lab_results WHERE admission_id IS NOT NULL GROUP BY admission_id) lm ON lm.admission_id = i.admission_id
+      WHERE (i.appointment_id IS NULL) = (i.admission_id IS NULL) OR p.id <> COALESCE(a.patient_id, m.patient_id)
+         OR a.status <> 'completed' OR (m.id IS NOT NULL AND m.discharged_at IS NULL) OR i.issued_on <> DATE(COALESCE(m.discharged_at, a.scheduled_at))
+         OR i.amount <> CASE WHEN a.id IS NOT NULL THEN dp.consult_fee ELSE dp.daily_rate * GREATEST(1, DATEDIFF(m.discharged_at, m.admitted_at)) END + 45 * COALESCE(la.n, lm.n, 0)
+         OR i.insurance_covered <> ROUND(i.amount * CASE p.insurance WHEN 'public' THEN 0.80 WHEN 'private' THEN 0.90 ELSE 0 END, 2)
+         OR i.insurance_covered + i.patient_due <> i.amount
+         OR (i.status = 'paid') <> (i.paid_on IS NOT NULL) OR i.paid_on < i.issued_on OR i.paid_on > DATE((SELECT MAX(as_of) FROM _dbcanvas_dataset))
+         OR (i.status = 'overdue') <> (i.status <> 'paid' AND DATEDIFF((SELECT MAX(as_of) FROM _dbcanvas_dataset), i.issued_on) > 30)
+      UNION ALL SELECT a.id FROM appointments a LEFT JOIN invoices i ON i.appointment_id = a.id WHERE a.status = 'completed' AND i.id IS NULL
+      UNION ALL SELECT m.id FROM admissions m LEFT JOIN invoices i ON i.admission_id = m.id WHERE m.discharged_at IS NOT NULL AND i.id IS NULL
+    postgres: >-
+      SELECT i.id FROM invoices i JOIN patients p ON p.id = i.patient_id LEFT JOIN appointments a ON a.id = i.appointment_id LEFT JOIN doctors d ON d.id = a.doctor_id
+        LEFT JOIN admissions m ON m.id = i.admission_id JOIN departments dp ON dp.id = COALESCE(d.department_id, m.department_id)
+        LEFT JOIN (SELECT appointment_id, COUNT(*) AS n FROM lab_results WHERE appointment_id IS NOT NULL GROUP BY appointment_id) la ON la.appointment_id = i.appointment_id
+        LEFT JOIN (SELECT admission_id, COUNT(*) AS n FROM lab_results WHERE admission_id IS NOT NULL GROUP BY admission_id) lm ON lm.admission_id = i.admission_id
+      WHERE (i.appointment_id IS NULL) = (i.admission_id IS NULL) OR p.id <> COALESCE(a.patient_id, m.patient_id)
+         OR a.status <> 'completed' OR (m.id IS NOT NULL AND m.discharged_at IS NULL) OR i.issued_on <> COALESCE(m.discharged_at, a.scheduled_at)::date
+         OR i.amount <> CASE WHEN a.id IS NOT NULL THEN dp.consult_fee ELSE dp.daily_rate * GREATEST(1, m.discharged_at::date - m.admitted_at::date) END + 45 * COALESCE(la.n, lm.n, 0)
+         OR i.insurance_covered <> ROUND(i.amount * CASE p.insurance WHEN 'public' THEN 0.80 WHEN 'private' THEN 0.90 ELSE 0 END, 2)
+         OR i.insurance_covered + i.patient_due <> i.amount
+         OR (i.status = 'paid') <> (i.paid_on IS NOT NULL) OR i.paid_on < i.issued_on OR i.paid_on > (SELECT MAX(as_of) FROM _dbcanvas_dataset)::date
+         OR (i.status = 'overdue') <> (i.status <> 'paid' AND (SELECT MAX(as_of) FROM _dbcanvas_dataset)::date - i.issued_on > 30)
+      UNION ALL SELECT a.id FROM appointments a LEFT JOIN invoices i ON i.appointment_id = a.id WHERE a.status = 'completed' AND i.id IS NULL
+      UNION ALL SELECT m.id FROM admissions m LEFT JOIN invoices i ON i.admission_id = m.id WHERE m.discharged_at IS NOT NULL AND i.id IS NULL
+queries:
+  - name: Patients in a bed right now, by ward
+    sql: >-
+      SELECT d.name AS ward, COUNT(*) AS inpatients, SUM(r.beds) AS beds FROM admissions a JOIN departments d ON d.id = a.department_id JOIN rooms r ON r.id = a.room_id
+      WHERE a.discharged_at IS NULL GROUP BY d.name ORDER BY inpatients DESC
+  - name: Average length of stay per department (days)
+    mysql: >-
+      SELECT d.name, COUNT(*) AS stays, ROUND(AVG(TIMESTAMPDIFF(HOUR, a.admitted_at, a.discharged_at)) / 24, 1) AS avg_days
+      FROM admissions a JOIN departments d ON d.id = a.department_id WHERE a.discharged_at IS NOT NULL GROUP BY d.name ORDER BY avg_days DESC
+    postgres: >-
+      SELECT d.name, COUNT(*) AS stays, ROUND((AVG(EXTRACT(EPOCH FROM a.discharged_at - a.admitted_at)) / 86400)::numeric, 1) AS avg_days
+      FROM admissions a JOIN departments d ON d.id = a.department_id WHERE a.discharged_at IS NOT NULL GROUP BY d.name ORDER BY avg_days DESC
+  - name: One doctor's schedule, next week
+    sql: >-
+      SELECT a.scheduled_at, p.last_name, a.status FROM appointments a JOIN patients p ON p.id = a.patient_id
+      WHERE a.doctor_id = (SELECT MIN(id) FROM doctors) AND a.scheduled_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset) ORDER BY a.scheduled_at LIMIT 30
+  - name: Most common diagnoses
+    sql: >-
+      SELECT x.icd10, x.description, COUNT(*) AS cases FROM appointments a JOIN diagnoses x ON x.id = a.diagnosis_id GROUP BY x.icd10, x.description ORDER BY cases DESC LIMIT 15
+  - name: No-show rate per department
+    sql: >-
+      SELECT dp.name, ROUND(100.0 * SUM(CASE WHEN a.status = 'no_show' THEN 1 ELSE 0 END) / COUNT(*), 1) AS no_show_pct
+      FROM appointments a JOIN doctors d ON d.id = a.doctor_id JOIN departments dp ON dp.id = d.department_id
+      WHERE a.status IN ('completed', 'no_show') GROUP BY dp.name ORDER BY no_show_pct DESC
+  - name: Latest abnormal lab results
+    sql: >-
+      SELECT p.mrn, t.code, l.value, t.unit, l.flag, l.resulted_at FROM lab_results l JOIN lab_tests t ON t.id = l.test_id JOIN patients p ON p.id = l.patient_id
+      WHERE l.flag IN ('L', 'H') ORDER BY l.resulted_at DESC LIMIT 30
+  - name: Most prescribed medications
+    sql: >-
+      SELECT m.name, m.strength, COUNT(*) AS prescriptions FROM prescriptions p JOIN medications m ON m.id = p.medication_id GROUP BY m.name, m.strength ORDER BY prescriptions DESC LIMIT 15
+  - name: Overdue invoices by patient
+    sql: >-
+      SELECT p.mrn, p.last_name, COUNT(*) AS invoices, SUM(i.patient_due) AS owed FROM invoices i JOIN patients p ON p.id = i.patient_id
+      WHERE i.status = 'overdue' GROUP BY p.id, p.mrn, p.last_name ORDER BY owed DESC LIMIT 20
+  - name: One patient's history
+    sql: >-
+      SELECT a.scheduled_at AS at, 'visit' AS what, x.icd10 FROM appointments a LEFT JOIN diagnoses x ON x.id = a.diagnosis_id WHERE a.patient_id = (SELECT patient_id FROM admissions ORDER BY id LIMIT 1)
+      UNION ALL SELECT m.admitted_at, 'stay', x.icd10 FROM admissions m JOIN diagnoses x ON x.id = m.diagnosis_id WHERE m.patient_id = (SELECT patient_id FROM admissions ORDER BY id LIMIT 1)
+      ORDER BY 1
+  - name: "Slow on purpose: lab results by value (no index)"
+    sql: SELECT id, patient_id, value FROM lab_results WHERE test_id = 1 AND value > 115 ORDER BY value DESC LIMIT 50
+  - name: "Slow on purpose: patients by phone (no index)"
+    sql: SELECT id, first_name, last_name FROM patients WHERE phone LIKE '%555%' LIMIT 50
+mongodb:
+  collections:
+    - {name: departments, from: departments}
+    - {name: doctors, from: doctors}
+    - {name: rooms, from: rooms}
+    - {name: diagnoses, from: diagnoses}
+    - {name: medications, from: medications}
+    - {name: lab_tests, from: lab_tests}
+    - {name: patients, from: patients}
+    - {name: appointments, from: appointments}
+    - {name: admissions, from: admissions}
+    - {name: prescriptions, from: prescriptions}
+    - {name: lab_results, from: lab_results}
+    - {name: invoices, from: invoices}
+  indexes:
+    - {collection: appointments, keys: ["doctor_id:1", "scheduled_at:1"]}
+    - {collection: appointments, keys: ["patient_id:1", "scheduled_at:1"]}
+    - {collection: admissions, keys: ["room_id:1", "admitted_at:1"]}
+    - {collection: lab_results, keys: ["patient_id:1", "collected_at:1"]}
+    - {collection: invoices, keys: ["status:1", "issued_on:1"]}

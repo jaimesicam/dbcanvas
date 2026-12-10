@@ -1,0 +1,301 @@
+# An HR application.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: hr
+title: HR application
+description: Departments and job titles with salary bands, employees in a management tree, salary and job history, skills, leave requests and balances, performance reviews and twelve months of payroll. Periods never overlap and pay follows the bands.
+database: hr
+version: 1
+noAppend: "a second load would start a second organization chart, with its own head of the company"
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: locations
+    rows: "6, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: char(3), unique: true}
+      - {name: city, type: string(80)}
+      - {name: region, type: string(80)}
+      - {name: country_code, type: char(2)}
+      - {name: timezone, type: string(40)}
+  - name: departments
+    rows: "12, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: parent_id, type: ref, ref: departments.id, nullable: true}
+      - {name: name, type: string(80), unique: true}
+      - {name: cost_center, type: char(6), unique: true}
+      - {name: manager_id, type: ref, ref: employees.id, nullable: true, deferred: true}
+  - name: job_titles
+    rows: "40, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: title, type: string(80), unique: true}
+      - {name: job_family, type: string(40)}
+      - {name: grade, type: int}
+      - {name: min_salary, type: "decimal(12,2)"}
+      - {name: max_salary, type: "decimal(12,2)"}
+  - name: employees
+    rows: "1,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: employee_no, type: char(8), unique: true}
+      - {name: first_name, type: string(60)}
+      - {name: last_name, type: string(60)}
+      - {name: gender, type: enum, values: [F, M, X]}
+      - {name: work_email, type: string(255), unique: true}
+      - {name: phone, type: string(32), nullable: true}
+      - {name: birth_date, type: date}
+      - {name: national_id, type: string(20), unique: true}
+      - {name: hire_date, type: date}
+      - {name: termination_date, type: date, nullable: true}
+      - {name: status, type: enum, values: [active, on_leave, terminated]}
+      - {name: employment_type, type: enum, values: [full_time, part_time, contractor]}
+      - {name: department_id, type: ref, ref: departments.id}
+      - {name: job_title_id, type: ref, ref: job_titles.id}
+      - {name: location_id, type: ref, ref: locations.id}
+      - {name: manager_id, type: ref, ref: employees.id, nullable: true}
+      - {name: created_at, type: timestamp}
+    indexes: [[manager_id], [department_id, status], [last_name, first_name]]
+  - name: emergency_contacts
+    rows: "0 to 2 per employee"
+    columns:
+      - {name: id, type: id}
+      - {name: employee_id, type: ref, ref: employees.id}
+      - {name: name, type: string(120)}
+      - {name: relationship, type: enum, values: [spouse, parent, sibling, friend, other]}
+      - {name: phone, type: string(32)}
+      - {name: is_primary, type: bool}
+    indexes: [[employee_id]]
+  - name: salaries
+    rows: "1 to 5 periods per employee"
+    primaryKey: [employee_id, effective_from]
+    columns:
+      - {name: employee_id, type: ref, ref: employees.id}
+      - {name: effective_from, type: date}
+      - {name: effective_to, type: date, nullable: true}
+      - {name: amount, type: "decimal(12,2)"}
+      - {name: currency, type: char(3)}
+      - {name: reason, type: enum, values: [hire, merit, promotion, adjustment]}
+    indexes: [[employee_id, effective_to]]
+  - name: job_history
+    rows: "1 to 3 periods per employee"
+    columns:
+      - {name: id, type: id}
+      - {name: employee_id, type: ref, ref: employees.id}
+      - {name: job_title_id, type: ref, ref: job_titles.id}
+      - {name: department_id, type: ref, ref: departments.id}
+      - {name: start_date, type: date}
+      - {name: end_date, type: date, nullable: true}
+    indexes: [[employee_id, start_date]]
+  - name: skills
+    rows: "60, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(60), unique: true}
+      - {name: category, type: enum, values: [technical, language, business, soft]}
+  - name: employee_skills
+    rows: "2 to 6 per employee"
+    primaryKey: [employee_id, skill_id]
+    columns:
+      - {name: employee_id, type: ref, ref: employees.id}
+      - {name: skill_id, type: ref, ref: skills.id}
+      - {name: level, type: int}
+      - {name: acquired_on, type: date}
+  - name: leave_types
+    rows: "6, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(40), unique: true}
+      - {name: days_per_year, type: int}
+      - {name: is_paid, type: bool}
+  - name: leave_requests
+    rows: "0 to 8 per employee"
+    columns:
+      - {name: id, type: id}
+      - {name: employee_id, type: ref, ref: employees.id}
+      - {name: leave_type_id, type: ref, ref: leave_types.id}
+      - {name: start_date, type: date}
+      - {name: end_date, type: date}
+      - {name: days, type: "decimal(4,1)"}
+      - {name: status, type: enum, values: [approved, pending, rejected, cancelled]}
+      - {name: approver_id, type: ref, ref: employees.id, nullable: true}
+      - {name: requested_at, type: timestamp}
+    indexes: [[employee_id, start_date], [status]]
+  - name: leave_balances
+    rows: "per employee, paid leave type and year"
+    primaryKey: [employee_id, leave_type_id, year]
+    columns:
+      - {name: employee_id, type: ref, ref: employees.id}
+      - {name: leave_type_id, type: ref, ref: leave_types.id}
+      - {name: year, type: int}
+      - {name: entitled, type: "decimal(4,1)"}
+      - {name: used, type: "decimal(4,1)"}
+      - {name: remaining, type: "decimal(4,1)"}
+  - name: performance_reviews
+    rows: "one per employee per completed year"
+    unique: [[employee_id, period_year]]
+    columns:
+      - {name: id, type: id}
+      - {name: employee_id, type: ref, ref: employees.id}
+      - {name: reviewer_id, type: ref, ref: employees.id}
+      - {name: period_year, type: int}
+      - {name: rating, type: int}
+      - {name: goals_met_pct, type: int}
+      - {name: comments, type: text, nullable: true}
+      - {name: submitted_at, type: timestamp}
+  - name: payroll_runs
+    rows: "12, fixed (the last 12 complete months)"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: period_start, type: date}
+      - {name: period_end, type: date}
+      - {name: pay_date, type: date}
+      - {name: status, type: enum, values: [paid]}
+  - name: payslips
+    rows: "one per run per employee employed that month"
+    unique: [[payroll_run_id, employee_id]]
+    columns:
+      - {name: id, type: id}
+      - {name: payroll_run_id, type: ref, ref: payroll_runs.id}
+      - {name: employee_id, type: ref, ref: employees.id}
+      - {name: gross, type: "decimal(12,2)"}
+      - {name: tax, type: "decimal(12,2)"}
+      - {name: deductions, type: "decimal(12,2)"}
+      - {name: net, type: "decimal(12,2)"}
+      - {name: currency, type: char(3)}
+    indexes: [[employee_id]]
+checks:
+  - name: not exactly one employee without a manager
+    sql: SELECT n FROM (SELECT COUNT(*) AS n FROM employees WHERE manager_id IS NULL) x WHERE n <> 1
+  - name: a manager chain deeper than 8
+    sql: >-
+      SELECT e1.id FROM employees e1 JOIN employees e2 ON e2.id = e1.manager_id JOIN employees e3 ON e3.id = e2.manager_id
+      JOIN employees e4 ON e4.id = e3.manager_id JOIN employees e5 ON e5.id = e4.manager_id JOIN employees e6 ON e6.id = e5.manager_id
+      JOIN employees e7 ON e7.id = e6.manager_id JOIN employees e8 ON e8.id = e7.manager_id JOIN employees e9 ON e9.id = e8.manager_id
+      JOIN employees e10 ON e10.id = e9.manager_id
+  - name: an active employee whose manager is terminated
+    sql: SELECT e.id FROM employees e JOIN employees m ON m.id = e.manager_id WHERE e.status <> 'terminated' AND m.status = 'terminated'
+  - name: a department with no manager, or one from another department
+    sql: SELECT d.id FROM departments d LEFT JOIN employees e ON e.id = d.manager_id WHERE e.id IS NULL OR e.department_id <> d.id
+  - name: overlapping salary periods, or a gap between consecutive ones
+    mysql: >-
+      SELECT s1.employee_id FROM salaries s1 JOIN salaries s2 ON s2.employee_id = s1.employee_id AND s2.effective_from > s1.effective_from
+      WHERE NOT EXISTS (SELECT 1 FROM salaries s3 WHERE s3.employee_id = s1.employee_id AND s3.effective_from > s1.effective_from AND s3.effective_from < s2.effective_from)
+        AND (s1.effective_to IS NULL OR DATE_ADD(s1.effective_to, INTERVAL 1 DAY) <> s2.effective_from)
+    postgres: >-
+      SELECT s1.employee_id FROM salaries s1 JOIN salaries s2 ON s2.employee_id = s1.employee_id AND s2.effective_from > s1.effective_from
+      WHERE NOT EXISTS (SELECT 1 FROM salaries s3 WHERE s3.employee_id = s1.employee_id AND s3.effective_from > s1.effective_from AND s3.effective_from < s2.effective_from)
+        AND (s1.effective_to IS NULL OR s1.effective_to + 1 <> s2.effective_from)
+  - name: an active employee without exactly one open salary period, or a leaver with one
+    sql: >-
+      SELECT e.id FROM employees e LEFT JOIN salaries s ON s.employee_id = e.id AND s.effective_to IS NULL
+      GROUP BY e.id, e.status HAVING (e.status <> 'terminated' AND COUNT(s.employee_id) <> 1) OR (e.status = 'terminated' AND COUNT(s.employee_id) <> 0)
+  - name: a salary outside the band of the title held at the time
+    sql: >-
+      SELECT s.employee_id FROM salaries s JOIN job_history h ON h.employee_id = s.employee_id AND h.start_date <= s.effective_from
+        AND (h.end_date IS NULL OR h.end_date >= s.effective_from)
+      JOIN job_titles t ON t.id = h.job_title_id WHERE s.amount < t.min_salary OR s.amount > t.max_salary
+  - name: a job history whose last period is not the current title and department
+    sql: >-
+      SELECT e.id FROM employees e JOIN job_history h ON h.employee_id = e.id
+      WHERE h.start_date = (SELECT MAX(h2.start_date) FROM job_history h2 WHERE h2.employee_id = e.id)
+        AND (h.job_title_id <> e.job_title_id OR h.department_id <> e.department_id)
+  - name: a leave request outside employment, overlapping another, or ending before it starts
+    sql: >-
+      SELECT l.id FROM leave_requests l JOIN employees e ON e.id = l.employee_id
+      WHERE l.end_date < l.start_date OR l.start_date < e.hire_date OR (e.termination_date IS NOT NULL AND l.end_date > e.termination_date)
+         OR EXISTS (SELECT 1 FROM leave_requests o WHERE o.employee_id = l.employee_id AND o.id <> l.id AND o.start_date <= l.end_date AND o.end_date >= l.start_date)
+  - name: a leave balance whose used days differ from the approved days, or exceed the entitlement
+    mysql: >-
+      SELECT b.employee_id FROM leave_balances b
+      WHERE b.used > b.entitled OR b.remaining <> b.entitled - b.used OR b.used <> COALESCE((SELECT SUM(l.days) FROM leave_requests l
+        WHERE l.employee_id = b.employee_id AND l.leave_type_id = b.leave_type_id AND l.status = 'approved' AND YEAR(l.start_date) = b.year), 0)
+    postgres: >-
+      SELECT b.employee_id FROM leave_balances b
+      WHERE b.used > b.entitled OR b.remaining <> b.entitled - b.used OR b.used <> COALESCE((SELECT SUM(l.days) FROM leave_requests l
+        WHERE l.employee_id = b.employee_id AND l.leave_type_id = b.leave_type_id AND l.status = 'approved' AND EXTRACT(YEAR FROM l.start_date) = b.year), 0)
+  - name: a payslip that does not add up, or whose gross is not the salary in force divided by 12
+    sql: >-
+      SELECT p.id FROM payslips p JOIN payroll_runs r ON r.id = p.payroll_run_id
+      JOIN salaries s ON s.employee_id = p.employee_id AND s.effective_from <= r.period_end AND (s.effective_to IS NULL OR s.effective_to >= r.period_end)
+      WHERE p.net <> p.gross - p.tax - p.deductions OR p.gross <> ROUND(s.amount / 12, 2)
+  - name: a payslip for someone not employed at the period's end, or a missing one
+    sql: >-
+      SELECT p.id FROM payslips p JOIN payroll_runs r ON r.id = p.payroll_run_id JOIN employees e ON e.id = p.employee_id
+      WHERE e.hire_date > r.period_end OR (e.termination_date IS NOT NULL AND e.termination_date < r.period_end)
+      UNION ALL
+      SELECT e.id FROM employees e CROSS JOIN payroll_runs r
+      WHERE e.hire_date <= r.period_end AND (e.termination_date IS NULL OR e.termination_date >= r.period_end)
+        AND NOT EXISTS (SELECT 1 FROM payslips p WHERE p.employee_id = e.id AND p.payroll_run_id = r.id)
+  - name: an employee under 18 when hired
+    mysql: SELECT id FROM employees WHERE hire_date < DATE_ADD(birth_date, INTERVAL 18 YEAR)
+    postgres: SELECT id FROM employees WHERE hire_date < birth_date + interval '18 years'
+queries:
+  - name: Headcount by department
+    sql: SELECT d.name, COUNT(*) AS headcount FROM employees e JOIN departments d ON d.id = e.department_id WHERE e.status <> 'terminated' GROUP BY d.id, d.name ORDER BY headcount DESC
+  - name: Average current salary by job family
+    sql: SELECT t.job_family, ROUND(AVG(s.amount), 2) AS avg_salary, COUNT(*) AS people FROM employees e JOIN salaries s ON s.employee_id = e.id AND s.effective_to IS NULL JOIN job_titles t ON t.id = e.job_title_id GROUP BY t.job_family ORDER BY avg_salary DESC
+  - name: Direct reports per manager
+    sql: SELECT m.first_name, m.last_name, COUNT(e.id) AS reports FROM employees m JOIN employees e ON e.manager_id = m.id GROUP BY m.id, m.first_name, m.last_name ORDER BY reports DESC LIMIT 20
+  - name: Whole reporting chain of one employee
+    sql: >-
+      WITH RECURSIVE chain AS (SELECT id, manager_id, first_name, last_name, 0 AS depth FROM employees WHERE id = (SELECT MAX(id) FROM employees)
+      UNION ALL SELECT e.id, e.manager_id, e.first_name, e.last_name, c.depth + 1 FROM employees e JOIN chain c ON e.id = c.manager_id)
+      SELECT * FROM chain ORDER BY depth
+  - name: Leave taken this year by type
+    mysql: SELECT t.name, SUM(l.days) AS days FROM leave_requests l JOIN leave_types t ON t.id = l.leave_type_id WHERE l.status = 'approved' AND YEAR(l.start_date) = YEAR((SELECT MAX(as_of) FROM _dbcanvas_dataset)) GROUP BY t.id, t.name ORDER BY days DESC
+    postgres: SELECT t.name, SUM(l.days) AS days FROM leave_requests l JOIN leave_types t ON t.id = l.leave_type_id WHERE l.status = 'approved' AND EXTRACT(YEAR FROM l.start_date) = EXTRACT(YEAR FROM (SELECT MAX(as_of) FROM _dbcanvas_dataset)) GROUP BY t.id, t.name ORDER BY days DESC
+  - name: Payroll cost per month
+    sql: SELECT r.period_end, SUM(p.gross) AS gross, SUM(p.net) AS net, COUNT(*) AS payslips FROM payslips p JOIN payroll_runs r ON r.id = p.payroll_run_id GROUP BY r.id, r.period_end ORDER BY r.period_end
+  - name: "Slow on purpose: hires in a date range (no index on hire_date)"
+    sql: SELECT COUNT(*) FROM employees WHERE hire_date BETWEEN '2020-01-01' AND '2022-12-31'
+  - name: "Slow on purpose: requests an approver handled (no index on approver_id)"
+    sql: SELECT approver_id, COUNT(*) FROM leave_requests WHERE approver_id IS NOT NULL GROUP BY approver_id ORDER BY 2 DESC LIMIT 10
+mongodb:
+  collections:
+    - name: employees
+      from: employees
+      embed:
+        - {table: emergency_contacts, as: emergency_contacts, key: employee_id}
+        - table: employee_skills
+          as: skills
+          key: employee_id
+          denormalize:
+            - {as: skill, ref: skill_id, table: skills, fields: [name, category]}
+        - {table: salaries, as: salaries, key: employee_id}
+        - {table: job_history, as: job_history, key: employee_id}
+      denormalize:
+        - {as: department, ref: department_id, table: departments, fields: [name]}
+        - {as: job_title, ref: job_title_id, table: job_titles, fields: [title, grade]}
+        - {as: location, ref: location_id, table: locations, fields: [city]}
+    - {name: departments, from: departments}
+    - {name: job_titles, from: job_titles}
+    - {name: locations, from: locations}
+    - {name: skills, from: skills}
+    - {name: leave_types, from: leave_types}
+    - {name: payroll_runs, from: payroll_runs}
+    - name: leave_requests
+      from: leave_requests
+      denormalize:
+        - {as: leave_type, ref: leave_type_id, table: leave_types, fields: [name]}
+    - {name: leave_balances, from: leave_balances}
+    - {name: performance_reviews, from: performance_reviews}
+    - name: payslips
+      from: payslips
+      denormalize:
+        - {as: run, ref: payroll_run_id, table: payroll_runs, fields: [period_end, pay_date]}
+  indexes:
+    - {collection: employees, keys: ["work_email:1"], unique: true}
+    - {collection: employees, keys: ["manager_id:1"]}
+    - {collection: employees, keys: ["department._id:1", "status:1"]}
+    - {collection: leave_requests, keys: ["employee_id:1", "start_date:-1"]}
+    - {collection: payslips, keys: ["employee_id:1", "run.period_end:-1"]}
+    - {collection: payslips, keys: ["payroll_run_id:1", "employee_id:1"], unique: true}

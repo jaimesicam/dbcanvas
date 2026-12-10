@@ -852,7 +852,10 @@ Repository `add` and `sync` return `202`; progress shows on the node.
 
 ## Data Generator
 
-Fill tables with realistic data. See [Data Generator](DATA_GENERATOR.md).
+Fill tables with realistic data — one table, or several in foreign-key order — or create a whole
+related schema (a scenario: an online store, an HR application, a library, a blog, a helpdesk) and
+fill it in one job. See [Data Generator](DATA_GENERATOR.md); `dbcanvas datagen` does the same from
+the command line.
 
 ![The Data Generator](screenshots/data-generator.png)
 
@@ -860,13 +863,31 @@ Fill tables with realistic data. See [Data Generator](DATA_GENERATOR.md).
 | --- | --- |
 | Nodes it can write to | `GET /api/datagen/connections` |
 | Databases on a node | `GET /api/datagen/stacks/{id}/nodes/{nid}/databases` |
-| Tables, with row counts | `…/tables?database=` |
-| A table's columns and suggested generators | `…/columns?database=&table=` |
-| Preview rows without writing | `POST …/preview` |
-| Start a job | `POST …/generate` |
+| Tables, with row counts (partitions are left out) | `…/tables?db=` |
+| A table's columns, keys, checks and suggested generators | `…/columns?db=&schema=&table=` |
+| Preview rows without writing (`?rows=` up to 100) | `POST …/preview` |
+| Insert 20 rows and roll them back, naming the column the table refuses | `POST …/test-insert` |
+| Start a job (a row count; or `mode` `size` with `targetBytes`, or `trickle` with `rateLimit`; `truncate` with `truncateConfirm`) | `POST …/generate` |
+| Plan a fill of several existing tables: order, counts, cycles | `POST …/generate-set/plan` |
+| Fill several existing tables in one job | `POST …/generate-set` |
 | Poll · cancel a job | `GET /api/datagen/jobs/{job}` · `POST …/cancel` |
+| Running and recent jobs (`?stackId=` for one stack) | `GET /api/datagen/jobs` |
+| Create and fill dbcanvas_sample (the starter scenario) | `POST …/sample-schema` |
+| The scenarios, with row counts at scale 1 | `GET /api/datagen/scenarios` |
+| One scenario, with its DDL for an engine | `GET /api/datagen/scenarios/{name}?engine=` |
+| Import a scenario defined in YAML alone (the body; `?replace=1` replaces yours) · remove one you imported | `POST /api/datagen/scenarios` · `DELETE /api/datagen/scenarios/{name}` |
+| What a scenario run would create, without creating it | `POST …/scenario/preview` |
+| Create a scenario's database and fill it, or add rows to its data set (`"mode": "append"`) | `POST …/scenario` |
+| Data sets a scenario made on a node | `GET …/datasets` |
+| Drop one (`?confirm=` its name; others are refused) | `DELETE …/datasets/{db}` |
+| Saved column templates (`?engine=&signature=` for a table's shape) | `GET /api/datagen/templates` |
+| Save one, or import one sent as YAML | `POST /api/datagen/templates` |
+| One template (`?format=yaml` to download) · delete it | `GET /api/datagen/templates/{tid}` · `DELETE …` |
 
-Rows already written stay written when a job is cancelled.
+A setting outside its range, or a generator option that cannot work, is answered with `400`
+naming the column; nothing is replaced with a default. A job ends `done` only when every row
+went in, `partial` when some failed, `error` when none did. Rows already written stay
+written when a job is cancelled.
 
 ## Query Runner
 

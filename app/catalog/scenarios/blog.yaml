@@ -1,0 +1,171 @@
+# A blogging platform: users who write posts, tag them, comment in threads, follow each other
+# and like posts.
+apiVersion: dbcanvas/v1
+kind: DataScenario
+name: blog
+title: Blog platform
+description: Users, posts with tags, threaded comments, follows and likes. A few authors write most posts and a few posts draw most of the comments; replies stay on their parent's post and come after it.
+database: blog
+version: 1
+noAppend: "post slugs and usernames are made from words, and a second load would repeat them"
+engines: [mysql, postgres, mongodb]
+scale: {default: 1, max: 1000}
+tables:
+  - name: users
+    rows: "5,000 × scale"
+    columns:
+      - {name: id, type: id}
+      - {name: username, type: string(40), unique: true, fill: "first name and a number, or initials"}
+      - {name: email, type: string(255), unique: true}
+      - {name: display_name, type: string(100)}
+      - {name: bio, type: text, nullable: true, fill: "a sentence or two (40% NULL)"}
+      - {name: is_verified, type: bool, fill: "3% true, mostly the prolific authors"}
+      - {name: status, type: enum, values: [active, suspended, deleted], fill: "active 94, suspended 2, deleted 4"}
+      - {name: created_at, type: timestamp, fill: "within five years, in id order"}
+    indexes: [[created_at]]
+  - name: tags
+    rows: "60, fixed"
+    fixed: true
+    columns:
+      - {name: id, type: id}
+      - {name: name, type: string(40), unique: true}
+      - {name: slug, type: string(40), unique: true}
+  - name: posts
+    rows: "10,000 × scale: a long tail of authors"
+    columns:
+      - {name: id, type: id}
+      - {name: author_id, type: ref, ref: users.id}
+      - {name: title, type: string(200)}
+      - {name: slug, type: string(220), unique: true, fill: "the title, and the id when it repeats"}
+      - {name: body, type: text, fill: "paragraphs, 150 to 2,500 words"}
+      - {name: status, type: enum, values: [draft, published, archived], fill: "draft 10, published 84, archived 6"}
+      - {name: created_at, type: timestamp, fill: "after the author joined"}
+      - {name: published_at, type: timestamp, nullable: true, fill: "NULL for drafts; after created_at"}
+      - {name: updated_at, type: timestamp, fill: "at or after created_at"}
+      - {name: view_count, type: int, fill: "log-normal by popularity; 0 for drafts"}
+      - {name: details, type: json, fill: "words, reading minutes, cover image or none"}
+    indexes: [[author_id, created_at], [status, published_at]]
+  - name: post_tags
+    rows: "1 to 5 per post; a few tags are on most posts"
+    primaryKey: [post_id, tag_id]
+    columns:
+      - {name: post_id, type: ref, ref: posts.id}
+      - {name: tag_id, type: ref, ref: tags.id}
+    indexes: [[tag_id]]
+  - name: comments
+    rows: "about 30,000 × scale, on published posts, most on a few of them"
+    columns:
+      - {name: id, type: id}
+      - {name: post_id, type: ref, ref: posts.id}
+      - {name: author_id, type: ref, ref: users.id, fill: "a user who had joined by then"}
+      - {name: parent_id, type: ref, ref: comments.id, nullable: true, fill: "40% are replies to an earlier comment on the same post"}
+      - {name: body, type: text}
+      - {name: is_deleted, type: bool, fill: "2% true"}
+      - {name: created_at, type: timestamp, fill: "after the post was published, and after the comment replied to"}
+    indexes: [[post_id, created_at], [author_id], [parent_id]]
+  - name: follows
+    rows: "about 25,000 × scale: popular users have most followers"
+    primaryKey: [follower_id, followee_id]
+    columns:
+      - {name: follower_id, type: ref, ref: users.id}
+      - {name: followee_id, type: ref, ref: users.id, fill: "never the follower"}
+      - {name: created_at, type: timestamp, fill: "after both joined"}
+    indexes: [[followee_id]]
+  - name: likes
+    rows: "about 60,000 × scale, on published posts by popularity"
+    primaryKey: [user_id, post_id]
+    columns:
+      - {name: user_id, type: ref, ref: users.id}
+      - {name: post_id, type: ref, ref: posts.id}
+      - {name: created_at, type: timestamp, fill: "after the post was published and the user joined"}
+    indexes: [[post_id]]
+checks:
+  - name: a comment on a post that is not published, or before it was published
+    sql: >-
+      SELECT c.id FROM comments c JOIN posts p ON p.id = c.post_id
+      WHERE p.status = 'draft' OR p.published_at IS NULL OR c.created_at < p.published_at
+  - name: a reply on another post than its parent, or earlier than its parent
+    sql: SELECT c.id FROM comments c JOIN comments r ON r.id = c.parent_id WHERE c.post_id <> r.post_id OR c.created_at < r.created_at
+  - name: a post, comment or like by someone who had not joined yet
+    sql: >-
+      SELECT p.id FROM posts p JOIN users u ON u.id = p.author_id WHERE p.created_at < u.created_at
+      UNION ALL SELECT c.id FROM comments c JOIN users u ON u.id = c.author_id WHERE c.created_at < u.created_at
+      UNION ALL SELECT l.post_id FROM likes l JOIN users u ON u.id = l.user_id WHERE l.created_at < u.created_at
+  - name: someone following themselves, or a follow before both joined
+    sql: >-
+      SELECT f.follower_id FROM follows f JOIN users a ON a.id = f.follower_id JOIN users b ON b.id = f.followee_id
+      WHERE f.follower_id = f.followee_id OR f.created_at < a.created_at OR f.created_at < b.created_at
+  - name: a like on a post that is not published, or before it was published
+    sql: SELECT l.post_id FROM likes l JOIN posts p ON p.id = l.post_id WHERE p.published_at IS NULL OR l.created_at < p.published_at
+  - name: a post whose dates disagree with its status
+    sql: >-
+      SELECT id FROM posts
+      WHERE (status = 'draft' AND (published_at IS NOT NULL OR view_count <> 0))
+         OR (status <> 'draft' AND published_at IS NULL)
+         OR published_at < created_at OR updated_at < created_at
+         OR created_at > (SELECT MAX(as_of) FROM _dbcanvas_dataset)
+  - name: a post with no tag, or more than five
+    sql: SELECT p.id FROM posts p LEFT JOIN post_tags t ON t.post_id = p.id GROUP BY p.id HAVING COUNT(t.tag_id) NOT BETWEEN 1 AND 5
+queries:
+  - name: Most liked posts this month
+    mysql: >-
+      SELECT p.title, COUNT(*) AS likes FROM likes l JOIN posts p ON p.id = l.post_id
+      WHERE l.created_at >= DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 30 DAY)
+      GROUP BY p.id, p.title ORDER BY likes DESC LIMIT 20
+    postgres: >-
+      SELECT p.title, COUNT(*) AS likes FROM likes l JOIN posts p ON p.id = l.post_id
+      WHERE l.created_at >= (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '30 days'
+      GROUP BY p.id, p.title ORDER BY likes DESC LIMIT 20
+  - name: A user's home feed (posts by the people they follow)
+    sql: >-
+      SELECT p.id, u.username, p.title, p.published_at FROM follows f JOIN posts p ON p.author_id = f.followee_id AND p.status = 'published'
+      JOIN users u ON u.id = p.author_id WHERE f.follower_id = (SELECT follower_id FROM follows GROUP BY follower_id ORDER BY COUNT(*) DESC LIMIT 1)
+      ORDER BY p.published_at DESC LIMIT 50
+  - name: Most followed users
+    sql: SELECT u.username, COUNT(*) AS followers FROM follows f JOIN users u ON u.id = f.followee_id GROUP BY u.id, u.username ORDER BY followers DESC LIMIT 20
+  - name: Tags by number of posts
+    sql: SELECT t.name, COUNT(*) AS posts FROM post_tags pt JOIN tags t ON t.id = pt.tag_id GROUP BY t.id, t.name ORDER BY posts DESC
+  - name: Longest comment threads
+    sql: >-
+      SELECT p.title, COUNT(*) AS comments, SUM(CASE WHEN c.parent_id IS NOT NULL THEN 1 ELSE 0 END) AS replies
+      FROM comments c JOIN posts p ON p.id = c.post_id GROUP BY p.id, p.title ORDER BY comments DESC LIMIT 20
+  - name: The busiest commenters
+    sql: SELECT u.username, COUNT(*) AS comments FROM comments c JOIN users u ON u.id = c.author_id GROUP BY u.id, u.username ORDER BY comments DESC LIMIT 20
+  - name: Posts per month
+    mysql: SELECT DATE_FORMAT(published_at, '%Y-%m') AS month, COUNT(*) AS posts FROM posts WHERE published_at IS NOT NULL GROUP BY month ORDER BY month
+    postgres: SELECT to_char(published_at, 'YYYY-MM') AS month, COUNT(*) AS posts FROM posts WHERE published_at IS NOT NULL GROUP BY month ORDER BY month
+  - name: Drafts older than a year
+    mysql: SELECT id, title, created_at FROM posts WHERE status = 'draft' AND created_at < DATE_SUB((SELECT MAX(as_of) FROM _dbcanvas_dataset), INTERVAL 1 YEAR) ORDER BY created_at
+    postgres: SELECT id, title, created_at FROM posts WHERE status = 'draft' AND created_at < (SELECT MAX(as_of) FROM _dbcanvas_dataset) - interval '1 year' ORDER BY created_at
+  - name: "Slow on purpose: likes per user (no index leads with user's likes by time)"
+    sql: SELECT user_id, COUNT(*) AS likes, MAX(created_at) AS last_like FROM likes GROUP BY user_id ORDER BY likes DESC LIMIT 20
+  - name: "Slow on purpose: posts whose body mentions a word (full scan of a text column)"
+    sql: SELECT COUNT(*) FROM posts WHERE LOWER(body) LIKE '%reliable feature%'
+mongodb:
+  collections:
+    - {name: users, from: users}
+    - {name: tags, from: tags}
+    - name: posts
+      from: posts
+      embed:
+        - table: post_tags
+          as: tags
+          key: post_id
+          denormalize:
+            - {as: tag, ref: tag_id, table: tags, fields: [name, slug]}
+        - {table: comments, as: comments, key: post_id}
+      denormalize:
+        - {as: author, ref: author_id, table: users, fields: [username, display_name]}
+    - {name: follows, from: follows}
+    - {name: likes, from: likes}
+  indexes:
+    - {collection: users, keys: ["username:1"], unique: true}
+    - {collection: users, keys: ["email:1"], unique: true}
+    - {collection: posts, keys: ["slug:1"], unique: true}
+    - {collection: posts, keys: ["author._id:1", "created_at:-1"]}
+    - {collection: posts, keys: ["status:1", "published_at:-1"]}
+    - {collection: posts, keys: ["tags.tag._id:1"]}
+    - {collection: follows, keys: ["follower_id:1", "followee_id:1"], unique: true}
+    - {collection: follows, keys: ["followee_id:1"]}
+    - {collection: likes, keys: ["user_id:1", "post_id:1"], unique: true}
+    - {collection: likes, keys: ["post_id:1"]}

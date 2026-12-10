@@ -92,6 +92,8 @@ func runCLI(args []string) int {
 		err = cliExec(rest)
 	case "cp":
 		err = cliCp(rest)
+	case "datagen":
+		err = cliDatagen(rest)
 	case "kinds":
 		err = cliKinds(rest)
 	case "commands":
@@ -619,14 +621,14 @@ func cliUp(args []string) error {
 	if err != nil {
 		return flagErr(err)
 	}
-	file, nodes := flagString(fs, "f"), flagList(fs, "node")
+	file, nodes, data := flagString(fs, "f"), flagList(fs, "node"), flagList(fs, "data")
 	ttl, labels := flagString(fs, "ttl"), flagList(fs, "label")
 	dry, wait, asJSON := flagBool(fs, "dry-run"), flagBool(fs, "wait"), flagBool(fs, "json")
 	timeout, platform := flagDuration(fs, "timeout"), flagString(fs, "platform")
 	var raw []byte
 	switch {
-	case file != "" && (len(pos) > 0 || len(nodes) > 0 || ttl != "" || len(labels) > 0):
-		return errUsage{"up takes a stack file (-f) or a NAME with --node entries, not both; --ttl and --label go with NAME (a file has its own ttl: and labels:)"}
+	case file != "" && (len(pos) > 0 || len(nodes) > 0 || ttl != "" || len(labels) > 0 || len(data) > 0):
+		return errUsage{"up takes a stack file (-f) or a NAME with --node entries, not both; --ttl, --label and --data go with NAME (a file has its own ttl:, labels: and data:)"}
 	case file != "":
 		if file == "-" {
 			raw, err = io.ReadAll(os.Stdin)
@@ -637,7 +639,7 @@ func cliUp(args []string) error {
 			return err
 		}
 	case len(pos) == 1 && len(nodes) > 0:
-		raw, err = composeStackFile(pos[0], nodes, ttl, labels)
+		raw, err = composeStackFile(pos[0], nodes, ttl, labels, data...)
 		if err != nil {
 			return flagErr(err)
 		}
@@ -646,15 +648,23 @@ func cliUp(args []string) error {
 		return usageErr("up")
 	}
 	// Refuse a malformed file or platform before starting anything.
-	if _, err := parseStackFile(raw); err != nil {
+	sf, err := parseStackFile(raw)
+	if err != nil {
 		return fmt.Errorf("%s: %v", file, err)
 	}
+	// Data can only load onto running nodes, so a file with data waits for them.
+	wait = wait || len(sf.Data) > 0
 	if platform != "" {
 		if _, err := normalizePlatform(platform); err != nil {
 			return err
 		}
 	}
 	return withDBCanvas(func(c ctl) error {
+		for _, d := range sf.Data {
+			if err := c.do("GET", "/api/datagen/scenarios/"+url.PathEscape(d.Scenario), nil, nil); err != nil {
+				return fmt.Errorf("data %s: %v", d, err)
+			}
+		}
 		var p stackPlan
 		if err := c.do("POST", "/api/stacks/apply", map[string]any{"file": string(raw), "dryRun": dry, "platform": platform}, &p); err != nil {
 			return err
@@ -668,6 +678,13 @@ func cliUp(args []string) error {
 		}
 		if !asJSON {
 			printPlan(p, dry)
+			for _, d := range sf.Data {
+				if dry {
+					fmt.Printf("  would then load %s\n", d)
+				} else {
+					fmt.Printf("  then loads %s\n", d)
+				}
+			}
 		}
 		if dry {
 			if !p.OK {
@@ -701,13 +718,33 @@ func cliUp(args []string) error {
 				}
 			}
 		}
-		return finish(err)
+		if err != nil || len(sf.Data) == 0 {
+			return finish(err)
+		}
+		st, err := c.findStackByID(p.StackID)
+		if err != nil {
+			return finish(err)
+		}
+		jobs, err := c.loadStackData(st, sf.Data, asJSON)
+		report["data"] = jobs
+		if err != nil {
+			return finish(err)
+		}
+		return finish(nil)
 	})
 }
 
 // composeStackFile is the stack file `up NAME --node …` stands for.
-func composeStackFile(name string, nodes []string, ttl string, labels []string) ([]byte, error) {
+func composeStackFile(name string, nodes []string, ttl string, labels []string, data ...string) ([]byte, error) {
 	sf := map[string]any{"apiVersion": stackFileAPIVersion, "kind": "Stack", "name": name, "nodes": nodes}
+	if len(data) > 0 {
+		for _, d := range data {
+			if _, err := parseDataShort(d); err != nil {
+				return nil, fmt.Errorf("--data: %v", err)
+			}
+		}
+		sf["data"] = data
+	}
 	if ttl != "" {
 		sf["ttl"] = ttl
 	}

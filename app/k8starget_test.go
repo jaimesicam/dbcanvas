@@ -549,8 +549,8 @@ func svcOf(t *testing.T, svcs []k8sTargetSvc, name string) k8sTargetSvc {
 }
 
 func TestK8sDataGenTakesTheRouteEachEngineActuallyUses(t *testing.T) {
-	// The generator's SQL engines run a client in the pod; its MongoDB backend dials
-	// with the driver over the stack network. So "can it be filled?" is a different
+	// The generator's PostgreSQL runs a client in the pod; its MongoDB backend and its
+	// MySQL (over the direct path) dial the Service over the stack network. So "can it be filled?" is a different
 	// question per engine, and answering it with one rule for all three is what kept
 	// a reachable mongos out of the picker.
 	pod := func(e k8sEndpoint) k8sEndpoint { e.Pod, e.ServerID = "p-0", "srv"; return e }
@@ -565,9 +565,11 @@ func TestK8sDataGenTakesTheRouteEachEngineActuallyUses(t *testing.T) {
 		{"postgres primary with no pod", k8sEndpoint{Engine: dexPostgres, Kind: "primary", Role: "primary"}, false},
 		{"postgres replica", pod(k8sEndpoint{Engine: dexPostgres, Kind: "replica", Role: "replica"}), false},
 		{"pgbouncer knows only the app roles", pod(k8sEndpoint{Engine: dexPostgres, Kind: "pgbouncer-app", Role: "primary"}), false},
-		// MYSQL_PWD cannot cross kubectl exec, and the alternative is the password on
-		// a command line inside the pod.
-		{"mysql, however it is reached", net(pod(k8sEndpoint{Engine: dexMySQL, Kind: "haproxy", Role: "primary"})), false},
+		// MYSQL_PWD cannot cross kubectl exec, so MySQL is dialled (datagen_direct.go):
+		// it needs an address, and a replica tier refuses writes.
+		{"mysql haproxy with an address", net(pod(k8sEndpoint{Engine: dexMySQL, Kind: "haproxy", Role: "primary"})), true},
+		{"mysql in a pod with no address", pod(k8sEndpoint{Engine: dexMySQL, Kind: "haproxy", Role: "primary"}), false},
+		{"mysql replica tier", net(k8sEndpoint{Engine: dexMySQL, Kind: "haproxy", Role: "replica"}), false},
 
 		{"mongos with an address", net(k8sEndpoint{Engine: dexMongoDB, Kind: "mongos", Role: "router"}), true},
 		{"a replica set member with an address", net(k8sEndpoint{Engine: dexMongoDB, Kind: "member", Role: "member"}), true},

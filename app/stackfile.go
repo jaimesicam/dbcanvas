@@ -53,6 +53,9 @@ type stackFile struct {
 	// Platform is the architecture (amd64, arm64) of the nodes that do not choose their own
 	// (platforms.go, platformFollower); "" leaves them on Automatic.
 	Platform string `json:"platform,omitempty"`
+	// Data is the Data Generator scenarios `dbcanvas up` loads once the nodes are up
+	// (stackfile_data.go).
+	Data []stackData `json:"data,omitempty"`
 }
 
 // parseStackFile reads a stack file, YAML or JSON.
@@ -113,8 +116,19 @@ func parseStackFile(raw []byte) (stackFile, error) {
 				}
 				sf.Nodes = append(sf.Nodes, spec)
 			}
+		case "data":
+			if val.Kind != yaml.SequenceNode {
+				return sf, fmt.Errorf("line %d: data is a list", val.Line)
+			}
+			for _, n := range val.Content {
+				d, err := dataEntry(n)
+				if err != nil {
+					return sf, fmt.Errorf("line %d: %v", n.Line, err)
+				}
+				sf.Data = append(sf.Data, d)
+			}
 		default:
-			return sf, fmt.Errorf("line %d: unknown key %q (a stack file has apiVersion, kind, name, ttl, labels, platform, and design or nodes)", m.Content[i].Line, key)
+			return sf, fmt.Errorf("line %d: unknown key %q (a stack file has apiVersion, kind, name, ttl, labels, platform, design or nodes, and data)", m.Content[i].Line, key)
 		}
 	}
 	// A 0.0.x export has no apiVersion or kind; anything that names them names these.
