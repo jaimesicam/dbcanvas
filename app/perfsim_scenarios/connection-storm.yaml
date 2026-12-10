@@ -1,0 +1,16 @@
+name: connection-storm
+title: Connection storm
+description: >
+  Opens connections until the server's limit, and holds them. The application's new
+  connections are refused (errors of kind conns) or it queues; afterwards it must
+  recover by itself.
+engines: [mysql, postgres, mongodb, valkey]
+workload: {threads: 16}
+steps:
+  - {at: 20s, do: baseline}
+  - at: 30s
+    start: storm
+    params: {conns: 1000, hold: 60}
+    expect:
+      conns.peak: "> 100"
+      recovered: "== 1"

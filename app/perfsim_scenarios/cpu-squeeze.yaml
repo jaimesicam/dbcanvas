@@ -1,0 +1,17 @@
+name: cpu-squeeze
+title: The writer's CPU limit drops
+description: >
+  Lowers the writer's container CPU limit to a quarter of a CPU for a minute. Latency
+  rises while the CPU inside looks idle (throttling); released, it must recover.
+engines: [mysql, postgres, mongodb, valkey]
+vars: {writer: the member taking writes}
+workload: {profile: oltp, threads: 16}
+steps:
+  - {at: 20s, do: baseline}
+  - at: 30s
+    start: cpulimit
+    members: ["${writer}"]
+    params: {cpus: 0.25}
+    hold: 60s
+    expect:
+      recovered: "== 1"

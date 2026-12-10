@@ -69,6 +69,13 @@ func (p Params) Int(k string, def int) int {
 	return def
 }
 
+func (p Params) Float(k string, def float64) float64 {
+	if f, ok := toFloat(p[k]); ok {
+		return f
+	}
+	return def
+}
+
 func (p Params) Str(k, def string) string {
 	switch v := p[k].(type) {
 	case string:
@@ -115,6 +122,9 @@ type Member struct {
 	ChipText string      `json:"chipText"`
 	Fields   [][2]string `json:"fields"`
 	Evicted  bool        `json:"evicted,omitempty"`
+	// RTTms is this member's round trip for a trivial statement, in ms; 0 when
+	// the engine cannot measure it.
+	RTTms float64 `json:"rttMs,omitempty"`
 	// Source is the member this one replicates from, when an engine knows it
 	// and it is not simply the writer: a Valkey Cluster has one per shard.
 	Source string `json:"source,omitempty"`
@@ -162,8 +172,34 @@ type Point struct {
 	Errs  float64            `json:"errs"`
 	FC    float64            `json:"fc"`
 	SendQ float64            `json:"sendq"`
-	Fsync float64            `json:"fsync"`
-	RTT   float64            `json:"rtt"`
+	// RTT is the slowest member's round trip for a trivial statement, in ms.
+	RTT float64 `json:"rtt"`
+	// The rest of the workload's second: more of the latency distribution,
+	// latency by class, transactions, errors by kind, and the open model's
+	// queue (offered, skipped and rejected arrivals, retries, schedule lag).
+	P95   float64            `json:"p95"`
+	P999  float64            `json:"p999"`
+	Max   float64            `json:"max"`
+	RP99  float64            `json:"rp99"`
+	WP99  float64            `json:"wp99"`
+	TP99  float64            `json:"tp99,omitempty"`
+	TQ    float64            `json:"tq,omitempty"`
+	ErrK  map[string]float64 `json:"errk,omitempty"`
+	Off   float64            `json:"off,omitempty"`
+	Skip  float64            `json:"skip,omitempty"`
+	Rej   float64            `json:"rej,omitempty"`
+	Retry float64            `json:"retry,omitempty"`
+	SLag  float64            `json:"slag,omitempty"`
+	Queue int                `json:"queue,omitempty"`
+	Infl  int                `json:"infl,omitempty"`
+	Down  int                `json:"down,omitempty"`
+	// Viol marks a second in which an objective was not met.
+	Viol bool `json:"viol,omitempty"`
+	// SimCPU is the sim's own CPU use, as a share of the CPUs it may use
+	// (-1 where it cannot be read); SimBusy marks a second in which the sim
+	// itself was the limit (selfload.go).
+	SimCPU  float64 `json:"simCpu,omitempty"`
+	SimBusy bool    `json:"simBusy,omitempty"`
 	// Backlog and DiskReads: see ServerSample.
 	Backlog   float64 `json:"backlog"`
 	DiskReads float64 `json:"diskReads"`
@@ -184,6 +220,8 @@ type Event struct {
 	T     int64  `json:"t"`
 	Level string `json:"level"` // info | warn | bad | ok | neutral
 	Text  string `json:"text"`
+	Kind  string `json:"kind,omitempty"` // stressor | workload | scenario | baseline | run
+	Seq   int64  `json:"seq,omitempty"`
 }
 
 // Dataset is a table the dials can use.

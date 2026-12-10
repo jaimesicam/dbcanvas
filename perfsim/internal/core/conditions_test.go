@@ -58,3 +58,50 @@ func TestConditionsNeedDBCanvas(t *testing.T) {
 		}
 	}
 }
+
+// Process faults travel with the member's other conditions, and a DBCanvas
+// that does not apply them leaves the dials unavailable with the reason.
+func TestProcessConditions(t *testing.T) {
+	c := newConditions()
+	c.start("freeze", Params{"hold": 15}, []string{"db1"}, 15)
+	c.start("cpulimit", Params{"cpus": 0.25}, []string{"db1", "db2"}, 60)
+	c.start("memlimit", Params{"mb": 256}, []string{"db2"}, 60)
+	got := map[string]Desired{}
+	for _, d := range c.sync(Caps{Net: true, Disk: true, Proc: true, Limits: true}, nil) {
+		got[d.Member] = d
+	}
+	if p := got["db1"].Proc; p == nil || !p.Freeze || p.CPUs != 0.25 || p.MemoryMB != 0 {
+		t.Errorf("db1 %+v", got["db1"].Proc)
+	}
+	if p := got["db2"].Proc; p == nil || p.Freeze || p.CPUs != 0.25 || p.MemoryMB != 256 {
+		t.Errorf("db2 %+v", got["db2"].Proc)
+	}
+	c.sync(Caps{Net: true, Disk: true}, nil)
+	for _, d := range c.Dials() {
+		if condKind(d.ID) == "proc" || condKind(d.ID) == "limits" {
+			if d.Available || d.Why == "" {
+				t.Errorf("%s offered by a DBCanvas that cannot apply it", d.ID)
+			}
+		}
+	}
+}
+
+// A crash travels as Proc.Kill, and a DBCanvas that cannot apply it leaves the
+// dial unavailable even when it freezes and limits.
+func TestKillCondition(t *testing.T) {
+	c := newConditions()
+	c.start("kill", Params{"hold": 30}, []string{"db1"}, 30)
+	ds := c.sync(Caps{Proc: true, Limits: true, Kill: true}, nil)
+	if len(ds) != 1 || ds[0].Proc == nil || !ds[0].Proc.Kill || ds[0].Proc.Freeze {
+		t.Fatalf("desired %+v", ds)
+	}
+	c.sync(Caps{Proc: true, Limits: true}, nil)
+	for _, d := range c.Dials() {
+		if d.ID == "kill" && (d.Available || d.Why == "") {
+			t.Errorf("kill offered by a DBCanvas that cannot crash: %+v", d)
+		}
+		if d.ID == "freeze" && !d.Available {
+			t.Errorf("freeze should stay available: %s", d.Why)
+		}
+	}
+}

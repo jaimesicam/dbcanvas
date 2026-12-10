@@ -1021,11 +1021,25 @@ program is reported as `ran: true` with the exit code.
 
 ## Performance Sim
 
-Configured by deploying and linking it, like the other simulators.
+Deployed and linked like the other simulators; these drive a running one, the same as its dashboard.
 
 | To do this | API |
 | --- | --- |
 | Test a manual connection from inside the stack network, before deploying with it | `POST …/nodes/{nid}/perfsim/test` |
+| The sim's state: members, the last points, stressors, workload, objectives, impacts, scenario | `GET …/nodes/{nid}/perfsim/state` |
+| Set the workload: `{"model":"open","rate":500,"pool":16,"timeoutMs":5000,"profile":"oltp","keys":{"dist":"zipfian"},"retry":{"policy":"backoff","max":3},"shape":{"kind":"ramp","to":2000,"secs":300},"seed":42}` (closed: `threads`) | `POST …/nodes/{nid}/perfsim/workload` |
+| Set the objectives: `{"p99Ms":50,"errPct":0.1,"lagS":5}` | `POST …/nodes/{nid}/perfsim/objectives` |
+| Set the baseline from the last 20 seconds; says whether it was steady | `POST …/nodes/{nid}/perfsim/baseline` |
+| Start a stressor: `{"params":{...},"members":[...]}` | `POST …/nodes/{nid}/perfsim/dials/{dial}/start` |
+| Stop one stressor, or all of them | `POST …/nodes/{nid}/perfsim/dials/{dial}/stop`, `POST …/nodes/{nid}/perfsim/stop-all` |
+| The scenario library, and one scenario's YAML | `GET /api/perfsim/scenarios`, `GET /api/perfsim/scenarios/{name}` |
+| Run a scenario: a JSON or YAML body, or `?library=NAME`; `?set=member=pg-01` (repeatable) fills its variables | `POST …/nodes/{nid}/perfsim/scenarios/run` |
+| Check a scenario without running it | `POST …/nodes/{nid}/perfsim/scenarios/check` |
+| The running or last scenario, with its steps and expectations; stop it | `GET …/nodes/{nid}/perfsim/scenarios/current`, `POST …/nodes/{nid}/perfsim/scenarios/stop` |
+| Recorded runs (the sim's and the ones DBCanvas kept), one run in full | `GET …/nodes/{nid}/perfsim/runs`, `GET …/nodes/{nid}/perfsim/runs/{rid}` |
+| One run as a self-contained HTML report; `?vs=RUN` compares it with another (the reference); `?download=1` as a file | `GET …/nodes/{nid}/perfsim/runs/{rid}/report` |
+| Run `b` measured against run `a`, as JSON | `GET …/nodes/{nid}/perfsim/compare?a=RUN&b=RUN` |
+| Latency heatmap: per-second histograms over the timeline | `GET …/nodes/{nid}/perfsim/heatmap` |
 
 ## Pager Panic
 

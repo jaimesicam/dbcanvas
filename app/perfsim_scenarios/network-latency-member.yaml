@@ -1,0 +1,19 @@
+name: network-latency-member
+title: One member behind a slow link
+description: >
+  Adds 100 ms of latency with jitter to one member's database and cluster ports for
+  two minutes. On a synchronous cluster every commit pays it; on asynchronous
+  replication only that replica's lag does.
+engines: [mysql, postgres, mongodb, valkey]
+vars: {member: the member behind the slow link}
+workload: {threads: 16}
+steps:
+  - {at: 20s, do: baseline}
+  - at: 30s
+    start: netlat
+    members: ["${member}"]
+    params: {ms: 100, jitter: 10}
+    hold: 120s
+    expect:
+      rtt.peak: "> 50ms"
+      recovered: "== 1"

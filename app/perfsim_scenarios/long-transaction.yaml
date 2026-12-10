@@ -1,0 +1,16 @@
+name: long-transaction
+title: A long transaction and the backlog behind it
+description: >
+  Holds a consistent snapshot open for two minutes under a write workload. InnoDB's
+  history list (or PostgreSQL's oldest snapshot age) must climb while it holds, and
+  fall once it ends.
+engines: [mysql, postgres]
+workload: {profile: write-only, threads: 16}
+steps:
+  - {at: 20s, do: baseline}
+  - at: 30s
+    start: longtxn
+    params: {hold: 120}
+    expect:
+      backlog.peak: "> 0"
+      recovered: "== 1"

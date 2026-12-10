@@ -6,6 +6,12 @@ What changed in each DBCanvas release, newest first. To upgrade, see
 ## 0.1.3
 
 <details open>
+<summary><b>Performance Sim: a load test you can trust, and scenarios that run unattended</b></summary>
+
+The application workload can now run as an open model: operations arrive at a set rate whatever the server does and are timed from when they were due, so a stall shows as what users saw instead of as a quiet moment. It has mixes (OLTP, YCSB A, B, C and E, write-only), key distributions (zipfian, a hot set, latest), a client timeout, retries with backoff, rate shapes and a seed. Latency is kept as per-second histograms, so p99.9 and the slowest operation are on the chart and a run's p99 is exact; errors are counted by kind (timeout, deadlock, lock wait, too many connections…). Objectives mark the seconds an application would miss. Impact cards and recovery times are measured by the sim, with *not recovered* after five minutes, and a baseline says when it was too unsteady to compare. New process faults freeze a member's database process or cap its CPU or memory. Scenarios run a test end to end — workload, stressors with their holds, expectations, abort conditions — and end passed, failed, aborted or invalid; twelve ship with DBCanvas, and `dbcanvas perfsim run STACK --scenario NAME --wait` runs one from a script with an exit status to match. What the sim does shows on the stack's timeline, and DBCanvas keeps a copy of every finished run. See [Performance Sim](docs/STACKS.md#application-simulators) and [`dbcanvas perfsim`](docs/CLI.md#performance-tests-dbcanvas-perfsim).
+</details>
+
+<details>
 <summary><b>Cluster Cadet: learn Kubernetes on a real cluster</b></summary>
 
 Cluster Cadet is a new application node that teaches Kubernetes skill by skill on a Kubeadm Cluster. A skill map covers three tracks, Cluster Operator, App Builder and Cluster Guardian, each skill at Basic, Intermediate and Advanced level: concept cards with step-by-step animations, commands memorized by typing them, a guided lab on the real cluster, and a gate (recall, scenario questions, a timed lab without hints) before what depends on it unlocks. Mastered skills come back as spaced reviews, and a lab can be reset to its base or the cluster repaired. Progress is kept in DBCanvas's data folder, so the stack can be destroyed and deployed again without losing it. Start from the Kubernetes (kubeadm) + Cluster Cadet template. See [Cluster Cadet](docs/STACKS.md#application-simulators).

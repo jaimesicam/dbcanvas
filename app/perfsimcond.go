@@ -58,10 +58,20 @@ type perfSimDisk struct {
 	WriteIOPS int `json:"writeIops,omitempty"`
 }
 
+// perfSimProc is a fault on the member's database process or container limits
+// (perfsim/internal/core.ProcSpec).
+type perfSimProc struct {
+	Freeze   bool    `json:"freeze,omitempty"`
+	Kill     bool    `json:"kill,omitempty"`
+	CPUs     float64 `json:"cpus,omitempty"`
+	MemoryMB int     `json:"memoryMb,omitempty"`
+}
+
 type perfSimDesired struct {
 	Member string       `json:"member"`
 	Net    *perfSimNet  `json:"net,omitempty"`
 	Disk   *perfSimDisk `json:"disk,omitempty"`
+	Proc   *perfSimProc `json:"proc,omitempty"`
 	Until  int64        `json:"until"`
 }
 
@@ -72,15 +82,23 @@ type perfSimApplied struct {
 	NetOut  string       `json:"netOut,omitempty"`
 	Disk    *perfSimDisk `json:"disk,omitempty"`
 	DiskOut string       `json:"diskOut,omitempty"`
+	Proc    *perfSimProc `json:"proc,omitempty"`
+	ProcOut string       `json:"procOut,omitempty"`
 	Err     string       `json:"err,omitempty"`
 }
 
 type perfSimCaps struct {
-	Net      bool   `json:"net"`
-	Disk     bool   `json:"disk"`
-	NetWhy   string `json:"netWhy,omitempty"`
-	DiskWhy  string `json:"diskWhy,omitempty"`
-	DiskWarn string `json:"diskWarn,omitempty"`
+	Net       bool   `json:"net"`
+	Disk      bool   `json:"disk"`
+	NetWhy    string `json:"netWhy,omitempty"`
+	DiskWhy   string `json:"diskWhy,omitempty"`
+	DiskWarn  string `json:"diskWarn,omitempty"`
+	Proc      bool   `json:"proc"`
+	Limits    bool   `json:"limits"`
+	ProcWhy   string `json:"procWhy,omitempty"`
+	LimitsWhy string `json:"limitsWhy,omitempty"`
+	Kill      bool   `json:"kill"`
+	KillWhy   string `json:"killWhy,omitempty"`
 }
 
 var perfSimSeen = struct {
@@ -136,12 +154,17 @@ func (a *App) syncPerfSim(ctx context.Context, st Stack, doc designDoc, dep Depl
 	if len(cfg.MemberNodes) == 0 {
 		// Members that are not canvas nodes (an operator's pods in Kubernetes):
 		// nothing can be applied, and the sim is told why.
-		if len(cfg.Members) > 0 && dep.State == DeployRunning && dep.ContainerID != "" {
+		if dep.State == DeployRunning && dep.ContainerID != "" {
 			why := cfg.CondWhy
-			if why == "" {
+			if why == "" && len(cfg.Members) > 0 {
 				why = "These members are pods in Kubernetes; DBCanvas shapes the network and disk of the containers it runs, not of pods."
 			}
-			a.perfSimCall(ctx, st, dep.ContainerID, perfSimCaps{NetWhy: why, DiskWhy: why}, nil)
+			if why == "" {
+				why = "This sim's server is not a node DBCanvas runs, so DBCanvas cannot change its network, disk or process."
+			}
+			if _, err := a.perfSimCall(ctx, st, dep.ContainerID, perfSimCaps{NetWhy: why, DiskWhy: why, ProcWhy: why, LimitsWhy: why, KillWhy: why}, nil); err == nil {
+				a.perfSimHarvest(ctx, st, dep)
+			}
 		}
 		return
 	}
@@ -165,6 +188,7 @@ func (a *App) syncPerfSim(ctx context.Context, st Stack, doc designDoc, dep Depl
 			for _, d := range got {
 				desired[d.Member] = d
 			}
+			a.perfSimHarvest(ctx, st, dep)
 		}
 	}
 	if a.applyPerfSimConditions(ctx, st, doc, &cfg, desired) {
@@ -232,7 +256,7 @@ func (a *App) applyPerfSimConditions(ctx context.Context, st Stack, doc designDo
 		if err != nil || mdep.ContainerID == "" {
 			continue
 		}
-		if sameNet(have.Net, want.Net) && sameDisk(have.Disk, want.Disk) {
+		if sameNet(have.Net, want.Net) && sameDisk(have.Disk, want.Disk) && sameProc(have.Proc, want.Proc) {
 			continue
 		}
 		wg.Add(1)
@@ -287,8 +311,20 @@ func (a *App) applyPerfSimConditions(ctx context.Context, st Stack, doc designDo
 					log.Printf("stack %d: %s network now %s", st.ID, node.Label, describeNetem(spec))
 				}
 			}
+			if !sameProc(have.Proc, want.Proc) {
+				if out, err := a.applyPerfSimProc(st, node, cid, have.Proc, want.Proc); err != nil {
+					have.Err = strings.TrimSpace(have.Err + " process: " + err.Error())
+					log.Printf("stack %d: %s process fault not changed: %v", st.ID, node.Label, err)
+				} else {
+					have.Proc, have.ProcOut = want.Proc, out
+					if want.Proc == nil {
+						have.ProcOut = ""
+					}
+					log.Printf("stack %d: %s process now %s", st.ID, node.Label, firstNonEmpty(out, "as designed"))
+				}
+			}
 			mu.Lock()
-			if have.Net == nil && have.Disk == nil && have.Err == "" {
+			if have.Net == nil && have.Disk == nil && have.Proc == nil && have.Err == "" {
 				delete(cfg.Applied, m)
 			} else {
 				cfg.Applied[m] = have
@@ -331,6 +367,12 @@ func (a *App) perfSimCaps(ctx context.Context, st Stack, doc designDoc, cfg perf
 			c.DiskWarn = "These members run under x86-64 emulation. There, a low write cap also slows the translator that starts every program in the member, so the member can stop answering until the cap is released. DBCanvas releases it on time regardless."
 		}
 	}
+	c.Proc, c.Limits, c.Kill = true, true, true
+	for _, id := range cfg.MemberNodes {
+		if vmNames[containerName(st.ID, id)] {
+			c.Limits, c.LimitsWhy = false, "These members run as virtual machines; their CPUs and memory are fixed while they run."
+		}
+	}
 	if c.Disk {
 		if v := a.docker.CgroupVersion(ctx); v != "2" {
 			c.Disk = false
@@ -353,7 +395,7 @@ func (a *App) perfSimCall(ctx context.Context, st Stack, containerID string, cap
 	}
 	report := map[string]map[string]string{}
 	for m, ap := range applied {
-		report[m] = map[string]string{"net": ap.NetOut, "disk": ap.DiskOut, "err": ap.Err}
+		report[m] = map[string]string{"net": ap.NetOut, "disk": ap.DiskOut, "proc": ap.ProcOut, "err": ap.Err}
 	}
 	body, _ := json.Marshal(map[string]any{"caps": caps, "applied": report})
 	url := "http://" + net.JoinHostPort(ip, strconv.Itoa(perfSimPort)) + "/api/conditions/sync"
@@ -397,4 +439,128 @@ func sameDisk(a, b *perfSimDisk) bool {
 		return a == b
 	}
 	return *a == *b
+}
+
+func sameProc(a, b *perfSimProc) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
+}
+
+// perfSimFreezePattern is every database server process a node runs, for
+// pkill -x: freezing the server, not the container, keeps the node reachable
+// (DBCanvas still execs into it to thaw it) and leaves cluster managers such as
+// Patroni running, as they would be beside a hung database.
+const perfSimFreezePattern = "mysqld|mariadbd|postgres|postmaster|mongod|mongos|valkey-server|redis-server"
+
+// perfSimKillScript records the database services that are running, then kills
+// the database processes with SIGKILL. It prints the number killed and the
+// services. The record lets the release start exactly those again.
+const perfSimKillScript = `units=""
+if command -v systemctl >/dev/null 2>&1; then
+  units=$(systemctl list-units --type=service --state=active --no-legend --plain 2>/dev/null | awk '{print $1}' | grep -E '^(mysql|mysqld|mariadb|postgresql|patroni|repmgr|mongod|mongos|valkey|redis)' | tr '\n' ' ')
+fi
+echo "$units" > /run/dbcanvas-perfsim-killed 2>/dev/null || echo "$units" > /tmp/dbcanvas-perfsim-killed
+n=0; for p in $(pgrep -x '` + perfSimFreezePattern + `'); do kill -KILL "$p" 2>/dev/null && n=$((n+1)); done
+echo "$n processes${units:+ (services: $units)}"`
+
+// perfSimRestartScript starts the services the kill stopped that are still
+// down, and says what it did.
+const perfSimRestartScript = `f=/run/dbcanvas-perfsim-killed; [ -f $f ] || f=/tmp/dbcanvas-perfsim-killed
+units=$(cat $f 2>/dev/null); rm -f $f
+if pgrep -x '` + perfSimFreezePattern + `' >/dev/null; then echo "already running again (restarted by its service manager)"; exit 0; fi
+started=""; already=""
+for u in $units; do
+  # A Galera node bootstrapped the cluster once; started again it must join the
+  # cluster that kept running, not bootstrap a second one.
+  case "$u" in mysql@bootstrap.service|mariadb@bootstrap.service) u="${u%%@*}.service" ;; esac
+  if systemctl is-active --quiet "$u"; then already="$already $u"; else systemctl reset-failed "$u" 2>/dev/null; systemctl start --no-block "$u" && started="$started $u"; fi
+done
+[ -n "$started" ] && echo "started again:$started"
+[ -n "$already" ] && echo "already restarted by its service manager:$already"
+true`
+
+// applyPerfSimProc brings a member's process faults from have to want: thaw or
+// freeze its database process, and set its container's CPU and memory limits
+// (back to the node's own, or the host's when it has none, when want leaves
+// them out). It returns a description of what is now in force.
+func (a *App) applyPerfSimProc(st Stack, node designNode, cid string, have, want *perfSimProc) (string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	eng := a.nodeEngine(st, node.Type)
+	var h, w perfSimProc
+	if have != nil {
+		h = *have
+	}
+	if want != nil {
+		w = *want
+	}
+	var parts []string
+	if h.Freeze != w.Freeze || w.Freeze {
+		sig := "CONT"
+		if w.Freeze {
+			sig = "STOP"
+		}
+		script := fmt.Sprintf(`n=0; for p in $(pgrep -x '%s'); do kill -%s "$p" && n=$((n+1)); done; echo "$n"`, perfSimFreezePattern, sig)
+		res, err := eng.Exec(ctx, cid, []string{"sh", "-c", script}, nil)
+		if err != nil {
+			return "", err
+		}
+		n := strings.TrimSpace(res.Stdout)
+		if w.Freeze {
+			if n == "0" {
+				return "", fmt.Errorf("no database process found to freeze")
+			}
+			parts = append(parts, "frozen ("+n+" processes stopped)")
+		}
+	}
+	// A crash happens once, when the fault turns on; on release whatever
+	// database service it stopped and is still down is started again (a
+	// service manager that restarted it already has done the job).
+	if w.Kill && !h.Kill {
+		res, err := eng.Exec(ctx, cid, []string{"sh", "-c", perfSimKillScript}, nil)
+		if err != nil {
+			return "", err
+		}
+		out := strings.TrimSpace(res.Stdout)
+		if strings.HasPrefix(out, "0 ") || out == "0" {
+			return "", fmt.Errorf("no database process found to kill")
+		}
+		parts = append(parts, "killed: "+out)
+	} else if w.Kill {
+		parts = append(parts, "crashed; waiting for the hold to end")
+	}
+	if h.Kill && !w.Kill {
+		res, err := eng.Exec(ctx, cid, []string{"sh", "-c", perfSimRestartScript}, nil)
+		if err != nil {
+			return "", err
+		}
+		if out := strings.TrimSpace(res.Stdout); out != "" {
+			parts = append(parts, out)
+		}
+	}
+	if h.CPUs != w.CPUs || h.MemoryMB != w.MemoryMB {
+		ncpu, mem := eng.HostResources(ctx)
+		cpus := int64(node.CPUs) * 1e9
+		if cpus == 0 {
+			cpus = int64(max(ncpu, 1)) * 1e9
+		}
+		memB := int64(node.MemoryGB) << 30
+		if memB == 0 {
+			memB = mem
+		}
+		if w.CPUs > 0 {
+			cpus = int64(w.CPUs * 1e9)
+			parts = append(parts, fmt.Sprintf("--cpus %g", w.CPUs))
+		}
+		if w.MemoryMB > 0 {
+			memB = int64(w.MemoryMB) << 20
+			parts = append(parts, fmt.Sprintf("--memory %dm", w.MemoryMB))
+		}
+		if err := eng.ContainerUpdate(ctx, cid, cpus, memB); err != nil {
+			return "", err
+		}
+	}
+	return strings.Join(parts, ", "), nil
 }

@@ -15,6 +15,7 @@ const fmtUnit = (v, unit) => unit === 'rows' ? fmtN(v) : unit === 's' ? fmtS(v) 
 const BAND = ['--band-a', '--band-b', '--band-c', '--band-d'];
 const SERIES = ['--brand', '--info', '--teal', '--warning', '--band-b'];
 const HISTORY = 900;
+const ERR_KINDS = ['timeout', 'lockwait', 'deadlock', 'serialization', 'conns', 'connection', 'readonly', 'other'];
 
 // ---------- state ----------
 let S = null;                 // last state from the sim
@@ -58,6 +59,7 @@ const lagOf = (p) => { let v = 0; for (const id of lagIDs()) v = Math.max(v, (ga
 const activeOf = (id) => (S.active || []).find((a) => a.id === id);
 const dialOf = (id) => S.dials.find((d) => d.id === id);
 const lastPoint = () => points[points.length - 1];
+const open = () => S && S.workload && S.workload.model === 'open';
 
 function draft(d) {
   if (!ui.draft[d.id]) {
@@ -111,6 +113,12 @@ function spark(vals, color) {
   const pts = vals.map((v, i) => `${(i / (vals.length - 1) * 84).toFixed(1)},${(24 - ((v - min) / (max - min || 1)) * 22).toFixed(1)}`).join(' ');
   return `<svg class="spark" viewBox="0 0 84 26" aria-hidden="true"><polyline fill="none" stroke="${color}" stroke-width="1.5" stroke-linejoin="round" points="${pts}"/></svg>`;
 }
+function topErrKind(last) {
+  const tot = {};
+  for (const x of last) for (const [k, v] of Object.entries(x.errk || {})) tot[k] = (tot[k] || 0) + v;
+  const e = Object.entries(tot).sort((a, b) => b[1] - a[1]);
+  return e.length ? `last minute: ${e.slice(0, 2).map(([k, v]) => `${k} ${fmtN(v)}`).join(', ')}` : '';
+}
 function renderKpis() {
   const r = lastPoint();
   if (!r) { $('#kpis').innerHTML = ''; return; }
@@ -139,9 +147,9 @@ function renderKpis() {
     { cls: wqD < -50 ? 'alert' : '', label: 'Write throughput', val: `${fmtN(r.wq)}<small>/s</small>`,
       sub: delta(wqD, true, `${wqD >= 0 ? '+' : '−'}${Math.abs(wqD).toFixed(0)}% vs baseline ${fmtN(b.wq)}/s`), spark: spark(last.map((x) => x.wq), css('--brand')) },
     { cls: p99X > 5 ? 'alert' : p99X > 2 ? 'warnk' : '', label: 'App p99 latency', val: fmtMs(r.p99).replace(/ (\w+)$/, '<small>$1</small>'),
-      sub: delta((p99X - 1) * 100, false, `×${p99X.toFixed(1)} baseline ${fmtMs(b.p99)}`), spark: spark(last.map((x) => x.p99), css('--info')) },
+      sub: delta((p99X - 1) * 100, false, `×${p99X.toFixed(1)} baseline ${fmtMs(b.p99)} · max ${fmtMs(r.max ?? r.p99)}`), spark: spark(last.map((x) => x.p99), css('--info')) },
     { cls: r.errs > 1 ? 'alert' : '', label: 'App errors', val: `${r.errs < 10 ? r.errs.toFixed(1) : Math.round(r.errs)}<small>/s</small>`,
-      sub: `<span class="delta muted">${last.some((x) => x.errs > 0) ? 'failed statements in the last minute' : 'none in the last minute'}</span>`, spark: spark(last.map((x) => x.errs), css('--danger')) },
+      sub: `<span class="delta muted">${topErrKind(last) || (last.some((x) => x.errs > 0) ? 'failed operations in the last minute' : 'none in the last minute')}</span>`, spark: spark(last.map((x) => x.errs), css('--danger')) },
     { cls: held.length ? 'warnk' : '', label: 'Locks, pauses and limits held', val: `${held.length}`,
       sub: nearest ? `<span class="delta" style="color:var(--warning)">${esc(nearest.label)} · releases in ${fmtClock(nearest.start + nearest.hold - S.now)}</span>` : '<span class="delta muted">nothing held</span>', spark: '' },
   ];
@@ -259,39 +267,33 @@ function renderTopo() {
 }
 
 // ---------- impact ----------
+// Measured by the sim (core/impact.go), so a run driven by a script gets the same numbers.
 function renderImpact() {
   const b = S.baseline;
-  $('#baseAge').textContent = b ? `baseline set ${fmtS(S.now - b.t)} ago` : 'no baseline yet';
-  const bands = (S.bands || []).slice().sort((a, c) => c.seq - a.seq).slice(0, 3);
-  if (!bands.length || !b) { $('#impact').innerHTML = '<div class="empty">Turn on a stressor to see its effect here, measured against the baseline.</div>'; return; }
+  $('#baseAge').innerHTML = b ? `baseline set ${fmtS(S.now - b.t)} ago${b.stable === false ? ' · <span style="color:var(--warning)" title="' + esc(b.why || '') + '">unstable</span>' : b.opsCv != null ? ` · ±${Math.round(b.opsCv * 100)}%` : ''}` : 'no baseline yet';
+  const ims = (S.impacts || []).slice().sort((x, y) => y.seq - x.seq).slice(0, 3);
+  if (!ims.length || !b) { $('#impact').innerHTML = '<div class="empty">Turn on a stressor to see its effect here, measured against the baseline.</div>'; return; }
   const g = galera();
   const fmtLag = (v) => g ? Math.round(v) + '' : (v < 10 ? v.toFixed(1) : Math.round(v)) + ' s';
-  $('#impact').innerHTML = bands.map((band) => {
-    const on = band.end == null;
-    const inBand = points.filter((p) => p.t >= band.start && (on || p.t <= band.end + 2));
-    const after = on ? [] : points.filter((p) => p.t > band.end);
-    const peak = { lag: 0, p99: 0, wq: Infinity };
-    for (const p of inBand.concat(after.slice(0, 120))) { peak.lag = Math.max(peak.lag, lagOf(p)); peak.p99 = Math.max(peak.p99, p.p99); peak.wq = Math.min(peak.wq, p.wq); }
-    const r = lastPoint();
-    const now = on ? { lag: lagOf(r), wq: r.wq, p99: r.p99 } : { lag: peak.lag, wq: peak.wq === Infinity ? r.wq : peak.wq, p99: peak.p99 };
+  const color = (seq) => ((S.bands || []).find((x) => x.seq === seq) || {}).color || 0;
+  $('#impact').innerHTML = ims.map((im) => {
     let state;
-    if (on) state = `<span class="chip warn">on · ${fmtClock(S.now - band.start)}</span>`;
-    else {
-      const baseLag = g ? (b.recvq || 0) : b.lag;
-      const rec = after.find((p) => lagOf(p) <= (g ? Math.max(8, baseLag * 2) : Math.max(2, baseLag + 1.5)) && p.p99 < b.p99 * 2.2);
-      state = rec ? `<span class="chip ok">recovered in ${fmtS(rec.t - band.end)}</span>` : `<span class="chip">recovering · ${fmtS(S.now - band.end)}</span>`;
-    }
-    const lagScale = g ? 250 : Math.max(60, peak.lag * 1.1);
-    const lagLabel = g ? 'Receive queue' : (S.info.lagTitle || 'Lag');
+    if (im.on) state = `<span class="chip warn">on · ${fmtClock(S.now - im.start)}</span>`;
+    else if (im.recovered) state = `<span class="chip ok">recovered in ${fmtS(im.recoveredAfter)}</span>`;
+    else if (im.gaveUp) state = `<span class="chip bad" title="Still away from the baseline 5 minutes after release: the system stayed degraded after the fault was gone">not recovered</span>`;
+    else state = `<span class="chip">recovering · ${fmtS(S.now - im.end)}</span>`;
+    const lagScale = g ? 250 : Math.max(60, im.peakLag * 1.1);
+    const kinds = Object.entries(im.errKinds || {}).filter(([, v]) => v > 0).sort((x, y) => y[1] - x[1]).slice(0, 3).map(([k, v]) => `${k} ${fmtN(v)}`).join(' · ');
     return `<div class="imp">
-      <div class="imp-h"><div style="display:flex;gap:8px;align-items:flex-start;min-width:0"><span class="swatch" style="background:var(${BAND[band.color % 4]});margin-top:4px"></span><b>${esc(band.label)}</b></div>${state}</div>
+      <div class="imp-h"><div style="display:flex;gap:8px;align-items:flex-start;min-width:0"><span class="swatch" style="background:var(${BAND[color(im.seq) % 4]});margin-top:4px"></span><b>${esc(im.label)}</b></div>${state}</div>
       <div class="imp-rows">
-        <div class="imp-row"><span>${lagLabel} <span class="from">${fmtLag(g ? b.recvq || 0 : b.lag)} →</span></span><span class="to" style="color:${now.lag > (g ? 60 : 5) ? 'var(--danger)' : 'var(--ink)'}">${fmtLag(now.lag)}${on ? '' : ' peak'}</span>
-          <div class="imp-bar"><i style="width:${Math.min(100, now.lag / lagScale * 100)}%;background:var(--warning)"></i></div></div>
-        <div class="imp-row"><span>Write QPS <span class="from">${fmtN(b.wq)} →</span></span><span class="to">${fmtN(now.wq)}${on ? '' : ' low'}</span>
-          <div class="imp-bar"><i style="width:${Math.min(100, now.wq / ((b.wq || 1) * 1.3) * 100)}%;background:var(--brand)"></i></div></div>
-        <div class="imp-row"><span>p99 latency <span class="from">${fmtMs(b.p99)} →</span></span><span class="to">${fmtMs(now.p99)}${on ? '' : ' peak'}</span>
-          <div class="imp-bar"><i style="width:${Math.min(100, Math.log10(now.p99 / (b.p99 || 1) + 1) / 3 * 100)}%;background:var(--info)"></i></div></div>
+        <div class="imp-row"><span>${esc(im.lagName)} <span class="from">${fmtLag(im.baseLag)} →</span></span><span class="to" style="color:${im.peakLag > (g ? 60 : 5) ? 'var(--danger)' : 'var(--ink)'}">${fmtLag(im.peakLag)} peak</span>
+          <div class="imp-bar"><i style="width:${Math.min(100, im.peakLag / lagScale * 100)}%;background:var(--warning)"></i></div></div>
+        <div class="imp-row"><span>Operations <span class="from">${fmtN(im.baseOps)}/s →</span></span><span class="to">${fmtN(im.lowOps)}/s low</span>
+          <div class="imp-bar"><i style="width:${Math.min(100, im.lowOps / ((im.baseOps || 1) * 1.3) * 100)}%;background:var(--brand)"></i></div></div>
+        <div class="imp-row"><span>p99 latency <span class="from">${fmtMs(im.baseP99)} →</span></span><span class="to">${fmtMs(im.peakP99)} peak · max ${fmtMs(im.peakMax)}</span>
+          <div class="imp-bar"><i style="width:${Math.min(100, Math.log10(im.peakP99 / (im.baseP99 || 1) + 1) / 3 * 100)}%;background:var(--info)"></i></div></div>
+        ${im.errors > 0 || im.violSecs > 0 ? `<div class="meta">${im.errors > 0 ? `${fmtN(im.errors)} errors${kinds ? ' (' + esc(kinds) + ')' : ''}` : ''}${im.errors > 0 && im.violSecs ? ' · ' : ''}${im.violSecs ? `${im.violSecs} s missing objectives` : ''}</div>` : ''}
       </div></div>`;
   }).join('');
 }
@@ -307,8 +309,18 @@ function chartDefs() {
     { id: 'qps', title: 'Throughput', sub: 'the workload’s statements per second', h: 100,
       series: [{ name: 'writes', color: '--brand', get: (x) => x.wq }, { name: 'reads', color: '--info', get: (x) => x.rq, dashed: true }],
       fmt: (v) => fmtN(v) + '/s', axis: (v) => v >= 1000 ? +(v / 1000).toFixed(1) + 'k' : Math.round(v) + '' },
-    { id: 'lat', title: 'Application latency', sub: 'the workload’s statements, log scale', h: 100, log: true,
-      series: [{ name: 'p99', color: '--danger', get: (x) => x.p99 }, { name: 'p50', color: '--teal', get: (x) => x.p50 }], fmt: (v) => fmtMs(v) },
+    { id: 'lat', title: 'Application latency', sub: open() ? 'from when each operation was due, log scale' : 'the workload’s operations, log scale', h: 110, log: true,
+      series: [{ name: 'max', color: '--band-b', get: (x) => x.max ?? x.p99, dashed: true }, { name: 'p99.9', color: '--warning', get: (x) => x.p999 ?? x.p99 },
+        { name: 'p99', color: '--danger', get: (x) => x.p99 }, { name: 'p50', color: '--teal', get: (x) => x.p50 }], fmt: (v) => fmtMs(v),
+      thresh: S.objectives && S.objectives.p99Ms ? { v: S.objectives.p99Ms, label: 'objective p99' } : null },
+    ...(points.some((x) => x.errs > 0 || x.retry > 0) ? [{ id: 'err', title: 'Errors', sub: 'by kind, per second' + (points.some((x) => x.retry > 0) ? '; retries dashed' : ''), h: 80,
+      series: [...ERR_KINDS.filter((k) => points.some((x) => x.errk && x.errk[k])).map((k, i) => ({ name: k, color: SERIES[i % SERIES.length], get: (x) => (x.errk && x.errk[k]) || 0 })),
+        ...(points.some((x) => x.retry > 0) ? [{ name: 'retries', color: '--neutral', get: (x) => x.retry || 0, dashed: true }] : [])],
+      fmt: (v) => fmtN(v) + '/s', axis: (v) => fmtN(v) }] : []),
+    ...(open() ? [{ id: 'queue', title: 'Arrivals', sub: 'open model: due, completed, waiting for a connection' + (points.some((x) => x.simBusy) ? ` · the sim itself was at its limit for ${points.filter((x) => x.simBusy).length} s, which inflates these figures` : ''), h: 90,
+      series: [{ name: 'due', color: '--neutral', get: (x) => x.off || 0, dashed: true }, { name: 'completed', color: '--brand', get: (x) => x.wq + x.rq },
+        { name: 'queued', color: '--warning', get: (x) => x.queue || 0 }, { name: 'skipped', color: '--danger', get: (x) => (x.skip || 0) + (x.rej || 0) }],
+      fmt: (v) => fmtN(v), axis: (v) => fmtN(v) }] : []),
     ...(S.info.backlogLabel || S.info.diskReadsLabel ? [{ id: 'int', title: 'Server internals', sub: 'on the writer', h: 90,
       series: [
         ...(S.info.backlogLabel ? [{ name: S.info.backlogLabel, color: '--band-b', get: (x) => x.backlog || 0 }] : []),
@@ -498,7 +510,7 @@ const groupOpen = (key) => ui.open[key] ?? key === defaultGroup;
 function renderGroups() {
   if (!S.ready) { $('#groups').innerHTML = '<div class="panel-b cap">Stressors appear once the sim has connected.</div>'; return; }
   const groups = [
-    { key: 'work', title: 'Application workload', sub: `${S.threads} threads · always on`, body: `<div class="field"><label for="threads">Threads<output id="o-threads">${S.threads}</output></label><input type="range" id="threads" min="0" max="64" step="2" value="${S.threads}"></div><div class="cap">Point reads, small range reads and single-row writes on perfsim.orders, through the cluster's write endpoint. Its latency is the application's view on the timeline; more threads make every stressor bite harder.</div>` },
+    { key: 'work', title: 'Application workload', sub: workloadSub(), body: workloadHtml() },
   ];
   // Valkey's stressors build what they need; there is nothing to prepare.
   if (S.info.engine !== 'valkey') groups.push({ key: 'data', title: 'Datasets', sub: `${(S.datasets || []).length} prepared${S.prep ? ' · preparing' : ''}`, body: datasetsHtml() });
@@ -525,12 +537,15 @@ function renderGroups() {
 // dragged or an open "What it runs" is not reset every second.
 let panelKey = '';
 function renderPanel() {
-  const key = JSON.stringify([S.ready, topo(), (S.active || []).map((a) => [a.id, a.status?.err]), S.dials.map((d) => d.available), (S.datasets || []).map((d) => d.name + Math.round(d.bytes / 1e7)), S.prep && Math.round(S.prep.done * 100), S.tableSets && [S.tableSets.sets.map((x) => x.db + x.tables + ':' + x.rows), S.tableSets.job && [S.tableSets.job.op, S.tableSets.job.done]], S.threads, S.members.map((m) => m.id + m.role)]);
+  const key = JSON.stringify([S.ready, topo(), (S.active || []).map((a) => [a.id, a.status?.err]), S.dials.map((d) => d.available), (S.datasets || []).map((d) => d.name + Math.round(d.bytes / 1e7)), S.prep && Math.round(S.prep.done * 100), S.tableSets && [S.tableSets.sets.map((x) => x.db + x.tables + ':' + x.rows), S.tableSets.job && [S.tableSets.job.op, S.tableSets.job.done]], S.threads, S.members.map((m) => m.id + m.role), JSON.stringify(S.workload), JSON.stringify(S.objectives)]);
   if (key === panelKey) { refreshLive(); return; }
   const focus = document.activeElement && document.activeElement.id;
   const openSql = [...document.querySelectorAll('#groups details[open] pre')].map((p) => p.id);
   if (document.activeElement && document.activeElement.type === 'range') return; // mid-drag
+  if (document.activeElement && document.activeElement.closest && document.activeElement.closest('.wl')) return; // typing in the workload form
   panelKey = key;
+  const wk = JSON.stringify([S.workload, S.objectives]);
+  if (wk !== ui.wlKey) { ui.wlKey = wk; ui.wl = null; }
   renderGroups();
   for (const id of openSql) { const p = document.getElementById(id); if (p) p.parentElement.open = true; }
   if (focus) { const el = document.getElementById(focus); if (el) el.focus(); }
@@ -541,6 +556,92 @@ function refreshLive() {
     const el = document.querySelector(`[data-card="${a.id}"] .m-live`);
     if (el) el.innerHTML = liveState(dialOf(a.id), a);
   }
+}
+
+// ---------- workload ----------
+function workloadSub() {
+  const w = S.workload || {};
+  const p = (S.profiles || []).find((x) => x.name === w.profile);
+  return w.model === 'open' ? `${p ? p.title : w.profile} · open, ${fmtN(w.rate)}/s, pool ${w.pool}` : `${p ? p.title : w.profile || 'probe'} · ${w.threads ?? S.threads} workers`;
+}
+function wlDraft() {
+  if (!ui.wl) {
+    const w = S.workload || {};
+    ui.wl = { model: w.model || 'closed', threads: w.threads ?? S.threads ?? 8, rate: w.rate || 200, pool: w.pool || 16, timeoutMs: w.timeoutMs || 30000,
+      profile: w.profile || 'probe', dist: (w.keys && w.keys.dist) || 'uniform', theta: (w.keys && w.keys.theta) || 0.99,
+      retry: (w.retry && w.retry.policy) || 'none', retryMax: (w.retry && w.retry.max) || 3, seed: '' };
+    const o = S.objectives || {};
+    ui.obj = { p99Ms: o.p99Ms || '', errPct: o.errPct || '', lagS: o.lagS || '' };
+  }
+  return ui.wl;
+}
+function workloadHtml() {
+  const w = wlDraft(), o = ui.obj, cur = S.workload || {};
+  const sel = (id, opts, v) => `<select id="${id}" class="btn small">${opts.map(([k, l]) => `<option value="${esc(k)}" ${String(k) === String(v) ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>`;
+  const num = (id, v, min, max, step) => `<input id="${id}" class="btn small" type="number" min="${min}" max="${max}" step="${step}" value="${esc(v)}">`;
+  const prof = (S.profiles || []).find((x) => x.name === w.profile);
+  return `<div class="wl">
+    <div class="field"><span class="flabel">Model</span><div class="pills" role="group" aria-label="Model">
+      <button class="pill" data-wlmodel="closed" aria-pressed="${w.model === 'closed'}" title="A fixed number of workers, each waiting for its last operation: gentle, and slows down with the server">Closed loop</button>
+      <button class="pill" data-wlmodel="open" aria-pressed="${w.model === 'open'}" title="Operations arrive at a rate whatever the server does, and are timed from when they were due: how real traffic behaves">Open (arrival rate)</button></div></div>
+    ${w.model === 'closed'
+      ? `<div class="field"><label for="threads">Workers<output id="o-threads">${w.threads}</output></label><input type="range" id="threads" min="0" max="64" step="1" value="${w.threads}"></div>`
+      : `<div class="wl-grid"><div class="field"><label for="wlRate">Operations a second</label>${num('wlRate', w.rate, 1, 50000, 10)}</div>
+         <div class="field"><label for="wlPool">Connections</label>${num('wlPool', w.pool, 1, 64, 1)}</div>
+         <div class="field"><label for="wlTimeout">Client timeout (ms)</label>${num('wlTimeout', w.timeoutMs, 10, 600000, 100)}</div></div>`}
+    <div class="wl-grid"><div class="field"><label for="wlProfile">Mix</label>${sel('wlProfile', (S.profiles || []).map((p) => [p.name, p.title]), w.profile)}</div>
+      <div class="field"><label for="wlDist">Keys</label>${sel('wlDist', [['uniform', 'Uniform'], ['zipfian', 'Zipfian (skewed)'], ['hotset', 'Hot set (1% of keys, 90% of operations)'], ['latest', 'Latest written'], ['sequential', 'Sequential']], w.dist)}</div>
+      <div class="field"><label for="wlRetry">Retries</label>${sel('wlRetry', [['none', 'None'], ['immediate', 'Immediate'], ['backoff', 'Backoff with jitter']], w.retry)}</div></div>
+    ${prof ? `<div class="cap">${esc(prof.desc)}</div>` : ''}
+    <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button class="btn small primary" id="wlApply">Apply workload</button><span class="meta">seed ${esc(String(cur.seed || ''))}${cur.model === 'open' ? ' · open model' : ''}</span></div>
+    <div class="field" style="margin-top:6px"><span class="flabel">Objectives — what the application needs; seconds that miss them are counted per stressor</span>
+      <div class="wl-grid"><div class="field"><label for="obP99">p99 under (ms)</label>${num('obP99', o.p99Ms, 0, 600000, 1)}</div>
+      <div class="field"><label for="obErr">errors under (%)</label>${num('obErr', o.errPct, 0, 100, 0.1)}</div>
+      <div class="field"><label for="obLag">lag under (s)</label>${num('obLag', o.lagS, 0, 86400, 0.5)}</div></div>
+      <div><button class="btn small" id="obApply">Set objectives</button></div></div></div>`;
+}
+function wlRead() {
+  const w = wlDraft(), v = (id) => { const el = document.getElementById(id); return el ? el.value : null; };
+  if (v('threads') != null) w.threads = Number(v('threads'));
+  if (v('wlRate') != null) w.rate = Number(v('wlRate'));
+  if (v('wlPool') != null) w.pool = Number(v('wlPool'));
+  if (v('wlTimeout') != null) w.timeoutMs = Number(v('wlTimeout'));
+  if (v('wlProfile') != null) w.profile = v('wlProfile');
+  if (v('wlDist') != null) w.dist = v('wlDist');
+  if (v('wlRetry') != null) w.retry = v('wlRetry');
+  const o = ui.obj;
+  if (v('obP99') != null) { o.p99Ms = v('obP99'); o.errPct = v('obErr'); o.lagS = v('obLag'); }
+  return w;
+}
+function wlSpec() {
+  const w = wlRead();
+  const spec = { model: w.model, profile: w.profile, keys: { dist: w.dist }, retry: { policy: w.retry, max: w.retry === 'none' ? 0 : w.retryMax } };
+  if (w.model === 'open') Object.assign(spec, { rate: w.rate, pool: w.pool, timeoutMs: w.timeoutMs });
+  else Object.assign(spec, { threads: w.threads, timeoutMs: w.timeoutMs });
+  return spec;
+}
+
+// ---------- scenarios ----------
+const SCEN_EXAMPLE = JSON.stringify({ name: 'stop-applier', workload: { profile: 'write-only', threads: 8 },
+  steps: [{ at: '20s', do: 'baseline' }, { at: '30s', start: 'stopapplier', members: ['<replica>'], hold: '60s', expect: { 'lag.peak(<replica>)': '>= 40s', recovered: '== 1' } }],
+  abort: ['errors.pct > 50 for 30s'] }, null, 2);
+function scenarioHtml() {
+  const sc = S.scenario;
+  const chip = (st) => `<span class="chip ${st === 'passed' ? 'ok' : st === 'running' ? 'brand' : st === 'failed' || st === 'aborted' ? 'bad' : 'warn'}">${esc(st)}</span>`;
+  const cur = sc ? `<div class="run" style="display:block"><div style="display:flex;justify-content:space-between;gap:8px;align-items:center"><b>${esc(sc.name)}</b><span style="display:flex;gap:6px;align-items:center">${chip(sc.status)}${sc.status === 'running' ? '<button class="btn small stop" data-scstop>Stop</button>' : ''}</span></div>
+      <div class="meta">${sc.status === 'running' ? 'running for ' + fmtClock(S.now - sc.start) + ' · step ' + sc.step : new Date(sc.start * 1000).toLocaleString() + ' · ' + fmtS((sc.end || S.now) - sc.start)} · seed ${sc.seed}${sc.why ? ' · ' + esc(sc.why) : ''}</div>
+      ${sc.abortAt ? `<div style="margin-top:6px"><b>${sc.name === 'breakpoint' || /breakpoint/.test(sc.name) ? 'Breakpoint' : 'Gave up'}: ${fmtN(sc.abortOffered || sc.abortOps)}/s${sc.abortOffered ? ' offered' : ''}</b> <span class="meta">(${fmtN(sc.abortOps)}/s completed, ${new Date(sc.abortAt * 1000).toLocaleTimeString()})</span></div>` : sc.name === 'breakpoint' && sc.status === 'passed' ? '<div style="margin-top:6px"><b>No breakpoint: it took the top rate.</b></div>' : ''}
+      <table style="margin-top:6px"><tbody>${(sc.steps || []).map((x) => `<tr><td class="meta">step ${x.index}</td><td>${esc(x.what)}</td><td>${esc(x.status)}</td><td class="meta">${esc(x.note || '')}</td></tr>`).join('')}
+      ${(sc.expect || []).map((e) => `<tr><td class="meta">${e.step > 0 ? 'step ' + e.step : 'end'}</td><td class="mono">${esc(e.metric)} ${esc(e.want)}</td><td style="color:${e.ok ? 'var(--success)' : 'var(--danger)'}">${e.ok ? 'held' : 'did not hold'}</td><td class="meta">${e.err ? esc(e.err) : 'got ' + (e.never ? 'never' : e.got == null ? '—' : +e.got.toFixed(3) + (e.unit || ''))}</td></tr>`).join('')}</tbody></table></div>` : '';
+  return `<div class="runs">${cur}
+    <div class="run" style="display:block"><b>Find the breakpoint</b><div class="cap">Ramps arrivals (open model, the workload's mix and keys) from almost nothing to the top rate, and stops when p99 stays above the limit for 10 s: the rate at that moment is the breakpoint.</div>
+      <div class="wl-grid"><div class="field"><label for="bpMax">Top rate (/s)</label><input id="bpMax" class="btn small" type="number" min="10" step="100" value="${ui.bpMax || 10000}"></div>
+      <div class="field"><label for="bpP99">Broken above p99 (ms)</label><input id="bpP99" class="btn small" type="number" min="1" value="${ui.bpP99 || 100}"></div>
+      <div class="field"><label for="bpMins">Ramp (minutes)</label><input id="bpMins" class="btn small" type="number" min="1" max="60" value="${ui.bpMins || 10}"></div></div>
+      <button class="btn small primary" data-bpfind ${sc && sc.status === 'running' ? 'disabled' : ''}>Find the breakpoint</button></div>
+    <div class="cap">A scenario runs unattended: the workload, objectives, the stressors to turn on and when, what must be seen, and when to give up. It ends passed, failed, aborted or invalid (a run that proves nothing), and is kept with the recorded runs. Paste one as JSON here, or run a built-in one in YAML with <span class="mono">dbcanvas perfsim run STACK --scenario NAME --wait</span> (<span class="mono">dbcanvas perfsim scenarios</span> lists them).</div>
+    <textarea id="scText" class="mono" rows="12" spellcheck="false" style="width:100%;box-sizing:border-box">${esc(ui.scText ?? SCEN_EXAMPLE)}</textarea>
+    <div style="display:flex;gap:6px;flex-wrap:wrap"><button class="btn small" data-sccheck>Check</button><button class="btn small primary" data-scrun ${sc && sc.status === 'running' ? 'disabled' : ''}>Run scenario</button></div></div>`;
 }
 
 // ---------- tabs ----------
@@ -557,10 +658,13 @@ async function renderTab() {
   } else if (ui.tab === 'events') {
     const col = { info: 'var(--brand)', warn: 'var(--warning)', bad: 'var(--danger)', ok: 'var(--success)', neutral: 'var(--neutral)' };
     el.innerHTML = `<div class="log">${(S.events || []).slice().reverse().slice(0, 60).map((x) => `<div class="log-row"><span class="meta tnum">−${fmtClock(S.now - x.t)}</span><span class="dot" style="background:${col[x.level] || 'var(--neutral)'}"></span><span>${esc(x.text)}</span></div>`).join('') || '<span class="muted">Nothing yet.</span>'}</div>`;
+  } else if (ui.tab === 'scenarios') {
+    if (document.activeElement && ['scText', 'bpMax', 'bpP99', 'bpMins'].includes(document.activeElement.id)) return;
+    el.innerHTML = scenarioHtml();
   } else {
     const runs = S.runs || [];
     el.innerHTML = `<div class="runs">${S.recording ? `<div class="run" style="border-color:var(--danger)"><div><b>Recording now</b><div class="meta">${fmtClock(S.now - S.recording)} · the timeline, stressors, events and baseline are kept with the run</div></div><button class="btn small" data-stoprec>Stop and save</button></div>` : '<div class="cap">Record run keeps the timeline, the stressors and their settings, the events and the baseline from now until you stop it. Runs are saved in the perfsim schema, so they survive a redeploy of the sim.</div>'}
-      ${runs.map((r) => `<div class="run"><div><b>${esc(r.name)}</b><div class="meta">${new Date(r.start * 1000).toLocaleString()} · ${fmtS(r.end - r.start)} · peak ${galera() ? 'queue ' + Math.round(r.peakLag) : 'lag ' + fmtS(r.peakLag)} · p99 peak ${fmtMs(r.peakP99)} · writes low ${fmtN(Math.max(0, r.lowWq))}/s</div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><a class="btn small" href="api/runs/${encodeURIComponent(r.id)}?download=1">Export JSON</a><button class="btn small" data-delrun="${esc(r.id)}">Delete</button></div></div>`).join('')}</div>`;
+      ${runs.map((r) => `<div class="run"><div><b>${esc(r.name)}</b>${r.result ? ` <span class="chip ${r.result === 'passed' ? 'ok' : r.result === 'failed' || r.result === 'aborted' ? 'bad' : 'warn'}">${esc(r.result)}</span>` : ''}<div class="meta">${new Date(r.start * 1000).toLocaleString()} · ${fmtS(r.end - r.start)} · peak ${galera() ? 'queue ' + Math.round(r.peakLag) : 'lag ' + fmtS(r.peakLag)} · p99 ${r.p99 ? fmtMs(r.p99) + ' over the run' : 'peak ' + fmtMs(r.peakP99)}${r.maxMs ? ' · slowest ' + fmtMs(r.maxMs) : ''} · writes low ${fmtN(Math.max(0, r.lowWq))}/s</div></div><div style="display:flex;gap:6px;flex-wrap:wrap"><a class="btn small" href="api/runs/${encodeURIComponent(r.id)}/report" target="_blank" rel="noopener">Report</a>${ui.cmpA && ui.cmpA !== r.id ? `<a class="btn small primary" href="api/runs/${encodeURIComponent(r.id)}/report?vs=${encodeURIComponent(ui.cmpA)}" target="_blank" rel="noopener" title="This run (B) against the one marked as A">Compare with A</a>` : ''}<button class="btn small" data-cmpa="${esc(r.id)}" aria-pressed="${ui.cmpA === r.id}" title="Mark this run as the reference (A) for a comparison">${ui.cmpA === r.id ? 'A (reference)' : 'Set as A'}</button><a class="btn small" href="api/runs/${encodeURIComponent(r.id)}?download=1">Export JSON</a><button class="btn small" data-delrun="${esc(r.id)}">Delete</button></div></div>`).join('')}</div>`;
   }
 }
 async function refreshSessions() {
@@ -618,11 +722,34 @@ document.addEventListener('click', async (ev) => {
     await act(() => api('POST', `api/tablesets/${encodeURIComponent(d.tsdrop)}/drop`, { mode: d.mode }), 'Dropping ' + d.tsdrop); return;
   }
   if ('tscancel' in d) { await act(() => api('POST', 'api/tablesets/cancel'), 'Cancelled'); return; }
+  if (d.cmpa) { ui.cmpA = ui.cmpA === d.cmpa ? null : d.cmpa; renderTab(); return; }
+  if ('bpfind' in d) {
+    const v = (id) => Number(document.getElementById(id).value);
+    const max = v('bpMax'), p99 = v('bpP99'), mins = v('bpMins');
+    if (!(max > 0 && p99 > 0 && mins > 0)) { toast('Give the top rate, the p99 that counts as broken and the length'); return; }
+    const w = wlSpec();
+    const body = { name: 'breakpoint', title: 'How much can it take?', workload: { model: 'open', rate: Math.max(10, Math.round(max / 50)), pool: 64, queue: 20000, timeoutMs: 5000, profile: w.profile, keys: w.keys, shape: { kind: 'ramp', to: max, secs: mins * 60 } },
+      objectives: { p99Ms: p99 }, steps: [{ at: 30, do: 'baseline', allowUnstable: true }, { at: mins * 60 + 30, do: 'mark', note: 'reached the top of the ramp' }],
+      abort: [`p99 > ${p99}ms for 10s`, 'errors.pct > 20 for 10s'] };
+    await act(() => api('POST', 'api/scenarios/run', body), 'Ramping up: the breakpoint is where it gives up');
+    ui.tab = 'scenarios'; document.querySelectorAll('.tabs button').forEach((b) => b.setAttribute('aria-selected', b.dataset.tab === 'scenarios')); renderTab(); return;
+  }
+  if (d.wlmodel) { wlRead(); wlDraft().model = d.wlmodel; panelKey = ''; renderPanel(); return; }
+  if ('scstop' in d) { await act(() => api('POST', 'api/scenarios/stop', {}), 'Stopping the scenario'); return; }
+  if ('sccheck' in d || 'scrun' in d) {
+    ui.scText = $('#scText').value;
+    let body;
+    try { body = JSON.parse(ui.scText); } catch (e) { toast('Not JSON: ' + e.message); return; }
+    if ('sccheck' in d) { try { await api('POST', 'api/scenarios/check', body); toast('The scenario is valid here'); } catch (e) { toast(e.message); } return; }
+    await act(() => api('POST', 'api/scenarios/run', body), 'Scenario started'); return;
+  }
   if ('stoprec' in d) { await act(() => api('POST', 'api/record/stop', {}), 'Run saved'); return; }
   if (d.delrun) { await act(() => api('DELETE', `api/runs/${encodeURIComponent(d.delrun)}`), 'Run deleted'); return; }
   switch (t.id) {
     case 'pauseBtn': ui.paused = !ui.paused; ui.frozenT = ui.paused ? lastT : null; t.textContent = ui.paused ? 'Resume' : 'Pause'; t.setAttribute('aria-pressed', ui.paused); drawAll(); return;
-    case 'baselineBtn': await act(() => api('POST', 'api/baseline'), 'Baseline set from the last 20 seconds'); return;
+    case 'baselineBtn': await act(async () => { const b = await api('POST', 'api/baseline'); toast(b && b.stable === false ? 'Baseline set, but unstable: ' + b.why : 'Baseline set from the last 20 seconds'); }); return;
+    case 'wlApply': { const spec = wlSpec(); await act(async () => { const got = await api('POST', 'api/workload', spec); ui.wl = null; toast('Workload applied (seed ' + got.seed + ')'); }); return; }
+    case 'obApply': { wlRead(); const o = ui.obj, n = (v) => (v === '' || v == null ? 0 : Number(v)); await act(() => api('POST', 'api/objectives', { p99Ms: n(o.p99Ms), errPct: n(o.errPct), lagS: n(o.lagS) }), 'Objectives set'); return; }
     case 'stopAll': await act(async () => { const r = await api('POST', 'api/stop-all'); toast(r.stopped ? 'Everything stopped and released' : 'Nothing was on'); }); return;
     case 'recBtn': await act(() => api('POST', S.recording ? 'api/record/stop' : 'api/record/start', {}), S.recording ? 'Run saved' : 'Recording'); return;
     case 'tsCreate': {
@@ -652,7 +779,9 @@ document.addEventListener('input', (ev) => {
 });
 document.addEventListener('change', (ev) => {
   const t = ev.target;
-  if (t.id === 'threads') { act(() => api('POST', 'api/threads', { threads: Number(t.value) })); return; }
+  if (t.id === 'threads') { wlRead(); act(() => api('POST', 'api/threads', { threads: Number(t.value) })); return; }
+  if (t.id === 'scText') { ui.scText = t.value; return; }
+  if (t.id === 'bpMax' || t.id === 'bpP99' || t.id === 'bpMins') { ui[t.id] = t.value; return; }
   if (t.dataset.table) { draft(dialOf(t.dataset.table)).table = t.value; const pre = $('#sql-' + t.dataset.table); if (pre) pre.textContent = sqlFor(dialOf(t.dataset.table), draft(dialOf(t.dataset.table))); }
   if (t.type === 'range') { panelKey = ''; }
 });

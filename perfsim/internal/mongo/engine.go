@@ -251,21 +251,49 @@ func (e *Engine) Heartbeat(ctx context.Context) error {
 	return err
 }
 
-func (e *Engine) Op(ctx context.Context, write bool, n int) error {
+// Exec is one operation of the steady workload.
+func (e *Engine) Exec(ctx context.Context, op core.Op) error {
 	orders := e.db().Collection("orders")
-	id := n%ordersDocs + 1
-	if write {
-		if n%2 == 0 {
-			_, err := orders.UpdateOne(ctx, bson.D{{Key: "_id", Value: id}}, bson.D{{Key: "$inc", Value: bson.D{{Key: "amount", Value: 1}, {Key: "note", Value: 1}}}})
-			return err
-		}
-		_, err := orders.ReplaceOne(ctx, bson.D{{Key: "_id", Value: id}},
-			bson.D{{Key: "_id", Value: id}, {Key: "customer", Value: n % 10000}, {Key: "amount", Value: float64(n%50000) / 100}, {Key: "status", Value: "new"}, {Key: "note", Value: 0}},
-			options.Replace().SetUpsert(true))
+	inc := func(ctx context.Context, id int, by int) error {
+		_, err := orders.UpdateOne(ctx, bson.D{{Key: "_id", Value: id}}, bson.D{{Key: "$inc", Value: bson.D{{Key: "amount", Value: by}, {Key: "note", Value: 1}}}})
 		return err
 	}
-	if n%10 == 0 {
-		cur, err := orders.Find(ctx, bson.D{{Key: "customer", Value: n % 10000}}, options.Find().SetLimit(20))
+	switch op.Kind {
+	case core.OpUpdate:
+		return inc(ctx, op.Key, 1)
+	case core.OpUpsert:
+		_, err := orders.ReplaceOne(ctx, bson.D{{Key: "_id", Value: op.Key}},
+			bson.D{{Key: "_id", Value: op.Key}, {Key: "customer", Value: op.Customer}, {Key: "amount", Value: op.Amount}, {Key: "status", Value: "new"}, {Key: "note", Value: 0}},
+			options.Replace().SetUpsert(true))
+		return err
+	case core.OpTxn:
+		e.mu.Lock()
+		standalone := e.topology == "standalone"
+		e.mu.Unlock()
+		if standalone {
+			// A standalone mongod has no transactions: two updates, said so in
+			// the profile's description on the dashboard.
+			if err := inc(ctx, op.Key, -1); err != nil {
+				return err
+			}
+			return inc(ctx, op.Key2, 1)
+		}
+		return e.wr().UseSession(ctx, func(sc mongo.SessionContext) error {
+			if err := sc.StartTransaction(); err != nil {
+				return err
+			}
+			if err := inc(sc, op.Key, -1); err != nil {
+				sc.AbortTransaction(context.Background())
+				return err
+			}
+			if err := inc(sc, op.Key2, 1); err != nil {
+				sc.AbortTransaction(context.Background())
+				return err
+			}
+			return sc.CommitTransaction(sc)
+		})
+	case core.OpRange:
+		cur, err := orders.Find(ctx, bson.D{{Key: "customer", Value: op.Customer}}, options.Find().SetLimit(20))
 		if err != nil {
 			return err
 		}
@@ -274,11 +302,53 @@ func (e *Engine) Op(ctx context.Context, write bool, n int) error {
 		}
 		return cur.Err()
 	}
-	err := orders.FindOne(ctx, bson.D{{Key: "_id", Value: id}}).Err()
+	err := orders.FindOne(ctx, bson.D{{Key: "_id", Value: op.Key}}).Err()
 	if errors.Is(err, mongo.ErrNoDocuments) {
 		return nil
 	}
 	return err
+}
+
+// Ping times a round trip to one member.
+func (e *Engine) Ping(ctx context.Context, member string) error {
+	c := e.mc[member]
+	if c == nil {
+		return fmt.Errorf("no member %s", member)
+	}
+	return c.Database("admin").RunCommand(ctx, bson.D{{Key: "ping", Value: 1}}).Err()
+}
+
+// ErrorKind names an error from MongoDB's own codes.
+func (e *Engine) ErrorKind(err error) string {
+	var ce mongo.CommandError
+	if errors.As(err, &ce) {
+		switch ce.Code {
+		case 112:
+			return "serialization" // WriteConflict
+		case 10107, 13435, 11602, 189, 91:
+			return "readonly" // NotWritablePrimary, NotPrimaryNoSecondaryOk, InterruptedDueToReplStateChange, PrimarySteppedDown, ShutdownInProgress
+		case 50:
+			return "timeout" // MaxTimeMSExpired
+		}
+	}
+	var we mongo.WriteException
+	if errors.As(err, &we) {
+		for _, x := range we.WriteErrors {
+			if x.Code == 112 {
+				return "serialization"
+			}
+		}
+		if we.WriteConcernError != nil {
+			return "timeout"
+		}
+	}
+	if mongo.IsTimeout(err) {
+		return "timeout"
+	}
+	if mongo.IsNetworkError(err) {
+		return "connection"
+	}
+	return ""
 }
 
 // --- saved state ---

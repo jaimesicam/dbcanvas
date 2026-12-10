@@ -584,17 +584,82 @@ no options of its own: link it, deploy it, and choose everything on its dashboar
   disk on one Galera node is the reliable way to make the cluster send flow control.
 - **Datasets:** the large tables these need are prepared on the dashboard (500 MB to 50 GB, with or
   without a primary key) in 20,000-row batches, in the `perfsim` schema.
+- **Process faults** on chosen members: **Freeze the database process** (`SIGSTOP` on mysqld,
+  postgres, mongod or valkey-server for 5 to 120 seconds: it keeps its connections and answers
+  nothing, then carries on where it stopped), **Crash the database process** (`SIGKILL`, as a
+  crash or an OOM kill: its service manager may restart it, and when the hold ends DBCanvas starts
+  any database service that is still down, a Galera node that bootstrapped the cluster joining it
+  rather than bootstrapping again), **CPU limit** (0.1 to 2 CPUs) and **memory limit**
+  (128 MB to 4 GB, so a server sized for more is killed or swaps). DBCanvas applies them through
+  the same poll, releases them at their hold, and restores the node's own canvas limits. They need
+  members that are containers DBCanvas runs; on a VM node the limits say why they are unavailable.
+- **The workload.** Every stressor is measured against an application workload the sim runs all
+  the time, set in the **Application workload** group:
+  - **Model.** *Closed loop*: a number of workers, each waiting for its last operation, which slows
+    down with the server and so under-reports a stall. *Open (arrival rate)*: operations arrive at
+    a fixed rate whatever the server does, through a pool of connections, and each is timed from
+    when it was due, so a 30-second stall shows as 30 seconds of latency for everything that
+    arrived meanwhile, as real users see it. Arrivals that wait longer than the client timeout are
+    counted as skipped, and past a full queue as rejected; the **Arrivals** chart shows them.
+  - **Mix:** *probe* (the old point read, range read and update), *OLTP* (a third of operations a
+    two-row transaction), YCSB A, B, C and E, or *write-only*. **Keys:** uniform, zipfian, a hot
+    set (1% of keys taking 90% of operations), the latest written, or sequential. **Retries:** none,
+    immediate, or backoff with jitter, up to a maximum. The client timeout, a rate shape (ramp,
+    step, spike or wave, from the API or a scenario) and a seed complete it, so the same settings
+    and seed give the same operations.
+  - **Objectives:** the p99, error rate and lag the application needs. Seconds that miss them are
+    counted on the timeline and on each stressor's impact card.
 - **What it shows:** lag per member, measured with a heartbeat row the sim writes every 250 ms (so a
   stopped applier, a delayed replica and a Galera node are measured the same way); on Galera, each
-  node's receive queue and flow control. A steady workload's throughput and p50/p99 latency, the
-  writer's lock waits, threads and connections, a topology view, an impact card per stressor
-  against a baseline with its recovery time, live sessions with blockers and waiters, and each
-  member's replication status, and the Server internals chart.
-- **Safety:** every lock, pause and setting has a maximum hold and releases itself; **Stop all**
-  releases everything; stopping the sim releases everything. Changes to a replica's settings are
-  recorded in the `perfsim` schema first, so a sim that was killed undoes them when it starts again.
-- **Record run** keeps a stretch of the timeline with its stressors, settings and events, exported
-  as JSON. Settings and runs are kept in the `perfsim` schema and survive a redeploy.
+  node's receive queue and flow control; each member's round trip from the sim. The workload's
+  throughput and its latency as p50, p99, p99.9 and the slowest operation (an operation still
+  running counts with its age so far, so a stall shows while it lasts), errors per second by kind
+  (timeout, lock wait, deadlock, serialization failure, too many connections, connection lost,
+  read-only, other), the writer's lock waits, threads and connections, a topology view, live
+  sessions with blockers and waiters, each member's replication status, and the Server internals
+  chart. Latencies come from histograms kept per second, so a run's p99 is the p99 of every
+  operation in it, not an average of seconds.
+- **Impact and recovery.** **Set baseline** measures the last 20 seconds and says when they were
+  too unsteady to compare against (throughput varying more than 10%). Each stressor gets a card
+  with its peak lag, lowest throughput, peak p99 and slowest operation, errors by kind and seconds
+  missing objectives, and when it is released, how long the system took to come back near the
+  baseline, or **not recovered** if it is still away from it five minutes later.
+- **Scenarios.** A scenario is a test that runs unattended: the workload and objectives, the steps
+  (set a baseline, start or stop a stressor with its settings, members and hold, change the
+  workload, wait for recovery, mark a moment), what must be seen, at a step or at the end
+  (`lag.peak(replica-2) >= 40s`, `lat.p99 < 50ms`, `errors(deadlock).total > 0`, `recovery < 60s`),
+  and when to give up (`errors.pct > 50 for 30s`; an abort says when its condition began and at what
+rate, which on the breakpoint ramp is the answer). It ends **passed**, **failed**, **aborted** or
+  **invalid** (it proves nothing: a stressor could not start, or the baseline was unsteady), stops
+  everything it started, puts back the workload and objectives it replaced, and is kept with the
+  recorded runs. DBCanvas ships a library of them
+  (`dbcanvas perfsim scenarios`): healthy under load, a stopped or single-threaded applier, a
+  desynced Galera node, hot-row deadlocks, a connection storm, a long transaction, a retry storm, a
+  frozen member, a breakpoint ramp, a CPU squeeze and a slow network to one member. Run one with
+  `dbcanvas perfsim run STACK --scenario NAME --set member=pg-01 --wait`; the exit status says
+  how it ended, so it works in a script or CI. The dashboard's **Scenarios** tab runs one pasted
+  as JSON and shows the current one's steps and expectations.
+- **Find the breakpoint** (Scenarios tab): ramps arrivals of the workload's mix from almost nothing
+  to a top rate and stops when p99 stays above a limit for 10 seconds; the rate at that moment is
+  the breakpoint. If it never gives up, the target took the top rate.
+- **The sim's own limit.** The sim measures its own CPU every second. When it is near its limit, or
+  sends arrivals late with nothing queued, it says so in an event, since what it measures then
+  includes its own delay, and a scenario in which that lasted more than a tenth of the run ends
+  **invalid** rather than passed or failed (metrics `simcpu` and `simbusy` in a scenario).
+- **Safety:** every lock, pause, freeze and setting has a maximum hold and releases itself; **Stop
+  all** releases everything; stopping the sim releases everything. Changes to a replica's settings
+  are recorded in the `perfsim` schema first, so a sim that was killed undoes them when it starts
+  again.
+- **Record run** keeps a stretch of the timeline with its stressors, settings, workload, impacts,
+  per-second histograms and events, exported as JSON. Settings and runs are kept in the `perfsim`
+  schema and survive a redeploy; DBCanvas also keeps a copy of each finished run in its data folder,
+  so a run survives the stack being destroyed (`dbcanvas perfsim runs` and `export`). **Report**
+draws a run as a self-contained HTML page to mail or attach to a ticket, and two runs compared
+(before and after a setting, one version against another) as a table of what got better or worse,
+with the same stressors side by side (`dbcanvas perfsim report` and `compare`).
+- **On the stack's timeline:** what the sim does (a stressor started or released, the workload
+  changed, a scenario's result) appears in the stack's history as a *Performance Sim* event, next
+  to what the watcher saw.
 - Its image is pulled at deploy; in a source checkout, `make perfsim-image` builds it.
 
 ### Resource limits and network conditions

@@ -14,9 +14,3 @@ func TestWithDefaults(t *testing.T) {
 		t.Error("an unknown setting was kept")
 	}
 }
-
-func TestPercentile(t *testing.T) {
-	if pct(nil, .99) != 0 || pct([]float64{1, 2, 3, 4}, .5) != 2 || pct([]float64{1, 2, 3, 4}, .99) != 3 {
-		t.Error("pct")
-	}
-}

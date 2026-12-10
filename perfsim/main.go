@@ -82,6 +82,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	core.Version = envOr("PERFSIM_VERSION", "dev")
 	hub := core.NewHub(ctx, eng)
 	go hub.Run(ctx)
 

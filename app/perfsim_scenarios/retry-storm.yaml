@@ -1,0 +1,35 @@
+name: retry-storm
+title: Retry storm after a stall
+description: >
+  An open-model workload at a fixed rate, with clients that retry at once. The writer
+  is frozen for 20 seconds; arrivals keep coming and every timeout is retried. The
+  question is whether the cluster recovers by itself once the stall is over, or the
+  retries keep it overloaded (a metastable failure). The second half repeats the
+  stall with backoff and jitter, the usual fix, for comparison.
+engines: [mysql, postgres, mongodb, valkey]
+vars: {writer: the member taking writes, rate: operations a second the cluster handles comfortably}
+workload:
+  model: open
+  rate: ${rate}
+  pool: 32
+  timeout: 2s
+  retries: {policy: immediate, max: 5}
+steps:
+  - {at: 30s, do: baseline}
+  - at: 40s
+    start: freeze
+    members: ["${writer}"]
+    hold: 20s
+    within: 120s
+    expect:
+      retries: "> 0"
+  - {at: 200s, do: workload, workload: {model: open, rate: "${rate}", pool: 32, timeout: 2s, retries: {policy: backoff, max: 5}}}
+  - {at: 230s, do: baseline, allowUnstable: true}
+  - at: 240s
+    start: freeze
+    members: ["${writer}"]
+    hold: 20s
+    within: 120s
+    expect:
+      recovered: "== 1"
+abort: ["down >= 2 for 30s"]

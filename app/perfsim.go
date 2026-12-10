@@ -447,7 +447,7 @@ func (a *App) startPerfSim(ctx context.Context, st Stack, n designNode, host, do
 	}
 	id, err := a.engCtx(ctx).ContainerCreate(ctx, ContainerSpec{
 		Name: name, Image: perfSimImage, Hostname: host,
-		Env:     []string{"PERFSIM_TARGET=" + string(mustJSON(target)), "PORT=" + strconv.Itoa(perfSimPort)},
+		Env:     []string{"PERFSIM_TARGET=" + string(mustJSON(target)), "PORT=" + strconv.Itoa(perfSimPort), "PERFSIM_VERSION=" + imageRelease()},
 		Network: networkName(st.ID), Aliases: []string{host},
 		PublishMap: []PortMap{{ContainerPort: perfSimPort, HostPort: cfg.HTTPPort, Auto: true}},
 		DNS:        []string{intranetIP}, DNSSearch: []string{domain},

@@ -1,0 +1,20 @@
+name: galera-ftwrl-desync
+title: A Galera node holds a global read lock
+description: >
+  FLUSH TABLES WITH READ LOCK on one PXC node for 50 seconds. The node desyncs and
+  falls behind while the rest of the cluster keeps committing; when the lock is
+  released it catches up by itself. Writes to the cluster must not stop.
+engines: [mysql]
+topologies: [galera]
+vars: {member: the node to lock}
+workload: {profile: probe, threads: 16}
+objectives: {p99: 200ms}
+steps:
+  - {at: 20s, do: baseline}
+  - at: 30s
+    start: ftwrl
+    members: ["${member}"]
+    hold: 50s
+    expect:
+      wq.min: "> 0"
+      recovered: "== 1"

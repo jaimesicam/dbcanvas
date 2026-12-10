@@ -1,0 +1,21 @@
+name: freeze-member
+title: A frozen member
+description: >
+  Freezes one member's database process for 30 seconds: it keeps its connections and
+  answers nothing. Watch whether the cluster fails over, what clients saw meanwhile,
+  and what happens when it wakes.
+engines: [mysql, postgres, mongodb, valkey]
+vars: {member: the member to freeze}
+# Open model: requests keep arriving while the member is frozen, as real traffic
+# does, so the latency and error figures show what users saw for the whole 30 s.
+workload: {model: open, rate: 1000/s, pool: 16, timeout: 5s}
+steps:
+  - {at: 20s, do: baseline}
+  - at: 30s
+    start: freeze
+    members: ["${member}"]
+    hold: 30s
+    within: 180s
+    expect:
+      recovered: "== 1"
+      recovery: "< 60s"

@@ -216,3 +216,9 @@ td.q { font-family: var(--mono); font-size: 11px; max-width: 520px; }
 a.btn { text-decoration: none; color: inherit; }
 .m-live { display: grid; gap: 6px; }
 .m-live:empty { display: none; }
+
+/* workload form */
+.wl { display: grid; gap: 8px; }
+.wl-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; }
+.wl-grid select, .wl-grid input { width: 100%; box-sizing: border-box; }
+#scText { background: var(--surface); color: var(--ink); border: 1px solid var(--border); border-radius: 8px; padding: 8px; font-size: 12px; }

@@ -37,6 +37,13 @@ type releaseNote struct {
 var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.3",
+		Date:    "2026-12-10",
+		Title:   "Performance Sim: a load test you can trust, and scenarios that run unattended",
+		Body:    "The workload can run as an open model, with operations arriving at a set rate and timed from when they were due, so a stall shows as what users saw. It has OLTP and YCSB mixes, skewed keys, timeouts, retries and a seed; p99.9, the slowest operation and errors by kind are on the charts, and objectives mark the seconds an application would miss. Impact and recovery are measured by the sim, new faults freeze a member or cap its CPU or memory, and scenarios run a test end to end and say passed, failed, aborted or invalid — twelve ship built in, and dbcanvas perfsim run runs one from a script.",
+		Doc:     "docs/STACKS.md",
+	},
+	{
+		Version: "0.1.3",
 		Date:    "2026-12-03",
 		Title:   "Cluster Cadet: learn Kubernetes on a real cluster",
 		Body:    "Cluster Cadet is a new application node that teaches Kubernetes skill by skill on a Kubeadm Cluster, in three tracks (Cluster Operator, App Builder, Cluster Guardian) at Basic, Intermediate and Advanced level: concept cards, commands to type, guided labs on the real cluster, and gates before what depends on them. Progress survives redeploying the stack. Start from the Kubernetes (kubeadm) + Cluster Cadet template.",

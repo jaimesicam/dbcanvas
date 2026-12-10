@@ -282,23 +282,44 @@ func (e *Engine) Heartbeat(ctx context.Context) error {
 	return err
 }
 
-func (e *Engine) Op(ctx context.Context, write bool, n int) error {
-	id := n%ordersRows + 1
-	if write {
-		if n%2 == 0 {
-			_, err := e.wdb().ExecContext(ctx, "UPDATE orders SET amount = amount + 1, note = note + 1 WHERE id = $1", id)
+// Exec is one operation of the steady workload.
+func (e *Engine) Exec(ctx context.Context, op core.Op) error {
+	switch op.Kind {
+	case core.OpUpdate:
+		_, err := e.wdb().ExecContext(ctx, "UPDATE orders SET amount = amount + 1, note = note + 1 WHERE id = $1", op.Key)
+		return err
+	case core.OpUpsert:
+		_, err := e.wdb().ExecContext(ctx, `INSERT INTO orders (id, customer, amount, status) VALUES ($1, $2, $3, 'new')
+			ON CONFLICT (id) DO UPDATE SET customer = EXCLUDED.customer, amount = EXCLUDED.amount, status = 'new'`, op.Key, op.Customer, op.Amount)
+		return err
+	case core.OpTxn:
+		tx, err := e.wdb().BeginTx(ctx, nil)
+		if err != nil {
 			return err
 		}
-		_, err := e.wdb().ExecContext(ctx, `INSERT INTO orders (id, customer, amount, status) VALUES ($1, $2, $3, 'new')
-			ON CONFLICT (id) DO UPDATE SET customer = EXCLUDED.customer, amount = EXCLUDED.amount, status = 'new'`, id, n%10000, float64(n%50000)/100)
-		return err
+		for _, k := range []int{op.Key, op.Key2} {
+			var amt float64
+			if err := tx.QueryRowContext(ctx, "SELECT amount FROM orders WHERE id = $1 FOR UPDATE", k).Scan(&amt); err != nil && err != sql.ErrNoRows {
+				tx.Rollback()
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE orders SET amount = amount - 1 WHERE id = $1", op.Key); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE orders SET amount = amount + 1, note = note + 1 WHERE id = $1", op.Key2); err != nil {
+			tx.Rollback()
+			return err
+		}
+		return tx.Commit()
 	}
 	var rows *sql.Rows
 	var err error
-	if n%10 == 0 {
-		rows, err = e.rdb().QueryContext(ctx, "SELECT id, amount, status FROM orders WHERE customer = $1 ORDER BY id LIMIT 20", n%10000)
+	if op.Kind == core.OpRange {
+		rows, err = e.rdb().QueryContext(ctx, "SELECT id, amount, status FROM orders WHERE customer = $1 ORDER BY id LIMIT 20", op.Customer)
 	} else {
-		rows, err = e.rdb().QueryContext(ctx, "SELECT id, amount, status FROM orders WHERE id = $1", id)
+		rows, err = e.rdb().QueryContext(ctx, "SELECT id, amount, status FROM orders WHERE id = $1", op.Key)
 	}
 	if err != nil {
 		return err
@@ -307,6 +328,41 @@ func (e *Engine) Op(ctx context.Context, write bool, n int) error {
 	}
 	rows.Close()
 	return rows.Err()
+}
+
+// Ping times a round trip to one member.
+func (e *Engine) Ping(ctx context.Context, member string) error {
+	db := e.mdb[member]
+	if db == nil {
+		return fmt.Errorf("no member %s", member)
+	}
+	var one int
+	return db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+}
+
+// ErrorKind names an error from its SQLSTATE.
+func (e *Engine) ErrorKind(err error) string {
+	var pe *pgconn.PgError
+	if !errors.As(err, &pe) {
+		return ""
+	}
+	switch pe.Code {
+	case "40P01":
+		return "deadlock"
+	case "40001":
+		return "serialization"
+	case "55P03":
+		return "lockwait"
+	case "53300", "53400":
+		return "conns"
+	case "25006":
+		return "readonly"
+	case "57014":
+		return "timeout"
+	case "57P01", "57P02", "57P03", "08006", "08003", "08001":
+		return "connection"
+	}
+	return ""
 }
 
 // followPrimary moves the workload and heartbeat to the new primary after a

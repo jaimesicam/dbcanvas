@@ -39,11 +39,26 @@ type DiskSpec struct {
 	WriteIOPS int `json:"writeIops,omitempty"`
 }
 
+// ProcSpec is a fault on the member's database process or its container:
+// frozen (SIGSTOP until released: it holds its connections and answers
+// nothing, the fault clusters handle worst), or its CPU or memory limit
+// lowered while it runs.
+type ProcSpec struct {
+	Freeze bool `json:"freeze,omitempty"`
+	// Kill is a crash: the database process is killed (SIGKILL) when it turns
+	// on; its service manager may restart it, and on release DBCanvas starts
+	// whatever service it stopped that is still down.
+	Kill     bool    `json:"kill,omitempty"`
+	CPUs     float64 `json:"cpus,omitempty"`
+	MemoryMB int     `json:"memoryMb,omitempty"`
+}
+
 // Desired is what the sim asks DBCanvas for, per member.
 type Desired struct {
 	Member string    `json:"member"`
 	Net    *NetSpec  `json:"net,omitempty"`
 	Disk   *DiskSpec `json:"disk,omitempty"`
+	Proc   *ProcSpec `json:"proc,omitempty"`
 	Until  int64     `json:"until"`
 }
 
@@ -52,6 +67,7 @@ type Desired struct {
 type Applied struct {
 	Net  string `json:"net,omitempty"`
 	Disk string `json:"disk,omitempty"`
+	Proc string `json:"proc,omitempty"`
 	Err  string `json:"err,omitempty"`
 }
 
@@ -64,6 +80,16 @@ type Caps struct {
 	// DiskWarn is shown on the disk stressors when they work but have a catch
 	// on this host (members under emulation).
 	DiskWarn string `json:"diskWarn,omitempty"`
+	// Proc is freezing a member's database process; Limits is changing its
+	// container's CPU and memory limits while it runs. A DBCanvas from before
+	// these existed sends neither, and the dials say so.
+	Proc      bool   `json:"proc"`
+	Limits    bool   `json:"limits"`
+	ProcWhy   string `json:"procWhy,omitempty"`
+	LimitsWhy string `json:"limitsWhy,omitempty"`
+	// Kill is crashing the database process (and starting it again on release).
+	Kill    bool   `json:"kill"`
+	KillWhy string `json:"killWhy,omitempty"`
 }
 
 type Conditions struct {
@@ -91,7 +117,25 @@ func newConditions() *Conditions {
 const (
 	groupNet  = "Network"
 	groupDisk = "Disk"
+	groupProc = "Process and limits"
 )
+
+// condKind is which part of DBCanvas applies a dial: net, disk, proc or limits.
+func condKind(id string) string {
+	switch id {
+	case "netlat", "netloss", "netbw":
+		return "net"
+	case "diskw", "diskiops", "diskr":
+		return "disk"
+	case "freeze":
+		return "proc"
+	case "kill":
+		return "kill"
+	case "cpulimit", "memlimit":
+		return "limits"
+	}
+	return ""
+}
 
 var condHold = Param{Key: "hold", Label: "Maximum hold, then release", Type: "pills", Opts: []any{30, 60, 120, 300, 600}, Def: 120, Unit: "s"}
 
@@ -108,6 +152,12 @@ func (c *Conditions) Dials() []Dial {
 			d.Why = nz(caps.NetWhy, "DBCanvas cannot shape these members' network.")
 		case kind == "disk" && !caps.Disk:
 			d.Why = nz(caps.DiskWhy, "DBCanvas cannot limit these members' disk.")
+		case kind == "proc" && !caps.Proc:
+			d.Why = nz(caps.ProcWhy, "This DBCanvas does not freeze processes; it needs a newer DBCanvas.")
+		case kind == "kill" && !caps.Kill:
+			d.Why = nz(caps.KillWhy, "This DBCanvas does not crash database processes; it needs a newer DBCanvas.")
+		case kind == "limits" && !caps.Limits:
+			d.Why = nz(caps.LimitsWhy, "This DBCanvas does not change limits while a member runs; it needs a newer DBCanvas.")
 		default:
 			d.Available = true
 			if kind == "disk" {
@@ -144,15 +194,30 @@ func (c *Conditions) Dials() []Dial {
 			Desc:  "Caps reads that reach the disk. Reads served from memory are not affected, so it bites when the working set does not fit.",
 			Watch: []string{"Read QPS", "p99 latency"}, Note: disk,
 			Params: []Param{{Key: "rmb", Label: "Reads up to", Type: "steps", Opts: []any{100, 20, 5}, Def: 20, Unit: "MB/s"}, condHold}}, "disk"),
+		avail(Dial{ID: "freeze", Group: groupProc, Name: "Freeze the database process", Kind: "toggle", Members: "all",
+			Desc:  "Stops the chosen members' database process (SIGSTOP) until released (SIGCONT). A frozen server keeps its connections open and answers nothing: clients, proxies and peers wait for their own timeouts instead of failing fast, which is the failure clusters handle worst. When it wakes it carries on as if nothing happened.",
+			Watch: []string{"p99 latency", "Errors", "Members down"}, Note: "Applied by DBCanvas inside the chosen members with kill -STOP and -CONT.",
+			Warn:   "Everything waiting on the frozen member waits: a cluster may fail over, and a failover may not be what you wanted to test.",
+			Params: []Param{{Key: "hold", Label: "Frozen for", Type: "pills", Opts: []any{5, 15, 30, 60, 120}, Def: 15, Unit: "s"}}}, "proc"),
+		avail(Dial{ID: "kill", Group: groupProc, Name: "Crash the database process", Kind: "toggle", Members: "all",
+			Desc:  "Kills the chosen members' database process with SIGKILL, as a crash or an OOM kill does: no shutdown, no flush, crash recovery when it starts. Its service manager may restart it at once (systemd's Restart=, Patroni); if it is still down when the hold ends, DBCanvas starts it. Watch who notices, how the cluster reacts, and how long it takes to serve again.",
+			Watch: []string{"Members down", "Errors", "Lag"}, Note: "Applied by DBCanvas inside the chosen members with kill -KILL; on release it starts the services that stopped and are still down.",
+			Warn:   "A crash is real: a cluster may fail over, and a member may need a full state transfer to rejoin.",
+			Params: []Param{{Key: "hold", Label: "Start it again after", Type: "pills", Opts: []any{10, 30, 60, 120, 300}, Def: 30, Unit: "s"}}}, "kill"),
+		avail(Dial{ID: "cpulimit", Group: groupProc, Name: "CPU limit", Kind: "toggle", Members: "all",
+			Desc:  "Lowers the chosen members' container CPU limit while they run. Throttling shows as latency while the CPU inside looks idle; released, the member's own limit comes back.",
+			Watch: []string{"p99 latency", "Write QPS"}, Note: "Applied by DBCanvas with docker update --cpus.",
+			Params: []Param{{Key: "cpus", Label: "CPUs", Type: "steps", Opts: []any{0.1, 0.25, 0.5, 1, 2}, Def: 0.5}, condHold}}, "limits"),
+		avail(Dial{ID: "memlimit", Group: groupProc, Name: "Memory squeeze", Kind: "toggle", Members: "all",
+			Desc:  "Lowers the chosen members' container memory limit while they run. Below what the server holds, the kernel reclaims its cache first and then kills it (OOM); a killed server restarts by itself under systemd, after crash recovery.",
+			Watch: []string{"p99 latency", "Members down"}, Note: "Applied by DBCanvas with docker update --memory, and restored on release.",
+			Warn:   "A limit below the server's buffer pool or cache ends in an OOM kill: a crash, not a slowdown.",
+			Params: []Param{{Key: "mb", Label: "Memory", Type: "steps", Opts: []any{128, 256, 512, 1024, 2048, 4096}, Def: 512, Unit: "MB"}, condHold}}, "limits"),
 	}
 }
 
 func (c *Conditions) owns(id string) bool {
-	switch id {
-	case "netlat", "netloss", "netbw", "diskw", "diskiops", "diskr":
-		return true
-	}
-	return false
+	return condKind(id) != ""
 }
 
 // desired merges every dial that is on into one request per member.
@@ -173,8 +238,22 @@ func (c *Conditions) desired() []Desired {
 			if d.Until == 0 || w.until.Unix() < d.Until {
 				d.Until = w.until.Unix()
 			}
-			switch id {
-			case "netlat", "netloss", "netbw":
+			switch condKind(id) {
+			case "proc", "limits", "kill":
+				if d.Proc == nil {
+					d.Proc = &ProcSpec{}
+				}
+				switch id {
+				case "freeze":
+					d.Proc.Freeze = true
+				case "kill":
+					d.Proc.Kill = true
+				case "cpulimit":
+					d.Proc.CPUs = p.Float("cpus", 0.5)
+				case "memlimit":
+					d.Proc.MemoryMB = p.Int("mb", 512)
+				}
+			case "net":
 				if d.Net == nil {
 					d.Net = &NetSpec{}
 				}
@@ -235,7 +314,7 @@ type condJob struct {
 }
 
 func (c *Conditions) start(id string, p Params, targets []string, hold int) *condJob {
-	j := &condJob{c: c, id: id, kind: map[bool]string{true: "net", false: "disk"}[strings.HasPrefix(id, "net")], tgts: targets, params: p, start: time.Now()}
+	j := &condJob{c: c, id: id, kind: condKind(id), tgts: targets, params: p, start: time.Now()}
 	until := time.Now().Add(time.Duration(hold) * time.Second)
 	if hold <= 0 {
 		until = time.Now().Add(time.Hour)
@@ -282,8 +361,11 @@ func (j *condJob) Status() RunStatus {
 	for _, m := range j.tgts {
 		a := j.c.applied[m]
 		v := a.Net
-		if j.kind == "disk" {
+		switch j.kind {
+		case "disk":
 			v = a.Disk
+		case "proc", "limits":
+			v = a.Proc
 		}
 		if a.Err != "" {
 			errs = append(errs, m+": "+a.Err)

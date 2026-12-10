@@ -140,16 +140,77 @@ func (e *Engine) Heartbeat(ctx context.Context) error {
 	return first
 }
 
-func (e *Engine) Op(ctx context.Context, write bool, n int) error {
-	key := "perfsim:o:" + strconv.Itoa(n%ordersKeys+1)
-	if write {
-		return e.writer.HSet(ctx, key, "customer", n%10000, "amount", n%50000, "status", "new").Err()
+// Exec is one operation of the steady workload.
+func (e *Engine) Exec(ctx context.Context, op core.Op) error {
+	key := func(k int) string { return "perfsim:o:" + strconv.Itoa(k) }
+	switch op.Kind {
+	case core.OpUpdate:
+		return e.writer.HIncrBy(ctx, key(op.Key), "amount", 1).Err()
+	case core.OpUpsert:
+		return e.writer.HSet(ctx, key(op.Key), "customer", op.Customer, "amount", int(op.Amount*100), "status", "new").Err()
+	case core.OpTxn:
+		// MULTI/EXEC on one key's slot only: on a Valkey Cluster two random keys
+		// are in different slots, so the transaction updates one key twice.
+		k2 := op.Key2
+		if e.topologyIs("cluster") {
+			k2 = op.Key
+		}
+		_, err := e.writer.TxPipelined(ctx, func(p redis.Pipeliner) error {
+			p.HIncrBy(ctx, key(op.Key), "amount", -1)
+			p.HIncrBy(ctx, key(k2), "amount", 1)
+			return nil
+		})
+		return err
+	case core.OpRange:
+		// A short scan of consecutive keys, pipelined: Valkey has no secondary
+		// index, so a "range" is a handful of reads in one round trip.
+		_, err := e.writer.Pipelined(ctx, func(p redis.Pipeliner) error {
+			for i := 0; i < 20; i++ {
+				p.HGetAll(ctx, key((op.Key+i-1)%core.WorkloadKeys+1))
+			}
+			return nil
+		})
+		if err == redis.Nil {
+			return nil
+		}
+		return err
 	}
-	err := e.writer.HGetAll(ctx, key).Err()
+	err := e.writer.HGetAll(ctx, key(op.Key)).Err()
 	if err == redis.Nil {
 		return nil
 	}
 	return err
+}
+
+func (e *Engine) topologyIs(t string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.topology == t
+}
+
+// Ping times a round trip to one member.
+func (e *Engine) Ping(ctx context.Context, member string) error {
+	c := e.mc[member]
+	if c == nil {
+		return fmt.Errorf("no member %s", member)
+	}
+	return c.Ping(ctx).Err()
+}
+
+// ErrorKind names a Valkey error from its prefix.
+func (e *Engine) ErrorKind(err error) string {
+	s := err.Error()
+	switch {
+	case strings.HasPrefix(s, "READONLY"), strings.HasPrefix(s, "MASTERDOWN"), strings.HasPrefix(s, "CLUSTERDOWN"), strings.HasPrefix(s, "LOADING"):
+		return "readonly"
+	case strings.HasPrefix(s, "MISCONF"), strings.HasPrefix(s, "OOM"):
+		return "other"
+	case strings.HasPrefix(s, "BUSY"):
+		return "timeout"
+	case strings.Contains(s, "max number of clients"):
+		return "conns"
+	}
+	return ""
 }
 
 // --- saved state, in one hash ---

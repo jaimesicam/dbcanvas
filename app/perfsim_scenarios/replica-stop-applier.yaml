@@ -1,0 +1,23 @@
+name: replica-stop-applier
+title: A replica stops applying, then catches up
+description: >
+  Stops the SQL applier on one replica for a minute while the source keeps writing.
+  The replica's lag must grow about a second per second, the other replica must not
+  move, and once the applier starts again the replica must catch up by itself.
+engines: [mysql]
+topologies: [async]
+vars: {replica: the replica to stop, control: a replica to leave alone}
+workload: {profile: write-only, threads: 8}
+steps:
+  - {at: 20s, do: baseline}
+  - at: 30s
+    start: stopapplier
+    members: ["${replica}"]
+    hold: 60s
+    within: 120s
+    expect:
+      lag.peak(${replica}): ">= 40s"
+      lag.peak(${control}): "< 3s"
+      recovered: "== 1"
+      recovery: "< 60s"
+abort: ["errors.pct > 50 for 30s"]

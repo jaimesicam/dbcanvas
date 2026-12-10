@@ -1,0 +1,16 @@
+name: hot-rows-deadlocks
+title: Hot rows with deadlocks
+description: >
+  Workers update the same few rows in opposite orders. Deadlocks must appear as the
+  application's deadlock errors, and the workload must come back once they stop.
+engines: [mysql, postgres]
+workload: {profile: oltp, threads: 16}
+steps:
+  - {at: 20s, do: baseline}
+  - at: 30s
+    start: hotrow
+    params: {workers: 16, rows: 4, deadlocks: "on"}
+    hold: 60s
+    expect:
+      lockw.peak: "> 0"
+      recovered: "== 1"

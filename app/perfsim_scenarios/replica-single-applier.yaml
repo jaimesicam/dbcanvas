@@ -1,0 +1,18 @@
+name: replica-single-applier
+title: One applier thread against a busy source
+description: >
+  Turns one replica's applier down to a single worker under a write-heavy, skewed
+  workload. With parallel workers the replica keeps up; with one it may not. The
+  expectation is that it is measurably behind, and recovers once released.
+engines: [mysql]
+topologies: [async, galera]
+vars: {replica: the replica (or Galera node) to slow}
+workload: {profile: oltp, threads: 32, keys: {dist: zipfian}}
+steps:
+  - {at: 20s, do: baseline}
+  - at: 30s
+    start: singlethread
+    members: ["${replica}"]
+    hold: 120s
+    expect:
+      recovered: "== 1"

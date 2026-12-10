@@ -1,0 +1,25 @@
+name: breakpoint-ramp
+title: How much can it take?
+description: >
+  Ramps an open-model workload from a low rate to ${max} operations a second over
+  ten minutes, with objectives. The run aborts when p99 stays above ${p99} for 10
+  seconds: the rate at that moment (on the timeline) is the breakpoint. If it never
+  aborts, the cluster took ${max}.
+engines: [mysql, postgres, mongodb, valkey]
+vars: {max: the highest rate to try, p99: the latency that counts as broken (e.g. 100ms)}
+workload:
+  model: open
+  # OLTP: a third of operations are two-row transactions, so the breakpoint is
+  # a real application's, not that of the lightest possible reads.
+  profile: oltp
+  keys: {dist: zipfian}
+  rate: 50
+  pool: 64
+  queue: 20000
+  timeout: 5s
+  shape: {kind: ramp, to: "${max}", secs: 600}
+objectives: {p99: "${p99}"}
+steps:
+  - {at: 30s, do: baseline, allowUnstable: true}
+  - {at: 630s, do: mark, note: reached the top of the ramp}
+abort: ["p99 > ${p99} for 10s", "errors.pct > 20 for 10s"]

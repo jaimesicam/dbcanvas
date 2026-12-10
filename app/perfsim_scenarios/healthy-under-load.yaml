@@ -1,0 +1,16 @@
+name: healthy-under-load
+title: Healthy under load
+description: >
+  The control for every other test: five minutes of steady load with nothing wrong.
+  It must hold its objectives the whole time. Run it first, on every build: a
+  stressor's impact means nothing on a cluster that misses its objectives anyway.
+engines: [mysql, postgres, mongodb, valkey]
+workload: {profile: oltp, threads: 16, keys: {dist: zipfian}}
+objectives: {p99: 50ms, errors: 0.1%}
+steps:
+  - {at: 30s, do: baseline}
+  - {at: 330s, do: mark, note: five minutes measured}
+expect:
+  violations: "== 0"
+  errors.pct: "< 0.1"
+  lat.p99: "< 50ms"

@@ -387,6 +387,46 @@ must not all pass yet), its `solve` script, the checks again (which must all pas
 and the preflight again. It exits 1 when a lab fails, and refuses while a learner has a lab
 on the cluster.
 
+## Performance tests: `dbcanvas perfsim`
+
+Drives a stack's Performance Sim node (see [Stacks](STACKS.md)) from a script. `SIM` is the
+node's name or id, and can be left out when the stack has one sim.
+
+```sh
+dbcanvas perfsim scenarios                     # the built-in scenarios, and the values each needs
+dbcanvas perfsim show NAME                     # one scenario's YAML, to read or to copy and change
+dbcanvas perfsim check STACK [SIM] --scenario FILE|NAME [--set K=V ...]
+dbcanvas perfsim run STACK [SIM] --scenario FILE|NAME [--set K=V ...] [--wait] [--json]
+dbcanvas perfsim status STACK [SIM]            # the workload, the last seconds, the running scenario
+dbcanvas perfsim stop STACK [SIM]              # stop the scenario and release every stressor
+dbcanvas perfsim runs STACK [SIM]              # recorded runs, newest first, with their result
+dbcanvas perfsim export STACK [SIM] RUN [-o FILE]
+dbcanvas perfsim report STACK [SIM] RUN [--vs RUN] [-o FILE]   # an HTML page; --vs compares
+dbcanvas perfsim compare STACK [SIM] A B [--json]              # B measured against A
+```
+
+`report` writes one run as a self-contained HTML page (charts with the stressors shaded,
+impacts, expectations and events) that opens anywhere, to mail or attach to a ticket; with
+`--vs` it compares the two, the `--vs` run as the reference. `compare` prints the same comparison
+as a table: throughput, latency percentiles, errors by kind, lag, the same stressors side by side,
+and notes on what makes the runs hard to compare (a different workload, version or length).
+Runs are read from DBCanvas's data folder, so they can be compared after the stack is gone, as
+long as a sim of the stack is running to draw them.
+
+A scenario file is YAML (or JSON): its workload, objectives, steps, expectations and abort
+conditions; `perfsim show` prints a built-in one as a starting point. `--set member=pg-01`
+fills a `${member}` in it, and a value the scenario needs but was not given is an error before
+anything starts. `run` returns once the scenario starts; with `--wait` it follows it to the
+end, printing each step and expectation, and exits with how it ended:
+
+| Status | |
+| --- | --- |
+| `0` | passed |
+| `1` | failed: an expectation did not hold |
+| `3` | aborted: an abort condition held |
+| `4` | invalid: the run proves nothing (a stressor could not start, the baseline was unsteady) |
+| `5` | stopped before the end |
+
 ## Maintenance
 
 ### `dbcanvas versions [update|reset]`
@@ -444,5 +484,6 @@ Prints the version.
 | `0` | Success. |
 | `1` | The command failed; the reason is on standard error. `doctor` exits 1 when a check fails. |
 | `2` | A usage error: an unknown command or flag, or missing arguments. |
-| `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`. |
+| `3` | `up --wait` saw a node fail, or the deploy did not finish within `--timeout`; `perfsim run --wait`: the scenario was aborted. |
+| `4`, `5` | `perfsim run --wait`: the scenario was invalid, or stopped. |
 | any | `exec` exits with the command's own status (124 when `--timeout` stopped it). |

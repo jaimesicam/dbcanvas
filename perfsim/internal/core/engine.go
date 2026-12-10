@@ -24,8 +24,9 @@ type Engine interface {
 	Dials() []Dial
 	Start(ctx context.Context, id string, p Params, targets []string, emit func(level, text string)) (Running, error)
 
-	// Op runs one statement of the steady workload against the writer.
-	Op(ctx context.Context, write bool, n int) error
+	// Exec runs one operation of the steady workload against the application's
+	// endpoint (the writer, or the read endpoint for reads when there is one).
+	Exec(ctx context.Context, op Op) error
 
 	Datasets(ctx context.Context) ([]Dataset, error)
 	Prepare(ctx context.Context, name string, bytes int64, pk bool, progress func(float64)) error
@@ -46,3 +47,11 @@ type Engine interface {
 
 // sampleTimeout bounds one Sample call.
 const sampleTimeout = 900 * time.Millisecond
+
+// Pinger is an engine that can time a trivial round trip to one member. The hub
+// calls it for every member each second, beside Sample, and shows the result as
+// the member's RTT: a member that answers slowly is the first thing a slow
+// network, a frozen process or a saturated CPU does.
+type Pinger interface {
+	Ping(ctx context.Context, member string) error
+}

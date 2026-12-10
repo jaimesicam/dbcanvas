@@ -341,25 +341,48 @@ func (e *Engine) Heartbeat(ctx context.Context) error {
 	return err
 }
 
-// Op is one statement of the steady workload. Writes upsert within a fixed id
-// range so the table never grows.
-func (e *Engine) Op(ctx context.Context, write bool, n int) error {
-	id := n%ordersRows + 1
-	if write {
-		if n%2 == 0 {
-			_, err := e.wdb().ExecContext(ctx, "UPDATE perfsim.orders SET amount = amount + 1, note = note + 1 WHERE id = ?", id)
+// Exec is one operation of the steady workload. Writes stay inside the fixed id
+// range, so the table never grows.
+func (e *Engine) Exec(ctx context.Context, op core.Op) error {
+	switch op.Kind {
+	case core.OpUpdate:
+		_, err := e.wdb().ExecContext(ctx, "UPDATE perfsim.orders SET amount = amount + 1, note = note + 1 WHERE id = ?", op.Key)
+		return err
+	case core.OpUpsert:
+		_, err := e.wdb().ExecContext(ctx, `INSERT INTO perfsim.orders (id, customer, amount, status) VALUES (?, ?, ?, 'new')
+			ON DUPLICATE KEY UPDATE customer = VALUES(customer), amount = VALUES(amount), status = 'new'`, op.Key, op.Customer, op.Amount)
+		return err
+	case core.OpTxn:
+		// Lock two rows in the order drawn (so two transactions can take them
+		// in opposite orders and deadlock, as an application's do), then
+		// update both.
+		tx, err := e.wdb().BeginTx(ctx, nil)
+		if err != nil {
 			return err
 		}
-		_, err := e.wdb().ExecContext(ctx, `INSERT INTO perfsim.orders (id, customer, amount, status) VALUES (?, ?, ?, 'new')
-			ON DUPLICATE KEY UPDATE customer = VALUES(customer), amount = VALUES(amount), status = 'new'`, id, n%10000, float64(n%50000)/100)
-		return err
+		for _, k := range []int{op.Key, op.Key2} {
+			var amt float64
+			if err := tx.QueryRowContext(ctx, "SELECT amount FROM perfsim.orders WHERE id = ? FOR UPDATE", k).Scan(&amt); err != nil && err != sql.ErrNoRows {
+				tx.Rollback()
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE perfsim.orders SET amount = amount - 1 WHERE id = ?", op.Key); err != nil {
+			tx.Rollback()
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, "UPDATE perfsim.orders SET amount = amount + 1, note = note + 1 WHERE id = ?", op.Key2); err != nil {
+			tx.Rollback()
+			return err
+		}
+		return tx.Commit()
 	}
 	var rows *sql.Rows
 	var err error
-	if n%10 == 0 {
-		rows, err = e.rdb().QueryContext(ctx, "SELECT id, amount, status FROM perfsim.orders WHERE customer = ? ORDER BY id LIMIT 20", n%10000)
+	if op.Kind == core.OpRange {
+		rows, err = e.rdb().QueryContext(ctx, "SELECT id, amount, status FROM perfsim.orders WHERE customer = ? ORDER BY id LIMIT 20", op.Customer)
 	} else {
-		rows, err = e.rdb().QueryContext(ctx, "SELECT id, amount, status FROM perfsim.orders WHERE id = ?", id)
+		rows, err = e.rdb().QueryContext(ctx, "SELECT id, amount, status FROM perfsim.orders WHERE id = ?", op.Key)
 	}
 	if err != nil {
 		return err
@@ -368,6 +391,39 @@ func (e *Engine) Op(ctx context.Context, write bool, n int) error {
 	}
 	rows.Close()
 	return rows.Err()
+}
+
+// Ping times a round trip to one member.
+func (e *Engine) Ping(ctx context.Context, member string) error {
+	db := e.mdb[member]
+	if db == nil {
+		return fmt.Errorf("no member %s", member)
+	}
+	var one int
+	return db.QueryRowContext(ctx, "SELECT 1").Scan(&one)
+}
+
+// ErrorKind names an error from MySQL's own codes where it has one.
+func (e *Engine) ErrorKind(err error) string {
+	var me *mysql.MySQLError
+	if !errors.As(err, &me) {
+		return ""
+	}
+	switch me.Number {
+	case 1213:
+		return "deadlock"
+	case 1205:
+		return "lockwait"
+	case 1040, 1203:
+		return "conns"
+	case 1290, 1792, 3100, 1836:
+		return "readonly"
+	case 1047:
+		return "readonly" // WSREP has not yet prepared node for application use / not primary
+	case 3101:
+		return "serialization" // Group Replication certification and Galera brute-force aborts
+	}
+	return ""
 }
 
 // --- saved state ---
