@@ -781,6 +781,12 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "What every node was doing at one instant — the cross-member snapshot."},
 		{Method: "GET", Path: "/api/logsummary/bundles/{id}/sources/{src}/raw", Group: gLog, Media: mediaDownload, Handler: m((*App).handleLogRaw),
 			Summary: "Download one source's log exactly as it was read."},
+		{Method: "POST", Path: "/api/logsummary/bundles/{id}/evidence", Group: gLog, Handler: m((*App).handleLogEvidence),
+			Summary: "Add pasted host output (journal, kernel log) to a bundle as a source about one node, and read the bundle again: a silent end it covers is settled by it."},
+		{Method: "GET", Path: "/api/logsummary/bundles/{id}/reproduce", Group: gLog, Handler: m((*App).handleLogReproduce),
+			Summary: "Generate for one incident (?incident=inc-N): what was done, read from the logs, and the steps, lab, Performance Sim scenario and runbook that would make the same lines appear."},
+		{Method: "GET", Path: "/api/logsummary/bundles/{id}/sources/{src}/lines", Group: gLog, Handler: m((*App).handleLogLines),
+			Summary: "A range of one source's lines, with every record explained: what it is, what it means here, what else writes it, and the findings that rest on it."},
 		{Method: "POST", Path: "/api/logsummary/bundles/{id}/offset", Group: gLog, Handler: m((*App).handleLogOffset),
 			Summary: "Correct a source's clock offset so its events line up with the rest of the timeline."},
 

@@ -1,0 +1,392 @@
+package main
+
+// logsummary_incidents.go — findings joined into incidents, and incidents into a story.
+//
+// A finding answers one question ("did a server stop abnormally?", "was there a primary?").
+// One thing that happened usually answers several: a killed member is a crash, a lost member,
+// time not serving and an election. Shown as four findings it reads as four problems (C20).
+// An incident is the one thing, told as steps in time order, each step a record that can be
+// opened. The story is one line per incident.
+//
+// This is the first form of the reconciler in the earlier plan (4.4): it joins findings that
+// overlap in time on the same nodes. The exclusion and supersession rules come later; the
+// joining alone already turns the corpus's 8- and 16-finding verdicts into a few incidents.
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+type lsStep struct {
+	TS     float64 `json:"ts"`
+	Src    int     `json:"src"`
+	Ev     int     `json:"ev"`
+	Line   int     `json:"line"`
+	Kind   string  `json:"kind"` // recorded | absent
+	Sev    string  `json:"sev"`
+	Label  string  `json:"label"`
+	Text   string  `json:"text,omitempty"`
+	Approx bool    `json:"approx,omitempty"`
+}
+
+type lsIncident struct {
+	ID           string      `json:"id"`
+	Sev          string      `json:"sev"`
+	Kind         string      `json:"kind"`
+	Confidence   string      `json:"confidence,omitempty"`
+	Title        string      `json:"title"`
+	Summary      string      `json:"summary"`
+	From         float64     `json:"from"`
+	To           float64     `json:"to"`
+	Sources      []int       `json:"sources"`
+	Findings     []string    `json:"findings"`
+	Steps        []lsStep    `json:"steps"`
+	Alternatives []string    `json:"alternatives,omitempty"`
+	Settle       []string    `json:"settle,omitempty"`
+	Missing      []string    `json:"missing,omitempty"`
+	Similar      []lsSimilar `json:"similar,omitempty"` // lab cases whose records it shares
+}
+
+// lsIncidentSlack is how far apart two findings may be and still be one incident: a killed
+// member is declared gone by its peers seconds later, and restarts within half a minute.
+const lsIncidentSlack = 60.0
+
+// lsBuildIncidents joins the bundle's dated findings into incidents, in time order.
+func lsBuildIncidents(b *lsBundle) []lsIncident {
+	ev := map[int]*lsEvent{}
+	for i := range b.Events {
+		ev[b.Events[i].No] = &b.Events[i]
+	}
+	type span struct {
+		f        lsFinding
+		from, to float64
+		srcs     map[int]bool
+	}
+	byName := map[string]int{}
+	for _, s := range b.Sources {
+		byName[lsMongoShortHost(lsNode(b, s.Idx))] = s.Idx
+	}
+	var spans []span
+	for _, f := range b.Finding {
+		if f.At <= 0 || f.Kind == "note" || f.Kind == "observed" || f.Sev == lsSevOK {
+			continue
+		}
+		sp := span{f: f, from: f.At, to: f.At, srcs: map[int]bool{}}
+		if f.Until > sp.to {
+			sp.to = f.Until
+		}
+		for _, n := range f.Events {
+			if e := ev[n]; e != nil {
+				// A member the record says was lost is involved too: the peers' "pxc-1 is
+				// gone" and pxc-1's own restart are one incident.
+				for _, l := range e.Lost {
+					if s, ok := byName[lsMongoShortHost(lsName(b, l))]; ok {
+						sp.srcs[s] = true
+					}
+				}
+				if e.TS > 0 && e.TS < sp.from {
+					sp.from = e.TS
+				}
+				end := e.TS
+				if e.EndTS > end {
+					end = e.EndTS
+				}
+				if end > sp.to {
+					sp.to = end
+				}
+				sp.srcs[e.Src] = true
+			}
+		}
+		for _, s := range f.Sources {
+			sp.srcs[s] = true
+		}
+		spans = append(spans, sp)
+	}
+	sort.SliceStable(spans, func(i, j int) bool { return spans[i].from < spans[j].from })
+
+	// Join: same nodes (any shared source), overlapping within the slack.
+	type group struct {
+		members  []span
+		from, to float64
+		srcs     map[int]bool
+	}
+	var groups []*group
+	for _, sp := range spans {
+		var into *group
+		for _, g := range groups {
+			if sp.from > g.to+lsIncidentSlack || sp.to < g.from-lsIncidentSlack {
+				continue
+			}
+			shared := false
+			for s := range sp.srcs {
+				if g.srcs[s] {
+					shared = true
+				}
+			}
+			if shared || len(sp.srcs) == 0 {
+				into = g
+				break
+			}
+		}
+		if into == nil {
+			into = &group{from: sp.from, to: sp.to, srcs: map[int]bool{}}
+			groups = append(groups, into)
+		}
+		into.members = append(into.members, sp)
+		if sp.from < into.from {
+			into.from = sp.from
+		}
+		if sp.to > into.to {
+			into.to = sp.to
+		}
+		for s := range sp.srcs {
+			into.srcs[s] = true
+		}
+	}
+
+	var out []lsIncident
+	for i, g := range groups {
+		// The lead: worst first, then the most specific claim (inferred over recorded, since
+		// an inference is the reading that explains the records), then the earliest.
+		lead := g.members[0].f
+		for _, m := range g.members[1:] {
+			if lsSevRank[m.f.Sev] > lsSevRank[lead.Sev] ||
+				(lsSevRank[m.f.Sev] == lsSevRank[lead.Sev] && m.f.Kind == "inferred" && lead.Kind != "inferred") {
+				lead = m.f
+			}
+		}
+		inc := lsIncident{
+			ID: fmt.Sprintf("inc-%d", i+1), Sev: lead.Sev, Kind: lead.Kind, Confidence: lead.Confidence,
+			From: g.from, To: g.to,
+		}
+		seenA, seenS, seenM := map[string]bool{}, map[string]bool{}, map[string]bool{}
+		cited := map[int]bool{}
+		for _, m := range g.members {
+			inc.Findings = append(inc.Findings, m.f.ID)
+			for _, a := range m.f.Alternatives {
+				if !seenA[a] {
+					seenA[a] = true
+					inc.Alternatives = append(inc.Alternatives, a)
+				}
+			}
+			for _, c := range m.f.Settle {
+				if !seenS[c] {
+					seenS[c] = true
+					inc.Settle = append(inc.Settle, c)
+				}
+			}
+			for _, x := range m.f.Missing {
+				if !seenM[x] {
+					seenM[x] = true
+					inc.Missing = append(inc.Missing, x)
+				}
+			}
+			for _, n := range m.f.Events {
+				cited[n] = true
+			}
+		}
+		for s := range g.srcs {
+			inc.Sources = append(inc.Sources, s)
+		}
+		sort.Ints(inc.Sources)
+		// An incident that restarts a node ends when that node is back, not at its start-up:
+		// "rejoined and synced at 16:08:48" is the end of a kill's story.
+		for _, e := range b.Events {
+			if !g.srcs[e.Src] || e.TS < g.from || e.TS > g.to+120 || !lsIsStart(e.Label) {
+				continue
+			}
+			for _, o := range b.Events {
+				if o.Src == e.Src && o.TS > e.TS && o.TS-e.TS < 120 && lsIsBack(o.Label) {
+					if o.TS > g.to {
+						g.to = o.TS
+						inc.To = o.TS
+					}
+					break
+				}
+			}
+		}
+		// Steps: what the findings cite, plus the involved nodes' lifecycle records in the
+		// span (a stop, a start, the absent shutdown), which is what makes it a sequence.
+		for _, e := range b.Events {
+			if e.TS < g.from-5 || e.TS > g.to+5 || !g.srcs[e.Src] {
+				continue
+			}
+			life := e.Reading != "" || e.Label == lsLabelEndedSilently || lsIsMilestone(e.Label)
+			if !cited[e.No] && !life {
+				continue
+			}
+			st := lsStep{TS: e.TS, Src: e.Src, Ev: e.No, Line: e.Line, Kind: "recorded", Sev: e.Sev,
+				Label: e.Label, Approx: e.Approx}
+			st.Text = e.Reading
+			if st.Text == "" && e.Message != "" && e.Message != e.Label {
+				st.Text = e.Message
+			}
+			if e.Label == lsLabelEndedSilently || e.Label == "Shutdown did not finish" {
+				st.Kind = "absent"
+				if e.Settled != "" && e.Settled != "not-systemd" && e.Settled != "stop" {
+					st.Kind = "recorded" // the host recorded what the database could not
+				}
+			}
+			inc.Steps = append(inc.Steps, st)
+		}
+		lsPlaceAbsent(b, inc.Steps)
+		sort.SliceStable(inc.Steps, func(i, j int) bool { return inc.Steps[i].TS < inc.Steps[j].TS })
+		if len(inc.Steps) > 24 {
+			inc.Steps = lsThinSteps(inc.Steps, 24)
+		}
+		inc.Title = lsIncidentTitle(b, lead, inc)
+		inc.Summary = lsFirstSentence(lead.Detail)
+		eng := ""
+		for _, s := range b.Sources {
+			if len(inc.Sources) > 0 && s.Idx == inc.Sources[0] {
+				eng = s.Engine
+			}
+		}
+		inc.Similar = lsFindSimilar(eng, inc, b.LabCase)
+		out = append(out, inc)
+	}
+	return out
+}
+
+// lsThinSteps keeps the first, the last, every absent and non-routine step, and as many of
+// the rest as fit.
+func lsThinSteps(steps []lsStep, max int) []lsStep {
+	keep := make([]bool, len(steps))
+	n := 0
+	mark := func(i int) {
+		if !keep[i] && n < max {
+			keep[i] = true
+			n++
+		}
+	}
+	mark(0)
+	mark(len(steps) - 1)
+	for i, s := range steps {
+		if s.Kind == "absent" || s.Sev == lsSevBad {
+			mark(i)
+		}
+	}
+	for i, s := range steps {
+		if s.Sev == lsSevWarn {
+			mark(i)
+		}
+	}
+	for i := range steps {
+		mark(i)
+	}
+	var out []lsStep
+	for i, s := range steps {
+		if keep[i] {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// lsIncidentTitle names an incident by what happened and to whom.
+func lsIncidentTitle(b *lsBundle, lead lsFinding, inc lsIncident) string {
+	var names []string
+	for _, s := range inc.Sources {
+		names = append(names, lsNode(b, s))
+	}
+	who := strings.Join(names, ", ")
+	killed, restarted := "", ""
+	for _, st := range inc.Steps {
+		if st.Kind == "absent" && st.Label == lsLabelEndedSilently {
+			killed = lsNode(b, st.Src)
+		}
+		if killed != "" && lsNode(b, st.Src) == killed && lsIsStart(st.Label) {
+			restarted = "and started again"
+		}
+	}
+	switch {
+	case killed != "":
+		t := killed + " ended without a shutdown (killed or lost power)"
+		if restarted != "" {
+			t += " " + restarted
+		}
+		return t
+	case strings.HasPrefix(lead.ID, "replication-stopped"), strings.HasPrefix(lead.ID, "replication-broken"),
+		strings.HasPrefix(lead.ID, "vk-"), strings.HasPrefix(lead.ID, "mongo-"), strings.HasPrefix(lead.ID, "pg-"):
+		return lead.Title
+	}
+	if who != "" && !strings.Contains(lead.Title, who) && len(inc.Sources) <= 3 {
+		return lead.Title + " · " + who
+	}
+	return lead.Title
+}
+
+func lsFirstSentence(s string) string {
+	s = strings.TrimSpace(s)
+	if i := strings.Index(s, ". "); i > 0 && i < 400 {
+		return s[:i+1]
+	}
+	if len(s) > 400 {
+		return s[:397] + "…"
+	}
+	return s
+}
+
+// lsPlaceAbsent dates an absent end by its peers. "Ended without a shutdown record" sits just
+// before the restart in the node's own file, but the process ended earlier: the peers say
+// when they lost it. The step moves to just before the first peer record that names the node
+// as gone, and says the time is bounded rather than recorded.
+func lsPlaceAbsent(b *lsBundle, steps []lsStep) {
+	ev := map[int]*lsEvent{}
+	for i := range b.Events {
+		ev[b.Events[i].No] = &b.Events[i]
+	}
+	for i := range steps {
+		if steps[i].Kind != "absent" && (ev[steps[i].Ev] == nil || ev[steps[i].Ev].Label != lsLabelEndedSilently) {
+			continue
+		}
+		node := lsMongoShortHost(lsNode(b, steps[i].Src))
+		for _, o := range steps {
+			e := ev[o.Ev]
+			if e == nil || o.Src == steps[i].Src || o.TS >= steps[i].TS {
+				continue
+			}
+			named := false
+			for _, l := range e.Lost {
+				if lsMongoShortHost(lsName(b, l)) == node {
+					named = true
+				}
+			}
+			if !named {
+				continue
+			}
+			steps[i].Text = fmt.Sprintf("Ended before %s, when %s declared it gone; its last record before that was earlier. A clean stop always writes a shutdown record, and there is none.",
+				lsClock(o.TS), lsNode(b, o.Src))
+			if me := ev[steps[i].Ev]; me != nil && me.Settled != "" {
+				steps[i].Text += " " + me.Reading
+			}
+			steps[i].TS = o.TS - 0.001
+			steps[i].Approx = true
+			break
+		}
+	}
+}
+
+// lsIsBack names the records that say a server is serving again.
+func lsIsBack(label string) bool {
+	switch label {
+	case "Synced and serving", "Server ready for connections", "Replica connected to its source",
+		"Became SECONDARY", "Became PRIMARY", "Ready for connections", "Ready — accepting connections",
+		"Ready — accepting writes", "Ready — read-only (a standby)":
+		return true
+	}
+	return strings.HasPrefix(label, "Server ready")
+}
+
+// lsIsMilestone names records worth a step whether or not a finding cites them.
+func lsIsMilestone(label string) bool {
+	switch label {
+	case "Demoting — trying to keep a partial resync possible", "Told to follow a new primary",
+		"Promoted to primary by hand", "The link to the primary broke", "A replica disconnected",
+		"Not safe to bootstrap", "State transfer complete", "Synced and serving", "Joining: state transfer starting",
+		"Server ready for connections", "Replica connected to its source", "Crash recovery running":
+		return true
+	}
+	return false
+}

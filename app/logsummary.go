@@ -39,7 +39,8 @@ type lsBundleRec struct {
 	Note    string     `json:"note,omitempty"`
 
 	bundle *lsBundle
-	raw    map[int][]byte // source index → the bytes as supplied
+	raw    map[int][]byte       // source index → the bytes as supplied
+	notes  map[int][]lsLineNote // source index → its records explained, built on first read
 	mu     *sync.Mutex
 }
 
@@ -478,7 +479,7 @@ func (a *App) handleLogGet(w http.ResponseWriter, r *http.Request) {
 	}
 	b := rec.parsed()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"bundle": rec.public(), "findings": b.Finding, "phases": b.Phases,
+		"bundle": rec.public(), "findings": b.Finding, "phases": b.Phases, "incidents": lsBuildIncidents(b),
 	})
 }
 
@@ -505,6 +506,7 @@ type lsQuery struct {
 	// Around asks for the page holding the event nearest an instant, instead of a page
 	// at a fixed offset — what a click on the timeline needs.
 	Around float64
+	Nos    map[int]bool // only these event numbers (nil = all)
 }
 
 func lsParseQuery(r *http.Request) lsQuery {
@@ -525,10 +527,22 @@ func lsParseQuery(r *http.Request) lsQuery {
 			out.Sev = append(out.Sev, s)
 		}
 	}
+	// nos: exactly these events, for "what supports this finding".
+	for _, s := range strings.Split(q.Get("nos"), ",") {
+		if n := atoiDef(strings.TrimSpace(s), 0); n > 0 {
+			if out.Nos == nil {
+				out.Nos = map[int]bool{}
+			}
+			out.Nos[n] = true
+		}
+	}
 	return out
 }
 
 func (q lsQuery) match(e lsEvent) bool {
+	if q.Nos != nil && !q.Nos[e.No] {
+		return false
+	}
 	if q.FromTS > 0 && lsEndOf(e) < q.FromTS {
 		return false
 	}
@@ -818,6 +832,9 @@ func (a *App) handleLogOffset(w http.ResponseWriter, r *http.Request) {
 		inputs = append(inputs, lsInput{
 			Name: s.Name, Path: s.Path, Origin: s.Origin, Engine: s.Engine,
 			Data: rec.raw[s.Idx], Offset: s.Offset,
+			// Kept across a re-read: when the log was read and what the server said then
+			// are facts about the collection, not about the offset.
+			ReadAt: s.ReadAt, Observed: s.Observed,
 		})
 	}
 	rec.mu.Unlock()
@@ -825,9 +842,10 @@ func (a *App) handleLogOffset(w http.ResponseWriter, r *http.Request) {
 	b := lsBuild(inputs)
 	rec.mu.Lock()
 	rec.bundle, rec.Sources, rec.Summary = b, b.Sources, b.Summary
+	rec.notes = nil
 	rec.mu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]any{
-		"bundle": rec.public(), "findings": b.Finding, "phases": b.Phases,
+		"bundle": rec.public(), "findings": b.Finding, "phases": b.Phases, "incidents": lsBuildIncidents(b),
 	})
 }
 
@@ -856,4 +874,60 @@ func (a *App) lsObserve(ctx context.Context, st Stack, nodeID string) *lsObserve
 		o.Channels = append(o.Channels, lsObservedChannel{Name: c.Name, Source: c.Source, Running: c.Running, Problem: c.Problem})
 	}
 	return o
+}
+
+// handleLogLines serves a stretch of one source's lines with a note for every record in it:
+// what it is, what it means here, what else could write it, and which findings rest on it.
+// The file view reads the log through this, a range at a time.
+func (a *App) handleLogLines(w http.ResponseWriter, r *http.Request) {
+	rec, ok := a.lsOwned(w, r)
+	if !ok {
+		return
+	}
+	idx := atoiDef(r.PathValue("src"), -1)
+	rec.mu.Lock()
+	data, has := rec.raw[idx]
+	b := rec.bundle
+	rec.mu.Unlock()
+	if !has || b == nil {
+		writeErr(w, http.StatusNotFound, "no such source in this bundle")
+		return
+	}
+	var src lsSource
+	for _, s := range b.Sources {
+		if s.Idx == idx {
+			src = s
+		}
+	}
+	lines := strings.Split(string(data), "\n")
+	from := pktClamp(atoiDef(r.URL.Query().Get("from"), 1), 1, len(lines), 1)
+	to := pktClamp(atoiDef(r.URL.Query().Get("to"), from+499), from, len(lines), from+499)
+	if to-from > 4999 {
+		to = from + 4999
+	}
+	rec.mu.Lock()
+	if rec.notes == nil {
+		rec.notes = map[int][]lsLineNote{}
+	}
+	notes, cached := rec.notes[idx]
+	rec.mu.Unlock()
+	if !cached {
+		notes = lsExplainSource(b, src, data)
+		rec.mu.Lock()
+		rec.notes[idx] = notes
+		rec.mu.Unlock()
+	}
+	var in []lsLineNote
+	for _, n := range notes {
+		if n.To >= from && n.From <= to {
+			in = append(in, n)
+		}
+	}
+	if in == nil {
+		in = []lsLineNote{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"src": idx, "from": from, "to": to, "total": len(lines),
+		"lines": lines[from-1 : to], "notes": in,
+	})
 }

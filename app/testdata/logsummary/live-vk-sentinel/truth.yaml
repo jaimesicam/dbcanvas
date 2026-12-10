@@ -1,0 +1,4 @@
+case: Valkey 9.1 with Sentinel, three members
+engine: valkey
+actions:
+  - {at: "2026-12-10T10:04:45Z", node: valkey-sentinel-1, do: freeze, hold: 45s, by: "SIGSTOP on the primary, SIGCONT 45 s later; Sentinel promoted valkey-sentinel-2", expect: [vk-failover, vk-full-resync]}

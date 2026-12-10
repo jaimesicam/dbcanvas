@@ -23,6 +23,7 @@ package main
 import (
 	"sort"
 	"strings"
+	"time"
 )
 
 // lsSource is one log file: one node's view of the cluster.
@@ -146,6 +147,8 @@ type lsBundle struct {
 	// is the difference between "119e686d-8943 stopped answering" and "pxc02 stopped
 	// answering".
 	Names map[string]string `json:"names,omitempty"`
+	// LabCase is set when the bundle IS a lab case (in tests), so it is not matched with itself.
+	LabCase string `json:"-"`
 }
 
 // lsInput is one log handed to the builder: its bytes and where they came from.
@@ -155,6 +158,9 @@ type lsInput struct {
 	Origin string
 	Engine string // "" = sniff it
 	Data   []byte
+	// Node names the server a source is about when the text cannot: pasted host output
+	// (journal, kernel log) is about the node it was run on.
+	Node string
 	// Offset is added to every timestamp read from this source, in seconds — the manual
 	// correction for host clock skew. Parsing gets the timezone right on its own; it can
 	// do nothing about a machine whose clock is forty seconds fast.
@@ -212,6 +218,9 @@ func lsBuild(inputs []lsInput) *lsBundle {
 	for i := range b.Events {
 		b.Events[i].No = i + 1
 	}
+	lsApplyHints(b)
+	lsContextReadings(b)
+	lsSettleWithHost(b)
 	b.Summary = lsSummarise(b)
 	b.Phases = lsBuildPhases(b)
 	b.Finding = lsFindings(b)
@@ -360,6 +369,21 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 		if st, worst := lsMongoScanSlow(recs); st.Ops > 0 || st.Debug > 0 {
 			src.Mongo = &st
 			for _, e := range worst {
+				e.Src = idx
+				events = append(events, e)
+			}
+		}
+	case pktEngineHost:
+		year := time.Now().UTC().Year()
+		if in.ReadAt > 0 {
+			year = time.Unix(int64(in.ReadAt), 0).UTC().Year()
+		}
+		recs := lsFoldHost(data, year)
+		src.Records = len(recs)
+		src.Flavour = lsFlavourHost
+		src.Node = in.Node
+		for _, r := range recs {
+			if e, keep := lsClassifyHost(r); keep {
 				e.Src = idx
 				events = append(events, e)
 			}

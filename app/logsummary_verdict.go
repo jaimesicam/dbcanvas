@@ -34,6 +34,15 @@ type lsFinding struct {
 	Until   float64 `json:"until,omitempty"` // when it ended, when that is known
 	Sources []int   `json:"sources,omitempty"`
 	Events  []int   `json:"events,omitempty"` // event numbers that support it
+
+	// What kind of claim this is and how sure, filled by lsAnnotate:
+	// kind recorded | inferred | absent | note | observed; confidence recorded | strong |
+	// likely | possible. Alternatives, Settle and Missing come from the records it rests on.
+	Kind         string   `json:"kind,omitempty"`
+	Confidence   string   `json:"confidence,omitempty"`
+	Alternatives []string `json:"alternatives,omitempty"`
+	Settle       []string `json:"settle,omitempty"`
+	Missing      []string `json:"missing,omitempty"`
 }
 
 // lsFindings runs every check over a built bundle, worst first.
@@ -78,6 +87,7 @@ func lsFindings(b *lsBundle) []lsFinding {
 	}
 	out = lsContain(out)
 	out = lsMongoCreationFindings(b, out)
+	lsAnnotate(b, out)
 	// Ids are what the page and "show me" key on, so two findings may not share one. A check
 	// that finds the same kind of thing twice (two restores, two members) keeps its id for
 	// the first and numbers the rest (C21, k14-final: two `pxcop-restore`).
@@ -291,6 +301,17 @@ func lsFindingCrash(b *lsBundle) []lsFinding {
 		advice = "A Valkey that was killed loses everything since its last save — there is no WAL to replay, so the dataset that comes back is the snapshot or the AOF, and how much that costs depends entirely on the `save` and `appendfsync` settings. Note also what is NOT in this log: valkey-server writes nothing when it is SIGKILLed, so if there is a kill record here it came from systemd's half of the journal, and if there is none, a log that simply stops and restarts is what a kill looks like."
 	case lsAllSrcArePG(b, lsSrcSet(ev)):
 		advice = "PostgreSQL replays its WAL from the last checkpoint on the way up, so nothing committed is lost — the cost is the replay, and the 'redo done at' record says how long it took. Under a cluster manager, check whether the manager stopped it deliberately: Patroni restarting its own PostgreSQL looks exactly like a crash from the database log alone."
+	}
+	// A kill leaves no record of its own, so the generic advice ("read the records just
+	// before each of these") points at nothing. Say where the cause is written instead.
+	silent := true
+	for _, e := range ev {
+		if e.Label != lsLabelEndedSilently {
+			silent = false
+		}
+	}
+	if silent {
+		advice = "Nothing in a server's own log says what killed it: a SIGKILL, the OOM killer and a power cut all leave the same gap. The kernel log names an OOM kill, the service journal names a SIGKILL that systemd saw, and a reboot is in the host's history. The commands are under \"Settle it\"."
 	}
 	return []lsFinding{{
 		ID: "crash", Sev: lsSevBad, Title: "A server stopped abnormally",

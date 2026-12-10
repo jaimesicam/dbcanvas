@@ -1,0 +1,6 @@
+case: PostgreSQL 19 (PGDG) streaming replication, a primary and one standby
+engine: postgres
+actions:
+  - {at: "2026-12-10T09:52:55Z", node: pg-stream-pgdg-2, do: create, by: "DBCanvas deploy: pg_basebackup, first start of the copy", expect: []}
+  - {at: "2026-12-10T10:04:34Z", node: pg-stream-pgdg-2, do: kill, by: "pkill -9 postgres; started again 10 s later", expect: [crash]}
+  - {at: "2026-12-10T10:04:44Z", node: pg-stream-pgdg-1, do: restart, by: "systemctl restart postgresql-19", expect: []}

@@ -14,6 +14,7 @@ import { getSharedTarget } from '../lib/sharedTarget.js'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { sendToScratchboard } from '../lib/scratch/bus.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
+import { ClaimBadge, ReadingExtras, FileView, CopyLine, Story, IncidentPanel, ReproPanel, SEV_BAND } from './LogSummaryReading.jsx'
 
 // Log Summary — read several database servers' logs as one classified timeline.
 //
@@ -73,6 +74,13 @@ export default function LogSummary() {
   const [id, setId] = useState('')
   const [bundle, setBundle] = useState(null)
   const [findings, setFindings] = useState([])
+  const [incidents, setIncidents] = useState([])
+  const [incident, setIncident] = useState(null)
+  const [hoverInc, setHoverInc] = useState(null)
+  const [repro, setRepro] = useState(null)
+  const generate = useCallback(async (inc) => {
+    try { setRepro({ loading: true }); setRepro(await logApi.reproduce(id, inc.id)) } catch (e) { setRepro(null); setErr(e.message) }
+  }, [id])
   const [range, setRange] = useState(emptyRange())
   const [buckets, setBuckets] = useState(180)
   const [timeline, setTimeline] = useState(null)
@@ -87,6 +95,17 @@ export default function LogSummary() {
   const [files, setFiles] = useState([])
   const [err, setErr] = useState('')
   const [busy, setBusy] = useState(false)
+  // The file view's focus: a source, a line, and the records the finding being checked cites.
+  const [fileFocus, setFileFocus] = useState(null)
+  const filesRef = useRef(null)
+  const openLine = useCallback((src, line, cite) => {
+    setFileFocus({ src, line, cite: cite || [], tick: Date.now() })
+    setTimeout(() => filesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50)
+  }, [])
+  const showFinding = useCallback((fid) => {
+    const el = document.getElementById(`finding-${fid}`)
+    if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'center' }); el.classList.add('ring-2', 'ring-primary'); setTimeout(() => el.classList.remove('ring-2', 'ring-primary'), 1600) }
+  }, [])
 
   const loadTargets = () => logApi.targets()
     .then((t) => {
@@ -128,12 +147,27 @@ export default function LogSummary() {
 
   useEffect(() => { if (id) reload(0) }, [id, JSON.stringify(range), buckets]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Pasted evidence came back: the bundle was read again. Keep the reader where they were,
+  // on the same incident when it still exists.
+  const onEvidence = useCallback((d) => {
+    setBundle(d.bundle)
+    setFindings(d.findings || [])
+    const incs = d.incidents || []
+    setIncidents(incs)
+    setIncident((cur) => (cur ? incs.find((x) => x.findings.some((f) => cur.findings.includes(f))) || null : null))
+    setRepro(null)
+    reload(0)
+  }, [reload])
+
   async function open(bid) {
     setErr(''); setSelected(null); setSnapshot(null); setTimeline(null); setRange(emptyRange())
     try {
       const d = await logApi.get(bid)
       setBundle(d.bundle)
       setFindings(d.findings || [])
+      setIncidents(d.incidents || [])
+      setIncident(null)
+      setRepro(null)
       setId(bid)
     } catch (e) { setErr(e.message) }
   }
@@ -279,8 +313,18 @@ export default function LogSummary() {
               const pad = Math.max(1, (b - a) * 0.02)
               setRange((r) => ({ ...r, fromTs: (a - pad).toFixed(6), toTs: (b + pad).toFixed(6) }))
             }} />
+          <Story incidents={incidents} sources={bundle.sources} onHover={setHoverInc}
+            quiet={findings.length > 0}
+            onOpen={(inc) => { setIncident(inc); goToFinding({ at: inc.from, until: inc.to }) }} />
+          {incident && (
+            <IncidentPanel inc={incident} sources={bundle.sources} onOpenLine={openLine} onFinding={showFinding} id={id} onEvidence={onEvidence}
+              onClose={() => { setIncident(null); setRepro(null) }} onGenerate={generate} />
+          )}
+          {incident && repro && !repro.loading && (
+            <ReproPanel repro={repro} incident={incident} onOpenLine={openLine} onClose={() => setRepro(null)} />
+          )}
           <Verdict
-            findings={findings} onGo={goToFinding}
+            findings={findings} onGo={goToFinding} id={id} sources={bundle.sources} onOpenLine={openLine} onEvidence={onEvidence}
             from={range.fromTs ? Number(range.fromTs) : 0}
             to={range.toTs ? Number(range.toTs) : 0}
             onClear={() => setRange((r) => ({ ...r, fromTs: '', toTs: '' }))}
@@ -298,6 +342,9 @@ export default function LogSummary() {
           >
             <Swimlane
               timeline={timeline} sources={bundle.sources} first={s.firstTs}
+              incidents={incidents} hoverInc={hoverInc || incident?.id}
+              actions={repro && !repro.loading ? repro.actions : null}
+              onIncident={(inc) => setIncident(inc)}
               onPick={inspectAt}
               onSelect={(fromTs, toTs) => setRange((r) => ({ ...r, fromTs, toTs }))}
             />
@@ -307,6 +354,13 @@ export default function LogSummary() {
             />
             {snapshot && <Snapshot snap={snapshot} sources={bundle.sources} onClose={() => setSnapshot(null)} />}
           </Card>
+
+          <div ref={filesRef}>
+            <Card title="Files"
+              subtitle="The logs themselves, every line explained: what the record is, what it means given the lines around it, what else writes it and how to tell. Coloured lines are events; grey ones were not made events, and say why.">
+              <FileView id={id} bundle={bundle} focus={fileFocus} onFinding={showFinding} />
+            </Card>
+          </div>
 
           <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
             <Card
@@ -341,7 +395,7 @@ export default function LogSummary() {
             <div className="min-w-0 space-y-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
               <Card title="Record" subtitle={selected ? `Event #${selected.no}` : 'Select an event'}>
                 {selected
-                  ? <EventDetail e={selected} bundle={bundle} id={id} first={s.firstTs} />
+                  ? <EventDetail e={selected} bundle={bundle} id={id} first={s.firstTs} onOpenLine={openLine} />
                   : (
                     <div className="flex flex-col items-center justify-center gap-3 py-16 text-muted">
                       <Icon.Monitor size={40} className="opacity-40" />
@@ -881,7 +935,7 @@ export function splitFindings(findings, from, to) {
   return { inWindow, always, hidden, narrowed: true }
 }
 
-export function Verdict({ findings, onGo, from, to, onClear }) {
+export function Verdict({ findings, onGo, from, to, onClear, id, sources, onOpenLine, onEvidence }) {
   const { inWindow, always, hidden, narrowed } = useMemo(
     () => splitFindings(findings, from, to), [findings, from, to])
   if (!findings?.length) return null
@@ -910,12 +964,13 @@ export function Verdict({ findings, onGo, from, to, onClear }) {
       )}
       <div className="space-y-2">
         {inWindow.map((f) => (
-          <div key={f.id} className={`rounded-lg border px-3 py-2 ${SEV_CARD[f.sev] || SEV_CARD.info}`}>
+          <div key={f.id} id={`finding-${f.id}`} className={`rounded-lg border px-3 py-2 transition-shadow ${SEV_CARD[f.sev] || SEV_CARD.info}`}>
             <div className="flex flex-wrap items-baseline gap-2">
               <span className={`text-xs font-bold ${SEV_TEXT[f.sev]}`}>
                 {SEV_MARK[f.sev]} {SEV_LABEL[f.sev]}
               </span>
               <span className="text-sm font-semibold text-fg">{f.title}</span>
+              <ClaimBadge kind={f.kind} confidence={f.confidence} />
               {f.at > 0 && (
                 <button className="ml-auto text-[11px] text-muted underline hover:text-fg"
                   onClick={() => onGo(f)}>
@@ -925,6 +980,7 @@ export function Verdict({ findings, onGo, from, to, onClear }) {
             </div>
             <p className="mt-1 text-xs text-fg/90">{f.detail}</p>
             {f.advice && <p className="mt-1 text-xs text-muted">{f.advice}</p>}
+            <ReadingExtras f={f} id={id} sources={sources || []} onOpenLine={onOpenLine} onEvidence={onEvidence} />
           </div>
         ))}
       </div>
@@ -942,12 +998,13 @@ export function Verdict({ findings, onGo, from, to, onClear }) {
           </div>
           <div className="space-y-2 opacity-80">
             {always.map((f) => (
-              <div key={f.id} className={`rounded-lg border px-3 py-2 ${SEV_CARD[f.sev] || SEV_CARD.info}`}>
+              <div key={f.id} id={`finding-${f.id}`} className={`rounded-lg border px-3 py-2 ${SEV_CARD[f.sev] || SEV_CARD.info}`}>
                 <div className="flex flex-wrap items-baseline gap-2">
                   <span className={`text-xs font-bold ${SEV_TEXT[f.sev]}`}>
                     {SEV_MARK[f.sev]} {SEV_LABEL[f.sev]}
                   </span>
                   <span className="text-sm font-semibold text-fg">{f.title}</span>
+                  <ClaimBadge kind={f.kind} confidence={f.confidence} />
                 </div>
                 <p className="mt-1 text-xs text-fg/90">{f.detail}</p>
                 {f.advice && <p className="mt-1 text-xs text-muted">{f.advice}</p>}
@@ -982,7 +1039,7 @@ export function Legend() {
 // The state track is the point. A row of event dots tells you something happened; a filled
 // lane tells you what the node WAS during and between them, which is the only way to see at
 // a glance that two members stayed green while a third went red for fifty seconds.
-export function Swimlane({ timeline, sources, first, onSelect, onPick }) {
+export function Swimlane({ timeline, sources, first, onSelect, onPick, incidents = [], hoverInc, onIncident, actions }) {
   const ref = useRef(null)
   // The drag lives in a ref as well as in state, and the ref is what mouseup reads.
   // State alone is a race: a fast click delivers mousedown and mouseup before React has
@@ -1050,6 +1107,22 @@ export function Swimlane({ timeline, sources, first, onSelect, onPick }) {
         className="relative select-none space-y-1.5 overflow-hidden rounded-lg border bg-bg p-2"
         style={{ cursor: 'crosshair' }}
       >
+        {/* What was done, read from the logs by Generate: one marker per action, above the lanes. */}
+        {actions?.length > 0 && (
+          <div className="relative mb-1 h-6 rounded-sm border border-dashed border-primary/50 bg-primary/[0.04]">
+            <span className="absolute left-1 top-0.5 text-[9px] font-semibold uppercase tracking-wide text-primary">What was done</span>
+            {actions.map((a, i) => {
+              const l = ((a.atTs - from) / width) * 100
+              const w = a.hold > 0 ? Math.max(0.4, (a.hold / width) * 100) : 0.4
+              return (
+                <div key={i} title={`${a.do} ${a.node}${a.hold ? ` for ${Math.round(a.hold)} s` : ''}: ${a.cmd}`}
+                  className="absolute bottom-0.5 top-3 rounded-sm bg-primary/70" style={{ left: `${l}%`, width: `${w}%` }}>
+                  <span className="absolute -top-0.5 left-1 whitespace-nowrap text-[9px] font-semibold text-primary-fg">{a.do} {a.node}</span>
+                </div>
+              )
+            })}
+          </div>
+        )}
         {sources.map((src) => {
           const phases = (timeline.phases || []).filter((p) => p.src === src.idx)
           const bks = (timeline.buckets || []).filter((b) => b.src === src.idx)
@@ -1063,6 +1136,18 @@ export function Swimlane({ timeline, sources, first, onSelect, onPick }) {
               </div>
               {/* the event ticks, over a band for every stretch this node was the writer */}
               <div className="relative h-8">
+                {/* incident bands: one per incident this node is part of */}
+                {incidents.filter((inc) => inc.sources.includes(src.idx) && inc.to >= from && inc.from <= to).map((inc) => {
+                  const l = Math.max(0, ((inc.from - from) / width) * 100)
+                  const w = Math.max(0.4, ((Math.min(inc.to, to) - Math.max(inc.from, from)) / width) * 100)
+                  const on = hoverInc === inc.id
+                  return (
+                    <div key={inc.id} title={`${inc.title} · click for its steps`}
+                      onMouseDown={(e) => e.stopPropagation()} onMouseUp={(e) => { e.stopPropagation(); onIncident?.(inc) }}
+                      className={`absolute inset-y-0 cursor-pointer rounded-sm border ${SEV_BAND[inc.sev]} ${on ? 'z-10 ring-2 ring-primary' : 'opacity-80'}`}
+                      style={{ left: `${l}%`, width: `${w}%` }} />
+                  )
+                })}
                 {phases.filter((p) => WRITER_STATES.has(p.state)).map((p, i) => {
                   const pct = Math.max(0.15, ((p.to - p.from) / width) * 100)
                   return (
@@ -1093,6 +1178,21 @@ export function Swimlane({ timeline, sources, first, onSelect, onPick }) {
               </div>
               {/* the state track */}
               <div className="relative h-4 overflow-hidden rounded-sm bg-surface2">
+                {/* where this log reaches: hatched before its first record and after its end */}
+                {src.firstTs > from && (
+                  <div className="absolute inset-y-0 left-0 z-[1]" title={`No log from ${src.node} before ${logStamp(src.firstTs, 0)}`}
+                    style={{ width: `${((src.firstTs - from) / width) * 100}%`, backgroundImage: 'repeating-linear-gradient(45deg, var(--color-border) 0 2px, transparent 2px 6px)' }} />
+                )}
+                {Math.max(src.lastTs || 0, src.readAt || 0) < to && (src.lastTs || 0) > 0 && (
+                  <div className="absolute inset-y-0 right-0 z-[1]" title={`No log from ${src.node} after ${logStamp(Math.max(src.lastTs, src.readAt || 0), 0)}`}
+                    style={{ width: `${((to - Math.max(src.lastTs, src.readAt || 0)) / width) * 100}%`, backgroundImage: 'repeating-linear-gradient(45deg, var(--color-border) 0 2px, transparent 2px 6px)' }} />
+                )}
+                {/* absent records: a dashed marker where a record would be */}
+                {incidents.flatMap((inc) => inc.steps.filter((st) => st.kind === 'absent' && st.src === src.idx)).map((st, i) => (
+                  <div key={`g${i}`} title={`⌀ ${st.label}${st.text ? `: ${st.text}` : ''}`}
+                    className="absolute inset-y-[-2px] z-[2] w-0 border-l-2 border-dashed border-status-warn"
+                    style={{ left: `${((st.ts - from) / width) * 100}%` }} />
+                ))}
                 {phases.map((p, i) => {
                   // A stripe says which state it is: PRIMARY and SECONDARY share a colour,
                   // so without the word a failover is invisible on the track.
@@ -1452,7 +1552,7 @@ export function Pager({ page, onPage }) {
 // EventDetail shows the record, what it means, and the lines around it in the original
 // file — because a classifier is a reading of a log and the reader has to be able to check
 // it against the log itself.
-export function EventDetail({ e, bundle, id, first }) {
+export function EventDetail({ e, bundle, id, first, onOpenLine }) {
   const [ctx, setCtx] = useState(null)
   const [loading, setLoading] = useState(false)
   const src = bundle.sources.find((s) => s.idx === e.src)
@@ -1479,6 +1579,28 @@ export function EventDetail({ e, bundle, id, first }) {
 
       <div className="text-sm font-semibold text-fg">{e.label}</div>
       {e.meaning && <p className="text-xs text-muted">{e.meaning}</p>}
+      {e.reading && (
+        <p className="rounded-md border-l-2 border-primary bg-primary/[0.06] px-2 py-1 text-xs text-fg">
+          <span className="font-semibold">Here: </span>{e.reading}
+        </p>
+      )}
+      {e.alternatives?.length > 0 && (
+        <div className="text-xs">
+          <div className="mb-0.5 font-semibold text-muted">The same record is also written by</div>
+          <ul className="list-disc space-y-0.5 pl-5">{e.alternatives.map((a) => <li key={a}>{a}</li>)}</ul>
+        </div>
+      )}
+      {e.settle?.length > 0 && (
+        <div className="space-y-1 text-xs">
+          <div className="font-semibold text-muted">What tells them apart</div>
+          {e.settle.map((c) => <CopyLine key={c} text={c} />)}
+        </div>
+      )}
+      {onOpenLine && e.line > 0 && (
+        <Button size="sm" variant="subtle" onClick={() => onOpenLine(e.src, e.line, [e.no])}>
+          <Icon.File size={13} /> Open in the file view
+        </Button>
+      )}
 
       <div className="grid grid-cols-1 gap-1 rounded-lg border bg-bg px-3 py-2 font-mono text-[11px]">
         <Row k="at" v={logDateTime(e.ts)} />

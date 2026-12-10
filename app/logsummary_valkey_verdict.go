@@ -479,6 +479,7 @@ func lsFindingVKFullResync(b *lsBundle) []lsFinding {
 	})
 	avoidable := 0
 	var firstAvoidable lsEvent
+	var cite []lsEvent
 	for _, e := range full {
 		bootstrap := false
 		for _, ft := range firstTime {
@@ -491,6 +492,7 @@ func lsFindingVKFullResync(b *lsBundle) []lsFinding {
 				firstAvoidable = e
 			}
 			avoidable++
+			cite = append(cite, e)
 		}
 	}
 	if avoidable == 0 {
@@ -522,7 +524,9 @@ func lsFindingVKFullResync(b *lsBundle) []lsFinding {
 		Title:  fmt.Sprintf("A full dataset copy ran %d time(s) where a partial resync would have done", avoidable),
 		Detail: "A replica reconnected and had to be sent the entire dataset instead of just the stretch it missed." + reason + " The primary forks and serialises everything it holds for each of these, and the replica throws away what it had and reloads from scratch.",
 		Advice: "repl-backlog-size decides how long a replica can be away and still resume cheaply — it is a ring buffer of the write stream, so size it against your write rate multiplied by the longest blip you expect, not against the dataset. repl-backlog-ttl decides how long the primary keeps it with no replicas attached, and its default of an hour is what turns a long outage into a guaranteed full copy.",
-		At:     firstAvoidable.TS, Sources: lsSrcSet(full), Events: lsEventNos(full, 6),
+		// Cites the avoidable copies only: the bootstrap's own full syncs are how
+		// replication starts, and citing them stretched this finding back to the deploy.
+		At: firstAvoidable.TS, Sources: lsSrcSet(cite), Events: lsEventNos(cite, 6),
 	}}
 }
 
@@ -562,9 +566,11 @@ func lsFindingVKSplitPromotion(b *lsBundle) []lsFinding {
 	// say "sentinel" is redacted in the log).
 	p := ev[0]
 	var repointed []string
+	related := append([]lsEvent{}, ev...)
 	for _, e := range b.Events {
 		if e.Src != p.Src && e.Label == "Told to follow a new primary" && e.TS >= p.TS-2 && e.TS <= p.TS+15 {
 			repointed = append(repointed, lsNode(b, e.Src))
+			related = append(related, e)
 		}
 	}
 	if len(repointed) > 0 {
@@ -574,7 +580,7 @@ func lsFindingVKSplitPromotion(b *lsBundle) []lsFinding {
 			Detail: fmt.Sprintf("%s was promoted at %s and %s %s pointed at it within seconds, which is what Sentinel or a failover script does.",
 				lsNode(b, p.Src), lsClock(p.TS), strings.Join(uniqueStrings(repointed), " and "), map[bool]string{true: "was", false: "were"}[len(uniqueStrings(repointed)) == 1]),
 			Advice: "Clients that ask Sentinel for the primary follow it; clients configured with an address do not.",
-			At:     p.TS, Sources: lsSrcSet(ev), Events: lsEventNos(ev, 4),
+			At:     p.TS,
 		}
 		// The old primary: it was not repointed with the others, so it was unreachable then.
 		// When it came back it was a primary until it was repointed too.
@@ -583,10 +589,15 @@ func lsFindingVKSplitPromotion(b *lsBundle) []lsFinding {
 				if lsNode(b, e.Src) == o && e.Label == "Told to follow a new primary" && e.TS > p.TS+15 {
 					f.Detail += fmt.Sprintf(" %s, the old primary, was not reachable when it happened; it was repointed at %s, %s after the promotion. Anything written to it after it came back and before that was discarded when it resynchronised.",
 						o, lsClock(e.TS), lsDur(e.TS-p.TS))
+					related = append(related, e)
 					break
 				}
 			}
 		}
+		// Every node the finding describes is one of its sources: the promoted one, those
+		// repointed, and the old primary, so the old primary's own resync joins this
+		// incident instead of reading as a separate one.
+		f.Sources, f.Events = lsSrcSet(related), lsEventNos(related, 8)
 		return []lsFinding{f}
 	}
 	f := lsFinding{

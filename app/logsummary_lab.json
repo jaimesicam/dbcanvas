@@ -1,0 +1,235 @@
+[
+ {
+  "case": "live-mongo-rs",
+  "title": "MongoDB 8.2 Community replica set, three members",
+  "engine": "mongodb",
+  "flavour": "mongors",
+  "truth": [
+   "2026-12-10T10:16:04Z create on mdb-rs-1: DBCanvas deploy: replica set initiated",
+   "2026-12-10T10:17:26Z kill on mdb-rs-1: pkill -9 mongod on the primary; mdb-rs-3 elected at 10:17:36; mongod started by hand at 10:17:51"
+  ],
+  "incidents": [
+   {
+    "title": "A member could not be reached by the rest of the set",
+    "truth": [
+     "2026-12-10T10:16:04Z create on mdb-rs-1: DBCanvas deploy: replica set initiated",
+     "2026-12-10T10:17:26Z kill on mdb-rs-1: pkill -9 mongod on the primary; mdb-rs-3 elected at 10:17:36; mongod started by hand at 10:17:51"
+    ],
+    "labels": [
+     "Dropped pooled connections",
+     "Election succeeded — assuming primary",
+     "Index build started",
+     "Initial sync required",
+     "Initial sync started",
+     "MongoDB starting",
+     "Peer mdb-rs-1 went DOWN",
+     "Previous shutdown was not clean",
+     "finding:crash",
+     "finding:mongo-election",
+     "finding:mongo-index-build",
+     "finding:mongo-initial-sync",
+     "finding:mongo-member-down",
+     "finding:mongo-no-primary",
+     "finding:mongo-pool-churn"
+    ],
+    "findings": [
+     "mongo-initial-sync",
+     "mongo-index-build",
+     "mongo-election",
+     "mongo-pool-churn",
+     "mongo-member-down",
+     "mongo-no-primary",
+     "crash"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-pg-stream",
+  "title": "PostgreSQL 19 (PGDG) streaming replication, a primary and one standby",
+  "engine": "postgres",
+  "flavour": "pgstream",
+  "truth": [
+   "2026-12-10T09:52:55Z create on pg-stream-pgdg-2: DBCanvas deploy: pg_basebackup, first start of the copy",
+   "2026-12-10T10:04:34Z kill on pg-stream-pgdg-2: pkill -9 postgres; started again 10 s later",
+   "2026-12-10T10:04:44Z restart on pg-stream-pgdg-1: systemctl restart postgresql-19"
+  ],
+  "incidents": [
+   {
+    "title": "A server stopped abnormally · pg-stream-pgdg-2",
+    "truth": [
+     "2026-12-10T10:04:34Z kill on pg-stream-pgdg-2: pkill -9 postgres; started again 10 s later",
+     "2026-12-10T10:04:44Z restart on pg-stream-pgdg-1: systemctl restart postgresql-19"
+    ],
+    "labels": [
+     "PostgreSQL starting",
+     "Previous shutdown was not clean",
+     "finding:crash"
+    ],
+    "findings": [
+     "crash"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-ps-repl",
+  "title": "Percona Server 8.4 asynchronous replication, one source and two replicas",
+  "engine": "mysql",
+  "flavour": "mysql",
+  "truth": [
+   "2026-12-10T07:24:29Z stopapplier on ps-repl-2 for 60s: dbcanvas exec: STOP REPLICA SQL_THREAD, START REPLICA SQL_THREAD 60 s later",
+   "2026-12-10T08:03:13Z kill on ps-repl-3: Performance Sim crash fault (SIGKILL); systemd started it at 08:03:24",
+   "2026-12-10T08:47:21Z dupkey on ps-repl-3: a row inserted on the replica with sql_log_bin=0, then the same key on the source; repaired at 08:48"
+  ],
+  "incidents": [
+   {
+    "title": "Replication was stopped, and this log would not show it starting again",
+    "truth": [
+     "2026-12-10T07:24:29Z stopapplier on ps-repl-2 for 60s: dbcanvas exec: STOP REPLICA SQL_THREAD, START REPLICA SQL_THREAD 60 s later"
+    ],
+    "labels": [
+     "Replication was stopped",
+     "finding:replication-stopped"
+    ],
+    "findings": [
+     "replication-stopped-ps-repl-2"
+    ]
+   },
+   {
+    "title": "ps-repl-3 ended without a shutdown (killed or lost power) and started again",
+    "truth": [
+     "2026-12-10T08:03:13Z kill on ps-repl-3: Performance Sim crash fault (SIGKILL); systemd started it at 08:03:24"
+    ],
+    "labels": [
+     "Crash recovery running",
+     "Ended without a shutdown record",
+     "Replica connected to its source",
+     "Server ready for connections",
+     "Server starting",
+     "finding:crash"
+    ],
+    "findings": [
+     "crash"
+    ]
+   },
+   {
+    "title": "Replication stopped on an error and this log does not show it starting again",
+    "truth": [
+     "2026-12-10T08:47:21Z dupkey on ps-repl-3: a row inserted on the replica with sql_log_bin=0, then the same key on the source; repaired at 08:48"
+    ],
+    "labels": [
+     "Replica applier threads stopped",
+     "Replication stopped applying an event",
+     "finding:replication-broken"
+    ],
+    "findings": [
+     "replication-broken"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-pxc-kill",
+  "title": "Percona XtraDB Cluster 8.4, three members",
+  "engine": "mysql",
+  "flavour": "galera",
+  "truth": [
+   "2026-12-10T07:18:55Z bootstrap on pxc-1: DBCanvas deploy",
+   "2026-12-10T07:24:45Z ftwrl on pxc-3 for 50s: Performance Sim galera-ftwrl-desync (FLUSH TABLES WITH READ LOCK)",
+   "2026-12-10T08:08:12Z kill on pxc-1: Performance Sim crash fault (SIGKILL); started again by DBCanvas, refused to bootstrap, joined by IST"
+  ],
+  "incidents": [
+   {
+    "title": "A new cluster was bootstrapped · pxc-1, pxc-2, pxc-3",
+    "truth": [
+     "2026-12-10T07:18:55Z bootstrap on pxc-1: DBCanvas deploy"
+    ],
+    "labels": [
+     "Bootstrapped a new cluster",
+     "Joining: state transfer starting",
+     "SST in progress",
+     "Server ready for connections",
+     "Server starting",
+     "State transfer complete",
+     "Synced and serving",
+     "finding:bootstrap",
+     "finding:disagreement",
+     "finding:sst"
+    ],
+    "findings": [
+     "bootstrap",
+     "disagreement",
+     "sst"
+    ]
+   },
+   {
+    "title": "A member desynced itself from the group · pxc-1, pxc-2, pxc-3",
+    "truth": [
+     "2026-12-10T07:24:45Z ftwrl on pxc-3 for 50s: Performance Sim galera-ftwrl-desync (FLUSH TABLES WITH READ LOCK)"
+    ],
+    "labels": [
+     "Member desynced itself",
+     "finding:desync"
+    ],
+    "findings": [
+     "desync"
+    ]
+   },
+   {
+    "title": "pxc-1 ended without a shutdown (killed or lost power) and started again",
+    "truth": [
+     "2026-12-10T08:08:12Z kill on pxc-1: Performance Sim crash fault (SIGKILL); started again by DBCanvas, refused to bootstrap, joined by IST"
+    ],
+    "labels": [
+     "Ended without a shutdown record",
+     "Joining: state transfer starting",
+     "Member(s) left the group",
+     "Not safe to bootstrap",
+     "Server ready for connections",
+     "Server starting",
+     "Shutdown complete",
+     "State transfer complete",
+     "Synced and serving",
+     "finding:crash",
+     "finding:partition"
+    ],
+    "findings": [
+     "partition",
+     "crash"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-vk-sentinel",
+  "title": "Valkey 9.1 with Sentinel, three members",
+  "engine": "valkey",
+  "flavour": "valkeyrepl",
+  "truth": [
+   "2026-12-10T10:04:45Z freeze on valkey-sentinel-1 for 45s: SIGSTOP on the primary, SIGCONT 45 s later; Sentinel promoted valkey-sentinel-2"
+  ],
+  "incidents": [
+   {
+    "title": "The primary moved to valkey-sentinel-2 in a coordinated failover",
+    "truth": [
+     "2026-12-10T10:04:45Z freeze on valkey-sentinel-1 for 45s: SIGSTOP on the primary, SIGCONT 45 s later; Sentinel promoted valkey-sentinel-2"
+    ],
+    "labels": [
+     "A replica disconnected",
+     "Demoting — trying to keep a partial resync possible",
+     "Full resync — the whole dataset is being copied",
+     "Promoted to primary by hand",
+     "The link to the primary broke",
+     "Told to follow a new primary",
+     "finding:vk-failover",
+     "finding:vk-full-resync"
+    ],
+    "findings": [
+     "vk-failover",
+     "vk-full-resync"
+    ]
+   }
+  ]
+ }
+]

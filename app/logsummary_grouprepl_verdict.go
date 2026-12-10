@@ -567,7 +567,9 @@ func lsClock(ts float64) string {
 	// "15:04:05" in a finding about a bundle like that names several different moments
 	// and leaves the reader to guess which. The month is spelled rather than numbered
 	// because 08-09 is September to half the world and August to the other half.
-	return time.Unix(int64(ts), 0).UTC().Format("02 Jan 15:04:05")
+	// Marked UTC: the page shows times in the reader's zone, and an unmarked "07:24:29" in a
+	// sentence beside a chip reading 15:24:29 reads as two different moments.
+	return time.Unix(int64(ts), 0).UTC().Format("02 Jan 15:04:05") + " UTC"
 }
 
 // lsTimes renders a small count as words, because "elected a new primary 1 times" is the

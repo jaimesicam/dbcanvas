@@ -1,0 +1,5 @@
+case: MongoDB 8.2 Community replica set, three members
+engine: mongodb
+actions:
+  - {at: "2026-12-10T10:16:04Z", node: mdb-rs-1, do: create, by: "DBCanvas deploy: replica set initiated", expect: []}
+  - {at: "2026-12-10T10:17:26Z", node: mdb-rs-1, do: kill, by: "pkill -9 mongod on the primary; mdb-rs-3 elected at 10:17:36; mongod started by hand at 10:17:51", expect: [crash, mongo-no-primary]}

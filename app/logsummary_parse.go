@@ -333,6 +333,16 @@ type lsEvent struct {
 	Seqno   int64    `json:"seqno,omitempty"`
 	Lost    []string `json:"lost,omitempty"` // members partitioned away in a view record
 	Left    []string `json:"left,omitempty"` // members that left cleanly
+
+	// Reading is what the record means given its neighbours on the same node (a stop that
+	// finished, or did not); Alternatives are what else writes the same record, and Settle
+	// what would tell them apart. See logsummary_explain.go.
+	Reading      string   `json:"reading,omitempty"`
+	Alternatives []string `json:"alternatives,omitempty"`
+	Settle       []string `json:"settle,omitempty"`
+	// Settled says pasted host evidence decided what ended a silent run: oom, sigkill,
+	// stop-timeout, stop, or not-systemd. Empty while it is still an inference.
+	Settled string `json:"settled,omitempty"`
 }
 
 // lsSignature is what makes two records "the same thing again". It deliberately excludes

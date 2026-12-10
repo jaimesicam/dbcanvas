@@ -55,6 +55,18 @@ export const logApi = {
   at: (id, ts) => request('GET', `/api/logsummary/bundles/${id}/at?at=${ts}`),
   context: (id, src, line, ctx) =>
     request('GET', `/api/logsummary/bundles/${id}/sources/${src}/raw${qs({ line, context: ctx })}`),
+  // A range of one source's lines, every record in it explained (what it is, what it means
+  // here, what else writes it, what settles it, which findings rest on it).
+  // Generate for one incident: the actions read from the logs, the lab, the steps, a
+  // Performance Sim scenario and a runbook.
+  // Pasted host output (journal, kernel log) about one node: added as a source, and the
+  // bundle read again. Returns what get returns.
+  evidence: (id, node, text, name) =>
+    request('POST', `/api/logsummary/bundles/${id}/evidence`, { node, text, name }),
+  reproduce: (id, incident) =>
+    request('GET', `/api/logsummary/bundles/${id}/reproduce${qs({ incident })}`),
+  lines: (id, src, from, to) =>
+    request('GET', `/api/logsummary/bundles/${id}/sources/${src}/lines${qs({ from, to })}`),
   rawURL: (id, src) => `/api/logsummary/bundles/${id}/sources/${src}/raw`,
   setOffset: (id, src, offset) => request('POST', `/api/logsummary/bundles/${id}/offset`, { src, offset }),
   upload: async (files, engine, label) => {

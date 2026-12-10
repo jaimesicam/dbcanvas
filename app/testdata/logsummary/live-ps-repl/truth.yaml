@@ -1,0 +1,7 @@
+# What was done to this stack, by whom and when (UTC). Recorded while it was done, 2026-12-10.
+case: Percona Server 8.4 asynchronous replication, one source and two replicas
+engine: mysql
+actions:
+  - {at: "2026-12-10T07:24:29Z", node: ps-repl-2, do: stopapplier, hold: 60s, by: "dbcanvas exec: STOP REPLICA SQL_THREAD, START REPLICA SQL_THREAD 60 s later", expect: [replication-stopped-ps-repl-2]}
+  - {at: "2026-12-10T08:03:13Z", node: ps-repl-3, do: kill, by: "Performance Sim crash fault (SIGKILL); systemd started it at 08:03:24", expect: [crash]}
+  - {at: "2026-12-10T08:47:21Z", node: ps-repl-3, do: dupkey, by: "a row inserted on the replica with sql_log_bin=0, then the same key on the source; repaired at 08:48", expect: [replication-broken]}

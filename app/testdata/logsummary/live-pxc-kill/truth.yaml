@@ -1,0 +1,6 @@
+case: Percona XtraDB Cluster 8.4, three members
+engine: mysql
+actions:
+  - {at: "2026-12-10T07:18:55Z", node: pxc-1, do: bootstrap, by: "DBCanvas deploy", expect: [bootstrap]}
+  - {at: "2026-12-10T07:24:45Z", node: pxc-3, do: ftwrl, hold: 50s, by: "Performance Sim galera-ftwrl-desync (FLUSH TABLES WITH READ LOCK)", expect: [desync]}
+  - {at: "2026-12-10T08:08:12Z", node: pxc-1, do: kill, by: "Performance Sim crash fault (SIGKILL); started again by DBCanvas, refused to bootstrap, joined by IST", expect: [crash, partition]}
