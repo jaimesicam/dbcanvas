@@ -14,7 +14,7 @@ import { getSharedTarget } from '../lib/sharedTarget.js'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { sendToScratchboard } from '../lib/scratch/bus.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
-import { ClaimBadge, ReadingExtras, FileView, CopyLine, Story, IncidentPanel, ReproPanel, SEV_BAND } from './LogSummaryReading.jsx'
+import { ClaimBadge, ReadingExtras, FileView, CopyLine, Story, IncidentPanel, ReproPanel, CompareCard, LabCoverage, SEV_BAND } from './LogSummaryReading.jsx'
 
 // Log Summary — read several database servers' logs as one classified timeline.
 //
@@ -78,6 +78,12 @@ export default function LogSummary() {
   const [incident, setIncident] = useState(null)
   const [hoverInc, setHoverInc] = useState(null)
   const [repro, setRepro] = useState(null)
+  // The DBCanvas layer: only for a bundle read from a stack, and only on request
+  // of the reader's eye — off, the page shows what the logs alone say.
+  const [layer, setLayer] = useState(null)
+  // Invariants the reading breaks (logsummary_lint.go): shown, never hidden behind a verdict.
+  const [lint, setLint] = useState([])
+  const [showLayer, setShowLayer] = useState(true)
   const generate = useCallback(async (inc) => {
     try { setRepro({ loading: true }); setRepro(await logApi.reproduce(id, inc.id)) } catch (e) { setRepro(null); setErr(e.message) }
   }, [id])
@@ -129,6 +135,70 @@ export default function LogSummary() {
   // that was already open, which a mount-only effect would have missed.
   useHandoff('ls.bundle', (bid) => open(bid))
 
+  // The address keeps where the reader is: the bundle, the open incident and the window.
+  // Reload, Back or a copied link land in the same place. Written with
+  // replaceState, so moving around does not fill the history.
+  const wanted = useRef(null)
+  useEffect(() => {
+    const q = new URLSearchParams(location.hash.split('?')[1] || '')
+    if (q.get('bundle')) {
+      wanted.current = { inc: q.get('inc'), from: q.get('from'), to: q.get('to') }
+      open(q.get('bundle'))
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    const w = wanted.current
+    if (!w || !id || !incidents) return
+    wanted.current = null
+    if (w.inc) { const inc = incidents.find((x) => x.id === w.inc); if (inc) setIncident(inc) }
+    if (w.from && w.to) setRange((r) => ({ ...r, fromTs: w.from, toTs: w.to }))
+  }, [id, incidents])
+  useEffect(() => {
+    if (!location.hash.startsWith('#diagnose/logs')) return
+    const q = new URLSearchParams()
+    if (id) q.set('bundle', id)
+    if (id && incident) q.set('inc', incident.id)
+    if (id && range.fromTs && range.toTs) { q.set('from', range.fromTs); q.set('to', range.toTs) }
+    const keep = new URLSearchParams(location.hash.split('?')[1] || '')
+    if (keep.get('target')) q.set('target', keep.get('target'))
+    const next = `#diagnose/logs${q.toString() ? `?${q}` : ''}`
+    if (next !== location.hash) history.replaceState(history.state, '', next)
+  }, [id, incident, range.fromTs, range.toTs])
+
+  // Keys for the page, when nothing that takes typing has the focus and the file
+  // view is not the one being driven: j / k next and previous incident, g Generate, Esc close.
+  useEffect(() => {
+    const onKey = (e) => {
+      if (!location.hash.startsWith('#diagnose/logs') || e.metaKey || e.ctrlKey || e.altKey) return
+      const t = e.target
+      if (t && (t.closest?.('input, textarea, select, [contenteditable="true"], [data-fileview]'))) return
+      if (e.key === '/') {
+        const el = document.querySelector('[data-ls-search]')
+        if (el) { e.preventDefault(); el.focus(); el.scrollIntoView({ block: 'center' }) }
+        return
+      }
+      if ((e.key === '[' || e.key === ']') && bundle) {
+        // Zoom the window around its middle, as the Zoom buttons do.
+        e.preventDefault()
+        const f = bundle.summary.firstTs, l = bundle.summary.lastTs
+        const lo = range.fromTs ? Number(range.fromTs) : f, hi = range.toTs ? Number(range.toTs) : l
+        const mid = (lo + hi) / 2, half = ((hi - lo) * (e.key === '[' ? 0.5 : 2)) / 2
+        const a = Math.max(f, mid - half), b = Math.min(l, mid + half)
+        if (b > a) setRange((r) => ({ ...r, fromTs: a.toFixed(6), toTs: b.toFixed(6) }))
+        return
+      }
+      if (!incidents.length) return
+      const at = incident ? incidents.findIndex((x) => x.id === incident.id) : -1
+      const go = (i) => { const inc = incidents[i]; setIncident(inc); goToFinding({ at: inc.from, until: inc.to }) }
+      if (e.key === 'j') { e.preventDefault(); go(Math.min(at + 1, incidents.length - 1)) }
+      else if (e.key === 'k') { e.preventDefault(); go(Math.max(at - 1, 0)) }
+      else if (e.key === 'g' && incident) { e.preventDefault(); generate(incident) }
+      else if (e.key === 'Escape' && incident) { setIncident(null); setRepro(null) }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  })
+
   const refreshBundles = useCallback(
     () => logApi.list().then((l) => setBundles(Array.isArray(l) ? l : [])).catch(() => {}), [])
 
@@ -166,9 +236,12 @@ export default function LogSummary() {
       setBundle(d.bundle)
       setFindings(d.findings || [])
       setIncidents(d.incidents || [])
+      setLint(d.lint || [])
       setIncident(null)
       setRepro(null)
+      setLayer(null)
       setId(bid)
+      if (d.bundle?.origin === 'node') logApi.layer(bid).then(setLayer).catch(() => {})
     } catch (e) { setErr(e.message) }
   }
 
@@ -316,12 +389,26 @@ export default function LogSummary() {
           <Story incidents={incidents} sources={bundle.sources} onHover={setHoverInc}
             quiet={findings.length > 0}
             onOpen={(inc) => { setIncident(inc); goToFinding({ at: inc.from, until: inc.to }) }} />
+          {lint.length > 0 && (
+            <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-xs text-warning">
+              <span className="font-semibold">Log Summary's reading is inconsistent here.</span> Treat the conclusions below with care:
+              <ul className="mt-1 list-disc pl-5">{lint.map((l, i) => <li key={i}><span className="font-mono">{l.rule}</span> {l.text}</li>)}</ul>
+            </div>
+          )}
+          <LabCoverage />
+          {incidents.length > 0 && (
+            <CompareCard id={id} bundles={bundles} onOpenLine={openLine} onOpenBundle={open}
+              onOpenIncident={(inc) => { setIncident(inc); goToFinding({ at: inc.from, until: inc.to }) }} />
+          )}
           {incident && (
             <IncidentPanel inc={incident} sources={bundle.sources} onOpenLine={openLine} onFinding={showFinding} id={id} onEvidence={onEvidence}
+              notes={bundle.annotations || []} onNotes={(annotations) => setBundle((b) => ({ ...b, annotations }))}
+              confirms={showLayer ? layer?.confirms?.find((c) => c.incident === incident.id)?.items : null}
               onClose={() => { setIncident(null); setRepro(null) }} onGenerate={generate} />
           )}
           {incident && repro && !repro.loading && (
-            <ReproPanel repro={repro} incident={incident} onOpenLine={openLine} onClose={() => setRepro(null)} />
+            <ReproPanel repro={repro} incident={incident} bundleId={id} onOpenLine={openLine} onClose={() => setRepro(null)}
+              onOpenBundle={(bid) => { refreshBundles(); open(bid) }} />
           )}
           <Verdict
             findings={findings} onGo={goToFinding} id={id} sources={bundle.sources} onOpenLine={openLine} onEvidence={onEvidence}
@@ -344,10 +431,18 @@ export default function LogSummary() {
               timeline={timeline} sources={bundle.sources} first={s.firstTs}
               incidents={incidents} hoverInc={hoverInc || incident?.id}
               actions={repro && !repro.loading ? repro.actions : null}
+              layer={layer?.available && showLayer ? layer.items : null}
               onIncident={(inc) => setIncident(inc)}
               onPick={inspectAt}
               onSelect={(fromTs, toTs) => setRange((r) => ({ ...r, fromTs, toTs }))}
             />
+            {layer?.available && (
+              <label className="mt-1 flex items-center gap-1.5 text-[11px] text-muted">
+                <input type="checkbox" checked={showLayer} onChange={(e) => setShowLayer(e.target.checked)} />
+                <span className="rounded bg-accent/15 px-1 font-semibold text-accent">DBCanvas</span>
+                show what DBCanvas did and saw on {layer.stack} ({layer.items.length}); off, the lanes are the logs alone
+              </label>
+            )}
             <RangeControls
               range={range} setRange={setRange} buckets={buckets} setBuckets={setBuckets}
               summary={s} span={span}
@@ -358,7 +453,8 @@ export default function LogSummary() {
           <div ref={filesRef}>
             <Card title="Files"
               subtitle="The logs themselves, every line explained: what the record is, what it means given the lines around it, what else writes it and how to tell. Coloured lines are events; grey ones were not made events, and say why.">
-              <FileView id={id} bundle={bundle} focus={fileFocus} onFinding={showFinding} />
+              <FileView id={id} bundle={bundle} focus={fileFocus} onFinding={showFinding}
+                annotations={bundle.annotations || []} onAnnotations={(annotations) => setBundle((b) => ({ ...b, annotations }))} />
             </Card>
           </div>
 
@@ -543,6 +639,9 @@ export function SourcesCard({ bundle, id }) {
         </p>
       )}
       <div className="mt-2 flex flex-wrap gap-2 text-[11px] text-muted">
+        <a className="font-semibold text-primary underline" href={logApi.reportURL(id)}>
+          report (Markdown)
+        </a>
         {bundle.sources.map((src) => (
           <a key={src.idx} className="underline hover:text-fg" href={logApi.rawURL(id, src.idx)}>
             download {src.name}
@@ -1039,7 +1138,7 @@ export function Legend() {
 // The state track is the point. A row of event dots tells you something happened; a filled
 // lane tells you what the node WAS during and between them, which is the only way to see at
 // a glance that two members stayed green while a third went red for fifty seconds.
-export function Swimlane({ timeline, sources, first, onSelect, onPick, incidents = [], hoverInc, onIncident, actions }) {
+export function Swimlane({ timeline, sources, first, onSelect, onPick, incidents = [], hoverInc, onIncident, actions, layer }) {
   const ref = useRef(null)
   // The drag lives in a ref as well as in state, and the ref is what mouseup reads.
   // State alone is a race: a fast click delivers mousedown and mouseup before React has
@@ -1119,6 +1218,20 @@ export function Swimlane({ timeline, sources, first, onSelect, onPick, incidents
                   className="absolute bottom-0.5 top-3 rounded-sm bg-primary/70" style={{ left: `${l}%`, width: `${w}%` }}>
                   <span className="absolute -top-0.5 left-1 whitespace-nowrap text-[9px] font-semibold text-primary-fg">{a.do} {a.node}</span>
                 </div>
+              )
+            })}
+          </div>
+        )}
+        {/* The DBCanvas layer: what DBCanvas did (solid) and saw (hollow), in its own colour. */}
+        {layer?.length > 0 && (
+          <div className="relative mb-1 h-6 rounded-sm border border-accent/50 bg-accent/[0.05]">
+            <span className="absolute left-1 top-0.5 text-[9px] font-semibold uppercase tracking-wide text-accent">DBCanvas</span>
+            {layer.filter((it) => it.at >= from && it.at <= to).map((it, i) => {
+              const did = ['action', 'switchover', 'drill', 'deploy'].includes(it.kind)
+              return (
+                <div key={i} title={`${new Date(it.at * 1000).toISOString().slice(11, 19)} UTC · ${it.title}${it.actor ? ` (by ${it.actor})` : ''}${it.detail ? ` — ${it.detail}` : ''}`}
+                  className={`absolute bottom-0.5 top-3 w-1.5 -translate-x-1/2 rounded-sm border border-accent ${did ? 'bg-accent' : 'bg-bg'}`}
+                  style={{ left: `${((it.at - from) / width) * 100}%` }} />
               )
             })}
           </div>
@@ -1395,7 +1508,7 @@ export function Filters({ range, setRange, summary, sources }) {
           </select>
         </Field>
         <Field label="Search" help={MORE_HELP.lsSearch} hint="message, code, peer, or what it means">
-          <input className={inputCls} placeholder="e.g. donor, SST, 4567" value={range.q}
+          <input data-ls-search className={inputCls} placeholder="e.g. donor, SST, 4567 ( / )" value={range.q}
             onChange={(e) => set({ q: e.target.value })} />
         </Field>
       </div>

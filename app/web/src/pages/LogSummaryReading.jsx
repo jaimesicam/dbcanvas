@@ -156,7 +156,7 @@ const KIND_GLYPH = { event: null, noise: '·', unmatched: '?' }
 // FileView shows one source at a time, every line with the record it belongs to. Hover a line
 // to read what it is; click to pin it; j/k step through events, n/p through the records the
 // focused finding cites.
-export function FileView({ id, bundle, focus, onFinding }) {
+export function FileView({ id, bundle, focus, onFinding, annotations, onAnnotations }) {
   const sources = bundle.sources
   const [src, setSrc] = useState(focus?.src ?? sources[0]?.idx ?? 0)
   const [total, setTotal] = useState(0)
@@ -262,7 +262,7 @@ export function FileView({ id, bundle, focus, onFinding }) {
   }
 
   return (
-    <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]" tabIndex={0} onKeyDown={onKey}>
+    <div data-fileview className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]" tabIndex={0} onKeyDown={onKey}>
       <div className="min-w-0">
         <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px]">
           {sources.map((s) => (
@@ -287,7 +287,38 @@ export function FileView({ id, bundle, focus, onFinding }) {
           previous record the finding cites (●), <kbd>Esc</kbd> unpins. Grey lines were not made events; hovering says why.
         </p>
       </div>
-      <LineExplain note={shown} pinned={pinned !== null} bundle={bundle} src={src} lineText={lineText} onFinding={onFinding} />
+      <div className="space-y-2">
+        <LineExplain note={shown} pinned={pinned !== null} bundle={bundle} src={src} lineText={lineText} onFinding={onFinding} />
+        {shown && pinned !== null && <LineNotes id={id} src={src} line={shown.from} notes={annotations} onNotes={onAnnotations} />}
+      </div>
+    </div>
+  )
+}
+
+// LineNotes pins the reader's notes to one line of a source: they go into the report under
+// "Notes on lines".
+function LineNotes({ id, src, line, notes, onNotes }) {
+  const [text, setText] = useState('')
+  const [err, setErr] = useState('')
+  if (!id || !onNotes) return null
+  const mine = (notes || []).filter((n) => n.src === src && n.line === line && !n.incident)
+  const send = async (body) => {
+    setErr('')
+    try { const d = await logApi.annotate(id, body); onNotes(d.annotations || []); return true } catch (e) { setErr(e.message); return false }
+  }
+  return (
+    <div className="space-y-1 rounded-lg border bg-surface p-2 text-[11px]">
+      {mine.map((n) => (
+        <div key={n.id} className="flex items-start gap-2">
+          <Icon.Pencil size={11} className="mt-0.5 text-muted" />
+          <span className="flex-1 whitespace-pre-wrap text-fg">{n.text}</span>
+          <button className="text-muted hover:text-status-crit" onClick={() => send({ delete: n.id })} aria-label="Delete the note"><Icon.Close size={11} /></button>
+        </div>
+      ))}
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder={`A note on line ${line} (Enter to add)`}
+        onKeyDown={async (e) => { e.stopPropagation(); if (e.key === 'Enter' && text.trim() && await send({ src, line, text })) setText('') }}
+        className="w-full rounded border bg-bg px-2 py-1" />
+      {err && <p className="text-status-crit">{err}</p>}
     </div>
   )
 }
@@ -455,7 +486,7 @@ export function Story({ incidents, sources, onOpen, onHover, quiet }) {
 
 // IncidentPanel: the steps in time order, each with its record; then what else fits, what
 // settles it, what is missing, and the findings it joins.
-export function IncidentPanel({ inc, sources, onOpenLine, onFinding, onClose, onGenerate, id, onEvidence }) {
+export function IncidentPanel({ inc, sources, onOpenLine, onFinding, onClose, onGenerate, id, onEvidence, notes, onNotes, confirms }) {
   const [tab, setTab] = useState('')
   if (!inc) return null
   const name = (i) => sources.find((s) => s.idx === i)?.node || `#${i}`
@@ -540,8 +571,50 @@ export function IncidentPanel({ inc, sources, onOpenLine, onFinding, onClose, on
             ))}
           </div>
         )}
-        <p className="mt-2 text-[10px] text-muted">Click a step to open its record in the file. A dashed step (⌀) is a record that is absent: what would be there if the obvious alternative were true.</p>
+        {confirms?.length > 0 && (
+          <div className="mt-2 rounded-md border border-accent/40 bg-accent/[0.06] px-2 py-1 text-[11px]">
+            <span className="mr-1 rounded bg-accent/15 px-1 font-semibold text-accent">DBCanvas</span>
+            Confirmed by what DBCanvas did: {confirms.map((c) => `${c.title} at ${new Date(c.at * 1000).toISOString().slice(11, 19)} UTC${c.actor ? ` (by ${c.actor})` : ''}`).join('; ')}.
+            <span className="text-muted"> The reading above is the logs' own; this only says it matches.</span>
+          </div>
+        )}
+        <IncidentNotes id={id} inc={inc} notes={notes} onNotes={onNotes} />
+        <p className="mt-2 text-[10px] text-muted">Click a step to open its record in the file. A dashed step (⌀) is a record that is absent: what would be there if the obvious alternative were true. Keys: j / k next and previous incident, g Generate, Esc close.</p>
       </div>
+    </div>
+  )
+}
+
+// IncidentNotes are the reader's notes on an incident: "confirmed: the service was restarted with
+// systemctl restart". They travel with the bundle and go into the report; one marked as what
+// was done makes the bundle a candidate lab case.
+function IncidentNotes({ id, inc, notes, onNotes }) {
+  const [text, setText] = useState('')
+  const [truth, setTruth] = useState(false)
+  const [err, setErr] = useState('')
+  if (!id || !onNotes) return null
+  const mine = (notes || []).filter((n) => n.incident === inc.id || (n.incFrom && Math.abs(n.incFrom - inc.from) < 2 && n.incTitle === inc.title))
+  const send = async (body) => {
+    setErr('')
+    try { const d = await logApi.annotate(id, body); onNotes(d.annotations || []); return true } catch (e) { setErr(e.message); return false }
+  }
+  return (
+    <div className="mt-2 space-y-1 text-[11px]">
+      {mine.map((n) => (
+        <div key={n.id} className="flex items-start gap-2 rounded-md border bg-bg px-2 py-1">
+          <Icon.Pencil size={11} className="mt-0.5 text-muted" />
+          <span className="flex-1 whitespace-pre-wrap text-fg">{n.text}{n.truth && <span className="ml-1 rounded-full bg-status-ok/15 px-1.5 text-[10px] text-status-ok">what was done</span>}</span>
+          <button className="text-muted hover:text-status-crit" onClick={() => send({ delete: n.id })} aria-label="Delete the note"><Icon.Close size={11} /></button>
+        </div>
+      ))}
+      <div className="flex flex-wrap items-center gap-2">
+        <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Add a note: what you know about this incident…"
+          onKeyDown={async (e) => { if (e.key === 'Enter' && text.trim() && await send({ incident: inc.id, text, truth })) { setText(''); setTruth(false) } }}
+          className="min-w-0 flex-1 rounded border bg-bg px-2 py-1" />
+        <label className="flex items-center gap-1 text-muted"><input type="checkbox" checked={truth} onChange={(e) => setTruth(e.target.checked)} /> this is what was done</label>
+        <Button size="sm" variant="subtle" disabled={!text.trim()} onClick={async () => { if (await send({ incident: inc.id, text, truth })) { setText(''); setTruth(false) } }}>Add note</Button>
+      </div>
+      {err && <p className="text-status-crit">{err}</p>}
     </div>
   )
 }
@@ -551,11 +624,11 @@ export function IncidentPanel({ inc, sources, onOpenLine, onFinding, onClose, on
 // ReproPanel shows what Generate read from an incident: the actions, each with the records it
 // came from, and four ways to use them (a checklist on the Scratchboard, a DBCanvas lab, a
 // Performance Sim scenario, a runbook for the reader's own servers).
-export function ReproPanel({ repro, onClose, onOpenLine, incident }) {
+export function ReproPanel({ repro, onClose, onOpenLine, incident, bundleId, onOpenBundle }) {
   const [tab, setTab] = useState('plan')
   if (!repro) return null
   const copy = (t) => navigator.clipboard?.writeText(t)
-  const tabs = [['plan', 'Steps'], ['lab', 'Lab'], ['sim', 'Performance Sim'], ['runbook', 'Runbook']]
+  const tabs = [['plan', 'Steps'], ['lab', 'Lab'], ['sim', 'Performance Sim'], ['runbook', 'Runbook'], ['run', 'Run in DBCanvas']]
   const stepOf = (no) => incident?.steps.find((s) => s.ev === no)
   return (
     <div className="rounded-xl border-2 border-primary/50 bg-surface">
@@ -640,6 +713,9 @@ export function ReproPanel({ repro, onClose, onOpenLine, incident }) {
             )}
           </div>
         )}
+        {tab === 'run' && (
+          <RunInDBCanvas repro={repro} incident={incident} bundleId={bundleId} onOpenLine={onOpenLine} onOpenBundle={onOpenBundle} />
+        )}
         {tab === 'runbook' && (
           <div className="space-y-2 text-xs">
             <div className="flex gap-2">
@@ -652,6 +728,346 @@ export function ReproPanel({ repro, onClose, onOpenLine, incident }) {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- Compare
+
+// CompareCard pairs this bundle's incidents with another bundle's, or with each other: "same
+// incident, different duration" is the usual question. Records are matched by kind
+// and, when both bundles name the same nodes, by node.
+export function CompareCard({ id, bundles, onOpenLine, onOpenBundle, onOpenIncident }) {
+  const [open, setOpen] = useState(false)
+  const [other, setOther] = useState('')
+  const [res, setRes] = useState(null)
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [expanded, setExpanded] = useState(null)
+  useEffect(() => { setRes(null); setErr(''); setExpanded(null) }, [id])
+  if (!id) return null
+  const run = async (b) => {
+    setBusy(true); setErr('')
+    try { setRes(await logApi.compare(id, b || undefined)); setExpanded(null) } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+  const others = (bundles || []).filter((b) => b.id !== id)
+  const t = (v) => (v == null ? '' : `T+${v}s`)
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="self-start text-xs font-semibold text-primary hover:underline">
+        Compare these incidents with another bundle, or with each other →
+      </button>
+    )
+  }
+  return (
+    <div className="rounded-xl border bg-surface">
+      <div className="flex flex-wrap items-center gap-2 border-b px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-fg">Compare</div>
+          <div className="text-xs text-muted">Each incident here beside the most similar one there, record by record, with how long each lasted.</div>
+        </div>
+        <select value={other} onChange={(e) => setOther(e.target.value)} className="rounded border bg-bg px-1.5 py-1 text-xs">
+          <option value="">with each other (two of a kind)</option>
+          {others.map((b) => <option key={b.id} value={b.id}>{b.label}</option>)}
+        </select>
+        <Button size="sm" onClick={() => run(other)} disabled={busy}>{busy ? 'Comparing…' : 'Compare'}</Button>
+        <button className="text-muted hover:text-fg" onClick={() => { setOpen(false); setRes(null) }} aria-label="Close Compare"><Icon.Close size={16} /></button>
+      </div>
+      {err && <p className="px-4 py-2 text-xs text-status-crit">{err}</p>}
+      {res && (
+        <ol className="divide-y text-xs">
+          {res.pairs.map((p, i) => (
+            <li key={p.a.id} className="px-4 py-2">
+              <div className="flex flex-wrap items-start gap-2">
+                <button className="min-w-0 flex-1 text-left" onClick={() => setExpanded(expanded === i ? null : i)}>
+                  <div className="font-semibold text-fg">
+                    <span className={SEV_TEXT[p.a.sev]}>{SEV_MARK[p.a.sev]}</span> {p.a.title}
+                    {p.b && <span className="font-normal text-muted"> ↔ {p.b.title}</span>}
+                    {p.b && <span className="ml-2 rounded-full bg-surface2 px-1.5 text-[10px] text-muted">{Math.round(p.score * 100)}% alike</span>}
+                  </div>
+                  <div className="mt-0.5 text-fg/80">{p.saying}</div>
+                </button>
+                <button className="text-[11px] text-primary hover:underline" onClick={() => onOpenIncident?.(p.a)}>open</button>
+                {p.b && res.same && <button className="text-[11px] text-primary hover:underline" onClick={() => onOpenIncident?.(p.b)}>open the other</button>}
+                {p.b && !res.same && <button className="text-[11px] text-primary hover:underline" onClick={() => onOpenBundle?.(res.b)}>open that bundle</button>}
+              </div>
+              {expanded === i && p.rows?.length > 0 && (
+                <table className="mt-2 w-full text-[11px]">
+                  <thead className="text-left text-muted">
+                    <tr><th className="py-0.5 pr-2">Record</th><th className="pr-2">Node</th><th className="pr-2 text-right">First</th><th className="pr-2 text-right">Second</th><th className="text-right">Δ</th></tr>
+                  </thead>
+                  <tbody>
+                    {p.rows.map((r, j) => (
+                      <tr key={j} className="border-t">
+                        <td className="py-0.5 pr-2">
+                          <button className="text-left hover:text-primary hover:underline" disabled={r.aEv == null}
+                            onClick={() => r.aEv != null && onOpenLine(r.aSrc, r.aLine, [r.aEv])}>
+                            {r.kind === 'absent' ? '⌀ ' : ''}{r.label}
+                          </button>
+                        </td>
+                        <td className="pr-2 text-muted">{r.node}</td>
+                        <td className="pr-2 text-right font-mono">{r.aAt != null ? t(r.aAt) : <span className="text-status-warn">not there</span>}</td>
+                        <td className="pr-2 text-right font-mono">{r.bAt != null ? t(r.bAt) : <span className="text-status-warn">not there</span>}</td>
+                        <td className="text-right font-mono">{r.aAt != null && r.bAt != null ? `${(r.bAt - r.aAt).toFixed(1)}s` : ''}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </li>
+          ))}
+          {res.onlyB?.length > 0 && (
+            <li className="px-4 py-2">
+              <div className="font-semibold text-muted">Only in the other bundle</div>
+              <ul className="list-disc pl-5">{res.onlyB.map((y) => <li key={y.id}>{y.title}</li>)}</ul>
+            </li>
+          )}
+        </ol>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- the lab
+
+const COVER = {
+  right: ['bg-status-ok/15 text-status-ok border-status-ok/40', 'reads right'],
+  partial: ['bg-status-warn/15 text-status-warn border-status-warn/40', 'reads partly'],
+  seen: ['bg-surface2 text-muted', 'case, no expectation'],
+}
+
+// LabCoverage is where the intuition comes from: the cases, topology against what
+// was done, coloured by whether the reading found what the truth expects, and for any record
+// kind or finding, the cases that exercise its rule. An empty cell is the to-do list.
+export function LabCoverage() {
+  const [open, setOpen] = useState(false)
+  const [lab, setLab] = useState(null)
+  const [q, setQ] = useState('')
+  const [err, setErr] = useState('')
+  useEffect(() => { if (open && !lab) logApi.lab().then(setLab).catch((e) => setErr(e.message)) }, [open, lab])
+  if (!open) {
+    return (
+      <button onClick={() => setOpen(true)} className="self-start text-xs font-semibold text-primary hover:underline">
+        Lab cases and coverage: where these readings are checked →
+      </button>
+    )
+  }
+  const cell = (t, k) => lab.cells.find((c) => c.topology === t && c.do === k)
+  const rules = lab ? Object.entries(lab.rules).filter(([r]) => !q || r.toLowerCase().includes(q.toLowerCase())).sort(([a], [b]) => a.localeCompare(b)) : []
+  return (
+    <div className="rounded-xl border bg-surface">
+      <div className="flex items-center gap-2 border-b px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-sm font-semibold text-fg">Lab cases and coverage</div>
+          <div className="text-xs text-muted">Logs captured where the cause was known, read as uploads and checked against what was done. An empty cell has no case yet.</div>
+        </div>
+        <button className="text-muted hover:text-fg" onClick={() => setOpen(false)} aria-label="Close the lab"><Icon.Close size={16} /></button>
+      </div>
+      {err && <p className="px-4 py-2 text-xs text-status-crit">{err}</p>}
+      {lab && (
+        <div className="space-y-3 p-4 text-xs">
+          <div className="overflow-x-auto">
+            <table className="text-[11px]">
+              <thead><tr><th className="pr-2 text-left text-muted">Topology</th>{lab.kinds.map((k) => <th key={k} className="px-1 text-muted">{k}</th>)}</tr></thead>
+              <tbody>
+                {lab.topologies.map((t) => (
+                  <tr key={t}>
+                    <td className="py-0.5 pr-2 font-semibold text-fg">{t}</td>
+                    {lab.kinds.map((k) => {
+                      const c = cell(t, k)
+                      return (
+                        <td key={k} className="px-1 py-0.5">
+                          {c ? (
+                            <span title={`${COVER[c.status][1]}: ${c.cases.join(', ')}${c.missing?.length ? ` — missing ${c.missing.join(', ')}` : ''}`}
+                              className={`block rounded border px-1.5 text-center ${COVER[c.status][0]}`}>{c.cases.length}</span>
+                          ) : <span className="block rounded border border-dashed px-1.5 text-center text-muted/50">·</span>}
+                        </td>
+                      )
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <div className="mt-1 flex gap-3 text-[10px] text-muted">
+              {Object.entries(COVER).map(([k, [cls, l]]) => <span key={k} className="flex items-center gap-1"><span className={`inline-block h-2.5 w-3 rounded border ${cls}`} />{l}</span>)}
+            </div>
+          </div>
+          <div>
+            <div className="flex items-center gap-2">
+              <span className="font-semibold text-muted">Which cases exercise a rule</span>
+              <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="record kind or finding: crash, Election…" className="min-w-0 flex-1 rounded border bg-bg px-2 py-0.5" />
+            </div>
+            <ul className="mt-1 max-h-48 space-y-0.5 overflow-auto">
+              {rules.map(([r, cs]) => <li key={r}><span className="text-fg">{r.replace(/^finding:/, 'finding ')}</span> <span className="text-muted">— {cs.join(', ')}</span></li>)}
+            </ul>
+          </div>
+          <div>
+            <div className="font-semibold text-muted">Cases ({lab.cases.length})</div>
+            <ul className="mt-1 space-y-0.5">
+              {lab.cases.map((c) => <li key={c.case}><span className="font-mono text-fg">{c.case}</span> <span className="text-muted">— {c.title}</span></li>)}
+            </ul>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------- Run in DBCanvas
+
+const RUN_PHASES = [
+  ['deploy', 'Build the lab'], ['settle', 'Let it settle'], ['actions', 'Carry out the steps'],
+  ['settle-after', 'Let it recover'], ['collect', 'Collect its logs'], ['match', 'Compare'],
+]
+const RUNNABLE = new Set(['kill', 'stop', 'restart', 'start', 'freeze', 'stopapplier', 'ftwrl', 'partition', 'switchover'])
+const clockOf = (ts) => new Date(ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+
+// RunInDBCanvas carries Generate's plan out on a lab DBCanvas builds for it, and puts the
+// lab's records beside the original's. It acts only on the stack it builds.
+function RunInDBCanvas({ repro, incident, bundleId, onOpenLine, onOpenBundle }) {
+  const [run, setRun] = useState(null)
+  const [err, setErr] = useState('')
+  const [busy, setBusy] = useState(false)
+  const timer = useRef(null)
+
+  const poll = useCallback((rid) => {
+    clearTimeout(timer.current)
+    logApi.run(rid).then((r) => {
+      setRun(r)
+      if (!r.done) timer.current = setTimeout(() => poll(rid), 3000)
+    }).catch((e) => setErr(e.message))
+  }, [])
+
+  useEffect(() => {
+    setRun(null); setErr('')
+    if (!bundleId) return undefined
+    logApi.runs(bundleId).then((rs) => {
+      const r = (rs || []).find((x) => x.incident === repro.incident)
+      if (r) { setRun(r); if (!r.done) poll(r.id) }
+    }).catch(() => {})
+    return () => clearTimeout(timer.current)
+  }, [bundleId, repro.incident, poll])
+
+  const start = async () => {
+    setBusy(true); setErr('')
+    try {
+      const r = await logApi.runStart(bundleId, repro.incident)
+      setRun(r); poll(r.id)
+    } catch (e) { setErr(e.message) } finally { setBusy(false) }
+  }
+
+  const runnable = repro.actions.filter((a) => RUNNABLE.has(a.do))
+  const leftOut = repro.actions.filter((a) => !RUNNABLE.has(a.do))
+  const stepOf = (no) => incident?.steps.find((s) => s.ev === no)
+
+  if (!run) {
+    return (
+      <div className="space-y-2 text-xs">
+        <p className="text-fg/80">
+          Builds a lab of <b>{repro.kind} {repro.version}</b> with {repro.labNodes?.length} member(s) ({repro.labNodes?.join(', ')}),
+          waits for it, carries out the steps below on the lab's nodes at the same offsets, collects the lab's logs and
+          compares them with this incident record for record. The lab is a new stack with a 4 h lifetime; nothing runs anywhere else.
+        </p>
+        <ul className="space-y-0.5">
+          {runnable.map((a, i) => (
+            <li key={i} className="font-mono text-[11px]">T+{Math.round(a.at)}s · {a.node} · {a.do}{a.hold > 0 ? ` for ${Math.round(a.hold)} s` : ''}</li>
+          ))}
+        </ul>
+        {leftOut.length > 0 && (
+          <p className="text-status-warn">Left out (a run cannot do these): {leftOut.map((a) => `${a.do} on ${a.node}`).join(', ')}. The match report will show their records as missing.</p>
+        )}
+        <p className="text-muted">A matching run reproduces the same lines; it does not prove the original had the same cause. A run that reproduces the incident is kept as a lab case, so the next incident like it shows what was done here.</p>
+        {runnable.length === 0
+          ? <p className="text-muted">Nothing in this plan is an action a run can carry out.</p>
+          : <Button size="sm" onClick={start} disabled={busy || !bundleId}><Icon.Play size={13} /> {busy ? 'Starting…' : 'Run in DBCanvas'}</Button>}
+        {err && <p className="text-status-crit">{err}</p>}
+      </div>
+    )
+  }
+
+  const at = RUN_PHASES.findIndex(([k]) => k === run.phase)
+  const m = run.match
+  return (
+    <div className="space-y-3 text-xs">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-fg">Lab {run.stack}</span>
+        <span className="text-muted">started {clockOf(run.started)}</span>
+        {run.done && !run.error && <span className="text-muted">· the lab stays up until its lifetime ends; remove it in Stacks when you are done</span>}
+      </div>
+      <ol className="flex flex-wrap gap-1">
+        {RUN_PHASES.map(([k, l], i) => {
+          const state = run.phase === 'failed' && i === Math.max(at, 0) ? 'failed'
+            : run.done && run.phase !== 'failed' ? 'done' : i < at ? 'done' : i === at ? 'now' : 'todo'
+          const cls = { done: 'border-status-ok/40 bg-status-ok/10 text-status-ok', now: 'border-primary bg-primary/10 text-primary', failed: 'border-status-crit bg-status-crit/10 text-status-crit', todo: 'bg-bg text-muted' }[state]
+          return <li key={k} className={`rounded-md border px-2 py-0.5 text-[11px] ${cls}`}>{state === 'now' && !run.done ? '● ' : ''}{l}</li>
+        })}
+      </ol>
+      {run.error && <p className="rounded-md border border-status-crit/40 bg-status-crit/10 p-2 text-status-crit">{run.error}</p>}
+      {run.actions?.length > 0 && (
+        <div>
+          <div className="mb-1 font-semibold text-muted">Steps carried out</div>
+          <ul className="space-y-0.5">
+            {run.actions.map((a, i) => (
+              <li key={i} className="flex flex-wrap gap-2 font-mono text-[11px]">
+                <span className="text-primary">T+{Math.round(a.at)}s</span>
+                <span>{a.node}</span>
+                <span>{a.isUndo ? `end of ${a.do}` : a.do}</span>
+                {a.manual ? <span className="text-status-warn">left out</span>
+                  : a.err ? <span className="text-status-crit">failed: {a.err}</span>
+                    : a.ran ? <span className="text-status-ok">done {clockOf(a.ran)}</span> : <span className="text-muted">waiting</span>}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {m && (
+        <div className="space-y-2">
+          <div className={`rounded-md border p-2 font-semibold ${m.reproduced ? 'border-status-ok/40 bg-status-ok/10 text-status-ok' : 'border-status-warn/40 bg-status-warn/10 text-status-warn'}`}>{m.summary}</div>
+          <table className="w-full text-[11px]">
+            <thead className="text-left text-muted">
+              <tr><th className="py-0.5 pr-2">Record</th><th className="pr-2">Node → lab</th><th className="pr-2 text-right">Original</th><th className="pr-2 text-right">Lab</th><th className="pr-2 text-right">Δ</th><th /></tr>
+            </thead>
+            <tbody>
+              {m.rows.map((r, i) => {
+                const st = stepOf(r.origEv)
+                return (
+                  <tr key={i} className="border-t">
+                    <td className="py-0.5 pr-2">
+                      <button className="text-left hover:text-primary hover:underline" disabled={!st}
+                        onClick={() => st && onOpenLine(st.src, st.line, [r.origEv])}>
+                        {r.kind === 'absent' ? '⌀ ' : ''}{r.label}
+                      </button>
+                    </td>
+                    <td className="pr-2 text-muted">{r.node === r.labNode ? r.node : `${r.node} → ${r.labNode}`}</td>
+                    <td className="pr-2 text-right font-mono">{r.kind === 'absent' ? '—' : `T+${r.origAt}s`}</td>
+                    <td className="pr-2 text-right font-mono">{r.found ? (r.kind === 'absent' ? 'absent too' : `T+${r.at}s`) : ''}</td>
+                    <td className="pr-2 text-right font-mono">{r.found && r.kind !== 'absent' ? `${r.diff}s` : ''}</td>
+                    <td className={r.found ? 'text-status-ok' : 'text-status-crit'}>{r.found ? '✓ written again' : '✕ missing'}</td>
+                  </tr>
+                )
+              })}
+            </tbody>
+          </table>
+          {m.new?.length > 0 && (
+            <div>
+              <div className="font-semibold text-muted">The lab also wrote</div>
+              <ul className="list-disc pl-5">{m.new.map((n, i) => <li key={i}><span className={SEV_TEXT[n.sev] || ''}>{n.label}</span> <span className="text-muted">on {n.node} at T+{n.at}s</span></li>)}</ul>
+            </div>
+          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {run.reproBundle && <Button size="sm" variant="subtle" onClick={() => onOpenBundle?.(run.reproBundle)}><Icon.Logs size={13} /> Open the lab's bundle</Button>}
+            {run.labCase && <span className="text-status-ok">Kept as lab case {run.labCase}.</span>}
+          </div>
+        </div>
+      )}
+      {run.done && <Button size="sm" variant="subtle" onClick={start} disabled={busy}><Icon.Refresh size={13} /> Run again</Button>}
+      <details>
+        <summary className="cursor-pointer text-muted">Run log ({run.log?.length || 0})</summary>
+        <ul className="mt-1 space-y-0.5 font-mono text-[11px]">
+          {(run.log || []).map((l, i) => <li key={i} className={l.err ? 'text-status-crit' : ''}>{clockOf(l.ts)} {l.text}</li>)}
+        </ul>
+      </details>
+      {err && <p className="text-status-crit">{err}</p>}
     </div>
   )
 }
@@ -691,7 +1107,7 @@ export function PasteEvidence({ id, sources, node, onDone }) {
         <select value={who} onChange={(e) => setWho(e.target.value)} className="rounded border bg-surface px-1 py-0.5">
           {nodes.map((n) => <option key={n} value={n}>{n}</option>)}
         </select>
-        <span className="text-muted">journalctl, dmesg: ISO stamps (<code>-o short-iso</code>, <code>--time-format iso</code>) read exactly; others are taken as UTC.</span>
+        <span className="text-muted">journalctl or dmesg (ISO stamps, <code>-o short-iso</code> / <code>--time-format iso</code>, read exactly; others are taken as UTC), <code>SHOW REPLICA STATUS\G</code> (what the replica answers now), or <code>kubectl get events -o json</code>.</span>
       </div>
       <textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} spellCheck={false}
         placeholder="2026-12-10T08:03:13+0000 db3 systemd[1]: mysqld.service: Main process exited, code=killed, status=9/KILL"

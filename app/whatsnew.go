@@ -38,6 +38,13 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.3",
 		Date:    "2026-12-10",
+		Title:   "Log Summary: every line explained, incidents, and Generate",
+		Body:    "What happened gives one line per incident, its steps in order, each a record you can open, with the records that are absent marked. Every finding says what kind of claim it is and what supports it, what else fits, how to settle it and which logs are missing. The Files card explains every line of a log. Paste the journal or dmesg output a finding asks for and it settles what killed the server. Generate reads what was done and gives a lab, a Performance Sim scenario, a runbook and a Scratchboard checklist; Run in DBCanvas builds the lab, carries the steps out and compares the lab's records with the original's, keeping a run that reproduces it as a lab case. Compare pairs incidents across bundles; notes, a Markdown report, keys and links make a reading shareable; collected bundles show what DBCanvas itself did.",
+		Doc:     "docs/LOG_SUMMARY.md",
+	},
+	{
+		Version: "0.1.3",
+		Date:    "2026-12-10",
 		Title:   "Performance Sim: a load test you can trust, and scenarios that run unattended",
 		Body:    "The workload can run as an open model, with operations arriving at a set rate and timed from when they were due, so a stall shows as what users saw. It has OLTP and YCSB mixes, skewed keys, timeouts, retries and a seed; p99.9, the slowest operation and errors by kind are on the charts, and objectives mark the seconds an application would miss. Impact and recovery are measured by the sim, new faults freeze a member or cap its CPU or memory, and scenarios run a test end to end and say passed, failed, aborted or invalid — twelve ship built in, and dbcanvas perfsim run runs one from a script.",
 		Doc:     "docs/STACKS.md",

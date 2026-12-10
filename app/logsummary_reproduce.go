@@ -10,6 +10,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"regexp"
 	"sort"
@@ -30,28 +31,40 @@ type lsAction struct {
 }
 
 type lsRepro struct {
-	Incident    string     `json:"incident"`
-	Title       string     `json:"title"`
-	Engine      string     `json:"engine"`
-	Kind        string     `json:"kind"`    // DBCanvas compose kind
-	Version     string     `json:"version"` // as the logs print it
-	Nodes       []string   `json:"nodes"`   // the original names, in order
-	LabNodes    []string   `json:"labNodes"`
-	Actions     []lsAction `json:"actions"`
-	Assumptions []string   `json:"assumptions"`
-	Up          string     `json:"up"`                // the dbcanvas command that builds the lab
-	PerfSim     string     `json:"perfsim,omitempty"` // a scenario, when every action maps to a fault
-	Runbook     string     `json:"runbook"`           // Markdown, for the reader's own servers
-	Checklist   []string   `json:"checklist"`         // one line per action, for the Scratchboard
-	Manual      []string   `json:"manual,omitempty"`  // actions no sim fault covers
+	Incident    string            `json:"incident"`
+	Title       string            `json:"title"`
+	Engine      string            `json:"engine"`
+	Kind        string            `json:"kind"`    // DBCanvas compose kind
+	Version     string            `json:"version"` // as the logs print it
+	Nodes       []string          `json:"nodes"`   // the original names, in order
+	LabNodes    []string          `json:"labNodes"`
+	Actions     []lsAction        `json:"actions"`
+	Assumptions []string          `json:"assumptions"`
+	Up          string            `json:"up"`                // the dbcanvas command that builds the lab
+	UpNode      string            `json:"upNode"`            // its --node entry
+	LabMap      map[string]string `json:"labMap"`            // original name → lab name
+	PerfSim     string            `json:"perfsim,omitempty"` // a scenario, when every action maps to a fault
+	Runbook     string            `json:"runbook"`           // Markdown, for the reader's own servers
+	Checklist   []string          `json:"checklist"`         // one line per action, for the Scratchboard
+	Manual      []string          `json:"manual,omitempty"`  // actions no sim fault covers
 }
 
 var (
 	lsVerMySQL  = regexp.MustCompile(`\(mysqld ([0-9][^)\s]*)\)`)
 	lsVerPG     = regexp.MustCompile(`PostgreSQL ([0-9]+(?:\.[0-9]+)?)`)
 	lsVerValkey = regexp.MustCompile(`(?:Valkey|Redis) version=([0-9.]+)`)
-	lsVerMongo  = regexp.MustCompile(`"version":"([0-9.]+)"`)
+	lsVerMongo  = regexp.MustCompile(`buildInfo":\{"version":"([0-9.]+)"`)
 )
+
+// lsSourceVersion is the first server version a log prints.
+func lsSourceVersion(data string) string {
+	for _, re := range []*regexp.Regexp{lsVerMySQL, lsVerPG, lsVerValkey, lsVerMongo} {
+		if v := re.FindStringSubmatch(data); v != nil {
+			return v[1]
+		}
+	}
+	return ""
+}
 
 // lsProc is each engine's process, unit and the commands that act on it.
 func lsProc(engine string) (proc, unit string) {
@@ -85,6 +98,11 @@ func lsReproduce(b *lsBundle, inc lsIncident) lsRepro {
 		}
 	}
 	percona := false
+	for _, s := range b.Sources {
+		if s.Engine == r.Engine && s.Version != "" && r.Version == "" {
+			r.Version = s.Version
+		}
+	}
 	for _, e := range b.Events {
 		m := e.Message + " " + e.Detail
 		if r.Version == "" {
@@ -99,6 +117,11 @@ func lsReproduce(b *lsBundle, inc lsIncident) lsRepro {
 		}
 	}
 	r.Kind = lsComposeKind(r.Engine, flav, percona)
+	// Names that are already a DBCanvas kind's own (pg-stream-pgdg-2, mdb-rs-1) say which build
+	// of the kind it was: PGDG's PostgreSQL or MongoDB Community, not Percona's.
+	if k := lsKindFromNames(r.Nodes); k != "" && strings.HasPrefix(k, strings.SplitN(r.Kind, "-", 2)[0]) {
+		r.Kind = k
+	}
 	n := len(r.Nodes)
 	series := r.Version
 	if p := strings.SplitN(series, ".", 3); len(p) >= 2 {
@@ -148,6 +171,7 @@ func lsReproduce(b *lsBundle, inc lsIncident) lsRepro {
 	if series != "" {
 		spec += ",version=" + series
 	}
+	r.UpNode, r.LabMap = spec, lab
 	r.Up = fmt.Sprintf("dbcanvas up repro-%s --node '%s' --ttl 4h --wait", inc.ID, spec)
 	r.Assumptions = append(r.Assumptions,
 		fmt.Sprintf("The lab is %s with %d member(s), version %s, read from the logs; settings the logs do not print are DBCanvas's defaults.", r.Kind, n, lsOr(r.Version, "unknown (the logs do not print it)")))
@@ -162,6 +186,10 @@ func lsReproduce(b *lsBundle, inc lsIncident) lsRepro {
 	var acts []lsAction
 	add := func(a lsAction) { acts = append(acts, a) }
 	steps := inc.Steps
+	probed := map[int]bool{}
+	for _, e := range lsProbeShutdowns(b) {
+		probed[e.No] = true
+	}
 	for i, st := range steps {
 		node := lsNode(b, st.Src)
 		e := ev[st.Ev]
@@ -203,6 +231,10 @@ func lsReproduce(b *lsBundle, inc lsIncident) lsRepro {
 		case st.Kind == "absent" && st.Label == "Shutdown did not finish":
 			add(lsAction{AtTS: st.TS, Node: node, Do: "kill", Cmd: fmt.Sprintf("kill -9 $(pidof %s)", proc),
 				Why: "A stop was asked for and never finished: killed while stopping.", Steps: []int{st.Ev}})
+		case st.Label == "Shutdown requested" && (probed[st.Ev] || lsHasActionNear(acts, node, st.TS, 2)):
+			// The liveness probe's kill is the partition's consequence, not a step to take;
+			// a second record of the same request is the same stop.
+			continue
 		case st.Label == "Shutdown requested":
 			a := lsAction{AtTS: st.TS, Node: node, Do: "stop", Cmd: "systemctl stop " + unit,
 				Why: lsOr(st.Text, "A stop was requested."), Steps: []int{st.Ev}}
@@ -212,6 +244,65 @@ func lsReproduce(b *lsBundle, inc lsIncident) lsRepro {
 					break
 				}
 			}
+			add(a)
+		case (st.Label == lsLabelSDKill || st.Label == "systemd: the server was KILLED (SIGKILL)") && !lsHasAction(acts, node, "kill"):
+			// The journal, folded into the server's own log, recorded the kill itself.
+			a := lsAction{AtTS: st.TS, Node: node, Do: "kill", Cmd: fmt.Sprintf("kill -9 $(pidof %s)", proc), Steps: []int{st.Ev},
+				Why: "systemd recorded the process ending on SIGKILL that it did not send as part of a stop."}
+			for _, o := range b.Events {
+				if o.Src == st.Src && o.TS > st.TS && lsIsStart(o.Label) {
+					a.Undo, a.Hold = "systemctl start "+unit, o.TS-st.TS
+					a.Steps = append(a.Steps, o.No)
+					break
+				}
+			}
+			add(a)
+		case (st.Label == "Previous shutdown was not clean" || st.Label == "Restarted after an unclean stop") && !lsHasAction(acts, node, "kill"):
+			// A restart that found the previous run unclean, with no silent end read for it
+			// (MongoDB and PostgreSQL write no record that their process was killed): the
+			// kill is bounded by the peers losing it, when they say so, and by this start.
+			start := st.TS
+			for _, o := range steps {
+				if o.Src == st.Src && lsIsStart(o.Label) && o.TS <= st.TS && st.TS-o.TS < 30 {
+					start = o.TS
+				}
+			}
+			at, by := start, ""
+			for _, o := range steps {
+				if o.TS < at && o.Src != st.Src && (o.Label == "Peer "+node+" went DOWN" || strings.Contains(o.Text, node) && (strings.Contains(o.Label, "went DOWN") || o.Label == "Peer declared inactive")) {
+					at, by = o.TS, lsNode(b, o.Src)
+				}
+			}
+			a := lsAction{AtTS: at, Node: node, Do: "kill", Cmd: fmt.Sprintf("kill -9 $(pidof %s)", proc),
+				Undo: "systemctl start " + unit, Hold: start - at, Steps: []int{st.Ev},
+				Why: "It started again and found its previous run unclean, with no shutdown record before: the process was killed (SIGKILL is the reproducible form; an OOM kill or a power cut writes the same)."}
+			if by != "" {
+				r.Assumptions = append(r.Assumptions, fmt.Sprintf("%s was killed when %s first saw it go down (%s); it may have died a few seconds before that.", node, by, lsClock(at)))
+			} else {
+				r.Assumptions = append(r.Assumptions, fmt.Sprintf("When %s was killed is not recorded; the plan kills it just before its restart.", node))
+			}
+			if a.Hold < 1 {
+				a.Hold = 10
+				r.Assumptions = append(r.Assumptions, fmt.Sprintf("How long %s was down is not in the logs: 10 s is assumed.", node))
+			}
+			add(a)
+		case (st.Label == "Lost the primary component" || st.Label == "New component, not primary") && !lsHasAction(acts, node, "partition") && !lsHasAction(acts, node, "kill") && !lsHasAction(acts, node, "stop"):
+			// On the minority side with no stop or kill of its own: cut off by the network.
+			const suspect = 5.0 // evs.suspect_timeout's default
+			a := lsAction{AtTS: st.TS - suspect, Node: node, Do: "partition",
+				Cmd:  "tc qdisc add dev eth0 root netem loss 100%",
+				Undo: "tc qdisc del dev eth0 root",
+				Why:  "It lost the primary component without stopping or being killed, and came back on its own: it was cut off from the others (a network partition).", Steps: []int{st.Ev}}
+			end := inc.To
+			for _, o := range steps {
+				if o.Src == st.Src && o.TS > st.TS && (o.Label == "Synced and serving" || o.Label == "Member synced with group") {
+					end = o.TS
+					a.Steps = append(a.Steps, o.Ev)
+					break
+				}
+			}
+			a.Hold = end - a.AtTS
+			r.Assumptions = append(r.Assumptions, fmt.Sprintf("The cut is assumed to begin %.0f s before %s logged the non-primary view (evs.suspect_timeout) and to last until it synced again; a cut of the cluster ports alone writes the same records.", suspect, node))
 			add(a)
 		case st.Label == "Replication was stopped":
 			add(lsAction{AtTS: st.TS, Node: node, Do: "stopapplier", Hold: 60,
@@ -261,6 +352,24 @@ func lsReproduce(b *lsBundle, inc lsIncident) lsRepro {
 			add(a)
 		}
 	}
+	sw, demoted := lsSwitchovers(b, inc, acts)
+	if len(sw) > 0 {
+		// The old primary's stop or restart during a switchover is the switchover's own
+		// doing (Patroni restarts the demoted leader as a replica), not a step to take.
+		kept := acts[:0]
+		for _, a := range acts {
+			drop := false
+			for _, d := range demoted {
+				if (a.Do == "stop" || a.Do == "restart") && a.Node == d.node && math.Abs(a.AtTS-d.at) < 15 {
+					drop = true
+				}
+			}
+			if !drop {
+				kept = append(kept, a)
+			}
+		}
+		acts = append(kept, sw...)
+	}
 	sort.SliceStable(acts, func(i, j int) bool { return acts[i].AtTS < acts[j].AtTS })
 	if len(acts) == 0 {
 		r.Assumptions = append(r.Assumptions, "Nothing in this incident maps to an action yet: it is shown as what happened, without a plan to cause it.")
@@ -307,6 +416,16 @@ func lsOr(a, b string) string {
 	return b
 }
 
+// lsHasActionNear is whether the node already has an action within secs of ts.
+func lsHasActionNear(acts []lsAction, node string, ts, secs float64) bool {
+	for _, a := range acts {
+		if a.Node == node && math.Abs(a.AtTS-ts) <= secs {
+			return true
+		}
+	}
+	return false
+}
+
 func lsHasAction(acts []lsAction, node, do string) bool {
 	for _, a := range acts {
 		if a.Node == node && a.Do == do {
@@ -326,14 +445,82 @@ func lsFindingIn(inc lsIncident, id string) bool {
 }
 
 func lsKindIsCluster(kind string) bool {
-	switch kind {
-	case "pxc", "ps-repl", "mysql-repl", "innodb", "pg-stream", "patroni", "psmrs", "mdb-rs", "valkey-sentinel", "valkey-cluster":
-		return true
-	}
-	return false
+	k, ok := composeKindByName(kind)
+	return ok && k.Frame
 }
 
 // lsComposeKind is the DBCanvas kind that builds a lab like the bundle's servers.
+// lsSwitchovers are the planned changes of primary in an incident's window: a Patroni
+// switchover, a MongoDB step-down for a step-up, a Valkey manual failover. DBCanvas carries
+// them out with its own switchover (switchover.go), which is what a run uses.
+type lsDemoted struct {
+	node string
+	at   float64
+}
+
+func lsSwitchovers(b *lsBundle, inc lsIncident, have []lsAction) ([]lsAction, []lsDemoted) {
+	var out []lsAction
+	var demoted []lsDemoted
+	in := func(e lsEvent) bool { return e.TS >= inc.From-5 && e.TS <= inc.To+5 }
+	add := func(at float64, to, cmd, why string, evs ...int) {
+		for _, a := range append(append([]lsAction{}, have...), out...) {
+			if a.Do == "switchover" && a.Node == to && math.Abs(a.AtTS-at) < 30 {
+				return
+			}
+		}
+		out = append(out, lsAction{AtTS: at, Node: to, Do: "switchover", Cmd: cmd, Why: why, Steps: evs})
+	}
+	for _, e := range b.Events {
+		if !in(e) {
+			continue
+		}
+		switch e.Label {
+		case "Patroni: demoting for a switchover", "Patroni: handover requested":
+			if w := lsNear(b, e.TS, e.TS+60, func(o lsEvent) bool { return o.Label == "Patroni: promoted itself to leader" && o.Src != e.Src }); w != nil {
+				to := lsNode(b, w.Src)
+				demoted = append(demoted, lsDemoted{lsNode(b, e.Src), e.TS})
+				add(e.TS, to, "patronictl -c /etc/patroni/postgresql.yml switchover --candidate "+to+" --force",
+					"The leader demoted itself for a switchover and "+to+" took the leader key: a planned switchover.", e.No, w.No)
+			}
+		case "Stepped down from PRIMARY":
+			if lsNear(b, e.TS-30, e.TS+1, func(o lsEvent) bool { return o.Src == e.Src && o.Label == "Stepping down for shutdown" }) != nil {
+				continue
+			}
+			w := lsNear(b, e.TS-10, e.TS+10, func(o lsEvent) bool {
+				return o.Src != e.Src && (o.Label == "Election succeeded — assuming primary" || o.Label == "Became PRIMARY")
+			})
+			if w != nil && lsNear(b, e.TS-30, e.TS+30, func(o lsEvent) bool { return o.Label == "Election called by a step-up request" }) != nil {
+				to := lsNode(b, w.Src)
+				demoted = append(demoted, lsDemoted{lsNode(b, e.Src), e.TS})
+				add(e.TS, to, "mongosh --quiet --eval 'rs.stepDown(60)'   # on "+lsNode(b, e.Src)+", the primary",
+					"The primary stepped down for a step-up request and "+to+" was elected: rs.stepDown(), or a takeover by a member with a higher priority.", e.No, w.No)
+			}
+		case "Manual failover requested":
+			to := lsNode(b, e.Src)
+			add(e.TS, to, "valkey-cli CLUSTER FAILOVER   # on "+to+", the replica taking over",
+				"A manual failover was asked for on "+to+": CLUSTER FAILOVER, which pauses the primary's writes until the replica has caught up.", e.No)
+		}
+	}
+	return out, demoted
+}
+
+// lsKindFromNames is the compose kind every name is a member of (<kind>-N), or "".
+func lsKindFromNames(names []string) string {
+	re := regexp.MustCompile(`^(.+)-\d+$`)
+	kind := ""
+	for _, n := range names {
+		m := re.FindStringSubmatch(n)
+		if m == nil || (kind != "" && m[1] != kind) {
+			return ""
+		}
+		kind = m[1]
+	}
+	if _, ok := composeKindByName(kind); !ok {
+		return ""
+	}
+	return kind
+}
+
 func lsComposeKind(engine, flavour string, percona bool) string {
 	switch flavour {
 	case lsFlavourGalera:
@@ -376,21 +563,29 @@ func lsComposeKind(engine, flavour string, percona bool) string {
 // lsReproPerfSim writes a Performance Sim scenario for the actions a sim fault covers, and
 // returns the ones it does not.
 func lsReproPerfSim(r lsRepro) (string, []string) {
-	fault := map[string]string{"kill": "kill", "freeze": "freeze", "stopapplier": "stopapplier", "ftwrl": "ftwrl"}
+	fault := map[string]string{"kill": "kill", "freeze": "freeze", "stopapplier": "stopapplier", "ftwrl": "ftwrl", "partition": "netloss"}
 	var manual []string
 	var steps []string
 	for _, a := range r.Actions {
 		f, ok := fault[a.Do]
 		if !ok {
-			manual = append(manual, fmt.Sprintf("T+%.0fs %s: %s (no Performance Sim fault does this; run it with `dbcanvas exec`)", a.At, a.Node, a.Cmd))
+			how := "no Performance Sim fault does this; run it with `dbcanvas exec`"
+			if a.Do == "switchover" {
+				how = "a switchover: the node's Switchover in DBCanvas, or the command"
+			}
+			manual = append(manual, fmt.Sprintf("T+%.0fs %s: %s (%s)", a.At, a.Node, a.Cmd, how))
 			continue
 		}
 		hold := a.Hold
 		if hold <= 0 {
 			hold = 30
 		}
-		steps = append(steps, fmt.Sprintf("  - at: %.0fs\n    start: %s\n    members: [\"%s\"]\n    hold: %.0fs\n    within: %.0fs",
-			30+a.At, f, a.Node, hold, hold+120))
+		params := ""
+		if f == "netloss" {
+			params = "\n    params: {loss: \"100\"}"
+		}
+		steps = append(steps, fmt.Sprintf("  - at: %.0fs\n    start: %s\n    members: [\"%s\"]%s\n    hold: %.0fs\n    within: %.0fs",
+			30+a.At, f, a.Node, params, hold, hold+120))
 	}
 	if len(steps) == 0 {
 		return "", manual

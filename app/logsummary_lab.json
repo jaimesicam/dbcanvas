@@ -17,6 +17,7 @@
     ],
     "labels": [
      "Dropped pooled connections",
+     "Election started",
      "Election succeeded — assuming primary",
      "Index build started",
      "Initial sync required",
@@ -24,6 +25,7 @@
      "MongoDB starting",
      "Peer mdb-rs-1 went DOWN",
      "Previous shutdown was not clean",
+     "Stepped down from PRIMARY",
      "finding:crash",
      "finding:mongo-election",
      "finding:mongo-index-build",
@@ -40,6 +42,20 @@
      "mongo-member-down",
      "mongo-no-primary",
      "crash"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "create",
+    "node": "mdb-rs-1"
+   },
+   {
+    "do": "kill",
+    "node": "mdb-rs-1",
+    "expect": [
+     "crash",
+     "mongo-no-primary"
     ]
    }
   ]
@@ -69,6 +85,23 @@
     "findings": [
      "crash"
     ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "create",
+    "node": "pg-stream-pgdg-2"
+   },
+   {
+    "do": "kill",
+    "node": "pg-stream-pgdg-2",
+    "expect": [
+     "crash"
+    ]
+   },
+   {
+    "do": "restart",
+    "node": "pg-stream-pgdg-1"
    }
   ]
  },
@@ -124,6 +157,29 @@
      "finding:replication-broken"
     ],
     "findings": [
+     "replication-broken"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "stopapplier",
+    "node": "ps-repl-2",
+    "expect": [
+     "replication-stopped-ps-repl-2"
+    ]
+   },
+   {
+    "do": "kill",
+    "node": "ps-repl-3",
+    "expect": [
+     "crash"
+    ]
+   },
+   {
+    "do": "dupkey",
+    "node": "ps-repl-3",
+    "expect": [
      "replication-broken"
     ]
    }
@@ -199,6 +255,30 @@
      "crash"
     ]
    }
+  ],
+  "checks": [
+   {
+    "do": "bootstrap",
+    "node": "pxc-1",
+    "expect": [
+     "bootstrap"
+    ]
+   },
+   {
+    "do": "ftwrl",
+    "node": "pxc-3",
+    "expect": [
+     "desync"
+    ]
+   },
+   {
+    "do": "kill",
+    "node": "pxc-1",
+    "expect": [
+     "crash",
+     "partition"
+    ]
+   }
   ]
  },
  {
@@ -226,6 +306,16 @@
      "finding:vk-full-resync"
     ],
     "findings": [
+     "vk-failover",
+     "vk-full-resync"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "freeze",
+    "node": "valkey-sentinel-1",
+    "expect": [
      "vk-failover",
      "vk-full-resync"
     ]

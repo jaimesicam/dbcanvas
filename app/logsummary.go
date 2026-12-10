@@ -16,6 +16,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log"
 	"net/http"
 	"sort"
 	"strconv"
@@ -37,6 +38,8 @@ type lsBundleRec struct {
 	Sources []lsSource `json:"sources"`
 	Summary lsSummary  `json:"summary"`
 	Note    string     `json:"note,omitempty"`
+	// Annotations are the reader's notes, pinned to incidents and lines (logsummary_report.go).
+	Annotations []lsAnnotation `json:"annotations,omitempty"`
 
 	bundle *lsBundle
 	raw    map[int][]byte       // source index → the bytes as supplied
@@ -211,14 +214,34 @@ func (a *App) handleLogCollect(w http.ResponseWriter, r *http.Request) {
 	// the same moment. See lsCoverEnd.
 	readAt := float64(time.Now().UnixNano()) / 1e9
 
+	inputs, failures := a.lsCollectInputs(ctx, st, req.NodeIDs, lines, readAt)
+	if len(inputs) == 0 {
+		writeErr(w, http.StatusBadGateway, "no logs could be read — "+strings.Join(failures, "; "))
+		return
+	}
+
+	label := strings.TrimSpace(req.Label)
+	if label == "" {
+		label = fmt.Sprintf("%s · %d node(s)", st.Name, len(inputs))
+	}
+	rec := lsNewBundle(label, "node", st.ID, st.Name, inputs)
+	if len(failures) > 0 {
+		rec.Note = "could not read: " + strings.Join(failures, "; ")
+	}
+	writeJSON(w, http.StatusOK, rec.public())
+}
+
+// lsCollectInputs reads the logs of a stack's nodes, each as one input read at readAt.
+// Failures are reported per node; the nodes that could be read are still returned.
+func (a *App) lsCollectInputs(ctx context.Context, st Stack, nodeIDs []string, lines int, readAt float64) ([]lsInput, []string) {
 	var inputs []lsInput
 	var failures []string
-	for _, nodeID := range req.NodeIDs {
+	for _, nodeID := range nodeIDs {
 		// A Kubernetes target first: its node id is composite (`<k3s node>#<pod>`), which
 		// pktResolveTarget would resolve to the k3s node itself and then tail the wrong
 		// thing — k3s writes no database log, so the failure would be "no readable log
 		// found" rather than "that is not a database node".
-		if serverID, ns, cr, what, operator, ok := a.lsK8sResolveOp(req.StackID, nodeID); ok {
+		if serverID, ns, cr, what, operator, ok := a.lsK8sResolveOp(st.ID, nodeID); ok {
 			text, path, engine, err := a.lsK8sTail(ctx, serverID, ns, cr, what, operator, lines)
 			if err != nil {
 				failures = append(failures, what+": "+err.Error())
@@ -237,7 +260,7 @@ func (a *App) handleLogCollect(w http.ResponseWriter, r *http.Request) {
 			})
 			continue
 		}
-		engine, containerID, label, _, _, _, err := a.pktResolveTarget(req.StackID, nodeID)
+		engine, containerID, label, _, _, _, err := a.pktResolveTarget(st.ID, nodeID)
 		if err != nil {
 			failures = append(failures, nodeID+": "+err.Error())
 			continue
@@ -252,20 +275,7 @@ func (a *App) handleLogCollect(w http.ResponseWriter, r *http.Request) {
 			ReadAt: readAt, Observed: a.lsObserve(ctx, st, nodeID),
 		})
 	}
-	if len(inputs) == 0 {
-		writeErr(w, http.StatusBadGateway, "no logs could be read — "+strings.Join(failures, "; "))
-		return
-	}
-
-	label := strings.TrimSpace(req.Label)
-	if label == "" {
-		label = fmt.Sprintf("%s · %d node(s)", st.Name, len(inputs))
-	}
-	rec := lsNewBundle(label, "node", st.ID, st.Name, inputs)
-	if len(failures) > 0 {
-		rec.Note = "could not read: " + strings.Join(failures, "; ")
-	}
-	writeJSON(w, http.StatusOK, rec.public())
+	return inputs, failures
 }
 
 // lsTailRawScript reads the tail of a log file without classifying anything — the Log
@@ -478,8 +488,12 @@ func (a *App) handleLogGet(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	b := rec.parsed()
+	lint := lsLint(b)
+	if len(lint) > 0 {
+		log.Printf("log summary %s: the reading breaks %d invariant(s), first %s: %s", rec.ID, len(lint), lint[0].Rule, lint[0].Text)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"bundle": rec.public(), "findings": b.Finding, "phases": b.Phases, "incidents": lsBuildIncidents(b),
+		"bundle": rec.public(), "findings": b.Finding, "phases": b.Phases, "incidents": lsBuildIncidents(b), "lint": lint,
 	})
 }
 

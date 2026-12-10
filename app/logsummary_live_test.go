@@ -13,11 +13,12 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
-	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -217,6 +218,28 @@ func TestLogSummaryCorpusInvariants(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+// lsLint holds every corpus bundle to the invariants the page relies on.
+func TestLogSummaryCorpusLint(t *testing.T) {
+	ents, _ := os.ReadDir("testdata/logsummary")
+	for _, e := range ents {
+		if !e.IsDir() {
+			continue
+		}
+		for _, l := range lsLint(lsLoadScenario(t, e.Name())) {
+			t.Errorf("%s: %s %s", e.Name(), l.Rule, l.Text)
+		}
+	}
+	// And it does catch what it is for.
+	b := &lsBundle{Finding: []lsFinding{{ID: "healthy", Sev: lsSevOK}, {ID: "x", Sev: lsSevBad, At: 20, Until: 10}}, Summary: lsSummary{FirstTS: 1, LastTS: 30}}
+	got := map[string]bool{}
+	for _, l := range lsLint(b) {
+		got[l.Rule] = true
+	}
+	if !got["I1"] || !got["I12"] {
+		t.Errorf("lint missed I1 or I12: %v", got)
 	}
 }
 
@@ -603,18 +626,7 @@ func TestLogSummaryPastedHostEvidenceSettlesTheKill(t *testing.T) {
 
 // ---------------------------------------------------------------- the lab
 
-type lsTruth struct {
-	Case    string `yaml:"case"`
-	Engine  string `yaml:"engine"`
-	Actions []struct {
-		At     string   `yaml:"at"`
-		Node   string   `yaml:"node"`
-		Do     string   `yaml:"do"`
-		Hold   string   `yaml:"hold"`
-		By     string   `yaml:"by"`
-		Expect []string `yaml:"expect"`
-	} `yaml:"actions"`
-}
+type lsTruth = lsTruthFile
 
 func lsLabFixtures(t *testing.T) map[string]lsTruth {
 	t.Helper()
@@ -665,35 +677,7 @@ func TestLogSummaryLabLibrary(t *testing.T) {
 	for _, n := range names {
 		tr := cases[n]
 		b := lsLoadScenario(t, n)
-		c := lsLabCase{Case: n, Title: tr.Case, Engine: tr.Engine}
-		for _, s := range b.Sources {
-			if s.Engine == tr.Engine && c.Flavour == "" {
-				c.Flavour = s.Flavour
-			}
-		}
-		for _, a := range tr.Actions {
-			line := fmt.Sprintf("%s %s on %s", a.At, a.Do, a.Node)
-			if a.Hold != "" {
-				line += " for " + a.Hold
-			}
-			c.Truth = append(c.Truth, line+": "+a.By)
-		}
-		for _, in := range lsBuildIncidents(b) {
-			li := lsLabIncident{Title: in.Title, Labels: lsIncSignature(in), Findings: in.Findings}
-			// The actions this incident is the result of: those within its span, give or
-			// take the time a failure takes to be noticed.
-			for i, a := range tr.Actions {
-				at, err := time.Parse(time.RFC3339, a.At)
-				if err != nil {
-					continue
-				}
-				ts := float64(at.Unix())
-				if ts >= in.From-90 && ts <= in.To+30 {
-					li.Truth = append(li.Truth, c.Truth[i])
-				}
-			}
-			c.Incidents = append(c.Incidents, li)
-		}
+		c := lsLabCaseFrom(n, tr, b)
 		lib = append(lib, c)
 	}
 	got, _ := json.MarshalIndent(lib, "", " ")
@@ -768,4 +752,433 @@ func TestLogSummaryGenerateKeepsTheNodesNames(t *testing.T) {
 		return
 	}
 	t.Fatal("no crash incident")
+}
+
+// A run that wrote the same lines matches record for record; one that wrote something else
+// does not, and says which records are missing.
+func TestLogSummaryRunMatchReport(t *testing.T) {
+	b := lsLoadScenario(t, "live-pxc-kill")
+	var inc lsIncident
+	for _, in := range lsBuildIncidents(b) {
+		if lsFindingIn(in, "crash") {
+			inc = in
+		}
+	}
+	plan := lsReproduce(b, inc)
+	t0 := plan.Actions[0].AtTS
+	// The same logs as the reproduction, with the same first action: everything is found, on time.
+	m := lsMatchIncident(b, inc, plan.LabMap, t0, lsLoadScenario(t, "live-pxc-kill"), t0)
+	if !m.Reproduced || m.Found != m.Total || m.Total < 5 || m.MaxDiff != 0 {
+		t.Fatalf("the incident does not match itself: %s %+v", m.Summary, m.Rows)
+	}
+	if !strings.HasPrefix(m.Summary, "Reproduced: ") || !strings.Contains(m.Summary, "timings within 0 s") {
+		t.Errorf("summary: %s", m.Summary)
+	}
+	// Shifted by 3 s: found, and the timing says so.
+	m = lsMatchIncident(b, inc, plan.LabMap, t0, lsLoadScenario(t, "live-pxc-kill"), t0-3)
+	if !m.Reproduced || m.MaxDiff < 2.9 || m.MaxDiff > 3.1 {
+		t.Errorf("a 3 s shift: %s", m.Summary)
+	}
+	// A different incident's logs: not reproduced, with the kill's records missing.
+	other := lsLoadScenario(t, "live-ps-repl")
+	m = lsMatchIncident(b, inc, plan.LabMap, t0, other, other.Events[0].TS)
+	if m.Reproduced || m.Found == m.Total {
+		t.Errorf("replication logs reproduce a PXC kill: %s", m.Summary)
+	}
+	missing := false
+	for _, r := range m.Rows {
+		missing = missing || (!r.Found && r.Label == lsLabelEndedSilently)
+	}
+	if !missing {
+		t.Errorf("the silent end is not reported missing: %+v", m.Rows)
+	}
+}
+
+// What a run carries out for each action, and what it leaves to a person.
+func TestLogSummaryRunScripts(t *testing.T) {
+	for _, c := range []struct {
+		do   string
+		undo bool
+		want string
+	}{
+		{"kill", false, "kill -KILL"}, {"kill", true, "systemctl start"},
+		{"stop", false, `systemctl stop "$u"`}, {"restart", false, `systemctl restart "$u"`},
+		{"ftwrl", false, "FLUSH TABLES"}, {"stopapplier", true, "START REPLICA"},
+	} {
+		a := lsAction{Do: c.do, Cmd: `mysql -e "FLUSH TABLES WITH READ LOCK"`, Undo: `mysql -e "START REPLICA SQL_THREAD"`}
+		if c.do == "stopapplier" {
+			a.Cmd = `mysql -e "STOP REPLICA SQL_THREAD"`
+		}
+		got, ok := lsRunScript(a, c.undo)
+		if !ok || !strings.Contains(got, c.want) {
+			t.Errorf("%s undo=%v: %q", c.do, c.undo, got)
+		}
+	}
+	for _, do := range []string{"dupkey"} {
+		if _, ok := lsRunScript(lsAction{Do: do, Cmd: "x"}, false); ok {
+			t.Errorf("%s needs a person, but a run would do it", do)
+		}
+	}
+}
+
+// A run that reproduced is kept as a lab case, and the next incident like it finds it.
+func TestLogSummaryRunBecomesALabCase(t *testing.T) {
+	saved := lsLabCases()
+	dir := t.TempDir()
+	lsUserLabDir = dir
+	defer func() {
+		lsUserLabDir = ""
+		lsLabMu.Lock()
+		lsLab = saved
+		lsLabMu.Unlock()
+	}()
+	b := lsLoadScenario(t, "live-pxc-kill")
+	var inc lsIncident
+	for _, in := range lsBuildIncidents(b) {
+		if lsFindingIn(in, "crash") {
+			inc = in
+		}
+	}
+	plan := lsReproduce(b, inc)
+	run := &lsRun{plan: plan}
+	run.Stack, run.Title = "repro-inc-2-1210-2300", inc.Title
+	ran := plan.Actions[0].AtTS
+	run.Actions = []lsRunAction{{lsAction: plan.Actions[0], Ran: ran}}
+	inputs := []lsInput{{Name: "pxc-1", Data: []byte("x\n")}}
+	name, err := lsSaveRunCase(run, plan, inputs, b, inc.Findings)
+	if err != nil || name != "run-repro-inc-2-1210-2300" {
+		t.Fatalf("saved as %q: %v", name, err)
+	}
+	for _, f := range []string{"truth.yaml", "case.json", "pxc-1.log"} {
+		if _, err := os.Stat(filepath.Join(dir, name, f)); err != nil {
+			t.Errorf("missing %s: %v", f, err)
+		}
+	}
+	y, _ := os.ReadFile(filepath.Join(dir, name, "truth.yaml"))
+	if !strings.Contains(string(y), "do: kill") || !strings.Contains(string(y), "node: pxc-1") {
+		t.Errorf("truth:\n%s", y)
+	}
+	found := false
+	for _, s := range lsFindSimilar(pktEngineMySQL, inc, "live-pxc-kill") {
+		found = found || (s.Case == name && len(s.Truth) > 0)
+	}
+	if !found {
+		t.Error("the saved case is not found for the incident it reproduced")
+	}
+}
+
+// The readings that are on another node's log: who won an election, why a stream ended.
+func TestLogSummaryCrossNodeReadings(t *testing.T) {
+	reading := func(name, label, node string) []string {
+		b := lsLoadScenario(t, name)
+		var out []string
+		for _, e := range b.Events {
+			if e.Label == label && (node == "" || lsNode(b, e.Src) == node) {
+				out = append(out, e.Reading)
+			}
+		}
+		return out
+	}
+	// MongoDB: the primary killed; mdb-rs-3 elected ten seconds later.
+	got := strings.Join(reading("live-mongo-rs", "Election started", "mdb-rs-3"), "\n")
+	if !strings.Contains(got, "This member won it") || !strings.Contains(got, "go down") {
+		t.Errorf("mdb-rs-3's election: %q", got)
+	}
+	// mdb-rs-1 came back and took over: mdb-rs-3 stepped down for it.
+	got = strings.Join(reading("live-mongo-rs", "Stepped down from PRIMARY", "mdb-rs-3"), "\n")
+	if !strings.Contains(got, "mdb-rs-1 was elected at the same moment") {
+		t.Errorf("mdb-rs-3's step-down: %q", got)
+	}
+	// Patroni: a replica's stream broke because the primary was being stopped.
+	got = strings.Join(reading("p01-patroni-cluster", "The WAL stream broke", ""), "\n")
+	if !strings.Contains(got, "was asked to shut down") || !strings.Contains(got, "was promoted") {
+		t.Errorf("the broken stream: %q", got)
+	}
+	// Valkey Cluster: who replaced the failed node.
+	got = strings.Join(reading("v01-cluster-failover", "A node was declared FAILED (quorum reached)", ""), "\n")
+	if !strings.Contains(got, "won the election to replace it") {
+		t.Errorf("the failed node: %q", got)
+	}
+	// And the hints reach labels that carry a name.
+	if h, ok := lsHintFor("Peer rs0-2 went DOWN"); !ok || len(h.Alts) < 3 {
+		t.Error("no hint for a named peer going down")
+	}
+}
+
+// The reconciler: one record, one reading (C3); a consequence inside its cause (C4); a later
+// fact closing an earlier one (C2).
+func TestLogSummaryReconcilerRules(t *testing.T) {
+	// C4: a crash and the unclean restart it caused are one thing.
+	b := lsLoadScenario(t, "s08-crash-signal11")
+	if lsHasFinding(b, "crash") == nil || lsHasFinding(b, "unclean-restart") != nil {
+		t.Error("s08: the crash should contain the unclean restart")
+	}
+	// An unclean restart with no crash in the log is still reported.
+	if lsHasFinding(lsLoadScenario(t, "live-ps-repl"), "unclean-restart") != nil && lsHasFinding(lsLoadScenario(t, "live-ps-repl"), "crash") == nil {
+		t.Error("live-ps-repl: an unclean restart without its crash")
+	}
+	// C3: the probe's kill is not also a planned stop of the same member.
+	b = lsLoadScenario(t, "k04-pod-kill")
+	probe, clean := lsHasFinding(b, "pxcop-probe-restart"), lsHasFinding(b, "clean-stop")
+	if probe == nil {
+		t.Fatal("k04: no probe restart")
+	}
+	if clean != nil {
+		for _, s := range clean.Sources {
+			for _, p := range probe.Sources {
+				if s == p && math.Abs(clean.At-probe.At) < 60 {
+					t.Errorf("k04: %s is both killed by the probe and stopped cleanly", lsNode(b, s))
+				}
+			}
+		}
+	}
+	// C2: "no backups" closed by the first backup.
+	b = lsLoadScenario(t, "kg-pg-failover")
+	f := lsHasFinding(b, "pgop-no-backups")
+	if f == nil || f.Sev != lsSevInfo || f.Until == 0 || !strings.Contains(f.Title, "until") {
+		t.Errorf("kg-pg-failover: the empty repository is not closed by the backup: %+v", f)
+	}
+}
+
+// Generate beyond MySQL: a MongoDB kill bounded by the peers, PGDG's build kept, a partition.
+func TestLogSummaryGenerateMoreActions(t *testing.T) {
+	plan := func(name, finding string) lsRepro {
+		b := lsLoadScenario(t, name)
+		for _, in := range lsBuildIncidents(b) {
+			if lsFindingIn(in, finding) {
+				return lsReproduce(b, in)
+			}
+		}
+		t.Fatalf("%s: no incident holds %s", name, finding)
+		return lsRepro{}
+	}
+	// MongoDB: mdb-rs-1 killed at 10:17:26 (its peers saw it go) and started at 10:17:51.
+	r := plan("live-mongo-rs", "crash")
+	if len(r.Actions) != 1 || r.Actions[0].Do != "kill" || r.Actions[0].Node != "mdb-rs-1" || r.Actions[0].Hold < 24 || r.Actions[0].Hold > 26 {
+		t.Errorf("mongo kill: %+v", r.Actions)
+	}
+	if r.UpNode != "mdb-rs:3,version=8.2" {
+		t.Errorf("mongo lab: %s", r.UpNode)
+	}
+	// PostgreSQL from PGDG: the lab is the PGDG kind, with its member names.
+	r = plan("live-pg-stream", "crash")
+	if r.Kind != "pg-stream-pgdg" || len(r.Actions) != 1 || r.Actions[0].Node != "pg-stream-pgdg-2" || r.Actions[0].Do != "kill" {
+		t.Errorf("pg kill: %s %+v", r.Kind, r.Actions)
+	}
+	// A Galera member on the minority side, with no stop or kill of its own: cut off.
+	r = plan("k06-netem-partition", "quorum")
+	cut := false
+	for _, a := range r.Actions {
+		cut = cut || a.Do == "partition"
+	}
+	if !cut || !strings.Contains(r.PerfSim, "start: netloss") || !strings.Contains(r.PerfSim, `loss: "100"`) {
+		t.Errorf("partition: %+v\n%s", r.Actions, r.PerfSim)
+	}
+	if s, ok := lsRunScript(lsAction{Do: "partition"}, false); !ok || s != lsRunCut {
+		t.Errorf("a run cannot cut a member off: %q", s)
+	}
+}
+
+// Pasted evidence beyond the journal: SHOW REPLICA STATUS is what the replica answers now, and
+// Kubernetes events say who killed a container.
+func TestLogSummaryMorePasteTypes(t *testing.T) {
+	obs, ok := lsReplicaStatus(`*************************** 1. row ***************************
+             Replica_IO_State: Waiting for source to send event
+                  Source_Host: ps-repl-1.example.net
+           Replica_IO_Running: Yes
+          Replica_SQL_Running: Yes
+        Seconds_Behind_Source: 0
+               Last_SQL_Error:
+                 Channel_Name:
+`, 1)
+	if !ok || len(obs.Channels) != 1 || !obs.Channels[0].Running || obs.Channels[0].Source != "ps-repl-1.example.net" {
+		t.Fatalf("replica status: %+v", obs)
+	}
+	stopped, _ := lsReplicaStatus("Slave_IO_Running: Yes\nSlave_SQL_Running: No\nLast_SQL_Error: Error 'Duplicate entry'\n", 1)
+	if stopped == nil || stopped.Channels[0].Running || !strings.Contains(stopped.Channels[0].Problem, "Duplicate entry") {
+		t.Errorf("a stopped applier: %+v", stopped)
+	}
+	// Pasted on the replica whose applier was stopped: "still stopped" becomes "started again".
+	dir := filepath.Join("testdata", "logsummary", "live-ps-repl")
+	var inputs []lsInput
+	for _, n := range []string{"ps-repl-1.err", "ps-repl-2.err", "ps-repl-3.err"} {
+		data, _ := os.ReadFile(filepath.Join(dir, n))
+		in := lsInput{Name: n, Origin: "upload", Data: data}
+		if n == "ps-repl-2.err" {
+			in.Observed = obs
+		}
+		inputs = append(inputs, in)
+	}
+	b := lsBuild(inputs)
+	f := lsHasFinding(b, "replication-stopped-ps-repl-2")
+	if f == nil || !strings.Contains(f.Title, "started again") {
+		t.Errorf("the pasted status does not settle the stopped applier: %+v", f)
+	}
+	// Kubernetes events in the bundle: the first start-up of a pod's log follows its kill.
+	b = lsLoadScenario(t, "ko-ps-primary-kill")
+	found := false
+	for _, e := range b.Events {
+		if lsIsStart(e.Label) && strings.Contains(e.Reading, "kubectl logs --previous") && strings.Contains(e.Reading, "Kubernetes stopped the container") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("ko-ps-primary-kill: the restarted pod's first start-up does not name the kill")
+	}
+}
+
+// Compare: the same kind of incident in two bundles, and two of a kind in one.
+func TestLogSummaryCompare(t *testing.T) {
+	// The ps-repl kill against itself as another capture: every record in both, as long.
+	a, b := lsLoadScenario(t, "live-ps-repl"), lsLoadScenario(t, "live-ps-repl")
+	c := lsCompareBundles(a, b, false)
+	var kill *lsCmpPair
+	for i := range c.Pairs {
+		if lsFindingIn(c.Pairs[i].A, "crash") {
+			kill = &c.Pairs[i]
+		}
+	}
+	if kill == nil || kill.B == nil || kill.Score < 0.99 || kill.OnlyA+kill.OnlyB != 0 || !strings.Contains(kill.Saying, "Every record is in both") {
+		t.Fatalf("a capture against itself: %+v", kill)
+	}
+	// Two different PXC bundles: live-pxc-kill's kill and s08's crash are the same kind of
+	// thing with different records (a signal 11 writes a stack trace).
+	c = lsCompareBundles(lsLoadScenario(t, "live-pxc-kill"), lsLoadScenario(t, "s08-crash-signal11"), false)
+	paired := false
+	for _, p := range c.Pairs {
+		if lsFindingIn(p.A, "crash") && p.B != nil {
+			paired = true
+			if p.Both == 0 || p.Saying == "" {
+				t.Errorf("kill vs crash: %+v", p)
+			}
+		}
+	}
+	if !paired {
+		t.Error("the PXC kill is not paired with the PXC crash")
+	}
+	// A bundle with itself never pairs an incident with itself.
+	c = lsCompareBundles(a, a, true)
+	for _, p := range c.Pairs {
+		if p.B != nil && p.B.ID == p.A.ID {
+			t.Errorf("%s paired with itself", p.A.ID)
+		}
+	}
+}
+
+// The report carries the incidents with their lines, and the reader's notes.
+func TestLogSummaryReport(t *testing.T) {
+	b := lsLoadScenario(t, "live-ps-repl")
+	var kill lsIncident
+	for _, in := range lsBuildIncidents(b) {
+		if lsFindingIn(in, "crash") {
+			kill = in
+		}
+	}
+	rec := lsBundleRec{Label: "ps-repl", Created: "2026-12-10T15:00:00Z",
+		Annotations: []lsAnnotation{{Incident: kill.ID, IncFrom: kill.From, IncTitle: kill.Title, Text: "customer ran kill -9 on it", Truth: true}}}
+	md := lsReport(rec, b)
+	for _, want := range []string{"# Log Summary: ps-repl", "## What happened", kill.Title, "⌀ " + lsLabelEndedSilently,
+		"ps-repl-3.err line", "customer ran kill -9 on it *(what was done)*", "candidate lab case", "**Settle it:**", "## Verdict"} {
+		if !strings.Contains(md, want) {
+			t.Errorf("the report lacks %q", want)
+		}
+	}
+	// A note follows its incident when the bundle is read again and the ids move.
+	moved := kill
+	moved.ID = "inc-9"
+	if len(lsNotesFor(rec.Annotations, moved)) != 1 {
+		t.Error("the note is lost when the incident is renumbered")
+	}
+}
+
+// Planned changes of primary are switchovers, done with DBCanvas's own switchover in a run; the
+// old leader's restart during one is not a separate step.
+func TestLogSummaryGenerateSwitchovers(t *testing.T) {
+	first := func(name string) lsRepro {
+		b := lsLoadScenario(t, name)
+		for _, in := range lsBuildIncidents(b) {
+			r := lsReproduce(b, in)
+			for _, a := range r.Actions {
+				if a.Do == "switchover" {
+					return r
+				}
+			}
+		}
+		t.Fatalf("%s: no switchover read", name)
+		return lsRepro{}
+	}
+	r := first("p01-patroni-cluster")
+	if r.Actions[0].Do != "switchover" || r.Actions[0].Node != "patroni-2" || !strings.Contains(r.Actions[0].Cmd, "patronictl") {
+		t.Errorf("patroni: %+v", r.Actions)
+	}
+	for _, a := range r.Actions {
+		if a.Do == "stop" && a.Node == "patroni-1" && a.At < 15 {
+			t.Errorf("the demoted leader's restart is a step of its own: %+v", a)
+		}
+	}
+	r = first("m02-stepdown")
+	if r.Actions[0].Node != "mdb-rs-2" || !strings.Contains(r.Actions[0].Cmd, "rs.stepDown") {
+		t.Errorf("mongo: %+v", r.Actions)
+	}
+	if s, ok := lsRunScript(lsAction{Do: "switchover"}, false); !ok || s != lsRunSwitch {
+		t.Error("a run cannot switch over")
+	}
+}
+
+// The DBCanvas layer confirms an incident with what was done to its nodes, and only that.
+func TestLogSummaryLayerConfirms(t *testing.T) {
+	b := lsLoadScenario(t, "live-pxc-kill")
+	var kill lsIncident
+	for _, in := range lsBuildIncidents(b) {
+		if lsFindingIn(in, "crash") {
+			kill = in
+		}
+	}
+	src := kill.Sources[0]
+	other := -1
+	for _, s := range b.Sources {
+		found := false
+		for _, k := range kill.Sources {
+			found = found || k == s.Idx
+		}
+		if !found {
+			other = s.Idx
+		}
+	}
+	items := []lsLayerItem{
+		{At: kill.From - 5, Src: &src, Kind: "action", Title: "Performance Sim: crash fault on pxc-1"},
+		{At: kill.From - 5, Src: &src, Kind: "alert", Title: "Database down"},       // seen, not done
+		{At: kill.From - 3600, Src: &src, Kind: "action", Title: "an hour earlier"}, // not this incident
+	}
+	if other >= 0 {
+		items = append(items, lsLayerItem{At: kill.From, Src: &other, Kind: "action", Title: "another node"})
+	}
+	c := lsLayerConfirmations([]lsIncident{kill}, items)
+	if len(c) != 1 || len(c[0].Items) != 1 || c[0].Items[0].Title != "Performance Sim: crash fault on pxc-1" {
+		t.Errorf("confirmations: %+v", c)
+	}
+}
+
+// The coverage matrix: every shipped case's actions are cells, and a cell whose expected
+// findings all appear is "right".
+func TestLogSummaryLabCoverage(t *testing.T) {
+	cov := lsLabCoverage()
+	if len(cov.Topologies) < 5 || len(cov.Cells) < 8 {
+		t.Fatalf("matrix too small: %v × %v, %d cells", cov.Topologies, cov.Kinds, len(cov.Cells))
+	}
+	right := 0
+	for _, c := range cov.Cells {
+		if c.Status == "right" {
+			right++
+		}
+		if c.Status == "partial" && len(c.Missing) == 0 {
+			t.Errorf("%s/%s partial with nothing missing", c.Topology, c.Do)
+		}
+	}
+	if right == 0 {
+		t.Error("no cell is right")
+	}
+	if len(cov.Rules[lsLabelEndedSilently]) == 0 {
+		t.Error("no case exercises the silent-end rule")
+	}
 }

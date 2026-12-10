@@ -18,6 +18,8 @@ package main
 
 import (
 	"fmt"
+	"math"
+	"regexp"
 	"strings"
 	"time"
 )
@@ -35,7 +37,7 @@ var lsHints = map[string]lsHint{
 	"Shutdown requested": {
 		Alts: []string{"`systemctl stop` or `systemctl restart`", "a container stop (`docker stop`, a Kubernetes pod deletion: both send SIGTERM)", "`kill <pid>`", "a SQL `SHUTDOWN` (MySQL names the account when it is that)"},
 		Settle: []string{"journalctl -o short-iso --utc --since \"{since}\" --until \"{until}\" -u '{unit}'   # systemd says \"Stopping …\" when it was systemd",
-			"kubectl get events --field-selector involvedObject.name={node}   # \"Killing\" when Kubernetes stopped the pod"},
+			"kubectl get events -o json --field-selector involvedObject.name={node}   # \"Killing\" when Kubernetes stopped the pod; paste the JSON back"},
 	},
 	"Shutdown complete": {Alts: []string{"nothing else: only a stop that finished writes this"}},
 	"Shut down cleanly": {Alts: []string{"nothing else: only a stop that finished writes this"}},
@@ -44,12 +46,13 @@ var lsHints = map[string]lsHint{
 		Alts: []string{"SIGKILL (`kill -9`, a container runtime, a chaos tool)", "the kernel's OOM killer", "the host or container losing power", "a crash so abrupt the crash handler wrote nothing (rare)"},
 		Settle: []string{"dmesg --time-format iso | grep -i -E 'killed process|out of memory'   # the OOM killer names the process",
 			"journalctl -o short-iso --utc --since \"{since}\" --until \"{until}\" -u '{unit}'   # \"code=killed, status=9/KILL\" when systemd saw it",
-			"last -x | head   # a reboot or shutdown of the host"},
+			"last -x | head   # a reboot or shutdown of the host",
+			"kubectl get events -o json --field-selector involvedObject.name={node}   # on Kubernetes: Killing (a probe, a deletion) or OOMKilled; paste the JSON back"},
 	},
 	"Shutdown did not finish": {
 		Alts: []string{"killed when a stop timeout ran out (systemd `TimeoutStopSec`, a pod's `terminationGracePeriodSeconds`)", "the host went down during the stop"},
 		Settle: []string{"journalctl -o short-iso --utc --since \"{since}\" --until \"{until}\" -u '{unit}'   # \"State 'stop-sigterm' timed out. Killing.\"",
-			"kubectl get events --field-selector involvedObject.name={node}"},
+			"kubectl get events -o json --field-selector involvedObject.name={node}"},
 	},
 	"Previous shutdown was not clean": {
 		Alts:   []string{"SIGKILL or the OOM killer", "the host losing power", "a crash (PostgreSQL logs \"terminated by signal\" for a backend; a postmaster crash may log nothing)", "the first start of a copy made from a running server (then \"starting backup recovery\" follows)"},
@@ -61,7 +64,7 @@ var lsHints = map[string]lsHint{
 	},
 	"Replication was stopped": {
 		Alts:   []string{"`STOP REPLICA` (or `STOP REPLICA SQL_THREAD`) run by a person or a tool", "a backup tool pausing the applier", "a failover tool (Orchestrator, MHA) repointing the replica"},
-		Settle: []string{"SHOW REPLICA STATUS\\G   # Replica_IO_Running / Replica_SQL_Running now", "the general log or audit log around {since}, if enabled"},
+		Settle: []string{"mysql -e 'SHOW REPLICA STATUS\\G'   # Replica_IO_Running / Replica_SQL_Running now; paste it back", "the general log or audit log around {since}, if enabled"},
 	},
 	"Replication stopped applying an event": {
 		Alts:   []string{"data drift: a write made directly on the replica", "a replica restored from an inconsistent backup", "a statement that is not deterministic under statement-based logging"},
@@ -87,6 +90,125 @@ var lsHints = map[string]lsHint{
 		Alts:   []string{"a restart or START REPLICA", "a silent reconnect after a network outage (nothing logged on the way down)"},
 		Settle: []string{"the records before it on this node: a start-up explains it, nothing at all is the silent case"},
 	},
+}
+
+// lsHintsMore are the PostgreSQL, MongoDB and Valkey records, kept apart from the MySQL
+// ones above only for reading.
+var lsHintsMore = map[string]lsHint{
+	// PostgreSQL and Patroni
+	"The WAL stream broke": {
+		Alts:   []string{"the primary was stopped or killed", "the network between them failed", "wal_sender_timeout / wal_receiver_timeout ran out on a stalled link"},
+		Settle: []string{"the primary's own log for the same minute: a shutdown, nothing (killed), or records continuing (network)", "SELECT * FROM pg_stat_replication;   # on the primary, now"},
+	},
+	"The primary ended the stream": {
+		Alts:   []string{"the primary was shutting down (a clean stop ends every stream)", "the primary was demoted in a switchover", "the walsender was terminated (pg_terminate_backend)"},
+		Settle: []string{"the primary's log around {since}: a shutdown request or a demotion"},
+	},
+	"The replication slot is missing": {
+		Alts:   []string{"a failover to a member that did not have the slot (Patroni recreates permanent slots a little later)", "the slot was dropped by hand", "max_slot_wal_keep_size invalidated it"},
+		Settle: []string{"SELECT slot_name, active, wal_status FROM pg_replication_slots;   # on the primary"},
+	},
+	"Cannot reach the primary": {
+		Alts:   []string{"the primary is down or restarting", "the network or DNS between them", "pg_hba.conf or a password refuses the replication user"},
+		Settle: []string{"the primary's own log for the same minute", "psql \"host=<primary> user=<replication user> replication=1\" -c 'IDENTIFY_SYSTEM'   # from this node"},
+	},
+	"Promoted — new timeline": {
+		Alts:   []string{"a Patroni or repmgr failover or switchover", "`pg_ctl promote` or `SELECT pg_promote()` by a person", "a promote trigger file"},
+		Settle: []string{"patronictl history   # when Patroni manages it", "journalctl -o short-iso --utc --since \"{since}\" --until \"{until}\" -u 'patroni*'"},
+	},
+	"Patroni: cannot reach the DCS": {
+		Alts:   []string{"etcd (or Consul, ZooKeeper) down or without quorum", "the network between this node and the DCS", "the DCS overloaded: slow disk under etcd"},
+		Settle: []string{"etcdctl endpoint health --cluster", "journalctl -o short-iso --utc --since \"{since}\" --until \"{until}\" -u 'etcd*'"},
+	},
+	"systemd: the process was KILLED (SIGKILL)": {
+		Alts:   []string{"a stop that ran past TimeoutStopSec (systemd says \"State 'stop-sigterm' timed out\" first)", "`systemctl kill -s KILL`"},
+		Settle: []string{"journalctl -o short-iso --utc --since \"{since}\" --until \"{until}\" -u '{unit}'   # the lines just before it"},
+	},
+	"systemd: the server was KILLED (SIGKILL)": {
+		Alts:   []string{"a stop that ran past TimeoutStopSec (systemd says \"State 'stop-sigterm' timed out\" first)", "`systemctl kill -s KILL`"},
+		Settle: []string{"journalctl -o short-iso --utc --since \"{since}\" --until \"{until}\" -u '{unit}'   # the lines just before it"},
+	},
+	// MongoDB
+	"Election started": {
+		Alts:   []string{"the primary became unreachable: stopped, killed, frozen or cut off", "a step-up request: rs.stepDown() on the primary, or a higher-priority member catching up", "a priority takeover"},
+		Settle: []string{"the old primary's own log for the same minute: a shutdown, nothing (killed), or records continuing (network)", "rs.status()   # electionCandidateMetrics on the new primary"},
+	},
+	"Stepped down from PRIMARY": {
+		Alts:   []string{"a shutdown (\"Stepping down for shutdown\" comes first)", "rs.stepDown() or a priority takeover", "it lost the majority: the others could not see it"},
+		Settle: []string{"the records just before it on this node", "rs.status()   # on the new primary"},
+	},
+	"Entered ROLLBACK": {
+		Alts:   []string{"nothing else: this member was primary, took writes that never reached a majority, lost the primary role and is undoing them"},
+		Settle: []string{"ls <dbPath>/rollback/   # the documents that were reverted, as BSON", "bsondump <file>   # to read them"},
+	},
+	"Rollback started": {
+		Alts:   []string{"nothing else: writes acknowledged by a former primary alone are being undone"},
+		Settle: []string{"ls <dbPath>/rollback/"},
+	},
+	"Initial sync required": {
+		Alts:   []string{"a new member, or one whose data was wiped", "a member that fell off the oplog (too stale to catch up)"},
+		Settle: []string{"rs.printReplicationInfo()   # the oplog window on the sync source", "db.getSiblingDB('local').oplog.rs.stats().maxSize"},
+	},
+	"No usable sync source": {
+		Alts:   []string{"every other member is down or unreachable", "this member is too stale to sync from any of them", "the others are behind it"},
+		Settle: []string{"rs.status()   # each member's state and optime, from any member that answers"},
+	},
+	// Valkey
+	"A node was declared FAILED (quorum reached)": {
+		Alts:   []string{"the node was stopped, killed or crashed", "it was frozen (SIGSTOP, a long fork or swap)", "the network cut it off while it kept running"},
+		Settle: []string{"the node's own log for the same minute: a shutdown, nothing (killed), a gap (frozen) or records continuing (network)", "valkey-cli cluster nodes"},
+	},
+	"Cluster state FAIL — the cluster stopped serving": {
+		Alts:   []string{"a primary failed and no replica could replace it", "this node is on the minority side of a partition", "a slot range has no owner (cluster-require-full-coverage yes)"},
+		Settle: []string{"valkey-cli cluster info", "valkey-cli cluster nodes   # fail, fail? and the slot owners"},
+	},
+	"Full resync — the whole dataset is being copied": {
+		Alts:   []string{"a new or restarted replica with no usable backlog", "a disconnection longer than repl-backlog-size covers", "a failover the replica could not follow with a partial resync"},
+		Settle: []string{"valkey-cli info replication   # master_repl_offset, repl_backlog_size, the replication IDs"},
+	},
+	"Demoted — reconfigured as a replica of the node that replaced it": {
+		Alts:   []string{"a failover replaced it while it was unreachable: frozen, partitioned or restarting", "a manual failover or SENTINEL FAILOVER"},
+		Settle: []string{"the Sentinels' or the other nodes' logs for the same minute: +sdown, +odown, +switch-master"},
+	},
+	"Background save FAILED": {
+		Alts:   []string{"the disk is full or read-only", "fork failed for want of memory (vm.overcommit_memory)", "the directory is not writable"},
+		Settle: []string{"df -h; valkey-cli config get dir", "valkey-cli info persistence   # rdb_last_bgsave_status", "dmesg --time-format iso | grep -i -E 'fork|out of memory'"},
+	},
+	"In the minority side of a partition": {
+		Alts:   []string{"a network partition", "most other primaries down"},
+		Settle: []string{"valkey-cli cluster nodes   # from a node on each side"},
+	},
+}
+
+// lsHintPatterns cover labels that carry a name: one hint for every peer and replica set.
+var lsHintPatterns = []struct {
+	re   *regexp.Regexp
+	hint lsHint
+}{
+	{regexp.MustCompile(`^Peer .+ went DOWN$`), lsHint{
+		Alts:   []string{"the peer was stopped, killed or crashed", "the network between them failed while both stayed up", "the peer was frozen"},
+		Settle: []string{"the peer's own log for the same minute: a shutdown, nothing (killed), a gap (frozen) or records continuing (network)"},
+	}},
+	{regexp.MustCompile(`^\S+ has no primary$`), lsHint{
+		Alts:   []string{"the primary went away and an election is running", "no majority of the members can see each other: no primary can be elected"},
+		Settle: []string{"rs.status()   # from each member that answers"},
+	}},
+}
+
+// lsHintFor is the hint for a label: by name, then by pattern.
+func lsHintFor(label string) (lsHint, bool) {
+	if h, ok := lsHints[label]; ok {
+		return h, true
+	}
+	if h, ok := lsHintsMore[label]; ok {
+		return h, true
+	}
+	for _, p := range lsHintPatterns {
+		if p.re.MatchString(label) {
+			return p.hint, true
+		}
+	}
+	return lsHint{}, false
 }
 
 // lsServiceUnit is the systemd unit pattern of an engine, for the commands above.
@@ -128,7 +250,7 @@ func lsFillSettleWindow(cmds []string, since, until float64, node, engine string
 func lsApplyHints(b *lsBundle) {
 	for i := range b.Events {
 		e := &b.Events[i]
-		h, ok := lsHints[e.Label]
+		h, ok := lsHintFor(e.Label)
 		if !ok {
 			continue
 		}
@@ -259,7 +381,92 @@ func lsContextReadings(b *lsBundle) {
 				}
 			case e.Label == lsLabelEndedSilently:
 				e.Reading = "Absent record: a clean stop always writes one, and there is none between the previous run's last record and this start-up."
+			default:
+				lsCrossReading(b, e)
 			}
+		}
+	}
+}
+
+// lsNear is the first event in [from, to] that pred accepts, across every source.
+func lsNear(b *lsBundle, from, to float64, pred func(lsEvent) bool) *lsEvent {
+	var best *lsEvent
+	for i := range b.Events {
+		o := &b.Events[i]
+		if o.TS >= from && o.TS <= to && pred(*o) && (best == nil || o.TS < best.TS) {
+			best = o
+		}
+	}
+	return best
+}
+
+// lsCrossReading reads the PostgreSQL, MongoDB and Valkey records whose meaning is on another
+// node: why a stream ended is in the primary's log, who won an election in whoever saw it.
+func lsCrossReading(b *lsBundle, e *lsEvent) {
+	other := func(o lsEvent) bool { return o.Src != e.Src }
+	switch {
+	case e.Label == "Election started":
+		won := func(o lsEvent) bool {
+			return o.Label == "Became PRIMARY" || o.Label == "Election succeeded — assuming primary" ||
+				(strings.Contains(o.Label, " changed primary to ") && !strings.HasSuffix(o.Label, " Unknown"))
+		}
+		w := lsNear(b, e.TS, e.TS+60, won)
+		switch {
+		case w == nil:
+			e.Reading = "No new primary is recorded within a minute of it in these logs."
+		case strings.Contains(w.Label, " changed primary to "):
+			who := strings.SplitN(w.Label, " changed primary to ", 2)[1]
+			e.Reading = fmt.Sprintf("The election ended with %s as primary %s later (as %s saw it).", who, lsDur(w.TS-e.TS), lsNode(b, w.Src))
+		case w.Src == e.Src:
+			e.Reading = fmt.Sprintf("This member won it %s later and became primary.", lsDur(w.TS-e.TS))
+		default:
+			e.Reading = fmt.Sprintf("%s won it %s later and became primary.", lsNode(b, w.Src), lsDur(w.TS-e.TS))
+		}
+		if down := lsNear(b, e.TS-60, e.TS, func(o lsEvent) bool { return strings.HasSuffix(o.Label, " went DOWN") }); down != nil {
+			e.Reading += fmt.Sprintf(" It follows %s seeing %s go down %s before.", lsNode(b, down.Src), strings.TrimSuffix(strings.TrimPrefix(down.Label, "Peer "), " went DOWN"), lsDur(e.TS-down.TS))
+		}
+	case e.Label == "Stepped down from PRIMARY":
+		switch {
+		case lsNear(b, e.TS-30, e.TS+1, func(o lsEvent) bool { return o.Src == e.Src && o.Label == "Stepping down for shutdown" }) != nil:
+			e.Reading = "It stepped down because it was being shut down."
+		case lsNear(b, e.TS-30, e.TS+30, func(o lsEvent) bool { return o.Label == "Election called by a step-up request" }) != nil:
+			e.Reading = "It stepped down for a step-up request: rs.stepDown(), or a member with a higher priority taking over."
+		default:
+			if w := lsNear(b, e.TS-3, e.TS+3, func(o lsEvent) bool {
+				return other(o) && (o.Label == "Became PRIMARY" || o.Label == "Election succeeded — assuming primary")
+			}); w != nil {
+				e.Reading = fmt.Sprintf("%s was elected at the same moment and it stepped down for it: a takeover, usually a member with a higher priority that has caught up, or one that could no longer see this primary.", lsNode(b, w.Src))
+			} else {
+				e.Reading = "It stepped down without a shutdown: it lost sight of a majority, or another member was elected with a newer term."
+			}
+		}
+	case e.Label == "The primary ended the stream" || e.Label == "The WAL stream broke":
+		var parts []string
+		if d := lsNear(b, e.TS-30, e.TS+5, func(o lsEvent) bool { return other(o) && o.Label == "Shutdown requested" }); d != nil {
+			parts = append(parts, fmt.Sprintf("%s was asked to shut down at %s, %s before: the stream ended with it.", lsNode(b, d.Src), lsStamp(d.TS), lsDur(math.Max(e.TS-d.TS, 0))))
+		} else if d := lsNear(b, e.TS-30, e.TS+5, func(o lsEvent) bool { return other(o) && o.Label == "Patroni: demoting for a switchover" }); d != nil {
+			parts = append(parts, fmt.Sprintf("%s was demoting itself for a switchover.", lsNode(b, d.Src)))
+		} else {
+			parts = append(parts, "No other log here shows the primary stopping at that moment: killed, cut off by the network, or its log is not in this bundle.")
+		}
+		if p := lsNear(b, e.TS, e.TS+120, func(o lsEvent) bool { return o.Label == "Promoted — new timeline" }); p != nil {
+			parts = append(parts, fmt.Sprintf("%s was promoted %s later.", lsNode(b, p.Src), lsDur(p.TS-e.TS)))
+		}
+		e.Reading = strings.Join(parts, " ")
+	case e.Label == "Promoted — new timeline":
+		switch {
+		case lsNear(b, e.TS-30, e.TS+30, func(o lsEvent) bool { return o.Src == e.Src && o.Label == "Patroni: promoted itself to leader" }) != nil:
+			if lsNear(b, e.TS-60, e.TS, func(o lsEvent) bool { return o.Label == "Patroni: demoting for a switchover" }) != nil {
+				e.Reading = "Promoted by Patroni in a switchover: the old leader handed over first."
+			} else {
+				e.Reading = "Promoted by Patroni: a failover, the leader key was free."
+			}
+		case lsNear(b, e.TS-30, e.TS, func(o lsEvent) bool { return o.Src == e.Src && o.Label == "Promotion requested" }) != nil:
+			e.Reading = "Promoted on request: `pg_ctl promote`, `SELECT pg_promote()`, or a cluster manager asking for it."
+		}
+	case e.Label == "A node was declared FAILED (quorum reached)":
+		if r := lsNear(b, e.TS, e.TS+60, func(o lsEvent) bool { return o.Label == "Election won — this node is the new primary" }); r != nil {
+			e.Reading = fmt.Sprintf("%s won the election to replace it %s later.", lsNode(b, r.Src), lsDur(r.TS-e.TS))
 		}
 	}
 }

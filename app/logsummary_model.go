@@ -29,10 +29,11 @@ import (
 // lsSource is one log file: one node's view of the cluster.
 type lsSource struct {
 	Idx     int     `json:"idx"`
-	Name    string  `json:"name"`    // file name, or the node label it was read from
-	Node    string  `json:"node"`    // the node's own name, discovered in the log
-	Engine  string  `json:"engine"`  // mysql | postgres | mongodb | valkey
-	Flavour string  `json:"flavour"` // galera | mysql
+	Name    string  `json:"name"`              // file name, or the node label it was read from
+	Node    string  `json:"node"`              // the node's own name, discovered in the log
+	Engine  string  `json:"engine"`            // mysql | postgres | mongodb | valkey
+	Flavour string  `json:"flavour"`           // galera | mysql
+	Version string  `json:"version,omitempty"` // the server version the log prints, when it does
 	Path    string  `json:"path,omitempty"`
 	Origin  string  `json:"origin"`           // upload | node
 	NodeID  string  `json:"nodeId,omitempty"` // canvas node id, when collected from one
@@ -277,6 +278,7 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 	if src.Origin == "" {
 		src.Origin = "upload"
 	}
+	src.Version = lsSourceVersion(data)
 	src.Engine = in.Engine
 	if src.Engine == "" {
 		src.Engine = lsSniffEngine(data)
@@ -1262,6 +1264,7 @@ type lsObserved struct {
 	Channels []lsObservedChannel `json:"channels,omitempty"`
 	Down     bool                `json:"down,omitempty"`
 	Err      string              `json:"error,omitempty"`
+	Pasted   bool                `json:"pasted,omitempty"` // from pasted SHOW REPLICA STATUS, not a probe
 }
 
 type lsObservedChannel struct {

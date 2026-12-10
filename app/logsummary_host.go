@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -147,6 +148,15 @@ func lsSettleWithHost(b *lsBundle) {
 			cover[s.Idx] = [2]float64{s.FirstTS, s.LastTS}
 		}
 	}
+	// Kubernetes events (`kubectl get events -o json`) are about pods: an event names its
+	// pod, and the pod is the node.
+	for _, s := range b.Sources {
+		if s.Engine == pktEngineK8sEvents {
+			hostOf["@k8s"] = append(hostOf["@k8s"], s.Idx)
+		}
+	}
+	lsSettleWithK8s(b, hostOf["@k8s"])
+	delete(hostOf, "@k8s")
 	if len(hostOf) == 0 {
 		return
 	}
@@ -253,8 +263,29 @@ func (a *App) handleLogEvidence(w http.ResponseWriter, r *http.Request) {
 			next = s.Idx + 1
 		}
 	}
-	inputs = append(inputs, lsInput{Name: body.Name, Origin: "pasted", Engine: pktEngineHost, Node: body.Node,
-		Data: []byte(body.Text), ReadAt: float64(time.Now().Unix())})
+	now := float64(time.Now().Unix())
+	switch obs, isStatus := lsReplicaStatus(body.Text, now); {
+	case isStatus:
+		// Not a log: what the server answers now. It is the node's observation, which the
+		// replication readings already know how to use (C25).
+		found := false
+		for i, s := range rec.Sources {
+			if s.Engine != pktEngineHost && s.Engine != pktEngineK8sEvents && lsMongoShortHost(lsOr(s.Node, s.Name)) == lsMongoShortHost(body.Node) {
+				inputs[i].Observed, found = obs, true
+			}
+		}
+		if !found {
+			rec.mu.Unlock()
+			writeErr(w, http.StatusBadRequest, "no log in this bundle is from "+body.Node)
+			return
+		}
+	case lsSniffK8sEvents(body.Text):
+		inputs = append(inputs, lsInput{Name: strings.Replace(body.Name, "(pasted host log)", "(pasted Kubernetes events)", 1), Origin: "pasted", Engine: pktEngineK8sEvents,
+			Data: []byte(body.Text), ReadAt: now})
+	default:
+		inputs = append(inputs, lsInput{Name: body.Name, Origin: "pasted", Engine: pktEngineHost, Node: body.Node,
+			Data: []byte(body.Text), ReadAt: now})
+	}
 	rec.mu.Unlock()
 
 	b := lsBuild(inputs)
@@ -274,4 +305,138 @@ func (a *App) handleLogEvidence(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"bundle": rec.public(), "findings": b.Finding, "phases": b.Phases, "incidents": lsBuildIncidents(b),
 	})
+}
+
+// lsSettleWithK8s reads a member's stops and silent ends against Kubernetes' own record of
+// killing its container: the liveness probe, a pod deletion, or the memory limit.
+func lsSettleWithK8s(b *lsBundle, srcs []int) {
+	if len(srcs) == 0 {
+		return
+	}
+	is := map[int]bool{}
+	for _, s := range srcs {
+		is[s] = true
+	}
+	find := func(node string, lo, hi float64) *lsEvent {
+		var best *lsEvent
+		for j := range b.Events {
+			o := &b.Events[j]
+			if !is[o.Src] || o.TS < lo || o.TS > hi || o.Peer == "" || lsMongoShortHost(o.Peer) != lsMongoShortHost(node) {
+				continue
+			}
+			if o.Label == "Kubernetes killed a container" || o.Label == "A container was killed for using too much memory" {
+				if best == nil || o.TS < best.TS {
+					best = o
+				}
+			}
+		}
+		return best
+	}
+	why := func(k *lsEvent) (string, string) {
+		m := k.Message + " " + k.Detail
+		switch {
+		case k.Label == "A container was killed for using too much memory":
+			return "oom", "Kubernetes killed the container for going over its memory limit"
+		case strings.Contains(strings.ToLower(m), "liveness probe"):
+			return "probe", "Kubernetes killed the container because its liveness probe failed"
+		}
+		return "k8s-stop", "Kubernetes stopped the container (a pod deletion, a rollout or an eviction: SIGTERM, then SIGKILL after the grace period)"
+	}
+	for i := range b.Events {
+		e := &b.Events[i]
+		node := lsNode(b, e.Src)
+		switch e.Label {
+		case "Shutdown requested":
+			if k := find(node, e.TS-30, e.TS+5); k != nil {
+				kind, text := why(k)
+				e.Reading = strings.TrimSpace(e.Reading + " Settled by the Kubernetes events in this bundle: " + text + fmt.Sprintf(" at %s.", lsStamp(k.TS)))
+				e.Settled = kind
+			}
+		case "Server starting", "PostgreSQL starting", "MongoDB starting", "Valkey starting":
+			if !strings.HasPrefix(e.Reading, "The first start-up") {
+				continue
+			}
+			if k := find(node, e.TS-120, e.TS); k != nil {
+				_, text := why(k)
+				e.Reading = fmt.Sprintf("The first start-up in this log, %s after %s at %s. What the previous container wrote is in its own log (`kubectl logs --previous`), not here.",
+					lsDur(e.TS-k.TS), strings.SplitN(text, " (", 2)[0], lsStamp(k.TS))
+			}
+		case lsLabelEndedSilently:
+			lo := 0.0
+			for _, o := range b.Events {
+				if o.Src == e.Src && o.TS < e.TS-lsPreamble && o.TS > lo {
+					lo = o.TS
+				}
+			}
+			if k := find(node, lo-1, e.TS+2); k != nil {
+				kind, text := why(k)
+				e.Reading = "Settled by the Kubernetes events in this bundle: " + text + fmt.Sprintf(" at %s.", lsStamp(k.TS))
+				e.Settled = kind
+			}
+		}
+	}
+}
+
+// lsReplicaStatus reads pasted `SHOW REPLICA STATUS\G` (or SHOW SLAVE STATUS) output as
+// what the server answered when it was run: an observation, like the one DBCanvas makes
+// when it collects a log.
+func lsReplicaStatus(text string, at float64) (*lsObserved, bool) {
+	if !strings.Contains(text, "Replica_IO_Running:") && !strings.Contains(text, "Slave_IO_Running:") {
+		return nil, false
+	}
+	o := &lsObserved{At: at, Role: "replica", Pasted: true}
+	var cur map[string]string
+	flush := func() {
+		if cur == nil {
+			return
+		}
+		get := func(keys ...string) string {
+			for _, k := range keys {
+				if v, ok := cur[k]; ok {
+					return v
+				}
+			}
+			return ""
+		}
+		io, sql := get("Replica_IO_Running", "Slave_IO_Running"), get("Replica_SQL_Running", "Slave_SQL_Running")
+		c := lsObservedChannel{Name: get("Channel_Name"), Source: get("Source_Host", "Master_Host"), Running: io == "Yes" && sql == "Yes"}
+		switch {
+		case get("Last_SQL_Error") != "":
+			c.Problem = "applier stopped: " + get("Last_SQL_Error")
+		case get("Last_IO_Error") != "":
+			c.Problem = "receiver: " + get("Last_IO_Error")
+		case sql != "Yes":
+			c.Problem = "the applier (SQL thread) is not running"
+		case io != "Yes":
+			c.Problem = "the receiver (I/O thread) is " + strings.ToLower(lsOr(io, "not running"))
+		}
+		if c.Problem != "" {
+			o.Problems = append(o.Problems, lsOr(c.Name, "replication")+": "+c.Problem)
+		}
+		if lag := get("Seconds_Behind_Source", "Seconds_Behind_Master"); lag != "" && lag != "NULL" {
+			if v, err := strconv.ParseFloat(lag, 64); err == nil && (o.LagSec == nil || v > *o.LagSec) {
+				o.LagSec = &v
+			}
+		}
+		o.Channels = append(o.Channels, c)
+		cur = nil
+	}
+	for _, ln := range strings.Split(text, "\n") {
+		t := strings.TrimSpace(ln)
+		if strings.HasPrefix(t, "***") {
+			flush()
+			cur = map[string]string{}
+			continue
+		}
+		k, v, ok := strings.Cut(t, ":")
+		if !ok {
+			continue
+		}
+		if cur == nil {
+			cur = map[string]string{}
+		}
+		cur[strings.TrimSpace(k)] = strings.TrimSpace(v)
+	}
+	flush()
+	return o, len(o.Channels) > 0
 }

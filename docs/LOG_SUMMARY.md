@@ -101,8 +101,13 @@ the peer's log for the same seconds can tell the two apart.
 ## Read the page
 
 The page is laid out top to bottom as: **Sources**, **What the work cost** (MongoDB only),
-**Verdict**, **Cluster timeline**, **Events** with the selected **Record**, and **What
-happened most**.
+**What happened**, the open **incident** and what **Generate** made of it, **Verdict**,
+**Cluster timeline**, **Files**, **Events** with the selected **Record**, and **What happened
+most**.
+
+Every claim on the page can be traced to the lines it rests on: a sentence of the verdict, a
+step of an incident, a colour on a lane. When a claim has no line behind it, it says so and
+says what it was read from instead.
 
 ### Sources
 
@@ -138,11 +143,78 @@ instance.
 A record the log itself marked as an error, and that Log Summary does not recognise, is
 never shown as Background. Every row shows the glyph and word as well as the colour.
 
+### What happened
+
+One line per incident, in time order: what happened, to which nodes, from when to when, and
+what kind of claim it is. An incident is the findings about one thing joined together: a
+killed member is a crash, a member the others lost, time not serving and often an election,
+and it reads as one line, not four. Hover a line to light its band on the timeline; click it
+to open the incident.
+
+### An incident
+
+The steps in time order, each a record you can open in the file: for a killed PXC member,
+*ended without a shutdown record* (placed before the moment its peers declared it gone),
+*declared inactive* on the survivors, the first restart *not safe to bootstrap* and aborting,
+the second joining by IST, and *synced*. A dashed step (⌀) is a record that is **absent**:
+what would be in the log if the obvious alternative were true. Below the steps:
+
+- **Looks like a lab case**: the lab cases whose records this incident shares most, with what
+  was done there (see [Lab cases](#lab-cases)).
+- **What else fits**, **Settle it** (see [Settling a reading](#settling-a-reading)),
+  **Missing here** (logs of members the incident names that are not in the bundle) and
+  **Findings it joins**.
+- **Generate** (see [Generate](#generate)).
+
+### Notes, the report, keys and links
+
+- **Notes.** An incident takes notes: what you know that the logs do not say ("customer
+  confirmed: they ran systemctl restart"). Tick **this is what was done** when the note is the
+  truth; the report then flags the bundle as a candidate lab case. Notes stay with the bundle
+  and follow their incident when the bundle is read again.
+- **Report.** **report (Markdown)** under Sources downloads the page as Markdown: the sources,
+  each incident with its steps and the lines they cite (⌀ for an absent record), what else
+  fits, how to settle it, the lab cases it resembles, the notes, and the verdict.
+- **Keys.** `j` / `k` next and previous incident, `g` Generate for the open one, `Esc` closes
+  it, `/` the event search, `[` / `]` zoom the window in and out. In **Files**, `j` / `k` /
+  `n` / `p` move between lines instead.
+- **Notes on lines.** A line pinned in **Files** takes notes too; the report lists them under
+  "Notes on lines".
+- **Links.** The address keeps the bundle, the open incident and the window
+  (`#diagnose/logs?bundle=…&inc=inc-2&from=…&to=…`): reload or share it and land in the same
+  place, as long as the bundle is still in memory.
+
+### Compare
+
+**Compare these incidents with another bundle, or with each other** under **What happened**
+pairs each incident with the most similar one (the most record kinds in common, at least
+35 %) in another bundle, such as last week's capture, or in the same bundle (two incidents of
+a kind). Each pair says how long each lasted and how many records are in both or only in one.
+Click a pair for the records side by side: seconds into each incident, and the difference.
+Records are matched by kind, and by node when both bundles name the same nodes.
+
+### Claim kinds
+
+Every finding and incident carries a badge saying what kind of claim it is:
+
+| Badge | Meaning |
+| --- | --- |
+| **Recorded** | a line in the log says it |
+| **Inferred** · strong / likely | read from the lines by a rule; *likely* when something else writes the same records, and **What else fits** lists it |
+| **Absent** | something that would be in the log is not |
+| **Log limit** | what this kind of log cannot show; silence there is not evidence |
+| **DBCanvas** | not from the log: what a server answered when its log was collected |
+
 ### Verdict
 
 Conclusions drawn from the whole bundle, worst first. Each one has a severity, a title,
-what was found, and usually advice. **— show me** narrows the timeline to that moment and
-shows every node's state there. See [What the verdict can report](#what-the-verdict-can-report).
+what was found, its claim kind, and usually advice. **— show me** narrows the timeline to
+that moment and shows every node's state there. Under each:
+
+- **What supports this?** lists the records it cites; each opens its line in **Files**.
+- **What else fits**, **Settle it** and **Missing here**, as on an incident.
+
+See [What the verdict can report](#what-the-verdict-can-report).
 
 When you drag a window on the timeline, the verdict narrows too:
 
@@ -168,7 +240,39 @@ member that logged no transition and reports itself in the primary component mus
 been `SYNCED` — is drawn faded and marked *deduced* in the tooltip. A deduced state never
 extends before the source's first record; before that the lane is `UNKNOWN`.
 
+Over the lanes:
+
+- each **incident** is a band across the nodes it involves; click it to open the incident;
+- a dashed line marks an **absent** record, such as the shutdown a killed server never wrote;
+- **hatching** marks where a node's log does not reach (before its first record, after its
+  last), so silence is not read as health;
+- with **Generate** open, a **What was done** row shows the actions read from the logs.
+
 See [Node states](#node-states) for every state and its colour.
+
+### The DBCanvas layer
+
+For a bundle read from a stack, a **DBCanvas** strip over the lanes shows what DBCanvas did on
+the stack during the window (solid: node starts, stops and restarts with who asked,
+switchovers, Performance Sim faults, drills, Log Summary runs, deploys) and what it saw (hollow:
+role changes, failovers, alerts). An incident whose nodes DBCanvas acted on around it says
+**Confirmed by what DBCanvas did**. The layer never changes a reading: the reading is the
+logs' own, and with the layer switched off the page shows exactly what the logs alone say.
+An uploaded bundle has no layer.
+
+### Files
+
+The logs themselves, one source at a time, with every line explained. Hover a line to read
+it; click to keep it in the panel.
+
+- An event's line is coloured by severity in the gutter; ● marks a record the finding or
+  incident you came from cites.
+- A grey line was not made an event, and says why: a routine record (and the pattern that
+  matched it), or a record nothing in the catalogue recognises.
+- The panel gives what the record is, **Here:** what it means given the lines around it
+  (*a stop by signal (SIGTERM)… it finished cleanly 13.3 s later*), what else writes the same
+  record, the commands that tell them apart, and the findings that rest on it.
+- `j` / `k` next or previous event, `n` / `p` next or previous cited record, `Esc` unpins.
 
 ### Events
 
@@ -202,6 +306,104 @@ the reading. **scratchboard** sends those lines to the Scratchboard's Log filter
 
 Member UUIDs are replaced with node names wherever any log in the bundle names them, with
 the UUID kept alongside.
+
+### Settling a reading
+
+A database cannot log what killed it. **Settle it** gives the commands that can, with the
+node and the time window filled in, for example
+`journalctl -o short-iso --utc --since … -u 'mysql*'` and
+`dmesg --time-format iso | grep -i -E 'killed process|out of memory'`.
+
+Run one on the server and paste its output under **Ran one? Paste the output here**, choosing
+the node it came from. It becomes a source of the bundle and the bundle is read again:
+
+| The pasted output shows | The silent end now reads |
+| --- | --- |
+| `Out of memory: Killed process … (mysqld)` | killed by the OOM killer (recorded) |
+| `code=killed, status=9/KILL` | killed by SIGKILL, outside a stop (recorded) |
+| `State 'stop-sigterm' timed out. Killing.` | a stop that timed out and was killed (recorded) |
+| `Stopping …` and nothing after | killed while stopping |
+| neither, over the whole stretch | killed outside systemd (`kill -9`, a tool) or power loss |
+
+ISO timestamps are read exactly; any other stamp is taken as UTC and marked approximate.
+
+Two other kinds of output can be pasted the same way:
+
+- **`SHOW REPLICA STATUS\G`** (or `SHOW SLAVE STATUS\G`) from a replica is taken as what that
+  replica answers now, like the state DBCanvas reads when it collects a log. A finding that
+  replication "was stopped and this log would not show it starting again" then says whether
+  it is running.
+- **`kubectl get events -o json`** becomes a Kubernetes events source. A shutdown, a silent end
+  or a pod's first start-up that follows Kubernetes killing the container says so: the
+  liveness probe, a pod deletion or rollout, or the memory limit.
+
+### Generate
+
+**Generate** on an incident reads what was done from its steps, by fixed rules (the same logs
+always give the same plan), and how to make the same lines appear again:
+
+- **Steps**: each action (kill, start, stop, restart, stop the applier, FLUSH TABLES WITH READ
+  LOCK, freeze, a duplicate key, a partition, a switchover) with its command, its hold, the records it was read from,
+  and the records to expect.
+- **Lab**: a `dbcanvas up` line for the same kind, version and members, and the
+  **assumptions** the logs could not settle (when a kill happened is only bounded; how long a
+  stopped applier stayed stopped is not logged).
+- **Performance Sim**: a scenario for the actions a sim fault covers (kill, freeze, stop the
+  applier, FTWRL), to run with `dbcanvas perfsim run STACK --scenario FILE --wait`.
+- **Runbook**: the plan in Markdown for your own test servers.
+
+- **Run in DBCanvas**: builds the lab, carries the steps out on it, and compares what it
+  wrote with this incident (see [Run in DBCanvas](#run-in-dbcanvas)).
+
+**Checklist to Scratchboard** opens the steps as a checklist card. A run that reproduces the
+same records shows the same lines; it does not prove the original had the same cause: an OOM
+kill and `kill -9` write the same log.
+
+### Run in DBCanvas
+
+**Run in DBCanvas** on the Generate panel does the plan for you, on a lab it builds for the
+purpose:
+
+1. **Build the lab.** A new stack, `repro-<incident>-<MMDD-HHMM>`, of the kind, version and
+   members Generate read from the logs, with a 4 h lifetime.
+2. **Let it settle** for 45 s, so the steps' records stand apart from the deploy's.
+3. **Carry out the steps** at the same offsets as the original: a kill (SIGKILL) and the start
+   after its hold, a stop or restart of the database service, STOP REPLICA on the applier and
+   START after its hold, FLUSH TABLES WITH READ LOCK, a freeze, a partition (100 % packet loss on the
+   node's database and cluster ports, then lifted), a switchover (DBCanvas's own, to the node
+   that took over). A duplicate key needs a person and is left out; the report shows its
+   records as missing.
+4. **Let it recover** for 90 s, then **collect** the lab's logs as a new bundle.
+5. **Compare.** The match report lists every record of the original incident: written again on
+   the same node or missing, when (seconds after the first step, in the original and in the
+   lab) and how far apart, and what the lab wrote that the original does not have. A
+   record marked ⌀ is one that is absent in the original, and it matches when it is absent
+   in the lab too.
+
+When at least 80 % of the records are written again, the run counts as a reproduction and is
+kept as a lab case (the lab's logs, a `truth.yaml` of the steps as they were carried out, and the
+case itself, under `logsummary/labcases/` in DBCanvas's data folder). From then on an
+incident that looks like it shows what was done here under **Looks like a lab case**.
+
+A run acts only on the stack it built. The lab is left running for you to look at; remove it
+in Stacks when you are done, or let its lifetime end. Runs are kept in memory and do not
+survive an app restart; a kept lab case does.
+
+### Lab cases
+
+A lab case is a set of logs captured on a DBCanvas stack where the incident was caused on
+purpose, with a `truth.yaml` saying what was done, to which node, when and by whom. Each
+incident is matched against them by the kinds of record it is made of, and the best matches
+show under **Looks like a lab case** with what was done there. The cases live under
+`app/testdata/logsummary/live-*`; a test checks that each one reads as its truth says.
+
+**Lab cases and coverage** on the page shows them: a matrix of topology (PXC, MySQL
+replication, MongoDB replica set, PostgreSQL streaming, Valkey…) against what was done (kill,
+FTWRL, stop the applier, freeze…). A cell is green when the reading found every finding the
+truth expects, amber when it missed one (the tooltip says which), grey for a case with no
+expectation; an empty cell has no case yet. Below it, any record kind or finding lists the
+cases that exercise its rule. A run kept as a lab case expects the findings the original
+incident had.
 
 ### What happened most
 
@@ -470,13 +672,24 @@ curl -s -H "$AUTH" "$API/api/logsummary/bundles/<bundle-id>/events?sev=bad,warn&
 | POST | `/api/logsummary/collect` | read nodes' logs: `{"stackId", "nodeIds", "lines", "label"}` |
 | POST | `/api/logsummary/upload` | multipart upload: `files` (up to 12), optional `label` and `engine` |
 | GET | `/api/logsummary/bundles` | list bundles |
-| GET | `/api/logsummary/bundles/{id}` | one bundle with its verdict |
+| GET | `/api/logsummary/bundles/{id}` | one bundle with its verdict (`findings`) and `incidents` |
 | DELETE | `/api/logsummary/bundles/{id}` | forget a bundle |
-| GET | `/api/logsummary/bundles/{id}/events` | events: `sev` (comma list of `bad,warn,ok,info`), `src`, `class`, `q`, `fromTs`, `toTs`, `limit` (1–2000, default 200), `offset` |
+| GET | `/api/logsummary/bundles/{id}/events` | events: `sev` (comma list of `bad,warn,ok,info`), `src`, `class`, `q`, `fromTs`, `toTs`, `nos` (comma list of event numbers), `limit` (1–2000, default 200), `offset` |
 | GET | `/api/logsummary/bundles/{id}/timeline` | lanes and ticks: same filters plus `buckets` (2–1000, default 180) |
 | GET | `/api/logsummary/bundles/{id}/at?at=<unix-seconds>` | every node's state at one instant |
 | GET | `/api/logsummary/bundles/{id}/sources/{src}/raw` | download a source; with `line` and `context`, just the lines around it |
 | POST | `/api/logsummary/bundles/{id}/offset` | set a source's clock offset |
+| GET | `/api/logsummary/bundles/{id}/sources/{src}/lines?from=&to=` | a range of a source's lines (up to 5,000) with a note for every record in it |
+| POST | `/api/logsummary/bundles/{id}/evidence` | add pasted host output: `{"node", "text", "name"}`; returns the bundle read again |
+| GET | `/api/logsummary/bundles/{id}/reproduce?incident=inc-N` | Generate for one incident |
+| POST | `/api/logsummary/bundles/{id}/reproduce/run` | Run in DBCanvas: `{"incident": "inc-N"}`; needs the scope that deploys stacks |
+| GET | `/api/logsummary/runs` | runs, newest first; `bundle` keeps one bundle's |
+| GET | `/api/logsummary/bundles/{id}/dbcanvas` | the DBCanvas layer of a collected bundle, and the incidents it confirms |
+| POST | `/api/logsummary/bundles/{id}/annotations` | pin a note: `{"incident", "text", "truth"}` or `{"src", "line", "text"}`; `{"delete": id}` removes one |
+| GET | `/api/logsummary/bundles/{id}/report` | the page as Markdown |
+| GET | `/api/logsummary/lab` | the lab cases, the coverage matrix, and the cases behind each rule |
+| GET | `/api/logsummary/compare?a=&b=` | incidents of bundle `a` paired with `b`'s; `b` omitted compares `a` with itself |
+| GET | `/api/logsummary/runs/{run}` | one run: phase, log, steps carried out, the lab's bundle and the match report |
 
 See [HTTP API](API.md) for authentication and the [API reference](API_REFERENCE.md) for
 every endpoint.

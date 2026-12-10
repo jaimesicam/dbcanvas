@@ -38,6 +38,7 @@ var paramDoc = map[string]string{
 	"inst":     "An instance name inside an All-in-One node.",
 	"no":       "A packet's sequence number within its capture.",
 	"src":      "A source's index within a log bundle.",
+	"run":      "A Log Summary Run in DBCanvas, as POST …/reproduce/run returned it.",
 	"dial":     "A Performance Sim stressor's id (stopapplier, netlat, freeze, …), as the sim's state lists them under dials.",
 	"rid":      "A Performance Sim run's id, as GET …/perfsim/runs lists it.",
 	"user":     "The database username the certificate was issued for.",

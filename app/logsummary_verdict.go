@@ -19,6 +19,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 )
@@ -942,8 +943,19 @@ func lsCrashNear(b *lsBundle, t float64) bool {
 // restart in the fleet reads as an incident.
 func lsFindingCleanStop(b *lsBundle) []lsFinding {
 	// Direct evidence, from the departing node's own log if it is in the bundle.
+	// A shutdown the liveness probe caused, and the departure it announced, are the probe's
+	// kill, not a planned stop (C3).
+	probes := lsProbeShutdowns(b)
+	probed := func(e lsEvent) bool {
+		for _, p := range probes {
+			if p.Src == e.Src && e.TS >= p.TS && e.TS-p.TS <= 60 {
+				return true
+			}
+		}
+		return false
+	}
 	direct := lsPickIn(b, lsFlavourGalera, func(e lsEvent) bool {
-		return e.Label == "Shutdown requested" || e.Label == "Left the cluster cleanly"
+		return (e.Label == "Shutdown requested" || e.Label == "Left the cluster cleanly") && !probed(e)
 	})
 	// Indirect evidence, from the survivors: a member left the view with no suspect
 	// timeout in front of it, which happens when it announced its departure.
@@ -1115,6 +1127,17 @@ func lsFindingHealthy(b *lsBundle) []lsFinding {
 //
 // Stated once, as evidence beside the log's own reading. A server that does not answer, or
 // reports a problem, is a finding in its own right: neither is necessarily in its log.
+// lsObservedWhen says when the observations were made: as the logs were collected, or when
+// someone ran the command and pasted its answer.
+func lsObservedWhen(b *lsBundle) string {
+	for _, s := range b.Sources {
+		if s.Observed != nil && s.Observed.Pasted {
+			return "when asked (pasted)"
+		}
+	}
+	return "when the logs were read"
+}
+
 func lsFindingObserved(b *lsBundle) []lsFinding {
 	var lines, down, probs []string
 	var srcs []int
@@ -1185,7 +1208,7 @@ func lsFindingObserved(b *lsBundle) []lsFinding {
 	}
 	out = append(out, lsFinding{
 		ID: "observed", Sev: lsSevInfo,
-		Title:  "What the servers said when the logs were read (" + lsClock(at) + ")",
+		Title:  "What the servers said " + lsObservedWhen(b) + " (" + lsClock(at) + ")",
 		Detail: strings.Join(lines, " · "),
 		At:     at, Sources: srcs,
 	})
@@ -1195,20 +1218,33 @@ func lsFindingObserved(b *lsBundle) []lsFinding {
 // lsContains lists findings that are a more specific reading of a generic one: where the
 // specific one names a source, the generic one says nothing more about it. One kill was two
 // Bad findings on the same node at the same second (C5: "stopped abnormally" and "killed").
-var lsContains = map[string]string{
-	"vk-killed": "crash",
+var lsContains = map[string][]string{
+	"vk-killed": {"crash"},
+	// A crash is followed by a start that finds the previous run unclean: the restart is the
+	// crash's consequence, not a second event (C4). Its advice, "whatever killed it happened
+	// before this log begins", is false when the crash is in the log.
+	"crash": {"unclean-restart"},
 }
 
+// lsContainSlack is how far apart in time a containing finding and the one it contains may
+// be: the same moment, give or take a restart.
+const lsContainSlack = 120
+
+// lsContain drops a finding when a more specific one covers the same sources at the same
+// time. Without times on both, sources alone decide.
 func lsContain(out []lsFinding) []lsFinding {
-	covered := map[string]map[int]bool{}
+	type cover struct {
+		srcs map[int]bool
+		at   float64
+	}
+	covered := map[string][]cover{}
 	for _, f := range out {
-		if g, ok := lsContains[f.ID]; ok {
-			if covered[g] == nil {
-				covered[g] = map[int]bool{}
-			}
+		for _, g := range lsContains[f.ID] {
+			c := cover{srcs: map[int]bool{}, at: f.At}
 			for _, s := range f.Sources {
-				covered[g][s] = true
+				c.srcs[s] = true
 			}
+			covered[g] = append(covered[g], c)
 		}
 	}
 	if len(covered) == 0 {
@@ -1216,18 +1252,24 @@ func lsContain(out []lsFinding) []lsFinding {
 	}
 	var keep []lsFinding
 	for _, f := range out {
-		c := covered[f.ID]
-		if c == nil {
+		cs := covered[f.ID]
+		if len(cs) == 0 || len(f.Sources) == 0 {
 			keep = append(keep, f)
 			continue
 		}
 		rest := false
 		for _, s := range f.Sources {
-			if !c[s] {
+			hit := false
+			for _, c := range cs {
+				if c.srcs[s] && (c.at == 0 || f.At == 0 || math.Abs(c.at-f.At) <= lsContainSlack) {
+					hit = true
+				}
+			}
+			if !hit {
 				rest = true
 			}
 		}
-		if rest || len(f.Sources) == 0 {
+		if rest {
 			keep = append(keep, f)
 		}
 	}

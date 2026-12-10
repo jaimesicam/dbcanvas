@@ -65,6 +65,20 @@ export const logApi = {
     request('POST', `/api/logsummary/bundles/${id}/evidence`, { node, text, name }),
   reproduce: (id, incident) =>
     request('GET', `/api/logsummary/bundles/${id}/reproduce${qs({ incident })}`),
+  // Run in DBCanvas: build Generate's lab, carry out its actions, collect and compare.
+  // What DBCanvas did and saw on the stack during a collected bundle's window, and the
+  // incidents it confirms. { available:false, why } for an upload.
+  layer: (id) => request('GET', `/api/logsummary/bundles/${id}/dbcanvas`),
+  // Notes pinned to an incident or a line; { delete: id } removes one. Returns { annotations }.
+  annotate: (id, body) => request('POST', `/api/logsummary/bundles/${id}/annotations`, body),
+  reportURL: (id) => `/api/logsummary/bundles/${id}/report`,
+  // The lab: its cases, the coverage matrix and each rule's provenance.
+  lab: () => request('GET', '/api/logsummary/lab'),
+  // Compare two bundles, or a bundle with itself (b omitted): incidents paired by kind.
+  compare: (a, b) => request('GET', `/api/logsummary/compare${qs({ a, b })}`),
+  runStart: (id, incident) => request('POST', `/api/logsummary/bundles/${id}/reproduce/run`, { incident }),
+  runs: (bundle) => request('GET', `/api/logsummary/runs${qs({ bundle })}`),
+  run: (rid) => request('GET', `/api/logsummary/runs/${rid}`),
   lines: (id, src, from, to) =>
     request('GET', `/api/logsummary/bundles/${id}/sources/${src}/lines${qs({ from, to })}`),
   rawURL: (id, src) => `/api/logsummary/bundles/${id}/sources/${src}/raw`,

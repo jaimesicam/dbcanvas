@@ -349,29 +349,7 @@ func minInt(a, b int) int {
 // and neither log states it: the operator's says nothing at all, and the reason lives in a
 // Kubernetes Event, which is not a log file anybody tails.
 func lsPXCOpFindingProbeRestart(b *lsBundle) []lsFinding {
-	var hits []lsEvent
-	for i, e := range b.Events {
-		if e.Class != lsClassShutdown || e.State == "" && !strings.Contains(strings.ToLower(e.Message), "shutdown") {
-			continue
-		}
-		if !strings.Contains(e.Message, "Received SHUTDOWN") && !strings.Contains(e.Message, "shutdown signal") {
-			continue
-		}
-		// Was this member outside a primary component in the minute before?
-		for j := i - 1; j >= 0; j-- {
-			p := b.Events[j]
-			if p.Src != e.Src {
-				continue
-			}
-			if e.TS-p.TS > 60 {
-				break
-			}
-			if p.State == lsStateOpen || p.Primary == "no" {
-				hits = append(hits, e)
-				break
-			}
-		}
-	}
+	hits := lsProbeShutdowns(b)
 	if len(hits) == 0 {
 		return nil
 	}
@@ -518,4 +496,34 @@ func lsPXCOpFindingSettings(b *lsBundle) []lsFinding {
 		Advice:  "Every one of these is set through `spec.pxc.configuration` in the custom resource — a `[mysqld]` section, applied by the operator through a ConfigMap. Changing it triggers a smart update: the operator restarts every member, secondaries first and the primary last, and each rejoins by state transfer. So change several at once rather than one at a time.",
 		Sources: []int{src},
 	}}
+}
+
+// lsProbeShutdowns are the shutdown records of members that had left the primary component
+// within the minute before: on Kubernetes, the liveness probe's kill. The clean-stop check
+// leaves them out, so one record is not read as both (C3).
+func lsProbeShutdowns(b *lsBundle) []lsEvent {
+	var hits []lsEvent
+	for i, e := range b.Events {
+		if e.Class != lsClassShutdown || e.State == "" && !strings.Contains(strings.ToLower(e.Message), "shutdown") {
+			continue
+		}
+		if !strings.Contains(e.Message, "Received SHUTDOWN") && !strings.Contains(e.Message, "shutdown signal") {
+			continue
+		}
+		// Was this member outside a primary component in the minute before?
+		for j := i - 1; j >= 0; j-- {
+			p := b.Events[j]
+			if p.Src != e.Src {
+				continue
+			}
+			if e.TS-p.TS > 60 {
+				break
+			}
+			if p.State == lsStateOpen || p.Primary == "no" {
+				hits = append(hits, e)
+				break
+			}
+		}
+	}
+	return hits
 }

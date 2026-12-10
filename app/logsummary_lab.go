@@ -13,8 +13,14 @@ package main
 import (
 	_ "embed"
 	"encoding/json"
+	"fmt"
+	"net/http"
+	"os"
+	"path/filepath"
 	"sort"
+	"strings"
 	"sync"
+	"time"
 )
 
 //go:embed logsummary_lab.json
@@ -34,6 +40,16 @@ type lsLabCase struct {
 	Flavour   string          `json:"flavour"`
 	Truth     []string        `json:"truth"` // what was done, one line per action
 	Incidents []lsLabIncident `json:"incidents"`
+	// Checks are the truth's expectations against the reading: for each action, the findings
+	// it should produce and those that did not appear. They colour the coverage matrix.
+	Checks []lsLabCheck `json:"checks,omitempty"`
+}
+
+type lsLabCheck struct {
+	Do      string   `json:"do"`
+	Node    string   `json:"node"`
+	Expect  []string `json:"expect,omitempty"`
+	Missing []string `json:"missing,omitempty"`
 }
 
 type lsSimilar struct {
@@ -47,14 +63,112 @@ type lsSimilar struct {
 	Missing []string `json:"missing,omitempty"` // records the lab case had that this incident lacks
 }
 
+// lsTruthFile is a lab case's truth.yaml: what was done, to which node, when and by whom.
+type lsTruthFile struct {
+	Case    string          `yaml:"case" json:"case"`
+	Engine  string          `yaml:"engine" json:"engine"`
+	Actions []lsTruthAction `yaml:"actions" json:"actions"`
+}
+
+type lsTruthAction struct {
+	At     string   `yaml:"at" json:"at"` // RFC 3339, UTC
+	Node   string   `yaml:"node" json:"node"`
+	Do     string   `yaml:"do" json:"do"`
+	Hold   string   `yaml:"hold,omitempty" json:"hold,omitempty"`
+	By     string   `yaml:"by" json:"by"`
+	Expect []string `yaml:"expect,omitempty" json:"expect,omitempty"`
+}
+
+// lsLabCaseFrom reduces a lab case's bundle to what similar-case matching needs: each
+// incident's signature, and the actions it is the result of.
+func lsLabCaseFrom(name string, tr lsTruthFile, b *lsBundle) lsLabCase {
+	c := lsLabCase{Case: name, Title: tr.Case, Engine: tr.Engine}
+	for _, s := range b.Sources {
+		if s.Engine == tr.Engine && c.Flavour == "" {
+			c.Flavour = s.Flavour
+		}
+	}
+	for _, a := range tr.Actions {
+		line := fmt.Sprintf("%s %s on %s", a.At, a.Do, a.Node)
+		if a.Hold != "" {
+			line += " for " + a.Hold
+		}
+		c.Truth = append(c.Truth, line+": "+a.By)
+	}
+	for _, a := range tr.Actions {
+		ch := lsLabCheck{Do: a.Do, Node: a.Node, Expect: a.Expect}
+		for _, want := range a.Expect {
+			found := false
+			for _, f := range b.Finding {
+				found = found || f.ID == want || strings.HasPrefix(f.ID, want+"-")
+			}
+			if !found {
+				ch.Missing = append(ch.Missing, want)
+			}
+		}
+		c.Checks = append(c.Checks, ch)
+	}
+	for _, in := range lsBuildIncidents(b) {
+		li := lsLabIncident{Title: in.Title, Labels: lsIncSignature(in), Findings: in.Findings}
+		// The actions this incident is the result of: those within its span, give or
+		// take the time a failure takes to be noticed.
+		for i, a := range tr.Actions {
+			at, err := time.Parse(time.RFC3339, a.At)
+			if err != nil {
+				continue
+			}
+			ts := float64(at.Unix())
+			if ts >= in.From-90 && ts <= in.To+30 {
+				li.Truth = append(li.Truth, c.Truth[i])
+			}
+		}
+		c.Incidents = append(c.Incidents, li)
+	}
+	return c
+}
+
 var (
 	lsLabOnce sync.Once
 	lsLab     []lsLabCase
+	lsLabMu   sync.Mutex
+	// lsUserLabDir is where runs that reproduced an incident are kept as lab cases
+	// (<data folder>/logsummary/labcases); "" keeps them in memory only.
+	lsUserLabDir string
 )
 
+// lsLabCases is the shipped library plus the cases saved from runs in this data folder.
 func lsLabCases() []lsLabCase {
-	lsLabOnce.Do(func() { _ = json.Unmarshal(lsLabJSON, &lsLab) })
-	return lsLab
+	lsLabOnce.Do(func() {
+		_ = json.Unmarshal(lsLabJSON, &lsLab)
+		if lsUserLabDir == "" {
+			return
+		}
+		dirs, _ := os.ReadDir(lsUserLabDir)
+		for _, d := range dirs {
+			raw, err := os.ReadFile(filepath.Join(lsUserLabDir, d.Name(), "case.json"))
+			var c lsLabCase
+			if err == nil && json.Unmarshal(raw, &c) == nil && c.Case != "" {
+				lsLab = append(lsLab, c)
+			}
+		}
+	})
+	lsLabMu.Lock()
+	defer lsLabMu.Unlock()
+	return append([]lsLabCase(nil), lsLab...)
+}
+
+// lsAddLabCase makes a case part of the library from now on.
+func lsAddLabCase(c lsLabCase) {
+	lsLabCases()
+	lsLabMu.Lock()
+	defer lsLabMu.Unlock()
+	for i := range lsLab {
+		if lsLab[i].Case == c.Case {
+			lsLab[i] = c
+			return
+		}
+	}
+	lsLab = append(lsLab, c)
 }
 
 // lsIncSignature is the set of record kinds an incident is made of.
@@ -137,4 +251,104 @@ func lsFindSimilar(engine string, inc lsIncident, skipCase string) []lsSimilar {
 		out = out[:2]
 	}
 	return out
+}
+
+// ------------------------------------------------------------------ coverage and provenance
+
+// lsLabTopology names a flavour the way the matrix's rows do.
+var lsLabTopology = map[string]string{
+	lsFlavourGalera: "PXC (Galera)", "mysql": "MySQL replication", lsFlavourGroupRepl: "Group Replication",
+	lsFlavourMongoRS: "MongoDB replica set", lsFlavourPGStream: "PostgreSQL streaming", lsFlavourPatroni: "Patroni",
+	lsFlavourValkeyRepl: "Valkey replication / Sentinel", lsFlavourValkeyCluster: "Valkey Cluster",
+}
+
+type lsCoverCell struct {
+	Topology string   `json:"topology"`
+	Do       string   `json:"do"`
+	Status   string   `json:"status"` // right | partial | seen
+	Cases    []string `json:"cases"`
+	Missing  []string `json:"missing,omitempty"`
+}
+
+type lsCoverage struct {
+	Topologies []string            `json:"topologies"`
+	Kinds      []string            `json:"kinds"`
+	Cells      []lsCoverCell       `json:"cells"`
+	Rules      map[string][]string `json:"rules"` // record kind or finding → the cases that exercise it
+	Cases      []lsLabCase         `json:"cases"`
+}
+
+// lsLabCoverage is the matrix of section 8 (engine and topology against what was done) and
+// each rule's provenance, from the lab cases: shipped and saved from runs alike.
+func lsLabCoverage() lsCoverage {
+	cases := lsLabCases()
+	cov := lsCoverage{Rules: map[string][]string{}, Cases: cases}
+	cells := map[[2]string]*lsCoverCell{}
+	topo, kinds := map[string]bool{}, map[string]bool{}
+	for _, c := range cases {
+		t := lsOr(lsLabTopology[c.Flavour], c.Engine+" "+c.Flavour)
+		topo[t] = true
+		for _, ch := range c.Checks {
+			if strings.HasPrefix(ch.Do, "end-") {
+				continue
+			}
+			kinds[ch.Do] = true
+			k := [2]string{t, ch.Do}
+			cell := cells[k]
+			if cell == nil {
+				cell = &lsCoverCell{Topology: t, Do: ch.Do, Status: "seen"}
+				cells[k] = cell
+			}
+			if !lsHas(cell.Cases, c.Case) {
+				cell.Cases = append(cell.Cases, c.Case)
+			}
+			switch {
+			case len(ch.Expect) > 0 && len(ch.Missing) == 0 && cell.Status != "partial":
+				cell.Status = "right"
+			case len(ch.Missing) > 0:
+				cell.Status = "partial"
+				cell.Missing = append(cell.Missing, ch.Missing...)
+			}
+		}
+		for _, in := range c.Incidents {
+			for _, l := range in.Labels {
+				if !lsHas(cov.Rules[l], c.Case) {
+					cov.Rules[l] = append(cov.Rules[l], c.Case)
+				}
+			}
+		}
+	}
+	for t := range topo {
+		cov.Topologies = append(cov.Topologies, t)
+	}
+	for k := range kinds {
+		cov.Kinds = append(cov.Kinds, k)
+	}
+	sort.Strings(cov.Topologies)
+	sort.Strings(cov.Kinds)
+	for _, c := range cells {
+		cov.Cells = append(cov.Cells, *c)
+	}
+	sort.Slice(cov.Cells, func(i, j int) bool {
+		return cov.Cells[i].Topology+cov.Cells[i].Do < cov.Cells[j].Topology+cov.Cells[j].Do
+	})
+	return cov
+}
+
+func lsHas(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
+}
+
+// handleLogLab serves the lab: its cases, the coverage matrix and each rule's provenance.
+func (a *App) handleLogLab(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	writeJSON(w, http.StatusOK, lsLabCoverage())
 }

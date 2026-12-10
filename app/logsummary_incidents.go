@@ -52,6 +52,9 @@ type lsIncident struct {
 // member is declared gone by its peers seconds later, and restarts within half a minute.
 const lsIncidentSlack = 60.0
 
+// lsIncidentSplit is the gap between one finding's records past which they are two incidents.
+const lsIncidentSplit = 600.0
+
 // lsBuildIncidents joins the bundle's dated findings into incidents, in time order.
 func lsBuildIncidents(b *lsBundle) []lsIncident {
 	ev := map[int]*lsEvent{}
@@ -62,6 +65,7 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 		f        lsFinding
 		from, to float64
 		srcs     map[int]bool
+		events   []int
 	}
 	byName := map[string]int{}
 	for _, s := range b.Sources {
@@ -72,12 +76,47 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 		if f.At <= 0 || f.Kind == "note" || f.Kind == "observed" || f.Sev == lsSevOK {
 			continue
 		}
-		sp := span{f: f, from: f.At, to: f.At, srcs: map[int]bool{}}
-		if f.Until > sp.to {
-			sp.to = f.Until
-		}
+		// A finding about the same kind of thing twice, far apart (two probe kills half an
+		// hour apart), is two incidents: its records are split where they are more than
+		// lsIncidentSplit apart, and each part joins what happened around it. Otherwise one
+		// such finding bridges everything between, and creation and a later partition read
+		// as one 40-minute incident.
+		var parts [][]int
+		var cited []*lsEvent
 		for _, n := range f.Events {
 			if e := ev[n]; e != nil {
+				cited = append(cited, e)
+			}
+		}
+		sort.SliceStable(cited, func(i, j int) bool { return cited[i].TS < cited[j].TS })
+		for i, e := range cited {
+			if i == 0 || e.TS-cited[i-1].TS > lsIncidentSplit {
+				parts = append(parts, nil)
+			}
+			parts[len(parts)-1] = append(parts[len(parts)-1], e.No)
+		}
+		if len(parts) == 0 {
+			parts = [][]int{nil}
+		}
+		for pi, part := range parts {
+			sp := span{f: f, from: f.At, to: f.At, srcs: map[int]bool{}, events: part}
+			if f.Until > sp.to {
+				sp.to = f.Until
+			}
+			if len(parts) > 1 {
+				// Each part is its own records' span; the finding's At and Until belong to
+				// the part they fall in.
+				first := ev[part[0]].TS
+				sp.from, sp.to = first, first
+				if pi == 0 && f.At > 0 && f.At < first {
+					sp.from = f.At
+				}
+				if f.Until > 0 && f.Until >= first && (pi == len(parts)-1 || f.Until < ev[parts[pi+1][0]].TS) {
+					sp.to = f.Until
+				}
+			}
+			for _, n := range part {
+				e := ev[n]
 				// A member the record says was lost is involved too: the peers' "pxc-1 is
 				// gone" and pxc-1's own restart are one incident.
 				for _, l := range e.Lost {
@@ -97,11 +136,13 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 				}
 				sp.srcs[e.Src] = true
 			}
+			if len(parts) == 1 {
+				for _, s := range f.Sources {
+					sp.srcs[s] = true
+				}
+			}
+			spans = append(spans, sp)
 		}
-		for _, s := range f.Sources {
-			sp.srcs[s] = true
-		}
-		spans = append(spans, sp)
 	}
 	sort.SliceStable(spans, func(i, j int) bool { return spans[i].from < spans[j].from })
 
@@ -160,10 +201,13 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 			ID: fmt.Sprintf("inc-%d", i+1), Sev: lead.Sev, Kind: lead.Kind, Confidence: lead.Confidence,
 			From: g.from, To: g.to,
 		}
-		seenA, seenS, seenM := map[string]bool{}, map[string]bool{}, map[string]bool{}
+		seenA, seenS, seenM, seenF := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 		cited := map[int]bool{}
 		for _, m := range g.members {
-			inc.Findings = append(inc.Findings, m.f.ID)
+			if !seenF[m.f.ID] {
+				seenF[m.f.ID] = true
+				inc.Findings = append(inc.Findings, m.f.ID)
+			}
 			for _, a := range m.f.Alternatives {
 				if !seenA[a] {
 					seenA[a] = true
@@ -182,7 +226,7 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 					inc.Missing = append(inc.Missing, x)
 				}
 			}
-			for _, n := range m.f.Events {
+			for _, n := range m.events {
 				cited[n] = true
 			}
 		}

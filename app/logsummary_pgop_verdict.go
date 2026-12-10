@@ -191,6 +191,20 @@ func lsPGOpFindingBackup(b *lsBundle) []lsFinding {
 			At:     last.TS, Sources: lsSrcSet(ok), Events: lsEventNos(ok, 4),
 		})
 	}
+	// A later backup closes an earlier "no backups" (C2): the two are facts about different
+	// moments, and read side by side they said both "none" and "one succeeded" about the
+	// whole window.
+	if len(empty) > 0 && len(ok) > 0 && empty[len(empty)-1].TS < ok[0].TS {
+		first := ok[0]
+		out = append(out, lsFinding{
+			ID: "pgop-no-backups", Sev: lsSevInfo,
+			Title:  "pgBackRest had no backups until " + lsClock(first.TS),
+			Detail: fmt.Sprintf("The operator was told the repository was empty from %s; the first backup finished at %s, and no later check said empty again. Ordinary for a new cluster: there was nothing for a restore to start from until then.", lsClock(empty[0].TS), lsClock(first.TS)),
+			At:     empty[0].TS, Until: first.TS,
+			Sources: lsSrcSet(append(append([]lsEvent{}, empty...), first)), Events: lsEventNos(append(append([]lsEvent{}, empty...), first), 4),
+		})
+		empty = nil
+	}
 	if len(empty) > 0 {
 		out = append(out, lsFinding{
 			ID: "pgop-no-backups", Sev: lsSevWarn,

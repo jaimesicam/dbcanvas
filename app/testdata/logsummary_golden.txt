@@ -76,7 +76,6 @@ bad | pxcop-probe-restart | A member was shut down while it had no primary compo
 warn | unavailable | Time spent not answering queries
 warn | sst | A full state snapshot transfer ran
 warn | bootstrap | A new cluster was bootstrapped
-warn | clean-stop | A member left the cluster cleanly
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.4.8-8.1)
 info | flow-control | Flow-control pauses are not recorded in this log
 ## k04-pod-kill
@@ -160,24 +159,24 @@ bad | pg-no-primary | The cluster had no primary for 6.3s
 bad | pg-failover | The cluster changed primary
 warn | pg-diverged | A member was rebuilt from the leader
 warn | pgop-silent-failover | The operator's log says nothing about 1 of the 1 incident(s) in the members' logs
-warn | pgop-no-backups | pgBackRest reports no backups in the repository
 ok | pgop-backup-ok | 1 backup(s) succeeded
 info | pg-lag-invisible | Replication lag is not in this log
+info | pgop-no-backups | pgBackRest had no backups until 21 Sep 18:27:11 UTC
 ## kg-pg-restore
 bad | pg-no-primary | The cluster had no primary for 7.0s
 warn | source-unrecognised-1 | k3d-pg-instance1-nj5s-0.log holds no log
 warn | source-unrecognised-2 | k3d-pg-instance1-v45b-0.log holds no log
-warn | pgop-no-backups | pgBackRest reports no backups in the repository
 warn | pgop-restore | A restore took the cluster down for 25.0s
 ok | pgop-backup-ok | 1 backup(s) succeeded
 info | pg-lag-invisible | Replication lag is not in this log
+info | pgop-no-backups | pgBackRest had no backups until 21 Sep 18:27:11 UTC
 ## kg-pg-stress
 warn | unavailable | Time spent not answering queries
 warn | pg-checkpoint-pressure | Checkpoints are being forced by WAL volume
-warn | pgop-no-backups | pgBackRest reports no backups in the repository
 warn | pgperf-0 | How k3d-pg-instance1-4l9g-0 was performing, from its own log
 warn | pgop-restore | A restore took the cluster down for 25.0s
 ok | pgop-backup-ok | 1 backup(s) succeeded
+info | pgop-no-backups | pgBackRest had no backups until 21 Sep 18:27:11 UTC
 ## kg-pgo-failover
 bad | pg-no-primary | The cluster had no primary for 3.0s
 bad | pg-failover | The cluster changed primary
@@ -516,7 +515,6 @@ info | flow-control | Flow-control pauses are not recorded in this log
 ## s08-crash-signal11
 bad | crash | A server stopped abnormally
 bad | partition | A member was lost, not shut down
-warn | unclean-restart | A node restarted after an unclean stop
 warn | disagreement | The nodes' membership counts differed while one was joining
 warn | unavailable | Time spent not answering queries
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.0.46-38.1)

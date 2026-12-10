@@ -1143,6 +1143,16 @@ Several nodes' logs on one timeline, classified by severity. See
 | What every node was doing at one instant | `GET …/bundles/{id}/at?t=` |
 | Download one source's raw log | `GET …/bundles/{id}/sources/{src}/raw` |
 | Correct a source's clock offset | `POST …/bundles/{id}/offset` |
+| A range of a source's lines, every record explained | `GET …/bundles/{id}/sources/{src}/lines` |
+| Add pasted host output (journal, kernel log) | `POST …/bundles/{id}/evidence` |
+| Generate for one incident | `GET …/bundles/{id}/reproduce?incident=` |
+| Run in DBCanvas: build the lab, do the steps, compare | `POST …/bundles/{id}/reproduce/run` |
+| What DBCanvas did and saw during a collected bundle | `GET …/bundles/{id}/dbcanvas` |
+| Pin a note to an incident or a line | `POST …/bundles/{id}/annotations` |
+| The page as a Markdown report | `GET …/bundles/{id}/report` |
+| The lab cases, coverage matrix and rule provenance | `GET /api/logsummary/lab` |
+| Compare two bundles' incidents, or one bundle's with each other | `GET /api/logsummary/compare?a=&b=` |
+| Runs, and one run with its match report | `GET /api/logsummary/runs`, `GET /api/logsummary/runs/{run}` |
 | Delete a bundle | `DELETE /api/logsummary/bundles/{id}` |
 | Upload logs | `POST /api/logsummary/upload` *(multipart, field `files`)* |
 
