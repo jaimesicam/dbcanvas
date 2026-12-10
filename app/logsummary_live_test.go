@@ -19,6 +19,7 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -1181,4 +1182,107 @@ func TestLogSummaryLabCoverage(t *testing.T) {
 	if len(cov.Rules[lsLabelEndedSilently]) == 0 {
 		t.Error("no case exercises the silent-end rule")
 	}
+}
+
+// A Patroni switchover then a kill of the new leader, as it was read live. Three things the
+// logs alone get wrong unless read carefully: a log that pg_rewind or pg_basebackup copied
+// from another server, a rewind that found nothing to undo, and a killed leader whose lock
+// outlives it.
+func TestLogSummaryPatroniSwitchoverAndKill(t *testing.T) {
+	b := lsLoadScenario(t, "live-patroni-switch")
+	// patroni-2 was rewound from patroni-1 and patroni-3 was built from it: their files
+	// begin with patroni-1's records, which are not theirs.
+	for _, s := range b.Sources {
+		if s.Node != "patroni-1" && s.CopiedFrom != "patroni-1" {
+			t.Errorf("%s: copied from %q, want patroni-1", s.Node, s.CopiedFrom)
+		}
+	}
+	for _, e := range b.Events {
+		if lsNode(b, e.Src) == "patroni-2" && e.Label == "Promoted — new timeline" {
+			t.Errorf("patroni-1's promotion at %s is read as patroni-2's", lsStamp(e.TS))
+		}
+	}
+	// The switchover's rewind of patroni-1 found nothing to undo: only patroni-2 diverged.
+	if f := lsHasFinding(b, "pg-diverged"); f == nil || strings.Contains(f.Detail, "patroni-1 was rewound") {
+		t.Errorf("divergence: %+v", f)
+	}
+	// No primary from the kill to the promotion, about 29 s, though Patroni's lock never said so.
+	if f := lsHasFinding(b, "pg-no-primary"); f == nil || f.Sev != lsSevBad || f.Until-f.At < 25 || f.Until-f.At > 35 {
+		t.Errorf("no primary: %+v", f)
+	}
+	// The stream ending at a promotion is a timeline switch; at the kill, it says who died.
+	sw, kill := false, false
+	for _, e := range b.Events {
+		sw = sw || strings.HasPrefix(e.Reading, "A timeline switch")
+		kill = kill || (e.Label == "The WAL stream broke" && strings.Contains(e.Reading, "patroni-2's own records say it was killed"))
+	}
+	if !sw || !kill {
+		t.Errorf("readings: timeline switch %v, killed leader %v", sw, kill)
+	}
+	// Creating the cluster is a note, not an incident.
+	if f := lsHasFinding(b, "pg-repl-broken"); f != nil && f.Sev != lsSevInfo {
+		t.Errorf("creation read as an incident: %+v", f)
+	}
+	// Generate reads both actions.
+	for _, in := range lsBuildIncidents(b) {
+		r := lsReproduce(b, in)
+		if len(r.Actions) != 2 || r.Actions[0].Do != "switchover" || r.Actions[1].Do != "kill" || r.Actions[1].Node != "patroni-2" {
+			t.Errorf("generate: %+v", r.Actions)
+		}
+	}
+}
+
+// A PXC member cut off by the network for 45 s, as it was read live: a partition with the
+// minority side refusing queries, and Generate reading a cut of about the same length.
+func TestLogSummaryPXCPartition(t *testing.T) {
+	b := lsLoadScenario(t, "live-pxc-partition")
+	if lsHasFinding(b, "partition") == nil || lsHasFinding(b, "quorum") == nil || lsHasFinding(b, "crash") != nil || lsHasFinding(b, "clean-stop") != nil {
+		t.Fatalf("findings: %v", b.Finding)
+	}
+	for _, in := range lsBuildIncidents(b) {
+		if !lsFindingIn(in, "quorum") {
+			continue
+		}
+		r := lsReproduce(b, in)
+		if len(r.Actions) != 1 || r.Actions[0].Do != "partition" || r.Actions[0].Node != "pxc-3" || r.Actions[0].Hold < 40 || r.Actions[0].Hold > 52 {
+			t.Errorf("generate: %+v", r.Actions)
+		}
+		// The cut began at 16:48:37; read from the non-primary view less the suspect timeout.
+		at := time.Unix(int64(r.Actions[0].AtTS), 0).UTC().Format("15:04:05")
+		if at < "16:48:33" || at > "16:48:42" {
+			t.Errorf("the cut is read at %s", at)
+		}
+		return
+	}
+	t.Error("no incident holds the split")
+}
+
+// A MongoDB primary frozen for 30 s, as it was read live: the frozen member's own reports of
+// everybody else down, made the moment it woke, are about its pause; Generate reads a freeze.
+func TestLogSummaryMongoFrozenPrimary(t *testing.T) {
+	b := lsLoadScenario(t, "live-mongo-stepdown")
+	fz := lsMongoFrozen(b)
+	if len(fz) != 1 || fz[0].Node != "mdb-rs-2" {
+		t.Fatalf("frozen: %+v", fz)
+	}
+	f := lsHasFinding(b, "mongo-member-down")
+	if f == nil || strings.Contains(f.Detail, "mdb-rs-1 at") || strings.Contains(f.Detail, "mdb-rs-3 at") || !strings.Contains(f.Detail, "frozen or cut off") {
+		t.Errorf("member down blames the others: %+v", f)
+	}
+	read := false
+	for _, e := range b.Events {
+		read = read || (e.Label == "Stepped down from PRIMARY" && lsNode(b, e.Src) == "mdb-rs-2" && strings.HasPrefix(e.Reading, "It had not been running"))
+	}
+	if !read {
+		t.Error("the frozen primary's step-down is not read as a freeze")
+	}
+	for _, in := range lsBuildIncidents(b) {
+		r := lsReproduce(b, in)
+		for _, a := range r.Actions {
+			if a.Do == "freeze" && a.Node == "mdb-rs-2" && a.Hold > 25 && a.Hold < 35 {
+				return
+			}
+		}
+	}
+	t.Error("Generate does not read the freeze")
 }

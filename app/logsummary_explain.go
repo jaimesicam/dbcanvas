@@ -432,6 +432,14 @@ func lsCrossReading(b *lsBundle, e *lsEvent) {
 		case lsNear(b, e.TS-30, e.TS+30, func(o lsEvent) bool { return o.Label == "Election called by a step-up request" }) != nil:
 			e.Reading = "It stepped down for a step-up request: rs.stepDown(), or a member with a higher priority taking over."
 		default:
+			for _, f := range lsMongoFrozen(b) {
+				if f.Src == e.Src && e.TS >= f.Resumed-1 && e.TS <= f.Resumed+5 {
+					e.Reading = fmt.Sprintf("It had not been running: its log is silent from %s and its peers lost it at %s. Coming back at %s it found a newer primary and stepped down. Frozen (SIGSTOP, a paused VM) or cut off by the network.", lsStamp(f.LastOwn), lsStamp(f.Lost), lsStamp(f.Resumed))
+				}
+			}
+			if e.Reading != "" {
+				break
+			}
 			if w := lsNear(b, e.TS-3, e.TS+3, func(o lsEvent) bool {
 				return other(o) && (o.Label == "Became PRIMARY" || o.Label == "Election succeeded — assuming primary")
 			}); w != nil {
@@ -440,9 +448,18 @@ func lsCrossReading(b *lsBundle, e *lsEvent) {
 				e.Reading = "It stepped down without a shutdown: it lost sight of a majority, or another member was elected with a newer term."
 			}
 		}
+	case e.Label == "The primary ended the stream" && lsNear(b, e.TS, e.TS+3, func(o lsEvent) bool {
+		return o.Src == e.Src && strings.Contains(o.Message, "new target timeline is")
+	}) != nil:
+		e.Reading = "A timeline switch, not a break: a standby was promoted, the old timeline ended here, and this server followed the new one straight away."
 	case e.Label == "The primary ended the stream" || e.Label == "The WAL stream broke":
 		var parts []string
-		if d := lsNear(b, e.TS-30, e.TS+5, func(o lsEvent) bool { return other(o) && o.Label == "Shutdown requested" }); d != nil {
+		killed := func(o lsEvent) bool {
+			return other(o) && (o.Label == lsLabelSDKill || o.Label == "systemd: the server was KILLED (SIGKILL)" || o.Label == lsLabelOOMKill)
+		}
+		if k := lsNear(b, e.TS-30, e.TS+5, killed); k != nil {
+			parts = append(parts, fmt.Sprintf("%s's own records say it was killed (%s) at %s: the stream died with it.", lsNode(b, k.Src), strings.TrimPrefix(k.Label, "systemd: "), lsStamp(k.TS)))
+		} else if d := lsNear(b, e.TS-30, e.TS+5, func(o lsEvent) bool { return other(o) && o.Label == "Shutdown requested" }); d != nil {
 			parts = append(parts, fmt.Sprintf("%s was asked to shut down at %s, %s before: the stream ended with it.", lsNode(b, d.Src), lsStamp(d.TS), lsDur(math.Max(e.TS-d.TS, 0))))
 		} else if d := lsNear(b, e.TS-30, e.TS+5, func(o lsEvent) bool { return other(o) && o.Label == "Patroni: demoting for a switchover" }); d != nil {
 			parts = append(parts, fmt.Sprintf("%s was demoting itself for a switchover.", lsNode(b, d.Src)))
@@ -592,6 +609,23 @@ func lsExplainSource(b *lsBundle, src lsSource, data []byte) []lsLineNote {
 				continue
 			}
 			out = append(out, lsLineNote{From: r.line, Kind: "noise", Sev: lsSevInfo, Label: lsTruncateLabel(r.text), Why: lsNoiseWhy(r.text)})
+		}
+	}
+	// The lines copied from another server's log were blanked before parsing; they are
+	// explained as what they are.
+	if src.CopiedLines > 0 {
+		kept := out[:0]
+		for _, n := range out {
+			if n.From > src.CopiedLines || n.Label == lsLabelCopiedLog {
+				kept = append(kept, n)
+			}
+		}
+		out = kept
+		for _, r := range lsSourceRecords(src.Engine, data) {
+			if r.line <= src.CopiedLines {
+				out = append(out, lsLineNote{From: r.line, Kind: "noise", Sev: lsSevInfo, Label: lsTruncateLabel(r.text),
+					Why: "Written on " + src.CopiedFrom + ", not here: this file began as a copy of " + src.CopiedFrom + "'s log (pg_basebackup or pg_rewind copies the log directory with the data). Read on " + src.CopiedFrom + "'s lane."})
+			}
 		}
 	}
 	sortNotes(out)

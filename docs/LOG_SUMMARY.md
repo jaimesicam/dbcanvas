@@ -456,6 +456,10 @@ verbosity.
   (with the operation count, collections and rollback file path), initial syncs, members
   that fell off the oplog, unclean shutdowns, sync-source churn, dropped connections, index
   builds, cache-size and host-setting warnings, and slow-operation costs.
+- **A frozen member:** when its peers lose a member, its own log is silent across that, and it
+  comes back without a start-up reporting every other member down, it was frozen or cut off
+  (SIGSTOP, a paused VM, a network cut). Its reports on waking are not counted against the
+  others.
 - **mongos and config servers:** shards with no primary, and changes to the cluster's
   shape (shards added, collections sharded, chunks split, moved or merged — recorded by the
   config server primary).
@@ -474,6 +478,14 @@ verbosity.
   small, checkpoint sync stalls, `work_mem` spills (with sizes), slow statements, lock
   waits and deadlocks — and a note when `log_min_duration_statement`, `log_temp_files` or
   `log_lock_waits` are off, because then a quiet log proves nothing.
+- **Copied logs:** `pg_basebackup` and `pg_rewind` copy the log directory with the data, so a
+  replica's log file, or a rewound primary's, begins with its source's records, stamps and
+  process ids unchanged. Records that two logs hold line for line, at the start of one of
+  them, are read only on the server that wrote them; the copy's lane shows what it wrote
+  itself, and **Files** marks the copied lines "Written on …, not here".
+- **No primary** is measured from Patroni's lock and, when a leader is killed and keeps its
+  lock until the TTL runs out, from the standbys losing their stream to the promotion.
+  A rewind that reports "no rewind required" is not a divergence.
 - **Language:** messages are matched in English. A server with non-English `lc_messages`
   is only partly readable; adding `%e` (SQLSTATE) to `log_line_prefix` helps.
 - **Cannot see:** replication lag. A standby logs `waiting for WAL to become available`

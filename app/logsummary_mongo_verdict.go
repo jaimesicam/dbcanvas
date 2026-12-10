@@ -340,7 +340,18 @@ func lsFindingMongoMemberDown(b *lsBundle) []lsFinding {
 	if !lsHasMongoRS(b) {
 		return nil
 	}
-	down := lsPick(b, func(e lsEvent) bool { return e.Code == "21216" && e.Peer != "" })
+	// A frozen member, waking, reports everybody else down: those reports are about its own
+	// pause, not about the others.
+	frozen := lsMongoFrozen(b)
+	waking := func(e lsEvent) bool {
+		for _, f := range frozen {
+			if e.Src == f.Src && e.TS >= f.Resumed-1 && e.TS <= f.Resumed+3 {
+				return true
+			}
+		}
+		return false
+	}
+	down := lsPick(b, func(e lsEvent) bool { return e.Code == "21216" && e.Peer != "" && !waking(e) })
 	if len(down) == 0 {
 		return nil
 	}
@@ -385,6 +396,9 @@ func lsFindingMongoMemberDown(b *lsBundle) []lsFinding {
 		} else {
 			lines = append(lines, fmt.Sprintf("%s at %s", p, lsClock(r.from)))
 		}
+	}
+	for _, f := range frozen {
+		lines = append(lines, fmt.Sprintf("%s's own log is silent from %s to %s and then reports every other member down: it was frozen or cut off (SIGSTOP, a paused VM, a network cut), not the others", f.Node, lsClock(f.LastOwn), lsClock(f.Resumed)))
 	}
 	return []lsFinding{{
 		ID: "mongo-member-down", Sev: lsSevBad, At: down[0].TS,
@@ -1139,6 +1153,63 @@ func lsMongoCreationFindings(b *lsBundle, out []lsFinding) []lsFinding {
 			f.Title = "While the set was being created: " + strings.ToLower(f.Title[:1]) + f.Title[1:]
 			f.Advice = "Part of creating the set (" + lsClock(lo+1) + "), not an incident."
 		}
+	}
+	return out
+}
+
+// lsFrozen is a member that stopped without stopping: its peers lost it, its own log is silent
+// across that, and it comes back without a start-up, at once reporting everybody ELSE down
+// (its heartbeats timed out while it was not running). SIGSTOP, a VM pause, a long swap storm
+// or a network cut write exactly this.
+type lsFrozen struct {
+	Src           int
+	Node          string
+	LastOwn, Lost float64 // its last record before; when the first peer declared it down
+	Resumed       float64 // its first record after
+}
+
+func lsMongoFrozen(b *lsBundle) []lsFrozen {
+	if !lsHasMongoRS(b) {
+		return nil
+	}
+	srcOf := map[string]int{}
+	for _, s := range b.Sources {
+		srcOf[lsMongoShortHost(lsNode(b, s.Idx))] = s.Idx
+	}
+	var out []lsFrozen
+	seen := map[int]float64{}
+	for _, e := range b.Events {
+		if e.Code != "21216" || e.Peer == "" {
+			continue
+		}
+		p, ok := srcOf[lsMongoShortHost(e.Peer)]
+		if !ok || p == e.Src || (seen[p] != 0 && e.TS-seen[p] < 120) {
+			continue
+		}
+		last, next := 0.0, 0.0
+		for _, o := range b.Events {
+			if o.Src != p {
+				continue
+			}
+			if o.TS < e.TS && o.TS > last {
+				last = o.TS
+			}
+			if o.TS > e.TS && (next == 0 || o.TS < next) {
+				next = o.TS
+			}
+		}
+		if next == 0 || next-e.TS > 300 || last == 0 {
+			continue
+		}
+		// It came back on its own (no start-up), and the first thing it said was that the
+		// others were down.
+		back := lsNear(b, next, next+3, func(o lsEvent) bool { return o.Src == p && lsIsStart(o.Label) })
+		blames := lsNear(b, next, next+3, func(o lsEvent) bool { return o.Src == p && o.Code == "21216" })
+		if back != nil || blames == nil {
+			continue
+		}
+		seen[p] = e.TS
+		out = append(out, lsFrozen{Src: p, Node: lsNode(b, p), LastOwn: last, Lost: e.TS, Resumed: next})
 	}
 	return out
 }

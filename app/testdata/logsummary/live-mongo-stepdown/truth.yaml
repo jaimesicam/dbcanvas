@@ -1,0 +1,6 @@
+# What was done to this stack, by whom and when (UTC). Recorded while it was done, 2026-12-10.
+case: MongoDB 8.2 Community replica set, three members
+engine: mongodb
+actions:
+  - {at: "2026-12-10T16:54:59Z", node: mdb-rs-2, do: switchover, by: "DBCanvas switchover: mdb-rs-3 frozen for the election, rs.stepDown on mdb-rs-1, mdb-rs-2 elected", expect: [mongo-election]}
+  - {at: "2026-12-10T16:55:59Z", node: mdb-rs-2, do: freeze, hold: 30s, by: "dbcanvas exec: kill -STOP mongod on the primary mdb-rs-2, kill -CONT 30 s later (16:56:29)", expect: [mongo-member-down]}

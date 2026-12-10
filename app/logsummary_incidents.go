@@ -73,7 +73,7 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 	}
 	var spans []span
 	for _, f := range b.Finding {
-		if f.At <= 0 || f.Kind == "note" || f.Kind == "observed" || f.Sev == lsSevOK {
+		if f.At <= 0 || f.Kind == "note" || f.Kind == "observed" || f.Sev == lsSevOK || f.Sev == lsSevInfo {
 			continue
 		}
 		// A finding about the same kind of thing twice, far apart (two probe kills half an
@@ -86,6 +86,28 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 		for _, n := range f.Events {
 			if e := ev[n]; e != nil {
 				cited = append(cited, e)
+			}
+		}
+		// Records from the cluster's creation do not stretch a finding that is mostly about
+		// later: "replication broke and came back" at creation and again at a kill would
+		// otherwise make creation and the kill one incident.
+		if clo, chi := lsCreationWindow(b); clo != 0 {
+			var later []*lsEvent
+			for _, e := range cited {
+				if e.TS < clo || e.TS > chi {
+					later = append(later, e)
+				}
+			}
+			if len(later) > 0 && len(later) < len(cited) {
+				cited = later
+				if f.At >= clo && f.At <= chi {
+					f.At = later[0].TS
+					for _, e := range later {
+						if e.TS < f.At {
+							f.At = e.TS
+						}
+					}
+				}
 			}
 		}
 		sort.SliceStable(cited, func(i, j int) bool { return cited[i].TS < cited[j].TS })

@@ -1,0 +1,6 @@
+# What was done to this stack, by whom and when (UTC). Recorded while it was done, 2026-12-10.
+case: Patroni 3 members, PostgreSQL 19
+engine: postgres
+actions:
+  - {at: "2026-12-10T16:22:08Z", node: patroni-2, do: switchover, by: "DBCanvas switchover (patronictl switchover) from patroni-1 to patroni-2", expect: [pg-failover]}
+  - {at: "2026-12-10T16:23:23Z", node: patroni-2, do: kill, by: "systemctl kill -s KILL patroni on the leader (Restart=no): Patroni and PostgreSQL killed; started again by hand at 16:24:38", expect: [crash]}

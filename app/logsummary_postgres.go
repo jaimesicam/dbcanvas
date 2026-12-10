@@ -583,6 +583,16 @@ var lsPatroniRules = []lsRule{
 		"replica has been created using"},
 		class: lsClassTransfer, sev: lsSevWarn, label: "Patroni: rebuilding this member from the leader",
 		means: "Patroni is taking a fresh copy of the whole database from the leader, because this member had nothing usable or had diverged too far to rewind. The member serves nothing until it finishes and the leader does real work for the duration."},
+	// pg_rewind's own report, which Patroni logs after it: "no rewind required" (a clean
+	// switchover: the old leader's WAL ends where the fork began) or "rewinding from last
+	// common checkpoint" (writes discarded). Kept apart from the rewind itself so that it is
+	// not folded into it, and the divergence finding can read which it was.
+	{substr: []string{"pg_rewind exit code"},
+		class: lsClassConflict, sev: lsSevInfo, label: "Patroni: pg_rewind finished",
+		means: "pg_rewind's exit status; its report follows on the next record."},
+	{substr: []string{"stderr=pg_rewind"},
+		class: lsClassConflict, sev: lsSevInfo, label: "Patroni: pg_rewind's report",
+		means: "What pg_rewind said it did. \"no rewind required\" means the member had nothing the new leader lacks and nothing was discarded; \"rewinding from last common checkpoint\" means WAL after that point was thrown away."},
 	{substr: []string{"running pg_rewind", "pg_rewind"},
 		class: lsClassConflict, sev: lsSevBad, label: "Patroni: rewinding a diverged member",
 		means: "This member had accepted writes the rest of the cluster never agreed to — it was the primary on the wrong side of a failure — and pg_rewind is discarding them so it can follow the new leader. Those writes are gone, and any client that received a commit for one was told something that is no longer true."},

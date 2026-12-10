@@ -19,28 +19,21 @@
      "Dropped pooled connections",
      "Election started",
      "Election succeeded — assuming primary",
-     "Index build started",
-     "Initial sync required",
-     "Initial sync started",
      "MongoDB starting",
      "Peer mdb-rs-1 went DOWN",
      "Previous shutdown was not clean",
      "Stepped down from PRIMARY",
      "finding:crash",
      "finding:mongo-election",
-     "finding:mongo-index-build",
-     "finding:mongo-initial-sync",
      "finding:mongo-member-down",
      "finding:mongo-no-primary",
      "finding:mongo-pool-churn"
     ],
     "findings": [
-     "mongo-initial-sync",
-     "mongo-index-build",
-     "mongo-election",
      "mongo-pool-churn",
      "mongo-member-down",
      "mongo-no-primary",
+     "mongo-election",
      "crash"
     ]
    }
@@ -56,6 +49,113 @@
     "expect": [
      "crash",
      "mongo-no-primary"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-mongo-stepdown",
+  "title": "MongoDB 8.2 Community replica set, three members",
+  "engine": "mongodb",
+  "flavour": "mongors",
+  "truth": [
+   "2026-12-10T16:54:59Z switchover on mdb-rs-2: DBCanvas switchover: mdb-rs-3 frozen for the election, rs.stepDown on mdb-rs-1, mdb-rs-2 elected",
+   "2026-12-10T16:55:59Z freeze on mdb-rs-2 for 30s: dbcanvas exec: kill -STOP mongod on the primary mdb-rs-2, kill -CONT 30 s later (16:56:29)"
+  ],
+  "incidents": [
+   {
+    "title": "A member could not be reached by the rest of the set",
+    "truth": [
+     "2026-12-10T16:54:59Z switchover on mdb-rs-2: DBCanvas switchover: mdb-rs-3 frozen for the election, rs.stepDown on mdb-rs-1, mdb-rs-2 elected",
+     "2026-12-10T16:55:59Z freeze on mdb-rs-2 for 30s: dbcanvas exec: kill -STOP mongod on the primary mdb-rs-2, kill -CONT 30 s later (16:56:29)"
+    ],
+    "labels": [
+     "Dropped pooled connections",
+     "Election started",
+     "Election succeeded — assuming primary",
+     "Peer mdb-rs-2 went DOWN",
+     "Timed out waiting for a connection",
+     "finding:mongo-election",
+     "finding:mongo-member-down",
+     "finding:mongo-pool-churn"
+    ],
+    "findings": [
+     "mongo-election",
+     "mongo-pool-churn",
+     "mongo-member-down"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "switchover",
+    "node": "mdb-rs-2",
+    "expect": [
+     "mongo-election"
+    ]
+   },
+   {
+    "do": "freeze",
+    "node": "mdb-rs-2",
+    "expect": [
+     "mongo-member-down"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-patroni-switch",
+  "title": "Patroni 3 members, PostgreSQL 19",
+  "engine": "postgres",
+  "flavour": "patroni",
+  "truth": [
+   "2026-12-10T16:22:08Z switchover on patroni-2: DBCanvas switchover (patronictl switchover) from patroni-1 to patroni-2",
+   "2026-12-10T16:23:23Z kill on patroni-2: systemctl kill -s KILL patroni on the leader (Restart=no): Patroni and PostgreSQL killed; started again by hand at 16:24:38"
+  ],
+  "incidents": [
+   {
+    "title": "The cluster had no primary for 30.6s",
+    "truth": [
+     "2026-12-10T16:22:08Z switchover on patroni-2: DBCanvas switchover (patronictl switchover) from patroni-1 to patroni-2",
+     "2026-12-10T16:23:23Z kill on patroni-2: systemctl kill -s KILL patroni on the leader (Restart=no): Patroni and PostgreSQL killed; started again by hand at 16:24:38"
+    ],
+    "labels": [
+     "Patroni: promoted itself to leader",
+     "Patroni: rewinding a diverged member",
+     "Patroni: who holds the leader lock",
+     "PostgreSQL starting",
+     "Promoted — new timeline",
+     "Shut down cleanly",
+     "Shutdown requested",
+     "The WAL stream broke",
+     "The primary ended the stream",
+     "finding:crash",
+     "finding:pg-diverged",
+     "finding:pg-failover",
+     "finding:pg-no-primary",
+     "systemd: the process was KILLED (SIGKILL)"
+    ],
+    "findings": [
+     "pg-no-primary",
+     "pg-failover",
+     "crash",
+     "pg-diverged"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "switchover",
+    "node": "patroni-2",
+    "expect": [
+     "pg-failover"
+    ]
+   },
+   {
+    "do": "kill",
+    "node": "patroni-2",
+    "expect": [
+     "crash"
     ]
    }
   ]
@@ -277,6 +377,66 @@
     "expect": [
      "crash",
      "partition"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-pxc-partition",
+  "title": "Percona XtraDB Cluster 9.7, three members",
+  "engine": "mysql",
+  "flavour": "galera",
+  "truth": [
+   "2026-12-10T16:48:37Z partition on pxc-3 for 45s: dbcanvas exec: tc qdisc add dev eth0 root netem loss 100% on pxc-3, removed 45 s later (16:49:22)"
+  ],
+  "incidents": [
+   {
+    "title": "A new cluster was bootstrapped · pxc-1, pxc-2, pxc-3",
+    "labels": [
+     "Bootstrapped a new cluster",
+     "Joining: state transfer starting",
+     "SST in progress",
+     "Server ready for connections",
+     "Server starting",
+     "State transfer complete",
+     "Synced and serving",
+     "finding:bootstrap",
+     "finding:disagreement",
+     "finding:sst"
+    ],
+    "findings": [
+     "bootstrap",
+     "disagreement",
+     "sst"
+    ]
+   },
+   {
+    "title": "A member was lost, not shut down · pxc-1, pxc-2, pxc-3",
+    "truth": [
+     "2026-12-10T16:48:37Z partition on pxc-3 for 45s: dbcanvas exec: tc qdisc add dev eth0 root netem loss 100% on pxc-3, removed 45 s later (16:49:22)"
+    ],
+    "labels": [
+     "Lost the primary component",
+     "Member(s) left the group",
+     "New component, not primary",
+     "State transfer complete",
+     "Synced and serving",
+     "finding:partition",
+     "finding:quorum"
+    ],
+    "findings": [
+     "partition",
+     "quorum"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "partition",
+    "node": "pxc-3",
+    "expect": [
+     "partition",
+     "quorum"
     ]
    }
   ]

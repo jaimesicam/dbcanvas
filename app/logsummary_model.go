@@ -28,21 +28,25 @@ import (
 
 // lsSource is one log file: one node's view of the cluster.
 type lsSource struct {
-	Idx     int     `json:"idx"`
-	Name    string  `json:"name"`              // file name, or the node label it was read from
-	Node    string  `json:"node"`              // the node's own name, discovered in the log
-	Engine  string  `json:"engine"`            // mysql | postgres | mongodb | valkey
-	Flavour string  `json:"flavour"`           // galera | mysql
-	Version string  `json:"version,omitempty"` // the server version the log prints, when it does
-	Path    string  `json:"path,omitempty"`
-	Origin  string  `json:"origin"`           // upload | node
-	NodeID  string  `json:"nodeId,omitempty"` // canvas node id, when collected from one
-	Bytes   int     `json:"bytes"`
-	Lines   int     `json:"lines"`
-	Records int     `json:"records"` // folded records, before noise is dropped
-	Events  int     `json:"events"`  // classified events kept
-	FirstTS float64 `json:"firstTs"`
-	LastTS  float64 `json:"lastTs"`
+	Idx     int    `json:"idx"`
+	Name    string `json:"name"`              // file name, or the node label it was read from
+	Node    string `json:"node"`              // the node's own name, discovered in the log
+	Engine  string `json:"engine"`            // mysql | postgres | mongodb | valkey
+	Flavour string `json:"flavour"`           // galera | mysql
+	Version string `json:"version,omitempty"` // the server version the log prints, when it does
+	// CopiedFrom names the server whose records this log began with, and CopiedLines how
+	// many of its leading lines they are (logsummary_copied.go).
+	CopiedFrom  string  `json:"copiedFrom,omitempty"`
+	CopiedLines int     `json:"copiedLines,omitempty"`
+	Path        string  `json:"path,omitempty"`
+	Origin      string  `json:"origin"`           // upload | node
+	NodeID      string  `json:"nodeId,omitempty"` // canvas node id, when collected from one
+	Bytes       int     `json:"bytes"`
+	Lines       int     `json:"lines"`
+	Records     int     `json:"records"` // folded records, before noise is dropped
+	Events      int     `json:"events"`  // classified events kept
+	FirstTS     float64 `json:"firstTs"`
+	LastTS      float64 `json:"lastTs"`
 	// Offset is added to every timestamp from this source, in seconds. It exists for
 	// host clock skew, which is the one misalignment parsing cannot fix.
 	Offset float64        `json:"offset"`
@@ -190,7 +194,11 @@ const lsMaxEvents = 120000
 func lsBuild(inputs []lsInput) *lsBundle {
 	b := &lsBundle{Sources: []lsSource{}, Events: []lsEvent{}, Phases: []lsPhase{},
 		Names: map[string]string{}}
+	copies := lsFindCopies(inputs)
 	for i, in := range inputs {
+		if c, ok := copies[i]; ok {
+			in.Data = lsBlankCopied(in.Data, c)
+		}
 		src, events, names := lsBuildSource(i, in)
 		b.Sources = append(b.Sources, src)
 		b.Events = append(b.Events, events...)
@@ -201,15 +209,8 @@ func lsBuild(inputs []lsInput) *lsBundle {
 	// Merge in time order. Stable, and tie-broken by source then line, so two records
 	// written in the same microsecond on two nodes keep a deterministic order instead of
 	// shuffling between requests.
-	sort.SliceStable(b.Events, func(i, j int) bool {
-		if b.Events[i].TS != b.Events[j].TS {
-			return b.Events[i].TS < b.Events[j].TS
-		}
-		if b.Events[i].Src != b.Events[j].Src {
-			return b.Events[i].Src < b.Events[j].Src
-		}
-		return b.Events[i].Line < b.Events[j].Line
-	})
+	lsCopiedNotes(b, inputs, copies)
+	lsSortEvents(b.Events)
 	lsApplyNames(b)
 	lsGRPromoteMembers(b)
 	b.Events = lsCollapse(b.Events)
@@ -226,6 +227,21 @@ func lsBuild(inputs []lsInput) *lsBundle {
 	b.Phases = lsBuildPhases(b)
 	b.Finding = lsFindings(b)
 	return b
+}
+
+// lsSortEvents merges in time order. Stable, and tie-broken by source then line, so two
+// records written in the same microsecond on two nodes keep a deterministic order instead of
+// shuffling between requests.
+func lsSortEvents(ev []lsEvent) {
+	sort.SliceStable(ev, func(i, j int) bool {
+		if ev[i].TS != ev[j].TS {
+			return ev[i].TS < ev[j].TS
+		}
+		if ev[i].Src != ev[j].Src {
+			return ev[i].Src < ev[j].Src
+		}
+		return ev[i].Line < ev[j].Line
+	})
 }
 
 // lsApplyNames rewrites member UUIDs in event text as node names.

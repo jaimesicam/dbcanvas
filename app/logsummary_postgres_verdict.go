@@ -20,6 +20,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"sort"
 	"strings"
 )
@@ -162,14 +163,18 @@ func lsFindingPGNoPrimary(b *lsBundle) []lsFinding {
 	none := lsPick(b, func(e lsEvent) bool {
 		return e.Code == "" && strings.Contains(e.Message, "Lock owner: None")
 	})
-	if len(none) == 0 {
-		return nil
-	}
 	// The gap closes at the next record naming an owner, on any member.
 	owned := lsPick(b, func(e lsEvent) bool {
 		return strings.Contains(e.Message, "Lock owner: ") && !strings.Contains(e.Message, "Lock owner: None")
 	})
 	total, worst, at := 0.0, 0.0, 0.0
+	gaps, gapEv := lsPGWriteGaps(b)
+	for _, g := range gaps {
+		if d := g[1] - g[0]; d > worst {
+			worst, at = d, g[0]
+		}
+		total += g[1] - g[0]
+	}
 	for _, e := range none {
 		end := b.Summary.LastTS
 		for _, o := range owned {
@@ -193,10 +198,19 @@ func lsFindingPGNoPrimary(b *lsBundle) []lsFinding {
 	return []lsFinding{{
 		ID: "pg-no-primary", Sev: lsSevBad,
 		Title:  fmt.Sprintf("The cluster had no primary for %s", lsDur(worst)),
-		Detail: fmt.Sprintf("Patroni reported the leader lock as unheld from %s. A PostgreSQL cluster with no primary takes no writes at all — every INSERT, UPDATE and DELETE fails — while the standbys carry on answering reads perfectly, which is why an application can look half-alive through one of these.", lsClock(at)),
+		Detail: lsPGNoPrimaryDetail(at, gaps) + " A PostgreSQL cluster with no primary takes no writes at all — every INSERT, UPDATE and DELETE fails — while the standbys carry on answering reads perfectly, which is why an application can look half-alive through one of these.",
 		Advice: "The interesting question is always why the previous leader stopped, and that is above this in the same window: a demotion, a stood-down leader, or a member that was not healthy enough to take over.",
-		At:     at, Sources: lsSrcSet(none), Events: lsEventNos(none, 6),
+		At:     at, Until: at + worst, Sources: lsSrcSet(append(append([]lsEvent{}, none...), gapEv...)), Events: lsEventNos(append(append([]lsEvent{}, gapEv...), none...), 6),
 	}}
+}
+
+func lsPGNoPrimaryDetail(at float64, gaps [][2]float64) string {
+	for _, g := range gaps {
+		if g[0] == at {
+			return fmt.Sprintf("From %s, when the standbys lost their primary, to %s, when one was promoted. Patroni's lock does not show it: a leader that is killed keeps its key until the TTL runs out.", lsClock(g[0]), lsClock(g[1]))
+		}
+	}
+	return fmt.Sprintf("Patroni reported the leader lock as unheld from %s.", lsClock(at))
 }
 
 // lsFindingPGDiverged — writes that were accepted and then thrown away.
@@ -206,7 +220,11 @@ func lsFindingPGNoPrimary(b *lsBundle) []lsFinding {
 // rest of the cluster never agreed to; pg_rewind discards it, and a rebuild from the leader
 // discards the whole data directory along with it.
 func lsFindingPGDiverged(b *lsBundle) []lsFinding {
-	rewind := lsPick(b, func(e lsEvent) bool { return e.Label == "Patroni: rewinding a diverged member" })
+	// A rewind that found nothing to undo is not a divergence: after a clean switchover the
+	// old leader runs pg_rewind and is told "no rewind required".
+	rewind := lsPick(b, func(e lsEvent) bool {
+		return e.Label == "Patroni: rewinding a diverged member" && !lsPGRewindNoop(b, e)
+	})
 	// A rebuild is only an incident if the member had already been serving. Every replica
 	// in a new cluster is created by copying the leader, and reporting that as writes
 	// discarded would flag every healthy deployment on the day it was built. The test is
@@ -242,6 +260,62 @@ func lsFindingPGDiverged(b *lsBundle) []lsFinding {
 		Advice: advice,
 		At:     ev[0].TS, Sources: lsSrcSet(ev), Events: lsEventNos(ev, 6),
 	}}
+}
+
+// lsPGRewindNoop is whether pg_rewind, run at e, reported that there was nothing to rewind.
+func lsPGRewindNoop(b *lsBundle, e lsEvent) bool {
+	for _, o := range b.Events {
+		if o.Src == e.Src && o.TS >= e.TS && o.TS-e.TS < 5 && strings.Contains(o.Message+"\n"+o.Detail, "no rewind required") {
+			return true
+		}
+	}
+	return false
+}
+
+// lsPGWriteGaps are the stretches with no primary that Patroni's lock does not show: a leader
+// killed keeps its key until the TTL runs out, so the survivors never log "Lock owner: None".
+// Each unplanned promotion is measured back to when the standbys first lost their primary.
+func lsPGWriteGaps(b *lsBundle) (gaps [][2]float64, cites []lsEvent) {
+	lastProm := 0.0
+	for _, e := range b.Events {
+		if e.Label != "Patroni: promoted itself to leader" && e.Label != "Promoted — new timeline" {
+			continue
+		}
+		if e.TS-lastProm < 5 {
+			continue
+		}
+		prev := lastProm
+		lastProm = e.TS
+		if lsNear(b, e.TS-30, e.TS, func(o lsEvent) bool {
+			return o.Label == "Patroni: demoting for a switchover" || o.Label == "Patroni: handover requested" || o.Label == "Promotion requested"
+		}) != nil {
+			continue
+		}
+		// Where it began: the old primary's own kill record when there is one (the latest
+		// before the promotion), else the first standby to lose its stream.
+		from := math.Max(e.TS-120, prev+5)
+		var lost *lsEvent
+		for i := range b.Events {
+			o := &b.Events[i]
+			if o.TS >= from && o.TS <= e.TS && (o.Label == lsLabelSDKill || o.Label == lsLabelEndedSilently) {
+				lost = o
+			}
+		}
+		if lost == nil {
+			lost = lsNear(b, from, e.TS, func(o lsEvent) bool {
+				switch o.Label {
+				case "The WAL stream broke", "The primary ended the stream", "Cannot reach the primary":
+					return true
+				}
+				return false
+			})
+		}
+		if lost != nil && e.TS-lost.TS >= 1 {
+			gaps = append(gaps, [2]float64{lost.TS, e.TS})
+			cites = append(cites, *lost, e)
+		}
+	}
+	return gaps, cites
 }
 
 // lsFindingPGReplBroken — replication that cannot resume on its own.

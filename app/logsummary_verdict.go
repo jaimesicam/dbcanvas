@@ -88,6 +88,7 @@ func lsFindings(b *lsBundle) []lsFinding {
 	}
 	out = lsContain(out)
 	out = lsMongoCreationFindings(b, out)
+	out = lsPGCreationFindings(b, out)
 	lsAnnotate(b, out)
 	// Ids are what the page and "show me" key on, so two findings may not share one. A check
 	// that finds the same kind of thing twice (two restores, two members) keeps its id for

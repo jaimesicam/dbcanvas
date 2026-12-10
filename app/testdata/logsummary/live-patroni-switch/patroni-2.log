@@ -1,0 +1,368 @@
+2026-12-10 16:20:59.269 UTC [2784] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-10 16:20:59.269 UTC [2784] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-10 16:20:59.271 UTC [2784] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-10 16:20:59.275 UTC [2784] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-10 16:20:59.277 UTC [2791] LOG:  database system was shut down at 2026-12-10 16:20:58 UTC
+2026-12-10 16:20:59.277 UTC [2792] FATAL:  the database system is starting up
+2026-12-10 16:20:59.278 UTC [2784] LOG:  database system is ready to accept connections
+2026-12-10 16:21:00.651 UTC [2789] LOG:  checkpoint starting: force wait
+2026-12-10 16:21:01.079 UTC [2789] LOG:  checkpoint complete: force wait: wrote 4 buffers (0.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.403 s, sync=0.005 s, total=0.428 s; sync files=6, longest=0.005 s, average=0.001 s; distance=8859 kB, estimate=8859 kB; lsn=0/02000080, redo lsn=0/02000028
+2026-12-10 16:21:01.726 UTC [2804] ERROR:  replication slot "patroni_2" does not exist
+2026-12-10 16:21:01.726 UTC [2804] STATEMENT:  START_REPLICATION SLOT "patroni_2" 0/03000000 TIMELINE 1
+2026-12-10 16:21:01.730 UTC [2805] ERROR:  replication slot "patroni_2" does not exist
+2026-12-10 16:21:01.730 UTC [2805] STATEMENT:  START_REPLICATION SLOT "patroni_2" 0/03000000 TIMELINE 1
+2026-12-10 16:21:02.893 UTC [2789] LOG:  checkpoint starting: force wait
+2026-12-10 16:21:02.910 UTC [2789] LOG:  checkpoint complete: force wait: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.017 s; sync files=0, longest=0.000 s, average=0.000 s; distance=16384 kB, estimate=16384 kB; lsn=0/03000080, redo lsn=0/03000028
+2026-12-10 16:21:03.562 UTC [2808] ERROR:  replication slot "patroni_3" does not exist
+2026-12-10 16:21:03.562 UTC [2808] STATEMENT:  START_REPLICATION SLOT "patroni_3" 0/04000000 TIMELINE 1
+2026-12-10 16:21:03.566 UTC [2809] ERROR:  replication slot "patroni_3" does not exist
+2026-12-10 16:21:03.566 UTC [2809] STATEMENT:  START_REPLICATION SLOT "patroni_3" 0/04000000 TIMELINE 1
+2026-12-10 16:21:06.738 UTC [2827] ERROR:  replication slot "patroni_2" does not exist
+2026-12-10 16:21:06.738 UTC [2827] STATEMENT:  START_REPLICATION SLOT "patroni_2" 0/03000000 TIMELINE 1
+2026-12-10 16:21:08.575 UTC [2828] ERROR:  replication slot "patroni_3" does not exist
+2026-12-10 16:21:08.575 UTC [2828] STATEMENT:  START_REPLICATION SLOT "patroni_3" 0/04000000 TIMELINE 1
+2026-12-10 16:22:09.196 UTC [2789] LOG:  checkpoint starting: fast force wait
+2026-12-10 16:22:09.200 UTC [2789] LOG:  checkpoint complete: fast force wait: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.005 s; sync files=0, longest=0.000 s, average=0.000 s; distance=16384 kB, estimate=16384 kB; lsn=0/040000B8, redo lsn=0/04000060
+2026-12-10 16:22:09.200 UTC [2784] LOG:  received fast shutdown request
+2026-12-10 16:22:09.201 UTC [2784] LOG:  aborting any active transactions
+2026-12-10 16:22:09.201 UTC [2798] FATAL:  terminating connection due to administrator command
+2026-12-10 16:22:09.201 UTC [2798] DETAIL:  Signal sent by PID 2784, UID 26.
+2026-12-10 16:22:09.201 UTC [2817] FATAL:  terminating connection due to administrator command
+2026-12-10 16:22:09.201 UTC [2817] DETAIL:  Signal sent by PID 2784, UID 26.
+2026-12-10 16:22:09.202 UTC [2784] LOG:  background worker "logical replication launcher" (PID 2796) exited with exit code 1
+2026-12-10 16:22:09.203 UTC [2789] LOG:  shutting down
+2026-12-10 16:22:09.213 UTC [2789] LOG:  checkpoint starting: shutdown fast
+2026-12-10 16:22:09.216 UTC [2789] LOG:  checkpoint complete: shutdown fast: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.004 s; sync files=0, longest=0.000 s, average=0.000 s; distance=0 kB, estimate=14745 kB; lsn=0/04000138, redo lsn=0/04000138
+2026-12-10 16:22:09.221 UTC [2784] LOG:  database system is shut down
+2026-12-10 16:22:12.620 UTC [2943] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-10 16:22:12.620 UTC [2943] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-10 16:22:12.620 UTC [2943] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-10 16:22:12.621 UTC [2943] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-10 16:22:12.624 UTC [2950] LOG:  database system was shut down at 2026-12-10 16:22:09 UTC
+2026-12-10 16:22:12.624 UTC [2950] LOG:  entering standby mode
+2026-12-10 16:22:12.626 UTC [2950] LOG:  consistent recovery state reached at 0/040001B8
+2026-12-10 16:22:12.626 UTC [2950] LOG:  invalid record length at 0/040001B8: expected at least 24, got 0
+2026-12-10 16:22:12.626 UTC [2943] LOG:  database system is ready to accept read-only connections
+2026-12-10 16:22:12.631 UTC [2951] LOG:  fetching timeline history file for timeline 2 from primary server
+2026-12-10 16:22:12.631 UTC [2951] LOG:  started streaming WAL from primary at 0/04000000 on timeline 1
+2026-12-10 16:22:12.631 UTC [2951] LOG:  replication terminated by primary server
+2026-12-10 16:22:12.631 UTC [2951] DETAIL:  End of WAL reached on timeline 1 at 0/040001B8.
+2026-12-10 16:22:12.631 UTC [2950] LOG:  new target timeline is 2
+2026-12-10 16:22:12.632 UTC [2951] LOG:  restarted WAL streaming at 0/04000000 on timeline 2
+2026-12-10 16:22:12.643 UTC [2950] LOG:  redo starts at 0/040001B8
+2026-12-10 16:23:23.486 UTC [2951] FATAL:  could not receive data from WAL stream: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+2026-12-10 16:23:23.486 UTC [2950] LOG:  invalid record length at 0/04000338: expected at least 24, got 0
+2026-12-10 16:23:23.489 UTC [3016] FATAL:  streaming replication receiver "patroni-cluster-01" could not connect to the primary server: connection to server at "patroni-2.example.net" (10.112.4.3), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-10 16:23:23.489 UTC [2950] LOG:  waiting for WAL to become available at 0/04000350
+2026-12-10 16:23:28.494 UTC [3053] FATAL:  streaming replication receiver "patroni-cluster-01" could not connect to the primary server: connection to server at "patroni-2.example.net" (10.112.4.3), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-10 16:23:28.494 UTC [2950] LOG:  waiting for WAL to become available at 0/04000350
+2026-12-10 16:23:33.492 UTC [3055] FATAL:  streaming replication receiver "patroni-cluster-01" could not connect to the primary server: connection to server at "patroni-2.example.net" (10.112.4.3), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-10 16:23:33.492 UTC [2950] LOG:  waiting for WAL to become available at 0/04000350
+2026-12-10 16:23:38.497 UTC [3056] FATAL:  streaming replication receiver "patroni-cluster-01" could not connect to the primary server: connection to server at "patroni-2.example.net" (10.112.4.3), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-10 16:23:38.497 UTC [2950] LOG:  waiting for WAL to become available at 0/04000350
+2026-12-10 16:23:43.497 UTC [3057] FATAL:  streaming replication receiver "patroni-cluster-01" could not connect to the primary server: connection to server at "patroni-2.example.net" (10.112.4.3), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-10 16:23:43.497 UTC [2950] LOG:  waiting for WAL to become available at 0/04000350
+2026-12-10 16:23:48.502 UTC [3058] FATAL:  streaming replication receiver "patroni-cluster-01" could not connect to the primary server: connection to server at "patroni-2.example.net" (10.112.4.3), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-10 16:23:48.502 UTC [2950] LOG:  waiting for WAL to become available at 0/04000350
+2026-12-10 16:23:52.094 UTC [2950] LOG:  received promote request
+2026-12-10 16:23:52.094 UTC [2950] LOG:  redo done at 0/04000300 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 99.45 s
+2026-12-10 16:23:52.095 UTC [2950] LOG:  selected new timeline ID: 3
+2026-12-10 16:23:52.112 UTC [2950] LOG:  archive recovery complete
+2026-12-10 16:23:52.114 UTC [2948] LOG:  checkpoint starting: force
+2026-12-10 16:23:52.114 UTC [2943] LOG:  database system is ready to accept connections
+2026-12-10 16:23:52.121 UTC [2948] LOG:  checkpoint complete: force: wrote 0 buffers (0.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.002 s, sync=0.001 s, total=0.008 s; sync files=2, longest=0.001 s, average=0.001 s; distance=0 kB, estimate=0 kB; lsn=0/04000400, redo lsn=0/04000370
+2026-12-10 16:24:39.341 UTC [3132] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-10 16:24:39.341 UTC [3132] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-10 16:24:39.342 UTC [3132] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-10 16:24:39.343 UTC [3132] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-10 16:24:39.345 UTC [3139] LOG:  database system was interrupted while in recovery at log time 2026-12-10 16:23:52 UTC
+2026-12-10 16:24:39.345 UTC [3139] HINT:  If this has occurred more than once some data might be corrupted and you might need to choose an earlier recovery target.
+2026-12-10 16:24:39.375 UTC [3139] LOG:  starting backup recovery with redo LSN 0/04000228, checkpoint LSN 0/04000280, on timeline ID 2
+2026-12-10 16:24:39.375 UTC [3139] LOG:  entering standby mode
+2026-12-10 16:24:39.376 UTC [3139] LOG:  redo starts at 0/04000228
+2026-12-10 16:24:39.377 UTC [3139] LOG:  completed backup recovery with redo LSN 0/04000228 and end LSN 0/0404BE20
+2026-12-10 16:24:39.377 UTC [3139] LOG:  consistent recovery state reached at 0/0404BE20
+2026-12-10 16:24:39.377 UTC [3139] LOG:  invalid record length at 0/0404BE20: expected at least 24, got 0
+2026-12-10 16:24:39.377 UTC [3132] LOG:  database system is ready to accept read-only connections
+2026-12-10 16:24:39.382 UTC [3140] LOG:  started streaming WAL from primary at 0/04000000 on timeline 3
+Starting Runners to orchestrate a high-availability PostgreSQL...
+2026-12-10 16:21:00,485 INFO: Using default value thread_stack_size = 524288
+2026-12-10 16:21:00,489 INFO: Patroni global thread_pool_size = 5
+2026-12-10 16:21:00,545 INFO: Selected new etcd server http://patroni-3.example.net:2379
+2026-12-10 16:21:00,547 INFO: No PostgreSQL configuration items changed, nothing to reload.
+2026-12-10 16:21:00,548 INFO: REST API thread_pool_size = 5
+Started Runners to orchestrate a high-availability PostgreSQL.
+2026-12-10 16:21:00,592 INFO: Lock owner: patroni-1; I am patroni-2
+2026-12-10 16:21:00,634 INFO: trying to bootstrap from leader 'patroni-1'
+2026-12-10 16:21:01,565 INFO: replica has been created using basebackup
+2026-12-10 16:21:01,566 INFO: bootstrapped from leader 'patroni-1'
+2026-12-10 16:21:01.684 UTC [2771] LOG:  redirecting log output to logging collector process
+2026-12-10 16:21:01.684 UTC [2771] HINT:  Future log output will appear in directory "log".
+2026-12-10 16:21:01,685 INFO: postmaster pid=2771
+localhost:5432 - rejecting connections
+localhost:5432 - rejecting connections
+localhost:5432 - accepting connections
+2026-12-10 16:21:02,698 INFO: Lock owner: patroni-1; I am patroni-2
+2026-12-10 16:21:02,698 INFO: establishing a new patroni heartbeat connection to postgres
+2026-12-10 16:21:02,793 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:21:04,851 INFO: establishing a new patroni restapi connection to postgres
+2026-12-10 16:21:09,523 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:21:19,554 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:21:30,009 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:21:40,009 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:21:50,008 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:22:00,012 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:22:10,054 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:22:10,294 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:22:10,380 INFO: Cleaning up failover key after acquiring leader lock...
+2026-12-10 16:22:10,464 INFO: promoted self to leader by acquiring session lock
+server promoting
+2026-12-10 16:22:10,464 INFO: Lock owner: patroni-2; I am patroni-2
+2026-12-10 16:22:10,551 INFO: updated leader lock during promote
+2026-12-10 16:22:11,641 INFO: no action. I am (patroni-2), the leader with the lock
+2026-12-10 16:22:21,560 INFO: no action. I am (patroni-2), the leader with the lock
+2026-12-10 16:22:31,602 INFO: no action. I am (patroni-2), the leader with the lock
+2026-12-10 16:22:41,514 INFO: no action. I am (patroni-2), the leader with the lock
+2026-12-10 16:22:51,512 INFO: no action. I am (patroni-2), the leader with the lock
+2026-12-10 16:23:01,514 INFO: no action. I am (patroni-2), the leader with the lock
+2026-12-10 16:23:11,512 INFO: no action. I am (patroni-2), the leader with the lock
+2026-12-10 16:23:21,514 INFO: no action. I am (patroni-2), the leader with the lock
+patroni.service: Sent signal SIGKILL to main process 2746 (patroni) on client request.
+patroni.service: Sending signal SIGKILL to process 2771 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2772 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2774 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2775 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2776 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2777 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2788 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2797 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2907 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2908 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2909 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2921 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2930 (postgres) on client request.
+patroni.service: Sending signal SIGKILL to process 2753 (patroni) on client request.
+patroni.service: Sending signal SIGKILL to process 2754 (patroni) on client request.
+patroni.service: Sending signal SIGKILL to process 2755 (patroni) on client request.
+patroni.service: Sending signal SIGKILL to process 2756 (patroni) on client request.
+patroni.service: Sending signal SIGKILL to process 2757 (patroni) on client request.
+patroni.service: Sending signal SIGKILL to process 2758 (patroni) on client request.
+patroni.service: Sending signal SIGKILL to process 2760 (patroni) on client request.
+patroni.service: Sending signal SIGKILL to process 2762 (patroni) on client request.
+patroni.service: Main process exited, code=killed, status=9/KILL
+patroni.service: Failed with result 'signal'.
+patroni.service: Unit process 2921 (postgres) remains running after unit stopped.
+Starting Runners to orchestrate a high-availability PostgreSQL...
+2026-12-10 16:24:38,624 INFO: Using default value thread_stack_size = 524288
+2026-12-10 16:24:38,628 INFO: Patroni global thread_pool_size = 5
+2026-12-10 16:24:38,685 INFO: Selected new etcd server http://patroni-3.example.net:2379
+2026-12-10 16:24:38,688 INFO: No PostgreSQL configuration items changed, nothing to reload.
+2026-12-10 16:24:38,689 INFO: REST API thread_pool_size = 5
+Started Runners to orchestrate a high-availability PostgreSQL.
+2026-12-10 16:24:38,733 WARNING: Postgresql is not running.
+2026-12-10 16:24:38,733 INFO: Lock owner: patroni-1; I am patroni-2
+2026-12-10 16:24:38,734 INFO: pg_controldata:
+  pg_control version number: 1905
+  Catalog version number: 202610061
+  Database system identifier: 7717711166930791128
+  Database cluster state: in production
+  pg_control last modified: Thu Dec 10 16:22:10 2026
+  Latest checkpoint location: 0/04000280
+  Latest checkpoint's REDO location: 0/04000228
+  Latest checkpoint's REDO WAL file: 000000020000000000000004
+  Latest checkpoint's TimeLineID: 2
+  Latest checkpoint's PrevTimeLineID: 2
+  Latest checkpoint's full_page_writes: on
+  Latest checkpoint's logical decoding: off
+  Latest checkpoint's NextXID: 0:665
+  Latest checkpoint's NextOID: 16385
+  Latest checkpoint's NextMultiXactId: 1
+  Latest checkpoint's NextMultiOffset: 1
+  Latest checkpoint's oldestXID: 655
+  Latest checkpoint's oldestXID's DB: 1
+  Latest checkpoint's oldestActiveXID: 665
+  Latest checkpoint's oldestMultiXid: 1
+  Latest checkpoint's oldestMulti's DB: 1
+  Latest checkpoint's oldestCommitTsXid: 0
+  Latest checkpoint's newestCommitTsXid: 0
+  Time of latest checkpoint: Thu Dec 10 16:22:10 2026
+  Fake LSN counter for unlogged rels: 0/000003E8
+  Minimum recovery ending location: 0/00000000
+  Min recovery ending loc's timeline: 0
+  Backup start location: 0/00000000
+  Backup end location: 0/00000000
+  End-of-backup record required: no
+  wal_level setting: replica
+  wal_log_hints setting: on
+  max_connections setting: 200
+  max_worker_processes setting: 8
+  max_wal_senders setting: 10
+  max_prepared_xacts setting: 0
+  max_locks_per_xact setting: 64
+  track_commit_timestamp setting: off
+  Maximum data alignment: 8
+  Database block size: 8192
+  Blocks per segment of large relation: 131072
+  Pages per SLRU segment: 32
+  WAL block size: 8192
+  Bytes per WAL segment: 16777216
+  Maximum length of identifiers: 64
+  Maximum columns in an index: 32
+  Maximum size of a TOAST chunk: 1996
+  Size of a large-object chunk: 2048
+  Date/time type storage: 64-bit integers
+  Float8 argument passing: by value
+  Data page checksum version: 1
+  Default char data signedness: signed
+  Mock authentication nonce: 13d9dea1e734b7917c9bae7bdac15a9cb6ab18a4f8de9a69a5990482500034e9
+2026-12-10 16:24:38,778 INFO: doing crash recovery in a single user mode
+2026-12-10 16:24:38,864 WARNING: Postgresql is not running.
+2026-12-10 16:24:38,864 INFO: Lock owner: patroni-1; I am patroni-2
+2026-12-10 16:24:38,864 INFO: pg_controldata:
+  pg_control version number: 1905
+  Catalog version number: 202610061
+  Database system identifier: 7717711166930791128
+  Database cluster state: shut down
+  pg_control last modified: Thu Dec 10 16:24:38 2026
+  Latest checkpoint location: 0/05000028
+  Latest checkpoint's REDO location: 0/05000028
+  Latest checkpoint's REDO WAL file: 000000020000000000000005
+  Latest checkpoint's TimeLineID: 2
+  Latest checkpoint's PrevTimeLineID: 2
+  Latest checkpoint's full_page_writes: on
+  Latest checkpoint's logical decoding: off
+  Latest checkpoint's NextXID: 0:665
+  Latest checkpoint's NextOID: 16385
+  Latest checkpoint's NextMultiXactId: 1
+  Latest checkpoint's NextMultiOffset: 1
+  Latest checkpoint's oldestXID: 655
+  Latest checkpoint's oldestXID's DB: 1
+  Latest checkpoint's oldestActiveXID: 0
+  Latest checkpoint's oldestMultiXid: 1
+  Latest checkpoint's oldestMulti's DB: 1
+  Latest checkpoint's oldestCommitTsXid: 0
+  Latest checkpoint's newestCommitTsXid: 0
+  Time of latest checkpoint: Thu Dec 10 16:24:38 2026
+  Fake LSN counter for unlogged rels: 0/000003E8
+  Minimum recovery ending location: 0/00000000
+  Min recovery ending loc's timeline: 0
+  Backup start location: 0/00000000
+  Backup end location: 0/00000000
+  End-of-backup record required: no
+  wal_level setting: replica
+  wal_log_hints setting: on
+  max_connections setting: 200
+  max_worker_processes setting: 8
+  max_wal_senders setting: 10
+  max_prepared_xacts setting: 0
+  max_locks_per_xact setting: 64
+  track_commit_timestamp setting: off
+  Maximum data alignment: 8
+  Database block size: 8192
+  Blocks per segment of large relation: 131072
+  Pages per SLRU segment: 32
+  WAL block size: 8192
+  Bytes per WAL segment: 16777216
+  Maximum length of identifiers: 64
+  Maximum columns in an index: 32
+  Maximum size of a TOAST chunk: 1996
+  Size of a large-object chunk: 2048
+  Date/time type storage: 64-bit integers
+  Float8 argument passing: by value
+  Data page checksum version: 1
+  Default char data signedness: signed
+  Mock authentication nonce: 13d9dea1e734b7917c9bae7bdac15a9cb6ab18a4f8de9a69a5990482500034e9
+2026-12-10 16:24:38,865 INFO: Lock owner: patroni-1; I am patroni-2
+2026-12-10 16:24:38,867 INFO: Local timeline=2 lsn=0/5000028
+2026-12-10 16:24:38,874 INFO: primary_timeline=3
+2026-12-10 16:24:38,874 INFO: primary: history=1	0/40001B8	no recovery target specified
+2	0/4000338	no recovery target specified
+2026-12-10 16:24:38,918 INFO: running pg_rewind from patroni-1
+2026-12-10 16:24:38,930 INFO: running pg_rewind from dbname=postgres user=postgres host=patroni-1.example.net port=5432 target_session_attrs=read-write
+2026-12-10 16:24:39,185 INFO: pg_rewind exit code=0
+2026-12-10 16:24:39,185 INFO:  stdout=
+2026-12-10 16:24:39,185 INFO:  stderr=pg_rewind: servers diverged at WAL location 0/04000338 on timeline 2
+pg_rewind: rewinding from last common checkpoint at 0/04000280 on timeline 2
+pg_rewind: Done!
+2026-12-10 16:24:39,185 WARNING: Postgresql is not running.
+2026-12-10 16:24:39,185 INFO: Lock owner: patroni-1; I am patroni-2
+2026-12-10 16:24:39,186 INFO: pg_controldata:
+  pg_control version number: 1905
+  Catalog version number: 202610061
+  Database system identifier: 7717711166930791128
+  Database cluster state: in archive recovery
+  pg_control last modified: Thu Dec 10 16:24:39 2026
+  Latest checkpoint location: 0/04000400
+  Latest checkpoint's REDO location: 0/04000370
+  Latest checkpoint's REDO WAL file: 000000030000000000000004
+  Latest checkpoint's TimeLineID: 3
+  Latest checkpoint's PrevTimeLineID: 3
+  Latest checkpoint's full_page_writes: on
+  Latest checkpoint's logical decoding: off
+  Latest checkpoint's NextXID: 0:665
+  Latest checkpoint's NextOID: 16385
+  Latest checkpoint's NextMultiXactId: 1
+  Latest checkpoint's NextMultiOffset: 1
+  Latest checkpoint's oldestXID: 655
+  Latest checkpoint's oldestXID's DB: 1
+  Latest checkpoint's oldestActiveXID: 665
+  Latest checkpoint's oldestMultiXid: 1
+  Latest checkpoint's oldestMulti's DB: 1
+  Latest checkpoint's oldestCommitTsXid: 0
+  Latest checkpoint's newestCommitTsXid: 0
+  Time of latest checkpoint: Thu Dec 10 16:23:52 2026
+  Fake LSN counter for unlogged rels: 0/000003E8
+  Minimum recovery ending location: 0/0404BE20
+  Min recovery ending loc's timeline: 3
+  Backup start location: 0/00000000
+  Backup end location: 0/00000000
+  End-of-backup record required: no
+  wal_level setting: replica
+  wal_log_hints setting: on
+  max_connections setting: 200
+  max_worker_processes setting: 8
+  max_wal_senders setting: 10
+  max_prepared_xacts setting: 0
+  max_locks_per_xact setting: 64
+  track_commit_timestamp setting: off
+  Maximum data alignment: 8
+  Database block size: 8192
+  Blocks per segment of large relation: 131072
+  Pages per SLRU segment: 32
+  WAL block size: 8192
+  Bytes per WAL segment: 16777216
+  Maximum length of identifiers: 64
+  Maximum columns in an index: 32
+  Maximum size of a TOAST chunk: 1996
+  Size of a large-object chunk: 2048
+  Date/time type storage: 64-bit integers
+  Float8 argument passing: by value
+  Data page checksum version: 1
+  Default char data signedness: signed
+  Mock authentication nonce: 13d9dea1e734b7917c9bae7bdac15a9cb6ab18a4f8de9a69a5990482500034e9
+2026-12-10 16:24:39,186 INFO: Lock owner: patroni-1; I am patroni-2
+2026-12-10 16:24:39,227 INFO: starting as a secondary
+2026-12-10 16:24:39,338 INFO: postmaster pid=3132
+localhost:5432 - no response
+2026-12-10 16:24:39.341 UTC [3132] LOG:  redirecting log output to logging collector process
+2026-12-10 16:24:39.341 UTC [3132] HINT:  Future log output will appear in directory "log".
+localhost:5432 - accepting connections
+localhost:5432 - accepting connections
+2026-12-10 16:24:40,363 INFO: Lock owner: patroni-1; I am patroni-2
+2026-12-10 16:24:40,363 INFO: establishing a new patroni heartbeat connection to postgres
+2026-12-10 16:24:40,464 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:24:43,224 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:24:53,727 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:25:03,727 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:25:13,726 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:25:23,267 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:25:33,728 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)
+2026-12-10 16:25:43,773 INFO: no action. I am (patroni-2), a secondary, and following a leader (patroni-1)

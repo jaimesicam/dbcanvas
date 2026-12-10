@@ -352,6 +352,18 @@ func lsReproduce(b *lsBundle, inc lsIncident) lsRepro {
 			add(a)
 		}
 	}
+	// A member frozen: its peers lost it and it came back on its own, blaming them.
+	for _, f := range lsMongoFrozen(b) {
+		if f.Lost < inc.From-30 || f.Lost > inc.To+30 || lsHasAction(acts, f.Node, "kill") || lsHasAction(acts, f.Node, "freeze") {
+			continue
+		}
+		const electionTimeout = 10.0 // electionTimeoutMillis' default: how long before peers give up on it
+		at := math.Max(f.LastOwn, f.Lost-electionTimeout)
+		acts = append(acts, lsAction{AtTS: at, Node: f.Node, Do: "freeze", Hold: f.Resumed - at,
+			Cmd: fmt.Sprintf("kill -STOP $(pidof %s)", proc), Undo: fmt.Sprintf("kill -CONT $(pidof %s)", proc),
+			Why: "Its peers lost it, its own log is silent across that, and it came back without a start-up reporting every other member down: frozen (a network cut writes the same)."})
+		r.Assumptions = append(r.Assumptions, fmt.Sprintf("%s's freeze is read as beginning %.0f s before its peers declared it down (the election timeout's default) and ending at its first record after.", f.Node, electionTimeout))
+	}
 	sw, demoted := lsSwitchovers(b, inc, acts)
 	if len(sw) > 0 {
 		// The old primary's stop or restart during a switchover is the switchover's own

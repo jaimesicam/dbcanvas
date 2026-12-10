@@ -163,11 +163,11 @@ ok | pgop-backup-ok | 1 backup(s) succeeded
 info | pg-lag-invisible | Replication lag is not in this log
 info | pgop-no-backups | pgBackRest had no backups until 21 Sep 18:27:11 UTC
 ## kg-pg-restore
-bad | pg-no-primary | The cluster had no primary for 7.0s
 warn | source-unrecognised-1 | k3d-pg-instance1-nj5s-0.log holds no log
 warn | source-unrecognised-2 | k3d-pg-instance1-v45b-0.log holds no log
 warn | pgop-restore | A restore took the cluster down for 25.0s
 ok | pgop-backup-ok | 1 backup(s) succeeded
+info | pg-no-primary | While the cluster was being created: the cluster had no primary for 7.0s
 info | pg-lag-invisible | Replication lag is not in this log
 info | pgop-no-backups | pgBackRest had no backups until 21 Sep 18:27:11 UTC
 ## kg-pg-stress
@@ -183,7 +183,7 @@ bad | pg-failover | The cluster changed primary
 warn | pg-diverged | A member was rebuilt from the leader
 info | pg-lag-invisible | Replication lag is not in this log
 ## kg-pgo-restore
-bad | pg-no-primary | The cluster had no primary for 12.4s
+info | pg-no-primary | While the cluster was being created: the cluster had no primary for 12.4s
 info | pg-lag-invisible | Replication lag is not in this log
 ## km01-bootstrap
 bad | mongo-cache-config | 3 members each sized their cache as though alone on the host — 42.6 GiB between them
@@ -264,11 +264,28 @@ warn | mongo-pool-churn | Connections to mdb-rs-1, mdb-rs-3 were dropped and re-
 info | mongo-initial-sync | While the set was being created: a member rebuilt itself from another member's data
 info | mongo-lag-invisible | Replication lag is not in this log
 info | mongo-index-build | While the set was being created: index builds in this window
+## live-mongo-stepdown
+bad | mongo-member-down | A member could not be reached by the rest of the set
+bad | mongo-cache-config | 3 members each sized their cache as though alone on the host — 36.6 GiB between them
+warn | unavailable | Time spent not answering queries
+warn | mongo-election | The set elected a primary 3 times
+warn | mongo-pool-churn | Connections to mdb-rs-1, mdb-rs-2 were dropped and re-made
+info | mongo-initial-sync | While the set was being created: a member rebuilt itself from another member's data
+info | mongo-lag-invisible | Replication lag is not in this log
+info | mongo-index-build | While the set was being created: index builds in this window
+## live-patroni-switch
+bad | crash | A server stopped abnormally
+bad | pg-no-primary | The cluster had no primary for 30.6s
+bad | pg-diverged | A diverged member had its writes discarded
+bad | pg-failover | The cluster changed primary 2 times, 1 of them unplanned
+warn | unavailable | Time spent not answering queries
+info | pg-repl-broken | While the cluster was being created: replication broke and came back
+info | pg-lag-invisible | Replication lag is not in this log
+info | pgperf-0 | How patroni-1 was performing, from its own log
 ## live-pg-stream
 bad | crash | A server stopped abnormally
 info | pg-lag-invisible | Replication lag is not in this log
 info | pgperf-0 | How pg-stream-pgdg-1 was performing, from its own log
-info | pgperf-1 | How pg-stream-pgdg-2 was performing, from its own log
 ## live-ps-repl
 bad | crash | A server stopped abnormally
 bad | replication-broken | Replication stopped on an error and this log does not show it starting again
@@ -284,6 +301,15 @@ warn | sst | A full state snapshot transfer ran
 warn | desync | A member desynced itself from the group
 warn | bootstrap | A new cluster was bootstrapped
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.4.11-12.1)
+info | flow-control | Flow-control pauses are not recorded in this log
+## live-pxc-partition
+bad | partition | A member was lost, not shut down
+bad | quorum | The cluster split — one side kept quorum, the other did not
+bad | unavailable | Time spent not answering queries
+warn | disagreement | The nodes' membership counts differed while one was joining
+warn | sst | A full state snapshot transfer ran
+warn | bootstrap | A new cluster was bootstrapped
+warn | pxcop-settings | What this cluster is actually configured with (PXC 9.7.2-3.1)
 info | flow-control | Flow-control pauses are not recorded in this log
 ## live-vk-sentinel
 warn | unavailable | Time spent not answering queries
@@ -411,15 +437,13 @@ info | mongo-lag-invisible | Replication lag is not in this log
 ## p01-patroni-cluster
 bad | crash | A server stopped abnormally
 bad | pg-dcs-lost | The leader stood down because it could not reach the DCS
-bad | pg-no-primary | The cluster had no primary for 3.9s
+bad | pg-no-primary | The cluster had no primary for 30.5s
 bad | pg-diverged | A diverged member had its writes discarded
 bad | pg-failover | The cluster changed primary 3 times, 2 of them unplanned
 warn | unavailable | Time spent not answering queries
-warn | pg-repl-broken | Replication broke and came back
+info | pg-repl-broken | While the cluster was being created: replication broke and came back
 info | pg-lag-invisible | Replication lag is not in this log
 info | pgperf-0 | How pat-1 was performing, from its own log
-info | pgperf-1 | How pat-2 was performing, from its own log
-info | pgperf-2 | How pat-3 was performing, from its own log
 ## p02-streaming
 bad | pg-failover | The cluster changed primary
 info | pg-lag-invisible | Replication lag is not in this log
