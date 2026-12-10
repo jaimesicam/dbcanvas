@@ -22,7 +22,7 @@ function Metrics({ n }) {
 
 function PlanNode({ n, flagged, focused, onFocus, details }) {
   return (
-    <div className={`border-l-2 py-0.5 pr-1 ${focused ? 'bg-primary/10' : ''} ${flagged ? 'border-warning' : 'border-transparent'}`}
+    <div className={`border-l-2 py-0.5 pr-1 ${onFocus ? 'cursor-pointer' : ''} ${focused ? 'bg-primary/10' : ''} ${flagged ? 'border-warning' : 'border-transparent'}`}
       style={{ paddingLeft: 4 + n.depth * 14 }} onClick={onFocus ? () => onFocus(n.id) : undefined}>
       <div className="flex flex-wrap items-baseline gap-x-1.5 text-[11px]">
         <span className="text-muted">#{n.id}</span>

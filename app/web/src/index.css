@@ -170,6 +170,19 @@ body { margin:0; background:var(--bg); color:var(--fg); font-family:var(--ui-tex
      tried — a filled, dashed box — and the hint under it says why. */
   .ui-input:disabled { opacity: 0.65; cursor: not-allowed; background: var(--surface2) !important; border-style: dashed !important; }
 
+  /* The hand, wherever a click does something. Tailwind 4's preflight gives a button the
+     arrow, so without this nothing in the app said it could be clicked: buttons, tabs, menu
+     items, links, checkboxes and their labels, selects, the summary of a <details>. Set here,
+     in the base layer, so a component that wants another cursor (cursor-grab on a node,
+     cursor-ew-resize on a splitter, cursor-help) still has it. A control that is disabled, or
+     says so with aria-disabled, shows that it cannot be used. */
+  :where(button, a[href], summary, select, label:has(input[type="checkbox"], input[type="radio"]),
+    input:is([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"], [type="submit"], [type="button"], [type="reset"]),
+    [role="button"], [role="tab"], [role="link"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"],
+    [role="option"], [role="switch"], [role="checkbox"], [role="radio"], [role="treeitem"]) { cursor: pointer; }
+  :where(button, select, input, textarea, fieldset, [role]):is(:disabled, [aria-disabled="true"]),
+  :where(label:has(input:disabled)) { cursor: not-allowed; }
+
   /* Every page. The app has ~45 pages of hand-built tables and controls, so
      the defaults they share are set here once rather than page by page — and in this
      layer, so a page that styles its own header or row still wins. */

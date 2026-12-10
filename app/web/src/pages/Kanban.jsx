@@ -743,7 +743,7 @@ function Column({ col, cards, matches, setColEl, setBodyEl, drag, kbd, kbdCard, 
               onPointerDown={onCardPress(it.card.id)} onKeyDown={onCardKey(it.card)}
               onClick={() => onOpenCard(it.card.id)}
               onContextMenu={(e) => { e.preventDefault(); setCardMenu({ x: e.clientX, y: e.clientY, card: it.card }) }}
-              className="rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary"
+              className="cursor-pointer rounded-lg outline-none focus-visible:ring-2 focus-visible:ring-primary"
               style={{ touchAction: 'manipulation' }}
               aria-label={`${it.card.title}. Space to move, Enter to open.`}>
               <CardFace card={it.card} lifted={it.lifted} />

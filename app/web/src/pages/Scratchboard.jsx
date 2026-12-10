@@ -253,7 +253,7 @@ export function AddCardMenu({ onPick, className = '', style }) {
 export function BoardTab({ board, active, canKeep, onSelect, onRename, onKeep, onRemove, removable }) {
   const [editing, setEditing] = useState(false)
   return (
-    <div className={`group flex items-center gap-1 rounded-t-md border border-b-0 px-2 py-1 text-xs ${active ? 'bg-surface text-fg' : 'bg-surface2 text-muted hover:text-fg'}`}
+    <div className={`group flex cursor-pointer items-center gap-1 rounded-t-md border border-b-0 px-2 py-1 text-xs ${active ? 'bg-surface text-fg' : 'bg-surface2 text-muted hover:text-fg'}`}
       onClick={onSelect}>
       {canKeep && (
         <button className={`rounded p-0.5 ${board.keep ? 'text-primary' : 'text-muted'} hover:text-fg`}
