@@ -266,3 +266,332 @@ export function edgeState(da, db, deployed) {
   if (da?.state === 'running' && db?.state === 'running') return 'ready'
   return 'waiting'
 }
+
+// ------------------------------------------------------------ routing round the cards
+
+// The router (routeConnections) draws every connection as an orthogonal line that never passes
+// through a card it does not join. Lanes that wrap into several columns, and a lane skipped on
+// the way, used to send a line straight through whatever stood in between; this one finds its
+// way through the gaps instead:
+//
+//   - The free space is a sparse grid: lines CLEAR away from every unit's sides (a unit is a
+//     free node, or a cluster with whatever hangs under it), the channel above the lanes, the
+//     one below, and the points where connections leave and arrive.
+//   - Each connection is the cheapest path on it, every bend costing BEND (so a line takes a
+//     few long runs rather than a staircase), from a side of one end to a side of the other. A
+//     cluster member leaves from its left or right side, out through its cluster's side; a free
+//     node or a cluster may use any side, the one facing the other end costing least.
+//   - Lines of different ends that run along the same stretch are then set apart (TRACK apart),
+//     so they do not lie on top of each other; lines from one end to several (a client and its
+//     databases) keep a shared trunk.
+//   - A label goes on the longest stretch where its pill touches no card and no other label.
+//
+// Pure, like the rest of this file: rectangles in, points out.
+
+const CLEAR = 14 // how far a line keeps from a card
+const BEND = 36 // what a bend costs, in pixels of length
+const TRACK = 6 // between two lines set apart on one stretch
+const MAX_TRACKS = 5 // so the outermost stays CLEAR - 2 * TRACK from a card
+
+// laneLabelRects is where each lane's name pill stands (StackDesigner draws it 12px into the
+// lane's box, which starts LANE_BOX_PAD left of the lane): lines go round it too.
+export function laneLabelRects(lanes, pad = 12) {
+  return lanes.map((l) => ({ x: l.x - pad + 12, y: l.top + 12, w: Math.min(l.w + pad, l.label.length * 6.6 + 36), h: 20 }))
+}
+
+// endSides is where a connection may leave an end: its sides, each with the point on the end
+// and the point CLEAR outside its unit. end: { rect, unit } — the card (a member's own card, or
+// the node or cluster) and the unit it stands in (the cluster with its tables, or the same).
+function endSides(end) {
+  const r = end.rect, u = end.unit || end.rect
+  const member = r.x > u.x + 0.5 || r.x + r.w < u.x + u.w - 0.5 || r.y > u.y + 0.5
+  const cy = r.y + r.h / 2, cx = r.x + r.w / 2
+  const sides = [
+    { side: 'l', at: { x: r.x, y: cy }, out: { x: u.x - CLEAR, y: cy }, axis: 'h' },
+    { side: 'r', at: { x: r.x + r.w, y: cy }, out: { x: u.x + u.w + CLEAR, y: cy }, axis: 'h' },
+  ]
+  if (!member) {
+    sides.push({ side: 't', at: { x: cx, y: u.y }, out: { x: cx, y: u.y - CLEAR }, axis: 'v' })
+    // A cluster with tables under it: the line leaves from under the tables.
+    sides.push({ side: 'b', at: { x: cx, y: u.y + u.h }, out: { x: cx, y: u.y + u.h + CLEAR }, axis: 'v' })
+  }
+  return sides
+}
+
+// sidePenalty: the side facing the other end is free, one across costs a little, the far side more.
+function sidePenalty(side, from, to) {
+  const dx = to.x - from.x, dy = to.y - from.y
+  const facing = Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'r' : 'l') : (dy >= 0 ? 'b' : 't')
+  if (side === facing) return 0
+  const opposite = { l: 'r', r: 'l', t: 'b', b: 't' }[facing]
+  return side === opposite ? 4 * BEND : BEND
+}
+
+// MinHeap of [cost, id].
+class Heap {
+  constructor() { this.a = [] }
+  get size() { return this.a.length }
+  push(c, id) {
+    const a = this.a
+    a.push([c, id])
+    let i = a.length - 1
+    while (i > 0) {
+      const p = (i - 1) >> 1
+      if (a[p][0] <= a[i][0]) break
+      ;[a[p], a[i]] = [a[i], a[p]]
+      i = p
+    }
+  }
+  pop() {
+    const a = this.a
+    const top = a[0]
+    const last = a.pop()
+    if (a.length) {
+      a[0] = last
+      let i = 0
+      for (;;) {
+        const l = 2 * i + 1, r = l + 1
+        let m = i
+        if (l < a.length && a[l][0] < a[m][0]) m = l
+        if (r < a.length && a[r][0] < a[m][0]) m = r
+        if (m === i) break
+        ;[a[m], a[i]] = [a[i], a[m]]
+        i = m
+      }
+    }
+    return top
+  }
+}
+
+// buildGrid is the free space: the x and y lines, and which steps between neighbouring points
+// are open (a step is closed when it runs into a card, kept CLEAR - 1 round).
+function buildGrid(obstacles, extraX, extraY, top, bottom) {
+  const xs = new Set(extraX.map(Math.round)), ys = new Set(extraY.map(Math.round))
+  for (const o of obstacles) {
+    xs.add(Math.round(o.x - CLEAR)); xs.add(Math.round(o.x + o.w + CLEAR))
+    ys.add(Math.round(o.y - CLEAR)); ys.add(Math.round(o.y + o.h + CLEAR))
+  }
+  ys.add(Math.round(top)); ys.add(Math.round(bottom))
+  const X = [...xs].sort((a, b) => a - b), Y = [...ys].sort((a, b) => a - b)
+  // A gap wider than two clearances gets a line down its middle too, so a line through a
+  // channel runs in it, not hugging one side.
+  const mids = (V, horiz) => {
+    const out = []
+    for (let i = 1; i < V.length; i++) {
+      const a = V[i - 1], b = V[i]
+      if (b - a < 3 * CLEAR) continue
+      const m = Math.round((a + b) / 2)
+      // Only where the middle is free of every card along some of its length.
+      out.push(m)
+    }
+    return out
+  }
+  const X2 = [...new Set([...X, ...mids(X)])].sort((a, b) => a - b)
+  const Y2 = [...new Set([...Y, ...mids(Y)])].sort((a, b) => a - b)
+  const c = CLEAR - 1
+  const nx = X2.length, ny = Y2.length
+  const free = new Uint8Array(nx * ny).fill(1)
+  const hOpen = new Uint8Array(nx * ny).fill(1), vOpen = new Uint8Array(nx * ny).fill(1)
+  // Each card, kept CLEAR - 1 round, closes the points inside it and the steps that enter it:
+  // found by binary search on the sorted lines, so the cost is the cards' area on the grid, not
+  // every point against every card.
+  const lower = (V, v) => { let lo = 0, hi = V.length; while (lo < hi) { const m = (lo + hi) >> 1; if (V[m] <= v) lo = m + 1; else hi = m } return lo } // first index with V > v
+  const upper = (V, v) => { let lo = 0, hi = V.length; while (lo < hi) { const m = (lo + hi) >> 1; if (V[m] < v) lo = m + 1; else hi = m } return lo } // first index with V >= v
+  for (const o of obstacles) {
+    const x0 = o.x - c, x1 = o.x + o.w + c, y0 = o.y - c, y1 = o.y + o.h + c
+    const i0 = lower(X2, x0), i1 = upper(X2, x1) // grid x strictly inside: i0 .. i1-1
+    const j0 = lower(Y2, y0), j1 = upper(Y2, y1)
+    for (let j = j0; j < j1; j++) {
+      for (let i = i0; i < i1; i++) free[j * nx + i] = 0
+      // A horizontal step that crosses the card's x span on this row, from either side.
+      for (let i = Math.max(0, i0 - 1); i < Math.min(nx - 1, i1); i++) hOpen[j * nx + i] = 0
+    }
+    for (let i = i0; i < i1; i++) {
+      for (let j = Math.max(0, j0 - 1); j < Math.min(ny - 1, j1); j++) vOpen[j * nx + i] = 0
+    }
+  }
+  // A step is open only between two free points.
+  for (let j = 0; j < ny; j++) for (let i = 0; i < nx; i++) {
+    const k = j * nx + i
+    if (i + 1 >= nx || !free[k] || !free[k + 1]) hOpen[k] = 0
+    if (j + 1 >= ny || !free[k] || !free[k + nx]) vOpen[k] = 0
+  }
+  return { X: X2, Y: Y2, nx, ny, free, hOpen, vOpen }
+}
+
+// findPath is the cheapest path on the grid from any start to any goal (both grid points with
+// the axis the line arrives or leaves along), or null. work holds the arrays one routing pass
+// shares between its paths (a stamp says which entries this search wrote).
+function findPath(g, starts, goals, work) {
+  const { X, Y, nx, hOpen, vOpen } = g
+  const { dist, prev, seen } = work
+  const stamp = ++work.stamp
+  const goalCost = new Map(goals.map((gl) => [gl.k * 2 + gl.ax, gl.cost]))
+  const gx = goals.map((gl) => X[gl.k % nx]), gy = goals.map((gl) => Y[(gl.k / nx) | 0])
+  const h = (k) => {
+    const x = X[k % nx], y = Y[(k / nx) | 0]
+    let best = Infinity
+    for (let q = 0; q < gx.length; q++) { const v = Math.abs(gx[q] - x) + Math.abs(gy[q] - y); if (v < best) best = v }
+    return best
+  }
+  const heap = new Heap()
+  const relax = (id2, c, from, k2) => {
+    if (seen[id2] !== stamp || c < dist[id2]) { seen[id2] = stamp; dist[id2] = c; prev[id2] = from; heap.push(c + h(k2), id2) }
+  }
+  for (const s of starts) relax(s.k * 2 + s.ax, s.cost, -1, s.k)
+  let best = Infinity, bestId = -1
+  while (heap.size) {
+    const [f, id] = heap.pop()
+    if (f >= best) break
+    const d = dist[id]
+    const k = id >> 1, ax = id & 1
+    if (f - h(k) > d + 1e-6) continue // a stale entry
+    const gc = goalCost.get(id)
+    if (gc !== undefined && d + gc < best) { best = d + gc; bestId = id }
+    const i = k % nx
+    if (i + 1 < nx && hOpen[k]) relax((k + 1) * 2, d + X[i + 1] - X[i] + (ax ? BEND : 0), id, k + 1)
+    if (i > 0 && hOpen[k - 1]) relax((k - 1) * 2, d + X[i] - X[i - 1] + (ax ? BEND : 0), id, k - 1)
+    const j = (k / nx) | 0
+    if (vOpen[k] && j + 1 < Y.length) relax((k + nx) * 2 + 1, d + Y[j + 1] - Y[j] + (ax ? 0 : BEND), id, k + nx)
+    if (j > 0 && vOpen[k - nx]) relax((k - nx) * 2 + 1, d + Y[j] - Y[j - 1] + (ax ? 0 : BEND), id, k - nx)
+  }
+  if (bestId < 0) return null
+  const pts = []
+  for (let id = bestId; id >= 0; id = prev[id]) {
+    const k = id >> 1
+    pts.push({ x: X[k % nx], y: Y[(k / nx) | 0] })
+  }
+  return pts.reverse()
+}
+
+// simplify drops repeated and collinear points.
+function simplify(pts) {
+  const out = []
+  for (const p of pts) {
+    const last = out[out.length - 1]
+    if (last && last.x === p.x && last.y === p.y) continue
+    if (out.length >= 2) {
+      const a = out[out.length - 2]
+      if ((a.x === last.x && last.x === p.x) || (a.y === last.y && last.y === p.y)) { out[out.length - 1] = p; continue }
+    }
+    out.push(p)
+  }
+  return out
+}
+
+// segmentCrosses: an orthogonal segment against a rectangle, its own ends left out.
+export function segmentCrosses(a, b, r, pad = 1) {
+  const x1 = Math.min(a.x, b.x), x2 = Math.max(a.x, b.x), y1 = Math.min(a.y, b.y), y2 = Math.max(a.y, b.y)
+  return x1 < r.x + r.w - pad && x2 > r.x + pad && y1 < r.y + r.h - pad && y2 > r.y + pad
+}
+
+// routeConnections routes every connection: conns [{ id, a: { rect, unit, key }, b: {…} }] — each
+// end's card, the unit it stands in, and that unit's key; obstacles [{ key, x, y, w, h }] — every
+// unit (and anything else a line must not cross: the lanes' name pills, with no key). Returns
+// Map id → points, each line in the order its connection was given.
+export function routeConnections(conns, obstacles, { top, bottom } = {}) {
+  const out = new Map()
+  if (!conns.length) return out
+  const tops = obstacles.map((o) => o.y), bottoms = obstacles.map((o) => o.y + o.h)
+  const above = top ?? Math.min(...tops) - 3 * CLEAR
+  const below = bottom ?? Math.max(...bottoms) + 3 * CLEAR
+  const ends = conns.map((c) => ({ c, sa: endSides(c.a), sb: endSides(c.b) }))
+  const extraX = [], extraY = []
+  for (const e of ends) for (const s of [...e.sa, ...e.sb]) { extraX.push(s.out.x); extraY.push(s.out.y) }
+  const g = buildGrid(obstacles, extraX, extraY, above, below)
+  const at = (p) => {
+    const i = g.X.indexOf(Math.round(p.x)), j = g.Y.indexOf(Math.round(p.y))
+    return i < 0 || j < 0 ? -1 : j * g.nx + i
+  }
+  const center = (r) => ({ x: r.x + r.w / 2, y: r.y + r.h / 2 })
+  const size = g.nx * g.ny * 2
+  const work = { dist: new Float64Array(size), prev: new Int32Array(size), seen: new Uint32Array(size), stamp: 0 }
+  const routed = []
+  for (const { c, sa, sb } of ends) {
+    const ca = center(c.a.rect), cb = center(c.b.rect)
+    const starts = [], goals = []
+    for (const s of sa) {
+      const k = at(s.out)
+      if (k >= 0 && g.free[k]) starts.push({ k, ax: s.axis === 'h' ? 0 : 1, cost: sidePenalty(s.side, ca, cb), s })
+    }
+    for (const s of sb) {
+      const k = at(s.out)
+      if (k >= 0 && g.free[k]) goals.push({ k, ax: s.axis === 'h' ? 0 : 1, cost: sidePenalty(s.side, cb, ca), s })
+    }
+    // Arriving along the other axis costs a bend, so a goal is offered both ways.
+    const goalsBoth = goals.flatMap((gl) => [gl, { ...gl, ax: 1 - gl.ax, cost: gl.cost + BEND }])
+    const startsBoth = starts.flatMap((st) => [st, { ...st, ax: 1 - st.ax, cost: st.cost + BEND }])
+    const path = starts.length && goals.length ? findPath(g, startsBoth, goalsBoth, work) : null
+    if (!path) { routed.push({ c, pts: null }); continue }
+    const first = path[0], last = path[path.length - 1]
+    const s0 = starts.find((st) => st.s.out.x === first.x && st.s.out.y === first.y)?.s || sa[0]
+    const s1 = goals.find((gl) => gl.s.out.x === last.x && gl.s.out.y === last.y)?.s || sb[0]
+    routed.push({ c, pts: simplify([s0.at, ...path, s1.at]) })
+  }
+  spreadTracks(routed)
+  for (const r of routed) out.set(r.c.id, r.pts)
+  return out
+}
+
+// spreadTracks sets apart lines that run along the same stretch: on each grid line, segments of
+// different connections that overlap take tracks TRACK apart, centred on it — except lines that
+// share an end, which may share the stretch (a trunk). A line's first and last segments, into
+// its cards, stay where they are.
+function spreadTracks(routed) {
+  const runs = new Map() // "h:y" or "v:x" → [{ r, i, lo, hi }]
+  for (const r of routed) {
+    if (!r.pts) continue
+    for (let i = 1; i + 2 < r.pts.length; i++) {
+      const a = r.pts[i], b = r.pts[i + 1]
+      const key = a.y === b.y ? `h:${a.y}` : `v:${a.x}`
+      const [lo, hi] = a.y === b.y ? [Math.min(a.x, b.x), Math.max(a.x, b.x)] : [Math.min(a.y, b.y), Math.max(a.y, b.y)]
+      if (!runs.has(key)) runs.set(key, [])
+      runs.get(key).push({ r, i, lo, hi })
+    }
+  }
+  const shares = (p, q) => p.r.c.a.key === q.r.c.a.key || p.r.c.b.key === q.r.c.b.key
+  for (const [key, segs] of runs) {
+    if (segs.length < 2) continue
+    segs.sort((p, q) => p.lo - q.lo || p.hi - q.hi)
+    // Each segment takes the lowest track no overlapping segment of another end holds.
+    const track = new Map()
+    for (const s of segs) {
+      const busy = new Set()
+      for (const [o, t] of track) if (o.lo < s.hi && s.lo < o.hi && !shares(o, s)) busy.add(t)
+      const same = [...track].find(([o]) => shares(o, s) && o.lo < s.hi && s.lo < o.hi)
+      let t = same ? same[1] : 0
+      while (busy.has(t) && t < MAX_TRACKS) t++
+      track.set(s, Math.min(t, MAX_TRACKS - 1))
+    }
+    const n = Math.max(...track.values()) + 1
+    if (n < 2) continue
+    for (const [s, t] of track) {
+      const off = (t - (n - 1) / 2) * TRACK
+      const a = s.r.pts[s.i], b = s.r.pts[s.i + 1]
+      if (key[0] === 'h') { a.y += off; b.y += off } else { a.x += off; b.x += off }
+    }
+  }
+}
+
+// labelSpot is where a label pill of width w goes on a line: the middle of the longest segment
+// where the pill touches no obstacle and no label already placed (taken), else the longest
+// segment's middle. A pill is 18 high.
+export function labelSpot(pts, w, obstacles, taken = []) {
+  const pill = (p) => ({ x: p.x - w / 2, y: p.y - 9, w, h: 18 })
+  const hit = (a, b) => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+  const cands = []
+  for (let i = 1; i < pts.length; i++) {
+    const a = pts[i - 1], b = pts[i]
+    const len = Math.hypot(b.x - a.x, b.y - a.y)
+    const horiz = a.y === b.y
+    // A pill fits along a horizontal run as long as it, across a vertical one anywhere.
+    if (horiz && len < w + 16) continue
+    cands.push({ len, p: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } })
+  }
+  cands.sort((p, q) => q.len - p.len)
+  for (const c of cands) {
+    const r = pill(c.p)
+    if (!obstacles.some((o) => hit(r, o)) && !taken.some((t) => hit(r, t))) return c.p
+  }
+  return labelPoint(pts)
+}

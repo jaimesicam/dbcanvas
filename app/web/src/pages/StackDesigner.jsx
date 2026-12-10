@@ -8,7 +8,7 @@ import { Card, Button, Badge, Field, ConfirmButton, InfoRow, inputCls, toneTile,
 import { ArchField, archFacts, archCardLabel } from '../components/ArchField.jsx'
 import { RuntimeField, SELinuxField, isVMNode, limaShellCommand, nodeHandle, nodeHandleLabel } from '../components/RuntimeField.jsx'
 import { useCrumbs } from '../components/Shell.jsx'
-import { LANES, LANE_TOP, laneOf, layoutLanes, routeEdge, straightBetween, roundedPath, labelPoint, edgeState } from '../lib/lanes.js'
+import { LANES, LANE_TOP, laneOf, layoutLanes, routeEdge, straightBetween, roundedPath, labelPoint, edgeState, routeConnections, laneLabelRects, labelSpot } from '../lib/lanes.js'
 import { StatusPill as SharedPill, deployStatus } from '../components/StatusPill.jsx'
 import { hashPage, hashSection, pageAddress, stackSection, parseStackSection, withTarget } from '../lib/route.js'
 import { engineOf, engineTone, nodeCode, tileGradient, tileStyle } from '../lib/engines.js'
@@ -6546,10 +6546,32 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
   // when a connection skips one (each such connection in a channel slot of its own).
   // Each unit's whole rectangle — a cluster with the tables under it — for straight lines in a lane.
   const unitRects = new Map(unitsOf(nodes, frames).map((u) => [u.key.slice(u.key.indexOf(':') + 1), { x: u.x, y: u.y, w: u.w, h: u.h }]))
+  // Every connection is routed round the cards it does not join (routeConnections: through the
+  // gaps between lanes, between a wrapped lane's columns, and above or below them). The result is
+  // kept while the cards and the connections stay where they are, so panning, zooming and a
+  // hover do not route again.
+  const obstacles = [...[...unitRects].map(([key, r]) => ({ key, ...r })), ...laneLabelRects(lanes, LANE_BOX_PAD)]
+  const unitOfEnd = (id) => { const n = nodes.find((x) => x.id === id); return n?.frameId || id }
+  const routed = (() => {
+    if (!lanes.length) return null
+    const conns = []
+    for (const c of shownConns) {
+      const r0 = rectOf(c.a), r1 = rectOf(c.b)
+      const k0 = unitOfEnd(c.a), k1 = unitOfEnd(c.b)
+      const u0 = unitRects.get(k0), u1 = unitRects.get(k1)
+      if (!r0 || !r1 || !u0 || !u1 || k0 === k1) continue
+      conns.push({ id: c.id, a: { key: k0, rect: r0, unit: u0 }, b: { key: k1, rect: r1, unit: u1 } })
+    }
+    const key = JSON.stringify([conns, obstacles])
+    if (routeMemo.key !== key) routeMemo = { key, val: routeConnections(conns, obstacles) }
+    return routeMemo.val
+  })()
   const routes = (() => {
     const out = new Map()
     let slot = 0
     for (const c of shownConns) {
+      const done = routed?.get(c.id)
+      if (done) { out.set(c.id, done); continue }
       const r0 = rectOf(c.a), r1 = rectOf(c.b)
       if (!r0 || !r1) continue
       let pts
@@ -6598,6 +6620,18 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
     labelled.add(ka)
     labelled.add(kb)
   }
+  // Each pill on a stretch of its line where it covers no card and no other pill.
+  const labelAt = new Map()
+  {
+    const taken = []
+    for (const c of shownConns) {
+      const pts = routes.get(c.id)
+      if (!labelOn.has(c.id) || !pts) continue
+      const w = pillOf(c).length * 6.1 + 14
+      const at = labelSpot(pts, w, obstacles, taken)
+      if (at) { labelAt.set(c.id, at); taken.push({ x: at.x - w / 2, y: at.y - 9, w, h: 18 }) }
+    }
+  }
   const drawEdges = (part) => (
     <>
       {shownConns.map((c) => {
@@ -6607,7 +6641,7 @@ export function StackEditor({ stackId, focusNodeId = null, templates = [], onTem
         const on = selConn === c.id
         const dim = litUnits && !(litUnits.has(c.a) && litUnits.has(c.b))
         const d = roundedPath(pts)
-        const mid = labelPoint(pts)
+        const mid = labelAt.get(c.id) || labelPoint(pts)
         const tone = c.rl && c.rl.tone !== 'success' ? `var(--${c.rl.tone})` : st.stroke
         return (
           <g key={c.id} opacity={dim ? 0.18 : 1}>
@@ -17328,6 +17362,8 @@ function PinMark() {
 // A lane's box (its faint band) reaches LANE_BOX_PAD past its cards on either side and
 // LANE_BOX_FOOT below its last one; a fitted stack keeps FIT_MARGIN clear round those boxes.
 const LANE_BOX_PAD = 20
+// The last routing of the canvas's connections and what it was routed for (see routed).
+let routeMemo = { key: '', val: null }
 const LANE_BOX_FOOT = 24
 const FIT_MARGIN = 32
 // laneBoxes is the extent of the lanes' boxes, as drawn, or null with no lanes.

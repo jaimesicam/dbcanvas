@@ -1196,7 +1196,12 @@ canvas, or where you left it if that view shows every node.
 
 **Connections.** Only real relationships are lines. Links you draw and relationships set in
 properties are drawn the same way and counted together ("Saved · 10 nodes · 6 connections"; hover
-for links and relationships apart). Lines run between the lanes, never under a card, in the
+for links and relationships apart). Lines find their way round the cards: through the gaps between
+lanes, between the columns of a lane that has wrapped, and above or below them — never through a
+card they do not join. A line takes few bends; lines from different cards that share a stretch run
+side by side instead of on top of each other, and lines from one card to several share a trunk
+before they part. A line's label goes on a stretch of it where the pill covers no card and no other
+label. They run in the
 direction of the request (client → server; PMM → what it monitors), and attach to a cluster rather
 than one member. Once the stack is deploying, each line shows its state: grey dashed **waiting**,
 orange moving **configuring**, green **ready**, red **failed** (click a failed line for its node's

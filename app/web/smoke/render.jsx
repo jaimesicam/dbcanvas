@@ -103,7 +103,7 @@ import { dbPods, podsHeight } from '../src/lib/k8sMembers.js'
 import { PodStrip } from '../src/components/PodStrip.jsx'
 import { nodeWebLinks } from '../src/lib/nodeLinks.js'
 import { securitySummary, backupSummary, monitoringSummary, replicationSummary } from '../src/components/SettingsSection.jsx'
-import { LANES, laneOf, layoutLanes, laneColumns, LANE_MAX_H, routeEdge, straightBetween, roundedPath, labelPoint, edgeState, PER_COLUMN } from '../src/lib/lanes.js'
+import { LANES, laneOf, layoutLanes, laneColumns, LANE_MAX_H, routeEdge, straightBetween, roundedPath, labelPoint, edgeState, PER_COLUMN, routeConnections, laneLabelRects, labelSpot, segmentCrosses } from '../src/lib/lanes.js'
 import { Time, fmtDateTime, fmtTime, fmtDate, fmtShort, setTimeZoneMode, timeHover, relativeText } from '../src/lib/time.js'
 import { ShortcutSheet, SHORTCUTS, typingIn } from '../src/components/Shortcuts.jsx'
 import { StatusPill as Pill, deployStatus, runStatus, severityStatus, STATUS_TONES } from '../src/components/StatusPill.jsx'
@@ -4790,6 +4790,62 @@ check('canvas lanes: layout by role, wrapping, pins kept, and connections never 
   if (r2.pos.pinned.x !== r2.pos.a.x) throw new Error('a pinned unit kept its own x')
   if (r2.lanes[0].w !== 212) throw new Error(`the lane stretched to ${r2.lanes[0].w}`)
   if (!/Q/.test(roundedPath(pts)) || !labelPoint(pts)) throw new Error('rounded path or label point')
+  return 'ok'
+})
+
+check('canvas lanes: connections go round every card they do not join, a wrapped Data lane too', () => {
+  const u = (key, lane, w, h) => ({ key, lane, type: key, x: 0, y: 0, w, h })
+  // The DB Servers stack: an app, three proxies, and a Data lane of six clusters and three
+  // nodes that wraps into columns side by side.
+  const units = [u('intranet', 'access', 212, 90), u('stocksim', 'apps', 212, 90),
+    u('proxysql-01', 'proxies', 212, 90), u('proxysql-02', 'proxies', 212, 90), u('haproxy-01', 'proxies', 212, 90),
+    u('pxc-00', 'data', 230, 310), u('pxc-01', 'data', 230, 310), u('psmrs-00', 'data', 230, 310),
+    u('k3d-00', 'data', 230, 330), u('myidc-00', 'data', 230, 310), u('pg-01', 'data', 180, 80),
+    u('mysqlce-01', 'data', 180, 80), u('valkey-01', 'data', 180, 80)]
+  const links = [['stocksim', 'proxysql-01'], ['proxysql-01', 'pxc-00'], ['haproxy-01', 'pxc-00'], ['stocksim', 'myidc-00'], ['stocksim', 'mysqlce-01']]
+  const { pos, lanes } = layoutLanes(units, { links })
+  if (new Set(units.filter((x) => x.lane === 'data').map((x) => pos[x.key].x)).size < 3) throw new Error('the Data lane did not wrap')
+  const rect = (k) => { const x = units.find((v) => v.key === k); return { ...pos[k], w: x.w, h: x.h } }
+  // A cluster member: a card inside its cluster's frame.
+  const member = (f, i) => { const r = rect(f); return { x: r.x + 8, y: r.y + 36 + i * 90, w: r.w - 16, h: 80 } }
+  const end = (k, m) => ({ key: k, unit: rect(k), rect: m === undefined ? rect(k) : member(k, m) })
+  const conns = [
+    { id: 'app-proxysql', a: end('stocksim'), b: end('proxysql-01') },
+    { id: 'proxysql-pxc', a: end('proxysql-01'), b: end('pxc-00', 1) },
+    { id: 'proxysql2-pxc', a: end('proxysql-02'), b: end('pxc-00', 1) },
+    { id: 'ha-pxc', a: end('haproxy-01'), b: end('pxc-00', 0) },
+    { id: 'app-myidc', a: end('stocksim'), b: end('myidc-00', 0) },
+    { id: 'app-mysqlce', a: end('stocksim'), b: end('mysqlce-01') },
+    { id: 'app-psmrs', a: end('stocksim'), b: end('psmrs-00', 1) },
+    { id: 'app-pg', a: end('stocksim'), b: end('pg-01') },
+    { id: 'intranet-valkey', a: end('intranet'), b: end('valkey-01') },
+    { id: 'pxc-repl', a: end('pxc-00'), b: end('pxc-01') },
+  ]
+  const obstacles = [...units.map((x) => ({ key: x.key, ...rect(x.key) })), ...laneLabelRects(lanes)]
+  const routes = routeConnections(conns, obstacles)
+  for (const c of conns) {
+    const p = routes.get(c.id)
+    if (!p || p.length < 2) throw new Error(`${c.id} has no route`)
+    for (let i = 1; i < p.length; i++) {
+      if (p[i].x !== p[i - 1].x && p[i].y !== p[i - 1].y) throw new Error(`${c.id} has a diagonal`)
+      for (const o of obstacles) {
+        if (o.key === c.a.key || o.key === c.b.key) continue
+        if (segmentCrosses(p[i - 1], p[i], o)) throw new Error(`${c.id} crosses ${o.key || 'a lane name'}`)
+      }
+    }
+  }
+  // The old router took the app's line to the far cluster straight through the ones in front.
+  const old = routeEdge(end('stocksim').rect, member('myidc-00', 0), lanes, 1)
+  const through = obstacles.filter((o) => o.key && !['stocksim', 'myidc-00'].includes(o.key) && old.some((q, i) => i && segmentCrosses(old[i - 1], q, o)))
+  if (!through.length) throw new Error('the test no longer has a line the old router crossed cards with')
+  // Labels on free stretches: no two overlap, none on a card.
+  const taken = []
+  for (const c of conns) {
+    const at = labelSpot(routes.get(c.id), 90, obstacles, taken)
+    const r = { x: at.x - 45, y: at.y - 9, w: 90, h: 18 }
+    if (taken.some((t) => r.x < t.x + t.w && t.x < r.x + r.w && r.y < t.y + t.h && t.y < r.y + r.h)) throw new Error(`${c.id}'s label covers another`)
+    taken.push(r)
+  }
   return 'ok'
 })
 
