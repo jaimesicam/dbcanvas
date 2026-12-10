@@ -219,8 +219,13 @@ func TestLogSummaryCrash(t *testing.T) {
 	if lsHasLabel(b, "Restarted after an unclean stop") == nil {
 		t.Error("the victim's unclean restart was not recognised")
 	}
-	if lsHasFinding(b, "unclean-restart") == nil {
-		t.Error("no finding for the unclean restart")
+	// One kill, one finding: the crash finding names the restart that followed it, so a
+	// second "unclean restart" finding for the same start-up would only repeat it.
+	if lsHasFinding(b, "crash") == nil {
+		t.Error("no finding for the killed member's restart")
+	}
+	if lsHasFinding(b, "unclean-restart") != nil {
+		t.Error("the same restart was reported twice")
 	}
 	if lsHasLabel(b, "Peer declared inactive") == nil {
 		t.Error("the survivors' eviction of the dead member was not recognised")
@@ -937,8 +942,8 @@ func TestLogSummaryReplicationConflict(t *testing.T) {
 	if f == nil {
 		t.Fatal("no replication-broken finding")
 	}
-	if f.Sev != lsSevBad || !strings.Contains(f.Title, "still broken") {
-		t.Errorf("a replica that never recovered should be reported as still broken, got %q/%q", f.Sev, f.Title)
+	if f.Sev != lsSevBad || !strings.Contains(f.Title, "does not show it starting again") {
+		t.Errorf("a replica that never recovered should be reported as stopped with no recovery in the log, got %q/%q", f.Sev, f.Title)
 	}
 }
 

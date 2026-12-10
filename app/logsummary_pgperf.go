@@ -235,22 +235,37 @@ func lsPGPerfAdvice(p *lsPGPerf, window float64) []lsPXCTip {
 		})
 	}
 	// 7. The gate, and it comes last because it is about everything above it.
-	var off []string
-	if !p.SawSlowLogging {
-		off = append(off, "`log_min_duration_statement` (slow statements)")
+	//
+	// Built from what was and was not SEEN. It was one fixed sentence, so a server with
+	// log_lock_waits on and 64 lock waits in the window was told, two lines below the count,
+	// that the absence of lock waits proved nothing and to turn the setting on (C8).
+	type gate struct {
+		seen              bool
+		what, fix, absent string
 	}
-	if !p.SawTempLogging {
-		off = append(off, "`log_temp_files` (sorts that spilled to disk)")
+	gates := []gate{
+		{p.SawSlowLogging, "`log_min_duration_statement` (slow statements)", "`log_min_duration_statement` at a few hundred ms", "slow queries"},
+		{p.SawTempLogging, "`log_temp_files` (sorts that spilled to disk)", "`log_temp_files: 0`", "temp files"},
+		{p.SawCheckpointLogging, "`log_checkpoints` (checkpoint frequency and sync time)", "`log_checkpoints: on`", "checkpoint records"},
+		{p.LockWaits > 0, "`log_lock_waits` (sessions that waited on a lock)", "`log_lock_waits: on`", "lock waits"},
 	}
-	if !p.SawCheckpointLogging {
-		off = append(off, "`log_checkpoints` (checkpoint frequency and sync time)")
+	var off, fix, absent []string
+	for _, g := range gates[:3] {
+		if !g.seen {
+			off, fix, absent = append(off, g.what), append(fix, g.fix), append(absent, g.absent)
+		}
+	}
+	// Lock waits are logged only on a wait, so a log with none cannot show whether the
+	// setting is on: it is named when the gate speaks anyway, and only when none was seen.
+	if len(off) > 0 && !gates[3].seen {
+		off, fix, absent = append(off, gates[3].what), append(fix, gates[3].fix), append(absent, gates[3].absent)
 	}
 	if len(off) > 0 {
 		out = append(out, lsPXCTip{
 			Key: "what this log was allowed to record", Is: "no records from " + strings.Join(off, ", "),
 			Sev:  lsSevInfo,
-			Want: "turn them on before you need them — `log_min_duration_statement` at a few hundred ms, `log_temp_files: 0`, `log_lock_waits: on`, `log_checkpoints: on`",
-			Why: "PostgreSQL ships with these off or unset, and so do the operators that deploy it, so the absence of slow queries, temp files and lock waits in this window is not evidence that there were none — it is evidence that nobody asked. " +
+			Want: "turn them on before you need them — " + strings.Join(fix, ", "),
+			Why: "PostgreSQL ships with these off or unset, and so do the operators that deploy it, so the absence of " + strings.Join(absent, ", ") + " in this window is not evidence that there were none — it is evidence that nobody asked, or that none was recorded. " +
 				"That is the difference between a quiet log and a healthy server, and it is the one thing on this page you can fix before the next incident rather than during it.",
 		})
 	}

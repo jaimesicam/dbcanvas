@@ -1,0 +1,52 @@
+2026-12-10 09:52:52.532 UTC [645] LOG:  starting PostgreSQL 19.0 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 11.5.0 20240719 (Red Hat 11.5.0-14), 64-bit
+2026-12-10 09:52:52.533 UTC [645] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-10 09:52:52.533 UTC [645] LOG:  listening on IPv6 address "::", port 5432
+2026-12-10 09:52:52.533 UTC [645] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-10 09:52:52.534 UTC [645] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-10 09:52:52.535 UTC [651] LOG:  database system was shut down at 2026-12-10 09:52:25 UTC
+2026-12-10 09:52:52.538 UTC [645] LOG:  database system is ready to accept connections
+2026-12-10 09:52:54.657 UTC [649] LOG:  checkpoint starting: fast force wait
+2026-12-10 09:52:54.674 UTC [649] LOG:  checkpoint complete: fast force wait: wrote 4 buffers (0.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.018 s; sync files=6, longest=0.001 s, average=0.001 s; distance=8860 kB, estimate=8860 kB; lsn=0/02000080, redo lsn=0/02000028
+2026-12-10 09:52:55.263 UTC [647] LOG:  starting PostgreSQL 19.0 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 11.5.0 20240719 (Red Hat 11.5.0-14), 64-bit
+2026-12-10 09:52:55.263 UTC [647] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-10 09:52:55.263 UTC [647] LOG:  listening on IPv6 address "::", port 5432
+2026-12-10 09:52:55.264 UTC [647] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-10 09:52:55.265 UTC [647] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-10 09:52:55.266 UTC [653] LOG:  database system was interrupted; last known up at 2026-12-10 09:52:54 UTC
+2026-12-10 09:52:55.295 UTC [653] LOG:  starting backup recovery with redo LSN 0/02000028, checkpoint LSN 0/02000080, on timeline ID 1
+2026-12-10 09:52:55.295 UTC [653] LOG:  entering standby mode
+2026-12-10 09:52:55.296 UTC [653] LOG:  redo starts at 0/02000028
+2026-12-10 09:52:55.297 UTC [653] LOG:  completed backup recovery with redo LSN 0/02000028 and end LSN 0/02000128
+2026-12-10 09:52:55.297 UTC [653] LOG:  consistent recovery state reached at 0/02000128
+2026-12-10 09:52:55.297 UTC [647] LOG:  database system is ready to accept read-only connections
+2026-12-10 09:52:55.302 UTC [654] LOG:  started streaming WAL from primary at 0/03000000 on timeline 1
+2026-12-10 09:58:10.381 UTC [651] LOG:  restartpoint starting: time
+2026-12-10 09:58:14.495 UTC [651] LOG:  restartpoint complete: time: wrote 41 buffers (0.3%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=4.110 s, sync=0.003 s, total=4.114 s; sync files=10, longest=0.002 s, average=0.001 s; distance=16699 kB, estimate=16699 kB; lsn=0/0304EF30, redo lsn=0/0304EED8
+2026-12-10 09:58:14.495 UTC [651] LOG:  recovery restart point at 0/0304EED8
+2026-12-10 09:58:14.495 UTC [651] DETAIL:  Last completed transaction was at log time 2026-12-10 09:53:57.387194+00.
+2026-12-10 10:04:39.200 UTC [1608] LOG:  starting PostgreSQL 19.0 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 11.5.0 20240719 (Red Hat 11.5.0-14), 64-bit
+2026-12-10 10:04:39.200 UTC [1608] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-10 10:04:39.200 UTC [1608] LOG:  listening on IPv6 address "::", port 5432
+2026-12-10 10:04:39.200 UTC [1608] LOG:  listening on Unix socket "/var/run/postgresql/.s.PGSQL.5432"
+2026-12-10 10:04:39.201 UTC [1608] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-10 10:04:39.203 UTC [1614] LOG:  database system was interrupted while in recovery at log time 2026-12-10 09:57:54 UTC
+2026-12-10 10:04:39.203 UTC [1614] HINT:  If this has occurred more than once some data might be corrupted and you might need to choose an earlier recovery target.
+2026-12-10 10:04:39.233 UTC [1614] LOG:  entering standby mode
+2026-12-10 10:04:39.234 UTC [1614] LOG:  redo starts at 0/0304EED8
+2026-12-10 10:04:39.235 UTC [1614] LOG:  consistent recovery state reached at 0/0304EFE8
+2026-12-10 10:04:39.235 UTC [1614] LOG:  invalid record length at 0/0304EFE8: expected at least 24, got 0
+2026-12-10 10:04:39.235 UTC [1608] LOG:  database system is ready to accept read-only connections
+2026-12-10 10:04:39.240 UTC [1615] LOG:  started streaming WAL from primary at 0/03000000 on timeline 1
+2026-12-10 10:04:44.321 UTC [1615] LOG:  replication terminated by primary server
+2026-12-10 10:04:44.321 UTC [1615] DETAIL:  End of WAL reached on timeline 1 at 0/0304F068.
+2026-12-10 10:04:44.321 UTC [1615] FATAL:  could not send end-of-streaming message to primary: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+	invalid socket
+	no COPY in progress
+2026-12-10 10:04:44.321 UTC [1614] LOG:  invalid record length at 0/0304F068: expected at least 24, got 0
+2026-12-10 10:04:44.324 UTC [1646] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pg-stream-pgdg-1.example.net" (10.112.8.8), port 5432 failed: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+2026-12-10 10:04:44.324 UTC [1614] LOG:  waiting for WAL to become available at 0/0304F080
+2026-12-10 10:04:49.327 UTC [1655] LOG:  started streaming WAL from primary at 0/03000000 on timeline 1

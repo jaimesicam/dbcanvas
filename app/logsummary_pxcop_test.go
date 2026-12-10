@@ -472,7 +472,7 @@ func TestTwoRestoresAreTwoFindings(t *testing.T) {
 	b := lsLoadScenario(t, "k14-final")
 	var restores []lsFinding
 	for _, f := range b.Finding {
-		if f.ID == "pxcop-restore" {
+		if f.ID == "pxcop-restore" || strings.HasPrefix(f.ID, "pxcop-restore-") {
 			restores = append(restores, f)
 		}
 	}

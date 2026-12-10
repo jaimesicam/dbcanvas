@@ -200,16 +200,22 @@ func TestMongoNoPrimaryIsMeasured(t *testing.T) {
 	// not being normalised to one, so the election that ended the gap was filed against a
 	// different member than the one that had lost the role, and the gap ran to the end of
 	// the window. An assertion on the magnitude is what makes that class of bug fail here.
-	if !strings.Contains(f.Title, "9.2s") {
+	//
+	// 2026-12-10: 10.9 s, from the survivors' first heartbeat failure to the election. The
+	// 9.2 s before was right by accident: the gap could not close until the last record.
+	if !strings.Contains(f.Title, "10.9s") {
 		t.Errorf("want a gap of about one election timeout, got %q", f.Title)
 	}
 	if f.Sev != lsSevWarn {
 		t.Errorf("a ten-second failover is a warning, not a crisis; got %q", f.Sev)
 	}
-	// A longer outage must still escalate.
+	// The partition: heartbeats to the isolated primary time out at 13:24:52 and the
+	// majority elects at 13:25:16, 24.6 s. (The isolated primary kept the role until
+	// 13:25:32; that is the rollback finding's story.) It read 74.7 s while gaps could not
+	// close before the end of the log.
 	rb := lsHasFinding(lsLoadScenario(t, "m05-rollback"), "mongo-no-primary")
-	if rb == nil || rb.Sev != lsSevBad {
-		t.Errorf("a 30-second write outage should be bad, got %+v", rb)
+	if rb == nil || !strings.Contains(rb.Title, "24.6s") {
+		t.Errorf("want the 24.6 s from the heartbeat timeouts to the election, got %+v", rb)
 	}
 	// A planned stepdown is quick, and must not be reported as the same kind of event.
 	sd := lsLoadScenario(t, "m02-stepdown")
@@ -557,8 +563,19 @@ func TestShardedFindingsMatchOnBothVersions(t *testing.T) {
 					t.Errorf("finding %q did not fire on %s", id, v.name)
 				}
 			}
-			// And a sharded bundle still gets the replica-set findings for its mongods.
-			if lsHasFinding(b, "mongo-no-primary") == nil {
+			// And a sharded bundle still gets the replica-set findings for its mongods,
+			// except "no primary": it kept one answer for several sets (C13), and the
+			// router's per-set mongo-shard-no-primary is the one that stands.
+			if lsHasFinding(b, "mongo-no-primary") != nil {
+				t.Errorf("%s: a set-agnostic 'no primary' finding beside the router's per-set one", v.name)
+			}
+			rs := false
+			for _, f := range b.Finding {
+				if strings.HasPrefix(f.ID, "mongo-") && !strings.HasPrefix(f.ID, "mongo-shard") && f.ID != "mongo-routing-invisible" {
+					rs = true
+				}
+			}
+			if !rs {
 				t.Errorf("the config and shard members' own replica-set findings are missing on %s", v.name)
 			}
 		})

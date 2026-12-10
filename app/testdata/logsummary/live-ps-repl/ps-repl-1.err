@@ -1,0 +1,12 @@
+2026-12-10T07:18:11.997443Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-10T07:18:12.298543Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-10T07:18:12.303423Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-10T07:18:12.303511Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 8.4.13-13) starting as process 5227
+2026-12-10T07:18:12.303517Z 0 [System] [MY-015150] [Server] Server version with update: '8.4.13.0-13'
+2026-12-10T07:18:12.321607Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-10T07:18:13.403631Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-10T07:18:13.603662Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-10T07:18:13.603729Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-10T07:18:13.626576Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/lib/mysql/mysqlx.sock
+2026-12-10T07:18:13.626741Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '8.4.13-13'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona Server (GPL), Release 13, Revision 58f70bbe.
+2026-12-10T07:18:15.947014Z 18 [Warning] [MY-010055] [Server] IP address '10.112.6.6' could not be resolved: Name or service not known

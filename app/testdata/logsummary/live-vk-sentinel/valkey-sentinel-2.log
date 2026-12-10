@@ -1,0 +1,54 @@
+Dec 10 09:57:17 valkey-sentinel-2 systemd[1]: Starting Valkey instance: dbcanvas...
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.746 * Supervised by systemd. Please make sure you set appropriate values for TimeoutStartSec and TimeoutStopSec in your service unit.
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.746 * oO0OoO0OoO0Oo Valkey is starting oO0OoO0OoO0Oo
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.746 * Valkey version=9.1.4, bits=64, commit=00000000, modified=1, pid=257, just started
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.746 * Configuration loaded
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.747 * monotonic clock: ARM CNTVCT @ 24 ticks/us
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.747 * Running mode=standalone, port=6379.
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.747 * Static Module 'lua' successfully loaded
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.747 * Server initialized
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.747 * Creating AOF base file appendonly.aof.1.base.rdb on server start
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.748 * Creating AOF incr file appendonly.aof.1.incr.aof on server start
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.748 * Ready to accept connections tcp
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.748 * Connecting to PRIMARY valkey-sentinel-1.example.net:6379
+Dec 10 09:57:17 valkey-sentinel-2 systemd[1]: Started Valkey instance: dbcanvas.
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.749 * PRIMARY <-> REPLICA sync started
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.749 * Non blocking connect for SYNC fired the event.
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.749 * Primary replied to PING, replication can continue...
+Dec 10 09:57:17 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:17.749 * Partial resynchronization not possible (no cached primary)
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.225 * Full resync from primary: 40c565a0a2a084e038c216ca66c3af50f3de4cc3:0
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.226 * Replica main thread creating Bio thread to save RDB to disk
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.226 * Replica bio thread: PRIMARY <-> REPLICA sync: receiving streamed RDB from primary with EOF to disk
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.226 * Replica bio thread: Done downloading RDB
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.764 * Replica main thread detected RDB download completion in Bio thread
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.764 * Loading the RDB and finalizing primary-replica sync...
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.765 * PRIMARY <-> REPLICA sync: Loading DB in memory
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.765 * Cleaning slot migration log in anticipation of a load operation.
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.765 * RDB signature and version check passed. Flushing old data
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.765 * Loading RDB produced by Valkey version 9.1.4
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.765 * RDB age 0 seconds
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.765 * RDB memory usage when created 1.09 Mb
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.765 * Done loading RDB, keys loaded: 0, keys expired: 0, all fields expired hashes: 0.
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.765 * PRIMARY <-> REPLICA sync: Finished with success
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.766 * Removing the history file appendonly.aof.1.incr.aof in the background
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.766 * Removing the history file appendonly.aof.1.base.rdb in the background
+Dec 10 09:57:21 valkey-sentinel-2 valkey-server[257]: 257:S 10 Dec 2026 09:57:21.766 * Reused RDB file from primary sync as AOF base file: appendonly.aof.2.base.rdb
+Dec 10 10:04:51 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:04:51.354 * Connection with primary lost.
+Dec 10 10:04:51 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:04:51.354 * Caching the disconnected primary state.
+Dec 10 10:04:51 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:04:51.354 * Discarding previously cached primary state.
+Dec 10 10:04:51 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:04:51.354 * Setting secondary replication ID to 40c565a0a2a084e038c216ca66c3af50f3de4cc3, valid up to offset: 125646. New replication ID is 3a50c9fed6d66dd61518f34170e7d88a831c3e71
+Dec 10 10:04:51 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:04:51.354 * PRIMARY MODE enabled (user request from 'id=9 addr=10.112.8.6:51130 laddr=10.112.8.9:6379 fd=15 name=*redacted* user=*redacted* lib-name= lib-ver=')
+Dec 10 10:04:51 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:04:51.354 # Could not create tmp config file (Read-only file system)
+Dec 10 10:04:51 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:04:51.354 # CONFIG REWRITE failed: Read-only file system
+Dec 10 10:04:52 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:04:52.248 * Replica valkey-sentinel-3.example.net:6379 asks for synchronization
+Dec 10 10:04:52 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:04:52.248 * Partial resynchronization request from valkey-sentinel-3.example.net:6379 accepted. Sending 215 bytes of backlog starting from offset 125646.
+Dec 10 10:05:40 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:05:40.209 * Replica valkey-sentinel-1.example.net:6379 asks for synchronization
+Dec 10 10:05:40 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:05:40.209 * Partial resynchronization not accepted: Requested offset for second ID was 240270, but I can reply up to 125646
+Dec 10 10:05:40 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:05:40.209 * Delay next BGSAVE for diskless SYNC
+Dec 10 10:05:45 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:05:45.118 * Starting BGSAVE for SYNC with target: replicas sockets using: normal sync
+Dec 10 10:05:45 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:05:45.119 * Background RDB transfer started by pid 910 to pipe through parent process
+Dec 10 10:05:45 valkey-sentinel-2 valkey-server[910]: 910:C 10 Dec 2026 10:05:45.119 * Fork CoW for RDB: current 0 MB, peak 0 MB, average 0 MB
+Dec 10 10:05:45 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:05:45.119 * Diskless rdb transfer, done reading from pipe, 1 replicas still up.
+Dec 10 10:05:45 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:05:45.219 * Background RDB transfer terminated with success
+Dec 10 10:05:45 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:05:45.219 * Streamed RDB transfer with replica valkey-sentinel-1.example.net:6379 succeeded (socket). Waiting for REPLCONF ACK from replica to enable streaming
+Dec 10 10:05:45 valkey-sentinel-2 valkey-server[257]: 257:M 10 Dec 2026 10:05:45.219 * Synchronization with replica valkey-sentinel-1.example.net:6379 succeeded

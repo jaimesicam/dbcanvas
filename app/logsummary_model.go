@@ -53,6 +53,15 @@ type lsSource struct {
 	// the previous record's, which is close enough to place them but not to trust to the
 	// millisecond, and saying how many there were is more honest than silently placing them.
 	Untimed int `json:"untimed"`
+	// Status says whether this source held a log at all: "" (a log), "empty" (no bytes, or
+	// only blanks) or "unrecognised" (text, but none of it a record of an engine this
+	// understands). A source that is not a log is never given an engine by default and is
+	// not drawn as a server that was running: it was shown as a MySQL on an UNKNOWN lane,
+	// with no word of why (C10).
+	Status string `json:"status,omitempty"`
+	// Observed is the server's own answer when the log was read (nil for an upload).
+	Observed   *lsObserved `json:"observed,omitempty"`
+	StatusNote string      `json:"statusNote,omitempty"` // what it held, in one line
 	// Mongo is the slow-query arithmetic for a mongod source: six million lines nobody
 	// reads, added up. Nil for every other engine. See logsummary_mongo_slow.go.
 	Mongo *lsMongoStats `json:"mongo,omitempty"`
@@ -150,6 +159,9 @@ type lsInput struct {
 	// correction for host clock skew. Parsing gets the timezone right on its own; it can
 	// do nothing about a machine whose clock is forty seconds fast.
 	Offset float64
+	// Observed is what the server itself said about its state when the log was read: the
+	// same probe the Live view runs. Nil for an upload. See lsObserved.
+	Observed *lsObserved
 	// ReadAt is when this text was taken off the node, in epoch seconds; 0 for an upload,
 	// where nothing knows.
 	//
@@ -303,6 +315,7 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 			e.Src = idx
 			events = append(events, e)
 		}
+		lsPGBaseBackupStarts(events)
 	case pktEngineMongoDB:
 		// A replica-set member is parsed here rather than by the shared classifier. The
 		// facts that matter — newState/oldState, hostAndPort, the rollback counts — live
@@ -534,6 +547,9 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 		}
 	}
 
+	if src.Engine == pktEngineMySQL {
+		events = lsAddUnrecordedEnds(&src, events)
+	}
 	lsResolveSelf(src.Node, events)
 	switch src.Flavour {
 	case lsFlavourGalera:
@@ -609,6 +625,8 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 		src.Counts[events[i].Sev]++
 	}
 	src.Events = len(events)
+	lsSourceStatus(&src, data)
+	src.Observed = in.Observed
 	if src.Node == "" {
 		src.Node = lsNodeFromName(in.Name)
 	}
@@ -841,7 +859,9 @@ func lsOverlap(sources []lsSource) (float64, bool) {
 	if n < 2 {
 		return 0, false
 	}
-	if hi <= lo {
+	// Strictly before: a source with ONE record starts and ends at the same instant, and a
+	// replica 78 microseconds from its source is not "a different period" (C23, r04).
+	if hi < lo {
 		return 0, true
 	}
 	return hi - lo, false
@@ -1038,6 +1058,14 @@ func lsSeedState(b *lsBundle, src int) (string, bool) {
 	// and nothing wrote these — they are API objects that the collector asked for. An
 	// operator IS a process writing its own log, so the deduction stands for those.
 	for _, s := range b.Sources {
+		// A MEMBER of a cluster is not "running": which role it holds is the whole of what a
+		// lane says, and a log that gave no role evidence gave none. Drawing it RUNNING
+		// (green) through a window in which the verdict says the primary changed, or that
+		// the set had no primary for 1.8 minutes, made the lane and the verdict disagree
+		// (C16, 20 bundles). UNKNOWN is the honest colour.
+		if s.Idx == src && lsFlavourIsMember(s.Flavour) {
+			return "UNKNOWN", false
+		}
 		if s.Idx == src && s.Flavour != lsFlavourGalera && s.Events > 0 &&
 			s.Engine != pktEngineK8sEvents {
 			return lsStateUp, true
@@ -1164,4 +1192,83 @@ func lsBucketise(events []lsEvent, sources []lsSource, from, to float64, n int) 
 		}
 	}
 	return out
+}
+
+// lsFlavourIsMember reports whether a flavour is a member of a replicated group, whose lane
+// is a role (primary, secondary, ...) and never plain "up".
+func lsFlavourIsMember(f string) bool {
+	switch f {
+	case lsFlavourGroupRepl, lsFlavourMongoRS, lsFlavourPatroni, lsFlavourPGStream,
+		lsFlavourValkeyRepl, lsFlavourValkeyCluster:
+		return true
+	}
+	return false
+}
+
+// lsSourceStatus decides whether a source was a log. Only the engine the sniff falls back to
+// (MySQL) can be a false reading: the others were chosen by what the text contained.
+func lsSourceStatus(src *lsSource, data string) {
+	body := strings.TrimSpace(data)
+	switch {
+	case body == "":
+		src.Status, src.StatusNote = "empty", "no bytes"
+	case src.Engine == pktEngineMySQL && src.Records == 0:
+		line := body
+		if i := strings.IndexByte(line, '\n'); i >= 0 {
+			line = line[:i]
+		}
+		src.Status, src.StatusNote = "unrecognised", "no log record in it; it starts: "+truncate(strings.TrimSpace(line), 110)
+	}
+}
+
+// lsObserved is a server's state as it reported it at the instant its log was read.
+//
+// A log records changes, and several changes are never written: START REPLICA at the default
+// verbosity, a replica catching up, a member that is simply fine. What the server says about
+// itself at the read instant closes those gaps for the END of the window, which is where a
+// log alone is weakest: "stopped, and nothing later" cannot tell "still stopped" from
+// "started again silently" (C25). It says nothing about the middle of the window.
+type lsObserved struct {
+	At       float64             `json:"at"`
+	Role     string              `json:"role,omitempty"`
+	Access   string              `json:"access,omitempty"`
+	State    string              `json:"state,omitempty"`
+	LagSec   *float64            `json:"lagSec,omitempty"`
+	Problems []string            `json:"problems,omitempty"`
+	Channels []lsObservedChannel `json:"channels,omitempty"`
+	Down     bool                `json:"down,omitempty"`
+	Err      string              `json:"error,omitempty"`
+}
+
+type lsObservedChannel struct {
+	Name    string `json:"name,omitempty"`
+	Source  string `json:"source,omitempty"`
+	Running bool   `json:"running"`
+	Problem string `json:"problem,omitempty"`
+}
+
+// lsObservedOf returns a source's observation when it is usable: answered, not down.
+func lsObservedOf(b *lsBundle, src int) *lsObserved {
+	for _, s := range b.Sources {
+		if s.Idx == src && s.Observed != nil && !s.Observed.Down && s.Observed.Err == "" {
+			return s.Observed
+		}
+	}
+	return nil
+}
+
+// lsReplRunningNow reports what the observation says about replication: (true, true) every
+// channel was running, (false, true) at least one was not, (_, false) it says nothing (no
+// observation, or no channel: not a replica when read).
+func lsReplRunningNow(b *lsBundle, src int) (running, known bool) {
+	o := lsObservedOf(b, src)
+	if o == nil || len(o.Channels) == 0 {
+		return false, false
+	}
+	for _, c := range o.Channels {
+		if !c.Running {
+			return false, true
+		}
+	}
+	return true, true
 }

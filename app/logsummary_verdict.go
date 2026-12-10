@@ -49,16 +49,44 @@ func lsFindings(b *lsBundle) []lsFinding {
 		lsFindingTransfer,
 		lsFindingDesync,
 		lsFindingReplicationBroken,
+		lsFindingReplicationStopped,
 		lsFindingSilentReconnect,
 		lsFindingReplicaLag,
 		lsFindingBootstrap,
 		lsFindingCleanStop,
 		lsFindingFlowControl,
 		lsFindingCoverage,
-		lsFindingHealthy,
+		lsFindingObserved,
 	}, append(append(append(append(lsGRFindings, lsMongoFindings...), lsPGFindings...),
 		lsValkeyFindings...), append(append(lsPXCOpFindings, lsPSMDBFindings...), lsPGOpFindings...)...)...) {
 		out = append(out, check(b)...)
+	}
+	// "Healthy" is said last, by what the verdict FOUND. It used to be a check like the
+	// others and counted event severities, so a window whose events were each routine but
+	// which added up to "no primary for 12.4 s" read Bad and "No problems found" at once
+	// (C1, kg-pgo-restore). Nothing at Warning or worse may stand beside it.
+	if h := lsFindingHealthy(b); len(h) > 0 {
+		clear := true
+		for _, f := range out {
+			if lsSevRank[f.Sev] >= lsSevRank[lsSevWarn] {
+				clear = false
+			}
+		}
+		if clear {
+			out = append(out, h...)
+		}
+	}
+	out = lsContain(out)
+	out = lsMongoCreationFindings(b, out)
+	// Ids are what the page and "show me" key on, so two findings may not share one. A check
+	// that finds the same kind of thing twice (two restores, two members) keeps its id for
+	// the first and numbers the rest (C21, k14-final: two `pxcop-restore`).
+	seen := map[string]int{}
+	for i := range out {
+		seen[out[i].ID]++
+		if n := seen[out[i].ID]; n > 1 {
+			out[i].ID = fmt.Sprintf("%s-%d", out[i].ID, n)
+		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
 		return lsSevRank[out[i].Sev] > lsSevRank[out[j].Sev]
@@ -180,7 +208,19 @@ func lsDur(sec float64) string {
 // this window, and because the record it rests on (--wsrep-recover finding a real
 // position) is written during a perfectly normal start-up.
 func lsFindingUncleanRestart(b *lsBundle) []lsFinding {
-	ev := lsPick(b, func(e lsEvent) bool { return e.Label == "Restarted after an unclean stop" })
+	ev := lsPick(b, func(e lsEvent) bool {
+		if e.Label != "Restarted after an unclean stop" {
+			return false
+		}
+		// The same fact, said once: when the start-up that ran --wsrep-recover also follows
+		// no shutdown record, the crash finding already names it (C4, C26).
+		for _, o := range b.Events {
+			if o.Src == e.Src && o.Label == lsLabelEndedSilently && o.TS >= e.TS-5 && o.TS <= e.TS+5 {
+				return false
+			}
+		}
+		return true
+	})
 	if len(ev) == 0 {
 		return nil
 	}
@@ -217,7 +257,19 @@ func lsFindingCrash(b *lsBundle) []lsFinding {
 		for _, e := range byNode[src] {
 			if !seen[e.Label] {
 				seen[e.Label] = true
-				labels = append(labels, e.Label)
+				l := e.Label
+				if e.Label == lsLabelEndedSilently && e.Detail != "" {
+					l += " (" + e.Detail + ")"
+					// What the restart did next, when it went wrong: a Galera member killed
+					// out of a running cluster refuses to bootstrap one of its own (C26).
+					for _, o := range b.Events {
+						if o.Src == e.Src && o.TS >= e.TS && o.TS-e.TS < 60 && o.Label == "Not safe to bootstrap" {
+							l += "; its first restart refused to bootstrap a new cluster and aborted, as it should"
+							break
+						}
+					}
+				}
+				labels = append(labels, l)
 			}
 		}
 		lines = append(lines, lsNode(b, src)+": "+strings.Join(labels, "; "))
@@ -467,6 +519,12 @@ func lsFindingQuorum(b *lsBundle) []lsFinding {
 // disagreement itself is the diagnosis.
 func lsFindingDisagreement(b *lsBundle) []lsFinding {
 	if len(b.Sources) < 2 {
+		return nil
+	}
+	// Two nodes "disagree" only about an instant both of them cover. When the logs share no
+	// period the "disjoint" finding says nothing can be compared, and a finding that
+	// compares them anyway contradicts it on the same page (C6: g05 and k01 said both).
+	if b.Summary.Disjoint {
 		return nil
 	}
 	// The widest disagreement in the window, and when it was.
@@ -957,6 +1015,27 @@ func lsFindingFlowControl(b *lsBundle) []lsFinding {
 // lsFindingCoverage — whether the bundle can support a comparison at all.
 func lsFindingCoverage(b *lsBundle) []lsFinding {
 	var out []lsFinding
+	for _, s := range b.Sources {
+		if s.Status == "" {
+			continue
+		}
+		f := lsFinding{
+			ID: "source-" + s.Status + "-" + fmt.Sprint(s.Idx), Sev: lsSevWarn,
+			Title:   fmt.Sprintf("%s holds no log", s.Name),
+			Detail:  "Nothing in this source can be read as a log record (" + s.StatusNote + "), so it says nothing about that server.",
+			Advice:  "Usually the log was collected from a container that had not started yet, a file that was rotated away, or the wrong path. Collect it again once the server is up.",
+			Sources: []int{s.Idx},
+		}
+		if s.Status == "empty" {
+			// Not a warning: a healthy server may write nothing at all, and an empty file
+			// is the normal shape of that. It is said, so nobody reads silence as a verdict.
+			f.Sev = lsSevInfo
+			f.Title = fmt.Sprintf("%s is empty", s.Name)
+			f.Detail = "No bytes. A healthy PXC member or replica can write nothing for hours, so this may simply be a quiet server; it may also be the wrong file or a log rotated away just before the incident. Either way it says nothing about that server."
+			f.Advice = "Check the Sources panel for the period this log was meant to cover."
+		}
+		out = append(out, f)
+	}
 	if b.Summary.Disjoint {
 		out = append(out, lsFinding{
 			ID: "disjoint", Sev: lsSevBad,
@@ -1009,4 +1088,127 @@ func lsFindingHealthy(b *lsBundle) []lsFinding {
 		Title:  "No problems found in this window",
 		Detail: fmt.Sprintf("%d record(s) across %d source(s), all of them routine or good news: no crash, no partition, no lost quorum, no state transfer.", b.Summary.Events, len(b.Sources)),
 	}}
+}
+
+// lsFindingObserved — what the servers said about themselves when their logs were read.
+//
+// Stated once, as evidence beside the log's own reading. A server that does not answer, or
+// reports a problem, is a finding in its own right: neither is necessarily in its log.
+func lsFindingObserved(b *lsBundle) []lsFinding {
+	var lines, down, probs []string
+	var srcs []int
+	at := 0.0
+	for _, s := range b.Sources {
+		o := s.Observed
+		if o == nil {
+			continue
+		}
+		srcs = append(srcs, s.Idx)
+		if o.At > at {
+			at = o.At
+		}
+		name := lsNode(b, s.Idx)
+		switch {
+		case o.Down:
+			down = append(down, name)
+			lines = append(lines, name+": did not answer")
+			continue
+		case o.Err != "":
+			lines = append(lines, name+": could not be asked ("+truncate(o.Err, 80)+")")
+			continue
+		}
+		bits := []string{}
+		for _, v := range []string{o.Role, o.State, o.Access} {
+			if v != "" {
+				bits = append(bits, v)
+			}
+		}
+		if o.LagSec != nil {
+			bits = append(bits, "lag "+lsDur(*o.LagSec))
+		}
+		for _, c := range o.Channels {
+			st := "replicating"
+			if !c.Running {
+				st = "NOT replicating"
+			}
+			if c.Source != "" {
+				st += " from " + c.Source
+			}
+			bits = append(bits, st)
+		}
+		lines = append(lines, name+": "+strings.Join(bits, ", "))
+		for _, p := range o.Problems {
+			probs = append(probs, name+": "+p)
+		}
+	}
+	if len(lines) == 0 {
+		return nil
+	}
+	var out []lsFinding
+	if len(down) > 0 {
+		out = append(out, lsFinding{
+			ID: "observed-down", Sev: lsSevBad,
+			Title:  "Not answering when the logs were read: " + strings.Join(down, ", "),
+			Detail: "The container was running but the database did not answer the probe at " + lsClock(at) + ". A log ends where its writer stops, so this may not be in it at all.",
+			At:     at, Sources: srcs,
+		})
+	}
+	if len(probs) > 0 {
+		out = append(out, lsFinding{
+			ID: "observed-problems", Sev: lsSevWarn,
+			Title:  "Problems the servers reported when the logs were read",
+			Detail: strings.Join(probs, " · "),
+			Advice: "These are the servers' own answers at " + lsClock(at) + ", not a reading of the log: they describe the end of the window.",
+			At:     at, Sources: srcs,
+		})
+	}
+	out = append(out, lsFinding{
+		ID: "observed", Sev: lsSevInfo,
+		Title:  "What the servers said when the logs were read (" + lsClock(at) + ")",
+		Detail: strings.Join(lines, " · "),
+		At:     at, Sources: srcs,
+	})
+	return out
+}
+
+// lsContains lists findings that are a more specific reading of a generic one: where the
+// specific one names a source, the generic one says nothing more about it. One kill was two
+// Bad findings on the same node at the same second (C5: "stopped abnormally" and "killed").
+var lsContains = map[string]string{
+	"vk-killed": "crash",
+}
+
+func lsContain(out []lsFinding) []lsFinding {
+	covered := map[string]map[int]bool{}
+	for _, f := range out {
+		if g, ok := lsContains[f.ID]; ok {
+			if covered[g] == nil {
+				covered[g] = map[int]bool{}
+			}
+			for _, s := range f.Sources {
+				covered[g][s] = true
+			}
+		}
+	}
+	if len(covered) == 0 {
+		return out
+	}
+	var keep []lsFinding
+	for _, f := range out {
+		c := covered[f.ID]
+		if c == nil {
+			keep = append(keep, f)
+			continue
+		}
+		rest := false
+		for _, s := range f.Sources {
+			if !c[s] {
+				rest = true
+			}
+		}
+		if rest || len(f.Sources) == 0 {
+			keep = append(keep, f)
+		}
+	}
+	return keep
 }

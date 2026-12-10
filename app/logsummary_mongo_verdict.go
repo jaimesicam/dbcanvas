@@ -138,12 +138,24 @@ func lsFindingMongoNoPrimary(b *lsBundle) []lsFinding {
 	if !lsHasMongoRS(b) {
 		return nil
 	}
+	// A sharded bundle holds members of several replica sets, and this check keeps one
+	// "is anybody primary" for all of them, so a shard's gap was hidden by the config
+	// servers' primary, or a config member's restart made the whole cluster read as
+	// primary-less (C13). The router watches every set by name; its finding
+	// (mongo-shard-no-primary) is the per-set answer, and it is the one that stands.
+	if lsHasMongos(b) {
+		return nil
+	}
 	// Every moment somebody became primary, and every moment somebody stopped being one.
 	type mark struct {
 		ts   float64
 		who  string
 		up   bool
 		evNo int
+		// elected: a member's own SECONDARY → PRIMARY, which only an election does (a new
+		// set's first primary comes out of STARTUP2/RECOVERING... or SECONDARY too, so this
+		// is used only together with a peer seen going down just before).
+		elected bool
 	}
 	// Names have to be normalised before anything is counted. A member's own transition is
 	// keyed by the SOURCE name (which may be a file name like "mongo02.log") and a peer
@@ -158,19 +170,19 @@ func lsFindingMongoNoPrimary(b *lsBundle) []lsFinding {
 		switch e.Code {
 		case "21358": // this member's own transition
 			if e.State == lsStatePrimaryM {
-				marks = append(marks, mark{e.TS, name(lsNode(b, e.Src)), true, e.No})
+				marks = append(marks, mark{e.TS, name(lsNode(b, e.Src)), true, e.No, e.From == "SECONDARY"})
 			} else if e.From == lsStatePrimaryM {
-				marks = append(marks, mark{e.TS, name(lsNode(b, e.Src)), false, e.No})
+				marks = append(marks, mark{e.TS, name(lsNode(b, e.Src)), false, e.No, false})
 			}
 		case "21215": // a peer's transition, as this member heard it
 			if e.Peer == "" {
 				continue
 			}
 			up := strings.HasSuffix(e.Message, lsStatePrimaryM)
-			marks = append(marks, mark{e.TS, name(e.Peer), up, e.No})
+			marks = append(marks, mark{e.TS, name(e.Peer), up, e.No, false})
 		case "21216": // a peer went down; if it was primary, it is not any more
 			if e.Peer != "" {
-				marks = append(marks, mark{e.TS, name(e.Peer), false, e.No})
+				marks = append(marks, mark{e.TS, name(e.Peer), false, e.No, false})
 			}
 		}
 	}
@@ -183,15 +195,44 @@ func lsFindingMongoNoPrimary(b *lsBundle) []lsFinding {
 	var gaps [][2]float64
 	gapFrom := 0.0
 	haveSeenOne := false
-	for _, m := range marks {
-		was := len(primaries) > 0
-		primaries[m.who] = m.up
-		now := false
-		for _, v := range primaries {
-			if v {
-				now = true
+	tentative := 0.0
+	// A set being created has members that are not up yet, and its first election is not
+	// a failover: a heartbeat failure is a member still starting (m01: 11.3 s of
+	// "no primary" on a set that had never had one).
+	creating := func(t float64) bool {
+		for _, e := range b.Events {
+			if e.Code == "21358" && (e.From == "STARTUP" || e.From == "STARTUP2") && e.TS <= t && t-e.TS < 120 {
+				return true
 			}
 		}
+		return false
+	}
+	anyPrimary := func() bool {
+		for _, v := range primaries {
+			if v {
+				return true
+			}
+		}
+		return false
+	}
+	for _, m := range marks {
+		// Whether a member WAS primary, not whether any member had been seen: the map keeps
+		// an entry for every member once it has been heard of, so its length said nothing
+		// about the moment. Live, a kill of the primary at 10:17:26 with a new primary at
+		// 10:17:36 read as 35.4 s without a primary, the time until the old one won back.
+		was := anyPrimary()
+		// An excerpt that begins at the failure has never seen who the primary was. A peer
+		// going unreachable, followed within a minute by an election, is the primary dying:
+		// the gap runs from the first failure to the election (m03: the killed primary is
+		// first seen in the survivors' heartbeat errors, ten seconds before the new one wins).
+		if !haveSeenOne && !m.up && tentative == 0 && !creating(m.ts) {
+			tentative = m.ts
+		}
+		if !haveSeenOne && m.up && m.elected && tentative > 0 && m.ts-tentative < 60 {
+			gaps = append(gaps, [2]float64{tentative, m.ts})
+		}
+		primaries[m.who] = m.up
+		now := anyPrimary()
 		if was && !now {
 			gapFrom = m.ts
 		}
@@ -445,6 +486,13 @@ func lsHasMongos(b *lsBundle) bool {
 // recorded there as a topology description inside an INFO record. That is the whole of the
 // evidence: nothing is logged as a warning, nothing names the operations that failed.
 func lsFindingShardNoPrimary(b *lsBundle) []lsFinding {
+	// "A shard" needs a router in the bundle. Every mongod writes the same topology record
+	// about its OWN set, so on a plain replica set this said "a shard had no primary" about
+	// a deployment that has no shards, beside the replica-set finding for the same stretch
+	// (C7: m05, m07-*, m08-*).
+	if !lsHasMongos(b) {
+		return nil
+	}
 	ev := lsPick(b, func(e lsEvent) bool {
 		return e.Code == "4333213" && strings.Contains(e.Message, "NoPrimary")
 	})
@@ -808,11 +856,15 @@ func lsFindingMongoSyncChurn(b *lsBundle) []lsFinding {
 	if !lsHasMongoRS(b) {
 		return nil
 	}
+	// Choosing a sync source is what members do while a set is created and for a few seconds
+	// after every election; neither is churn. Counting them made "could not settle" Bad in
+	// 15 of 17 MongoDB bundles, bootstrap and a clean stepdown included (C19).
+	quiet := lsMongoSettling(b)
 	none := lsPick(b, func(e lsEvent) bool {
-		return e.Code == "3873113" || e.Code == "3873106" || e.Code == "3873107" || e.Code == "21090" || e.Code == "8423402"
+		return (e.Code == "3873113" || e.Code == "3873106" || e.Code == "3873107" || e.Code == "21090" || e.Code == "8423402") && !quiet(e.TS)
 	})
 	changed := lsPick(b, func(e lsEvent) bool {
-		return e.Code == "21088" || e.Code == "21080" || e.Code == "4744901" || e.Code == "21834" || e.Code == "21150"
+		return (e.Code == "21088" || e.Code == "21080" || e.Code == "4744901" || e.Code == "21834" || e.Code == "21150") && !quiet(e.TS)
 	})
 	if len(none) == 0 && len(changed) < 3 {
 		return nil
@@ -826,9 +878,26 @@ func lsFindingMongoSyncChurn(b *lsBundle) []lsFinding {
 		parts = append(parts, fmt.Sprintf("%s (%d)", n, c))
 	}
 	sort.Strings(parts)
+	// Bad only when one member went without a usable source for longer than an election
+	// takes: a single "no source" record is a member looking again, not a member stranded.
 	sev := lsSevWarn
-	if len(none) > 0 {
-		sev = lsSevBad
+	span := map[int][2]float64{}
+	for _, e := range none {
+		r, ok := span[e.Src]
+		if !ok {
+			r = [2]float64{e.TS, e.TS}
+		}
+		last := e.TS
+		if e.EndTS > last {
+			last = e.EndTS
+		}
+		if last > r[1] {
+			r[1] = last
+		}
+		span[e.Src] = r
+		if r[1]-r[0] > 30 {
+			sev = lsSevBad
+		}
 	}
 	all := append(append([]lsEvent{}, none...), changed...)
 	return []lsFinding{{
@@ -971,4 +1040,105 @@ func lsIndexName(msg string) string {
 		}
 	}
 	return ns
+}
+
+// lsMongoCreation is the window in which a replica set was created, when the bundle shows it:
+// most members' first state change is STARTUP → STARTUP2 within half a minute of each other,
+// and it ends 30 s after the first primary. (0, 0) when the bundle does not show a creation.
+func lsMongoCreation(b *lsBundle) (float64, float64) {
+	first := map[int]lsEvent{}
+	for _, e := range b.Events {
+		if e.Code != "21358" {
+			continue
+		}
+		if _, seen := first[e.Src]; !seen {
+			first[e.Src] = e
+		}
+	}
+	members, fresh, lo := 0, 0, 0.0
+	for _, s := range b.Sources {
+		if s.Flavour == lsFlavourMongoRS {
+			members++
+		}
+	}
+	for _, e := range first {
+		if e.From == "STARTUP" {
+			fresh++
+			if lo == 0 || e.TS < lo {
+				lo = e.TS
+			}
+		}
+	}
+	if members == 0 || fresh*2 < members {
+		return 0, 0
+	}
+	for _, e := range first {
+		if e.From == "STARTUP" && e.TS-lo > 30 {
+			return 0, 0
+		}
+	}
+	hi := lo + 120
+	for _, e := range b.Events {
+		if e.Code == "21358" && e.State == lsStatePrimaryM && e.TS >= lo {
+			hi = e.TS + 30
+			break
+		}
+	}
+	return lo - 1, hi
+}
+
+// lsMongoSettling reports whether an instant falls in the set's creation or within 30 s
+// after an election, when members re-choosing where to replicate from is ordinary.
+func lsMongoSettling(b *lsBundle) func(float64) bool {
+	lo, hi := lsMongoCreation(b)
+	var wins []float64
+	for _, e := range b.Events {
+		if e.Code == "21358" && e.State == lsStatePrimaryM {
+			wins = append(wins, e.TS)
+		}
+	}
+	return func(t float64) bool {
+		if lo > 0 && t >= lo && t <= hi {
+			return true
+		}
+		for _, w := range wins {
+			if t >= w-15 && t <= w+30 {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// lsMongoCreationFindings lowers findings whose evidence lies entirely in the set's creation:
+// an initial sync, an index build and an election there are how a set is made (C18).
+func lsMongoCreationFindings(b *lsBundle, out []lsFinding) []lsFinding {
+	lo, hi := lsMongoCreation(b)
+	if lo == 0 {
+		return out
+	}
+	at := map[int]float64{}
+	for _, e := range b.Events {
+		at[e.No] = e.TS
+	}
+	for i := range out {
+		f := &out[i]
+		switch f.ID {
+		case "mongo-initial-sync", "mongo-index-build":
+		default:
+			continue
+		}
+		inside := len(f.Events) > 0
+		for _, n := range f.Events {
+			if t := at[n]; t < lo || t > hi {
+				inside = false
+			}
+		}
+		if inside {
+			f.Sev = lsSevInfo
+			f.Title = "While the set was being created: " + strings.ToLower(f.Title[:1]) + f.Title[1:]
+			f.Advice = "Part of creating the set (" + lsClock(lo+1) + "), not an incident."
+		}
+	}
+	return out
 }

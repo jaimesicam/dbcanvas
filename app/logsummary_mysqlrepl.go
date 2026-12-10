@@ -78,7 +78,11 @@ var lsReplRules = []lsRule{
 		class: lsClassReplica, sev: lsSevBad, label: "Replication stopped by a fatal error",
 		means:  "The I/O thread hit an error it will not retry past. Replication from this source is stopped until somebody intervenes.",
 		enrich: lsEnrichRepl},
-	{substr: []string{"purged required binary logs"},
+	// Not the SOURCE's own record of refusing the replica, which also contains these words
+	// ("Cannot replicate to server with server_uuid ... the present server has purged
+	// required binary logs") and has its own rule below. Matching it here filed the source
+	// as a broken replica (C22).
+	{substr: []string{"purged required binary logs"}, notSubstr: []string{"Cannot replicate to server with server_uuid"},
 		class: lsClassReplica, sev: lsSevBad, label: "The source purged binary logs this replica still needed",
 		means:  "The transactions this replica had not read yet no longer exist on the source. Replication cannot resume by itself: the replica has to be rebuilt from a backup, or the missing transactions replayed from somewhere that still has them. binlog_expire_logs_seconds on the source is the setting that decides how long a replica may be away.",
 		enrich: lsEnrichRepl},
@@ -102,6 +106,15 @@ var lsReplRules = []lsRule{
 		class: lsClassReplica, sev: lsSevBad, label: "Replication stream broke",
 		means:  "The replica was reading the binary log stream and it ended unexpectedly — the source went away, was restarted, or the network dropped the connection.",
 		enrich: lsEnrichRepl},
+	// STOP REPLICA is logged as a MY-010584 Warning whose error code is 0. It is a command
+	// somebody ran, not a failure, and START REPLICA writes nothing at the default
+	// log_error_verbosity, so a log can show the stop and never the restart. Filing the stop
+	// as an error made every replica that was stopped and started again look broken for as
+	// long as the log was kept (live: ps-repl-2, stopped 60 s, still "broken" 83 minutes on).
+	{codes: []string{lsCodeReplIOError}, needSubstr: []string{"Error_code: MY-000000"},
+		class: lsClassReplica, sev: lsSevWarn, label: "Replication was stopped",
+		means:  "A replication thread was stopped, normally by STOP REPLICA (error code 0). It is a command, not a failure. START REPLICA writes nothing to the error log at the default log_error_verbosity, so whether it was started again is not something this log can say.",
+		enrich: lsEnrichRepl},
 	{codes: []string{lsCodeReplIOError},
 		class: lsClassReplica, sev: lsSevBad, label: "Replication error",
 		means:  "The replica's I/O or SQL thread reported a failure.",
@@ -109,7 +122,11 @@ var lsReplRules = []lsRule{
 
 	// ---- the source's side of it --------------------------------------------------
 	{substr: []string{"Cannot replicate to server with server_uuid"},
-		class: lsClassReplica, sev: lsSevBad, label: "This server purged logs a replica needed",
+		// Warning, so it is not a break of this server: this record is the
+		// SOURCE's side of somebody else's break. Counting it as the source's own broken
+		// replication named the source ("ps-repl-1 (The source purged binary logs...)") in
+		// "not recovered:" beside the replicas that really were (C22, r04).
+		class: lsClassReplica, sev: lsSevWarn, label: "This server purged logs a replica needed",
 		means:  "Read on the SOURCE: a replica asked for transactions that have already been purged here, and was refused. It names the replica that can no longer catch up.",
 		enrich: lsEnrichRepl},
 
@@ -277,8 +294,28 @@ func lsFindingReplicationBroken(b *lsBundle) []lsFinding {
 		}
 		rows = append(rows, row{src, first, last, rec})
 	}
-	var still, healed []string
+	var still, healed, confirmed []string
 	for _, r := range rows {
+		// The server's own answer at the read instant settles what the log cannot: a repair
+		// is never logged, a replica still stopped is never logged again either.
+		if run, known := lsReplRunningNow(b, r.src); known {
+			o := lsObservedOf(b, r.src)
+			if run {
+				healed = append(healed, fmt.Sprintf("%s (%s at %s; replicating again when the log was read at %s)",
+					lsNode(b, r.src), r.first.Label, lsClock(r.first.TS), lsClock(o.At)))
+				continue
+			}
+			why := ""
+			for _, c := range o.Channels {
+				if !c.Running && c.Problem != "" {
+					why = ": " + c.Problem
+					break
+				}
+			}
+			confirmed = append(confirmed, fmt.Sprintf("%s (%s; still stopped when the log was read at %s%s)",
+				lsNode(b, r.src), r.first.Label, lsClock(o.At), why))
+			continue
+		}
 		if r.recovered > 0 {
 			healed = append(healed, fmt.Sprintf("%s (%s, back after %s)",
 				lsNode(b, r.src), r.first.Label, lsDur(r.recovered-r.last.TS)))
@@ -292,11 +329,19 @@ func lsFindingReplicationBroken(b *lsBundle) []lsFinding {
 		Sources: lsSrcSet(broken), Events: lsEventNos(broken, 8),
 	}
 	var parts []string
+	if len(confirmed) > 0 {
+		f.Sev = lsSevBad
+		f.Title = "Replication is stopped: the server said so when the log was read"
+		parts = append(parts, "still broken: "+strings.Join(confirmed, ", "))
+		f.Advice = "A stopped replica keeps answering reads with data that gets staler by the second, and nothing in the log will mention it again. Last_SQL_Error / Last_IO_Error in SHOW REPLICA STATUS names the cause; whatever health check fronts these replicas has to read Replica_IO_Running and Replica_SQL_Running, not the port."
+	}
 	if len(still) > 0 {
 		f.Sev = lsSevBad
-		f.Title = "Replication is still broken at the end of the log"
-		parts = append(parts, "not recovered: "+strings.Join(still, ", "))
-		f.Advice = "A stopped replica keeps answering reads with data that gets staler by the second, and nothing in the log will mention it again. Whatever health check fronts these replicas has to read Replica_IO_Running and Replica_SQL_Running, not the port."
+		if len(confirmed) == 0 {
+			f.Title = "Replication stopped on an error and this log does not show it starting again"
+		}
+		parts = append(parts, "not recovered in this log: "+strings.Join(still, ", "))
+		f.Advice = f.Advice + "The log cannot show a repair: START REPLICA writes nothing at the default log_error_verbosity, so a replica fixed and started again reads exactly like one left broken. SHOW REPLICA STATUS says which it is. A stopped replica keeps answering reads with data that gets staler by the second, and nothing in the log will mention it again. Whatever health check fronts these replicas has to read Replica_IO_Running and Replica_SQL_Running, not the port."
 	}
 	if len(healed) > 0 {
 		parts = append(parts, "recovered: "+strings.Join(healed, ", "))
@@ -306,6 +351,69 @@ func lsFindingReplicationBroken(b *lsBundle) []lsFinding {
 	}
 	f.Detail = strings.Join(parts, " · ") + "."
 	return []lsFinding{f}
+}
+
+// lsFindingReplicationStopped — a replication thread somebody stopped.
+//
+// Not a failure, so never Bad: a stop on request says nothing about whether replication
+// was started again, because START REPLICA leaves no record at the default verbosity. What
+// the log can honestly say is when it was stopped, and either that it was seen starting
+// again or that this log would not show it.
+func lsFindingReplicationStopped(b *lsBundle) []lsFinding {
+	var out []lsFinding
+	for _, sr := range b.Sources {
+		src := sr.Idx
+		if !lsSrcIsAsyncMySQL(b, src) {
+			continue
+		}
+		var stop *lsEvent
+		for i := range b.Events {
+			e := &b.Events[i]
+			if e.Src == src && e.Label == "Replication was stopped" {
+				stop = e
+			}
+		}
+		if stop == nil {
+			continue
+		}
+		back := 0.0
+		for _, e := range b.Events {
+			if e.Src == src && e.TS > stop.TS && e.Sev == lsSevOK && e.Class == lsClassReplica {
+				back = e.TS
+				break
+			}
+		}
+		f := lsFinding{ID: "replication-stopped-" + lsNode(b, src), At: stop.TS, Sources: []int{src}, Events: []int{stop.No}}
+		run, known := lsReplRunningNow(b, src)
+		if known && back == 0 {
+			o := lsObservedOf(b, src)
+			if run {
+				f.Sev = lsSevInfo
+				f.Title = "Replication was stopped and later started again"
+				f.Detail = fmt.Sprintf("%s: a replication thread was stopped at %s (error code 0, the way STOP REPLICA is logged). The log does not show it starting again, because START REPLICA writes nothing at the default verbosity; the server said it was replicating when the log was read at %s.", lsNode(b, src), lsClock(stop.TS), lsClock(o.At))
+			} else {
+				f.Sev = lsSevBad
+				f.Title = "Replication was stopped and is still stopped"
+				f.Detail = fmt.Sprintf("%s: a replication thread was stopped at %s (error code 0, the way STOP REPLICA is logged), and the server said it was still not running when the log was read at %s.", lsNode(b, src), lsClock(stop.TS), lsClock(o.At))
+				f.Advice = "Somebody stopped it and nobody started it again. Until START REPLICA, this replica serves data from the moment it was stopped."
+			}
+			out = append(out, f)
+			continue
+		}
+		if back > 0 {
+			f.Sev = lsSevInfo
+			f.Title = "Replication was stopped and started again"
+			f.Detail = fmt.Sprintf("%s: a replication thread was stopped at %s and the replica connected to its source again %s later.", lsNode(b, src), lsClock(stop.TS), lsDur(back-stop.TS))
+			f.Until = back
+		} else {
+			f.Sev = lsSevWarn
+			f.Title = "Replication was stopped, and this log would not show it starting again"
+			f.Detail = fmt.Sprintf("%s: a replication thread was stopped at %s (error code 0, the way STOP REPLICA is logged). Nothing later in this log says whether it was started again.", lsNode(b, src), lsClock(stop.TS))
+			f.Advice = "START REPLICA writes nothing to the error log at the default log_error_verbosity, so a replica that was stopped and then started looks exactly like one left stopped. SHOW REPLICA STATUS (Replica_IO_Running, Replica_SQL_Running) is the answer; DBCanvas reads it when the log is collected from a node."
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // lsFindingSilentReconnect — an outage whose only trace is the recovery.

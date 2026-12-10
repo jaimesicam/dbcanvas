@@ -312,6 +312,12 @@ func (a *App) applyPerfSimConditions(ctx context.Context, st Stack, doc designDo
 				}
 			}
 			if !sameProc(have.Proc, want.Proc) {
+				// A kill or its release restarts the database; the watcher must know it was
+				// DBCanvas, asked for by the sim, and not report "the database restarted on
+				// its own" for what this just did (C28: both live kills read that way).
+				if (have.Proc != nil && have.Proc.Kill) != (want.Proc != nil && want.Proc.Kill) {
+					markNodeAction(st.ID, node.ID)
+				}
 				if out, err := a.applyPerfSimProc(st, node, cid, have.Proc, want.Proc); err != nil {
 					have.Err = strings.TrimSpace(have.Err + " process: " + err.Error())
 					log.Printf("stack %d: %s process fault not changed: %v", st.ID, node.Label, err)

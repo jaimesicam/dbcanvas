@@ -25,6 +25,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -477,6 +478,7 @@ func lsFindingVKFullResync(b *lsBundle) []lsFinding {
 		return e.Label == "No cached primary — a full sync is the only option"
 	})
 	avoidable := 0
+	var firstAvoidable lsEvent
 	for _, e := range full {
 		bootstrap := false
 		for _, ft := range firstTime {
@@ -485,6 +487,9 @@ func lsFindingVKFullResync(b *lsBundle) []lsFinding {
 			}
 		}
 		if !bootstrap {
+			if avoidable == 0 {
+				firstAvoidable = e
+			}
 			avoidable++
 		}
 	}
@@ -493,6 +498,13 @@ func lsFindingVKFullResync(b *lsBundle) []lsFinding {
 	}
 	reason := ""
 	for _, e := range refused {
+		// "Requested offset for second ID was X, but I can reply up to Y": the replica is a
+		// former primary that went on taking writes after the failover point. Its history is
+		// longer than the new primary's, and the extra part is what a full copy throws away.
+		if m := lsVKOffsetPast.FindStringSubmatch(e.Message + " " + e.Detail); m != nil {
+			reason = fmt.Sprintf(" The replica asked to resume at offset %s, past the %s where the new primary's history begins: it is a former primary that had gone on accepting writes after the failover. Those writes exist nowhere else and were discarded with the full copy.", m[1], m[2])
+			break
+		}
 		if strings.Contains(e.Message, "Replication ID mismatch") {
 			reason = " The primary refused the partial resync because the replication IDs did not match — this replica had been following a different primary, or the primary it asked had been restarted and reset its own history. No backlog size would have helped."
 			break
@@ -510,9 +522,11 @@ func lsFindingVKFullResync(b *lsBundle) []lsFinding {
 		Title:  fmt.Sprintf("A full dataset copy ran %d time(s) where a partial resync would have done", avoidable),
 		Detail: "A replica reconnected and had to be sent the entire dataset instead of just the stretch it missed." + reason + " The primary forks and serialises everything it holds for each of these, and the replica throws away what it had and reloads from scratch.",
 		Advice: "repl-backlog-size decides how long a replica can be away and still resume cheaply — it is a ring buffer of the write stream, so size it against your write rate multiplied by the longest blip you expect, not against the dataset. repl-backlog-ttl decides how long the primary keeps it with no replicas attached, and its default of an hour is what turns a long outage into a guaranteed full copy.",
-		At:     full[0].TS, Sources: lsSrcSet(full), Events: lsEventNos(full, 6),
+		At:     firstAvoidable.TS, Sources: lsSrcSet(full), Events: lsEventNos(full, 6),
 	}}
 }
+
+var lsVKOffsetPast = regexp.MustCompile(`Requested offset for second ID was (\d+), but I can reply up to (\d+)`)
 
 // ---------------------------------------------------------------- two primaries
 
@@ -540,6 +554,40 @@ func lsFindingVKSplitPromotion(b *lsBundle) []lsFinding {
 				alsoUp = append(alsoUp, lsNode(b, s.Idx))
 			}
 		}
+	}
+	// Coordinated or not. Sentinel (or a failover script) promotes one replica and repoints
+	// the others at it within a second or two; a person running REPLICAOF NO ONE repoints
+	// nobody. A live Sentinel failover was reported as "two nodes accepting writes" because
+	// the frozen old primary was still drawn as a primary (and the client name that would
+	// say "sentinel" is redacted in the log).
+	p := ev[0]
+	var repointed []string
+	for _, e := range b.Events {
+		if e.Src != p.Src && e.Label == "Told to follow a new primary" && e.TS >= p.TS-2 && e.TS <= p.TS+15 {
+			repointed = append(repointed, lsNode(b, e.Src))
+		}
+	}
+	if len(repointed) > 0 {
+		f := lsFinding{
+			ID: "vk-failover", Sev: lsSevWarn,
+			Title: "The primary moved to " + lsNode(b, p.Src) + " in a coordinated failover",
+			Detail: fmt.Sprintf("%s was promoted at %s and %s %s pointed at it within seconds, which is what Sentinel or a failover script does.",
+				lsNode(b, p.Src), lsClock(p.TS), strings.Join(uniqueStrings(repointed), " and "), map[bool]string{true: "was", false: "were"}[len(uniqueStrings(repointed)) == 1]),
+			Advice: "Clients that ask Sentinel for the primary follow it; clients configured with an address do not.",
+			At:     p.TS, Sources: lsSrcSet(ev), Events: lsEventNos(ev, 4),
+		}
+		// The old primary: it was not repointed with the others, so it was unreachable then.
+		// When it came back it was a primary until it was repointed too.
+		for _, o := range uniqueStrings(alsoUp) {
+			for _, e := range b.Events {
+				if lsNode(b, e.Src) == o && e.Label == "Told to follow a new primary" && e.TS > p.TS+15 {
+					f.Detail += fmt.Sprintf(" %s, the old primary, was not reachable when it happened; it was repointed at %s, %s after the promotion. Anything written to it after it came back and before that was discarded when it resynchronised.",
+						o, lsClock(e.TS), lsDur(e.TS-p.TS))
+					break
+				}
+			}
+		}
+		return []lsFinding{f}
 	}
 	f := lsFinding{
 		ID: "vk-manual-promotion", Sev: lsSevWarn,

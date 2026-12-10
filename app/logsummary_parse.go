@@ -237,7 +237,13 @@ func lsFoldMySQL(data string) []lsRecord {
 			if cur != nil {
 				out = append(out, *cur)
 			}
-			cur = &lsRecord{Line: i + 1, TS: lastTS, Approx: lastTS > 0,
+			// No time of its own, and NOT the time of the record above. This block is
+			// printed by the start-up script before mysqld has written anything, so it
+			// belongs to the start that follows it. Borrowing from above placed it in the
+			// previous run, up to twenty minutes before the kill that caused it (live:
+			// a finding dated 15:50:32 for a kill at 16:08:12). It takes the next timed
+			// record's time below, and is marked approximate.
+			cur = &lsRecord{Line: i + 1, Approx: true,
 				Level: "Note", Subsys: "WSREP", Text: strings.TrimSpace(line)}
 			continue
 		}
@@ -269,6 +275,11 @@ func lsFoldMySQL(data string) []lsRecord {
 				out[i].TS, out[i].Approx = out[j].TS, true
 				break
 			}
+		}
+		// Nothing timed below it either (an untimed block at the very end): the record
+		// above is the best there is.
+		if out[i].TS == 0 && i > 0 {
+			out[i].TS, out[i].Approx = out[i-1].TS, out[i-1].TS > 0
 		}
 	}
 	return out

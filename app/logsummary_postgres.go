@@ -89,6 +89,8 @@ const (
 // statement itself can run to many lines. All of it belongs to the record above, and a
 // summary that listed the fragments separately would be unreadable — the STATEMENT is the
 // most useful thing in the group and on its own it is a stray piece of SQL.
+var lsSystemdUnitLine = regexp.MustCompile(`^[A-Za-z0-9@_.-]+\.service: `)
+
 func lsFoldPostgres(data []byte) []lsRecord {
 	lines := strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")
 	var out []lsRecord
@@ -120,6 +122,15 @@ func lsFoldPostgres(data []byte) []lsRecord {
 				Line: i + 1, TS: lsPGTime(m[1], ""), Time: m[1],
 				Level: lsPGLevel(m[2]), Subsys: lsSubsysPatroni, Text: strings.TrimSpace(m[3]),
 			})
+			continue
+		}
+		// systemd's own lines from the journal (`journalctl -o cat` drops their stamp): a
+		// record of their own, placed at the record above and marked approximate, because
+		// the one that says a unit was SIGKILLed is the only record of the kill.
+		if lsSystemdUnitLine.MatchString(line) && len(out) > 0 {
+			prev := out[len(out)-1]
+			out = append(out, lsRecord{Line: i + 1, TS: prev.TS, Time: prev.Time, Approx: true,
+				Level: "LOG", Subsys: prev.Subsys, Text: strings.TrimSpace(line)})
 			continue
 		}
 		// Neither shape: a continuation of the statement above, or a line PostgreSQL wrote
@@ -278,6 +289,12 @@ const (
 const lsPGFatalIsASession = "PostgreSQL's FATAL ends a session, not the server"
 
 var lsPGRules = []lsRule{
+	// systemd's half of a journal read with the log: the one record of a SIGKILL. The
+	// process itself writes nothing (p01: Patroni's leader killed, its rejoin read as a
+	// crash of PostgreSQL that it was not).
+	{substr: []string{"Main process exited, code=killed, status=9/KILL"},
+		class: lsClassCrash, sev: lsSevBad, label: "systemd: the process was KILLED (SIGKILL)",
+		means: "systemd recorded the unit's main process ending on SIGKILL. Nothing in the process's own log says so: a killed process has no chance to write anything."},
 	// ---- lifecycle: what state the server is in ---------------------------------------
 	{substr: []string{"database system is ready to accept connections"},
 		class: lsClassState, sev: lsSevOK, label: "Ready — accepting writes",
@@ -309,6 +326,9 @@ var lsPGRules = []lsRule{
 		"database system was interrupted while in recovery"},
 		class: lsClassCrash, sev: lsSevBad, label: "Previous shutdown was not clean",
 		means: "The last postmaster on this data directory did not stop on request — it was killed, OOM-killed, or the host went away. PostgreSQL replays its WAL from the last checkpoint on the way up, so nothing committed is lost; what it costs is the time to replay, and on a busy server that can be minutes."},
+	{substr: []string{"starting backup recovery with redo LSN"},
+		class: lsClassStartup, sev: lsSevInfo, label: "Starting from a base backup",
+		means: "This data directory is a copy made by pg_basebackup (or another backup) and is being started for the first time. The 'interrupted' record just before it is how every such copy starts, not a crash."},
 	{substr: []string{"database system was shut down at"},
 		class: lsClassStartup, sev: lsSevOK, label: "Previous shutdown was clean",
 		means: "The data directory was left in a consistent state, so this start needs no recovery."},
@@ -482,6 +502,12 @@ var lsPGRules = []lsRule{
 // members produced exactly that, and the PostgreSQL log for the same window says nothing
 // beyond "received fast shutdown request".
 var lsPatroniRules = []lsRule{
+	// systemd's half of a journal read with the log: the one record of a SIGKILL. The
+	// process itself writes nothing (p01: Patroni's leader killed, its rejoin read as a
+	// crash of PostgreSQL that it was not).
+	{substr: []string{"Main process exited, code=killed, status=9/KILL"},
+		class: lsClassCrash, sev: lsSevBad, label: "systemd: the process was KILLED (SIGKILL)",
+		means: "systemd recorded the unit's main process ending on SIGKILL. Nothing in the process's own log says so: a killed process has no chance to write anything."},
 	// ---- the steady state, which is most of the file -----------------------------------
 	{substr: []string{"the leader with the lock"},
 		class: lsClassState, sev: lsSevOK, label: "Patroni: leader, holding the lock",
@@ -743,4 +769,25 @@ func lsSniffPGFlavour(recs []lsRecord) string {
 		return lsFlavourPGStream
 	}
 	return lsFlavourPostgres
+}
+
+// lsPGBaseBackupStarts reclassifies the "interrupted" record that opens the first start of a
+// base-backup copy. A backup is taken from a running server, so its first start always says
+// the system "was interrupted": it is how a standby is created, not a crash. Live, a
+// streaming standby's creation at 09:52:55 was reported as an abnormal stop and dated the
+// crash finding twelve minutes before the real kill.
+func lsPGBaseBackupStarts(events []lsEvent) {
+	for i := range events {
+		if events[i].Label != "Previous shutdown was not clean" {
+			continue
+		}
+		for j := i + 1; j < len(events) && events[j].TS-events[i].TS < 5; j++ {
+			if events[j].Src == events[i].Src && events[j].Label == "Starting from a base backup" {
+				events[i].Class, events[i].Sev = lsClassStartup, lsSevInfo
+				events[i].Label = "First start of a base-backup copy"
+				events[i].Meaning = "A backup is taken from a running server, so its first start always reads as interrupted. This is how the copy (usually a new standby) comes into being, not a crash."
+				break
+			}
+		}
+	}
 }

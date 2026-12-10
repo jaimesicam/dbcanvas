@@ -248,7 +248,7 @@ func (a *App) handleLogCollect(w http.ResponseWriter, r *http.Request) {
 		}
 		inputs = append(inputs, lsInput{
 			Name: label, Path: path, Origin: "node", Engine: engine, Data: []byte(text),
-			ReadAt: readAt,
+			ReadAt: readAt, Observed: a.lsObserve(ctx, st, nodeID),
 		})
 	}
 	if len(inputs) == 0 {
@@ -829,4 +829,31 @@ func (a *App) handleLogOffset(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"bundle": rec.public(), "findings": b.Finding, "phases": b.Phases,
 	})
+}
+
+// lsObserve asks the server what state it is in, right after its log was read: the same probe
+// as the Live view, read-only. Nil when the node's type has no probe. A probe that fails is
+// kept, with its error, because "did not answer" is itself what was observed.
+func (a *App) lsObserve(ctx context.Context, st Stack, nodeID string) *lsObserved {
+	typ := ""
+	for _, n := range buildDoc(st).Nodes {
+		if n.ID == nodeID {
+			typ = n.Type
+		}
+	}
+	if typ == "" || !liveProbed(typ) {
+		return nil
+	}
+	pc, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	r := a.probeLiveRole(pc, st, nodeID, typ, 0)
+	if r == nil {
+		return nil
+	}
+	o := &lsObserved{At: float64(time.Now().UnixNano()) / 1e9, Role: r.Role, Access: r.Access,
+		State: r.State, LagSec: r.LagSec, Problems: r.Problems, Down: r.Down, Err: r.Err}
+	for _, c := range r.Channels {
+		o.Channels = append(o.Channels, lsObservedChannel{Name: c.Name, Source: c.Source, Running: c.Running, Problem: c.Problem})
+	}
+	return o
 }
