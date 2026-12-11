@@ -1753,3 +1753,127 @@ func (a *App) handleCaseTopology(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, c)
 }
+
+// ---- export and import: one archive, so a case can move between installations ----
+
+// handleCaseExport writes the case as a .tar.gz: case.json (the record — topology, tags,
+// offsets, notes) and items/<id> for every item's file, unredacted: it is the case itself,
+// not a report.
+func (a *App) handleCaseExport(w http.ResponseWriter, r *http.Request) {
+	_, c, ok := a.caseLoad(w, r)
+	if !ok {
+		return
+	}
+	name := caseSlug(c.Title)
+	if name == "" {
+		name = "case"
+	}
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name+".case.tar.gz"))
+	gz := gzip.NewWriter(w)
+	tw := tar.NewWriter(gz)
+	body, _ := json.MarshalIndent(c, "", " ")
+	now := time.Now()
+	_ = tw.WriteHeader(&tar.Header{Name: "case.json", Mode: 0o600, Size: int64(len(body)), ModTime: now, Typeflag: tar.TypeReg})
+	_, _ = tw.Write(body)
+	for _, it := range c.Items {
+		data, err := os.ReadFile(caseItemPath(c.ID, it.ID))
+		if err != nil {
+			continue
+		}
+		_ = tw.WriteHeader(&tar.Header{Name: "items/" + it.ID, Mode: 0o600, Size: int64(len(data)), ModTime: now, Typeflag: tar.TypeReg})
+		_, _ = tw.Write(data)
+	}
+	_ = tw.Close()
+	_ = gz.Close()
+}
+
+// handleCaseImport makes a new case from an exported archive (multipart "file"). Items whose
+// file is missing from the archive, or does not match its SHA-256, are left out and listed.
+func (a *App) handleCaseImport(w http.ResponseWriter, r *http.Request) {
+	u, ok := a.caseOwner(w, r)
+	if !ok {
+		return
+	}
+	if err := r.ParseMultipartForm(32 << 20); err != nil {
+		writeErr(w, http.StatusBadRequest, "could not read the upload: "+err.Error())
+		return
+	}
+	fh := r.MultipartForm.File["file"]
+	if len(fh) == 0 {
+		writeErr(w, http.StatusBadRequest, "choose an exported case (.case.tar.gz)")
+		return
+	}
+	f, err := fh[0].Open()
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	defer f.Close()
+	gz, err := gzip.NewReader(io.LimitReader(f, 4<<30))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, "not an exported case: "+err.Error())
+		return
+	}
+	tr := tar.NewReader(gz)
+	var c caseRecord
+	files := map[string][]byte{}
+	for {
+		h, err := tr.Next()
+		if err != nil {
+			break
+		}
+		data, _ := io.ReadAll(io.LimitReader(tr, caseMaxItemBytes))
+		switch {
+		case h.Name == "case.json":
+			if err := json.Unmarshal(data, &c); err != nil {
+				writeErr(w, http.StatusBadRequest, "case.json: "+err.Error())
+				return
+			}
+		case strings.HasPrefix(h.Name, "items/"):
+			files[strings.TrimPrefix(h.Name, "items/")] = data
+		}
+	}
+	if c.Title == "" {
+		writeErr(w, http.StatusBadRequest, "not an exported case: no case.json")
+		return
+	}
+	var kept []caseItem
+	var dropped []string
+	for _, it := range c.Items {
+		data, ok := files[it.ID]
+		sum := sha256.Sum256(data)
+		if !ok || hex.EncodeToString(sum[:]) != it.SHA256 || !regexp.MustCompile(`^i[0-9a-f]{12}$`).MatchString(it.ID) {
+			dropped = append(dropped, it.Name)
+			continue
+		}
+		kept = append(kept, it)
+	}
+	c.Items = kept
+	c.Title = strings.TrimSpace(c.Title)
+	if len(c.Title) > caseMaxTitle {
+		c.Title = c.Title[:caseMaxTitle]
+	}
+	id, err := a.store.CaseCreate(u.ID, caseRecord{Title: c.Title, Frames: []caseFrame{}, Nodes: []caseNode{}, Items: []caseItem{}})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if err := os.MkdirAll(filepath.Join(casesDir(), strconv.FormatInt(id, 10)), 0o700); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	for _, it := range c.Items {
+		if err := os.WriteFile(caseItemPath(id, it.ID), files[it.ID], 0o600); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
+	c.ID = id
+	caseRebuild(&c)
+	if err := a.store.CaseSave(u.ID, &c); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"case": c, "dropped": dropped})
+}

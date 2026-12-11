@@ -4,7 +4,15 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -310,3 +318,70 @@ func TestCasePXCStall(t *testing.T) {
 		t.Errorf("the three members' stalls should be one incident: %+v", out.Incidents)
 	}
 }
+
+// Export then import gives the same case: items, nodes and clocks.
+func TestCaseExportImport(t *testing.T) {
+	c := caseFromFiles(t, "testdata/logsummary/s03-crash-kill9/pxc01.err", "testdata/logsummary/s03-crash-kill9/pxc02.err")
+	for i := range c.Items {
+		data, _ := os.ReadFile(caseItemPath(0, c.Items[i].ID))
+		sum := sha256.Sum256(data)
+		c.Items[i].SHA256 = hex.EncodeToString(sum[:])
+		old := caseItemPath(0, c.Items[i].ID)
+		c.Items[i].ID = "i" + c.Items[i].SHA256[:12]
+		_ = os.Rename(old, caseItemPath(0, c.Items[i].ID))
+	}
+	c.Title = "export test"
+	app, u := caseTestApp(t)
+	id, err := app.store.CaseCreate(u.ID, caseRecord{Title: c.Title})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_ = os.MkdirAll(filepath.Dir(caseItemPath(id, "x")), 0o700)
+	for _, it := range c.Items {
+		data, _ := os.ReadFile(caseItemPath(0, it.ID))
+		_ = os.WriteFile(caseItemPath(id, it.ID), data, 0o600)
+	}
+	c.ID = id
+	caseRebuild(&c)
+	if err := app.store.CaseSave(u.ID, &c); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest("GET", fmt.Sprintf("/api/cases/%d/export", id), nil)
+	req.SetPathValue("cid", fmt.Sprint(id))
+	req = caseAs(req, u)
+	rec := httptest.NewRecorder()
+	app.handleCaseExport(rec, req)
+	var body bytes.Buffer
+	mw := multipart.NewWriter(&body)
+	fw, _ := mw.CreateFormFile("file", "x.case.tar.gz")
+	_, _ = fw.Write(rec.Body.Bytes())
+	mw.Close()
+	req2 := httptest.NewRequest("POST", "/api/cases/import", &body)
+	req2.Header.Set("Content-Type", mw.FormDataContentType())
+	req2 = caseAs(req2, u)
+	rec2 := httptest.NewRecorder()
+	app.handleCaseImport(rec2, req2)
+	if rec2.Code != 200 {
+		t.Fatalf("import: %d %s", rec2.Code, rec2.Body.String())
+	}
+	var out struct {
+		Case    caseRecord `json:"case"`
+		Dropped []string   `json:"dropped"`
+	}
+	_ = json.Unmarshal(rec2.Body.Bytes(), &out)
+	if len(out.Case.Items) != 2 || len(out.Dropped) != 0 || len(out.Case.Nodes) != len(c.Nodes) {
+		t.Errorf("imported %d items (%v dropped), %d nodes; want 2, none, %d", len(out.Case.Items), out.Dropped, len(out.Case.Nodes), len(c.Nodes))
+	}
+}
+
+func caseTestApp(t *testing.T) (*App, User) {
+	t.Helper()
+	app := newTestApp(t)
+	u, err := app.store.CreateUser("owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return app, u
+}
+
+func caseAs(r *http.Request, u User) *http.Request { return withPrincipal(r, principal{User: u}) }

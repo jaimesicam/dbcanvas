@@ -38,6 +38,12 @@ export const casesApi = {
   topology: async (id, op) => toJSON(await fetch(`/api/cases/${id}/topology`, json('POST', op))),
   logs: async (id, items) => toJSON(await fetch(`/api/cases/${id}/logsummary`, json('POST', { items }))),
   rawUrl: (id, iid) => `/api/cases/${id}/items/${iid}/raw`,
+  exportUrl: (id) => `/api/cases/${id}/export`,
+  importCase: async (file) => {
+    const fd = new FormData()
+    fd.append('file', file)
+    return toJSON(await fetch('/api/cases/import', { method: 'POST', body: fd, credentials: 'same-origin' }))
+  },
   reading: async (id) => toJSON(await fetch(`/api/cases/${id}/reading`, { credentials: 'same-origin' })),
   reportUrl: (id, format, redact) => `/api/cases/${id}/report?format=${format}&redact=${redact ? 1 : 0}`,
 }

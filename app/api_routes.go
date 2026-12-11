@@ -549,6 +549,10 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Read a case: every reader's findings on the case's clock and nodes, joined across media into incidents, the questions they answer, and what is missing."},
 		{Method: "GET", Path: "/api/cases/{cid}/report", Group: gCases, Media: mediaDownload, Handler: m((*App).handleCaseReport),
 			Summary: "The case as a report: Markdown (format=md) or a self-contained page (format=html); redacted unless redact=0."},
+		{Method: "GET", Path: "/api/cases/{cid}/export", Group: gCases, Media: mediaDownload, Handler: m((*App).handleCaseExport),
+			Summary: "The whole case as one archive — its record and every item's file — to move it to another installation."},
+		{Method: "POST", Path: "/api/cases/import", Group: gCases, Media: mediaMultipart, Handler: m((*App).handleCaseImport),
+			Summary: "Make a new case from an exported archive; items whose file is missing or altered are left out and listed."},
 		{Method: "POST", Path: "/api/cases/{cid}/topology", Group: gCases, Handler: m((*App).handleCaseTopology),
 			Summary: "Add, rename, move, merge or remove nodes and frames by hand."},
 

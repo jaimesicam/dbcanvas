@@ -35,6 +35,7 @@ export default function CaseAnalysis() {
   const [busy, setBusy] = useState('')
   const [error, setError] = useState(null)
   const [note, setNote] = useState(null)
+  const importRef = useRef(null)
 
   const reload = () => casesApi.list().then((r) => { setList(r.cases || []); setMedia(r.media || {}) }).catch((e) => setError(e.message))
   useEffect(() => { reload() }, [])
@@ -67,7 +68,11 @@ export default function CaseAnalysis() {
       {dialog}
       {error && <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{error}</div>}
       <div className="grid gap-4 lg:grid-cols-[240px_1fr]">
-        <Card title="Cases" action={<Button size="sm" onClick={create} disabled={!!busy}>New case</Button>}>
+        <Card title="Cases" action={<div className="flex gap-1">
+          <Button size="sm" variant="ghost" onClick={() => importRef.current?.click()} disabled={!!busy} why="Import an exported case (.case.tar.gz)">Import</Button>
+          <Button size="sm" onClick={create} disabled={!!busy}>New case</Button>
+          <input ref={importRef} type="file" accept=".gz,.tgz" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) act('Importing', async () => { const r = await casesApi.importCase(f); setCur(r.case); setNote(r.dropped?.length ? `Left out (missing or altered): ${r.dropped.join(', ')}` : 'Imported.'); reload() }) }} />
+        </div>}>
           <ul className="max-h-[70vh] space-y-0.5 overflow-auto p-2 text-xs">
             {list.length === 0 && <li className="p-2 text-muted">No cases yet.</li>}
             {list.map((c) => (
@@ -280,6 +285,8 @@ function Report({ c }) {
         <a className="rounded border px-2 py-1 hover:bg-surface2" href={casesApi.reportUrl(c.id, 'md', redact)}>Download Markdown</a>
         <a className="rounded border px-2 py-1 hover:bg-surface2" href={casesApi.reportUrl(c.id, 'html', redact)}>Download HTML</a>
       </div>
+      <p className="pt-2 text-muted">To move the case itself — its items, tags, clocks and notes — to another installation, export it as one archive (not redacted) and import it there.</p>
+      <a className="inline-block rounded border px-2 py-1 hover:bg-surface2" href={casesApi.exportUrl(c.id)}>Export the case</a>
     </div>
   )
 }
