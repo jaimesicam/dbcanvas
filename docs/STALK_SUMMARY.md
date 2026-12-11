@@ -20,7 +20,8 @@ Open it from **Diagnose › pt-stalk** on the rail, at
   capture** and click **Analyze pt-stalk**. This uses the node's most recent capture.
 - **Upload.** Drop a pt-stalk `.tar.gz` on the page, or click to choose one (up to 128 MB).
   Archives from any server work, and missing files are skipped instead of failing the
-  read. Each file inside the archive is read up to 64 MB.
+  read. Each file inside the archive is read up to 64 MB, except the per-second status
+  file (`-mysqladmin`), which is read whole: every variable of every sample is kept.
 
 Every finished capture from a node is kept under the time it was taken, in **Kept pt-stalk
 captures**. Kept captures remain after the node or stack is deleted. Each one has **Open**,

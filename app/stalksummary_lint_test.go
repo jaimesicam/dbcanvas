@@ -97,6 +97,7 @@ func TestStalkCorpusTruth(t *testing.T) {
 				}
 			}
 			lintCapture(t, name, m)
+			lintStatus(t, name, m.status)
 		}
 	}
 }
@@ -181,6 +182,51 @@ func lintCapture(t *testing.T, name string, m *vsModel) {
 	}
 	for _, v := range m.Verdicts {
 		check("verdict:"+v.ID, v)
+	}
+}
+
+// lintStatus applies the lint of the status-variables spec (section 12) that needs no truth.
+func lintStatus(t *testing.T, name string, st *vsStatus) {
+	if st.N() == 0 {
+		return
+	}
+	// S8: every variable of every corpus capture is in the catalogue.
+	if unk := st.Unknown(); len(unk) > 0 {
+		t.Errorf("S8 %s: %d status variables are not in the catalogue: %v", name, len(unk), unk)
+	}
+	// S9: no catalogued class contradicts the capture.
+	// A counter (rate, event, mark, own, peak, pos) that fell with no restart and no reset.
+	for _, x := range st.Surprises {
+		t.Errorf("S9 %s: %s is a %s but fell from %.0f to %.0f at sample %d", name, x.Var, x.Class, x.From, x.To, x.Sample)
+	}
+	numeric := map[string]bool{"rate": true, "event": true, "mark": true, "own": true, "level": true, "peak": true, "pos": true, "avg": true, "clock": true}
+	still := map[string]bool{"fact": true, "id": true, "none": true}
+	for _, v := range st.Names() {
+		c := st.Col(v)
+		// A class that is a number, holding text.
+		if numeric[c.Class] && c.IsText() {
+			t.Errorf("S9 %s: %s is a %s but holds text (%q)", name, v, c.Class, c.text[0].v)
+		}
+		// A fact, an identity or an unused variable that moved while the server ran.
+		if still[c.Class] && c.num != nil {
+			for i := 1; i < st.N(); i++ {
+				a, okA := c.at(i - 1)
+				b, okB := c.at(i)
+				if okA && okB && a != b && !st.Restart(i) {
+					t.Errorf("S9 %s: %s is a %s but went from %v to %v at sample %d", name, v, c.Class, a, b, i+1)
+					break
+				}
+			}
+		}
+		if still[c.Class] && len(c.text) > 1 {
+			restarted := false
+			for i := 1; i < st.N(); i++ {
+				restarted = restarted || st.Restart(i)
+			}
+			if !restarted {
+				t.Errorf("S9 %s: %s is a %s but its text changed (%q to %q)", name, v, c.Class, c.text[0].v, c.text[1].v)
+			}
+		}
 	}
 }
 

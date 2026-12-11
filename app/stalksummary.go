@@ -153,6 +153,8 @@ type vsModel struct {
 	// against is not interpretable: a checkpoint age of 11 MB is healthy under
 	// a 1 GiB redo log and nearly full under a 100 MiB one.
 	vars map[string]string
+	// status is the status file as a table: every variable of every sample. Not serialized.
+	status *vsStatus
 }
 
 // namedFile is one tar member: its trigger timestamp (from the filename) + contents.
@@ -180,6 +182,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	// ended early, rather than refusing the whole capture.
 	var truncatedAt string
 	var clipped []string
+	var statParts []*vsStatPart
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
@@ -194,14 +197,6 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 		}
 		if hdr.Typeflag != tar.TypeReg {
 			continue
-		}
-		data, rerr := io.ReadAll(io.LimitReader(tr, vsMemberLimit))
-		if rerr != nil && len(data) == 0 {
-			truncatedAt = rerr.Error()
-			break
-		}
-		if hdr.Size > vsMemberLimit || rerr != nil {
-			clipped = append(clipped, fmt.Sprintf("%s (%s, read %s)", path.Base(hdr.Name), humanBytes(float64(hdr.Size)), humanBytes(float64(len(data)))))
 		}
 		name := hdr.Name
 		if host == "" {
@@ -220,6 +215,30 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 			ts = mustTime(m[1:])
 		} else {
 			suffix = base // flat files: pt-summary.out, pt-mysql-summary.out
+		}
+		if suffix == "mysqladmin" {
+			// The status file is read as a stream into a table, not held as text: it is
+			// the largest file a long capture has (about 300 KB a second), and the member
+			// limit below used to cut a five-minute capture at about 210 s.
+			part, rerr := vsReadStatusPart(io.LimitReader(tr, vsStatusLimit), ts)
+			if rerr != nil && part.bytes == 0 {
+				truncatedAt = rerr.Error()
+				break
+			}
+			if hdr.Size > vsStatusLimit || rerr != nil {
+				clipped = append(clipped, fmt.Sprintf("%s (%s, read %s)", path.Base(hdr.Name), humanBytes(float64(hdr.Size)), humanBytes(float64(part.bytes))))
+			}
+			statParts = append(statParts, part)
+			bySuffix[suffix] = append(bySuffix[suffix], namedFile{base: name, ts: ts})
+			continue
+		}
+		data, rerr := io.ReadAll(io.LimitReader(tr, vsMemberLimit))
+		if rerr != nil && len(data) == 0 {
+			truncatedAt = rerr.Error()
+			break
+		}
+		if hdr.Size > vsMemberLimit || rerr != nil {
+			clipped = append(clipped, fmt.Sprintf("%s (%s, read %s)", path.Base(hdr.Name), humanBytes(float64(hdr.Size)), humanBytes(float64(len(data)))))
 		}
 		bySuffix[suffix] = append(bySuffix[suffix], namedFile{base: name, ts: ts, data: data})
 	}
@@ -252,9 +271,10 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	m.Disk = parseDisk(bySuffix["iostat"])
 	setAvail(m, "disk", m.Disk != nil && m.Disk.Overall != nil)
 
-	// MySQL status series (from mysqladmin ext -i1 snapshots).
-	snaps := parseMysqladmin(bySuffix["mysqladmin"])
-	hasWsrep := deriveMysqlSeries(m, snaps)
+	// MySQL status series (from mysqladmin ext -i1 samples; the table is in statusvars.go).
+	st := vsBuildStatus(statParts)
+	m.status = st
+	hasWsrep := deriveMysqlSeries(m, st)
 	if hasWsrep {
 		m.Source.Engine = "pxc"
 	}
@@ -286,7 +306,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	parsePtSummary(m, flatOf(bySuffix, "pt-summary.out"))
 	parsePtMysqlSummary(m, flatOf(bySuffix, "pt-mysql-summary.out"))
 	parseVariables(m, bySuffix["variables"])
-	m.Capture = vsReadAnatomy(m, bySuffix, snaps)
+	m.Capture = vsReadAnatomy(m, bySuffix, st)
 	if m.Capture != nil {
 		m.Capture.ArchiveCut = truncatedAt
 		m.Capture.Clipped = clipped
@@ -296,7 +316,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	computeVerdicts(m)
 	computeAdvisors(m)
 	applyGates(m)
-	citeFindings(m, bySuffix, snaps)
+	citeFindings(m, bySuffix, st)
 	rateConfidence(m)
 	// What to CHANGE, as opposed to what happened. Reads the whole capture rather than
 	// one chart; see stalksummary_config.go.
@@ -592,131 +612,62 @@ func r2(v float64) float64 { return math.Round(v*100) / 100 }
 
 // ---- MySQL (mysqladmin ext -i1) ----
 
-type statSnap struct {
-	t int64
-	v map[string]float64
-	// restart: Uptime went down between the snapshot before this one and this one, so no
-	// counter may be differenced across them (they started again from zero).
-	restart bool
-	// first: the first snapshot of its file (an iteration), timed by the file's own name.
-	first bool
-	// gap: seconds between the two snapshots, from Uptime, more than the 1 s mysqladmin
-	// asked for: the server (or mysqladmin) did not answer in between.
-	gap float64
-}
-
-var admRowRe = regexp.MustCompile(`^\|\s*(\w+)\s*\|\s*([^|]*?)\s*\|$`)
-
-// parseMysqladmin splits the file into per-second SHOW GLOBAL STATUS snapshots. Each
-// snapshot begins at the "| Variable_name |" header; timestamps are synthesized at 1s.
-func parseMysqladmin(files []namedFile) []statSnap {
-	var out []statSnap
-	for _, f := range files {
-		var cur map[string]float64
-		idx := 0
-		push := func() {
-			if cur != nil {
-				out = append(out, statSnap{t: f.ts.Add(time.Duration(idx) * time.Second).Unix(), v: cur, first: idx == 0})
-				idx++
-			}
-		}
-		sc := bufio.NewScanner(bytes.NewReader(f.data))
-		sc.Buffer(make([]byte, 1<<20), 1<<20)
-		for sc.Scan() {
-			mm := admRowRe.FindStringSubmatch(sc.Text())
-			if mm == nil {
-				continue
-			}
-			if mm[1] == "Variable_name" { // header ⇒ new snapshot
-				push()
-				cur = map[string]float64{}
-				continue
-			}
-			if cur == nil {
-				cur = map[string]float64{}
-			}
-			if v, err := strconv.ParseFloat(mm[2], 64); err == nil {
-				cur[mm[1]] = v
-			}
-		}
-		push()
-	}
-	return vsRetimeByUptime(out, files)
-}
-
-// vsRetimeByUptime places each snapshot by the server's own Uptime rather than by counting:
-// mysqladmin's -i1 is a sleep between requests, so a server that answers late (a stall, a
-// lock on the status variables) makes the count drift from the clock, and a restart makes it
-// meaningless. Snapshots from each file are re-timed from that file's first one; a fall in
-// Uptime is a restart, and the snapshot after it is placed Uptime seconds after the last one
-// before it (at least — the time the server was down is not in the file).
-func vsRetimeByUptime(snaps []statSnap, files []namedFile) []statSnap {
-	for i := 1; i < len(snaps); i++ {
-		a, okA := snaps[i-1].v["Uptime"]
-		b, okB := snaps[i].v["Uptime"]
-		if !okA || !okB {
-			continue
-		}
-		// A new file (the next iteration) keeps its own clock, from its file name.
-		if snaps[i].first {
-			snaps[i].restart = b < a
-			continue
-		}
-		switch {
-		case b < a:
-			snaps[i].restart = true
-			snaps[i].t = snaps[i-1].t + int64(b) + 1
-		case b-a >= 2:
-			snaps[i].gap = b - a
-			snaps[i].t = snaps[i-1].t + int64(b-a)
-		default:
-			snaps[i].t = snaps[i-1].t + int64(math.Max(b-a, 1))
-		}
-	}
-	_ = files
-	return snaps
-}
-
-// deriveMysqlSeries turns status snapshots into gauge + per-second-rate series. Returns
+// deriveMysqlSeries turns the status table into gauge + per-second-rate series. Returns
 // whether wsrep_* (Galera/PXC) counters were present.
-func deriveMysqlSeries(m *vsModel, snaps []statSnap) bool {
-	if len(snaps) == 0 {
+func deriveMysqlSeries(m *vsModel, st *vsStatus) bool {
+	n := st.N()
+	if n == 0 {
 		return false
 	}
 	hasWsrep := false
-	if _, ok := snaps[0].v["wsrep_cluster_size"]; ok {
+	if _, ok := st.Num("wsrep_cluster_size", 0); ok {
 		hasWsrep = true
 	}
-	gauge := func(key, unit string, metrics []string, pick func(v map[string]float64) map[string]float64) {
+	// gauge reads variables as they stand in each sample; a variable the sample does not
+	// have reads 0.
+	gauge := func(key, unit string, metrics []string, cols map[string]string) {
 		s := &vsSeries{Metrics: metrics, Unit: unit}
-		for _, sn := range snaps {
-			s.Points = append(s.Points, vsPoint{T: sn.t, V: pick(sn.v)})
+		cs := map[string]*vsStatCol{}
+		for m2, col := range cols {
+			cs[m2] = st.Col(col)
+		}
+		for i := 0; i < n; i++ {
+			v := make(map[string]float64, len(cs))
+			for m2, c := range cs {
+				v[m2] = c.val(i)
+			}
+			s.Points = append(s.Points, vsPoint{T: st.T(i), V: v})
 		}
 		if hasData(s) {
 			m.Series[key] = s
 			m.Available[key] = true
 		}
 	}
-	// rate builds per-second deltas between consecutive 1s snapshots.
+	// rate builds per-second deltas between consecutive samples: not across the wait
+	// between iterations, a restart, or a reset of the counters.
 	rate := func(key, unit string, metrics []string, cols map[string]string) {
 		s := &vsSeries{Metrics: metrics, Unit: unit}
-		for i := 1; i < len(snaps); i++ {
-			dt := float64(snaps[i].t - snaps[i-1].t)
-			if dt <= 0 || dt > 5 || snaps[i].restart { // the gap between iterations, or a restart
+		cs := map[string]*vsStatCol{}
+		for m2, col := range cols {
+			cs[m2] = st.Col(col)
+		}
+		for i := 1; i < n; i++ {
+			dt, pair := st.Pair(i)
+			if !pair {
 				continue
 			}
 			v := map[string]float64{}
 			ok := false
-			for m2, col := range cols {
-				a, okA := snaps[i-1].v[col]
-				b, okB := snaps[i].v[col]
+			for m2, c := range cs {
+				a, okA := c.at(i - 1)
+				b, okB := c.at(i)
 				if okA && okB {
 					v[m2] = math.Max((b-a)/dt, 0)
 					ok = true
 				}
 			}
 			if ok {
-				s.Points = append(s.Points, vsPoint{T: snaps[i].t, V: v})
+				s.Points = append(s.Points, vsPoint{T: st.T(i), V: v})
 			}
 		}
 		if hasData(s) {
@@ -727,35 +678,32 @@ func deriveMysqlSeries(m *vsModel, snaps []statSnap) bool {
 
 	// Buffer pool: gauge pages + rate read-requests/disk-reads + derived miss ratio.
 	bp := &vsSeries{Metrics: []string{"totalPages", "dataPages", "dirtyPages", "freePages", "readReqPerSec", "diskReadPerSec", "missRatioPct"}, Unit: ""}
-	for i, sn := range snaps {
+	bpTotal, bpData, bpDirty, bpFree := st.Col("Innodb_buffer_pool_pages_total"), st.Col("Innodb_buffer_pool_pages_data"), st.Col("Innodb_buffer_pool_pages_dirty"), st.Col("Innodb_buffer_pool_pages_free")
+	bpReq, bpReads := st.Col("Innodb_buffer_pool_read_requests"), st.Col("Innodb_buffer_pool_reads")
+	for i := 0; i < n; i++ {
 		v := map[string]float64{
-			"totalPages": sn.v["Innodb_buffer_pool_pages_total"],
-			"dataPages":  sn.v["Innodb_buffer_pool_pages_data"],
-			"dirtyPages": sn.v["Innodb_buffer_pool_pages_dirty"],
-			"freePages":  sn.v["Innodb_buffer_pool_pages_free"],
+			"totalPages": bpTotal.val(i),
+			"dataPages":  bpData.val(i),
+			"dirtyPages": bpDirty.val(i),
+			"freePages":  bpFree.val(i),
 		}
-		if i > 0 && !sn.restart {
-			dt := float64(sn.t - snaps[i-1].t)
-			if dt > 0 && dt <= 5 {
-				dReq := sn.v["Innodb_buffer_pool_read_requests"] - snaps[i-1].v["Innodb_buffer_pool_read_requests"]
-				dRd := sn.v["Innodb_buffer_pool_reads"] - snaps[i-1].v["Innodb_buffer_pool_reads"]
-				v["readReqPerSec"] = math.Max(dReq/dt, 0)
-				v["diskReadPerSec"] = math.Max(dRd/dt, 0)
-				if dReq > 0 {
-					v["missRatioPct"] = math.Round(math.Max(dRd, 0)/dReq*1000) / 10
-				}
+		if dt, pair := st.Pair(i); pair {
+			dReq := bpReq.val(i) - bpReq.val(i-1)
+			dRd := bpReads.val(i) - bpReads.val(i-1)
+			v["readReqPerSec"] = math.Max(dReq/dt, 0)
+			v["diskReadPerSec"] = math.Max(dRd/dt, 0)
+			if dReq > 0 {
+				v["missRatioPct"] = math.Round(math.Max(dRd, 0)/dReq*1000) / 10
 			}
 		}
-		bp.Points = append(bp.Points, vsPoint{T: sn.t, V: v})
+		bp.Points = append(bp.Points, vsPoint{T: st.T(i), V: v})
 	}
 	if hasData(bp) {
 		m.Series["bufferPool"] = bp
 		m.Available["bufferPool"] = true
 	}
 
-	gauge("threads", "", []string{"running", "connected"}, func(v map[string]float64) map[string]float64 {
-		return map[string]float64{"running": v["Threads_running"], "connected": v["Threads_connected"]}
-	})
+	gauge("threads", "", []string{"running", "connected"}, map[string]string{"running": "Threads_running", "connected": "Threads_connected"})
 	rate("qps", "/s", []string{"questions", "select", "insert", "update", "delete"}, map[string]string{
 		"questions": "Questions", "select": "Com_select", "insert": "Com_insert", "update": "Com_update", "delete": "Com_delete"})
 	rate("innodbRowOps", "/s", []string{"read", "inserted", "updated", "deleted"}, map[string]string{
@@ -796,34 +744,32 @@ func deriveMysqlSeries(m *vsModel, snaps []statSnap) bool {
 
 	if hasWsrep {
 		g := &vsSeries{Metrics: []string{"flowControlPausedPct", "recvQueue", "certDepsDistance", "clusterSize"}, Unit: ""}
-		for i, sn := range snaps {
+		gRecv, gDist, gSize, gPaused := st.Col("wsrep_local_recv_queue"), st.Col("wsrep_cert_deps_distance"), st.Col("wsrep_cluster_size"), st.Col("wsrep_flow_control_paused_ns")
+		for i := 0; i < n; i++ {
 			v := map[string]float64{
-				"recvQueue":        sn.v["wsrep_local_recv_queue"],
-				"certDepsDistance": sn.v["wsrep_cert_deps_distance"],
-				"clusterSize":      sn.v["wsrep_cluster_size"],
+				"recvQueue":        gRecv.val(i),
+				"certDepsDistance": gDist.val(i),
+				"clusterSize":      gSize.val(i),
 			}
-			if i > 0 && !sn.restart {
-				dt := float64(sn.t - snaps[i-1].t)
-				if dt > 0 && dt <= 5 {
-					// Derived from wsrep_flow_control_paused_ns, a monotonic
-					// nanosecond counter, NOT from wsrep_flow_control_paused.
-					//
-					// The latter looks like the obvious source and is not: it is
-					// the *fraction of time paused since the last status reset*,
-					// so as the window lengthens it DECAYS — a live capture of a
-					// node being paused a third of the time read 0.778, 0.763,
-					// 0.748 on consecutive samples. Differencing that gives a
-					// negative number, which clamped to zero, so the metric was
-					// pinned at 0 and adviseGalera reported "keeping up with
-					// cluster writes" for a node that was paused 32.5% of the
-					// time and had received 613 flow-control messages. A false
-					// negative on the one advisor that exists to catch this.
-					d := sn.v["wsrep_flow_control_paused_ns"] - snaps[i-1].v["wsrep_flow_control_paused_ns"]
-					// ns paused over ns elapsed, as a percentage.
-					v["flowControlPausedPct"] = math.Round(math.Max(d, 0)/1e9/dt*1000) / 10
-				}
+			if dt, pair := st.Pair(i); pair {
+				// Derived from wsrep_flow_control_paused_ns, a monotonic
+				// nanosecond counter, NOT from wsrep_flow_control_paused.
+				//
+				// The latter looks like the obvious source and is not: it is
+				// the *fraction of time paused since the last status reset*,
+				// so as the window lengthens it DECAYS — a live capture of a
+				// node being paused a third of the time read 0.778, 0.763,
+				// 0.748 on consecutive samples. Differencing that gives a
+				// negative number, which clamped to zero, so the metric was
+				// pinned at 0 and adviseGalera reported "keeping up with
+				// cluster writes" for a node that was paused 32.5% of the
+				// time and had received 613 flow-control messages. A false
+				// negative on the one advisor that exists to catch this.
+				d := gPaused.val(i) - gPaused.val(i-1)
+				// ns paused over ns elapsed, as a percentage.
+				v["flowControlPausedPct"] = math.Round(math.Max(d, 0)/1e9/dt*1000) / 10
 			}
-			g.Points = append(g.Points, vsPoint{T: sn.t, V: v})
+			g.Points = append(g.Points, vsPoint{T: st.T(i), V: v})
 		}
 		if hasData(g) {
 			m.Series["galera"] = g
@@ -2722,7 +2668,8 @@ var vsDeadlockAtRe = regexp.MustCompile(`(?m)^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) 0
 
 // vsMemberLimit caps what is read of one archive member. pt-stalk's own files can be huge:
 // on a replica applying a one-million-row transaction its "transactions" collector wrote
-// 3 GB in 20 seconds (INNODB_TRX plus every row lock, once a second).
+// 3 GB in 20 seconds (INNODB_TRX plus every row lock, once a second). The per-second status
+// file is the exception: it is read as a stream into a table (vsStatusLimit, statusvars.go).
 const vsMemberLimit = 64 << 20
 
 // vsErrorLogBacklog is how many lines pt-stalk's `tail -f` of the error log prints before it

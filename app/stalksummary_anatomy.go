@@ -36,9 +36,14 @@ type vsCapture struct {
 	Iterations []vsIteration `json:"iterations,omitempty"`
 	Gaps       []vsSpan      `json:"gaps,omitempty"`
 	// Restarts are falls in Uptime between two status samples; Stalls are status samples
-	// further apart than the second mysqladmin asked for.
+	// further apart than the second mysqladmin asked for; Resets are resets of the status
+	// counters (FLUSH STATUS) between two samples.
 	Restarts []vsSpan `json:"restarts,omitempty"`
 	Stalls   []vsSpan `json:"stalls,omitempty"`
+	Resets   []vsSpan `json:"resets,omitempty"`
+	// Status is the status file as read: samples, variables, the ones the catalogue does
+	// not have, and counters that went backwards. See statusvars.go.
+	Status *vsStatusFacts `json:"status,omitempty"`
 	// StatusEnded: the time status samples stopped, when that was well before the capture
 	// was due to end (the server went away); 0 otherwise.
 	StatusEnded int64 `json:"statusEnded,omitempty"`
@@ -122,8 +127,8 @@ var (
 	vsToolVerRe = regexp.MustCompile(`pt-stalk (\d+\.\d+\.\d+)`)
 )
 
-// vsReadAnatomy reads the anatomy from the archive's files and the parsed status snapshots.
-func vsReadAnatomy(m *vsModel, by map[string][]namedFile, snaps []statSnap) *vsCapture {
+// vsReadAnatomy reads the anatomy from the archive's files and the status table.
+func vsReadAnatomy(m *vsModel, by map[string][]namedFile, st *vsStatus) *vsCapture {
 	c := &vsCapture{}
 	c.ReplThreads = vsBackgroundThreads(by["processlist"])
 	// CPUs is set further down; read top once it is.
@@ -216,11 +221,11 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, snaps []statSnap) *vsC
 		if i+1 < len(its) {
 			hi = its[i+1].Start
 		}
-		for _, s := range snaps {
-			if s.t >= lo && s.t < hi {
+		for k := 0; k < st.N(); k++ {
+			if t := st.T(k); t >= lo && t < hi {
 				its[i].Samples++
-				if s.t > its[i].End {
-					its[i].End = s.t
+				if t > its[i].End {
+					its[i].End = t
 				}
 			}
 		}
@@ -234,30 +239,37 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, snaps []statSnap) *vsC
 			c.Gaps = append(c.Gaps, vsSpan{From: its[i-1].End, To: its[i].Start, Note: "between iterations"})
 		}
 	}
-	if len(snaps) > 0 {
-		c.From, c.To = snaps[0].t, snaps[len(snaps)-1].t
-		c.UptimeAtStart = snaps[0].v["Uptime"]
+	nSt := st.N()
+	up := st.Col("Uptime")
+	if nSt > 0 {
+		c.From, c.To = st.T(0), st.T(nSt-1)
+		c.UptimeAtStart = up.val(0)
 	} else if t := earliestTS(by); !t.IsZero() {
 		c.From = t.Unix()
 	}
-	for i, s := range snaps {
-		if i == 0 {
-			continue
+	for i := 1; i < nSt; i++ {
+		if st.Restart(i) {
+			c.Restarts = append(c.Restarts, vsSpan{From: st.T(i - 1), To: st.T(i),
+				Note: "Uptime fell from " + strconv.FormatFloat(up.val(i-1), 'f', 0, 64) + " to " + strconv.FormatFloat(up.val(i), 'f', 0, 64)})
 		}
-		if s.restart {
-			c.Restarts = append(c.Restarts, vsSpan{From: snaps[i-1].t, To: s.t,
-				Note: "Uptime fell from " + strconv.FormatFloat(snaps[i-1].v["Uptime"], 'f', 0, 64) + " to " + strconv.FormatFloat(s.v["Uptime"], 'f', 0, 64)})
+		if st.Gap(i) >= 2 && !st.First(i) {
+			c.Stalls = append(c.Stalls, vsSpan{From: st.T(i - 1), To: st.T(i),
+				Note: "no status sample for " + strconv.FormatFloat(st.Gap(i), 'f', 0, 64) + " s"})
 		}
-		if s.gap >= 2 && !s.first {
-			c.Stalls = append(c.Stalls, vsSpan{From: snaps[i-1].t, To: s.t,
-				Note: "no status sample for " + strconv.FormatFloat(s.gap, 'f', 0, 64) + " s"})
+		// The counters were reset (FLUSH STATUS): Uptime_since_flush_status fell while the
+		// server kept running. No rate is taken across these two samples.
+		if st.Reset(i) {
+			fl := st.Col("Uptime_since_flush_status")
+			c.Resets = append(c.Resets, vsSpan{From: st.T(i - 1), To: st.T(i),
+				Note: "Uptime_since_flush_status fell from " + strconv.FormatFloat(fl.val(i-1), 'f', 0, 64) + " to " + strconv.FormatFloat(fl.val(i), 'f', 0, 64) + " while Uptime kept rising"})
 		}
 	}
+	c.Status = st.Facts()
 	// Status samples that stop before the capture was due to end: mysqladmin exits when the
 	// server goes away (lab p-kill9: samples stop at the kill, and the 44 s after it, the
 	// restart included, are not in the file). The other collectors kept going; the error log
 	// says what happened.
-	if c.Trigger != nil && len(its) > 0 && len(snaps) > 0 {
+	if c.Trigger != nil && len(its) > 0 && nSt > 0 {
 		if rt, err := strconv.Atoi(strings.TrimSuffix(c.Trigger.RunTime, "s")); err == nil && rt > 0 {
 			due := its[len(its)-1].Start + int64(rt)
 			if c.To < due-5 {
@@ -279,7 +291,7 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, snaps []statSnap) *vsC
 
 	// Role, version, CPUs.
 	c.Version = m.vars["version"]
-	c.Role, c.RoleWhy, c.GaleraState = vsRole(m, by, snaps)
+	c.Role, c.RoleWhy, c.GaleraState = vsRole(m, by, st)
 	if m.CPU != nil {
 		c.CPUs = len(m.CPU.Order)
 	}
@@ -305,13 +317,10 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, snaps []statSnap) *vsC
 }
 
 // vsRole reads what this server is from its variables and status.
-func vsRole(m *vsModel, by map[string][]namedFile, snaps []statSnap) (role, why, galera string) {
-	last := map[string]float64{}
-	if len(snaps) > 0 {
-		last = snaps[len(snaps)-1].v
-	}
-	if strings.EqualFold(m.vars["wsrep_on"], "ON") || last["wsrep_cluster_size"] > 0 {
-		galera = vsGaleraStateName(last["wsrep_local_state"])
+func vsRole(m *vsModel, by map[string][]namedFile, st *vsStatus) (role, why, galera string) {
+	last := st.N() - 1 // the last sample; a variable it does not have reads 0
+	if strings.EqualFold(m.vars["wsrep_on"], "ON") || st.Val("wsrep_cluster_size", last) > 0 {
+		galera = vsGaleraStateName(st.Val("wsrep_local_state", last))
 		return "galera", "wsrep_on is ON", galera
 	}
 	if strings.EqualFold(m.vars["group_replication_single_primary_mode"], "ON") && m.vars["group_replication_group_name"] != "" {
@@ -335,7 +344,8 @@ func vsRole(m *vsModel, by map[string][]namedFile, snaps []statSnap) (role, why,
 	case ro:
 		return "standalone", "read_only is ON and no replication is configured", ""
 	}
-	if last["Rpl_semi_sync_source_clients"] > 0 || last["Rpl_semi_sync_master_clients"] > 0 {
+	// Either plugin's name: the older Rpl_semi_sync_master_clients is found through its alias.
+	if st.Val("Rpl_semi_sync_source_clients", last) > 0 {
 		return "writer", "semi-synchronous replicas are connected", ""
 	}
 	return "writer", "read_only is OFF and no replication is configured here (replicas may still read from it)", ""

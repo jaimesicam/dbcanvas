@@ -1,0 +1,645 @@
+variable	class	note
+Aborted_clients	event	Connections that ended without a clean close: the client died, a timeout cut it, it was killed, or a packet was too large. Rate per second; a step with `Com_kill` moving is an operator killing sessions, a steady rate is a pool or a timeout. The host and user are only in the error log (verbosity 3).
+Aborted_connects	event	Connection attempts that failed before authenticating: wrong credentials, missing grant, handshake or TLS failure, connect_timeout. Measured: refusals at max_connections are NOT counted here (it stayed at 1 while 599 clients were refused), so the advice text that names max_connections under this counter is wrong. A steady 1-2/s with no `Connection_errors_*` is a TCP health check.
+Acl_cache_items_count	level	Cached privilege objects (a user with its active roles). A fact about the server; growth means many user-and-role combinations. No rule.
+Binlog_cache_disk_use	event	Transactions larger than binlog_cache_size that spilled to a temporary file. Each step is one large transaction committing (lab: +1 per transaction in the chunked update, +1 for the single 1M-row update). Marker "large transaction" on the source and on replicas that log their updates; ratio to `Binlog_cache_use` for the config advice on binlog_cache_size.
+Binlog_cache_use	rate	Transactions that used the binary log cache: write transactions committed and logged. The honest commit rate (Com_commit misses autocommit; Handler_commit counts read-only statements). On a replica: transactions applied.
+Binlog_snapshot_file	state	Percona. The current binary log file. A change is a binlog rotation (lab: at xtrabackup's FLUSH and at max_binlog_size under load): an event on the timeline, and the file name joins a capture to a backup or to a replica's `Source_Log_File`.
+Binlog_snapshot_gtid_executed	none	Percona. Meaningful only inside a consistent-snapshot session; globally it reads "not-in-consistent-snapshot".
+Binlog_snapshot_position	pos	Percona. Write position in the current binary log. Difference per second is binary log bytes written per second; a fall is a rotation (see `Binlog_snapshot_file`), not a negative rate. Compare with a replica's `Read_Source_Log_Pos` in the same second for how far its receiver is behind in bytes.
+Binlog_stmt_cache_disk_use	event	Non-transactional statements whose binlog cache spilled to disk. Non-zero means large writes to non-transactional tables (MyISAM, MEMORY): a finding.
+Binlog_stmt_cache_use	event	Non-transactional statements written to the binary log (lab: 0-2, DDL and account statements). A rate means non-transactional tables are being written.
+Bytes_received	rate	Bytes the server received on its connections. Measured: on a replica this includes the binary log stream from its source (281 MB in one second on each replica when the source committed the 1M-row transaction). A one-second spike on a replica is the size of a large transaction arriving.
+Bytes_sent	rate	Bytes the server sent. Measured: on a source it includes what the dump threads send to replicas (594 MB in one second for two replicas). Spike divided by the number of replicas is the transaction's size in the binary log. The capture's own share is about 65 KB/s (SHOW GLOBAL STATUS once a second).
+Com_admin_commands	rate	Protocol commands that are not statements: ping, statistics, change user, reset connection. A steady rate is a connection pool testing its connections; it is not load.
+Com_alter_db	mark	Marker: each step is one ALTER DB in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_alter_event	mark	Marker: each step is one ALTER EVENT in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_alter_function	mark	Marker: each step is one ALTER FUNCTION in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_alter_instance	mark	Marker: each step is one ALTER INSTANCE in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_alter_library	mark	Marker: each step is one ALTER LIBRARY in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_alter_procedure	mark	Marker: each step is one ALTER PROCEDURE in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_alter_resource_group	mark	Marker: each step is one ALTER RESOURCE GROUP in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_alter_server	mark	Marker: each step is one ALTER SERVER in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_alter_table	mark	Marker: each step is one ALTER TABLE in that second, attempts that fail included (lab: 6 on the source for one ALTER retried under a lock timeout, 1 on each replica). Measured: a replicated ALTER counts on the replicas too, a TOI counts on every Galera member, an RSU only on the member it ran on. It names the cause that a queue of waiting threads only shows the effect of.
+Com_alter_tablespace	mark	Marker: each step is one ALTER TABLESPACE in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_alter_user	mark	Marker: ALTER USER in that second: a password, lock or resource-limit change. With `Aborted_connects` rising afterwards, a credential was changed under a running application.
+Com_alter_user_default_role	mark	Marker: ALTER USER ... DEFAULT ROLE ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_analyze	mark	Marker: ANALYZE TABLE in that second. Brief, but it can queue behind a long query and then block everything on the table.
+Com_assign_to_keycache	mark	Marker: each step is one CACHE INDEX in that second. Table maintenance reads or rebuilds whole tables and holds locks while it does.
+Com_begin	rate	Explicit transaction starts per second. Measured: on a replica this is the applier (1,512/s under the write test), so explicit transactions here do not mean an application.
+Com_binlog	rate	BINLOG statements: binary log events being replayed through a client (mysqlbinlog piped in). A rate is a point-in-time recovery in progress.
+Com_call_procedure	rate	CALL per second. With `Queries` minus `Questions`, how much of the workload runs inside stored programs, where per-statement counters cannot see it.
+Com_change_db	rate	USE per second. With the connect rate, clients that select a schema on every connection.
+Com_change_repl_filter	mark	Marker: CHANGE REPLICATION FILTER ran in that second: someone operated replication during the capture.
+Com_change_replication_source	mark	Marker: the replica was repointed or reconfigured in that second.
+Com_check	mark	Marker: each step is one CHECK in that second. Table maintenance reads or rebuilds whole tables and holds locks while it does.
+Com_checksum	mark	Marker: each step is one CHECKSUM in that second. Table maintenance reads or rebuilds whole tables and holds locks while it does.
+Com_clone	mark	Marker: CLONE in that second: the instance is a clone donor or recipient.
+Com_commit	rate	Explicit COMMIT per second. Misses autocommit statements; `Binlog_cache_use` is the write-transaction rate.
+Com_create_compression_dictionary	mark	Marker: each step is one CREATE COMPRESSION DICTIONARY in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_db	mark	Marker: each step is one CREATE DB in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_event	mark	Marker: each step is one CREATE EVENT in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_function	mark	Marker: each step is one CREATE FUNCTION in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_index	mark	Marker: CREATE INDEX in that second: an online DDL, and on Galera a TOI.
+Com_create_library	mark	Marker: each step is one CREATE LIBRARY in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_masking_policy	mark	Marker: CREATE MASKING POLICY ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_create_procedure	mark	Marker: each step is one CREATE PROCEDURE in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_resource_group	mark	Marker: each step is one CREATE RESOURCE GROUP in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_role	mark	Marker: CREATE ROLE ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_create_server	mark	Marker: each step is one CREATE SERVER in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_spatial_reference_system	mark	Marker: each step is one CREATE SPATIAL REFERENCE SYSTEM in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_table	mark	Marker: each step is one CREATE TABLE in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_trigger	mark	Marker: CREATE TRIGGER in that second. Three in a row are pt-online-schema-change starting.
+Com_create_udf	mark	Marker: each step is one CREATE FUNCTION (loadable) in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_create_user	mark	Marker: CREATE USER ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_create_view	mark	Marker: each step is one CREATE VIEW in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_dealloc_sql	rate	Prepared statements: DEALLOCATE PREPARE (SQL) per second.
+Com_delete	rate	DELETE statements per second. Used today.
+Com_delete_multi	rate	Workload mix: multi-table DELETE per second.
+Com_do	rate	Workload mix: DO per second.
+Com_drop_compression_dictionary	mark	Marker: each step is one DROP COMPRESSION DICTIONARY in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_drop_db	mark	Marker: each step is one DROP DB in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_drop_event	mark	Marker: each step is one DROP EVENT in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_drop_function	mark	Marker: each step is one DROP FUNCTION in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_drop_index	mark	Marker: DROP INDEX in that second.
+Com_drop_library	mark	Marker: each step is one DROP LIBRARY in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_drop_masking_policy	mark	Marker: DROP MASKING POLICY ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_drop_procedure	mark	Marker: each step is one DROP PROCEDURE in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_drop_resource_group	mark	Marker: each step is one DROP RESOURCE GROUP in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_drop_role	mark	Marker: DROP ROLE ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_drop_server	mark	Marker: each step is one DROP SERVER in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_drop_spatial_reference_system	mark	Marker: each step is one DROP SPATIAL REFERENCE SYSTEM in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_drop_table	mark	Marker: each step is one DROP TABLE in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_drop_trigger	mark	Marker: DROP TRIGGER in that second: pt-online-schema-change finishing.
+Com_drop_user	mark	Marker: DROP USER ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_drop_view	mark	Marker: each step is one DROP VIEW in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_empty_query	rate	Empty statements per second. A client sending nothing; a note.
+Com_execute_sql	rate	Prepared statements: EXECUTE (SQL) per second.
+Com_explain_other	mark	Marker: EXPLAIN FOR CONNECTION in that second: someone was diagnosing a running query.
+Com_flush	mark	Marker: a FLUSH statement in that second (lab: FLUSH TABLES WITH READ LOCK, and xtrabackup's own). With `Open_tables` falling, tables were flushed.
+Com_get_diagnostics	rate	GET DIAGNOSTICS statements: stored programs or clients reading error details.
+Com_grant	mark	Marker: GRANT ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_grant_roles	mark	Marker: GRANT role ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_group_replication_start	mark	Marker: START GROUP_REPLICATION in that second.
+Com_group_replication_stop	mark	Marker: STOP GROUP_REPLICATION in that second.
+Com_ha_close	rate	Workload mix: HANDLER CLOSE per second.
+Com_ha_open	rate	Workload mix: HANDLER OPEN per second.
+Com_ha_read	rate	Workload mix: HANDLER READ per second.
+Com_help	rate	HELP statements: a person at a client.
+Com_import	mark	Marker: each step is one IMPORT TABLE in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
+Com_insert	rate	INSERT statements per second. Used today. On a Galera member or a replica it counts only statements run here, not rows applied from elsewhere.
+Com_insert_select	rate	INSERT ... SELECT per second. A write that the write-stall rule and the statement mix do not count today (lab: in the disk-fill scenario 16 of these a second inserted up to 326,000 rows/s).
+Com_install_component	mark	Marker: a component was installed during the capture.
+Com_install_plugin	mark	Marker: a plugin was installed during the capture.
+Com_kill	mark	Marker: KILL in that second: someone, or a tool, was killing sessions or queries during the capture. Changes how every "it recovered by itself" is read.
+Com_load	rate	LOAD DATA per second. Each is a bulk load: a marker as much as a rate.
+Com_lock_instance	mark	Marker: LOCK INSTANCE FOR BACKUP in that second: a backup (MySQL Enterprise Backup, clone, or xtrabackup on upstream MySQL) started.
+Com_lock_tables	mark	Marker: LOCK TABLES in that second. Explicit table locks; with `Table_locks_waited` a source of waits.
+Com_lock_tables_for_backup	mark	Percona. Marker: LOCK TABLES FOR BACKUP in that second: a backup (xtrabackup) reached its locking phase (lab: once, with `Com_unlock_tables` two seconds later). "A backup was running" from the status file alone.
+Com_optimize	mark	Marker: OPTIMIZE TABLE in that second: a full rebuild, and a TOI on Galera.
+Com_preload_keys	mark	Marker: each step is one LOAD INDEX INTO CACHE in that second. Table maintenance reads or rebuilds whole tables and holds locks while it does.
+Com_prepare_sql	rate	Prepared statements: PREPARE (SQL) per second.
+Com_purge	mark	Marker: binary logs purged by name in that second.
+Com_purge_before_date	mark	Marker: binary logs purged by date in that second (often a scheduled job).
+Com_release_savepoint	rate	Transaction control: RELEASE SAVEPOINT per second.
+Com_rename_table	mark	Marker: RENAME TABLE in that second. With `Com_create_trigger` and `Com_drop_trigger` it is the table swap at the end of pt-online-schema-change; alone it is gh-ost's cut-over or a manual swap.
+Com_rename_user	mark	Marker: RENAME USER ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_repair	mark	Marker: each step is one REPAIR in that second. Table maintenance reads or rebuilds whole tables and holds locks while it does.
+Com_replace	rate	REPLACE statements per second. Not in the write rate today; it must be (with `Com_insert_select`, `Com_replace_select`, `Com_update_multi`, `Com_delete_multi`, `Com_load` and `Com_call_procedure`), or a workload made of them reads as idle.
+Com_replace_select	rate	Workload mix: REPLACE ... SELECT per second.
+Com_replica_start	mark	Marker: START REPLICA in that second. Says a stopped replica was started by hand, which the error log does not record at default verbosity.
+Com_replica_stop	mark	Marker: STOP REPLICA in that second. A replica found stopped with this marker was stopped by a person, not by an error.
+Com_reset	mark	Marker: a RESET statement (RESET BINARY LOGS AND GTIDS, RESET REPLICA) in that second: replication state was changed by hand.
+Com_resignal	rate	RESIGNAL statements: stored programs re-raising errors.
+Com_restart	mark	Marker: RESTART was issued.
+Com_revoke	mark	Marker: REVOKE ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_revoke_all	mark	Marker: REVOKE ALL ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_revoke_roles	mark	Marker: REVOKE role ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_rollback	rate	Explicit ROLLBACK per second. Against `Com_commit`: an application rolling back a visible share of its transactions is a finding.
+Com_rollback_to_savepoint	rate	Transaction control: ROLLBACK TO SAVEPOINT per second.
+Com_savepoint	rate	Transaction control: SAVEPOINT per second.
+Com_select	rate	SELECT statements per second. Used today. The capture's own share is about 33/s.
+Com_set_option	rate	SET statements per second. Driver and ORM chatter; a rate close to the connect rate is clients configuring each new connection.
+Com_set_password	mark	Marker: SET PASSWORD in that second. As `Com_alter_user`.
+Com_set_resource_group	mark	Marker: SET RESOURCE GROUP ran in that second, listed on the timeline as an administrative action.
+Com_set_role	mark	Marker: SET ROLE ran in that second: an account or privilege change, listed on the timeline as an administrative action.
+Com_show_binary_log_status	own	SHOW BINARY LOG STATUS. Backups and replication tools read the position: a step is a backup or a tool taking coordinates.
+Com_show_binlog_events	own	SHOW BINLOG EVENTS. Someone reading the binary log by hand; it can be slow on a large file.
+Com_show_binlogs	own	SHOW BINARY LOGS. pt-mysql-summary and backup tools.
+Com_show_charsets	own	Counts SHOW CHARSETS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_client_statistics	own	Counts SHOW CLIENT STATISTICS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_collations	own	Counts SHOW COLLATIONS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_create_db	own	Counts SHOW CREATE DB. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_create_event	own	Counts SHOW CREATE EVENT. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_create_func	own	Counts SHOW CREATE FUNCTION. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_create_library	own	Counts SHOW CREATE LIBRARY. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_create_masking_policy	own	Counts SHOW CREATE MASKING POLICY. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_create_proc	own	Counts SHOW CREATE PROCEDURE. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_create_table	own	SHOW CREATE TABLE. Schema tools, dumps and pt-online-schema-change; a burst is a dump or a schema tool starting.
+Com_show_create_trigger	own	Counts SHOW CREATE TRIGGER. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_create_user	own	Counts SHOW CREATE USER. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_databases	own	SHOW DATABASES. Clients and pt-mysql-summary.
+Com_show_engine_logs	own	Counts SHOW ENGINE ... LOGS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_engine_mutex	own	SHOW ENGINE INNODB MUTEX. The capture itself (twice per iteration).
+Com_show_engine_status	own	SHOW ENGINE INNODB STATUS. The capture itself (the innodbstatus and lock collectors).
+Com_show_errors	own	Counts SHOW ERRORS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_events	own	Counts SHOW EVENTS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_fields	own	SHOW COLUMNS. ORMs and tools reading table structure; a rate is metadata chatter that opens tables and takes metadata locks.
+Com_show_function_code	own	Counts SHOW FUNCTION CODE. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_function_status	own	Counts SHOW FUNCTION STATUS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_grants	own	SHOW GRANTS. Tools checking their privileges at start (pt-tools, backup tools).
+Com_show_index_statistics	own	Counts SHOW INDEX STATISTICS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_keys	own	Counts SHOW INDEX. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_library_status	own	Counts SHOW LIBRARY STATUS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_open_tables	own	SHOW OPEN TABLES. The capture itself (twice per iteration).
+Com_show_parse_tree	own	Counts SHOW PARSE TREE. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_plugins	own	SHOW PLUGINS. pt-mysql-summary.
+Com_show_privileges	own	Counts SHOW PRIVILEGES. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_procedure_code	own	Counts SHOW PROCEDURE CODE. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_procedure_status	own	Counts SHOW PROCEDURE STATUS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_processlist	own	SHOW PROCESSLIST. The capture itself (1/s); beyond that, a monitoring tool or a person watching.
+Com_show_profile	own	SHOW PROFILE. Someone profiling by hand.
+Com_show_profiles	own	SHOW PROFILES. Someone profiling by hand.
+Com_show_relaylog_events	own	SHOW RELAYLOG EVENTS. Someone inspecting the relay log, usually while debugging a stopped replica.
+Com_show_replica_status	own	SHOW REPLICA STATUS. The capture itself (1-2/s); beyond that, monitoring or a failover manager polling.
+Com_show_replicas	own	SHOW REPLICAS. pt-mysql-summary and topology tools.
+Com_show_status	own	SHOW STATUS. The capture itself: one per mysqladmin sample (1-2/s in the lab). The per-sample count of the capture's own status reads, for subtracting its load.
+Com_show_storage_engines	own	SHOW ENGINES. Tools at start-up (xtrabackup, pt-mysql-summary).
+Com_show_table_statistics	own	Counts SHOW TABLE STATISTICS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_table_status	own	SHOW TABLE STATUS. Reads statistics for every table; on many tables it is heavy. A rate is a tool polling it.
+Com_show_tables	own	SHOW TABLES. Clients and dumps listing a schema.
+Com_show_thread_statistics	own	Counts SHOW THREAD STATISTICS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_triggers	own	Counts SHOW TRIGGERS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_user_statistics	own	Counts SHOW USER STATISTICS. Monitoring tools and the capture itself; a rate with no capture running is a monitoring system polling.
+Com_show_variables	own	SHOW VARIABLES. The capture once at its start; a rate is a client library or tool reading settings on every connection.
+Com_show_warnings	own	SHOW WARNINGS. Drivers ask after statements that raised warnings: a rate means the application's statements are producing warnings (truncation, implicit conversion).
+Com_shutdown	mark	Marker: SHUTDOWN was issued.
+Com_signal	rate	SIGNAL statements: stored programs raising errors.
+Com_stmt_close	rate	Prepared statements: prepared statements closed per second.
+Com_stmt_execute	rate	Prepared statements: prepared statements executed (binary protocol) per second.
+Com_stmt_fetch	rate	Prepared statements: cursor fetches per second.
+Com_stmt_prepare	rate	Server-side prepared statements prepared per second. Prepared far above closed, with `Prepared_stmt_count` rising, is a statement leak; prepared equal to executed is a client that prepares for every single execution.
+Com_stmt_reprepare	event	Prepared statements the server had to prepare again because a table changed under them. A step follows a schema change.
+Com_stmt_reset	rate	Prepared statements: prepared statements reset per second.
+Com_stmt_send_long_data	rate	Prepared statements: long-data packets for prepared statements per second.
+Com_truncate	mark	Marker: TRUNCATE TABLE in that second. DDL: it takes an exclusive metadata lock and, on Galera, runs in total order.
+Com_uninstall_component	mark	Marker: UNINSTALL COMPONENT ran in that second, listed on the timeline as an administrative action.
+Com_uninstall_plugin	mark	Marker: UNINSTALL PLUGIN ran in that second, listed on the timeline as an administrative action.
+Com_unlock_instance	mark	Marker: UNLOCK INSTANCE: the backup lock released.
+Com_unlock_tables	mark	Marker: UNLOCK TABLES in that second: the end of a LOCK TABLES, a read lock or a backup lock. The seconds between the lock and this are how long it was held.
+Com_update	rate	UPDATE statements per second. Used today.
+Com_update_multi	rate	Workload mix: multi-table UPDATE per second.
+Com_xa_commit	rate	Transaction control: XA COMMIT per second.
+Com_xa_end	rate	Transaction control: XA END per second.
+Com_xa_prepare	rate	XA transactions prepared. More prepared than committed plus rolled back is transactions left in doubt.
+Com_xa_recover	mark	Marker: XA RECOVER ran: someone, or a transaction manager, was looking for in-doubt transactions.
+Com_xa_rollback	rate	Transaction control: XA ROLLBACK per second.
+Com_xa_start	rate	XA transactions started. Any rate means XA is in use; an XA transaction left prepared survives a restart and holds its locks.
+Connection_errors_accept	event	accept() failed on the listening socket, usually file descriptors exhausted. Any step is critical: check open_files_limit and `Open_files`.
+Connection_errors_internal	event	Connections refused for an internal error: out of memory, or a thread could not be started. Any step is critical and points at the host.
+Connection_errors_max_connections	event	Connections refused because max_connections was reached. Used since 2026-12-11 (the threads advisor). Each refusal also writes an error-log event (`Error_log_buffered_events` moved by the same 155 in the same second).
+Connection_errors_peer_address	event	The client's address could not be determined. Any step: a network or resolver problem.
+Connection_errors_select	event	select() or poll() failed on the listening socket. Any step is a finding.
+Connection_errors_tcpwrap	none	Refused by libwrap. Not built into current servers; always 0.
+Connections	rate	Connection attempts, successful or not. The capture's own share is about 17/s (every collector opens a connection each second). After subtracting it: a high rate with low `Threads_connected` is an application without a pool; a burst with `Threads_created` moving is a storm (lab: 171 in one second).
+Count_hit_query_past_connection_memory_status_limit	event	Queries that pushed one connection's memory past connection_memory_status_limit. Any step names memory-hungry queries; pair with `Global_connection_memory`.
+Count_hit_query_past_global_connection_memory_status_limit	event	Queries that pushed all connections' memory past the global status limit. Any step is a memory-pressure finding.
+Count_hit_tmp_table_size	event	Internal temporary tables converted to disk because tmp_table_size was reached. Says why `Created_tmp_disk_tables` moved (size, as opposed to a column type that cannot live in memory).
+Created_tmp_disk_tables	rate	Internal temporary tables that went to disk. Used today. The capture's own share is 2/s. Does not count TempTable-engine overflow to memory-mapped files, which is counted only by `TempTable_count_hit_max_ram`: the two must be read together.
+Created_tmp_files	event	Temporary files created by the server: sort merges, ALTER TABLE, binlog cache spills. Lab: 8/s during an ALTER. A marker for large sorts and DDL, with `Sort_merge_passes`.
+Created_tmp_tables	rate	Internal temporary tables created. The capture's own share is 9/s. The ratio disk/all, after subtracting the capture's own from both, is the spill ratio.
+Current_tls_ca	fact	CA file the server is using now. Differs from the ssl_ca variable when certificates were changed without ALTER INSTANCE RELOAD TLS.
+Current_tls_capath	fact	CA directory in use.
+Current_tls_cert	fact	Certificate file in use.
+Current_tls_cipher	fact	Cipher list in use (TLS 1.2).
+Current_tls_ciphersuites	fact	Cipher suites in use (TLS 1.3).
+Current_tls_crl	fact	Revocation list in use.
+Current_tls_crlpath	fact	Revocation list directory in use.
+Current_tls_key	fact	Private key file in use (the name, not the key).
+Current_tls_version	fact	TLS versions the server accepts. A fact for the configuration advice.
+Delayed_errors	none	INSERT DELAYED, removed. Always 0.
+Delayed_insert_threads	none	INSERT DELAYED, removed. Always 0.
+Delayed_writes	none	INSERT DELAYED, removed. Always 0.
+Deprecated_use_fk_on_non_standard_key_count	event	Statements that used a foreign key referencing a non-unique or partial key (deprecated in 8.4). Non-zero is an upgrade-risk note for the configuration advice, not an incident.
+Deprecated_use_fk_on_non_standard_key_last_timestamp	time	When that last happened (microseconds since the epoch, UTC).
+Deprecated_use_i_s_processlist_count	own	Queries of INFORMATION_SCHEMA.PROCESSLIST. In the lab every one of them (1-5/s) was pt-stalk's own. Use as the per-sample count of the capture's processlist and lock collectors; if it moves in a pasted status taken with no capture running, a monitoring tool is using the deprecated table, which takes a global mutex.
+Deprecated_use_i_s_processlist_last_timestamp	time	When that last happened, in microseconds since the epoch, UTC. During a capture it changes every second, so it is a UTC clock inside the status file: it fixes the capture's clock offset with no other evidence (Case Analysis anchor).
+Error_log_buffered_bytes	rate	Bytes of error-log events written (to the performance_schema.error_log buffer). Volume of logging per second.
+Error_log_buffered_events	event	Error-log events written. Lab: +155 in the second 155 connections were refused, +11 during the FTWRL. This is error-log activity per second with no log file in the archive: a lane on every timeline, and a step with no log in the case is a precise gap ("collect the error log for 11:09:06").
+Error_log_expired_events	event	Events dropped from the performance_schema.error_log buffer to make room. Informational.
+Error_log_latest_write	time	Time of the last error-log write, microseconds since the epoch, UTC. The exact second of the last log line: an anchor between a capture and that node's log, and it says whether anything was logged during the capture at all.
+Flush_commands	event	FLUSH statements executed, including internal ones. Lab: +2 at FLUSH TABLES WITH READ LOCK. Marker; with `Open_tables` falling it is a table flush.
+Global_connection_memory	level	Memory used by all user connections. 0 unless global_connection_memory_tracking is ON; when it is, a per-second memory series better than anything else in the archive.
+Handler_commit	rate	Internal commits, one per engine per statement, read-only statements included. A statement-throughput proxy (lab: 45k/s at 42k queries/s). Not a transaction rate.
+Handler_delete	rate	Rows deleted, all engines, internal temporary tables included.
+Handler_discover	none	NDB only. Always 0.
+Handler_external_lock	rate	Table lock and unlock calls, about two per table per statement. A throughput proxy; no rule.
+Handler_mrr_init	rate	Multi-range-read scans started. 0 in the lab.
+Handler_prepare	rate	Prepare phases of two-phase commit. Measured: twice the write-transaction rate with the binary log on (5,844/s against 2,918 transactions/s). Half of it is write transactions per second, on servers without Percona's counters.
+Handler_read_first	rate	First entry of an index read: full index scans started. Lab: 250/s on a replica applying row events to a table with no primary key.
+Handler_read_key	rate	Index lookups: the healthy access path. The share of `Handler_read_key` in all Handler_read_* is how much of the reading is indexed.
+Handler_read_last	rate	Last entry of an index read (ORDER BY ... DESC).
+Handler_read_next	rate	Next row in index order: range and index scans. With `Handler_read_key`, rows per lookup; verdictScans does not see index scans today, this does.
+Handler_read_prev	rate	Previous row in index order.
+Handler_read_rnd	rate	Rows read by position: a sort that fetched rows afterwards, or a multi-table update. Lab: 118k/s on Galera members applying the 1M-row write-set.
+Handler_read_rnd_next	rate	Rows read by walking a table. Used today. The capture's own share is about 1,250/s. Measured: 3.5 million/s for two minutes on replicas applying 200,000 row changes to a table with no primary key: rows read per row changed on a replica is the no-primary-key signature.
+Handler_rollback	rate	Internal rollbacks. Lab: 38 and 88 on the two Galera members whose writes conflicted (32 and 59 conflicts), 0 on the third. A rate on a non-Galera server is the application rolling back, deadlock victims or lock-wait timeouts: read with `Com_rollback` and the lock counters.
+Handler_savepoint	rate	Savepoints set.
+Handler_savepoint_rollback	rate	Rollbacks to a savepoint.
+Handler_update	rate	Rows updated through the handler, internal temporary tables included. `Innodb_rows_updated` is the user-table figure.
+Handler_write	rate	Rows inserted through the handler, internal temporary tables included. The capture's own share is about 570/s (its queries materialise performance_schema and information_schema rows), so this is not an insert rate; `Innodb_rows_inserted` is.
+Innodb_background_log_sync	rate	Percona. Redo log syncs done by the background thread rather than at commit. 0 in the lab (commits flushed themselves). A rate with innodb_flush_log_at_trx_commit not 1 is the once-a-second flush.
+Innodb_buffer_pool_bytes_data	level	Bytes of the pool holding data: `Innodb_buffer_pool_pages_data` in bytes. Shown, not judged twice.
+Innodb_buffer_pool_bytes_dirty	level	Bytes of the pool that are dirty: `Innodb_buffer_pool_pages_dirty` in bytes.
+Innodb_buffer_pool_dump_status	state	Text progress of a buffer pool dump. A change is a dump running (shutdown, or asked for): an event.
+Innodb_buffer_pool_load_status	state	Text progress of the buffer pool load after start-up, ending "load completed at YYMMDD HH:MM:SS". The warm-up gate should read this: the pool is warming until it says completed, and that time is when the restart finished, on the server's own clock.
+Innodb_buffer_pool_pages_data	level	Pages holding data. Used today.
+Innodb_buffer_pool_pages_dirty	level	Dirty pages. Used today. Judge against innodb_max_dirty_pages_pct of `Innodb_buffer_pool_pages_total`.
+Innodb_buffer_pool_pages_flushed	rate	Pages flushed. Against innodb_io_capacity and innodb_io_capacity_max: flushing at the maximum for seconds on end means flushing is the limit (lab: 11,289/s at peak).
+Innodb_buffer_pool_pages_free	level	Free pages. Used today. At 0 with `Innodb_buffer_pool_wait_free` moving is real pressure; at 0 alone is a full, healthy pool.
+Innodb_buffer_pool_pages_LRU_flushed	rate	Percona. Pages flushed from the tail of the LRU to make room: eviction-driven flushing. 0 in every lab capture.
+Innodb_buffer_pool_pages_made_not_young	rate	Accesses to old pages that were not promoted. Measured: 862k/s while a replica applied the 1M-row transaction; scans and bulk changes produce it. High not-young with low young is a scan passing through the pool, not the working set.
+Innodb_buffer_pool_pages_made_young	rate	Old pages promoted on access: pages that are truly being reused. Young against not-young tells a working set that does not fit from a scan.
+Innodb_buffer_pool_pages_misc	level	Pages used for other things: the adaptive hash index and lock structures. Measured: 1 to 70 during the 1M-row transaction, the memory of its row locks. Growth is a large transaction's lock footprint.
+Innodb_buffer_pool_pages_old	level	Size of the old sublist of the LRU. No rule.
+Innodb_buffer_pool_pages_total	fact	Pages in the pool. The denominator for every pool ratio.
+Innodb_buffer_pool_read_ahead	rate	Pages read by linear read-ahead: sequential scans from storage. Lab: 11,776/s during ALTER TABLE. With `Innodb_pages_created`, a table rebuild.
+Innodb_buffer_pool_read_ahead_evicted	rate	Read-ahead pages evicted without being used. A sustained rate is read-ahead wasted on a pool too small for the scan.
+Innodb_buffer_pool_read_ahead_rnd	rate	Random read-ahead, off by default. 0.
+Innodb_buffer_pool_read_requests	rate	Logical page reads. Used today. Per row read (`Innodb_rows_read`) it is the depth of the access path.
+Innodb_buffer_pool_reads	rate	Reads that missed the pool. Used today.
+Innodb_buffer_pool_resize_status	state	Text status of an online pool resize. A change is a resize in progress: an event, and pool findings are held while it runs.
+Innodb_buffer_pool_resize_status_code	level	Numeric stage of a pool resize; 0 when none.
+Innodb_buffer_pool_resize_status_progress	level	Percent done of the current resize stage.
+Innodb_buffer_pool_wait_free	event	Times a thread had to wait for a free page. The direct signal of buffer-pool pressure: 0 in every quiet capture, 191/s at the median and 1,599/s at peak under 32 clients on a 128 MiB pool. A new rule, and the corroboration that makes a miss-ratio finding "strong".
+Innodb_buffer_pool_write_requests	rate	Page modifications. Write intensity inside the pool; per page flushed it is how many changes each write to disk carries.
+Innodb_buffered_aio_submitted	rate	Percona. Asynchronous reads submitted in batches (read-ahead). Moved with `Innodb_buffer_pool_read_ahead` in the lab.
+Innodb_checkpoint_age	level	Percona. Redo written since the last checkpoint, every second. The page reads this from innodbstatus twice per iteration today; the status variable gives the whole curve. Lab: 87.2 MB of 87.4 MB under writes.
+Innodb_checkpoint_max_age	level	Percona. The age at which InnoDB must flush synchronously (87.39 to 87.42 MB for a 100 MB redo log; it moves by a few kilobytes). The right denominator for checkpoint age: the page divides by the log's capacity today, which understates how close the limit is.
+Innodb_data_fsyncs	rate	fsync calls on data files. Used today.
+Innodb_data_pending_fsyncs	level	fsyncs in flight. Sustained above 0 is the device queueing (lab: up to 7 under load, 0 when quiet). Corroborates or contradicts the disk-latency rule.
+Innodb_data_pending_reads	level	Reads in flight (lab: up to 16 under load).
+Innodb_data_pending_writes	level	Writes in flight (lab: up to 25 under load).
+Innodb_data_read	rate	Bytes read. Used today.
+Innodb_data_reads	rate	Read operations. Bytes per operation is the read size.
+Innodb_data_writes	rate	Write operations.
+Innodb_data_written	rate	Bytes written. Used today.
+Innodb_dblwr_pages_written	rate	Pages written through the doublewrite buffer: about the same as pages flushed.
+Innodb_dblwr_writes	rate	Doublewrite batches. Pages per batch falling toward 1 means single-page flushes, a sign of pressure.
+Innodb_encryption_n_merge_blocks_decrypted	rate	Percona. Merge-file blocks decrypted (index builds with encryption). 0 without encryption.
+Innodb_encryption_n_merge_blocks_encrypted	rate	Percona. Merge-file blocks encrypted.
+Innodb_encryption_n_rowlog_blocks_decrypted	rate	Percona. Online-DDL row-log blocks decrypted.
+Innodb_encryption_n_rowlog_blocks_encrypted	rate	Percona. Online-DDL row-log blocks encrypted. A rate is an online ALTER running on an encrypted table.
+Innodb_hnsw_memory_used	level	Not found in the documentation searched. The name says memory used by HNSW (vector) indexes. 0 in the lab and absent from PXC 9.7.2. Treated as a level; unverified.
+Innodb_ibuf_free_list	level	Percona. Free pages of the change buffer.
+Innodb_ibuf_segment_size	level	Percona. Size of the change buffer in pages. Growth means secondary-index changes are being buffered instead of applied (lab: on the members that received the large write-set).
+Innodb_log_waits	event	Times the log buffer was too small and a thread waited for it to be flushed. Any step is a finding for innodb_log_buffer_size. 0 in the lab even with a 1M-row transaction.
+Innodb_log_write_requests	rate	Redo write requests.
+Innodb_log_writes	rate	Physical writes to the redo log. Requests per write is how well commits are grouped.
+Innodb_lsn_current	pos	Percona. Current log sequence number. Its rate is redo bytes generated per second.
+Innodb_lsn_flushed	pos	Percona. LSN flushed to disk. Current minus flushed is redo not yet durable.
+Innodb_lsn_last_checkpoint	pos	Percona. LSN of the last checkpoint. It moves in steps; standing still while `Innodb_lsn_current` runs is flushing that cannot keep up.
+Innodb_master_thread_active_loops	rate	Percona. Master thread loops with work to do: 1/s whenever the server is active.
+Innodb_master_thread_idle_loops	rate	Percona. Master thread loops with nothing to do. A second in which this moves is a second the server was idle: an idle-second detector.
+Innodb_max_trx_id	pos	Percona. The next transaction id. Its rate is read-write transactions started per second (lab: 7,168/s).
+Innodb_num_open_files	level	Files InnoDB has open, against innodb_open_files. Lab: 7 to 16 in the seconds after a restart.
+Innodb_oldest_view_low_limit_trx_id	pos	Percona. The limit of the oldest open read view; 0 when none is open. `Innodb_max_trx_id` minus this is how many transactions the oldest snapshot is behind, every second: the direct measure of a long-running snapshot holding purge back.
+Innodb_os_log_fsyncs	rate	fsyncs of the redo log. Used today.
+Innodb_os_log_pending_fsyncs	level	Redo fsyncs in flight. Sustained at 1 means the redo device is what commits wait for.
+Innodb_os_log_pending_writes	level	Redo writes in flight.
+Innodb_os_log_written	rate	Bytes written to the redo log. The measure of write volume: per hour it sizes innodb_redo_log_capacity, and with the checkpoint age it gives "full in N seconds".
+Innodb_page_size	fact	Page size in bytes.
+Innodb_pages0_read	fact	Percona. First pages of tablespaces read (at start-up). Constant in every capture.
+Innodb_pages_created	rate	Pages created: table growth, or a rebuild (lab: 9,527/s during the TOI ALTER on every member).
+Innodb_pages_read	rate	Pages read from storage.
+Innodb_pages_written	rate	Pages written to storage.
+Innodb_purge_trx_id	pos	Percona. The transaction id purge has reached. `Innodb_max_trx_id` minus this is the purge lag in transactions, every second (the history list length in innodbstatus is seen twice per iteration).
+Innodb_purge_undo_no	level	Percona. The undo record number being purged inside one transaction. Non-zero only while purge works through a large transaction (lab: 0, then 84,338 up to 674,438): a marker and a progress bar for it.
+Innodb_redo_log_capacity_resized	fact	The redo capacity in effect, in bytes. Use instead of the variable, which may be a resize not yet finished.
+Innodb_redo_log_checkpoint_lsn	pos	LSN of the last checkpoint (upstream, 8.0.30 and later). Use where `Innodb_lsn_last_checkpoint` does not exist.
+Innodb_redo_log_current_lsn	pos	Current LSN (upstream). Use where `Innodb_lsn_current` does not exist.
+Innodb_redo_log_enabled	state	ON normally. OFF means redo logging was disabled (ALTER INSTANCE DISABLE INNODB REDO_LOG): a crash loses the instance. Critical whenever it is OFF.
+Innodb_redo_log_flushed_to_disk_lsn	pos	LSN flushed to disk (upstream).
+Innodb_redo_log_logical_size	level	Bytes of redo in use: the checkpoint age on servers without Percona's counter.
+Innodb_redo_log_physical_size	level	Bytes the redo files occupy on disk.
+Innodb_redo_log_read_only	state	ON means the redo log cannot be written (a storage fault). Critical.
+Innodb_redo_log_resize_status	state	OK, or a resize in progress.
+Innodb_redo_log_uuid	id	Identity of the redo log files. A different value on the same host is a data directory that was re-initialised, cloned or restored: an identity key for Case Analysis.
+Innodb_row_lock_current_waits	level	Row-lock waits in progress. Measured: 0 in every one-second sample, even while 134 waits happened in 30 s. Never read "no lock waits" from this; use the counters.
+Innodb_row_lock_time	rate	Milliseconds spent waiting for row locks. Its delta over the delta of `Innodb_row_lock_waits` is the average wait in the window.
+Innodb_row_lock_time_avg	avg	Average wait since start-up. Not used: compute the window's own average.
+Innodb_row_lock_time_max	peak	Longest wait since start-up. A rise during the capture is a new longest wait, with its value.
+Innodb_row_lock_waits	rate	Row-lock waits. Used today.
+Innodb_rows_deleted	rate	Rows deleted from user tables. Used today.
+Innodb_rows_inserted	rate	Rows inserted. Used today.
+Innodb_rows_read	rate	Rows read. Used today. Rows read per row changed is the cost of each change (lab: 384 million rows read to change 152,000 on a replica whose table had no primary key, about 2,500 read per row changed, and the apply rate fell from 6,480 to 690 rows/s as the table was walked).
+Innodb_rows_updated	rate	Rows updated. Used today.
+Innodb_sampled_pages_read	rate	Pages read to sample index statistics. A rate is statistics being recalculated (ANALYZE, or automatic after many changes).
+Innodb_sampled_pages_skipped	rate	Pages skipped while sampling statistics.
+Innodb_scan_data_size	none	Percona. Fragmentation figures of the session's last scan; 0 in a global listing.
+Innodb_scan_deleted_recs_size	none	Percona. As above.
+Innodb_scan_pages_contiguous	none	Percona. As above.
+Innodb_scan_pages_disjointed	none	Percona. As above.
+Innodb_scan_pages_total_seek_distance	none	Percona. As above.
+Innodb_secondary_index_triggered_cluster_reads	rate	Percona. Secondary-index reads that had to visit the clustered index to check which row version is visible. A high rate with a long-open snapshot is the read cost of old row versions.
+Innodb_secondary_index_triggered_cluster_reads_avoided	rate	Percona. Such visits that were avoided.
+Innodb_system_rows_deleted	rate	Rows deleted in system tables (the mysql schema).
+Innodb_system_rows_inserted	rate	Rows inserted in system tables.
+Innodb_system_rows_read	rate	Rows read in system tables. Measured: 1,500/s on replicas under writes, the replication position tables being read and updated per transaction. Not user load; never add to Innodb_rows_*.
+Innodb_system_rows_updated	rate	Rows updated in system tables. On a replica about one per applied transaction.
+Innodb_truncated_status_writes	event	Times SHOW ENGINE INNODB STATUS was cut short. A step during the capture means the innodbstatus files in this archive are incomplete: a capture-anatomy fact.
+Innodb_undo_tablespaces_active	level	Undo tablespaces in use. A change is a truncation in progress.
+Innodb_undo_tablespaces_explicit	fact	Undo tablespaces created by a person.
+Innodb_undo_tablespaces_implicit	fact	Undo tablespaces created by the server.
+Innodb_undo_tablespaces_total	fact	All undo tablespaces.
+Key_blocks_not_flushed	none	MyISAM key cache. 0 unless MyISAM tables are written.
+Key_blocks_unused	fact	MyISAM key cache blocks unused. A constant when no MyISAM table is used.
+Key_blocks_used	none	MyISAM key cache high-water mark.
+Key_read_requests	rate	MyISAM key cache reads. Any rate means MyISAM tables are in use: a note for the configuration advice.
+Key_reads	rate	MyISAM key blocks read from disk.
+Key_write_requests	rate	MyISAM key cache writes.
+Key_writes	rate	MyISAM key blocks written to disk.
+Libcoredumper_enabled	fact	Percona. Whether the built-in core dumper is on. A fact for the crash rules: OFF means a crash leaves no core by this route.
+Locked_connects	event	Attempts to connect to a locked account. Any step is a security or misconfiguration note with `Aborted_connects`.
+Max_execution_time_exceeded	event	SELECTs cut off by max_execution_time. A step is the application's view of slowness: queries were killed for running too long, whatever Slow_queries says.
+Max_execution_time_set	rate	SELECTs that ran with an execution time limit.
+Max_execution_time_set_failed	event	SELECTs for which the limit could not be set.
+Max_used_connections	peak	Most connections ever open at once since start-up. A rise during the capture is a new record (lab: 13 to 152). Against max_connections it is the headroom the server has ever had.
+Max_used_connections_time	time	When that record was set (server local time). If it is before the capture, the page can say "the connection peak was at 10:42, before this capture".
+Mysqlx_aborted_clients	event	X Protocol clients dropped on an input or output error.
+Mysqlx_address	fact	Address the X Plugin listens on.
+Mysqlx_bytes_received	rate	Bytes received over the X Protocol.
+Mysqlx_bytes_received_compressed_payload	rate	X Protocol counter (bytes received compressed payload). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_bytes_received_uncompressed_frame	rate	X Protocol counter (bytes received uncompressed frame). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_bytes_sent	rate	Bytes sent over the X Protocol.
+Mysqlx_bytes_sent_compressed_payload	rate	X Protocol counter (bytes sent compressed payload). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_bytes_sent_uncompressed_frame	rate	X Protocol counter (bytes sent uncompressed frame). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_compression_algorithm	none	Session-scoped; empty globally.
+Mysqlx_compression_level	none	Session-scoped; empty globally.
+Mysqlx_connection_accept_errors	event	X Protocol accept errors.
+Mysqlx_connection_errors	event	X Protocol connection errors.
+Mysqlx_connections_accepted	rate	X Protocol connections accepted. Any rate means the X Protocol is in use; then the Mysqlx_* family becomes the workload mix for those clients.
+Mysqlx_connections_closed	rate	X Protocol counter (connections closed). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_connections_rejected	event	X Protocol connections rejected. Any step is a finding (limits or authentication).
+Mysqlx_crud_create_view	rate	X Protocol counter (crud create view). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_crud_delete	rate	X Protocol counter (crud delete). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_crud_drop_view	rate	X Protocol counter (crud drop view). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_crud_find	rate	X Protocol counter (crud find). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_crud_insert	rate	X Protocol counter (crud insert). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_crud_modify_view	rate	X Protocol counter (crud modify view). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_crud_update	rate	X Protocol counter (crud update). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_cursor_close	rate	X Protocol counter (cursor close). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_cursor_fetch	rate	X Protocol counter (cursor fetch). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_cursor_open	rate	X Protocol counter (cursor open). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_errors_sent	rate	Errors sent to X Protocol clients.
+Mysqlx_errors_unknown_message_type	event	Messages of an unknown type received: a client speaking something else to port 33060 (a scanner, or a classic client pointed at the wrong port).
+Mysqlx_expect_close	rate	X Protocol counter (expect close). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_expect_open	rate	X Protocol counter (expect open). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_init_error	event	Errors while the X Plugin initialised.
+Mysqlx_messages_sent	rate	X Protocol counter (messages sent). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_notice_global_sent	rate	X Protocol counter (notice global sent). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_notice_other_sent	rate	X Protocol counter (notice other sent). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_notice_warning_sent	rate	X Protocol counter (notice warning sent). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_notified_by_group_replication	event	Group Replication state notifications sent to X clients: each is a membership or role change.
+Mysqlx_port	fact	Port of the X Plugin (33060).
+Mysqlx_prep_deallocate	rate	X Protocol counter (prep deallocate). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_prep_execute	rate	X Protocol counter (prep execute). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_prep_prepare	rate	X Protocol counter (prep prepare). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_rows_sent	rate	Rows sent to X Protocol clients.
+Mysqlx_sessions	level	X Protocol sessions open now. Above 0 means an X Protocol client is connected (MySQL Shell, a document-store application, cluster tooling) and its statements are not in the classic Com_* counters.
+Mysqlx_sessions_accepted	rate	X Protocol counter (sessions accepted). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_sessions_closed	rate	X Protocol counter (sessions closed). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_sessions_fatal_error	event	X Protocol sessions closed by a fatal error.
+Mysqlx_sessions_killed	event	X Protocol sessions killed.
+Mysqlx_sessions_rejected	event	X Protocol sessions rejected.
+Mysqlx_socket	fact	Socket of the X Plugin.
+Mysqlx_ssl_accepts	rate	X Protocol counter (ssl accepts). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_ssl_active	none	Session-scoped; empty globally.
+Mysqlx_ssl_cipher	none	Session-scoped; empty globally.
+Mysqlx_ssl_cipher_list	none	Session-scoped; empty globally.
+Mysqlx_ssl_ctx_verify_depth	fact	TLS context setting of the X Plugin.
+Mysqlx_ssl_ctx_verify_mode	fact	TLS context setting of the X Plugin.
+Mysqlx_ssl_finished_accepts	rate	X Protocol counter (ssl finished accepts). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_ssl_server_not_after	fact	End of validity of the X Plugin's certificate. Same check as `Ssl_server_not_after`.
+Mysqlx_ssl_server_not_before	fact	Start of validity of the X Plugin's certificate.
+Mysqlx_ssl_verify_depth	none	Session-scoped; empty globally.
+Mysqlx_ssl_verify_mode	none	Session-scoped; empty globally.
+Mysqlx_ssl_version	none	Session-scoped; empty globally.
+Mysqlx_stmt_create_collection	rate	X Protocol counter (stmt create collection). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_create_collection_index	rate	X Protocol counter (stmt create collection index). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_disable_notices	rate	X Protocol counter (stmt disable notices). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_drop_collection	rate	X Protocol counter (stmt drop collection). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_drop_collection_index	rate	X Protocol counter (stmt drop collection index). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_enable_notices	rate	X Protocol counter (stmt enable notices). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_ensure_collection	rate	X Protocol counter (stmt ensure collection). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_execute_mysqlx	rate	X Protocol counter (stmt execute mysqlx). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_execute_sql	rate	SQL statements executed over the X Protocol: workload not counted in Com_*.
+Mysqlx_stmt_execute_xplugin	rate	X Protocol counter (stmt execute xplugin). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_get_collection_options	rate	X Protocol counter (stmt get collection options). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_kill_client	rate	X Protocol counter (stmt kill client). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_list_clients	rate	X Protocol counter (stmt list clients). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_list_notices	rate	X Protocol counter (stmt list notices). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_list_objects	rate	X Protocol counter (stmt list objects). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_modify_collection_options	rate	X Protocol counter (stmt modify collection options). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_stmt_ping	rate	X Protocol counter (stmt ping). 0 unless an X Protocol client is in use; then part of that client's workload mix.
+Mysqlx_worker_threads	level	X Plugin worker threads.
+Mysqlx_worker_threads_active	level	X Plugin worker threads busy now.
+Net_buffer_length	level	Percona. Measured: the sum of all connections' network buffers (exactly Threads_connected x 16,384 in every sample). Anything above connections x net_buffer_length is buffers that have grown for large packets.
+Not_flushed_delayed_rows	none	INSERT DELAYED, removed. Always 0.
+Ongoing_anonymous_transaction_count	level	Transactions in progress with no GTID. Matters only during an online change of gtid_mode.
+Open_files	level	Files the server layer has open (binary logs, not InnoDB's). Against open_files_limit.
+Open_streams	level	Log streams open. No rule.
+Open_table_definitions	level	Table definitions cached, against table_definition_cache.
+Open_tables	level	Table instances open, against table_open_cache. Measured: fell from 587 to 67 at FLUSH TABLES WITH READ LOCK and refilled over 30 s: a fall is a table flush, and the refill costs opens (`Opened_tables`).
+Open_tables_with_triggers	level	Open tables that have triggers.
+Opened_files	level	Documented as files opened since start-up; measured identical to `Open_files` in every sample, falling with it. Treat as a level; never difference it.
+Opened_table_definitions	rate	Table definitions loaded: definition-cache misses.
+Opened_tables	rate	Tables opened: table-cache misses. Used today.
+Performance_schema_accounts_lost	event	Accounts that could not be added to the accounts table. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_cond_classes_lost	event	Instruments of this kind (cond classes) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_cond_instances_lost	event	Instruments of this kind (cond instances) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_digest_lost	event	Statements that could not be given a digest because the digest table was full. Non-zero means the statement table in this capture is missing statements: say so above it (performance_schema_digests_size). Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_file_classes_lost	event	Instruments of this kind (file classes) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_file_handles_lost	event	Instruments of this kind (file handles) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_file_instances_lost	event	Instruments of this kind (file instances) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_hosts_lost	event	Hosts that could not be added to the hosts table. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_index_stat_lost	event	Indexes whose statistics could not be kept. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_locker_lost	event	Events not recorded because too many were nested or in progress. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_logger_lost	event	Telemetry loggers that could not be registered. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_memory_classes_lost	event	Memory instruments that could not be loaded. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_metadata_lock_lost	event	Metadata locks that could not be recorded. Non-zero means the metadata-lock panel is incomplete: a waiter or a blocker may be missing. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_meter_lost	event	Telemetry meters that could not be registered. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_metric_lost	event	Telemetry metrics that could not be registered. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_mutex_classes_lost	event	Instruments of this kind (mutex classes) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_mutex_instances_lost	event	Instruments of this kind (mutex instances) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_nested_statement_lost	event	Stored-program statements nested too deep to record. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_prepared_statements_lost	event	Prepared statements that could not be instrumented. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_program_lost	event	Stored programs that could not be instrumented. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_rwlock_classes_lost	event	Instruments of this kind (rwlock classes) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_rwlock_instances_lost	event	Instruments of this kind (rwlock instances) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_session_connect_attrs_longest_seen	fact	Longest connection-attribute string seen, in bytes. A fact.
+Performance_schema_session_connect_attrs_lost	event	Connections whose attributes were truncated: program names in the thread collectors may be cut. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_socket_classes_lost	event	Instruments of this kind (socket classes) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_socket_instances_lost	event	Instruments of this kind (socket instances) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_stage_classes_lost	event	Instruments of this kind (stage classes) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_statement_classes_lost	event	Instruments of this kind (statement classes) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_table_handles_lost	event	Table handles that could not be instrumented: the table-handles part of the lock collector is incomplete. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_table_instances_lost	event	Tables that could not be instrumented. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_table_lock_stat_lost	event	Tables whose lock statistics could not be kept. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_thread_classes_lost	event	Instruments of this kind (thread classes) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_thread_instances_lost	event	Threads that could not be instrumented. Non-zero means the processlist-to-thread joins in the lock collectors miss sessions. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Performance_schema_users_lost	event	Users that could not be added to the users table. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
+Prepared_stmt_count	level	Prepared statements currently allocated, against max_prepared_stmt_count. Rising with flat connections is a statement leak.
+Queries	rate	Statements executed, including those inside stored programs. `Queries` minus `Questions` is statements run inside stored programs.
+Questions	rate	Statements sent by clients. Used today. The capture's own share is about 70/s.
+Replica_open_temp_tables	level	Temporary tables the replica's applier holds open (statement-based events). Must be 0 before a replica is stopped for good. Same value as `Slave_open_temp_tables`: read one.
+Resource_group_supported	fact	Whether resource groups can be used on this platform.
+Secondary_engine_execution_count	rate	Queries offloaded to a secondary engine (HeatWave). 0 elsewhere.
+Select_full_join	rate	Joins that scanned a table for want of an index. The capture's own share is 4/s. Anything above it is a missing join index.
+Select_full_range_join	rate	Joins using a range on a reference table.
+Select_range	rate	Selects using a range on the first table.
+Select_range_check	event	Joins that re-chose a key for every row: a bad plan. Any step is a finding; the statement is in the digests.
+Select_scan	rate	Selects that scanned the first table. The capture's own share is 16/s.
+Slave_open_temp_tables	level	Old name of `Replica_open_temp_tables`; same value.
+Slow_launch_threads	event	Threads that took longer than slow_launch_time to start. Any step is the operating system struggling (CPU or memory): corroborates host saturation.
+Slow_queries	rate	Statements over long_query_time. Used today (held when long_query_time is under 0.1 s). Lab: the 147 SLEEP(20) sessions of the storm show here when they end.
+Sort_merge_passes	rate	Merge passes of sorts too large for sort_buffer_size. Lab: 138/s on replicas applying the large transaction. With `Created_tmp_files`, a large sort or index build is running.
+Sort_range	rate	Sorts done over a range.
+Sort_rows	rate	Rows sorted. Rows sorted per query is the size of the sorts.
+Sort_scan	rate	Sorts done by scanning a table. The capture's own share is 5/s.
+Ssl_accept_renegotiates	rate	TLS renegotiations on accepted connections. 0 on current TLS versions.
+Ssl_accepts	rate	TLS handshakes accepted. Its rate is TLS connections per second; against `Connections`, the share of clients using TLS.
+Ssl_callback_cache_hits	rate	TLS session-cache callback hits.
+Ssl_cipher	none	Cipher of the current session; empty in a global listing.
+Ssl_cipher_list	none	Ciphers of the current session; empty in a global listing.
+Ssl_client_connects	rate	TLS handshakes this server started as a client (a replica connecting to its source).
+Ssl_connect_renegotiates	rate	Renegotiations on outgoing TLS connections.
+Ssl_ctx_verify_depth	fact	Certificate chain depth the TLS context verifies.
+Ssl_ctx_verify_mode	fact	Verification mode of the TLS context.
+Ssl_default_timeout	none	Session-scoped; 0 in a global listing.
+Ssl_finished_accepts	rate	TLS handshakes completed. `Ssl_accepts` minus this, moving, is handshakes failing: certificate or protocol-version trouble on the clients' side.
+Ssl_finished_connects	rate	Outgoing TLS handshakes completed.
+Ssl_server_not_after	time	End of validity of the server certificate. A new check for the configuration advice: within 30 days is a warning, past is critical (replication and clients that verify will stop connecting).
+Ssl_server_not_before	time	Start of validity of the server certificate. Measured: equal to the time the data directory was initialised when certificates are auto-generated, which dates the instance.
+Ssl_session_cache_hits	rate	TLS sessions resumed from the cache: reconnecting clients that avoided a full handshake.
+Ssl_session_cache_misses	rate	TLS session-cache misses.
+Ssl_session_cache_mode	fact	Session-cache mode.
+Ssl_session_cache_overflows	event	Sessions dropped because the TLS session cache was full.
+Ssl_session_cache_size	fact	Size of the TLS session cache.
+Ssl_session_cache_timeout	fact	Lifetime of a cached TLS session, in seconds.
+Ssl_session_cache_timeouts	rate	Cached TLS sessions that expired.
+Ssl_sessions_reused	none	Session-scoped; 0 in a global listing.
+Ssl_used_session_cache_entries	level	Entries in the TLS session cache.
+Ssl_verify_depth	none	Session-scoped; 0 in a global listing.
+Ssl_verify_mode	none	Session-scoped; 0 in a global listing.
+Ssl_version	none	TLS version of the current session; empty in a global listing.
+Table_locks_immediate	rate	Table-level locks granted at once: roughly statements that touched a table. A throughput proxy.
+Table_locks_waited	event	Table-level locks that had to wait: MyISAM contention or LOCK TABLES. Any step is a finding.
+Table_open_cache_hits	rate	Table-cache hits. Used today.
+Table_open_cache_misses	rate	Table-cache misses. Used today.
+Table_open_cache_overflows	event	Tables evicted because the cache was full. Used today: the one case where table_open_cache is the fix.
+Table_open_cache_triggers_hits	rate	Hits in the cache of tables opened with their triggers.
+Table_open_cache_triggers_misses	rate	Misses in that cache.
+Table_open_cache_triggers_overflows	event	Evictions from that cache.
+Tc_log_max_pages_used	none	The memory-mapped transaction coordinator log, used only without a binary log. 0.
+Tc_log_page_size	none	Page size of that log. 0.
+Tc_log_page_waits	event	Commits that waited for a free page in that log. Non-zero is a finding on the rare server that uses it.
+Telemetry_logs_supported	fact	Build capability.
+Telemetry_metrics_supported	fact	Build capability.
+Telemetry_traces_supported	fact	Build capability.
+TempTable_count_hit_max_ram	event	Internal temporary tables that reached temptable_max_ram and overflowed. The spill signal `Created_tmp_disk_tables` can miss; any rate is a finding for the temporary-table advisor.
+Threadpool_average_hp_queue_wait_us	state	Percona thread pool. Text "avg, min, max" of high-priority queue wait in microseconds; parse the three numbers when the pool is in use.
+Threadpool_average_queue_wait_us	state	Percona thread pool. Text "avg, min, max" of queue wait in microseconds. When the pool is in use this is the real time statements waited to start.
+Threadpool_idle_threads	level	Percona thread pool: idle worker threads. 0 when thread_handling is not pool-of-threads.
+Threadpool_requests_starved_in_queue	event	Percona thread pool: requests that waited past the starvation limit. Any step is saturation.
+Threadpool_requests_waiting_in_hp_queue	level	Percona thread pool: requests waiting in the high-priority queue.
+Threadpool_requests_waiting_in_queue	level	Percona thread pool: requests waiting to run. With the pool on, this, not `Threads_running`, is the run queue.
+Threadpool_threads	level	Percona thread pool: worker threads.
+Threads_cached	level	Threads kept for reuse. Measured: 8 to 0 in the second of the storm. At 0 with `Threads_created` moving, thread_cache_size is too small for the connect rate.
+Threads_connected	level	Open connections. Used today.
+Threads_created	rate	Threads created because none was cached. Lab: +139 in one second. A sustained rate is connection churn the thread cache cannot absorb.
+Threads_running	level	Threads not sleeping. Used today, net of replication and background threads.
+Tls_library_version	fact	The TLS library and its version.
+Uptime	clock	Seconds since start-up. Used today to time every sample and to find restarts.
+Uptime_since_flush_status	clock	Seconds since FLUSH STATUS. When it falls while `Uptime` rises, the counters were reset between two samples: every delta across that pair is void, and the page says so. Not used today.
+wsrep_apply_oooe	avg	Share of write-sets applied out of order: how much parallel apply is happening. An average since the last flush; shown, not differenced.
+wsrep_apply_oool	avg	Share of write-sets whose apply finished out of order behind a slower one. Rises when one large write-set holds up the rest.
+wsrep_apply_waits	rate	Times the apply monitor had to wait. Lab: 5/s while two members wrote the same rows.
+wsrep_apply_window	avg	Average distance between the lowest and highest sequence numbers being applied together.
+wsrep_causal_reads	rate	Documented as reads that waited for causality (wsrep_sync_wait). Measured: moved one-for-one with `wsrep_local_cert_failures` in the conflict scenario and nowhere else. Shown as observed; no rule until that is understood.
+wsrep_cert_bucket_count	fact	Hash buckets of the certification index.
+wsrep_cert_deps_distance	avg	Average distance between write-sets that could be applied in parallel. Used today as a chart line.
+wsrep_cert_index_size	level	Entries in the certification index. Measured: 71 to 202,361 in the second the 1M-row write-set arrived, on every member. A jump is a large write-set, with its size in keys.
+wsrep_cert_interval	avg	Average number of write-sets received while one transaction replicates: the window in which a conflict can happen.
+wsrep_cluster_capabilities	fact	Capabilities of the cluster. Empty in the lab.
+wsrep_cluster_conf_id	pos	Number of membership changes. A step is a view change: an event, and the same number on every member is an anchor between their captures.
+wsrep_cluster_size	level	Members in the component. Charted today. A fall is a member lost; the rule should say so in words.
+wsrep_cluster_state_uuid	id	The cluster's identity. Frame key for Case Analysis.
+wsrep_cluster_status	state	Primary, non-Primary or Disconnected. Any value but Primary is critical: this member has no quorum and refuses writes.
+wsrep_cluster_weight	level	Total quorum weight of the component.
+wsrep_commit_oooe	avg	Share of commits out of order. 0 in the lab.
+wsrep_commit_oool	avg	Not meaningful (commits are ordered). 0.
+wsrep_commit_window	avg	Average distance between sequence numbers being committed together.
+wsrep_connected	state	ON when the member is connected to the group. OFF is critical.
+wsrep_desync_count	level	Operations currently holding this member desynced: a backup, RSU, FLUSH TABLES WITH READ LOCK. Measured: 0 to 1 for the 30 s of the FTWRL and for the RSU ALTER. It explains a growing receive queue with no flow control.
+wsrep_evs_delayed	state	Members the group layer sees as delayed, with a count each. Not empty is a network problem toward a named member: parse it, raise it.
+wsrep_evs_evict_list	state	Members evicted. Not empty is critical.
+wsrep_evs_repl_latency	state	Text of five numbers: minimum, average, maximum, deviation (seconds) and sample count of group communication latency. Parse them; a jump in the maximum is the network stalling (lab: average 0.33-0.49 ms).
+wsrep_evs_state	state	OPERATIONAL normally; GATHER or INSTALL while the membership changes. Transitions are events.
+wsrep_flow_control_active	state	Whether flow control is in effect in the cluster now.
+wsrep_flow_control_interval	state	Text "[low, high]": the receive-queue bounds for flow control (173 in the lab: gcs.fc_limit 100 scaled for three members). The denominator for the receive queue.
+wsrep_flow_control_interval_high	fact	The upper bound as a number.
+wsrep_flow_control_interval_low	fact	The lower bound as a number.
+wsrep_flow_control_paused	avg	Share of time paused since the last flush; it decays. Not used (see `wsrep_flow_control_paused_ns`).
+wsrep_flow_control_paused_ns	rate	Nanoseconds paused by flow control. Used today.
+wsrep_flow_control_recv	event	Flow-control messages received. Lab: 1 on each of the two other members when the third asked.
+wsrep_flow_control_requested	state	Whether this member is asking for flow control now.
+wsrep_flow_control_sent	event	Flow-control messages this member sent: it asked the cluster to slow down. Names the slow member directly (lab: the member that held the read lock, once, on release). A new rule: "this member paused the cluster N times".
+wsrep_flow_control_status	state	ON or OFF: whether flow control is on now.
+wsrep_gcache_pool_size	level	Bytes the gcache occupies. Measured: +81 MB in one step when the large write-set was written to a gcache page.
+wsrep_gcomm_uuid	id	This member's identity in the group: the "My UUID" of its error log. Node key for Case Analysis.
+wsrep_gmcast_segment	fact	The member's network segment (WAN setups).
+wsrep_incoming_addresses	id	Addresses of every member. The topology in one value; a change is a membership change.
+wsrep_ist_receive_seqno_current	level	Sequence number an incremental state transfer has reached. With start and end: progress and time left for a joiner.
+wsrep_ist_receive_seqno_end	level	Last sequence number of the transfer.
+wsrep_ist_receive_seqno_start	level	First sequence number of the transfer.
+wsrep_ist_receive_status	state	Text progress of the transfer; empty when none runs.
+wsrep_last_applied	pos	Last sequence number applied here.
+wsrep_last_committed	pos	Last sequence number committed here. Its rate is the cluster's commit rate as this member sees it (lab: 15/s, three writers at 5/s). The same number means the same transaction on every member, so it orders any two captures of one cluster, even from different days, and members compared in the same second show who is behind.
+wsrep_local_bf_aborts	event	Local transactions aborted by a replicated one. Lab: 21 in 30 s while two members updated the same rows. The application sees these as deadlock errors. A new rule with `wsrep_local_cert_failures`: writes to the same rows on more than one member.
+wsrep_local_cached_downto	pos	Lowest sequence number still in the gcache. `wsrep_last_committed` minus this is how far back an IST can reach. Measured: 47 to 4,492 eleven seconds after the 81 MB write-set, when its gcache page was dropped and everything older went with it: a member that had been down since before that second would need a full SST.
+wsrep_local_cert_failures	event	Local transactions that failed certification against a concurrent write on another member. Lab: 38 in 30 s. Today's page showed only "1 row-lock wait/s" for this scenario.
+wsrep_local_commits	rate	Transactions committed that started on this member. Which members take writes: 5/s on each in the lab, 22/s on the two that wrote in the conflict scenario. Gives each member's role in a multi-writer cluster.
+wsrep_local_index	id	This member's index in the cluster.
+wsrep_local_recv_queue	level	Write-sets waiting to be applied. Used today, with the growth rule added 2026-12-11.
+wsrep_local_recv_queue_avg	avg	Average queue since the last flush. Not used.
+wsrep_local_recv_queue_max	peak	Longest queue since the last flush.
+wsrep_local_recv_queue_min	peak	Shortest queue since the last flush.
+wsrep_local_replays	event	Transactions replayed after being aborted during commit. 0 in the lab.
+wsrep_local_send_queue	level	Write-sets waiting to be sent. Above 0 for seconds is the network or the group layer not keeping up (lab: 0-2 around the large write-set).
+wsrep_local_send_queue_avg	avg	Average send queue since the last flush. Not used.
+wsrep_local_send_queue_max	peak	Longest send queue since the last flush.
+wsrep_local_send_queue_min	peak	Shortest send queue since the last flush.
+wsrep_local_state	level	The member's state as a number: 1 joining, 2 donor/desynced, 3 joined, 4 synced. Same information as `wsrep_local_state_comment`.
+wsrep_local_state_comment	state	The member's state in words. Transitions are events (lab: Synced, Donor/Desynced for 30 s, Synced, around the FTWRL and around the RSU ALTER). Dropped by today's parser because it is text.
+wsrep_local_state_uuid	id	The cluster state this member holds. Differs from `wsrep_cluster_state_uuid` on a member that has not joined properly.
+wsrep_open_connections	level	Client connections with a write-set open.
+wsrep_open_transactions	level	Transactions with a write-set in progress.
+wsrep_protocol_application	fact	Protocol version.
+wsrep_protocol_GCS	fact	Protocol version.
+wsrep_protocol_replicator	fact	Protocol version.
+wsrep_protocol_version	fact	Protocol version. Differing between members is a rolling upgrade in progress.
+wsrep_provider_capabilities	fact	What the provider can do.
+wsrep_provider_name	fact	The provider's name.
+wsrep_provider_vendor	fact	The provider's vendor.
+wsrep_provider_version	fact	Galera's version. Selects version-specific rules.
+wsrep_ready	state	ON when the member accepts queries. OFF is critical.
+wsrep_received	rate	Write-sets received from other members.
+wsrep_received_bytes	rate	Bytes of write-sets received. Per write-set it is their average size; a one-second spike is one large write-set (lab: 81 MB on both receivers).
+wsrep_repl_data_bytes	rate	Data bytes of write-sets this member originated.
+wsrep_repl_keys	rate	Keys in write-sets this member originated: rows touched (lab: 202,292 in one second for the large transaction).
+wsrep_repl_keys_bytes	rate	Bytes of those keys.
+wsrep_repl_other_bytes	rate	Other bytes replicated. 0 in the lab.
+wsrep_replicated	rate	Write-sets this member originated.
+wsrep_replicated_bytes	rate	Bytes of write-sets this member originated. A one-second spike names the member a large transaction came from (lab: 81 MB on the originator, matched by `wsrep_received_bytes` on the others). A new rule: "large write-set", with origin and size.
+wsrep_thread_count	level	wsrep threads (appliers and the rollbacker).

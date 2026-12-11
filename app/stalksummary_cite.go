@@ -64,11 +64,11 @@ var vsTSCites = map[string]struct {
 	"tcp":    {"netstat_s", "", "", []string{"retrans", "segments"}},
 }
 
-func citeFindings(m *vsModel, by map[string][]namedFile, snaps []statSnap) {
+func citeFindings(m *vsModel, by map[string][]namedFile, st *vsStatus) {
 	cite := func(id string) []vsCite {
 		var out []vsCite
 		if cc, ok := vsCounterCites[id]; ok {
-			if c := vsCiteCounters(m, snaps, cc); c != nil {
+			if c := vsCiteCounters(m, st, cc); c != nil {
 				out = append(out, *c)
 			}
 		}
@@ -172,15 +172,16 @@ func vsPeakT(s *vsSeries, metric string) int64 {
 
 // vsCiteCounters quotes the counters at the series' peak and at the sample before it, which
 // is the pair a per-second figure is computed from.
-func vsCiteCounters(m *vsModel, snaps []statSnap, cc vsCounterCite) *vsCite {
+func vsCiteCounters(m *vsModel, st *vsStatus, cc vsCounterCite) *vsCite {
 	s := m.Series[cc.series]
-	if s == nil || len(snaps) == 0 {
+	n := st.N()
+	if s == nil || n == 0 {
 		return nil
 	}
 	t := vsPeakT(s, cc.metric)
-	i := sort.Search(len(snaps), func(i int) bool { return snaps[i].t >= t })
-	if i >= len(snaps) {
-		i = len(snaps) - 1
+	i := sort.Search(n, func(i int) bool { return st.T(i) >= t })
+	if i >= n {
+		i = n - 1
 	}
 	var b strings.Builder
 	from := i - 1
@@ -188,14 +189,14 @@ func vsCiteCounters(m *vsModel, snaps []statSnap, cc vsCounterCite) *vsCite {
 		from = 0
 	}
 	for j := from; j <= i; j++ {
-		fmt.Fprintf(&b, "sample %d · %s · Uptime %.0f\n", j+1, vsClockT(snaps[j].t), snaps[j].v["Uptime"])
+		fmt.Fprintf(&b, "sample %d · %s · Uptime %.0f\n", j+1, vsClockT(st.T(j)), st.Val("Uptime", j))
 		for _, name := range cc.vars {
-			if x, ok := snaps[j].v[name]; ok {
+			if x, ok := st.Num(name, j); ok {
 				fmt.Fprintf(&b, "  %-36s %s\n", name, strings.TrimSuffix(strings.TrimRight(fmt.Sprintf("%.3f", x), "0"), "."))
 			}
 		}
 	}
-	return &vsCite{File: "mysqladmin", T: snaps[i].t, Sample: i + 1,
+	return &vsCite{File: "mysqladmin", T: st.T(i), Sample: i + 1,
 		What: fmt.Sprintf("the %s peak, from these counters and the sample before", cc.metric), Excerpt: strings.TrimRight(b.String(), "\n")}
 }
 

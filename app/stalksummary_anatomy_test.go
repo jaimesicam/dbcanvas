@@ -6,32 +6,6 @@ import (
 	"time"
 )
 
-// Uptime, not the wall clock, decides where a sample sits: a restart is marked and not
-// differenced across, and a stalled second keeps its true width.
-func TestRetimeByUptime(t *testing.T) {
-	mk := func(up float64, first bool) statSnap {
-		return statSnap{t: 1000, v: map[string]float64{"Uptime": up}, first: first}
-	}
-	s := []statSnap{mk(100, true), mk(101, false), mk(105, false), mk(2, false), mk(3, false)}
-	s[0].t = 1000
-	out := vsRetimeByUptime(s, nil)
-	want := []int64{1000, 1001, 1005, 1008, 1009}
-	for i, w := range want {
-		if out[i].t != w {
-			t.Errorf("snap %d at %d, want %d", i, out[i].t, w)
-		}
-	}
-	if out[2].gap == 0 {
-		t.Error("a 4 s step should be a gap")
-	}
-	if !out[3].restart {
-		t.Error("Uptime falling must mark a restart")
-	}
-	if out[4].restart {
-		t.Error("only the first sample after a restart is marked")
-	}
-}
-
 // With a start snapshot, digests are what ran during the capture; a statement that did
 // nothing in the window is dropped, and the capture's own statements are marked.
 func TestDigestDelta(t *testing.T) {

@@ -1069,6 +1069,12 @@ function CaptureBar({ cap }) {
   if ((cap.gaps || []).length) chips.push({ level: 'warn', text: `${cap.gaps.length} gap${cap.gaps.length > 1 ? 's' : ''} in sampling` })
   if (cap.statusEnded) chips.push({ level: 'crit', text: `status samples stop at ${fmtDateTime(cap.statusEnded * 1000)}, before the capture was due to end — the server stopped answering` })
   if ((cap.stalls || []).length) chips.push({ level: 'warn', text: `${cap.stalls.length} stalled sample${cap.stalls.length > 1 ? 's' : ''}` })
+  // The status counters were set back to zero inside the window: every per-second figure
+  // skips the two samples around it, and totals since start-up no longer are.
+  for (const r of cap.resets || []) chips.push({ level: 'warn', text: `status counters were reset at ${fmtDateTime(r.to * 1000)} (FLUSH STATUS) — no rate is taken across it` })
+  const st = cap.status
+  if (st?.surpriseN) chips.push({ level: 'warn', text: `${st.surpriseN} time${st.surpriseN > 1 ? 's' : ''} a counter went backwards with no restart or reset` })
+  if (st?.unknownN) chips.push({ level: 'info', text: `${st.unknownN} status variable${st.unknownN > 1 ? 's' : ''} not in the catalogue` })
   if (cap.warmup) chips.push({ level: 'warn', text: 'server still warming up — cache and rate findings are held back' })
   if (cap.archiveCut) chips.push({ level: 'crit', text: 'archive ends early (' + cap.archiveCut + ') — files after the cut are missing' })
   if ((cap.clipped || []).length) chips.push({ level: 'warn', text: 'read in part: ' + cap.clipped.join(', ') })
@@ -1084,6 +1090,7 @@ function CaptureBar({ cap }) {
           {cap.uptimeAtStart > 0 && <span>Uptime at start: <span className="text-fg">{fmtUptime(cap.uptimeAtStart)}</span></span>}
           {cap.cpus > 0 && <span>CPUs seen: <span className="text-fg">{cap.cpus}</span></span>}
           {cap.ownQps > 0 && <span title={cap.ownHow || ''}>Capture's own load: <span className="text-fg">~{Math.round(cap.ownQps)} queries/s</span></span>}
+          {st && <span title={`${humanBytes(st.bytes || 0)} of status text. ${st.text || 0} variables hold text, ${st.constant || 0} held one number throughout.`}>Status file: <span className="text-fg">{st.variables} variables × {st.samples} samples</span></span>}
         </div>
         {chips.length > 0 && (
           <div className="flex flex-wrap gap-1.5">
@@ -1091,7 +1098,7 @@ function CaptureBar({ cap }) {
           </div>
         )}
         <button type="button" className="text-[11px] text-muted underline decoration-dotted" onClick={() => setOpen(!open)}>
-          {open ? 'Hide' : 'Show'} files and collector errors
+          {open ? 'Hide' : 'Show'} files, collector errors and status-file notes
         </button>
         {open && (
           <div className="space-y-1.5 text-[11px] text-muted">
@@ -1099,6 +1106,15 @@ function CaptureBar({ cap }) {
             <div>Collected but not read yet ({(cap.filesUnread || []).length}): <span className="font-mono">{(cap.filesUnread || []).join(', ') || '—'}</span></div>
             {(cap.collectorErrors || []).length > 0 && (
               <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface2 p-2 font-mono">{cap.collectorErrors.join('\n')}</pre>
+            )}
+            {(cap.resets || []).map((r, i) => <div key={'r' + i}>Counters reset at {fmtDateTime(r.to * 1000)}: <span className="text-fg">{r.note}</span></div>)}
+            {st?.unknownN > 0 && (
+              <div>Status variables not in the catalogue ({st.unknownN}; kept, classified from their samples, judged by no rule): <span className="font-mono text-fg">{(st.unknown || []).join(', ')}{st.unknownN > (st.unknown || []).length ? ', …' : ''}</span></div>
+            )}
+            {st?.surpriseN > 0 && (
+              <div>Counters that went backwards ({st.surpriseN}):
+                <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface2 p-2 font-mono">{(st.surprises || []).map((x) => `sample ${x.sample} · ${fmtDateTime(x.t * 1000)} · ${x.var} (${x.class}) ${x.from} → ${x.to}`).join('\n')}{st.surpriseN > (st.surprises || []).length ? '\n…' : ''}</pre>
+              </div>
             )}
           </div>
         )}
