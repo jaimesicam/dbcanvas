@@ -33,7 +33,13 @@ type vsSeries struct {
 	Metrics []string  `json:"metrics"`        // metric keys present in V (order matters for stacks)
 	Unit    string    `json:"unit,omitempty"` // e.g. "%", "MB", "/s"
 	Points  []vsPoint `json:"points"`
+	// src: the status variable each metric was computed from, where it is one variable, so
+	// that the lint can ask what class of variable a rule judged.
+	src map[string]string
 }
+
+// vsMedianProbe, when set (tests), is told of every median a rule takes of a series.
+var vsMedianProbe func(s *vsSeries, key string)
 
 // vsTabbed is an "overall" series plus per-entity tabs (per-CPU, per-disk).
 type vsTabbed struct {
@@ -321,6 +327,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	parsePtSummary(m, flatOf(bySuffix, "pt-summary.out"))
 	parsePtMysqlSummary(m, flatOf(bySuffix, "pt-mysql-summary.out"))
 	parseVariables(m, bySuffix["variables"])
+	finishInnodbMeasures(m)
 	deriveStatusEvents(m, st) // after the variables: an event may be judged against a setting
 	m.Capture = vsReadAnatomy(m, bySuffix, st)
 	if m.Capture != nil {
@@ -662,9 +669,11 @@ func deriveMysqlSeries(m *vsModel, st *vsStatus) bool {
 	// between iterations, a restart, or a reset of the counters.
 	rate := func(key, unit string, metrics []string, cols map[string]string) {
 		s := &vsSeries{Metrics: metrics, Unit: unit}
+		s.src = cols
 		cs := map[string]*vsStatCol{}
 		for m2, col := range cols {
 			cs[m2] = st.Col(col)
+			st.noteRate(cs[m2])
 		}
 		for i := 1; i < n; i++ {
 			dt, pair := st.Pair(i)
@@ -695,6 +704,8 @@ func deriveMysqlSeries(m *vsModel, st *vsStatus) bool {
 	bp := &vsSeries{Metrics: []string{"totalPages", "dataPages", "dirtyPages", "freePages", "readReqPerSec", "diskReadPerSec", "missRatioPct"}, Unit: ""}
 	bpTotal, bpData, bpDirty, bpFree := st.Col("Innodb_buffer_pool_pages_total"), st.Col("Innodb_buffer_pool_pages_data"), st.Col("Innodb_buffer_pool_pages_dirty"), st.Col("Innodb_buffer_pool_pages_free")
 	bpReq, bpReads := st.Col("Innodb_buffer_pool_read_requests"), st.Col("Innodb_buffer_pool_reads")
+	st.noteRate(bpReq)
+	st.noteRate(bpReads)
 	for i := 0; i < n; i++ {
 		v := map[string]float64{
 			"totalPages": bpTotal.val(i),
@@ -713,7 +724,9 @@ func deriveMysqlSeries(m *vsModel, st *vsStatus) bool {
 		}
 		bp.Points = append(bp.Points, vsPoint{T: st.T(i), V: v})
 	}
-	if hasData(bp) {
+	// Only when the file has the pool's pages: a pool of 0 pages read from absent variables
+	// is not "full, and nothing misses it".
+	if bpTotal != nil && hasData(bp) {
 		m.Series["bufferPool"] = bp
 		m.Available["bufferPool"] = true
 	}
@@ -752,14 +765,17 @@ func deriveMysqlSeries(m *vsModel, st *vsStatus) bool {
 	rate("connRefused", "/s", []string{"perSec"}, map[string]string{"perSec": "Connection_errors_max_connections"})
 	// Why connections failed, by cause — Aborted_connects alone cannot tell a password typo
 	// from a full server from a health check that disconnects without logging in.
-	rate("connErrors", "/s", []string{"accept", "internal", "maxConnections", "peerAddress", "select", "tcpwrap"}, map[string]string{
+	// Connection_errors_tcpwrap is not read: TCP wrappers were removed in 8.0 and the counter
+	// is nothing on any server since (class none).
+	rate("connErrors", "/s", []string{"accept", "internal", "maxConnections", "peerAddress", "select"}, map[string]string{
 		"accept": "Connection_errors_accept", "internal": "Connection_errors_internal",
 		"maxConnections": "Connection_errors_max_connections", "peerAddress": "Connection_errors_peer_address",
-		"select": "Connection_errors_select", "tcpwrap": "Connection_errors_tcpwrap"})
+		"select": "Connection_errors_select"})
 
 	if hasWsrep {
 		g := &vsSeries{Metrics: []string{"flowControlPausedPct", "recvQueue", "certDepsDistance", "clusterSize"}, Unit: ""}
 		gRecv, gDist, gSize, gPaused := st.Col("wsrep_local_recv_queue"), st.Col("wsrep_cert_deps_distance"), st.Col("wsrep_cluster_size"), st.Col("wsrep_flow_control_paused_ns")
+		st.noteRate(gPaused)
 		for i := 0; i < n; i++ {
 			v := map[string]float64{
 				"recvQueue":        gRecv.val(i),
@@ -2236,6 +2252,9 @@ func seriesMax(s *vsSeries, key string) float64 {
 // seriesMedian is the sustained value of a metric — what the server was doing
 // most of the time, as against seriesMax's worst single second.
 func seriesMedian(s *vsSeries, key string) float64 {
+	if vsMedianProbe != nil {
+		vsMedianProbe(s, key)
+	}
 	return medianOf(s.Points, key)
 }
 

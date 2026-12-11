@@ -5,6 +5,9 @@
 # raised from it.
 scenario: idle MariaDB, standalone
 quiet: true
+# Not marked idle: a round of collectors costs MariaDB something else than the measured
+# round (17 statements instead of 70, but 16 temporary tables instead of 9), so not every
+# figure less the capture's own comes out at zero here.
 unknown: [""]
 # Handler_discover is NDB's in MySQL (never moves, class none); MariaDB counts table
 # discovery with it.

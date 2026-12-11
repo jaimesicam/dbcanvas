@@ -171,16 +171,28 @@ const CLASS_TONE = {
   rate: 'border-border text-muted', own: 'border-border text-muted/70', level: 'border-border text-muted',
 }
 
-export default function StatusTab({ table, baseline, focus }) {
+// statusLane is one variable as a chart: its rate per second if it is a counter, its value
+// otherwise. For the lanes pinned from this tab onto the charts.
+export function statusLane(table, name) {
+  const v = table?.vars?.find((x) => x.n === name)
+  if (!v) return null
+  const r = readVar(v, table, new Set(table.void || []))
+  if (r.text) return null
+  return { counter: r.counter, points: r.series.map((x, i) => (x === null ? null : { t: table.t[i], v: { x } })).filter(Boolean) }
+}
+
+export default function StatusTab({ table, baseline, focus, pinned: pinnedProp, onPinned, defaultSort = 'name' }) {
   const cat = useCatalogue()
   const [filter, setFilter] = useState('moved')
   const [family, setFamily] = useState('')
   const [q, setQ] = useState('')
   const [win, setWin] = useState(null)
-  const [pinned, setPinned] = useState([])
+  const [pinnedOwn, setPinnedOwn] = useState([])
+  const pinned = pinnedProp || pinnedOwn
+  const setPinned = (f) => { const next = typeof f === 'function' ? f(pinned) : f; (onPinned || setPinnedOwn)(next) }
   const [open, setOpen] = useState(null)
   const [limit, setLimit] = useState(150)
-  const [sort, setSort] = useState('name')
+  const [sort, setSort] = useState(defaultSort)
   const [only, setOnly] = useState(null)
 
   // A finding's evidence opens the tab at its variables and its second.

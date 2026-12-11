@@ -4,7 +4,7 @@ import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { Icon } from '../components/Icons.jsx'
 import TimeChart, { ChartMarks } from '../components/TimeChart.jsx'
 import StalkFiles from '../components/StalkFiles.jsx'
-import StatusTab from '../components/StatusTab.jsx'
+import StatusTab, { statusLane } from '../components/StatusTab.jsx'
 import AddToCase from '../components/AddToCase.jsx'
 import { stalkApi } from '../lib/stalkApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
@@ -272,6 +272,7 @@ export function KeptCaptures({ archives, picked, onAnalyze, onToggle, onCompare,
 // measurement side by side, and advisors that read the *deltas* — the part that
 // answers "did that change help" rather than leaving it to be inferred.
 export function HeadToHead({ cmp }) {
+  const [showStatus, setShowStatus] = useState(false)
   if (!cmp?.captures?.length) return null
   const n = cmp.captures.length
   return (
@@ -362,6 +363,14 @@ export function HeadToHead({ cmp }) {
           cache had warmed, so small moves are not evidence of anything.
         </p>
       </div>
+      {cmp.tables?.length === 2 && (
+        <div className="border-t border-border p-4">
+          <button type="button" className="text-sm font-semibold text-fg underline decoration-dotted" onClick={() => setShowStatus(!showStatus)}>
+            {showStatus ? 'Hide' : 'Show'} every status variable, the newest capture against the baseline
+          </button>
+          {showStatus && <div className="mt-3"><StatusTab table={cmp.tables[1]} baseline={cmp.tables[0]} defaultSort="diff" /></div>}
+        </div>
+      )}
     </Card>
   )
 }
@@ -734,6 +743,8 @@ function Report({ model, src, baseline }) {
   // Charts (what somebody chose to draw) or Status (every variable of every sample).
   const [tab, setTab] = useState('charts')
   const [focus, setFocus] = useState(null)
+  // Variables pinned in the Status tab are lanes on the charts too.
+  const [pinned, setPinned] = useState([])
   const tabsRef = useRef(null)
   const openStatus = model.statusTable ? (f) => { setFocus({ ...f }); setTab('status'); setTimeout(() => tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) } : null
   const source = src || (model.source?.archiveId ? { archiveId: model.source.archiveId } : null)
@@ -786,7 +797,7 @@ function Report({ model, src, baseline }) {
           ))}
         </div>
       )}
-      {tab === 'status' && model.statusTable && <StatusTab table={model.statusTable} baseline={baseline?.statusTable} focus={focus} />}
+      {tab === 'status' && model.statusTable && <StatusTab table={model.statusTable} baseline={baseline?.statusTable} focus={focus} pinned={pinned} onPinned={setPinned} />}
       {tab === 'charts' && (<>
 
       {/* 10% text: source facts + headline findings */}
@@ -815,6 +826,16 @@ function Report({ model, src, baseline }) {
 
       {/* 90% charts */}
       <div className="grid gap-4 lg:grid-cols-2">
+        {pinned.length > 0 && model.statusTable && <SectionHead>Pinned from Status</SectionHead>}
+        {model.statusTable && pinned.map((name) => {
+          const lane = statusLane(model.statusTable, name)
+          if (!lane) return null
+          return (
+            <ChartCard key={'pin-' + name} title={name} subtitle={(lane.counter ? 'per second' : 'value') + ' · pinned in the Status tab'}>
+              <TimeChart points={lane.points} unit={lane.counter ? '/s' : ''} lines={[cl('x', name, 4)]} />
+            </ChartCard>
+          )
+        })}
         <SectionHead>Operating system</SectionHead>
         {model.cpu?.overall && (
           <ChartCard advisor={adv('cpu')} title="CPU busy" subtitle="% by mode (excl. idle) · Overall + per-CPU" span>
@@ -938,6 +959,11 @@ function Report({ model, src, baseline }) {
         {has('bpPressure') && (
           <ChartCard advisor={adv('bufferPoolPressure')} title="Buffer pool pressure" subtitle="threads that waited for a free page /s">
             <TimeChart points={model.series.bpPressure.points} unit="/s" lines={[cl('waitFree', 'waits for a free page', 5)]} />
+          </ChartCard>
+        )}
+        {has('flushing') && (
+          <ChartCard advisor={adv('flushing')} title="InnoDB flushing" subtitle="pages written from the buffer pool /s, against innodb_io_capacity_max">
+            <TimeChart points={model.series.flushing.points} unit="/s" lines={[cl('pages', 'pages flushed', 2)]} />
           </ChartCard>
         )}
         {has('ioPending') && (
@@ -1163,6 +1189,7 @@ function CaptureBar({ cap }) {
   // skips the two samples around it, and totals since start-up no longer are.
   for (const r of cap.resets || []) chips.push({ level: 'warn', text: `status counters were reset at ${fmtDateTime(r.to * 1000)} (FLUSH STATUS) — no rate is taken across it` })
   const st = cap.status
+  if (st?.overlap) chips.push({ level: 'info', text: `two iterations overlap: ${st.overlap} sample${st.overlap > 1 ? 's' : ''} covering seconds already sampled ${st.overlap > 1 ? 'were' : 'was'} left out` })
   if (st?.surpriseN) chips.push({ level: 'warn', text: `${st.surpriseN} time${st.surpriseN > 1 ? 's' : ''} a counter went backwards with no restart or reset` })
   const states = cap.states
   if ((states?.psLost || []).length) chips.push({ level: 'warn', text: `performance_schema dropped data (${states.psLost.length} instrument${states.psLost.length > 1 ? 's' : ''}) — the statement and lock tables below are incomplete` })

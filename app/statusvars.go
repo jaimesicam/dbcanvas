@@ -133,10 +133,41 @@ type vsStatus struct {
 	Files     int   // status members read
 	Bytes     int64 // text read
 	LongLines int   // lines too long to be a status row, skipped
+	// Overlap: samples dropped because two iterations covered the same seconds.
+	Overlap int
 	// Surprises are forward-only variables that fell with no restart and no reset.
 	Surprises []vsStatSurprise
 
 	own *vsOwn // the capture's own load per pair of samples; see Own (statusvars_derive.go)
+
+	// reads: which variables the series and rules asked for, and of which a rate was taken.
+	// Kept only while vsStatusTrack is on (the lint of the status-variables spec, S10).
+	reads map[string]uint8
+}
+
+// vsStatusTrack turns on the record of what is read from a status table (tests only).
+var vsStatusTrack bool
+
+const (
+	vsReadAny  uint8 = 1 // asked for by name
+	vsReadRate uint8 = 2 // differenced into a rate
+)
+
+func (s *vsStatus) note(name string, how uint8) {
+	if !vsStatusTrack || s == nil {
+		return
+	}
+	if s.reads == nil {
+		s.reads = map[string]uint8{}
+	}
+	s.reads[name] |= how
+}
+
+// noteRate records that a rate was taken of a column.
+func (s *vsStatus) noteRate(c *vsStatCol) {
+	if c != nil {
+		s.note(c.Name, vsReadRate)
+	}
 }
 
 // vsStatCol is one variable over the capture.
@@ -270,6 +301,33 @@ func vsReadStatusPart(r io.Reader, ts time.Time) (*vsStatPart, error) {
 	return p, rerr
 }
 
+// dropHead removes the first k samples of the part.
+func (p *vsStatPart) dropHead(k int) {
+	if k >= p.n {
+		k = p.n
+	}
+	for _, c := range p.cols {
+		if len(c.num) > k {
+			c.num = c.num[k:]
+		} else {
+			c.num = nil
+		}
+		var runs []vsStatRun
+		for _, r := range c.text {
+			if r.to < k {
+				continue
+			}
+			r.from, r.to = r.from-k, r.to-k
+			if r.from < 0 {
+				r.from = 0
+			}
+			runs = append(runs, r)
+		}
+		c.text = runs
+	}
+	p.n -= k
+}
+
 // set stores one cell. A number goes to the number column; anything else is text. The last
 // row of a name in a sample wins.
 func (p *vsStatPart) set(i int, name, val []byte) {
@@ -316,10 +374,36 @@ func (p *vsStatPart) set(i int, name, val []byte) {
 func vsBuildStatus(parts []*vsStatPart) *vsStatus {
 	s := &vsStatus{cols: map[string]*vsStatCol{}}
 	sort.SliceStable(parts, func(i, j int) bool { return parts[i].ts.Before(parts[j].ts) })
+	// The Uptime range of the file before, to tell an iteration that overlaps it.
+	prevLo, prevHi, havePrev := 0.0, 0.0, false
 	for _, p := range parts {
 		s.Files++
 		s.Bytes += p.bytes
 		s.LongLines += p.long
+		// pt-stalk starts a collection every --sleep seconds whether or not the one before
+		// has ended, so two iterations can cover the same seconds. Those seconds are kept
+		// once: the leading samples of this file whose Uptime the file before already has
+		// are dropped. (A restart gives an Uptime below the earlier file's first, not
+		// inside its range.)
+		if up := p.cols["Uptime"]; up != nil && havePrev {
+			k := 0
+			for k < p.n && k < len(up.num) && up.num[k] == up.num[k] && up.num[k] >= prevLo && up.num[k] <= prevHi {
+				k++
+			}
+			if k > 0 {
+				p.dropHead(k)
+				s.Overlap += k
+			}
+		}
+		if up := p.cols["Uptime"]; up != nil && p.n > 0 && len(up.num) > 0 && up.num[0] == up.num[0] {
+			last := up.num[0]
+			for _, v := range up.num {
+				if v == v {
+					last = v
+				}
+			}
+			prevLo, prevHi, havePrev = up.num[0], last, true
+		}
 		off := s.n
 		for i := 0; i < p.n; i++ {
 			s.t = append(s.t, p.ts.Add(time.Duration(i)*time.Second).Unix())
@@ -397,7 +481,9 @@ func (s *vsStatus) retime() {
 		if okA && okB {
 			switch {
 			case s.first[i]: // a new file (the next iteration) keeps its own clock, from its name
-				s.restart[i] = b < a
+				// Restarted between the two iterations: Uptime fell, to less than the time
+				// that has passed since the sample before (the file names' clock).
+				s.restart[i] = b < a && b <= float64(s.t[i]-s.t[i-1])+5
 			case b < a:
 				s.restart[i] = true
 				s.t[i] = s.t[i-1] + int64(b) + 1
@@ -426,7 +512,7 @@ func (s *vsStatus) classify() {
 		if c.num != nil {
 			for i := 1; i < s.n; i++ {
 				a, b := c.num[i-1], c.num[i]
-				if a != a || b != b || s.restart[i] || s.reset[i] {
+				if a != a || b != b || s.restart[i] || s.reset[i] || s.t[i] < s.t[i-1] {
 					continue
 				}
 				switch {
@@ -454,7 +540,7 @@ func (s *vsStatus) classify() {
 		if c.Known && fell && vsStatusForward[c.Class] {
 			for i := 1; i < s.n; i++ {
 				a, b := c.num[i-1], c.num[i]
-				if a != a || b != b || s.restart[i] || s.reset[i] || b >= a || s.fallExpected(name, i, b) {
+				if a != a || b != b || s.restart[i] || s.reset[i] || b >= a || s.t[i] < s.t[i-1] || s.fallExpected(name, i, b) {
 					continue
 				}
 				s.Surprises = append(s.Surprises, vsStatSurprise{Var: name, Class: c.Class, T: s.t[i], Sample: i + 1, From: a, To: b})
@@ -525,6 +611,7 @@ func (s *vsStatus) Col(name string) *vsStatCol {
 		return nil
 	}
 	if c := s.cols[name]; c != nil {
+		s.note(name, vsReadAny)
 		return c
 	}
 	for old, to := range vsStatusAliases {
@@ -717,6 +804,8 @@ type vsStatusFacts struct {
 	// Surprises: counters that went backwards with no restart and no reset.
 	Surprises []vsStatSurprise `json:"surprises,omitempty"`
 	SurpriseN int              `json:"surpriseN,omitempty"`
+	// Overlap: samples left out because two iterations covered the same seconds.
+	Overlap int `json:"overlap,omitempty"`
 }
 
 // vsStatusListMax caps the lists sent to the page; the counts beside them are whole.
@@ -727,7 +816,7 @@ func (s *vsStatus) Facts() *vsStatusFacts {
 	if s.N() == 0 {
 		return nil
 	}
-	f := &vsStatusFacts{Samples: s.n, Variables: len(s.names), Bytes: s.Bytes}
+	f := &vsStatusFacts{Samples: s.n, Variables: len(s.names), Bytes: s.Bytes, Overlap: s.Overlap}
 	for _, c := range s.cols {
 		if c.IsText() {
 			f.Text++

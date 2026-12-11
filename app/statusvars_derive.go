@@ -44,6 +44,9 @@ type vsOwn struct {
 	innodb []float64 // of those, how many also ran SHOW ENGINE INNODB STATUS
 	status []float64 // lone SHOW GLOBAL STATUS calls, when rounds cannot be counted
 	nVars  float64
+	// scale: per counter, what a round costs on this server as a share of the measured
+	// round, never more than 1 (see roundScale).
+	scale map[string]float64
 	// How: how the rounds were counted, for the reader.
 	How string
 	// Other: statements of the collectors' kinds per second beyond what the capture
@@ -56,7 +59,7 @@ func (s *vsStatus) Own() *vsOwn {
 	if s.own != nil {
 		return s.own
 	}
-	o := &vsOwn{rounds: make([]float64, s.N()), innodb: make([]float64, s.N()), status: make([]float64, s.N()), nVars: float64(len(s.names))}
+	o := &vsOwn{rounds: make([]float64, s.N()), innodb: make([]float64, s.N()), status: make([]float64, s.N()), nVars: float64(len(s.names)), scale: map[string]float64{}}
 	s.own = o
 	pl, es, ss := s.Col("Com_show_processlist"), s.Col("Com_show_engine_status"), s.Col("Com_show_status")
 	var extra, secs float64
@@ -104,16 +107,23 @@ func (s *vsStatus) Own() *vsOwn {
 	return o
 }
 
-// OwnOf is what the capture itself added to a counter between sample i-1 and sample i.
+// OwnOf is what the capture itself added to a counter between sample i-1 and sample i: the
+// rounds of collectors in that pair at what a round costs on this server.
 func (s *vsStatus) OwnOf(name string, i int) float64 {
 	o := s.Own()
 	if i <= 0 || i >= len(o.rounds) {
 		return 0
 	}
-	r, e, st := o.rounds[i], o.innodb[i], o.status[i]
-	if r == 0 && st == 0 {
+	if o.rounds[i] == 0 && o.status[i] == 0 {
 		return 0
 	}
+	return s.ownMeasured(name, i) * s.roundScale(name)
+}
+
+// ownMeasured is the pair's rounds at the cost of a round as measured on Percona Server 9.7.
+func (s *vsStatus) ownMeasured(name string, i int) float64 {
+	o := s.own
+	r, e, st := o.rounds[i], o.innodb[i], o.status[i]
 	// The status listing is one temporary-table row per variable, written and read back
 	// twice; its size on the wire follows the number of variables too.
 	switch name {
@@ -125,6 +135,59 @@ func (s *vsStatus) OwnOf(name string, i int) float64 {
 		return r*(33000+57*o.nVars) + e*vsOwnInnodbStatus[name] + st*57*o.nVars
 	}
 	return r*vsOwnRound[name] + e*vsOwnInnodbStatus[name] + st*vsOwnStatusOnly[name]
+}
+
+// roundScale fits the measured round to this server. The cost of a round was measured on
+// Percona Server 9.7 with pt-stalk 3.7; other servers ask less for the same collectors
+// (Percona Server 8.4.13: 69 statements where 9.7 asks 70; MySQL Community 8.0.46: 52;
+// MariaDB 13.2: 17, most of the collectors' queries failing there). Whatever the server, the
+// capture's share of a counter cannot be more than the counter's typical second: it is the
+// measured cost or the median of the seconds that held one whole round, whichever is less.
+// On a busy server that median is far above the measured cost and changes nothing; on an
+// idle one it is the cost itself. In between, on a server whose round is cheaper than the
+// measured one, the share is overstated by at most the difference (18 statements a second
+// on MySQL 8.0.46).
+func (s *vsStatus) roundScale(name string) float64 {
+	o := s.Own()
+	if v, ok := o.scale[name]; ok {
+		return v
+	}
+	scale := 1.0
+	if c := s.Col(name); c != nil && !c.constant {
+		var ds []float64
+		for i := 1; i < s.n; i++ {
+			// Whole rounds only, without the heavier InnoDB-status second.
+			if o.rounds[i] != 1 || o.innodb[i] != 0 || s.restart[i] || s.reset[i] {
+				continue
+			}
+			a, okA := c.at(i - 1)
+			b, okB := c.at(i)
+			if okA && okB && b >= a {
+				ds = append(ds, b-a)
+			}
+		}
+		if cost := s.ownMeasuredRound(name); len(ds) >= 5 && cost > 0 {
+			sort.Float64s(ds)
+			if typical := ds[len(ds)/2]; typical < cost {
+				scale = typical / cost
+			}
+		}
+	}
+	o.scale[name] = scale
+	return scale
+}
+
+// ownMeasuredRound is the measured cost of one whole round.
+func (s *vsStatus) ownMeasuredRound(name string) float64 {
+	switch name {
+	case "Handler_write":
+		return s.own.nVars + 7
+	case "Handler_read_rnd_next":
+		return 2*s.own.nVars + 116
+	case "Bytes_sent":
+		return 33000 + 57*s.own.nVars
+	}
+	return vsOwnRound[name]
 }
 
 // vsOwnCounted says whether the capture's own load is known for a counter.
@@ -146,6 +209,7 @@ func (s *vsStatus) Delta(c *vsStatCol, i int) (raw, net, dt float64, ok bool) {
 	if !pair {
 		return 0, 0, 0, false
 	}
+	s.noteRate(c)
 	a, okA := c.at(i - 1)
 	b, okB := c.at(i)
 	if !okA || !okB || b < a {
@@ -284,7 +348,8 @@ func deriveStatusMeasures(m *vsModel, st *vsStatus) {
 	// table converted to an on-disk one, and TempTable overflowing its RAM into mapped
 	// files (which Created_tmp_disk_tables does not see).
 	{
-		s := &vsSeries{Metrics: []string{"created", "disk", "hitMaxRam", "spillPct"}, Unit: "/s"}
+		s := &vsSeries{Metrics: []string{"created", "disk", "hitMaxRam", "spillPct"}, Unit: "/s",
+			src: map[string]string{"created": "Created_tmp_tables", "disk": "Created_tmp_disk_tables", "hitMaxRam": "TempTable_count_hit_max_ram"}}
 		cr, dk, hm := rates(col("Created_tmp_tables")), rates(col("Created_tmp_disk_tables")), rates(col("TempTable_count_hit_max_ram"))
 		for i := 1; i < n; i++ {
 			if cr[i] == nil {

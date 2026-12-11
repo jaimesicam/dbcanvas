@@ -4,6 +4,7 @@
 package main
 
 import (
+	"bytes"
 	"fmt"
 	"sort"
 	"strconv"
@@ -62,6 +63,17 @@ func caseStatusFacts(f *caseFacts, m *vsModel) {
 			f.Members = append(f.Members, membs...)
 		}
 		f.Notes = append(f.Notes, fmt.Sprintf("cluster of %.0f as this member sees it: %s", st.Val("wsrep_cluster_size", last), strings.Join(addrs, ", ")))
+	}
+	// The error log's writes the capture saw: Error_log_latest_write is the time of the log's
+	// last line, in UTC microseconds, at each sample.
+	if c := st.Col("Error_log_latest_write"); c != nil && !c.Constant() {
+		for i := 1; i < st.N() && len(f.LogWrites) < 40; i++ {
+			a, okA := c.at(i - 1)
+			b, okB := c.at(i)
+			if okA && okB && b > a {
+				f.LogWrites = append(f.LogWrites, int64(b/1e6))
+			}
+		}
 	}
 	// Where the capture sits in the cluster's sequence of transactions.
 	if a, ok := st.Num("wsrep_last_committed", 0); ok {
@@ -384,4 +396,53 @@ func caseStatusGaps(c *caseRecord, caps []caseCapture) []caseGap {
 		}
 	}
 	return gaps
+}
+
+// caseLogWriteAnchors checks each capture against its node's error log by the writes the
+// capture saw: Error_log_latest_write gives, to the microsecond and in UTC, the time of a
+// line the log must have. Lines found in the same second tie the two together exactly;
+// none found, in a log that covers those seconds, means the log is another server's or its
+// clock is not what it says.
+func caseLogWriteAnchors(c *caseRecord) {
+	for i := range c.Items {
+		a := &c.Items[i]
+		if a.Excluded || a.Medium != medPtStalk || len(a.Facts.LogWrites) == 0 || a.NodeID == "" {
+			continue
+		}
+		for j := range c.Items {
+			b := &c.Items[j]
+			if b.Excluded || b.Medium != medMySQLLog || b.NodeID != a.NodeID || !b.Clock.Fixed || b.Facts.OwnFrom == 0 {
+				continue
+			}
+			var data []byte
+			found, inside := 0, 0
+			for _, w := range a.Facts.LogWrites {
+				own := w - b.Clock.Offset // the write on the log's own clock
+				if own < b.Facts.OwnFrom-1 || own > b.Facts.OwnTo+1 {
+					continue
+				}
+				inside++
+				if data == nil {
+					data = caseItemBytes(c.ID, *b)
+				}
+				for _, d := range []int64{0, -1, 1} {
+					t := time.Unix(own+d, 0).UTC()
+					if bytes.Contains(data, []byte(t.Format("2006-01-02T15:04:05"))) || bytes.Contains(data, []byte(t.Format("2006-01-02 15:04:05"))) {
+						found++
+						break
+					}
+				}
+			}
+			if inside == 0 {
+				continue
+			}
+			anc := caseAnchor{Kind: "log-write", A: b.ID, B: a.ID, Offset: a.Clock.Offset,
+				Note: fmt.Sprintf("%d of the %d error-log writes %s saw (Error_log_latest_write) are lines of %s in the same second", found, inside, a.Name, b.Name)}
+			if found == 0 {
+				anc.Conflict = true
+				anc.Note += ": the log is another server's, or one of the two clocks is not what it says"
+			}
+			c.Anchors = append(c.Anchors, anc)
+		}
+	}
 }

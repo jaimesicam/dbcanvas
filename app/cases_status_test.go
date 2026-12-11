@@ -170,3 +170,60 @@ func TestCaseClockAndBytesBehind(t *testing.T) {
 		t.Errorf("a changed redo log UUID on one node should be said: %+v", out.Readings)
 	}
 }
+
+// The error-log writes a capture saw are lines its node's log must have: found in the same
+// second they tie the two; missing from a log that covers those seconds they are a conflict.
+func TestCaseLogWriteAnchor(t *testing.T) {
+	// The lab's replica that hit an apply error: the capture saw the log being written.
+	c := caseFromFiles(t, "testdata/stalksummary/f-replica-write/sps-2.tar.gz", "testdata/stalksummary/f-replica-write/sps-2.log")
+	var writes, agree int
+	for _, it := range c.Items {
+		writes += len(it.Facts.LogWrites)
+	}
+	for _, a := range c.Anchors {
+		if a.Kind == "log-write" {
+			agree++
+			if a.Conflict {
+				t.Errorf("the lab's own log and capture agree: %s", a.Note)
+			}
+		}
+	}
+	if writes == 0 || agree != 1 {
+		t.Fatalf("%d error-log writes seen, %d log-write anchors: %+v", writes, agree, c.Anchors)
+	}
+
+	// A capture that saw two writes, and a log for the same host and the same minutes with
+	// no line in those seconds.
+	dir := t.TempDir()
+	base := time.Date(2026, 12, 11, 10, 0, 0, 0, time.UTC)
+	var st strings.Builder
+	for i := 0; i < 20; i++ {
+		w := base.Unix() + 3
+		if i >= 12 {
+			w = base.Unix() + 12
+		}
+		st.WriteString(vsTestSample("Uptime", fmt.Sprint(900+i), "Questions", fmt.Sprint(i), "Error_log_latest_write", fmt.Sprint(w*1_000_000+5)))
+	}
+	capt := caseTestWrite(t, dir, "db9-capture.tar.gz", map[string]string{"2026_12_11_10_00_00-mysqladmin": st.String(),
+		"2026_12_11_10_00_00-processlist": fmt.Sprintf("TS %d.001 2026-12-11 10:00:00\n", base.Unix()),
+		"2026_12_11_10_00_00-variables":   "hostname\tdb9\n"})
+	var lg strings.Builder
+	for _, sec := range []int{-60, 1, 7, 18, 90} {
+		lg.WriteString(base.Add(time.Duration(sec)*time.Second).Format("2006-01-02T15:04:05.000000Z") + " 0 [Warning] [MY-010055] [Server] IP address '10.0.0.9' could not be resolved: Name or service not known\n")
+	}
+	logp := filepath.Join(dir, "db9.err")
+	if err := os.WriteFile(logp, []byte(lg.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c = caseFromFiles(t, capt, logp)
+	conflict := false
+	for _, a := range c.Anchors {
+		conflict = conflict || (a.Kind == "log-write" && a.Conflict && strings.Contains(a.Note, "0 of the 1"))
+	}
+	if !conflict {
+		for _, it := range c.Items {
+			t.Logf("%s on %q medium %s writes %v own %d..%d clock %+v", it.Name, it.NodeID, it.Medium, it.Facts.LogWrites, it.Facts.OwnFrom, it.Facts.OwnTo, it.Clock)
+		}
+		t.Errorf("a log with no line in the seconds the capture saw it written is a conflict: %+v", c.Anchors)
+	}
+}

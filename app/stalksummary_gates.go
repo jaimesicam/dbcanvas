@@ -352,7 +352,7 @@ func rateConfidence(m *vsModel) {
 			v.Confidence, v.Why = "measured", "the capture states it"
 		case id == "threads" && strings.Contains(v.Headline, "refused"):
 			v.Confidence, v.Why = "measured", "Connection_errors_max_connections counted the refusals"
-		case id == "bufferPoolPressure" || id == "purgeLag" || id == "applyScan" || id == "galeraConflicts" || id == "semiSync" || id == "groupReplication":
+		case id == "bufferPoolPressure" || id == "purgeLag" || id == "applyScan" || id == "galeraConflicts" || id == "semiSync" || id == "groupReplication" || id == "flushing":
 			v.Confidence, v.Why = "measured", "the server's own counters state it, every second"
 		case id == "disk":
 			// InnoDB's own queue on the device agrees with the device's figures, or does not.
@@ -365,7 +365,7 @@ func rateConfidence(m *vsModel) {
 			} else {
 				v.Confidence, v.Why = "likely", "one signal; nothing in the capture contradicts it"
 			}
-		case (id == "bufferPoolReads" || id == "verdict:bufferPool") && m.Series["bpPressure"] != nil && seriesMedian(m.Series["bpPressure"], "waitFree") >= 1:
+		case (id == "bufferPoolReads" || id == "verdict:bufferPool") && m.Series["bpPressure"] != nil && seriesMean(m.Series["bpPressure"], "waitFree") >= 1:
 			v.Confidence, v.Why = "strong", "threads were also waiting for a free page (Innodb_buffer_pool_wait_free)"
 		case id == "bufferPoolReads" || id == "verdict:bufferPool":
 			if s := m.Series["innodbIO"]; s != nil && seriesMedian(s, "read") >= 1<<20 {

@@ -42,6 +42,9 @@ type vsComparison struct {
 	Settings []vsSettingDiff   `json:"settings"`
 	Metrics  []vsCompareMetric `json:"metrics"`
 	Verdicts []vsVerdict       `json:"verdicts"`
+	// Tables: every status variable of the baseline (first) and of the newest capture
+	// (second), for the Status table that shows both and orders by the difference.
+	Tables []*vsStatusTable `json:"tables,omitempty"`
 }
 
 type vsCaptureRef struct {
@@ -382,6 +385,9 @@ func (a *App) handleStalkCompare(w http.ResponseWriter, r *http.Request) {
 	if cmp == nil {
 		writeErr(w, http.StatusBadRequest, "nothing to compare")
 		return
+	}
+	if a, b := models[0].StatusTable, models[len(models)-1].StatusTable; a != nil && b != nil {
+		cmp.Tables = []*vsStatusTable{a, b}
 	}
 	writeJSON(w, http.StatusOK, cmp)
 }

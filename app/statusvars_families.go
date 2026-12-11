@@ -40,7 +40,8 @@ func deriveFamilyMeasures(m *vsModel, st *vsStatus) {
 	// Semi-synchronous replication, the source's side. The names are the 8.0.26+ plugin's;
 	// the older plugin's Rpl_semi_sync_master_* are found through their alias.
 	if yes := col("Rpl_semi_sync_source_yes_tx"); yes != nil {
-		s := &vsSeries{Metrics: []string{"acked", "notAcked", "avgWaitMs", "clients"}, Unit: "/s"}
+		s := &vsSeries{Metrics: []string{"acked", "notAcked", "avgWaitMs", "clients"}, Unit: "/s",
+			src: map[string]string{"acked": "Rpl_semi_sync_source_yes_tx", "notAcked": "Rpl_semi_sync_source_no_tx"}}
 		no, waits, waitT, clients := col("Rpl_semi_sync_source_no_tx"), col("Rpl_semi_sync_source_tx_waits"), col("Rpl_semi_sync_source_tx_wait_time"), col("Rpl_semi_sync_source_clients")
 		for i := 1; i < n; i++ {
 			y, dt, ok := delta(yes, i)

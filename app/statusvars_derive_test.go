@@ -184,3 +184,45 @@ func TestStatusDerivedMeasures(t *testing.T) {
 		t.Errorf("a rotation is no surprise: %+v", m.status.Surprises)
 	}
 }
+
+// On a server where a round of collectors asks less than the measured round, the share is
+// fitted to its own quiet seconds: an idle server still comes out at nothing, and the page
+// says the round is another size.
+func TestStatusOwnLoadFittedToTheServer(t *testing.T) {
+	var b strings.Builder
+	for i := 0; i < 30; i++ {
+		extra := 0
+		if i >= 20 {
+			extra = (i - 19) * 200 // load arrives in the last ten seconds
+		}
+		b.WriteString(vsTestSample("Uptime", fmt.Sprint(600+i), "Questions", fmt.Sprint(1000+i*52+extra), "Com_select", fmt.Sprint(i*20),
+			"Com_show_processlist", fmt.Sprint(i), "Com_show_engine_status", "0", "Com_show_status", fmt.Sprint(i), "Threads_running", "1"))
+	}
+	m := vsTestModel(t, map[string]string{"2026_12_11_10_00_00-mysqladmin": b.String()})
+	qps := m.Series["qps"].Points
+	if got := qps[5].V["questionsNet"]; got != 0 {
+		t.Errorf("an idle second on a server whose round asks 52: net %v, want 0", got)
+	}
+	if got := qps[25].V["questionsNet"]; got != 200 {
+		t.Errorf("a loaded second: net %v, want 200", got)
+	}
+	if m.Capture.OwnQPS != 52 || !strings.Contains(m.Capture.OwnHow, "asks about 52 statements") {
+		t.Errorf("own load %v (%s)", m.Capture.OwnQPS, m.Capture.OwnHow)
+	}
+}
+
+// No buffer-pool verdict is made from variables the file does not have.
+func TestStatusNoVerdictFromAbsentVariables(t *testing.T) {
+	m := vsTestModel(t, map[string]string{"2026_12_11_10_00_00-mysqladmin": vsTestOwnSamples([]float64{50, 50, 50, 50, 50, 50, 50, 50}, 0, 0)})
+	if m.Series["bufferPool"] != nil {
+		t.Error("a buffer-pool series from a file with no buffer-pool variables")
+	}
+	for _, v := range m.Verdicts {
+		if v.ID == "bufferPool" || v.ID == "pageCache" {
+			t.Errorf("verdict %s from absent variables: %s", v.ID, v.Headline)
+		}
+	}
+	if _, ok := m.Advisors["bufferPoolReads"]; ok {
+		t.Error("a buffer-pool advisor from absent variables")
+	}
+}

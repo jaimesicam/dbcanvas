@@ -177,7 +177,7 @@ func deriveStatusEvents(m *vsModel, st *vsStatus) {
 	// N11: every statement that is an action. A marker with the capture's own or a
 	// replica's applier behind it is still a fact about that second.
 	for _, name := range st.Names() {
-		c := st.Col(name)
+		c := st.cols[name]
 		if c.Class != "mark" {
 			continue
 		}
@@ -255,6 +255,9 @@ func deriveStatusEvents(m *vsModel, st *vsStatus) {
 
 	// N17: the binary log rotated.
 	change("Binlog_snapshot_file", func(i int, from, to string) {
+		if from == "" || to == "" { // not yet read after a start: no rotation
+			return
+		}
 		add(i, "binlog", "Binlog_snapshot_file", "Binary log rotated: "+from+" → "+to,
 			fmt.Sprintf("Position %.0f in the old file. A rotation is max_binlog_size reached, FLUSH BINARY LOGS, or a backup taking its position.", st.Val("Binlog_snapshot_position", i-1)), "", 0)
 	})
@@ -321,7 +324,7 @@ func deriveStatusEvents(m *vsModel, st *vsStatus) {
 	})
 	// Every other state text that changed.
 	for _, name := range st.Names() {
-		c := st.Col(name)
+		c := st.cols[name]
 		// Only states the catalogue knows (a variable it does not know is judged by no
 		// rule), and only ones that change now and then: a text that is different in most
 		// samples is a moving value, not a state.

@@ -63,6 +63,7 @@ var vsCounterCites = map[string]vsCounterCite{
 	"galeraConflicts":    {"galeraConflicts", "certFailures", []string{"wsrep_local_cert_failures", "wsrep_local_bf_aborts", "wsrep_local_commits", "wsrep_last_committed", "Handler_rollback"}},
 	"semiSync":           {"semiSync", "notAcked", []string{"Rpl_semi_sync_source_status", "Rpl_semi_sync_source_no_times", "Rpl_semi_sync_source_no_tx", "Rpl_semi_sync_source_yes_tx", "Rpl_semi_sync_source_clients", "Rpl_semi_sync_source_tx_waits", "Rpl_semi_sync_source_tx_wait_time"}},
 	"groupReplication":   {"groupRepl", "consensusMs", []string{"Gr_all_consensus_proposals_count", "Gr_all_consensus_time_sum", "Gr_extended_consensus_count", "Gr_data_messages_sent_count", "Gr_data_messages_sent_roundtrip_time_sum"}},
+	"flushing":           {"flushing", "pages", []string{"Innodb_buffer_pool_pages_flushed", "Innodb_buffer_pool_pages_dirty", "Innodb_checkpoint_age"}},
 	"applyScan":          {"rowsPerChange", "ratio", []string{"Innodb_rows_read", "Innodb_rows_inserted", "Innodb_rows_updated", "Innodb_rows_deleted", "Handler_read_rnd_next", "Handler_read_key"}},
 }
 

@@ -175,6 +175,9 @@ type caseFacts struct {
 	SeqFrom     int64    `json:"seqFrom,omitempty"`
 	SeqTo       int64    `json:"seqTo,omitempty"`
 	Notes       []string `json:"notes,omitempty"`
+	// LogWrites: seconds (UTC) at which the capture saw the server's error log being
+	// written (Error_log_latest_write): each is a line that log must have.
+	LogWrites []int64 `json:"logWrites,omitempty"`
 }
 
 type caseMemb struct {
@@ -1151,6 +1154,7 @@ func caseClocks(c *caseRecord) {
 			}
 		}
 	}
+	caseLogWriteAnchors(c)
 	for i := range c.Items {
 		it := &c.Items[i]
 		it.Window = caseWindow{}

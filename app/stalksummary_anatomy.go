@@ -407,14 +407,10 @@ func vsOwnLoad(m *vsModel, st *vsStatus) (qps float64, how string, other float64
 	if s := m.Series["ownLoad"]; s != nil && st.N() > 1 {
 		o := st.Own()
 		own, how := seriesMedian(s, "questions"), o.How
-		// The cost of a round was measured on Percona Server 9.7 with pt-stalk 3.7. A server
-		// on which the collectors ask less than that (another fork, collectors that fail)
-		// has a smaller share than the table says, and it cannot be more than was counted.
-		if q := m.Series["qps"]; q != nil {
-			if raw := seriesMedian(q, "questions"); raw < own*0.9 {
-				own = raw
-				how += fmt.Sprintf("; on this server a round asks less than the measured one (%.0f statements a second were counted in all), so the figures less the capture's own are approximate", raw)
-			}
+		// The measured round is Percona Server 9.7's. Where this server's quietest second
+		// shows a round costing less, the share is fitted to it (roundScale).
+		if sc := st.roundScale("Questions"); sc < 0.95 {
+			how += fmt.Sprintf("; on this server a round asks about %.0f statements, not the %.0f measured on Percona Server 9.7, and the share is fitted to that", sc*vsCaptureOwnQPSMeasured, vsCaptureOwnQPSMeasured)
 		}
 		return own, how, math.Round(o.Other*10) / 10
 	}

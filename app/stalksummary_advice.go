@@ -63,6 +63,7 @@ var advisorRules = map[string]func(*vsModel) *vsVerdict{
 	"purgeLag":           advisePurgeLag,
 	"applyScan":          adviseApplyScan,
 	"galeraConflicts":    adviseGaleraConflicts,
+	"flushing":           adviseFlushing,
 	"semiSync":           adviseSemiSync,
 	"groupReplication":   adviseGroupReplication,
 }
@@ -697,7 +698,9 @@ func adviseAbortedConns(m *vsModel) *vsVerdict {
 	if s == nil {
 		return nil
 	}
-	clients, connects := seriesMedian(s, "clients"), seriesMedian(s, "connects")
+	// Both should stand still; a median would read 0 for anything short of failing in most
+	// seconds. The mean is the total over the capture, per second.
+	clients, connects := seriesMean(s, "clients"), seriesMean(s, "connects")
 	means := "`Aborted_connects` is connection attempts that never authenticated; " +
 		"`Aborted_clients` is established connections that vanished without closing cleanly."
 	found := fmt.Sprintf("%s clients/s, %s connects/s", compactNum(clients), compactNum(connects))
@@ -708,7 +711,7 @@ func adviseAbortedConns(m *vsModel) *vsVerdict {
 	var causes []string
 	other := 0.0
 	if e := m.Series["connErrors"]; e != nil {
-		for _, k := range []string{"accept", "internal", "peerAddress", "select", "tcpwrap"} {
+		for _, k := range []string{"accept", "internal", "peerAddress", "select"} {
 			if r := seriesMean(e, k); r > 0 {
 				causes = append(causes, fmt.Sprintf("%s %s/s", k, compactNum(r)))
 				other += r
@@ -722,6 +725,19 @@ func adviseAbortedConns(m *vsModel) *vsVerdict {
 	}
 	if len(causes) > 0 {
 		found += " · " + strings.Join(causes, ", ")
+	}
+	// TLS handshakes that began and did not finish are failed connects with a cause.
+	tlsFailed := 0.0
+	if t := m.Series["tls"]; t != nil {
+		for i := 1; i < len(t.Points); i++ {
+			tlsFailed += t.Points[i].V["failed"] * math.Max(float64(t.Points[i].T-t.Points[i-1].T), 1)
+		}
+		if len(t.Points) > 0 {
+			tlsFailed += t.Points[0].V["failed"]
+		}
+		if tlsFailed > 0 {
+			found += fmt.Sprintf(" · %.0f TLS handshakes failed", tlsFailed)
+		}
 	}
 	steady := false
 	if connects >= 1 {
@@ -1149,7 +1165,9 @@ func adviseTableCache(m *vsModel) *vsVerdict {
 	}
 	opened := seriesMedian(s, "opened")
 	misses := seriesMedian(s, "misses")
-	overflows := seriesMedian(s, "overflows")
+	// An overflow is a counter that should stand still: its median is 0 unless the cache
+	// overflows in most seconds. The mean is its total over the capture, per second.
+	overflows := seriesMean(s, "overflows")
 	hits := seriesMedian(s, "hits")
 	means := "Table handles being opened rather than reused. `overflows` is the one that " +
 		"decides whether the cache is too small: it counts tables evicted because the cache " +

@@ -88,7 +88,8 @@ func deriveInnodbMeasures(m *vsModel, st *vsStatus) {
 	// ratio; pages made young against not young says whether the reads are a working set
 	// or a scan passing through.
 	{
-		s := &vsSeries{Metrics: []string{"waitFree", "madeYoung", "madeNotYoung"}, Unit: "/s"}
+		s := &vsSeries{Metrics: []string{"waitFree", "madeYoung", "madeNotYoung"}, Unit: "/s",
+			src: map[string]string{"waitFree": "Innodb_buffer_pool_wait_free", "madeYoung": "Innodb_buffer_pool_pages_made_young", "madeNotYoung": "Innodb_buffer_pool_pages_made_not_young"}}
 		wf, my, mny := col("Innodb_buffer_pool_wait_free"), col("Innodb_buffer_pool_pages_made_young"), col("Innodb_buffer_pool_pages_made_not_young")
 		for i := 1; i < n; i++ {
 			raw, _, dt, ok := st.Delta(wf, i)
@@ -151,6 +152,44 @@ func deriveInnodbMeasures(m *vsModel, st *vsStatus) {
 		}
 	}
 
+	// D17: pages flushed per second; the share of innodb_io_capacity_max is added once the
+	// variables are read (finishInnodbMeasures).
+	{
+		s := &vsSeries{Metrics: []string{"pages", "pctOfMax"}, Unit: "/s", src: map[string]string{"pages": "Innodb_buffer_pool_pages_flushed"}}
+		fl := col("Innodb_buffer_pool_pages_flushed")
+		for i := 1; i < n; i++ {
+			if raw, _, dt, ok := st.Delta(fl, i); ok {
+				s.Points = append(s.Points, vsPoint{T: st.T(i), V: map[string]float64{"pages": raw / dt}})
+			}
+		}
+		put("flushing", s)
+	}
+
+	// D16: TLS handshakes that began and did not finish.
+	{
+		s := &vsSeries{Metrics: []string{"accepted", "failed"}, Unit: "/s"}
+		acc, fin := col("Ssl_accepts"), col("Ssl_finished_accepts")
+		for i := 1; i < n; i++ {
+			a, _, dt, okA := st.Delta(acc, i)
+			f, _, _, okF := st.Delta(fin, i)
+			if !okA || !okF {
+				continue
+			}
+			failed := math.Max(a-f, 0)
+			s.Points = append(s.Points, vsPoint{T: st.T(i), V: map[string]float64{"accepted": f / dt, "failed": failed / dt}})
+			if failed > 0 {
+				m.Events = append(m.Events, vsEvent{T: st.T(i), Sample: i + 1, Kind: "connections", Var: "Ssl_accepts",
+					Title:  fmt.Sprintf("%.0f TLS handshake(s) failed", failed),
+					Detail: "Ssl_accepts moved and Ssl_finished_accepts did not: a client began a TLS handshake and it did not complete (a protocol version or cipher the server refuses, a certificate the client rejects, or a port scanner). The error log has the reason at log_error_verbosity=3.",
+					Level:  vsWarn, N: failed})
+			}
+		}
+		if seriesMax(s, "failed") > 0 {
+			m.Series["tls"] = s
+			m.Available["tls"] = true
+		}
+	}
+
 	// N9: a large transaction passed. On the source it is the binary log growing by tens of
 	// megabytes in one second (with its cache spilling to disk); on a replica it is that
 	// many bytes arriving in one second.
@@ -186,8 +225,12 @@ func vsRedoRead(m *vsModel) (level, headline string, ok bool) {
 		return "", "", false
 	}
 	peak, n90, n75, limit := 0.0, 0, 0, 0.0
+	eta := 0.0 // D5: the fewest seconds to the limit at the pace of the moment, once half way there
 	for _, p := range s.Points {
 		pct := p.V["pct"]
+		if e, ok := p.V["etaSec"]; ok && pct >= 50 && e > 0 && (eta == 0 || e < eta) {
+			eta = e
+		}
 		if pct > peak {
 			peak = pct
 		}
@@ -206,7 +249,14 @@ func vsRedoRead(m *vsModel) (level, headline string, ok bool) {
 	case n90 >= vsRedoCritSecs:
 		return vsCrit, headline + fmt.Sprintf("; %d of %d s above %.0f%%", n90, len(s.Points), vsRedoCritPct), true
 	case n75 > 0:
-		return vsWarn, headline + fmt.Sprintf("; %d of %d s above %.0f%%", n75, len(s.Points), vsRedoWarnPct), true
+		headline += fmt.Sprintf("; %d of %d s above %.0f%%", n75, len(s.Points), vsRedoWarnPct)
+		if eta > 0 {
+			headline += fmt.Sprintf("; at its fastest rise the limit was %.0f s away", eta)
+		}
+		return vsWarn, headline, true
+	}
+	if peak >= 50 && eta > 0 {
+		headline += fmt.Sprintf("; at its fastest rise the limit was %.0f s away", eta)
 	}
 	return vsOK, headline, true
 }
@@ -235,7 +285,10 @@ func adviseBufferPoolPressure(m *vsModel) *vsVerdict {
 	if s == nil {
 		return nil
 	}
-	wf, peak := seriesMedian(s, "waitFree"), seriesMax(s, "waitFree")
+	// A counter that should stand still is judged by its mean (the total, per second) and by
+	// how many seconds it moved in, not by a median.
+	wf, peak := seriesMean(s, "waitFree"), seriesMax(s, "waitFree")
+	frac, _ := vsPersistence(s, "waitFree", func(x float64) bool { return x > 0 })
 	young, notYoung := seriesMedian(s, "madeYoung"), seriesMedian(s, "madeNotYoung")
 	means := "Threads that needed a buffer-pool page and found none free, so they waited for one to be " +
 		"flushed or evicted (Innodb_buffer_pool_wait_free). It is InnoDB saying the pool is too small " +
@@ -244,7 +297,7 @@ func adviseBufferPoolPressure(m *vsModel) *vsVerdict {
 	if young+notYoung > 0 {
 		found += fmt.Sprintf(" · pages kept %s/s, passed over %s/s", compactNum(young), compactNum(notYoung))
 	}
-	if wf >= vsWaitFreeWarn {
+	if wf >= vsWaitFreeWarn && frac >= 0.2 {
 		todo := "Reads are waiting for pages to be freed: the pool is smaller than the data being read. " +
 			"Raise innodb_buffer_pool_size if memory allows."
 		if notYoung >= 20*math.Max(young, 1) {
@@ -361,4 +414,45 @@ func adviseApplyScan(m *vsModel) *vsVerdict {
 		todo = "This is why the replica is behind. " + todo
 	}
 	return advice(lvl, means, found, todo)
+}
+
+// finishInnodbMeasures adds what needs the server's variables: pages flushed as a share of
+// innodb_io_capacity_max (D17).
+func finishInnodbMeasures(m *vsModel) {
+	s := m.Series["flushing"]
+	max, ok := m.varNum("innodb_io_capacity_max")
+	if s == nil || !ok || max <= 0 {
+		return
+	}
+	for i := range s.Points {
+		s.Points[i].V["pctOfMax"] = math.Round(s.Points[i].V["pages"]/max*1000) / 10
+	}
+}
+
+// adviseFlushing is D17: flushing against its ceiling.
+func adviseFlushing(m *vsModel) *vsVerdict {
+	s := m.Series["flushing"]
+	if s == nil {
+		return nil
+	}
+	pages, peak := seriesMedian(s, "pages"), seriesMax(s, "pages")
+	means := "Pages InnoDB wrote from the buffer pool to the data files each second. " +
+		"innodb_io_capacity_max is the most it lets itself flush in a second; flushing that stays at " +
+		"that ceiling while redo fills is InnoDB asked to hold back by its own setting."
+	max, ok := m.varNum("innodb_io_capacity_max")
+	if !ok || max <= 0 {
+		return advice(vsInfo, means, fmt.Sprintf("%s pages/s flushed (peak %s)", compactNum(pages), compactNum(peak)), "innodb_io_capacity_max is not in this capture, so this cannot be put against its ceiling.")
+	}
+	at := 0
+	for _, p := range s.Points {
+		if p.V["pctOfMax"] >= 90 {
+			at++
+		}
+	}
+	found := fmt.Sprintf("%s pages/s flushed (peak %s, %.0f%% of innodb_io_capacity_max %s)", compactNum(pages), compactNum(peak), peak/max*100, compactNum(max))
+	if lvl, _, ok := vsRedoRead(m); ok && at >= 5 && (lvl == vsWarn || lvl == vsCrit) {
+		return advice(vsWarn, means, found+fmt.Sprintf("; at the ceiling in %d of %d s", at, len(s.Points)),
+			"Flushing ran at its ceiling while the redo log was close to its limit: the setting, not the storage, was the brake. If the device has room (the disk charts), raise innodb_io_capacity_max.")
+	}
+	return advice(vsOK, means, found, "Flushing has headroom under its ceiling.")
 }

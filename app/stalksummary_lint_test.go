@@ -68,7 +68,19 @@ func findings(m *vsModel) map[string]string {
 	return f
 }
 
+// vsMedianTaken is a median a rule took: of which series, which metric.
+type vsMedianTaken struct {
+	s   *vsSeries
+	key string
+}
+
 func TestStalkCorpusTruth(t *testing.T) {
+	// S10 and S11 look at what the rules did: which variables they asked for, of which they
+	// took a rate, and of which series they took a median.
+	vsStatusTrack = true
+	var medians []vsMedianTaken
+	vsMedianProbe = func(s *vsSeries, key string) { medians = append(medians, vsMedianTaken{s, key}) }
+	defer func() { vsStatusTrack, vsMedianProbe = false, nil }()
 	for dir, archives := range loadCorpus(t) {
 		var tr vsTruth
 		raw, err := os.ReadFile(filepath.Join(dir, "truth.yaml"))
@@ -77,11 +89,13 @@ func TestStalkCorpusTruth(t *testing.T) {
 		}
 		for _, a := range archives {
 			data, _ := os.ReadFile(a)
+			medians = medians[:0]
 			m, err := parsePtStalk(data)
 			if err != nil {
 				t.Errorf("%s: %v", a, err)
 				continue
 			}
+			lintRuleReads(t, filepath.Base(dir)+"/"+filepath.Base(a), m, medians)
 			got := findings(m)
 			if tr.Mode != "" && (m.Capture == nil || m.Capture.Mode != tr.Mode) {
 				t.Errorf("%s: capture mode should be %s", filepath.Base(dir), tr.Mode)
@@ -242,6 +256,49 @@ func lintCapture(t *testing.T, name string, m *vsModel) {
 	}
 	for _, v := range m.Verdicts {
 		check("verdict:"+v.ID, v)
+	}
+}
+
+// vsAvgShown are averages since start-up that a chart shows as they are. Showing is all an
+// average may be used for: no rule differences one or judges by one.
+var vsAvgShown = map[string]bool{"wsrep_cert_deps_distance": true}
+
+// lintRuleReads is S10 and S11 of the status-variables spec: what the rules read.
+func lintRuleReads(t *testing.T, name string, m *vsModel, medians []vsMedianTaken) {
+	st := m.status
+	if st.N() == 0 {
+		return
+	}
+	noRate := map[string]bool{"level": true, "peak": true, "state": true, "avg": true, "fact": true, "id": true, "time": true, "none": true, "clock": true}
+	for v, how := range st.reads {
+		c := st.cols[v]
+		if c == nil || !c.Known {
+			continue
+		}
+		// S10: no rule reads a variable that is nothing in a global listing, or an average
+		// since start-up other than to show it; and no rate is taken of what is not a counter.
+		if c.Class == "none" {
+			t.Errorf("S10 %s: a rule reads %s, which is class none", name, v)
+		}
+		if c.Class == "avg" && !vsAvgShown[v] {
+			t.Errorf("S10 %s: a rule reads %s, an average since start-up", name, v)
+		}
+		if how&vsReadRate != 0 && noRate[c.Class] {
+			t.Errorf("S10 %s: a rate is taken of %s, which is a %s", name, v, c.Class)
+		}
+	}
+	// S11: no rule takes the median of a counter that should stand still. Its median is 0
+	// whatever happened; such a counter is judged by its total, its mean or its seconds.
+	seen := map[string]bool{}
+	for _, md := range medians {
+		v := md.s.src[md.key]
+		if v == "" || seen[v] {
+			continue
+		}
+		seen[v] = true
+		if cl := st.Class(v); cl == "event" || cl == "mark" {
+			t.Errorf("S11 %s: a rule takes the median of %s (metric %s), which is an %s counter", name, v, md.key, cl)
+		}
 	}
 }
 

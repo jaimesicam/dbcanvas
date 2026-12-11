@@ -159,3 +159,43 @@ func TestStatusLargeTransactionAndApplyScan(t *testing.T) {
 		t.Errorf("headline: %s", a.Headline)
 	}
 }
+
+// TLS handshakes that begin and do not finish are events and are said beside the failed
+// connects; flushing is put against innodb_io_capacity_max, and at its ceiling while redo
+// fills it is a warning; the seconds left to the redo limit are said.
+func TestStatusTLSFlushingAndRedoETA(t *testing.T) {
+	var b strings.Builder
+	acc, fin, flushed := 0, 0, 0
+	for i := 0; i < 40; i++ {
+		acc, fin = acc+2, fin+2
+		if i >= 10 && i < 14 {
+			acc += 3 // three a second begin and never finish
+		}
+		flushed += 1950
+		age := 40_000_000 + i*1_000_000 // rising a megabyte a second toward 100 MB
+		b.WriteString(vsTestSample("Uptime", fmt.Sprint(300+i), "Ssl_accepts", fmt.Sprint(acc), "Ssl_finished_accepts", fmt.Sprint(fin),
+			"Innodb_buffer_pool_pages_flushed", fmt.Sprint(flushed), "Innodb_checkpoint_age", fmt.Sprint(age), "Innodb_checkpoint_max_age", "100000000",
+			"Aborted_connects", fmt.Sprint(acc-fin), "Aborted_clients", "0", "Questions", fmt.Sprint(i*10)))
+	}
+	m := vsTestModel(t, map[string]string{"2026_12_11_10_00_00-mysqladmin": b.String(), "2026_12_11_10_00_00-variables": "innodb_io_capacity_max\t2000\n"})
+	failed := 0.0
+	for _, e := range m.Events {
+		if strings.Contains(e.Title, "TLS handshake(s) failed") {
+			failed += e.N
+		}
+	}
+	if failed != 12 {
+		t.Errorf("12 handshakes failed, events say %v: %+v", failed, m.Events)
+	}
+	if a := m.Advisors["abortedConns"]; !strings.Contains(a.Headline, "12 TLS handshakes failed") {
+		t.Errorf("aborted connections: %s", a.Headline)
+	}
+	fl := m.Advisors["flushing"]
+	if fl.Level != vsWarn || !strings.Contains(fl.Headline, "98% of innodb_io_capacity_max") {
+		t.Errorf("flushing at its ceiling while redo fills: %+v", fl)
+	}
+	redo := m.Advisors["checkpointAge"]
+	if redo.Level != vsWarn || !strings.Contains(redo.Headline, "the limit was") {
+		t.Errorf("redo with its seconds to the limit: %+v", redo)
+	}
+}

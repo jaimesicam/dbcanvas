@@ -46,7 +46,8 @@ func deriveGaleraMeasures(m *vsModel, st *vsStatus) {
 	// committed elsewhere first; a brute-force abort is a local transaction killed by an
 	// applier that needed its locks.
 	{
-		s := &vsSeries{Metrics: []string{"certFailures", "bfAborts"}, Unit: ""}
+		s := &vsSeries{Metrics: []string{"certFailures", "bfAborts"}, Unit: "",
+			src: map[string]string{"certFailures": "wsrep_local_cert_failures", "bfAborts": "wsrep_local_bf_aborts"}}
 		cf, bf := col("wsrep_local_cert_failures"), col("wsrep_local_bf_aborts")
 		for i := 1; i < n; i++ {
 			_, a, okA := rate(cf, i)
