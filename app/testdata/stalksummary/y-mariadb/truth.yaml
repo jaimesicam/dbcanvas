@@ -1,0 +1,11 @@
+# lab-mdb: MariaDB 13.2.1, standalone, idle. 204 of its 574 status variables are not in
+# the catalogue (which is MySQL's, Percona Server's and PXC's): they are kept and classified
+# from their samples. MariaDB lists the wsrep_* variables on a standalone server (wsrep_ready
+# OFF, a cluster of 0): that is not a Galera member outside its cluster, and nothing may be
+# raised from it.
+scenario: idle MariaDB, standalone
+quiet: true
+unknown: [""]
+# Handler_discover is NDB's in MySQL (never moves, class none); MariaDB counts table
+# discovery with it.
+differs: [Handler_discover]

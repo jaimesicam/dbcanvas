@@ -1,0 +1,5 @@
+# lab-m80 source with the connection_control plugin (threshold 3): 12 failed logins, 6 of
+# them delayed.
+scenario: logins throttled after failed attempts
+quiet: true
+events: ["login(s) delayed after failed attempts"]

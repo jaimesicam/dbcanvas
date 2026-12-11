@@ -54,6 +54,7 @@ captures**. Kept captures remain after the node or stack is deleted. Each one ha
   | Network | MySQL network throughput, connection states, socket backlog, TCP retransmits |
   | MySQL / InnoDB | Buffer pool pages and reads, buffer pool pressure (waits for a free page), InnoDB I/O against device I/O, InnoDB I/O in flight, durability cost (fsyncs/s), rows scanned without index, history list length, purge lag, redo log against its limit (every second), replication lag, rows read per row changed on a replica, row-lock waits, threads, query throughput (with or without the capture's own statements), row operations, temp tables on disk, slow queries, aborted connections, thread states |
   | Galera | Flow control and receive queue, conflicts, write-sets originated and received, gcache reach, who writes, group communication latency |
+  | Replication | Semi-synchronous replication (commits acknowledged and not), Group Replication timings (a round of consensus, delivery to a majority) |
 
 - **Status** (the second tab): every status variable of the capture in one table, with its
   class, start and end values, change, median and peak rate, a sparkline and a note on what
@@ -77,6 +78,13 @@ captures**. Kept captures remain after the node or stack is deleted. Each one ha
 - **Against a pinned capture.** With a capture open, click **Pin as baseline to compare**,
   then open another capture. The **Comparison** card shows settings that differ,
   measurements and verdicts that changed.
+
+## Servers it reads
+
+The rules and the catalogue of status variables are written for MySQL, Percona Server and
+Percona XtraDB Cluster, 8.0 to 9.x (older names are read through aliases). A MariaDB
+capture is read for what the two share; its own variables are kept, listed as not in the
+catalogue and shown in the **Status** tab, and no rule judges them.
 
 ---
 

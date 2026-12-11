@@ -61,6 +61,8 @@ var vsCounterCites = map[string]vsCounterCite{
 	"ioPending":          {"ioPending", "reads", []string{"Innodb_data_pending_reads", "Innodb_data_pending_writes", "Innodb_data_pending_fsyncs", "Innodb_os_log_pending_fsyncs"}},
 	"purgeLag":           {"purgeLag", "trx", []string{"Innodb_max_trx_id", "Innodb_purge_trx_id", "Innodb_oldest_view_low_limit_trx_id"}},
 	"galeraConflicts":    {"galeraConflicts", "certFailures", []string{"wsrep_local_cert_failures", "wsrep_local_bf_aborts", "wsrep_local_commits", "wsrep_last_committed", "Handler_rollback"}},
+	"semiSync":           {"semiSync", "notAcked", []string{"Rpl_semi_sync_source_status", "Rpl_semi_sync_source_no_times", "Rpl_semi_sync_source_no_tx", "Rpl_semi_sync_source_yes_tx", "Rpl_semi_sync_source_clients", "Rpl_semi_sync_source_tx_waits", "Rpl_semi_sync_source_tx_wait_time"}},
+	"groupReplication":   {"groupRepl", "consensusMs", []string{"Gr_all_consensus_proposals_count", "Gr_all_consensus_time_sum", "Gr_extended_consensus_count", "Gr_data_messages_sent_count", "Gr_data_messages_sent_roundtrip_time_sum"}},
 	"applyScan":          {"rowsPerChange", "ratio", []string{"Innodb_rows_read", "Innodb_rows_inserted", "Innodb_rows_updated", "Innodb_rows_deleted", "Handler_read_rnd_next", "Handler_read_key"}},
 }
 

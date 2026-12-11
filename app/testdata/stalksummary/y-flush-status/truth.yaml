@@ -4,4 +4,3 @@ scenario: FLUSH STATUS inside the capture
 quiet: true
 mode: sampled
 reset: true
-unknown: ["Gr_", "group_replication_"]

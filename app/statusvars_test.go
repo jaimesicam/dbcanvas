@@ -344,8 +344,12 @@ func TestStatusAliases(t *testing.T) {
 	if v := s.Val("Rpl_semi_sync_source_clients", 1); v != 2 {
 		t.Errorf("Rpl_semi_sync_source_clients through the older plugin's name = %v", v)
 	}
-	if got := s.Unknown(); len(got) != 1 || got[0] != "Rpl_semi_sync_master_clients" {
-		t.Errorf("a family the catalogue lacks stays listed under the name written: %v", got)
+	// The older semi-sync plugin's names take the catalogue's entries for the new ones.
+	if c := s.Col("Rpl_semi_sync_master_clients"); !c.Known || c.Class != "level" {
+		t.Errorf("the old plugin's name takes the catalogue's class: %+v", c)
+	}
+	if got := s.Unknown(); len(got) != 0 {
+		t.Errorf("nothing here is unknown: %v", got)
 	}
 	// With both names in the file, each keeps its own column.
 	s = vsTestStatus(t, vsTestSample("Uptime", "10", "Replica_open_temp_tables", "3", "Slave_open_temp_tables", "3"))

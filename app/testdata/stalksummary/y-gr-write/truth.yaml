@@ -1,0 +1,5 @@
+# lab-gr primary: one INSERT every 0.2 s and one UPDATE of 200,000 rows in a single
+# transaction (49 MiB of binary log, 119 MB sent to the group).
+scenario: Group Replication primary with one large transaction
+quiet: true
+events: ["Large transaction written"]

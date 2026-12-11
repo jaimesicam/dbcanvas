@@ -1,0 +1,4 @@
+# lab-gr, Percona Server 8.4.13 Group Replication secondary, idle.
+scenario: idle Group Replication secondary
+quiet: true
+mode: sampled

@@ -23,6 +23,9 @@ type vsTruth struct {
 	Allow []string `yaml:"allow"`
 	// Mode: what the capture anatomy must say it was ("sampled" or "triggered").
 	Mode string `yaml:"mode"`
+	// Differs: variables this server uses otherwise than the catalogue's class says (another
+	// fork), named so that lint S9 does not take them for a wrong class.
+	Differs []string `yaml:"differs"`
 	// Events: text that must be in the title of an event read from the status file.
 	Events []string `yaml:"events"`
 	// Unknown: prefixes of status variables this capture has and the catalogue does not
@@ -151,7 +154,7 @@ func TestStalkCorpusTruth(t *testing.T) {
 				t.Errorf("%s: events on an idle server: %+v", name, m.Events)
 			}
 			lintCapture(t, name, m)
-			lintStatus(t, name, m.status, tr.Unknown)
+			lintStatus(t, name, m.status, tr.Unknown, tr.Differs)
 		}
 	}
 }
@@ -243,7 +246,7 @@ func lintCapture(t *testing.T, name string, m *vsModel) {
 }
 
 // lintStatus applies the lint of the status-variables spec (section 12) that needs no truth.
-func lintStatus(t *testing.T, name string, st *vsStatus, allow []string) {
+func lintStatus(t *testing.T, name string, st *vsStatus, allow, differs []string) {
 	if st.N() == 0 {
 		return
 	}
@@ -270,6 +273,9 @@ func lintStatus(t *testing.T, name string, st *vsStatus, allow []string) {
 	still := map[string]bool{"fact": true, "id": true, "none": true}
 	for _, v := range st.Names() {
 		c := st.Col(v)
+		if indexOf(differs, v) >= 0 {
+			continue
+		}
 		// A class that is a number, holding text.
 		if numeric[c.Class] && c.IsText() {
 			t.Errorf("S9 %s: %s is a %s but holds text (%q)", name, v, c.Class, c.text[0].v)

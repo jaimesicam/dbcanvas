@@ -71,6 +71,8 @@ var vsStateQuiet = map[string]bool{
 	"wsrep_cluster_status": true, "wsrep_incoming_addresses": true, "wsrep_evs_state": true,
 	"Binlog_snapshot_gtid_executed": true, "wsrep_last_applied": true, "wsrep_last_committed": true,
 	"Innodb_buffer_pool_load_status": true,
+	"Rpl_semi_sync_source_status":    true, "Rpl_semi_sync_master_status": true,
+	"Rpl_semi_sync_replica_status": true, "Rpl_semi_sync_slave_status": true,
 }
 
 // Parts reads a text value that is really several numbers ("0.0003/0.0006/0.0012/0.0002/9",
@@ -177,6 +179,11 @@ func deriveStatusEvents(m *vsModel, st *vsStatus) {
 	for _, name := range st.Names() {
 		c := st.Col(name)
 		if c.Class != "mark" {
+			continue
+		}
+		// 8.0 lists a renamed statement under both names (Com_slave_stop and
+		// Com_replica_stop move together): one marker, from the new name.
+		if to, renamed := vsStatusCanonical(name); renamed && st.cols[to] != nil {
 			continue
 		}
 		title := vsMarkTitle(name)
@@ -423,7 +430,7 @@ func vsReadStatusStates(st *vsStatus) *vsStatusStates {
 	}
 	bad("Innodb_redo_log_enabled", "ON", "the redo log is disabled (ALTER INSTANCE DISABLE INNODB REDO_LOG); a crash now loses the data directory")
 	bad("Innodb_redo_log_read_only", "OFF", "InnoDB cannot write its redo log")
-	if st.Has("wsrep_cluster_size") {
+	if vsGaleraLoaded(st) {
 		bad("wsrep_ready", "ON", "this member refuses queries")
 		bad("wsrep_connected", "ON", "this member is not connected to the cluster")
 		bad("wsrep_cluster_status", "Primary", "this member is outside the primary component and refuses queries")

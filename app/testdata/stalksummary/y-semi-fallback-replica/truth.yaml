@@ -1,0 +1,7 @@
+# The same 50 s on a replica: its receiver is stopped for 17 s (STOP REPLICA IO_THREAD).
+scenario: semi-synchronous replication falling back, a replica whose receiver was stopped
+expect:
+  replicationLag: crit
+# Nothing arrives to apply while the receiver is stopped.
+allow: [writeStall]
+events: ["STOP REPLICA", "START REPLICA", "Semi-sync on this replica: ON → OFF"]

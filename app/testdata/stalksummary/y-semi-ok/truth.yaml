@@ -1,0 +1,6 @@
+# lab-m80: MySQL Community 8.0.46 source with two replicas, semi-synchronous replication
+# under the old plugin names (Rpl_semi_sync_master_*), one INSERT every 0.2 s. Every commit
+# is acknowledged.
+scenario: semi-synchronous replication, acknowledged
+quiet: true
+mode: sampled

@@ -16,6 +16,7 @@ package main
 // each, which is the server's own clock and the way to see a restart or a stall.
 
 import (
+	"fmt"
 	"math"
 	"regexp"
 	"sort"
@@ -60,8 +61,11 @@ type vsCapture struct {
 	RoleWhy       string  `json:"roleWhy,omitempty"` // the variables it was read from
 	GaleraState   string  `json:"galeraState,omitempty"`
 	Version       string  `json:"version,omitempty"`
-	CPUs          int     `json:"cpus,omitempty"`
-	ToolVersion   string  `json:"toolVersion,omitempty"`
+	// Fork: "MariaDB" when the server is one. The catalogue and the rules are MySQL's,
+	// Percona Server's and PXC's; what they share with MariaDB is read, the rest is kept.
+	Fork        string `json:"fork,omitempty"`
+	CPUs        int    `json:"cpus,omitempty"`
+	ToolVersion string `json:"toolVersion,omitempty"`
 	// Files: what the archive holds, which of those this page reads, and collectors that
 	// failed (from `output`).
 	FilesRead   []string `json:"filesRead,omitempty"`
@@ -313,6 +317,9 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, st *vsStatus) *vsCaptu
 
 	// Role, version, CPUs.
 	c.Version = m.vars["version"]
+	if strings.Contains(strings.ToLower(c.Version+" "+m.vars["version_comment"]), "mariadb") {
+		c.Fork = "MariaDB"
+	}
 	c.Role, c.RoleWhy, c.GaleraState = vsRole(m, by, st)
 	if m.CPU != nil {
 		c.CPUs = len(m.CPU.Order)
@@ -399,7 +406,17 @@ const vsCaptureOwnQPSMeasured = 70.0
 func vsOwnLoad(m *vsModel, st *vsStatus) (qps float64, how string, other float64) {
 	if s := m.Series["ownLoad"]; s != nil && st.N() > 1 {
 		o := st.Own()
-		return seriesMedian(s, "questions"), o.How, math.Round(o.Other*10) / 10
+		own, how := seriesMedian(s, "questions"), o.How
+		// The cost of a round was measured on Percona Server 9.7 with pt-stalk 3.7. A server
+		// on which the collectors ask less than that (another fork, collectors that fail)
+		// has a smaller share than the table says, and it cannot be more than was counted.
+		if q := m.Series["qps"]; q != nil {
+			if raw := seriesMedian(q, "questions"); raw < own*0.9 {
+				own = raw
+				how += fmt.Sprintf("; on this server a round asks less than the measured one (%.0f statements a second were counted in all), so the figures less the capture's own are approximate", raw)
+			}
+		}
+		return own, how, math.Round(o.Other*10) / 10
 	}
 	return vsCaptureOwnQPSMeasured, "estimated from an idle lab server: pt-stalk's own status, process-list, InnoDB and lock queries", 0
 }

@@ -112,7 +112,7 @@ func caseTopicOf(id string) string {
 		{"refused", "too-many-connections conn-limit connlimit proxysql pgbouncer refused aborted"},
 		{"throughput", "purgelag iopending bufferpoolpressure"},
 		{"unreachable", "serverstate"},
-		{"replica", "replication repl lag source- silent-reconnect too-stale replicalag replica applyscan"},
+		{"replica", "replication repl lag source- silent-reconnect too-stale replicalag replica applyscan semisync"},
 		{"unreachable", "partition quorum unavailab disagreement member-down dcs-lost split no-primary noprimary election failover vote cluster-down"},
 		{"membership", "sst ist desync transfer clone initial-sync rejoin"},
 		{"stall", "flow-control flowcontrol toi big-writeset bigwriteset rsu chained-stall conflicts galera writestall"},
@@ -288,6 +288,7 @@ var caseAdvisorTitles = map[string]string{
 	"tmpDiskTables": "Temporary tables on disk", "slowQueries": "Slow queries", "abortedConns": "Aborted connections",
 	"tableCache": "Table cache", "handlerReadRndNext": "Table scans", "swap": "Swap", "memory": "Memory",
 	"bufferPoolPressure": "Buffer pool pressure", "purgeLag": "Purge lag", "applyScan": "Replica applying by scan",
+	"semiSync": "Semi-synchronous replication", "groupReplication": "Group Replication",
 	"galeraConflicts": "Galera conflicts", "writeStall": "Writes stopped", "ioPending": "InnoDB I/O in flight",
 }
 

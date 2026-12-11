@@ -1,0 +1,11 @@
+# lab-m80 source: both replicas' receivers stopped 14 s into the capture. The writer waits
+# the 2 s timeout once, the source switches semi-sync off (Rpl_semi_sync_master_no_times
+# +1) and 70 commits go unacknowledged until the receivers return 17 s later.
+scenario: semi-synchronous replication falling back to asynchronous, source side
+expect:
+  semiSync: crit
+  writeStall: warn
+# The receivers being stopped: the source logs the dump threads ending, and their
+# connections reset.
+allow: [errorLog, tcp]
+events: ["Semi-synchronous replication switched off", "Semi-sync on the source: ON → OFF", "Semi-sync on the source: OFF → ON"]

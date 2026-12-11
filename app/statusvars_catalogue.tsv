@@ -195,6 +195,8 @@ Com_xa_prepare	rate	XA transactions prepared. More prepared than committed plus 
 Com_xa_recover	mark	Marker: XA RECOVER ran: someone, or a transaction manager, was looking for in-doubt transactions.
 Com_xa_rollback	rate	Transaction control: XA ROLLBACK per second.
 Com_xa_start	rate	XA transactions started. Any rate means XA is in use; an XA transaction left prepared survives a restart and holds its locks.
+Connection_control_delay_generated	event	connection_control plugin: logins that were delayed after too many failed attempts. Lab: +6 for 12 failed logins with a threshold of 3. Each step is a client being throttled: a wrong password in an application's configuration, or somebody guessing.
+Connection_control_exempted_unknown_users	event	connection_control plugin: failed logins for users that do not exist and were not delayed. 0 in the lab on 8.0.46.
 Connection_errors_accept	event	accept() failed on the listening socket, usually file descriptors exhausted. Any step is critical: check open_files_limit and `Open_files`.
 Connection_errors_internal	event	Connections refused for an internal error: out of memory, or a thread could not be started. Any step is critical and points at the host.
 Connection_errors_max_connections	event	Connections refused because max_connections was reached. Used since 2026-12-11 (the threads advisor). Each refusal also writes an error-log event (`Error_log_buffered_events` moved by the same 155 in the same second).
@@ -230,6 +232,31 @@ Error_log_expired_events	event	Events dropped from the performance_schema.error_
 Error_log_latest_write	time	Time of the last error-log write, microseconds since the epoch, UTC. The exact second of the last log line: an anchor between a capture and that node's log, and it says whether anything was logged during the capture at all.
 Flush_commands	event	FLUSH statements executed, including internal ones. Lab: +2 at FLUSH TABLES WITH READ LOCK. Marker; with `Open_tables` falling it is a table flush.
 Global_connection_memory	level	Memory used by all user connections. 0 unless global_connection_memory_tracking is ON; when it is, a per-second memory series better than anything else in the archive.
+Gr_all_consensus_proposals_count	rate	Group Replication: consensus proposals started and finished on this member. Lab (8.4.13, three members): about 2 a second when idle.
+Gr_all_consensus_time_sum	rate	Group Replication: time spent in those consensus rounds, microseconds. Its delta over the delta of the count is the time a round took in the window; a rising trend is a member or a link slowing the group.
+Gr_certification_garbage_collector_count	rate	Group Replication: runs of certification garbage collection.
+Gr_certification_garbage_collector_time_sum	rate	Group Replication: time those runs took, microseconds.
+Gr_consensus_bytes_received_sum	rate	Group Replication: bytes received from the group at socket level.
+Gr_consensus_bytes_sent_sum	rate	Group Replication: bytes sent to the group at socket level, counted once per member sent to.
+Gr_control_messages_sent_bytes_sum	rate	Group Replication: bytes of control messages sent by this member.
+Gr_control_messages_sent_count	rate	Group Replication: control messages sent by this member.
+Gr_control_messages_sent_roundtrip_time_sum	rate	Group Replication: time between sending a control message and its delivery to a majority, microseconds.
+Gr_data_messages_sent_bytes_sum	rate	Group Replication: bytes of transaction data sent by this member. Lab: it moves only on the primary (119 MB for a 200,000-row transaction), so it says which member writes.
+Gr_data_messages_sent_count	rate	Group Replication: transaction data messages sent by this member; one per write transaction committed here.
+Gr_data_messages_sent_roundtrip_time_sum	rate	Group Replication: time between sending a transaction and its delivery to a majority, microseconds. Its delta over the delta of the count is what the group adds to a commit in the window.
+Gr_empty_consensus_proposals_count	rate	Group Replication: empty proposal rounds. They rise on an idle group.
+Gr_extended_consensus_count	event	Group Replication: consensus rounds that needed all three phases. It grows when a member is slow to answer proposals or the network is; lab: constant inside every capture.
+Gr_last_consensus_end_timestamp	time	Group Replication: when the last consensus proposal was approved (UTC, microseconds). It advances about once a second on an idle group; a value that stops advancing is a group that has halted.
+Gr_total_messages_sent_count	rate	Group Replication: high-level messages this member sent to the group.
+Gr_transactions_consistency_after_sync_count	rate	Group Replication: transactions on secondaries that waited to begin until earlier ones from the primary were applied (group_replication_consistency AFTER or BEFORE_AND_AFTER). 0 in the lab.
+Gr_transactions_consistency_after_sync_time_sum	rate	Group Replication: time those transactions waited, microseconds.
+Gr_transactions_consistency_after_termination_count	rate	Group Replication: transactions that waited for the other members' acknowledgement that they were prepared. 0 in the lab.
+Gr_transactions_consistency_after_termination_time_sum	rate	Group Replication: time those waits took, microseconds.
+Gr_transactions_consistency_before_begin_count	rate	Group Replication: transactions that waited before beginning (group_replication_consistency BEFORE). 0 in the lab.
+Gr_transactions_consistency_before_begin_time_sum	rate	Group Replication: time those waits took, microseconds.
+group_replication_flow_control_active	state	Percona Server: whether Group Replication flow control is throttling writers. DISABLED in every lab sample; any other value while writes are slow is the group holding the primary back for a member that cannot keep up.
+group_replication_flow_control_threshold_nodes	state	Percona Server: members over the flow-control threshold, as text "(n/members)". "(0/3)" in the lab.
+group_replication_flow_control_throttle_quota	level	Percona Server: the commit quota flow control allows per period; 0 when it is not throttling.
 Handler_commit	rate	Internal commits, one per engine per statement, read-only statements included. A statement-throughput proxy (lab: 45k/s at 42k queries/s). Not a transaction rate.
 Handler_delete	rate	Rows deleted, all engines, internal temporary tables included.
 Handler_discover	none	NDB only. Always 0.
@@ -494,6 +521,21 @@ Queries	rate	Statements executed, including those inside stored programs. `Queri
 Questions	rate	Statements sent by clients. The capture's own share is about 70/s.
 Replica_open_temp_tables	level	Temporary tables the replica's applier holds open (statement-based events). Must be 0 before a replica is stopped for good. Same value as `Slave_open_temp_tables`: read one.
 Resource_group_supported	fact	Whether resource groups can be used on this platform.
+Rpl_semi_sync_replica_status	state	ON while this replica's receiver is connected as a semi-synchronous replica. Lab: OFF for the 17 s its receiver was stopped. OFF on every replica is the cause of the source's fallback.
+Rpl_semi_sync_source_clients	level	Semi-synchronous replicas connected to this source. Lab (MySQL 8.0.46, old plugin name `Rpl_semi_sync_master_clients`): 2 throughout, also while both receivers were stopped for 17 s. 0 with the plugin enabled means every commit is waiting for nobody.
+Rpl_semi_sync_source_net_avg_wait_time	avg	Average time the source waited for a replica's reply, microseconds, since start-up. 0 in the lab on 8.0.46 (the timer is off by default). Shown, never judged.
+Rpl_semi_sync_source_net_wait_time	rate	Total time the source waited for replies, microseconds. 0 in the lab on 8.0.46.
+Rpl_semi_sync_source_net_waits	rate	Times the source waited for a replica's reply. Lab: 494 in the fallback capture.
+Rpl_semi_sync_source_no_times	event	Times the source switched semi-synchronous replication off because no replica acknowledged within rpl_semi_sync_source_timeout. Lab: +1 when both receivers were stopped (timeout 2 s). Each step is the moment commits stopped being protected by a second copy: critical.
+Rpl_semi_sync_source_no_tx	event	Commits that were not acknowledged by any replica. Lab: +70 while semi-sync was off. These transactions were on one server only when they returned to the client.
+Rpl_semi_sync_source_status	state	ON while commits wait for a replica's acknowledgement; OFF when the plugin is disabled or after a timeout (the source fell back to asynchronous). Lab: it reads ON again within a second of a receiver reconnecting, so a one-second sample can miss an OFF spell; `_no_times` and `_no_tx` cannot.
+Rpl_semi_sync_source_timefunc_failures	event	Times the source failed calling a time function. 0 in the lab.
+Rpl_semi_sync_source_tx_avg_wait_time	avg	Average time a commit waited for its acknowledgement, microseconds, since start-up (lab: 264 to 273). Use the two counters below for the wait inside the capture.
+Rpl_semi_sync_source_tx_wait_time	rate	Total time commits waited for acknowledgement, microseconds. Its delta over the delta of `_tx_waits` is what semi-sync added to a commit in the window (lab: about 0.26 ms).
+Rpl_semi_sync_source_tx_waits	rate	Commits that waited for an acknowledgement.
+Rpl_semi_sync_source_wait_pos_backtraverse	event	Times the source waited for a position before one it had already waited for. 0 in the lab.
+Rpl_semi_sync_source_wait_sessions	level	Sessions waiting for a replica's acknowledgement right now. Lab: 0 in every one-second sample, including the 2 s every writer waited: like other instantaneous levels, never read "nobody waited" from it.
+Rpl_semi_sync_source_yes_tx	rate	Commits acknowledged by a replica. Lab: 5 a second with one writer.
 Secondary_engine_execution_count	rate	Queries offloaded to a secondary engine (HeatWave). 0 elsewhere.
 Select_full_join	rate	Joins that scanned a table for want of an index. The capture's own share is 4/s. Anything above it is a missing join index.
 Select_full_range_join	rate	Joins using a range on a reference table.

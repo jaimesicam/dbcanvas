@@ -24,7 +24,7 @@ const (
 // deriveGaleraMeasures builds the Galera series and the events only they can see.
 func deriveGaleraMeasures(m *vsModel, st *vsStatus) {
 	n := st.N()
-	if n < 2 || !st.Has("wsrep_cluster_size") {
+	if n < 2 || !vsGaleraLoaded(st) {
 		return
 	}
 	col := st.Col
@@ -254,7 +254,7 @@ func vsEventsNear(m *vsModel, from, to int64) []string {
 			continue
 		}
 		switch e.Kind {
-		case "marker", "size", "galera", "tables":
+		case "marker", "size", "galera", "tables", "replication":
 			if e.Var == "wsrep_flow_control_recv" {
 				continue
 			}
@@ -262,4 +262,23 @@ func vsEventsNear(m *vsModel, from, to int64) []string {
 		}
 	}
 	return vsDedupe(out, 4)
+}
+
+// vsGaleraLoaded says whether the server is running Galera: the provider is loaded, or it
+// has been in a cluster during the capture. The wsrep_* status variables existing does not
+// say so (MariaDB lists them on a standalone server, wsrep_ready OFF, cluster size 0).
+func vsGaleraLoaded(st *vsStatus) bool {
+	size := st.Col("wsrep_cluster_size")
+	if size == nil {
+		return false
+	}
+	for i := 0; i < st.N(); i++ {
+		if size.val(i) > 0 {
+			return true
+		}
+		if txt, ok := st.Text("wsrep_provider_name", i); ok && txt != "" {
+			return true
+		}
+	}
+	return false
 }

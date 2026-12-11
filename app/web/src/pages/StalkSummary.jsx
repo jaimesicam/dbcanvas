@@ -790,7 +790,7 @@ function Report({ model, src, baseline }) {
       {tab === 'charts' && (<>
 
       {/* 10% text: source facts + headline findings */}
-      <Card title="Summary" subtitle={`${model.source?.host || 'host'} · ${model.source?.engine === 'pxc' ? 'Percona XtraDB Cluster' : 'MySQL / Percona Server'}${model.source?.capturedAt ? ' · captured ' + fmtDateTime(model.source.capturedAt) : ''}`}>
+      <Card title="Summary" subtitle={`${model.source?.host || 'host'} · ${model.capture?.fork || (model.source?.engine === 'pxc' ? 'Percona XtraDB Cluster' : 'MySQL / Percona Server')}${model.source?.capturedAt ? ' · captured ' + fmtDateTime(model.source.capturedAt) : ''}`}>
         <div className="space-y-3 p-4">
           <div className="flex flex-wrap gap-x-6 gap-y-1 text-xs text-muted">
             {facts.processors && <span>CPU: <span className="text-fg">{facts.processors}</span></span>}
@@ -971,6 +971,16 @@ function Report({ model, src, baseline }) {
               <TimeChart points={model.series.galera.points} unit="%" lines={[cl('flowControlPausedPct', 'flow-control paused %', 6)]} height={148} />
               <TimeChart points={model.series.galera.points} lines={[cl('recvQueue', 'recv queue', 0), cl('certDepsDistance', 'cert deps dist', 4)]} height={148} />
             </div>
+          </ChartCard>
+        )}
+        {has('semiSync') && (
+          <ChartCard advisor={adv('semiSync')} title="Semi-synchronous replication" subtitle="commits acknowledged by a replica, and commits that were not /s">
+            <TimeChart points={model.series.semiSync.points} unit="/s" lines={[cl('acked', 'acknowledged', 1), cl('notAcked', 'not acknowledged', 5)]} />
+          </ChartCard>
+        )}
+        {has('groupRepl') && (
+          <ChartCard advisor={adv('groupReplication')} title="Group Replication timings" subtitle="ms for a round of consensus, and for a transaction sent from here to reach a majority">
+            <TimeChart points={model.series.groupRepl.points} unit="ms" lines={[cl('consensusMs', 'consensus round', 0), cl('deliveryMs', 'delivery to a majority', 4)]} skipMissing />
           </ChartCard>
         )}
         {has('galeraConflicts') && (
@@ -1157,7 +1167,9 @@ function CaptureBar({ cap }) {
   const states = cap.states
   if ((states?.psLost || []).length) chips.push({ level: 'warn', text: `performance_schema dropped data (${states.psLost.length} instrument${states.psLost.length > 1 ? 's' : ''}) — the statement and lock tables below are incomplete` })
   if (cap.otherPolling >= 0.2) chips.push({ level: 'info', text: `something else is polling the server: ~${cap.otherPolling} status or process-list statements a second beyond this capture's own` })
-  if (st?.unknownN) chips.push({ level: 'info', text: `${st.unknownN} status variable${st.unknownN > 1 ? 's' : ''} not in the catalogue` })
+  if (st?.unknownN) chips.push({ level: 'info', text: st.unknownN >= 100 || cap.fork
+    ? `${cap.fork ? cap.fork + ': ' : ''}${st.unknownN} status variables are not in the catalogue, which is MySQL's, Percona Server's and PXC's. They are kept and can be read in the Status tab; no rule judges them, and rules written for MySQL read only what the two share`
+    : `${st.unknownN} status variable${st.unknownN > 1 ? 's' : ''} not in the catalogue` })
   if (cap.warmup) chips.push({ level: 'warn', text: 'server still warming up — cache and rate findings are held back' })
   if (cap.archiveCut) chips.push({ level: 'crit', text: 'archive ends early (' + cap.archiveCut + ') — files after the cut are missing' })
   if ((cap.clipped || []).length) chips.push({ level: 'warn', text: 'read in part: ' + cap.clipped.join(', ') })
@@ -1214,7 +1226,7 @@ function CaptureBar({ cap }) {
 // They come from the status file alone, so they are there even when no log is. The same
 // moments are ruled on every chart below.
 const fmtClock = (t) => fmtTime(t * 1000)
-const EVENT_KIND = { size: 'transaction', marker: 'statement', galera: 'Galera', binlog: 'binary log', tables: 'tables', connections: 'connections', errorlog: 'error log', innodb: 'InnoDB', state: 'state', clock: 'server' }
+const EVENT_KIND = { size: 'transaction', replication: 'replication', marker: 'statement', galera: 'Galera', binlog: 'binary log', tables: 'tables', connections: 'connections', errorlog: 'error log', innodb: 'InnoDB', state: 'state', clock: 'server' }
 function EventsCard({ events, dropped, errorLane }) {
   const [all, setAll] = useState(false)
   if (!(events || []).length) return null

@@ -295,6 +295,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	parseInnodbStatus(m, bySuffix["innodbstatus1"], bySuffix["innodbstatus2"])
 	deriveInnodbMeasures(m, st)
 	deriveGaleraMeasures(m, st)
+	deriveFamilyMeasures(m, st)
 
 	// Replication lag: slave-status (<=8.0) or replica-status (8.4+); PXC uses wsrep queue.
 	parseReplication(m, append(append([]namedFile{}, bySuffix["slave-status"]...), bySuffix["replica-status"]...))
@@ -634,10 +635,9 @@ func deriveMysqlSeries(m *vsModel, st *vsStatus) bool {
 	if n == 0 {
 		return false
 	}
-	hasWsrep := false
-	if _, ok := st.Num("wsrep_cluster_size", 0); ok {
-		hasWsrep = true
-	}
+	// The wsrep_* variables being listed is not Galera being in use: MariaDB lists them on
+	// every server, with wsrep_ready OFF and a cluster of 0.
+	hasWsrep := vsGaleraLoaded(st)
 	// gauge reads variables as they stand in each sample; a variable the sample does not
 	// have reads 0.
 	gauge := func(key, unit string, metrics []string, cols map[string]string) {

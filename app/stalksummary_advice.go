@@ -63,6 +63,8 @@ var advisorRules = map[string]func(*vsModel) *vsVerdict{
 	"purgeLag":           advisePurgeLag,
 	"applyScan":          adviseApplyScan,
 	"galeraConflicts":    adviseGaleraConflicts,
+	"semiSync":           adviseSemiSync,
+	"groupReplication":   adviseGroupReplication,
 }
 
 func computeAdvisors(m *vsModel) {
