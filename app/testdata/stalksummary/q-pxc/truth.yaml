@@ -1,0 +1,3 @@
+# A PXC member with a light writer on every member: Galera's own counters must not warn.
+scenario: quiet PXC member
+quiet: true

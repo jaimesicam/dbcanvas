@@ -1,0 +1,7 @@
+# A replica restarted with innodb_directories=/mnt/small (a 200 MB loop filesystem), then a
+# table there filled until InnoDB failed with errno 28 and "The table 'fill' is full" — 10 s
+# into a 90 s capture. The server had been up 23 s: cache rules are held for warm-up.
+scenario: a filesystem fills during the capture
+expect:
+  diskSpace: crit
+  errorLog: crit

@@ -4,6 +4,7 @@ import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { Icon } from '../components/Icons.jsx'
 import TimeChart, { ChartMarks } from '../components/TimeChart.jsx'
 import StalkFiles from '../components/StalkFiles.jsx'
+import AddToCase from '../components/AddToCase.jsx'
 import { stalkApi } from '../lib/stalkApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { useHandoff } from '../lib/handoff.js'
@@ -94,11 +95,26 @@ export default function StalkSummary() {
     return () => { live = false }
   }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Where the archive itself is, for the file viewer: the uploaded file, or a kept capture.
-  const [upFile, setUpFile] = useState(null)
-  const loadUpload = (file) => { if (!file) return; setUpFile(file); run(() => stalkApi.upload(file)) }
-  const loadNode = (stackId, nodeId) => { setUpFile(null); run(() => stalkApi.fromNode(stackId, nodeId)) }
-  const loadArchive = (id) => { setUpFile(null); setCmp(null); return run(() => stalkApi.fromArchive(id)) }
+  // Where the archive itself is, for the file viewer: the uploaded file, a case's item, or a
+  // kept capture (from the model).
+  const [upSrc, setUpSrc] = useState(null)
+  const loadUpload = (file) => { if (!file) return; setUpSrc({ file }); run(() => stalkApi.upload(file)) }
+  const loadNode = (stackId, nodeId) => { setUpSrc(null); run(() => stalkApi.fromNode(stackId, nodeId)) }
+  const loadArchive = (id) => { setUpSrc(null); setCmp(null); return run(() => stalkApi.fromArchive(id)) }
+  // A case hands one of its pt-stalk items over (pages/CaseAnalysis.jsx).
+  useHandoff('vs.case', (raw) => {
+    try {
+      const { caseId, itemId } = JSON.parse(raw)
+      setUpSrc({ url: `/api/cases/${caseId}/items/${itemId}/raw` })
+      setCmp(null)
+      run(async () => {
+        const res = await fetch(`/api/cases/${caseId}/items/${itemId}/stalksummary`, { method: 'POST', credentials: 'same-origin' })
+        const data = await res.json().catch(() => null)
+        if (!res.ok) throw new Error(data?.error || `Request failed (${res.status})`)
+        return data
+      })
+    } catch { /* ignore */ }
+  })
 
   // Ticking captures compares them; the order ticked is the order compared, so
   // the first is the baseline and "did this change help" reads left to right.
@@ -196,7 +212,7 @@ export default function StalkSummary() {
       )}
       {cmp && <HeadToHead cmp={cmp} />}
       {model && baseline && !sameCapture(baseline, model) && <Comparison a={baseline} b={model} />}
-      {model && <Report model={model} file={upFile} />}
+      {model && <Report model={model} src={upSrc} />}
     </div>
   )
 }
@@ -570,6 +586,7 @@ export function VerdictBody({ v, className = '' }) {
     <div className={`mt-1.5 space-y-1.5 ${className}`}>
       {v.means && <VerdictPart label="What this measures" text={v.means} />}
       {v.action && <VerdictPart label="What to do" text={v.action} />}
+      {v.confidence && <div className="text-[11px] text-muted">Confidence: <span className="text-fg">{v.confidence}</span>{v.confidenceWhy ? ` — ${v.confidenceWhy}` : ''}</div>}
       <Evidence cites={v.cites} />
     </div>
   )
@@ -704,10 +721,10 @@ export function ConfigAdvice({ config }) {
 // OpenFile lets any finding's evidence open the file viewer at its sample.
 const OpenFile = createContext(null)
 
-function Report({ model, file }) {
+function Report({ model, src }) {
   const [fileOpen, setFileOpen] = useState(null)
   const filesRef = useRef(null)
-  const source = file ? { file } : model.source?.archiveId ? { archiveId: model.source.archiveId } : null
+  const source = src || (model.source?.archiveId ? { archiveId: model.source.archiveId } : null)
   const readSet = new Set([...(model.capture?.filesRead || [])])
   const openFile = source ? (t) => { setFileOpen(t); setTimeout(() => filesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) } : null
   const f = model.summary?.findings || {}
@@ -726,6 +743,15 @@ function Report({ model, file }) {
     <OpenFile.Provider value={openFile}>
     <ChartMarks.Provider value={chartMarks}>
     <div className="space-y-4">
+      {source && !source.url && (
+        <div className="flex justify-end">
+          <AddToCase getFile={async () => {
+            if (source.file) return source.file
+            const blob = await (await fetch(`/api/ptstalk/archives/${source.archiveId}/download`, { credentials: 'same-origin' })).blob()
+            return new File([blob], `ptstalk-${model.source?.host || 'capture'}-${(model.source?.capturedAt || '').replace(/[^0-9]/g, '').slice(0, 14) || 'kept'}.tar.gz`)
+          }} />
+        </div>
+      )}
       <CaptureBar cap={cap} />
       <Verdicts verdicts={model.verdicts} />
       <WhyNot held={model.held} />

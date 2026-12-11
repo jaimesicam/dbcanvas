@@ -2,3 +2,5 @@
 scenario: connection storm past max_connections
 expect:
   threads: crit
+# The writes it stopped are real: the writer could not get in / the applier was busy.
+allow: [writeStall]

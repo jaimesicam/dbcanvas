@@ -4,3 +4,5 @@
 scenario: one large transaction, replica side
 expect:
   replicationLag: warn
+# The writes it stopped are real: the writer could not get in / the applier was busy.
+allow: [writeStall]

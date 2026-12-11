@@ -1,0 +1,3 @@
+# The other member during x-ftwrl: nothing happened here.
+scenario: a PXC member while another holds FTWRL
+quiet: true

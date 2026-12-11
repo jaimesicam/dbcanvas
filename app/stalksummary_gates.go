@@ -324,3 +324,48 @@ func gateSharedHost(m *vsModel, v *vsVerdict) (string, string) {
 }
 
 const vsSharedHostShare = 0.3
+
+// rateConfidence sets how sure each warning is. A finding a file states outright
+// — a stopped thread, a refused connection, a pending lock, a line in the log, a full disk —
+// is measured. A finding read from a rate or a ratio is likely, and strong when a second,
+// independent signal in the same capture agrees: buffer-pool misses with InnoDB actually
+// reading from storage; CPU busy with more statements running than CPUs; a lag with the
+// replica's applier busy.
+func rateConfidence(m *vsModel) {
+	measured := map[string]bool{"replicationLag": true, "metadataLocks": true, "errorLog": true, "diskSpace": true,
+		"checkpointAge": true, "historyList": true, "verdict:redo": true, "innodbTrx": true}
+	set := func(id string, v *vsVerdict) {
+		if v.Level != vsWarn && v.Level != vsCrit {
+			return
+		}
+		switch {
+		case measured[id]:
+			v.Confidence, v.Why = "measured", "the capture states it"
+		case id == "threads" && strings.Contains(v.Headline, "refused"):
+			v.Confidence, v.Why = "measured", "Connection_errors_max_connections counted the refusals"
+		case id == "bufferPoolReads" || id == "verdict:bufferPool":
+			if s := m.Series["innodbIO"]; s != nil && seriesMedian(s, "read") >= 1<<20 {
+				v.Confidence, v.Why = "strong", "InnoDB was also reading from storage (Innodb_data_read)"
+			} else {
+				v.Confidence, v.Why = "likely", "misses only: InnoDB read little from storage, so the page cache may be serving them"
+			}
+		case id == "cpu" || id == "verdict:saturation":
+			if t, ok := m.Advisors["threads"]; ok && t.Level == vsWarn && strings.Contains(t.Headline, "running") {
+				v.Confidence, v.Why = "strong", "more statements were running than there were CPUs"
+			} else {
+				v.Confidence, v.Why = "likely", "the host's CPU figures alone"
+			}
+		case id == "threads":
+			v.Confidence, v.Why = "strong", "running threads and the CPUs' state agree"
+		default:
+			v.Confidence, v.Why = "likely", "one signal; nothing in the capture contradicts it"
+		}
+	}
+	for k, v := range m.Advisors {
+		set(k, &v)
+		m.Advisors[k] = v
+	}
+	for i := range m.Verdicts {
+		set("verdict:"+m.Verdicts[i].ID, &m.Verdicts[i])
+	}
+}

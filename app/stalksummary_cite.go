@@ -47,6 +47,7 @@ var vsCounterCites = map[string]vsCounterCite{
 	"innodbIO":           {"innodbIO", "read", []string{"Innodb_data_read", "Innodb_data_written"}},
 	"fsyncs":             {"fsyncs", "data", []string{"Innodb_data_fsyncs", "Innodb_os_log_fsyncs"}},
 	"qps":                {"qps", "questions", []string{"Questions", "Com_select", "Com_insert", "Com_update", "Com_delete"}},
+	"writeStall":         {"qps", "-insert", []string{"Com_insert", "Com_update", "Com_delete", "Threads_running", "wsrep_local_recv_queue", "wsrep_flow_control_paused_ns"}},
 	"innodbRowOps":       {"innodbRowOps", "read", []string{"Innodb_rows_read", "Innodb_rows_inserted", "Innodb_rows_updated", "Innodb_rows_deleted"}},
 	"networkThroughput":  {"networkThroughput", "sent", []string{"Bytes_received", "Bytes_sent"}},
 	"galera":             {"galera", "flowControlPausedPct", []string{"wsrep_flow_control_paused_ns", "wsrep_local_recv_queue", "wsrep_flow_control_sent", "wsrep_flow_control_recv"}},
@@ -95,6 +96,14 @@ func citeFindings(m *vsModel, by map[string][]namedFile, snaps []statSnap) {
 			}
 		case "replicationLag":
 			out = append(out, vsCiteReplica(m, by)...)
+		case "diskSpace":
+			if len(m.DiskSpace) > 0 {
+				x := m.DiskSpace[0]
+				if c := vsCiteTSBlock(by["df"], "df", x.PeakAt, []string{x.Mount}); c != nil {
+					c.What = "df at the peak of " + x.Mount
+					out = append(out, *c)
+				}
+			}
 		case "historyList", "checkpointAge", "verdict:redo", "innodbTrx":
 			keys := map[string][]string{
 				"historyList": {"History list length"}, "checkpointAge": {"Log sequence number", "Last checkpoint at"},
@@ -148,10 +157,14 @@ func citeFindings(m *vsModel, by map[string][]namedFile, snaps []statSnap) {
 
 // vsPeakT is the second at which metric peaked.
 func vsPeakT(s *vsSeries, metric string) int64 {
+	sign := 1.0
+	if strings.HasPrefix(metric, "-") { // the trough instead
+		sign, metric = -1, metric[1:]
+	}
 	best, t := math.Inf(-1), int64(0)
 	for _, p := range s.Points {
-		if x, ok := p.V[metric]; ok && x > best {
-			best, t = x, p.T
+		if x, ok := p.V[metric]; ok && sign*x > best {
+			best, t = sign*x, p.T
 		}
 	}
 	return t

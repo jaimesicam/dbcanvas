@@ -78,6 +78,10 @@ type vsVerdict struct {
 	Action string `json:"action,omitempty"`
 	// Cites are the samples and lines the finding rests on (stalksummary_cite.go).
 	Cites []vsCite `json:"cites,omitempty"`
+	// Confidence: measured (a file states it), strong (a second, independent signal agrees),
+	// likely (one signal, nothing contradicts it). Set on warnings and worse.
+	Confidence string `json:"confidence,omitempty"`
+	Why        string `json:"confidenceWhy,omitempty"`
 }
 
 type vsModel struct {
@@ -101,6 +105,7 @@ type vsModel struct {
 	Processlist []map[string]string  `json:"processlist,omitempty"` // consolidated processlist (per thread+query)
 	Digests     []map[string]string  `json:"digests,omitempty"`     // statements by rows examined
 	Replica     *vsReplica           `json:"replica,omitempty"`
+	DiskSpace   []vsMount            `json:"diskSpace,omitempty"`
 	// DigestsWindow says what the digest numbers cover: "capture" when a start snapshot
 	// (digests0) was subtracted, "since startup" when only the end snapshot exists.
 	DigestsWindow string              `json:"digestsWindow,omitempty"`
@@ -272,6 +277,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	parseNetstat(m, bySuffix["netstat"])
 
 	// Which statements did the work — the cause behind the counters above.
+	parseDF(m, bySuffix["df"])
 	parseDigests(m, bySuffix["digests"])
 	vsDigestDelta(m, bySuffix["digests0"])
 	vsMarkOwnDigests(m)
@@ -291,6 +297,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	computeAdvisors(m)
 	applyGates(m)
 	citeFindings(m, bySuffix, snaps)
+	rateConfidence(m)
 	// What to CHANGE, as opposed to what happened. Reads the whole capture rather than
 	// one chart; see stalksummary_config.go.
 	m.Config = vsConfigAdvice(m)
@@ -2694,6 +2701,10 @@ var errorLogPatterns = []struct {
 	re  *regexp.Regexp
 	cat string
 }{
+	// Out of space. The server's own words for it vary by layer (InnoDB's errno 28, the SQL
+	// layer's "table is full", the binlog's "Disk is full"), and the lab's full filesystem wrote
+	// all of them within a millisecond — so it is its own category, ahead of plain errors.
+	{regexp.MustCompile(`(?i)No space left on device|Error number 28|Disk is full|is full!|Failed to preallocate`), "disk full"},
 	// A server start. Whether it followed a clean shutdown is decided in adviseErrorLog: a
 	// kill -9 or an OOM kill writes nothing at all, so the start is the only line there is.
 	{regexp.MustCompile(`(?i)starting as process`), "restart"},
@@ -2866,6 +2877,18 @@ func parseMetadataLocks(m *vsModel, files []namedFile) {
 					obj = n
 				}
 			}
+			// Objects with no schema or name are server-wide locks; they are named by type.
+			// The ACL cache lock is taken for a moment by every new connection: never a queue.
+			switch kv["OBJECT_TYPE"] {
+			case "ACL CACHE":
+				continue
+			case "GLOBAL":
+				obj = "the global read lock (FLUSH TABLES WITH READ LOCK, or a backup taking it)"
+			case "COMMIT":
+				obj = "the commit lock (FLUSH TABLES WITH READ LOCK, or a backup taking it)"
+			case "BACKUP LOCK":
+				obj = "the backup lock (LOCK INSTANCE FOR BACKUP)"
+			}
 			// Locks on performance_schema and information_schema tables are the capture's own
 			// queries (pt-stalk reads data_locks and metadata_locks every second), and on a
 			// busy server they briefly queue behind each other. On the lab's large-transaction
@@ -2913,4 +2936,63 @@ func parseMetadataLocks(m *vsModel, files []namedFile) {
 	})
 	m.MetadataLocks = rows
 	m.Available["metadataLocks"] = true
+}
+
+// vsMount is one filesystem across pt-stalk's df samples.
+type vsMount struct {
+	Mount   string  `json:"mount"`
+	Device  string  `json:"device"`
+	SizeKB  float64 `json:"sizeKb"`
+	FromPct float64 `json:"fromPct"`
+	PeakPct float64 `json:"peakPct"`
+	PeakAt  int64   `json:"peakAt,omitempty"`
+	Sample  int     `json:"sample,omitempty"`
+}
+
+// parseDF reads df once a second: the filesystems that filled, or were already nearly full.
+// pt-stalk collects it every second and the page never read it; a filesystem filling during
+// a capture (lab h-diskfull: 1% to 100% in one second) is otherwise only in the error log.
+func parseDF(m *vsModel, files []namedFile) {
+	by := map[string]*vsMount{}
+	var order []string
+	n := 0
+	for _, f := range files {
+		var t int64
+		for _, line := range strings.Split(string(f.data), "\n") {
+			if mm := tsLineRe.FindStringSubmatch(strings.TrimSpace(line)); mm != nil {
+				if p, err := time.Parse("2006-01-02 15:04:05", mm[1]); err == nil {
+					t = p.UTC().Unix()
+				}
+				n++
+				continue
+			}
+			fs := strings.Fields(line)
+			if len(fs) < 6 || fs[0] == "Filesystem" || !strings.HasSuffix(fs[4], "%") {
+				continue
+			}
+			switch fs[0] {
+			case "tmpfs", "devtmpfs", "shm", "none", "udev":
+				continue
+			}
+			pct := num(strings.TrimSuffix(fs[4], "%"))
+			mt := fs[5]
+			x := by[mt]
+			if x == nil {
+				x = &vsMount{Mount: mt, Device: fs[0], SizeKB: num(fs[1]), FromPct: pct}
+				by[mt] = x
+				order = append(order, mt)
+			}
+			if pct > x.PeakPct {
+				x.PeakPct, x.PeakAt, x.Sample = pct, t, n
+			}
+		}
+	}
+	for _, mt := range order {
+		if x := by[mt]; x.PeakPct >= 90 || x.PeakPct-x.FromPct >= 20 {
+			m.DiskSpace = append(m.DiskSpace, *x)
+		}
+	}
+	if len(m.DiskSpace) > 0 {
+		m.Available["diskSpace"] = true
+	}
 }

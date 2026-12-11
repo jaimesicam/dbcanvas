@@ -1,0 +1,39 @@
+2026-12-11T11:43:53.477279Z 20 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T11:43:53.477365Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T11:49:22.903821Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-11T11:49:23.096140Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-11T11:49:23.097514Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-11T11:49:23.097606Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 9.7.4-4) starting as process 135719
+2026-12-11T11:49:23.097609Z 0 [System] [MY-015150] [Server] Server version with update: '9.7.4.0-4'
+2026-12-11T11:49:23.097842Z 0 [System] [MY-015603] [Server] MySQL Server has access to 9 logical CPUs.
+2026-12-11T11:49:23.097848Z 0 [System] [MY-015603] [Server] MySQL Server has access to 27268956160 bytes of physical memory.
+2026-12-11T11:49:23.103976Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-11T11:49:23.414314Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-11T11:49:23.702546Z 0 [System] [MY-010229] [Server] Starting XA crash recovery...
+2026-12-11T11:49:23.706083Z 0 [System] [MY-010232] [Server] XA crash recovery finished.
+2026-12-11T11:49:23.861145Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-11T11:49:23.861162Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-11T11:49:23.872661Z 0 [Warning] [MY-010604] [Repl] Neither --relay-log nor --relay-log-index were used; so replication may break when this MySQL server acts as a replica and has his hostname changed!! Please use '--relay-log=sps-3-relay-bin' to avoid this problem.
+2026-12-11T11:49:24.165823Z 6 [Warning] [MY-010897] [Repl] Storing MySQL user name or password information in the connection metadata repository is not secure and is therefore not recommended. Please consider using the USER and PASSWORD connection options for START REPLICA; see the 'START REPLICA Syntax' in the MySQL Manual for more information.
+2026-12-11T11:49:24.168126Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/lib/mysql/mysqlx.sock
+2026-12-11T11:49:24.168248Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '9.7.4-4'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T11:49:24.182736Z 6 [System] [MY-014002] [Repl] Replica receiver thread for channel '': connected to source 'repl@sps-1.example.net:3306' with server_uuid=1e78e6c2-f54f-11f1-95ef-aaa534ed0601, server_id=16308948. Starting GTID-based replication.
+2026-12-11T11:51:33.018590Z 0 [System] [MY-013172] [Server] Received SHUTDOWN from user <via user signal>. Shutting down mysqld (Version: 9.7.4-4).
+2026-12-11T11:51:36.341089Z 0 [System] [MY-010910] [Server] /usr/sbin/mysqld: Shutdown complete (mysqld 9.7.4-4)  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T11:51:36.341102Z 0 [System] [MY-015016] [Server] MySQL Server - end.
+2026-12-11T11:51:36.397087Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-11T11:51:36.549244Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-11T11:51:36.549722Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-11T11:51:36.549825Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 9.7.4-4) starting as process 140809
+2026-12-11T11:51:36.549827Z 0 [System] [MY-015150] [Server] Server version with update: '9.7.4.0-4'
+2026-12-11T11:51:36.549848Z 0 [System] [MY-015603] [Server] MySQL Server has access to 9 logical CPUs.
+2026-12-11T11:51:36.549858Z 0 [System] [MY-015603] [Server] MySQL Server has access to 27268956160 bytes of physical memory.
+2026-12-11T11:51:36.554537Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-11T11:51:36.663197Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-11T11:51:36.785066Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-11T11:51:36.785082Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-11T11:51:36.791110Z 0 [Warning] [MY-010604] [Repl] Neither --relay-log nor --relay-log-index were used; so replication may break when this MySQL server acts as a replica and has his hostname changed!! Please use '--relay-log=sps-3-relay-bin' to avoid this problem.
+2026-12-11T11:51:36.795203Z 6 [Warning] [MY-010897] [Repl] Storing MySQL user name or password information in the connection metadata repository is not secure and is therefore not recommended. Please consider using the USER and PASSWORD connection options for START REPLICA; see the 'START REPLICA Syntax' in the MySQL Manual for more information.
+2026-12-11T11:51:36.796452Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/lib/mysql/mysqlx.sock
+2026-12-11T11:51:36.796613Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '9.7.4-4'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T11:51:36.804068Z 6 [System] [MY-014002] [Repl] Replica receiver thread for channel '': connected to source 'repl@sps-1.example.net:3306' with server_uuid=1e78e6c2-f54f-11f1-95ef-aaa534ed0601, server_id=16308948. Starting GTID-based replication.

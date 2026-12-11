@@ -3,7 +3,9 @@ package main
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strings"
+	"time"
 )
 
 // Per-chart advisors.
@@ -54,6 +56,8 @@ var advisorRules = map[string]func(*vsModel) *vsVerdict{
 	"errorLog":           adviseErrorLog,
 	"tableCache":         adviseTableCache,
 	"metadataLocks":      adviseMetadataLocks,
+	"diskSpace":          adviseDiskSpace,
+	"writeStall":         adviseWriteStall,
 }
 
 func computeAdvisors(m *vsModel) {
@@ -803,6 +807,18 @@ func adviseGalera(m *vsModel) *vsVerdict {
 		return advice(vsWarn, means, found,
 			"Some flow control. Worth watching if writes grow.")
 	}
+	// A receive queue that only grows: this member stopped applying. Flow control may not
+	// follow (a desynced member, or a cluster whose limit is not reached yet), so the queue is
+	// the only sign — lab-spx: FLUSH TABLES WITH READ LOCK on one member, queue 0 → 277 in
+	// 29 s at about 10 writes a second, flow control 0% throughout.
+	if grow, secs := vsQueueGrowth(s); grow >= vsRecvGrowMin {
+		return advice(vsWarn, means, found+fmt.Sprintf(" · grew by %.0f in %d s", grow, secs),
+			"This member stopped applying the cluster's writes for those seconds while still "+
+				"receiving them: something local held the applier — a global read lock (FLUSH TABLES "+
+				"WITH READ LOCK, a backup), a long local transaction or DDL on the tables being "+
+				"written. The metadata-lock and thread panels at those seconds say which. If it "+
+				"outgrows gcs.fc_limit, the whole cluster pauses.")
+	}
 	return advice(vsOK, means, found, "The node is keeping up with cluster writes.")
 }
 
@@ -978,7 +994,7 @@ func adviseErrorLog(m *vsModel) *vsVerdict {
 		"connections and errors. Membership lines are the important ones on a cluster: they are " +
 		"the only place an eviction is reported in words rather than as a counter that moved."
 	var parts []string
-	for _, k := range []string{"restart", "shutdown", "crash", "membership", "state transfer", "error", "connections", "locking"} {
+	for _, k := range []string{"disk full", "restart", "shutdown", "crash", "membership", "state transfer", "error", "connections", "locking"} {
 		if n := c(k); n > 0 {
 			parts = append(parts, fmt.Sprintf("%.0f %s", n, k))
 		}
@@ -988,6 +1004,13 @@ func adviseErrorLog(m *vsModel) *vsVerdict {
 		found = fmt.Sprintf("%d notable lines", len(m.ErrorLog))
 	}
 	switch {
+	case c("disk full") > 0:
+		return advice(vsCrit, means, found,
+			"A filesystem the server writes to ran out of space: writes to it fail (InnoDB "+
+				"errno 28, \"table is full\"), and if it holds the redo log, the binary log or "+
+				"the temporary directory, the whole server stops writing. Free space or grow the "+
+				"volume first; then find what filled it (the disk-space figures in this capture "+
+				"say which filesystem).")
 	case c("restart") > 0 && c("shutdown") == 0:
 		return advice(vsCrit, means, found,
 			"The server started again during the capture with no shutdown before it: it was "+
@@ -1130,4 +1153,125 @@ func adviseMetadataLocks(m *vsModel) *vsVerdict {
 			"has the table open in an uncommitted transaction and end it, then retry the DDL. "+
 			"Use a short lock_wait_timeout on DDL so it fails fast instead of blocking the "+
 			"table behind it, and check the open-transactions panel for the session at fault.")
+}
+
+// adviseDiskSpace reads pt-stalk's df samples: a filesystem at or near full, or one that
+// filled during the capture.
+func adviseDiskSpace(m *vsModel) *vsVerdict {
+	if len(m.DiskSpace) == 0 {
+		return nil
+	}
+	sort.SliceStable(m.DiskSpace, func(i, j int) bool { return m.DiskSpace[i].PeakPct > m.DiskSpace[j].PeakPct })
+	x := m.DiskSpace[0]
+	means := "How full each filesystem was, from df once a second. A database stops writing " +
+		"the moment its data, redo, binary-log or temporary directory has no space left."
+	found := fmt.Sprintf("%s (%s) %.0f%% used at peak", x.Mount, x.Device, x.PeakPct)
+	if x.PeakPct-x.FromPct >= 5 {
+		found = fmt.Sprintf("%s (%s) went from %.0f%% to %.0f%% during the capture", x.Mount, x.Device, x.FromPct, x.PeakPct)
+	}
+	switch {
+	case x.PeakPct >= 99:
+		return advice(vsCrit, means, found, "Full. Every write that lands there fails until space is freed; "+
+			"check the error log for what the server did about it.")
+	case x.PeakPct >= 95 || x.PeakPct-x.FromPct >= 20:
+		return advice(vsWarn, means, found, "Nearly full, or filling fast: find what is writing there "+
+			"(binary logs not being purged, a temporary table, a backup) before it is.")
+	}
+	return advice(vsInfo, means, found, "Over 90% used; worth watching.")
+}
+
+// adviseWriteStall finds seconds in which the server stopped committing the writes it was
+// otherwise committing steadily: writes per second (Com_insert + Com_update + Com_delete)
+// under half their median for two or more seconds in a row, with at least one second at
+// nearly nothing. A rate panel's median never shows this — on lab-spx a TOI ALTER stopped
+// every member's writes for about three seconds (15/s → 7, 0, 5) inside a 60 s capture
+// whose medians read normal.
+func adviseWriteStall(m *vsModel) *vsVerdict {
+	s := m.Series["qps"]
+	if s == nil || len(s.Points) < vsMinSamples {
+		return nil
+	}
+	w := func(p vsPoint) float64 { return p.V["insert"] + p.V["update"] + p.V["delete"] }
+	var xs []float64
+	for _, p := range s.Points {
+		xs = append(xs, w(p))
+	}
+	sorted := append([]float64{}, xs...)
+	sort.Float64s(sorted)
+	base := sorted[len(sorted)/2]
+	if base < 3 {
+		return nil // not writing steadily enough to see a stop
+	}
+	type run struct {
+		from, to int
+		floor    float64
+	}
+	var runs []run
+	for i := 0; i < len(xs); {
+		if xs[i] >= base/2 {
+			i++
+			continue
+		}
+		j := i
+		floor := xs[i]
+		for j < len(xs) && xs[j] < base/2 {
+			if xs[j] < floor {
+				floor = xs[j]
+			}
+			j++
+		}
+		// A dip, not a ramp: writing normally on both sides of it. A capture that starts
+		// before the load does, or ends after it, is not a stall.
+		before := i >= 2 && xs[i-1] >= base/2 && xs[i-2] >= base/2
+		after := j+1 < len(xs) && xs[j] >= base/2 && xs[j+1] >= base/2
+		if j-i >= 2 && floor <= base*0.1 && before && after {
+			runs = append(runs, run{i, j - 1, floor})
+		}
+		i = j
+	}
+	if len(runs) == 0 {
+		return nil
+	}
+	longest := runs[0]
+	for _, r := range runs {
+		if r.to-r.from > longest.to-longest.from {
+			longest = r
+		}
+	}
+	secs := s.Points[longest.to].T - s.Points[longest.from].T + 1
+	at := time.Unix(s.Points[longest.from].T, 0).UTC().Format("15:04:05")
+	means := "Writes committed per second, against their own median: a stop the medians on the other panels never show."
+	found := fmt.Sprintf("writes fell from about %.0f/s to %.0f for %d s from %s", base, longest.floor, secs, at)
+	if len(runs) > 1 {
+		found += fmt.Sprintf(" (%d stops in the capture)", len(runs))
+	}
+	todo := "Something stopped the commit path for those seconds. Look at the thread states and the lock panels at that second, and the error log."
+	if m.Capture != nil && m.Capture.Role == "galera" {
+		todo = "On a Galera member a stop like this is usually cluster-wide: a TOI schema change (ALTER, OPTIMIZE, CREATE INDEX), a very large write-set being certified and applied, or flow control from a member that cannot keep up. The same seconds on the other members, and their error logs, say which."
+	}
+	lvl := vsWarn
+	if secs >= 5 {
+		lvl = vsCrit
+	}
+	v := advice(lvl, means, found, todo)
+	return v
+}
+
+// vsRecvGrowMin: a receive queue that grew by at least this much without falling back.
+const vsRecvGrowMin = 50
+
+// vsQueueGrowth is the largest rise of the receive queue over a run of samples in which it
+// never fell, and the run's length in seconds.
+func vsQueueGrowth(s *vsSeries) (float64, int) {
+	best, bestSecs := 0.0, 0
+	start := 0
+	for i := 1; i <= len(s.Points); i++ {
+		if i == len(s.Points) || s.Points[i].V["recvQueue"] < s.Points[i-1].V["recvQueue"] {
+			if g := s.Points[i-1].V["recvQueue"] - s.Points[start].V["recvQueue"]; g > best {
+				best, bestSecs = g, int(s.Points[i-1].T-s.Points[start].T)
+			}
+			start = i
+		}
+	}
+	return best, bestSecs
 }

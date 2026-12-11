@@ -52,6 +52,7 @@ import OperatorDebugger from './pages/OperatorDebugger.jsx'
 import CoreDumpAnalyzer from './pages/CoreDumpAnalyzer.jsx'
 import SampleCode from './pages/SampleCode.jsx'
 import StalkSummary from './pages/StalkSummary.jsx'
+import CaseAnalysis from './pages/CaseAnalysis.jsx'
 import LogSummary from './pages/LogSummary.jsx'
 import FTDCSummary from './pages/FTDCSummary.jsx'
 import Settings from './pages/Settings.jsx'
@@ -90,6 +91,8 @@ export const NAV = [
   { id: 'packet-inspector', label: 'Packet Inspector', icon: 'Packet', page: PacketInspector, short: 'tcpdump on a node, decoded', hint: 'tcpdump on a database node, decoded packet by packet — MySQL, PostgreSQL, MongoDB, Valkey' },
   { id: 'operator-debugger', label: 'Operator Debugger', icon: 'Bug', page: OperatorDebugger, short: 'Step through an operator under Delve', hint: 'Step through a Kubernetes operator under Delve — breakpoints, stack, variables' },
   { id: 'core-dump', label: 'Core Dump Analyzer', icon: 'CoreDump', page: CoreDumpAnalyzer, short: 'Threads and stacks from a core dump', hint: "Read a crashed server's core dump — threads, stack and arguments, without touching the server" },
+  // A case: every piece of evidence about one incident, from every node, on one board and one clock.
+  { id: 'case-analysis', label: 'Case Analysis', icon: 'Folder', page: CaseAnalysis, short: 'All the evidence about one incident', hint: 'Every piece of evidence about one incident — captures, logs and dumps from every node — on one board and one clock' },
   { id: 'stalk-summary', label: 'Stalk Summary', icon: 'Trigger', page: StalkSummary, short: 'Charts from a pt-stalk archive', hint: 'Charts from a pt-stalk archive' },
   { id: 'log-summary', label: 'Log Summary', icon: 'Logs', page: LogSummary, short: 'Several nodes\' logs on one timeline', hint: "Several nodes' logs on one timeline — the good, the warning and the bad" },
   { id: 'ftdc-summary', label: 'FTDC Summary', icon: 'Timeline', page: FTDCSummary, short: 'MongoDB\'s diagnostic.data', hint: "MongoDB's diagnostic.data — the black box every mongod already writes" },

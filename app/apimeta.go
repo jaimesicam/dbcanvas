@@ -62,6 +62,7 @@ var paramDocByPrefix = map[string]map[string]string{
 	"/api/logsummary/bundles":   {"id": "The log bundle's id."},
 	"/api/notifications":        {"id": "The notification's numeric id."},
 	"/api/stalksummary/archive": {"aid": "A kept pt-stalk archive's numeric id."},
+	"/api/cases":                {"cid": "The case's numeric id.", "iid": "An evidence item's id within the case, as the case lists it."},
 	"/api/share/sessions": {"sid": "The shared session's numeric id.", "gid": "A guest's numeric id within the session.",
 		"tid": "A shared terminal's id within the session."},
 	"/api/share/recordings":  {"rid": "A session recording's numeric id."},

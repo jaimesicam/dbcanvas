@@ -1,0 +1,9 @@
+# FLUSH TABLES WITH READ LOCK held 30 s on spx-3 (with a writer on every member). spx-3's own
+# writes stop for 29 s behind the global read lock and its receive queue grows to 277 with
+# no flow control; spx-2, in the same seconds, is unaffected (one momentary ACL-cache lock in
+# its samples must not read as a queue).
+scenario: FTWRL held on one PXC member
+expect:
+  writeStall: crit
+  metadataLocks: crit
+  galera: warn

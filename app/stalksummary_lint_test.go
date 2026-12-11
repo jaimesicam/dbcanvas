@@ -21,6 +21,8 @@ type vsTruth struct {
 	// Allow lists findings that are real in this capture but not what it is about (a busy
 	// shared host, the lab's small redo log); anything else raised is a false positive.
 	Allow []string `yaml:"allow"`
+	// Mode: what the capture anatomy must say it was ("sampled" or "triggered").
+	Mode string `yaml:"mode"`
 }
 
 func loadCorpus(t *testing.T) map[string][]string {
@@ -68,6 +70,9 @@ func TestStalkCorpusTruth(t *testing.T) {
 				continue
 			}
 			got := findings(m)
+			if tr.Mode != "" && (m.Capture == nil || m.Capture.Mode != tr.Mode) {
+				t.Errorf("%s: capture mode should be %s", filepath.Base(dir), tr.Mode)
+			}
 			name := filepath.Base(dir) + "/" + filepath.Base(a)
 			// S7: a quiet capture raises nothing.
 			if tr.Quiet && len(got) > 0 {
@@ -158,6 +163,9 @@ func lintCapture(t *testing.T, name string, m *vsModel) {
 		if len(v.Cites) == 0 {
 			t.Errorf("S1 %s: %s (%s) cites nothing", name, id, v.Headline)
 			return
+		}
+		if v.Confidence == "" {
+			t.Errorf("%s: %s has no confidence level", name, id)
 		}
 		if m.Capture == nil || m.Capture.From == 0 {
 			return

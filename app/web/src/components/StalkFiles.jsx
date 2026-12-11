@@ -54,16 +54,15 @@ export function useArchive(source) {
     let live = true
     ;(async () => {
       try {
-        const blob = source.file || (source.archiveId
-          ? await (await fetch(`/api/ptstalk/archives/${source.archiveId}/download`, { credentials: 'same-origin' })).blob()
-          : null)
+        const url = source.url || (source.archiveId ? `/api/ptstalk/archives/${source.archiveId}/download` : null)
+        const blob = source.file || (url ? await (await fetch(url, { credentials: 'same-origin' })).blob() : null)
         if (!blob) return
         const a = await readTarGz(blob)
         if (live) setArch(a)
       } catch (e) { if (live) setArch({ error: e.message || String(e) }) }
     })()
     return () => { live = false }
-  }, [source?.file, source?.archiveId])
+  }, [source?.file, source?.archiveId, source?.url])
   return arch
 }
 

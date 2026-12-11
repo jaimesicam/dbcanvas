@@ -111,6 +111,7 @@ const (
 	gShare     = "Shared sessions"
 	gKanban    = "Kanban"
 	gMeta      = "API metadata"
+	gCases     = "Case Analysis"
 )
 
 // apiGroupOrder is the order groups are presented in, which is roughly the order a
@@ -121,7 +122,7 @@ var apiGroupOrder = []string{
 	gAuth, gPrefs, gUsers, gTokens, gMeta,
 	gStacks, gTemplates, gCatalog, gImages, gNodes, gClusters,
 	gDataGen, gQueryRun, gExplorer, gBench, gSample, gStockSim, gPerfSim, gPager, gCadet,
-	gPkt, gLog, gFTDC, gStalk, gOpSum, gCaptures, gDebug, gGDB,
+	gCases, gPkt, gLog, gFTDC, gStalk, gOpSum, gCaptures, gDebug, gGDB,
 	gDash, gNotif, gShare, gKanban,
 	gFS, gCerts, gMail, gLDAP, gDNS, gSamba, gK3D, gAIO, gSeaweed, gOpenBao, gRepo,
 }
@@ -520,6 +521,36 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Analyse a cluster-dump already kept on this installation."},
 		{Method: "POST", Path: "/api/stacks/{id}/frames/{fid}/k3d/opsummary", Group: gOpSum, ReadOnly: true, Handler: m((*App).handleOpSummaryNode),
 			Summary: "Capture and analyse a Kubernetes cluster's cluster-dump in one request."},
+
+		// --- Case Analysis: every piece of evidence about one incident, on one board ---
+		{Method: "GET", Path: "/api/cases", Group: gCases, Handler: m((*App).handleCaseList),
+			Summary: "Your cases, newest change first, and what each kind of evidence can and cannot see."},
+		{Method: "POST", Path: "/api/cases", Group: gCases, Handler: m((*App).handleCaseCreate),
+			Summary: "Start a case: a title, and notes if you like. Evidence is added next."},
+		{Method: "GET", Path: "/api/cases/{cid}", Group: gCases, Handler: m((*App).handleCaseGet),
+			Summary: "One case: its frames and nodes, every item with the node it is on, its window and its clock, and the anchors that fixed the clocks."},
+		{Method: "POST", Path: "/api/cases/{cid}", Group: gCases, Handler: m((*App).handleCaseUpdate),
+			Summary: "Change a case's title or notes."},
+		{Method: "DELETE", Path: "/api/cases/{cid}", Group: gCases, Handler: m((*App).handleCaseDelete),
+			Summary: "Delete a case and every file in it."},
+		{Method: "POST", Path: "/api/cases/{cid}/items", Group: gCases, Media: mediaMultipart, Handler: m((*App).handleCaseItems),
+			Summary: "Add evidence — files, archives of files or a paste. Each is recognised, read for the node it is about and the time it covers, and placed on the board."},
+		{Method: "POST", Path: "/api/cases/{cid}/items/{iid}/tag", Group: gCases, Handler: m((*App).handleCaseTag),
+			Summary: "Retag an item: to a node, back to the tray, or back to the proposal; free tags; excluded from the reading; a clock offset by hand."},
+		{Method: "DELETE", Path: "/api/cases/{cid}/items/{iid}", Group: gCases, Handler: m((*App).handleCaseItemDelete),
+			Summary: "Remove an item and its file from a case."},
+		{Method: "GET", Path: "/api/cases/{cid}/items/{iid}/raw", Group: gCases, Media: mediaDownload, Handler: m((*App).handleCaseItemRaw),
+			Summary: "Download an item's file as it was added."},
+		{Method: "POST", Path: "/api/cases/{cid}/items/{iid}/stalksummary", Group: gCases, ReadOnly: true, Handler: m((*App).handleCaseItemStalk),
+			Summary: "Read a pt-stalk item in Stalk Summary's reader."},
+		{Method: "POST", Path: "/api/cases/{cid}/logsummary", Group: gCases, ReadOnly: true, Handler: m((*App).handleCaseLogs),
+			Summary: "Open the case's logs in Log Summary as one bundle, each under its node's name."},
+		{Method: "GET", Path: "/api/cases/{cid}/reading", Group: gCases, Handler: m((*App).handleCaseReading),
+			Summary: "Read a case: every reader's findings on the case's clock and nodes, joined across media into incidents, the questions they answer, and what is missing."},
+		{Method: "GET", Path: "/api/cases/{cid}/report", Group: gCases, Media: mediaDownload, Handler: m((*App).handleCaseReport),
+			Summary: "The case as a report: Markdown (format=md) or a self-contained page (format=html); redacted unless redact=0."},
+		{Method: "POST", Path: "/api/cases/{cid}/topology", Group: gCases, Handler: m((*App).handleCaseTopology),
+			Summary: "Add, rename, move, merge or remove nodes and frames by hand."},
 
 		{Method: "POST", Path: "/api/stalksummary/upload", Group: gStalk, Media: mediaMultipart, Handler: m((*App).handleStalkUpload),
 			Summary: "Upload a pt-stalk archive and turn it into timeline charts, verdicts and configuration advice."},

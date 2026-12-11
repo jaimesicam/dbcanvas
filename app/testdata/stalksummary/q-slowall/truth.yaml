@@ -1,0 +1,7 @@
+# long_query_time=0 with two light clients: every statement is "slow", which says nothing.
+# The slow-query rule must be held; the undersized pool and the busy shared host are real.
+scenario: long_query_time=0
+expect:
+  bufferPoolReads: warn
+  "verdict:bufferPool": warn
+allow: [cpu, "verdict:saturation", checkpointAge, "verdict:redo"]

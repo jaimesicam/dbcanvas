@@ -5338,7 +5338,7 @@ check('refresh: every page with server data offers the top-bar Refresh', () => {
       benchmark: 'Benchmark', 'sample-code': 'SampleCode', 'packet-inspector': 'PacketInspector',
       'operator-debugger': 'OperatorDebugger', 'core-dump': 'CoreDumpAnalyzer', 'stalk-summary': 'StalkSummary',
       'log-summary': 'LogSummary', 'ftdc-summary': 'FTDCSummary', 'operator-summary': 'OperatorSummary',
-      'k8s-states': 'K8sStates', api: 'Api', profile: 'Profile', kanban: 'Kanban' }[n.id]
+      'k8s-states': 'K8sStates', api: 'Api', profile: 'Profile', kanban: 'Kanban', 'case-analysis': 'CaseAnalysis' }[n.id]
     if (!file) { missing.push(`${n.id} (no file mapped — add it here)`); continue }
     const text = readFileSync(new URL(`../src/pages/${file}.jsx`, import.meta.url), 'utf8')
     // useLiveRefresh is useRefresh plus a re-read each time the page comes back on screen.

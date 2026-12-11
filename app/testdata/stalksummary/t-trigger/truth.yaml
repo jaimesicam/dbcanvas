@@ -1,0 +1,7 @@
+# pt-stalk armed on Threads_running > 20 for 2 cycles; 32 clients then start on the source.
+# It fires at Threads_running=36. The page must say it was triggered, and on what.
+scenario: a triggered capture during CPU saturation
+mode: triggered
+expect:
+  threads: warn
+allow: [bufferPoolReads, "verdict:bufferPool", checkpointAge, "verdict:redo"]
