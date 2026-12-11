@@ -42,6 +42,10 @@ var lsValkeyFindings = []func(*lsBundle) []lsFinding{
 	lsFindingVKSplitPromotion,
 	lsFindingVKCleanStopIsInvisible,
 	lsFindingVKInvisible,
+	lsFindingVKSnapshots,
+	lsFindingVKAOFRewrites,
+	lsFindingVKSlowScript,
+	lsFindingVKHostStall,
 }
 
 // lsHasValkey reports whether the bundle contains a Valkey server at all.
@@ -214,6 +218,7 @@ func lsFindingVKKilled(b *lsBundle) []lsFinding {
 	}
 	// A restart loop is a different problem from one kill, and the counter says which.
 	restarts := lsPick(b, func(e lsEvent) bool { return e.Label == "systemd: restarting the server" })
+	oomKilled := lsPick(b, func(e lsEvent) bool { return e.Label == lsLabelVKOOMKilled })
 	f := lsFinding{
 		ID: "vk-killed", Sev: lsSevBad,
 		Title:  "A server was killed, not stopped",
@@ -221,7 +226,59 @@ func lsFindingVKKilled(b *lsBundle) []lsFinding {
 		Advice: "What killed it is not in either half of this file. The OOM killer leaves its record in dmesg, an orchestrator in its own events, and a person in their shell history. Check the memory the node was using against its limit first — a Valkey that forks for a snapshot needs headroom well beyond its dataset, and that fork is the most common moment for the kernel to choose it.",
 		At:     ev[0].TS, Sources: lsSrcSet(ev), Events: lsEventNos(ev, 6),
 	}
-	if len(restarts) > 1 {
+	// How long it was gone, and whether the cluster noticed: a kill that systemd undoes
+	// inside cluster-node-timeout ends without a failover, and that is worth saying.
+	if len(ev) == 1 {
+		k := ev[0]
+		back := lsPick(b, func(e lsEvent) bool {
+			return e.Src == k.Src && e.Label == "Ready — accepting connections" && e.TS >= k.TS && e.TS-k.TS <= 120
+		})
+		if len(back) > 0 {
+			promoted := lsPick(b, func(e lsEvent) bool {
+				return e.Src != k.Src && e.TS >= k.TS && e.TS <= back[0].TS+30 &&
+					(strings.Contains(e.Message, "Failover election won") || strings.Contains(e.Message, "configEpoch set to") && strings.Contains(e.Message, "after successful failover"))
+			})
+			gone := back[0].TS - k.TS
+			if len(promoted) == 0 {
+				f.Detail += fmt.Sprintf(" systemd had it serving again %s later, sooner than the cluster declares a node failed, so no replica was promoted and %s kept its role.", lsDur(gone), lsNode(b, k.Src))
+			} else {
+				f.Detail += fmt.Sprintf(" It was serving again %s later.", lsDur(gone))
+			}
+			f.Until = back[0].TS
+		}
+	}
+	if len(oomKilled) > 0 {
+		f.Title = "A server was killed by the OOM killer"
+		f.Detail += " systemd recorded that the kernel's OOM killer did it: the machine ran out of memory."
+		// A fork just before the kill: the snapshot or AOF rewrite whose copy-on-write tipped
+		// it over (lab-vkx: a primary and its replica, each at a 1 GB limit, killed during a
+		// load while the save schedule and automatic AOF rewrites forked every few seconds).
+		var forks []string
+		seenFork := map[int]bool{}
+		for _, k := range oomKilled {
+			for _, e := range b.Events {
+				if e.Src == k.Src && e.TS <= k.TS && k.TS-e.TS <= 15 &&
+					(strings.Contains(e.Message, "Background saving started") || strings.Contains(e.Message, "Background append only file rewriting started")) && !seenFork[e.No] {
+					seenFork[e.No] = true
+					what := "a snapshot"
+					if strings.Contains(e.Message, "append only") {
+						what = "an AOF rewrite"
+					}
+					forks = append(forks, fmt.Sprintf("%s forked for %s at %s, %s before", lsNode(b, k.Src), what, lsClock(e.TS), lsDur(k.TS-e.TS)))
+				}
+			}
+		}
+		if len(forks) > 0 {
+			if len(forks) > 4 {
+				forks = append(forks[:4], fmt.Sprintf("and %d more", len(forks)-4))
+			}
+			f.Title = "Killed by the OOM killer while forking for persistence"
+			f.Detail += " Just before: " + strings.Join(forks, "; ") + ". A fork's copy-on-write needs memory above the dataset, and a node already near its limit is pushed over by it — the persistence the operator set up is what killed the server."
+		}
+		f.Advice = "Set maxmemory, with room left for a fork's copy-on-write, and look at what else on the machine grew: the kernel's log names every process it killed and how much each held."
+		f.Events = append(f.Events, lsEventNos(oomKilled, 4)...)
+	}
+	if len(restarts) > 1 && len(oomKilled) == 0 {
 		f.Title = "A server was killed repeatedly — systemd is restarting it in a loop"
 		f.Detail += fmt.Sprintf(" systemd restarted it %d times in this window, so what looks like a series of ordinary starts in the Valkey log is one process dying over and over.", len(restarts))
 		f.Events = append(f.Events, lsEventNos(restarts, 4)...)
@@ -419,8 +476,14 @@ func lsVKClusterWasUp(b *lsBundle, t float64) bool {
 
 // lsFindingVKPersistence — the failure that stops writes and does not say so.
 func lsFindingVKPersistence(b *lsBundle) []lsFinding {
+	// Valkey's own storage failures only: a MySQL disk-full in the same bundle was being
+	// reported here as a failed BGSAVE.
+	vk := map[int]bool{}
+	for _, s := range b.Sources {
+		vk[s.Idx] = lsIsValkey(s.Flavour)
+	}
 	ev := lsPick(b, func(e lsEvent) bool {
-		return e.Class == lsClassStorage && e.Sev == lsSevBad
+		return vk[e.Src] && e.Class == lsClassStorage && e.Sev == lsSevBad
 	})
 	if len(ev) == 0 {
 		return nil
@@ -509,6 +572,20 @@ func lsFindingVKFullResync(b *lsBundle) []lsFinding {
 		}
 		if strings.Contains(e.Message, "Replication ID mismatch") {
 			reason = " The primary refused the partial resync because the replication IDs did not match — this replica had been following a different primary, or the primary it asked had been restarted and reset its own history. No backlog size would have helped."
+			// When the refusing primary's own log shows it starting moments before, the
+			// second reading is the one: say so, and name the restart.
+			for _, st := range lsPick(b, func(x lsEvent) bool {
+				return x.Src == e.Src && x.Label == "Ready — accepting connections" && e.TS-x.TS >= 0 && e.TS-x.TS <= 30
+			}) {
+				how := "restarted"
+				for _, k := range lsPick(b, func(x lsEvent) bool {
+					return x.Src == e.Src && x.Subsys == lsSubsysVKSysd && x.Class == lsClassCrash && x.Sev == lsSevBad && st.TS-x.TS >= 0 && st.TS-x.TS <= 60
+				}) {
+					how = "killed and restarted by systemd at " + lsClock(k.TS)
+				}
+				reason = fmt.Sprintf(" The primary, %s, had just been %s: a restarted server begins a new replication history (a new replication ID), so its replica could not resume where it left off and was sent everything. No backlog size would have helped; this is what a primary restart costs each of its replicas.", lsNode(b, e.Src), how)
+				break
+			}
 			break
 		}
 		reason = " The primary refused the partial resync, so the replica's offset was outside what the backlog still held."
@@ -519,6 +596,15 @@ func lsFindingVKFullResync(b *lsBundle) []lsFinding {
 	if len(backlogFreed) > 0 {
 		reason += " The primary had also freed its backlog entirely after repl-backlog-ttl elapsed with no replicas connected, which guarantees a full resync for anything that comes back afterwards."
 	}
+	for _, e := range refused {
+		for _, c := range cite {
+			if d := c.TS - e.TS; d >= 0 && d <= 30 {
+				cite = append(cite, e)
+				break
+			}
+		}
+	}
+	sort.SliceStable(cite, func(i, j int) bool { return cite[i].TS < cite[j].TS })
 	return []lsFinding{{
 		ID: "vk-full-resync", Sev: lsSevWarn,
 		Title:  fmt.Sprintf("A full dataset copy ran %d time(s) where a partial resync would have done", avoidable),

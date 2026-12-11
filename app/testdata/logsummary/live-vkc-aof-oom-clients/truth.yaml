@@ -1,0 +1,8 @@
+# What was done to this stack, by whom and when (UTC). Recorded while it was done, 2026-12-11.
+case: Valkey 9.1 cluster, three primaries with a replica each (vkx-1's replica is vkx-5), 1 GB memory limit per node, AOF on, the default save schedule
+engine: valkey
+actions:
+  - {at: "2026-12-11T08:30:33Z", node: vkx-1, do: other, by: "DEL of a 3,000,000-field hash: 74 ms with lazyfree-lazy-user-del no, 2 ms with yes (Valkey 9's default), UNLINK 3 ms at 08:30:38. Nothing logged", expect: []}
+  - {at: "2026-12-11T08:31:11Z", node: vkx-1, do: backup, by: "BGREWRITEAOF on the primary vkx-1, then on its replica vkx-5 (08:31:27), on two replicas at once vkx-4 and vkx-6 (08:31:43), and on vkx-1 with its own replica vkx-5 (08:31:58): ~0.5 s each, 2-9 MB copy-on-write", expect: [vk-aof-rewrites]}
+  - {at: "2026-12-11T08:33:13Z", node: vkx-2, do: connection-storm, by: "maxclients 100, 300 clients each blocking 20 s: 211 refused (max number of clients reached). Nothing logged", expect: []}
+  - {at: "2026-12-11T08:35:03Z", node: vkx-1, do: oom, by: "10 GB of 1 KB values written to vkx-1 at its 1 GB limit: the save schedule and automatic AOF rewrites forked every few seconds; the OOM killer took the replica vkx-5 at 08:35:11 and the primary vkx-1 at 08:35:13; systemd restarted both", expect: [vk-killed]}

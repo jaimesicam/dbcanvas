@@ -55,6 +55,16 @@ const lsIncidentSlack = 60.0
 // lsIncidentSplit is the gap between one finding's records past which they are two incidents.
 const lsIncidentSplit = 600.0
 
+// lsPerOccurrence are findings that count occurrences ("the primary changed 3 times"): each
+// occurrence is its own incident, so a switchover and a failover a minute later are two
+// stories, not one. lsOccurrenceSplit is the gap that separates occurrences.
+var lsPerOccurrence = map[string]bool{"mongo-shard-no-primary": true, "pg-failover": true, "mongo-election": true, "mysql-redo-pressure": true}
+
+const lsOccurrenceSplit = 30.0
+
+// lsIncidentHeadline are findings that lead any incident they are part of.
+var lsIncidentHeadline = map[string]bool{"pg-wal-full": true, "mongo-chained-stall": true, "pg-split-primary": true, "vk-manual-promotion": true, "vk-host-stall": true}
+
 // lsBuildIncidents joins the bundle's dated findings into incidents, in time order.
 func lsBuildIncidents(b *lsBundle) []lsIncident {
 	ev := map[int]*lsEvent{}
@@ -74,6 +84,9 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 	var spans []span
 	for _, f := range b.Finding {
 		if f.At <= 0 || f.Kind == "note" || f.Kind == "observed" || f.Sev == lsSevOK || f.Sev == lsSevInfo {
+			continue
+		}
+		if lsWindowWide(b, f) {
 			continue
 		}
 		// A finding about the same kind of thing twice, far apart (two probe kills half an
@@ -111,8 +124,12 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 			}
 		}
 		sort.SliceStable(cited, func(i, j int) bool { return cited[i].TS < cited[j].TS })
+		gap := lsIncidentSplit
+		if lsPerOccurrence[f.ID] {
+			gap = lsOccurrenceSplit
+		}
 		for i, e := range cited {
-			if i == 0 || e.TS-cited[i-1].TS > lsIncidentSplit {
+			if i == 0 || e.TS-cited[i-1].TS > gap {
 				parts = append(parts, nil)
 			}
 			parts[len(parts)-1] = append(parts[len(parts)-1], e.No)
@@ -213,7 +230,17 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 		// The lead: worst first, then the most specific claim (inferred over recorded, since
 		// an inference is the reading that explains the records), then the earliest.
 		lead := g.members[0].f
+		// Some findings are the point of any incident they are in, whatever came first: two
+		// primaries is the story; the crash and the failover that led to it are its steps.
+		for _, m := range g.members {
+			if lsIncidentHeadline[m.f.ID] {
+				lead = m.f
+			}
+		}
 		for _, m := range g.members[1:] {
+			if lsIncidentHeadline[lead.ID] {
+				break
+			}
 			if lsSevRank[m.f.Sev] > lsSevRank[lead.Sev] ||
 				(lsSevRank[m.f.Sev] == lsSevRank[lead.Sev] && m.f.Kind == "inferred" && lead.Kind != "inferred") {
 				lead = m.f
@@ -303,6 +330,15 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 		}
 		inc.Title = lsIncidentTitle(b, lead, inc)
 		inc.Summary = lsFirstSentence(lead.Detail)
+		// An incident that is only a change of primary, and the change was asked for, is a
+		// switchover: say so, rather than the count the finding gives for the whole bundle.
+		if lsOnlyPrimaryChange(inc.Findings) {
+			if sw, _ := lsSwitchovers(b, inc, nil); len(sw) == 1 {
+				inc.Title = "A planned switchover to " + sw[0].Node
+				inc.Summary = sw[0].Why
+				inc.Sev = lsSevInfo
+			}
+		}
 		eng := ""
 		for _, s := range b.Sources {
 			if len(inc.Sources) > 0 && s.Idx == inc.Sources[0] {
@@ -313,6 +349,15 @@ func lsBuildIncidents(b *lsBundle) []lsIncident {
 		out = append(out, inc)
 	}
 	return out
+}
+
+func lsOnlyPrimaryChange(ids []string) bool {
+	for _, id := range ids {
+		if id != "pg-failover" && id != "mongo-election" && id != "vk-failover" {
+			return false
+		}
+	}
+	return len(ids) > 0
 }
 
 // lsThinSteps keeps the first, the last, every absent and non-routine step, and as many of
@@ -453,6 +498,41 @@ func lsIsMilestone(label string) bool {
 		"Not safe to bootstrap", "State transfer complete", "Synced and serving", "Joining: state transfer starting",
 		"Server ready for connections", "Replica connected to its source", "Crash recovery running":
 		return true
+	}
+	return false
+}
+
+// lsWindowWide says a finding describes the whole window rather than a moment in it: no
+// records of its own, and dated from its sources' first line to their last (a per-member
+// total such as "60% of slow-operation time was spent waiting"). Joined into incidents, one
+// of these made a member's two hours one incident (lab-mg, read live from set creation).
+func lsWindowWide(b *lsBundle, f lsFinding) bool {
+	if len(f.Events) > 0 || f.Until <= f.At {
+		return false
+	}
+	lo, hi := 0.0, 0.0
+	for _, s := range b.Sources {
+		if len(f.Sources) > 0 && !lsHasInt(f.Sources, s.Idx) {
+			continue
+		}
+		if lo == 0 || s.FirstTS < lo {
+			lo = s.FirstTS
+		}
+		if s.LastTS > hi {
+			hi = s.LastTS
+		}
+	}
+	span := hi - lo
+	// A total over a long stretch (scans at 05:52 and again at 06:55) is the workload's
+	// shape, not a moment: it would join everything between into one incident.
+	return (span > 600 && f.Until-f.At >= 0.9*span) || f.Until-f.At > 600
+}
+
+func lsHasInt(xs []int, x int) bool {
+	for _, v := range xs {
+		if v == x {
+			return true
+		}
 	}
 	return false
 }

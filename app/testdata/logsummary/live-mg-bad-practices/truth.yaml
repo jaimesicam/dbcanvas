@@ -1,0 +1,14 @@
+# What was done to this stack, by whom and when (UTC). Recorded while it was done, 2026-12-11.
+case: Percona Server for MongoDB 8.3, replica set of three (psmrs-1 priority 2), mongodump everywhere, an unindexed field, and the primary or a secondary cut off with writers at w:1 and w:majority
+engine: mongodb
+actions:
+  - {at: "2026-12-11T06:49:13Z", node: psmrs-1, do: other, by: "lab.big filled to 1,000,000 documents; field k has no index", expect: [mongo-collscan-0]}
+  - {at: "2026-12-11T06:52:04Z", node: psmrs-1, do: backup, by: "mongodump of the primary: 124 MB in about 1 s, no write waited over 0.5 s", expect: [mongo-dumps]}
+  - {at: "2026-12-11T06:52:50Z", node: psmrs-2, do: backup, by: "mongodump of a secondary: 124 MB in about 1 s", expect: [mongo-dumps]}
+  - {at: "2026-12-11T06:53:37Z", node: psmrs-2, do: backup, by: "mongodump of both secondaries at once (psmrs-2 and psmrs-3)", expect: [mongo-dumps]}
+  - {at: "2026-12-11T06:54:25Z", node: psmrs-1, do: backup, by: "mongodump of the primary and a secondary at once (psmrs-1 and psmrs-3)", expect: [mongo-dumps]}
+  - {at: "2026-12-11T06:55:02Z", node: psmrs-1, do: other, by: "30 finds on the unindexed field k: 3.7 s, each reading 1,000,000 documents", expect: [mongo-collscan-0]}
+  - {at: "2026-12-11T06:55:06Z", node: psmrs-1, do: ddl, by: "createIndex({k:1}) under a w:1 writer: 1 s; the same 30 finds then took 20 ms", expect: [mongo-index-build]}
+  - {at: "2026-12-11T06:57:02Z", node: psmrs-1, do: partition, hold: 45s, by: "iptables cut the primary off (27017 in and out) for 45 s, a w:majority writer and a w:1 writer on it: it stepped down after 10 s; w:majority got WriteConcernTimeout then NotWritablePrimary, and 46 acknowledged w:1 writes were rolled back when it rejoined", expect: [mongo-member-down, mongo-rollback, mongo-election]}
+  - {at: "2026-12-11T06:59:08Z", node: psmrs-2, do: partition, hold: 45s, by: "the same cut on a secondary: psmrs-3 was replicating from psmrs-2, so w:majority writes on the healthy primary waited until 06:59:39 and 3 timed out", expect: [mongo-member-down, mongo-chained-stall]}
+  - {at: "2026-12-11T07:01:36Z", node: psmrs-1, do: partition, hold: 45s, by: "the primary cut off again with a w:1 writer: 92 acknowledged writes rolled back when it rejoined", expect: [mongo-member-down, mongo-rollback, mongo-election]}

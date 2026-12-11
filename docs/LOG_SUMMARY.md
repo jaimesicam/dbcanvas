@@ -38,6 +38,12 @@ stack at a time: ticking a node in another stack starts a new selection.
 | MongoDB | the `mongod` / `mongos` log |
 | Valkey | the log file if one exists, otherwise the systemd journal (which also carries systemd's own records, such as a process killed by signal) |
 
+Uploaded beside the servers' logs, the tools around them are read as sources of their own,
+named after the node in the file name: xtrabackup's output (`psr-1-xtrabackup.log`),
+pgBackRest's log (`pgs-1-pgbackrest.log`), PgBouncer's log, ProxySQL's `proxysql.log`, and
+PBM's agent (`mrs-1-pbm-agent.log`, from `journalctl -u pbm-agent -o cat` outside Kubernetes).
+They say what the servers do not: a backup that failed, a client the pool dropped.
+
 Nodes that run as VMs work the same way: their logs are read from the same places.
 
 ### Kubernetes (K3D) stacks
@@ -76,8 +82,11 @@ log sidecar is used instead.
 
 You do not need to name or label the files: the format is detected from the content. The
 detector recognises MySQL/PXC, PostgreSQL (including Patroni), MongoDB and Valkey logs,
-the six operators' logs, the PXC binlog collector's and `pbm-agent`'s logs, and the JSON
-output of `kubectl get events -o json`.
+the six operators' logs, the PXC binlog collector's and `pbm-agent`'s logs, Percona
+XtraBackup's output (8.0 and later), and the JSON output of `kubectl get events -o json`.
+
+Name a backup log after its node (`pxc-1-xtrabackup.log`, `db2_xb.log`) and it is read as
+evidence about that node: when the backup ran, the lock it held, its size and result.
 
 Upload every member's log from the same period, not only the one that looks broken. A node
 reporting that a peer went away is describing its own network as much as the peer, and only
@@ -101,13 +110,8 @@ the peer's log for the same seconds can tell the two apart.
 ## Read the page
 
 The page is laid out top to bottom as: **Sources**, **What the work cost** (MongoDB only),
-**What happened**, the open **incident** and what **Generate** made of it, **Verdict**,
-**Cluster timeline**, **Files**, **Events** with the selected **Record**, and **What happened
-most**.
-
-Every claim on the page can be traced to the lines it rests on: a sentence of the verdict, a
-step of an incident, a colour on a lane. When a claim has no line behind it, it says so and
-says what it was read from instead.
+**Verdict**, **Cluster timeline**, **Events** with the selected **Record**, and **What
+happened most**.
 
 ### Sources
 
@@ -143,78 +147,11 @@ instance.
 A record the log itself marked as an error, and that Log Summary does not recognise, is
 never shown as Background. Every row shows the glyph and word as well as the colour.
 
-### What happened
-
-One line per incident, in time order: what happened, to which nodes, from when to when, and
-what kind of claim it is. An incident is the findings about one thing joined together: a
-killed member is a crash, a member the others lost, time not serving and often an election,
-and it reads as one line, not four. Hover a line to light its band on the timeline; click it
-to open the incident.
-
-### An incident
-
-The steps in time order, each a record you can open in the file: for a killed PXC member,
-*ended without a shutdown record* (placed before the moment its peers declared it gone),
-*declared inactive* on the survivors, the first restart *not safe to bootstrap* and aborting,
-the second joining by IST, and *synced*. A dashed step (⌀) is a record that is **absent**:
-what would be in the log if the obvious alternative were true. Below the steps:
-
-- **Looks like a lab case**: the lab cases whose records this incident shares most, with what
-  was done there (see [Lab cases](#lab-cases)).
-- **What else fits**, **Settle it** (see [Settling a reading](#settling-a-reading)),
-  **Missing here** (logs of members the incident names that are not in the bundle) and
-  **Findings it joins**.
-- **Generate** (see [Generate](#generate)).
-
-### Notes, the report, keys and links
-
-- **Notes.** An incident takes notes: what you know that the logs do not say ("customer
-  confirmed: they ran systemctl restart"). Tick **this is what was done** when the note is the
-  truth; the report then flags the bundle as a candidate lab case. Notes stay with the bundle
-  and follow their incident when the bundle is read again.
-- **Report.** **report (Markdown)** under Sources downloads the page as Markdown: the sources,
-  each incident with its steps and the lines they cite (⌀ for an absent record), what else
-  fits, how to settle it, the lab cases it resembles, the notes, and the verdict.
-- **Keys.** `j` / `k` next and previous incident, `g` Generate for the open one, `Esc` closes
-  it, `/` the event search, `[` / `]` zoom the window in and out. In **Files**, `j` / `k` /
-  `n` / `p` move between lines instead.
-- **Notes on lines.** A line pinned in **Files** takes notes too; the report lists them under
-  "Notes on lines".
-- **Links.** The address keeps the bundle, the open incident and the window
-  (`#diagnose/logs?bundle=…&inc=inc-2&from=…&to=…`): reload or share it and land in the same
-  place, as long as the bundle is still in memory.
-
-### Compare
-
-**Compare these incidents with another bundle, or with each other** under **What happened**
-pairs each incident with the most similar one (the most record kinds in common, at least
-35 %) in another bundle, such as last week's capture, or in the same bundle (two incidents of
-a kind). Each pair says how long each lasted and how many records are in both or only in one.
-Click a pair for the records side by side: seconds into each incident, and the difference.
-Records are matched by kind, and by node when both bundles name the same nodes.
-
-### Claim kinds
-
-Every finding and incident carries a badge saying what kind of claim it is:
-
-| Badge | Meaning |
-| --- | --- |
-| **Recorded** | a line in the log says it |
-| **Inferred** · strong / likely | read from the lines by a rule; *likely* when something else writes the same records, and **What else fits** lists it |
-| **Absent** | something that would be in the log is not |
-| **Log limit** | what this kind of log cannot show; silence there is not evidence |
-| **DBCanvas** | not from the log: what a server answered when its log was collected |
-
 ### Verdict
 
 Conclusions drawn from the whole bundle, worst first. Each one has a severity, a title,
-what was found, its claim kind, and usually advice. **— show me** narrows the timeline to
-that moment and shows every node's state there. Under each:
-
-- **What supports this?** lists the records it cites; each opens its line in **Files**.
-- **What else fits**, **Settle it** and **Missing here**, as on an incident.
-
-See [What the verdict can report](#what-the-verdict-can-report).
+what was found, and usually advice. **— show me** narrows the timeline to that moment and
+shows every node's state there. See [What the verdict can report](#what-the-verdict-can-report).
 
 When you drag a window on the timeline, the verdict narrows too:
 
@@ -240,39 +177,7 @@ member that logged no transition and reports itself in the primary component mus
 been `SYNCED` — is drawn faded and marked *deduced* in the tooltip. A deduced state never
 extends before the source's first record; before that the lane is `UNKNOWN`.
 
-Over the lanes:
-
-- each **incident** is a band across the nodes it involves; click it to open the incident;
-- a dashed line marks an **absent** record, such as the shutdown a killed server never wrote;
-- **hatching** marks where a node's log does not reach (before its first record, after its
-  last), so silence is not read as health;
-- with **Generate** open, a **What was done** row shows the actions read from the logs.
-
 See [Node states](#node-states) for every state and its colour.
-
-### The DBCanvas layer
-
-For a bundle read from a stack, a **DBCanvas** strip over the lanes shows what DBCanvas did on
-the stack during the window (solid: node starts, stops and restarts with who asked,
-switchovers, Performance Sim faults, drills, Log Summary runs, deploys) and what it saw (hollow:
-role changes, failovers, alerts). An incident whose nodes DBCanvas acted on around it says
-**Confirmed by what DBCanvas did**. The layer never changes a reading: the reading is the
-logs' own, and with the layer switched off the page shows exactly what the logs alone say.
-An uploaded bundle has no layer.
-
-### Files
-
-The logs themselves, one source at a time, with every line explained. Hover a line to read
-it; click to keep it in the panel.
-
-- An event's line is coloured by severity in the gutter; ● marks a record the finding or
-  incident you came from cites.
-- A grey line was not made an event, and says why: a routine record (and the pattern that
-  matched it), or a record nothing in the catalogue recognises.
-- The panel gives what the record is, **Here:** what it means given the lines around it
-  (*a stop by signal (SIGTERM)… it finished cleanly 13.3 s later*), what else writes the same
-  record, the commands that tell them apart, and the findings that rest on it.
-- `j` / `k` next or previous event, `n` / `p` next or previous cited record, `Esc` unpins.
 
 ### Events
 
@@ -307,107 +212,32 @@ the reading. **scratchboard** sends those lines to the Scratchboard's Log filter
 Member UUIDs are replaced with node names wherever any log in the bundle names them, with
 the UUID kept alongside.
 
-### Settling a reading
-
-A database cannot log what killed it. **Settle it** gives the commands that can, with the
-node and the time window filled in, for example
-`journalctl -o short-iso --utc --since … -u 'mysql*'` and
-`dmesg --time-format iso | grep -i -E 'killed process|out of memory'`.
-
-Run one on the server and paste its output under **Ran one? Paste the output here**, choosing
-the node it came from. It becomes a source of the bundle and the bundle is read again:
-
-| The pasted output shows | The silent end now reads |
-| --- | --- |
-| `Out of memory: Killed process … (mysqld)` | killed by the OOM killer (recorded) |
-| `code=killed, status=9/KILL` | killed by SIGKILL, outside a stop (recorded) |
-| `State 'stop-sigterm' timed out. Killing.` | a stop that timed out and was killed (recorded) |
-| `Stopping …` and nothing after | killed while stopping |
-| neither, over the whole stretch | killed outside systemd (`kill -9`, a tool) or power loss |
-
-ISO timestamps are read exactly; any other stamp is taken as UTC and marked approximate.
-
-Two other kinds of output can be pasted the same way:
-
-- **`SHOW REPLICA STATUS\G`** (or `SHOW SLAVE STATUS\G`) from a replica is taken as what that
-  replica answers now, like the state DBCanvas reads when it collects a log. A finding that
-  replication "was stopped and this log would not show it starting again" then says whether
-  it is running.
-- **`kubectl get events -o json`** becomes a Kubernetes events source. A shutdown, a silent end
-  or a pod's first start-up that follows Kubernetes killing the container says so: the
-  liveness probe, a pod deletion or rollout, or the memory limit.
-
-### Generate
-
-**Generate** on an incident reads what was done from its steps, by fixed rules (the same logs
-always give the same plan), and how to make the same lines appear again:
-
-- **Steps**: each action (kill, start, stop, restart, stop the applier, FLUSH TABLES WITH READ
-  LOCK, freeze, a duplicate key, a partition, a switchover) with its command, its hold, the records it was read from,
-  and the records to expect.
-- **Lab**: a `dbcanvas up` line for the same kind, version and members, and the
-  **assumptions** the logs could not settle (when a kill happened is only bounded; how long a
-  stopped applier stayed stopped is not logged).
-- **Performance Sim**: a scenario for the actions a sim fault covers (kill, freeze, stop the
-  applier, FTWRL), to run with `dbcanvas perfsim run STACK --scenario FILE --wait`.
-- **Runbook**: the plan in Markdown for your own test servers.
-
-- **Run in DBCanvas**: builds the lab, carries the steps out on it, and compares what it
-  wrote with this incident (see [Run in DBCanvas](#run-in-dbcanvas)).
-
-**Checklist to Scratchboard** opens the steps as a checklist card. A run that reproduces the
-same records shows the same lines; it does not prove the original had the same cause: an OOM
-kill and `kill -9` write the same log.
-
-### Run in DBCanvas
-
-**Run in DBCanvas** on the Generate panel does the plan for you, on a lab it builds for the
-purpose:
-
-1. **Build the lab.** A new stack, `repro-<incident>-<MMDD-HHMM>`, of the kind, version and
-   members Generate read from the logs, with a 4 h lifetime.
-2. **Let it settle** for 45 s, so the steps' records stand apart from the deploy's.
-3. **Carry out the steps** at the same offsets as the original: a kill (SIGKILL) and the start
-   after its hold, a stop or restart of the database service, STOP REPLICA on the applier and
-   START after its hold, FLUSH TABLES WITH READ LOCK, a freeze, a partition (100 % packet loss on the
-   node's database and cluster ports, then lifted), a switchover (DBCanvas's own, to the node
-   that took over). A duplicate key needs a person and is left out; the report shows its
-   records as missing.
-4. **Let it recover** for 90 s, then **collect** the lab's logs as a new bundle.
-5. **Compare.** The match report lists every record of the original incident: written again on
-   the same node or missing, when (seconds after the first step, in the original and in the
-   lab) and how far apart, and what the lab wrote that the original does not have. A
-   record marked ⌀ is one that is absent in the original, and it matches when it is absent
-   in the lab too.
-
-When at least 80 % of the records are written again, the run counts as a reproduction and is
-kept as a lab case (the lab's logs, a `truth.yaml` of the steps as they were carried out, and the
-case itself, under `logsummary/labcases/` in DBCanvas's data folder). From then on an
-incident that looks like it shows what was done here under **Looks like a lab case**.
-
-A run acts only on the stack it built. The lab is left running for you to look at; remove it
-in Stacks when you are done, or let its lifetime end. Runs are kept in memory and do not
-survive an app restart; a kept lab case does.
-
-### Lab cases
-
-A lab case is a set of logs captured on a DBCanvas stack where the incident was caused on
-purpose, with a `truth.yaml` saying what was done, to which node, when and by whom. Each
-incident is matched against them by the kinds of record it is made of, and the best matches
-show under **Looks like a lab case** with what was done there. The cases live under
-`app/testdata/logsummary/live-*`; a test checks that each one reads as its truth says.
-
-**Lab cases and coverage** on the page shows them: a matrix of topology (PXC, MySQL
-replication, MongoDB replica set, PostgreSQL streaming, Valkey…) against what was done (kill,
-FTWRL, stop the applier, freeze…). A cell is green when the reading found every finding the
-truth expects, amber when it missed one (the tooltip says which), grey for a case with no
-expectation; an empty cell has no case yet. Below it, any record kind or finding lists the
-cases that exercise its rule. A run kept as a lab case expects the findings the original
-incident had.
-
 ### What happened most
 
 The most common event types, worst first. Click one to filter the event list to it.
+
+### Incidents, notes and the lab
+
+- **What happened** lists the incidents: findings that belong together, on the same nodes and
+  close in time, each with its steps in order. A planned switchover and a kill a minute later
+  are two incidents; a kill and the full resync it forced are one. A backup is never an
+  incident: it is a note that says where it ran and what it cost.
+- **Notes.** Pin a note to an incident; tick **this is what was done** when you know the cause.
+  Notes travel with the bundle and go into the Markdown report.
+- **Add this bundle to the lab** appears once a note says what was done. Every log is fetched
+  and run through the Redactor in the page, together with the notes and the file names, so one
+  address or host gets one replacement everywhere. You see what was masked (counts and the
+  mapping) and can add words of your own (a customer, a schema). Only the redacted text is
+  sent. The new case expects whatever the confirmed incident found, so the coverage matrix
+  shows it green when the redacted reading finds the same, and amber when it does not.
+- **⌘K** (Ctrl+K) on this page also lists: open an incident, Generate for the open incident,
+  events of one node, one kind of event, only Bad events, the whole window, and download the
+  report.
+- **The DBCanvas layer** (bundles read from a stack, switchable): markers for what DBCanvas did
+  and saw, a thin strip under each lane with the watcher's samples (role as the shade, QPS as
+  the line; hover for lag and problems), and one strip per Performance Sim run that overlaps the
+  window (throughput, with a red tick for every second with errors). It can confirm a reading,
+  never replace it; turned off, the lanes are the logs alone.
 
 ### What the work cost (MongoDB)
 
@@ -428,8 +258,31 @@ verbosity.
   desyncs, bootstraps, and a low flow-control interval.
 - **Tells apart** a member that left cleanly from one that was lost: a lost member is
   preceded in the survivors' logs by reconnect attempts and a suspect timeout.
+- **Schema changes:** a change run with `wsrep_OSU_method=RSU` is recorded member by member,
+  with the statement; the reading lists where and in which order it ran, how long each member
+  was desynced, and warns when a member never got it. These desyncs are not reported as
+  backups.
+- **Creation:** the bootstrap, the joiners' first state transfers and their differing views
+  while they join are notes ("While the cluster was being created: …"), not incidents.
 - **Cannot see:** flow-control pauses. Read `wsrep_flow_control_paused`, `_sent`, `_recv`
   and `wsrep_local_recv_queue_avg`, or the same series in PMM.
+- **Cannot see:** a schema change in TOI (the default). Measured: a no-op `ALTER TABLE` of a
+  720 MB table stopped every write in the cluster for 5.5 s and wrote nothing in any member's
+  log. The binary log and the slow log have it.
+
+### Backups and write bursts (MySQL family)
+
+- **Backups** are one note, never an incident: on which node, in which role (primary,
+  secondary, a Galera state), how long, which lock was held and for how long, the size and the
+  result, and which ran at the same time (two secondaries, the primary and a secondary). From
+  XtraBackup's own output when it is in the bundle; otherwise from the one line XtraBackup leaves
+  in the server's log when it connects (a keyring-component warning), which gives the start
+  only. A failed backup, or one that took `FLUSH TABLES WITH READ LOCK`, raises the note to a
+  warning. A Galera donor's state transfer also runs XtraBackup and is not counted.
+- **Redo log pressure:** bursts of writes InnoDB could not absorb, with the capacity, and when
+  they hit every member at once (a replicated bulk load, large update or table copy).
+- **A disk that fills:** InnoDB's ENOSPC records (error 28, "The table … is full") as "A disk
+  filled up", with the node and the file being written.
 
 ### MySQL asynchronous replication
 
@@ -437,8 +290,21 @@ verbosity.
   binary logs the replica needed), whether it recovered, and source or replica crashes.
 - **Reports** a replica that reconnected with nothing saying it had disconnected — the only
   trace an outage of the network path leaves.
+- **Writes on a replica:** a duplicate key on apply is read as the row having been written on
+  the replica directly (read_only off): an errant transaction, with how to find and settle it.
 - **Cannot see:** replication lag. Read `Seconds_Behind_Source` or
-  `performance_schema.replication_applier_status_by_worker`.
+  `performance_schema.replication_applier_status_by_worker`. Measured: a 1M-row UPDATE put a
+  replica 21 s behind, and 200k rows updated in a table with no primary key put it 138 s
+  behind; neither left a line. A redo-log burst that reaches a replica later than its source
+  shows how far behind it was applying.
+- **ProxySQL** (its own log beside the servers'): backend connections refused at a server's
+  `max_connections`, servers shunned for it, and clients that got "Max connect timeout".
+  Measured: with ProxySQL's per-server limit above the servers' own, a replica refused and was
+  shunned while clients saw nothing; with it set to 100, about 100 of 300 clients got errors
+  and no server refused anything.
+- **Cannot see:** metadata-lock queues. An ALTER behind an open transaction made reads on the
+  table wait 36.8 s and wrote nothing; with `lock_wait_timeout=2` and a retry the waits were
+  about 2 s. A note says so on every non-Galera MySQL bundle.
 
 ### Group Replication and InnoDB Cluster
 
@@ -448,6 +314,9 @@ verbosity.
   recoveries, and members stuck recovering.
 - **Files as Background** the `[ERROR]` lines MySQL Shell writes while it checks an
   instance (for example the `mysqlsh.test` channel), with an explanation.
+- **Creation:** MySQL Shell building the cluster (its instance checks, the clones that seed
+  the members, their differing views while they join) is a note, not an incident; the
+  election count leaves out the group's first primary.
 - **Cannot see:** flow control. Read `performance_schema.replication_group_member_stats`.
 
 ### MongoDB (standalone, replica set, sharded cluster)
@@ -456,13 +325,30 @@ verbosity.
   (with the operation count, collections and rollback file path), initial syncs, members
   that fell off the oplog, unclean shutdowns, sync-source churn, dropped connections, index
   builds, cache-size and host-setting warnings, and slow-operation costs.
-- **A frozen member:** when its peers lose a member, its own log is silent across that, and it
-  comes back without a start-up reporting every other member down, it was frozen or cut off
-  (SIGSTOP, a paused VM, a network cut). Its reports on waking are not counted against the
-  others.
+- **A member cut off from the rest:** when one member reports every other member down at
+  the moment they report it down, and keeps logging, it is read as a network cut around
+  that member: one finding per cut, and its view of the others is not taken as the set's
+  (a cut-off secondary no longer reads as the set having no primary).
+- **Rollbacks, one per occurrence:** each with its count, files, and the span of writes it
+  undid — the seconds a cut-off primary went on accepting w:1 writes before stepping down
+  (measured: 46 and 92 acknowledged writes lost; a w:majority writer beside it lost none it
+  had been told were saved).
+- **Chained replication:** a secondary lost while another secondary was replicating from
+  it, and the w:majority writes on the primary that waited meanwhile (measured: about 30 s,
+  three writes timed out, with two of three members up).
+- **mongodump:** each run, where, and whether runs overlapped, read from the connections
+  that name the tool — on a small dataset the only line a dump leaves.
 - **mongos and config servers:** shards with no primary, and changes to the cluster's
   shape (shards added, collections sharded, chunks split, moved or merged — recorded by the
   config server primary).
+- **Connection limit:** clients refused at `net.maxIncomingConnections`, counted per member
+  (measured: 400 clients against 200, 410 refusals).
+- **PBM outside Kubernetes:** each backup with the member whose agent won it and its role
+  (a secondary unless `backup.priority` says otherwise); PBM's own oplog copy during a backup
+  is not read as point-in-time recovery. A second backup while one runs is refused by the
+  `pbm` command and never reaches an agent's log.
+- **Config servers down:** besides "no primary", what it cost — measured with the only config
+  server killed: every write through the mongos waited about 15 s, two failed.
 - **Cannot see:** replication lag (use [FTDC Summary](FTDC_SUMMARY.md) on
   `diagnostic.data`), or failed routing on a `mongos`.
 
@@ -478,14 +364,35 @@ verbosity.
   small, checkpoint sync stalls, `work_mem` spills (with sizes), slow statements, lock
   waits and deadlocks — and a note when `log_min_duration_statement`, `log_temp_files` or
   `log_lock_waits` are off, because then a quiet log proves nothing.
-- **Copied logs:** `pg_basebackup` and `pg_rewind` copy the log directory with the data, so a
-  replica's log file, or a rewound primary's, begins with its source's records, stamps and
-  process ids unchanged. Records that two logs hold line for line, at the start of one of
-  them, are read only on the server that wrote them; the copy's lane shows what it wrote
-  itself, and **Files** marks the copied lines "Written on …, not here".
-- **No primary** is measured from Patroni's lock and, when a leader is killed and keeps its
-  lock until the TTL runs out, from the standbys losing their stream to the promotion.
-  A rewind that reports "no rewind required" is not a divergence.
+- **Lock queues** (from `log_lock_waits`): a schema change stuck behind an open transaction,
+  with every query on the table queued behind it and for how long ("blocked the table for
+  27.1s"); the same change run with `lock_timeout` and retried, which caps the waits (a note,
+  not an incident); and queries waiting behind an exclusive lock such as `VACUUM FULL`'s.
+- **Vacuum held back:** autovacuum runs that found rows dead but not yet removable, how many
+  and how often it came back for nothing — an open transaction, slot or standby feedback is
+  holding them (needs autovacuum logging, `log_autovacuum_min_duration`).
+- **Backups:** a base backup's only trace is the checkpoint it forces on the server it copies
+  (a restartpoint on a standby); the reading lists them, on which member and in which role, and
+  which ran together, as one note. With pgBackRest as `archive_command`, its "backup history
+  file archived" line in the server's log marks each backup's end, so backups and manual
+  `CHECKPOINT`s are told apart; pgBackRest's own log adds every run with its result — a second
+  backup refused while one runs (`[050]`), a standby backup with no standby configured
+  (`[056]`) — which the server's log never shows. A standby backup taken before the primary has
+  checkpointed again leaves no line at all.
+- **pg_wal full:** the server stops and cannot restart until there is space; one finding per
+  episode with how long it was down, and what the log shows was holding the WAL (a slot
+  invalidated by `max_slot_wal_keep_size`, forced checkpoints, failing archiving). Measured with
+  an unread slot: with the cap the slot was invalidated, without it the server was down 21 s.
+- **Replication slot invalidated** for exceeding `max_slot_wal_keep_size`: its consumer must be
+  rebuilt.
+- **PgBouncer:** clients dropped after `query_wait_timeout` and refused at `max_client_conn`.
+  Measured: 300 clients holding 20 s through a pool of 20: 160 dropped after 120 s; straight at
+  PostgreSQL: 201 refused. PostgreSQL's log shows none of the pool's.
+- **A process killed under the postmaster** (signal 9, the OOM killer most often): the query it
+  was running, and that every session was cut and the server recovered. Paste `journalctl -k`
+  for the node to settle whether it was memory.
+- **Two primaries:** a standby promoted while the old primary was running again (no failover
+  manager, systemd restarting it), and the members still following the old one.
 - **Language:** messages are matched in English. A server with non-English `lc_messages`
   is only partly readable; adding `%e` (SQLSTATE) to `log_line_prefix` helps.
 - **Cannot see:** replication lag. A standby logs `waiting for WAL to become available`
@@ -498,9 +405,32 @@ verbosity.
 - **Flags:** automatic and manual failovers, a cluster refusing every client because slots
   are uncovered (`CLUSTERDOWN`), a shard failing with nothing to take over, a returning
   primary whose writes were discarded, a server killed rather than stopped (from systemd's
-  record), failed background saves, avoidable full resyncs, and promotions by hand.
+  record), failed background saves, avoidable full resyncs, and promotions by hand. A kill
+  that systemd undoes before the cluster declares the node failed says that no replica was
+  promoted, and the full copy its replica then needs is put down to the restart and shown in
+  the same incident.
+- **Snapshots are backups, not incidents:** one note lists every snapshot, on which node and
+  in which role, whether the `save` schedule or a `BGSAVE` asked for it, how long it took and
+  its copy-on-write peak; it says when two ran at once (two replicas, or a primary and its own
+  replica) and when every copy of a shard forked together because replicas trip the same `save`
+  rule. The fork's own length is not in the log (`INFO persistence`, `latest_fork_usec`).
+- **Memory exhaustion:** every node reporting every other as failing at once is read as the
+  hosts stalling (memory, CPU, a paused VM), not a partition; with systemd's "killed by the OOM
+  killer" after it, as memory running out — and it heads the incident, with the cluster-down,
+  failover and demotion findings as its consequences.
+- **Long scripts:** "Slow script detected" — every other client got BUSY; how long is not logged.
+- **AOF rewrites** are backups too: asked for (`BGREWRITEAOF`) or automatic
+  (`auto-aof-rewrite-percentage`, which a bulk load sets off again and again), on which node and
+  role, with copy-on-write and overlaps.
+- **Killed while forking:** an OOM kill seconds after a snapshot or AOF rewrite began is read as
+  the fork's copy-on-write pushing a node at its memory limit over (measured: a primary and its
+  replica at 1 GB, both killed during a load).
 - **Files as Background** the memory-overcommit and THP warnings every start prints.
-- Cluster formation (slots not yet covered) is not reported as an outage.
+- Cluster formation (`valkey-cli --cluster create`: slots not yet covered, each replica's
+  first full copy) is not reported as an outage or counted as time not serving.
+- **Cannot see:** a big `DEL` (measured: 74 ms blocked on a 3M-field hash with
+  `lazyfree-lazy-user-del no`, 2 ms with Valkey 9's default `yes`), clients refused at
+  `maxclients` (211 of 300, nothing logged), `KEYS *`.
 - **Cannot see:** evictions, `MISCONF` write refusals, or failed logins. A failed
   background save in the bundle raises this note to a warning.
 
@@ -579,11 +509,12 @@ below are as shown on the page (N and durations are filled in).
 | Any bundle | These logs do not cover a common period · Only one member's log is here · Nothing was written in this window · No problems found in this window |
 | PXC / Galera | A server stopped abnormally · A node restarted after an unclean stop · A member was lost, not shut down · A member left the cluster cleanly · A node lost the primary component · The cluster split — one side kept quorum, the other did not · The nodes did not agree on who was in the cluster · Time spent not answering queries · A rejoin needed a full SST because the gcache was too small · A full state snapshot transfer ran · A state transfer failed · A member desynced itself from the group · A new cluster was bootstrapped · Flow-control pauses are not recorded in this log |
 | Async replication | Replication stopped · Replication is still broken at the end of the log · A replica reconnected without anything saying it had disconnected · Replication lag is not recorded in this log |
+| MySQL family | A disk filled up · ProxySQL ran out of backend connections · Metadata-lock queues are not recorded in this log · N backup(s) taken (, N failed / under the global read lock) · Writes outran the redo log N times · A schema change was rolled out member by member (RSU) · A schema change reached only some members (RSU) · A schema change in TOI leaves no trace in this log · While the cluster / group was being created: … |
 | Group Replication | A member left the group and went back to accepting writes · A member has transactions the group does not, and was refused · A server restarted and never rejoined its group · The group elected a new primary · A member rebuilt itself from a clone · A member is stuck recovering and is not serving · Some of these errors are MySQL Shell testing the instance, not failures · Flow control leaves no trace in this log at all |
-| MongoDB | Acknowledged writes were rolled back and lost · The set had no primary for … · The set elected a primary · A member could not be reached by the rest of the set · A member rebuilt itself from another member's data · … fell off the end of the oplog · Members could not settle on a sync source · Connections to … were dropped and re-made · Index builds in this window · WiredTiger cache configured at … · Replication lag is not in this log |
+| MongoDB | Acknowledged writes were rolled back and lost · The set had no primary for … · The set elected a primary · A member could not be reached by the rest of the set · A member rebuilt itself from another member's data · … fell off the end of the oplog · … was cut off from the rest of the set · Losing one secondary stalled w:majority writes … · mongodump ran … · N connection(s) refused at the connection limit · Members could not settle on a sync source · Connections to … were dropped and re-made · Index builds in this window · WiredTiger cache configured at … · Replication lag is not in this log |
 | MongoDB sharded | A shard had no primary to route writes to · A shard changed primary · The cluster's shape changed · Failed routing is not in the router's log |
-| PostgreSQL | The cluster changed primary · The cluster had no primary for … · A member was rebuilt from the leader · A diverged member had its writes discarded · Replication cannot resume by itself · Patroni could not reach the DCS · … queries were cancelled on a standby by recovery · The connection limit was reached N time(s) · Checkpoints are being forced by WAL volume · How … was performing, from its own log · Replication lag is not in this log |
-| Valkey | The cluster refused every client for … · A server was killed, not stopped · A returning primary had its writes discarded · A shard failed and nothing took over · A background save failed — writes were being refused · A full dataset copy ran N time(s) where a partial resync would have done · A node was promoted to primary by hand · A clean stop and a crash look identical from the other nodes · Evictions, MISCONF refusals and failed logins are not in this log |
+| PostgreSQL | A schema change queued behind a transaction and blocked the table for … · A schema change waited with lock_timeout and retried N time(s) · Queries waited … for an exclusive lock · N backup(s) · pg_wal filled up: … stopped and could not restart · N replication slot(s) invalidated for holding too much WAL · pgBackRest: N backup run(s), N failed · PgBouncer dropped or refused N client(s) · Vacuum could not remove N dead rows: something older still needed them · A query's process was killed (out of memory, most likely) and the whole server restarted · Two primaries: a standby was promoted while the old primary was still running · The cluster changed primary · The cluster had no primary for … · A member was rebuilt from the leader · A diverged member had its writes discarded · Replication cannot resume by itself · Patroni could not reach the DCS · … queries were cancelled on a standby by recovery · The connection limit was reached N time(s) · Checkpoints are being forced by WAL volume · How … was performing, from its own log · Replication lag is not in this log |
+| Valkey | The cluster refused every client for … · A server was killed, not stopped · A returning primary had its writes discarded · A shard failed and nothing took over · A background save failed — writes were being refused · A full dataset copy ran N time(s) where a partial resync would have done · A node was promoted to primary by hand · A clean stop and a crash look identical from the other nodes · Evictions, MISCONF refusals and failed logins are not in this log · N snapshot(s) taken: N on demand, N by the save schedule · Memory ran out: every node stalled, then the OOM killer took a server · A server was killed by the OOM killer · A Lua script blocked the server · N AOF rewrite(s) · Killed by the OOM killer while forking for persistence |
 | PXC operator | A restore / point-in-time restore — the cluster was down for … · N backup(s) completed · N backup(s) started and no success was recorded · Point-in-time recovery has a gap and cannot cross it · No binlog collector log is in this bundle · A rolling restart applied a configuration change to every member · The operator could not reconcile the cluster · A member was shut down while it had no primary component · The operator's log says nothing about N of the M incident(s) in the members' logs · What this cluster is actually configured with |
 | PSMDB operator | Point-in-time recovery is switched on and is not running · The oplog is being sliced by … · No member recorded slicing the oplog · A restore ran with the cluster still accepting writes · A rolling restart was blocked for … · The operator held the cluster in `initializing` for … · A backup agent could not reach its cluster · N backup(s) finished / failed · What this cluster is actually configured with |
 | PostgreSQL operators | CloudNativePG moved the primary — no writes for … · WAL archiving has been failing for … · N backup(s) succeeded · pgBackRest reports no backups in the repository · A restore took the cluster down for … · A recovery created a new cluster beside the original · The operator's log says nothing about N of the M incident(s) in the members' logs |
@@ -684,24 +615,13 @@ curl -s -H "$AUTH" "$API/api/logsummary/bundles/<bundle-id>/events?sev=bad,warn&
 | POST | `/api/logsummary/collect` | read nodes' logs: `{"stackId", "nodeIds", "lines", "label"}` |
 | POST | `/api/logsummary/upload` | multipart upload: `files` (up to 12), optional `label` and `engine` |
 | GET | `/api/logsummary/bundles` | list bundles |
-| GET | `/api/logsummary/bundles/{id}` | one bundle with its verdict (`findings`) and `incidents` |
+| GET | `/api/logsummary/bundles/{id}` | one bundle with its verdict |
 | DELETE | `/api/logsummary/bundles/{id}` | forget a bundle |
-| GET | `/api/logsummary/bundles/{id}/events` | events: `sev` (comma list of `bad,warn,ok,info`), `src`, `class`, `q`, `fromTs`, `toTs`, `nos` (comma list of event numbers), `limit` (1–2000, default 200), `offset` |
+| GET | `/api/logsummary/bundles/{id}/events` | events: `sev` (comma list of `bad,warn,ok,info`), `src`, `class`, `q`, `fromTs`, `toTs`, `limit` (1–2000, default 200), `offset` |
 | GET | `/api/logsummary/bundles/{id}/timeline` | lanes and ticks: same filters plus `buckets` (2–1000, default 180) |
 | GET | `/api/logsummary/bundles/{id}/at?at=<unix-seconds>` | every node's state at one instant |
 | GET | `/api/logsummary/bundles/{id}/sources/{src}/raw` | download a source; with `line` and `context`, just the lines around it |
 | POST | `/api/logsummary/bundles/{id}/offset` | set a source's clock offset |
-| GET | `/api/logsummary/bundles/{id}/sources/{src}/lines?from=&to=` | a range of a source's lines (up to 5,000) with a note for every record in it |
-| POST | `/api/logsummary/bundles/{id}/evidence` | add pasted host output: `{"node", "text", "name"}`; returns the bundle read again |
-| GET | `/api/logsummary/bundles/{id}/reproduce?incident=inc-N` | Generate for one incident |
-| POST | `/api/logsummary/bundles/{id}/reproduce/run` | Run in DBCanvas: `{"incident": "inc-N"}`; needs the scope that deploys stacks |
-| GET | `/api/logsummary/runs` | runs, newest first; `bundle` keeps one bundle's |
-| GET | `/api/logsummary/bundles/{id}/dbcanvas` | the DBCanvas layer of a collected bundle, and the incidents it confirms |
-| POST | `/api/logsummary/bundles/{id}/annotations` | pin a note: `{"incident", "text", "truth"}` or `{"src", "line", "text"}`; `{"delete": id}` removes one |
-| GET | `/api/logsummary/bundles/{id}/report` | the page as Markdown |
-| GET | `/api/logsummary/lab` | the lab cases, the coverage matrix, and the cases behind each rule |
-| GET | `/api/logsummary/compare?a=&b=` | incidents of bundle `a` paired with `b`'s; `b` omitted compares `a` with itself |
-| GET | `/api/logsummary/runs/{run}` | one run: phase, log, steps carried out, the lab's bundle and the match report |
 
 See [HTTP API](API.md) for authentication and the [API reference](API_REFERENCE.md) for
 every endpoint.

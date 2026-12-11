@@ -311,6 +311,12 @@ var lsPBMRules = []lsRule{
 		means: "Both a backup and a restore stop the slicer — a backup briefly, a restore until a new base backup exists. Between the stop and the next `streaming started` nothing is being collected.",
 	},
 	{
+		substr: []string{"bcp nomination:", "won by"}, needSubstr: []string{"won by"},
+		class: lsClassBackup, sev: lsSevInfo,
+		label: "Backup nomination won",
+		means: "Which member's agent took this backup: PBM picks one per replica set, by its priority list (secondaries first unless backup.priority says otherwise). Its log is the one with the dump's details.",
+	},
+	{
 		substr: []string{"skip after pitr nomination", "skip after nomination"},
 		class:  lsClassPITR, sev: lsSevInfo,
 		label: "This member lost the nomination",

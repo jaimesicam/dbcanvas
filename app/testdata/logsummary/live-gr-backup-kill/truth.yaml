@@ -1,0 +1,9 @@
+case: InnoDB Cluster (Percona Server 9.7), three members, xtrabackup backups and a primary killed
+engine: mysql
+actions:
+  - {at: "2026-12-11T01:29:24Z", node: innodb-1, do: create, by: "dba.createCluster and addInstance with clone (MySQL Shell)"}
+  - {at: "2026-12-11T02:02:38Z", node: innodb-1, do: backup, by: "xtrabackup --backup on the primary (its output was overwritten by the later one)", expect: [mysql-backups]}
+  - {at: "2026-12-11T02:03:57Z", node: innodb-2, do: backup, by: "xtrabackup --backup on a secondary (its output was overwritten by the later one)", expect: [mysql-backups]}
+  - {at: "2026-12-11T02:05:20Z", node: innodb-2, do: backup, by: "xtrabackup on two secondaries at once (innodb-2 and innodb-3)", expect: [mysql-backups]}
+  - {at: "2026-12-11T02:07:53Z", node: innodb-1, do: backup, by: "xtrabackup on the primary and a secondary at once (innodb-1 and innodb-3)", expect: [mysql-backups]}
+  - {at: "2026-12-11T02:11:13Z", node: innodb-1, do: kill, by: "kill -9 mysqld on the primary; systemd restarted it, innodb-3 was elected", expect: [crash, gr-election]}

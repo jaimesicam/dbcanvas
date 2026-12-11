@@ -500,7 +500,12 @@ export function redact(input, options = {}) {
     }
   }
   if (o.hosts) {
-    const shorts = new Set(chosen.filter((c) => c.cat === 'hosts' && !c.key.includes('.') && c.key.length >= 3).map((c) => c.key))
+    // Short names found in a clear context, plus any the caller already knows are hosts (the
+    // node names of a log bundle: "pxc-1" on its own is a host name no rule would recognise).
+    const shorts = new Set([
+      ...chosen.filter((c) => c.cat === 'hosts' && !c.key.includes('.') && c.key.length >= 3).map((c) => c.key),
+      ...(o.knownHosts || []).map((h) => String(h).trim()).filter((h) => h.length >= 2 && !h.includes('.')),
+    ])
     for (const h of shorts) {
       for (const m of src.matchAll(new RegExp(`(?<![A-Za-z0-9])${escapeRe(h)}(?![A-Za-z0-9])`, 'gi'))) {
         const after = /^\.([A-Za-z][\w-]*)/.exec(src.slice(m.index + h.length))

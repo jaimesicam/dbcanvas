@@ -1,0 +1,7 @@
+case: PostgreSQL 19 streaming replication with no failover manager, three members with a 1 GB memory limit; a query killed for memory, then the primary killed and a standby promoted by hand
+engine: postgres
+actions:
+  - {at: "2026-12-11T03:42:32Z", node: pg-stream-1, do: create, by: "cluster created by DBCanvas"}
+  - {at: "2026-12-11T03:46:26Z", node: pg-stream-1, do: oom, by: "one query building a 1.5 GB string: the memory cgroup killed the backend, systemd (OOMPolicy=stop) stopped the server and restarted it 5 s later", expect: [pg-backend-killed, crash]}
+  - {at: "2026-12-11T03:47:28Z", node: pg-stream-1, do: kill, by: "kill -9 of the postmaster; systemd restarted it 5 s later (nobody stopped it from coming back)", expect: [crash]}
+  - {at: "2026-12-11T03:48:00Z", node: pg-stream-2, do: failover, by: "pg_promote() on pg-stream-2 while pg-stream-1 was running again as a primary: two primaries; pg-stream-3 kept following pg-stream-1", expect: [pg-split-primary, pg-failover]}

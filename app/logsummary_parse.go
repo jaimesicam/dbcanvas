@@ -88,6 +88,7 @@ const (
 	lsClassStorage  = "storage"
 	lsClassConfig   = "config"
 	lsClassSecurity = "security"
+	lsClassSchema   = "schema"
 	lsClassOther    = "other"
 )
 
@@ -388,12 +389,17 @@ var lsCollapsible = map[string]bool{
 // list exactly as long as it was. Folding into the most recent matching event within the
 // window instead turns fifty rows into two, one per peer, which is what the outage
 // actually was.
+// lsNeverFold are labels whose every record carries its own facts — which process waited,
+// behind whom, for how long — that a lock-queue reading needs one by one.
+var lsNeverFold = map[string]bool{"Waiting on a lock": true, "Lock timeout": true, "Lock acquired after waiting": true, "Autovacuum": true,
+	"Snapshot started": true, "Snapshot complete": true, "AOF rewrite started": true, "AOF rewrite finished": true, "Automatic AOF rewrite triggered": true, "Copy-on-write cost of the fork": true}
+
 func lsCollapse(events []lsEvent) []lsEvent {
 	out := make([]lsEvent, 0, len(events))
 	// recent[src][signature] is the index in out of the last event of that kind.
 	recent := map[int]map[string]int{}
 	for _, e := range events {
-		if !lsCollapsible[e.Class] {
+		if !lsCollapsible[e.Class] || lsNeverFold[e.Label] {
 			out = append(out, e)
 			continue
 		}
@@ -445,6 +451,20 @@ func lsSniffEngine(data string) string {
 	}
 	if lsSniffOperator(data) != "" {
 		return pktEngineOperator
+	}
+	// xtrabackup writes MySQL's header on every line; its own tag is what tells it apart.
+	if lsSniffXtrabackup(data) {
+		return pktEngineXtrabackup
+	}
+	// pgBackRest's and PgBouncer's own logs: PostgreSQL's stamp, with a different line after.
+	if lsSniffPgBackRest(data) {
+		return pktEnginePgBackRest
+	}
+	if lsSniffPgBouncer(data) {
+		return pktEnginePgBouncer
+	}
+	if lsSniffProxySQL(data) {
+		return pktEngineProxySQL
 	}
 	my, pg, mg, vk := 0, 0, 0, 0
 	for i, line := range strings.Split(data, "\n") {

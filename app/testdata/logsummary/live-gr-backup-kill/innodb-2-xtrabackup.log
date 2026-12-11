@@ -1,0 +1,117 @@
+2026-12-11T02:05:20.290867-00:00 0 [Note] [MY-011825] [Xtrabackup] recognized server arguments: --server-id=256615109 --datadir=/var/lib/mysql --log_bin=binlog 
+2026-12-11T02:05:20.290945-00:00 0 [Note] [MY-011825] [Xtrabackup] recognized client arguments: --socket=/var/lib/mysql/mysql.sock --user=root --password=* --socket=/var/lib/mysql/mysql.sock --backup=1 --target-dir=/var/tmp/xb-020520 
+xtrabackup version 9.7.2-3 based on MySQL server 9.7.2 Linux (aarch64) (revision id: 36885fb8)
+2026-12-11T02:05:20.290968-00:00 0 [Note] [MY-011825] [Xtrabackup] Connecting to MySQL server host: localhost, user: root, password: set, port: not set, socket: /var/lib/mysql/mysql.sock, purpose: backup
+2026-12-11T02:05:20.294880-00:00 0 [Note] [MY-011825] [Xtrabackup] Using server version 9.7.4-4
+2026-12-11T02:05:20.296174-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing LOCK TABLES FOR BACKUP ...
+2026-12-11T02:05:20.297794-00:00 0 [Note] [MY-011825] [Xtrabackup] uses posix_fadvise().
+2026-12-11T02:05:20.297813-00:00 0 [Note] [MY-011825] [Xtrabackup] cd to /var/lib/mysql
+2026-12-11T02:05:20.297820-00:00 0 [Note] [MY-011825] [Xtrabackup] open files limit requested 0, set to 1048576
+2026-12-11T02:05:20.298071-00:00 0 [Note] [MY-011825] [Xtrabackup] using the following InnoDB configuration:
+2026-12-11T02:05:20.298075-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_data_home_dir = .
+2026-12-11T02:05:20.298077-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_data_file_path = ibdata1:12M:autoextend
+2026-12-11T02:05:20.298093-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_log_group_home_dir = ./
+2026-12-11T02:05:20.298099-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_redo_log_capacity = 104857600
+2026-12-11T02:05:20.298801-00:00 0 [Note] [MY-011825] [Xtrabackup] inititialize_service_handles suceeded
+2026-12-11T02:05:20.304938-00:00 0 [Note] [MY-011825] [Xtrabackup] Connecting to MySQL server host: localhost, user: root, password: set, port: not set, socket: /var/lib/mysql/mysql.sock, purpose: redo log archive
+2026-12-11T02:05:20.306720-00:00 0 [Note] [MY-011825] [Xtrabackup] Redo Log Archiving is not set up.
+2026-12-11T02:05:20.407517-00:00 0 [Note] [MY-011825] [Xtrabackup] Starting to parse redo log at lsn = 316341807
+2026-12-11T02:05:20.412877-00:00 1 [Note] [MY-011825] [Xtrabackup] >> log scanned up to (318466526)
+2026-12-11T02:05:20.413591-00:00 0 [Note] [MY-012953] [InnoDB] Disabling background ibuf IO read threads.
+2026-12-11T02:05:20.614750-00:00 0 [Note] [MY-011825] [Xtrabackup] Generating a list of tablespaces
+2026-12-11T02:05:20.614798-00:00 0 [Note] [MY-012204] [InnoDB] Scanning './'
+2026-12-11T02:05:20.615383-00:00 0 [Note] [MY-012208] [InnoDB] Completed space ID check of 2 files.
+2026-12-11T02:05:20.615740-00:00 0 [Warning] [MY-012091] [InnoDB] Allocated tablespace ID 2 for mysql_innodb_cluster_metadata/clustersets, old maximum was 0
+2026-12-11T02:05:20.617457-00:00 0 [Note] [MY-013252] [InnoDB] Using undo tablespace './undo_001'.
+2026-12-11T02:05:20.617608-00:00 0 [Note] [MY-013795] [InnoDB] Encryption key is loaded for undo tablespace 'innodb_undo_001'.
+2026-12-11T02:05:20.617638-00:00 0 [Note] [MY-013252] [InnoDB] Using undo tablespace './undo_002'.
+2026-12-11T02:05:20.617789-00:00 0 [Note] [MY-013795] [InnoDB] Encryption key is loaded for undo tablespace 'innodb_undo_002'.
+2026-12-11T02:05:20.617976-00:00 0 [Note] [MY-012910] [InnoDB] Opened 2 existing undo tablespaces.
+2026-12-11T02:05:20.618197-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 13, Copying ./lab/big.ibd to /var/tmp/xb-020520/lab/big.ibd, size 276824064 (264.00 MiB)
+2026-12-11T02:05:20.724994-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 13, Done: Copying ./lab/big.ibd to /var/tmp/xb-020520/lab/big.ibd
+2026-12-11T02:05:20.732320-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967294, Copying ./mysql.ibd to /var/tmp/xb-020520/mysql.ibd, size 29360128 (28.00 MiB)
+2026-12-11T02:05:20.745276-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967294, Done: Copying ./mysql.ibd to /var/tmp/xb-020520/mysql.ibd
+2026-12-11T02:05:20.750658-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967279, Copying ./undo_001 to /var/tmp/xb-020520/undo_001, size 16777216 (16.00 MiB)
+2026-12-11T02:05:20.758373-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967279, Done: Copying ./undo_001 to /var/tmp/xb-020520/undo_001
+2026-12-11T02:05:20.764505-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967278, Copying ./undo_002 to /var/tmp/xb-020520/undo_002, size 16777216 (16.00 MiB)
+2026-12-11T02:05:20.774318-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967278, Done: Copying ./undo_002 to /var/tmp/xb-020520/undo_002
+2026-12-11T02:05:20.777096-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 0, Copying ./ibdata1 to /var/tmp/xb-020520/ibdata1, size 12582912 (12.00 MiB)
+2026-12-11T02:05:20.783906-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 0, Done: Copying ./ibdata1 to /var/tmp/xb-020520/ibdata1
+2026-12-11T02:05:20.787059-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 12, Copying ./mysql_innodb_cluster_metadata/routing_guidelines.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/routing_guidelines.ibd, size 163840 (160.00 KiB)
+2026-12-11T02:05:20.787148-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 12, Done: Copying ./mysql_innodb_cluster_metadata/routing_guidelines.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/routing_guidelines.ibd
+2026-12-11T02:05:20.787612-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 14, Copying ./lab/w.ibd to /var/tmp/xb-020520/lab/w.ibd, size 147456 (144.00 KiB)
+2026-12-11T02:05:20.787680-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 14, Done: Copying ./lab/w.ibd to /var/tmp/xb-020520/lab/w.ibd
+2026-12-11T02:05:20.788785-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 6, Copying ./mysql_innodb_cluster_metadata/async_cluster_members.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/async_cluster_members.ibd, size 147456 (144.00 KiB)
+2026-12-11T02:05:20.788864-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 6, Done: Copying ./mysql_innodb_cluster_metadata/async_cluster_members.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/async_cluster_members.ibd
+2026-12-11T02:05:20.790288-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 8, Copying ./mysql_innodb_cluster_metadata/clusterset_members.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/clusterset_members.ibd, size 147456 (144.00 KiB)
+2026-12-11T02:05:20.790360-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 8, Done: Copying ./mysql_innodb_cluster_metadata/clusterset_members.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/clusterset_members.ibd
+2026-12-11T02:05:20.790797-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 5, Copying ./mysql_innodb_cluster_metadata/async_cluster_views.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/async_cluster_views.ibd, size 131072 (128.00 KiB)
+2026-12-11T02:05:20.790873-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 5, Done: Copying ./mysql_innodb_cluster_metadata/async_cluster_views.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/async_cluster_views.ibd
+2026-12-11T02:05:20.791303-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 3, Copying ./mysql_innodb_cluster_metadata/clusters.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/clusters.ibd, size 131072 (128.00 KiB)
+2026-12-11T02:05:20.791366-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 3, Done: Copying ./mysql_innodb_cluster_metadata/clusters.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/clusters.ibd
+2026-12-11T02:05:20.791793-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 7, Copying ./mysql_innodb_cluster_metadata/clusterset_views.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/clusterset_views.ibd, size 131072 (128.00 KiB)
+2026-12-11T02:05:20.791861-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 7, Done: Copying ./mysql_innodb_cluster_metadata/clusterset_views.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/clusterset_views.ibd
+2026-12-11T02:05:20.792254-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4, Copying ./mysql_innodb_cluster_metadata/instances.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/instances.ibd, size 131072 (128.00 KiB)
+2026-12-11T02:05:20.792324-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4, Done: Copying ./mysql_innodb_cluster_metadata/instances.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/instances.ibd
+2026-12-11T02:05:20.792726-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 9, Copying ./mysql_innodb_cluster_metadata/routers.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/routers.ibd, size 131072 (128.00 KiB)
+2026-12-11T02:05:20.792792-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 9, Done: Copying ./mysql_innodb_cluster_metadata/routers.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/routers.ibd
+2026-12-11T02:05:20.793147-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 2, Copying ./mysql_innodb_cluster_metadata/clustersets.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/clustersets.ibd, size 114688 (112.00 KiB)
+2026-12-11T02:05:20.793203-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 2, Done: Copying ./mysql_innodb_cluster_metadata/clustersets.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/clustersets.ibd
+2026-12-11T02:05:20.793538-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 11, Copying ./mysql_innodb_cluster_metadata/router_rest_accounts.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/router_rest_accounts.ibd, size 114688 (112.00 KiB)
+2026-12-11T02:05:20.793598-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 11, Done: Copying ./mysql_innodb_cluster_metadata/router_rest_accounts.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/router_rest_accounts.ibd
+2026-12-11T02:05:20.793938-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 10, Copying ./mysql_innodb_cluster_metadata/router_stats.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/router_stats.ibd, size 114688 (112.00 KiB)
+2026-12-11T02:05:20.794000-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 10, Done: Copying ./mysql_innodb_cluster_metadata/router_stats.ibd to /var/tmp/xb-020520/mysql_innodb_cluster_metadata/router_stats.ibd
+2026-12-11T02:05:20.795524-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 1, Copying ./sys/sys_config.ibd to /var/tmp/xb-020520/sys/sys_config.ibd, size 114688 (112.00 KiB)
+2026-12-11T02:05:20.795590-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 1, Done: Copying ./sys/sys_config.ibd to /var/tmp/xb-020520/sys/sys_config.ibd
+2026-12-11T02:05:21.413171-00:00 1 [Note] [MY-011825] [Xtrabackup] >> log scanned up to (318471351)
+2026-12-11T02:05:21.618717-00:00 0 [Note] [MY-011825] [Xtrabackup] Starting to backup non-InnoDB tables and files
+2026-12-11T02:05:21.619395-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/slow_log_236.sdi to /var/tmp/xb-020520/mysql/slow_log_236.sdi, size 12527 (12.23 KiB)
+2026-12-11T02:05:21.619695-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/slow_log_236.sdi to /var/tmp/xb-020520/mysql/slow_log_236.sdi
+2026-12-11T02:05:21.620403-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/clone_status_417.sdi to /var/tmp/xb-020520/performance_schema/clone_status_417.sdi, size 10276 (10.04 KiB)
+2026-12-11T02:05:21.620594-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/clone_status_417.sdi to /var/tmp/xb-020520/performance_schema/clone_status_417.sdi
+2026-12-11T02:05:21.621058-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/clone_progress_418.sdi to /var/tmp/xb-020520/performance_schema/clone_progress_418.sdi, size 9445 (9.22 KiB)
+2026-12-11T02:05:21.621260-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/clone_progress_418.sdi to /var/tmp/xb-020520/performance_schema/clone_progress_418.sdi
+2026-12-11T02:05:21.621815-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_grou_420.sdi to /var/tmp/xb-020520/performance_schema/replication_grou_420.sdi, size 6226 (6.08 KiB)
+2026-12-11T02:05:21.621891-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_grou_420.sdi to /var/tmp/xb-020520/performance_schema/replication_grou_420.sdi
+2026-12-11T02:05:21.622456-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_grou_421.sdi to /var/tmp/xb-020520/performance_schema/replication_grou_421.sdi, size 6069 (5.93 KiB)
+2026-12-11T02:05:21.622645-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_grou_421.sdi to /var/tmp/xb-020520/performance_schema/replication_grou_421.sdi
+2026-12-11T02:05:21.623082-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/general_log_235.sdi to /var/tmp/xb-020520/mysql/general_log_235.sdi, size 5994 (5.85 KiB)
+2026-12-11T02:05:21.623239-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/general_log_235.sdi to /var/tmp/xb-020520/mysql/general_log_235.sdi
+2026-12-11T02:05:21.623740-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_grou_419.sdi to /var/tmp/xb-020520/performance_schema/replication_grou_419.sdi, size 2862 (2.79 KiB)
+2026-12-11T02:05:21.623822-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_grou_419.sdi to /var/tmp/xb-020520/performance_schema/replication_grou_419.sdi
+2026-12-11T02:05:21.624254-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/general_log.CSM to /var/tmp/xb-020520/mysql/general_log.CSM, size 35 (35 bytes)
+2026-12-11T02:05:21.625350-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/general_log.CSM to /var/tmp/xb-020520/mysql/general_log.CSM
+2026-12-11T02:05:21.626606-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/slow_log.CSM to /var/tmp/xb-020520/mysql/slow_log.CSM, size 35 (35 bytes)
+2026-12-11T02:05:21.626663-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/slow_log.CSM to /var/tmp/xb-020520/mysql/slow_log.CSM
+2026-12-11T02:05:21.627101-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/general_log.CSV to /var/tmp/xb-020520/mysql/general_log.CSV, size 0 (0 bytes)
+2026-12-11T02:05:21.627106-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/general_log.CSV to /var/tmp/xb-020520/mysql/general_log.CSV
+2026-12-11T02:05:21.627453-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/slow_log.CSV to /var/tmp/xb-020520/mysql/slow_log.CSV, size 0 (0 bytes)
+2026-12-11T02:05:21.627458-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/slow_log.CSV to /var/tmp/xb-020520/mysql/slow_log.CSV
+2026-12-11T02:05:21.719311-00:00 0 [Note] [MY-011825] [Xtrabackup] Finished backing up non-InnoDB tables and files
+2026-12-11T02:05:21.719350-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing FLUSH NO_WRITE_TO_BINLOG BINARY LOGS
+2026-12-11T02:05:21.809880-00:00 0 [Note] [MY-011825] [Xtrabackup] Selecting LSN and binary log position from p_s.log_status
+2026-12-11T02:05:21.812845-00:00 0 [Note] [MY-011825] [Xtrabackup] Copying /var/lib/mysql/binlog.000004 to /var/tmp/xb-020520/binlog.000004 up to position 556, size 556 (556 bytes)
+2026-12-11T02:05:21.812884-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Copying /var/lib/mysql/binlog.000004 to /var/tmp/xb-020520/binlog.000004
+2026-12-11T02:05:21.819996-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-020520/binlog.index
+2026-12-11T02:05:21.820033-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-020520/binlog.index
+2026-12-11T02:05:21.825346-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-020520/xtrabackup_binlog_info
+2026-12-11T02:05:21.825371-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-020520/xtrabackup_binlog_info
+2026-12-11T02:05:21.837300-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing FLUSH NO_WRITE_TO_BINLOG ENGINE LOGS...
+2026-12-11T02:05:21.840849-00:00 0 [Note] [MY-011825] [Xtrabackup] The latest check point (for incremental): '316342197'
+2026-12-11T02:05:21.840857-00:00 0 [Note] [MY-011825] [Xtrabackup] Stopping log copying thread at LSN 318474681
+2026-12-11T02:05:21.842036-00:00 1 [Note] [MY-011825] [Xtrabackup] >> log scanned up to (318475658)
+2026-12-11T02:05:22.850057-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing UNLOCK TABLES
+2026-12-11T02:05:22.850174-00:00 0 [Note] [MY-011825] [Xtrabackup] All tables unlocked
+2026-12-11T02:05:22.850204-00:00 0 [Note] [MY-011825] [Xtrabackup] Total time Server is locked by LOCK TABLES FOR BACKUP is: 2.554 seconds
+2026-12-11T02:05:22.850276-00:00 0 [Note] [MY-011825] [Xtrabackup] Copying ib_buffer_pool to /var/tmp/xb-020520/ib_buffer_pool, size 6409 (6.26 KiB)
+2026-12-11T02:05:22.850398-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Copying ib_buffer_pool to /var/tmp/xb-020520/ib_buffer_pool
+2026-12-11T02:05:22.851056-00:00 0 [Note] [MY-011825] [Xtrabackup] Backup created in directory '/var/tmp/xb-020520/'
+2026-12-11T02:05:22.851065-00:00 0 [Note] [MY-011825] [Xtrabackup] MySQL binlog position: filename 'binlog.000004', position '556', GTID of the last change '493242fc-f502-11f1-98ce-66caf02dc3fd:1-11:mysqlsh:1-4,4c7668bb-f502-11f1-bb01-66caf02dc3fd:1-874:mysqlsh:1-82'
+2026-12-11T02:05:22.851121-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-020520/backup-my.cnf
+2026-12-11T02:05:22.851146-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-020520/backup-my.cnf
+2026-12-11T02:05:22.851857-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-020520/xtrabackup_info
+2026-12-11T02:05:22.851882-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-020520/xtrabackup_info
+2026-12-11T02:05:22.852309-00:00 0 [Note] [MY-011825] [Xtrabackup] Backup size: 339.74 MiB (356242908 bytes)
+2026-12-11T02:05:23.853028-00:00 0 [Note] [MY-011825] [Xtrabackup] Transaction log of lsn (316342197) to (318478727) was copied.
+2026-12-11T02:05:24.057584-00:00 0 [Note] [MY-011825] [Xtrabackup] completed OK!
+2026-12-11T02:05:24Z xtrabackup exit 0 on innodb-2

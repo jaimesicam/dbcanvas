@@ -1223,12 +1223,15 @@ func TestLogSummaryPatroniSwitchoverAndKill(t *testing.T) {
 	if f := lsHasFinding(b, "pg-repl-broken"); f != nil && f.Sev != lsSevInfo {
 		t.Errorf("creation read as an incident: %+v", f)
 	}
-	// Generate reads both actions.
-	for _, in := range lsBuildIncidents(b) {
-		r := lsReproduce(b, in)
-		if len(r.Actions) != 2 || r.Actions[0].Do != "switchover" || r.Actions[1].Do != "kill" || r.Actions[1].Node != "patroni-2" {
-			t.Errorf("generate: %+v", r.Actions)
-		}
+	// Two incidents, as it happened: a planned switchover, then the kill; Generate reads each.
+	incs := lsBuildIncidents(b)
+	if len(incs) != 2 || !strings.HasPrefix(incs[0].Title, "A planned switchover to patroni-2") {
+		t.Fatalf("incidents: %d, first %q", len(incs), incs[0].Title)
+	}
+	r0, r1 := lsReproduce(b, incs[0]), lsReproduce(b, incs[1])
+	if len(r0.Actions) != 1 || r0.Actions[0].Do != "switchover" || len(r1.Actions) != 1 || r1.Actions[0].Do != "kill" ||
+		r1.Actions[0].Node != "patroni-2" || r1.Actions[0].Undo != "systemctl start patroni" {
+		t.Errorf("generate: %+v / %+v", r0.Actions, r1.Actions)
 	}
 }
 
@@ -1285,4 +1288,568 @@ func TestLogSummaryMongoFrozenPrimary(t *testing.T) {
 		}
 	}
 	t.Error("Generate does not read the freeze")
+}
+
+// A primary killed and restarted by systemd inside cluster-node-timeout, and BGSAVE backups
+// on a primary, a replica, two replicas at once, and a primary and a replica at once
+// (lab-vkc, 2026-12-11). The kill and the full copy it forced are one incident; the backups
+// are a note with where they ran and what they cost, and never an incident.
+func TestLogSummaryValkeyKillAndBackups(t *testing.T) {
+	b := lsLoadScenario(t, "live-vkc-kill-bgsave")
+	incs := lsBuildIncidents(b)
+	if len(incs) != 1 {
+		for _, in := range incs {
+			t.Logf("%s %s %v", in.ID, in.Title, in.Findings)
+		}
+		t.Fatalf("want one incident (the kill and its full resync), got %d", len(incs))
+	}
+	if got := incs[0].Findings; len(got) != 2 || got[0] != "vk-killed" || got[1] != "vk-full-resync" {
+		t.Errorf("the kill's incident holds %v", got)
+	}
+	k := lsHasFinding(b, "vk-killed")
+	if k == nil || !strings.Contains(k.Detail, "no replica was promoted") {
+		t.Errorf("the kill does not say that no failover followed: %+v", k)
+	}
+	r := lsHasFinding(b, "vk-full-resync")
+	if r == nil || !strings.Contains(r.Detail, "valkey-1, had just been killed") {
+		t.Errorf("the full resync is not put down to the primary's restart: %+v", r)
+	}
+	s := lsHasFinding(b, "vk-snapshots")
+	if s == nil {
+		t.Fatal("the backups are not reported")
+	}
+	if s.Sev != lsSevInfo {
+		t.Errorf("a backup is %s, want info", s.Sev)
+	}
+	for _, want := range []string{"8 on demand", "12 by the save schedule"} {
+		if !strings.Contains(s.Title, want) {
+			t.Errorf("title %q lacks %q", s.Title, want)
+		}
+	}
+	for _, want := range []string{"valkey-2 (primary) at 01:32:50", "valkey-5 (replica) at 01:33:52",
+		"two replicas at once", "a primary and a replica of another shard at once",
+		"valkey-2 and valkey-6 at 02:01:18, a primary and its own replica at once",
+		"every copy of a shard was snapshotting at once", "copy-on-write peak 2 MB"} {
+		if !strings.Contains(s.Detail, want) {
+			t.Errorf("snapshot note lacks %q:\n%s", want, s.Detail)
+		}
+	}
+	if u := lsHasFinding(b, "unavailable"); u != nil && strings.Contains(u.Detail, "valkey-6") {
+		t.Errorf("a replica's first sync at creation was counted as time not serving: %s", u.Detail)
+	}
+}
+
+// An upload whose incident a reader confirmed is promoted to a lab case from redacted files:
+// the case's expectation comes from the bundle's own incident, not from the request.
+func TestLogSummaryPromoteUploadToLabCase(t *testing.T) {
+	saved := lsLabCases()
+	dir := t.TempDir()
+	lsUserLabDir = dir
+	defer func() {
+		lsUserLabDir = ""
+		lsLabMu.Lock()
+		lsLab = saved
+		lsLabMu.Unlock()
+	}()
+	b := lsLoadScenario(t, "live-pxc-kill")
+	var inc lsIncident
+	for _, in := range lsBuildIncidents(b) {
+		if lsFindingIn(in, "crash") {
+			inc = in
+		}
+	}
+	notes := []lsAnnotation{
+		{ID: "note-1", Incident: inc.ID, IncFrom: inc.From, IncTitle: inc.Title, Text: "kill -9 on host1", Truth: true},
+		{ID: "note-2", Incident: inc.ID, Text: "just a remark"},
+	}
+	var req lsPromoteReq
+	req.Name, req.Title = "Customer PXC kill", "PXC, three members, a member killed"
+	for _, s := range b.Sources {
+		data, err := os.ReadFile(filepath.Join("testdata", "logsummary", "live-pxc-kill", s.Name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Files = append(req.Files, struct {
+			Src  int    `json:"src"`
+			Name string `json:"name"`
+			Data string `json:"data"`
+		}{s.Idx, fmt.Sprintf("host%d", s.Idx+1), string(data)})
+	}
+	add := func(note, do string) {
+		req.Actions = append(req.Actions, struct {
+			Note string `json:"note"`
+			Do   string `json:"do"`
+			Node string `json:"node"`
+			By   string `json:"by"`
+		}{note, do, "host1", "kill -9 on host1"})
+	}
+	// Refusals first: a note not marked as what was done, and a kind outside the vocabulary.
+	add("note-2", "kill")
+	if _, _, _, msg := lsPromotePlan(req, notes, b, len(b.Sources)); !strings.Contains(msg, "not") {
+		t.Errorf("a plain note was accepted as the truth: %q", msg)
+	}
+	req.Actions = nil
+	add("note-1", "the customer killed it")
+	if _, _, _, msg := lsPromotePlan(req, notes, b, len(b.Sources)); !strings.Contains(msg, "kinds of action") {
+		t.Errorf("free text was accepted as a kind: %q", msg)
+	}
+	req.Actions = nil
+	add("note-1", "kill")
+	name, tr, inputs, msg := lsPromotePlan(req, notes, b, len(b.Sources))
+	if msg != "" || name != "upload-customer-pxc-kill" {
+		t.Fatalf("plan %q: %s", name, msg)
+	}
+	if len(tr.Actions) != 1 || !lsHas(tr.Actions[0].Expect, "crash") {
+		t.Fatalf("the case does not expect what the confirmed incident found: %+v", tr.Actions)
+	}
+	rb := lsBuild(inputs)
+	rb.Finding = lsFindings(rb)
+	c := lsLabCaseFrom(name, tr, rb)
+	if err := lsWriteLabCase(name, tr, inputs, c); err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range []string{"truth.yaml", "case.json", "host1.log"} {
+		if _, err := os.Stat(filepath.Join(dir, name, f)); err != nil {
+			t.Errorf("missing %s: %v", f, err)
+		}
+	}
+	if len(c.Checks) != 1 || len(c.Checks[0].Missing) != 0 {
+		t.Errorf("the redacted reading does not find what the original did: %+v", c.Checks)
+	}
+	found := false
+	for _, lc := range lsLabCases() {
+		found = found || lc.Case == name
+	}
+	if !found {
+		t.Error("the promoted case is not in the library")
+	}
+}
+
+// The DBCanvas layer's strip: the watcher's samples matched to the bundle's sources and kept
+// to the window, and the Performance Sim runs that overlap it, read from the archive.
+func TestLogSummaryLayerSamplesAndSims(t *testing.T) {
+	f := func(v float64) *float64 { return &v }
+	smp := map[string][]liveSampleRow{
+		"n1": {{At: 90, Role: "primary"}, {At: 100, Role: "primary", QPS: f(10)}, {At: 130, Role: "replica", Lag: f(2)}, {At: 400, Role: "replica"}},
+		"n9": {{At: 100, Role: "primary"}},
+	}
+	got := lsLayerSamples(smp, map[string]string{"n1": "pxc-1", "n9": "proxysql"}, map[string]int{"pxc-1": 0}, 95, 300)
+	if len(got) != 1 || got[0].Src != 0 || len(got[0].Points) != 2 || got[0].Points[1].Role != "replica" {
+		t.Fatalf("samples: %+v", got)
+	}
+	dir := t.TempDir()
+	os.WriteFile(filepath.Join(dir, "17.json"), []byte(`{"id":"17","name":"crash fault","start":100,"end":200,"points":[{"t":90,"thr":5},{"t":120,"thr":50,"p99":3.5},{"t":150,"thr":0,"errs":12}]}`), 0o644)
+	os.WriteFile(filepath.Join(dir, "18.json"), []byte(`{"id":"18","name":"later","start":900,"end":1000,"points":[{"t":950,"thr":5}]}`), 0o644)
+	sims := lsLayerSims(dir, "sim-1", 95, 300)
+	if len(sims) != 1 || sims[0].Name != "crash fault" || len(sims[0].Points) != 2 || sims[0].Points[1].Errs != 12 {
+		t.Fatalf("sims: %+v", sims)
+	}
+}
+
+// xtrabackup on an InnoDB Cluster: on the primary, on a secondary, on two secondaries at once
+// and on the primary and a secondary at once, then the primary killed (lab-gr, 2026-12-11).
+// The backups are one note — where, in which role, how long, the lock, the size — whether
+// xtrabackup's own output is here or only the line it leaves in the server's log. Creation
+// is not an incident; the kill and the election it forced are one.
+func TestLogSummaryGRBackupsAndKill(t *testing.T) {
+	b := lsLoadScenario(t, "live-gr-backup-kill")
+	for _, s := range b.Sources {
+		if strings.Contains(s.Name, "xtrabackup") && (s.Engine != pktEngineXtrabackup || strings.Contains(s.Node, "xtrabackup")) {
+			t.Errorf("%s read as %s, node %q", s.Name, s.Engine, s.Node)
+		}
+	}
+	if lsHasFinding(b, "disjoint") != nil {
+		t.Error("the backup logs made the bundle disjoint")
+	}
+	// Two incidents: the 1M-row load that outran the redo log on every member, and the kill
+	// with the election it forced.
+	incs := lsBuildIncidents(b)
+	if len(incs) != 2 || !lsFindingIn(incs[0], "mysql-redo-pressure") || !lsFindingIn(incs[1], "crash") || !lsFindingIn(incs[1], "gr-election") {
+		for _, in := range incs {
+			t.Logf("%s %s %v", in.ID, in.Title, in.Findings)
+		}
+		t.Fatal("want two incidents: the load's redo pressure, and the kill with its election")
+	}
+	e := lsHasFinding(b, "gr-election")
+	if e == nil || !strings.HasSuffix(e.Title, "once") {
+		t.Errorf("the first primary was counted as an election: %+v", e)
+	}
+	f := lsHasFinding(b, "mysql-backups")
+	if f == nil || f.Sev != lsSevInfo || f.Title != "6 backup(s) taken" {
+		t.Fatalf("backups: %+v", f)
+	}
+	for _, want := range []string{"innodb-1 (primary) at 02:02:38, its start only", "innodb-2 (secondary) at 02:05:20, 3.8s, backup lock held 2.6s, 339.74 MiB, completed OK",
+		"two secondaries at once", "the primary and a secondary at once", "No server logged a warning"} {
+		if !strings.Contains(f.Detail, want) {
+			t.Errorf("backups lack %q:\n%s", want, f.Detail)
+		}
+	}
+	for _, in := range incs {
+		if lsFindingIn(in, "mysql-backups") {
+			t.Error("a backup became an incident")
+		}
+	}
+}
+
+func TestLogSummaryXtrabackupNodeFromName(t *testing.T) {
+	for in, want := range map[string]string{"innodb-1-xtrabackup.log": "innodb-1", "pxc2_xb.log": "pxc2", "db3.backup.log": "db3",
+		"xtrabackup.log": "", "backup.log": "", "node-7-xtrabackup-2.log": "node-7"} {
+		if got := lsXBNodeFromName(in); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A large table changed four ways on PXC (lab-pxc, 2026-12-11): TOI ALTER and OPTIMIZE stop
+// the cluster and log nothing; pt-online-schema-change shows only its copy's write volume;
+// RSU is recorded member by member, with the statement. Creation is not an incident.
+func TestLogSummaryPXCSchemaChanges(t *testing.T) {
+	b := lsLoadScenario(t, "live-pxc-ddl")
+	r := lsHasFinding(b, "galera-rsu")
+	if r == nil || r.Sev != lsSevInfo {
+		t.Fatalf("RSU: %+v", r)
+	}
+	for _, want := range []string{"`alter table lab.big engine=innodb`", "pxc-1 at 02:18:54 (desynced 3.5s), then pxc-2 at 02:19:29", "then pxc-3 at 02:20:04"} {
+		if !strings.Contains(r.Detail, want) {
+			t.Errorf("RSU lacks %q:\n%s", want, r.Detail)
+		}
+	}
+	if lsHasFinding(b, "desync") != nil {
+		t.Error("an RSU desync was read as a backup or wsrep_desync")
+	}
+	if lsHasFinding(b, "galera-toi-invisible") == nil {
+		t.Error("no note that TOI is invisible")
+	}
+	// pt-online-schema-change's copy: the second write burst, on every member.
+	p := lsHasFinding(b, "mysql-redo-pressure-2")
+	if p == nil || !strings.Contains(p.Detail, "From 02:17:30 to 02:17:52 (UTC)") || !strings.Contains(p.Detail, "on pxc-1, pxc-2, pxc-3") || !strings.Contains(p.Detail, "100 MB") {
+		t.Fatalf("redo pressure: %+v", p)
+	}
+	incs := lsBuildIncidents(b)
+	if len(incs) != 2 {
+		for _, in := range incs {
+			t.Logf("%s %s %v", in.ID, in.Title, in.Findings)
+		}
+		t.Fatalf("want the two redo bursts as the only incidents, got %d", len(incs))
+	}
+	for _, id := range []string{"bootstrap", "sst", "disagreement"} {
+		if f := lsHasFinding(b, id); f != nil && f.Sev != lsSevInfo {
+			t.Errorf("%s at creation is %s", id, f.Sev)
+		}
+	}
+}
+
+// Bad practices on PXC and their alternatives (lab-pxc, 2026-12-11), each read as what it is.
+func TestLogSummaryPXCBadPractices(t *testing.T) {
+	b := lsLoadScenario(t, "live-pxc-bad-practices")
+	if lsHasFinding(b, "replication-broken") != nil {
+		t.Error("a statement every member failed and voted on was read as broken replication")
+	}
+	v := lsHasFinding(b, "galera-vote")
+	if v == nil || !strings.Contains(v.Detail, "pxc-2, pxc-3 with error 3750") {
+		t.Errorf("vote: %+v", v)
+	}
+	w := lsHasFinding(b, "galera-big-writeset")
+	if w == nil || !strings.Contains(w.Detail, "At 02:37:57 pxc-1, pxc-2, pxc-3") {
+		t.Errorf("big writeset: %+v", w)
+	}
+	c := lsHasFinding(b, "mysql-too-many-connections")
+	if c == nil || !strings.HasPrefix(c.Title, "150 connection(s) refused") {
+		t.Errorf("connections: %+v", c)
+	}
+	for _, id := range []string{"galera-rsu", "galera-toi-invisible", "galera-conflicts-invisible"} {
+		if lsHasFinding(b, id) == nil {
+			t.Errorf("no %s", id)
+		}
+	}
+	// The incidents are the four write bursts (one of them the big transaction) and the
+	// connection storm; creation, the RSU change and the vote are not incidents.
+	var titles []string
+	for _, in := range lsBuildIncidents(b) {
+		titles = append(titles, in.Title)
+	}
+	if len(titles) != 5 || !strings.HasPrefix(titles[2], "One transaction was too large") || !strings.Contains(titles[4], "refused at max_connections") {
+		t.Errorf("incidents: %q", titles)
+	}
+}
+
+// PostgreSQL lock queues (lab-pg, 2026-12-11): a plain ALTER behind an open transaction makes
+// the table unreadable for as long as the transaction lasts; with lock_timeout and a retry the
+// waits are capped; VACUUM FULL holds the table for its run.
+func TestLogSummaryPGLockQueues(t *testing.T) {
+	b := lsLoadScenario(t, "live-pg-bad-practices")
+	q := lsHasFinding(b, "pg-lock-queue")
+	if q == nil || q.Sev != lsSevBad || !strings.Contains(q.Detail, "waited 27.1s for an exclusive lock held by process 3777") || !strings.Contains(q.Detail, "the longest 26.8s") {
+		t.Errorf("queue: %+v", q)
+	}
+	r := lsHasFinding(b, "pg-lock-retry")
+	if r == nil || r.Sev != lsSevInfo || !strings.Contains(r.Title, "retried 5 time(s)") || !strings.Contains(r.Detail, "up to 2.0s each time") {
+		t.Errorf("retry: %+v", r)
+	}
+	w := lsHasFinding(b, "pg-lock-wait")
+	if w == nil || !strings.Contains(w.Title, "1.9s") {
+		t.Errorf("vacuum full: %+v", w)
+	}
+	var titles []string
+	for _, in := range lsBuildIncidents(b) {
+		titles = append(titles, in.Title)
+	}
+	if len(titles) != 4 {
+		t.Errorf("want the queue, the VACUUM FULL wait, the connection storm and the held-back vacuum as incidents: %q", titles)
+	}
+	v := lsHasFinding(b, "pg-vacuum-held-back")
+	if v == nil || !strings.Contains(v.Detail, "400000 dead rows left in place, by 4 runs") {
+		t.Errorf("vacuum held back: %+v", v)
+	}
+	// Then pg_basebackup on the primary, a standby, two standbys (which left nothing) and the
+	// primary with a standby: a note, never an incident.
+	bk := lsHasFinding(b, "pg-backups")
+	if bk == nil || bk.Sev != lsSevInfo || !strings.HasPrefix(bk.Title, "4 backup start(s)") || !strings.Contains(bk.Detail, "patroni-1 and patroni-3, the primary and a standby at once") {
+		t.Errorf("backups: %+v", bk)
+	}
+}
+
+// No failover manager (lab-pgs, 2026-12-11): a query killed for memory restarts the whole
+// server; a standby promoted by hand while the killed primary had already been restarted by
+// systemd leaves two primaries, and the third member following the old one.
+func TestLogSummaryPGStreamOOMAndSplitPrimary(t *testing.T) {
+	b := lsLoadScenario(t, "live-pg-stream-oom-split")
+	k := lsHasFinding(b, "pg-backend-killed")
+	if k == nil || !strings.Contains(k.Detail, "while running `select length(string_agg(") || !strings.Contains(k.Detail, "accepting connections again 5.5s later") {
+		t.Errorf("OOM: %+v", k)
+	}
+	if lsHasLabel(b, "Shut down cleanly") != nil {
+		t.Error("the abnormal shutdown's last line was read as a clean stop")
+	}
+	sp := lsHasFinding(b, "pg-split-primary")
+	if sp == nil || !strings.Contains(sp.Detail, "pg-stream-1 (accepting writes since 03:47:33)") || !strings.Contains(sp.Detail, "pg-stream-3 went on replicating from the old primary") {
+		t.Fatalf("split primary: %+v", sp)
+	}
+	incs := lsBuildIncidents(b)
+	found := false
+	for _, in := range incs {
+		if strings.HasPrefix(in.Title, "Two primaries") {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no incident is headed by the two primaries")
+	}
+	// The kernel's record, pasted for pg-stream-1, settles what killed the backend.
+	journal := "2026-12-11T03:46:27+0000 pg-stream-1 kernel: Memory cgroup out of memory: Killed process 26987 (postgres) total-vm:1275824kB, anon-rss:900404kB, file-rss:4940kB, shmem-rss:5352kB, UID:26 pgtables:1940kB oom_score_adj:0\n" +
+		"2026-12-11T03:46:27+0000 pg-stream-1 systemd[1]: postgresql-19.service: A process of this unit has been killed by the OOM killer.\n" +
+		"2026-12-11T03:46:27+0000 pg-stream-1 systemd[1]: postgresql-19.service: Failed with result 'oom-kill'.\n"
+	var inputs []lsInput
+	for _, n := range []string{"pg-stream-1.log", "pg-stream-2.log", "pg-stream-3.log"} {
+		data, _ := os.ReadFile(filepath.Join("testdata", "logsummary", "live-pg-stream-oom-split", n))
+		inputs = append(inputs, lsInput{Name: n, Origin: "upload", Data: data})
+	}
+	inputs = append(inputs, lsInput{Name: "journal", Origin: "pasted", Engine: pktEngineHost, Node: "pg-stream-1", Data: []byte(journal)})
+	hb := lsBuild(inputs)
+	oom := false
+	for _, e := range hb.Events {
+		if hb.Sources[e.Src].Engine == pktEngineHost && e.Sev == lsSevBad && strings.Contains(strings.ToLower(e.Label), "oom") || strings.Contains(e.Label, "out of memory") {
+			oom = true
+		}
+	}
+	if !oom {
+		t.Error("the pasted kernel OOM record was not read")
+	}
+}
+
+// Asynchronous replication bad practices (lab-ps, 2026-12-11).
+func TestLogSummaryPSBadPractices(t *testing.T) {
+	b := lsLoadScenario(t, "live-ps-bad-practices")
+	r := lsHasFinding(b, "replication-broken")
+	if r == nil || !strings.Contains(r.Detail, "duplicate 999999999 on w.PRIMARY") || !strings.Contains(r.Detail, "errant transaction") {
+		t.Errorf("writes on a replica: %+v", r)
+	}
+	d := lsHasFinding(b, "disk-full")
+	if d == nil || !strings.Contains(d.Detail, "ps-repl-3 at 05:36:04 (writing /mnt/small/lab/fill.ibd)") {
+		t.Errorf("disk full: %+v", d)
+	}
+	if lsHasFinding(b, "vk-persistence-failed") != nil {
+		t.Error("a MySQL disk-full was read as a Valkey snapshot failure")
+	}
+	p := lsHasFinding(b, "mysql-redo-pressure-4")
+	if p == nil || !strings.Contains(p.Detail, "It began on ps-repl-1 and reached ps-repl-3 16.9s later") {
+		t.Errorf("replica applying the burst later: %+v", p)
+	}
+	for _, id := range []string{"mysql-lock-queue-invisible", "replica-lag", "mysql-too-many-connections"} {
+		if lsHasFinding(b, id) == nil {
+			t.Errorf("no %s", id)
+		}
+	}
+}
+
+// Valkey with no maxmemory filled until the Docker VM ran out of memory, after a long Lua
+// script (lab-vk, 2026-12-11).
+func TestLogSummaryValkeyOOMAndSlowScript(t *testing.T) {
+	b := lsLoadScenario(t, "live-vkc-oom-lua")
+	s := lsHasFinding(b, "vk-slow-script")
+	if s == nil || !strings.Contains(s.Detail, "valkey-1 at 05:50:21") {
+		t.Errorf("slow script: %+v", s)
+	}
+	h := lsHasFinding(b, "vk-host-stall")
+	if h == nil || h.Sev != lsSevBad || !strings.Contains(h.Detail, "6 of the 6 nodes") || !strings.Contains(h.Detail, "OOM killer took valkey-2 at 05:53:26") {
+		t.Fatalf("host stall: %+v", h)
+	}
+	k := lsHasFinding(b, "vk-killed")
+	if k == nil || k.Title != "A server was killed by the OOM killer" {
+		t.Errorf("killed: %+v", k)
+	}
+	incs := lsBuildIncidents(b)
+	if len(incs) != 2 || !strings.HasPrefix(incs[1].Title, "Memory ran out") {
+		for _, in := range incs {
+			t.Logf("%s %v", in.Title, in.Findings)
+		}
+		t.Error("want the script and the memory exhaustion as the two incidents, the latter headed by the stall")
+	}
+}
+
+// MongoDB bad practices on a three-member set (lab-mg, 2026-12-11): mongodump in the four
+// combinations, an unindexed field, and three 45 s network cuts — the primary twice (writers
+// at w:1 and w:majority), a secondary once, with another secondary replicating through it.
+func TestLogSummaryMongoBadPractices(t *testing.T) {
+	b := lsLoadScenario(t, "live-mg-bad-practices")
+	var cuts []string
+	for _, f := range b.Finding {
+		if strings.HasPrefix(f.ID, "mongo-member-down") {
+			if strings.Contains(f.Detail, "frozen") && !strings.Contains(f.Detail, "not a crash or a freeze") {
+				t.Errorf("a member that kept logging was read as frozen: %s", f.Detail)
+			}
+			cuts = append(cuts, strings.Fields(f.Title)[0])
+		}
+	}
+	if strings.Join(cuts, ",") != "psmrs-1,psmrs-2,psmrs-1" {
+		t.Errorf("cut-off members: got %v, want psmrs-1, psmrs-2, psmrs-1", cuts)
+	}
+	// The isolated secondary lost sight of the primary; the set never did.
+	if np := lsHasFinding(b, "mongo-no-primary"); np != nil && strings.Contains(np.Detail, "06:59") {
+		t.Errorf("a secondary's isolation read as the set without a primary: %s", np.Detail)
+	}
+	r1, r2 := lsHasFinding(b, "mongo-rollback"), lsHasFinding(b, "mongo-rollback-2")
+	if r1 == nil || r2 == nil || !strings.Contains(r2.Detail, "92 insert") || !strings.Contains(r2.Detail, "from 07:01:37.458 to 07:01:46.684") {
+		t.Errorf("two rollbacks, each with its count and span: %+v / %+v", r1, r2)
+	}
+	c := lsHasFinding(b, "mongo-chained-stall")
+	if c == nil || !strings.Contains(c.Detail, "psmrs-3 was replicating from psmrs-2") || !strings.Contains(c.Detail, "3 reached their wtimeout") {
+		t.Errorf("chained replication: %+v", c)
+	}
+	d := lsHasFinding(b, "mongo-dumps")
+	if d == nil || strings.Count(d.Detail, "at once") != 2 || !strings.Contains(d.Detail, "psmrs-1 (the primary)") || !strings.Contains(d.Detail, "psmrs-2 (the secondary) and psmrs-3 (the secondary)") {
+		t.Errorf("dumps: %+v", d)
+	}
+	if lsHasFinding(b, "mongo-collscan-0") == nil || lsHasFinding(b, "mongo-index-build") == nil {
+		t.Error("the unindexed finds and the index build")
+	}
+	if n := len(lsBuildIncidents(b)); n != 4 {
+		t.Errorf("incidents: got %d, want 4 (the scans, then one per cut)", n)
+	}
+}
+
+// PostgreSQL streaming replication with pgBackRest and PgBouncer (lab-pgx, 2026-12-11):
+// backups and their failures, a standby query against vacuum, an unread slot filling pg_wal,
+// and a connection storm straight and through the pool.
+func TestLogSummaryPGWALBackupPool(t *testing.T) {
+	b := lsLoadScenario(t, "live-pg-wal-backup-pool")
+	eng := map[string]string{}
+	for _, s := range b.Sources {
+		eng[s.Name] = s.Engine
+	}
+	if eng["pgs-1.log"] != pktEnginePostgres || eng["pgs-1-pgbackrest.log"] != pktEnginePgBackRest || eng["pgbouncer-01.log"] != pktEnginePgBouncer {
+		t.Errorf("sources: %v", eng)
+	}
+	bk := lsHasFinding(b, "pg-backups")
+	if bk == nil || bk.Title != "3 backup(s)" || !strings.Contains(bk.Detail, "29 other checkpoint(s)") {
+		t.Errorf("backups vs manual checkpoints: %+v", bk)
+	}
+	br := lsHasFinding(b, "pgbackrest-backups")
+	if br == nil || !strings.Contains(br.Title, "2 failed") || !strings.Contains(br.Detail, "[050] (another was running)") || !strings.Contains(br.Detail, "[056]") {
+		t.Errorf("pgBackRest runs: %+v", br)
+	}
+	w1, w2 := lsHasFinding(b, "pg-wal-full"), lsHasFinding(b, "pg-wal-full-2")
+	if w1 == nil || w2 == nil || !strings.Contains(w1.Detail, "replication slot was invalidated") || strings.Contains(w2.Detail, "replication slot was invalidated") {
+		t.Errorf("two pg_wal fillings, the slot cited by the first only: %+v / %+v", w1, w2)
+	}
+	if lsHasFinding(b, "disk-full") != nil {
+		t.Error("pg_wal full read twice (disk-full too)")
+	}
+	pb := lsHasFinding(b, "pgbouncer-clients")
+	if pb == nil || !strings.Contains(pb.Detail, "520 client(s) were dropped after 120 s") || !strings.Contains(pb.Detail, "200 were refused") {
+		t.Errorf("PgBouncer: %+v", pb)
+	}
+	for _, id := range []string{"pg-slot-invalidated", "pg-recovery-conflict", "pg-vacuum-held-back", "pg-conn-limit"} {
+		if lsHasFinding(b, id) == nil {
+			t.Errorf("no %s", id)
+		}
+	}
+	if lsHasFinding(b, "disjoint") != nil {
+		t.Error("the pool's log was read as covering only its events")
+	}
+}
+
+// Valkey AOF rewrites in four placements, a client storm, and a node at its memory limit
+// killed while forking for persistence (lab-vkx, 2026-12-11).
+func TestLogSummaryValkeyAOFAndForkOOM(t *testing.T) {
+	b := lsLoadScenario(t, "live-vkc-aof-oom-clients")
+	a := lsHasFinding(b, "vk-aof-rewrites")
+	if a == nil || !strings.Contains(a.Title, "6 asked for") || !strings.Contains(a.Detail, "vkx-6 and vkx-4, two replicas at once") || strings.Contains(a.Detail, "of another shard") {
+		t.Errorf("AOF rewrites: %+v", a)
+	}
+	k := lsHasFinding(b, "vk-killed")
+	if k == nil || k.Title != "Killed by the OOM killer while forking for persistence" || !strings.Contains(k.Detail, "forked for an AOF rewrite") {
+		t.Errorf("OOM during a fork: %+v", k)
+	}
+	if strings.Count(k.Detail, "vkx-5 forked for a snapshot at 11 Dec 08:35:03 UTC") > 1 {
+		t.Error("the same fork listed twice")
+	}
+}
+
+// PBM backups placed by priority, outside Kubernetes, and a connection storm (lab-mgx).
+func TestLogSummaryMongoPBMAndConnLimit(t *testing.T) {
+	b := lsLoadScenario(t, "live-mongo-pbm-storm")
+	for _, s := range b.Sources {
+		if strings.Contains(s.Node, "pbm") {
+			t.Errorf("agent named after its file: %s", s.Node)
+		}
+	}
+	bk := lsHasFinding(b, "psmdb-backup-ok")
+	if bk == nil || !strings.Contains(bk.Detail, "08:24:29 UTC on mrs-1 (the primary)") || !strings.Contains(bk.Detail, "08:24:06 UTC on mrs-3 (the secondary)") {
+		t.Errorf("which member took each backup: %+v", bk)
+	}
+	for _, id := range []string{"psmdb-pitr-who", "psmdb-pitr-nobody", "psmdb-settings"} {
+		if f := lsHasFinding(b, id); f != nil {
+			t.Errorf("%s outside Kubernetes, with PITR off: %s", id, f.Title)
+		}
+	}
+	if c := lsHasFinding(b, "mongo-conn-limit"); c == nil || !strings.Contains(c.Title, "410") {
+		t.Errorf("connection limit: %+v", c)
+	}
+}
+
+// A shard's only member and the only config server killed in turn (lab-mgx, minimum setup).
+func TestLogSummaryMongoShardedKills(t *testing.T) {
+	b := lsLoadScenario(t, "live-mongo-sharded-kill")
+	f := lsHasFinding(b, "mongo-shard-no-primary")
+	if f == nil || !strings.Contains(f.Detail, "rs1 from 11 Dec 08:27:08 UTC") || !strings.Contains(f.Detail, "cfg from 11 Dec 08:28:21 UTC") || !strings.Contains(f.Detail, "about 15 s") {
+		t.Errorf("shard and config outages: %+v", f)
+	}
+}
+
+// xtrabackup in each placement on PS replication and PXC, and a storm through ProxySQL with
+// and without a per-server limit below the servers' own (lab-myx, 2026-12-11).
+func TestLogSummaryMySQLBackupsAndProxySQL(t *testing.T) {
+	b := lsLoadScenario(t, "live-mysql-backups-proxysql")
+	bk := lsHasFinding(b, "mysql-backups")
+	if bk == nil || bk.Title != "10 backup(s) taken" || !strings.Contains(bk.Detail, "psr-1 and psr-3, at once") || !strings.Contains(bk.Detail, "pxb-1 and pxb-3, at once") {
+		t.Errorf("backups: %+v", bk)
+	}
+	px := lsHasFinding(b, "proxysql-backends")
+	if px == nil || !strings.Contains(px.Detail, "shunned psr-3") || !strings.Contains(px.Detail, "100 client(s) got an error") {
+		t.Errorf("ProxySQL: %+v", px)
+	}
+	if lsHasFinding(b, "disjoint") != nil {
+		t.Error("servers that logged a line per backup read as disjoint")
+	}
 }

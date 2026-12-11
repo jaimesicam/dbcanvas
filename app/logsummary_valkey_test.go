@@ -816,7 +816,7 @@ func TestValkeyDoesNotDisturbTheOtherFlavours(t *testing.T) {
 // lsSniffEngine does when nothing else matches. A misidentified engine means the whole
 // catalogue is the wrong one.
 func TestValkeyIsSniffedAsValkey(t *testing.T) {
-	for _, dir := range []string{"v01-cluster-failover", "v02-cluster-nocover", "v03-standalone-repl"} {
+	for _, dir := range []string{"v01-cluster-failover", "v02-cluster-nocover", "v03-standalone-repl", "live-vkc-oom-lua"} {
 		b := lsLoadScenario(t, dir)
 		for _, s := range b.Sources {
 			if s.Engine != pktEngineValkey {
@@ -837,7 +837,7 @@ func TestValkeyIsSniffedAsValkey(t *testing.T) {
 // held to and the reason all five of them caught mistakes.
 func TestValkeyCatalogueIsGroundedInTheCorpus(t *testing.T) {
 	matched := map[string]bool{}
-	for _, dir := range []string{"v01-cluster-failover", "v02-cluster-nocover", "v03-standalone-repl"} {
+	for _, dir := range []string{"v01-cluster-failover", "v02-cluster-nocover", "v03-standalone-repl", "live-vkc-oom-lua"} {
 		for _, e := range lsLoadScenario(t, dir).Events {
 			matched[e.Label] = true
 		}

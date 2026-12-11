@@ -1,0 +1,55 @@
+2026-12-11 03:42:32.784 UTC [2643] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-11 03:42:32.784 UTC [2643] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-11 03:42:32.784 UTC [2643] LOG:  listening on IPv6 address "::", port 5432
+2026-12-11 03:42:32.787 UTC [2643] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-11 03:42:32.788 UTC [2643] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-11 03:42:32.790 UTC [2649] LOG:  database system was shut down at 2026-12-11 03:42:29 UTC
+2026-12-11 03:42:32.791 UTC [2643] LOG:  database system is ready to accept connections
+2026-12-11 03:42:34.922 UTC [2647] LOG:  checkpoint starting: fast force wait
+2026-12-11 03:42:34.937 UTC [2647] LOG:  checkpoint complete: fast force wait: wrote 4 buffers (0.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.016 s; sync files=6, longest=0.001 s, average=0.001 s; distance=8860 kB, estimate=8860 kB; lsn=0/02000080, redo lsn=0/02000028
+2026-12-11 03:42:35.407 UTC [2649] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-11 03:42:35.407 UTC [2649] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-11 03:42:35.407 UTC [2649] LOG:  listening on IPv6 address "::", port 5432
+2026-12-11 03:42:35.408 UTC [2649] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-11 03:42:35.409 UTC [2649] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-11 03:42:35.411 UTC [2655] LOG:  database system was interrupted; last known up at 2026-12-11 03:42:34 UTC
+2026-12-11 03:42:35.440 UTC [2655] LOG:  starting backup recovery with redo LSN 0/02000028, checkpoint LSN 0/02000080, on timeline ID 1
+2026-12-11 03:42:35.440 UTC [2655] LOG:  entering standby mode
+2026-12-11 03:42:35.442 UTC [2655] LOG:  redo starts at 0/02000028
+2026-12-11 03:42:35.442 UTC [2655] LOG:  completed backup recovery with redo LSN 0/02000028 and end LSN 0/02000128
+2026-12-11 03:42:35.442 UTC [2655] LOG:  consistent recovery state reached at 0/02000128
+2026-12-11 03:42:35.442 UTC [2649] LOG:  database system is ready to accept read-only connections
+2026-12-11 03:42:35.446 UTC [2656] LOG:  started streaming WAL from primary at 0/03000000 on timeline 1
+2026-12-11 03:46:27.445 UTC [2656] FATAL:  could not receive data from WAL stream: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+2026-12-11 03:46:27.446 UTC [2655] LOG:  invalid record length at 0/0B2AB160: expected at least 24, got 0
+2026-12-11 03:46:27.451 UTC [2983] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pg-stream-1.example.net" (10.112.4.3), port 5432 failed: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+2026-12-11 03:46:27.451 UTC [2655] LOG:  waiting for WAL to become available at 0/0B2AB178
+2026-12-11 03:46:32.457 UTC [3007] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pg-stream-1.example.net" (10.112.4.3), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 03:46:32.457 UTC [2655] LOG:  waiting for WAL to become available at 0/0B2AB178
+2026-12-11 03:46:37.458 UTC [3031] LOG:  started streaming WAL from primary at 0/0B000000 on timeline 1
+2026-12-11 03:47:28.564 UTC [3031] FATAL:  could not receive data from WAL stream: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+2026-12-11 03:47:28.564 UTC [2655] LOG:  invalid record length at 0/0B2C5620: expected at least 24, got 0
+2026-12-11 03:47:28.566 UTC [3067] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pg-stream-1.example.net" (10.112.4.3), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 03:47:28.566 UTC [2655] LOG:  waiting for WAL to become available at 0/0B2C5638
+2026-12-11 03:47:33.572 UTC [3091] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pg-stream-1.example.net" (10.112.4.3), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 03:47:33.572 UTC [2655] LOG:  waiting for WAL to become available at 0/0B2C5638
+2026-12-11 03:47:35.419 UTC [2653] LOG:  restartpoint starting: time
+2026-12-11 03:47:38.574 UTC [3115] LOG:  started streaming WAL from primary at 0/0B000000 on timeline 1
+2026-12-11 03:48:00.022 UTC [2655] LOG:  received promote request
+2026-12-11 03:48:00.022 UTC [3115] FATAL:  terminating walreceiver process due to administrator command
+2026-12-11 03:48:00.022 UTC [3115] DETAIL:  Signal sent by PID 2655, UID 26.
+2026-12-11 03:48:00.022 UTC [2655] LOG:  invalid record length at 0/0B2D9928: expected at least 24, got 0
+2026-12-11 03:48:00.022 UTC [2655] LOG:  redo done at 0/0B2D9900 system usage: CPU: user: 0.37 s, system: 0.24 s, elapsed: 324.58 s
+2026-12-11 03:48:00.022 UTC [2655] LOG:  last completed transaction was at log time 2026-12-11 03:47:59.988232+00
+2026-12-11 03:48:00.023 UTC [2655] LOG:  selected new timeline ID: 2
+2026-12-11 03:48:00.039 UTC [2655] LOG:  archive recovery complete
+2026-12-11 03:48:00.042 UTC [2649] LOG:  database system is ready to accept connections

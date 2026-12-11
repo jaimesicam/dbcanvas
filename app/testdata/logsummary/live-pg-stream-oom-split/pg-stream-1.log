@@ -1,0 +1,50 @@
+2026-12-11 03:42:32.784 UTC [2643] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-11 03:42:32.784 UTC [2643] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-11 03:42:32.784 UTC [2643] LOG:  listening on IPv6 address "::", port 5432
+2026-12-11 03:42:32.787 UTC [2643] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-11 03:42:32.788 UTC [2643] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-11 03:42:32.790 UTC [2649] LOG:  database system was shut down at 2026-12-11 03:42:29 UTC
+2026-12-11 03:42:32.791 UTC [2643] LOG:  database system is ready to accept connections
+2026-12-11 03:42:34.922 UTC [2647] LOG:  checkpoint starting: fast force wait
+2026-12-11 03:42:34.937 UTC [2647] LOG:  checkpoint complete: fast force wait: wrote 4 buffers (0.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.016 s; sync files=6, longest=0.001 s, average=0.001 s; distance=8860 kB, estimate=8860 kB; lsn=0/02000080, redo lsn=0/02000028
+2026-12-11 03:42:37.543 UTC [2647] LOG:  checkpoint starting: fast force wait
+2026-12-11 03:42:37.556 UTC [2647] LOG:  checkpoint complete: fast force wait: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.013 s; sync files=0, longest=0.000 s, average=0.000 s; distance=16384 kB, estimate=16384 kB; lsn=0/03000080, redo lsn=0/03000028
+2026-12-11 03:42:40.150 UTC [2643] LOG:  received SIGHUP, reloading configuration files
+2026-12-11 03:46:27.428 UTC [2643] LOG:  received fast shutdown request
+2026-12-11 03:46:27.431 UTC [2643] LOG:  aborting any active transactions
+2026-12-11 03:46:27.435 UTC [2643] LOG:  background worker "logical replication launcher" (PID 2652) exited with exit code 1
+2026-12-11 03:46:27.445 UTC [2643] LOG:  client backend (PID 3796) was terminated by signal 9: Killed
+2026-12-11 03:46:27.445 UTC [2643] DETAIL:  Failed process was running: select length(string_agg(repeat('x', 1048576), '')) from generate_series(1, 1500)
+2026-12-11 03:46:27.445 UTC [2643] LOG:  terminating any other active server processes
+2026-12-11 03:46:27.446 UTC [2643] LOG:  abnormal database system shutdown
+2026-12-11 03:46:27.451 UTC [2643] LOG:  database system is shut down
+2026-12-11 03:46:32.545 UTC [3969] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-11 03:46:32.545 UTC [3969] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-11 03:46:32.545 UTC [3969] LOG:  listening on IPv6 address "::", port 5432
+2026-12-11 03:46:32.546 UTC [3969] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-11 03:46:32.547 UTC [3969] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-11 03:46:32.549 UTC [3975] LOG:  database system was interrupted; last known up at 2026-12-11 03:42:37 UTC
+2026-12-11 03:46:32.580 UTC [3975] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-12-11 03:46:32.582 UTC [3975] LOG:  redo starts at 0/03000028
+2026-12-11 03:46:32.703 UTC [3980] FATAL:  the database system is not yet accepting connections
+2026-12-11 03:46:32.703 UTC [3980] DETAIL:  Consistent recovery state has not been yet reached.
+2026-12-11 03:46:32.896 UTC [3975] LOG:  invalid record length at 0/0B2AB160: expected at least 24, got 0
+2026-12-11 03:46:32.896 UTC [3975] LOG:  redo done at 0/0B2AB138 system usage: CPU: user: 0.15 s, system: 0.15 s, elapsed: 0.31 s
+2026-12-11 03:46:32.900 UTC [3973] LOG:  checkpoint starting: end-of-recovery fast wait
+2026-12-11 03:46:32.910 UTC [3987] FATAL:  the database system is not yet accepting connections
+2026-12-11 03:46:32.910 UTC [3987] DETAIL:  Consistent recovery state has not been yet reached.
+2026-12-11 03:46:32.953 UTC [3973] LOG:  checkpoint complete: end-of-recovery fast wait: wrote 10573 buffers (64.5%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.027 s, sync=0.023 s, total=0.053 s; sync files=62, longest=0.014 s, average=0.001 s; distance=133804 kB, estimate=133804 kB; lsn=0/0B2AB160, redo lsn=0/0B2AB160
+2026-12-11 03:46:32.955 UTC [3969] LOG:  database system is ready to accept connections
+2026-12-11 03:47:33.633 UTC [6024] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-11 03:47:33.633 UTC [6024] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-11 03:47:33.633 UTC [6024] LOG:  listening on IPv6 address "::", port 5432
+2026-12-11 03:47:33.634 UTC [6024] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-11 03:47:33.636 UTC [6024] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-11 03:47:33.639 UTC [6032] LOG:  database system was interrupted; last known up at 2026-12-11 03:46:32 UTC
+2026-12-11 03:47:33.673 UTC [6032] LOG:  database system was not properly shut down; automatic recovery in progress
+2026-12-11 03:47:33.674 UTC [6032] LOG:  redo starts at 0/0B2AB1E0
+2026-12-11 03:47:33.675 UTC [6032] LOG:  invalid record length at 0/0B2C5620: expected at least 24, got 0
+2026-12-11 03:47:33.675 UTC [6032] LOG:  redo done at 0/0B2C55F8 system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+2026-12-11 03:47:33.676 UTC [6030] LOG:  checkpoint starting: end-of-recovery fast wait
+2026-12-11 03:47:33.681 UTC [6030] LOG:  checkpoint complete: end-of-recovery fast wait: wrote 15 buffers (0.1%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.002 s, total=0.006 s; sync files=12, longest=0.001 s, average=0.001 s; distance=105 kB, estimate=105 kB; lsn=0/0B2C5620, redo lsn=0/0B2C5620
+2026-12-11 03:47:33.682 UTC [6024] LOG:  database system is ready to accept connections

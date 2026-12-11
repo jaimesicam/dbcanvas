@@ -1,0 +1,9 @@
+case: PXC 9.7, three members, a 3M-row (720 MB) table changed four ways with a writer on another member
+engine: mysql
+actions:
+  - {at: "2026-12-11T02:03:55Z", node: pxc-1, do: create, by: "cluster created by DBCanvas (bootstrap, two SSTs)"}
+  - {at: "2026-12-11T02:14:03Z", node: pxc-1, do: other, by: "lab.big filled to 3,000,000 rows with INSERT … SELECT in 100k-row statements", expect: [mysql-redo-pressure]}
+  - {at: "2026-12-11T02:15:12Z", node: pxc-1, do: ddl, by: "ALTER TABLE lab.big ENGINE=InnoDB in TOI: writes on pxc-2 waited 5.5 s; nothing logged", expect: [galera-toi-invisible]}
+  - {at: "2026-12-11T02:16:19Z", node: pxc-1, do: ddl, by: "OPTIMIZE TABLE lab.big in TOI: writes on pxc-2 waited 6.5 s; nothing logged", expect: [galera-toi-invisible]}
+  - {at: "2026-12-11T02:17:27Z", node: pxc-1, do: ddl, by: "pt-online-schema-change --alter ENGINE=InnoDB: 23 s copy, one 0.54 s wait at the swap", expect: [mysql-redo-pressure]}
+  - {at: "2026-12-11T02:18:54Z", node: pxc-1, do: ddl, by: "the same ALTER with wsrep_OSU_method=RSU on pxc-1, then pxc-2 (02:19:29, its own writes waited 3.4 s), then pxc-3 (02:20:04)", expect: [galera-rsu]}

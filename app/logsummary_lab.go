@@ -195,7 +195,7 @@ func lsIncSignature(inc lsIncident) []string {
 // lsFindingFamily strips a finding id of its node and its counter: replication-stopped-ps-repl-2
 // and replication-stopped-db3 are the same kind of finding.
 func lsFindingFamily(id string) string {
-	for _, p := range []string{"replication-stopped", "source-empty", "source-unrecognised", "pgperf"} {
+	for _, p := range []string{"replication-stopped", "source-empty", "source-unrecognised", "pgperf", "mysql-redo-pressure"} {
 		if len(id) >= len(p) && id[:len(p)] == p {
 			return p
 		}

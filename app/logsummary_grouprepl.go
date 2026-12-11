@@ -473,6 +473,17 @@ func lsGRSniff(recs []lsRecord) bool {
 // every start-up before anything can have gone wrong.
 var lsGRRelayHint = regexp.MustCompile(`--relay-log=(\S+?)-relay-bin`)
 
+// lsGRNodeNameStated is whether the log names its own server (the relay-log hint), rather
+// than lsGRNodeName guessing from the views.
+func lsGRNodeNameStated(recs []lsRecord) bool {
+	for _, r := range recs {
+		if lsGRRelayHint.MatchString(r.Text) {
+			return true
+		}
+	}
+	return false
+}
+
 func lsGRNodeName(recs []lsRecord) string {
 	for _, r := range recs {
 		if m := lsGRRelayHint.FindStringSubmatch(r.Text); m != nil {

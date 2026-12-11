@@ -25,6 +25,7 @@ import { IconRail, Breadcrumb, CrumbProvider, Presence, crumbsFor } from './comp
 import { openStackInDesigner, newStackFromTemplate } from './lib/stackNav.js'
 import { searchItems, stackNodes, GROUPS } from './lib/search.js'
 import { paletteCommands } from './lib/commands.js'
+import { pageCommandsFor, runPageCommand, onPageCommands } from './lib/pageCommands.js'
 import { CARD_TYPES } from './components/scratch/Cards.jsx'
 import { sendToScratchboard } from './lib/scratch/bus.js'
 import { stackApi, templateApi } from './lib/stackApi.js'
@@ -370,9 +371,16 @@ function Workspace({ onSessionEnded }) {
   // ⌘K's commands (lib/commands.js). One about the open stack is sent to its canvas, which runs
   // it as its own toolbar would and says why when it cannot (pages/StackDesigner.jsx).
   const canShare = !guest && !session.active
-  const commands = paletteCommands({ stack: openStack, theme: settings.theme, canShare, canRefresh, whatsNew: !!whatsNew.data, split: !canSplit ? '' : split.on ? 'on' : 'off' })
+  // A page's own commands (lib/pageCommands.js), listed first while it is on screen.
+  const [, setPageCmdTick] = useState(0)
+  useEffect(() => onPageCommands(() => setPageCmdTick((n) => n + 1)), [])
+  const commands = [
+    ...(paletteOpen ? pageCommandsFor(location.hash) : []),
+    ...paletteCommands({ stack: openStack, theme: settings.theme, canShare, canRefresh, whatsNew: !!whatsNew.data, split: !canSplit ? '' : split.on ? 'on' : 'off' }),
+  ]
   const runCommand = (id) => {
-    if (id.startsWith('stack.')) { if (openStack) dispatchEvent(new CustomEvent('dbcanvas:stack-command', { detail: { stackId: openStack.id, cmd: id.slice(6) } })) }
+    if (id.startsWith('page:')) runPageCommand(id)
+    else if (id.startsWith('stack.')) { if (openStack) dispatchEvent(new CustomEvent('dbcanvas:stack-command', { detail: { stackId: openStack.id, cmd: id.slice(6) } })) }
     else if (id === 'new-stack') newStackFromTemplate(open, '')
     else if (id.startsWith('theme.')) saveSettings({ theme: id.slice(6) }).catch(() => {})
     else if (id === 'refresh') refreshPage(active)

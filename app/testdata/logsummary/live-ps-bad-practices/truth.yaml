@@ -1,0 +1,13 @@
+case: Percona Server 9.7, asynchronous replication (one source, two replicas), bad practices and their alternatives, a reader on the source and a lag sampler on a replica
+engine: mysql
+actions:
+  - {at: "2026-12-11T05:15:28Z", node: ps-repl-1, do: other, by: "lab.big filled to 1,000,000 rows", expect: [mysql-redo-pressure]}
+  - {at: "2026-12-11T05:16:00Z", node: ps-repl-1, do: lock-pileup, by: "ALTER TABLE ADD INDEX while a transaction held the table 40 s: primary-key reads waited 36.8 s; nothing logged", expect: [mysql-lock-queue-invisible]}
+  - {at: "2026-12-11T05:17:27Z", node: ps-repl-1, do: ddl, by: "the same ALTER with lock_wait_timeout=2, retried: 7 retries, reads waited ~1.9 s each time; nothing logged", expect: [mysql-lock-queue-invisible]}
+  - {at: "2026-12-11T05:18:35Z", node: ps-repl-1, do: other, by: "one UPDATE of 1,000,000 rows (reads waited 37 s)", expect: [mysql-redo-pressure]}
+  - {at: "2026-12-11T05:24:03Z", node: ps-repl-2, do: dupkey, by: "read_only and super_read_only turned off on a replica, a row written there, then the same key written on the source: the replica's applier stopped with 1062", expect: [replication-broken]}
+  - {at: "2026-12-11T05:25:10Z", node: ps-repl-1, do: connection-storm, by: "300 connections against max_connections 151: 151 refused", expect: [mysql-too-many-connections]}
+  - {at: "2026-12-11T05:27:19Z", node: ps-repl-1, do: lag, by: "one UPDATE of 1,000,000 rows: ps-repl-3 21 s behind (sampled), reads on the source waited 35 s", expect: [mysql-redo-pressure]}
+  - {at: "2026-12-11T05:29:00Z", node: ps-repl-1, do: lag, by: "the same rows in 10,000-row transactions: ps-repl-3 at most 1 s behind", expect: [mysql-redo-pressure]}
+  - {at: "2026-12-11T05:30:42Z", node: ps-repl-1, do: lag, by: "UPDATE of 200,000 rows in a table with no primary key: 1 s on the source, ps-repl-3 138 s behind; nothing logged", expect: [replica-lag]}
+  - {at: "2026-12-11T05:36:03Z", node: ps-repl-3, do: disk-full, by: "a table on a 200 MB loop-mounted filesystem filled until ENOSPC (error 1114)", expect: [disk-full]}

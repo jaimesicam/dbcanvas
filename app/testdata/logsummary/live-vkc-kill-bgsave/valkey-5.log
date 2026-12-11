@@ -1,0 +1,137 @@
+Dec 11 01:28:06 valkey-5 systemd[1]: Starting Valkey instance: dbcanvas...
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.586 * Supervised by systemd. Please make sure you set appropriate values for TimeoutStartSec and TimeoutStopSec in your service unit.
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.586 * oO0OoO0OoO0Oo Valkey is starting oO0OoO0OoO0Oo
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.586 * Valkey version=9.1.5, bits=64, commit=00000000, modified=1, pid=263, just started
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.586 * Configuration loaded
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.586 * monotonic clock: ARM CNTVCT @ 24 ticks/us
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.587 * Running mode=cluster, port=6379.
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.587 * No cluster configuration found, I'm 5a829e1bffaec9d670e36ad0b7c05b6acc94892d
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.589 * Static Module 'lua' successfully loaded
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.589 * Server initialized
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.589 * Creating AOF base file appendonly.aof.1.base.rdb on server start
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.590 * Creating AOF incr file appendonly.aof.1.incr.aof on server start
+Dec 11 01:28:06 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:06.590 * Ready to accept connections tcp
+Dec 11 01:28:06 valkey-5 systemd[1]: Started Valkey instance: dbcanvas.
+Dec 11 01:28:08 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:08.601 # Cluster is currently down: I am part of a minority partition.
+Dec 11 01:28:15 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:15.196 * configEpoch set to 5 via CLUSTER SET-CONFIG-EPOCH
+Dec 11 01:28:15 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:15.197 * Cluster meet 10.112.6.6:6379 (user request from 'id=4 addr=10.112.6.6:52664 laddr=10.112.6.8:6379 fd=12 name=*redacted* user=*redacted* lib-name= lib-ver=').
+Dec 11 01:28:15 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:15.317 * IP address for this node updated to 10.112.6.8
+Dec 11 01:28:15 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:15.317 * Successfully completed handshake with c77a757dcd6b214b853e6bc4030f45491d5fb279 (10.112.6.6:6379)
+Dec 11 01:28:15 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:15.317 * Mismatch in topology information for sender node c77a757dcd6b214b853e6bc4030f45491d5fb279 (10.112.6.6:6379) in shard 2c2247d6ee470c023d98b1c2a44bfad275d434c5
+Dec 11 01:28:15 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:15.317 # Cluster is currently down: At least one hash slot is not served by any available node. Please check the 'cluster-require-full-coverage' configuration.
+Dec 11 01:28:15 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:15.633 * Mismatch in topology information for sender node b1e19da1e60a57149fc9533089f1e30d971d86e7 (10.112.6.3:6379) in shard bc441c377b75868082aff1ce5995004e1253afed
+Dec 11 01:28:15 valkey-5 valkey-server[263]: 263:M 11 Dec 2026 01:28:15.638 * Mismatch in topology information for sender node 991e40e163884da03770fc81592d774236267a39 (10.112.6.7:6379) in shard c61479d0a866648676df3a47b811e043467e97cb
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.199 * Connecting to PRIMARY 10.112.6.6:6379
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.199 * PRIMARY <-> REPLICA sync started
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.199 * Cluster state changed: ok
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.200 * Node e1d052f15e174cfd2d70fe0c91a52d0b96bedd87 (10.112.6.5:6379) is no longer primary of shard 8bdc2168814ed80d564a943545cb31de46dc4a18; removed all 0 slot(s) it used to own
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.200 * Node e1d052f15e174cfd2d70fe0c91a52d0b96bedd87 (10.112.6.5:6379) is now part of shard a437cab55e2ac00415b895246e2a560a79bd5fc2
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.200 * Node e1d052f15e174cfd2d70fe0c91a52d0b96bedd87 (10.112.6.5:6379) is now a replica of node b1e19da1e60a57149fc9533089f1e30d971d86e7 (10.112.6.3:6379) in shard a437cab55e2ac00415b895246e2a560a79bd5fc2
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.200 * Non blocking connect for SYNC fired the event.
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.205 * Primary replied to PING, replication can continue...
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.205 * Partial resynchronization not possible (no cached primary)
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.206 * Node 8704dd982c912e42d8c2eb2a4495ed160b290c75 (10.112.6.4:6379) is no longer primary of shard 175500ecf594f314b3218593c4d6d44d92ae96e1; removed all 0 slot(s) it used to own
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.206 * Node 8704dd982c912e42d8c2eb2a4495ed160b290c75 (10.112.6.4:6379) is now part of shard a391879cdcc141f01c182bc18c82bc57c687fb84
+Dec 11 01:28:16 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:16.206 * Node 8704dd982c912e42d8c2eb2a4495ed160b290c75 (10.112.6.4:6379) is now a replica of node 991e40e163884da03770fc81592d774236267a39 (10.112.6.7:6379) in shard a391879cdcc141f01c182bc18c82bc57c687fb84
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.450 * Full resync from primary: 9c714fecbae35fea392b3838600d6c86cad08a42:14
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.451 * Replica main thread creating Bio thread to save RDB to disk
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.451 * Replica bio thread: PRIMARY <-> REPLICA sync: receiving streamed RDB from primary with EOF to disk
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.451 * Replica bio thread: Done downloading RDB
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.673 * Replica main thread detected RDB download completion in Bio thread
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.673 * Loading the RDB and finalizing primary-replica sync...
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.674 * PRIMARY <-> REPLICA sync: Loading DB in memory
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.674 * Cleaning slot migration log in anticipation of a load operation.
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.674 * RDB signature and version check passed. Flushing old data
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.674 * Loading RDB produced by Valkey version 9.1.5
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.674 * RDB age 0 seconds
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.674 * RDB memory usage when created 2.93 Mb
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.674 * Done loading RDB, keys loaded: 0, keys expired: 0, all fields expired hashes: 0.
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.674 * PRIMARY <-> REPLICA sync: Finished with success
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.675 * Removing the history file appendonly.aof.1.incr.aof in the background
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.675 * Removing the history file appendonly.aof.1.base.rdb in the background
+Dec 11 01:28:21 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:28:21.676 * Reused RDB file from primary sync as AOF base file: appendonly.aof.2.base.rdb
+Dec 11 01:30:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:30:45.175 * 10000 changes in 60 seconds. Saving...
+Dec 11 01:30:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:30:45.176 * Background saving started by pid 529
+Dec 11 01:30:45 valkey-5 valkey-server[529]: 529:C 11 Dec 2026 01:30:45.197 * DB saved on disk
+Dec 11 01:30:45 valkey-5 valkey-server[529]: 529:C 11 Dec 2026 01:30:45.198 * Fork CoW for RDB: current 2 MB, peak 2 MB, average 1 MB
+Dec 11 01:30:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:30:45.276 * Background saving terminated with success
+Dec 11 01:31:09 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:09.442 * Connection with primary lost.
+Dec 11 01:31:09 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:09.442 * Caching the disconnected primary state.
+Dec 11 01:31:09 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:09.442 * Reconnecting to PRIMARY 10.112.6.6:6379
+Dec 11 01:31:09 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:09.442 * PRIMARY <-> REPLICA sync started
+Dec 11 01:31:09 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:09.442 # Error condition on socket for SYNC: Connection reset by peer
+Dec 11 01:31:09 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:09.943 * Connecting to PRIMARY 10.112.6.6:6379
+Dec 11 01:31:09 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:09.943 * PRIMARY <-> REPLICA sync started
+Dec 11 01:31:09 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:09.943 * Non blocking connect for SYNC fired the event.
+Dec 11 01:31:09 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:09.943 * Primary replied to PING, replication can continue...
+Dec 11 01:31:09 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:09.944 * Trying a partial resynchronization (request 9c714fecbae35fea392b3838600d6c86cad08a42:63179776).
+Dec 11 01:31:14 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:14.766 * Full resync from primary: 596e454fb6cd209f2b83bac8842e7fdae2f2c287:14
+Dec 11 01:31:14 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:14.772 * Replica main thread creating Bio thread to save RDB to disk
+Dec 11 01:31:14 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:14.772 * Replica bio thread: PRIMARY <-> REPLICA sync: receiving streamed RDB from primary with EOF to disk
+Dec 11 01:31:14 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:14.942 * Replica bio thread: Done downloading RDB
+Dec 11 01:31:14 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:14.983 * Replica main thread detected RDB download completion in Bio thread
+Dec 11 01:31:14 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:14.983 * Loading the RDB and finalizing primary-replica sync...
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.005 * Discarding previously cached primary state.
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.005 * PRIMARY <-> REPLICA sync: Loading DB in memory
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.005 * Cleaning slot migration log in anticipation of a load operation.
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.005 * RDB signature and version check passed. Flushing old data
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.006 * Loading RDB produced by Valkey version 9.1.5
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.006 * RDB age 1 seconds
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.006 * RDB memory usage when created 78.66 Mb
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.087 * Done loading RDB, keys loaded: 206468, keys expired: 0, all fields expired hashes: 0.
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.087 * PRIMARY <-> REPLICA sync: Finished with success
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.088 * Removing the history file appendonly.aof.2.incr.aof in the background
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.088 * Removing the history file appendonly.aof.2.base.rdb in the background
+Dec 11 01:31:15 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:15.088 * Reused RDB file from primary sync as AOF base file: appendonly.aof.3.base.rdb
+Dec 11 01:31:46 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:46.003 * 10000 changes in 60 seconds. Saving...
+Dec 11 01:31:46 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:46.006 * Background saving started by pid 621
+Dec 11 01:31:46 valkey-5 valkey-server[621]: 621:C 11 Dec 2026 01:31:46.207 * DB saved on disk
+Dec 11 01:31:46 valkey-5 valkey-server[621]: 621:C 11 Dec 2026 01:31:46.207 * Fork CoW for RDB: current 2 MB, peak 2 MB, average 1 MB
+Dec 11 01:31:46 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:31:46.308 * Background saving terminated with success
+Dec 11 01:33:52 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:33:52.501 * Background saving started by pid 780
+Dec 11 01:33:52 valkey-5 valkey-server[780]: 780:C 11 Dec 2026 01:33:52.664 * DB saved on disk
+Dec 11 01:33:52 valkey-5 valkey-server[780]: 780:C 11 Dec 2026 01:33:52.665 * Fork CoW for RDB: current 2 MB, peak 2 MB, average 1 MB
+Dec 11 01:33:52 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:33:52.669 * Background saving terminated with success
+Dec 11 01:34:54 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:34:54.318 * Background saving started by pid 895
+Dec 11 01:34:54 valkey-5 valkey-server[895]: 895:C 11 Dec 2026 01:34:54.494 * DB saved on disk
+Dec 11 01:34:54 valkey-5 valkey-server[895]: 895:C 11 Dec 2026 01:34:54.495 * Fork CoW for RDB: current 2 MB, peak 2 MB, average 1 MB
+Dec 11 01:34:54 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:34:54.515 * Background saving terminated with success
+Dec 11 01:48:10 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:48:10.415 * Connection with primary lost.
+Dec 11 01:48:10 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:48:10.415 * Caching the disconnected primary state.
+Dec 11 01:48:10 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:48:10.415 * Reconnecting to PRIMARY 10.112.6.6:6379
+Dec 11 01:48:10 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:48:10.416 * PRIMARY <-> REPLICA sync started
+Dec 11 01:48:10 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:48:10.416 * Non blocking connect for SYNC fired the event.
+Dec 11 01:48:10 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:48:10.416 * Primary replied to PING, replication can continue...
+Dec 11 01:48:10 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:48:10.416 * Trying a partial resynchronization (request 596e454fb6cd209f2b83bac8842e7fdae2f2c287:1009).
+Dec 11 01:48:10 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:48:10.416 * Successful partial resynchronization with primary.
+Dec 11 01:48:10 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:48:10.416 * PRIMARY <-> REPLICA sync: Primary accepted a Partial Resynchronization.
+Dec 11 01:52:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:52:37.486 # PRIMARY timeout: no data nor PING received...
+Dec 11 01:52:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:52:37.486 * Connection with primary lost.
+Dec 11 01:52:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:52:37.486 * Caching the disconnected primary state.
+Dec 11 01:52:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:52:37.486 * Reconnecting to PRIMARY 10.112.6.6:6379
+Dec 11 01:52:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:52:37.487 * PRIMARY <-> REPLICA sync started
+Dec 11 01:52:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:52:37.487 * Non blocking connect for SYNC fired the event.
+Dec 11 01:52:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:52:37.487 * Primary replied to PING, replication can continue...
+Dec 11 01:52:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:52:37.487 * Trying a partial resynchronization (request 596e454fb6cd209f2b83bac8842e7fdae2f2c287:1051).
+Dec 11 01:52:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:52:37.487 * Successful partial resynchronization with primary.
+Dec 11 01:52:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:52:37.487 * PRIMARY <-> REPLICA sync: Primary accepted a Partial Resynchronization.
+Dec 11 01:57:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:57:45.772 # PRIMARY timeout: no data nor PING received...
+Dec 11 01:57:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:57:45.772 * Connection with primary lost.
+Dec 11 01:57:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:57:45.772 * Caching the disconnected primary state.
+Dec 11 01:57:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:57:45.772 * Reconnecting to PRIMARY 10.112.6.6:6379
+Dec 11 01:57:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:57:45.772 * PRIMARY <-> REPLICA sync started
+Dec 11 01:57:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:57:45.772 * Non blocking connect for SYNC fired the event.
+Dec 11 01:57:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:57:45.773 * Primary replied to PING, replication can continue...
+Dec 11 01:57:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:57:45.773 * Trying a partial resynchronization (request 596e454fb6cd209f2b83bac8842e7fdae2f2c287:1065).
+Dec 11 01:57:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:57:45.773 * Successful partial resynchronization with primary.
+Dec 11 01:57:45 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 01:57:45.773 * PRIMARY <-> REPLICA sync: Primary accepted a Partial Resynchronization.
+Dec 11 02:00:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 02:00:37.421 # PRIMARY timeout: no data nor PING received...
+Dec 11 02:00:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 02:00:37.421 * Connection with primary lost.
+Dec 11 02:00:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 02:00:37.421 * Caching the disconnected primary state.
+Dec 11 02:00:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 02:00:37.421 * Reconnecting to PRIMARY 10.112.6.6:6379
+Dec 11 02:00:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 02:00:37.421 * PRIMARY <-> REPLICA sync started
+Dec 11 02:00:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 02:00:37.421 * Non blocking connect for SYNC fired the event.
+Dec 11 02:00:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 02:00:37.422 * Primary replied to PING, replication can continue...
+Dec 11 02:00:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 02:00:37.422 * Trying a partial resynchronization (request 596e454fb6cd209f2b83bac8842e7fdae2f2c287:1093).
+Dec 11 02:00:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 02:00:37.422 * Successful partial resynchronization with primary.
+Dec 11 02:00:37 valkey-5 valkey-server[263]: 263:S 11 Dec 2026 02:00:37.422 * PRIMARY <-> REPLICA sync: Primary accepted a Partial Resynchronization.

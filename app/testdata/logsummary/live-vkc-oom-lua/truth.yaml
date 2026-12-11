@@ -1,0 +1,7 @@
+case: Valkey 9.1 Cluster, three primaries and three replicas, no maxmemory, on a 26 GB Docker VM; a long Lua script, then memory filled until the kernel killed servers
+engine: valkey
+actions:
+  - {at: "2026-12-11T05:46:20Z", node: valkey-1, do: create, by: "cluster created by DBCanvas"}
+  - {at: "2026-12-11T05:49:54Z", node: valkey-1, do: other, by: "KEYS * over 1,040,680 keys: 274 ms, nothing logged"}
+  - {at: "2026-12-11T05:50:16Z", node: valkey-1, do: lock-pileup, by: "a Lua script busy for 25 s on a primary: other clients got BUSY; no failover", expect: [vk-slow-script]}
+  - {at: "2026-12-11T05:52:14Z", node: valkey-1, do: oom, by: "15,000,000 keys of 1 KB written with no maxmemory: the VM ran out of memory, every node lost every other, the OOM killer took valkey-2 (a primary) and then valkey-6, promoted in its place", expect: [vk-host-stall, vk-killed, vk-failover, vk-cluster-down]}

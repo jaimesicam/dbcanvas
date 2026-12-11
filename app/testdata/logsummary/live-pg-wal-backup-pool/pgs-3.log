@@ -1,0 +1,121 @@
+2026-12-11 07:53:13.212 UTC [2683] LOG:  restartpoint starting: time
+2026-12-11 07:57:43.083 UTC [2683] LOG:  restartpoint complete: time: wrote 3700 buffers (22.6%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 12 recycled; write=269.851 s, sync=0.005 s, total=269.872 s; sync files=91, longest=0.001 s, average=0.001 s; distance=294912 kB, estimate=294912 kB; lsn=0/15000080, redo lsn=0/15000028
+2026-12-11 07:57:43.083 UTC [2683] LOG:  recovery restart point at 0/15000028
+2026-12-11 07:57:43.083 UTC [2683] DETAIL:  Last completed transaction was at log time 2026-12-11 07:57:16.148985+00.
+2026-12-11 07:58:13.097 UTC [2683] LOG:  restartpoint starting: time
+2026-12-11 07:58:21.517 UTC [2686] LOG:  replication terminated by primary server
+2026-12-11 07:58:21.517 UTC [2686] DETAIL:  End of WAL reached on timeline 1 at 0/300000A8.
+2026-12-11 07:58:21.517 UTC [2686] FATAL:  could not send end-of-streaming message to primary: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+	invalid socket
+	no COPY in progress
+2026-12-11 07:58:21.517 UTC [2685] LOG:  invalid resource manager ID 99 at 0/300000A8
+2026-12-11 07:58:21.520 UTC [3491] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: FATAL:  the database system is shutting down
+2026-12-11 07:58:21.520 UTC [2685] LOG:  waiting for WAL to become available at 0/300000C0
+2026-12-11 07:58:26.528 UTC [3493] LOG:  started streaming WAL from primary at 0/30000000 on timeline 1
+2026-12-11 07:58:29.354 UTC [2683] LOG:  restartpoint complete: time: wrote 1838 buffers (11.2%), wrote 1 SLRU buffers; 0 WAL file(s) added, 10 removed, 0 recycled; write=16.003 s, sync=0.087 s, total=16.257 s; sync files=18, longest=0.073 s, average=0.005 s; distance=65536 kB, estimate=271974 kB; lsn=0/19000080, redo lsn=0/19000028
+2026-12-11 07:58:29.354 UTC [2683] LOG:  recovery restart point at 0/19000028
+2026-12-11 07:58:29.354 UTC [2683] DETAIL:  Last completed transaction was at log time 2026-12-11 07:58:29.015955+00.
+2026-12-11 07:58:29.354 UTC [2683] LOG:  restartpoint starting: wal
+2026-12-11 08:00:43.790 UTC [3493] LOG:  replication terminated by primary server
+2026-12-11 08:00:43.790 UTC [3493] DETAIL:  End of WAL reached on timeline 1 at 0/580000A8.
+2026-12-11 08:00:43.790 UTC [3493] FATAL:  could not send end-of-streaming message to primary: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+	invalid socket
+	no COPY in progress
+2026-12-11 08:00:43.790 UTC [2685] LOG:  invalid record length at 0/580000A8: expected at least 24, got 0
+2026-12-11 08:00:43.792 UTC [3673] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: FATAL:  the database system is shutting down
+2026-12-11 08:00:43.792 UTC [2685] LOG:  waiting for WAL to become available at 0/580000C0
+2026-12-11 08:00:48.800 UTC [3675] LOG:  started streaming WAL from primary at 0/58000000 on timeline 1
+2026-12-11 08:01:29.356 UTC [3675] LOG:  replication terminated by primary server
+2026-12-11 08:01:29.356 UTC [3675] DETAIL:  End of WAL reached on timeline 1 at 0/5A0000A8.
+2026-12-11 08:01:29.356 UTC [3675] FATAL:  could not send end-of-streaming message to primary: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+	invalid socket
+	no COPY in progress
+2026-12-11 08:01:29.356 UTC [2685] LOG:  invalid record length at 0/5A0000A8: expected at least 24, got 0
+2026-12-11 08:01:29.358 UTC [3707] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: FATAL:  the database system is shutting down
+2026-12-11 08:01:29.358 UTC [2685] LOG:  waiting for WAL to become available at 0/5A0000C0
+2026-12-11 08:01:34.363 UTC [3745] LOG:  started streaming WAL from primary at 0/5A000000 on timeline 1
+2026-12-11 08:02:01.869 UTC [2683] LOG:  restartpoint complete: wal: wrote 3125 buffers (19.1%), wrote 1 SLRU buffers; 0 WAL file(s) added, 23 removed, 24 recycled; write=212.146 s, sync=0.094 s, total=212.516 s; sync files=10, longest=0.067 s, average=0.010 s; distance=774922 kB, estimate=774922 kB; lsn=0/484C2A08, redo lsn=0/484C29B0
+2026-12-11 08:02:01.869 UTC [2683] LOG:  recovery restart point at 0/484C29B0
+2026-12-11 08:02:01.869 UTC [2683] DETAIL:  Last completed transaction was at log time 2026-12-11 08:02:01.828963+00.
+2026-12-11 08:02:01.870 UTC [2683] LOG:  restartpoint starting: wal
+2026-12-11 08:02:02.450 UTC [3745] FATAL:  could not receive data from WAL stream: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+2026-12-11 08:02:02.450 UTC [2685] LOG:  unexpected pageaddr 0/24000000 in WAL segment 000000010000000000000077, LSN 0/77000000, offset 0
+2026-12-11 08:02:02.458 UTC [3760] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: FATAL:  the database system is in recovery mode
+2026-12-11 08:02:02.458 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:07.462 UTC [3775] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:07.462 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:12.464 UTC [3777] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:12.465 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:17.475 UTC [3779] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:17.476 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:22.480 UTC [3781] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:22.480 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:27.483 UTC [3783] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:27.483 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:32.488 UTC [3795] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:32.488 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:37.492 UTC [3822] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:37.492 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:42.496 UTC [3824] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:42.496 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:47.500 UTC [3826] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:47.501 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:52.506 UTC [3828] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:52.506 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:02:57.510 UTC [3830] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:02:57.511 UTC [2685] LOG:  waiting for WAL to become available at 0/77000018
+2026-12-11 08:03:02.517 UTC [3842] LOG:  started streaming WAL from primary at 0/77000000 on timeline 1
+2026-12-11 08:03:02.532 UTC [2685] LOG:  successfully skipped missing contrecord at 0/76FFFFF8, overwritten at 2026-12-11 08:03:00.018694+00
+2026-12-11 08:03:02.532 UTC [2685] CONTEXT:  WAL redo at 0/77000028 for XLOG/OVERWRITE_CONTRECORD: lsn 0/76FFFFF8; time 2026-12-11 08:03:00.018694+00
+2026-12-11 08:03:08.628 UTC [2683] LOG:  restartpoint complete: wal: wrote 941 buffers (5.7%), wrote 1 SLRU buffers; 0 WAL file(s) added, 9 removed, 30 recycled; write=66.511 s, sync=0.080 s, total=66.758 s; sync files=6, longest=0.034 s, average=0.014 s; distance=637111 kB, estimate=761141 kB; lsn=0/724CF6F8, redo lsn=0/6F2F08B0
+2026-12-11 08:03:08.628 UTC [2683] LOG:  recovery restart point at 0/6F2F08B0
+2026-12-11 08:03:08.628 UTC [2683] DETAIL:  Last completed transaction was at log time 2026-12-11 08:03:08.46857+00.
+2026-12-11 08:03:08.628 UTC [2683] LOG:  restartpoint starting: wal
+2026-12-11 08:03:48.134 UTC [2683] LOG:  restartpoint complete: wal: wrote 594 buffers (3.6%), wrote 1 SLRU buffers; 0 WAL file(s) added, 1 removed, 32 recycled; write=39.202 s, sync=0.058 s, total=39.507 s; sync files=7, longest=0.035 s, average=0.009 s; distance=565149 kB, estimate=741542 kB; lsn=0/91AD7EF0, redo lsn=0/91AD7E98
+2026-12-11 08:03:48.134 UTC [2683] LOG:  recovery restart point at 0/91AD7E98
+2026-12-11 08:03:48.134 UTC [2683] DETAIL:  Last completed transaction was at log time 2026-12-11 08:03:47.976911+00.
+2026-12-11 08:03:48.134 UTC [2683] LOG:  restartpoint starting: wal
+2026-12-11 08:03:49.501 UTC [3842] FATAL:  could not receive data from WAL stream: server closed the connection unexpectedly
+		This probably means the server terminated abnormally
+		before or while processing the request.
+2026-12-11 08:03:49.501 UTC [2685] LOG:  unexpected pageaddr 0/78000000 in WAL segment 0000000100000000000000C6, LSN 0/C6000000, offset 0
+2026-12-11 08:03:49.506 UTC [3899] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: FATAL:  the database system is in recovery mode
+2026-12-11 08:03:49.506 UTC [2685] LOG:  waiting for WAL to become available at 0/C6000018
+2026-12-11 08:03:54.508 UTC [3901] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:03:54.508 UTC [2685] LOG:  waiting for WAL to become available at 0/C6000018
+2026-12-11 08:03:59.509 UTC [3903] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:03:59.509 UTC [2685] LOG:  waiting for WAL to become available at 0/C6000018
+2026-12-11 08:04:04.512 UTC [3926] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:04:04.513 UTC [2685] LOG:  waiting for WAL to become available at 0/C6000018
+2026-12-11 08:04:09.519 UTC [3928] FATAL:  streaming replication receiver "walreceiver" could not connect to the primary server: connection to server at "pgs-1.example.net" (10.112.4.6), port 5432 failed: Connection refused
+		Is the server running on that host and accepting TCP/IP connections?
+2026-12-11 08:04:09.519 UTC [2685] LOG:  waiting for WAL to become available at 0/C6000018
+2026-12-11 08:04:14.522 UTC [3930] LOG:  started streaming WAL from primary at 0/C6000000 on timeline 1
+2026-12-11 08:04:14.530 UTC [2685] LOG:  successfully skipped missing contrecord at 0/C5FFF9B8, overwritten at 2026-12-11 08:04:10.196024+00
+2026-12-11 08:04:14.530 UTC [2685] CONTEXT:  WAL redo at 0/C6000028 for XLOG/OVERWRITE_CONTRECORD: lsn 0/C5FFF9B8; time 2026-12-11 08:04:10.196024+00
+2026-12-11 08:08:18.083 UTC [2683] LOG:  restartpoint complete: wal: wrote 1017 buffers (6.2%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 25 recycled; write=269.928 s, sync=0.001 s, total=269.949 s; sync files=7, longest=0.001 s, average=0.001 s; distance=539784 kB, estimate=721366 kB; lsn=0/B29F9FF8, redo lsn=0/B29F9FA0
+2026-12-11 08:08:18.083 UTC [2683] LOG:  recovery restart point at 0/B29F9FA0
+2026-12-11 08:08:18.083 UTC [2683] DETAIL:  Last completed transaction was at log time 2026-12-11 08:03:49.314624+00.
+2026-12-11 08:08:48.113 UTC [2683] LOG:  restartpoint starting: time

@@ -14,6 +14,8 @@ import { getSharedTarget } from '../lib/sharedTarget.js'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { sendToScratchboard } from '../lib/scratch/bus.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
+import { PromoteCard } from './LogSummaryPromote.jsx'
+import { setPageCommands } from '../lib/pageCommands.js'
 import { ClaimBadge, ReadingExtras, FileView, CopyLine, Story, IncidentPanel, ReproPanel, CompareCard, LabCoverage, SEV_BAND } from './LogSummaryReading.jsx'
 
 // Log Summary — read several database servers' logs as one classified timeline.
@@ -164,6 +166,35 @@ export default function LogSummary() {
     const next = `#diagnose/logs${q.toString() ? `?${q}` : ''}`
     if (next !== location.hash) history.replaceState(history.state, '', next)
   }, [id, incident, range.fromTs, range.toTs])
+
+  // ⌘K entries for the page: the incidents by name, a node or a kind of event to
+  // narrow to, the window, and the page's actions. Only while a bundle is open.
+  useEffect(() => {
+    if (!id || !bundle) { setPageCommands('#diagnose/logs', []); return undefined }
+    const cmds = []
+    incidents.forEach((inc) => cmds.push({ id: `inc.${inc.id}`, label: `Log Summary: open ${inc.title}`, hint: `${inc.id} · ${new Date(inc.from * 1000).toISOString().slice(11, 19)} UTC`, icon: 'Logs', find: `incident ${inc.findings.join(' ')}` }))
+    if (incident) cmds.push({ id: 'generate', label: `Log Summary: Generate for “${incident.title}”`, hint: 'Reproduce it: steps, lab, sim, runbook (g)', icon: 'Play', find: 'reproduce run lab' })
+    ;(bundle.sources || []).forEach((src) => cmds.push({ id: `node.${src.idx}`, label: `Log Summary: events of ${src.node || src.name} only`, hint: src.name, icon: 'Server', find: 'node filter source lane' }))
+    cmds.push({ id: 'node.all', label: 'Log Summary: events of every node', hint: '', icon: 'Server', find: 'node filter clear all' })
+    Object.keys(bundle.summary?.classes || {}).forEach((c) => cmds.push({ id: `class.${c}`, label: `Log Summary: show ${CLASS_LABEL[c] || c} events`, hint: 'Kind', icon: 'Search', find: `filter kind class ${c}` }))
+    cmds.push({ id: 'class.all', label: 'Log Summary: show every kind of event', hint: '', icon: 'Search', find: 'filter kind class clear' })
+    cmds.push({ id: 'bad', label: 'Log Summary: show only Bad events', hint: 'Severity', icon: 'Search', find: 'severity errors problems' })
+    cmds.push({ id: 'whole', label: 'Log Summary: whole window', hint: 'Clears the zoom', icon: 'Move', find: 'zoom reset time range' })
+    cmds.push({ id: 'report', label: 'Log Summary: download the report (Markdown)', hint: 'Incidents, steps, notes, verdict', icon: 'File', find: 'export markdown share' })
+    const run = (c) => {
+      if (c.startsWith('inc.')) { const inc = incidents.find((x) => x.id === c.slice(4)); if (inc) { setIncident(inc); goToFinding({ at: inc.from, until: inc.to }) } }
+      else if (c === 'generate' && incident) generate(incident)
+      else if (c === 'node.all') setRange((r) => ({ ...r, src: -1 }))
+      else if (c.startsWith('node.')) setRange((r) => ({ ...r, src: Number(c.slice(5)) }))
+      else if (c === 'class.all') setRange((r) => ({ ...r, class: '' }))
+      else if (c.startsWith('class.')) setRange((r) => ({ ...r, class: c.slice(6) }))
+      else if (c === 'bad') setRange((r) => ({ ...r, sev: ['bad'] }))
+      else if (c === 'whole') setRange((r) => ({ ...r, fromTs: '', toTs: '' }))
+      else if (c === 'report') location.href = logApi.reportURL(id)
+    }
+    setPageCommands('#diagnose/logs', cmds, run)
+    return () => setPageCommands('#diagnose/logs', [])
+  }, [id, bundle, incidents, incident]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Keys for the page, when nothing that takes typing has the focus and the file
   // view is not the one being driven: j / k next and previous incident, g Generate, Esc close.
@@ -396,6 +427,7 @@ export default function LogSummary() {
             </div>
           )}
           <LabCoverage />
+          <PromoteCard id={id} bundle={bundle} />
           {incidents.length > 0 && (
             <CompareCard id={id} bundles={bundles} onOpenLine={openLine} onOpenBundle={open}
               onOpenIncident={(inc) => { setIncident(inc); goToFinding({ at: inc.from, until: inc.to }) }} />
@@ -432,6 +464,8 @@ export default function LogSummary() {
               incidents={incidents} hoverInc={hoverInc || incident?.id}
               actions={repro && !repro.loading ? repro.actions : null}
               layer={layer?.available && showLayer ? layer.items : null}
+              samples={layer?.available && showLayer ? layer.samples : null}
+              sims={layer?.available && showLayer ? layer.sims : null}
               onIncident={(inc) => setIncident(inc)}
               onPick={inspectAt}
               onSelect={(fromTs, toTs) => setRange((r) => ({ ...r, fromTs, toTs }))}
@@ -1138,7 +1172,58 @@ export function Legend() {
 // The state track is the point. A row of event dots tells you something happened; a filled
 // lane tells you what the node WAS during and between them, which is the only way to see at
 // a glance that two members stayed green while a third went red for fifty seconds.
-export function Swimlane({ timeline, sources, first, onSelect, onPick, incidents = [], hoverInc, onIncident, actions, layer }) {
+// WatcherStrip is the DBCanvas watcher's samples for one node: a thin strip under
+// its lane, coloured by the role the watcher saw, with its QPS drawn over it. Hollow where the
+// watcher saw the node not running. It is DBCanvas's evidence, in DBCanvas's colour, and the
+// lane above it is still the log's alone.
+function WatcherStrip({ series, from, to, width }) {
+  const pts = (series?.points || []).filter((p) => p.at >= from - 60 && p.at <= to + 60)
+  if (pts.length === 0) return null
+  const maxQ = Math.max(1, ...pts.map((p) => p.qps || 0))
+  const x = (t) => ((Math.min(to, Math.max(from, t)) - from) / width) * 100
+  const fill = (p) => (p.state && p.state !== 'running' ? 'bg-status-crit/40' : /primary|master|leader|writer/i.test(p.role || '') ? 'bg-accent/60' : p.role ? 'bg-accent/25' : 'bg-surface2')
+  const line = pts.filter((p) => p.qps != null).map((p) => `${x(p.at)},${10 - ((p.qps || 0) / maxQ) * 9}`).join(' ')
+  const tip = (p) => `DBCanvas watcher ${new Date(p.at * 1000).toISOString().slice(11, 19)} UTC · ${p.state || 'running'}${p.role ? `, ${p.role}` : ''}` +
+    `${p.lag != null ? `, lag ${p.lag}s` : ''}${p.qps != null ? `, ${p.qps} QPS` : ''}${p.problems ? `, ${p.problems} problem(s)` : ''}`
+  return (
+    <div className="relative mt-0.5 h-2.5 overflow-hidden rounded-sm border border-accent/40" title="What the DBCanvas watcher saw: role (shade), QPS (line). Hover a stretch for its sample.">
+      {pts.map((p, i) => {
+        const end = i + 1 < pts.length ? pts[i + 1].at : Math.min(to, p.at + 30)
+        return <div key={p.at} title={tip(p)} className={`absolute inset-y-0 ${fill(p)}`} style={{ left: `${x(p.at)}%`, width: `${Math.max(0.2, x(end) - x(p.at))}%` }} />
+      })}
+      {line && (
+        <svg className="pointer-events-none absolute inset-0 h-full w-full" viewBox="0 0 100 10" preserveAspectRatio="none">
+          <polyline points={line} fill="none" stroke="currentColor" strokeWidth="0.8" vectorEffect="non-scaling-stroke" className="text-accent" />
+        </svg>
+      )}
+    </div>
+  )
+}
+
+// SimStrip is one Performance Sim run over the window: throughput as a line, a red tick for
+// every second with errors, p99 on hover.
+function SimStrip({ run, from, width }) {
+  const pts = run.points || []
+  const maxT = Math.max(1, ...pts.map((p) => p.thr || 0))
+  const x = (t) => ((t - from) / width) * 100
+  const line = pts.map((p) => `${x(p.t)},${10 - ((p.thr || 0) / maxT) * 9}`).join(' ')
+  return (
+    <div className="relative mb-1 h-6 rounded-sm border border-accent/50 bg-accent/[0.05]"
+      title={`Performance Sim ${run.node}: ${run.name || `run ${run.id}`}${run.result ? ` (${run.result})` : ''} — throughput, red where operations failed`}>
+      <span className="absolute left-1 top-0.5 z-[1] text-[9px] font-semibold uppercase tracking-wide text-accent">Sim · {run.name || run.id}</span>
+      <svg className="absolute inset-x-0 bottom-0 h-4 w-full" viewBox="0 0 100 10" preserveAspectRatio="none">
+        <polyline points={line} fill="none" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-accent" />
+        {pts.filter((p) => p.errs > 0).map((p) => (
+          <line key={p.t} x1={x(p.t)} x2={x(p.t)} y1="0" y2="10" stroke="currentColor" strokeWidth="1" vectorEffect="non-scaling-stroke" className="text-status-crit">
+            <title>{`${new Date(p.t * 1000).toISOString().slice(11, 19)} UTC · ${p.errs} error(s), ${Math.round(p.thr)} ops/s, p99 ${p.p99} ms`}</title>
+          </line>
+        ))}
+      </svg>
+    </div>
+  )
+}
+
+export function Swimlane({ timeline, sources, first, onSelect, onPick, incidents = [], hoverInc, onIncident, actions, layer, samples, sims }) {
   const ref = useRef(null)
   // The drag lives in a ref as well as in state, and the ref is what mouseup reads.
   // State alone is a race: a fast click delivers mousedown and mouseup before React has
@@ -1236,6 +1321,9 @@ export function Swimlane({ timeline, sources, first, onSelect, onPick, incidents
             })}
           </div>
         )}
+        {(sims || []).filter((r) => r.end >= from && r.start <= to).map((r) => (
+          <SimStrip key={`${r.node}-${r.id}`} run={r} from={from} width={width} />
+        ))}
         {sources.map((src) => {
           const phases = (timeline.phases || []).filter((p) => p.src === src.idx)
           const bks = (timeline.buckets || []).filter((b) => b.src === src.idx)
@@ -1337,6 +1425,7 @@ export function Swimlane({ timeline, sources, first, onSelect, onPick, incidents
                   )
                 })}
               </div>
+              <WatcherStrip series={(samples || []).find((x) => x.src === src.idx)} from={from} to={to} width={width} />
             </div>
           )
         })}

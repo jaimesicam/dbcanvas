@@ -1,0 +1,11 @@
+# What was done to this stack, by whom and when (UTC). Recorded while it was done, 2026-12-11.
+case: Percona Server for MongoDB 8.3 replica set (mrs-1 primary), PBM agents on every member backing up to S3 (logical), a w:1 writer on mrs-1
+engine: mongodb
+actions:
+  - {at: "2026-12-11T08:13:21Z", node: mrs-1, do: backup, by: "pbm backup attempts with a configuration whose S3 keys were masked (pbm config fed back to itself): failed on S3 access; fixed from /etc/pbm-storage.yaml at 08:23:58", expect: []}
+  - {at: "2026-12-11T08:23:59Z", node: mrs-3, do: backup, by: "pbm backup with the default priority: won by mrs-3 (a secondary), 6 s", expect: [psmdb-backup-ok]}
+  - {at: "2026-12-11T08:24:24Z", node: mrs-1, do: backup, by: "pbm backup with backup.priority on mrs-1 (the primary): won by mrs-1, 5 s", expect: [psmdb-backup-ok]}
+  - {at: "2026-12-11T08:24:47Z", node: mrs-3, do: backup, by: "pbm backup with backup.priority on mrs-3: won by mrs-3, 6 s", expect: [psmdb-backup-ok]}
+  - {at: "2026-12-11T08:25:11Z", node: mrs-3, do: backup, by: "pbm backup, and a second asked for from mrs-2 at 08:25:16 while it ran: refused by the pbm command (another operation in progress); the first finished on mrs-3", expect: [psmdb-backup-ok]}
+  - {at: "2026-12-11T08:25:49Z", node: mrs-3, do: config, by: "net.maxIncomingConnections 200 on mrs-3, mongod restarted", expect: []}
+  - {at: "2026-12-11T08:26:09Z", node: mrs-3, do: connection-storm, by: "400 client connections held 20 s against mrs-3: 92 open, the rest refused (410 refusals in the log with the shell's retries)", expect: [mongo-conn-limit]}

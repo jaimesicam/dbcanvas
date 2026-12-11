@@ -1,0 +1,161 @@
+Dec 11 08:30:32 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:32.327 * 100 changes in 300 seconds. Saving...
+Dec 11 08:30:32 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:32.327 * Background saving started by pid 3128
+Dec 11 08:30:32 vkx-1 valkey-server[3128]: 3128:C 11 Dec 2026 08:30:32.338 * DB saved on disk
+Dec 11 08:30:32 vkx-1 valkey-server[3128]: 3128:C 11 Dec 2026 08:30:32.338 * Fork CoW for RDB: current 1 MB, peak 1 MB, average 1 MB
+Dec 11 08:30:32 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:32.428 * Background saving terminated with success
+Dec 11 08:30:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:33.335 * Starting automatic rewriting of AOF on 7258720300% growth
+Dec 11 08:30:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:33.336 * Creating AOF incr file appendonly.aof.2.incr.aof on background rewrite
+Dec 11 08:30:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:33.337 * Background append only file rewriting started by pid 3129
+Dec 11 08:30:33 vkx-1 valkey-server[3129]: 3129:C 11 Dec 2026 08:30:33.575 * Successfully created the temporary AOF base file temp-rewriteaof-bg-3129.aof
+Dec 11 08:30:33 vkx-1 valkey-server[3129]: 3129:C 11 Dec 2026 08:30:33.575 * Fork CoW for AOF rewrite: current 14 MB, peak 14 MB, average 14 MB
+Dec 11 08:30:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:33.639 * Background AOF rewrite terminated with success
+Dec 11 08:30:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:33.639 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-3129.aof into appendonly.aof.2.base.rdb
+Dec 11 08:30:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:33.640 * Removing the history file appendonly.aof.1.incr.aof in the background
+Dec 11 08:30:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:33.640 * Removing the history file appendonly.aof.1.base.rdb in the background
+Dec 11 08:30:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:33.642 * Background AOF rewrite finished successfully
+Dec 11 08:30:34 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:34.863 * Starting automatic rewriting of AOF on 103% growth
+Dec 11 08:30:34 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:34.867 * Creating AOF incr file appendonly.aof.3.incr.aof on background rewrite
+Dec 11 08:30:34 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:34.868 * Background append only file rewriting started by pid 3251
+Dec 11 08:30:35 vkx-1 valkey-server[3251]: 3251:C 11 Dec 2026 08:30:35.050 * Successfully created the temporary AOF base file temp-rewriteaof-bg-3251.aof
+Dec 11 08:30:35 vkx-1 valkey-server[3251]: 3251:C 11 Dec 2026 08:30:35.050 * Fork CoW for AOF rewrite: current 9 MB, peak 9 MB, average 9 MB
+Dec 11 08:30:35 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:35.070 * Background AOF rewrite terminated with success
+Dec 11 08:30:35 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:35.070 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-3251.aof into appendonly.aof.3.base.rdb
+Dec 11 08:30:35 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:35.071 * Removing the history file appendonly.aof.2.incr.aof in the background
+Dec 11 08:30:35 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:35.071 * Removing the history file appendonly.aof.2.base.rdb in the background
+Dec 11 08:30:35 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:35.073 * Background AOF rewrite finished successfully
+Dec 11 08:30:36 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:36.390 * Starting automatic rewriting of AOF on 100% growth
+Dec 11 08:30:36 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:36.391 * Creating AOF incr file appendonly.aof.4.incr.aof on background rewrite
+Dec 11 08:30:36 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:36.392 * Background append only file rewriting started by pid 3394
+Dec 11 08:30:36 vkx-1 valkey-server[3394]: 3394:C 11 Dec 2026 08:30:36.461 * Successfully created the temporary AOF base file temp-rewriteaof-bg-3394.aof
+Dec 11 08:30:36 vkx-1 valkey-server[3394]: 3394:C 11 Dec 2026 08:30:36.462 * Fork CoW for AOF rewrite: current 7 MB, peak 7 MB, average 7 MB
+Dec 11 08:30:36 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:36.492 * Background AOF rewrite terminated with success
+Dec 11 08:30:36 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:36.492 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-3394.aof into appendonly.aof.4.base.rdb
+Dec 11 08:30:36 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:36.493 * Removing the history file appendonly.aof.3.incr.aof in the background
+Dec 11 08:30:36 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:36.493 * Removing the history file appendonly.aof.3.base.rdb in the background
+Dec 11 08:30:36 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:36.494 * Background AOF rewrite finished successfully
+Dec 11 08:30:38 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:38.009 * Starting automatic rewriting of AOF on 289% growth
+Dec 11 08:30:38 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:38.010 * Creating AOF incr file appendonly.aof.5.incr.aof on background rewrite
+Dec 11 08:30:38 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:38.012 * Background append only file rewriting started by pid 3395
+Dec 11 08:30:38 vkx-1 valkey-server[3395]: 3395:C 11 Dec 2026 08:30:38.243 * Successfully created the temporary AOF base file temp-rewriteaof-bg-3395.aof
+Dec 11 08:30:38 vkx-1 valkey-server[3395]: 3395:C 11 Dec 2026 08:30:38.244 * Fork CoW for AOF rewrite: current 14 MB, peak 14 MB, average 14 MB
+Dec 11 08:30:38 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:38.314 * Background AOF rewrite terminated with success
+Dec 11 08:30:38 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:38.314 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-3395.aof into appendonly.aof.5.base.rdb
+Dec 11 08:30:38 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:38.315 * Removing the history file appendonly.aof.4.incr.aof in the background
+Dec 11 08:30:38 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:38.315 * Removing the history file appendonly.aof.4.base.rdb in the background
+Dec 11 08:30:38 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:30:38.316 * Background AOF rewrite finished successfully
+Dec 11 08:31:00 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:00.165 * Starting automatic rewriting of AOF on 104% growth
+Dec 11 08:31:00 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:00.166 * Creating AOF incr file appendonly.aof.6.incr.aof on background rewrite
+Dec 11 08:31:00 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:00.167 * Background append only file rewriting started by pid 3507
+Dec 11 08:31:00 vkx-1 valkey-server[3507]: 3507:C 11 Dec 2026 08:31:00.344 * Successfully created the temporary AOF base file temp-rewriteaof-bg-3507.aof
+Dec 11 08:31:00 vkx-1 valkey-server[3507]: 3507:C 11 Dec 2026 08:31:00.346 * Fork CoW for AOF rewrite: current 7 MB, peak 7 MB, average 4 MB
+Dec 11 08:31:00 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:00.368 * Background AOF rewrite terminated with success
+Dec 11 08:31:00 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:00.368 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-3507.aof into appendonly.aof.6.base.rdb
+Dec 11 08:31:00 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:00.369 * Removing the history file appendonly.aof.5.incr.aof in the background
+Dec 11 08:31:00 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:00.369 * Removing the history file appendonly.aof.5.base.rdb in the background
+Dec 11 08:31:00 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:00.374 * Background AOF rewrite finished successfully
+Dec 11 08:31:01 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:01.990 * Starting automatic rewriting of AOF on 100% growth
+Dec 11 08:31:01 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:01.993 * Creating AOF incr file appendonly.aof.7.incr.aof on background rewrite
+Dec 11 08:31:02 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:02.011 * Background append only file rewriting started by pid 3508
+Dec 11 08:31:02 vkx-1 valkey-server[3508]: 3508:C 11 Dec 2026 08:31:02.413 * Successfully created the temporary AOF base file temp-rewriteaof-bg-3508.aof
+Dec 11 08:31:02 vkx-1 valkey-server[3508]: 3508:C 11 Dec 2026 08:31:02.414 * Fork CoW for AOF rewrite: current 9 MB, peak 9 MB, average 5 MB
+Dec 11 08:31:02 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:02.512 * Background AOF rewrite terminated with success
+Dec 11 08:31:02 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:02.512 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-3508.aof into appendonly.aof.7.base.rdb
+Dec 11 08:31:02 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:02.514 * Removing the history file appendonly.aof.6.incr.aof in the background
+Dec 11 08:31:02 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:02.514 * Removing the history file appendonly.aof.6.base.rdb in the background
+Dec 11 08:31:02 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:02.515 * Background AOF rewrite finished successfully
+Dec 11 08:31:11 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:11.878 * Creating AOF incr file appendonly.aof.8.incr.aof on background rewrite
+Dec 11 08:31:11 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:11.880 * Background append only file rewriting started by pid 3572
+Dec 11 08:31:12 vkx-1 valkey-server[3572]: 3572:C 11 Dec 2026 08:31:12.269 * Successfully created the temporary AOF base file temp-rewriteaof-bg-3572.aof
+Dec 11 08:31:12 vkx-1 valkey-server[3572]: 3572:C 11 Dec 2026 08:31:12.270 * Fork CoW for AOF rewrite: current 3 MB, peak 3 MB, average 2 MB
+Dec 11 08:31:12 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:12.327 * Background AOF rewrite terminated with success
+Dec 11 08:31:12 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:12.327 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-3572.aof into appendonly.aof.8.base.rdb
+Dec 11 08:31:12 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:12.328 * Removing the history file appendonly.aof.7.incr.aof in the background
+Dec 11 08:31:12 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:12.328 * Removing the history file appendonly.aof.7.base.rdb in the background
+Dec 11 08:31:12 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:12.329 * Background AOF rewrite finished successfully
+Dec 11 08:31:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:33.061 * 10000 changes in 60 seconds. Saving...
+Dec 11 08:31:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:33.063 * Background saving started by pid 3596
+Dec 11 08:31:33 vkx-1 valkey-server[3596]: 3596:C 11 Dec 2026 08:31:33.468 * DB saved on disk
+Dec 11 08:31:33 vkx-1 valkey-server[3596]: 3596:C 11 Dec 2026 08:31:33.469 * Fork CoW for RDB: current 2 MB, peak 2 MB, average 1 MB
+Dec 11 08:31:33 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:33.567 * Background saving terminated with success
+Dec 11 08:31:58 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:58.585 * Creating AOF incr file appendonly.aof.9.incr.aof on background rewrite
+Dec 11 08:31:58 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:58.587 * Background append only file rewriting started by pid 3662
+Dec 11 08:31:59 vkx-1 valkey-server[3662]: 3662:C 11 Dec 2026 08:31:59.006 * Successfully created the temporary AOF base file temp-rewriteaof-bg-3662.aof
+Dec 11 08:31:59 vkx-1 valkey-server[3662]: 3662:C 11 Dec 2026 08:31:59.008 * Fork CoW for AOF rewrite: current 2 MB, peak 2 MB, average 2 MB
+Dec 11 08:31:59 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:59.092 * Background AOF rewrite terminated with success
+Dec 11 08:31:59 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:59.092 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-3662.aof into appendonly.aof.9.base.rdb
+Dec 11 08:31:59 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:59.105 * Removing the history file appendonly.aof.8.incr.aof in the background
+Dec 11 08:31:59 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:59.107 * Removing the history file appendonly.aof.8.base.rdb in the background
+Dec 11 08:31:59 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:31:59.111 * Background AOF rewrite finished successfully
+Dec 11 08:35:03 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:03.887 * 10000 changes in 60 seconds. Saving...
+Dec 11 08:35:03 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:03.892 * Background saving started by pid 4110
+Dec 11 08:35:04 vkx-1 valkey-server[4110]: 4110:C 11 Dec 2026 08:35:04.396 * DB saved on disk
+Dec 11 08:35:04 vkx-1 valkey-server[4110]: 4110:C 11 Dec 2026 08:35:04.398 * Fork CoW for RDB: current 6 MB, peak 6 MB, average 4 MB
+Dec 11 08:35:04 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:04.663 * Background saving terminated with success
+Dec 11 08:35:04 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:04.764 * Starting automatic rewriting of AOF on 100% growth
+Dec 11 08:35:04 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:04.770 * Creating AOF incr file appendonly.aof.10.incr.aof on background rewrite
+Dec 11 08:35:04 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:04.773 * Background append only file rewriting started by pid 4111
+Dec 11 08:35:06 vkx-1 valkey-server[4111]: 4111:C 11 Dec 2026 08:35:06.431 * Successfully created the temporary AOF base file temp-rewriteaof-bg-4111.aof
+Dec 11 08:35:06 vkx-1 valkey-server[4111]: 4111:C 11 Dec 2026 08:35:06.433 * Fork CoW for AOF rewrite: current 11 MB, peak 11 MB, average 7 MB
+Dec 11 08:35:06 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:06.480 * Background AOF rewrite terminated with success
+Dec 11 08:35:06 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:06.480 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-4111.aof into appendonly.aof.10.base.rdb
+Dec 11 08:35:06 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:06.485 * Removing the history file appendonly.aof.9.incr.aof in the background
+Dec 11 08:35:06 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:06.485 * Removing the history file appendonly.aof.9.base.rdb in the background
+Dec 11 08:35:06 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:06.486 * Background AOF rewrite finished successfully
+Dec 11 08:35:07 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:07.993 * Starting automatic rewriting of AOF on 107% growth
+Dec 11 08:35:07 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:07.994 * Creating AOF incr file appendonly.aof.11.incr.aof on background rewrite
+Dec 11 08:35:08 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:08.001 * Background append only file rewriting started by pid 4112
+Dec 11 08:35:09 vkx-1 valkey-server[4112]: 4112:C 11 Dec 2026 08:35:09.366 * Successfully created the temporary AOF base file temp-rewriteaof-bg-4112.aof
+Dec 11 08:35:09 vkx-1 valkey-server[4112]: 4112:C 11 Dec 2026 08:35:09.370 * Fork CoW for AOF rewrite: current 24 MB, peak 24 MB, average 17 MB
+Dec 11 08:35:09 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:09.467 * Background AOF rewrite terminated with success
+Dec 11 08:35:09 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:09.467 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-4112.aof into appendonly.aof.11.base.rdb
+Dec 11 08:35:09 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:09.478 * Removing the history file appendonly.aof.10.incr.aof in the background
+Dec 11 08:35:09 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:09.478 * Removing the history file appendonly.aof.10.base.rdb in the background
+Dec 11 08:35:09 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:09.482 * Background AOF rewrite finished successfully
+Dec 11 08:35:11 vkx-1 valkey-server[254]: 254:M 11 Dec 2026 08:35:11.304 * Connection with replica client id #6 lost.
+Dec 11 08:35:13 vkx-1 systemd[1]: valkey@dbcanvas.service: A process of this unit has been killed by the OOM killer.
+Dec 11 08:35:13 vkx-1 systemd[1]: valkey@dbcanvas.service: Main process exited, code=killed, status=9/KILL
+Dec 11 08:35:13 vkx-1 systemd[1]: valkey@dbcanvas.service: Failed with result 'oom-kill'.
+Dec 11 08:35:13 vkx-1 systemd[1]: valkey@dbcanvas.service: Consumed 27.157s CPU time.
+Dec 11 08:35:13 vkx-1 systemd[1]: valkey@dbcanvas.service: Scheduled restart job, restart counter is at 1.
+Dec 11 08:35:13 vkx-1 systemd[1]: Stopped Valkey instance: dbcanvas.
+Dec 11 08:35:13 vkx-1 systemd[1]: valkey@dbcanvas.service: Consumed 27.157s CPU time.
+Dec 11 08:35:13 vkx-1 systemd[1]: Starting Valkey instance: dbcanvas...
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.355 * Supervised by systemd. Please make sure you set appropriate values for TimeoutStartSec and TimeoutStopSec in your service unit.
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.355 * oO0OoO0OoO0Oo Valkey is starting oO0OoO0OoO0Oo
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.355 * Valkey version=9.1.5, bits=64, commit=00000000, modified=1, pid=4137, just started
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.355 * Configuration loaded
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.355 * monotonic clock: ARM CNTVCT @ 24 ticks/us
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.356 * Running mode=cluster, port=6379.
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.356 * Node configuration loaded, I'm cbf6e41c9fbdc2962f3eb75097b4f1363a096ebc
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.357 * Static Module 'lua' successfully loaded
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.357 * Server initialized
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.357 * Cleaning slot migration log in anticipation of a load operation.
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.357 * Reading RDB base file on AOF loading...
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.357 * Loading RDB produced by Valkey version 9.1.5
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.357 * RDB age 5 seconds
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.357 * RDB memory usage when created 793.13 Mb
+Dec 11 08:35:13 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:13.357 * RDB is base AOF
+Dec 11 08:35:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:14.218 * Done loading RDB, keys loaded: 1100153, keys expired: 0, all fields expired hashes: 0.
+Dec 11 08:35:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:14.218 * DB loaded from base file appendonly.aof.11.base.rdb: 0.861 seconds
+Dec 11 08:35:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:14.375 * DB loaded from incr file appendonly.aof.11.incr.aof: 0.158 seconds
+Dec 11 08:35:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:14.375 * DB loaded from append only file: 1.019 seconds
+Dec 11 08:35:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:14.375 * Opening AOF incr file appendonly.aof.11.incr.aof on server start
+Dec 11 08:35:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:14.376 * Ready to accept connections tcp
+Dec 11 08:35:14 vkx-1 systemd[1]: Started Valkey instance: dbcanvas.
+Dec 11 08:35:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:14.595 * Replica 10.112.7.8:6379 asks for synchronization
+Dec 11 08:35:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:14.595 * Partial resynchronization not accepted: Replication ID mismatch (Replica asked for '25f1a2fdd96af19508e39dbc04ee5f7c303b8d9f', my replication IDs are '7aa28142f43e0acb2e922f953b186a68d0a22dc5' and '0000000000000000000000000000000000000000')
+Dec 11 08:35:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:14.595 * Replication backlog created, my new replication IDs are '1e0e65fefc7f73ac9c9dfddbde1f01dcb00ed84c' and '0000000000000000000000000000000000000000'
+Dec 11 08:35:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:14.595 * Delay next BGSAVE for diskless SYNC
+Dec 11 08:35:16 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:16.399 * Cluster state changed: ok
+Dec 11 08:35:19 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:19.346 * Starting BGSAVE for SYNC with target: replicas sockets using: normal sync
+Dec 11 08:35:19 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:19.363 * Background RDB transfer started by pid 4145 to pipe through parent process
+Dec 11 08:35:20 vkx-1 valkey-server[4145]: 4145:C 11 Dec 2026 08:35:20.248 * Fork CoW for RDB: current 15 MB, peak 15 MB, average 8 MB
+Dec 11 08:35:20 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:20.248 * Diskless rdb transfer, done reading from pipe, 1 replicas still up.
+Dec 11 08:35:20 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:20.266 * Background RDB transfer terminated with success
+Dec 11 08:35:20 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:20.266 * Streamed RDB transfer with replica 10.112.7.8:6379 succeeded (socket). Waiting for REPLCONF ACK from replica to enable streaming
+Dec 11 08:35:20 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:35:20.266 * Synchronization with replica 10.112.7.8:6379 succeeded
+Dec 11 08:36:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:36:14.095 * 10000 changes in 60 seconds. Saving...
+Dec 11 08:36:14 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:36:14.109 * Background saving started by pid 4209
+Dec 11 08:36:14 vkx-1 valkey-server[4209]: 4209:C 11 Dec 2026 08:36:14.996 * DB saved on disk
+Dec 11 08:36:15 vkx-1 valkey-server[4209]: 4209:C 11 Dec 2026 08:36:15.001 * Fork CoW for RDB: current 15 MB, peak 15 MB, average 8 MB
+Dec 11 08:36:15 vkx-1 valkey-server[4137]: 4137:M 11 Dec 2026 08:36:15.015 * Background saving terminated with success

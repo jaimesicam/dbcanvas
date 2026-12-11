@@ -18,6 +18,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -84,11 +85,22 @@ func lsPSMDBFindingPITRWho(b *lsBundle) []lsFinding {
 	}
 	slicing := map[int]bool{}
 	var evs []lsEvent
+	// A logical backup copies the oplog for its own duration and logs a chunk for it: that
+	// is the backup, not point-in-time recovery (lab-mgx, PITR off: every backup's winner
+	// "created chunk" and "stopping oplog slicer").
+	inBackup := func(e lsEvent) bool {
+		return lsNear(b, e.TS-120, e.TS+5, func(o lsEvent) bool {
+			return o.Src == e.Src && (o.Label == "Backup command received" || o.Label == "Backup started" || o.Label == "Backup finished on this member")
+		}) != nil
+	}
 	for _, e := range b.Events {
-		if e.Label == "This member is slicing the oplog" || e.Label == "Oplog chunk uploaded" {
+		if (e.Label == "This member is slicing the oplog" || e.Label == "Oplog chunk uploaded") && !inBackup(e) {
 			slicing[e.Src] = true
 			evs = append(evs, e)
 		}
+	}
+	if len(slicing) == 0 && !lsHasPSMDBOperator(b) && !lsPBMInKubernetes(b) {
+		return nil // outside Kubernetes nothing says PITR was meant to be on
 	}
 	if len(slicing) == 0 {
 		sev := lsSevWarn
@@ -281,10 +293,24 @@ func lsPSMDBFindingBackup(b *lsBundle) []lsFinding {
 	var out []lsFinding
 	if len(done) > 0 {
 		last := done[len(done)-1]
+		detail := "The most recent finished at " + lsClock(last.TS) + " on " + lsNode(b, last.Src) + " — the member that won the nomination, and the only one whose log holds the dump's collections and sizes. A backup also stops the oplog slicer for its duration."
+		// Which member took each, where the agents say: a backup on the primary competes with
+		// the application for its cache; PBM prefers a secondary unless told otherwise.
+		var who []string
+		for _, d := range done {
+			w := lsNode(b, d.Src)
+			if r := lsMongoRoleAt(b, lsMongoSrcOf(b, w), d.TS); r != "" {
+				w += " (the " + r + ")"
+			}
+			who = append(who, fmt.Sprintf("%s on %s", lsClock(d.TS), w))
+		}
+		if len(who) > 1 {
+			detail = "Each finished (UTC), on the member whose agent won it: " + strings.Join(who, "; ") + ". Only the winner's log holds the dump's collections and sizes; a backup also stops the oplog slicer for its duration. PBM takes one at a time: a second asked for while one runs is refused by the pbm command (\"another operation in progress\") and never reaches an agent's log."
+		}
 		out = append(out, lsFinding{
 			ID: "psmdb-backup-ok", Sev: lsSevOK,
 			Title:  fmt.Sprintf("%d backup(s) finished", len(done)),
-			Detail: "The most recent finished at " + lsClock(last.TS) + " on " + lsNode(b, last.Src) + " — the member that won the nomination, and the only one whose log holds the dump's collections and sizes. A backup also stops the oplog slicer for its duration.",
+			Detail: detail,
 			At:     last.TS, Sources: lsSrcSet(done), Events: lsEventNos(done, 4),
 		})
 	}
@@ -308,7 +334,10 @@ func lsPSMDBFindingBackup(b *lsBundle) []lsFinding {
 // config asked for. What this adds is the operator's half: the settings that live in the
 // custom resource and appear nowhere in the member's log at all.
 func lsPSMDBFindingSettings(b *lsBundle) []lsFinding {
-	if !lsHasPSMDBOperator(b) && len(lsOpSources(b, lsFlavourPBMAgent)) == 0 {
+	// The operator's settings: without the operator there are none to read (PBM agents
+	// beside plain mongod, lab-mgx, have no custom resource behind them). The operator's
+	// sidecars without its log still have one.
+	if !lsHasPSMDBOperator(b) && !lsPBMInKubernetes(b) {
 		return nil
 	}
 	var cfg *lsMongoConfig
@@ -343,4 +372,21 @@ func lsPSMDBFindingSettings(b *lsBundle) []lsFinding {
 			"And edit `replsets` as a whole object: it is a LIST, and a merge patch replaces a list rather than merging into it, which is how a cluster in this corpus lost its anti-affinity setting and stopped rolling out entirely.",
 		Sources: srcs,
 	}}
+}
+
+var lsK8sMemberName = regexp.MustCompile(`-(rs|cfg)\d+-\d+$`)
+
+// lsPBMInKubernetes: PBM agents that are the operator's sidecars (a pod's backup-agent
+// container, a cluster-dump's *.pbm.log, a member named like a StatefulSet pod), whose
+// settings come from the custom resource even when the operator's own log is not here.
+func lsPBMInKubernetes(b *lsBundle) bool {
+	for _, s := range b.Sources {
+		if s.Flavour != lsFlavourPBMAgent {
+			continue
+		}
+		if strings.HasSuffix(s.Name, ".pbm.log") || lsK8sMemberName.MatchString(s.Node) {
+			return true
+		}
+	}
+	return false
 }

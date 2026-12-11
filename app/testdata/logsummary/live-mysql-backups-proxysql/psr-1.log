@@ -1,0 +1,3 @@
+2026-12-11T08:29:54.021126Z 242 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 20084203. Consider increasing innodb_redo_log_capacity.
+2026-12-11T08:30:03.947715Z 258 [Warning] [MY-013712] [Server] No suitable 'keyring_component_metadata_query' service implementation found to fulfill the request.
+2026-12-11T08:31:02.658434Z 538 [Warning] [MY-013712] [Server] No suitable 'keyring_component_metadata_query' service implementation found to fulfill the request.

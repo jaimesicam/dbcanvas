@@ -1,5 +1,374 @@
 [
  {
+  "case": "live-gr-backup-kill",
+  "title": "InnoDB Cluster (Percona Server 9.7), three members, xtrabackup backups and a primary killed",
+  "engine": "mysql",
+  "flavour": "grouprepl",
+  "truth": [
+   "2026-12-11T01:29:24Z create on innodb-1: dba.createCluster and addInstance with clone (MySQL Shell)",
+   "2026-12-11T02:02:38Z backup on innodb-1: xtrabackup --backup on the primary (its output was overwritten by the later one)",
+   "2026-12-11T02:03:57Z backup on innodb-2: xtrabackup --backup on a secondary (its output was overwritten by the later one)",
+   "2026-12-11T02:05:20Z backup on innodb-2: xtrabackup on two secondaries at once (innodb-2 and innodb-3)",
+   "2026-12-11T02:07:53Z backup on innodb-1: xtrabackup on the primary and a secondary at once (innodb-1 and innodb-3)",
+   "2026-12-11T02:11:13Z kill on innodb-1: kill -9 mysqld on the primary; systemd restarted it, innodb-3 was elected"
+  ],
+  "incidents": [
+   {
+    "title": "Writes outran the redo log on 3 members for 8.1s · innodb-1, innodb-2, innodb-3",
+    "truth": [
+     "2026-12-11T02:02:38Z backup on innodb-1: xtrabackup --backup on the primary (its output was overwritten by the later one)"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "title": "innodb-1 ended without a shutdown (killed or lost power) and started again",
+    "truth": [
+     "2026-12-11T02:11:13Z kill on innodb-1: kill -9 mysqld on the primary; systemd restarted it, innodb-3 was elected"
+    ],
+    "labels": [
+     "Crash recovery running",
+     "Ended without a shutdown record",
+     "New primary elected",
+     "Server ready for connections",
+     "Server starting",
+     "finding:crash",
+     "finding:gr-election"
+    ],
+    "findings": [
+     "crash",
+     "gr-election"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "create",
+    "node": "innodb-1"
+   },
+   {
+    "do": "backup",
+    "node": "innodb-1",
+    "expect": [
+     "mysql-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "innodb-2",
+    "expect": [
+     "mysql-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "innodb-2",
+    "expect": [
+     "mysql-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "innodb-1",
+    "expect": [
+     "mysql-backups"
+    ]
+   },
+   {
+    "do": "kill",
+    "node": "innodb-1",
+    "expect": [
+     "crash",
+     "gr-election"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-mg-bad-practices",
+  "title": "Percona Server for MongoDB 8.3, replica set of three (psmrs-1 priority 2), mongodump everywhere, an unindexed field, and the primary or a secondary cut off with writers at w:1 and w:majority",
+  "engine": "mongodb",
+  "flavour": "mongors",
+  "truth": [
+   "2026-12-11T06:49:13Z other on psmrs-1: lab.big filled to 1,000,000 documents; field k has no index",
+   "2026-12-11T06:52:04Z backup on psmrs-1: mongodump of the primary: 124 MB in about 1 s, no write waited over 0.5 s",
+   "2026-12-11T06:52:50Z backup on psmrs-2: mongodump of a secondary: 124 MB in about 1 s",
+   "2026-12-11T06:53:37Z backup on psmrs-2: mongodump of both secondaries at once (psmrs-2 and psmrs-3)",
+   "2026-12-11T06:54:25Z backup on psmrs-1: mongodump of the primary and a secondary at once (psmrs-1 and psmrs-3)",
+   "2026-12-11T06:55:02Z other on psmrs-1: 30 finds on the unindexed field k: 3.7 s, each reading 1,000,000 documents",
+   "2026-12-11T06:55:06Z ddl on psmrs-1: createIndex({k:1}) under a w:1 writer: 1 s; the same 30 finds then took 20 ms",
+   "2026-12-11T06:57:02Z partition on psmrs-1 for 45s: iptables cut the primary off (27017 in and out) for 45 s, a w:majority writer and a w:1 writer on it: it stepped down after 10 s; w:majority got WriteConcernTimeout then NotWritablePrimary, and 46 acknowledged w:1 writes were rolled back when it rejoined",
+   "2026-12-11T06:59:08Z partition on psmrs-2 for 45s: the same cut on a secondary: psmrs-3 was replicating from psmrs-2, so w:majority writes on the healthy primary waited until 06:59:39 and 3 timed out",
+   "2026-12-11T07:01:36Z partition on psmrs-1 for 45s: the primary cut off again with a w:1 writer: 92 acknowledged writes rolled back when it rejoined"
+  ],
+  "incidents": [
+   {
+    "title": "psmrs-1: 31 collection scans examined 31,000,000 documents",
+    "truth": [
+     "2026-12-11T06:49:13Z other on psmrs-1: lab.big filled to 1,000,000 documents; field k has no index",
+     "2026-12-11T06:52:04Z backup on psmrs-1: mongodump of the primary: 124 MB in about 1 s, no write waited over 0.5 s",
+     "2026-12-11T06:52:50Z backup on psmrs-2: mongodump of a secondary: 124 MB in about 1 s",
+     "2026-12-11T06:53:37Z backup on psmrs-2: mongodump of both secondaries at once (psmrs-2 and psmrs-3)",
+     "2026-12-11T06:54:25Z backup on psmrs-1: mongodump of the primary and a secondary at once (psmrs-1 and psmrs-3)",
+     "2026-12-11T06:55:02Z other on psmrs-1: 30 finds on the unindexed field k: 3.7 s, each reading 1,000,000 documents",
+     "2026-12-11T06:55:06Z ddl on psmrs-1: createIndex({k:1}) under a w:1 writer: 1 s; the same 30 finds then took 20 ms"
+    ],
+    "labels": [
+     "finding:mongo-collscan-0"
+    ],
+    "findings": [
+     "mongo-collscan-0"
+    ]
+   },
+   {
+    "title": "psmrs-1 was cut off from the rest of the set for 37.1s",
+    "truth": [
+     "2026-12-11T06:57:02Z partition on psmrs-1 for 45s: iptables cut the primary off (27017 in and out) for 45 s, a w:majority writer and a w:1 writer on it: it stepped down after 10 s; w:majority got WriteConcernTimeout then NotWritablePrimary, and 46 acknowledged w:1 writes were rolled back when it rejoined"
+    ],
+    "labels": [
+     "Dropped pooled connections",
+     "Election started",
+     "Election succeeded — assuming primary",
+     "No usable sync source",
+     "Peer psmrs-1 went DOWN",
+     "Peer psmrs-2 went DOWN",
+     "Peer psmrs-3 went DOWN",
+     "Rollback reverted 61 insert, 7 update",
+     "Rollback started",
+     "Stepped down from PRIMARY",
+     "finding:mongo-election",
+     "finding:mongo-member-down",
+     "finding:mongo-no-primary",
+     "finding:mongo-pool-churn",
+     "finding:mongo-rollback",
+     "finding:mongo-sync-churn",
+     "finding:mongo-write-concern-0"
+    ],
+    "findings": [
+     "mongo-write-concern-0",
+     "mongo-member-down",
+     "mongo-no-primary",
+     "mongo-election",
+     "mongo-pool-churn",
+     "mongo-sync-churn",
+     "mongo-rollback"
+    ]
+   },
+   {
+    "title": "Losing one secondary stalled w:majority writes for 29.5s: psmrs-3 was replicating through it",
+    "truth": [
+     "2026-12-11T06:59:08Z partition on psmrs-2 for 45s: the same cut on a secondary: psmrs-3 was replicating from psmrs-2, so w:majority writes on the healthy primary waited until 06:59:39 and 3 timed out"
+    ],
+    "labels": [
+     "Election started",
+     "No usable sync source",
+     "Peer psmrs-1 went DOWN",
+     "Peer psmrs-2 went DOWN",
+     "Peer psmrs-3 went DOWN",
+     "finding:mongo-chained-stall",
+     "finding:mongo-member-down-2",
+     "finding:mongo-write-concern-0-2"
+    ],
+    "findings": [
+     "mongo-chained-stall",
+     "mongo-write-concern-0-2",
+     "mongo-member-down-2"
+    ]
+   },
+   {
+    "title": "psmrs-1 was cut off from the rest of the set for 39.8s",
+    "truth": [
+     "2026-12-11T07:01:36Z partition on psmrs-1 for 45s: the primary cut off again with a w:1 writer: 92 acknowledged writes rolled back when it rejoined"
+    ],
+    "labels": [
+     "Election started",
+     "Election succeeded — assuming primary",
+     "Peer psmrs-1 went DOWN",
+     "Peer psmrs-2 went DOWN",
+     "Peer psmrs-3 went DOWN",
+     "Rollback reverted 92 insert",
+     "Rollback started",
+     "Stepped down from PRIMARY",
+     "finding:mongo-election",
+     "finding:mongo-member-down-3",
+     "finding:mongo-rollback-2",
+     "finding:mongo-write-concern-1"
+    ],
+    "findings": [
+     "mongo-member-down-3",
+     "mongo-election",
+     "mongo-write-concern-1",
+     "mongo-rollback-2"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "other",
+    "node": "psmrs-1",
+    "expect": [
+     "mongo-collscan-0"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "psmrs-1",
+    "expect": [
+     "mongo-dumps"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "psmrs-2",
+    "expect": [
+     "mongo-dumps"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "psmrs-2",
+    "expect": [
+     "mongo-dumps"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "psmrs-1",
+    "expect": [
+     "mongo-dumps"
+    ]
+   },
+   {
+    "do": "other",
+    "node": "psmrs-1",
+    "expect": [
+     "mongo-collscan-0"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "psmrs-1",
+    "expect": [
+     "mongo-index-build"
+    ]
+   },
+   {
+    "do": "partition",
+    "node": "psmrs-1",
+    "expect": [
+     "mongo-member-down",
+     "mongo-rollback",
+     "mongo-election"
+    ]
+   },
+   {
+    "do": "partition",
+    "node": "psmrs-2",
+    "expect": [
+     "mongo-member-down",
+     "mongo-chained-stall"
+    ]
+   },
+   {
+    "do": "partition",
+    "node": "psmrs-1",
+    "expect": [
+     "mongo-member-down",
+     "mongo-rollback",
+     "mongo-election"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-mongo-pbm-storm",
+  "title": "Percona Server for MongoDB 8.3 replica set (mrs-1 primary), PBM agents on every member backing up to S3 (logical), a w:1 writer on mrs-1",
+  "engine": "mongodb",
+  "flavour": "mongors",
+  "truth": [
+   "2026-12-11T08:13:21Z backup on mrs-1: pbm backup attempts with a configuration whose S3 keys were masked (pbm config fed back to itself): failed on S3 access; fixed from /etc/pbm-storage.yaml at 08:23:58",
+   "2026-12-11T08:23:59Z backup on mrs-3: pbm backup with the default priority: won by mrs-3 (a secondary), 6 s",
+   "2026-12-11T08:24:24Z backup on mrs-1: pbm backup with backup.priority on mrs-1 (the primary): won by mrs-1, 5 s",
+   "2026-12-11T08:24:47Z backup on mrs-3: pbm backup with backup.priority on mrs-3: won by mrs-3, 6 s",
+   "2026-12-11T08:25:11Z backup on mrs-3: pbm backup, and a second asked for from mrs-2 at 08:25:16 while it ran: refused by the pbm command (another operation in progress); the first finished on mrs-3",
+   "2026-12-11T08:25:49Z config on mrs-3: net.maxIncomingConnections 200 on mrs-3, mongod restarted",
+   "2026-12-11T08:26:09Z connection-storm on mrs-3: 400 client connections held 20 s against mrs-3: 92 open, the rest refused (410 refusals in the log with the shell's retries)"
+  ],
+  "incidents": [
+   {
+    "title": "410 connection(s) refused at the connection limit",
+    "truth": [
+     "2026-12-11T08:24:47Z backup on mrs-3: pbm backup with backup.priority on mrs-3: won by mrs-3, 6 s",
+     "2026-12-11T08:25:11Z backup on mrs-3: pbm backup, and a second asked for from mrs-2 at 08:25:16 while it ran: refused by the pbm command (another operation in progress); the first finished on mrs-3",
+     "2026-12-11T08:25:49Z config on mrs-3: net.maxIncomingConnections 200 on mrs-3, mongod restarted",
+     "2026-12-11T08:26:09Z connection-storm on mrs-3: 400 client connections held 20 s against mrs-3: 92 open, the rest refused (410 refusals in the log with the shell's retries)"
+    ],
+    "labels": [
+     "Connection refused: too many open connections",
+     "Dropped pooled connections",
+     "MongoDB starting",
+     "Shutdown complete",
+     "finding:mongo-conn-limit",
+     "finding:mongo-pool-churn"
+    ],
+    "findings": [
+     "mongo-pool-churn",
+     "mongo-conn-limit"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "backup",
+    "node": "mrs-1"
+   },
+   {
+    "do": "backup",
+    "node": "mrs-3",
+    "expect": [
+     "psmdb-backup-ok"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "mrs-1",
+    "expect": [
+     "psmdb-backup-ok"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "mrs-3",
+    "expect": [
+     "psmdb-backup-ok"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "mrs-3",
+    "expect": [
+     "psmdb-backup-ok"
+    ]
+   },
+   {
+    "do": "config",
+    "node": "mrs-3"
+   },
+   {
+    "do": "connection-storm",
+    "node": "mrs-3",
+    "expect": [
+     "mongo-conn-limit"
+    ]
+   }
+  ]
+ },
+ {
   "case": "live-mongo-rs",
   "title": "MongoDB 8.2 Community replica set, three members",
   "engine": "mongodb",
@@ -49,6 +418,71 @@
     "expect": [
      "crash",
      "mongo-no-primary"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-mongo-sharded-kill",
+  "title": "Percona Server for MongoDB 8.3 sharded cluster, minimum setup (one config server, three single-member shards rs0-rs2, one mongos), lab.s sharded on {k:1}, a writer through the mongos",
+  "engine": "mongodb",
+  "flavour": "mongors",
+  "truth": [
+   "2026-12-11T08:26:33Z other on msh-mongos: lab.s sharded on {k:1} with 300,000 documents (one chunk); a writer through the mongos from 08:26:35",
+   "2026-12-11T08:27:07Z kill on msh-s2r1: kill -9 of shard rs1's only mongod, started again at 08:27:49: the writer through the mongos saw nothing (its writes went to another shard)",
+   "2026-12-11T08:28:19Z kill on msh-cfg1: kill -9 of the only config server, started again at 08:29:02: every write through the mongos waited ~15 s, two failed (could not get updated shard list from config server)"
+  ],
+  "incidents": [
+   {
+    "title": "A server stopped abnormally",
+    "truth": [
+     "2026-12-11T08:26:33Z other on msh-mongos: lab.s sharded on {k:1} with 300,000 documents (one chunk); a writer through the mongos from 08:26:35",
+     "2026-12-11T08:27:07Z kill on msh-s2r1: kill -9 of shard rs1's only mongod, started again at 08:27:49: the writer through the mongos saw nothing (its writes went to another shard)",
+     "2026-12-11T08:28:19Z kill on msh-cfg1: kill -9 of the only config server, started again at 08:29:02: every write through the mongos waited ~15 s, two failed (could not get updated shard list from config server)"
+    ],
+    "labels": [
+     "Dropped pooled connections",
+     "Election started",
+     "Election succeeded — assuming primary",
+     "MongoDB starting",
+     "Previous shutdown was not clean",
+     "cfg has no primary",
+     "finding:crash",
+     "finding:mongo-election",
+     "finding:mongo-pool-churn",
+     "finding:mongo-shard-no-primary",
+     "rs1 has no primary"
+    ],
+    "findings": [
+     "mongo-pool-churn",
+     "mongo-shard-no-primary",
+     "crash",
+     "mongo-election"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "other",
+    "node": "msh-mongos",
+    "expect": [
+     "mongo-shard-changes"
+    ]
+   },
+   {
+    "do": "kill",
+    "node": "msh-s2r1",
+    "expect": [
+     "mongo-shard-no-primary",
+     "crash"
+    ]
+   },
+   {
+    "do": "kill",
+    "node": "msh-cfg1",
+    "expect": [
+     "mongo-shard-no-primary",
+     "crash"
     ]
    }
   ]
@@ -104,6 +538,119 @@
   ]
  },
  {
+  "case": "live-mysql-backups-proxysql",
+  "title": "Percona Server 9.7 async replication (psr-1 source, psr-2 and psr-3 replicas) behind ProxySQL 3 (reads to the replicas), and a three-node PXC 9.7 (pxb); xtrabackup 9.7 on each; writers on psr-1 and pxb-2 during the backups",
+  "engine": "mysql",
+  "flavour": "mysql",
+  "truth": [
+   "2026-12-11T08:26:45Z connection-storm on proxysql-01: 300 clients through ProxySQL holding SELECT SLEEP(20), ProxySQL's limit 1000 per server: 150 on each replica; psr-3 refused 5 at its own max_connections (151) and was shunned for 10 s; no client error",
+   "2026-12-11T08:27:25Z connection-storm on proxysql-01: the same with ProxySQL's limit 100 per server: ~100 clients got Max connect timeout after 10 s; no server refused or logged anything",
+   "2026-12-11T08:30:03Z backup on psr-1: xtrabackup on the source: 3.7 s, LOCK TABLES FOR BACKUP 2.4 s",
+   "2026-12-11T08:30:23Z backup on psr-2: xtrabackup on a replica",
+   "2026-12-11T08:30:42Z backup on psr-2: xtrabackup on both replicas at once (psr-2, psr-3 at 08:30:43)",
+   "2026-12-11T08:31:02Z backup on psr-1: xtrabackup on the source and a replica at once (psr-1, psr-3 at 08:31:03); the writer on psr-1 saw no write slower than 0.5 s throughout",
+   "2026-12-11T08:31:22Z backup on pxb-1: xtrabackup on one PXC node, then on two at once (pxb-1 08:31:42, pxb-3 08:31:43), then on the node with the writer (pxb-2 08:32:02): 3.7 s each, backup lock 2.4 s, no write slower than 0.5 s"
+  ],
+  "incidents": [
+   {
+    "title": "ProxySQL ran out of backend connections · proxysql-01",
+    "truth": [
+     "2026-12-11T08:26:45Z connection-storm on proxysql-01: 300 clients through ProxySQL holding SELECT SLEEP(20), ProxySQL's limit 1000 per server: 150 on each replica; psr-3 refused 5 at its own max_connections (151) and was shunned for 10 s; no client error",
+     "2026-12-11T08:27:25Z connection-storm on proxysql-01: the same with ProxySQL's limit 100 per server: ~100 clients got Max connect timeout after 10 s; no server refused or logged anything"
+    ],
+    "labels": [
+     "Backend refused a connection: Too many connections",
+     "Client gave up waiting for a backend connection",
+     "Server shunned",
+     "finding:proxysql-backends"
+    ],
+    "findings": [
+     "proxysql-backends"
+    ]
+   },
+   {
+    "title": "5 connection(s) refused at max_connections · psr-2, psr-3",
+    "truth": [
+     "2026-12-11T08:26:45Z connection-storm on proxysql-01: 300 clients through ProxySQL holding SELECT SLEEP(20), ProxySQL's limit 1000 per server: 150 on each replica; psr-3 refused 5 at its own max_connections (151) and was shunned for 10 s; no client error",
+     "2026-12-11T08:27:25Z connection-storm on proxysql-01: the same with ProxySQL's limit 100 per server: ~100 clients got Max connect timeout after 10 s; no server refused or logged anything"
+    ],
+    "labels": [
+     "Too many connections",
+     "finding:mysql-too-many-connections"
+    ],
+    "findings": [
+     "mysql-too-many-connections"
+    ]
+   },
+   {
+    "title": "Writes outran the redo log on 6 members for 7.7s",
+    "truth": [
+     "2026-12-11T08:30:03Z backup on psr-1: xtrabackup on the source: 3.7 s, LOCK TABLES FOR BACKUP 2.4 s",
+     "2026-12-11T08:30:23Z backup on psr-2: xtrabackup on a replica"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "connection-storm",
+    "node": "proxysql-01",
+    "expect": [
+     "proxysql-backends",
+     "mysql-too-many-connections"
+    ]
+   },
+   {
+    "do": "connection-storm",
+    "node": "proxysql-01",
+    "expect": [
+     "proxysql-backends"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "psr-1",
+    "expect": [
+     "mysql-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "psr-2",
+    "expect": [
+     "mysql-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "psr-2",
+    "expect": [
+     "mysql-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "psr-1",
+    "expect": [
+     "mysql-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "pxb-1",
+    "expect": [
+     "mysql-backups"
+    ]
+   }
+  ]
+ },
+ {
   "case": "live-patroni-switch",
   "title": "Patroni 3 members, PostgreSQL 19",
   "engine": "postgres",
@@ -114,7 +661,20 @@
   ],
   "incidents": [
    {
-    "title": "The cluster had no primary for 30.6s",
+    "title": "A planned switchover to patroni-2",
+    "truth": [
+     "2026-12-10T16:22:08Z switchover on patroni-2: DBCanvas switchover (patronictl switchover) from patroni-1 to patroni-2"
+    ],
+    "labels": [
+     "Patroni: promoted itself to leader",
+     "finding:pg-failover"
+    ],
+    "findings": [
+     "pg-failover"
+    ]
+   },
+   {
+    "title": "A server stopped abnormally · patroni-1, patroni-2",
     "truth": [
      "2026-12-10T16:22:08Z switchover on patroni-2: DBCanvas switchover (patronictl switchover) from patroni-1 to patroni-2",
      "2026-12-10T16:23:23Z kill on patroni-2: systemctl kill -s KILL patroni on the leader (Restart=no): Patroni and PostgreSQL killed; started again by hand at 16:24:38"
@@ -122,13 +682,9 @@
     "labels": [
      "Patroni: promoted itself to leader",
      "Patroni: rewinding a diverged member",
-     "Patroni: who holds the leader lock",
      "PostgreSQL starting",
      "Promoted — new timeline",
-     "Shut down cleanly",
-     "Shutdown requested",
      "The WAL stream broke",
-     "The primary ended the stream",
      "finding:crash",
      "finding:pg-diverged",
      "finding:pg-failover",
@@ -136,9 +692,9 @@
      "systemd: the process was KILLED (SIGKILL)"
     ],
     "findings": [
+     "crash",
      "pg-no-primary",
      "pg-failover",
-     "crash",
      "pg-diverged"
     ]
    }
@@ -156,6 +712,155 @@
     "node": "patroni-2",
     "expect": [
      "crash"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-pg-bad-practices",
+  "title": "PostgreSQL 19 under Patroni, three members, lock-queue bad practices and their alternatives (a reader on the table throughout), then base backups",
+  "engine": "postgres",
+  "flavour": "patroni",
+  "truth": [
+   "2026-12-11T02:58:07Z create on patroni-1: cluster created by DBCanvas",
+   "2026-12-11T03:00:36Z config on patroni-1: log_autovacuum_min_duration=0 (log_lock_waits is on by default)",
+   "2026-12-11T03:01:05Z lock-pileup on patroni-1: ALTER TABLE ADD COLUMN while a transaction held the table 30 s: the reader waited 26.9 s",
+   "2026-12-11T03:02:16Z ddl on patroni-1: the same ALTER with lock_timeout=2s, retried: 5 timeouts, reader waits ~1.8 s each",
+   "2026-12-11T03:03:24Z other on patroni-1: a transaction left idle 300 s while 400,000 rows were updated (autovacuum did not run in the window: nothing logged)",
+   "2026-12-11T03:04:57Z lock-pileup on patroni-1: VACUUM FULL of the table: the reader waited 1.9 s",
+   "2026-12-11T03:07:51Z connection-storm on patroni-1: 300 connections against max_connections 200: 103 refused",
+   "2026-12-11T03:15:11Z backup on patroni-1: pg_basebackup -c fast on the primary",
+   "2026-12-11T03:15:59Z backup on patroni-2: pg_basebackup -c fast on a standby",
+   "2026-12-11T03:16:46Z backup on patroni-2: pg_basebackup on two standbys at once (patroni-2 and patroni-3): no line in any log",
+   "2026-12-11T03:17:49Z backup on patroni-1: pg_basebackup on the primary and a standby at once (patroni-1 and patroni-3)",
+   "2026-12-11T03:29:21Z other on patroni-1: a transaction left idle 200 s while 400,000 rows were updated, autovacuum set to run after 1,000 dead rows"
+  ],
+  "incidents": [
+   {
+    "title": "A schema change queued behind a transaction and blocked the table for 27.1s",
+    "truth": [
+     "2026-12-11T03:00:36Z config on patroni-1: log_autovacuum_min_duration=0 (log_lock_waits is on by default)",
+     "2026-12-11T03:01:05Z lock-pileup on patroni-1: ALTER TABLE ADD COLUMN while a transaction held the table 30 s: the reader waited 26.9 s"
+    ],
+    "labels": [
+     "Waiting on a lock",
+     "finding:pg-lock-queue"
+    ],
+    "findings": [
+     "pg-lock-queue"
+    ]
+   },
+   {
+    "title": "Queries waited 1.9s for an exclusive lock",
+    "truth": [
+     "2026-12-11T03:04:57Z lock-pileup on patroni-1: VACUUM FULL of the table: the reader waited 1.9 s"
+    ],
+    "labels": [
+     "Waiting on a lock",
+     "finding:pg-lock-wait"
+    ],
+    "findings": [
+     "pg-lock-wait"
+    ]
+   },
+   {
+    "title": "The connection limit was reached 198 time(s)",
+    "truth": [
+     "2026-12-11T03:07:51Z connection-storm on patroni-1: 300 connections against max_connections 200: 103 refused"
+    ],
+    "labels": [
+     "Connection limit reached",
+     "finding:pg-conn-limit"
+    ],
+    "findings": [
+     "pg-conn-limit"
+    ]
+   },
+   {
+    "title": "Vacuum could not remove 400000 dead rows: something older still needed them",
+    "truth": [
+     "2026-12-11T03:29:21Z other on patroni-1: a transaction left idle 200 s while 400,000 rows were updated, autovacuum set to run after 1,000 dead rows"
+    ],
+    "labels": [
+     "Autovacuum",
+     "finding:pg-vacuum-held-back"
+    ],
+    "findings": [
+     "pg-vacuum-held-back"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "create",
+    "node": "patroni-1"
+   },
+   {
+    "do": "config",
+    "node": "patroni-1"
+   },
+   {
+    "do": "lock-pileup",
+    "node": "patroni-1",
+    "expect": [
+     "pg-lock-queue"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "patroni-1",
+    "expect": [
+     "pg-lock-retry"
+    ]
+   },
+   {
+    "do": "other",
+    "node": "patroni-1"
+   },
+   {
+    "do": "lock-pileup",
+    "node": "patroni-1",
+    "expect": [
+     "pg-lock-wait"
+    ]
+   },
+   {
+    "do": "connection-storm",
+    "node": "patroni-1",
+    "expect": [
+     "pg-conn-limit"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "patroni-1",
+    "expect": [
+     "pg-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "patroni-2",
+    "expect": [
+     "pg-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "patroni-2"
+   },
+   {
+    "do": "backup",
+    "node": "patroni-1",
+    "expect": [
+     "pg-backups"
+    ]
+   },
+   {
+    "do": "other",
+    "node": "patroni-1",
+    "expect": [
+     "pg-vacuum-held-back"
     ]
    }
   ]
@@ -202,6 +907,512 @@
    {
     "do": "restart",
     "node": "pg-stream-pgdg-1"
+   }
+  ]
+ },
+ {
+  "case": "live-pg-stream-oom-split",
+  "title": "PostgreSQL 19 streaming replication with no failover manager, three members with a 1 GB memory limit; a query killed for memory, then the primary killed and a standby promoted by hand",
+  "engine": "postgres",
+  "flavour": "postgres",
+  "truth": [
+   "2026-12-11T03:42:32Z create on pg-stream-1: cluster created by DBCanvas",
+   "2026-12-11T03:46:26Z oom on pg-stream-1: one query building a 1.5 GB string: the memory cgroup killed the backend, systemd (OOMPolicy=stop) stopped the server and restarted it 5 s later",
+   "2026-12-11T03:47:28Z kill on pg-stream-1: kill -9 of the postmaster; systemd restarted it 5 s later (nobody stopped it from coming back)",
+   "2026-12-11T03:48:00Z failover on pg-stream-2: pg_promote() on pg-stream-2 while pg-stream-1 was running again as a primary: two primaries; pg-stream-3 kept following pg-stream-1"
+  ],
+  "incidents": [
+   {
+    "title": "Two primaries: a standby was promoted while the old primary was still running",
+    "truth": [
+     "2026-12-11T03:46:26Z oom on pg-stream-1: one query building a 1.5 GB string: the memory cgroup killed the backend, systemd (OOMPolicy=stop) stopped the server and restarted it 5 s later",
+     "2026-12-11T03:47:28Z kill on pg-stream-1: kill -9 of the postmaster; systemd restarted it 5 s later (nobody stopped it from coming back)",
+     "2026-12-11T03:48:00Z failover on pg-stream-2: pg_promote() on pg-stream-2 while pg-stream-1 was running again as a primary: two primaries; pg-stream-3 kept following pg-stream-1"
+    ],
+    "labels": [
+     "A server process was killed (signal 9)",
+     "Abnormal shutdown",
+     "Crash recovery running",
+     "Every session terminated after a process died",
+     "PostgreSQL starting",
+     "Previous shutdown was not clean",
+     "Promoted — new timeline",
+     "Promotion requested",
+     "Ready — accepting writes",
+     "Shutdown requested",
+     "Stopped after an abnormal shutdown",
+     "The WAL stream broke",
+     "finding:crash",
+     "finding:pg-backend-killed",
+     "finding:pg-failover",
+     "finding:pg-split-primary"
+    ],
+    "findings": [
+     "crash",
+     "pg-backend-killed",
+     "pg-split-primary",
+     "pg-failover"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "create",
+    "node": "pg-stream-1"
+   },
+   {
+    "do": "oom",
+    "node": "pg-stream-1",
+    "expect": [
+     "pg-backend-killed",
+     "crash"
+    ]
+   },
+   {
+    "do": "kill",
+    "node": "pg-stream-1",
+    "expect": [
+     "crash"
+    ]
+   },
+   {
+    "do": "failover",
+    "node": "pg-stream-2",
+    "expect": [
+     "pg-split-primary",
+     "pg-failover"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-pg-wal-backup-pool",
+  "title": "PostgreSQL 19 streaming replication (pgs-1 primary, pgs-2 and pgs-3 standbys with slots), pgBackRest to S3 configured on the primary, PgBouncer in transaction mode (pool 20, max_client_conn 500); a reader on pgs-1 throughout",
+  "engine": "postgres",
+  "flavour": "postgres",
+  "truth": [
+   "2026-12-11T07:51:33Z backup on pgs-1: pgbackrest backup on the primary: 3 s",
+   "2026-12-11T07:52:08Z backup on pgs-1: pgbackrest backup --backup-standby with no standby configured: failed [056] at once",
+   "2026-12-11T07:52:39Z backup on pgs-2: pgbackrest backup on a standby, and on pgs-3 a second later: both failed [056] (no primary configured there); their pgBackRest logs are not in this case",
+   "2026-12-11T07:53:22Z backup on pgs-1: pgbackrest backup on the primary while pgs-2 tried one: the primary's done in 2.8 s, pgs-2's failed [056]",
+   "2026-12-11T07:54:13Z backup on pgs-1: two pgbackrest backups at once on the primary: the second refused [050], the first done in 3 s",
+   "2026-12-11T07:54:19Z other on pgs-2: a repeatable-read transaction on the standby (hot_standby_feedback off), then 100,000 rows deleted and vacuumed on the primary at 07:54:25: the standby's query was cancelled at 07:54:56, 30 s later (max_standby_streaming_delay)",
+   "2026-12-11T07:55:28Z ddl on pgs-1: VACUUM FULL of big (900k rows): 1 s, the reader waited 527 ms; then pg_repack -t big at 07:55:52: 1 s, the reader did not wait. Neither is in the log",
+   "2026-12-11T07:57:09Z other on pgs-2: the same with hot_standby_feedback on: the standby's query ran to the end; the primary's vacuum at 07:57:16 left the 100,000 rows in place",
+   "2026-12-11T07:58:21Z restart on pgs-1: pg_wal moved onto a 272 MB loop-mounted filesystem (two restarts, 07:58:21 and 08:00:43, the first move failing; max_wal_size 96MB, wal_keep_size 0 from 08:01:27, then the move at 08:01:29)",
+   "2026-12-11T08:01:58Z disk-full on pgs-1: a physical slot nobody reads, max_slot_wal_keep_size 100MB, then ~250 MB of WAL: the slot was invalidated at 08:02:00 and pg_wal filled anyway at 08:02:02 (PANIC); restarts failed until the filesystem was grown at 08:02:54",
+   "2026-12-11T08:03:45Z disk-full on pgs-1: a second slot with no cap, then WAL until pg_wal (646 MB) filled at 08:03:49; restarts failed until it was grown at 08:04:05",
+   "2026-12-11T08:05:06Z connection-storm on pgs-1: 300 connections holding pg_sleep(20) straight at PostgreSQL (max_connections 100): 201 refused",
+   "2026-12-11T08:05:42Z connection-storm on pgbouncer-01: 300 through PgBouncer: 140 served, 160 dropped after query_wait_timeout (120 s)",
+   "2026-12-11T08:08:08Z connection-storm on pgbouncer-01: 700 through PgBouncer: 200 refused at max_client_conn, 360 dropped after 120 s"
+  ],
+  "incidents": [
+   {
+    "title": "pgBackRest: 5 backup run(s), 2 failed · pgs-1",
+    "truth": [
+     "2026-12-11T07:51:33Z backup on pgs-1: pgbackrest backup on the primary: 3 s",
+     "2026-12-11T07:52:08Z backup on pgs-1: pgbackrest backup --backup-standby with no standby configured: failed [056] at once",
+     "2026-12-11T07:52:39Z backup on pgs-2: pgbackrest backup on a standby, and on pgs-3 a second later: both failed [056] (no primary configured there); their pgBackRest logs are not in this case",
+     "2026-12-11T07:53:22Z backup on pgs-1: pgbackrest backup on the primary while pgs-2 tried one: the primary's done in 2.8 s, pgs-2's failed [056]",
+     "2026-12-11T07:54:13Z backup on pgs-1: two pgbackrest backups at once on the primary: the second refused [050], the first done in 3 s",
+     "2026-12-11T07:54:19Z other on pgs-2: a repeatable-read transaction on the standby (hot_standby_feedback off), then 100,000 rows deleted and vacuumed on the primary at 07:54:25: the standby's query was cancelled at 07:54:56, 30 s later (max_standby_streaming_delay)"
+    ],
+    "labels": [
+     "finding:pgbackrest-backups",
+     "pgBackRest backup failed",
+     "pgBackRest backup finished",
+     "pgBackRest backup started",
+     "pgBackRest error"
+    ],
+    "findings": [
+     "pgbackrest-backups"
+    ]
+   },
+   {
+    "title": "1 query was cancelled on a standby by recovery",
+    "truth": [
+     "2026-12-11T07:54:13Z backup on pgs-1: two pgbackrest backups at once on the primary: the second refused [050], the first done in 3 s",
+     "2026-12-11T07:54:19Z other on pgs-2: a repeatable-read transaction on the standby (hot_standby_feedback off), then 100,000 rows deleted and vacuumed on the primary at 07:54:25: the standby's query was cancelled at 07:54:56, 30 s later (max_standby_streaming_delay)"
+    ],
+    "labels": [
+     "Query cancelled by recovery conflict",
+     "finding:pg-recovery-conflict"
+    ],
+    "findings": [
+     "pg-recovery-conflict"
+    ]
+   },
+   {
+    "title": "Vacuum could not remove 100000 dead rows: something older still needed them",
+    "truth": [
+     "2026-12-11T07:57:09Z other on pgs-2: the same with hot_standby_feedback on: the standby's query ran to the end; the primary's vacuum at 07:57:16 left the 100,000 rows in place",
+     "2026-12-11T07:58:21Z restart on pgs-1: pg_wal moved onto a 272 MB loop-mounted filesystem (two restarts, 07:58:21 and 08:00:43, the first move failing; max_wal_size 96MB, wal_keep_size 0 from 08:01:27, then the move at 08:01:29)"
+    ],
+    "labels": [
+     "Autovacuum",
+     "PostgreSQL starting",
+     "Shut down cleanly",
+     "Shutdown requested",
+     "finding:pg-vacuum-held-back"
+    ],
+    "findings": [
+     "pg-vacuum-held-back"
+    ]
+   },
+   {
+    "title": "pg_wal filled up: pgs-1 stopped and could not restart",
+    "truth": [
+     "2026-12-11T08:01:58Z disk-full on pgs-1: a physical slot nobody reads, max_slot_wal_keep_size 100MB, then ~250 MB of WAL: the slot was invalidated at 08:02:00 and pg_wal filled anyway at 08:02:02 (PANIC); restarts failed until the filesystem was grown at 08:02:54",
+     "2026-12-11T08:03:45Z disk-full on pgs-1: a second slot with no cap, then WAL until pg_wal (646 MB) filled at 08:03:49; restarts failed until it was grown at 08:04:05",
+     "2026-12-11T08:05:06Z connection-storm on pgs-1: 300 connections holding pg_sleep(20) straight at PostgreSQL (max_connections 100): 201 refused",
+     "2026-12-11T08:05:42Z connection-storm on pgbouncer-01: 300 through PgBouncer: 140 served, 160 dropped after query_wait_timeout (120 s)"
+    ],
+    "labels": [
+     "A replication slot was invalidated",
+     "A server process died",
+     "Checkpoints too frequent",
+     "Connection limit reached",
+     "Crash recovery running",
+     "Every session terminated after a process died",
+     "Out of disk space",
+     "Previous shutdown was not clean",
+     "finding:crash",
+     "finding:pg-checkpoint-pressure",
+     "finding:pg-conn-limit",
+     "finding:pg-slot-invalidated",
+     "finding:pg-wal-full",
+     "finding:pg-wal-full-2"
+    ],
+    "findings": [
+     "pg-checkpoint-pressure",
+     "pg-slot-invalidated",
+     "pg-wal-full",
+     "crash",
+     "pg-wal-full-2",
+     "pg-conn-limit"
+    ]
+   },
+   {
+    "title": "PgBouncer dropped or refused 720 client(s) · pgbouncer-01",
+    "truth": [
+     "2026-12-11T08:08:08Z connection-storm on pgbouncer-01: 700 through PgBouncer: 200 refused at max_client_conn, 360 dropped after 120 s"
+    ],
+    "labels": [
+     "Client dropped after waiting for a server connection",
+     "Client refused: max_client_conn reached",
+     "finding:pgbouncer-clients"
+    ],
+    "findings": [
+     "pgbouncer-clients"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "backup",
+    "node": "pgs-1",
+    "expect": [
+     "pg-backups",
+     "pgbackrest-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "pgs-1",
+    "expect": [
+     "pgbackrest-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "pgs-2"
+   },
+   {
+    "do": "backup",
+    "node": "pgs-1",
+    "expect": [
+     "pg-backups"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "pgs-1",
+    "expect": [
+     "pgbackrest-backups"
+    ]
+   },
+   {
+    "do": "other",
+    "node": "pgs-2",
+    "expect": [
+     "pg-recovery-conflict"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "pgs-1"
+   },
+   {
+    "do": "other",
+    "node": "pgs-2",
+    "expect": [
+     "pg-vacuum-held-back"
+    ]
+   },
+   {
+    "do": "restart",
+    "node": "pgs-1"
+   },
+   {
+    "do": "disk-full",
+    "node": "pgs-1",
+    "expect": [
+     "pg-slot-invalidated",
+     "pg-wal-full"
+    ]
+   },
+   {
+    "do": "disk-full",
+    "node": "pgs-1",
+    "expect": [
+     "pg-wal-full"
+    ]
+   },
+   {
+    "do": "connection-storm",
+    "node": "pgs-1",
+    "expect": [
+     "pg-conn-limit"
+    ]
+   },
+   {
+    "do": "connection-storm",
+    "node": "pgbouncer-01",
+    "expect": [
+     "pgbouncer-clients"
+    ]
+   },
+   {
+    "do": "connection-storm",
+    "node": "pgbouncer-01",
+    "expect": [
+     "pgbouncer-clients"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-ps-bad-practices",
+  "title": "Percona Server 9.7, asynchronous replication (one source, two replicas), bad practices and their alternatives, a reader on the source and a lag sampler on a replica",
+  "engine": "mysql",
+  "flavour": "mysql",
+  "truth": [
+   "2026-12-11T05:15:28Z other on ps-repl-1: lab.big filled to 1,000,000 rows",
+   "2026-12-11T05:16:00Z lock-pileup on ps-repl-1: ALTER TABLE ADD INDEX while a transaction held the table 40 s: primary-key reads waited 36.8 s; nothing logged",
+   "2026-12-11T05:17:27Z ddl on ps-repl-1: the same ALTER with lock_wait_timeout=2, retried: 7 retries, reads waited ~1.9 s each time; nothing logged",
+   "2026-12-11T05:18:35Z other on ps-repl-1: one UPDATE of 1,000,000 rows (reads waited 37 s)",
+   "2026-12-11T05:24:03Z dupkey on ps-repl-2: read_only and super_read_only turned off on a replica, a row written there, then the same key written on the source: the replica's applier stopped with 1062",
+   "2026-12-11T05:25:10Z connection-storm on ps-repl-1: 300 connections against max_connections 151: 151 refused",
+   "2026-12-11T05:27:19Z lag on ps-repl-1: one UPDATE of 1,000,000 rows: ps-repl-3 21 s behind (sampled), reads on the source waited 35 s",
+   "2026-12-11T05:29:00Z lag on ps-repl-1: the same rows in 10,000-row transactions: ps-repl-3 at most 1 s behind",
+   "2026-12-11T05:30:42Z lag on ps-repl-1: UPDATE of 200,000 rows in a table with no primary key: 1 s on the source, ps-repl-3 138 s behind; nothing logged",
+   "2026-12-11T05:36:03Z disk-full on ps-repl-3: a table on a 200 MB loop-mounted filesystem filled until ENOSPC (error 1114)"
+  ],
+  "incidents": [
+   {
+    "title": "Writes outran the redo log on 3 members for 7.3s · ps-repl-1, ps-repl-2, ps-repl-3",
+    "truth": [
+     "2026-12-11T05:15:28Z other on ps-repl-1: lab.big filled to 1,000,000 rows",
+     "2026-12-11T05:16:00Z lock-pileup on ps-repl-1: ALTER TABLE ADD INDEX while a transaction held the table 40 s: primary-key reads waited 36.8 s; nothing logged"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "title": "Writes outran the redo log on 3 members for 42.2s · ps-repl-1, ps-repl-2, ps-repl-3",
+    "truth": [
+     "2026-12-11T05:17:27Z ddl on ps-repl-1: the same ALTER with lock_wait_timeout=2, retried: 7 retries, reads waited ~1.9 s each time; nothing logged",
+     "2026-12-11T05:18:35Z other on ps-repl-1: one UPDATE of 1,000,000 rows (reads waited 37 s)"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure-2"
+    ]
+   },
+   {
+    "title": "Writes outran the redo log on 2 members for 4.3s · ps-repl-2, ps-repl-3",
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure-3"
+    ]
+   },
+   {
+    "title": "Replication stopped on an error and this log does not show it starting again",
+    "truth": [
+     "2026-12-11T05:24:03Z dupkey on ps-repl-2: read_only and super_read_only turned off on a replica, a row written there, then the same key written on the source: the replica's applier stopped with 1062"
+    ],
+    "labels": [
+     "Replica applier threads stopped",
+     "Replication stopped applying an event",
+     "finding:replication-broken"
+    ],
+    "findings": [
+     "replication-broken"
+    ]
+   },
+   {
+    "title": "151 connection(s) refused at max_connections · ps-repl-1",
+    "truth": [
+     "2026-12-11T05:24:03Z dupkey on ps-repl-2: read_only and super_read_only turned off on a replica, a row written there, then the same key written on the source: the replica's applier stopped with 1062",
+     "2026-12-11T05:25:10Z connection-storm on ps-repl-1: 300 connections against max_connections 151: 151 refused"
+    ],
+    "labels": [
+     "Too many connections",
+     "finding:mysql-too-many-connections"
+    ],
+    "findings": [
+     "mysql-too-many-connections"
+    ]
+   },
+   {
+    "title": "Writes outran the redo log on 2 members for 22.2s · ps-repl-1, ps-repl-3",
+    "truth": [
+     "2026-12-11T05:27:19Z lag on ps-repl-1: one UPDATE of 1,000,000 rows: ps-repl-3 21 s behind (sampled), reads on the source waited 35 s"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure-4"
+    ]
+   },
+   {
+    "title": "Writes outran the redo log on 2 members for 3.7s · ps-repl-1, ps-repl-3",
+    "truth": [
+     "2026-12-11T05:29:00Z lag on ps-repl-1: the same rows in 10,000-row transactions: ps-repl-3 at most 1 s behind"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure-5"
+    ]
+   },
+   {
+    "title": "Writes outran the redo log on 2 members for 1.2s · ps-repl-1, ps-repl-3",
+    "truth": [
+     "2026-12-11T05:30:42Z lag on ps-repl-1: UPDATE of 200,000 rows in a table with no primary key: 1 s on the source, ps-repl-3 138 s behind; nothing logged"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure-6"
+    ]
+   },
+   {
+    "title": "A disk filled up · ps-repl-3",
+    "truth": [
+     "2026-12-11T05:36:03Z disk-full on ps-repl-3: a table on a 200 MB loop-mounted filesystem filled until ENOSPC (error 1114)"
+    ],
+    "labels": [
+     "A table could not grow",
+     "A write to a data file failed",
+     "Out of disk space",
+     "Redo log too small for the write rate",
+     "finding:disk-full",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure-7",
+     "disk-full"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "other",
+    "node": "ps-repl-1",
+    "expect": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "do": "lock-pileup",
+    "node": "ps-repl-1",
+    "expect": [
+     "mysql-lock-queue-invisible"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "ps-repl-1",
+    "expect": [
+     "mysql-lock-queue-invisible"
+    ]
+   },
+   {
+    "do": "other",
+    "node": "ps-repl-1",
+    "expect": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "do": "dupkey",
+    "node": "ps-repl-2",
+    "expect": [
+     "replication-broken"
+    ]
+   },
+   {
+    "do": "connection-storm",
+    "node": "ps-repl-1",
+    "expect": [
+     "mysql-too-many-connections"
+    ]
+   },
+   {
+    "do": "lag",
+    "node": "ps-repl-1",
+    "expect": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "do": "lag",
+    "node": "ps-repl-1",
+    "expect": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "do": "lag",
+    "node": "ps-repl-1",
+    "expect": [
+     "replica-lag"
+    ]
+   },
+   {
+    "do": "disk-full",
+    "node": "ps-repl-3",
+    "expect": [
+     "disk-full"
+    ]
    }
   ]
  },
@@ -286,6 +1497,266 @@
   ]
  },
  {
+  "case": "live-pxc-bad-practices",
+  "title": "PXC 9.7, three members, bad practices and their alternatives on a 3M-row table, a writer on another member throughout",
+  "engine": "mysql",
+  "flavour": "galera",
+  "truth": [
+   "2026-12-11T02:03:55Z create on pxc-1: cluster created by DBCanvas (bootstrap, two SSTs)",
+   "2026-12-11T02:14:03Z other on pxc-1: lab.big filled to 3,000,000 rows in 100k-row INSERT … SELECT statements",
+   "2026-12-11T02:15:12Z ddl on pxc-1: ALTER TABLE ENGINE=InnoDB in TOI: writes on pxc-2 waited 5.5 s, nothing logged",
+   "2026-12-11T02:16:19Z ddl on pxc-1: OPTIMIZE TABLE in TOI: writes on pxc-2 waited 6.5 s, nothing logged",
+   "2026-12-11T02:17:27Z ddl on pxc-1: pt-online-schema-change: 23 s copy, one 0.54 s wait",
+   "2026-12-11T02:18:54Z ddl on pxc-1: the ALTER with RSU on pxc-1, pxc-2 (its own writes waited 3.4 s), pxc-3",
+   "2026-12-11T02:37:54Z other on pxc-1: one UPDATE of 1,000,000 rows: writes on pxc-2 waited 2.6 s",
+   "2026-12-11T02:38:59Z other on pxc-1: the same rows in 10,000-row transactions: waits of 0.5-0.7 s",
+   "2026-12-11T02:40:12Z lock-pileup on pxc-1: ALTER TABLE ADD INDEX (TOI) while a transaction held the table: the transaction was killed (1213), writes on pxc-2 waited 3.4 s, nothing logged",
+   "2026-12-11T02:41:17Z other on pxc-1: the same ten rows updated from pxc-1 and pxc-3 for 30 s: 8 certification failures, 9 BF aborts, nothing logged",
+   "2026-12-11T02:42:23Z ddl on pxc-1: CREATE TABLE without a primary key (sql_require_primary_key): failed everywhere, members voted and agreed",
+   "2026-12-11T02:42:54Z connection-storm on pxc-1: 300 connections against max_connections 151: 148 refused"
+  ],
+  "incidents": [
+   {
+    "title": "Writes outran the redo log on 3 members for 33.8s · pxc-1, pxc-2, pxc-3",
+    "truth": [
+     "2026-12-11T02:14:03Z other on pxc-1: lab.big filled to 3,000,000 rows in 100k-row INSERT … SELECT statements"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "title": "Writes outran the redo log on 3 members for 23.3s · pxc-1, pxc-2, pxc-3",
+    "truth": [
+     "2026-12-11T02:16:19Z ddl on pxc-1: OPTIMIZE TABLE in TOI: writes on pxc-2 waited 6.5 s, nothing logged",
+     "2026-12-11T02:17:27Z ddl on pxc-1: pt-online-schema-change: 23 s copy, one 0.54 s wait"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure-2"
+    ]
+   },
+   {
+    "title": "One transaction was too large for the gcache · pxc-1, pxc-2, pxc-3",
+    "truth": [
+     "2026-12-11T02:37:54Z other on pxc-1: one UPDATE of 1,000,000 rows: writes on pxc-2 waited 2.6 s"
+    ],
+    "labels": [
+     "GCache overflowed to an on-disk page",
+     "Redo log too small for the write rate",
+     "finding:galera-big-writeset",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "galera-big-writeset",
+     "mysql-redo-pressure-3"
+    ]
+   },
+   {
+    "title": "Writes outran the redo log on 3 members for 9.4s · pxc-1, pxc-2, pxc-3",
+    "truth": [
+     "2026-12-11T02:37:54Z other on pxc-1: one UPDATE of 1,000,000 rows: writes on pxc-2 waited 2.6 s",
+     "2026-12-11T02:38:59Z other on pxc-1: the same rows in 10,000-row transactions: waits of 0.5-0.7 s"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure-4"
+    ]
+   },
+   {
+    "title": "150 connection(s) refused at max_connections · pxc-1",
+    "truth": [
+     "2026-12-11T02:42:23Z ddl on pxc-1: CREATE TABLE without a primary key (sql_require_primary_key): failed everywhere, members voted and agreed",
+     "2026-12-11T02:42:54Z connection-storm on pxc-1: 300 connections against max_connections 151: 148 refused"
+    ],
+    "labels": [
+     "Too many connections",
+     "finding:mysql-too-many-connections"
+    ],
+    "findings": [
+     "mysql-too-many-connections"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "create",
+    "node": "pxc-1"
+   },
+   {
+    "do": "other",
+    "node": "pxc-1",
+    "expect": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "pxc-1",
+    "expect": [
+     "galera-toi-invisible"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "pxc-1",
+    "expect": [
+     "galera-toi-invisible"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "pxc-1",
+    "expect": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "pxc-1",
+    "expect": [
+     "galera-rsu"
+    ]
+   },
+   {
+    "do": "other",
+    "node": "pxc-1",
+    "expect": [
+     "galera-big-writeset"
+    ]
+   },
+   {
+    "do": "other",
+    "node": "pxc-1",
+    "expect": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "do": "lock-pileup",
+    "node": "pxc-1",
+    "expect": [
+     "galera-toi-invisible"
+    ]
+   },
+   {
+    "do": "other",
+    "node": "pxc-1",
+    "expect": [
+     "galera-conflicts-invisible"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "pxc-1",
+    "expect": [
+     "galera-vote"
+    ]
+   },
+   {
+    "do": "connection-storm",
+    "node": "pxc-1",
+    "expect": [
+     "mysql-too-many-connections"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-pxc-ddl",
+  "title": "PXC 9.7, three members, a 3M-row (720 MB) table changed four ways with a writer on another member",
+  "engine": "mysql",
+  "flavour": "galera",
+  "truth": [
+   "2026-12-11T02:03:55Z create on pxc-1: cluster created by DBCanvas (bootstrap, two SSTs)",
+   "2026-12-11T02:14:03Z other on pxc-1: lab.big filled to 3,000,000 rows with INSERT … SELECT in 100k-row statements",
+   "2026-12-11T02:15:12Z ddl on pxc-1: ALTER TABLE lab.big ENGINE=InnoDB in TOI: writes on pxc-2 waited 5.5 s; nothing logged",
+   "2026-12-11T02:16:19Z ddl on pxc-1: OPTIMIZE TABLE lab.big in TOI: writes on pxc-2 waited 6.5 s; nothing logged",
+   "2026-12-11T02:17:27Z ddl on pxc-1: pt-online-schema-change --alter ENGINE=InnoDB: 23 s copy, one 0.54 s wait at the swap",
+   "2026-12-11T02:18:54Z ddl on pxc-1: the same ALTER with wsrep_OSU_method=RSU on pxc-1, then pxc-2 (02:19:29, its own writes waited 3.4 s), then pxc-3 (02:20:04)"
+  ],
+  "incidents": [
+   {
+    "title": "Writes outran the redo log on 3 members for 33.8s · pxc-1, pxc-2, pxc-3",
+    "truth": [
+     "2026-12-11T02:14:03Z other on pxc-1: lab.big filled to 3,000,000 rows with INSERT … SELECT in 100k-row statements"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "title": "Writes outran the redo log on 3 members for 23.3s · pxc-1, pxc-2, pxc-3",
+    "truth": [
+     "2026-12-11T02:16:19Z ddl on pxc-1: OPTIMIZE TABLE lab.big in TOI: writes on pxc-2 waited 6.5 s; nothing logged",
+     "2026-12-11T02:17:27Z ddl on pxc-1: pt-online-schema-change --alter ENGINE=InnoDB: 23 s copy, one 0.54 s wait at the swap"
+    ],
+    "labels": [
+     "Redo log too small for the write rate",
+     "finding:mysql-redo-pressure"
+    ],
+    "findings": [
+     "mysql-redo-pressure-2"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "create",
+    "node": "pxc-1"
+   },
+   {
+    "do": "other",
+    "node": "pxc-1",
+    "expect": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "pxc-1",
+    "expect": [
+     "galera-toi-invisible"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "pxc-1",
+    "expect": [
+     "galera-toi-invisible"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "pxc-1",
+    "expect": [
+     "mysql-redo-pressure"
+    ]
+   },
+   {
+    "do": "ddl",
+    "node": "pxc-1",
+    "expect": [
+     "galera-rsu"
+    ]
+   }
+  ]
+ },
+ {
   "case": "live-pxc-kill",
   "title": "Percona XtraDB Cluster 8.4, three members",
   "engine": "mysql",
@@ -296,29 +1767,6 @@
    "2026-12-10T08:08:12Z kill on pxc-1: Performance Sim crash fault (SIGKILL); started again by DBCanvas, refused to bootstrap, joined by IST"
   ],
   "incidents": [
-   {
-    "title": "A new cluster was bootstrapped · pxc-1, pxc-2, pxc-3",
-    "truth": [
-     "2026-12-10T07:18:55Z bootstrap on pxc-1: DBCanvas deploy"
-    ],
-    "labels": [
-     "Bootstrapped a new cluster",
-     "Joining: state transfer starting",
-     "SST in progress",
-     "Server ready for connections",
-     "Server starting",
-     "State transfer complete",
-     "Synced and serving",
-     "finding:bootstrap",
-     "finding:disagreement",
-     "finding:sst"
-    ],
-    "findings": [
-     "bootstrap",
-     "disagreement",
-     "sst"
-    ]
-   },
    {
     "title": "A member desynced itself from the group · pxc-1, pxc-2, pxc-3",
     "truth": [
@@ -391,26 +1839,6 @@
   ],
   "incidents": [
    {
-    "title": "A new cluster was bootstrapped · pxc-1, pxc-2, pxc-3",
-    "labels": [
-     "Bootstrapped a new cluster",
-     "Joining: state transfer starting",
-     "SST in progress",
-     "Server ready for connections",
-     "Server starting",
-     "State transfer complete",
-     "Synced and serving",
-     "finding:bootstrap",
-     "finding:disagreement",
-     "finding:sst"
-    ],
-    "findings": [
-     "bootstrap",
-     "disagreement",
-     "sst"
-    ]
-   },
-   {
     "title": "A member was lost, not shut down · pxc-1, pxc-2, pxc-3",
     "truth": [
      "2026-12-10T16:48:37Z partition on pxc-3 for 45s: dbcanvas exec: tc qdisc add dev eth0 root netem loss 100% on pxc-3, removed 45 s later (16:49:22)"
@@ -459,6 +1887,7 @@
      "A replica disconnected",
      "Demoting — trying to keep a partial resync possible",
      "Full resync — the whole dataset is being copied",
+     "Partial resync REFUSED — a full copy follows",
      "Promoted to primary by hand",
      "The link to the primary broke",
      "Told to follow a new primary",
@@ -478,6 +1907,227 @@
     "expect": [
      "vk-failover",
      "vk-full-resync"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-vkc-aof-oom-clients",
+  "title": "Valkey 9.1 cluster, three primaries with a replica each (vkx-1's replica is vkx-5), 1 GB memory limit per node, AOF on, the default save schedule",
+  "engine": "valkey",
+  "flavour": "valkeycluster",
+  "truth": [
+   "2026-12-11T08:30:33Z other on vkx-1: DEL of a 3,000,000-field hash: 74 ms with lazyfree-lazy-user-del no, 2 ms with yes (Valkey 9's default), UNLINK 3 ms at 08:30:38. Nothing logged",
+   "2026-12-11T08:31:11Z backup on vkx-1: BGREWRITEAOF on the primary vkx-1, then on its replica vkx-5 (08:31:27), on two replicas at once vkx-4 and vkx-6 (08:31:43), and on vkx-1 with its own replica vkx-5 (08:31:58): ~0.5 s each, 2-9 MB copy-on-write",
+   "2026-12-11T08:33:13Z connection-storm on vkx-2: maxclients 100, 300 clients each blocking 20 s: 211 refused (max number of clients reached). Nothing logged",
+   "2026-12-11T08:35:03Z oom on vkx-1: 10 GB of 1 KB values written to vkx-1 at its 1 GB limit: the save schedule and automatic AOF rewrites forked every few seconds; the OOM killer took the replica vkx-5 at 08:35:11 and the primary vkx-1 at 08:35:13; systemd restarted both"
+  ],
+  "incidents": [
+   {
+    "title": "Killed by the OOM killer while forking for persistence",
+    "truth": [
+     "2026-12-11T08:35:03Z oom on vkx-1: 10 GB of 1 KB values written to vkx-1 at its 1 GB limit: the save schedule and automatic AOF rewrites forked every few seconds; the OOM killer took the replica vkx-5 at 08:35:11 and the primary vkx-1 at 08:35:13; systemd restarted both"
+    ],
+    "labels": [
+     "A replica disconnected",
+     "Demoting — trying to keep a partial resync possible",
+     "Full resync — the whole dataset is being copied",
+     "Partial resync REFUSED — a full copy follows",
+     "Valkey starting",
+     "finding:vk-full-resync",
+     "finding:vk-killed",
+     "systemd: killed by the OOM killer",
+     "systemd: the server was KILLED (SIGKILL)"
+    ],
+    "findings": [
+     "vk-killed",
+     "vk-full-resync"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "other",
+    "node": "vkx-1"
+   },
+   {
+    "do": "backup",
+    "node": "vkx-1",
+    "expect": [
+     "vk-aof-rewrites"
+    ]
+   },
+   {
+    "do": "connection-storm",
+    "node": "vkx-2"
+   },
+   {
+    "do": "oom",
+    "node": "vkx-1",
+    "expect": [
+     "vk-killed"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-vkc-kill-bgsave",
+  "title": "Valkey 9.1 Cluster, three primaries and three replicas, a primary killed and backups taken",
+  "engine": "valkey",
+  "flavour": "valkeycluster",
+  "truth": [
+   "2026-12-11T01:31:09Z kill on valkey-1: kill -9 valkey-server on a primary; systemd restarted it at once, no failover",
+   "2026-12-11T01:32:50Z backup on valkey-2: BGSAVE on a primary",
+   "2026-12-11T01:33:52Z backup on valkey-5: BGSAVE on a replica",
+   "2026-12-11T01:34:54Z backup on valkey-5: BGSAVE on two replicas at once (valkey-5 and valkey-6)",
+   "2026-12-11T01:35:57Z backup on valkey-3: BGSAVE on a primary and a replica at once (valkey-3 and valkey-6)",
+   "2026-12-11T02:01:18Z backup on valkey-2: BGSAVE on a primary and its own replica at once (valkey-2 and valkey-6)"
+  ],
+  "incidents": [
+   {
+    "title": "A server was killed, not stopped",
+    "truth": [
+     "2026-12-11T01:31:09Z kill on valkey-1: kill -9 valkey-server on a primary; systemd restarted it at once, no failover"
+    ],
+    "labels": [
+     "Full resync — the whole dataset is being copied",
+     "Partial resync REFUSED — a full copy follows",
+     "The link to the primary broke",
+     "Valkey starting",
+     "finding:vk-full-resync",
+     "finding:vk-killed",
+     "systemd: the server was KILLED (SIGKILL)"
+    ],
+    "findings": [
+     "vk-killed",
+     "vk-full-resync"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "kill",
+    "node": "valkey-1",
+    "expect": [
+     "vk-killed",
+     "vk-full-resync"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "valkey-2",
+    "expect": [
+     "vk-snapshots"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "valkey-5",
+    "expect": [
+     "vk-snapshots"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "valkey-5",
+    "expect": [
+     "vk-snapshots"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "valkey-3",
+    "expect": [
+     "vk-snapshots"
+    ]
+   },
+   {
+    "do": "backup",
+    "node": "valkey-2",
+    "expect": [
+     "vk-snapshots"
+    ]
+   }
+  ]
+ },
+ {
+  "case": "live-vkc-oom-lua",
+  "title": "Valkey 9.1 Cluster, three primaries and three replicas, no maxmemory, on a 26 GB Docker VM; a long Lua script, then memory filled until the kernel killed servers",
+  "engine": "valkey",
+  "flavour": "valkeycluster",
+  "truth": [
+   "2026-12-11T05:46:20Z create on valkey-1: cluster created by DBCanvas",
+   "2026-12-11T05:49:54Z other on valkey-1: KEYS * over 1,040,680 keys: 274 ms, nothing logged",
+   "2026-12-11T05:50:16Z lock-pileup on valkey-1: a Lua script busy for 25 s on a primary: other clients got BUSY; no failover",
+   "2026-12-11T05:52:14Z oom on valkey-1: 15,000,000 keys of 1 KB written with no maxmemory: the VM ran out of memory, every node lost every other, the OOM killer took valkey-2 (a primary) and then valkey-6, promoted in its place"
+  ],
+  "incidents": [
+   {
+    "title": "A Lua script blocked the server",
+    "truth": [
+     "2026-12-11T05:49:54Z other on valkey-1: KEYS * over 1,040,680 keys: 274 ms, nothing logged",
+     "2026-12-11T05:50:16Z lock-pileup on valkey-1: a Lua script busy for 25 s on a primary: other clients got BUSY; no failover"
+    ],
+    "labels": [
+     "A script is blocking the server",
+     "finding:vk-slow-script"
+    ],
+    "findings": [
+     "vk-slow-script"
+    ]
+   },
+   {
+    "title": "Memory ran out: every node stalled, then the OOM killer took a server",
+    "truth": [
+     "2026-12-11T05:52:14Z oom on valkey-1: 15,000,000 keys of 1 KB written with no maxmemory: the VM ran out of memory, every node lost every other, the OOM killer took valkey-2 (a primary) and then valkey-6, promoted in its place"
+    ],
+    "labels": [
+     "A node was declared FAILED (quorum reached)",
+     "A peer stopped answering",
+     "Cluster state FAIL — the cluster stopped serving",
+     "Demoted — reconfigured as a replica of the node that replaced it",
+     "Demoting — trying to keep a partial resync possible",
+     "finding:vk-cluster-down",
+     "finding:vk-demoted",
+     "finding:vk-failover",
+     "finding:vk-host-stall",
+     "finding:vk-killed",
+     "systemd: killed by the OOM killer",
+     "systemd: the server was KILLED (SIGKILL)"
+    ],
+    "findings": [
+     "vk-host-stall",
+     "vk-cluster-down",
+     "vk-killed",
+     "vk-failover",
+     "vk-demoted"
+    ]
+   }
+  ],
+  "checks": [
+   {
+    "do": "create",
+    "node": "valkey-1"
+   },
+   {
+    "do": "other",
+    "node": "valkey-1"
+   },
+   {
+    "do": "lock-pileup",
+    "node": "valkey-1",
+    "expect": [
+     "vk-slow-script"
+    ]
+   },
+   {
+    "do": "oom",
+    "node": "valkey-1",
+    "expect": [
+     "vk-host-stall",
+     "vk-killed",
+     "vk-failover",
+     "vk-cluster-down"
     ]
    }
   ]

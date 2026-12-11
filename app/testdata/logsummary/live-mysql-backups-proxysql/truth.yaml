@@ -1,0 +1,11 @@
+# What was done to this stack, by whom and when (UTC). Recorded while it was done, 2026-12-11.
+case: Percona Server 9.7 async replication (psr-1 source, psr-2 and psr-3 replicas) behind ProxySQL 3 (reads to the replicas), and a three-node PXC 9.7 (pxb); xtrabackup 9.7 on each; writers on psr-1 and pxb-2 during the backups
+engine: mysql
+actions:
+  - {at: "2026-12-11T08:26:45Z", node: proxysql-01, do: connection-storm, by: "300 clients through ProxySQL holding SELECT SLEEP(20), ProxySQL's limit 1000 per server: 150 on each replica; psr-3 refused 5 at its own max_connections (151) and was shunned for 10 s; no client error", expect: [proxysql-backends, mysql-too-many-connections]}
+  - {at: "2026-12-11T08:27:25Z", node: proxysql-01, do: connection-storm, by: "the same with ProxySQL's limit 100 per server: ~100 clients got Max connect timeout after 10 s; no server refused or logged anything", expect: [proxysql-backends]}
+  - {at: "2026-12-11T08:30:03Z", node: psr-1, do: backup, by: "xtrabackup on the source: 3.7 s, LOCK TABLES FOR BACKUP 2.4 s", expect: [mysql-backups]}
+  - {at: "2026-12-11T08:30:23Z", node: psr-2, do: backup, by: "xtrabackup on a replica", expect: [mysql-backups]}
+  - {at: "2026-12-11T08:30:42Z", node: psr-2, do: backup, by: "xtrabackup on both replicas at once (psr-2, psr-3 at 08:30:43)", expect: [mysql-backups]}
+  - {at: "2026-12-11T08:31:02Z", node: psr-1, do: backup, by: "xtrabackup on the source and a replica at once (psr-1, psr-3 at 08:31:03); the writer on psr-1 saw no write slower than 0.5 s throughout", expect: [mysql-backups]}
+  - {at: "2026-12-11T08:31:22Z", node: pxb-1, do: backup, by: "xtrabackup on one PXC node, then on two at once (pxb-1 08:31:42, pxb-3 08:31:43), then on the node with the writer (pxb-2 08:32:02): 3.7 s each, backup lock 2.4 s, no write slower than 0.5 s", expect: [mysql-backups]}

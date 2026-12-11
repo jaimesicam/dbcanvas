@@ -1,0 +1,9 @@
+case: Valkey 9.1 Cluster, three primaries and three replicas, a primary killed and backups taken
+engine: valkey
+actions:
+  - {at: "2026-12-11T01:31:09Z", node: valkey-1, do: kill, by: "kill -9 valkey-server on a primary; systemd restarted it at once, no failover", expect: [vk-killed, vk-full-resync]}
+  - {at: "2026-12-11T01:32:50Z", node: valkey-2, do: backup, by: "BGSAVE on a primary", expect: [vk-snapshots]}
+  - {at: "2026-12-11T01:33:52Z", node: valkey-5, do: backup, by: "BGSAVE on a replica", expect: [vk-snapshots]}
+  - {at: "2026-12-11T01:34:54Z", node: valkey-5, do: backup, by: "BGSAVE on two replicas at once (valkey-5 and valkey-6)", expect: [vk-snapshots]}
+  - {at: "2026-12-11T01:35:57Z", node: valkey-3, do: backup, by: "BGSAVE on a primary and a replica at once (valkey-3 and valkey-6)", expect: [vk-snapshots]}
+  - {at: "2026-12-11T02:01:18Z", node: valkey-2, do: backup, by: "BGSAVE on a primary and its own replica at once (valkey-2 and valkey-6)", expect: [vk-snapshots]}

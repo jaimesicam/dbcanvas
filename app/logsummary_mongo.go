@@ -108,6 +108,25 @@ func (r lsMongoRecord) str(key string) string {
 	return strings.Trim(string(raw), `"`)
 }
 
+// date reads a {"$date": …} attribute as an HH:MM:SS.mmm UTC clock.
+func (r lsMongoRecord) date(key string) string {
+	raw, ok := r.Attr[key]
+	if !ok {
+		return ""
+	}
+	var d struct {
+		Date string `json:"$date"`
+	}
+	if json.Unmarshal(raw, &d) != nil || d.Date == "" {
+		return ""
+	}
+	t, err := time.Parse(time.RFC3339Nano, d.Date)
+	if err != nil {
+		return ""
+	}
+	return t.UTC().Format("15:04:05.000")
+}
+
 // num reads a numeric attribute.
 func (r lsMongoRecord) num(key string) (int64, bool) {
 	raw, ok := r.Attr[key]
@@ -291,6 +310,8 @@ var lsMongoRules = []lsMongoRule{
 		means: "The new primary is applying everything the old one had replicated before it starts accepting writes. This is the tail of the write outage, after the election is already decided."},
 	{ids: []int{21363, 21364}, class: lsClassMember, sev: lsSevOK, label: "Primary caught up — writes resume",
 		means: "The new primary has finished catching up. This is where the application's write outage actually ends."},
+	{ids: []int{22942}, class: lsClassClient, sev: lsSevBad, label: lsLabelMongoConnRefused,
+		means: "net.maxIncomingConnections was reached and the server closed a new connection at once. The client sees a connection reset, not an error message; the server stays healthy for everybody already connected."},
 	{ids: []int{21106}, class: lsClassReplica, sev: lsSevInfo, label: "Sync source reset",
 		means:  "This member stopped replicating from whichever member it had been following, usually because that member is no longer the primary.",
 		enrich: func(r lsMongoRecord, e *lsEvent) { e.Peer = r.host("previousSyncSource") }},
@@ -372,6 +393,9 @@ var lsMongoRules = []lsMongoRule{
 			}
 			if dir := r.str("rollbackDataFileDirectory"); dir != "" {
 				e.Message += " — discarded documents under " + dir
+			}
+			if a, z := r.date("firstOpWallClockTimeAfterCommonPoint"), r.date("lastWallClockTimeRolledBack"); a != "" && z != "" {
+				e.Message += " — the writes it accepted from " + a + " to " + z
 			}
 		}},
 	{ids: []int{21611}, class: lsClassState, sev: lsSevOK, label: "Back to SECONDARY after rollback",
@@ -658,6 +682,22 @@ func lsClassifyMongo(r lsMongoRecord) (lsEvent, bool) {
 		TS: r.TS, Line: r.Line, Time: r.Time, Level: lsMongoLevel(r.Level),
 		Code: strconv.Itoa(r.ID), Subsys: r.Comp,
 		Class: lsClassOther, Sev: lsSevInfo, Label: r.Msg, Message: r.Msg,
+	}
+	// A client naming itself as a dump or restore tool. Client metadata is otherwise the
+	// connection chatter dropped below; on a small dataset a mongodump leaves no other line.
+	if r.ID == 51800 {
+		app := lsMongoClientApp(r)
+		if !lsMongoTools[app] {
+			return lsEvent{}, false
+		}
+		e.Class, e.Sev = lsClassTransfer, lsSevInfo
+		e.Label = "A " + app + " client connected"
+		e.Message = app
+		if rem := r.str("remote"); rem != "" {
+			e.Message += " from " + rem
+		}
+		e.Meaning = "A client that named itself " + app + " opened a connection. A dump or restore opens several at once, one per collection it works on."
+		return e, true
 	}
 	if rule := lsMongoByID[r.ID]; rule != nil {
 		e.Class, e.Sev, e.Label, e.Meaning = rule.class, rule.sev, rule.label, rule.means

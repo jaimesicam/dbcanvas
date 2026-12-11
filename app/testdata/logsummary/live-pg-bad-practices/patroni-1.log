@@ -1,0 +1,682 @@
+2026-12-11 02:58:07.965 UTC [2784] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-11 02:58:07.965 UTC [2784] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-11 02:58:07.965 UTC [2784] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-11 02:58:07.966 UTC [2784] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-11 02:58:07.968 UTC [2791] LOG:  database system was shut down at 2026-12-11 02:58:07 UTC
+2026-12-11 02:58:07.969 UTC [2784] LOG:  database system is ready to accept connections
+2026-12-11 02:58:09.327 UTC [2789] LOG:  checkpoint starting: force wait
+2026-12-11 02:58:09.749 UTC [2789] LOG:  checkpoint complete: force wait: wrote 4 buffers (0.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.402 s, sync=0.002 s, total=0.422 s; sync files=6, longest=0.001 s, average=0.001 s; distance=8859 kB, estimate=8859 kB; lsn=0/02000080, redo lsn=0/02000028
+2026-12-11 02:58:10.394 UTC [2804] ERROR:  replication slot "patroni_2" does not exist
+2026-12-11 02:58:10.394 UTC [2804] STATEMENT:  START_REPLICATION SLOT "patroni_2" 0/03000000 TIMELINE 1
+2026-12-11 02:58:10.398 UTC [2805] ERROR:  replication slot "patroni_2" does not exist
+2026-12-11 02:58:10.398 UTC [2805] STATEMENT:  START_REPLICATION SLOT "patroni_2" 0/03000000 TIMELINE 1
+2026-12-11 02:58:11.596 UTC [2789] LOG:  checkpoint starting: force wait
+2026-12-11 02:58:11.611 UTC [2789] LOG:  checkpoint complete: force wait: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.015 s; sync files=0, longest=0.000 s, average=0.000 s; distance=16384 kB, estimate=16384 kB; lsn=0/03000080, redo lsn=0/03000028
+2026-12-11 02:58:12.229 UTC [2808] ERROR:  replication slot "patroni_3" does not exist
+2026-12-11 02:58:12.229 UTC [2808] STATEMENT:  START_REPLICATION SLOT "patroni_3" 0/04000000 TIMELINE 1
+2026-12-11 02:58:12.232 UTC [2809] ERROR:  replication slot "patroni_3" does not exist
+2026-12-11 02:58:12.232 UTC [2809] STATEMENT:  START_REPLICATION SLOT "patroni_3" 0/04000000 TIMELINE 1
+2026-12-11 02:58:15.407 UTC [2818] ERROR:  replication slot "patroni_2" does not exist
+2026-12-11 02:58:15.407 UTC [2818] STATEMENT:  START_REPLICATION SLOT "patroni_2" 0/03000000 TIMELINE 1
+2026-12-11 02:58:17.242 UTC [2828] ERROR:  replication slot "patroni_3" does not exist
+2026-12-11 02:58:17.242 UTC [2828] STATEMENT:  START_REPLICATION SLOT "patroni_3" 0/04000000 TIMELINE 1
+2026-12-11 03:00:36.833 UTC [2784] LOG:  received SIGHUP, reloading configuration files
+2026-12-11 03:00:36.834 UTC [2784] LOG:  parameter "log_autovacuum_min_duration" changed to "0"
+2026-12-11 03:01:06.221 UTC [3867] LOG:  process 3867 still waiting for AccessExclusiveLock on relation 16392 of database 5 after 1000.060 ms
+2026-12-11 03:01:06.221 UTC [3867] DETAIL:  Process holding the lock: 3777. Wait queue: 3867, 3874.
+2026-12-11 03:01:06.221 UTC [3867] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:01:06.221 UTC [3867] STATEMENT:  alter table big add column x1796958065 int
+2026-12-11 03:01:06.485 UTC [3874] LOG:  process 3874 still waiting for AccessShareLock on relation 16392 of database 5 after 1000.206 ms at character 15
+2026-12-11 03:01:06.485 UTC [3874] DETAIL:  Process holding the lock: 3777. Wait queue: 3867, 3874.
+2026-12-11 03:01:06.485 UTC [3874] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:01:06.485 UTC [3874] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:01:06.860 UTC [3875] LOG:  automatic aggressive vacuum of table "template1.pg_catalog.pg_statistic": index scans: 1
+	pages: 0 removed, 27 remain, 27 scanned (100.00% of total), 0 eagerly scanned
+	tuples: 146 removed, 417 remain, 0 are dead but not yet removable
+	removable cutoff: 679, which was 1 XIDs old when operation ended
+	new relfrozenxid: 679, which is 24 XIDs ahead of previous value
+	frozen: 14 pages from table (51.85% of total) had 166 tuples frozen
+	visibility map: 23 pages set all-visible, 23 pages set all-frozen (0 were all-visible)
+	index scan needed: 15 pages from table (55.56% of total) had 143 dead item identifiers removed
+	index "pg_statistic_relid_att_inh_index": pages: 5 in total, 0 newly deleted, 0 currently deleted, 0 reusable
+	avg read rate: 37.461 MB/s, avg write rate: 31.546 MB/s
+	buffer usage: 72 hits, 38 reads, 32 dirtied
+	WAL usage: 43 records, 2 full page images, 13154 bytes, 8784 full page image bytes, 0 buffers full
+	memory usage: dead item storage 0.04 MB accumulated across 1 reset (limit 64.00 MB each)
+	system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+2026-12-11 03:01:32.271 UTC [3867] LOG:  process 3867 acquired AccessExclusiveLock on relation 16392 of database 5 after 27050.767 ms
+2026-12-11 03:01:32.271 UTC [3867] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:01:32.271 UTC [3867] STATEMENT:  alter table big add column x1796958065 int
+2026-12-11 03:01:32.273 UTC [3874] LOG:  process 3874 acquired AccessShareLock on relation 16392 of database 5 after 26787.692 ms at character 15
+2026-12-11 03:01:32.273 UTC [3874] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:01:32.273 UTC [3874] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:01:36.866 UTC [4033] LOG:  automatic vacuum of table "postgres.public.big": index scans: 0
+	pages: 0 removed, 36364 remain, 1 scanned (0.00% of total), 0 eagerly scanned
+	tuples: 0 removed, 0 remain, 0 are dead but not yet removable
+	removable cutoff: 680, which was 0 XIDs old when operation ended
+	frozen: 0 pages from table (0.00% of total) had 0 tuples frozen
+	visibility map: 1 pages set all-visible, 0 pages set all-frozen (0 were all-visible)
+	index scan not needed: 0 pages from table (0.00% of total) had 0 dead item identifiers removed
+	avg read rate: 374.769 MB/s, avg write rate: 115.314 MB/s
+	buffer usage: 54 hits, 13 reads, 4 dirtied
+	WAL usage: 5 records, 3 full page images, 25041 bytes, 24576 full page image bytes, 0 buffers full
+	memory usage: dead item storage 0.02 MB accumulated across 0 resets (limit 64.00 MB each)
+	system usage: CPU: user: 0.00 s, system: 0.00 s, elapsed: 0.00 s
+2026-12-11 03:02:17.189 UTC [5107] LOG:  process 5107 still waiting for AccessExclusiveLock on relation 16392 of database 5 after 1000.087 ms
+2026-12-11 03:02:17.189 UTC [5107] DETAIL:  Process holding the lock: 5025. Wait queue: 5107, 5112.
+2026-12-11 03:02:17.189 UTC [5107] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:17.189 UTC [5107] STATEMENT:  alter table big add column y1796958136 int
+2026-12-11 03:02:17.212 UTC [5112] LOG:  process 5112 still waiting for AccessShareLock on relation 16392 of database 5 after 1000.100 ms at character 15
+2026-12-11 03:02:17.212 UTC [5112] DETAIL:  Process holding the lock: 5025. Wait queue: 5107, 5112.
+2026-12-11 03:02:17.212 UTC [5112] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:17.212 UTC [5112] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:18.189 UTC [5107] ERROR:  canceling statement due to lock timeout
+2026-12-11 03:02:18.189 UTC [5107] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:18.189 UTC [5107] STATEMENT:  alter table big add column y1796958136 int
+2026-12-11 03:02:18.189 UTC [5112] LOG:  process 5112 acquired AccessShareLock on relation 16392 of database 5 after 1977.687 ms at character 15
+2026-12-11 03:02:18.189 UTC [5112] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:18.189 UTC [5112] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:22.198 UTC [5195] LOG:  process 5195 still waiting for AccessExclusiveLock on relation 16392 of database 5 after 1000.477 ms
+2026-12-11 03:02:22.198 UTC [5195] DETAIL:  Process holding the lock: 5025. Wait queue: 5195, 5202.
+2026-12-11 03:02:22.198 UTC [5195] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:22.198 UTC [5195] STATEMENT:  alter table big add column y1796958141 int
+2026-12-11 03:02:22.436 UTC [5202] LOG:  process 5202 still waiting for AccessShareLock on relation 16392 of database 5 after 1000.083 ms at character 15
+2026-12-11 03:02:22.436 UTC [5202] DETAIL:  Process holding the lock: 5025. Wait queue: 5195, 5202.
+2026-12-11 03:02:22.436 UTC [5202] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:22.436 UTC [5202] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:23.198 UTC [5195] ERROR:  canceling statement due to lock timeout
+2026-12-11 03:02:23.198 UTC [5195] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:23.198 UTC [5195] STATEMENT:  alter table big add column y1796958141 int
+2026-12-11 03:02:23.198 UTC [5202] LOG:  process 5202 acquired AccessShareLock on relation 16392 of database 5 after 1762.001 ms at character 15
+2026-12-11 03:02:23.198 UTC [5202] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:23.198 UTC [5202] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:27.206 UTC [5321] LOG:  process 5321 still waiting for AccessExclusiveLock on relation 16392 of database 5 after 1000.148 ms
+2026-12-11 03:02:27.206 UTC [5321] DETAIL:  Process holding the lock: 5025. Wait queue: 5321, 5328.
+2026-12-11 03:02:27.206 UTC [5321] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:27.206 UTC [5321] STATEMENT:  alter table big add column y1796958146 int
+2026-12-11 03:02:27.472 UTC [5328] LOG:  process 5328 still waiting for AccessShareLock on relation 16392 of database 5 after 1000.270 ms at character 15
+2026-12-11 03:02:27.472 UTC [5328] DETAIL:  Process holding the lock: 5025. Wait queue: 5321, 5328.
+2026-12-11 03:02:27.472 UTC [5328] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:27.472 UTC [5328] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:28.206 UTC [5321] ERROR:  canceling statement due to lock timeout
+2026-12-11 03:02:28.206 UTC [5321] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:28.206 UTC [5321] STATEMENT:  alter table big add column y1796958146 int
+2026-12-11 03:02:28.206 UTC [5328] LOG:  process 5328 acquired AccessShareLock on relation 16392 of database 5 after 1734.412 ms at character 15
+2026-12-11 03:02:28.206 UTC [5328] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:28.206 UTC [5328] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:32.213 UTC [5411] LOG:  process 5411 still waiting for AccessExclusiveLock on relation 16392 of database 5 after 1000.211 ms
+2026-12-11 03:02:32.213 UTC [5411] DETAIL:  Process holding the lock: 5025. Wait queue: 5411, 5418.
+2026-12-11 03:02:32.213 UTC [5411] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:32.213 UTC [5411] STATEMENT:  alter table big add column y1796958151 int
+2026-12-11 03:02:32.440 UTC [5418] LOG:  process 5418 still waiting for AccessShareLock on relation 16392 of database 5 after 1000.116 ms at character 15
+2026-12-11 03:02:32.440 UTC [5418] DETAIL:  Process holding the lock: 5025. Wait queue: 5411, 5418.
+2026-12-11 03:02:32.440 UTC [5418] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:32.440 UTC [5418] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:33.214 UTC [5418] LOG:  process 5418 acquired AccessShareLock on relation 16392 of database 5 after 1773.878 ms at character 15
+2026-12-11 03:02:33.214 UTC [5418] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:33.214 UTC [5418] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:33.214 UTC [5411] ERROR:  canceling statement due to lock timeout
+2026-12-11 03:02:33.214 UTC [5411] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:33.214 UTC [5411] STATEMENT:  alter table big add column y1796958151 int
+2026-12-11 03:02:37.223 UTC [5501] LOG:  process 5501 still waiting for AccessExclusiveLock on relation 16392 of database 5 after 1000.524 ms
+2026-12-11 03:02:37.223 UTC [5501] DETAIL:  Process holding the lock: 5025. Wait queue: 5501, 5508.
+2026-12-11 03:02:37.223 UTC [5501] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:37.223 UTC [5501] STATEMENT:  alter table big add column y1796958156 int
+2026-12-11 03:02:37.463 UTC [5508] LOG:  process 5508 still waiting for AccessShareLock on relation 16392 of database 5 after 1000.177 ms at character 15
+2026-12-11 03:02:37.463 UTC [5508] DETAIL:  Process holding the lock: 5025. Wait queue: 5501, 5508.
+2026-12-11 03:02:37.463 UTC [5508] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:37.463 UTC [5508] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:38.223 UTC [5501] ERROR:  canceling statement due to lock timeout
+2026-12-11 03:02:38.223 UTC [5501] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:38.223 UTC [5501] STATEMENT:  alter table big add column y1796958156 int
+2026-12-11 03:02:38.223 UTC [5508] LOG:  process 5508 acquired AccessShareLock on relation 16392 of database 5 after 1759.665 ms at character 15
+2026-12-11 03:02:38.223 UTC [5508] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:38.223 UTC [5508] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:42.232 UTC [5592] LOG:  process 5592 still waiting for AccessExclusiveLock on relation 16392 of database 5 after 1000.300 ms
+2026-12-11 03:02:42.232 UTC [5592] DETAIL:  Process holding the lock: 5025. Wait queue: 5592, 5599.
+2026-12-11 03:02:42.232 UTC [5592] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:42.232 UTC [5592] STATEMENT:  alter table big add column y1796958161 int
+2026-12-11 03:02:42.492 UTC [5599] LOG:  process 5599 still waiting for AccessShareLock on relation 16392 of database 5 after 1000.139 ms at character 15
+2026-12-11 03:02:42.492 UTC [5599] DETAIL:  Process holding the lock: 5025. Wait queue: 5592, 5599.
+2026-12-11 03:02:42.492 UTC [5599] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:42.492 UTC [5599] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:02:43.216 UTC [5592] LOG:  process 5592 acquired AccessExclusiveLock on relation 16392 of database 5 after 1984.682 ms
+2026-12-11 03:02:43.216 UTC [5592] CONTEXT:  waiting for AccessExclusiveLock on relation 16392 of database 5
+2026-12-11 03:02:43.216 UTC [5592] STATEMENT:  alter table big add column y1796958161 int
+2026-12-11 03:02:43.219 UTC [5599] LOG:  process 5599 acquired AccessShareLock on relation 16392 of database 5 after 1727.595 ms at character 15
+2026-12-11 03:02:43.219 UTC [5599] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:02:43.219 UTC [5599] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:03:11.609 UTC [2789] LOG:  checkpoint starting: time
+2026-12-11 03:03:12.132 UTC [2789] LOG:  checkpoint complete: time: wrote 5 buffers (0.0%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 23 recycled; write=0.502 s, sync=0.004 s, total=0.524 s; sync files=60, longest=0.001 s, average=0.001 s; distance=484055 kB, estimate=484055 kB; lsn=0/208B5F90, redo lsn=0/208B5F00
+2026-12-11 03:04:58.557 UTC [9217] LOG:  process 9217 still waiting for AccessShareLock on relation 16392 of database 5 after 1000.207 ms at character 15
+2026-12-11 03:04:58.557 UTC [9217] DETAIL:  Process holding the lock: 9202. Wait queue: 9217.
+2026-12-11 03:04:58.557 UTC [9217] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:04:58.557 UTC [9217] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:04:59.318 UTC [2789] LOG:  checkpoint starting: wal
+2026-12-11 03:04:59.421 UTC [9217] LOG:  process 9217 acquired AccessShareLock on relation 16392 of database 5 after 1863.640 ms at character 15
+2026-12-11 03:04:59.421 UTC [9217] CONTEXT:  waiting for AccessShareLock on relation 16392 of database 5
+2026-12-11 03:04:59.421 UTC [9217] STATEMENT:  select k from big where id = 1 + (random()*1000)::int
+2026-12-11 03:05:01.979 UTC [2789] LOG:  checkpoint complete: wal: wrote 25 buffers (0.2%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 34 recycled; write=2.508 s, sync=0.120 s, total=2.672 s; sync files=27, longest=0.105 s, average=0.005 s; distance=535879 kB, estimate=535879 kB; lsn=0/4268E1F0, redo lsn=0/41407B00
+2026-12-11 03:07:51.592 UTC [14422] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.593 UTC [14428] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.594 UTC [14427] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.595 UTC [14429] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.596 UTC [14430] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.596 UTC [14432] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.596 UTC [14431] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.597 UTC [14433] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.597 UTC [14434] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.597 UTC [14435] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.597 UTC [14436] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.598 UTC [14437] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.598 UTC [14439] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.599 UTC [14441] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.599 UTC [14440] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.599 UTC [14442] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.599 UTC [14438] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.599 UTC [14443] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.599 UTC [14444] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.600 UTC [14447] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.600 UTC [14446] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.600 UTC [14445] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.601 UTC [14449] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.601 UTC [14450] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.601 UTC [14452] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.602 UTC [14448] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.602 UTC [14454] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.602 UTC [14455] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.602 UTC [14451] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.603 UTC [14453] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.603 UTC [14456] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.603 UTC [14457] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.603 UTC [14458] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.604 UTC [14459] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.604 UTC [14460] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.605 UTC [14461] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.605 UTC [14463] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.606 UTC [14462] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.606 UTC [14464] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.606 UTC [14465] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.607 UTC [14466] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.607 UTC [14467] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.607 UTC [14468] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.608 UTC [14469] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.608 UTC [14470] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.608 UTC [14471] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.608 UTC [14472] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.608 UTC [14473] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.609 UTC [14474] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.609 UTC [14476] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.609 UTC [14475] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.609 UTC [14477] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.610 UTC [14478] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.610 UTC [14480] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.610 UTC [14479] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.610 UTC [14483] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.611 UTC [14481] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.611 UTC [14484] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.611 UTC [14488] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.612 UTC [14486] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.612 UTC [14490] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.612 UTC [14482] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.612 UTC [14489] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.612 UTC [14485] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.612 UTC [14487] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.614 UTC [14491] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.614 UTC [14493] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.614 UTC [14492] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.615 UTC [14494] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.615 UTC [14495] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.615 UTC [14496] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.616 UTC [14497] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.616 UTC [14498] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.616 UTC [14499] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.617 UTC [14500] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.617 UTC [14501] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.617 UTC [14502] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.618 UTC [14503] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.618 UTC [14504] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.619 UTC [14505] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.619 UTC [14507] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.619 UTC [14506] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.619 UTC [14508] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.620 UTC [14510] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.620 UTC [14511] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.620 UTC [14513] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.620 UTC [14512] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.620 UTC [14515] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.620 UTC [14509] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.621 UTC [14516] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.621 UTC [14517] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.621 UTC [14519] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.621 UTC [14518] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.621 UTC [14514] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.622 UTC [14520] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.622 UTC [14521] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.622 UTC [14523] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.623 UTC [14522] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.623 UTC [14524] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.623 UTC [14526] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.623 UTC [14525] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.623 UTC [14527] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.624 UTC [14528] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.759 UTC [14533] FATAL:  sorry, too many clients already
+2026-12-11 03:07:51.970 UTC [14540] FATAL:  sorry, too many clients already
+2026-12-11 03:07:52.182 UTC [14547] FATAL:  sorry, too many clients already
+2026-12-11 03:07:52.398 UTC [14554] FATAL:  sorry, too many clients already
+2026-12-11 03:07:52.611 UTC [14561] FATAL:  sorry, too many clients already
+2026-12-11 03:07:52.824 UTC [14568] FATAL:  sorry, too many clients already
+2026-12-11 03:07:53.037 UTC [14575] FATAL:  sorry, too many clients already
+2026-12-11 03:07:53.253 UTC [14582] FATAL:  sorry, too many clients already
+2026-12-11 03:07:53.461 UTC [14598] FATAL:  sorry, too many clients already
+2026-12-11 03:07:53.667 UTC [14605] FATAL:  sorry, too many clients already
+2026-12-11 03:07:53.874 UTC [14612] FATAL:  sorry, too many clients already
+2026-12-11 03:07:54.083 UTC [14619] FATAL:  sorry, too many clients already
+2026-12-11 03:07:54.295 UTC [14626] FATAL:  sorry, too many clients already
+2026-12-11 03:07:54.504 UTC [14633] FATAL:  sorry, too many clients already
+2026-12-11 03:07:54.714 UTC [14640] FATAL:  sorry, too many clients already
+2026-12-11 03:07:54.923 UTC [14647] FATAL:  sorry, too many clients already
+2026-12-11 03:07:55.134 UTC [14654] FATAL:  sorry, too many clients already
+2026-12-11 03:07:55.347 UTC [14661] FATAL:  sorry, too many clients already
+2026-12-11 03:07:55.439 UTC [14669] FATAL:  sorry, too many clients already
+2026-12-11 03:07:55.554 UTC [14687] FATAL:  sorry, too many clients already
+2026-12-11 03:07:55.763 UTC [14694] FATAL:  sorry, too many clients already
+2026-12-11 03:07:55.974 UTC [14701] FATAL:  sorry, too many clients already
+2026-12-11 03:07:56.185 UTC [14708] FATAL:  sorry, too many clients already
+2026-12-11 03:07:56.399 UTC [14715] FATAL:  sorry, too many clients already
+2026-12-11 03:07:56.612 UTC [14722] FATAL:  sorry, too many clients already
+2026-12-11 03:07:56.824 UTC [14729] FATAL:  sorry, too many clients already
+2026-12-11 03:07:57.039 UTC [14736] FATAL:  sorry, too many clients already
+2026-12-11 03:07:57.254 UTC [14743] FATAL:  sorry, too many clients already
+2026-12-11 03:07:57.463 UTC [14750] FATAL:  sorry, too many clients already
+2026-12-11 03:07:57.674 UTC [14757] FATAL:  sorry, too many clients already
+2026-12-11 03:07:57.885 UTC [14764] FATAL:  sorry, too many clients already
+2026-12-11 03:07:58.097 UTC [14771] FATAL:  sorry, too many clients already
+2026-12-11 03:07:58.310 UTC [14778] FATAL:  sorry, too many clients already
+2026-12-11 03:07:58.525 UTC [14785] FATAL:  sorry, too many clients already
+2026-12-11 03:07:58.737 UTC [14792] FATAL:  sorry, too many clients already
+2026-12-11 03:07:58.948 UTC [14799] FATAL:  sorry, too many clients already
+2026-12-11 03:07:59.160 UTC [14806] FATAL:  sorry, too many clients already
+2026-12-11 03:07:59.374 UTC [14813] FATAL:  sorry, too many clients already
+2026-12-11 03:07:59.588 UTC [14820] FATAL:  sorry, too many clients already
+2026-12-11 03:07:59.803 UTC [14827] FATAL:  sorry, too many clients already
+2026-12-11 03:08:00.016 UTC [14834] FATAL:  sorry, too many clients already
+2026-12-11 03:08:00.230 UTC [14841] FATAL:  sorry, too many clients already
+2026-12-11 03:08:00.443 UTC [14848] FATAL:  sorry, too many clients already
+2026-12-11 03:08:00.657 UTC [14855] FATAL:  sorry, too many clients already
+2026-12-11 03:08:00.869 UTC [14862] FATAL:  sorry, too many clients already
+2026-12-11 03:08:01.081 UTC [14869] FATAL:  sorry, too many clients already
+2026-12-11 03:08:01.294 UTC [14876] FATAL:  sorry, too many clients already
+2026-12-11 03:08:01.508 UTC [14883] FATAL:  sorry, too many clients already
+2026-12-11 03:08:01.722 UTC [14890] FATAL:  sorry, too many clients already
+2026-12-11 03:08:01.937 UTC [14897] FATAL:  sorry, too many clients already
+2026-12-11 03:08:02.151 UTC [14904] FATAL:  sorry, too many clients already
+2026-12-11 03:08:02.366 UTC [14911] FATAL:  sorry, too many clients already
+2026-12-11 03:08:02.580 UTC [14918] FATAL:  sorry, too many clients already
+2026-12-11 03:08:02.794 UTC [14925] FATAL:  sorry, too many clients already
+2026-12-11 03:08:03.008 UTC [14932] FATAL:  sorry, too many clients already
+2026-12-11 03:08:03.221 UTC [14939] FATAL:  sorry, too many clients already
+2026-12-11 03:08:03.434 UTC [14946] FATAL:  sorry, too many clients already
+2026-12-11 03:08:03.642 UTC [14953] FATAL:  sorry, too many clients already
+2026-12-11 03:08:03.850 UTC [14960] FATAL:  sorry, too many clients already
+2026-12-11 03:08:04.060 UTC [14967] FATAL:  sorry, too many clients already
+2026-12-11 03:08:04.273 UTC [14974] FATAL:  sorry, too many clients already
+2026-12-11 03:08:04.482 UTC [14981] FATAL:  sorry, too many clients already
+2026-12-11 03:08:04.694 UTC [14988] FATAL:  sorry, too many clients already
+2026-12-11 03:08:04.903 UTC [14995] FATAL:  sorry, too many clients already
+2026-12-11 03:08:05.113 UTC [15002] FATAL:  sorry, too many clients already
+2026-12-11 03:08:05.325 UTC [15009] FATAL:  sorry, too many clients already
+2026-12-11 03:08:05.537 UTC [15016] FATAL:  sorry, too many clients already
+2026-12-11 03:08:05.753 UTC [15023] FATAL:  sorry, too many clients already
+2026-12-11 03:08:05.967 UTC [15030] FATAL:  sorry, too many clients already
+2026-12-11 03:08:06.182 UTC [15037] FATAL:  sorry, too many clients already
+2026-12-11 03:08:06.397 UTC [15044] FATAL:  sorry, too many clients already
+2026-12-11 03:08:06.611 UTC [15051] FATAL:  sorry, too many clients already
+2026-12-11 03:08:06.824 UTC [15058] FATAL:  sorry, too many clients already
+2026-12-11 03:08:07.035 UTC [15066] FATAL:  sorry, too many clients already
+2026-12-11 03:08:07.247 UTC [15073] FATAL:  sorry, too many clients already
+2026-12-11 03:08:07.460 UTC [15080] FATAL:  sorry, too many clients already
+2026-12-11 03:08:07.675 UTC [15087] FATAL:  sorry, too many clients already
+2026-12-11 03:08:07.888 UTC [15094] FATAL:  sorry, too many clients already
+2026-12-11 03:08:08.104 UTC [15101] FATAL:  sorry, too many clients already
+2026-12-11 03:08:08.320 UTC [15108] FATAL:  sorry, too many clients already
+2026-12-11 03:08:08.534 UTC [15115] FATAL:  sorry, too many clients already
+2026-12-11 03:08:08.744 UTC [15122] FATAL:  sorry, too many clients already
+2026-12-11 03:08:08.954 UTC [15129] FATAL:  sorry, too many clients already
+2026-12-11 03:08:09.165 UTC [15136] FATAL:  sorry, too many clients already
+2026-12-11 03:08:09.380 UTC [15143] FATAL:  sorry, too many clients already
+2026-12-11 03:08:09.596 UTC [15150] FATAL:  sorry, too many clients already
+2026-12-11 03:08:09.810 UTC [15157] FATAL:  sorry, too many clients already
+2026-12-11 03:08:10.022 UTC [15164] FATAL:  sorry, too many clients already
+2026-12-11 03:08:10.229 UTC [15171] FATAL:  sorry, too many clients already
+2026-12-11 03:08:10.436 UTC [15178] FATAL:  sorry, too many clients already
+2026-12-11 03:08:10.642 UTC [15185] FATAL:  sorry, too many clients already
+2026-12-11 03:08:10.851 UTC [15192] FATAL:  sorry, too many clients already
+2026-12-11 03:08:11.063 UTC [15199] FATAL:  sorry, too many clients already
+2026-12-11 03:08:11.275 UTC [15206] FATAL:  sorry, too many clients already
+2026-12-11 03:10:00.079 UTC [2789] LOG:  checkpoint starting: time
+2026-12-11 03:10:00.298 UTC [2789] LOG:  checkpoint complete: time: wrote 2 buffers (0.0%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.201 s, sync=0.007 s, total=0.220 s; sync files=4, longest=0.004 s, average=0.002 s; distance=18978 kB, estimate=484188 kB; lsn=0/426905E0, redo lsn=0/42690550
+2026-12-11 03:15:11.580 UTC [2789] LOG:  checkpoint starting: fast force wait
+2026-12-11 03:15:11.598 UTC [2789] LOG:  checkpoint complete: fast force wait: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.018 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9662 kB, estimate=436736 kB; lsn=0/43000080, redo lsn=0/43000028
+2026-12-11 03:17:49.243 UTC [2789] LOG:  checkpoint starting: fast force wait
+2026-12-11 03:17:49.264 UTC [2789] LOG:  checkpoint complete: fast force wait: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 2 recycled; write=0.001 s, sync=0.001 s, total=0.022 s; sync files=0, longest=0.000 s, average=0.000 s; distance=32768 kB, estimate=396339 kB; lsn=0/45000080, redo lsn=0/45000028
+2026-12-11 03:22:49.320 UTC [2789] LOG:  checkpoint starting: time
+2026-12-11 03:22:49.333 UTC [2789] LOG:  checkpoint complete: time: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 1 recycled; write=0.001 s, sync=0.001 s, total=0.014 s; sync files=0, longest=0.000 s, average=0.000 s; distance=16384 kB, estimate=358343 kB; lsn=0/460000B8, redo lsn=0/46000060
+2026-12-11 03:29:50.874 UTC [35455] LOG:  automatic vacuum of table "postgres.public.big": index scans: 1
+	pages: 0 removed, 50910 remain, 50910 scanned (100.00% of total), 0 eagerly scanned
+	tuples: 400000 removed, 2400000 remain, 400000 are dead but not yet removable
+	removable cutoff: 693, which was 3 XIDs old when operation ended
+	new relfrozenxid: 689, which is 2 XIDs ahead of previous value
+	frozen: 0 pages from table (0.00% of total) had 0 tuples frozen
+	visibility map: 32727 pages set all-visible, 32727 pages set all-frozen (0 were all-visible)
+	index scan needed: 10910 pages from table (21.43% of total) had 400000 dead item identifiers removed
+	index "big_pkey": pages: 6140 in total, 0 newly deleted, 0 currently deleted, 0 reusable
+	avg read rate: 24.834 MB/s, avg write rate: 26.941 MB/s
+	buffer usage: 76644 hits, 42297 reads, 45885 dirtied
+	WAL usage: 55752 records, 32735 full page images, 272685964 bytes, 267248764 full page image bytes, 0 buffers full
+	memory usage: dead item storage 0.45 MB accumulated across 1 reset (limit 64.00 MB each)
+	system usage: CPU: user: 0.34 s, system: 0.34 s, elapsed: 13.30 s
+2026-12-11 03:30:38.109 UTC [35514] LOG:  automatic vacuum of table "postgres.public.big": index scans: 0
+	pages: 0 removed, 50910 remain, 18183 scanned (35.72% of total), 0 eagerly scanned
+	tuples: 0 removed, 1885270 remain, 400000 are dead but not yet removable
+	removable cutoff: 693, which was 4 XIDs old when operation ended
+	frozen: 0 pages from table (0.00% of total) had 0 tuples frozen
+	visibility map: 0 pages set all-visible, 0 pages set all-frozen (0 were all-visible)
+	index scan not needed: 0 pages from table (0.00% of total) had 0 dead item identifiers removed
+	avg read rate: 51.880 MB/s, avg write rate: 0.000 MB/s
+	buffer usage: 33008 hits, 3427 reads, 0 dirtied
+	WAL usage: 1 records, 0 full page images, 351 bytes, 0 full page image bytes, 0 buffers full
+	memory usage: dead item storage 0.02 MB accumulated across 0 resets (limit 64.00 MB each)
+	system usage: CPU: user: 0.04 s, system: 0.01 s, elapsed: 0.51 s
+2026-12-11 03:31:38.113 UTC [35588] LOG:  automatic vacuum of table "postgres.public.big": index scans: 0
+	pages: 0 removed, 50910 remain, 18183 scanned (35.72% of total), 0 eagerly scanned
+	tuples: 0 removed, 1554806 remain, 400000 are dead but not yet removable
+	removable cutoff: 693, which was 4 XIDs old when operation ended
+	frozen: 0 pages from table (0.00% of total) had 0 tuples frozen
+	visibility map: 0 pages set all-visible, 0 pages set all-frozen (0 were all-visible)
+	index scan not needed: 0 pages from table (0.00% of total) had 0 dead item identifiers removed
+	avg read rate: 49.065 MB/s, avg write rate: 0.000 MB/s
+	buffer usage: 33264 hits, 3171 reads, 0 dirtied
+	WAL usage: 1 records, 0 full page images, 351 bytes, 0 full page image bytes, 0 buffers full
+	memory usage: dead item storage 0.02 MB accumulated across 0 resets (limit 64.00 MB each)
+	system usage: CPU: user: 0.03 s, system: 0.01 s, elapsed: 0.50 s
+2026-12-11 03:32:15.817 UTC [35675] ERROR:  syntax error at or near "\" at character 75
+2026-12-11 03:32:15.817 UTC [35675] STATEMENT:  select n_dead_tup, last_autovacuum from pg_stat_user_tables where relname=\x27big\x27
+2026-12-11 03:32:38.106 UTC [35676] LOG:  automatic vacuum of table "postgres.public.big": index scans: 0
+	pages: 0 removed, 50910 remain, 18183 scanned (35.72% of total), 0 eagerly scanned
+	tuples: 0 removed, 1342371 remain, 400000 are dead but not yet removable
+	removable cutoff: 693, which was 4 XIDs old when operation ended
+	frozen: 0 pages from table (0.00% of total) had 0 tuples frozen
+	visibility map: 0 pages set all-visible, 0 pages set all-frozen (0 were all-visible)
+	index scan not needed: 0 pages from table (0.00% of total) had 0 dead item identifiers removed
+	avg read rate: 45.884 MB/s, avg write rate: 0.000 MB/s
+	buffer usage: 33520 hits, 2915 reads, 0 dirtied
+	WAL usage: 1 records, 0 full page images, 351 bytes, 0 full page image bytes, 0 buffers full
+	memory usage: dead item storage 0.02 MB accumulated across 0 resets (limit 64.00 MB each)
+	system usage: CPU: user: 0.03 s, system: 0.00 s, elapsed: 0.49 s
+2026-12-11 03:32:49.982 UTC [2789] LOG:  checkpoint starting: time
+2026-12-11 03:33:41.427 UTC [35736] LOG:  automatic vacuum of table "postgres.public.big": index scans: 1
+	pages: 0 removed, 50910 remain, 18183 scanned (35.72% of total), 0 eagerly scanned
+	tuples: 400000 removed, 805809 remain, 0 are dead but not yet removable
+	removable cutoff: 697, which was 0 XIDs old when operation ended
+	new relfrozenxid: 695, which is 6 XIDs ahead of previous value
+	frozen: 1 pages from table (0.00% of total) had 15 tuples frozen
+	visibility map: 18183 pages set all-visible, 14546 pages set all-frozen (0 were all-visible)
+	index scan needed: 14546 pages from table (28.57% of total) had 400000 dead item identifiers removed
+	index "big_pkey": pages: 6140 in total, 0 newly deleted, 0 currently deleted, 0 reusable
+	avg read rate: 22.983 MB/s, avg write rate: 25.324 MB/s
+	buffer usage: 45983 hits, 11144 reads, 12279 dirtied
+	WAL usage: 33930 records, 19384 full page images, 40067417 bytes, 37291808 full page image bytes, 2986 buffers full
+	memory usage: dead item storage 0.45 MB accumulated across 1 reset (limit 64.00 MB each)
+	system usage: CPU: user: 0.12 s, system: 0.05 s, elapsed: 3.78 s
+Starting Runners to orchestrate a high-availability PostgreSQL...
+2026-12-11 02:58:06,954 INFO: Using default value thread_stack_size = 524288
+2026-12-11 02:58:06,957 INFO: Patroni global thread_pool_size = 5
+2026-12-11 02:58:07,013 INFO: Selected new etcd server http://patroni-2.example.net:2379
+2026-12-11 02:58:07,015 INFO: No PostgreSQL configuration items changed, nothing to reload.
+2026-12-11 02:58:07,016 INFO: REST API thread_pool_size = 5
+Started Runners to orchestrate a high-availability PostgreSQL.
+2026-12-11 02:58:07,058 INFO: Lock owner: None; I am patroni-1
+2026-12-11 02:58:07,144 INFO: trying to bootstrap a new cluster
+The files belonging to this database system will be owned by user "postgres".
+This user must also own the server process.
+The database cluster will be initialized with locale "C.UTF-8".
+The default text search configuration will be set to "english".
+Data page checksums are enabled.
+fixing permissions on existing directory /var/lib/pgsql/19/data ... ok
+creating subdirectories ... ok
+selecting dynamic shared memory implementation ... posix
+selecting default "max_connections" ... 100
+selecting default "shared_buffers" ... 128MB
+selecting default time zone ... UTC
+creating configuration files ... ok
+running bootstrap script ... ok
+performing post-bootstrap initialization ... ok
+syncing data to disk ... ok
+initdb: warning: enabling "trust" authentication for local connections
+initdb: hint: You can change this by editing pg_hba.conf or using the option -A, or --auth-local and --auth-host, the next time you run initdb.
+Success. You can now start the database server using:
+    /usr/pgsql-19/bin/pg_ctl -D /var/lib/pgsql/19/data -l logfile start
+2026-12-11 02:58:07.965 UTC [2784] LOG:  redirecting log output to logging collector process
+2026-12-11 02:58:07.965 UTC [2784] HINT:  Future log output will appear in directory "log".
+2026-12-11 02:58:07,966 INFO: postmaster pid=2784
+localhost:5432 - accepting connections
+localhost:5432 - accepting connections
+2026-12-11 02:58:07,977 INFO: establishing a new patroni heartbeat connection to postgres
+2026-12-11 02:58:08,062 INFO: running post_bootstrap
+2026-12-11 02:58:08,282 INFO: initialized a new cluster
+2026-12-11 02:58:08,370 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:58:13,528 INFO: establishing a new patroni restapi connection to postgres
+2026-12-11 02:58:18,424 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:58:28,413 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:58:38,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:58:48,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:58:58,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:59:08,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:59:18,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:59:28,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:59:38,409 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:59:48,379 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 02:59:58,287 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:00:08,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:00:18,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:00:28,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:00:38,412 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:00:48,416 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:00:58,411 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:01:08,422 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:01:18,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:01:28,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:01:38,410 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:01:48,409 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:01:58,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:02:08,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:02:18,420 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:02:28,411 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:02:38,410 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:02:48,409 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:02:58,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:03:08,368 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:03:18,409 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:03:28,413 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:03:38,409 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:03:48,411 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:03:58,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:04:08,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:04:18,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:04:28,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:04:38,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:04:48,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:04:58,426 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:05:08,419 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:05:18,410 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:05:28,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:05:38,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:05:48,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:05:58,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:06:08,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:06:18,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:06:28,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:06:38,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:06:48,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:06:58,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:07:08,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:07:18,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:07:28,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:07:38,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:07:48,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:07:58,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:08:08,330 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:08:18,369 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:08:28,415 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:08:38,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:08:48,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:08:58,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:09:08,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:09:18,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:09:28,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:09:38,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:09:48,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:09:58,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:10:08,410 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:10:18,412 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:10:28,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:10:38,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:10:48,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:10:58,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:11:08,377 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:11:18,284 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:11:28,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:11:38,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:11:48,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:11:58,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:12:08,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:12:18,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:12:28,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:12:38,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:12:48,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:12:58,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:13:08,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:13:18,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:13:28,367 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:13:38,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:13:48,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:13:58,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:14:08,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:14:18,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:14:28,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:14:38,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:14:48,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:14:58,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:15:08,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:15:18,409 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:15:28,409 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:15:38,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:15:48,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:15:58,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:16:08,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:16:18,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:16:28,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:16:38,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:16:48,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:16:58,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:17:08,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:17:18,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:17:28,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:17:38,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:17:48,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:17:58,409 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:18:08,418 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:18:18,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:18:28,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:18:38,368 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:18:48,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:18:58,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:19:08,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:19:18,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:19:28,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:19:38,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:19:48,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:19:58,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:20:08,324 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:20:18,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:20:28,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:20:38,325 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:20:48,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:20:58,381 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:21:08,288 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:21:18,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:21:28,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:21:38,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:21:48,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:21:58,330 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:22:08,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:22:18,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:22:28,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:22:38,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:22:48,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:22:58,423 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:23:08,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:23:18,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:23:28,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:23:38,330 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:23:48,372 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:23:58,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:24:08,330 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:24:18,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:24:28,332 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:24:38,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:24:48,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:24:58,333 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:25:08,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:25:18,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:25:28,332 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:25:38,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:25:48,330 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:25:58,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:26:08,326 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:26:18,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:26:28,331 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:26:38,331 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:26:48,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:26:58,330 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:27:08,331 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:27:18,331 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:27:28,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:27:38,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:27:48,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:27:58,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:28:08,333 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:28:18,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:28:28,331 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:28:38,332 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:28:48,330 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:28:58,374 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:29:08,330 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:29:18,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:29:28,423 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:29:38,418 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:29:48,411 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:29:58,410 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:30:08,424 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:30:18,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:30:28,330 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:30:38,418 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:30:48,418 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:30:58,327 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:31:08,331 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:31:18,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:31:28,330 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:31:38,419 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:31:48,414 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:31:58,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:32:08,331 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:32:18,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:32:28,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:32:38,419 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:32:48,417 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:32:58,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:33:08,423 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:33:18,328 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:33:28,329 INFO: no action. I am (patroni-1), the leader with the lock
+2026-12-11 03:33:38,413 INFO: no action. I am (patroni-1), the leader with the lock

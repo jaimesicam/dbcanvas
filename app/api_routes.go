@@ -789,6 +789,8 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Run in DBCanvas: build Generate's lab for one incident ({\"incident\":\"inc-N\"}), carry out its actions on the lab, collect the lab's logs and compare them with the original record for record. Needs the scope that deploys stacks."},
 		{Method: "POST", Path: "/api/logsummary/bundles/{id}/annotations", Group: gLog, Handler: m((*App).handleLogAnnotate),
 			Summary: "Pin a note to an incident ({\"incident\":\"inc-N\",\"text\":…}) or a line ({\"src\":0,\"line\":12,\"text\":…}); \"truth\": true marks it as what was actually done. {\"delete\":\"note-…\"} removes one."},
+		{Method: "POST", Path: "/api/logsummary/bundles/{id}/promote", Group: gLog, Handler: m((*App).handleLogPromote),
+			Summary: "Add a bundle to the lab as a case: {\"name\", \"title\", \"files\":[{\"src\",\"name\",\"data\"}] (every source, already redacted), \"actions\":[{\"note\",\"do\",\"node\",\"by\"}]} where each action is a note marked as what was done. What the case must find is the findings of the incidents those notes are pinned to."},
 		{Method: "GET", Path: "/api/logsummary/bundles/{id}/report", Group: gLog, Media: mediaDownload, Handler: m((*App).handleLogReport),
 			Summary: "The page as Markdown: what happened with each incident's steps and the lines they cite, what else fits and how to settle it, similar lab cases, notes, and the verdict."},
 		{Method: "GET", Path: "/api/logsummary/bundles/{id}/dbcanvas", Group: gLog, Handler: m((*App).handleLogLayer),

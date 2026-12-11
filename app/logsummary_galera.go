@@ -788,7 +788,7 @@ var lsGaleraRules = []lsRule{
 		means: "If this node cannot find a primary component it will wait indefinitely rather than give up — which looks exactly like a hung start-up. Set pc.wait_restored_prim_timeout if that is not what you want."},
 
 	// ---- the MySQL server underneath ---------------------------------------------
-	{codes: []string{"MY-014084"}, substr: []string{"unable to reserve space in redo log"},
+	{codes: []string{"MY-014084", "MY-014089"}, substr: []string{"unable to reserve space in redo log", "Redo log writer is waiting for a new redo log file"},
 		class: lsClassStorage, sev: lsSevWarn, label: "Redo log too small for the write rate",
 		means: "Writers are stalling because the redo log filled faster than the checkpointer could free it. On a cluster member this shows up as apply lag and then as flow control. Raise innodb_redo_log_capacity."},
 	{codes: []string{"MY-010914", "MY-013104", "MY-013130"}, substr: []string{"Aborted connection"},
@@ -804,6 +804,24 @@ var lsGaleraRules = []lsRule{
 		means: "Reverse DNS for a connecting client failed. Every connection pays the timeout; skip_name_resolve avoids it entirely."},
 	{substr: []string{"Access denied for user", "is blocked because of many connection errors"},
 		class: lsClassSecurity, sev: lsSevWarn, label: "Authentication refused"},
+	{re: regexp.MustCompile(`^Created page \S*gcache\.page\.\d+ of size \d+ bytes`),
+		class: lsClassStorage, sev: lsSevInfo, label: lsLabelGCachePage,
+		means: "A writeset (or a state transfer's backlog) did not fit in the gcache ring buffer, so Galera wrote it to an on-disk page instead. Every member doing it at the same instant means one transaction so large every member had to page it: it holds the applier, and the cluster's writes behind it, for as long as it takes to apply."},
+	{re: regexp.MustCompile(`^Deleted page \S*gcache\.page\.\d+`),
+		class: lsClassStorage, sev: lsSevInfo, label: "GCache page released"},
+	// ---- a disk that fills (measured: a 200 MB filesystem on a loop device, lab-ps) ----
+	{codes: []string{"MY-012640"}, substr: []string{"No space left on device"},
+		class: lsClassStorage, sev: lsSevBad, label: "Out of disk space",
+		means: "The filesystem InnoDB was writing to is full (operating system error 28). Writes to the tables on it fail with 'The table is full' until space is freed; if it is the datadir or the binary log's filesystem, the whole server stops taking writes."},
+	{codes: []string{"MY-012144", "MY-012639"}, substr: []string{"Failed to preallocate data for file", "failed at offset"},
+		class: lsClassStorage, sev: lsSevBad, label: "A write to a data file failed",
+		means: "InnoDB could not extend or write a tablespace file; the file is named in the line, and the operating system error number says why (28: no space left)."},
+	{codes: []string{"MY-013132"}, substr: []string{"is full!"},
+		class: lsClassStorage, sev: lsSevBad, label: "A table could not grow",
+		means: "The statement failed with error 1114. With InnoDB that is the filesystem under the table being full (or a size limit on the tablespace), not anything about the table itself."},
+	{codes: []string{"MY-012390"}, substr: []string{"DATA DIRECTORY location must be in a known directory"},
+		class: lsClassConfig, sev: lsSevWarn, label: "DATA DIRECTORY outside innodb_directories",
+		means: "A CREATE TABLE … DATA DIRECTORY named a directory InnoDB does not know. It has to be listed in innodb_directories, which takes a restart."},
 	{substr: []string{"Too many connections"},
 		class: lsClassClient, sev: lsSevBad, label: "Too many connections",
 		means: "max_connections was reached and clients were turned away."},
@@ -818,6 +836,21 @@ var lsGaleraRules = []lsRule{
 		class: lsClassConfig, sev: lsSevInfo, label: "Deprecated setting"},
 	{codes: []string{"MY-010097"}, substr: []string{"Insecure configuration"},
 		class: lsClassConfig, sev: lsSevWarn, label: "Insecure configuration"},
+	// Before the general MY-013712 rule: this one service is what Percona XtraBackup asks for
+	// when it connects, and the warning is the only line a backup leaves in the server's own
+	// log (logsummary_xtrabackup.go). One per backup, on the node it ran on.
+	// Rolling Schema Upgrade: the one way of running DDL on a Galera cluster that writes
+	// anything at all. TOI writes nothing — measured on PXC 9.7: a no-op ALTER and an
+	// OPTIMIZE of a 720 MB table stopped every write in the cluster for 5.5 s and 6.5 s and
+	// left no record in any member's log (logsummary_galera_ddl.go).
+	{substr: []string{"executed with wsrep_OSU_method = RSU"},
+		class: lsClassSchema, sev: lsSevInfo, label: lsLabelRSU, overLevel: true,
+		means: "A schema change run with wsrep_OSU_method=RSU: applied on THIS member only, while it was desynced and its replication paused. Nothing replicates it — the other members have the old schema until the same statement is run on each of them, one at a time."},
+	{re: regexp.MustCompile(`^(pause|resume|resuming provider at \d+)$`),
+		class: lsClassFlowCtl, sev: lsSevInfo, label: "Replication paused or resumed on request"},
+	{codes: []string{"MY-013712"}, needSubstr: []string{"keyring_component_metadata_query"}, overLevel: true,
+		class: lsClassBackup, sev: lsSevInfo, label: lsLabelXBKeyringSeen,
+		means: "Percona XtraBackup reads the keyring component's status when it connects — at the start of a backup, or of a state transfer a Galera member donates — and on a server with no keyring component that request fails and this warning is written. On its own it is a likely backup start, not a certain one: xtrabackup's output says when it ended, which lock it held and whether it completed."},
 	{codes: []string{"MY-013712"}, substr: []string{"No suitable", "service implementation found"},
 		class: lsClassConfig, sev: lsSevInfo, label: "Optional component not present"},
 	{codes: []string{"MY-010453"}, substr: []string{"created with an empty password"},
@@ -1084,7 +1117,7 @@ var lsNoise = []string{
 	"rollbacker thread exiting", "Slave thread exit", "recv_thread() joined",
 	"Waiting for active wsrep applier", "Waiting for rollback thread",
 	"All applier thread terminated", "Rollback thread terminated",
-	"GCache::RingBuffer", "GCache DEBUG", "Created page /var/lib/mysql/gcache.page",
+	"GCache::RingBuffer", "GCache DEBUG",
 	"Resolved symbol", "Symbol '", "wsrep_load()", "CRC-32C:", "protonet asio version",
 	"Using CRC-32C", "backend: asio", "gcomm thread scheduling priority",
 	"GMCast version", "EVS version", "PC protocol", "Changing maximum packet size",

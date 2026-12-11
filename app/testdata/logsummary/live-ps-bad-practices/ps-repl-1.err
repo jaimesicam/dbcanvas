@@ -1,0 +1,176 @@
+2026-12-11T05:12:44.171268Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-11T05:12:44.340737Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-11T05:12:44.341764Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-11T05:12:44.341840Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 9.7.4-4) starting as process 585
+2026-12-11T05:12:44.341842Z 0 [System] [MY-015150] [Server] Server version with update: '9.7.4.0-4'
+2026-12-11T05:12:44.341850Z 0 [System] [MY-015603] [Server] MySQL Server has access to 9 logical CPUs.
+2026-12-11T05:12:44.341857Z 0 [System] [MY-015603] [Server] MySQL Server has access to 27268956160 bytes of physical memory.
+2026-12-11T05:12:44.345847Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-11T05:12:44.485827Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-11T05:12:44.606873Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-11T05:12:44.606885Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-11T05:12:44.615051Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/lib/mysql/mysqlx.sock
+2026-12-11T05:12:44.615088Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '9.7.4-4'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T05:15:28.946811Z 53 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 32212812. Consider increasing innodb_redo_log_capacity.
+2026-12-11T05:15:29.477607Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:15:30.924218Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:15:34.933721Z 59 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:18:37.451770Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:18:39.767376Z 0 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 338985156. Consider increasing innodb_redo_log_capacity.
+2026-12-11T05:18:40.652018Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:19:18.665772Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:25:10.900787Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.900899Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.900928Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.900949Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.900980Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.902026Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.902442Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.902461Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.902472Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.902484Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.902504Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.902523Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903022Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903048Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903057Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903069Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903079Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903089Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903098Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903112Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903123Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903135Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903148Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903159Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903167Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903177Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903188Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903200Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903209Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903224Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903238Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903251Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903261Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903276Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903290Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903303Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903313Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903324Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903337Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903347Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903359Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903370Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903383Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903393Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903398Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903420Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903429Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903439Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903444Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903453Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903459Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903464Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903469Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903475Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903484Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903500Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903514Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903525Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903540Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903548Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903557Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903564Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903571Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903577Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.903586Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.907729Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.907746Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.907753Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.907761Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.907772Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.907781Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.908082Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.908552Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.909958Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.910462Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.910493Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.910521Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.910970Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.911172Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.911275Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.911288Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.911497Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.912459Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.913216Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.913461Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.913582Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.913597Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.913857Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.914234Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.914355Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.914370Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.914901Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.915158Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.915556Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.916830Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.917558Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.920560Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.920577Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.920584Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.921215Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.921359Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.921474Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.922009Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.922074Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.922108Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.922213Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.922509Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.922537Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.923048Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.923272Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.923356Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.923641Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.924962Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.924972Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.924981Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.924989Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.924997Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.925003Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.925007Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.925012Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.925046Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.925286Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.925394Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.925422Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.925777Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.926069Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.926259Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.926268Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.926474Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.927276Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.927327Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929329Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929344Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929355Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929365Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929371Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929381Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929391Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929400Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929451Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929496Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.929985Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.930238Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.930261Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.930753Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.931205Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.931221Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.931436Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.931477Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.931727Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:25:10.931899Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T05:27:21.933867Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:27:24.760464Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:29:08.980210Z 0 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 1201600905. Consider increasing innodb_redo_log_capacity.
+2026-12-11T05:30:43.117811Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.

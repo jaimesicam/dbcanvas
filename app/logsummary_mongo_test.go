@@ -339,7 +339,11 @@ var lsMongoVersions = []struct{ name, dir string }{
 // say the message text may change and the id may not. This is that promise, tested: the
 // same physical incident on three releases has to produce the same findings.
 func TestMongoSameIncidentOnEveryVersion(t *testing.T) {
-	want := []string{"mongo-rollback", "mongo-no-primary", "mongo-member-down", "mongo-election"}
+	// mongo-no-primary is not in the list. On 6.0 and 7.0 the majority elected rs0-2 before
+	// anybody reported the old primary down, so those files hold no stretch without a
+	// primary; the 29.8 s and 21.4 s they used to show came from the cut-off member's own
+	// view of the others (lsMongoCutOffs), which is not the set's.
+	want := []string{"mongo-rollback", "mongo-member-down", "mongo-election"}
 	for _, v := range lsMongoVersions {
 		t.Run(v.name, func(t *testing.T) {
 			b := lsLoadScenario(t, v.dir)

@@ -18,6 +18,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -82,9 +83,32 @@ func lsFindCopies(inputs []lsInput) map[int]lsCopy {
 	isStart := func(l string) bool {
 		return strings.Contains(l, "starting PostgreSQL") || strings.Contains(l, "database system was interrupted")
 	}
+	// In index order, and a tie settled for the file that is not itself a copy: a log rewound
+	// from patroni-1 holds patroni-1's records too, and a third log copied from patroni-1
+	// shares exactly as many with both. Map order used to pick between them.
+	keys := make([]int, 0, len(pg))
+	for k := range pg {
+		keys = append(keys, k)
+	}
+	sort.Ints(keys)
+	copied := map[int]bool{}
+	for _, xi := range keys {
+		for _, yi := range keys {
+			if xi != yi {
+				if k, _ := prefix(pg[xi], pg[yi]); k >= 3 {
+					if _, ny := prefix(pg[yi], pg[xi]); isStart(ny) || ny == "" {
+						continue
+					}
+					copied[xi] = true
+				}
+			}
+		}
+	}
 	out := map[int]lsCopy{}
-	for xi, x := range pg {
-		for yi, y := range pg {
+	for _, xi := range keys {
+		x := pg[xi]
+		for _, yi := range keys {
+			y := pg[yi]
 			if xi == yi {
 				continue
 			}
@@ -99,7 +123,7 @@ func lsFindCopies(inputs []lsInput) map[int]lsCopy {
 			if !(nextX == "" || isStart(nextX)) || isStart(nextY) || (nextX == "" && nextY == "") {
 				continue
 			}
-			if k > out[xi].n {
+			if cur, ok := out[xi]; k > cur.n || ok && k == cur.n && copied[cur.from] && !copied[yi] {
 				out[xi] = lsCopy{from: yi, lines: x.idx[k-1] + 1, n: k}
 			}
 		}
@@ -172,7 +196,122 @@ func lsCreationWindow(b *lsBundle) (float64, float64) {
 	if lo, hi := lsMongoCreation(b); lo != 0 {
 		return lo, hi
 	}
-	return lsPGCreation(b)
+	if lo, hi := lsPGCreation(b); lo != 0 {
+		return lo, hi
+	}
+	if lo, hi := lsGaleraCreation(b); lo != 0 {
+		return lo, hi
+	}
+	if lo, hi := lsValkeyClusterCreation(b); lo != 0 {
+		return lo, hi
+	}
+	return lsGRCreation(b)
+}
+
+// lsGRCreation is a Group Replication group being created: from its first view (view id
+// ending in ":1", the group's first incarnation, or MySQL Shell's
+// __mysql_innodb_cluster_creating_cluster__ channel) to the last member's first "declared
+// online" within fifteen minutes. Shell's instance probes, the clones that seed the other
+// members, their restarts and the members' disagreement while they join are how a group is
+// built, not an outage.
+var lsGRFirstView = regexp.MustCompile(`^view \d+:1:|on view \d+:1\.`)
+
+func lsGRCreation(b *lsBundle) (float64, float64) {
+	lo := 0.0
+	for _, e := range b.Events {
+		if !lsSrcIs(b, e.Src, lsFlavourGroupRepl) {
+			continue
+		}
+		if strings.Contains(e.Message, "__mysql_innodb_cluster_creating_cluster__") || lsGRFirstView.MatchString(e.Message) {
+			lo = e.TS
+			break
+		}
+	}
+	if lo == 0 {
+		return 0, 0
+	}
+	hi := lo
+	first := map[int]bool{}
+	for _, e := range b.Events {
+		if e.TS < lo || e.TS > lo+900 || first[e.Src] || !lsSrcIs(b, e.Src, lsFlavourGroupRepl) {
+			continue
+		}
+		if e.Label == "Online in the group" {
+			first[e.Src] = true
+			if e.TS > hi {
+				hi = e.TS
+			}
+		}
+	}
+	return lo - 1, hi + 5
+}
+
+// lsValkeyClusterCreation is `valkey-cli --cluster create`: it hands out config epochs with
+// CLUSTER SET-CONFIG-EPOCH, which nothing else does. The window runs from the first server
+// start before that to the last node's first "cluster state ok" or finished replica sync within two minutes (a create takes seconds; a longer window would swallow a real outage that follows), so
+// the minority-partition and uncovered-slot lines of a cluster being assembled, and each
+// replica's first full copy, are not read as an outage.
+func lsValkeyClusterCreation(b *lsBundle) (float64, float64) {
+	set := 0.0
+	for _, e := range b.Events {
+		if strings.Contains(e.Message, "via CLUSTER SET-CONFIG-EPOCH") {
+			set = e.TS
+			break
+		}
+	}
+	if set == 0 {
+		return 0, 0
+	}
+	lo := set
+	for _, e := range b.Events {
+		if e.Label == "Ready — accepting connections" && e.TS <= set && set-e.TS <= 300 && e.TS < lo {
+			lo = e.TS
+		}
+	}
+	hi := set
+	first := map[int]bool{}
+	for _, e := range b.Events {
+		if e.TS < set || e.TS > set+120 || first[e.Src] {
+			continue
+		}
+		if e.Label == "Replica finished syncing" || (e.Label == "Cluster state OK — serving again" && e.Code == "M") {
+			first[e.Src] = true
+			if e.TS > hi {
+				hi = e.TS
+			}
+		}
+	}
+	return lo - 1, hi + 5
+}
+
+// lsGaleraCreation is a Galera cluster's creation: from the bootstrap to the last first
+// member to report itself synced, when that is within fifteen minutes. The donor serving a
+// joiner its first SST, and the joiner receiving it, are creating the cluster, not an outage.
+func lsGaleraCreation(b *lsBundle) (float64, float64) {
+	lo := 0.0
+	for _, e := range b.Events {
+		if e.Label == "Bootstrapped a new cluster" {
+			lo = e.TS
+			break
+		}
+	}
+	if lo == 0 {
+		return 0, 0
+	}
+	hi := lo
+	first := map[int]bool{}
+	for _, e := range b.Events {
+		if e.TS < lo || e.TS > lo+900 || first[e.Src] {
+			continue
+		}
+		if e.Label == "Synced and serving" || e.Label == "Member synced with group" {
+			first[e.Src] = true
+			if e.TS > hi {
+				hi = e.TS
+			}
+		}
+	}
+	return lo - 1, hi + 5
 }
 
 // lsPGCreationFindings turns what creating the cluster did into notes about it.
@@ -200,6 +339,52 @@ func lsPGCreationFindings(b *lsBundle, out []lsFinding) []lsFinding {
 			f.Sev = lsSevInfo
 			f.Title = "While the cluster was being created: " + strings.ToLower(f.Title[:1]) + f.Title[1:]
 			f.Advice = "Part of creating the cluster (" + lsClock(lo+1) + "): the leader bootstraps, the replicas are built from it and their slots appear as they connect. Not an incident."
+		}
+	}
+	return out
+}
+
+// lsGRCreationFindings lowers what building a group did, when all of its evidence lies in the
+// creation window: MySQL Shell seeding each new member with a clone, and the members seeing
+// different views while each joins, are how an InnoDB Cluster is made.
+func lsGRCreationFindings(b *lsBundle, out []lsFinding) []lsFinding {
+	lo, hi := lsGRCreation(b)
+	what := "group"
+	if lo == 0 {
+		// A Galera cluster's creation reads the same way: the bootstrap, the joiners'
+		// first state transfers, and their views disagreeing while each comes in.
+		if lo, hi = lsGaleraCreation(b); lo == 0 {
+			return out
+		}
+		what = "cluster"
+	}
+	at := map[int]float64{}
+	for _, e := range b.Events {
+		at[e.No] = e.TS
+	}
+	for i := range out {
+		f := &out[i]
+		switch f.ID {
+		case "gr-clone", "disagreement", "bootstrap", "sst", "ist":
+		default:
+			continue
+		}
+		// Two members bootstrapping is two clusters, whenever it happens.
+		if f.Sev == lsSevBad && f.ID == "bootstrap" {
+			continue
+		}
+		// A finding with no cited records (the disagreement is about phases) is inside when
+		// its span is.
+		inside := len(f.Events) > 0 || f.Until == 0 || f.Until <= hi
+		for _, n := range f.Events {
+			if t := at[n]; t < lo || t > hi {
+				inside = false
+			}
+		}
+		if inside && f.At >= lo && f.At <= hi {
+			f.Sev = lsSevInfo
+			f.Title = "While the " + what + " was being created: " + strings.ToLower(f.Title[:1]) + f.Title[1:]
+			f.Advice = "Part of creating the " + what + " (" + lsClock(lo+1) + " to " + lsClock(hi-5) + "), not an incident."
 		}
 	}
 	return out

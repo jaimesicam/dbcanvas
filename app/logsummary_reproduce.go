@@ -183,6 +183,9 @@ func lsReproduce(b *lsBundle, inc lsIncident) lsRepro {
 	if flav == lsFlavourGalera {
 		unit = "mysql" // PXC's unit; the first member of a new cluster runs as mysql@bootstrap
 	}
+	if flav == lsFlavourPatroni {
+		unit = "patroni" // Patroni runs PostgreSQL; starting postgresql by hand would fight it
+	}
 	var acts []lsAction
 	add := func(a lsAction) { acts = append(acts, a) }
 	steps := inc.Steps

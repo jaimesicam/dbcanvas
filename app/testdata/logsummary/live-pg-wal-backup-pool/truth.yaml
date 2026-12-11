@@ -1,0 +1,18 @@
+# What was done to this stack, by whom and when (UTC). Recorded while it was done, 2026-12-11.
+case: PostgreSQL 19 streaming replication (pgs-1 primary, pgs-2 and pgs-3 standbys with slots), pgBackRest to S3 configured on the primary, PgBouncer in transaction mode (pool 20, max_client_conn 500); a reader on pgs-1 throughout
+engine: postgres
+actions:
+  - {at: "2026-12-11T07:51:33Z", node: pgs-1, do: backup, by: "pgbackrest backup on the primary: 3 s", expect: [pg-backups, pgbackrest-backups]}
+  - {at: "2026-12-11T07:52:08Z", node: pgs-1, do: backup, by: "pgbackrest backup --backup-standby with no standby configured: failed [056] at once", expect: [pgbackrest-backups]}
+  - {at: "2026-12-11T07:52:39Z", node: pgs-2, do: backup, by: "pgbackrest backup on a standby, and on pgs-3 a second later: both failed [056] (no primary configured there); their pgBackRest logs are not in this case", expect: []}
+  - {at: "2026-12-11T07:53:22Z", node: pgs-1, do: backup, by: "pgbackrest backup on the primary while pgs-2 tried one: the primary's done in 2.8 s, pgs-2's failed [056]", expect: [pg-backups]}
+  - {at: "2026-12-11T07:54:13Z", node: pgs-1, do: backup, by: "two pgbackrest backups at once on the primary: the second refused [050], the first done in 3 s", expect: [pgbackrest-backups]}
+  - {at: "2026-12-11T07:54:19Z", node: pgs-2, do: other, by: "a repeatable-read transaction on the standby (hot_standby_feedback off), then 100,000 rows deleted and vacuumed on the primary at 07:54:25: the standby's query was cancelled at 07:54:56, 30 s later (max_standby_streaming_delay)", expect: [pg-recovery-conflict]}
+  - {at: "2026-12-11T07:55:28Z", node: pgs-1, do: ddl, by: "VACUUM FULL of big (900k rows): 1 s, the reader waited 527 ms; then pg_repack -t big at 07:55:52: 1 s, the reader did not wait. Neither is in the log", expect: []}
+  - {at: "2026-12-11T07:57:09Z", node: pgs-2, do: other, by: "the same with hot_standby_feedback on: the standby's query ran to the end; the primary's vacuum at 07:57:16 left the 100,000 rows in place", expect: [pg-vacuum-held-back]}
+  - {at: "2026-12-11T07:58:21Z", node: pgs-1, do: restart, by: "pg_wal moved onto a 272 MB loop-mounted filesystem (two restarts, 07:58:21 and 08:00:43, the first move failing; max_wal_size 96MB, wal_keep_size 0 from 08:01:27, then the move at 08:01:29)", expect: []}
+  - {at: "2026-12-11T08:01:58Z", node: pgs-1, do: disk-full, by: "a physical slot nobody reads, max_slot_wal_keep_size 100MB, then ~250 MB of WAL: the slot was invalidated at 08:02:00 and pg_wal filled anyway at 08:02:02 (PANIC); restarts failed until the filesystem was grown at 08:02:54", expect: [pg-slot-invalidated, pg-wal-full]}
+  - {at: "2026-12-11T08:03:45Z", node: pgs-1, do: disk-full, by: "a second slot with no cap, then WAL until pg_wal (646 MB) filled at 08:03:49; restarts failed until it was grown at 08:04:05", expect: [pg-wal-full]}
+  - {at: "2026-12-11T08:05:06Z", node: pgs-1, do: connection-storm, by: "300 connections holding pg_sleep(20) straight at PostgreSQL (max_connections 100): 201 refused", expect: [pg-conn-limit]}
+  - {at: "2026-12-11T08:05:42Z", node: pgbouncer-01, do: connection-storm, by: "300 through PgBouncer: 140 served, 160 dropped after query_wait_timeout (120 s)", expect: [pgbouncer-clients]}
+  - {at: "2026-12-11T08:08:08Z", node: pgbouncer-01, do: connection-storm, by: "700 through PgBouncer: 200 refused at max_client_conn, 360 dropped after 120 s", expect: [pgbouncer-clients]}

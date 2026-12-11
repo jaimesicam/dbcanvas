@@ -667,7 +667,7 @@ var lsFindingKind = map[string]string{
 	"crash": "inferred", "partition": "inferred", "unclean-restart": "inferred", "unavailable": "inferred",
 	"disagreement": "recorded", "silent-reconnect": "inferred", "replication-broken": "inferred",
 	"replication-stopped": "inferred", "mongo-no-primary": "inferred", "mongo-member-down": "inferred",
-	"mongo-election": "recorded", "vk-failover": "inferred", "vk-manual-promotion": "inferred",
+	"mongo-election": "recorded", "mongo-chained-stall": "inferred", "vk-failover": "inferred", "vk-manual-promotion": "inferred",
 	"vk-killed": "recorded", "vk-full-resync": "inferred", "pg-no-primary": "inferred", "pg-failover": "inferred",
 	"disjoint": "inferred", "healthy": "inferred", "quiet": "absent",
 	"replica-lag": "note", "flow-control": "note", "mongo-lag-invisible": "note", "pg-lag-invisible": "note",

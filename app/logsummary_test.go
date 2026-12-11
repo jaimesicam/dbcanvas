@@ -333,9 +333,10 @@ func TestLogSummaryBootstrap(t *testing.T) {
 	if f == nil {
 		t.Fatal("the bootstrap was not recognised")
 	}
-	// Exactly one node bootstrapped, which is correct and must not be the loud version.
-	if f.Sev != lsSevWarn {
-		t.Errorf("a single bootstrap should be a warning, got %q", f.Sev)
+	// Exactly one node bootstrapped, which is correct and must not be the loud version: it
+	// is the cluster being created, a note rather than an incident.
+	if f.Sev != lsSevInfo || !strings.HasPrefix(f.Title, "While the cluster was being created") {
+		t.Errorf("a single bootstrap at creation should be a note, got %q %q", f.Sev, f.Title)
 	}
 	if len(f.Sources) != 1 {
 		t.Errorf("bootstrap attributed to %d sources, want 1", len(f.Sources))

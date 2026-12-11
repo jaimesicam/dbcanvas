@@ -1,0 +1,15 @@
+case: PXC 9.7, three members, bad practices and their alternatives on a 3M-row table, a writer on another member throughout
+engine: mysql
+actions:
+  - {at: "2026-12-11T02:03:55Z", node: pxc-1, do: create, by: "cluster created by DBCanvas (bootstrap, two SSTs)"}
+  - {at: "2026-12-11T02:14:03Z", node: pxc-1, do: other, by: "lab.big filled to 3,000,000 rows in 100k-row INSERT … SELECT statements", expect: [mysql-redo-pressure]}
+  - {at: "2026-12-11T02:15:12Z", node: pxc-1, do: ddl, by: "ALTER TABLE ENGINE=InnoDB in TOI: writes on pxc-2 waited 5.5 s, nothing logged", expect: [galera-toi-invisible]}
+  - {at: "2026-12-11T02:16:19Z", node: pxc-1, do: ddl, by: "OPTIMIZE TABLE in TOI: writes on pxc-2 waited 6.5 s, nothing logged", expect: [galera-toi-invisible]}
+  - {at: "2026-12-11T02:17:27Z", node: pxc-1, do: ddl, by: "pt-online-schema-change: 23 s copy, one 0.54 s wait", expect: [mysql-redo-pressure]}
+  - {at: "2026-12-11T02:18:54Z", node: pxc-1, do: ddl, by: "the ALTER with RSU on pxc-1, pxc-2 (its own writes waited 3.4 s), pxc-3", expect: [galera-rsu]}
+  - {at: "2026-12-11T02:37:54Z", node: pxc-1, do: other, by: "one UPDATE of 1,000,000 rows: writes on pxc-2 waited 2.6 s", expect: [galera-big-writeset]}
+  - {at: "2026-12-11T02:38:59Z", node: pxc-1, do: other, by: "the same rows in 10,000-row transactions: waits of 0.5-0.7 s", expect: [mysql-redo-pressure]}
+  - {at: "2026-12-11T02:40:12Z", node: pxc-1, do: lock-pileup, by: "ALTER TABLE ADD INDEX (TOI) while a transaction held the table: the transaction was killed (1213), writes on pxc-2 waited 3.4 s, nothing logged", expect: [galera-toi-invisible]}
+  - {at: "2026-12-11T02:41:17Z", node: pxc-1, do: other, by: "the same ten rows updated from pxc-1 and pxc-3 for 30 s: 8 certification failures, 9 BF aborts, nothing logged", expect: [galera-conflicts-invisible]}
+  - {at: "2026-12-11T02:42:23Z", node: pxc-1, do: ddl, by: "CREATE TABLE without a primary key (sql_require_primary_key): failed everywhere, members voted and agreed", expect: [galera-vote]}
+  - {at: "2026-12-11T02:42:54Z", node: pxc-1, do: connection-storm, by: "300 connections against max_connections 151: 148 refused", expect: [mysql-too-many-connections]}

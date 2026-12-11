@@ -67,6 +67,17 @@ func lsFindings(b *lsBundle) []lsFinding {
 		lsFindingFlowControl,
 		lsFindingCoverage,
 		lsFindingObserved,
+		lsFindingBackups,
+		lsFindingRSU,
+		lsFindingTOIInvisible,
+		lsFindingRedoPressure,
+		lsFindingGaleraVote,
+		lsFindingGaleraBigWriteset,
+		lsFindingTooManyConnections,
+		lsFindingGaleraConflictsInvisible,
+		lsFindingProxySQL,
+		lsFindingDiskFull,
+		lsFindingMySQLLockQueueInvisible,
 	}, append(append(append(append(lsGRFindings, lsMongoFindings...), lsPGFindings...),
 		lsValkeyFindings...), append(append(lsPXCOpFindings, lsPSMDBFindings...), lsPGOpFindings...)...)...) {
 		out = append(out, check(b)...)
@@ -89,6 +100,7 @@ func lsFindings(b *lsBundle) []lsFinding {
 	out = lsContain(out)
 	out = lsMongoCreationFindings(b, out)
 	out = lsPGCreationFindings(b, out)
+	out = lsGRCreationFindings(b, out)
 	lsAnnotate(b, out)
 	// Ids are what the page and "show me" key on, so two findings may not share one. A check
 	// that finds the same kind of thing twice (two restores, two members) keeps its id for
@@ -664,6 +676,10 @@ func lsFindingUnavailability(b *lsBundle) []lsFinding {
 		why  map[string]float64
 	}
 	var rows []row
+	// Time spent while the cluster was being created is not unavailability: nothing was
+	// being served yet. It is reported apart, so the number that remains is the outage.
+	clo, chi := lsCreationWindow(b)
+	creating := 0.0
 	for _, s := range b.Sources {
 		// The Kubernetes sources are skipped outright. "Time spent not answering queries"
 		// is a question about a database, and an operator, a binlog collector or an Events
@@ -671,7 +687,7 @@ func lsFindingUnavailability(b *lsBundle) []lsFinding {
 		// cluster's controller as twenty minutes of downtime, in a finding whose whole
 		// purpose is to name real unavailability. The Events feed was caught doing exactly
 		// that on a rendered page: "kubernetes: 37.7s not serving".
-		if s.Engine == pktEngineOperator || s.Engine == pktEngineK8sEvents {
+		if s.Engine == pktEngineOperator || s.Engine == pktEngineK8sEvents || s.Engine == pktEngineXtrabackup || s.Engine == pktEnginePgBackRest || s.Engine == pktEnginePgBouncer || s.Engine == pktEngineProxySQL {
 			continue
 		}
 		// mysqld.post.processing.log is the one-off mysqld an entrypoint runs to upgrade the
@@ -704,6 +720,15 @@ func lsFindingUnavailability(b *lsBundle) []lsFinding {
 			if p.State == "UNKNOWN" {
 				continue
 			}
+			if clo != 0 {
+				if ov := math.Min(p.To, chi) - math.Max(from, clo); ov > 0 {
+					creating += ov
+					d -= ov
+					if d <= 0.05 {
+						continue
+					}
+				}
+			}
 			r.down += d
 			r.why[p.State] += d
 		}
@@ -715,6 +740,10 @@ func lsFindingUnavailability(b *lsBundle) []lsFinding {
 		return nil
 	}
 	sort.Slice(rows, func(i, j int) bool { return rows[i].down > rows[j].down })
+	creationNote := ""
+	if creating > 0.5 {
+		creationNote = fmt.Sprintf(" Not counted: %s across the members while the cluster was being created (%s to %s).", lsDur(creating), lsClock(clo+1), lsClock(chi))
+	}
 	var parts []string
 	stranded := 0.0
 	for _, r := range rows {
@@ -746,7 +775,7 @@ func lsFindingUnavailability(b *lsBundle) []lsFinding {
 		ID: "unavailable", Sev: sev,
 		Title: "Time spent not answering queries",
 		Detail: strings.Join(parts, " · ") +
-			fmt.Sprintf(" — over a %s window.", lsDur(window)),
+			fmt.Sprintf(" — over a %s window.", lsDur(window)) + creationNote,
 		Advice:  lsUnavailabilityAdvice(b, srcs),
 		Sources: srcs,
 	}}
@@ -860,6 +889,11 @@ func lsFindingDesync(b *lsBundle) []lsFinding {
 	var ev []lsEvent
 	until := 0.0
 	for _, e := range lsPick(b, func(e lsEvent) bool { return e.Label == "Member desynced itself" }) {
+		// A member desynced for a schema change in RSU is that change (galera-rsu), not a
+		// backup or a stray wsrep_desync.
+		if lsRSUDesync(b, e) {
+			continue
+		}
 		end := 0.0
 		for _, r := range b.Events {
 			if r.TS > e.TS && r.Src == e.Src && r.Label == "Member resynced" {

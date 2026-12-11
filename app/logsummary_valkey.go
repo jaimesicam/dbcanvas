@@ -458,6 +458,10 @@ var lsValkeyRules = []lsRule{
 		class: lsClassMember, sev: lsSevInfo, label: "Demoting — trying to keep a partial resync possible",
 		means: "A primary being turned into a replica is manufacturing the state it would have had as a replica, so it can resume from an offset rather than recopy the dataset. It works only if its history and the new primary's actually share a prefix."},
 
+	{substr: []string{"Slow script detected", "Lua slow script detected"},
+		class: lsClassClient, sev: lsSevWarn, label: lsLabelVKSlowScript,
+		means: "A Lua script (or function) has been running longer than busy-reply-threshold (5 s by default). Until it ends, every other client of this server gets BUSY: the server is single-threaded and the script holds it. Valkey writes this once, not when the script ends."},
+
 	// ---- Valkey Cluster: failure detection ---------------------------------------------------
 	{substr: []string{"possibly failing"},
 		class: lsClassNetwork, sev: lsSevWarn, label: "A peer stopped answering",
@@ -559,9 +563,14 @@ var lsValkeyRules = []lsRule{
 		means: "A fork to write the dataset to disk. The fork is where memory use spikes — the child shares the parent's pages until the parent writes to them."},
 	{substr: []string{"Background saving terminated with success", "DB saved on disk"},
 		class: lsClassStorage, sev: lsSevInfo, label: "Snapshot complete"},
-	{substr: []string{"Background AOF rewrite finished successfully",
-		"Background append only file rewriting started"},
-		class: lsClassStorage, sev: lsSevInfo, label: "AOF rewrite"},
+	{substr: []string{"Background append only file rewriting started"},
+		class: lsClassStorage, sev: lsSevInfo, label: "AOF rewrite started",
+		means: "A fork to rewrite the append-only file from the dataset, like a snapshot's: the child shares the parent's pages until the parent writes to them."},
+	{substr: []string{"Background AOF rewrite finished successfully"},
+		class: lsClassStorage, sev: lsSevInfo, label: "AOF rewrite finished"},
+	{substr: []string{"Starting automatic rewriting of AOF on"},
+		class: lsClassStorage, sev: lsSevInfo, label: "Automatic AOF rewrite triggered",
+		means: "The AOF grew past auto-aof-rewrite-percentage of its size after the last rewrite, so the server rewrites it: a fork nobody asked for. A bulk load sets these off one after another."},
 	{substr: []string{"Fork CoW for"},
 		class: lsClassStorage, sev: lsSevInfo, label: "Copy-on-write cost of the fork",
 		means: "How much memory the fork actually cost. A peak approaching the dataset size means the server was being written to hard throughout the save, and that a host sized for the dataset is not sized for saving it."},
@@ -612,6 +621,9 @@ var lsValkeyRules = []lsRule{
 // wrong things. It is a short list because only a few of systemd's records say anything the
 // database log does not — but one of them says the most important thing in the file.
 var lsValkeySystemdRules = []lsRule{
+	{substr: []string{"has been killed by the OOM killer", "Failed with result 'oom-kill'"},
+		class: lsClassCrash, sev: lsSevBad, label: lsLabelVKOOMKilled,
+		means: "systemd says outright that the kernel's OOM killer took a process of this unit. The machine (or the container's memory limit) ran out of memory, and the kernel chose the process holding the most — on a Valkey node, almost always valkey-server itself."},
 	{substr: []string{"Main process exited, code=killed, status=9/KILL"},
 		class: lsClassCrash, sev: lsSevBad, label: "systemd: the server was KILLED (SIGKILL)",
 		means: "The one record that says so. A SIGKILLed valkey-server writes nothing whatsoever — no crash report, no last words — so without systemd's half of this journal the log of a killed node is simply a log that stops. Everything the server held that was not persisted is gone, and whatever killed it (the OOM killer, an orchestrator, a person) is recorded somewhere else entirely."},

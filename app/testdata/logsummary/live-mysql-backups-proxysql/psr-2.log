@@ -1,0 +1,6 @@
+2026-12-11T08:27:05.806672Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T08:27:05.845469Z 0 [Warning] [MY-000000] [Server] Too many connections
+2026-12-11T08:29:54.428929Z 22 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 21368908. Consider increasing innodb_redo_log_capacity.
+2026-12-11T08:29:55.702865Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T08:30:23.161257Z 477 [Warning] [MY-013712] [Server] No suitable 'keyring_component_metadata_query' service implementation found to fulfill the request.
+2026-12-11T08:30:42.358990Z 482 [Warning] [MY-013712] [Server] No suitable 'keyring_component_metadata_query' service implementation found to fulfill the request.

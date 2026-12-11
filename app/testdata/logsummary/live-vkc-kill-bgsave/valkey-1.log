@@ -1,0 +1,105 @@
+Dec 11 01:27:39 valkey-1 systemd[1]: Starting Valkey instance: dbcanvas...
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.246 * Supervised by systemd. Please make sure you set appropriate values for TimeoutStartSec and TimeoutStopSec in your service unit.
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.246 * oO0OoO0OoO0Oo Valkey is starting oO0OoO0OoO0Oo
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.246 * Valkey version=9.1.5, bits=64, commit=00000000, modified=1, pid=264, just started
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.246 * Configuration loaded
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.246 * monotonic clock: ARM CNTVCT @ 24 ticks/us
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.246 * Running mode=cluster, port=6379.
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.246 * No cluster configuration found, I'm c77a757dcd6b214b853e6bc4030f45491d5fb279
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.248 * Static Module 'lua' successfully loaded
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.249 * Server initialized
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.250 * Creating AOF base file appendonly.aof.1.base.rdb on server start
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.251 * Creating AOF incr file appendonly.aof.1.incr.aof on server start
+Dec 11 01:27:39 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:39.251 * Ready to accept connections tcp
+Dec 11 01:27:39 valkey-1 systemd[1]: Started Valkey instance: dbcanvas.
+Dec 11 01:27:41 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:27:41.257 # Cluster is currently down: I am part of a minority partition.
+Dec 11 01:28:15 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:15.194 # Cluster is currently down: At least one hash slot is not served by any available node. Please check the 'cluster-require-full-coverage' configuration.
+Dec 11 01:28:15 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:15.196 * configEpoch set to 1 via CLUSTER SET-CONFIG-EPOCH
+Dec 11 01:28:15 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:15.228 * IP address for this node updated to 10.112.6.6
+Dec 11 01:28:15 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:15.365 * Mismatch in topology information for sender node 991e40e163884da03770fc81592d774236267a39 (10.112.6.7:6379) in shard 49abafcdf4e9e692e17fa3c5d7c79279cd831265
+Dec 11 01:28:15 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:15.971 * Mismatch in topology information for sender node b1e19da1e60a57149fc9533089f1e30d971d86e7 (10.112.6.3:6379) in shard 8e35ded3c3637f4e797e5deef28b2531e39edaf1
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.199 * Node e1d052f15e174cfd2d70fe0c91a52d0b96bedd87 (10.112.6.5:6379) is no longer primary of shard 8bdc2168814ed80d564a943545cb31de46dc4a18; removed all 0 slot(s) it used to own
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.199 * Node e1d052f15e174cfd2d70fe0c91a52d0b96bedd87 (10.112.6.5:6379) is now part of shard a437cab55e2ac00415b895246e2a560a79bd5fc2
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.199 * Node e1d052f15e174cfd2d70fe0c91a52d0b96bedd87 (10.112.6.5:6379) is now a replica of node b1e19da1e60a57149fc9533089f1e30d971d86e7 (10.112.6.3:6379) in shard a437cab55e2ac00415b895246e2a560a79bd5fc2
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.201 * Node 5a829e1bffaec9d670e36ad0b7c05b6acc94892d (10.112.6.8:6379) is no longer primary of shard e19746cc77ab35eda60d870756448173021cff23; removed all 0 slot(s) it used to own
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.201 * Node 5a829e1bffaec9d670e36ad0b7c05b6acc94892d (10.112.6.8:6379) is now part of shard 3d70251d6a57d8657c5150b4a4384cf97fc4c41c
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.201 * Node 5a829e1bffaec9d670e36ad0b7c05b6acc94892d (10.112.6.8:6379) is now a replica of node c77a757dcd6b214b853e6bc4030f45491d5fb279 (10.112.6.6:6379) in shard 3d70251d6a57d8657c5150b4a4384cf97fc4c41c
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.205 * Replica 10.112.6.8:6379 asks for synchronization
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.205 * Full resync requested by replica 10.112.6.8:6379
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.205 * Replication backlog created, my new replication IDs are '9c714fecbae35fea392b3838600d6c86cad08a42' and '0000000000000000000000000000000000000000'
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.205 * Delay next BGSAVE for diskless SYNC
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.206 * Node 8704dd982c912e42d8c2eb2a4495ed160b290c75 (10.112.6.4:6379) is no longer primary of shard 175500ecf594f314b3218593c4d6d44d92ae96e1; removed all 0 slot(s) it used to own
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.206 * Node 8704dd982c912e42d8c2eb2a4495ed160b290c75 (10.112.6.4:6379) is now part of shard a391879cdcc141f01c182bc18c82bc57c687fb84
+Dec 11 01:28:16 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:16.206 * Node 8704dd982c912e42d8c2eb2a4495ed160b290c75 (10.112.6.4:6379) is now a replica of node 991e40e163884da03770fc81592d774236267a39 (10.112.6.7:6379) in shard a391879cdcc141f01c182bc18c82bc57c687fb84
+Dec 11 01:28:20 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:20.144 * Cluster state changed: ok
+Dec 11 01:28:21 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:21.449 * Starting BGSAVE for SYNC with target: replicas sockets using: normal sync
+Dec 11 01:28:21 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:21.450 * Background RDB transfer started by pid 310 to pipe through parent process
+Dec 11 01:28:21 valkey-1 valkey-server[310]: 310:C 11 Dec 2026 01:28:21.451 * Fork CoW for RDB: current 0 MB, peak 0 MB, average 0 MB
+Dec 11 01:28:21 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:21.451 * Diskless rdb transfer, done reading from pipe, 1 replicas still up.
+Dec 11 01:28:21 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:21.551 * Background RDB transfer terminated with success
+Dec 11 01:28:21 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:21.551 * Streamed RDB transfer with replica 10.112.6.8:6379 succeeded (socket). Waiting for REPLCONF ACK from replica to enable streaming
+Dec 11 01:28:21 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:28:21.551 * Synchronization with replica 10.112.6.8:6379 succeeded
+Dec 11 01:30:45 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:30:45.170 * 10000 changes in 60 seconds. Saving...
+Dec 11 01:30:45 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:30:45.171 * Background saving started by pid 584
+Dec 11 01:30:45 valkey-1 valkey-server[584]: 584:C 11 Dec 2026 01:30:45.194 * DB saved on disk
+Dec 11 01:30:45 valkey-1 valkey-server[584]: 584:C 11 Dec 2026 01:30:45.195 * Fork CoW for RDB: current 2 MB, peak 2 MB, average 1 MB
+Dec 11 01:30:45 valkey-1 valkey-server[264]: 264:M 11 Dec 2026 01:30:45.271 * Background saving terminated with success
+Dec 11 01:31:09 valkey-1 systemd[1]: valkey@dbcanvas.service: Main process exited, code=killed, status=9/KILL
+Dec 11 01:31:09 valkey-1 systemd[1]: valkey@dbcanvas.service: Failed with result 'signal'.
+Dec 11 01:31:09 valkey-1 systemd[1]: valkey@dbcanvas.service: Consumed 1.920s CPU time.
+Dec 11 01:31:09 valkey-1 systemd[1]: valkey@dbcanvas.service: Scheduled restart job, restart counter is at 1.
+Dec 11 01:31:09 valkey-1 systemd[1]: Stopped Valkey instance: dbcanvas.
+Dec 11 01:31:09 valkey-1 systemd[1]: valkey@dbcanvas.service: Consumed 1.920s CPU time.
+Dec 11 01:31:09 valkey-1 systemd[1]: Starting Valkey instance: dbcanvas...
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.823 * Supervised by systemd. Please make sure you set appropriate values for TimeoutStartSec and TimeoutStopSec in your service unit.
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.823 * oO0OoO0OoO0Oo Valkey is starting oO0OoO0OoO0Oo
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.823 * Valkey version=9.1.5, bits=64, commit=00000000, modified=1, pid=685, just started
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.823 * Configuration loaded
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.824 * monotonic clock: ARM CNTVCT @ 24 ticks/us
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.825 * Running mode=cluster, port=6379.
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.825 * Node configuration loaded, I'm c77a757dcd6b214b853e6bc4030f45491d5fb279
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.826 * Static Module 'lua' successfully loaded
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.826 * Server initialized
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.826 * Cleaning slot migration log in anticipation of a load operation.
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.829 * Reading RDB base file on AOF loading...
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.829 * Loading RDB produced by Valkey version 9.1.5
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.829 * RDB age 210 seconds
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.829 * RDB memory usage when created 2.67 Mb
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.829 * RDB is base AOF
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.829 * Done loading RDB, keys loaded: 0, keys expired: 0, all fields expired hashes: 0.
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.829 * DB loaded from base file appendonly.aof.1.base.rdb: 0.003 seconds
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.938 * DB loaded from incr file appendonly.aof.1.incr.aof: 0.109 seconds
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.938 * DB loaded from append only file: 0.112 seconds
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.938 * Opening AOF incr file appendonly.aof.1.incr.aof on server start
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.938 * Ready to accept connections tcp
+Dec 11 01:31:09 valkey-1 systemd[1]: Started Valkey instance: dbcanvas.
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.944 * Replica 10.112.6.8:6379 asks for synchronization
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.944 * Partial resynchronization not accepted: Replication ID mismatch (Replica asked for '9c714fecbae35fea392b3838600d6c86cad08a42', my replication IDs are '3703c28134d54603fc63b9936dc58d4858bc6f8c' and '0000000000000000000000000000000000000000')
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.944 * Replication backlog created, my new replication IDs are '596e454fb6cd209f2b83bac8842e7fdae2f2c287' and '0000000000000000000000000000000000000000'
+Dec 11 01:31:09 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:09.944 * Delay next BGSAVE for diskless SYNC
+Dec 11 01:31:11 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:11.949 * Cluster state changed: ok
+Dec 11 01:31:14 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:14.766 * Starting BGSAVE for SYNC with target: replicas sockets using: normal sync
+Dec 11 01:31:14 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:14.770 * Background RDB transfer started by pid 693 to pipe through parent process
+Dec 11 01:31:14 valkey-1 valkey-server[693]: 693:C 11 Dec 2026 01:31:14.943 * Fork CoW for RDB: current 2 MB, peak 2 MB, average 1 MB
+Dec 11 01:31:14 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:14.943 * Diskless rdb transfer, done reading from pipe, 1 replicas still up.
+Dec 11 01:31:14 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:14.970 * Background RDB transfer terminated with success
+Dec 11 01:31:14 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:14.970 * Streamed RDB transfer with replica 10.112.6.8:6379 succeeded (socket). Waiting for REPLCONF ACK from replica to enable streaming
+Dec 11 01:31:14 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:31:14.970 * Synchronization with replica 10.112.6.8:6379 succeeded
+Dec 11 01:32:10 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:32:10.033 * 10000 changes in 60 seconds. Saving...
+Dec 11 01:32:10 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:32:10.035 * Background saving started by pid 757
+Dec 11 01:32:10 valkey-1 valkey-server[757]: 757:C 11 Dec 2026 01:32:10.225 * DB saved on disk
+Dec 11 01:32:10 valkey-1 valkey-server[757]: 757:C 11 Dec 2026 01:32:10.226 * Fork CoW for RDB: current 1 MB, peak 1 MB, average 1 MB
+Dec 11 01:32:10 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:32:10.237 * Background saving terminated with success
+Dec 11 01:48:10 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:48:10.415 # Disconnecting timedout replica (streaming sync): 10.112.6.8:6379
+Dec 11 01:48:10 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:48:10.415 * Connection with replica 10.112.6.8:6379 lost.
+Dec 11 01:48:10 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:48:10.416 * Replica 10.112.6.8:6379 asks for synchronization
+Dec 11 01:48:10 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:48:10.416 * Partial resynchronization request from 10.112.6.8:6379 accepted. Sending 0 bytes of backlog starting from offset 1009.
+Dec 11 01:52:37 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:52:37.486 * Connection with replica 10.112.6.8:6379 lost.
+Dec 11 01:52:37 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:52:37.487 * Replica 10.112.6.8:6379 asks for synchronization
+Dec 11 01:52:37 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:52:37.487 * Partial resynchronization request from 10.112.6.8:6379 accepted. Sending 0 bytes of backlog starting from offset 1051.
+Dec 11 01:57:45 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:57:45.772 * Connection with replica 10.112.6.8:6379 lost.
+Dec 11 01:57:45 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:57:45.773 * Replica 10.112.6.8:6379 asks for synchronization
+Dec 11 01:57:45 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 01:57:45.773 * Partial resynchronization request from 10.112.6.8:6379 accepted. Sending 0 bytes of backlog starting from offset 1065.
+Dec 11 02:00:37 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 02:00:37.421 * Connection with replica 10.112.6.8:6379 lost.
+Dec 11 02:00:37 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 02:00:37.422 * Replica 10.112.6.8:6379 asks for synchronization
+Dec 11 02:00:37 valkey-1 valkey-server[685]: 685:M 11 Dec 2026 02:00:37.422 * Partial resynchronization request from 10.112.6.8:6379 accepted. Sending 0 bytes of backlog starting from offset 1093.

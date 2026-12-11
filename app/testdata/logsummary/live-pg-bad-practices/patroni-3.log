@@ -1,0 +1,199 @@
+2026-12-11 02:58:07.965 UTC [2784] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-11 02:58:07.965 UTC [2784] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-11 02:58:07.965 UTC [2784] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-11 02:58:07.966 UTC [2784] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-11 02:58:07.968 UTC [2791] LOG:  database system was shut down at 2026-12-11 02:58:07 UTC
+2026-12-11 02:58:07.969 UTC [2784] LOG:  database system is ready to accept connections
+2026-12-11 02:58:09.327 UTC [2789] LOG:  checkpoint starting: force wait
+2026-12-11 02:58:09.749 UTC [2789] LOG:  checkpoint complete: force wait: wrote 4 buffers (0.0%), wrote 3 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.402 s, sync=0.002 s, total=0.422 s; sync files=6, longest=0.001 s, average=0.001 s; distance=8859 kB, estimate=8859 kB; lsn=0/02000080, redo lsn=0/02000028
+2026-12-11 02:58:10.394 UTC [2804] ERROR:  replication slot "patroni_2" does not exist
+2026-12-11 02:58:10.394 UTC [2804] STATEMENT:  START_REPLICATION SLOT "patroni_2" 0/03000000 TIMELINE 1
+2026-12-11 02:58:10.398 UTC [2805] ERROR:  replication slot "patroni_2" does not exist
+2026-12-11 02:58:10.398 UTC [2805] STATEMENT:  START_REPLICATION SLOT "patroni_2" 0/03000000 TIMELINE 1
+2026-12-11 02:58:11.596 UTC [2789] LOG:  checkpoint starting: force wait
+2026-12-11 02:58:11.611 UTC [2789] LOG:  checkpoint complete: force wait: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.015 s; sync files=0, longest=0.000 s, average=0.000 s; distance=16384 kB, estimate=16384 kB; lsn=0/03000080, redo lsn=0/03000028
+2026-12-11 02:58:12.191 UTC [2770] LOG:  starting PostgreSQL 19.0 - Percona Server for PostgreSQL 19.0.1 on aarch64-unknown-linux-gnu, compiled by gcc (GCC) 14.2.1 20250110 (Red Hat 14.2.1-13), 64-bit
+2026-12-11 02:58:12.191 UTC [2770] LOG:  listening on IPv4 address "0.0.0.0", port 5432
+2026-12-11 02:58:12.191 UTC [2770] LOG:  listening on Unix socket "/run/postgresql/.s.PGSQL.5432"
+2026-12-11 02:58:12.192 UTC [2770] LOG:  listening on Unix socket "/tmp/.s.PGSQL.5432"
+2026-12-11 02:58:12.194 UTC [2777] LOG:  database system was interrupted; last known up at 2026-12-11 02:58:11 UTC
+2026-12-11 02:58:12.195 UTC [2778] FATAL:  the database system is starting up
+2026-12-11 02:58:12.197 UTC [2780] FATAL:  the database system is starting up
+2026-12-11 02:58:12.223 UTC [2777] LOG:  starting backup recovery with redo LSN 0/03000028, checkpoint LSN 0/03000080, on timeline ID 1
+2026-12-11 02:58:12.223 UTC [2777] LOG:  entering standby mode
+2026-12-11 02:58:12.224 UTC [2777] LOG:  redo starts at 0/03000028
+2026-12-11 02:58:12.224 UTC [2777] LOG:  completed backup recovery with redo LSN 0/03000028 and end LSN 0/03000128
+2026-12-11 02:58:12.224 UTC [2777] LOG:  consistent recovery state reached at 0/03000128
+2026-12-11 02:58:12.224 UTC [2770] LOG:  database system is ready to accept read-only connections
+2026-12-11 02:58:12.229 UTC [2781] FATAL:  could not start WAL streaming: ERROR:  replication slot "patroni_3" does not exist
+2026-12-11 02:58:12.232 UTC [2782] FATAL:  could not start WAL streaming: ERROR:  replication slot "patroni_3" does not exist
+2026-12-11 02:58:12.233 UTC [2777] LOG:  waiting for WAL to become available at 0/04000018
+2026-12-11 02:58:17.242 UTC [2806] FATAL:  could not start WAL streaming: ERROR:  replication slot "patroni_3" does not exist
+2026-12-11 02:58:17.242 UTC [2777] LOG:  waiting for WAL to become available at 0/04000018
+2026-12-11 02:58:22.245 UTC [2807] LOG:  started streaming WAL from primary at 0/04000000 on timeline 1
+2026-12-11 03:03:12.775 UTC [2775] LOG:  restartpoint starting: time
+2026-12-11 03:04:59.324 UTC [2775] LOG:  restartpoint complete: time: wrote 827 buffers (5.0%), wrote 2 SLRU buffers; 0 WAL file(s) added, 0 removed, 29 recycled; write=106.183 s, sync=0.286 s, total=106.549 s; sync files=65, longest=0.121 s, average=0.005 s; distance=484055 kB, estimate=484055 kB; lsn=0/208B5F90, redo lsn=0/208B5F00
+2026-12-11 03:04:59.324 UTC [2775] LOG:  recovery restart point at 0/208B5F00
+2026-12-11 03:04:59.324 UTC [2775] DETAIL:  Last completed transaction was at log time 2026-12-11 03:03:37.556128+00.
+2026-12-11 03:05:14.476 UTC [2775] LOG:  restartpoint starting: time
+2026-12-11 03:09:44.086 UTC [2775] LOG:  restartpoint complete: time: wrote 5895 buffers (36.0%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 26 recycled; write=269.580 s, sync=0.006 s, total=269.611 s; sync files=11, longest=0.006 s, average=0.001 s; distance=535879 kB, estimate=535879 kB; lsn=0/4268E1F0, redo lsn=0/41407B00
+2026-12-11 03:09:44.086 UTC [2775] LOG:  recovery restart point at 0/41407B00
+2026-12-11 03:09:44.086 UTC [2775] DETAIL:  Last completed transaction was at log time 2026-12-11 03:08:24.105681+00.
+2026-12-11 03:10:14.115 UTC [2775] LOG:  restartpoint starting: time
+2026-12-11 03:10:14.329 UTC [2775] LOG:  restartpoint complete: time: wrote 2 buffers (0.0%), wrote 1 SLRU buffers; 0 WAL file(s) added, 0 removed, 0 recycled; write=0.202 s, sync=0.005 s, total=0.214 s; sync files=3, longest=0.004 s, average=0.002 s; distance=18978 kB, estimate=484188 kB; lsn=0/426905E0, redo lsn=0/42690550
+2026-12-11 03:10:14.329 UTC [2775] LOG:  recovery restart point at 0/42690550
+2026-12-11 03:10:14.329 UTC [2775] DETAIL:  Last completed transaction was at log time 2026-12-11 03:08:24.105681+00.
+2026-12-11 03:15:14.398 UTC [2775] LOG:  restartpoint starting: time
+2026-12-11 03:15:14.413 UTC [2775] LOG:  restartpoint complete: time: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 0 removed, 2 recycled; write=0.001 s, sync=0.001 s, total=0.015 s; sync files=0, longest=0.000 s, average=0.000 s; distance=9662 kB, estimate=436736 kB; lsn=0/43000080, redo lsn=0/43000028
+2026-12-11 03:15:14.413 UTC [2775] LOG:  recovery restart point at 0/43000028
+2026-12-11 03:15:14.413 UTC [2775] DETAIL:  Last completed transaction was at log time 2026-12-11 03:08:24.105681+00.
+2026-12-11 03:17:50.280 UTC [2775] LOG:  restartpoint starting: fast force wait
+2026-12-11 03:17:50.287 UTC [2775] LOG:  restartpoint complete: fast force wait: wrote 0 buffers (0.0%), wrote 0 SLRU buffers; 0 WAL file(s) added, 2 removed, 0 recycled; write=0.001 s, sync=0.001 s, total=0.008 s; sync files=0, longest=0.000 s, average=0.000 s; distance=32768 kB, estimate=396339 kB; lsn=0/45000080, redo lsn=0/45000028
+2026-12-11 03:17:50.287 UTC [2775] LOG:  recovery restart point at 0/45000028
+2026-12-11 03:17:50.287 UTC [2775] DETAIL:  Last completed transaction was at log time 2026-12-11 03:08:24.105681+00.
+Starting Runners to orchestrate a high-availability PostgreSQL...
+2026-12-11 02:58:11,396 INFO: Using default value thread_stack_size = 524288
+2026-12-11 02:58:11,399 INFO: Patroni global thread_pool_size = 5
+2026-12-11 02:58:11,456 INFO: Selected new etcd server http://patroni-3.example.net:2379
+2026-12-11 02:58:11,499 INFO: No PostgreSQL configuration items changed, nothing to reload.
+2026-12-11 02:58:11,499 INFO: REST API thread_pool_size = 5
+Started Runners to orchestrate a high-availability PostgreSQL.
+2026-12-11 02:58:11,543 INFO: Lock owner: patroni-1; I am patroni-3
+2026-12-11 02:58:11,585 INFO: trying to bootstrap from leader 'patroni-1'
+2026-12-11 02:58:12,074 INFO: replica has been created using basebackup
+2026-12-11 02:58:12,074 INFO: bootstrapped from leader 'patroni-1'
+2026-12-11 02:58:12.191 UTC [2770] LOG:  redirecting log output to logging collector process
+2026-12-11 02:58:12.191 UTC [2770] HINT:  Future log output will appear in directory "log".
+2026-12-11 02:58:12,192 INFO: postmaster pid=2770
+localhost:5432 - rejecting connections
+localhost:5432 - rejecting connections
+localhost:5432 - accepting connections
+2026-12-11 02:58:13,206 INFO: Lock owner: patroni-1; I am patroni-3
+2026-12-11 02:58:13,207 INFO: establishing a new patroni heartbeat connection to postgres
+2026-12-11 02:58:13,307 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:58:13,573 INFO: establishing a new patroni restapi connection to postgres
+2026-12-11 02:58:18,413 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:58:28,457 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:58:38,915 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:58:48,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:58:58,914 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:59:08,914 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:59:18,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:59:28,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:59:38,453 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:59:48,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 02:59:58,909 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:00:08,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:00:18,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:00:28,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:00:38,457 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:00:48,466 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:00:58,455 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:01:08,466 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:01:18,924 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:01:28,924 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:01:38,451 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:01:48,451 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:01:58,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:02:08,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:02:18,462 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:02:28,454 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:02:38,451 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:02:48,463 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:02:58,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:03:08,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:03:18,497 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:03:28,455 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:03:38,454 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:03:48,454 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:03:58,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:04:08,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:04:18,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:04:28,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:04:38,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:04:48,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:04:58,461 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:05:08,463 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:05:18,454 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:05:28,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:05:38,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:05:48,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:05:58,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:06:08,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:06:18,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:06:28,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:06:38,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:06:48,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:06:58,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:07:08,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:07:18,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:07:28,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:07:38,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:07:48,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:07:58,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:08:08,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:08:18,953 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:08:28,457 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:08:38,915 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:08:48,917 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:08:58,915 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:09:08,916 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:09:18,917 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:09:28,915 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:09:38,916 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:09:48,915 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:09:58,916 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:10:08,453 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:10:18,456 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:10:28,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:10:38,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:10:48,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:10:58,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:11:08,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:11:18,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:11:28,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:11:38,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:11:48,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:11:58,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:12:08,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:12:18,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:12:28,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:12:38,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:12:48,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:12:58,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:13:08,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:13:18,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:13:28,954 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:13:38,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:13:48,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:13:58,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:14:08,914 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:14:18,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:14:28,914 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:14:38,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:14:48,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:14:58,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:15:08,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:15:18,455 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:15:28,454 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:15:38,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:15:48,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:15:58,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:16:08,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:16:18,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:16:28,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:16:38,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:16:48,913 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:16:58,912 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:17:08,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:17:18,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:17:28,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:17:38,911 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:17:48,910 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:17:58,452 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:18:08,464 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:18:18,919 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:18:28,918 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:18:38,961 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:18:48,918 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)
+2026-12-11 03:18:58,918 INFO: no action. I am (patroni-3), a secondary, and following a leader (patroni-1)

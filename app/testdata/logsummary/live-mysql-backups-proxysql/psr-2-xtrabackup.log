@@ -1,0 +1,640 @@
+2026-12-11T08:30:23.140613-00:00 0 [Note] [MY-011825] [Xtrabackup] recognized server arguments: --server-id=261668308 --datadir=/var/lib/mysql --log_bin=binlog 
+2026-12-11T08:30:23.140892-00:00 0 [Note] [MY-011825] [Xtrabackup] recognized client arguments: --socket=/var/lib/mysql/mysql.sock --user=root --password=* --socket=/var/lib/mysql/mysql.sock --backup=1 --target-dir=/var/tmp/xb-083023 
+xtrabackup version 9.7.2-3 based on MySQL server 9.7.2 Linux (aarch64) (revision id: 36885fb8)
+2026-12-11T08:30:23.140916-00:00 0 [Note] [MY-011825] [Xtrabackup] Connecting to MySQL server host: localhost, user: root, password: set, port: not set, socket: /var/lib/mysql/mysql.sock, purpose: backup
+2026-12-11T08:30:23.146826-00:00 0 [Note] [MY-011825] [Xtrabackup] Using server version 9.7.4-4
+2026-12-11T08:30:23.153626-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing LOCK TABLES FOR BACKUP ...
+2026-12-11T08:30:23.155332-00:00 0 [Note] [MY-011825] [Xtrabackup] uses posix_fadvise().
+2026-12-11T08:30:23.155355-00:00 0 [Note] [MY-011825] [Xtrabackup] cd to /var/lib/mysql
+2026-12-11T08:30:23.155361-00:00 0 [Note] [MY-011825] [Xtrabackup] open files limit requested 0, set to 1048576
+2026-12-11T08:30:23.156349-00:00 0 [Note] [MY-011825] [Xtrabackup] using the following InnoDB configuration:
+2026-12-11T08:30:23.156355-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_data_home_dir = .
+2026-12-11T08:30:23.156357-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_data_file_path = ibdata1:12M:autoextend
+2026-12-11T08:30:23.160459-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_log_group_home_dir = ./
+2026-12-11T08:30:23.160471-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_redo_log_capacity = 104857600
+2026-12-11T08:30:23.161652-00:00 0 [Note] [MY-011825] [Xtrabackup] inititialize_service_handles suceeded
+2026-12-11T08:30:23.167187-00:00 0 [Note] [MY-011825] [Xtrabackup] Connecting to MySQL server host: localhost, user: root, password: set, port: not set, socket: /var/lib/mysql/mysql.sock, purpose: redo log archive
+2026-12-11T08:30:23.169473-00:00 0 [Note] [MY-011825] [Xtrabackup] Redo Log Archiving is not set up.
+2026-12-11T08:30:23.268673-00:00 0 [Note] [MY-011825] [Xtrabackup] Starting to parse redo log at lsn = 169007195
+2026-12-11T08:30:23.269481-00:00 1 [Note] [MY-011825] [Xtrabackup] >> log scanned up to (169265276)
+2026-12-11T08:30:23.270644-00:00 0 [Note] [MY-012953] [InnoDB] Disabling background ibuf IO read threads.
+2026-12-11T08:30:23.472111-00:00 0 [Note] [MY-011825] [Xtrabackup] Generating a list of tablespaces
+2026-12-11T08:30:23.472203-00:00 0 [Note] [MY-012204] [InnoDB] Scanning './'
+2026-12-11T08:30:23.473684-00:00 0 [Note] [MY-012208] [InnoDB] Completed space ID check of 2 files.
+2026-12-11T08:30:23.474280-00:00 0 [Warning] [MY-012091] [InnoDB] Allocated tablespace ID 3 for lab/w, old maximum was 0
+2026-12-11T08:30:23.474813-00:00 0 [Note] [MY-013252] [InnoDB] Using undo tablespace './undo_001'.
+2026-12-11T08:30:23.475203-00:00 0 [Note] [MY-013795] [InnoDB] Encryption key is loaded for undo tablespace 'innodb_undo_001'.
+2026-12-11T08:30:23.475264-00:00 0 [Note] [MY-013252] [InnoDB] Using undo tablespace './undo_002'.
+2026-12-11T08:30:23.475697-00:00 0 [Note] [MY-013795] [InnoDB] Encryption key is loaded for undo tablespace 'innodb_undo_002'.
+2026-12-11T08:30:23.476122-00:00 0 [Note] [MY-012910] [InnoDB] Opened 2 existing undo tablespaces.
+2026-12-11T08:30:23.476584-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 2, Copying ./lab/big.ibd to /var/tmp/xb-083023/lab/big.ibd, size 142606336 (136.00 MiB)
+2026-12-11T08:30:23.562520-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 2, Done: Copying ./lab/big.ibd to /var/tmp/xb-083023/lab/big.ibd
+2026-12-11T08:30:23.569075-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967294, Copying ./mysql.ibd to /var/tmp/xb-083023/mysql.ibd, size 27262976 (26.00 MiB)
+2026-12-11T08:30:23.599677-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967294, Done: Copying ./mysql.ibd to /var/tmp/xb-083023/mysql.ibd
+2026-12-11T08:30:23.602185-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967279, Copying ./undo_001 to /var/tmp/xb-083023/undo_001, size 16777216 (16.00 MiB)
+2026-12-11T08:30:23.617460-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967279, Done: Copying ./undo_001 to /var/tmp/xb-083023/undo_001
+2026-12-11T08:30:23.622057-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967278, Copying ./undo_002 to /var/tmp/xb-083023/undo_002, size 16777216 (16.00 MiB)
+2026-12-11T08:30:23.634581-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967278, Done: Copying ./undo_002 to /var/tmp/xb-083023/undo_002
+2026-12-11T08:30:23.636706-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 0, Copying ./ibdata1 to /var/tmp/xb-083023/ibdata1, size 12582912 (12.00 MiB)
+2026-12-11T08:30:23.649196-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 0, Done: Copying ./ibdata1 to /var/tmp/xb-083023/ibdata1
+2026-12-11T08:30:23.653104-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 3, Copying ./lab/w.ibd to /var/tmp/xb-083023/lab/w.ibd, size 114688 (112.00 KiB)
+2026-12-11T08:30:23.653188-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 3, Done: Copying ./lab/w.ibd to /var/tmp/xb-083023/lab/w.ibd
+2026-12-11T08:30:23.654591-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 1, Copying ./sys/sys_config.ibd to /var/tmp/xb-083023/sys/sys_config.ibd, size 114688 (112.00 KiB)
+2026-12-11T08:30:23.654690-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 1, Done: Copying ./sys/sys_config.ibd to /var/tmp/xb-083023/sys/sys_config.ibd
+2026-12-11T08:30:24.270668-00:00 1 [Note] [MY-011825] [Xtrabackup] >> log scanned up to (169275761)
+2026-12-11T08:30:24.476541-00:00 0 [Note] [MY-011825] [Xtrabackup] Starting to backup non-InnoDB tables and files
+2026-12-11T08:30:24.478236-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/table_lock_waits_126.sdi to /var/tmp/xb-083023/performance_schema/table_lock_waits_126.sdi, size 56653 (55.33 KiB)
+2026-12-11T08:30:24.478912-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/table_lock_waits_126.sdi to /var/tmp/xb-083023/performance_schema/table_lock_waits_126.sdi
+2026-12-11T08:30:24.480160-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_conn_180.sdi to /var/tmp/xb-083023/performance_schema/replication_conn_180.sdi, size 46243 (45.16 KiB)
+2026-12-11T08:30:24.480518-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_conn_180.sdi to /var/tmp/xb-083023/performance_schema/replication_conn_180.sdi
+2026-12-11T08:30:24.481304-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_136.sdi to /var/tmp/xb-083023/performance_schema/events_statement_136.sdi, size 38931 (38.02 KiB)
+2026-12-11T08:30:24.481673-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_136.sdi to /var/tmp/xb-083023/performance_schema/events_statement_136.sdi
+2026-12-11T08:30:24.483005-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_137.sdi to /var/tmp/xb-083023/performance_schema/events_statement_137.sdi, size 38931 (38.02 KiB)
+2026-12-11T08:30:24.483495-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_137.sdi to /var/tmp/xb-083023/performance_schema/events_statement_137.sdi
+2026-12-11T08:30:24.484343-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_138.sdi to /var/tmp/xb-083023/performance_schema/events_statement_138.sdi, size 38490 (37.59 KiB)
+2026-12-11T08:30:24.484506-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_138.sdi to /var/tmp/xb-083023/performance_schema/events_statement_138.sdi
+2026-12-11T08:30:24.485193-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/prepared_stateme_193.sdi to /var/tmp/xb-083023/performance_schema/prepared_stateme_193.sdi, size 35532 (34.70 KiB)
+2026-12-11T08:30:24.486178-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/prepared_stateme_193.sdi to /var/tmp/xb-083023/performance_schema/prepared_stateme_193.sdi
+2026-12-11T08:30:24.487321-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/table_io_waits_s_124.sdi to /var/tmp/xb-083023/performance_schema/table_io_waits_s_124.sdi, size 32846 (32.08 KiB)
+2026-12-11T08:30:24.487600-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/table_io_waits_s_124.sdi to /var/tmp/xb-083023/performance_schema/table_io_waits_s_124.sdi
+2026-12-11T08:30:24.488264-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_144.sdi to /var/tmp/xb-083023/performance_schema/events_statement_144.sdi, size 32741 (31.97 KiB)
+2026-12-11T08:30:24.488496-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_144.sdi to /var/tmp/xb-083023/performance_schema/events_statement_144.sdi
+2026-12-11T08:30:24.489118-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/table_io_waits_s_125.sdi to /var/tmp/xb-083023/performance_schema/table_io_waits_s_125.sdi, size 31980 (31.23 KiB)
+2026-12-11T08:30:24.489310-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/table_io_waits_s_125.sdi to /var/tmp/xb-083023/performance_schema/table_io_waits_s_125.sdi
+2026-12-11T08:30:24.490056-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_145.sdi to /var/tmp/xb-083023/performance_schema/events_statement_145.sdi, size 31368 (30.63 KiB)
+2026-12-11T08:30:24.490453-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_145.sdi to /var/tmp/xb-083023/performance_schema/events_statement_145.sdi
+2026-12-11T08:30:24.491413-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_186.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_186.sdi, size 27382 (26.74 KiB)
+2026-12-11T08:30:24.491725-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_186.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_186.sdi
+2026-12-11T08:30:24.492648-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_140.sdi to /var/tmp/xb-083023/performance_schema/events_statement_140.sdi, size 27110 (26.47 KiB)
+2026-12-11T08:30:24.492783-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_140.sdi to /var/tmp/xb-083023/performance_schema/events_statement_140.sdi
+2026-12-11T08:30:24.493926-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/host_cache_110.sdi to /var/tmp/xb-083023/performance_schema/host_cache_110.sdi, size 26960 (26.33 KiB)
+2026-12-11T08:30:24.494213-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/host_cache_110.sdi to /var/tmp/xb-083023/performance_schema/host_cache_110.sdi
+2026-12-11T08:30:24.494949-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_139.sdi to /var/tmp/xb-083023/performance_schema/events_statement_139.sdi, size 26283 (25.67 KiB)
+2026-12-11T08:30:24.495088-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_139.sdi to /var/tmp/xb-083023/performance_schema/events_statement_139.sdi
+2026-12-11T08:30:24.496848-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_142.sdi to /var/tmp/xb-083023/performance_schema/events_statement_142.sdi, size 26255 (25.64 KiB)
+2026-12-11T08:30:24.497788-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_142.sdi to /var/tmp/xb-083023/performance_schema/events_statement_142.sdi
+2026-12-11T08:30:24.498571-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_141.sdi to /var/tmp/xb-083023/performance_schema/events_statement_141.sdi, size 26254 (25.64 KiB)
+2026-12-11T08:30:24.498683-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_141.sdi to /var/tmp/xb-083023/performance_schema/events_statement_141.sdi
+2026-12-11T08:30:24.499775-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/file_summary_by__109.sdi to /var/tmp/xb-083023/performance_schema/file_summary_by__109.sdi, size 25644 (25.04 KiB)
+2026-12-11T08:30:24.500059-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/file_summary_by__109.sdi to /var/tmp/xb-083023/performance_schema/file_summary_by__109.sdi
+2026-12-11T08:30:24.500708-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_143.sdi to /var/tmp/xb-083023/performance_schema/events_statement_143.sdi, size 25407 (24.81 KiB)
+2026-12-11T08:30:24.500921-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_143.sdi to /var/tmp/xb-083023/performance_schema/events_statement_143.sdi
+2026-12-11T08:30:24.501545-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_conn_182.sdi to /var/tmp/xb-083023/performance_schema/replication_conn_182.sdi, size 24370 (23.80 KiB)
+2026-12-11T08:30:24.501768-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_conn_182.sdi to /var/tmp/xb-083023/performance_schema/replication_conn_182.sdi
+2026-12-11T08:30:24.502715-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/threads_127.sdi to /var/tmp/xb-083023/performance_schema/threads_127.sdi, size 23665 (23.11 KiB)
+2026-12-11T08:30:24.502933-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/threads_127.sdi to /var/tmp/xb-083023/performance_schema/threads_127.sdi
+2026-12-11T08:30:24.503551-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/socket_summary_b_165.sdi to /var/tmp/xb-083023/performance_schema/socket_summary_b_165.sdi, size 21692 (21.18 KiB)
+2026-12-11T08:30:24.503794-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/socket_summary_b_165.sdi to /var/tmp/xb-083023/performance_schema/socket_summary_b_165.sdi
+2026-12-11T08:30:24.504680-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_148.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_148.sdi, size 21469 (20.97 KiB)
+2026-12-11T08:30:24.504893-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_148.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_148.sdi
+2026-12-11T08:30:24.505489-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_149.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_149.sdi, size 21469 (20.97 KiB)
+2026-12-11T08:30:24.505721-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_149.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_149.sdi
+2026-12-11T08:30:24.506498-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_150.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_150.sdi, size 21028 (20.54 KiB)
+2026-12-11T08:30:24.506616-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_150.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_150.sdi
+2026-12-11T08:30:24.507176-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/socket_summary_b_166.sdi to /var/tmp/xb-083023/performance_schema/socket_summary_b_166.sdi, size 20507 (20.03 KiB)
+2026-12-11T08:30:24.508041-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/socket_summary_b_166.sdi to /var/tmp/xb-083023/performance_schema/socket_summary_b_166.sdi
+2026-12-11T08:30:24.509115-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/file_summary_by__108.sdi to /var/tmp/xb-083023/performance_schema/file_summary_by__108.sdi, size 20489 (20.01 KiB)
+2026-12-11T08:30:24.509325-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/file_summary_by__108.sdi to /var/tmp/xb-083023/performance_schema/file_summary_by__108.sdi
+2026-12-11T08:30:24.509843-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_185.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_185.sdi, size 19901 (19.43 KiB)
+2026-12-11T08:30:24.510046-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_185.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_185.sdi
+2026-12-11T08:30:24.510640-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_cur_98.sdi to /var/tmp/xb-083023/performance_schema/events_waits_cur_98.sdi, size 17406 (17.00 KiB)
+2026-12-11T08:30:24.510859-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_cur_98.sdi to /var/tmp/xb-083023/performance_schema/events_waits_cur_98.sdi
+2026-12-11T08:30:24.511656-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_his_99.sdi to /var/tmp/xb-083023/performance_schema/events_waits_his_99.sdi, size 17406 (17.00 KiB)
+2026-12-11T08:30:24.511847-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_his_99.sdi to /var/tmp/xb-083023/performance_schema/events_waits_his_99.sdi
+2026-12-11T08:30:24.512348-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_his_100.sdi to /var/tmp/xb-083023/performance_schema/events_waits_his_100.sdi, size 16965 (16.57 KiB)
+2026-12-11T08:30:24.512422-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_his_100.sdi to /var/tmp/xb-083023/performance_schema/events_waits_his_100.sdi
+2026-12-11T08:30:24.512935-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_152.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_152.sdi, size 16635 (16.25 KiB)
+2026-12-11T08:30:24.513020-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_152.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_152.sdi
+2026-12-11T08:30:24.513662-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/data_locks_178.sdi to /var/tmp/xb-083023/performance_schema/data_locks_178.sdi, size 16132 (15.75 KiB)
+2026-12-11T08:30:24.513855-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/data_locks_178.sdi to /var/tmp/xb-083023/performance_schema/data_locks_178.sdi
+2026-12-11T08:30:24.514429-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/tls_channel_stat_210.sdi to /var/tmp/xb-083023/performance_schema/tls_channel_stat_210.sdi, size 15915 (15.54 KiB)
+2026-12-11T08:30:24.514638-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/tls_channel_stat_210.sdi to /var/tmp/xb-083023/performance_schema/tls_channel_stat_210.sdi
+2026-12-11T08:30:24.516184-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_151.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_151.sdi, size 15808 (15.44 KiB)
+2026-12-11T08:30:24.516261-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_151.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_151.sdi
+2026-12-11T08:30:24.517399-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_154.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_154.sdi, size 15780 (15.41 KiB)
+2026-12-11T08:30:24.517490-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_154.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_154.sdi
+2026-12-11T08:30:24.518040-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_153.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_153.sdi, size 15779 (15.41 KiB)
+2026-12-11T08:30:24.518122-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_153.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_153.sdi
+2026-12-11T08:30:24.518594-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_155.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_155.sdi, size 14932 (14.58 KiB)
+2026-12-11T08:30:24.518803-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_155.sdi to /var/tmp/xb-083023/performance_schema/events_transacti_155.sdi
+2026-12-11T08:30:24.519348-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/data_lock_waits_179.sdi to /var/tmp/xb-083023/performance_schema/data_lock_waits_179.sdi, size 14665 (14.32 KiB)
+2026-12-11T08:30:24.519432-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/data_lock_waits_179.sdi to /var/tmp/xb-083023/performance_schema/data_lock_waits_179.sdi
+2026-12-11T08:30:24.519967-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/binary_log_trans_209.sdi to /var/tmp/xb-083023/performance_schema/binary_log_trans_209.sdi, size 13221 (12.91 KiB)
+2026-12-11T08:30:24.520169-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/binary_log_trans_209.sdi to /var/tmp/xb-083023/performance_schema/binary_log_trans_209.sdi
+2026-12-11T08:30:24.520653-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/memory_summary_b_171.sdi to /var/tmp/xb-083023/performance_schema/memory_summary_b_171.sdi, size 12565 (12.27 KiB)
+2026-12-11T08:30:24.520841-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/memory_summary_b_171.sdi to /var/tmp/xb-083023/performance_schema/memory_summary_b_171.sdi
+2026-12-11T08:30:24.521526-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/slow_log_236.sdi to /var/tmp/xb-083023/mysql/slow_log_236.sdi, size 12527 (12.23 KiB)
+2026-12-11T08:30:24.521715-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/slow_log_236.sdi to /var/tmp/xb-083023/mysql/slow_log_236.sdi
+2026-12-11T08:30:24.522198-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_grou_187.sdi to /var/tmp/xb-083023/performance_schema/replication_grou_187.sdi, size 12378 (12.09 KiB)
+2026-12-11T08:30:24.522379-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_grou_187.sdi to /var/tmp/xb-083023/performance_schema/replication_grou_187.sdi
+2026-12-11T08:30:24.523713-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/metadata_locks_177.sdi to /var/tmp/xb-083023/performance_schema/metadata_locks_177.sdi, size 11919 (11.64 KiB)
+2026-12-11T08:30:24.523900-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/metadata_locks_177.sdi to /var/tmp/xb-083023/performance_schema/metadata_locks_177.sdi
+2026-12-11T08:30:24.524373-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/memory_summary_b_173.sdi to /var/tmp/xb-083023/performance_schema/memory_summary_b_173.sdi, size 11738 (11.46 KiB)
+2026-12-11T08:30:24.524559-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/memory_summary_b_173.sdi to /var/tmp/xb-083023/performance_schema/memory_summary_b_173.sdi
+2026-12-11T08:30:24.525066-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_cu_128.sdi to /var/tmp/xb-083023/performance_schema/events_stages_cu_128.sdi, size 11733 (11.46 KiB)
+2026-12-11T08:30:24.525243-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_cu_128.sdi to /var/tmp/xb-083023/performance_schema/events_stages_cu_128.sdi
+2026-12-11T08:30:24.525651-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_hi_129.sdi to /var/tmp/xb-083023/performance_schema/events_stages_hi_129.sdi, size 11733 (11.46 KiB)
+2026-12-11T08:30:24.525803-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_hi_129.sdi to /var/tmp/xb-083023/performance_schema/events_stages_hi_129.sdi
+2026-12-11T08:30:24.526236-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/memory_summary_b_172.sdi to /var/tmp/xb-083023/performance_schema/memory_summary_b_172.sdi, size 11710 (11.44 KiB)
+2026-12-11T08:30:24.526303-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/memory_summary_b_172.sdi to /var/tmp/xb-083023/performance_schema/memory_summary_b_172.sdi
+2026-12-11T08:30:24.526744-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/memory_summary_b_174.sdi to /var/tmp/xb-083023/performance_schema/memory_summary_b_174.sdi, size 11709 (11.43 KiB)
+2026-12-11T08:30:24.526934-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/memory_summary_b_174.sdi to /var/tmp/xb-083023/performance_schema/memory_summary_b_174.sdi
+2026-12-11T08:30:24.527387-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_hi_130.sdi to /var/tmp/xb-083023/performance_schema/events_stages_hi_130.sdi, size 11292 (11.03 KiB)
+2026-12-11T08:30:24.527457-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_hi_130.sdi to /var/tmp/xb-083023/performance_schema/events_stages_hi_130.sdi
+2026-12-11T08:30:24.527890-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/memory_summary_g_170.sdi to /var/tmp/xb-083023/performance_schema/memory_summary_g_170.sdi, size 10862 (10.61 KiB)
+2026-12-11T08:30:24.528068-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/memory_summary_g_170.sdi to /var/tmp/xb-083023/performance_schema/memory_summary_g_170.sdi
+2026-12-11T08:30:24.528509-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/processlist_114.sdi to /var/tmp/xb-083023/performance_schema/processlist_114.sdi, size 10806 (10.55 KiB)
+2026-12-11T08:30:24.528668-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/processlist_114.sdi to /var/tmp/xb-083023/performance_schema/processlist_114.sdi
+2026-12-11T08:30:24.529138-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/table_handles_175.sdi to /var/tmp/xb-083023/performance_schema/table_handles_175.sdi, size 9671 (9.44 KiB)
+2026-12-11T08:30:24.529196-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/table_handles_175.sdi to /var/tmp/xb-083023/performance_schema/table_handles_175.sdi
+2026-12-11T08:30:24.530304-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/keyring_componen_213.sdi to /var/tmp/xb-083023/performance_schema/keyring_componen_213.sdi, size 9531 (9.31 KiB)
+2026-12-11T08:30:24.531142-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/keyring_componen_213.sdi to /var/tmp/xb-083023/performance_schema/keyring_componen_213.sdi
+2026-12-11T08:30:24.531533-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_grou_181.sdi to /var/tmp/xb-083023/performance_schema/replication_grou_181.sdi, size 9510 (9.29 KiB)
+2026-12-11T08:30:24.531593-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_grou_181.sdi to /var/tmp/xb-083023/performance_schema/replication_grou_181.sdi
+2026-12-11T08:30:24.532016-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/global_variable__206.sdi to /var/tmp/xb-083023/performance_schema/global_variable__206.sdi, size 9441 (9.22 KiB)
+2026-12-11T08:30:24.532174-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/global_variable__206.sdi to /var/tmp/xb-083023/performance_schema/global_variable__206.sdi
+2026-12-11T08:30:24.532599-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/socket_instances_164.sdi to /var/tmp/xb-083023/performance_schema/socket_instances_164.sdi, size 9132 (8.92 KiB)
+2026-12-11T08:30:24.532652-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/socket_instances_164.sdi to /var/tmp/xb-083023/performance_schema/socket_instances_164.sdi
+2026-12-11T08:30:24.533095-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_su_132.sdi to /var/tmp/xb-083023/performance_schema/events_stages_su_132.sdi, size 8543 (8.34 KiB)
+2026-12-11T08:30:24.533264-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_su_132.sdi to /var/tmp/xb-083023/performance_schema/events_stages_su_132.sdi
+2026-12-11T08:30:24.533741-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_105.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_105.sdi, size 8542 (8.34 KiB)
+2026-12-11T08:30:24.533803-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_105.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_105.sdi
+2026-12-11T08:30:24.534209-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_errors_su_158.sdi to /var/tmp/xb-083023/performance_schema/events_errors_su_158.sdi, size 8540 (8.34 KiB)
+2026-12-11T08:30:24.534264-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_errors_su_158.sdi to /var/tmp/xb-083023/performance_schema/events_errors_su_158.sdi
+2026-12-11T08:30:24.534726-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_183.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_183.sdi, size 8247 (8.05 KiB)
+2026-12-11T08:30:24.534891-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_183.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_183.sdi
+2026-12-11T08:30:24.535345-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/temporary_accoun_176.sdi to /var/tmp/xb-083023/performance_schema/temporary_accoun_176.sdi, size 8242 (8.05 KiB)
+2026-12-11T08:30:24.535400-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/temporary_accoun_176.sdi to /var/tmp/xb-083023/performance_schema/temporary_accoun_176.sdi
+2026-12-11T08:30:24.535787-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_102.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_102.sdi, size 8018 (7.83 KiB)
+2026-12-11T08:30:24.535835-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_102.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_102.sdi
+2026-12-11T08:30:24.536836-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/variables_info_204.sdi to /var/tmp/xb-083023/performance_schema/variables_info_204.sdi, size 7982 (7.79 KiB)
+2026-12-11T08:30:24.537010-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/variables_info_204.sdi to /var/tmp/xb-083023/performance_schema/variables_info_204.sdi
+2026-12-11T08:30:24.537389-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_instrument_118.sdi to /var/tmp/xb-083023/performance_schema/setup_instrument_118.sdi, size 7959 (7.77 KiB)
+2026-12-11T08:30:24.537540-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_instrument_118.sdi to /var/tmp/xb-083023/performance_schema/setup_instrument_118.sdi
+2026-12-11T08:30:24.537998-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_147.sdi to /var/tmp/xb-083023/performance_schema/events_statement_147.sdi, size 7869 (7.68 KiB)
+2026-12-11T08:30:24.538168-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_147.sdi to /var/tmp/xb-083023/performance_schema/events_statement_147.sdi
+2026-12-11T08:30:24.538552-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/objects_summary__112.sdi to /var/tmp/xb-083023/performance_schema/objects_summary__112.sdi, size 7844 (7.66 KiB)
+2026-12-11T08:30:24.538698-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/objects_summary__112.sdi to /var/tmp/xb-083023/performance_schema/objects_summary__112.sdi
+2026-12-11T08:30:24.539156-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_su_131.sdi to /var/tmp/xb-083023/performance_schema/events_stages_su_131.sdi, size 7717 (7.54 KiB)
+2026-12-11T08:30:24.539212-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_su_131.sdi to /var/tmp/xb-083023/performance_schema/events_stages_su_131.sdi
+2026-12-11T08:30:24.539570-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_errors_su_159.sdi to /var/tmp/xb-083023/performance_schema/events_errors_su_159.sdi, size 7716 (7.54 KiB)
+2026-12-11T08:30:24.539628-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_errors_su_159.sdi to /var/tmp/xb-083023/performance_schema/events_errors_su_159.sdi
+2026-12-11T08:30:24.540171-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_103.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_103.sdi, size 7716 (7.54 KiB)
+2026-12-11T08:30:24.540231-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_103.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_103.sdi
+2026-12-11T08:30:24.541097-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_su_134.sdi to /var/tmp/xb-083023/performance_schema/events_stages_su_134.sdi, size 7689 (7.51 KiB)
+2026-12-11T08:30:24.541167-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_su_134.sdi to /var/tmp/xb-083023/performance_schema/events_stages_su_134.sdi
+2026-12-11T08:30:24.541819-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_su_133.sdi to /var/tmp/xb-083023/performance_schema/events_stages_su_133.sdi, size 7688 (7.51 KiB)
+2026-12-11T08:30:24.541876-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_su_133.sdi to /var/tmp/xb-083023/performance_schema/events_stages_su_133.sdi
+2026-12-11T08:30:24.543939-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_101.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_101.sdi, size 7688 (7.51 KiB)
+2026-12-11T08:30:24.544030-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_101.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_101.sdi
+2026-12-11T08:30:24.544539-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_104.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_104.sdi, size 7687 (7.51 KiB)
+2026-12-11T08:30:24.544589-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_104.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_104.sdi
+2026-12-11T08:30:24.544972-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_errors_su_157.sdi to /var/tmp/xb-083023/performance_schema/events_errors_su_157.sdi, size 7686 (7.51 KiB)
+2026-12-11T08:30:24.545025-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_errors_su_157.sdi to /var/tmp/xb-083023/performance_schema/events_errors_su_157.sdi
+2026-12-11T08:30:24.545498-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_errors_su_156.sdi to /var/tmp/xb-083023/performance_schema/events_errors_su_156.sdi, size 7685 (7.50 KiB)
+2026-12-11T08:30:24.545552-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_errors_su_156.sdi to /var/tmp/xb-083023/performance_schema/events_errors_su_156.sdi
+2026-12-11T08:30:24.546679-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/error_log_97.sdi to /var/tmp/xb-083023/performance_schema/error_log_97.sdi, size 7661 (7.48 KiB)
+2026-12-11T08:30:24.546748-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/error_log_97.sdi to /var/tmp/xb-083023/performance_schema/error_log_97.sdi
+2026-12-11T08:30:24.547235-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/file_instances_107.sdi to /var/tmp/xb-083023/performance_schema/file_instances_107.sdi, size 7565 (7.39 KiB)
+2026-12-11T08:30:24.547283-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/file_instances_107.sdi to /var/tmp/xb-083023/performance_schema/file_instances_107.sdi
+2026-12-11T08:30:24.547636-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_asyn_190.sdi to /var/tmp/xb-083023/performance_schema/replication_asyn_190.sdi, size 7265 (7.09 KiB)
+2026-12-11T08:30:24.547781-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_asyn_190.sdi to /var/tmp/xb-083023/performance_schema/replication_asyn_190.sdi
+2026-12-11T08:30:24.548195-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_metrics_121.sdi to /var/tmp/xb-083023/performance_schema/setup_metrics_121.sdi, size 6973 (6.81 KiB)
+2026-12-11T08:30:24.548340-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_metrics_121.sdi to /var/tmp/xb-083023/performance_schema/setup_metrics_121.sdi
+2026-12-11T08:30:24.548703-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_threads_123.sdi to /var/tmp/xb-083023/performance_schema/setup_threads_123.sdi, size 6912 (6.75 KiB)
+2026-12-11T08:30:24.548756-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_threads_123.sdi to /var/tmp/xb-083023/performance_schema/setup_threads_123.sdi
+2026-12-11T08:30:24.549246-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_errors_su_160.sdi to /var/tmp/xb-083023/performance_schema/events_errors_su_160.sdi, size 6844 (6.68 KiB)
+2026-12-11T08:30:24.549398-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_errors_su_160.sdi to /var/tmp/xb-083023/performance_schema/events_errors_su_160.sdi
+2026-12-11T08:30:24.549742-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_su_135.sdi to /var/tmp/xb-083023/performance_schema/events_stages_su_135.sdi, size 6842 (6.68 KiB)
+2026-12-11T08:30:24.549786-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_su_135.sdi to /var/tmp/xb-083023/performance_schema/events_stages_su_135.sdi
+2026-12-11T08:30:24.550251-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_106.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_106.sdi, size 6841 (6.68 KiB)
+2026-12-11T08:30:24.550301-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_106.sdi to /var/tmp/xb-083023/performance_schema/events_waits_sum_106.sdi
+2026-12-11T08:30:24.550705-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_188.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_188.sdi, size 6752 (6.59 KiB)
+2026-12-11T08:30:24.550848-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_188.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_188.sdi
+2026-12-11T08:30:24.551318-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_objects_122.sdi to /var/tmp/xb-083023/performance_schema/setup_objects_122.sdi, size 6428 (6.28 KiB)
+2026-12-11T08:30:24.551358-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_objects_122.sdi to /var/tmp/xb-083023/performance_schema/setup_objects_122.sdi
+2026-12-11T08:30:24.552401-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/variables_metada_205.sdi to /var/tmp/xb-083023/performance_schema/variables_metada_205.sdi, size 6406 (6.26 KiB)
+2026-12-11T08:30:24.552446-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/variables_metada_205.sdi to /var/tmp/xb-083023/performance_schema/variables_metada_205.sdi
+2026-12-11T08:30:24.554027-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_actors_116.sdi to /var/tmp/xb-083023/performance_schema/setup_actors_116.sdi, size 6181 (6.04 KiB)
+2026-12-11T08:30:24.554089-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_actors_116.sdi to /var/tmp/xb-083023/performance_schema/setup_actors_116.sdi
+2026-12-11T08:30:24.554456-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/accounts_162.sdi to /var/tmp/xb-083023/performance_schema/accounts_162.sdi, size 6156 (6.01 KiB)
+2026-12-11T08:30:24.554619-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/accounts_162.sdi to /var/tmp/xb-083023/performance_schema/accounts_162.sdi
+2026-12-11T08:30:24.555110-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_146.sdi to /var/tmp/xb-083023/performance_schema/events_statement_146.sdi, size 6147 (6.00 KiB)
+2026-12-11T08:30:24.555161-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_146.sdi to /var/tmp/xb-083023/performance_schema/events_statement_146.sdi
+2026-12-11T08:30:24.555527-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/general_log_235.sdi to /var/tmp/xb-083023/mysql/general_log_235.sdi, size 5994 (5.85 KiB)
+2026-12-11T08:30:24.555590-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/general_log_235.sdi to /var/tmp/xb-083023/mysql/general_log_235.sdi
+2026-12-11T08:30:24.556118-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/rwlock_instances_115.sdi to /var/tmp/xb-083023/performance_schema/rwlock_instances_115.sdi, size 5973 (5.83 KiB)
+2026-12-11T08:30:24.556174-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/rwlock_instances_115.sdi to /var/tmp/xb-083023/performance_schema/rwlock_instances_115.sdi
+2026-12-11T08:30:24.556522-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/user_defined_fun_208.sdi to /var/tmp/xb-083023/performance_schema/user_defined_fun_208.sdi, size 5813 (5.68 KiB)
+2026-12-11T08:30:24.556572-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/user_defined_fun_208.sdi to /var/tmp/xb-083023/performance_schema/user_defined_fun_208.sdi
+2026-12-11T08:30:24.557012-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/malloc_stats_tot_211.sdi to /var/tmp/xb-083023/performance_schema/malloc_stats_tot_211.sdi, size 5722 (5.59 KiB)
+2026-12-11T08:30:24.557064-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/malloc_stats_tot_211.sdi to /var/tmp/xb-083023/performance_schema/malloc_stats_tot_211.sdi
+2026-12-11T08:30:24.557401-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_asyn_191.sdi to /var/tmp/xb-083023/performance_schema/replication_asyn_191.sdi, size 5339 (5.21 KiB)
+2026-12-11T08:30:24.557447-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_asyn_191.sdi to /var/tmp/xb-083023/performance_schema/replication_asyn_191.sdi
+2026-12-11T08:30:24.557890-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/hosts_163.sdi to /var/tmp/xb-083023/performance_schema/hosts_163.sdi, size 5302 (5.18 KiB)
+2026-12-11T08:30:24.557934-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/hosts_163.sdi to /var/tmp/xb-083023/performance_schema/hosts_163.sdi
+2026-12-11T08:30:24.558287-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/users_161.sdi to /var/tmp/xb-083023/performance_schema/users_161.sdi, size 5301 (5.18 KiB)
+2026-12-11T08:30:24.558347-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/users_161.sdi to /var/tmp/xb-083023/performance_schema/users_161.sdi
+2026-12-11T08:30:24.559629-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/mutex_instances_111.sdi to /var/tmp/xb-083023/performance_schema/mutex_instances_111.sdi, size 5158 (5.04 KiB)
+2026-12-11T08:30:24.559677-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/mutex_instances_111.sdi to /var/tmp/xb-083023/performance_schema/mutex_instances_111.sdi
+2026-12-11T08:30:24.560021-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/malloc_stats_212.sdi to /var/tmp/xb-083023/performance_schema/malloc_stats_212.sdi, size 4941 (4.83 KiB)
+2026-12-11T08:30:24.560072-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/malloc_stats_212.sdi to /var/tmp/xb-083023/performance_schema/malloc_stats_212.sdi
+2026-12-11T08:30:24.560536-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/status_by_accoun_195.sdi to /var/tmp/xb-083023/performance_schema/status_by_accoun_195.sdi, size 4941 (4.83 KiB)
+2026-12-11T08:30:24.560682-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/status_by_accoun_195.sdi to /var/tmp/xb-083023/performance_schema/status_by_accoun_195.sdi
+2026-12-11T08:30:24.561149-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_184.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_184.sdi, size 4908 (4.79 KiB)
+2026-12-11T08:30:24.561197-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_184.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_184.sdi
+2026-12-11T08:30:24.561615-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_meters_120.sdi to /var/tmp/xb-083023/performance_schema/setup_meters_120.sdi, size 4855 (4.74 KiB)
+2026-12-11T08:30:24.561752-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_meters_120.sdi to /var/tmp/xb-083023/performance_schema/setup_meters_120.sdi
+2026-12-11T08:30:24.562107-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/session_account__168.sdi to /var/tmp/xb-083023/performance_schema/session_account__168.sdi, size 4725 (4.61 KiB)
+2026-12-11T08:30:24.562252-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/session_account__168.sdi to /var/tmp/xb-083023/performance_schema/session_account__168.sdi
+2026-12-11T08:30:24.562747-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/session_connect__167.sdi to /var/tmp/xb-083023/performance_schema/session_connect__167.sdi, size 4717 (4.61 KiB)
+2026-12-11T08:30:24.562791-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/session_connect__167.sdi to /var/tmp/xb-083023/performance_schema/session_connect__167.sdi
+2026-12-11T08:30:24.563181-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/keyring_keys_169.sdi to /var/tmp/xb-083023/performance_schema/keyring_keys_169.sdi, size 4685 (4.58 KiB)
+2026-12-11T08:30:24.563228-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/keyring_keys_169.sdi to /var/tmp/xb-083023/performance_schema/keyring_keys_169.sdi
+2026-12-11T08:30:24.563653-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_189.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_189.sdi, size 4623 (4.51 KiB)
+2026-12-11T08:30:24.563699-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_189.sdi to /var/tmp/xb-083023/performance_schema/replication_appl_189.sdi
+2026-12-11T08:30:24.564051-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/performance_time_113.sdi to /var/tmp/xb-083023/performance_schema/performance_time_113.sdi, size 4315 (4.21 KiB)
+2026-12-11T08:30:24.564096-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/performance_time_113.sdi to /var/tmp/xb-083023/performance_schema/performance_time_113.sdi
+2026-12-11T08:30:24.564508-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/log_status_192.sdi to /var/tmp/xb-083023/performance_schema/log_status_192.sdi, size 4305 (4.20 KiB)
+2026-12-11T08:30:24.564554-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/log_status_192.sdi to /var/tmp/xb-083023/performance_schema/log_status_192.sdi
+2026-12-11T08:30:24.564904-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_loggers_119.sdi to /var/tmp/xb-083023/performance_schema/setup_loggers_119.sdi, size 4171 (4.07 KiB)
+2026-12-11T08:30:24.564952-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_loggers_119.sdi to /var/tmp/xb-083023/performance_schema/setup_loggers_119.sdi
+2026-12-11T08:30:24.566495-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/user_variables_b_194.sdi to /var/tmp/xb-083023/performance_schema/user_variables_b_194.sdi, size 4122 (4.03 KiB)
+2026-12-11T08:30:24.566540-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/user_variables_b_194.sdi to /var/tmp/xb-083023/performance_schema/user_variables_b_194.sdi
+2026-12-11T08:30:24.566896-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/variables_by_thr_201.sdi to /var/tmp/xb-083023/performance_schema/variables_by_thr_201.sdi, size 4118 (4.02 KiB)
+2026-12-11T08:30:24.567040-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/variables_by_thr_201.sdi to /var/tmp/xb-083023/performance_schema/variables_by_thr_201.sdi
+2026-12-11T08:30:24.567445-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/status_by_thread_197.sdi to /var/tmp/xb-083023/performance_schema/status_by_thread_197.sdi, size 4115 (4.02 KiB)
+2026-12-11T08:30:24.567583-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/status_by_thread_197.sdi to /var/tmp/xb-083023/performance_schema/status_by_thread_197.sdi
+2026-12-11T08:30:24.567906-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/status_by_host_196.sdi to /var/tmp/xb-083023/performance_schema/status_by_host_196.sdi, size 4087 (3.99 KiB)
+2026-12-11T08:30:24.567948-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/status_by_host_196.sdi to /var/tmp/xb-083023/performance_schema/status_by_host_196.sdi
+2026-12-11T08:30:24.568362-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/status_by_user_198.sdi to /var/tmp/xb-083023/performance_schema/status_by_user_198.sdi, size 4086 (3.99 KiB)
+2026-12-11T08:30:24.568400-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/status_by_user_198.sdi to /var/tmp/xb-083023/performance_schema/status_by_user_198.sdi
+2026-12-11T08:30:24.568746-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/cond_instances_96.sdi to /var/tmp/xb-083023/performance_schema/cond_instances_96.sdi, size 3977 (3.88 KiB)
+2026-12-11T08:30:24.568902-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/cond_instances_96.sdi to /var/tmp/xb-083023/performance_schema/cond_instances_96.sdi
+2026-12-11T08:30:24.569220-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_consumers_117.sdi to /var/tmp/xb-083023/performance_schema/setup_consumers_117.sdi, size 3283 (3.21 KiB)
+2026-12-11T08:30:24.569259-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_consumers_117.sdi to /var/tmp/xb-083023/performance_schema/setup_consumers_117.sdi
+2026-12-11T08:30:24.569590-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/persisted_variab_207.sdi to /var/tmp/xb-083023/performance_schema/persisted_variab_207.sdi, size 3246 (3.17 KiB)
+2026-12-11T08:30:24.569631-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/persisted_variab_207.sdi to /var/tmp/xb-083023/performance_schema/persisted_variab_207.sdi
+2026-12-11T08:30:24.570038-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/session_variable_203.sdi to /var/tmp/xb-083023/performance_schema/session_variable_203.sdi, size 3244 (3.17 KiB)
+2026-12-11T08:30:24.570077-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/session_variable_203.sdi to /var/tmp/xb-083023/performance_schema/session_variable_203.sdi
+2026-12-11T08:30:24.570437-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/global_variables_202.sdi to /var/tmp/xb-083023/performance_schema/global_variables_202.sdi, size 3243 (3.17 KiB)
+2026-12-11T08:30:24.570475-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/global_variables_202.sdi to /var/tmp/xb-083023/performance_schema/global_variables_202.sdi
+2026-12-11T08:30:24.570818-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/session_status_200.sdi to /var/tmp/xb-083023/performance_schema/session_status_200.sdi, size 3241 (3.17 KiB)
+2026-12-11T08:30:24.570860-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/session_status_200.sdi to /var/tmp/xb-083023/performance_schema/session_status_200.sdi
+2026-12-11T08:30:24.572040-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/global_status_199.sdi to /var/tmp/xb-083023/performance_schema/global_status_199.sdi, size 3240 (3.16 KiB)
+2026-12-11T08:30:24.572089-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/global_status_199.sdi to /var/tmp/xb-083023/performance_schema/global_status_199.sdi
+2026-12-11T08:30:24.572503-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/general_log.CSM to /var/tmp/xb-083023/mysql/general_log.CSM, size 35 (35 bytes)
+2026-12-11T08:30:24.572633-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/general_log.CSM to /var/tmp/xb-083023/mysql/general_log.CSM
+2026-12-11T08:30:24.572953-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/slow_log.CSM to /var/tmp/xb-083023/mysql/slow_log.CSM, size 35 (35 bytes)
+2026-12-11T08:30:24.573110-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/slow_log.CSM to /var/tmp/xb-083023/mysql/slow_log.CSM
+2026-12-11T08:30:24.573413-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/general_log.CSV to /var/tmp/xb-083023/mysql/general_log.CSV, size 0 (0 bytes)
+2026-12-11T08:30:24.573417-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/general_log.CSV to /var/tmp/xb-083023/mysql/general_log.CSV
+2026-12-11T08:30:24.573666-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/slow_log.CSV to /var/tmp/xb-083023/mysql/slow_log.CSV, size 0 (0 bytes)
+2026-12-11T08:30:24.573671-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/slow_log.CSV to /var/tmp/xb-083023/mysql/slow_log.CSV
+2026-12-11T08:30:24.578055-00:00 0 [Note] [MY-011825] [Xtrabackup] Finished backing up non-InnoDB tables and files
+2026-12-11T08:30:24.578062-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing FLUSH NO_WRITE_TO_BINLOG BINARY LOGS
+2026-12-11T08:30:24.581450-00:00 0 [Note] [MY-011825] [Xtrabackup] Selecting LSN and binary log position from p_s.log_status
+2026-12-11T08:30:24.583577-00:00 0 [Note] [MY-011825] [Xtrabackup] Copying /var/lib/mysql/binlog.000002 to /var/tmp/xb-083023/binlog.000002 up to position 499, size 499 (499 bytes)
+2026-12-11T08:30:24.583604-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Copying /var/lib/mysql/binlog.000002 to /var/tmp/xb-083023/binlog.000002
+2026-12-11T08:30:24.584208-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-083023/binlog.index
+2026-12-11T08:30:24.584222-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-083023/binlog.index
+2026-12-11T08:30:24.585164-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-083023/xtrabackup_binlog_info
+2026-12-11T08:30:24.585178-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-083023/xtrabackup_binlog_info
+2026-12-11T08:30:24.585536-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing FLUSH NO_WRITE_TO_BINLOG ENGINE LOGS...
+2026-12-11T08:30:24.586797-00:00 0 [Note] [MY-011825] [Xtrabackup] The latest check point (for incremental): '169007453'
+2026-12-11T08:30:24.586802-00:00 0 [Note] [MY-011825] [Xtrabackup] Stopping log copying thread at LSN 169280800
+2026-12-11T08:30:24.586894-00:00 1 [Note] [MY-011825] [Xtrabackup] >> log scanned up to (169281717)
+2026-12-11T08:30:25.594123-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing UNLOCK TABLES
+2026-12-11T08:30:25.594318-00:00 0 [Note] [MY-011825] [Xtrabackup] All tables unlocked
+2026-12-11T08:30:25.594371-00:00 0 [Note] [MY-011825] [Xtrabackup] Total time Server is locked by LOCK TABLES FOR BACKUP is: 2.441 seconds
+2026-12-11T08:30:25.594476-00:00 0 [Note] [MY-011825] [Xtrabackup] Copying ib_buffer_pool to /var/tmp/xb-083023/ib_buffer_pool, size 6233 (6.09 KiB)
+2026-12-11T08:30:25.594809-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Copying ib_buffer_pool to /var/tmp/xb-083023/ib_buffer_pool
+2026-12-11T08:30:25.595446-00:00 0 [Note] [MY-011825] [Xtrabackup] Backup created in directory '/var/tmp/xb-083023/'
+2026-12-11T08:30:25.595462-00:00 0 [Note] [MY-011825] [Xtrabackup] MySQL binlog position: filename 'binlog.000002', position '499', GTID of the last change '4cd9d884-f537-11f1-849d-4a58776d280f:1-132'
+2026-12-11T08:30:25.595543-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-083023/backup-my.cnf
+2026-12-11T08:30:25.595577-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-083023/backup-my.cnf
+2026-12-11T08:30:25.596661-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-083023/xtrabackup_info
+2026-12-11T08:30:25.596701-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-083023/xtrabackup_info
+2026-12-11T08:30:25.597300-00:00 0 [Note] [MY-011825] [Xtrabackup] Backup size: 207.98 MiB (218083688 bytes)
+2026-12-11T08:30:26.597518-00:00 0 [Note] [MY-011825] [Xtrabackup] Transaction log of lsn (169007453) to (169290080) was copied.
+2026-12-11T08:30:26.802509-00:00 0 [Note] [MY-011825] [Xtrabackup] completed OK!
+2026-12-11T08:30:42.352858-00:00 0 [Note] [MY-011825] [Xtrabackup] recognized server arguments: --server-id=261668308 --datadir=/var/lib/mysql --log_bin=binlog 
+2026-12-11T08:30:42.352936-00:00 0 [Note] [MY-011825] [Xtrabackup] recognized client arguments: --socket=/var/lib/mysql/mysql.sock --user=root --password=* --socket=/var/lib/mysql/mysql.sock --backup=1 --target-dir=/var/tmp/xb-083042 
+xtrabackup version 9.7.2-3 based on MySQL server 9.7.2 Linux (aarch64) (revision id: 36885fb8)
+2026-12-11T08:30:42.352952-00:00 0 [Note] [MY-011825] [Xtrabackup] Connecting to MySQL server host: localhost, user: root, password: set, port: not set, socket: /var/lib/mysql/mysql.sock, purpose: backup
+2026-12-11T08:30:42.356011-00:00 0 [Note] [MY-011825] [Xtrabackup] Using server version 9.7.4-4
+2026-12-11T08:30:42.357030-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing LOCK TABLES FOR BACKUP ...
+2026-12-11T08:30:42.358486-00:00 0 [Note] [MY-011825] [Xtrabackup] uses posix_fadvise().
+2026-12-11T08:30:42.358501-00:00 0 [Note] [MY-011825] [Xtrabackup] cd to /var/lib/mysql
+2026-12-11T08:30:42.358507-00:00 0 [Note] [MY-011825] [Xtrabackup] open files limit requested 0, set to 1048576
+2026-12-11T08:30:42.358688-00:00 0 [Note] [MY-011825] [Xtrabackup] using the following InnoDB configuration:
+2026-12-11T08:30:42.358693-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_data_home_dir = .
+2026-12-11T08:30:42.358695-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_data_file_path = ibdata1:12M:autoextend
+2026-12-11T08:30:42.358702-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_log_group_home_dir = ./
+2026-12-11T08:30:42.358706-00:00 0 [Note] [MY-011825] [Xtrabackup] innodb_redo_log_capacity = 104857600
+2026-12-11T08:30:42.359360-00:00 0 [Note] [MY-011825] [Xtrabackup] inititialize_service_handles suceeded
+2026-12-11T08:30:42.363602-00:00 0 [Note] [MY-011825] [Xtrabackup] Connecting to MySQL server host: localhost, user: root, password: set, port: not set, socket: /var/lib/mysql/mysql.sock, purpose: redo log archive
+2026-12-11T08:30:42.365609-00:00 0 [Note] [MY-011825] [Xtrabackup] Redo Log Archiving is not set up.
+2026-12-11T08:30:42.464190-00:00 0 [Note] [MY-011825] [Xtrabackup] Starting to parse redo log at lsn = 169007195
+2026-12-11T08:30:42.465249-00:00 1 [Note] [MY-011825] [Xtrabackup] >> log scanned up to (169448681)
+2026-12-11T08:30:42.465726-00:00 0 [Note] [MY-012953] [InnoDB] Disabling background ibuf IO read threads.
+2026-12-11T08:30:42.666589-00:00 0 [Note] [MY-011825] [Xtrabackup] Generating a list of tablespaces
+2026-12-11T08:30:42.666644-00:00 0 [Note] [MY-012204] [InnoDB] Scanning './'
+2026-12-11T08:30:42.667949-00:00 0 [Note] [MY-012208] [InnoDB] Completed space ID check of 2 files.
+2026-12-11T08:30:42.668822-00:00 0 [Warning] [MY-012091] [InnoDB] Allocated tablespace ID 3 for lab/w, old maximum was 0
+2026-12-11T08:30:42.669455-00:00 0 [Note] [MY-013252] [InnoDB] Using undo tablespace './undo_001'.
+2026-12-11T08:30:42.669869-00:00 0 [Note] [MY-013795] [InnoDB] Encryption key is loaded for undo tablespace 'innodb_undo_001'.
+2026-12-11T08:30:42.669929-00:00 0 [Note] [MY-013252] [InnoDB] Using undo tablespace './undo_002'.
+2026-12-11T08:30:42.670273-00:00 0 [Note] [MY-013795] [InnoDB] Encryption key is loaded for undo tablespace 'innodb_undo_002'.
+2026-12-11T08:30:42.670574-00:00 0 [Note] [MY-012910] [InnoDB] Opened 2 existing undo tablespaces.
+2026-12-11T08:30:42.671016-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 2, Copying ./lab/big.ibd to /var/tmp/xb-083042/lab/big.ibd, size 142606336 (136.00 MiB)
+2026-12-11T08:30:42.756180-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 2, Done: Copying ./lab/big.ibd to /var/tmp/xb-083042/lab/big.ibd
+2026-12-11T08:30:42.759457-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967294, Copying ./mysql.ibd to /var/tmp/xb-083042/mysql.ibd, size 27262976 (26.00 MiB)
+2026-12-11T08:30:42.778450-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967294, Done: Copying ./mysql.ibd to /var/tmp/xb-083042/mysql.ibd
+2026-12-11T08:30:42.780791-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967279, Copying ./undo_001 to /var/tmp/xb-083042/undo_001, size 16777216 (16.00 MiB)
+2026-12-11T08:30:42.791342-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967279, Done: Copying ./undo_001 to /var/tmp/xb-083042/undo_001
+2026-12-11T08:30:42.793377-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967278, Copying ./undo_002 to /var/tmp/xb-083042/undo_002, size 16777216 (16.00 MiB)
+2026-12-11T08:30:42.813577-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 4294967278, Done: Copying ./undo_002 to /var/tmp/xb-083042/undo_002
+2026-12-11T08:30:42.816206-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 0, Copying ./ibdata1 to /var/tmp/xb-083042/ibdata1, size 12582912 (12.00 MiB)
+2026-12-11T08:30:42.824696-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 0, Done: Copying ./ibdata1 to /var/tmp/xb-083042/ibdata1
+2026-12-11T08:30:42.828251-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 3, Copying ./lab/w.ibd to /var/tmp/xb-083042/lab/w.ibd, size 114688 (112.00 KiB)
+2026-12-11T08:30:42.828341-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 3, Done: Copying ./lab/w.ibd to /var/tmp/xb-083042/lab/w.ibd
+2026-12-11T08:30:42.829115-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 1, Copying ./sys/sys_config.ibd to /var/tmp/xb-083042/sys/sys_config.ibd, size 114688 (112.00 KiB)
+2026-12-11T08:30:42.829198-00:00 2 [Note] [MY-011825] [Xtrabackup] space_id: 1, Done: Copying ./sys/sys_config.ibd to /var/tmp/xb-083042/sys/sys_config.ibd
+2026-12-11T08:30:43.466294-00:00 1 [Note] [MY-011825] [Xtrabackup] >> log scanned up to (169458270)
+2026-12-11T08:30:43.671250-00:00 0 [Note] [MY-011825] [Xtrabackup] Starting to backup non-InnoDB tables and files
+2026-12-11T08:30:43.672327-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/table_lock_waits_126.sdi to /var/tmp/xb-083042/performance_schema/table_lock_waits_126.sdi, size 56653 (55.33 KiB)
+2026-12-11T08:30:43.672455-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/table_lock_waits_126.sdi to /var/tmp/xb-083042/performance_schema/table_lock_waits_126.sdi
+2026-12-11T08:30:43.673154-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_conn_180.sdi to /var/tmp/xb-083042/performance_schema/replication_conn_180.sdi, size 46243 (45.16 KiB)
+2026-12-11T08:30:43.673285-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_conn_180.sdi to /var/tmp/xb-083042/performance_schema/replication_conn_180.sdi
+2026-12-11T08:30:43.674861-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_136.sdi to /var/tmp/xb-083042/performance_schema/events_statement_136.sdi, size 38931 (38.02 KiB)
+2026-12-11T08:30:43.674957-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_136.sdi to /var/tmp/xb-083042/performance_schema/events_statement_136.sdi
+2026-12-11T08:30:43.675529-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_137.sdi to /var/tmp/xb-083042/performance_schema/events_statement_137.sdi, size 38931 (38.02 KiB)
+2026-12-11T08:30:43.675630-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_137.sdi to /var/tmp/xb-083042/performance_schema/events_statement_137.sdi
+2026-12-11T08:30:43.676344-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_138.sdi to /var/tmp/xb-083042/performance_schema/events_statement_138.sdi, size 38490 (37.59 KiB)
+2026-12-11T08:30:43.676455-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_138.sdi to /var/tmp/xb-083042/performance_schema/events_statement_138.sdi
+2026-12-11T08:30:43.677079-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/prepared_stateme_193.sdi to /var/tmp/xb-083042/performance_schema/prepared_stateme_193.sdi, size 35532 (34.70 KiB)
+2026-12-11T08:30:43.677165-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/prepared_stateme_193.sdi to /var/tmp/xb-083042/performance_schema/prepared_stateme_193.sdi
+2026-12-11T08:30:43.677653-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/table_io_waits_s_124.sdi to /var/tmp/xb-083042/performance_schema/table_io_waits_s_124.sdi, size 32846 (32.08 KiB)
+2026-12-11T08:30:43.677743-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/table_io_waits_s_124.sdi to /var/tmp/xb-083042/performance_schema/table_io_waits_s_124.sdi
+2026-12-11T08:30:43.678127-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_144.sdi to /var/tmp/xb-083042/performance_schema/events_statement_144.sdi, size 32741 (31.97 KiB)
+2026-12-11T08:30:43.678200-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_144.sdi to /var/tmp/xb-083042/performance_schema/events_statement_144.sdi
+2026-12-11T08:30:43.679231-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/table_io_waits_s_125.sdi to /var/tmp/xb-083042/performance_schema/table_io_waits_s_125.sdi, size 31980 (31.23 KiB)
+2026-12-11T08:30:43.679306-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/table_io_waits_s_125.sdi to /var/tmp/xb-083042/performance_schema/table_io_waits_s_125.sdi
+2026-12-11T08:30:43.680475-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_145.sdi to /var/tmp/xb-083042/performance_schema/events_statement_145.sdi, size 31368 (30.63 KiB)
+2026-12-11T08:30:43.680545-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_145.sdi to /var/tmp/xb-083042/performance_schema/events_statement_145.sdi
+2026-12-11T08:30:43.680994-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_186.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_186.sdi, size 27382 (26.74 KiB)
+2026-12-11T08:30:43.681062-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_186.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_186.sdi
+2026-12-11T08:30:43.681595-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_140.sdi to /var/tmp/xb-083042/performance_schema/events_statement_140.sdi, size 27110 (26.47 KiB)
+2026-12-11T08:30:43.681688-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_140.sdi to /var/tmp/xb-083042/performance_schema/events_statement_140.sdi
+2026-12-11T08:30:43.682177-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/host_cache_110.sdi to /var/tmp/xb-083042/performance_schema/host_cache_110.sdi, size 26960 (26.33 KiB)
+2026-12-11T08:30:43.682243-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/host_cache_110.sdi to /var/tmp/xb-083042/performance_schema/host_cache_110.sdi
+2026-12-11T08:30:43.682898-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_139.sdi to /var/tmp/xb-083042/performance_schema/events_statement_139.sdi, size 26283 (25.67 KiB)
+2026-12-11T08:30:43.682965-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_139.sdi to /var/tmp/xb-083042/performance_schema/events_statement_139.sdi
+2026-12-11T08:30:43.684218-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_142.sdi to /var/tmp/xb-083042/performance_schema/events_statement_142.sdi, size 26255 (25.64 KiB)
+2026-12-11T08:30:43.684279-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_142.sdi to /var/tmp/xb-083042/performance_schema/events_statement_142.sdi
+2026-12-11T08:30:43.684673-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_141.sdi to /var/tmp/xb-083042/performance_schema/events_statement_141.sdi, size 26254 (25.64 KiB)
+2026-12-11T08:30:43.684729-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_141.sdi to /var/tmp/xb-083042/performance_schema/events_statement_141.sdi
+2026-12-11T08:30:43.685168-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/file_summary_by__109.sdi to /var/tmp/xb-083042/performance_schema/file_summary_by__109.sdi, size 25644 (25.04 KiB)
+2026-12-11T08:30:43.685236-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/file_summary_by__109.sdi to /var/tmp/xb-083042/performance_schema/file_summary_by__109.sdi
+2026-12-11T08:30:43.685829-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_143.sdi to /var/tmp/xb-083042/performance_schema/events_statement_143.sdi, size 25407 (24.81 KiB)
+2026-12-11T08:30:43.685893-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_143.sdi to /var/tmp/xb-083042/performance_schema/events_statement_143.sdi
+2026-12-11T08:30:43.686302-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_conn_182.sdi to /var/tmp/xb-083042/performance_schema/replication_conn_182.sdi, size 24370 (23.80 KiB)
+2026-12-11T08:30:43.686363-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_conn_182.sdi to /var/tmp/xb-083042/performance_schema/replication_conn_182.sdi
+2026-12-11T08:30:43.686785-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/threads_127.sdi to /var/tmp/xb-083042/performance_schema/threads_127.sdi, size 23665 (23.11 KiB)
+2026-12-11T08:30:43.686841-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/threads_127.sdi to /var/tmp/xb-083042/performance_schema/threads_127.sdi
+2026-12-11T08:30:43.687265-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/socket_summary_b_165.sdi to /var/tmp/xb-083042/performance_schema/socket_summary_b_165.sdi, size 21692 (21.18 KiB)
+2026-12-11T08:30:43.687328-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/socket_summary_b_165.sdi to /var/tmp/xb-083042/performance_schema/socket_summary_b_165.sdi
+2026-12-11T08:30:43.687790-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_148.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_148.sdi, size 21469 (20.97 KiB)
+2026-12-11T08:30:43.687857-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_148.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_148.sdi
+2026-12-11T08:30:43.689073-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_149.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_149.sdi, size 21469 (20.97 KiB)
+2026-12-11T08:30:43.689147-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_149.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_149.sdi
+2026-12-11T08:30:43.690164-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_150.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_150.sdi, size 21028 (20.54 KiB)
+2026-12-11T08:30:43.690230-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_150.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_150.sdi
+2026-12-11T08:30:43.690672-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/socket_summary_b_166.sdi to /var/tmp/xb-083042/performance_schema/socket_summary_b_166.sdi, size 20507 (20.03 KiB)
+2026-12-11T08:30:43.690744-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/socket_summary_b_166.sdi to /var/tmp/xb-083042/performance_schema/socket_summary_b_166.sdi
+2026-12-11T08:30:43.691180-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/file_summary_by__108.sdi to /var/tmp/xb-083042/performance_schema/file_summary_by__108.sdi, size 20489 (20.01 KiB)
+2026-12-11T08:30:43.691241-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/file_summary_by__108.sdi to /var/tmp/xb-083042/performance_schema/file_summary_by__108.sdi
+2026-12-11T08:30:43.692353-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_185.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_185.sdi, size 19901 (19.43 KiB)
+2026-12-11T08:30:43.692415-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_185.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_185.sdi
+2026-12-11T08:30:43.693675-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_cur_98.sdi to /var/tmp/xb-083042/performance_schema/events_waits_cur_98.sdi, size 17406 (17.00 KiB)
+2026-12-11T08:30:43.693731-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_cur_98.sdi to /var/tmp/xb-083042/performance_schema/events_waits_cur_98.sdi
+2026-12-11T08:30:43.694208-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_his_99.sdi to /var/tmp/xb-083042/performance_schema/events_waits_his_99.sdi, size 17406 (17.00 KiB)
+2026-12-11T08:30:43.694273-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_his_99.sdi to /var/tmp/xb-083042/performance_schema/events_waits_his_99.sdi
+2026-12-11T08:30:43.694681-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_his_100.sdi to /var/tmp/xb-083042/performance_schema/events_waits_his_100.sdi, size 16965 (16.57 KiB)
+2026-12-11T08:30:43.694750-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_his_100.sdi to /var/tmp/xb-083042/performance_schema/events_waits_his_100.sdi
+2026-12-11T08:30:43.695342-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_152.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_152.sdi, size 16635 (16.25 KiB)
+2026-12-11T08:30:43.695398-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_152.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_152.sdi
+2026-12-11T08:30:43.695812-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/data_locks_178.sdi to /var/tmp/xb-083042/performance_schema/data_locks_178.sdi, size 16132 (15.75 KiB)
+2026-12-11T08:30:43.695867-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/data_locks_178.sdi to /var/tmp/xb-083042/performance_schema/data_locks_178.sdi
+2026-12-11T08:30:43.697108-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/tls_channel_stat_210.sdi to /var/tmp/xb-083042/performance_schema/tls_channel_stat_210.sdi, size 15915 (15.54 KiB)
+2026-12-11T08:30:43.697159-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/tls_channel_stat_210.sdi to /var/tmp/xb-083042/performance_schema/tls_channel_stat_210.sdi
+2026-12-11T08:30:43.697502-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_151.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_151.sdi, size 15808 (15.44 KiB)
+2026-12-11T08:30:43.697547-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_151.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_151.sdi
+2026-12-11T08:30:43.697909-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_154.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_154.sdi, size 15780 (15.41 KiB)
+2026-12-11T08:30:43.697958-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_154.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_154.sdi
+2026-12-11T08:30:43.698324-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_153.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_153.sdi, size 15779 (15.41 KiB)
+2026-12-11T08:30:43.698371-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_153.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_153.sdi
+2026-12-11T08:30:43.698739-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_transacti_155.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_155.sdi, size 14932 (14.58 KiB)
+2026-12-11T08:30:43.698786-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_transacti_155.sdi to /var/tmp/xb-083042/performance_schema/events_transacti_155.sdi
+2026-12-11T08:30:43.699221-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/data_lock_waits_179.sdi to /var/tmp/xb-083042/performance_schema/data_lock_waits_179.sdi, size 14665 (14.32 KiB)
+2026-12-11T08:30:43.699285-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/data_lock_waits_179.sdi to /var/tmp/xb-083042/performance_schema/data_lock_waits_179.sdi
+2026-12-11T08:30:43.699607-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/binary_log_trans_209.sdi to /var/tmp/xb-083042/performance_schema/binary_log_trans_209.sdi, size 13221 (12.91 KiB)
+2026-12-11T08:30:43.699663-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/binary_log_trans_209.sdi to /var/tmp/xb-083042/performance_schema/binary_log_trans_209.sdi
+2026-12-11T08:30:43.700030-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/memory_summary_b_171.sdi to /var/tmp/xb-083042/performance_schema/memory_summary_b_171.sdi, size 12565 (12.27 KiB)
+2026-12-11T08:30:43.700091-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/memory_summary_b_171.sdi to /var/tmp/xb-083042/performance_schema/memory_summary_b_171.sdi
+2026-12-11T08:30:43.701405-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/slow_log_236.sdi to /var/tmp/xb-083042/mysql/slow_log_236.sdi, size 12527 (12.23 KiB)
+2026-12-11T08:30:43.701464-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/slow_log_236.sdi to /var/tmp/xb-083042/mysql/slow_log_236.sdi
+2026-12-11T08:30:43.702698-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_grou_187.sdi to /var/tmp/xb-083042/performance_schema/replication_grou_187.sdi, size 12378 (12.09 KiB)
+2026-12-11T08:30:43.702784-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_grou_187.sdi to /var/tmp/xb-083042/performance_schema/replication_grou_187.sdi
+2026-12-11T08:30:43.706052-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/metadata_locks_177.sdi to /var/tmp/xb-083042/performance_schema/metadata_locks_177.sdi, size 11919 (11.64 KiB)
+2026-12-11T08:30:43.706128-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/metadata_locks_177.sdi to /var/tmp/xb-083042/performance_schema/metadata_locks_177.sdi
+2026-12-11T08:30:43.707639-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/memory_summary_b_173.sdi to /var/tmp/xb-083042/performance_schema/memory_summary_b_173.sdi, size 11738 (11.46 KiB)
+2026-12-11T08:30:43.707697-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/memory_summary_b_173.sdi to /var/tmp/xb-083042/performance_schema/memory_summary_b_173.sdi
+2026-12-11T08:30:43.708025-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_cu_128.sdi to /var/tmp/xb-083042/performance_schema/events_stages_cu_128.sdi, size 11733 (11.46 KiB)
+2026-12-11T08:30:43.708076-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_cu_128.sdi to /var/tmp/xb-083042/performance_schema/events_stages_cu_128.sdi
+2026-12-11T08:30:43.708477-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_hi_129.sdi to /var/tmp/xb-083042/performance_schema/events_stages_hi_129.sdi, size 11733 (11.46 KiB)
+2026-12-11T08:30:43.708527-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_hi_129.sdi to /var/tmp/xb-083042/performance_schema/events_stages_hi_129.sdi
+2026-12-11T08:30:43.709484-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/memory_summary_b_172.sdi to /var/tmp/xb-083042/performance_schema/memory_summary_b_172.sdi, size 11710 (11.44 KiB)
+2026-12-11T08:30:43.709548-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/memory_summary_b_172.sdi to /var/tmp/xb-083042/performance_schema/memory_summary_b_172.sdi
+2026-12-11T08:30:43.709944-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/memory_summary_b_174.sdi to /var/tmp/xb-083042/performance_schema/memory_summary_b_174.sdi, size 11709 (11.43 KiB)
+2026-12-11T08:30:43.710015-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/memory_summary_b_174.sdi to /var/tmp/xb-083042/performance_schema/memory_summary_b_174.sdi
+2026-12-11T08:30:43.710352-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_hi_130.sdi to /var/tmp/xb-083042/performance_schema/events_stages_hi_130.sdi, size 11292 (11.03 KiB)
+2026-12-11T08:30:43.710408-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_hi_130.sdi to /var/tmp/xb-083042/performance_schema/events_stages_hi_130.sdi
+2026-12-11T08:30:43.710832-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/memory_summary_g_170.sdi to /var/tmp/xb-083042/performance_schema/memory_summary_g_170.sdi, size 10862 (10.61 KiB)
+2026-12-11T08:30:43.710884-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/memory_summary_g_170.sdi to /var/tmp/xb-083042/performance_schema/memory_summary_g_170.sdi
+2026-12-11T08:30:43.711909-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/processlist_114.sdi to /var/tmp/xb-083042/performance_schema/processlist_114.sdi, size 10806 (10.55 KiB)
+2026-12-11T08:30:43.711969-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/processlist_114.sdi to /var/tmp/xb-083042/performance_schema/processlist_114.sdi
+2026-12-11T08:30:43.713353-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/table_handles_175.sdi to /var/tmp/xb-083042/performance_schema/table_handles_175.sdi, size 9671 (9.44 KiB)
+2026-12-11T08:30:43.713417-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/table_handles_175.sdi to /var/tmp/xb-083042/performance_schema/table_handles_175.sdi
+2026-12-11T08:30:43.713739-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/keyring_componen_213.sdi to /var/tmp/xb-083042/performance_schema/keyring_componen_213.sdi, size 9531 (9.31 KiB)
+2026-12-11T08:30:43.713791-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/keyring_componen_213.sdi to /var/tmp/xb-083042/performance_schema/keyring_componen_213.sdi
+2026-12-11T08:30:43.714159-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_grou_181.sdi to /var/tmp/xb-083042/performance_schema/replication_grou_181.sdi, size 9510 (9.29 KiB)
+2026-12-11T08:30:43.714224-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_grou_181.sdi to /var/tmp/xb-083042/performance_schema/replication_grou_181.sdi
+2026-12-11T08:30:43.714571-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/global_variable__206.sdi to /var/tmp/xb-083042/performance_schema/global_variable__206.sdi, size 9441 (9.22 KiB)
+2026-12-11T08:30:43.714627-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/global_variable__206.sdi to /var/tmp/xb-083042/performance_schema/global_variable__206.sdi
+2026-12-11T08:30:43.714954-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/socket_instances_164.sdi to /var/tmp/xb-083042/performance_schema/socket_instances_164.sdi, size 9132 (8.92 KiB)
+2026-12-11T08:30:43.715013-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/socket_instances_164.sdi to /var/tmp/xb-083042/performance_schema/socket_instances_164.sdi
+2026-12-11T08:30:43.716151-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_su_132.sdi to /var/tmp/xb-083042/performance_schema/events_stages_su_132.sdi, size 8543 (8.34 KiB)
+2026-12-11T08:30:43.716190-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_su_132.sdi to /var/tmp/xb-083042/performance_schema/events_stages_su_132.sdi
+2026-12-11T08:30:43.717358-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_105.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_105.sdi, size 8542 (8.34 KiB)
+2026-12-11T08:30:43.717406-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_105.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_105.sdi
+2026-12-11T08:30:43.717758-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_errors_su_158.sdi to /var/tmp/xb-083042/performance_schema/events_errors_su_158.sdi, size 8540 (8.34 KiB)
+2026-12-11T08:30:43.717806-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_errors_su_158.sdi to /var/tmp/xb-083042/performance_schema/events_errors_su_158.sdi
+2026-12-11T08:30:43.718200-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_183.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_183.sdi, size 8247 (8.05 KiB)
+2026-12-11T08:30:43.718250-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_183.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_183.sdi
+2026-12-11T08:30:43.718589-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/temporary_accoun_176.sdi to /var/tmp/xb-083042/performance_schema/temporary_accoun_176.sdi, size 8242 (8.05 KiB)
+2026-12-11T08:30:43.718644-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/temporary_accoun_176.sdi to /var/tmp/xb-083042/performance_schema/temporary_accoun_176.sdi
+2026-12-11T08:30:43.719005-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_102.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_102.sdi, size 8018 (7.83 KiB)
+2026-12-11T08:30:43.719048-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_102.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_102.sdi
+2026-12-11T08:30:43.720120-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/variables_info_204.sdi to /var/tmp/xb-083042/performance_schema/variables_info_204.sdi, size 7982 (7.79 KiB)
+2026-12-11T08:30:43.720168-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/variables_info_204.sdi to /var/tmp/xb-083042/performance_schema/variables_info_204.sdi
+2026-12-11T08:30:43.720463-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_instrument_118.sdi to /var/tmp/xb-083042/performance_schema/setup_instrument_118.sdi, size 7959 (7.77 KiB)
+2026-12-11T08:30:43.720513-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_instrument_118.sdi to /var/tmp/xb-083042/performance_schema/setup_instrument_118.sdi
+2026-12-11T08:30:43.720878-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_147.sdi to /var/tmp/xb-083042/performance_schema/events_statement_147.sdi, size 7869 (7.68 KiB)
+2026-12-11T08:30:43.720926-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_147.sdi to /var/tmp/xb-083042/performance_schema/events_statement_147.sdi
+2026-12-11T08:30:43.721232-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/objects_summary__112.sdi to /var/tmp/xb-083042/performance_schema/objects_summary__112.sdi, size 7844 (7.66 KiB)
+2026-12-11T08:30:43.721281-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/objects_summary__112.sdi to /var/tmp/xb-083042/performance_schema/objects_summary__112.sdi
+2026-12-11T08:30:43.721702-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_su_131.sdi to /var/tmp/xb-083042/performance_schema/events_stages_su_131.sdi, size 7717 (7.54 KiB)
+2026-12-11T08:30:43.721757-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_su_131.sdi to /var/tmp/xb-083042/performance_schema/events_stages_su_131.sdi
+2026-12-11T08:30:43.722165-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_errors_su_159.sdi to /var/tmp/xb-083042/performance_schema/events_errors_su_159.sdi, size 7716 (7.54 KiB)
+2026-12-11T08:30:43.722210-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_errors_su_159.sdi to /var/tmp/xb-083042/performance_schema/events_errors_su_159.sdi
+2026-12-11T08:30:43.722491-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_103.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_103.sdi, size 7716 (7.54 KiB)
+2026-12-11T08:30:43.722536-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_103.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_103.sdi
+2026-12-11T08:30:43.722936-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_su_134.sdi to /var/tmp/xb-083042/performance_schema/events_stages_su_134.sdi, size 7689 (7.51 KiB)
+2026-12-11T08:30:43.722987-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_su_134.sdi to /var/tmp/xb-083042/performance_schema/events_stages_su_134.sdi
+2026-12-11T08:30:43.724227-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_su_133.sdi to /var/tmp/xb-083042/performance_schema/events_stages_su_133.sdi, size 7688 (7.51 KiB)
+2026-12-11T08:30:43.724272-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_su_133.sdi to /var/tmp/xb-083042/performance_schema/events_stages_su_133.sdi
+2026-12-11T08:30:43.724704-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_101.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_101.sdi, size 7688 (7.51 KiB)
+2026-12-11T08:30:43.724760-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_101.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_101.sdi
+2026-12-11T08:30:43.725095-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_104.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_104.sdi, size 7687 (7.51 KiB)
+2026-12-11T08:30:43.725198-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_104.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_104.sdi
+2026-12-11T08:30:43.725550-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_errors_su_157.sdi to /var/tmp/xb-083042/performance_schema/events_errors_su_157.sdi, size 7686 (7.51 KiB)
+2026-12-11T08:30:43.725592-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_errors_su_157.sdi to /var/tmp/xb-083042/performance_schema/events_errors_su_157.sdi
+2026-12-11T08:30:43.725935-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_errors_su_156.sdi to /var/tmp/xb-083042/performance_schema/events_errors_su_156.sdi, size 7685 (7.50 KiB)
+2026-12-11T08:30:43.725979-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_errors_su_156.sdi to /var/tmp/xb-083042/performance_schema/events_errors_su_156.sdi
+2026-12-11T08:30:43.727367-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/error_log_97.sdi to /var/tmp/xb-083042/performance_schema/error_log_97.sdi, size 7661 (7.48 KiB)
+2026-12-11T08:30:43.727409-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/error_log_97.sdi to /var/tmp/xb-083042/performance_schema/error_log_97.sdi
+2026-12-11T08:30:43.728683-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/file_instances_107.sdi to /var/tmp/xb-083042/performance_schema/file_instances_107.sdi, size 7565 (7.39 KiB)
+2026-12-11T08:30:43.728731-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/file_instances_107.sdi to /var/tmp/xb-083042/performance_schema/file_instances_107.sdi
+2026-12-11T08:30:43.729131-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_asyn_190.sdi to /var/tmp/xb-083042/performance_schema/replication_asyn_190.sdi, size 7265 (7.09 KiB)
+2026-12-11T08:30:43.729184-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_asyn_190.sdi to /var/tmp/xb-083042/performance_schema/replication_asyn_190.sdi
+2026-12-11T08:30:43.729494-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_metrics_121.sdi to /var/tmp/xb-083042/performance_schema/setup_metrics_121.sdi, size 6973 (6.81 KiB)
+2026-12-11T08:30:43.729537-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_metrics_121.sdi to /var/tmp/xb-083042/performance_schema/setup_metrics_121.sdi
+2026-12-11T08:30:43.729841-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_threads_123.sdi to /var/tmp/xb-083042/performance_schema/setup_threads_123.sdi, size 6912 (6.75 KiB)
+2026-12-11T08:30:43.729877-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_threads_123.sdi to /var/tmp/xb-083042/performance_schema/setup_threads_123.sdi
+2026-12-11T08:30:43.730170-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_errors_su_160.sdi to /var/tmp/xb-083042/performance_schema/events_errors_su_160.sdi, size 6844 (6.68 KiB)
+2026-12-11T08:30:43.730217-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_errors_su_160.sdi to /var/tmp/xb-083042/performance_schema/events_errors_su_160.sdi
+2026-12-11T08:30:43.730566-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_stages_su_135.sdi to /var/tmp/xb-083042/performance_schema/events_stages_su_135.sdi, size 6842 (6.68 KiB)
+2026-12-11T08:30:43.730613-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_stages_su_135.sdi to /var/tmp/xb-083042/performance_schema/events_stages_su_135.sdi
+2026-12-11T08:30:43.730889-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_waits_sum_106.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_106.sdi, size 6841 (6.68 KiB)
+2026-12-11T08:30:43.730933-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_waits_sum_106.sdi to /var/tmp/xb-083042/performance_schema/events_waits_sum_106.sdi
+2026-12-11T08:30:43.732152-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_188.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_188.sdi, size 6752 (6.59 KiB)
+2026-12-11T08:30:43.732197-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_188.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_188.sdi
+2026-12-11T08:30:43.732524-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_objects_122.sdi to /var/tmp/xb-083042/performance_schema/setup_objects_122.sdi, size 6428 (6.28 KiB)
+2026-12-11T08:30:43.732561-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_objects_122.sdi to /var/tmp/xb-083042/performance_schema/setup_objects_122.sdi
+2026-12-11T08:30:43.732952-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/variables_metada_205.sdi to /var/tmp/xb-083042/performance_schema/variables_metada_205.sdi, size 6406 (6.26 KiB)
+2026-12-11T08:30:43.732995-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/variables_metada_205.sdi to /var/tmp/xb-083042/performance_schema/variables_metada_205.sdi
+2026-12-11T08:30:43.733303-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_actors_116.sdi to /var/tmp/xb-083042/performance_schema/setup_actors_116.sdi, size 6181 (6.04 KiB)
+2026-12-11T08:30:43.733339-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_actors_116.sdi to /var/tmp/xb-083042/performance_schema/setup_actors_116.sdi
+2026-12-11T08:30:43.733711-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/accounts_162.sdi to /var/tmp/xb-083042/performance_schema/accounts_162.sdi, size 6156 (6.01 KiB)
+2026-12-11T08:30:43.733751-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/accounts_162.sdi to /var/tmp/xb-083042/performance_schema/accounts_162.sdi
+2026-12-11T08:30:43.734053-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/events_statement_146.sdi to /var/tmp/xb-083042/performance_schema/events_statement_146.sdi, size 6147 (6.00 KiB)
+2026-12-11T08:30:43.734097-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/events_statement_146.sdi to /var/tmp/xb-083042/performance_schema/events_statement_146.sdi
+2026-12-11T08:30:43.735495-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/general_log_235.sdi to /var/tmp/xb-083042/mysql/general_log_235.sdi, size 5994 (5.85 KiB)
+2026-12-11T08:30:43.735552-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/general_log_235.sdi to /var/tmp/xb-083042/mysql/general_log_235.sdi
+2026-12-11T08:30:43.735859-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/rwlock_instances_115.sdi to /var/tmp/xb-083042/performance_schema/rwlock_instances_115.sdi, size 5973 (5.83 KiB)
+2026-12-11T08:30:43.735899-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/rwlock_instances_115.sdi to /var/tmp/xb-083042/performance_schema/rwlock_instances_115.sdi
+2026-12-11T08:30:43.736204-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/user_defined_fun_208.sdi to /var/tmp/xb-083042/performance_schema/user_defined_fun_208.sdi, size 5813 (5.68 KiB)
+2026-12-11T08:30:43.736250-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/user_defined_fun_208.sdi to /var/tmp/xb-083042/performance_schema/user_defined_fun_208.sdi
+2026-12-11T08:30:43.736648-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/malloc_stats_tot_211.sdi to /var/tmp/xb-083042/performance_schema/malloc_stats_tot_211.sdi, size 5722 (5.59 KiB)
+2026-12-11T08:30:43.736691-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/malloc_stats_tot_211.sdi to /var/tmp/xb-083042/performance_schema/malloc_stats_tot_211.sdi
+2026-12-11T08:30:43.737046-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_asyn_191.sdi to /var/tmp/xb-083042/performance_schema/replication_asyn_191.sdi, size 5339 (5.21 KiB)
+2026-12-11T08:30:43.737102-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_asyn_191.sdi to /var/tmp/xb-083042/performance_schema/replication_asyn_191.sdi
+2026-12-11T08:30:43.737530-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/hosts_163.sdi to /var/tmp/xb-083042/performance_schema/hosts_163.sdi, size 5302 (5.18 KiB)
+2026-12-11T08:30:43.737576-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/hosts_163.sdi to /var/tmp/xb-083042/performance_schema/hosts_163.sdi
+2026-12-11T08:30:43.737965-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/users_161.sdi to /var/tmp/xb-083042/performance_schema/users_161.sdi, size 5301 (5.18 KiB)
+2026-12-11T08:30:43.738101-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/users_161.sdi to /var/tmp/xb-083042/performance_schema/users_161.sdi
+2026-12-11T08:30:43.739609-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/mutex_instances_111.sdi to /var/tmp/xb-083042/performance_schema/mutex_instances_111.sdi, size 5158 (5.04 KiB)
+2026-12-11T08:30:43.739653-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/mutex_instances_111.sdi to /var/tmp/xb-083042/performance_schema/mutex_instances_111.sdi
+2026-12-11T08:30:43.739943-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/malloc_stats_212.sdi to /var/tmp/xb-083042/performance_schema/malloc_stats_212.sdi, size 4941 (4.83 KiB)
+2026-12-11T08:30:43.740000-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/malloc_stats_212.sdi to /var/tmp/xb-083042/performance_schema/malloc_stats_212.sdi
+2026-12-11T08:30:43.740415-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/status_by_accoun_195.sdi to /var/tmp/xb-083042/performance_schema/status_by_accoun_195.sdi, size 4941 (4.83 KiB)
+2026-12-11T08:30:43.740457-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/status_by_accoun_195.sdi to /var/tmp/xb-083042/performance_schema/status_by_accoun_195.sdi
+2026-12-11T08:30:43.740758-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_184.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_184.sdi, size 4908 (4.79 KiB)
+2026-12-11T08:30:43.740797-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_184.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_184.sdi
+2026-12-11T08:30:43.741186-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_meters_120.sdi to /var/tmp/xb-083042/performance_schema/setup_meters_120.sdi, size 4855 (4.74 KiB)
+2026-12-11T08:30:43.741226-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_meters_120.sdi to /var/tmp/xb-083042/performance_schema/setup_meters_120.sdi
+2026-12-11T08:30:43.742297-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/session_account__168.sdi to /var/tmp/xb-083042/performance_schema/session_account__168.sdi, size 4725 (4.61 KiB)
+2026-12-11T08:30:43.742337-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/session_account__168.sdi to /var/tmp/xb-083042/performance_schema/session_account__168.sdi
+2026-12-11T08:30:43.742722-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/session_connect__167.sdi to /var/tmp/xb-083042/performance_schema/session_connect__167.sdi, size 4717 (4.61 KiB)
+2026-12-11T08:30:43.742760-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/session_connect__167.sdi to /var/tmp/xb-083042/performance_schema/session_connect__167.sdi
+2026-12-11T08:30:43.743048-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/keyring_keys_169.sdi to /var/tmp/xb-083042/performance_schema/keyring_keys_169.sdi, size 4685 (4.58 KiB)
+2026-12-11T08:30:43.743088-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/keyring_keys_169.sdi to /var/tmp/xb-083042/performance_schema/keyring_keys_169.sdi
+2026-12-11T08:30:43.743661-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/replication_appl_189.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_189.sdi, size 4623 (4.51 KiB)
+2026-12-11T08:30:43.743718-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/replication_appl_189.sdi to /var/tmp/xb-083042/performance_schema/replication_appl_189.sdi
+2026-12-11T08:30:43.745096-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/performance_time_113.sdi to /var/tmp/xb-083042/performance_schema/performance_time_113.sdi, size 4315 (4.21 KiB)
+2026-12-11T08:30:43.745154-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/performance_time_113.sdi to /var/tmp/xb-083042/performance_schema/performance_time_113.sdi
+2026-12-11T08:30:43.746831-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/log_status_192.sdi to /var/tmp/xb-083042/performance_schema/log_status_192.sdi, size 4305 (4.20 KiB)
+2026-12-11T08:30:43.746910-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/log_status_192.sdi to /var/tmp/xb-083042/performance_schema/log_status_192.sdi
+2026-12-11T08:30:43.748993-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_loggers_119.sdi to /var/tmp/xb-083042/performance_schema/setup_loggers_119.sdi, size 4171 (4.07 KiB)
+2026-12-11T08:30:43.749224-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_loggers_119.sdi to /var/tmp/xb-083042/performance_schema/setup_loggers_119.sdi
+2026-12-11T08:30:43.749700-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/user_variables_b_194.sdi to /var/tmp/xb-083042/performance_schema/user_variables_b_194.sdi, size 4122 (4.03 KiB)
+2026-12-11T08:30:43.749827-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/user_variables_b_194.sdi to /var/tmp/xb-083042/performance_schema/user_variables_b_194.sdi
+2026-12-11T08:30:43.750424-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/variables_by_thr_201.sdi to /var/tmp/xb-083042/performance_schema/variables_by_thr_201.sdi, size 4118 (4.02 KiB)
+2026-12-11T08:30:43.750474-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/variables_by_thr_201.sdi to /var/tmp/xb-083042/performance_schema/variables_by_thr_201.sdi
+2026-12-11T08:30:43.750794-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/status_by_thread_197.sdi to /var/tmp/xb-083042/performance_schema/status_by_thread_197.sdi, size 4115 (4.02 KiB)
+2026-12-11T08:30:43.750834-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/status_by_thread_197.sdi to /var/tmp/xb-083042/performance_schema/status_by_thread_197.sdi
+2026-12-11T08:30:43.751238-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/status_by_host_196.sdi to /var/tmp/xb-083042/performance_schema/status_by_host_196.sdi, size 4087 (3.99 KiB)
+2026-12-11T08:30:43.751290-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/status_by_host_196.sdi to /var/tmp/xb-083042/performance_schema/status_by_host_196.sdi
+2026-12-11T08:30:43.751588-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/status_by_user_198.sdi to /var/tmp/xb-083042/performance_schema/status_by_user_198.sdi, size 4086 (3.99 KiB)
+2026-12-11T08:30:43.751640-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/status_by_user_198.sdi to /var/tmp/xb-083042/performance_schema/status_by_user_198.sdi
+2026-12-11T08:30:43.753662-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/cond_instances_96.sdi to /var/tmp/xb-083042/performance_schema/cond_instances_96.sdi, size 3977 (3.88 KiB)
+2026-12-11T08:30:43.753790-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/cond_instances_96.sdi to /var/tmp/xb-083042/performance_schema/cond_instances_96.sdi
+2026-12-11T08:30:43.755149-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/setup_consumers_117.sdi to /var/tmp/xb-083042/performance_schema/setup_consumers_117.sdi, size 3283 (3.21 KiB)
+2026-12-11T08:30:43.755244-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/setup_consumers_117.sdi to /var/tmp/xb-083042/performance_schema/setup_consumers_117.sdi
+2026-12-11T08:30:43.755956-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/persisted_variab_207.sdi to /var/tmp/xb-083042/performance_schema/persisted_variab_207.sdi, size 3246 (3.17 KiB)
+2026-12-11T08:30:43.756033-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/persisted_variab_207.sdi to /var/tmp/xb-083042/performance_schema/persisted_variab_207.sdi
+2026-12-11T08:30:43.757229-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/session_variable_203.sdi to /var/tmp/xb-083042/performance_schema/session_variable_203.sdi, size 3244 (3.17 KiB)
+2026-12-11T08:30:43.757303-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/session_variable_203.sdi to /var/tmp/xb-083042/performance_schema/session_variable_203.sdi
+2026-12-11T08:30:43.757798-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/global_variables_202.sdi to /var/tmp/xb-083042/performance_schema/global_variables_202.sdi, size 3243 (3.17 KiB)
+2026-12-11T08:30:43.757847-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/global_variables_202.sdi to /var/tmp/xb-083042/performance_schema/global_variables_202.sdi
+2026-12-11T08:30:43.758247-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/session_status_200.sdi to /var/tmp/xb-083042/performance_schema/session_status_200.sdi, size 3241 (3.17 KiB)
+2026-12-11T08:30:43.758285-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/session_status_200.sdi to /var/tmp/xb-083042/performance_schema/session_status_200.sdi
+2026-12-11T08:30:43.758788-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying performance_schema/global_status_199.sdi to /var/tmp/xb-083042/performance_schema/global_status_199.sdi, size 3240 (3.16 KiB)
+2026-12-11T08:30:43.758837-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying performance_schema/global_status_199.sdi to /var/tmp/xb-083042/performance_schema/global_status_199.sdi
+2026-12-11T08:30:43.759166-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/general_log.CSM to /var/tmp/xb-083042/mysql/general_log.CSM, size 35 (35 bytes)
+2026-12-11T08:30:43.759217-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/general_log.CSM to /var/tmp/xb-083042/mysql/general_log.CSM
+2026-12-11T08:30:43.760466-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/slow_log.CSM to /var/tmp/xb-083042/mysql/slow_log.CSM, size 35 (35 bytes)
+2026-12-11T08:30:43.760518-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/slow_log.CSM to /var/tmp/xb-083042/mysql/slow_log.CSM
+2026-12-11T08:30:43.760817-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/general_log.CSV to /var/tmp/xb-083042/mysql/general_log.CSV, size 0 (0 bytes)
+2026-12-11T08:30:43.760822-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/general_log.CSV to /var/tmp/xb-083042/mysql/general_log.CSV
+2026-12-11T08:30:43.761217-00:00 3 [Note] [MY-011825] [Xtrabackup] Copying mysql/slow_log.CSV to /var/tmp/xb-083042/mysql/slow_log.CSV, size 0 (0 bytes)
+2026-12-11T08:30:43.761221-00:00 3 [Note] [MY-011825] [Xtrabackup] Done: Copying mysql/slow_log.CSV to /var/tmp/xb-083042/mysql/slow_log.CSV
+2026-12-11T08:30:43.772093-00:00 0 [Note] [MY-011825] [Xtrabackup] Finished backing up non-InnoDB tables and files
+2026-12-11T08:30:43.772117-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing FLUSH NO_WRITE_TO_BINLOG BINARY LOGS
+2026-12-11T08:30:43.795725-00:00 0 [Note] [MY-011825] [Xtrabackup] Selecting LSN and binary log position from p_s.log_status
+2026-12-11T08:30:43.803394-00:00 0 [Note] [MY-011825] [Xtrabackup] Copying /var/lib/mysql/binlog.000003 to /var/tmp/xb-083042/binlog.000003 up to position 499, size 499 (499 bytes)
+2026-12-11T08:30:43.803436-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Copying /var/lib/mysql/binlog.000003 to /var/tmp/xb-083042/binlog.000003
+2026-12-11T08:30:43.808156-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-083042/binlog.index
+2026-12-11T08:30:43.808208-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-083042/binlog.index
+2026-12-11T08:30:43.816122-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-083042/xtrabackup_binlog_info
+2026-12-11T08:30:43.816184-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-083042/xtrabackup_binlog_info
+2026-12-11T08:30:43.821438-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing FLUSH NO_WRITE_TO_BINLOG ENGINE LOGS...
+2026-12-11T08:30:43.827534-00:00 0 [Note] [MY-011825] [Xtrabackup] The latest check point (for incremental): '169007453'
+2026-12-11T08:30:43.827549-00:00 0 [Note] [MY-011825] [Xtrabackup] Stopping log copying thread at LSN 169463310
+2026-12-11T08:30:43.827682-00:00 1 [Note] [MY-011825] [Xtrabackup] >> log scanned up to (169465062)
+2026-12-11T08:30:44.830536-00:00 0 [Note] [MY-011825] [Xtrabackup] Executing UNLOCK TABLES
+2026-12-11T08:30:44.830619-00:00 0 [Note] [MY-011825] [Xtrabackup] All tables unlocked
+2026-12-11T08:30:44.830633-00:00 0 [Note] [MY-011825] [Xtrabackup] Total time Server is locked by LOCK TABLES FOR BACKUP is: 2.474 seconds
+2026-12-11T08:30:44.830704-00:00 0 [Note] [MY-011825] [Xtrabackup] Copying ib_buffer_pool to /var/tmp/xb-083042/ib_buffer_pool, size 6233 (6.09 KiB)
+2026-12-11T08:30:44.830820-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Copying ib_buffer_pool to /var/tmp/xb-083042/ib_buffer_pool
+2026-12-11T08:30:44.831193-00:00 0 [Note] [MY-011825] [Xtrabackup] Backup created in directory '/var/tmp/xb-083042/'
+2026-12-11T08:30:44.831202-00:00 0 [Note] [MY-011825] [Xtrabackup] MySQL binlog position: filename 'binlog.000003', position '499', GTID of the last change '4cd9d884-f537-11f1-849d-4a58776d280f:1-222'
+2026-12-11T08:30:44.831328-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-083042/backup-my.cnf
+2026-12-11T08:30:44.831340-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-083042/backup-my.cnf
+2026-12-11T08:30:44.833067-00:00 0 [Note] [MY-011825] [Xtrabackup] Writing /var/tmp/xb-083042/xtrabackup_info
+2026-12-11T08:30:44.833079-00:00 0 [Note] [MY-011825] [Xtrabackup] Done: Writing file /var/tmp/xb-083042/xtrabackup_info
+2026-12-11T08:30:44.833586-00:00 0 [Note] [MY-011825] [Xtrabackup] Backup size: 208.15 MiB (218264936 bytes)
+2026-12-11T08:30:45.833818-00:00 0 [Note] [MY-011825] [Xtrabackup] Transaction log of lsn (169007453) to (169471340) was copied.
+2026-12-11T08:30:46.038307-00:00 0 [Note] [MY-011825] [Xtrabackup] completed OK!

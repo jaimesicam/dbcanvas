@@ -38,6 +38,7 @@ type lsSource struct {
 	// many of its leading lines they are (logsummary_copied.go).
 	CopiedFrom  string  `json:"copiedFrom,omitempty"`
 	CopiedLines int     `json:"copiedLines,omitempty"`
+	nodeGuessed bool    // the name was inferred, not stated by the log (lsResolveNameClashes)
 	Path        string  `json:"path,omitempty"`
 	Origin      string  `json:"origin"`           // upload | node
 	NodeID      string  `json:"nodeId,omitempty"` // canvas node id, when collected from one
@@ -209,6 +210,7 @@ func lsBuild(inputs []lsInput) *lsBundle {
 	// Merge in time order. Stable, and tie-broken by source then line, so two records
 	// written in the same microsecond on two nodes keep a deterministic order instead of
 	// shuffling between requests.
+	lsResolveNameClashes(b, inputs)
 	lsCopiedNotes(b, inputs, copies)
 	lsSortEvents(b.Events)
 	lsApplyNames(b)
@@ -227,6 +229,29 @@ func lsBuild(inputs []lsInput) *lsBundle {
 	b.Phases = lsBuildPhases(b)
 	b.Finding = lsFindings(b)
 	return b
+}
+
+// lsResolveNameClashes keeps two logs from claiming the same server at the same time. A name
+// that was only guessed (a Group Replication member that never states its own address) gives
+// way to the file's name when another log holds it too: g02 named gr01.err "gr0-3", which
+// gr03.err rightly was. Two logs of one server from different times keep the shared name.
+func lsResolveNameClashes(b *lsBundle, inputs []lsInput) {
+	for i := range b.Sources {
+		a := &b.Sources[i]
+		if !a.nodeGuessed {
+			continue
+		}
+		for j := range b.Sources {
+			o := &b.Sources[j]
+			if i == j || o.Node != a.Node || o.Engine != a.Engine {
+				continue
+			}
+			if a.FirstTS <= o.LastTS && o.FirstTS <= a.LastTS {
+				a.Node = lsNodeFromName(inputs[i].Name)
+				break
+			}
+		}
+	}
 }
 
 // lsSortEvents merges in time order. Stable, and tie-broken by source then line, so two
@@ -311,6 +336,9 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 		src.Node = lsNodeName(recs)
 		if src.Node == "" && src.Flavour == lsFlavourGroupRepl {
 			src.Node = lsGRNodeName(recs)
+			// Only the relay-log hint says who the server is; the fallback guesses from the
+			// views and can name another member (lsResolveNameClashes undoes the guess).
+			src.nodeGuessed = src.Node != "" && !lsGRNodeNameStated(recs)
 		}
 		names = lsUUIDNames(recs)
 		if src.Flavour == lsFlavourGalera {
@@ -335,7 +363,16 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 		src.Node = lsPGNodeName(recs)
 		src.PGPerf = lsPGScanPerf(recs)
 		for _, r := range recs {
-			e, keep := lsClassifyPG(r)
+			var e lsEvent
+			var keep bool
+			if r.Subsys == lsSubsysPgBackRest {
+				// archive_command's own output in the server's log: the backup history
+				// file it pushed, and its failures, are kept; each segment pushed is not.
+				e, keep = lsClassifyPgBackRest(r)
+				keep = keep && (e.Label == lsLabelPGBRHistory || e.Label == lsLabelPGBRArchFail || e.Label == lsLabelPGBRError)
+			} else {
+				e, keep = lsClassifyPG(r)
+			}
 			if !keep {
 				continue
 			}
@@ -387,6 +424,80 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 		if st, worst := lsMongoScanSlow(recs); st.Ops > 0 || st.Debug > 0 {
 			src.Mongo = &st
 			for _, e := range worst {
+				e.Src = idx
+				events = append(events, e)
+			}
+		}
+	case pktEngineProxySQL:
+		recs := lsFoldProxySQL([]byte(data))
+		src.Records = len(recs)
+		src.Flavour = pktEngineProxySQL
+		src.Node = in.Node
+		if src.Node == "" {
+			src.Node = lsPGToolNodeFromName(in.Name, pktEngineProxySQL)
+		}
+		for _, r := range recs {
+			if r.TS == 0 {
+				continue
+			}
+			if src.FirstTS == 0 || r.TS+in.Offset < src.FirstTS {
+				src.FirstTS = r.TS + in.Offset
+			}
+			if r.TS+in.Offset > src.LastTS {
+				src.LastTS = r.TS + in.Offset
+			}
+		}
+		for _, r := range recs {
+			if e, keep := lsClassifyProxySQL(r); keep {
+				e.Src = idx
+				events = append(events, e)
+			}
+		}
+	case pktEnginePgBackRest, pktEnginePgBouncer:
+		engine := src.Engine
+		recs := lsFoldPgTool([]byte(data), engine)
+		src.Records = len(recs)
+		// The file's span, not its events': PgBouncer can log nothing worth an event for
+		// twenty minutes and still have been there (its minute stats say so).
+		for _, r := range recs {
+			if r.TS == 0 {
+				continue
+			}
+			if src.FirstTS == 0 || r.TS+in.Offset < src.FirstTS {
+				src.FirstTS = r.TS + in.Offset
+			}
+			if r.TS+in.Offset > src.LastTS {
+				src.LastTS = r.TS + in.Offset
+			}
+		}
+		src.Flavour = engine
+		src.Node = in.Node
+		if src.Node == "" {
+			src.Node = lsPGToolNodeFromName(in.Name, engine)
+		}
+		for _, r := range recs {
+			var e lsEvent
+			var keep bool
+			if engine == pktEnginePgBackRest {
+				e, keep = lsClassifyPgBackRest(r)
+			} else {
+				e, keep = lsClassifyPgBouncer(r)
+			}
+			if keep {
+				e.Src = idx
+				events = append(events, e)
+			}
+		}
+	case pktEngineXtrabackup:
+		recs := lsFoldMySQL(data)
+		src.Records = len(recs)
+		src.Flavour = lsFlavourXtrabackup
+		src.Node = in.Node
+		if src.Node == "" {
+			src.Node = lsXBNodeFromName(in.Name)
+		}
+		for _, r := range recs {
+			if e, keep := lsClassifyXtrabackup(r); keep {
 				e.Src = idx
 				events = append(events, e)
 			}
@@ -446,6 +557,10 @@ func lsBuildSource(idx int, in lsInput) (lsSource, []lsEvent, map[string]string)
 			src.Records = len(recs)
 			src.Flavour = lsFlavourPBMAgent
 			src.Node = lsPBMNodeName(recs)
+			if src.Node == "" && in.Node == "" {
+				// mrs-1-pbm-agent.log is mrs-1's agent; outside Kubernetes nothing else names it.
+				src.Node = lsPBMNodeFromName(in.Name)
+			}
 			for _, r := range recs {
 				e, keep := lsClassifyPBM(r)
 				if !keep {
@@ -887,7 +1002,16 @@ func lsOverlap(sources []lsSource) (float64, bool) {
 	lo, hi := 0.0, 0.0
 	n := 0
 	for _, s := range sources {
-		if s.FirstTS == 0 {
+		// A backup tool's log covers the seconds its backup ran: it is evidence about a
+		// node during them, and no reason to call the bundle's logs disjoint.
+		if s.FirstTS == 0 || s.Engine == pktEngineXtrabackup || s.Engine == pktEnginePgBackRest {
+			continue
+		}
+		// A log of a handful of lines inside the others' span has no span worth comparing:
+		// a server that logged three lines in ten minutes was there throughout (lab-myx:
+		// mysqld wrote one keyring line per backup and nothing else). Outside it, a short log
+		// is still from another time, and that is still worth saying.
+		if s.Records > 0 && s.Records <= 5 && lsInsideOthers(sources, s) {
 			continue
 		}
 		n++
@@ -1314,4 +1438,21 @@ func lsReplRunningNow(b *lsBundle, src int) (running, known bool) {
 		}
 	}
 	return true, true
+}
+
+// lsInsideOthers: s lies within the span of the bundle's other (longer) logs.
+func lsInsideOthers(sources []lsSource, s lsSource) bool {
+	lo, hi := 0.0, 0.0
+	for _, o := range sources {
+		if o.Idx == s.Idx || o.FirstTS == 0 || o.Records <= 5 {
+			continue
+		}
+		if lo == 0 || o.FirstTS < lo {
+			lo = o.FirstTS
+		}
+		if e := lsCoverEnd(o); e > hi {
+			hi = e
+		}
+	}
+	return lo > 0 && s.FirstTS >= lo && s.LastTS <= hi
 }

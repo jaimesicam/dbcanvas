@@ -1,0 +1,408 @@
+2026-12-11T02:03:51.177146Z 0 [System] [MY-015017] [Server] MySQL Server Initialization - start.
+2026-12-11T02:03:51.177939Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-11T02:03:51.178012Z 0 [Warning] [MY-000000] [WSREP] Node is running in bootstrap/initialize mode. Disabling pxc_strict_mode checks
+2026-12-11T02:03:51.178240Z 0 [System] [MY-013169] [Server] /usr/sbin/mysqld (mysqld 9.7.2-3.1) initializing of server in progress as process 616
+2026-12-11T02:03:51.180621Z 0 [Note] [MY-000000] [Galera] Loading provider none initial position: 00000000-0000-0000-0000-000000000000:-1
+2026-12-11T02:03:51.180630Z 0 [Note] [MY-000000] [Galera] wsrep_load(): loading provider library 'none'
+2026-12-11T02:03:51.180643Z 0 [Note] [MY-000000] [Galera] Symbol 'wsrep_node_isolation_mode_set_v1' not found from provider
+2026-12-11T02:03:51.180647Z 0 [Note] [MY-000000] [Galera] Symbol 'wsrep_certify_v1' not found from provider
+2026-12-11T02:03:51.182744Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-11T02:03:51.297673Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-11T02:03:51.646020Z 6 [Note] [MY-010454] [Server] A temporary password is generated for root@localhost: reAf>6<?l5mt
+2026-12-11T02:03:53.053492Z 0 [System] [MY-015018] [Server] MySQL Server Initialization - end.
+Log of wsrep recovery (--wsrep-recover):
+ INFO: WSREP: Running position recovery with --log_error='/var/lib/mysql/wsrep_recovery_verbose.U8DfuU' --pid-file='/var/lib/mysql/pxc-1-recover.pid'
+ INFO: WSREP: Recovered position 00000000-0000-0000-0000-000000000000:-1
+2026-12-11T02:03:55.023602Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-11T02:03:55.172079Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-11T02:03:55.172639Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-11T02:03:55.172685Z 0 [Warning] [MY-000000] [WSREP] Setting sql_require_primary_key=ON because pxc_strict_mode is ENFORCING or MASTER.
+2026-12-11T02:03:55.172893Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 9.7.2-3.1) starting as process 741
+2026-12-11T02:03:55.172901Z 0 [System] [MY-015603] [Server] MySQL Server has access to 9 logical CPUs.
+2026-12-11T02:03:55.172907Z 0 [System] [MY-015603] [Server] MySQL Server has access to 27268956160 bytes of physical memory.
+2026-12-11T02:03:55.173867Z 0 [Note] [MY-000000] [Galera] Loading provider /usr/lib64/galera4/libgalera_smm.so initial position: 00000000-0000-0000-0000-000000000000:-1
+2026-12-11T02:03:55.173874Z 0 [Note] [MY-000000] [Galera] wsrep_load(): loading provider library '/usr/lib64/galera4/libgalera_smm.so'
+2026-12-11T02:03:55.174368Z 0 [Note] [MY-000000] [Galera] wsrep_load(): Galera 4.27(XXXX) by Codership Oy <info@codership.com> (modified by Percona <https://percona.com/>) loaded successfully.
+2026-12-11T02:03:55.174374Z 0 [Note] [MY-000000] [Galera] Resolved symbol 'wsrep_node_isolation_mode_set_v1'
+2026-12-11T02:03:55.174375Z 0 [Note] [MY-000000] [Galera] Resolved symbol 'wsrep_certify_v1'
+2026-12-11T02:03:55.174396Z 0 [Note] [MY-000000] [Galera] CRC-32C: using hardware acceleration.
+2026-12-11T02:03:55.174524Z 0 [Warning] [MY-000000] [Galera] Could not open state file for reading: '/var/lib/mysql//grastate.dat'
+2026-12-11T02:03:55.174527Z 0 [Warning] [MY-000000] [Galera] No persistent state found. Bootstraping with default state
+2026-12-11T02:03:55.174542Z 0 [Note] [MY-000000] [Galera] Found saved state: 00000000-0000-0000-0000-000000000000:-1, safe_to_bootstrap: 1
+2026-12-11T02:03:55.175606Z 0 [Note] [MY-000000] [Galera] Generated new GCache ID: 1e938272-f507-11f1-b733-06767f5542b2
+2026-12-11T02:03:55.175612Z 0 [Note] [MY-000000] [Galera] GCache DEBUG: opened preamble:
+Version: 0
+UUID: 00000000-0000-0000-0000-000000000000
+Seqno: -1 - -1
+Offset: -1
+Synced: 0
+EncVersion: 0
+Encrypted: 0
+MasterKeyConst UUID: 1e938272-f507-11f1-b733-06767f5542b2
+MasterKey UUID: 00000000-0000-0000-0000-000000000000
+MasterKey ID: 0
+2026-12-11T02:03:55.175618Z 0 [Note] [MY-000000] [Galera] Skipped GCache ring buffer recovery: could not determine history UUID.
+2026-12-11T02:03:55.176389Z 0 [Note] [MY-000000] [Galera] Passing config to GCS: allocator.disk_pages_encryption = no; allocator.encryption_cache_page_size = 32K; allocator.encryption_cache_size = 16777216; base_dir = /var/lib/mysql/; base_host = pxc-1.example.net; base_port = 4567; cert.log_conflicts = no; cert.optimistic_pa = no; debug = no; evs.auto_evict = 0; evs.causal_keepalive_period = PT1S; evs.debug_log_mask = 0x1; evs.delay_margin = PT1S; evs.delayed_keep_period = PT30S; evs.inactive_check_period = PT0.5S; evs.inactive_timeout = PT15S; evs.info_log_mask = 0; evs.join_retrans_period = PT1S; evs.keepalive_period = PT1S; evs.max_install_timeouts = 3; evs.send_window = 10; evs.stats_report_period = PT1M; evs.suspect_timeout = PT5S; evs.use_aggregate = true; evs.user_send_window = 4; evs.version = 1; evs.view_forget_timeout = PT24H; gcache.dir = /var/lib/mysql/; gcache.encryption = no; gcache.encryption_cache_page_size = 32K; gcache.encryption_cache_size = 16777216; gcache.freeze_purge_at_seqno = -1; gcache.keep_pages_count = 0; gcache.keep_pages_size = 0; gcache.mem_size = 0; gcache.name = galera.cache; gcache.page_size = 128M; gcache.recover = yes; gcache.size = 128M; gcomm.thread_prio = ; gcs.check_appl_proto = 1; gcs.fc_auto_evict_threshold = 0.75; gcs.fc_auto_evict_window = 0; gcs.fc_debug = 0; gcs.fc_factor = 1.0; gcs.fc_limit = 100; gcs.fc_master_slave = no; gcs.fc_single_primary = no; gcs.max_packet_size = 64500; gcs.max_throttle = 0.25; gcs.recv_q_hard_limit = 9223372036854775807; gcs.recv_q_soft_limit = 0.25; gcs.sync_donor = no; gmcast.mcast_ttl = 1; gmcast.peer_timeout = PT3S; gmcast.segment = 0; gmcast.time_wait = PT5S; gmcast.version = 0; pc.announce_timeout = PT3S; pc.checksum = false; pc.ignore_quorum = false; pc.ignore_sb = false; pc.linger = PT20S; pc.npvo = false; pc.recovery = true; pc.version = 0; pc.wait_prim = true; pc.wait_prim_timeout = PT30S; pc.wait_restored_prim_timeout = PT0S; pc.weight = 1; protonet.backend = asio; protonet.version = 0; repl.causal_read_timeout = PT30S; repl.commit_order = 3; repl.force_sst_after_inconsistency = no; repl.key_format = FLAT8; repl.max_ws_size = 2147483647; repl.proto_max = 11; socket.checksum = 2; socket.recv_buf_size = auto; socket.send_buf_size = auto; 
+2026-12-11T02:03:55.180637Z 0 [Note] [MY-000000] [WSREP] Starting replication
+2026-12-11T02:03:55.180655Z 0 [Note] [MY-000000] [Galera] Connecting with bootstrap option: 1
+2026-12-11T02:03:55.180659Z 0 [Note] [MY-000000] [Galera] Setting GCS initial position to 00000000-0000-0000-0000-000000000000:-1
+2026-12-11T02:03:55.180679Z 0 [Note] [MY-000000] [Galera] protonet asio version 0
+2026-12-11T02:03:55.180696Z 0 [Note] [MY-000000] [Galera] Using CRC-32C for message checksums.
+2026-12-11T02:03:55.180700Z 0 [Note] [MY-000000] [Galera] backend: asio
+2026-12-11T02:03:55.180730Z 0 [Note] [MY-000000] [Galera] gcomm thread scheduling priority set to other:0 
+2026-12-11T02:03:55.180837Z 0 [Note] [MY-000000] [Galera] Fail to access the file (/var/lib/mysql//gvwstate.dat) error (No such file or directory). It is possible if node is booting for first time or re-booting after a graceful shutdown
+2026-12-11T02:03:55.180850Z 0 [Note] [MY-000000] [Galera] Restoring primary-component from disk failed. Either node is booting for first time or re-booting after a graceful shutdown
+2026-12-11T02:03:55.180934Z 0 [Note] [MY-000000] [Galera] GMCast version 0
+2026-12-11T02:03:55.181442Z 0 [Note] [MY-000000] [Galera] (1e9450d4-8d7c, 'tcp://0.0.0.0:4567') listening at tcp://0.0.0.0:4567
+2026-12-11T02:03:55.181446Z 0 [Note] [MY-000000] [Galera] (1e9450d4-8d7c, 'tcp://0.0.0.0:4567') multicast: , ttl: 1
+2026-12-11T02:03:55.181913Z 0 [Note] [MY-000000] [Galera] EVS version 1
+2026-12-11T02:03:55.181940Z 0 [Note] [MY-000000] [Galera] gcomm: bootstrapping new group 'pxc-cluster-01'
+2026-12-11T02:03:55.181954Z 0 [Note] [MY-000000] [Galera] start_prim is enabled, turn off pc_recovery
+2026-12-11T02:03:55.182209Z 0 [Note] [MY-000000] [Galera] EVS version upgrade 0 -> 1
+2026-12-11T02:03:55.182216Z 0 [Note] [MY-000000] [Galera] PC protocol upgrade 0 -> 1
+2026-12-11T02:03:55.182226Z 0 [Note] [MY-000000] [Galera] Node 1e9450d4-8d7c state primary
+2026-12-11T02:03:55.182232Z 0 [Note] [MY-000000] [Galera] Current view of cluster as seen by this node
+view (view_id(PRIM,1e9450d4-8d7c,1)
+memb {
+	1e9450d4-8d7c,0
+	}
+joined {
+	}
+left {
+	}
+partitioned {
+	}
+)
+2026-12-11T02:03:55.182235Z 0 [Note] [MY-000000] [Galera] Save the discovered primary-component to disk
+2026-12-11T02:03:55.184658Z 0 [Note] [MY-000000] [Galera] discarding pending addr without UUID: tcp://10.112.7.3:4567
+2026-12-11T02:03:55.184664Z 0 [Note] [MY-000000] [Galera] discarding pending addr proto entry 0xffff7c0082f0
+2026-12-11T02:03:55.184677Z 0 [Note] [MY-000000] [Galera] discarding pending addr without UUID: tcp://10.112.7.4:4567
+2026-12-11T02:03:55.184681Z 0 [Note] [MY-000000] [Galera] discarding pending addr proto entry 0xffff7c0034d0
+2026-12-11T02:03:55.184690Z 0 [Note] [MY-000000] [Galera] discarding pending addr without UUID: tcp://10.112.7.5:4567
+2026-12-11T02:03:55.184692Z 0 [Note] [MY-000000] [Galera] discarding pending addr proto entry 0xffff7c001560
+2026-12-11T02:03:55.184701Z 0 [Note] [MY-000000] [Galera] gcomm: connected
+2026-12-11T02:03:55.184714Z 0 [Note] [MY-000000] [Galera] Failed to establish connection: Operation aborted.
+2026-12-11T02:03:55.184717Z 0 [Note] [MY-000000] [Galera] Failed to establish connection: Operation aborted.
+2026-12-11T02:03:55.184720Z 0 [Note] [MY-000000] [Galera] Failed to establish connection: Operation aborted.
+2026-12-11T02:03:55.184722Z 0 [Note] [MY-000000] [Galera] Changing maximum packet size to 64500, resulting msg size: 32636
+2026-12-11T02:03:55.184768Z 0 [Note] [MY-000000] [Galera] Shifting CLOSED -> OPEN (TO: 0)
+2026-12-11T02:03:55.184773Z 0 [Note] [MY-000000] [Galera] Opened channel 'pxc-cluster-01'
+2026-12-11T02:03:55.184800Z 0 [Note] [MY-000000] [Galera] New COMPONENT: primary = yes, bootstrap = no, my_idx = 0, memb_num = 1
+2026-12-11T02:03:55.184826Z 0 [Note] [MY-000000] [Galera] Starting new group from scratch: 1e94eae4-f507-11f1-af32-13daf760ac5f
+2026-12-11T02:03:55.184841Z 0 [Note] [MY-000000] [Galera] STATE_EXCHANGE: sent state UUID: 1e94eb5d-f507-11f1-a27e-1629b6196589
+2026-12-11T02:03:55.184845Z 0 [Note] [MY-000000] [Galera] STATE EXCHANGE: sent state msg: 1e94eb5d-f507-11f1-a27e-1629b6196589
+2026-12-11T02:03:55.184850Z 0 [Note] [MY-000000] [Galera] STATE EXCHANGE: got state msg: 1e94eb5d-f507-11f1-a27e-1629b6196589 from 0 (pxc-1)
+2026-12-11T02:03:55.184854Z 0 [Note] [MY-000000] [Galera] Quorum results:
+	version    = 6,
+	component  = PRIMARY,
+	conf_id    = 0,
+	members    = 1/1 (primary/total),
+	act_id     = 0,
+	last_appl. = 0,
+	protocols  = 6/11/7 (gcs/repl/appl),
+	vote policy= 0,
+	group UUID = 1e94eae4-f507-11f1-af32-13daf760ac5f
+2026-12-11T02:03:55.184865Z 0 [Note] [MY-000000] [Galera] Flow-control interval: [100, 100]
+2026-12-11T02:03:55.184867Z 0 [Note] [MY-000000] [Galera] Restored state OPEN -> JOINED (1)
+2026-12-11T02:03:55.184872Z 0 [Note] [MY-000000] [Galera] Member 0.0 (pxc-1) synced with group.
+2026-12-11T02:03:55.184874Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -> SYNCED (TO: 1)
+2026-12-11T02:03:55.184925Z 1 [Note] [MY-000000] [WSREP] Starting rollbacker thread 1
+2026-12-11T02:03:55.185030Z 2 [Note] [MY-000000] [WSREP] Starting applier thread 2
+2026-12-11T02:03:55.185053Z 2 [Note] [MY-000000] [Galera] ####### processing CC 1, local, ordered
+2026-12-11T02:03:55.185061Z 2 [Note] [MY-000000] [Galera] Maybe drain monitors from -1 upto current CC event 1 upto:-1
+2026-12-11T02:03:55.185064Z 2 [Note] [MY-000000] [Galera] Drain monitors from -1 up to -1
+2026-12-11T02:03:55.185067Z 2 [Note] [MY-000000] [Galera] Process first view: 1e94eae4-f507-11f1-af32-13daf760ac5f my uuid: 1e9450d4-f507-11f1-8d7c-06c7a858bb2a
+2026-12-11T02:03:55.185074Z 2 [Note] [MY-000000] [Galera] Server pxc-1 connected to cluster at position 1e94eae4-f507-11f1-af32-13daf760ac5f:1 with ID 1e9450d4-f507-11f1-8d7c-06c7a858bb2a
+2026-12-11T02:03:55.185091Z 2 [Note] [MY-000000] [WSREP] Server status change disconnected -> connected
+2026-12-11T02:03:55.185101Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:03:55.185115Z 2 [Note] [MY-000000] [Galera] ####### My UUID: 1e9450d4-f507-11f1-8d7c-06c7a858bb2a
+2026-12-11T02:03:55.185118Z 2 [Note] [MY-000000] [Galera] Cert index reset to 00000000-0000-0000-0000-000000000000:-1 (proto: 11), state transfer needed: no
+2026-12-11T02:03:55.185153Z 0 [Note] [MY-000000] [Galera] Service thread queue flushed.
+2026-12-11T02:03:55.185174Z 2 [Note] [MY-000000] [Galera] ####### Assign initial position for certification: 00000000-0000-0000-0000-000000000000:-1, protocol version: -1
+2026-12-11T02:03:55.185179Z 2 [Note] [MY-000000] [Galera] REPL Protocols: 11 (6)
+2026-12-11T02:03:55.185181Z 2 [Note] [MY-000000] [Galera] ####### Adjusting cert position: -1 -> 1
+2026-12-11T02:03:55.185200Z 0 [Note] [MY-000000] [Galera] Service thread queue flushed.
+2026-12-11T02:03:55.185657Z 2 [Note] [MY-000000] [Galera] GCache history reset: 00000000-0000-0000-0000-000000000000:0 -> 1e94eae4-f507-11f1-af32-13daf760ac5f:0
+2026-12-11T02:03:55.187097Z 2 [Note] [MY-000000] [Galera] ================================================
+View:
+  id: 1e94eae4-f507-11f1-af32-13daf760ac5f:1
+  status: primary
+  protocol_version: 7
+  capabilities: MULTI-MASTER, CERTIFICATION, PARALLEL_APPLYING, REPLAY, ISOLATION, PAUSE, CAUSAL_READ, INCREMENTAL_WS, UNORDERED, PREORDERED, STREAMING, NBO
+  final: no
+  own_index: 0
+  members(1):
+	0: 1e9450d4-f507-11f1-8d7c-06c7a858bb2a, pxc-1
+=================================================
+2026-12-11T02:03:55.187114Z 2 [Note] [MY-000000] [WSREP] Server status change connected -> joiner
+2026-12-11T02:03:55.187117Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:03:55.187122Z 2 [Note] [MY-000000] [WSREP] Server status change joiner -> initializing
+2026-12-11T02:03:55.187124Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:03:55.188382Z 3 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-11T02:03:55.274229Z 3 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-11T02:03:55.305796Z 3 [Note] [MY-000000] [WSREP] wsrep_init_schema_and_SR (nil)
+2026-12-11T02:03:55.309895Z 3 [System] [MY-000000] [WSREP] PXC upgrade completed successfully
+2026-12-11T02:03:55.391468Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-11T02:03:55.391482Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-11T02:03:55.397890Z 0 [Note] [MY-000000] [WSREP] Initialized wsrep sidno 2
+2026-12-11T02:03:55.397899Z 0 [Note] [MY-000000] [Galera] Server initialized
+2026-12-11T02:03:55.397902Z 0 [Note] [MY-000000] [WSREP] Server status change initializing -> initialized
+2026-12-11T02:03:55.397906Z 0 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:03:55.397928Z 2 [Note] [MY-000000] [Galera] Bootstrapping a new cluster, setting initial position to 00000000-0000-0000-0000-000000000000:-1
+2026-12-11T02:03:55.399651Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/lib/mysql/mysqlx.sock
+2026-12-11T02:03:55.399686Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '9.7.2-3.1'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona XtraDB Cluster (GPL), Release rel3, Revision 9365e5b83, WSREP version 26.1.4.3.
+2026-12-11T02:03:55.399875Z 9 [Note] [MY-000000] [WSREP] Cluster table is empty, not recovering transactions
+2026-12-11T02:03:55.399891Z 2 [Note] [MY-000000] [WSREP] Server status change initialized -> joined
+2026-12-11T02:03:55.399893Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:03:55.399908Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:03:55.404346Z 2 [Note] [MY-000000] [Galera] Recording CC from group: 1
+2026-12-11T02:03:55.404354Z 2 [Note] [MY-000000] [Galera] Lowest cert index boundary for CC from group: 1
+2026-12-11T02:03:55.404356Z 2 [Note] [MY-000000] [Galera] Min available from gcache for CC from group: 1
+2026-12-11T02:03:55.404364Z 2 [Note] [MY-000000] [Galera] Server pxc-1 synced with group
+2026-12-11T02:03:55.404368Z 2 [Note] [MY-000000] [WSREP] Server status change joined -> synced
+2026-12-11T02:03:55.404371Z 2 [Note] [MY-000000] [WSREP] Synchronized with group, ready for connections
+2026-12-11T02:03:55.404374Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:03:55.495107Z 17 [Note] [MY-000000] [Galera] Desyncing and pausing the provider
+2026-12-11T02:03:55.495136Z 0 [Note] [MY-000000] [Galera] Member 0.0 (pxc-1) desyncs itself from group
+2026-12-11T02:03:55.495142Z 0 [Note] [MY-000000] [Galera] Shifting SYNCED -> DONOR/DESYNCED (TO: 20)
+2026-12-11T02:03:55.495154Z 17 [Note] [MY-000000] [Galera] pause
+2026-12-11T02:03:55.495611Z 17 [Note] [MY-000000] [Galera] Provider paused at 1e94eae4-f507-11f1-af32-13daf760ac5f:20 (23)
+2026-12-11T02:03:55.495618Z 17 [Note] [MY-000000] [Galera] Provider paused at: 20
+2026-12-11T02:03:55.495621Z 17 [Note] [MY-000000] [WSREP] Server paused at: 20
+2026-12-11T02:03:55.495625Z 17 [Note] [MY-000000] [Galera] Resuming and resyncing the provider
+2026-12-11T02:03:55.495627Z 17 [Note] [MY-000000] [Galera] resume
+2026-12-11T02:03:55.495692Z 17 [Note] [MY-000000] [Galera] resuming provider at 23
+2026-12-11T02:03:55.495695Z 17 [Note] [MY-000000] [Galera] Provider resumed.
+2026-12-11T02:03:55.495711Z 0 [Note] [MY-000000] [Galera] Member 0.0 (pxc-1) resyncs itself to group.
+2026-12-11T02:03:55.495715Z 0 [Note] [MY-000000] [Galera] Shifting DONOR/DESYNCED -> JOINED (TO: 20)
+2026-12-11T02:03:55.495741Z 0 [Note] [MY-000000] [Galera] Processing event queue:... 0.0% (0/0 events) complete.
+2026-12-11T02:03:55.495750Z 0 [Note] [MY-000000] [Galera] Member 0.0 (pxc-1) synced with group.
+2026-12-11T02:03:55.495755Z 0 [Note] [MY-000000] [Galera] Processing event queue:... 100.0% (1/1 events) complete.
+2026-12-11T02:03:55.495761Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -> SYNCED (TO: 20)
+2026-12-11T02:03:55.495785Z 2 [Note] [MY-000000] [Galera] Server pxc-1 synced with group
+2026-12-11T02:03:59.709296Z 0 [Note] [MY-000000] [Galera] (1e9450d4-8d7c, 'tcp://0.0.0.0:4567') connection established to 21472391-bc10 tcp://10.112.7.5:4567
+2026-12-11T02:04:00.209464Z 0 [Note] [MY-000000] [Galera] declaring 21472391-bc10 at tcp://10.112.7.5:4567 stable
+2026-12-11T02:04:00.209613Z 0 [Note] [MY-000000] [Galera] Node 1e9450d4-8d7c state primary
+2026-12-11T02:04:00.209689Z 0 [Note] [MY-000000] [Galera] Current view of cluster as seen by this node
+view (view_id(PRIM,1e9450d4-8d7c,2)
+memb {
+	1e9450d4-8d7c,0
+	21472391-bc10,0
+	}
+joined {
+	}
+left {
+	}
+partitioned {
+	}
+)
+2026-12-11T02:04:00.209698Z 0 [Note] [MY-000000] [Galera] Save the discovered primary-component to disk
+2026-12-11T02:04:00.210315Z 0 [Note] [MY-000000] [Galera] New COMPONENT: primary = yes, bootstrap = no, my_idx = 0, memb_num = 2
+2026-12-11T02:04:00.210357Z 0 [Note] [MY-000000] [Galera] STATE_EXCHANGE: sent state UUID: 2193bfdc-f507-11f1-bbe5-ba3bc48be393
+2026-12-11T02:04:00.210954Z 0 [Note] [MY-000000] [Galera] STATE EXCHANGE: sent state msg: 2193bfdc-f507-11f1-bbe5-ba3bc48be393
+2026-12-11T02:04:00.211004Z 0 [Note] [MY-000000] [Galera] STATE EXCHANGE: got state msg: 2193bfdc-f507-11f1-bbe5-ba3bc48be393 from 0 (pxc-1)
+2026-12-11T02:04:00.710009Z 0 [Note] [MY-000000] [Galera] STATE EXCHANGE: got state msg: 2193bfdc-f507-11f1-bbe5-ba3bc48be393 from 1 (pxc-2)
+2026-12-11T02:04:00.710047Z 0 [Note] [MY-000000] [Galera] Quorum results:
+	version    = 6,
+	component  = PRIMARY,
+	conf_id    = 1,
+	members    = 1/2 (primary/total),
+	act_id     = 20,
+	last_appl. = 0,
+	protocols  = 6/11/7 (gcs/repl/appl),
+	vote policy= 0,
+	group UUID = 1e94eae4-f507-11f1-af32-13daf760ac5f
+2026-12-11T02:04:00.710105Z 0 [Note] [MY-000000] [Galera] Flow-control interval: [141, 141]
+2026-12-11T02:04:00.710183Z 2 [Note] [MY-000000] [Galera] ####### processing CC 21, local, ordered
+2026-12-11T02:04:00.710212Z 2 [Note] [MY-000000] [Galera] Maybe drain monitors from 20 upto current CC event 21 upto:20
+2026-12-11T02:04:00.710222Z 2 [Note] [MY-000000] [Galera] Drain monitors from 20 up to 20
+2026-12-11T02:04:00.710227Z 2 [Note] [MY-000000] [Galera] ####### My UUID: 1e9450d4-f507-11f1-8d7c-06c7a858bb2a
+2026-12-11T02:04:00.710232Z 2 [Note] [MY-000000] [Galera] Skipping cert index reset
+2026-12-11T02:04:00.710236Z 2 [Note] [MY-000000] [Galera] REPL Protocols: 11 (6)
+2026-12-11T02:04:00.710245Z 2 [Note] [MY-000000] [Galera] ####### Adjusting cert position: 20 -> 21
+2026-12-11T02:04:00.710280Z 0 [Note] [MY-000000] [Galera] Service thread queue flushed.
+2026-12-11T02:04:00.715263Z 2 [Note] [MY-000000] [Galera] ================================================
+View:
+  id: 1e94eae4-f507-11f1-af32-13daf760ac5f:21
+  status: primary
+  protocol_version: 7
+  capabilities: MULTI-MASTER, CERTIFICATION, PARALLEL_APPLYING, REPLAY, ISOLATION, PAUSE, CAUSAL_READ, INCREMENTAL_WS, UNORDERED, PREORDERED, STREAMING, NBO
+  final: no
+  own_index: 0
+  members(2):
+	0: 1e9450d4-f507-11f1-8d7c-06c7a858bb2a, pxc-1
+	1: 21472391-f507-11f1-bc10-baf286816d7c, pxc-2
+=================================================
+2026-12-11T02:04:00.715288Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:04:00.718144Z 2 [Note] [MY-000000] [Galera] Recording CC from group: 21
+2026-12-11T02:04:00.718158Z 2 [Note] [MY-000000] [Galera] Lowest cert index boundary for CC from group: 2
+2026-12-11T02:04:00.718163Z 2 [Note] [MY-000000] [Galera] Min available from gcache for CC from group: 1
+2026-12-11T02:04:01.079608Z 0 [Note] [MY-000000] [Galera] Member 1.0 (pxc-2) requested state transfer from '*any*'. Selected 0.0 (pxc-1)(SYNCED) as donor.
+2026-12-11T02:04:01.079625Z 0 [Note] [MY-000000] [Galera] Shifting SYNCED -> DONOR/DESYNCED (TO: 21)
+2026-12-11T02:04:01.079650Z 2 [Note] [MY-000000] [Galera] Detected STR version: 1, req_len: 141, req: STRv1
+2026-12-11T02:04:01.079663Z 2 [Note] [MY-000000] [Galera] Seqno 2 for index preload found and locked in gcache
+2026-12-11T02:04:01.079666Z 2 [Note] [MY-000000] [Galera] Cert index preload: 2 -> 21
+2026-12-11T02:04:01.079898Z 2 [Note] [MY-000000] [WSREP] Server status change synced -> donor
+2026-12-11T02:04:01.079909Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:04:01.079945Z 0 [Note] [MY-000000] [Galera] async IST sender starting to serve tcp://pxc-2.example.net:4568 sending 2-21, preload starts from 2
+2026-12-11T02:04:01.080003Z 0 [Note] [MY-000000] [WSREP] Initiating SST/IST transfer on DONOR side (wsrep_sst_xtrabackup-v2 --role 'donor' --address 'pxc-2.example.net:4444/xtrabackup_sst//1' --socket '/var/lib/mysql/mysql.sock' --datadir '/var/lib/mysql/' --basedir '/usr/' --plugindir '/usr/lib64/mysql/plugin/' --defaults-file '/etc/my.cnf' --defaults-group-suffix '' --mysqld-version '9.7.2-3'  --binlog 'binlog' --gtid '1e94eae4-f507-11f1-af32-13daf760ac5f:21' )
+2026-12-11T02:04:01.080031Z 0 [Note] [MY-000000] [Galera] IST sender 2 -> 21
+2026-12-11T02:04:01.080076Z 0 [Note] [MY-000000] [Galera] IST sender served all writesets. Unlocking GCache.
+2026-12-11T02:04:01.080083Z 0 [Note] [MY-000000] [Galera] IST sender sent EOF. Waiting for joiner to close the connection
+2026-12-11T02:04:01.082949Z 2 [Note] [MY-000000] [WSREP] DONOR thread signaled with 0
+2026-12-11T02:04:01.211575Z 0 [Note] [MY-000000] [WSREP-SST] Using PXB option --lock-ddl=ON for SST
+2026-12-11T02:04:01.223816Z 20 [Warning] [MY-013712] [Server] No suitable 'keyring_component_metadata_query' service implementation found to fulfill the request.
+2026-12-11T02:04:03.185876Z 0 [Note] [MY-000000] [Galera] (1e9450d4-8d7c, 'tcp://0.0.0.0:4567') turning message relay requesting off
+2026-12-11T02:04:12.231099Z 0 [Note] [MY-000000] [WSREP-SST] Streaming the backup to joiner at pxc-2.example.net 4444
+2026-12-11T02:04:12.264307Z 21 [Warning] [MY-013712] [Server] No suitable 'keyring_component_metadata_query' service implementation found to fulfill the request.
+2026-12-11T02:04:14.890339Z 0 [Note] [MY-000000] [Galera] SST sent: 1e94eae4-f507-11f1-af32-13daf760ac5f:21
+2026-12-11T02:04:14.890389Z 0 [Note] [MY-000000] [WSREP] Server status change donor -> joined
+2026-12-11T02:04:14.890403Z 0 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:04:14.890845Z 0 [Note] [MY-000000] [Galera] 0.0 (pxc-1): State transfer to 1.0 (pxc-2) complete.
+2026-12-11T02:04:14.890882Z 0 [Note] [MY-000000] [Galera] Shifting DONOR/DESYNCED -> JOINED (TO: 21)
+2026-12-11T02:04:14.890975Z 0 [Note] [MY-000000] [Galera] Processing event queue:... 0.0% (0/0 events) complete.
+2026-12-11T02:04:14.891210Z 0 [Note] [MY-000000] [Galera] Member 0.0 (pxc-1) synced with group.
+2026-12-11T02:04:14.891229Z 0 [Note] [MY-000000] [Galera] Processing event queue:... 100.0% (1/1 events) complete.
+2026-12-11T02:04:14.891234Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -> SYNCED (TO: 21)
+2026-12-11T02:04:14.891267Z 2 [Note] [MY-000000] [Galera] Server pxc-1 synced with group
+2026-12-11T02:04:14.891279Z 2 [Note] [MY-000000] [WSREP] Server status change joined -> synced
+2026-12-11T02:04:14.891282Z 2 [Note] [MY-000000] [WSREP] Synchronized with group, ready for connections
+2026-12-11T02:04:14.891287Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:04:18.561872Z 0 [Note] [MY-000000] [Galera] IST sender finished waiting for connection close
+2026-12-11T02:04:18.561934Z 0 [Note] [MY-000000] [Galera] async IST sender served
+2026-12-11T02:04:18.562362Z 0 [Note] [MY-000000] [Galera] 1.0 (pxc-2): State transfer from 0.0 (pxc-1) complete.
+2026-12-11T02:04:18.562447Z 0 [Note] [MY-000000] [Galera] Member 1.0 (pxc-2) synced with group.
+2026-12-11T02:04:22.656220Z 0 [Note] [MY-000000] [Galera] (1e9450d4-8d7c, 'tcp://0.0.0.0:4567') connection established to 2ef48db3-824c tcp://10.112.7.3:4567
+2026-12-11T02:04:23.157004Z 0 [Note] [MY-000000] [Galera] declaring 21472391-bc10 at tcp://10.112.7.5:4567 stable
+2026-12-11T02:04:23.157054Z 0 [Note] [MY-000000] [Galera] declaring 2ef48db3-824c at tcp://10.112.7.3:4567 stable
+2026-12-11T02:04:23.157167Z 0 [Note] [MY-000000] [Galera] Node 1e9450d4-8d7c state primary
+2026-12-11T02:04:23.157310Z 0 [Note] [MY-000000] [Galera] Current view of cluster as seen by this node
+view (view_id(PRIM,1e9450d4-8d7c,3)
+memb {
+	1e9450d4-8d7c,0
+	21472391-bc10,0
+	2ef48db3-824c,0
+	}
+joined {
+	}
+left {
+	}
+partitioned {
+	}
+)
+2026-12-11T02:04:23.157324Z 0 [Note] [MY-000000] [Galera] Save the discovered primary-component to disk
+2026-12-11T02:04:23.158280Z 0 [Note] [MY-000000] [Galera] New COMPONENT: primary = yes, bootstrap = no, my_idx = 0, memb_num = 3
+2026-12-11T02:04:23.158351Z 0 [Note] [MY-000000] [Galera] STATE_EXCHANGE: sent state UUID: 2f415503-f507-11f1-8c9f-46c77be75a3e
+2026-12-11T02:04:23.158546Z 0 [Note] [MY-000000] [Galera] STATE EXCHANGE: sent state msg: 2f415503-f507-11f1-8c9f-46c77be75a3e
+2026-12-11T02:04:23.158679Z 0 [Note] [MY-000000] [Galera] STATE EXCHANGE: got state msg: 2f415503-f507-11f1-8c9f-46c77be75a3e from 0 (pxc-1)
+2026-12-11T02:04:23.158697Z 0 [Note] [MY-000000] [Galera] STATE EXCHANGE: got state msg: 2f415503-f507-11f1-8c9f-46c77be75a3e from 1 (pxc-2)
+2026-12-11T02:04:23.656579Z 0 [Note] [MY-000000] [Galera] STATE EXCHANGE: got state msg: 2f415503-f507-11f1-8c9f-46c77be75a3e from 2 (pxc-3)
+2026-12-11T02:04:23.656603Z 0 [Note] [MY-000000] [Galera] Quorum results:
+	version    = 6,
+	component  = PRIMARY,
+	conf_id    = 2,
+	members    = 2/3 (primary/total),
+	act_id     = 21,
+	last_appl. = 0,
+	protocols  = 6/11/7 (gcs/repl/appl),
+	vote policy= 0,
+	group UUID = 1e94eae4-f507-11f1-af32-13daf760ac5f
+2026-12-11T02:04:23.656650Z 0 [Note] [MY-000000] [Galera] Flow-control interval: [173, 173]
+2026-12-11T02:04:23.656721Z 2 [Note] [MY-000000] [Galera] ####### processing CC 22, local, ordered
+2026-12-11T02:04:23.656749Z 2 [Note] [MY-000000] [Galera] Maybe drain monitors from 21 upto current CC event 22 upto:21
+2026-12-11T02:04:23.656771Z 2 [Note] [MY-000000] [Galera] Drain monitors from 21 up to 21
+2026-12-11T02:04:23.656779Z 2 [Note] [MY-000000] [Galera] ####### My UUID: 1e9450d4-f507-11f1-8d7c-06c7a858bb2a
+2026-12-11T02:04:23.656785Z 2 [Note] [MY-000000] [Galera] Skipping cert index reset
+2026-12-11T02:04:23.656787Z 2 [Note] [MY-000000] [Galera] REPL Protocols: 11 (6)
+2026-12-11T02:04:23.656794Z 2 [Note] [MY-000000] [Galera] ####### Adjusting cert position: 21 -> 22
+2026-12-11T02:04:23.656816Z 0 [Note] [MY-000000] [Galera] Service thread queue flushed.
+2026-12-11T02:04:23.657620Z 2 [Note] [MY-000000] [Galera] ================================================
+View:
+  id: 1e94eae4-f507-11f1-af32-13daf760ac5f:22
+  status: primary
+  protocol_version: 7
+  capabilities: MULTI-MASTER, CERTIFICATION, PARALLEL_APPLYING, REPLAY, ISOLATION, PAUSE, CAUSAL_READ, INCREMENTAL_WS, UNORDERED, PREORDERED, STREAMING, NBO
+  final: no
+  own_index: 0
+  members(3):
+	0: 1e9450d4-f507-11f1-8d7c-06c7a858bb2a, pxc-1
+	1: 21472391-f507-11f1-bc10-baf286816d7c, pxc-2
+	2: 2ef48db3-f507-11f1-824c-8ad5c5e06aef, pxc-3
+=================================================
+2026-12-11T02:04:23.657652Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:04:23.659588Z 2 [Note] [MY-000000] [Galera] Recording CC from group: 22
+2026-12-11T02:04:23.659602Z 2 [Note] [MY-000000] [Galera] Lowest cert index boundary for CC from group: 2
+2026-12-11T02:04:23.659607Z 2 [Note] [MY-000000] [Galera] Min available from gcache for CC from group: 1
+2026-12-11T02:04:24.001935Z 0 [Note] [MY-000000] [Galera] Member 2.0 (pxc-3) requested state transfer from '*any*'. Selected 0.0 (pxc-1)(SYNCED) as donor.
+2026-12-11T02:04:24.001951Z 0 [Note] [MY-000000] [Galera] Shifting SYNCED -> DONOR/DESYNCED (TO: 22)
+2026-12-11T02:04:24.001976Z 2 [Note] [MY-000000] [Galera] Detected STR version: 1, req_len: 141, req: STRv1
+2026-12-11T02:04:24.001989Z 2 [Note] [MY-000000] [Galera] Seqno 2 for index preload found and locked in gcache
+2026-12-11T02:04:24.001991Z 2 [Note] [MY-000000] [Galera] Cert index preload: 2 -> 22
+2026-12-11T02:04:24.002312Z 2 [Note] [MY-000000] [WSREP] Server status change synced -> donor
+2026-12-11T02:04:24.002319Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:04:24.002350Z 0 [Note] [MY-000000] [Galera] async IST sender starting to serve tcp://pxc-3.example.net:4568 sending 2-22, preload starts from 2
+2026-12-11T02:04:24.002399Z 0 [Note] [MY-000000] [WSREP] Initiating SST/IST transfer on DONOR side (wsrep_sst_xtrabackup-v2 --role 'donor' --address 'pxc-3.example.net:4444/xtrabackup_sst//1' --socket '/var/lib/mysql/mysql.sock' --datadir '/var/lib/mysql/' --basedir '/usr/' --plugindir '/usr/lib64/mysql/plugin/' --defaults-file '/etc/my.cnf' --defaults-group-suffix '' --mysqld-version '9.7.2-3'  --binlog 'binlog' --gtid '1e94eae4-f507-11f1-af32-13daf760ac5f:22' )
+2026-12-11T02:04:24.002467Z 0 [Note] [MY-000000] [Galera] IST sender 2 -> 22
+2026-12-11T02:04:24.002545Z 0 [Note] [MY-000000] [Galera] IST sender served all writesets. Unlocking GCache.
+2026-12-11T02:04:24.002555Z 0 [Note] [MY-000000] [Galera] IST sender sent EOF. Waiting for joiner to close the connection
+2026-12-11T02:04:24.008139Z 2 [Note] [MY-000000] [WSREP] DONOR thread signaled with 0
+2026-12-11T02:04:24.118579Z 0 [Note] [MY-000000] [WSREP-SST] Using PXB option --lock-ddl=ON for SST
+2026-12-11T02:04:24.130969Z 25 [Warning] [MY-013712] [Server] No suitable 'keyring_component_metadata_query' service implementation found to fulfill the request.
+2026-12-11T02:04:25.692138Z 0 [Note] [MY-000000] [Galera] (1e9450d4-8d7c, 'tcp://0.0.0.0:4567') turning message relay requesting off
+2026-12-11T02:04:35.137116Z 0 [Note] [MY-000000] [WSREP-SST] Streaming the backup to joiner at pxc-3.example.net 4444
+2026-12-11T02:04:35.160846Z 26 [Warning] [MY-013712] [Server] No suitable 'keyring_component_metadata_query' service implementation found to fulfill the request.
+2026-12-11T02:04:37.795570Z 0 [Note] [MY-000000] [Galera] SST sent: 1e94eae4-f507-11f1-af32-13daf760ac5f:22
+2026-12-11T02:04:37.795606Z 0 [Note] [MY-000000] [WSREP] Server status change donor -> joined
+2026-12-11T02:04:37.795613Z 0 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:04:37.796044Z 0 [Note] [MY-000000] [Galera] 0.0 (pxc-1): State transfer to 2.0 (pxc-3) complete.
+2026-12-11T02:04:37.796086Z 0 [Note] [MY-000000] [Galera] Shifting DONOR/DESYNCED -> JOINED (TO: 22)
+2026-12-11T02:04:37.796156Z 0 [Note] [MY-000000] [Galera] Processing event queue:... 0.0% (0/0 events) complete.
+2026-12-11T02:04:37.796429Z 0 [Note] [MY-000000] [Galera] Member 0.0 (pxc-1) synced with group.
+2026-12-11T02:04:37.796453Z 0 [Note] [MY-000000] [Galera] Processing event queue:... 100.0% (1/1 events) complete.
+2026-12-11T02:04:37.796459Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -> SYNCED (TO: 22)
+2026-12-11T02:04:37.796501Z 2 [Note] [MY-000000] [Galera] Server pxc-1 synced with group
+2026-12-11T02:04:37.796520Z 2 [Note] [MY-000000] [WSREP] Server status change joined -> synced
+2026-12-11T02:04:37.796523Z 2 [Note] [MY-000000] [WSREP] Synchronized with group, ready for connections
+2026-12-11T02:04:37.796527Z 2 [Note] [MY-000000] [WSREP] wsrep_notify_cmd is not defined, skipping notification.
+2026-12-11T02:04:42.569992Z 0 [Note] [MY-000000] [Galera] IST sender finished waiting for connection close
+2026-12-11T02:04:42.570070Z 0 [Note] [MY-000000] [Galera] async IST sender served
+2026-12-11T02:04:42.570445Z 0 [Note] [MY-000000] [Galera] 2.0 (pxc-3): State transfer from 0.0 (pxc-1) complete.
+2026-12-11T02:04:42.570561Z 0 [Note] [MY-000000] [Galera] Member 2.0 (pxc-3) synced with group.
+2026-12-11T02:14:03.172679Z 89 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 29137172. Consider increasing innodb_redo_log_capacity.
+2026-12-11T02:14:06.395063Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:14:10.912613Z 98 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:14:14.171397Z 101 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 342433808. Consider increasing innodb_redo_log_capacity.
+2026-12-11T02:14:16.390868Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:14:18.845441Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:14:26.931055Z 0 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 679103190. Consider increasing innodb_redo_log_capacity.
+2026-12-11T02:17:31.249298Z 0 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 1028116674. Consider increasing innodb_redo_log_capacity.
+2026-12-11T02:17:32.073646Z 2 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:17:35.842396Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:17:36.417844Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:17:40.137741Z 2 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:17:42.072025Z 0 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 1446365157. Consider increasing innodb_redo_log_capacity.
+2026-12-11T02:17:46.808801Z 2 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:17:50.477595Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:17:52.476438Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T02:18:54.814650Z 0 [Note] [MY-000000] [Galera] Member 0.0 (pxc-1) desyncs itself from group
+2026-12-11T02:18:54.814679Z 0 [Note] [MY-000000] [Galera] Shifting SYNCED -> DONOR/DESYNCED (TO: 1240)
+2026-12-11T02:18:54.814771Z 144 [Note] [MY-000000] [Galera] pause
+2026-12-11T02:18:54.815349Z 144 [Note] [MY-000000] [Galera] Provider paused at 1e94eae4-f507-11f1-af32-13daf760ac5f:1240 (1348)
+2026-12-11T02:18:54.815357Z 144 [Note] [MY-000000] [Galera] Provider paused at: 1240
+2026-12-11T02:18:54.815360Z 144 [Warning] [MY-000000] [WSREP] The statement was neither written to the binary log nor any GTID was generated as the statement was executed with wsrep_OSU_method = RSU. Query: alter table lab.big engine=InnoDB
+2026-12-11T02:18:58.361820Z 144 [Note] [MY-000000] [Galera] resume
+2026-12-11T02:18:58.362183Z 144 [Note] [MY-000000] [Galera] resuming provider at 1348
+2026-12-11T02:18:58.362198Z 144 [Note] [MY-000000] [Galera] Provider resumed.
+2026-12-11T02:18:58.362493Z 0 [Note] [MY-000000] [Galera] Member 0.0 (pxc-1) resyncs itself to group.
+2026-12-11T02:18:58.362532Z 0 [Note] [MY-000000] [Galera] Shifting DONOR/DESYNCED -> JOINED (TO: 1257)
+2026-12-11T02:18:58.362623Z 0 [Note] [MY-000000] [Galera] Processing event queue:... 0.0% (0/16 events) complete.
+2026-12-11T02:18:58.362869Z 0 [Note] [MY-000000] [Galera] Member 0.0 (pxc-1) synced with group.
+2026-12-11T02:18:58.362883Z 0 [Note] [MY-000000] [Galera] Processing event queue:... 100.0% (17/17 events) complete.
+2026-12-11T02:18:58.362892Z 0 [Note] [MY-000000] [Galera] Shifting JOINED -> SYNCED (TO: 1257)
+2026-12-11T02:18:58.374027Z 2 [Note] [MY-000000] [Galera] Server pxc-1 synced with group
+2026-12-11T02:19:29.434291Z 0 [Note] [MY-000000] [Galera] Member 1.0 (pxc-2) desyncs itself from group
+2026-12-11T02:19:32.974618Z 0 [Note] [MY-000000] [Galera] Member 1.0 (pxc-2) resyncs itself to group.
+2026-12-11T02:19:32.974940Z 0 [Note] [MY-000000] [Galera] Member 1.0 (pxc-2) synced with group.
+2026-12-11T02:20:04.077132Z 0 [Note] [MY-000000] [Galera] Member 2.0 (pxc-3) desyncs itself from group
+2026-12-11T02:20:07.821786Z 0 [Note] [MY-000000] [Galera] Member 2.0 (pxc-3) resyncs itself to group.
+2026-12-11T02:20:07.821945Z 0 [Note] [MY-000000] [Galera] Member 2.0 (pxc-3) synced with group.

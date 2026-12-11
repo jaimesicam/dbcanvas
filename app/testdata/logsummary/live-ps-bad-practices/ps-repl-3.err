@@ -1,0 +1,99 @@
+2026-12-11T05:12:44.167000Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-11T05:12:44.318585Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-11T05:12:44.319807Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-11T05:12:44.319904Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 9.7.4-4) starting as process 581
+2026-12-11T05:12:44.319906Z 0 [System] [MY-015150] [Server] Server version with update: '9.7.4.0-4'
+2026-12-11T05:12:44.319913Z 0 [System] [MY-015603] [Server] MySQL Server has access to 9 logical CPUs.
+2026-12-11T05:12:44.319920Z 0 [System] [MY-015603] [Server] MySQL Server has access to 27268956160 bytes of physical memory.
+2026-12-11T05:12:44.326216Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-11T05:12:44.459480Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-11T05:12:44.591062Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-11T05:12:44.591076Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-11T05:12:44.599655Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/lib/mysql/mysqlx.sock
+2026-12-11T05:12:44.599704Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '9.7.4-4'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T05:12:44.727504Z 18 [Warning] [MY-010604] [Repl] Neither --relay-log nor --relay-log-index were used; so replication may break when this MySQL server acts as a replica and has his hostname changed!! Please use '--relay-log=ps-repl-3-relay-bin' to avoid this problem.
+2026-12-11T05:12:44.731160Z 18 [System] [MY-010597] [Repl] 'CHANGE REPLICATION SOURCE TO FOR CHANNEL '' executed'. Previous state source_host='', source_port= 3306, source_log_file='', source_log_pos= 4, source_bind=''. New state source_host='ps-repl-1.example.net', source_port= 3306, source_log_file='', source_log_pos= 4, source_bind=''.
+2026-12-11T05:12:44.737903Z 20 [Warning] [MY-010897] [Repl] Storing MySQL user name or password information in the connection metadata repository is not secure and is therefore not recommended. Please consider using the USER and PASSWORD connection options for START REPLICA; see the 'START REPLICA Syntax' in the MySQL Manual for more information.
+2026-12-11T05:12:44.743868Z 20 [System] [MY-014002] [Repl] Replica receiver thread for channel '': connected to source 'repl@ps-repl-1.example.net:3306' with server_uuid=7de06267-f521-11f1-bb78-7afe9eb2ebb8, server_id=74864963. Starting GTID-based replication.
+2026-12-11T05:15:29.083395Z 22 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 29560911. Consider increasing innodb_redo_log_capacity.
+2026-12-11T05:15:31.475695Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:15:33.765729Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:15:35.264582Z 22 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:18:50.762297Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:18:56.467077Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:18:56.467113Z 22 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:19:00.361202Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:20:29.755116Z 0 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 732047292. Consider increasing innodb_redo_log_capacity.
+2026-12-11T05:20:30.867588Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:24:37.199088Z 0 [System] [MY-013172] [Server] Received SHUTDOWN from user <via user signal>. Shutting down mysqld (Version: 9.7.4-4).
+2026-12-11T05:24:37.770991Z 0 [System] [MY-010910] [Server] /usr/sbin/mysqld: Shutdown complete (mysqld 9.7.4-4)  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T05:24:37.771007Z 0 [System] [MY-015016] [Server] MySQL Server - end.
+2026-12-11T05:24:37.838488Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-11T05:24:38.004181Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-11T05:24:38.004672Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-11T05:24:38.004739Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 9.7.4-4) starting as process 1655
+2026-12-11T05:24:38.004748Z 0 [System] [MY-015150] [Server] Server version with update: '9.7.4.0-4'
+2026-12-11T05:24:38.004763Z 0 [System] [MY-015603] [Server] MySQL Server has access to 9 logical CPUs.
+2026-12-11T05:24:38.004768Z 0 [System] [MY-015603] [Server] MySQL Server has access to 27268956160 bytes of physical memory.
+2026-12-11T05:24:38.007509Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-11T05:24:38.109984Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-11T05:24:38.394470Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-11T05:24:38.394498Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-11T05:24:38.404001Z 0 [Warning] [MY-010604] [Repl] Neither --relay-log nor --relay-log-index were used; so replication may break when this MySQL server acts as a replica and has his hostname changed!! Please use '--relay-log=ps-repl-3-relay-bin' to avoid this problem.
+2026-12-11T05:24:38.858525Z 6 [Warning] [MY-010897] [Repl] Storing MySQL user name or password information in the connection metadata repository is not secure and is therefore not recommended. Please consider using the USER and PASSWORD connection options for START REPLICA; see the 'START REPLICA Syntax' in the MySQL Manual for more information.
+2026-12-11T05:24:38.860200Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/lib/mysql/mysqlx.sock
+2026-12-11T05:24:38.860237Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '9.7.4-4'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T05:24:38.866629Z 6 [System] [MY-014002] [Repl] Replica receiver thread for channel '': connected to source 'repl@ps-repl-1.example.net:3306' with server_uuid=7de06267-f521-11f1-bb78-7afe9eb2ebb8, server_id=74864963. Starting GTID-based replication.
+2026-12-11T05:27:38.809027Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:27:43.157127Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:27:43.157183Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:29:10.342129Z 11 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:29:11.633622Z 0 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 1402409406. Consider increasing innodb_redo_log_capacity.
+2026-12-11T05:30:43.274452Z 6 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:33:20.092965Z 0 [System] [MY-013172] [Server] Received SHUTDOWN from user <via user signal>. Shutting down mysqld (Version: 9.7.4-4).
+2026-12-11T05:33:20.726310Z 0 [System] [MY-010910] [Server] /usr/sbin/mysqld: Shutdown complete (mysqld 9.7.4-4)  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T05:33:20.726327Z 0 [System] [MY-015016] [Server] MySQL Server - end.
+2026-12-11T05:33:20.784452Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-11T05:33:20.952062Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-11T05:33:20.952548Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-11T05:33:20.952629Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 9.7.4-4) starting as process 4663
+2026-12-11T05:33:20.952635Z 0 [System] [MY-015150] [Server] Server version with update: '9.7.4.0-4'
+2026-12-11T05:33:20.952651Z 0 [System] [MY-015603] [Server] MySQL Server has access to 9 logical CPUs.
+2026-12-11T05:33:20.952657Z 0 [System] [MY-015603] [Server] MySQL Server has access to 27268956160 bytes of physical memory.
+2026-12-11T05:33:20.955450Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-11T05:33:21.046472Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-11T05:33:21.293223Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-11T05:33:21.293238Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-11T05:33:21.298894Z 0 [Warning] [MY-010604] [Repl] Neither --relay-log nor --relay-log-index were used; so replication may break when this MySQL server acts as a replica and has his hostname changed!! Please use '--relay-log=ps-repl-3-relay-bin' to avoid this problem.
+2026-12-11T05:33:21.473037Z 6 [Warning] [MY-010897] [Repl] Storing MySQL user name or password information in the connection metadata repository is not secure and is therefore not recommended. Please consider using the USER and PASSWORD connection options for START REPLICA; see the 'START REPLICA Syntax' in the MySQL Manual for more information.
+2026-12-11T05:33:21.474419Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/lib/mysql/mysqlx.sock
+2026-12-11T05:33:21.474445Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '9.7.4-4'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T05:33:21.479764Z 6 [System] [MY-014002] [Repl] Replica receiver thread for channel '': connected to source 'repl@ps-repl-1.example.net:3306' with server_uuid=7de06267-f521-11f1-bb78-7afe9eb2ebb8, server_id=74864963. Starting GTID-based replication.
+2026-12-11T05:33:32.333945Z 28 [ERROR] [MY-012390] [InnoDB] Cannot create a tablespace for table lab/fill because the directory is not a valid location. The DATA DIRECTORY location must be in a known directory.
+2026-12-11T05:35:52.080455Z 0 [System] [MY-013172] [Server] Received SHUTDOWN from user <via user signal>. Shutting down mysqld (Version: 9.7.4-4).
+2026-12-11T05:35:52.935549Z 0 [System] [MY-010910] [Server] /usr/sbin/mysqld: Shutdown complete (mysqld 9.7.4-4)  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T05:35:52.935562Z 0 [System] [MY-015016] [Server] MySQL Server - end.
+2026-12-11T05:35:52.986316Z 0 [System] [MY-015015] [Server] MySQL Server - start.
+2026-12-11T05:35:53.133587Z 0 [Warning] [MY-011070] [Server] 'binlog_format' is deprecated and will be removed in a future release.
+2026-12-11T05:35:53.134101Z 0 [Warning] [MY-010097] [Server] Insecure configuration for --secure-log-path: Current value does not restrict location of generated files. Consider setting it to a valid, non-empty path.
+2026-12-11T05:35:53.134164Z 0 [System] [MY-010116] [Server] /usr/sbin/mysqld (mysqld 9.7.4-4) starting as process 5810
+2026-12-11T05:35:53.134165Z 0 [System] [MY-015150] [Server] Server version with update: '9.7.4.0-4'
+2026-12-11T05:35:53.134176Z 0 [System] [MY-015603] [Server] MySQL Server has access to 9 logical CPUs.
+2026-12-11T05:35:53.134183Z 0 [System] [MY-015603] [Server] MySQL Server has access to 27268956160 bytes of physical memory.
+2026-12-11T05:35:53.136853Z 1 [System] [MY-013576] [InnoDB] InnoDB initialization has started.
+2026-12-11T05:35:53.201701Z 1 [System] [MY-013577] [InnoDB] InnoDB initialization has ended.
+2026-12-11T05:35:53.296948Z 0 [Warning] [MY-010068] [Server] CA certificate ca.pem is self signed.
+2026-12-11T05:35:53.296962Z 0 [System] [MY-013602] [Server] Channel mysql_main configured to support TLS. Encrypted connections are now supported for this channel.
+2026-12-11T05:35:53.304191Z 0 [Warning] [MY-010604] [Repl] Neither --relay-log nor --relay-log-index were used; so replication may break when this MySQL server acts as a replica and has his hostname changed!! Please use '--relay-log=ps-repl-3-relay-bin' to avoid this problem.
+2026-12-11T05:35:53.387220Z 6 [Warning] [MY-010897] [Repl] Storing MySQL user name or password information in the connection metadata repository is not secure and is therefore not recommended. Please consider using the USER and PASSWORD connection options for START REPLICA; see the 'START REPLICA Syntax' in the MySQL Manual for more information.
+2026-12-11T05:35:53.388351Z 0 [System] [MY-011323] [Server] X Plugin ready for connections. Bind-address: '::' port: 33060, socket: /var/lib/mysql/mysqlx.sock
+2026-12-11T05:35:53.388382Z 0 [System] [MY-010931] [Server] /usr/sbin/mysqld: ready for connections. Version: '9.7.4-4'  socket: '/var/lib/mysql/mysql.sock'  port: 3306  Percona Server (GPL), Release 4, Revision 931a1775.
+2026-12-11T05:35:53.392745Z 6 [System] [MY-014002] [Repl] Replica receiver thread for channel '': connected to source 'repl@ps-repl-1.example.net:3306' with server_uuid=7de06267-f521-11f1-bb78-7afe9eb2ebb8, server_id=74864963. Starting GTID-based replication.
+2026-12-11T05:36:03.955594Z 0 [Warning] [MY-014084] [InnoDB] Threads are unable to reserve space in redo log which can't be reclaimed due to the 'log_checkpointer' consumer still lagging behind at LSN = 1554527096. Consider increasing innodb_redo_log_capacity.
+2026-12-11T05:36:04.495791Z 0 [Warning] [MY-014089] [InnoDB] Redo log writer is waiting for a new redo log file. Consider increasing innodb_redo_log_capacity. The current log capacity is 104857600 bytes. The log capacity used is 104857600 bytes.
+2026-12-11T05:36:04.699041Z 56 [ERROR] [MY-012144] [InnoDB] posix_fallocate(): Failed to preallocate data for file /mnt/small/lab/fill.ibd, desired size 4194304 bytes. Operating system error number 28. Check that the disk is not full or a disk quota exceeded. Make sure the file system supports this function. Refer to your operating system documentation for operating system error code information.
+2026-12-11T05:36:04.699913Z 56 [Warning] [MY-012638] [InnoDB] Retry attempts for writing partial data failed.
+2026-12-11T05:36:04.699927Z 56 [ERROR] [MY-012639] [InnoDB] Write to file /mnt/small/lab/fill.ibd failed at offset 175112192, 1048576 bytes should have been written, only 0 were written. Operating system error number 28. Check that your OS and file system support files of this size. Check also that the disk is not full or a disk quota exceeded.
+2026-12-11T05:36:04.699938Z 56 [ERROR] [MY-012640] [InnoDB] Error number 28 means 'No space left on device'
+2026-12-11T05:36:04.699943Z 56 [Warning] [MY-012145] [InnoDB] Error while writing 4194304 zeroes to /mnt/small/lab/fill.ibd starting at offset 171966464
+2026-12-11T05:36:04.702623Z 56 [ERROR] [MY-013132] [Server] The table 'fill' is full!

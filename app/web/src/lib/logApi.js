@@ -71,6 +71,9 @@ export const logApi = {
   layer: (id) => request('GET', `/api/logsummary/bundles/${id}/dbcanvas`),
   // Notes pinned to an incident or a line; { delete: id } removes one. Returns { annotations }.
   annotate: (id, body) => request('POST', `/api/logsummary/bundles/${id}/annotations`, body),
+  // Add the bundle to the lab: every source already redacted, and the notes marked as what was
+  // done, each with the kind of action. Returns { case }.
+  promote: (id, body) => request('POST', `/api/logsummary/bundles/${id}/promote`, body),
   reportURL: (id) => `/api/logsummary/bundles/${id}/report`,
   // The lab: its cases, the coverage matrix and each rule's provenance.
   lab: () => request('GET', '/api/logsummary/lab'),
@@ -189,6 +192,7 @@ export const CLASS_LABEL = {
   storage: 'Storage',
   config: 'Configuration',
   security: 'Security',
+  schema: 'Schema change',
   // A Kubernetes controller's classes. They are the operator's verbs, not a database's —
   // a database never restores itself or restarts its own peers in order.
   reconcile: 'Reconcile',

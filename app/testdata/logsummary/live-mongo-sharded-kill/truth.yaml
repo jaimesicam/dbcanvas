@@ -1,0 +1,7 @@
+# What was done to this stack, by whom and when (UTC). Recorded while it was done, 2026-12-11.
+case: Percona Server for MongoDB 8.3 sharded cluster, minimum setup (one config server, three single-member shards rs0-rs2, one mongos), lab.s sharded on {k:1}, a writer through the mongos
+engine: mongodb
+actions:
+  - {at: "2026-12-11T08:26:33Z", node: msh-mongos, do: other, by: "lab.s sharded on {k:1} with 300,000 documents (one chunk); a writer through the mongos from 08:26:35", expect: [mongo-shard-changes]}
+  - {at: "2026-12-11T08:27:07Z", node: msh-s2r1, do: kill, by: "kill -9 of shard rs1's only mongod, started again at 08:27:49: the writer through the mongos saw nothing (its writes went to another shard)", expect: [mongo-shard-no-primary, crash]}
+  - {at: "2026-12-11T08:28:19Z", node: msh-cfg1, do: kill, by: "kill -9 of the only config server, started again at 08:29:02: every write through the mongos waited ~15 s, two failed (could not get updated shard list from config server)", expect: [mongo-shard-no-primary, crash]}

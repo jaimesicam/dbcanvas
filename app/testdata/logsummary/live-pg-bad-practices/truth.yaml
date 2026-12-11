@@ -1,0 +1,15 @@
+case: PostgreSQL 19 under Patroni, three members, lock-queue bad practices and their alternatives (a reader on the table throughout), then base backups
+engine: postgres
+actions:
+  - {at: "2026-12-11T02:58:07Z", node: patroni-1, do: create, by: "cluster created by DBCanvas"}
+  - {at: "2026-12-11T03:00:36Z", node: patroni-1, do: config, by: "log_autovacuum_min_duration=0 (log_lock_waits is on by default)"}
+  - {at: "2026-12-11T03:01:05Z", node: patroni-1, do: lock-pileup, by: "ALTER TABLE ADD COLUMN while a transaction held the table 30 s: the reader waited 26.9 s", expect: [pg-lock-queue]}
+  - {at: "2026-12-11T03:02:16Z", node: patroni-1, do: ddl, by: "the same ALTER with lock_timeout=2s, retried: 5 timeouts, reader waits ~1.8 s each", expect: [pg-lock-retry]}
+  - {at: "2026-12-11T03:03:24Z", node: patroni-1, do: other, by: "a transaction left idle 300 s while 400,000 rows were updated (autovacuum did not run in the window: nothing logged)"}
+  - {at: "2026-12-11T03:04:57Z", node: patroni-1, do: lock-pileup, by: "VACUUM FULL of the table: the reader waited 1.9 s", expect: [pg-lock-wait]}
+  - {at: "2026-12-11T03:07:51Z", node: patroni-1, do: connection-storm, by: "300 connections against max_connections 200: 103 refused", expect: [pg-conn-limit]}
+  - {at: "2026-12-11T03:15:11Z", node: patroni-1, do: backup, by: "pg_basebackup -c fast on the primary", expect: [pg-backups]}
+  - {at: "2026-12-11T03:15:59Z", node: patroni-2, do: backup, by: "pg_basebackup -c fast on a standby", expect: [pg-backups]}
+  - {at: "2026-12-11T03:16:46Z", node: patroni-2, do: backup, by: "pg_basebackup on two standbys at once (patroni-2 and patroni-3): no line in any log"}
+  - {at: "2026-12-11T03:17:49Z", node: patroni-1, do: backup, by: "pg_basebackup on the primary and a standby at once (patroni-1 and patroni-3)", expect: [pg-backups]}
+  - {at: "2026-12-11T03:29:21Z", node: patroni-1, do: other, by: "a transaction left idle 200 s while 400,000 rows were updated, autovacuum set to run after 1,000 dead rows", expect: [pg-vacuum-held-back]}

@@ -56,7 +56,14 @@ type lsMongoStats struct {
 	Conflicts   int64 `json:"writeConflicts"`
 	WriteConMs  int64 `json:"writeConcernMs"`
 	WriteConOps int   `json:"writeConcernOps"`
-	Collscans   int   `json:"collscans"`
+	// WCWaits are those waits one by one, for the readings that need to know when
+	// (lsFindingMongoChainedStall); WCFirst/WCLast bound them.
+	WCWaits         []lsMongoWCWait `json:"-"`
+	WCFirst, WCLast float64         `json:"-"`
+	// CollFirst/CollLast bound the collection scans, so a finding about them is dated by
+	// them rather than by the whole file.
+	CollFirst, CollLast float64 `json:"-"`
+	Collscans           int     `json:"collscans"`
 	// CollDocs is how many documents those scans examined. The count of scans alone is
 	// misleading: a COLLSCAN over a twelve-document admin collection is the right plan,
 	// and on a busy member most of them are exactly that. The documents are the cost.
@@ -124,6 +131,13 @@ func lsMongoScanSlow(recs []lsMongoRecord) (lsMongoStats, []lsEvent) {
 		if w, ok := r.num("waitForWriteConcernDurationMillis"); ok && w > 0 {
 			st.WriteConMs += w
 			st.WriteConOps++
+			st.WCWaits = append(st.WCWaits, lsMongoWCWait{TS: r.TS, Ms: w, TimedOut: lsMongoWCTimedOut(r, w)})
+			if st.WCFirst == 0 || r.TS < st.WCFirst {
+				st.WCFirst = r.TS
+			}
+			if r.TS > st.WCLast {
+				st.WCLast = r.TS
+			}
 		}
 		bytes, micros := lsSlowStorage(r)
 		st.Bytes += bytes
@@ -143,6 +157,12 @@ func lsMongoScanSlow(recs []lsMongoRecord) (lsMongoStats, []lsEvent) {
 				st.Collscans++
 				st.CollDocs += docs
 				st.CollRet += ret
+				if st.CollFirst == 0 || r.TS < st.CollFirst {
+					st.CollFirst = r.TS
+				}
+				if r.TS > st.CollLast {
+					st.CollLast = r.TS
+				}
 			}
 			p := plans[plan]
 			if p == nil {
@@ -268,4 +288,27 @@ func lsBytesShort(b int64) string {
 	default:
 		return fmt.Sprintf("%d B", b)
 	}
+}
+
+// lsMongoWCWait is one write that waited for its write concern.
+type lsMongoWCWait struct {
+	TS       float64
+	Ms       int64
+	TimedOut bool
+}
+
+// lsMongoWCTimedOut: the wait reached the write's own wtimeout, so the client got
+// WriteConcernTimeout even though the write itself was done on the primary.
+func lsMongoWCTimedOut(r lsMongoRecord, waited int64) bool {
+	raw, ok := r.Attr["writeConcern"]
+	if !ok {
+		return false
+	}
+	var wc struct {
+		WTimeout int64 `json:"wtimeout"`
+	}
+	if json.Unmarshal(raw, &wc) != nil || wc.WTimeout <= 0 {
+		return false
+	}
+	return waited >= wc.WTimeout-50
 }

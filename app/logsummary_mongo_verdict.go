@@ -41,6 +41,9 @@ var lsMongoFindings = []func(*lsBundle) []lsFinding{
 	lsFindingMongoWriteConcern,
 	lsFindingMongoIndexBuild,
 	lsFindingMongoSyncChurn,
+	lsFindingMongoChainedStall,
+	lsFindingMongoConnLimit,
+	lsFindingMongoDumps,
 	lsFindingMongoPoolChurn,
 	lsFindingMongoLogVolume,
 }
@@ -89,44 +92,59 @@ func lsFindingMongoRollback(b *lsBundle) []lsFinding {
 	}
 	files := lsPick(b, func(e lsEvent) bool { return e.Code == "21609" })
 
-	var who []string
-	seen := map[int]bool{}
-	for _, e := range started {
-		if seen[e.Src] {
+	// One finding per rollback: each is its own loss, with its own count and its own files,
+	// and two of them minutes apart are two stories (live-mg-bad-practices: the same member
+	// rolled back twice, five minutes apart, after two separate cuts).
+	var out []lsFinding
+	for i, e := range started {
+		if i > 0 && e.Src == started[i-1].Src && e.TS-started[i-1].TS < 60 {
 			continue
 		}
-		seen[e.Src] = true
-		who = append(who, fmt.Sprintf("%s at %s", lsNode(b, e.Src), lsClock(e.TS)))
-	}
-	detail := fmt.Sprintf("%s rolled back. A rollback happens when a member that had been the primary rejoins and finds the rest of the set never accepted its most recent writes — it had been on the wrong side of a partition. Those writes are undone. Any client that wrote with w:1 was told they had succeeded.", strings.Join(who, "; "))
-	for _, e := range reverted {
-		if e.Message != "" {
-			detail += fmt.Sprintf(" On %s: %s.", lsNode(b, e.Src), e.Message)
-		}
-	}
-	f := lsFinding{
-		ID: "mongo-rollback", Sev: lsSevBad, At: started[0].TS,
-		Title:   "Acknowledged writes were rolled back and lost",
-		Detail:  detail,
-		Sources: lsSrcSet(started),
-		Events:  lsEventNos(append(append([]lsEvent{}, started...), reverted...), 6),
-	}
-	if len(files) > 0 {
-		var paths []string
-		for _, e := range files {
-			if e.Message != "" {
-				paths = append(paths, e.Message)
+		var mine []lsEvent
+		for _, r := range reverted {
+			if r.Src == e.Src && r.TS >= e.TS && r.TS-e.TS < 300 {
+				mine = append(mine, r)
+				break
 			}
 		}
-		sort.Strings(paths)
-		if len(paths) > 4 {
-			paths = append(paths[:4], fmt.Sprintf("… and %d more", len(paths)-4))
+		var myFiles []lsEvent
+		for _, fe := range files {
+			if fe.Src == e.Src && fe.TS >= e.TS && fe.TS-e.TS < 300 {
+				myFiles = append(myFiles, fe)
+			}
 		}
-		f.Advice = "The discarded documents were written to rollback files before being removed, and those files are the only copy left: " + strings.Join(paths, "; ") + ". Nothing deletes them for you and nothing replays them for you — read them with bsondump and decide what has to go back in. Then work out why a write was acknowledged before the set had agreed to it: w:1 (or w:majority with journaling off) is what allows this, and w:majority is what prevents it."
-	} else {
-		f.Advice = "Look under the member's data directory for a rollback/ folder — the discarded documents are written there before they are removed, and that is the only copy. Then move the application to w:majority, which is what stops a write being acknowledged before the set has agreed to it."
+		detail := fmt.Sprintf("%s rolled back at %s. A rollback happens when a member that had been the primary rejoins and finds the rest of the set never accepted its most recent writes — it had been on the wrong side of a partition. Those writes are undone. Any client that wrote with w:1 was told they had succeeded.", lsNode(b, e.Src), lsClock(e.TS))
+		for _, r := range mine {
+			detail += fmt.Sprintf(" On %s: %s.", lsNode(b, r.Src), r.Message)
+			if strings.Contains(r.Message, " — the writes it accepted from ") {
+				detail += " That span is how long it went on taking writes after it lost the rest of the set: a primary cut off from the majority keeps accepting w:1 writes until it notices and steps down, about ten seconds with the default electionTimeoutMillis."
+			}
+		}
+		f := lsFinding{
+			ID: "mongo-rollback", Sev: lsSevBad, At: e.TS,
+			Title:   "Acknowledged writes were rolled back and lost",
+			Detail:  detail,
+			Sources: []int{e.Src},
+			Events:  lsEventNos(append([]lsEvent{e}, mine...), 6),
+		}
+		if len(myFiles) > 0 {
+			var paths []string
+			for _, fe := range myFiles {
+				if fe.Message != "" {
+					paths = append(paths, fe.Message)
+				}
+			}
+			sort.Strings(paths)
+			if len(paths) > 4 {
+				paths = append(paths[:4], fmt.Sprintf("… and %d more", len(paths)-4))
+			}
+			f.Advice = "The discarded documents were written to rollback files before being removed, and those files are the only copy left: " + strings.Join(paths, "; ") + ". Nothing deletes them for you and nothing replays them for you — read them with bsondump and decide what has to go back in. Then work out why a write was acknowledged before the set had agreed to it: w:1 (or w:majority with journaling off) is what allows this, and w:majority is what prevents it."
+		} else {
+			f.Advice = "Look under the member's data directory for a rollback/ folder — the discarded documents are written there before they are removed, and that is the only copy. Then move the application to w:majority, which is what stops a write being acknowledged before the set has agreed to it. Measured in the lab with the primary cut off for 45 s: a w:1 writer lost every write of the ten seconds before the step-down (46 and 92 in two runs), while a w:majority writer beside it got WriteConcernTimeout for the one write in flight and lost nothing it had been told was saved."
+		}
+		out = append(out, f)
 	}
-	return []lsFinding{f}
+	return out
 }
 
 // lsFindingMongoNoPrimary — stretches when the set had no primary, and so took no writes.
@@ -165,8 +183,15 @@ func lsFindingMongoNoPrimary(b *lsBundle) []lsFinding {
 	// primary for the rest of the window. That is exactly what it did on the first live run:
 	// 21.5 minutes of "no primary" against a set that had one throughout.
 	name := func(s string) string { return lsMongoShortHost(s) }
+	// A member cut off from the rest stops seeing the primary, and says so; the set had one
+	// all along (live-mg-bad-practices: a secondary's 45 s isolation read as 39 s with no
+	// primary). Its reports about the others are left out while it is cut off.
+	cuts := lsMongoCutOffs(b)
 	var marks []mark
 	for _, e := range b.Events {
+		if lsMongoCutView(cuts, e) {
+			continue
+		}
 		switch e.Code {
 		case "21358": // this member's own transition
 			if e.State == lsStatePrimaryM {
@@ -351,8 +376,12 @@ func lsFindingMongoMemberDown(b *lsBundle) []lsFinding {
 		}
 		return false
 	}
-	down := lsPick(b, func(e lsEvent) bool { return e.Code == "21216" && e.Peer != "" && !waking(e) })
-	if len(down) == 0 {
+	// A member cut off from the rest reports them all down while they report it down: one
+	// line about the cut, not three members down.
+	cuts := lsMongoCutOffs(b)
+	inCut := func(e lsEvent) bool { return lsMongoCutView(cuts, e) || lsMongoAboutCut(cuts, e) }
+	down := lsPick(b, func(e lsEvent) bool { return e.Code == "21216" && e.Peer != "" && !waking(e) && !inCut(e) })
+	if len(down) == 0 && len(cuts) == 0 {
 		return nil
 	}
 	// Per unreachable member: when it was first declared down, and when heartbeats to it
@@ -370,7 +399,7 @@ func lsFindingMongoMemberDown(b *lsBundle) []lsFinding {
 		}
 	}
 	for _, e := range b.Events {
-		if e.Code != "23974" || e.Peer == "" {
+		if e.Code != "23974" || e.Peer == "" || inCut(e) {
 			continue
 		}
 		if r := byPeer[e.Peer]; r != nil {
@@ -400,13 +429,29 @@ func lsFindingMongoMemberDown(b *lsBundle) []lsFinding {
 	for _, f := range frozen {
 		lines = append(lines, fmt.Sprintf("%s's own log is silent from %s to %s and then reports every other member down: it was frozen or cut off (SIGSTOP, a paused VM, a network cut), not the others", f.Node, lsClock(f.LastOwn), lsClock(f.Resumed)))
 	}
-	return []lsFinding{{
-		ID: "mongo-member-down", Sev: lsSevBad, At: down[0].TS,
+	// Each cut is its own finding, and its own incident: three cuts five minutes apart are
+	// three stories.
+	var out []lsFinding
+	for _, c := range cuts {
+		out = append(out, lsFinding{
+			ID: "mongo-member-down", Sev: lsSevBad, At: c.From, Until: c.To,
+			Title:   fmt.Sprintf("%s was cut off from the rest of the set for %s", c.Node, lsDur(c.To-c.From)),
+			Detail:  fmt.Sprintf("From %s until %s %s and every other member reported each other down at the same moment, and %s went on logging throughout: a network cut around it, not a crash or a freeze. While it lasted, its own reports that the others were down describe its isolation, not them — the set was the majority side, and it carried on there.", lsClock(c.From), lsClock(c.To), c.Node, c.Node),
+			Advice:  "If it was the primary, it went on accepting w:1 writes until it stepped down, and they are rolled back when it rejoins; w:majority writes waited and failed instead. If it was a secondary, look at who was replicating from it.",
+			Sources: lsSrcSet(c.Events), Events: lsEventNos(c.Events, 4),
+		})
+	}
+	if len(lines) == 0 {
+		return out
+	}
+	cited := down
+	return append(out, lsFinding{
+		ID: "mongo-member-down", Sev: lsSevBad, At: cited[0].TS,
 		Title:   "A member could not be reached by the rest of the set",
 		Detail:  fmt.Sprintf("%s. The duration is measured from the heartbeat failures, which repeat every two seconds for as long as the member is unreachable — so it is the length of the outage as the SURVIVORS experienced it, which is what matters for whether the set could still elect and still write.", strings.Join(lines, "; ")),
 		Advice:  "A member unreachable to some peers and fine to others is a network problem between exactly those pairs. A member unreachable to everybody is the member. Either way, a three-member set survives one loss and stops accepting writes at two.",
-		Sources: lsSrcSet(down), Events: lsEventNos(down, 4),
-	}}
+		Sources: lsSrcSet(cited), Events: lsEventNos(cited, 4),
+	})
 }
 
 // lsFindingMongoInitialSync — a member that rebuilt itself from scratch.
@@ -586,7 +631,7 @@ func lsFindingShardNoPrimary(b *lsBundle) []lsFinding {
 		At:     ev[0].TS, Sources: lsSrcSet(ev), Events: lsEventNos(ev, 8),
 	}
 	if config {
-		f.Detail += " One of these is the CONFIG servers, which is the more serious of the two: while they have no primary the cluster's metadata is read-only, no chunk can move, no collection can be sharded or dropped, and any migration already in its critical section holds writes to that range until it ends."
+		f.Detail += " One of these is the CONFIG servers, which is the more serious of the two: while they have no primary the cluster's metadata is read-only, no chunk can move, no collection can be sharded or dropped, and any migration already in its critical section holds writes to that range until it ends. Measured with a single config server killed for 41 s (lab-mgx): every write through the mongos waited about 15 s, and two of them failed with \"could not get updated shard list from config server\" — the router re-reads its shard list and stalls on it, so even writes to healthy shards suffer."
 	}
 	return []lsFinding{f}
 }
@@ -682,8 +727,12 @@ func lsFindingMongoCollscan(b *lsBundle) []lsFinding {
 		if st.CollDocs >= 1000000 || ratio >= 100 {
 			sev = lsSevBad
 		}
+		at, until := s.FirstTS, s.LastTS
+		if st.CollFirst > 0 {
+			at, until = st.CollFirst, st.CollLast
+		}
 		out = append(out, lsFinding{
-			ID: "mongo-collscan-" + strconv.Itoa(s.Idx), Sev: sev, At: s.FirstTS, Until: s.LastTS,
+			ID: "mongo-collscan-" + strconv.Itoa(s.Idx), Sev: sev, At: at, Until: until,
 			Title: fmt.Sprintf("%s: %s collection scans examined %s documents", lsNode(b, s.Idx), lsNum(int64(st.Collscans)), lsNum(st.CollDocs)),
 			Detail: fmt.Sprintf("%.0f%% of the %s slow operations in this log had no index to use. Those scans read %s documents to return %s%s.%s",
 				share, lsNum(int64(st.Ops)), lsNum(st.CollDocs), lsNum(st.CollRet), waste, worst),
@@ -788,22 +837,50 @@ func lsFindingMongoWriteConcern(b *lsBundle) []lsFinding {
 		if st == nil || st.WriteConOps == 0 {
 			continue
 		}
-		avg := float64(st.WriteConMs) / float64(st.WriteConOps)
-		if avg < 20 {
-			continue
+		// Bursts more than a minute apart are separate episodes (live-mg-bad-practices: a
+		// primary cut off, then a secondary two minutes later): one finding each, dated by
+		// its own waits, so they do not glue the two incidents together. Without the waits
+		// one by one (a summary read back), the whole file is one burst.
+		type burst struct {
+			from, to float64
+			ms       int64
+			n        int
 		}
-		sev := lsSevWarn
-		if avg >= 200 {
-			sev = lsSevBad
+		var bursts []burst
+		for _, w := range st.WCWaits {
+			if n := len(bursts); n > 0 && w.TS-bursts[n-1].to <= 60 {
+				bursts[n-1].to = w.TS
+				bursts[n-1].ms += w.Ms
+				bursts[n-1].n++
+				continue
+			}
+			bursts = append(bursts, burst{w.TS - float64(w.Ms)/1000, w.TS, w.Ms, 1})
 		}
-		out = append(out, lsFinding{
-			ID: "mongo-write-concern-" + strconv.Itoa(s.Idx), Sev: sev, At: s.FirstTS, Until: s.LastTS,
-			Title: fmt.Sprintf("%s: writes waited an average of %.0f ms for other members", lsNode(b, s.Idx), avg),
-			Detail: fmt.Sprintf("%s logged write(s) spent %s in total waiting for write concern after the primary had already done the work. The application pays this on its own clock and nothing on the primary looks slow.",
-				lsNum(int64(st.WriteConOps)), lsDur(float64(st.WriteConMs)/1000)),
-			Advice:  "It is the secondaries: their apply rate and their disks. A member that is up but slow costs every majority write on the primary.",
-			Sources: []int{s.Idx},
-		})
+		if len(bursts) == 0 {
+			bursts = []burst{{s.FirstTS, s.LastTS, st.WriteConMs, st.WriteConOps}}
+		}
+		for i, bu := range bursts {
+			avg := float64(bu.ms) / float64(bu.n)
+			if avg < 20 {
+				continue
+			}
+			sev := lsSevWarn
+			if avg >= 200 {
+				sev = lsSevBad
+			}
+			id := "mongo-write-concern-" + strconv.Itoa(s.Idx)
+			if i > 0 {
+				id += "-" + strconv.Itoa(i+1)
+			}
+			out = append(out, lsFinding{
+				ID: id, Sev: sev, At: bu.from, Until: bu.to,
+				Title: fmt.Sprintf("%s: writes waited an average of %.0f ms for other members", lsNode(b, s.Idx), avg),
+				Detail: fmt.Sprintf("%s logged write(s) spent %s in total waiting for write concern after the primary had already done the work. The application pays this on its own clock and nothing on the primary looks slow.",
+					lsNum(int64(bu.n)), lsDur(float64(bu.ms)/1000)),
+				Advice:  "It is the secondaries: their apply rate and their disks. A member that is up but slow costs every majority write on the primary.",
+				Sources: []int{s.Idx},
+			})
+		}
 	}
 	return out
 }
@@ -813,12 +890,17 @@ func lsFindingMongoIndexBuild(b *lsBundle) []lsFinding {
 	if !lsHasMongoRS(b) && !lsHasMongo(b) {
 		return nil
 	}
-	starts := lsPick(b, func(e lsEvent) bool { return e.Code == "20438" || e.Code == "20384" })
+	// The set's own system collections get their indexes while it is created — dozens of
+	// builds of empty collections in a second — and a stepdown during creation "aborts"
+	// none worth the name. Those are not builds anybody will ask about.
+	clo, chi := lsCreationWindow(b)
+	inCreation := func(e lsEvent) bool { return clo != 0 && e.TS >= clo && e.TS <= chi }
+	starts := lsPick(b, func(e lsEvent) bool { return (e.Code == "20438" || e.Code == "20384") && !inCreation(e) })
 	if len(starts) == 0 {
 		return nil
 	}
 	dones := lsPick(b, func(e lsEvent) bool { return e.Code == "20345" || e.Code == "20447" || e.Code == "20663" })
-	aborts := lsPick(b, func(e lsEvent) bool { return e.Code == "7738702" })
+	aborts := lsPick(b, func(e lsEvent) bool { return e.Code == "7738702" && !inCreation(e) })
 	// One build per source: pair the first start with the first completion after it.
 	var lines []string
 	longest := 0.0
@@ -826,7 +908,17 @@ func lsFindingMongoIndexBuild(b *lsBundle) []lsFinding {
 	for _, st := range starts {
 		var end float64
 		for _, d := range dones {
-			if d.Src == st.Src && d.TS >= st.TS {
+			if d.Src != st.Src {
+				continue
+			}
+			// Identical "done building" lines in a row are folded into one with an end; a
+			// start inside that run finished inside it (lab-mg: a build of an empty
+			// collection read as 24.8 min, paired with the next unfolded completion).
+			if d.TS < st.TS && d.EndTS >= st.TS {
+				end = st.TS
+				break
+			}
+			if d.TS >= st.TS {
 				end = d.TS
 				break
 			}
@@ -837,6 +929,9 @@ func lsFindingMongoIndexBuild(b *lsBundle) []lsFinding {
 				at = st.TS
 			}
 			continue
+		}
+		if end-st.TS < 0.001 {
+			continue // an empty collection's index, built as it was created
 		}
 		if d := end - st.TS; d > longest {
 			longest, at, until = d, st.TS, end
@@ -1178,12 +1273,17 @@ func lsMongoFrozen(b *lsBundle) []lsFrozen {
 	}
 	var out []lsFrozen
 	seen := map[int]float64{}
+	cuts := lsMongoCutOffs(b)
 	for _, e := range b.Events {
-		if e.Code != "21216" || e.Peer == "" {
+		if e.Code != "21216" || e.Peer == "" || lsMongoCutView(cuts, e) {
 			continue
 		}
 		p, ok := srcOf[lsMongoShortHost(e.Peer)]
 		if !ok || p == e.Src || (seen[p] != 0 && e.TS-seen[p] < 120) {
+			continue
+		}
+		// A member cut off is not frozen: it went on logging, and its reports are the cut.
+		if lsMongoAboutCut(cuts, e) {
 			continue
 		}
 		last, next := 0.0, 0.0

@@ -1,0 +1,30 @@
+Dec 11 08:30:58 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:30:58.818 * 100 changes in 300 seconds. Saving...
+Dec 11 08:30:58 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:30:58.819 * Background saving started by pid 3116
+Dec 11 08:30:58 vkx-3 valkey-server[3116]: 3116:C 11 Dec 2026 08:30:58.831 * DB saved on disk
+Dec 11 08:30:58 vkx-3 valkey-server[3116]: 3116:C 11 Dec 2026 08:30:58.832 * Fork CoW for RDB: current 1 MB, peak 1 MB, average 1 MB
+Dec 11 08:30:58 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:30:58.919 * Background saving terminated with success
+Dec 11 08:31:00 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:00.628 * Starting automatic rewriting of AOF on 6754187200% growth
+Dec 11 08:31:00 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:00.637 * Creating AOF incr file appendonly.aof.2.incr.aof on background rewrite
+Dec 11 08:31:00 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:00.639 * Background append only file rewriting started by pid 3117
+Dec 11 08:31:00 vkx-3 valkey-server[3117]: 3117:C 11 Dec 2026 08:31:00.898 * Successfully created the temporary AOF base file temp-rewriteaof-bg-3117.aof
+Dec 11 08:31:00 vkx-3 valkey-server[3117]: 3117:C 11 Dec 2026 08:31:00.900 * Fork CoW for AOF rewrite: current 5 MB, peak 5 MB, average 3 MB
+Dec 11 08:31:00 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:00.940 * Background AOF rewrite terminated with success
+Dec 11 08:31:00 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:00.940 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-3117.aof into appendonly.aof.2.base.rdb
+Dec 11 08:31:00 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:00.942 * Removing the history file appendonly.aof.1.incr.aof in the background
+Dec 11 08:31:00 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:00.943 * Removing the history file appendonly.aof.1.base.rdb in the background
+Dec 11 08:31:00 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:00.944 * Background AOF rewrite finished successfully
+Dec 11 08:31:03 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:03.160 * Starting automatic rewriting of AOF on 100% growth
+Dec 11 08:31:03 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:03.162 * Creating AOF incr file appendonly.aof.3.incr.aof on background rewrite
+Dec 11 08:31:03 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:03.165 * Background append only file rewriting started by pid 3128
+Dec 11 08:31:03 vkx-3 valkey-server[3128]: 3128:C 11 Dec 2026 08:31:03.635 * Successfully created the temporary AOF base file temp-rewriteaof-bg-3128.aof
+Dec 11 08:31:03 vkx-3 valkey-server[3128]: 3128:C 11 Dec 2026 08:31:03.636 * Fork CoW for AOF rewrite: current 9 MB, peak 9 MB, average 5 MB
+Dec 11 08:31:03 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:03.668 * Background AOF rewrite terminated with success
+Dec 11 08:31:03 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:03.668 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-3128.aof into appendonly.aof.3.base.rdb
+Dec 11 08:31:03 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:03.671 * Removing the history file appendonly.aof.2.incr.aof in the background
+Dec 11 08:31:03 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:03.671 * Removing the history file appendonly.aof.2.base.rdb in the background
+Dec 11 08:31:03 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:03.672 * Background AOF rewrite finished successfully
+Dec 11 08:31:59 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:59.048 * 10000 changes in 60 seconds. Saving...
+Dec 11 08:31:59 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:59.050 * Background saving started by pid 3181
+Dec 11 08:31:59 vkx-3 valkey-server[3181]: 3181:C 11 Dec 2026 08:31:59.496 * DB saved on disk
+Dec 11 08:31:59 vkx-3 valkey-server[3181]: 3181:C 11 Dec 2026 08:31:59.497 * Fork CoW for RDB: current 2 MB, peak 2 MB, average 1 MB
+Dec 11 08:31:59 vkx-3 valkey-server[261]: 261:M 11 Dec 2026 08:31:59.555 * Background saving terminated with success

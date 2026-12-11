@@ -262,6 +262,12 @@ func (a *App) lsCollectInputs(ctx context.Context, st Stack, nodeIDs []string, l
 		}
 		engine, containerID, label, _, _, _, err := a.pktResolveTarget(st.ID, nodeID)
 		if err != nil {
+			// A pooler in front of the databases has a log worth reading too: what the
+			// clients met is in it and in no server's.
+			if in, ok := a.lsCollectPooler(ctx, st, nodeID, lines, readAt); ok {
+				inputs = append(inputs, in)
+				continue
+			}
 			failures = append(failures, nodeID+": "+err.Error())
 			continue
 		}
@@ -274,8 +280,84 @@ func (a *App) lsCollectInputs(ctx context.Context, st Stack, nodeIDs []string, l
 			Name: label, Path: path, Origin: "node", Engine: engine, Data: []byte(text),
 			ReadAt: readAt, Observed: a.lsObserve(ctx, st, nodeID),
 		})
+		// The backup tool beside the server, when it keeps a log there: a failed backup
+		// is recorded nowhere else. Absent is ordinary, so absence is not a failure.
+		inputs = append(inputs, a.lsCollectCompanions(ctx, containerID, engine, label, lines, readAt)...)
 	}
 	return inputs, failures
+}
+
+// lsCompanionScript tails the first readable file among $PATHS (globs allowed), or the
+// journal of the first unit among $UNITS that has one, printed as the program wrote it.
+const lsCompanionScript = `for f in $PATHS; do
+  if [ -r "$f" ]; then echo "#lsummary-path:$f" >&2; tail -n "$LINES" "$f"; exit 0; fi
+done
+for u in $UNITS; do
+  if journalctl -u "$u" -n "$LINES" -o cat --no-pager >/tmp/.lsco 2>/dev/null && [ -s /tmp/.lsco ]; then
+    echo "#lsummary-path:journal:$u" >&2; cat /tmp/.lsco; rm -f /tmp/.lsco; exit 0
+  fi
+done
+exit 1`
+
+func (a *App) lsTailCompanion(ctx context.Context, containerID string, paths, units []string, lines int) (string, string, bool) {
+	env := []string{"PATHS=" + strings.Join(paths, " "), "UNITS=" + strings.Join(units, " "), "LINES=" + strconv.Itoa(lines)}
+	res, err := a.engCtx(ctx).Exec(ctx, containerID, []string{"bash", "-c", lsCompanionScript}, env)
+	if err != nil || res.Code != 0 || strings.TrimSpace(res.Stdout) == "" {
+		return "", "", false
+	}
+	path := ""
+	for _, line := range strings.Split(res.Stderr, "\n") {
+		if p, ok := strings.CutPrefix(strings.TrimSpace(line), "#lsummary-path:"); ok {
+			path = p
+		}
+	}
+	return res.Stdout, path, true
+}
+
+// lsCollectCompanions: pgBackRest's log beside PostgreSQL, the PBM agent's journal beside
+// mongod.
+func (a *App) lsCollectCompanions(ctx context.Context, containerID, engine, label string, lines int, readAt float64) []lsInput {
+	var out []lsInput
+	switch engine {
+	case pktEnginePostgres:
+		if text, path, ok := a.lsTailCompanion(ctx, containerID, []string{"/var/log/pgbackrest/*-backup.log"}, nil, lines); ok {
+			out = append(out, lsInput{Name: label + "-pgbackrest", Node: label, Path: path, Origin: "node", Engine: pktEnginePgBackRest, Data: []byte(text), ReadAt: readAt})
+		}
+	case pktEngineMongoDB:
+		if text, path, ok := a.lsTailCompanion(ctx, containerID, nil, []string{"pbm-agent"}, lines); ok {
+			out = append(out, lsInput{Name: label + "-pbm-agent", Node: label, Path: path, Origin: "node", Data: []byte(text), ReadAt: readAt})
+		}
+	}
+	return out
+}
+
+// lsCollectPooler reads a PgBouncer or ProxySQL node's own log.
+func (a *App) lsCollectPooler(ctx context.Context, st Stack, nodeID string, lines int, readAt float64) (lsInput, bool) {
+	dep, err := a.store.GetDeployment(st.ID, nodeID)
+	if err != nil || dep.State != DeployRunning || dep.ContainerID == "" {
+		return lsInput{}, false
+	}
+	for _, n := range buildDoc(st).Nodes {
+		if n.ID != nodeID {
+			continue
+		}
+		var paths []string
+		engine := ""
+		switch n.Type {
+		case "pgbouncer":
+			paths, engine = []string{"/var/log/pgbouncer/pgbouncer.log"}, pktEnginePgBouncer
+		case "proxysql", "proxysqlcluster":
+			paths, engine = []string{"/var/lib/proxysql/proxysql.log"}, pktEngineProxySQL
+		default:
+			return lsInput{}, false
+		}
+		text, path, ok := a.lsTailCompanion(ctx, dep.ContainerID, paths, nil, lines)
+		if !ok {
+			return lsInput{}, false
+		}
+		return lsInput{Name: n.Label, Path: path, Origin: "node", Engine: engine, Data: []byte(text), ReadAt: readAt}, true
+	}
+	return lsInput{}, false
 }
 
 // lsTailRawScript reads the tail of a log file without classifying anything — the Log

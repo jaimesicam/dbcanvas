@@ -380,9 +380,15 @@ func lsFindingGRElection(b *lsBundle) []lsFinding {
 		}
 		lines = append(lines, s)
 	}
+	// The group's first primary is not a re-election: count only the ones after it.
+	n := len(evs)
+	if evs[0].lost == "" && evs[0].gap == 0 && n > 1 {
+		n--
+		lines[0] = fmt.Sprintf("%s became the group's first primary at %s", evs[0].who, lsClock(evs[0].at))
+	}
 	f := lsFinding{
 		ID: "gr-election", Sev: lsSevWarn, At: evs[0].at,
-		Title:  fmt.Sprintf("The group elected a new primary %s", lsTimes(len(evs))),
+		Title:  fmt.Sprintf("The group elected a new primary %s", lsTimes(n)),
 		Detail: strings.Join(lines, "; ") + ".",
 		Advice: "Writes fail for the whole of that gap, and most of it is not the election — it is group_replication_member_expel_timeout waiting to be sure the old primary is really gone. Lowering it shortens the outage and makes a brief network hiccup more likely to cost you a member. The new primary also has to finish applying everything the group committed before it accepts a write, so the application's outage ends slightly after the election does.",
 	}

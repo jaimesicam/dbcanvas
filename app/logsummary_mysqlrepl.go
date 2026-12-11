@@ -260,7 +260,8 @@ func lsFindingReplicationBroken(b *lsBundle) []lsFinding {
 	// added from here would have had to remember to add itself to a list in another file.
 	broken := lsPick(b, func(e lsEvent) bool {
 		return lsSrcIsAsyncMySQL(b, e.Src) &&
-			(e.Class == lsClassReplica || e.Class == lsClassConflict) && e.Sev == lsSevBad
+			(e.Class == lsClassReplica || e.Class == lsClassConflict) && e.Sev == lsSevBad &&
+			!lsGaleraVotedAway(b, e) // a Galera applier error the members voted on and agreed (galera-vote)
 	})
 	if len(broken) == 0 {
 		return nil
@@ -321,7 +322,7 @@ func lsFindingReplicationBroken(b *lsBundle) []lsFinding {
 				lsNode(b, r.src), r.first.Label, lsDur(r.recovered-r.last.TS)))
 			continue
 		}
-		still = append(still, fmt.Sprintf("%s (%s)", lsNode(b, r.src), r.first.Label))
+		still = append(still, fmt.Sprintf("%s (%s at %s: %s)", lsNode(b, r.src), r.first.Label, lsClock(r.first.TS), r.first.Message))
 	}
 	f := lsFinding{
 		ID: "replication-broken", Sev: lsSevWarn,
@@ -350,6 +351,18 @@ func lsFindingReplicationBroken(b *lsBundle) []lsFinding {
 		}
 	}
 	f.Detail = strings.Join(parts, " · ") + "."
+	// A duplicate key on apply means the row was already on the replica: written there
+	// directly. Measured (lab-ps): read_only and super_read_only turned off on a replica, one
+	// row inserted there, the same key inserted on the source — the applier stopped with 1062
+	// on the source's transaction, and the replica's gtid_executed now holds a transaction of
+	// its own server_uuid that the source never had.
+	for _, e := range broken {
+		if lsReplDupKey.MatchString(e.Message+" "+e.Detail) || strings.Contains(e.Message, "error 1062") {
+			f.Detail += " The row the source wrote was already on the replica: something wrote to the replica directly — an application or a person with read_only and super_read_only off, or a former source that kept writes of its own. That is an errant transaction: the replica's gtid_executed holds a GTID of its own server_uuid that the source does not."
+			f.Advice = "Compare the two: SELECT GTID_SUBTRACT(@@gtid_executed, '<source gtid_executed>') on the replica names the errant transactions. Decide which copy of the row is right, then skip the source's transaction (an empty transaction with its GTID) or delete the replica's row and restart the applier. Keep super_read_only ON on every replica, so the next one is refused instead of breaking replication later. " + f.Advice
+			break
+		}
+	}
 	return []lsFinding{f}
 }
 
@@ -488,7 +501,7 @@ func lsFindingReplicaLag(b *lsBundle) []lsFinding {
 	return []lsFinding{{
 		ID: "replica-lag", Sev: lsSevInfo,
 		Title:  "Replication lag is not recorded in this log",
-		Detail: "MySQL writes nothing at all when a replica falls behind. A replica held 61 seconds behind its source, while the source wrote continuously, produced not one record about it. Absence of lag records here is not evidence that there was no lag.",
+		Detail: "MySQL writes nothing at all when a replica falls behind. A replica held 61 seconds behind its source, while the source wrote continuously, produced not one record about it. Measured again (Percona Server 9.7): a single 1,000,000-row UPDATE put a replica 21 s behind, and an UPDATE of 200,000 rows in a table with no primary key — one second on the source — put it 138 s behind, applying row by row; neither left a line. Absence of lag records here is not evidence that there was no lag.",
 		Advice: "Lag lives in the server: Seconds_Behind_Source from SHOW REPLICA STATUS, and more honestly performance_schema.replication_applier_status_by_worker together with replication_connection_status, which separate 'not received yet' from 'received but not applied'. Or the same series in PMM.",
 	}}
 }

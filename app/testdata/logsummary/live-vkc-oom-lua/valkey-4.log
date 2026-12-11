@@ -1,0 +1,160 @@
+Dec 11 05:46:29 valkey-4 systemd[1]: Starting Valkey instance: dbcanvas...
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.194 * Supervised by systemd. Please make sure you set appropriate values for TimeoutStartSec and TimeoutStopSec in your service unit.
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.194 * oO0OoO0OoO0Oo Valkey is starting oO0OoO0OoO0Oo
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.194 * Valkey version=9.1.5, bits=64, commit=00000000, modified=1, pid=255, just started
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.194 * Configuration loaded
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.194 * monotonic clock: ARM CNTVCT @ 24 ticks/us
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.194 * Running mode=cluster, port=6379.
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.194 * No cluster configuration found, I'm 0883c290d0e6d33bcb0bb6878f930fae7844bb0f
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.197 * Static Module 'lua' successfully loaded
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.197 * Server initialized
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.198 * Creating AOF base file appendonly.aof.1.base.rdb on server start
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.199 * Creating AOF incr file appendonly.aof.1.incr.aof on server start
+Dec 11 05:46:29 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:29.199 * Ready to accept connections tcp
+Dec 11 05:46:29 valkey-4 systemd[1]: Started Valkey instance: dbcanvas.
+Dec 11 05:46:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:31.216 # Cluster is currently down: I am part of a minority partition.
+Dec 11 05:46:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:31.346 * configEpoch set to 4 via CLUSTER SET-CONFIG-EPOCH
+Dec 11 05:46:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:31.347 * Cluster meet 10.112.6.8:6379 (user request from 'id=4 addr=10.112.6.8:50658 laddr=10.112.6.3:6379 fd=12 name=*redacted* user=*redacted* lib-name= lib-ver=').
+Dec 11 05:46:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:31.516 * IP address for this node updated to 10.112.6.3
+Dec 11 05:46:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:31.516 * Successfully completed handshake with 1ad47459f78ee09aae199bbdb1f9b67408ebde02 (10.112.6.8:6379)
+Dec 11 05:46:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:31.516 * Mismatch in topology information for sender node 1ad47459f78ee09aae199bbdb1f9b67408ebde02 (10.112.6.8:6379) in shard bd5edb3d0f09efe8ec528d24cc9e2f3f38e12f6a
+Dec 11 05:46:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:31.516 # Cluster is currently down: At least one hash slot is not served by any available node. Please check the 'cluster-require-full-coverage' configuration.
+Dec 11 05:46:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:31.521 * Mismatch in topology information for sender node ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379) in shard 4148e27de01d41dbef90621a3dbb7504a6e61c9f
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:46:32.134 * Mismatch in topology information for sender node 18e17bfeeb3a4db68aeaf2e29ef277616dc4e03a (10.112.6.6:6379) in shard 5b3e521490993f4c815dca2fecea3f46253d2731
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.351 * Connecting to PRIMARY 10.112.6.6:6379
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.351 * PRIMARY <-> REPLICA sync started
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.351 * Cluster state changed: ok
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.351 * Non blocking connect for SYNC fired the event.
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.352 * Primary replied to PING, replication can continue...
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.353 * Node 14f990585d0be10a78f99d6b4781ecb337d841ad (10.112.6.7:6379) is no longer primary of shard faecfe8767c49eed01a5d004a9bf1c28cba258ef; removed all 0 slot(s) it used to own
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.353 * Node 14f990585d0be10a78f99d6b4781ecb337d841ad (10.112.6.7:6379) is now part of shard c52104f4cd478fd9a697456b68e5554e9f4ccf6f
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.353 * Node 14f990585d0be10a78f99d6b4781ecb337d841ad (10.112.6.7:6379) is now a replica of node 1ad47459f78ee09aae199bbdb1f9b67408ebde02 (10.112.6.8:6379) in shard c52104f4cd478fd9a697456b68e5554e9f4ccf6f
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.361 * Partial resynchronization not possible (no cached primary)
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.361 * Node c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379) is no longer primary of shard 0ae5375c92fc21ba0c08355dc6583cde5197ecc8; removed all 0 slot(s) it used to own
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.361 * Node c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379) is now part of shard 2099e83d7a6852d824035029fee8d73ceb8e7ca1
+Dec 11 05:46:32 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:32.361 * Node c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379) is now a replica of node ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379) in shard 2099e83d7a6852d824035029fee8d73ceb8e7ca1
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.301 * Full resync from primary: 10f17bef8c7a4ef553bef2b1bd704c317706f737:0
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.302 * Replica main thread creating Bio thread to save RDB to disk
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.302 * Replica bio thread: PRIMARY <-> REPLICA sync: receiving streamed RDB from primary with EOF to disk
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.303 * Replica bio thread: Done downloading RDB
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.322 * Replica main thread detected RDB download completion in Bio thread
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.322 * Loading the RDB and finalizing primary-replica sync...
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.327 * PRIMARY <-> REPLICA sync: Loading DB in memory
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.327 * Cleaning slot migration log in anticipation of a load operation.
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.327 * RDB signature and version check passed. Flushing old data
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.327 * Loading RDB produced by Valkey version 9.1.5
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.327 * RDB age 0 seconds
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.327 * RDB memory usage when created 2.93 Mb
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.327 * Done loading RDB, keys loaded: 0, keys expired: 0, all fields expired hashes: 0.
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.327 * PRIMARY <-> REPLICA sync: Finished with success
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.329 * Removing the history file appendonly.aof.1.incr.aof in the background
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.329 * Removing the history file appendonly.aof.1.base.rdb in the background
+Dec 11 05:46:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:46:37.330 * Reused RDB file from primary sync as AOF base file: appendonly.aof.2.base.rdb
+Dec 11 05:49:46 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:46.031 * 10000 changes in 60 seconds. Saving...
+Dec 11 05:49:46 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:46.031 * Background saving started by pid 584
+Dec 11 05:49:46 valkey-4 valkey-server[584]: 584:C 11 Dec 2026 05:49:46.060 * DB saved on disk
+Dec 11 05:49:46 valkey-4 valkey-server[584]: 584:C 11 Dec 2026 05:49:46.061 * Fork CoW for RDB: current 2 MB, peak 2 MB, average 2 MB
+Dec 11 05:49:46 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:46.131 * Background saving terminated with success
+Dec 11 05:49:47 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:47.643 * Starting automatic rewriting of AOF on 39766848% growth
+Dec 11 05:49:47 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:47.681 * Creating AOF incr file appendonly.aof.3.incr.aof on background rewrite
+Dec 11 05:49:47 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:47.682 * Background append only file rewriting started by pid 585
+Dec 11 05:49:47 valkey-4 valkey-server[585]: 585:C 11 Dec 2026 05:49:47.900 * Successfully created the temporary AOF base file temp-rewriteaof-bg-585.aof
+Dec 11 05:49:47 valkey-4 valkey-server[585]: 585:C 11 Dec 2026 05:49:47.901 * Fork CoW for AOF rewrite: current 6 MB, peak 6 MB, average 4 MB
+Dec 11 05:49:47 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:47.983 * Background AOF rewrite terminated with success
+Dec 11 05:49:47 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:47.983 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-585.aof into appendonly.aof.3.base.rdb
+Dec 11 05:49:47 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:47.985 * Removing the history file appendonly.aof.2.incr.aof in the background
+Dec 11 05:49:47 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:47.985 * Removing the history file appendonly.aof.2.base.rdb in the background
+Dec 11 05:49:47 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:47.986 * Background AOF rewrite finished successfully
+Dec 11 05:49:50 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:50.000 * Starting automatic rewriting of AOF on 100% growth
+Dec 11 05:49:50 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:50.116 * Creating AOF incr file appendonly.aof.4.incr.aof on background rewrite
+Dec 11 05:49:50 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:50.118 * Background append only file rewriting started by pid 586
+Dec 11 05:49:50 valkey-4 valkey-server[586]: 586:C 11 Dec 2026 05:49:50.596 * Successfully created the temporary AOF base file temp-rewriteaof-bg-586.aof
+Dec 11 05:49:50 valkey-4 valkey-server[586]: 586:C 11 Dec 2026 05:49:50.597 * Fork CoW for AOF rewrite: current 10 MB, peak 10 MB, average 6 MB
+Dec 11 05:49:50 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:50.619 * Background AOF rewrite terminated with success
+Dec 11 05:49:50 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:50.619 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-586.aof into appendonly.aof.4.base.rdb
+Dec 11 05:49:50 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:50.620 * Removing the history file appendonly.aof.3.incr.aof in the background
+Dec 11 05:49:50 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:50.620 * Removing the history file appendonly.aof.3.base.rdb in the background
+Dec 11 05:49:50 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:49:50.621 * Background AOF rewrite finished successfully
+Dec 11 05:50:47 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:50:47.061 * 10000 changes in 60 seconds. Saving...
+Dec 11 05:50:47 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:50:47.067 * Background saving started by pid 650
+Dec 11 05:50:48 valkey-4 valkey-server[650]: 650:C 11 Dec 2026 05:50:48.607 * DB saved on disk
+Dec 11 05:50:48 valkey-4 valkey-server[650]: 650:C 11 Dec 2026 05:50:48.609 * Fork CoW for RDB: current 3 MB, peak 3 MB, average 2 MB
+Dec 11 05:50:48 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:50:48.682 * Background saving terminated with success
+Dec 11 05:52:14 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:14.293 * 10000 changes in 60 seconds. Saving...
+Dec 11 05:52:14 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:14.298 * Background saving started by pid 773
+Dec 11 05:52:16 valkey-4 valkey-server[773]: 773:C 11 Dec 2026 05:52:16.703 * DB saved on disk
+Dec 11 05:52:16 valkey-4 valkey-server[773]: 773:C 11 Dec 2026 05:52:16.712 * Fork CoW for RDB: current 18 MB, peak 18 MB, average 12 MB
+Dec 11 05:52:16 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:16.795 * Background saving terminated with success
+Dec 11 05:52:16 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:16.897 * Starting automatic rewriting of AOF on 322% growth
+Dec 11 05:52:16 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:16.917 * Creating AOF incr file appendonly.aof.5.incr.aof on background rewrite
+Dec 11 05:52:16 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:16.927 * Background append only file rewriting started by pid 774
+Dec 11 05:52:22 valkey-4 valkey-server[774]: 774:C 11 Dec 2026 05:52:22.228 * Successfully created the temporary AOF base file temp-rewriteaof-bg-774.aof
+Dec 11 05:52:22 valkey-4 valkey-server[774]: 774:C 11 Dec 2026 05:52:22.247 * Fork CoW for AOF rewrite: current 30 MB, peak 30 MB, average 25 MB
+Dec 11 05:52:22 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:22.353 * Background AOF rewrite terminated with success
+Dec 11 05:52:22 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:22.353 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-774.aof into appendonly.aof.5.base.rdb
+Dec 11 05:52:22 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:22.370 * Removing the history file appendonly.aof.4.incr.aof in the background
+Dec 11 05:52:22 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:22.371 * Removing the history file appendonly.aof.4.base.rdb in the background
+Dec 11 05:52:22 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:22.374 * Background AOF rewrite finished successfully
+Dec 11 05:52:31 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:31.345 * Starting automatic rewriting of AOF on 100% growth
+Dec 11 05:52:31 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:31.352 * Creating AOF incr file appendonly.aof.6.incr.aof on background rewrite
+Dec 11 05:52:31 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:31.382 * Background append only file rewriting started by pid 775
+Dec 11 05:52:58 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:58.112 * NODE ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379) possibly failing.
+Dec 11 05:53:00 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:52:58.233 * NODE c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379) possibly failing.
+Dec 11 05:53:02 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:02.178 * FAIL message received from 18e17bfeeb3a4db68aeaf2e29ef277616dc4e03a (10.112.6.6:6379) about 14f990585d0be10a78f99d6b4781ecb337d841ad (10.112.6.7:6379)
+Dec 11 05:53:02 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:02.217 * FAIL message received from 18e17bfeeb3a4db68aeaf2e29ef277616dc4e03a (10.112.6.6:6379) about c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379)
+Dec 11 05:53:08 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:08.518 * NODE 1ad47459f78ee09aae199bbdb1f9b67408ebde02 (10.112.6.8:6379) possibly failing.
+Dec 11 05:53:12 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:08.646 * NODE 18e17bfeeb3a4db68aeaf2e29ef277616dc4e03a (10.112.6.6:6379) possibly failing.
+Dec 11 05:53:12 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:10.272 # Cluster state changed: fail
+Dec 11 05:53:12 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:10.912 # Cluster is currently down: I am part of a minority partition.
+Dec 11 05:53:27 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:26.792 * Marking node 1ad47459f78ee09aae199bbdb1f9b67408ebde02 (10.112.6.8:6379) as failing (quorum reached).
+Dec 11 05:53:27 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:27.217 * Marking node ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379) as failing (quorum reached).
+Dec 11 05:53:27 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:27.278 * Clear FAIL state for node c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379): replica is reachable again.
+Dec 11 05:53:27 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:27.389 * Clear FAIL state for node 14f990585d0be10a78f99d6b4781ecb337d841ad (10.112.6.7:6379): replica is reachable again.
+Dec 11 05:53:28 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:28.079 * Reconfiguring node c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379) as primary for shard 2099e83d7a6852d824035029fee8d73ceb8e7ca1
+Dec 11 05:53:28 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:28.079 * Mismatch in topology information for sender node c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379) in shard 2099e83d7a6852d824035029fee8d73ceb8e7ca1
+Dec 11 05:53:28 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:28.085 # Cluster is currently down: At least one hash slot is not served by any available node. Please check the 'cluster-require-full-coverage' configuration.
+Dec 11 05:53:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:37.250 * Clear FAIL state for node 1ad47459f78ee09aae199bbdb1f9b67408ebde02 (10.112.6.8:6379): is reachable again and nobody is serving its slots after some time.
+Dec 11 05:53:37 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:53:37.251 * Cluster state changed: ok
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.409 * FAIL message received from ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379) about 18e17bfeeb3a4db68aeaf2e29ef277616dc4e03a (10.112.6.6:6379)
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.409 # Cluster state changed: fail
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.409 # Cluster is currently down: At least one hash slot is not served by any available node. Please check the 'cluster-require-full-coverage' configuration.
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.409 * This is the best ranked replica and can initiate the election immediately.
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.409 * Start of election delayed for 0 milliseconds (rank #0, primary rank #0, offset 3365767055).
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.409 * Starting a failover election for epoch 10, node config epoch is 3
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.424 * Node ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379) is now a replica of node c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379) in shard 2099e83d7a6852d824035029fee8d73ceb8e7ca1
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.447 * Currently unable to failover: Waiting for votes, but majority still not reached.
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.447 * Needed quorum: 2. Number of votes received so far: 1
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.450 * Clear FAIL state for node ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379): replica is reachable again.
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.483 * Failover election won: I'm the new primary.
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.483 * configEpoch set to 10 after successful failover
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.483 * Setting myself to primary in shard 090d509d82aa7751e6bdf801e6e0f0fa13eb9934 after failover; my old primary is 18e17bfeeb3a4db68aeaf2e29ef277616dc4e03a (10.112.6.6:6379)
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:S 11 Dec 2026 05:54:05.483 * Reconfiguring node 0883c290d0e6d33bcb0bb6878f930fae7844bb0f (10.112.6.3:6379) as primary for shard 090d509d82aa7751e6bdf801e6e0f0fa13eb9934
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:05.483 * Connection with primary lost.
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:05.483 * Caching the disconnected primary state.
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:05.484 * Discarding previously cached primary state.
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:05.484 * Setting secondary replication ID to 10f17bef8c7a4ef553bef2b1bd704c317706f737, valid up to offset: 3365767056. New replication ID is 9e8b1e2257ef318913516cbf4591382fda285767
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:05.486 * Cluster state changed: ok
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:05.839 * Clear FAIL state for node 18e17bfeeb3a4db68aeaf2e29ef277616dc4e03a (10.112.6.6:6379): primary without slots is reachable again.
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:05.839 * Node 18e17bfeeb3a4db68aeaf2e29ef277616dc4e03a (10.112.6.6:6379) is now a replica of node 0883c290d0e6d33bcb0bb6878f930fae7844bb0f (10.112.6.3:6379) in shard 090d509d82aa7751e6bdf801e6e0f0fa13eb9934
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:05.967 * Replica 10.112.6.6:6379 asks for synchronization
+Dec 11 05:54:05 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:05.968 * Partial resynchronization request from 10.112.6.6:6379 accepted. Sending 0 bytes of backlog starting from offset 3365767056.
+Dec 11 05:54:14 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:14.558 * Sending MEET packet to node c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379) because there is no inbound link for it
+Dec 11 05:54:17 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:17.538 * Marking node c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379) as failing (quorum reached).
+Dec 11 05:54:17 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:17.539 # Cluster state changed: fail
+Dec 11 05:54:17 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:17.539 # Cluster is currently down: At least one hash slot is not served by any available node. Please check the 'cluster-require-full-coverage' configuration.
+Dec 11 05:54:31 valkey-4 valkey-server[775]: 775:C 11 Dec 2026 05:54:31.650 * Successfully created the temporary AOF base file temp-rewriteaof-bg-775.aof
+Dec 11 05:54:31 valkey-4 valkey-server[775]: 775:C 11 Dec 2026 05:54:31.656 * Fork CoW for AOF rewrite: current 98 MB, peak 98 MB, average 88 MB
+Dec 11 05:54:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:31.737 * Background AOF rewrite terminated with success
+Dec 11 05:54:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:31.738 * Successfully renamed the temporary AOF base file temp-rewriteaof-bg-775.aof into appendonly.aof.6.base.rdb
+Dec 11 05:54:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:31.745 * Removing the history file appendonly.aof.5.incr.aof in the background
+Dec 11 05:54:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:31.745 * Removing the history file appendonly.aof.5.base.rdb in the background
+Dec 11 05:54:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:31.756 * Background AOF rewrite finished successfully
+Dec 11 05:54:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:31.857 * 10000 changes in 60 seconds. Saving...
+Dec 11 05:54:31 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:31.926 * Background saving started by pid 934
+Dec 11 05:54:37 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:37.362 * Successfully completed handshake with c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379)
+Dec 11 05:54:37 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:37.362 * Clear FAIL state for node c3eccfbed2748f1218555838ba29d01d5a25dbd1 (10.112.6.4:6379): is reachable again and nobody is serving its slots after some time.
+Dec 11 05:54:37 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:37.362 * Cluster state changed: ok
+Dec 11 05:54:58 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:54:58.773 * Sending MEET packet to node ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379) because there is no inbound link for it
+Dec 11 05:55:00 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:55:00.594 * FAIL message received from 14f990585d0be10a78f99d6b4781ecb337d841ad (10.112.6.7:6379) about ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379)
+Dec 11 05:55:22 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:55:22.797 * Successfully completed handshake with ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379)
+Dec 11 05:55:22 valkey-4 valkey-server[255]: 255:M 11 Dec 2026 05:55:22.797 * Clear FAIL state for node ed1afd9b625163248b0053885ed3db68d1455053 (10.112.6.5:6379): replica is reachable again.

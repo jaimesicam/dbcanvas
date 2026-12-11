@@ -312,3 +312,20 @@ func lsPBMNoise(text string) bool {
 	}
 	return false
 }
+
+// lsPBMNodeFromName: mrs-1-pbm-agent.log is mrs-1's agent.
+func lsPBMNodeFromName(name string) string {
+	base := name
+	if i := strings.LastIndexAny(base, "/\\"); i >= 0 {
+		base = base[i+1:]
+	}
+	if i := strings.Index(base, "."); i > 0 {
+		base = base[:i]
+	}
+	for _, suf := range []string{"-pbm-agent", "_pbm-agent", "-pbm", "-pbmagent"} {
+		if strings.HasSuffix(base, suf) {
+			return strings.TrimSuffix(base, suf)
+		}
+	}
+	return ""
+}

@@ -22,15 +22,11 @@ import (
 	"fmt"
 	"math"
 	"net/http"
-	"os"
-	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
 	"sync"
 	"time"
-
-	"go.yaml.in/yaml/v3"
 )
 
 // lsRunDeployTimeout bounds how long a lab may take to come up.
@@ -668,27 +664,9 @@ func lsSaveRunCase(run *lsRun, plan lsRepro, inputs []lsInput, rb *lsBundle, exp
 		tr.Actions = append(tr.Actions, ta)
 	}
 	c := lsLabCaseFrom(name, tr, rb)
-	if lsUserLabDir != "" {
-		dir := filepath.Join(lsUserLabDir, name)
-		if err := os.MkdirAll(dir, 0o755); err != nil {
-			return "", err
-		}
-		for _, in := range inputs {
-			f := lsRunNameRe.ReplaceAllString(strings.ToLower(in.Name), "-") + ".log"
-			if err := os.WriteFile(filepath.Join(dir, f), in.Data, 0o644); err != nil {
-				return "", err
-			}
-		}
-		y, _ := yaml.Marshal(tr)
-		if err := os.WriteFile(filepath.Join(dir, "truth.yaml"), y, 0o644); err != nil {
-			return "", err
-		}
-		j, _ := json.MarshalIndent(c, "", " ")
-		if err := os.WriteFile(filepath.Join(dir, "case.json"), j, 0o644); err != nil {
-			return "", err
-		}
+	if err := lsWriteLabCase(name, tr, inputs, c); err != nil {
+		return "", err
 	}
-	lsAddLabCase(c)
 	return name, nil
 }
 

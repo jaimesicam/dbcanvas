@@ -1,32 +1,39 @@
 ## g01-bootstrap
 warn | unavailable | Time spent not answering queries
 ok | gr-election | The group chose its first primary
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g02-graceful-stop
 warn | unavailable | Time spent not answering queries
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g03-rejoin-recovery
 warn | unavailable | Time spent not answering queries
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g04-crash-kill9
 bad | crash | A server stopped abnormally
 bad | disjoint | These logs do not cover a common period
 bad | gr-never-rejoined | A server restarted and never rejoined its group
 warn | unavailable | Time spent not answering queries
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g05-primary-failover
 bad | disjoint | These logs do not cover a common period
 warn | unavailable | Time spent not answering queries
 warn | gr-election | The group elected a new primary once
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g06-partition-nomajority
 bad | disjoint | These logs do not cover a common period
 bad | gr-no-majority | Every member lost its majority — the cluster stopped accepting writes
 warn | unavailable | Time spent not answering queries
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g07-forced-recovery
 warn | unavailable | Time spent not answering queries
 warn | gr-no-majority | A member lost its majority and got it back
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g08-divergent-rejoin
 bad | disagreement | The nodes did not agree on who was in the cluster
@@ -34,83 +41,94 @@ bad | gr-writable-outside-group | A member left the group and went back to accep
 bad | gr-diverged | A member has transactions the group does not, and was refused
 bad | gr-stuck-recovery | A member is stuck recovering and is not serving
 warn | unavailable | Time spent not answering queries
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g09-clone-recovery
 bad | disagreement | The nodes did not agree on who was in the cluster
 bad | gr-never-rejoined | A server restarted and never rejoined its group
 warn | unavailable | Time spent not answering queries
 warn | gr-clone | A member rebuilt itself from a clone
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g10-errant-gtid
 bad | disagreement | The nodes did not agree on who was in the cluster
 bad | gr-writable-outside-group | A member left the group and went back to accepting writes
 bad | gr-diverged | A member has transactions the group does not, and was refused
 warn | unavailable | Time spent not answering queries
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g11-applier-conflict
 warn | unavailable | Time spent not answering queries
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g12-crash-signal11
 bad | crash | A server stopped abnormally
 bad | disjoint | These logs do not cover a common period
 warn | unavailable | Time spent not answering queries
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g13-join-timeout
 warn | unavailable | Time spent not answering queries
 warn | gr-join-timeout | gr03 reached the group but never got a view
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g15-innodbcluster-bootstrap
-bad | disagreement | The nodes did not agree on who was in the cluster
 warn | unavailable | Time spent not answering queries
-warn | gr-clone | A member rebuilt itself from a clone
 ok | gr-election | The group chose its first primary
+info | disagreement | While the group was being created: the nodes did not agree on who was in the cluster
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
+info | gr-clone | While the group was being created: a member rebuilt itself from a clone
 info | gr-shell-probe | Some of these errors are MySQL Shell testing the instance, not failures
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## g16-innodbcluster-failover
 warn | unavailable | Time spent not answering queries
 warn | gr-election | The group elected a new primary once
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-flow-control | Flow control leaves no trace in this log at all
 ## k01-bootstrap
 bad | disjoint | These logs do not cover a common period
 bad | pxcop-probe-restart | A member was shut down while it had no primary component — on Kubernetes that is the liveness probe, not an operator
 warn | unavailable | Time spent not answering queries
-warn | sst | A full state snapshot transfer ran
-warn | bootstrap | A new cluster was bootstrapped
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.4.8-8.1)
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## k04-pod-kill
 bad | partition | A member was lost, not shut down
 bad | pxcop-probe-restart | A member was shut down while it had no primary component — on Kubernetes that is the liveness probe, not an operator
-warn | disagreement | The nodes' membership counts differed while one was joining
 warn | unavailable | Time spent not answering queries
-warn | sst | A full state snapshot transfer ran
-warn | bootstrap | A new cluster was bootstrapped
 warn | clean-stop | A member left the cluster cleanly
 warn | pxcop-pitr-absent | No binlog collector log is in this bundle — point-in-time recovery may not be running
 warn | pxcop-operator-silent | The operator's log says nothing about 19 of the 50 incident(s) in the members' logs
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.4.8-8.1)
+info | disagreement | While the cluster was being created: the nodes' membership counts differed while one was joining
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## k06-netem-partition
 bad | partition | A member was lost, not shut down
 bad | quorum | The cluster split — one side kept quorum, the other did not
 bad | unavailable | Time spent not answering queries
 bad | pxcop-probe-restart | A member was shut down while it had no primary component — on Kubernetes that is the liveness probe, not an operator
-warn | disagreement | The nodes' membership counts differed while one was joining
-warn | sst | A full state snapshot transfer ran
-warn | bootstrap | A new cluster was bootstrapped
 warn | clean-stop | A member left the cluster cleanly
 warn | pxcop-pitr-absent | No binlog collector log is in this bundle — point-in-time recovery may not be running
 warn | pxcop-reconcile | The operator could not reconcile the cluster (worst run 23.2s)
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.4.8-8.1)
+info | disagreement | While the cluster was being created: the nodes' membership counts differed while one was joining
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## k07-smart-update
 bad | partition | A member was lost, not shut down
 bad | quorum | The cluster split — one side kept quorum, the other did not
 bad | unavailable | Time spent not answering queries
 bad | pxcop-probe-restart | A member was shut down while it had no primary component — on Kubernetes that is the liveness probe, not an operator
-warn | disagreement | The nodes' membership counts differed while one was joining
-warn | sst | A full state snapshot transfer ran
-warn | bootstrap | A new cluster was bootstrapped
 warn | clean-stop | A member left the cluster cleanly
 warn | flow-control | The flow-control threshold is far below the default
 warn | pxcop-pitr-absent | No binlog collector log is in this bundle — point-in-time recovery may not be running
@@ -118,12 +136,14 @@ warn | pxcop-rollout | A rolling restart applied a configuration change to every
 warn | pxcop-reconcile | The operator could not reconcile the cluster (worst run 3m 35s)
 warn | pxcop-operator-silent | The operator's log says nothing about 9 of the 209 incident(s) in the members' logs
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.4.8-8.1)
+info | disagreement | While the cluster was being created: the nodes' membership counts differed while one was joining
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## k14-final
 bad | pxcop-pitr-gap | Point-in-time recovery has a gap and cannot cross it
-warn | disagreement | The nodes' membership counts differed while one was joining
 warn | unavailable | Time spent not answering queries
-warn | sst | A full state snapshot transfer ran
-warn | bootstrap | A new cluster was bootstrapped
 warn | flow-control | The flow-control threshold is far below the default
 warn | pxcop-restore | A backup was restored — the cluster was down for 5m 34s
 warn | pxcop-restore-2 | A point-in-time restore ran — the cluster was down for 5m 54s
@@ -131,6 +151,11 @@ warn | pxcop-rollout | A rolling restart applied a configuration change to every
 warn | pxcop-reconcile | The operator could not reconcile the cluster (worst run 1h 19m)
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.4.8-8.1)
 ok | pxcop-backup-ok | 2 backup(s) completed
+info | disagreement | While the cluster was being created: the nodes' membership counts differed while one was joining
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## kg-cnpg-backup
 bad | crash | A server stopped abnormally
 bad | pg-failover | The cluster changed primary
@@ -167,6 +192,7 @@ warn | source-unrecognised-1 | k3d-pg-instance1-nj5s-0.log holds no log
 warn | source-unrecognised-2 | k3d-pg-instance1-v45b-0.log holds no log
 warn | pgop-restore | A restore took the cluster down for 25.0s
 ok | pgop-backup-ok | 1 backup(s) succeeded
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | pg-no-primary | While the cluster was being created: the cluster had no primary for 7.0s
 info | pg-lag-invisible | Replication lag is not in this log
 info | pgop-no-backups | pgBackRest had no backups until 21 Sep 18:27:11 UTC
@@ -176,6 +202,7 @@ warn | pg-checkpoint-pressure | Checkpoints are being forced by WAL volume
 warn | pgperf-0 | How k3d-pg-instance1-4l9g-0 was performing, from its own log
 warn | pgop-restore | A restore took the cluster down for 25.0s
 ok | pgop-backup-ok | 1 backup(s) succeeded
+info | pg-backups | 4 backup start(s), or manual checkpoints
 info | pgop-no-backups | pgBackRest had no backups until 21 Sep 18:27:11 UTC
 ## kg-pgo-failover
 bad | pg-no-primary | The cluster had no primary for 3.0s
@@ -187,7 +214,6 @@ info | pg-no-primary | While the cluster was being created: the cluster had no p
 info | pg-lag-invisible | Replication lag is not in this log
 ## km01-bootstrap
 bad | mongo-cache-config | 3 members each sized their cache as though alone on the host — 42.6 GiB between them
-bad | mongo-index-build | Index builds in this window
 bad | psmdb-pitr-nobody | No member recorded slicing the oplog
 warn | unavailable | Time spent not answering queries
 warn | mongo-election | The set elected a primary once
@@ -228,18 +254,18 @@ info | psmdb-settings | What this cluster is actually configured with
 bad | psmdb-pitr-stalled | Point-in-time recovery is switched on and is not running
 bad | psmdb-restore-writable | A restore ran with the cluster still accepting writes (15.9s)
 bad | psmdb-rollout-stuck | A rolling restart was blocked for 9m 33s
-warn | psmdb-pitr-who | More than one member recorded slicing the oplog
 warn | psmdb-cr-initializing | The operator held the cluster in `initializing` for 1h 29m
 warn | psmdb-agent-down | A backup agent could not reach its cluster
 warn | psmdb-settings | What this cluster is actually configured with
+ok | psmdb-pitr-who | The oplog is being sliced by my-cluster-name-rs0-0
 ok | psmdb-backup-ok | 1 backup(s) finished
 ## km11-final
 bad | psmdb-pitr-stalled | Point-in-time recovery is switched on and is not running
 bad | psmdb-restore-writable | A restore ran with the cluster still accepting writes (6m 10s)
 bad | psmdb-rollout-stuck | A rolling restart was blocked for 2h 40m
-warn | psmdb-pitr-who | More than one member recorded slicing the oplog
 warn | psmdb-cr-initializing | The operator held the cluster in `initializing` for 2h 41m
 warn | psmdb-agent-down | A backup agent could not reach its cluster
+ok | psmdb-pitr-who | The oplog is being sliced by my-cluster-name-rs0-0
 ok | psmdb-backup-ok | 2 backup(s) finished
 ok | psmdb-settings | What this cluster is actually configured with
 ## ko-cnpg-pitr
@@ -247,12 +273,49 @@ bad | crash | A server stopped abnormally
 bad | disjoint | These logs do not cover a common period
 bad | cnpg-wal-archive | WAL archiving has been failing for 17m 54s
 warn | pgop-recovery-new | A recovery created a new cluster beside the original
+info | pg-backups | 1 backup start(s), or manual checkpoints
 info | pgperf-0 | How k3d-cnpg2-1 was performing, from its own log
 ## ko-ps-primary-kill
 warn | unavailable | Time spent not answering queries
 warn | gr-election | The group elected a new primary once
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 info | gr-shell-probe | Some of these errors are MySQL Shell testing the instance, not failures
 info | gr-flow-control | Flow control leaves no trace in this log at all
+## live-gr-backup-kill
+bad | crash | A server stopped abnormally
+warn | unavailable | Time spent not answering queries
+warn | mysql-redo-pressure | Writes outran the redo log on 3 members for 8.1s
+warn | gr-election | The group elected a new primary once
+info | disagreement | While the group was being created: the nodes did not agree on who was in the cluster
+info | mysql-backups | 6 backup(s) taken
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
+info | gr-clone | While the group was being created: a member rebuilt itself from a clone
+info | gr-shell-probe | Some of these errors are MySQL Shell testing the instance, not failures
+info | gr-flow-control | Flow control leaves no trace in this log at all
+## live-mg-bad-practices
+bad | mongo-rollback | Acknowledged writes were rolled back and lost
+bad | mongo-rollback-2 | Acknowledged writes were rolled back and lost
+bad | mongo-member-down | psmrs-1 was cut off from the rest of the set for 37.1s
+bad | mongo-member-down-2 | psmrs-2 was cut off from the rest of the set for 41.2s
+bad | mongo-member-down-3 | psmrs-1 was cut off from the rest of the set for 39.8s
+bad | mongo-collscan-0 | psmrs-1: 31 collection scans examined 31,000,000 documents
+bad | mongo-write-concern-0 | psmrs-1: writes waited an average of 4803 ms for other members
+bad | mongo-write-concern-0-2 | psmrs-1: writes waited an average of 3142 ms for other members
+bad | mongo-write-concern-1 | psmrs-2: writes waited an average of 817 ms for other members
+bad | mongo-sync-churn | Members could not settle on a sync source
+bad | mongo-chained-stall | Losing one secondary stalled w:majority writes for 29.5s: psmrs-3 was replicating through it
+warn | mongo-no-primary | The set had no primary for 2.0s
+warn | mongo-election | The set elected a primary 4 times
+warn | mongo-pool-churn | Connections to psmrs-1, psmrs-2, psmrs-3 were dropped and re-made
+info | mongo-lag-invisible | Replication lag is not in this log
+info | mongo-index-build | Index builds in this window
+info | mongo-dumps | mongodump ran 4 times
+## live-mongo-pbm-storm
+bad | mongo-conn-limit | 410 connection(s) refused at the connection limit
+warn | mongo-pool-churn | Connections to mrs-1, mrs-2, mrs-3 were dropped and re-made
+ok | psmdb-backup-ok | 4 backup(s) finished
+info | mongo-lag-invisible | Replication lag is not in this log
+info | mongo-cache-config | WiredTiger cache configured at 12.2 GiB
 ## live-mongo-rs
 bad | crash | A server stopped abnormally
 bad | mongo-member-down | A member could not be reached by the rest of the set
@@ -263,7 +326,16 @@ warn | mongo-election | The set elected a primary 3 times
 warn | mongo-pool-churn | Connections to mdb-rs-1, mdb-rs-3 were dropped and re-made
 info | mongo-initial-sync | While the set was being created: a member rebuilt itself from another member's data
 info | mongo-lag-invisible | Replication lag is not in this log
-info | mongo-index-build | While the set was being created: index builds in this window
+## live-mongo-sharded-kill
+bad | crash | A server stopped abnormally
+bad | mongo-shard-no-primary | A shard had no primary to route writes to
+bad | mongo-cache-config | 2 members each sized their cache as though alone on the host — 24.4 GiB between them
+warn | unavailable | Time spent not answering queries
+warn | mongo-election | The set elected a primary twice
+warn | mongo-pool-churn | Connections to msh-cfg1, msh-s1r1, msh-s2r1, msh-s3r1 were dropped and re-made
+info | mongo-shard-changes | The cluster's shape changed
+info | mongo-routing-invisible | Failed routing is not in the router's log
+info | mongo-lag-invisible | Replication lag is not in this log
 ## live-mongo-stepdown
 bad | mongo-member-down | A member could not be reached by the rest of the set
 bad | mongo-cache-config | 3 members each sized their cache as though alone on the host — 36.6 GiB between them
@@ -272,7 +344,12 @@ warn | mongo-election | The set elected a primary 3 times
 warn | mongo-pool-churn | Connections to mdb-rs-1, mdb-rs-2 were dropped and re-made
 info | mongo-initial-sync | While the set was being created: a member rebuilt itself from another member's data
 info | mongo-lag-invisible | Replication lag is not in this log
-info | mongo-index-build | While the set was being created: index builds in this window
+## live-mysql-backups-proxysql
+bad | proxysql-backends | ProxySQL ran out of backend connections
+warn | mysql-redo-pressure | Writes outran the redo log on 6 members for 7.7s
+warn | mysql-too-many-connections | 5 connection(s) refused at max_connections
+info | mysql-backups | 10 backup(s) taken
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## live-patroni-switch
 bad | crash | A server stopped abnormally
 bad | pg-no-primary | The cluster had no primary for 30.6s
@@ -282,40 +359,148 @@ warn | unavailable | Time spent not answering queries
 info | pg-repl-broken | While the cluster was being created: replication broke and came back
 info | pg-lag-invisible | Replication lag is not in this log
 info | pgperf-0 | How patroni-1 was performing, from its own log
+## live-pg-bad-practices
+bad | pg-lock-queue | A schema change queued behind a transaction and blocked the table for 27.1s
+bad | pg-conn-limit | The connection limit was reached 198 time(s)
+warn | pg-lock-wait | Queries waited 1.9s for an exclusive lock
+warn | pg-vacuum-held-back | Vacuum could not remove 400000 dead rows: something older still needed them
+warn | pgperf-0 | How patroni-1 was performing, from its own log
+info | pg-lock-retry | A schema change waited with lock_timeout and retried 5 time(s)
+info | pg-backups | 4 backup start(s), or manual checkpoints
+info | pg-no-primary | While the cluster was being created: the cluster had no primary for 2.2s
+info | pg-repl-broken | While the cluster was being created: replication broke and came back
+info | pg-lag-invisible | Replication lag is not in this log
 ## live-pg-stream
 bad | crash | A server stopped abnormally
 info | pg-lag-invisible | Replication lag is not in this log
 info | pgperf-0 | How pg-stream-pgdg-1 was performing, from its own log
+## live-pg-stream-oom-split
+bad | crash | A server stopped abnormally
+bad | pg-backend-killed | A query's process was killed (out of memory, most likely) and the whole server restarted
+bad | pg-split-primary | Two primaries: a standby was promoted while the old primary was still running
+bad | pg-failover | The cluster changed primary
+warn | unavailable | Time spent not answering queries
+info | pg-lag-invisible | Replication lag is not in this log
+info | pgperf-0 | How pg-stream-1 was performing, from its own log
+## live-pg-wal-backup-pool
+bad | crash | A server stopped abnormally
+bad | pgbouncer-clients | PgBouncer dropped or refused 720 client(s)
+bad | pg-wal-full | pg_wal filled up: pgs-1 stopped and could not restart
+bad | pg-wal-full-2 | pg_wal filled up: pgs-1 stopped and could not restart
+bad | pg-conn-limit | The connection limit was reached 203 time(s)
+warn | unavailable | Time spent not answering queries
+warn | pgbackrest-backups | pgBackRest: 5 backup run(s), 2 failed
+warn | pg-slot-invalidated | 1 replication slot(s) invalidated for holding too much WAL
+warn | pg-vacuum-held-back | Vacuum could not remove 100000 dead rows: something older still needed them
+warn | pg-recovery-conflict | 1 query was cancelled on a standby by recovery
+warn | pg-checkpoint-pressure | Checkpoints are being forced by WAL volume
+warn | pgperf-2 | How pgs-1 was performing, from its own log
+info | pg-backups | 3 backup(s)
+info | pg-lag-invisible | Replication lag is not in this log
+## live-ps-bad-practices
+bad | replication-broken | Replication stopped on an error and this log does not show it starting again
+bad | disk-full | A disk filled up
+warn | unavailable | Time spent not answering queries
+warn | mysql-redo-pressure | Writes outran the redo log on 3 members for 7.3s
+warn | mysql-redo-pressure-2 | Writes outran the redo log on 3 members for 42.2s
+warn | mysql-redo-pressure-3 | Writes outran the redo log on 2 members for 4.3s
+warn | mysql-redo-pressure-4 | Writes outran the redo log on 2 members for 22.2s
+warn | mysql-redo-pressure-5 | Writes outran the redo log on 2 members for 3.7s
+warn | mysql-redo-pressure-6 | Writes outran the redo log on 2 members for 1.2s
+warn | mysql-redo-pressure-7 | Writes outran the redo log on ps-repl-3 for 1.5s
+warn | mysql-too-many-connections | 151 connection(s) refused at max_connections
+info | replica-lag | Replication lag is not recorded in this log
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## live-ps-repl
 bad | crash | A server stopped abnormally
 bad | replication-broken | Replication stopped on an error and this log does not show it starting again
 warn | unavailable | Time spent not answering queries
 warn | replication-stopped-ps-repl-2 | Replication was stopped, and this log would not show it starting again
 info | replica-lag | Replication lag is not recorded in this log
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
+## live-pxc-bad-practices
+warn | unavailable | Time spent not answering queries
+warn | mysql-redo-pressure | Writes outran the redo log on 3 members for 33.8s
+warn | mysql-redo-pressure-2 | Writes outran the redo log on 3 members for 23.3s
+warn | mysql-redo-pressure-3 | Writes outran the redo log on 2 members for 1.1s
+warn | mysql-redo-pressure-4 | Writes outran the redo log on 3 members for 9.4s
+warn | galera-big-writeset | One transaction was too large for the gcache
+warn | mysql-too-many-connections | 150 connection(s) refused at max_connections
+warn | pxcop-settings | What this cluster is actually configured with (PXC 9.7.2-3.1)
+info | disagreement | While the cluster was being created: the nodes' membership counts differed while one was joining
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | replica-lag | Replication lag is not recorded in this log
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
+info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-rsu | A schema change was rolled out member by member (RSU), 1 statement(s)
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-vote | A replicated statement failed on every member, and they agreed
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
+## live-pxc-ddl
+warn | unavailable | Time spent not answering queries
+warn | mysql-redo-pressure | Writes outran the redo log on 3 members for 33.8s
+warn | mysql-redo-pressure-2 | Writes outran the redo log on 3 members for 23.3s
+warn | pxcop-settings | What this cluster is actually configured with (PXC 9.7.2-3.1)
+info | disagreement | While the cluster was being created: the nodes' membership counts differed while one was joining
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
+info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-rsu | A schema change was rolled out member by member (RSU), 1 statement(s)
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## live-pxc-kill
 bad | crash | A server stopped abnormally
 bad | partition | A member was lost, not shut down
-warn | disagreement | The nodes' membership counts differed while one was joining
 warn | unavailable | Time spent not answering queries
-warn | sst | A full state snapshot transfer ran
 warn | desync | A member desynced itself from the group
-warn | bootstrap | A new cluster was bootstrapped
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.4.11-12.1)
+info | disagreement | While the cluster was being created: the nodes' membership counts differed while one was joining
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## live-pxc-partition
 bad | partition | A member was lost, not shut down
 bad | quorum | The cluster split — one side kept quorum, the other did not
 bad | unavailable | Time spent not answering queries
-warn | disagreement | The nodes' membership counts differed while one was joining
-warn | sst | A full state snapshot transfer ran
-warn | bootstrap | A new cluster was bootstrapped
 warn | pxcop-settings | What this cluster is actually configured with (PXC 9.7.2-3.1)
+info | disagreement | While the cluster was being created: the nodes' membership counts differed while one was joining
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## live-vk-sentinel
 warn | unavailable | Time spent not answering queries
 warn | vk-full-resync | A full dataset copy ran 1 time(s) where a partial resync would have done
 warn | vk-failover | The primary moved to valkey-sentinel-2 in a coordinated failover
 info | vk-invisible | Evictions, MISCONF refusals and failed logins are not in this log
+## live-vkc-aof-oom-clients
+bad | vk-killed | Killed by the OOM killer while forking for persistence
+warn | unavailable | Time spent not answering queries
+warn | vk-full-resync | A full dataset copy ran 1 time(s) where a partial resync would have done
+info | vk-invisible | Evictions, MISCONF refusals and failed logins are not in this log
+info | vk-snapshots | 16 snapshot(s) taken by the save schedule
+info | vk-aof-rewrites | 31 AOF rewrite(s): 6 asked for, 25 automatic
+## live-vkc-kill-bgsave
+bad | vk-killed | A server was killed, not stopped
+warn | unavailable | Time spent not answering queries
+warn | vk-full-resync | A full dataset copy ran 1 time(s) where a partial resync would have done
+info | vk-invisible | Evictions, MISCONF refusals and failed logins are not in this log
+info | vk-snapshots | 20 snapshot(s) taken: 8 on demand, 12 by the save schedule
+## live-vkc-oom-lua
+bad | vk-cluster-down | The cluster refused every client 5 times, the longest for 34.4s
+bad | vk-killed | A server was killed by the OOM killer
+bad | vk-failover | A shard changed primary
+bad | vk-demoted | A returning primary had its writes discarded
+bad | vk-host-stall | Memory ran out: every node stalled, then the OOM killer took a server
+warn | unavailable | Time spent not answering queries
+warn | vk-slow-script | A Lua script blocked the server
+info | vk-departure-unattributable | A clean stop and a crash look identical from the other nodes
+info | vk-invisible | Evictions, MISCONF refusals and failed logins are not in this log
+info | vk-snapshots | 22 snapshot(s) taken by the save schedule
+info | vk-aof-rewrites | 27 AOF rewrite(s)
 ## m01-bootstrap
 bad | mongo-cache-config | 3 members each sized their cache as though alone on the host — 42.6 GiB between them
 warn | unavailable | Time spent not answering queries
@@ -324,7 +509,6 @@ warn | mongo-startup-warnings | 1 host setting the server itself objected to
 warn | mongo-write-concern-0 | rs0-1: writes waited an average of 145 ms for other members
 info | mongo-initial-sync | While the set was being created: a member rebuilt itself from another member's data
 info | mongo-lag-invisible | Replication lag is not in this log
-info | mongo-index-build | While the set was being created: index builds in this window
 ## m02-stepdown
 warn | mongo-election | The set elected a primary once
 info | mongo-lag-invisible | Replication lag is not in this log
@@ -337,7 +521,7 @@ warn | mongo-pool-churn | Connections to rs0-2 were dropped and re-made
 info | mongo-lag-invisible | Replication lag is not in this log
 ## m05-rollback
 bad | mongo-rollback | Acknowledged writes were rolled back and lost
-bad | mongo-member-down | A member could not be reached by the rest of the set
+bad | mongo-member-down | rs0-1 was cut off from the rest of the set for 75.5s
 warn | mongo-no-primary | The set had no primary for 24.6s
 warn | mongo-election | The set elected a primary once
 warn | mongo-sync-churn | Members could not settle on a sync source
@@ -345,7 +529,6 @@ warn | mongo-pool-churn | Connections to rs0-1, rs0-2, rs0-3 were dropped and re
 info | mongo-lag-invisible | Replication lag is not in this log
 ## m06-initial-sync
 bad | mongo-member-down | A member could not be reached by the rest of the set
-bad | mongo-index-build | Index build in this window
 warn | unavailable | Time spent not answering queries
 warn | mongo-initial-sync | A member rebuilt itself from another member's data
 warn | mongo-startup-warnings | 1 host setting the server itself objected to
@@ -356,10 +539,10 @@ info | mongo-cache-config | WiredTiger cache configured at 14.2 GiB
 ## m07-rollback-mongo60
 bad | crash | A server stopped abnormally
 bad | mongo-rollback | Acknowledged writes were rolled back and lost
-bad | mongo-member-down | A member could not be reached by the rest of the set
+bad | mongo-member-down | rs0-1 was cut off from the rest of the set for 31.3s
+bad | mongo-member-down-2 | A member could not be reached by the rest of the set
 bad | mongo-cache-config | 3 members each sized their cache as though alone on the host — 42.6 GiB between them
 warn | unavailable | Time spent not answering queries
-warn | mongo-no-primary | The set had no primary for 29.8s
 warn | mongo-election | The set elected a primary once
 warn | mongo-sync-churn | Members could not settle on a sync source
 warn | mongo-pool-churn | Connections to rs0-1, rs0-2, rs0-3 were dropped and re-made
@@ -390,10 +573,10 @@ info | mongo-lag-invisible | Replication lag is not in this log
 ## m08-rollback-mongo70
 bad | crash | A server stopped abnormally
 bad | mongo-rollback | Acknowledged writes were rolled back and lost
-bad | mongo-member-down | A member could not be reached by the rest of the set
+bad | mongo-member-down | rs0-2 was cut off from the rest of the set for 18.2s
+bad | mongo-member-down-2 | A member could not be reached by the rest of the set
 bad | mongo-cache-config | 3 members each sized their cache as though alone on the host — 42.6 GiB between them
 warn | unavailable | Time spent not answering queries
-warn | mongo-no-primary | The set had no primary for 21.4s
 warn | mongo-election | The set elected a primary once
 warn | mongo-sync-churn | Members could not settle on a sync source
 warn | mongo-pool-churn | Connections to rs0-1, rs0-2, rs0-3 were dropped and re-made
@@ -455,70 +638,89 @@ bad | replication-broken | Replication stopped on an error and this log does not
 info | replica-lag | Replication lag is not recorded in this log
 info | source-empty-0 | ps-repl-1.err is empty
 info | source-empty-2 | ps-repl-3.err is empty
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## r03-repl-auth-fail
 bad | replication-broken | Replication stopped on an error and this log does not show it starting again
 bad | disjoint | These logs do not cover a common period
 info | replica-lag | Replication lag is not recorded in this log
 info | source-empty-0 | ps-repl-1.err is empty
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## r04-binlog-purged
 bad | replication-broken | Replication stopped on an error and this log does not show it starting again
 warn | silent-reconnect | A replica reconnected without anything saying it had disconnected
 info | replica-lag | Replication lag is not recorded in this log
 info | source-empty-2 | ps-repl-3.err is empty
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## r05-replica-lag
 warn | unavailable | Time spent not answering queries
 info | replica-lag | Replication lag is not recorded in this log
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## r06-stop-start-replica
 warn | silent-reconnect | A replica reconnected without anything saying it had disconnected
 info | replica-lag | Replication lag is not recorded in this log
 info | source-empty-0 | ps-repl-1.err is empty
 info | source-empty-2 | ps-repl-3.err is empty
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## r07-source-crash
 bad | crash | A server stopped abnormally
 warn | unavailable | Time spent not answering queries
 warn | replication-broken | Replication stopped
 info | replica-lag | Replication lag is not recorded in this log
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## r08-replica-crash
 bad | crash | A server stopped abnormally
 warn | unavailable | Time spent not answering queries
 info | replica-lag | Replication lag is not recorded in this log
 info | source-empty-0 | ps-repl-1.err is empty
 info | source-empty-2 | ps-repl-3.err is empty
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## r09-source-unreachable
 warn | silent-reconnect | A replica reconnected without anything saying it had disconnected
 info | replica-lag | Replication lag is not recorded in this log
 info | source-empty-0 | ps-repl-1.err is empty
 info | source-empty-1 | ps-repl-2.err is empty
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## s01-bootstrap
-warn | disagreement | The nodes' membership counts differed while one was joining
 warn | unavailable | Time spent not answering queries
-warn | sst | A full state snapshot transfer ran
-warn | bootstrap | A new cluster was bootstrapped
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.0.46-38.1)
+info | disagreement | While the cluster was being created: the nodes' membership counts differed while one was joining
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## s03-crash-kill9
 bad | crash | A server stopped abnormally
 bad | partition | A member was lost, not shut down
-warn | disagreement | The nodes' membership counts differed while one was joining
 warn | unavailable | Time spent not answering queries
-warn | sst | A full state snapshot transfer ran
-warn | bootstrap | A new cluster was bootstrapped
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.0.46-38.1)
+info | disagreement | While the cluster was being created: the nodes' membership counts differed while one was joining
+info | sst | While the cluster was being created: a full state snapshot transfer ran
+info | bootstrap | While the cluster was being created: a new cluster was bootstrapped
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## s04-graceful-restart
 warn | disagreement | The nodes' membership counts differed while one was joining
 warn | unavailable | Time spent not answering queries
 warn | clean-stop | A member left the cluster cleanly
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.0.46-38.1)
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## s05a-ftwrl-desync
 warn | unavailable | Time spent not answering queries
 warn | desync | A member desynced itself from the group
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## s05b-flow-control
 warn | flow-control | The flow-control threshold is far below the default
 info | source-empty-0 | pxc01.err is empty
 info | source-empty-1 | pxc02.err is empty
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
+info | mysql-lock-queue-invisible | Metadata-lock queues are not recorded in this log
 ## s06-network-partition
 bad | crash | A server stopped abnormally
 bad | partition | A member was lost, not shut down
@@ -528,6 +730,8 @@ warn | disagreement | The nodes' membership counts differed while one was joinin
 warn | sst | A full state snapshot transfer ran
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.0.46-38.1)
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## s07-sst-rejoin
 warn | unclean-restart | A node restarted after an unclean stop
 warn | disagreement | The nodes' membership counts differed while one was joining
@@ -536,6 +740,8 @@ warn | sst | A full state snapshot transfer ran
 warn | clean-stop | A member left the cluster cleanly
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.0.46-38.1)
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## s08-crash-signal11
 bad | crash | A server stopped abnormally
 bad | partition | A member was lost, not shut down
@@ -543,6 +749,8 @@ warn | disagreement | The nodes' membership counts differed while one was joinin
 warn | unavailable | Time spent not answering queries
 warn | pxcop-settings | What this cluster is actually configured with (PXC 8.0.46-38.1)
 info | flow-control | Flow-control pauses are not recorded in this log
+info | galera-toi-invisible | A schema change in TOI leaves no trace in this log
+info | galera-conflicts-invisible | Write conflicts between members are not recorded in this log
 ## v01-cluster-failover
 bad | vk-cluster-down | The cluster refused every client 3 times, the longest for 86.4s
 bad | vk-failover | The cluster changed primary 3 times, 2 of them unplanned
@@ -557,6 +765,8 @@ bad | vk-no-takeover | A shard failed and nothing took over
 warn | unavailable | Time spent not answering queries
 info | vk-departure-unattributable | The departed node was stopped deliberately — its own log is what says so
 info | vk-invisible | Evictions, MISCONF refusals and failed logins are not in this log
+info | vk-snapshots | 1 snapshot(s) taken by the save schedule
+info | vk-aof-rewrites | 1 AOF rewrite(s)
 ## v03-standalone-repl
 bad | vk-killed | A server was killed, not stopped
 bad | vk-manual-promotion | Two nodes were accepting writes for the same dataset
@@ -564,3 +774,4 @@ warn | unavailable | Time spent not answering queries
 warn | vk-persistence-failed | A background save failed and later succeeded
 warn | vk-full-resync | A full dataset copy ran 2 time(s) where a partial resync would have done
 warn | vk-invisible | This server was refusing writes and its log does not say so
+info | vk-snapshots | 2 snapshot(s) taken: 1 on demand, 1 by the save schedule

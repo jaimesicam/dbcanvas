@@ -117,6 +117,11 @@ func lsFoldPostgres(data []byte) []lsRecord {
 			})
 			continue
 		}
+		// pgBackRest as archive_command writes its own lines into the server's log.
+		if m := lsPGBRLine.FindStringSubmatch(line); m != nil {
+			out = append(out, lsRecord{Line: i + 1, TS: lsPGTime(m[1], ""), Time: m[1], Level: m[2], Subsys: lsSubsysPgBackRest, Text: m[3]})
+			continue
+		}
 		if m := lsPatroniHeader.FindStringSubmatch(line); m != nil {
 			out = append(out, lsRecord{
 				Line: i + 1, TS: lsPGTime(m[1], ""), Time: m[1],
@@ -314,6 +319,23 @@ var lsPGRules = []lsRule{
 	{substr: []string{"received immediate shutdown request"},
 		class: lsClassShutdown, sev: lsSevWarn, label: "Immediate shutdown — no clean checkpoint",
 		means: "The harshest stop PostgreSQL offers: backends are killed and no shutdown checkpoint is written, so the next start has to recover. Nothing is lost, but the restart is slower than a clean one."},
+	// A backend killed under the postmaster: the postmaster cannot trust shared memory any
+	// more, so it ends every session and restarts through crash recovery. Signal 9 on a
+	// backend that is not the postmaster is almost always the OOM killer choosing the process
+	// using the most memory — the DETAIL names the query it was running.
+	{re: regexp.MustCompile(`\(PID \d+\) was terminated by signal 9`),
+		class: lsClassCrash, sev: lsSevBad, label: lsLabelPGBackendKilled,
+		means: "A server process was killed with SIGKILL. Nothing inside PostgreSQL sends that: it is the kernel's OOM killer (by far the most common, and it picks the process using the most memory, so the query in the DETAIL is the one that asked for it) or somebody's kill -9. Either way the postmaster cannot trust shared memory any more and restarts the whole server."},
+	{re: regexp.MustCompile(`\(PID \d+\) was terminated by signal \d+|\(PID \d+\) exited with exit code [1-9]\d*$`),
+		notSubstr: []string{"logical replication launcher", "background worker \"logical replication"},
+		class:     lsClassCrash, sev: lsSevBad, label: "A server process died",
+		means: "A backend or worker ended abnormally; the postmaster restarts every session after this."},
+	{substr: []string{"terminating any other active server processes"},
+		class: lsClassCrash, sev: lsSevBad, label: "Every session terminated after a process died",
+		means: "The postmaster is resetting: every client's connection is cut and the server restarts through crash recovery. One process dying takes all of them with it."},
+	{substr: []string{"abnormal database system shutdown"},
+		class: lsClassCrash, sev: lsSevBad, label: "Abnormal shutdown",
+		means: "The server stopped without a shutdown checkpoint: the next start recovers from WAL. Read the lines just above for the process whose death caused it."},
 	{substr: []string{"database system is shut down"},
 		class: lsClassShutdown, sev: lsSevInfo, label: "Shut down cleanly",
 		means: "The server stopped on request and wrote a shutdown checkpoint. A start after this one needs no recovery."},
@@ -409,6 +431,9 @@ var lsPGRules = []lsRule{
 		notSubstr: []string{"recycled"}, needSubstr: []string{"has already been removed"},
 		class: lsClassReplica, sev: lsSevBad, label: "Requested WAL segment already removed",
 		means: "The same failure stated from the primary's side."},
+	{substr: []string{"invalidating obsolete replication slot"},
+		class: lsClassReplica, sev: lsSevWarn, label: lsLabelPGSlotInvalid,
+		means: "The slot held more WAL than max_slot_wal_keep_size allows, so the server stopped keeping WAL for it. Whatever reads the slot cannot resume from it: a standby needs a new base backup, a logical subscriber a resync. Without the cap, the same slot would have kept WAL until the disk filled."},
 	{substr: []string{"replication slot", "does not exist"},
 		needSubstr: []string{"does not exist"},
 		class:      lsClassReplica, sev: lsSevBad, label: "The replication slot is missing",
@@ -450,6 +475,9 @@ var lsPGRules = []lsRule{
 	{codes: []string{"55P03"}, substr: []string{"canceling statement due to lock timeout"},
 		overLevel: true, class: lsClassConflict, sev: lsSevWarn, label: "Lock timeout",
 		means: "A statement gave up waiting for a lock. Usually a schema change queued behind an ordinary transaction, with everything else queued behind IT."},
+	{re: regexp.MustCompile(`^process \d+ acquired \w+ on .* after [\d.]+ ms`),
+		class: lsClassConflict, sev: lsSevInfo, label: "Lock acquired after waiting",
+		means: "The end of a wait logged earlier as 'still waiting for': how long this statement was blocked in total."},
 	{substr: []string{"still waiting for"},
 		class: lsClassConflict, sev: lsSevWarn, label: "Waiting on a lock",
 		means: "PostgreSQL logs this after deadlock_timeout of waiting, so every one of these is a statement that has already waited a second or more. The DETAIL names what is holding the lock."},
@@ -461,6 +489,15 @@ var lsPGRules = []lsRule{
 	{substr: []string{"checkpoint complete"},
 		class: lsClassStorage, sev: lsSevInfo, label: "Checkpoint complete",
 		means: "The numbers on this line — buffers written, WAL files added and recycled, and the sync time — are the clearest picture of write pressure PostgreSQL offers. A sync time of seconds is a disk that cannot keep up."},
+	// "force wait" without "wal"/"time" is a checkpoint asked for and waited on: what
+	// pg_basebackup, pgBackRest and pg_backup_start do (fast/immediate with a fast start), and
+	// also what a manual CHECKPOINT does. Before the general forced rule, which would take the
+	// "immediate" spelling (logsummary_pg_backup.go).
+	{substr: []string{"checkpoint starting: fast force wait", "checkpoint starting: immediate force wait",
+		"checkpoint starting: force wait", "restartpoint starting: fast force wait",
+		"restartpoint starting: immediate force wait", "restartpoint starting: force wait"},
+		class: lsClassBackup, sev: lsSevInfo, label: lsLabelPGBackupCkpt,
+		means: "A checkpoint that something asked for and waited on. A base backup (pg_basebackup, pgBackRest, pg_backup_start) begins exactly like this, on the server it copies — a restartpoint when that is a standby. So does a manual CHECKPOINT; the log cannot tell the two apart."},
 	{substr: []string{"checkpoint starting: shutdown", "checkpoint starting: immediate"},
 		class: lsClassStorage, sev: lsSevInfo, label: "Forced checkpoint",
 		means: "A checkpoint that was demanded rather than scheduled — a shutdown, a promotion, or a backup."},
@@ -787,6 +824,21 @@ func lsSniffPGFlavour(recs []lsRecord) string {
 // streaming standby's creation at 09:52:55 was reported as an abnormal stop and dated the
 // crash finding twelve minutes before the real kill.
 func lsPGBaseBackupStarts(events []lsEvent) {
+	// "database system is shut down" is also the last line of an ABNORMAL shutdown (a
+	// process killed, every session ended): it is not a clean stop then.
+	for i := range events {
+		if events[i].Label != "Shut down cleanly" {
+			continue
+		}
+		for j := i - 1; j >= 0 && events[i].TS-events[j].TS < 3; j-- {
+			if events[j].Src == events[i].Src && events[j].Label == "Abnormal shutdown" {
+				events[i].Class, events[i].Sev = lsClassCrash, lsSevBad
+				events[i].Label = "Stopped after an abnormal shutdown"
+				events[i].Meaning = "The last line of a shutdown with no checkpoint: the next start recovers from WAL."
+				break
+			}
+		}
+	}
 	for i := range events {
 		if events[i].Label != "Previous shutdown was not clean" {
 			continue

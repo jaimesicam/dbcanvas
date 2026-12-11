@@ -28,6 +28,15 @@ import (
 // lsPGFindings are the PostgreSQL checks, appended to lsFindings' list.
 var lsPGFindings = []func(*lsBundle) []lsFinding{
 	lsFindingPGDCSLost,
+	lsFindingPGLockQueue,
+	lsFindingPGBackups,
+	lsFindingPgBackRest,
+	lsFindingPgBouncer,
+	lsFindingPGWALFull,
+	lsFindingPGSlotInvalidated,
+	lsFindingPGVacuumHeldBack,
+	lsFindingPGBackendKilled,
+	lsFindingPGSplitPrimary,
 	lsFindingPGNoPrimary,
 	lsFindingPGDiverged,
 	lsFindingPGReplBroken,
@@ -195,12 +204,23 @@ func lsFindingPGNoPrimary(b *lsBundle) []lsFinding {
 	if worst < 1 {
 		return nil
 	}
+	// Cite the stretch the finding is about, not every moment the lock was free: a
+	// switchover's instant and the cluster's creation would otherwise join it to them.
+	var cite []lsEvent
+	for _, e := range append(append([]lsEvent{}, gapEv...), none...) {
+		if e.TS >= at-1 && e.TS <= at+worst+1 {
+			cite = append(cite, e)
+		}
+	}
+	if len(cite) == 0 {
+		cite = append(append([]lsEvent{}, gapEv...), none...)
+	}
 	return []lsFinding{{
 		ID: "pg-no-primary", Sev: lsSevBad,
 		Title:  fmt.Sprintf("The cluster had no primary for %s", lsDur(worst)),
 		Detail: lsPGNoPrimaryDetail(at, gaps) + " A PostgreSQL cluster with no primary takes no writes at all — every INSERT, UPDATE and DELETE fails — while the standbys carry on answering reads perfectly, which is why an application can look half-alive through one of these.",
 		Advice: "The interesting question is always why the previous leader stopped, and that is above this in the same window: a demotion, a stood-down leader, or a member that was not healthy enough to take over.",
-		At:     at, Until: at + worst, Sources: lsSrcSet(append(append([]lsEvent{}, none...), gapEv...)), Events: lsEventNos(append(append([]lsEvent{}, gapEv...), none...), 6),
+		At:     at, Until: at + worst, Sources: lsSrcSet(cite), Events: lsEventNos(cite, 6),
 	}}
 }
 
