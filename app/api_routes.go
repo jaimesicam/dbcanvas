@@ -560,6 +560,8 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Upload a pt-stalk archive and turn it into timeline charts, verdicts and configuration advice."},
 		{Method: "POST", Path: "/api/stalksummary/archive/{aid}", Group: gStalk, ReadOnly: true, Handler: m((*App).handleStalkFromArchive),
 			Summary: "Analyse a pt-stalk archive already kept on this installation."},
+		{Method: "GET", Path: "/api/stalksummary/catalogue", Group: gStalk, Handler: m((*App).handleStalkCatalogue),
+			Summary: "The catalogue of MySQL status variables: each one's class (how it may be read) and what it is for."},
 		{Method: "POST", Path: "/api/stalksummary/compare", Group: gStalk, ReadOnly: true, Handler: m((*App).handleStalkCompare),
 			Summary: "Put two pt-stalk captures head to head and report what changed between them."},
 		{Method: "POST", Path: "/api/stacks/{id}/nodes/{nid}/stalksummary", Group: gStalk, ReadOnly: true, Handler: m((*App).handleStalkNode),

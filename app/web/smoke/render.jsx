@@ -89,6 +89,7 @@ import { EMBEDDED, paneSrc, clampRatio } from '../src/lib/panes.js'
 import DiagnoseTabs, { whyNotFor } from '../src/components/DiagnoseTabs.jsx'
 import PageHead from '../src/components/PageHead.jsx'
 import StalkSummaryPage from '../src/pages/StalkSummary.jsx'
+import StatusTab from '../src/components/StatusTab.jsx'
 import { openStackInDesigner } from '../src/lib/stackNav.js'
 import { clientCommand, minimapCrowded } from '../src/pages/StackDesigner.jsx'
 import { shortcutCandidates } from '../src/lib/fileShortcuts.js'
@@ -2873,6 +2874,34 @@ for (const level of ['ok', 'warn', 'crit', 'info', 'banana', undefined]) {
 // The variables block is the only part of this page that tells somebody to change a
 // server setting, and the Cost line is the half that must never be dropped: a page that
 // recommends sync_binlog=0 without saying what is lost is giving somebody else's benchmark.
+// ---- Stalk Summary: the Status tab (every variable of every sample) ----
+const statusTable = {
+  t: [100, 101, 102, 103, 104, 105],
+  void: [3],
+  vars: [
+    { n: 'Questions', c: 'rate', v: [10, 80, 150, 20, 90, 160] },
+    { n: 'Threads_running', c: 'level', v: [2, 3, 9, 2, null, 2] },
+    { n: 'Max_used_connections', c: 'peak', k: 31 },
+    { n: 'Com_alter_table', c: 'mark', v: [0, 0, 1, 1, 1, 1] },
+    { n: 'wsrep_local_state_comment', c: 'state', s: [[0, 1, 'Synced'], [2, 3, 'Donor/Desynced'], [4, 5, 'Synced']] },
+    { n: 'Ssl_cipher', c: 'none', s: [[0, 5, '']] },
+    { n: 'Rocksdb_bytes_read', c: 'rate', u: true, v: [1, 2, 3, 4, 5, 6] },
+  ],
+}
+check('stalk summary: status tab lists every variable that moved', () => {
+  const html = renderToString(<StatusTab table={statusTable} />)
+  for (const want of ['Questions', 'Threads_running', 'Com_alter_table', 'wsrep_local_state_comment', 'Synced → Donor/Desynced → Synced', 'Rocksdb_bytes_read', '7 variables × 6 samples', '1 not in the catalogue'])
+    if (!html.includes(want)) throw new Error('missing ' + want)
+  if (html.includes('Max_used_connections')) throw new Error('a variable that did not move is listed under Moved')
+  return 'ok'
+})
+check('stalk summary: status tab with a baseline and a focus from the evidence', () =>
+  renderToString(<StatusTab table={statusTable} baseline={statusTable} focus={{ vars: ['Questions'], t: 102 }} />))
+check('stalk summary: status tab without a status file', () => {
+  if (!renderToString(<StatusTab table={null} />).includes('no per-second status file')) throw new Error('no explanation')
+  return 'ok'
+})
+
 check('stalk summary: configuration advice renders every field, cost included', () => {
   const config = [
     { level: 'crit', variable: 'innodb_buffer_pool_size', current: '128 MiB',

@@ -475,3 +475,35 @@ func TestStatusArchiveCut(t *testing.T) {
 		t.Error("the capture must say the archive ended early")
 	}
 }
+
+// The table the Status tab gets: a number per sample, one for a constant, text as runs, and
+// the samples nothing may be differenced across.
+func TestStatusTableForThePage(t *testing.T) {
+	s := vsTestStatus(t,
+		vsTestSample("Uptime", "100", "Uptime_since_flush_status", "100", "Questions", "10", "Max_used_connections", "7", "wsrep_local_state_comment", "Synced", "Late", "1"),
+		vsTestSample("Uptime", "101", "Uptime_since_flush_status", "0", "Questions", "2", "Max_used_connections", "7", "wsrep_local_state_comment", "Joined"),
+		vsTestSample("Uptime", "102", "Uptime_since_flush_status", "1", "Questions", "9", "Max_used_connections", "7", "wsrep_local_state_comment", "Joined"))
+	tb := s.Table()
+	if len(tb.T) != 3 || len(tb.Vars) != 6 || len(tb.Void) != 1 || tb.Void[0] != 1 {
+		t.Fatalf("table: %d samples, %d variables, void %v", len(tb.T), len(tb.Vars), tb.Void)
+	}
+	by := map[string]vsStatusVarJ{}
+	for _, v := range tb.Vars {
+		by[v.Name] = v
+	}
+	if v := by["Max_used_connections"]; v.Const == nil || *v.Const != 7 || v.V != nil {
+		t.Errorf("a constant is sent once: %+v", v)
+	}
+	if v := by["Questions"]; len(v.V) != 3 || *v.V[2] != 9 || v.Class != "rate" {
+		t.Errorf("Questions: %+v", v)
+	}
+	if v := by["Late"]; len(v.V) != 3 || v.V[1] != nil || !v.Unknown {
+		t.Errorf("a missing sample is null, and an unknown variable is marked: %+v", v)
+	}
+	if v := by["wsrep_local_state_comment"]; len(v.S) != 2 || v.S[1][2] != "Joined" {
+		t.Errorf("text runs: %+v", v)
+	}
+	if c := vsCatalogueJSON(); len(c["variables"].(map[string]map[string]string)) < 600 || c["classes"] == nil {
+		t.Error("the catalogue for the page")
+	}
+}

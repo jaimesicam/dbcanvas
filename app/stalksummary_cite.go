@@ -25,6 +25,9 @@ type vsCite struct {
 	Sample  int    `json:"sample,omitempty"` // 1-based sample number in that file, when known
 	What    string `json:"what"`             // what was read there
 	Excerpt string `json:"excerpt,omitempty"`
+	// Vars: the status variables the excerpt quotes, so the page can open them in the
+	// Status tab at this second.
+	Vars []string `json:"vars,omitempty"`
 }
 
 // vsCounterCite: which counters an advisor's series was computed from, and the metric whose
@@ -203,7 +206,13 @@ func vsCiteCounters(m *vsModel, st *vsStatus, cc vsCounterCite) *vsCite {
 			}
 		}
 	}
-	return &vsCite{File: "mysqladmin", T: st.T(i), Sample: i + 1,
+	var vars []string
+	for _, name := range cc.vars {
+		if st.Has(name) {
+			vars = append(vars, name)
+		}
+	}
+	return &vsCite{File: "mysqladmin", T: st.T(i), Sample: i + 1, Vars: vars,
 		What: fmt.Sprintf("the %s peak, from these counters and the sample before", cc.metric), Excerpt: strings.TrimRight(b.String(), "\n")}
 }
 

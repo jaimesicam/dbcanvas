@@ -4,6 +4,7 @@ import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { Icon } from '../components/Icons.jsx'
 import TimeChart, { ChartMarks } from '../components/TimeChart.jsx'
 import StalkFiles from '../components/StalkFiles.jsx'
+import StatusTab from '../components/StatusTab.jsx'
 import AddToCase from '../components/AddToCase.jsx'
 import { stalkApi } from '../lib/stalkApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
@@ -212,7 +213,7 @@ export default function StalkSummary() {
       )}
       {cmp && <HeadToHead cmp={cmp} />}
       {model && baseline && !sameCapture(baseline, model) && <Comparison a={baseline} b={model} />}
-      {model && <Report model={model} src={upSrc} />}
+      {model && <Report model={model} src={upSrc} baseline={baseline && !sameCapture(baseline, model) ? baseline : null} />}
     </div>
   )
 }
@@ -595,6 +596,7 @@ export function VerdictBody({ v, className = '' }) {
 // Evidence: the samples and lines a finding rests on, each opening its file at that sample.
 function Evidence({ cites }) {
   const open = useContext(OpenFile)
+  const openStatus = useContext(OpenStatus)
   const [show, setShow] = useState(false)
   if (!cites || cites.length === 0) return null
   return (
@@ -611,7 +613,10 @@ function Evidence({ cites }) {
                 {c.t ? <span>{fmtDateTime(c.t * 1000)}</span> : null}
                 {c.sample ? <span>sample {c.sample}</span> : null}
                 <span>{c.what}</span>
-                {open && <button type="button" className="ml-auto underline decoration-dotted" onClick={() => open({ suffix: c.file, sample: c.sample, what: c.what })}>open the file here</button>}
+                <span className="ml-auto flex gap-3">
+                  {openStatus && (c.vars || []).length > 0 && <button type="button" className="underline decoration-dotted" onClick={() => openStatus({ vars: c.vars, t: c.t })}>open these variables in Status</button>}
+                  {open && <button type="button" className="underline decoration-dotted" onClick={() => open({ suffix: c.file, sample: c.sample, what: c.what })}>open the file here</button>}
+                </span>
               </div>
               {c.excerpt && <pre className="max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-fg">{c.excerpt}</pre>}
             </div>
@@ -720,10 +725,17 @@ export function ConfigAdvice({ config }) {
 
 // OpenFile lets any finding's evidence open the file viewer at its sample.
 const OpenFile = createContext(null)
+// OpenStatus opens the Status tab at a finding's variables and second.
+const OpenStatus = createContext(null)
 
-function Report({ model, src }) {
+function Report({ model, src, baseline }) {
   const [fileOpen, setFileOpen] = useState(null)
   const filesRef = useRef(null)
+  // Charts (what somebody chose to draw) or Status (every variable of every sample).
+  const [tab, setTab] = useState('charts')
+  const [focus, setFocus] = useState(null)
+  const tabsRef = useRef(null)
+  const openStatus = model.statusTable ? (f) => { setFocus({ ...f }); setTab('status'); setTimeout(() => tabsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) } : null
   const source = src || (model.source?.archiveId ? { archiveId: model.source.archiveId } : null)
   const readSet = new Set([...(model.capture?.filesRead || [])])
   const openFile = source ? (t) => { setFileOpen(t); setTimeout(() => filesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) } : null
@@ -748,6 +760,7 @@ function Report({ model, src }) {
 
   return (
     <OpenFile.Provider value={openFile}>
+    <OpenStatus.Provider value={openStatus}>
     <ChartMarks.Provider value={chartMarks}>
     <div className="space-y-4">
       {source && !source.url && (
@@ -764,6 +777,17 @@ function Report({ model, src }) {
       <EventsCard events={model.events} dropped={model.eventsDropped} errorLane={model.series?.errorLogEvents} />
       <WhyNot held={model.held} />
       <ConfigAdvice config={model.config} />
+
+      {model.statusTable && (
+        <div ref={tabsRef} className="flex items-center gap-1 border-b border-border text-sm" role="tablist">
+          {[['charts', 'Charts'], ['status', `Status · every variable (${model.statusTable.vars.length})`]].map(([k, label]) => (
+            <button key={k} type="button" role="tab" aria-selected={tab === k} onClick={() => setTab(k)}
+              className={`-mb-px border-b-2 px-3 py-1.5 ${tab === k ? 'border-primary text-fg' : 'border-transparent text-muted hover:text-fg'}`}>{label}</button>
+          ))}
+        </div>
+      )}
+      {tab === 'status' && model.statusTable && <StatusTab table={model.statusTable} baseline={baseline?.statusTable} focus={focus} />}
+      {tab === 'charts' && (<>
 
       {/* 10% text: source facts + headline findings */}
       <Card title="Summary" subtitle={`${model.source?.host || 'host'} · ${model.source?.engine === 'pxc' ? 'Percona XtraDB Cluster' : 'MySQL / Percona Server'}${model.source?.capturedAt ? ' · captured ' + fmtDateTime(model.source.capturedAt) : ''}`}>
@@ -1097,9 +1121,11 @@ function Report({ model, src }) {
           <pre className="max-h-72 overflow-auto whitespace-pre-wrap p-3 font-mono text-[11px] text-fg">{model.deadlock.text}</pre>
         </Card>
       )}
+      </>)}
       <div ref={filesRef}><StalkFiles source={source} readSet={readSet} open={fileOpen} onOpen={setFileOpen} /></div>
     </div>
     </ChartMarks.Provider>
+    </OpenStatus.Provider>
     </OpenFile.Provider>
   )
 }

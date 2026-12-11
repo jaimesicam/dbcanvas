@@ -32,6 +32,15 @@ captures**. Kept captures remain after the node or stack is deleted. Each one ha
 - **Summary**: CPU, RAM, version, uptime, kernel, buffer pool size, `flush_method`, redo
   size, `sync_binlog` and `flush_log_at_trx_commit`, plus a flag if a deadlock was
   detected.
+- **This capture**: how the capture was taken and what changes how its numbers should be
+  read: restarts, gaps, a reset of the status counters (`FLUSH STATUS`), a server still
+  warming up, how many queries a second are the capture's own, and whether something else
+  was polling the server.
+- **Events**: what was done to the server and what it did, with the second it happened:
+  statements such as `ALTER TABLE`, `FLUSH` and `KILL`, Galera state changes and flow
+  control, binary log rotations, refused connections, large transactions and write-sets
+  with their size. They are read from the status counters, so they are there even when no
+  log is in the archive, and each is marked on the charts.
 - **Verdicts**: conclusions drawn from the measurements, each with *What this measures* and
   *What to do*. Examples are buffer pool sizing, whether buffer pool misses reach the disk,
   redo log headroom, rows read without an index, and what the limiting resource is.
@@ -43,8 +52,17 @@ captures**. Kept captures remain after the node or stack is deleted. Each one ha
   | Operating system | CPU busy (overall and per CPU), Memory, Swap used |
   | Disk | Utilization, throughput, IOPS and latency (overall and per device) |
   | Network | MySQL network throughput, connection states, socket backlog, TCP retransmits |
-  | MySQL / InnoDB | Buffer pool pages and reads, InnoDB I/O against device I/O, durability cost (fsyncs/s), rows scanned without index, history list length, checkpoint age, replication lag, Galera flow control and receive queue, row-lock waits, threads, query throughput, row operations, temp tables on disk, slow queries, aborted connections, thread states |
+  | MySQL / InnoDB | Buffer pool pages and reads, buffer pool pressure (waits for a free page), InnoDB I/O against device I/O, InnoDB I/O in flight, durability cost (fsyncs/s), rows scanned without index, history list length, purge lag, redo log against its limit (every second), replication lag, rows read per row changed on a replica, row-lock waits, threads, query throughput (with or without the capture's own statements), row operations, temp tables on disk, slow queries, aborted connections, thread states |
+  | Galera | Flow control and receive queue, conflicts, write-sets originated and received, gcache reach, who writes, group communication latency |
 
+- **Status** (the second tab): every status variable of the capture in one table, with its
+  class, start and end values, change, median and peak rate, a sparkline and a note on what
+  it is for. Filter to the ones that moved, to events and markers, or to variables the
+  catalogue does not have. Drag across the chart at the top to select a stretch of time,
+  and the table is ordered by what was most different inside it. Click the dot beside a
+  variable to pin it as a chart. With a baseline pinned, the table also shows the baseline
+  and can be ordered by the difference. **Open these variables in Status**, under a
+  finding's evidence, opens the tab at those variables and that second.
 - **Tables** (click a column to sort): statements by rows examined, MySQL processlist
   (consolidated per thread and query), lock waits (who is blocking whom), metadata locks,
   open transactions, InnoDB transactions per session, sockets with a sustained backlog,

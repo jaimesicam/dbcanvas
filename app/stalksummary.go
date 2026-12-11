@@ -152,6 +152,8 @@ type vsModel struct {
 	// statusvars_events.go.
 	Events        []vsEvent `json:"events,omitempty"`
 	EventsDropped int       `json:"eventsDropped,omitempty"`
+	// StatusTable is every status variable of every sample, for the Status tab.
+	StatusTable *vsStatusTable `json:"statusTable,omitempty"`
 	// RedoBasis says what the per-second redo series is measured against.
 	RedoBasis string `json:"redoBasis,omitempty"`
 
@@ -282,6 +284,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	// MySQL status series (from mysqladmin ext -i1 samples; the table is in statusvars.go).
 	st := vsBuildStatus(statParts)
 	m.status = st
+	m.StatusTable = st.Table()
 	hasWsrep := deriveMysqlSeries(m, st)
 	deriveStatusMeasures(m, st)
 	if hasWsrep {

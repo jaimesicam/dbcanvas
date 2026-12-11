@@ -189,7 +189,10 @@ func vsRedoRead(m *vsModel) (level, headline string, ok bool) {
 	for _, p := range s.Points {
 		pct := p.V["pct"]
 		if pct > peak {
-			peak, limit = pct, p.V["limit"]
+			peak = pct
+		}
+		if l := p.V["limit"]; l > limit {
+			limit = l
 		}
 		if pct >= vsRedoCritPct {
 			n90++

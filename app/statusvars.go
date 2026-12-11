@@ -749,3 +749,89 @@ func (s *vsStatus) Facts() *vsStatusFacts {
 	}
 	return f
 }
+
+// ---- the table as the page gets it (the Status tab) ----
+
+// vsStatusTable is every variable of every sample, for the page's Status tab: one entry per
+// variable, a number per sample (or one, when it never moved), text as runs.
+type vsStatusTable struct {
+	T []int64 `json:"t"`
+	// Void: samples across which nothing may be differenced (a restart or a reset between
+	// the sample before and this one, or the wait between two iterations).
+	Void []int          `json:"void,omitempty"`
+	Vars []vsStatusVarJ `json:"vars"`
+}
+
+// vsStatusVarJ is one variable in the table.
+type vsStatusVarJ struct {
+	Name  string `json:"n"`
+	Class string `json:"c"`
+	// Unknown: the catalogue does not have it; the class was read from its samples.
+	Unknown bool `json:"u,omitempty"`
+	// Const: the one number it held; V: a number per sample (null where the sample has none).
+	Const *float64   `json:"k,omitempty"`
+	V     []*float64 `json:"v,omitempty"`
+	// S: text values as [first sample, last sample, text].
+	S [][3]any `json:"s,omitempty"`
+}
+
+// Table is the table for the page.
+func (s *vsStatus) Table() *vsStatusTable {
+	if s.N() == 0 {
+		return nil
+	}
+	out := &vsStatusTable{T: s.t}
+	for i := 1; i < s.n; i++ {
+		if _, ok := s.Pair(i); !ok {
+			out.Void = append(out.Void, i)
+		}
+	}
+	for _, name := range s.names {
+		c := s.cols[name]
+		v := vsStatusVarJ{Name: name, Class: c.Class, Unknown: !c.Known}
+		switch {
+		case c.constant:
+			k := c.constV
+			v.Const = &k
+		case c.num != nil:
+			v.V = make([]*float64, len(c.num))
+			for i := range c.num {
+				if x := c.num[i]; x == x {
+					v.V[i] = &c.num[i]
+				}
+			}
+		}
+		for _, r := range c.text {
+			v.S = append(v.S, [3]any{r.from, r.to, r.v})
+		}
+		out.Vars = append(out.Vars, v)
+	}
+	return out
+}
+
+// vsCatalogueJSON is the catalogue as the page asks for it once: class and note by name.
+func vsCatalogueJSON() map[string]any {
+	vars := map[string]map[string]string{}
+	for name, v := range vsStatusCatalogue() {
+		vars[name] = map[string]string{"class": v.Class, "note": v.Note}
+	}
+	return map[string]any{"variables": vars, "aliases": vsStatusAliases, "classes": vsStatusClassNotes}
+}
+
+// vsStatusClassNotes says what each class is, for the page's legend.
+var vsStatusClassNotes = map[string]string{
+	"rate":  "a counter that moves in normal work: read as a rate per second",
+	"event": "a counter that should stand still: each step is something that happened",
+	"mark":  "a statement that is an action, not load (DDL, FLUSH, KILL, backup locks): a marker on the timeline",
+	"own":   "moved mostly by the capture and by monitoring",
+	"level": "a quantity now: read as a level, never as a rate",
+	"peak":  "a high-water mark since start-up or the last flush",
+	"pos":   "a position that only goes forward (a log sequence number, a transaction id)",
+	"avg":   "an average since start-up: shown, never judged",
+	"state": "text naming a state",
+	"id":    "identity of the server, the cluster or its files",
+	"fact":  "configuration or capability that does not change while the server runs",
+	"time":  "a timestamp",
+	"clock": "the server's own clocks: they time the samples",
+	"none":  "nothing in a global listing, or a removed feature",
+}

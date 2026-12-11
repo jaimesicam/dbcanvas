@@ -13,6 +13,8 @@ async function toJSON(res) {
 }
 
 export const stalkApi = {
+  // The catalogue of status variables: class and note per variable (asked for once).
+  catalogue: async () => toJSON(await fetch('/api/stalksummary/catalogue', { credentials: 'same-origin' })),
   // MySQL/PXC nodes that could have a pt-stalk capture (reuses the Query Runner targets).
   nodes: async () => {
     const all = await toJSON(await fetch('/api/queryrun/targets', { credentials: 'same-origin' }))

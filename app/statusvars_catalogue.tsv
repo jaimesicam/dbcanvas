@@ -54,7 +54,7 @@ Com_create_udf	mark	Marker: each step is one CREATE FUNCTION (loadable) in that 
 Com_create_user	mark	Marker: CREATE USER ran in that second: an account or privilege change, listed on the timeline as an administrative action.
 Com_create_view	mark	Marker: each step is one CREATE VIEW in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
 Com_dealloc_sql	rate	Prepared statements: DEALLOCATE PREPARE (SQL) per second.
-Com_delete	rate	DELETE statements per second. Used today.
+Com_delete	rate	DELETE statements per second.
 Com_delete_multi	rate	Workload mix: multi-table DELETE per second.
 Com_do	rate	Workload mix: DO per second.
 Com_drop_compression_dictionary	mark	Marker: each step is one DROP COMPRESSION DICTIONARY in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
@@ -87,7 +87,7 @@ Com_ha_open	rate	Workload mix: HANDLER OPEN per second.
 Com_ha_read	rate	Workload mix: HANDLER READ per second.
 Com_help	rate	HELP statements: a person at a client.
 Com_import	mark	Marker: each step is one IMPORT TABLE in that second, put on the timeline. A schema change is the first suspect for a metadata-lock queue, a cluster-wide stall on Galera, or a replica falling behind.
-Com_insert	rate	INSERT statements per second. Used today. On a Galera member or a replica it counts only statements run here, not rows applied from elsewhere.
+Com_insert	rate	INSERT statements per second. On a Galera member or a replica it counts only statements run here, not rows applied from elsewhere.
 Com_insert_select	rate	INSERT ... SELECT per second. A write that the write-stall rule and the statement mix do not count today (lab: in the disk-fill scenario 16 of these a second inserted up to 326,000 rows/s).
 Com_install_component	mark	Marker: a component was installed during the capture.
 Com_install_plugin	mark	Marker: a plugin was installed during the capture.
@@ -118,7 +118,7 @@ Com_revoke_roles	mark	Marker: REVOKE role ran in that second: an account or priv
 Com_rollback	rate	Explicit ROLLBACK per second. Against `Com_commit`: an application rolling back a visible share of its transactions is a finding.
 Com_rollback_to_savepoint	rate	Transaction control: ROLLBACK TO SAVEPOINT per second.
 Com_savepoint	rate	Transaction control: SAVEPOINT per second.
-Com_select	rate	SELECT statements per second. Used today. The capture's own share is about 33/s.
+Com_select	rate	SELECT statements per second. The capture's own share is about 33/s.
 Com_set_option	rate	SET statements per second. Driver and ORM chatter; a rate close to the connect rate is clients configuring each new connection.
 Com_set_password	mark	Marker: SET PASSWORD in that second. As `Com_alter_user`.
 Com_set_resource_group	mark	Marker: SET RESOURCE GROUP ran in that second, listed on the timeline as an administrative action.
@@ -187,7 +187,7 @@ Com_uninstall_component	mark	Marker: UNINSTALL COMPONENT ran in that second, lis
 Com_uninstall_plugin	mark	Marker: UNINSTALL PLUGIN ran in that second, listed on the timeline as an administrative action.
 Com_unlock_instance	mark	Marker: UNLOCK INSTANCE: the backup lock released.
 Com_unlock_tables	mark	Marker: UNLOCK TABLES in that second: the end of a LOCK TABLES, a read lock or a backup lock. The seconds between the lock and this are how long it was held.
-Com_update	rate	UPDATE statements per second. Used today.
+Com_update	rate	UPDATE statements per second.
 Com_update_multi	rate	Workload mix: multi-table UPDATE per second.
 Com_xa_commit	rate	Transaction control: XA COMMIT per second.
 Com_xa_end	rate	Transaction control: XA END per second.
@@ -205,7 +205,7 @@ Connections	rate	Connection attempts, successful or not. The capture's own share
 Count_hit_query_past_connection_memory_status_limit	event	Queries that pushed one connection's memory past connection_memory_status_limit. Any step names memory-hungry queries; pair with `Global_connection_memory`.
 Count_hit_query_past_global_connection_memory_status_limit	event	Queries that pushed all connections' memory past the global status limit. Any step is a memory-pressure finding.
 Count_hit_tmp_table_size	event	Internal temporary tables converted to disk because tmp_table_size was reached. Says why `Created_tmp_disk_tables` moved (size, as opposed to a column type that cannot live in memory).
-Created_tmp_disk_tables	rate	Internal temporary tables that went to disk. Used today. The capture's own share is 2/s. Does not count TempTable-engine overflow to memory-mapped files, which is counted only by `TempTable_count_hit_max_ram`: the two must be read together.
+Created_tmp_disk_tables	rate	Internal temporary tables that went to disk. The capture's own share is 2/s. Does not count TempTable-engine overflow to memory-mapped files, which is counted only by `TempTable_count_hit_max_ram`: the two must be read together.
 Created_tmp_files	event	Temporary files created by the server: sort merges, ALTER TABLE, binlog cache spills. Lab: 8/s during an ALTER. A marker for large sorts and DDL, with `Sort_merge_passes`.
 Created_tmp_tables	rate	Internal temporary tables created. The capture's own share is 9/s. The ratio disk/all, after subtracting the capture's own from both, is the spill ratio.
 Current_tls_ca	fact	CA file the server is using now. Differs from the ssl_ca variable when certificates were changed without ALTER INSTANCE RELOAD TLS.
@@ -242,7 +242,7 @@ Handler_read_last	rate	Last entry of an index read (ORDER BY ... DESC).
 Handler_read_next	rate	Next row in index order: range and index scans. With `Handler_read_key`, rows per lookup; verdictScans does not see index scans today, this does.
 Handler_read_prev	rate	Previous row in index order.
 Handler_read_rnd	rate	Rows read by position: a sort that fetched rows afterwards, or a multi-table update. Lab: 118k/s on Galera members applying the 1M-row write-set.
-Handler_read_rnd_next	rate	Rows read by walking a table. Used today. The capture's own share is about 1,250/s. Measured: 3.5 million/s for two minutes on replicas applying 200,000 row changes to a table with no primary key: rows read per row changed on a replica is the no-primary-key signature.
+Handler_read_rnd_next	rate	Rows read by walking a table. The capture's own share is about 1,250/s. Measured: 3.5 million/s for two minutes on replicas applying 200,000 row changes to a table with no primary key: rows read per row changed on a replica is the no-primary-key signature.
 Handler_rollback	rate	Internal rollbacks. Lab: 38 and 88 on the two Galera members whose writes conflicted (32 and 59 conflicts), 0 on the third. A rate on a non-Galera server is the application rolling back, deadlock victims or lock-wait timeouts: read with `Com_rollback` and the lock counters.
 Handler_savepoint	rate	Savepoints set.
 Handler_savepoint_rollback	rate	Rollbacks to a savepoint.
@@ -253,10 +253,10 @@ Innodb_buffer_pool_bytes_data	level	Bytes of the pool holding data: `Innodb_buff
 Innodb_buffer_pool_bytes_dirty	level	Bytes of the pool that are dirty: `Innodb_buffer_pool_pages_dirty` in bytes.
 Innodb_buffer_pool_dump_status	state	Text progress of a buffer pool dump. A change is a dump running (shutdown, or asked for): an event.
 Innodb_buffer_pool_load_status	state	Text progress of the buffer pool load after start-up, ending "load completed at YYMMDD HH:MM:SS". The warm-up gate should read this: the pool is warming until it says completed, and that time is when the restart finished, on the server's own clock.
-Innodb_buffer_pool_pages_data	level	Pages holding data. Used today.
-Innodb_buffer_pool_pages_dirty	level	Dirty pages. Used today. Judge against innodb_max_dirty_pages_pct of `Innodb_buffer_pool_pages_total`.
+Innodb_buffer_pool_pages_data	level	Pages holding data.
+Innodb_buffer_pool_pages_dirty	level	Dirty pages. Judge against innodb_max_dirty_pages_pct of `Innodb_buffer_pool_pages_total`.
 Innodb_buffer_pool_pages_flushed	rate	Pages flushed. Against innodb_io_capacity and innodb_io_capacity_max: flushing at the maximum for seconds on end means flushing is the limit (lab: 11,289/s at peak).
-Innodb_buffer_pool_pages_free	level	Free pages. Used today. At 0 with `Innodb_buffer_pool_wait_free` moving is real pressure; at 0 alone is a full, healthy pool.
+Innodb_buffer_pool_pages_free	level	Free pages. At 0 with `Innodb_buffer_pool_wait_free` moving is real pressure; at 0 alone is a full, healthy pool.
 Innodb_buffer_pool_pages_LRU_flushed	rate	Percona. Pages flushed from the tail of the LRU to make room: eviction-driven flushing. 0 in every lab capture.
 Innodb_buffer_pool_pages_made_not_young	rate	Accesses to old pages that were not promoted. Measured: 862k/s while a replica applied the 1M-row transaction; scans and bulk changes produce it. High not-young with low young is a scan passing through the pool, not the working set.
 Innodb_buffer_pool_pages_made_young	rate	Old pages promoted on access: pages that are truly being reused. Young against not-young tells a working set that does not fit from a scan.
@@ -266,24 +266,24 @@ Innodb_buffer_pool_pages_total	fact	Pages in the pool. The denominator for every
 Innodb_buffer_pool_read_ahead	rate	Pages read by linear read-ahead: sequential scans from storage. Lab: 11,776/s during ALTER TABLE. With `Innodb_pages_created`, a table rebuild.
 Innodb_buffer_pool_read_ahead_evicted	rate	Read-ahead pages evicted without being used. A sustained rate is read-ahead wasted on a pool too small for the scan.
 Innodb_buffer_pool_read_ahead_rnd	rate	Random read-ahead, off by default. 0.
-Innodb_buffer_pool_read_requests	rate	Logical page reads. Used today. Per row read (`Innodb_rows_read`) it is the depth of the access path.
-Innodb_buffer_pool_reads	rate	Reads that missed the pool. Used today.
+Innodb_buffer_pool_read_requests	rate	Logical page reads. Per row read (`Innodb_rows_read`) it is the depth of the access path.
+Innodb_buffer_pool_reads	rate	Reads that missed the pool.
 Innodb_buffer_pool_resize_status	state	Text status of an online pool resize. A change is a resize in progress: an event, and pool findings are held while it runs.
 Innodb_buffer_pool_resize_status_code	level	Numeric stage of a pool resize; 0 when none.
 Innodb_buffer_pool_resize_status_progress	level	Percent done of the current resize stage.
 Innodb_buffer_pool_wait_free	event	Times a thread had to wait for a free page. The direct signal of buffer-pool pressure: 0 in every quiet capture, 191/s at the median and 1,599/s at peak under 32 clients on a 128 MiB pool. A new rule, and the corroboration that makes a miss-ratio finding "strong".
 Innodb_buffer_pool_write_requests	rate	Page modifications. Write intensity inside the pool; per page flushed it is how many changes each write to disk carries.
 Innodb_buffered_aio_submitted	rate	Percona. Asynchronous reads submitted in batches (read-ahead). Moved with `Innodb_buffer_pool_read_ahead` in the lab.
-Innodb_checkpoint_age	level	Percona. Redo written since the last checkpoint, every second. The page reads this from innodbstatus twice per iteration today; the status variable gives the whole curve. Lab: 87.2 MB of 87.4 MB under writes.
-Innodb_checkpoint_max_age	level	Percona. The age at which InnoDB must flush synchronously (87.39 to 87.42 MB for a 100 MB redo log; it moves by a few kilobytes). The right denominator for checkpoint age: the page divides by the log's capacity today, which understates how close the limit is.
-Innodb_data_fsyncs	rate	fsync calls on data files. Used today.
+Innodb_checkpoint_age	level	Percona. Redo written since the last checkpoint, every second. InnoDB status shows it twice per iteration; this is the whole curve. Lab: 87.2 MB of 87.4 MB under writes.
+Innodb_checkpoint_max_age	level	Percona. The age at which InnoDB must flush synchronously (87.39 to 87.42 MB for a 100 MB redo log; it moves by a few kilobytes). The right denominator for checkpoint age: the redo log's capacity understates how close the limit is.
+Innodb_data_fsyncs	rate	fsync calls on data files.
 Innodb_data_pending_fsyncs	level	fsyncs in flight. Sustained above 0 is the device queueing (lab: up to 7 under load, 0 when quiet). Corroborates or contradicts the disk-latency rule.
 Innodb_data_pending_reads	level	Reads in flight (lab: up to 16 under load).
 Innodb_data_pending_writes	level	Writes in flight (lab: up to 25 under load).
-Innodb_data_read	rate	Bytes read. Used today.
+Innodb_data_read	rate	Bytes read.
 Innodb_data_reads	rate	Read operations. Bytes per operation is the read size.
 Innodb_data_writes	rate	Write operations.
-Innodb_data_written	rate	Bytes written. Used today.
+Innodb_data_written	rate	Bytes written.
 Innodb_dblwr_pages_written	rate	Pages written through the doublewrite buffer: about the same as pages flushed.
 Innodb_dblwr_writes	rate	Doublewrite batches. Pages per batch falling toward 1 means single-page flushes, a sign of pressure.
 Innodb_encryption_n_merge_blocks_decrypted	rate	Percona. Merge-file blocks decrypted (index builds with encryption). 0 without encryption.
@@ -304,7 +304,7 @@ Innodb_master_thread_idle_loops	rate	Percona. Master thread loops with nothing t
 Innodb_max_trx_id	pos	Percona. The next transaction id. Its rate is read-write transactions started per second (lab: 7,168/s).
 Innodb_num_open_files	level	Files InnoDB has open, against innodb_open_files. Lab: 7 to 16 in the seconds after a restart.
 Innodb_oldest_view_low_limit_trx_id	pos	Percona. The limit of the oldest open read view; 0 when none is open. `Innodb_max_trx_id` minus this is how many transactions the oldest snapshot is behind, every second: the direct measure of a long-running snapshot holding purge back.
-Innodb_os_log_fsyncs	rate	fsyncs of the redo log. Used today.
+Innodb_os_log_fsyncs	rate	fsyncs of the redo log.
 Innodb_os_log_pending_fsyncs	level	Redo fsyncs in flight. Sustained at 1 means the redo device is what commits wait for.
 Innodb_os_log_pending_writes	level	Redo writes in flight.
 Innodb_os_log_written	rate	Bytes written to the redo log. The measure of write volume: per hour it sizes innodb_redo_log_capacity, and with the checkpoint age it gives "full in N seconds".
@@ -329,11 +329,11 @@ Innodb_row_lock_current_waits	level	Row-lock waits in progress. Measured: 0 in e
 Innodb_row_lock_time	rate	Milliseconds spent waiting for row locks. Its delta over the delta of `Innodb_row_lock_waits` is the average wait in the window.
 Innodb_row_lock_time_avg	avg	Average wait since start-up. Not used: compute the window's own average.
 Innodb_row_lock_time_max	peak	Longest wait since start-up. A rise during the capture is a new longest wait, with its value.
-Innodb_row_lock_waits	rate	Row-lock waits. Used today.
-Innodb_rows_deleted	rate	Rows deleted from user tables. Used today.
-Innodb_rows_inserted	rate	Rows inserted. Used today.
-Innodb_rows_read	rate	Rows read. Used today. Rows read per row changed is the cost of each change (lab: 384 million rows read to change 152,000 on a replica whose table had no primary key, about 2,500 read per row changed, and the apply rate fell from 6,480 to 690 rows/s as the table was walked).
-Innodb_rows_updated	rate	Rows updated. Used today.
+Innodb_row_lock_waits	rate	Row-lock waits.
+Innodb_rows_deleted	rate	Rows deleted from user tables.
+Innodb_rows_inserted	rate	Rows inserted.
+Innodb_rows_read	rate	Rows read. Rows read per row changed is the cost of each change (lab: 384 million rows read to change 152,000 on a replica whose table had no primary key, about 2,500 read per row changed, and the apply rate fell from 6,480 to 690 rows/s as the table was walked).
+Innodb_rows_updated	rate	Rows updated.
 Innodb_sampled_pages_read	rate	Pages read to sample index statistics. A rate is statistics being recalculated (ANALYZE, or automatic after many changes).
 Innodb_sampled_pages_skipped	rate	Pages skipped while sampling statistics.
 Innodb_scan_data_size	none	Percona. Fragmentation figures of the session's last scan; 0 in a global listing.
@@ -454,7 +454,7 @@ Open_tables	level	Table instances open, against table_open_cache. Measured: fell
 Open_tables_with_triggers	level	Open tables that have triggers.
 Opened_files	level	Documented as files opened since start-up; measured identical to `Open_files` in every sample, falling with it. Treat as a level; never difference it.
 Opened_table_definitions	rate	Table definitions loaded: definition-cache misses.
-Opened_tables	rate	Tables opened: table-cache misses. Used today.
+Opened_tables	rate	Tables opened: table-cache misses.
 Performance_schema_accounts_lost	event	Accounts that could not be added to the accounts table. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
 Performance_schema_cond_classes_lost	event	Instruments of this kind (cond classes) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
 Performance_schema_cond_instances_lost	event	Instruments of this kind (cond instances) that performance_schema had no room for. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
@@ -491,7 +491,7 @@ Performance_schema_thread_instances_lost	event	Threads that could not be instrum
 Performance_schema_users_lost	event	Users that could not be added to the users table. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
 Prepared_stmt_count	level	Prepared statements currently allocated, against max_prepared_stmt_count. Rising with flat connections is a statement leak.
 Queries	rate	Statements executed, including those inside stored programs. `Queries` minus `Questions` is statements run inside stored programs.
-Questions	rate	Statements sent by clients. Used today. The capture's own share is about 70/s.
+Questions	rate	Statements sent by clients. The capture's own share is about 70/s.
 Replica_open_temp_tables	level	Temporary tables the replica's applier holds open (statement-based events). Must be 0 before a replica is stopped for good. Same value as `Slave_open_temp_tables`: read one.
 Resource_group_supported	fact	Whether resource groups can be used on this platform.
 Secondary_engine_execution_count	rate	Queries offloaded to a secondary engine (HeatWave). 0 elsewhere.
@@ -502,7 +502,7 @@ Select_range_check	event	Joins that re-chose a key for every row: a bad plan. An
 Select_scan	rate	Selects that scanned the first table. The capture's own share is 16/s.
 Slave_open_temp_tables	level	Old name of `Replica_open_temp_tables`; same value.
 Slow_launch_threads	event	Threads that took longer than slow_launch_time to start. Any step is the operating system struggling (CPU or memory): corroborates host saturation.
-Slow_queries	rate	Statements over long_query_time. Used today (held when long_query_time is under 0.1 s). Lab: the 147 SLEEP(20) sessions of the storm show here when they end.
+Slow_queries	rate	Statements over long_query_time. Lab: the 147 SLEEP(20) sessions of the storm show here when they end.
 Sort_merge_passes	rate	Merge passes of sorts too large for sort_buffer_size. Lab: 138/s on replicas applying the large transaction. With `Created_tmp_files`, a large sort or index build is running.
 Sort_range	rate	Sorts done over a range.
 Sort_rows	rate	Rows sorted. Rows sorted per query is the size of the sorts.
@@ -535,9 +535,9 @@ Ssl_verify_mode	none	Session-scoped; 0 in a global listing.
 Ssl_version	none	TLS version of the current session; empty in a global listing.
 Table_locks_immediate	rate	Table-level locks granted at once: roughly statements that touched a table. A throughput proxy.
 Table_locks_waited	event	Table-level locks that had to wait: MyISAM contention or LOCK TABLES. Any step is a finding.
-Table_open_cache_hits	rate	Table-cache hits. Used today.
-Table_open_cache_misses	rate	Table-cache misses. Used today.
-Table_open_cache_overflows	event	Tables evicted because the cache was full. Used today: the one case where table_open_cache is the fix.
+Table_open_cache_hits	rate	Table-cache hits.
+Table_open_cache_misses	rate	Table-cache misses.
+Table_open_cache_overflows	event	Tables evicted because the cache was full.
 Table_open_cache_triggers_hits	rate	Hits in the cache of tables opened with their triggers.
 Table_open_cache_triggers_misses	rate	Misses in that cache.
 Table_open_cache_triggers_overflows	event	Evictions from that cache.
@@ -556,11 +556,11 @@ Threadpool_requests_waiting_in_hp_queue	level	Percona thread pool: requests wait
 Threadpool_requests_waiting_in_queue	level	Percona thread pool: requests waiting to run. With the pool on, this, not `Threads_running`, is the run queue.
 Threadpool_threads	level	Percona thread pool: worker threads.
 Threads_cached	level	Threads kept for reuse. Measured: 8 to 0 in the second of the storm. At 0 with `Threads_created` moving, thread_cache_size is too small for the connect rate.
-Threads_connected	level	Open connections. Used today.
+Threads_connected	level	Open connections.
 Threads_created	rate	Threads created because none was cached. Lab: +139 in one second. A sustained rate is connection churn the thread cache cannot absorb.
-Threads_running	level	Threads not sleeping. Used today, net of replication and background threads.
+Threads_running	level	Threads not sleeping.
 Tls_library_version	fact	The TLS library and its version.
-Uptime	clock	Seconds since start-up. Used today to time every sample and to find restarts.
+Uptime	clock	Seconds since start-up.
 Uptime_since_flush_status	clock	Seconds since FLUSH STATUS. When it falls while `Uptime` rises, the counters were reset between two samples: every delta across that pair is void, and the page says so. Not used today.
 wsrep_apply_oooe	avg	Share of write-sets applied out of order: how much parallel apply is happening. An average since the last flush; shown, not differenced.
 wsrep_apply_oool	avg	Share of write-sets whose apply finished out of order behind a slower one. Rises when one large write-set holds up the rest.
@@ -568,7 +568,7 @@ wsrep_apply_waits	rate	Times the apply monitor had to wait. Lab: 5/s while two m
 wsrep_apply_window	avg	Average distance between the lowest and highest sequence numbers being applied together.
 wsrep_causal_reads	rate	Documented as reads that waited for causality (wsrep_sync_wait). Measured: moved one-for-one with `wsrep_local_cert_failures` in the conflict scenario and nowhere else. Shown as observed; no rule until that is understood.
 wsrep_cert_bucket_count	fact	Hash buckets of the certification index.
-wsrep_cert_deps_distance	avg	Average distance between write-sets that could be applied in parallel. Used today as a chart line.
+wsrep_cert_deps_distance	avg	Average distance between write-sets that could be applied in parallel.
 wsrep_cert_index_size	level	Entries in the certification index. Measured: 71 to 202,361 in the second the 1M-row write-set arrived, on every member. A jump is a large write-set, with its size in keys.
 wsrep_cert_interval	avg	Average number of write-sets received while one transaction replicates: the window in which a conflict can happen.
 wsrep_cluster_capabilities	fact	Capabilities of the cluster. Empty in the lab.
@@ -591,7 +591,7 @@ wsrep_flow_control_interval	state	Text "[low, high]": the receive-queue bounds f
 wsrep_flow_control_interval_high	fact	The upper bound as a number.
 wsrep_flow_control_interval_low	fact	The lower bound as a number.
 wsrep_flow_control_paused	avg	Share of time paused since the last flush; it decays. Not used (see `wsrep_flow_control_paused_ns`).
-wsrep_flow_control_paused_ns	rate	Nanoseconds paused by flow control. Used today.
+wsrep_flow_control_paused_ns	rate	Nanoseconds paused by flow control.
 wsrep_flow_control_recv	event	Flow-control messages received. Lab: 1 on each of the two other members when the third asked.
 wsrep_flow_control_requested	state	Whether this member is asking for flow control now.
 wsrep_flow_control_sent	event	Flow-control messages this member sent: it asked the cluster to slow down. Names the slow member directly (lab: the member that held the read lock, once, on release). A new rule: "this member paused the cluster N times".
@@ -611,7 +611,7 @@ wsrep_local_cached_downto	pos	Lowest sequence number still in the gcache. `wsrep
 wsrep_local_cert_failures	event	Local transactions that failed certification against a concurrent write on another member. Lab: 38 in 30 s. Today's page showed only "1 row-lock wait/s" for this scenario.
 wsrep_local_commits	rate	Transactions committed that started on this member. Which members take writes: 5/s on each in the lab, 22/s on the two that wrote in the conflict scenario. Gives each member's role in a multi-writer cluster.
 wsrep_local_index	id	This member's index in the cluster.
-wsrep_local_recv_queue	level	Write-sets waiting to be applied. Used today, with the growth rule added 2026-12-11.
+wsrep_local_recv_queue	level	Write-sets waiting to be applied.
 wsrep_local_recv_queue_avg	avg	Average queue since the last flush. Not used.
 wsrep_local_recv_queue_max	peak	Longest queue since the last flush.
 wsrep_local_recv_queue_min	peak	Shortest queue since the last flush.

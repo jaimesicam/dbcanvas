@@ -326,6 +326,15 @@ func joinComma(items []string) string {
 // head-to-head. Ids are given in order and the first is the baseline; a caller
 // listing them oldest-first gets "what did this change do", which is the
 // question they were kept to answer.
+// handleStalkCatalogue serves the status-variable catalogue (class and note per variable).
+func (a *App) handleStalkCatalogue(w http.ResponseWriter, r *http.Request) {
+	if _, ok := a.currentUser(r); !ok {
+		writeErr(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	writeJSON(w, http.StatusOK, vsCatalogueJSON())
+}
+
 func (a *App) handleStalkCompare(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		ArchiveIDs []int64 `json:"archiveIds"`
