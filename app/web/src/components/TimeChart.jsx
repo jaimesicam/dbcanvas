@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from 'react'
+import { createContext, useContext, useLayoutEffect, useRef, useState } from 'react'
 import { parts } from '../lib/time.js'
 
 // TimeChart — a dependency-free SVG timeline chart (line or stacked-area) for the Stalk
@@ -6,6 +6,12 @@ import { parts } from '../lib/time.js'
 // series palette is the validated dataviz reference palette, picked light/dark by surface
 // luminance so it adapts to any theme. Legend + hover tooltip carry series identity (never
 // color alone), satisfying the palette's relief requirement.
+
+// ChartMarks carries the capture's own events to every chart under it: `breaks` are
+// timestamps where a line must not be drawn across (a server restart, a gap in sampling —
+// joining across one invents a slope that never happened), `marks` are labelled moments
+// drawn as a dashed rule (the restart itself, a trigger firing).
+export const ChartMarks = createContext({ breaks: [], marks: [] })
 
 // Validated categorical palette (dataviz reference) — fixed order, never cycled.
 const LIGHT = ['#2a78d6', '#1baf7a', '#eda100', '#008300', '#4a3aa7', '#e34948', '#e87ba4', '#eb6834']
@@ -82,6 +88,7 @@ const isBytes = (unit) => unit === 'B' || unit === 'B/s'
 // for lines of different lengths on one axis, like two runs of different durations.
 export default function TimeChart({ points, lines, unit = '', kind = 'line', height = 168, onZoom = null, xLabel = null, skipMissing = false, hideUnit = false }) {
   const wrapRef = useRef(null)
+  const { breaks = [], marks = [] } = useContext(ChartMarks) || {}
   const [w, setW] = useState(560)
   const [hover, setHover] = useState(null)
   const [drag, setDrag] = useState(null) // { from, to } in timestamps, while dragging
@@ -133,7 +140,8 @@ export default function TimeChart({ points, lines, unit = '', kind = 'line', hei
   const segments = [] // arrays of indices with no big gaps
   let seg = [0]
   for (let i = 1; i < points.length; i++) {
-    if (points[i].t - points[i - 1].t > gap) { segments.push(seg); seg = [] }
+    const a = points[i - 1].t, b = points[i].t
+    if (b - a > gap || breaks.some((t) => t > a && t <= b)) { segments.push(seg); seg = [] }
     seg.push(i)
   }
   segments.push(seg)
@@ -229,6 +237,12 @@ export default function TimeChart({ points, lines, unit = '', kind = 'line', hei
         style={{ display: 'block', maxWidth: '100%', cursor: onZoom ? 'col-resize' : 'default' }}
         onMouseMove={onMove} onMouseLeave={() => { setHover(null); setDrag(null) }}
         onMouseDown={onDown} onMouseUp={onUp}>
+        {marks.filter((mk) => mk.t >= tMin && mk.t <= tMax).map((mk, i) => (
+          <g key={'mk' + i}>
+            <line x1={x(mk.t)} x2={x(mk.t)} y1={pad.t} y2={pad.t + ih} stroke="var(--color-warning)" strokeDasharray="3 3" strokeWidth="1" />
+            <title>{mk.label}</title>
+          </g>
+        ))}
         {/* gridlines + y labels */}
         {yTicks.map((t, i) => (
           <g key={i}>

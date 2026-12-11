@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Card, Button, Badge } from '../components/ui.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { Icon } from '../components/Icons.jsx'
-import TimeChart from '../components/TimeChart.jsx'
+import TimeChart, { ChartMarks } from '../components/TimeChart.jsx'
 import { stalkApi } from '../lib/stalkApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { useHandoff } from '../lib/handoff.js'
@@ -673,9 +673,17 @@ function Report({ model }) {
   const has = (k) => model.available?.[k]
   // Per-chart advisor, if the backend produced one for that chart.
   const adv = (k) => model.advisors?.[k]
+  const cap = model.capture
+  // Restarts and sampling gaps break every chart's lines and are marked on them.
+  const chartMarks = {
+    breaks: [...(cap?.restarts || []).map((r) => r.to), ...(cap?.gaps || []).map((g) => g.to)],
+    marks: (cap?.restarts || []).map((r) => ({ t: r.to, label: 'server restarted' + (r.note ? ' — ' + r.note : '') })),
+  }
 
   return (
+    <ChartMarks.Provider value={chartMarks}>
     <div className="space-y-4">
+      <CaptureBar cap={cap} />
       <Verdicts verdicts={model.verdicts} />
       <ConfigAdvice config={model.config} />
 
@@ -815,9 +823,19 @@ function Report({ model }) {
             <TimeChart points={model.series.checkpointAge.points} unit="B" lines={[cl('age', 'checkpoint age', 5)]} />
           </ChartCard>
         )}
-        {has('replicationLag') && (
-          <ChartCard advisor={adv('replicationLag')} title="Replication lag" subtitle="seconds behind source">
-            <TimeChart points={model.series.replicationLag.points} unit="s" lines={[cl('seconds', 'lag', 6)]} />
+        {(has('replicationLag') || has('replica')) && (
+          <ChartCard advisor={adv('replicationLag')} title="Replication" subtitle={'seconds behind source' + (model.replica?.source ? ' · source ' + model.replica.source : '')}>
+            {model.replica && (model.replica.sqlStopped > 0 || model.replica.ioStopped > 0) && (
+              <div className="mb-2 rounded border border-danger/40 bg-danger/10 px-2 py-1.5 text-[11px] text-danger">
+                {model.replica.sqlStopped > 0 ? 'SQL thread' : 'I/O thread'} not running
+                {model.replica.stoppedAt ? ' from ' + fmtDateTime(model.replica.stoppedAt * 1000) : ''}
+                {model.replica.sqlErrno ? ' · error ' + model.replica.sqlErrno : model.replica.ioErrno ? ' · error ' + model.replica.ioErrno : ''}
+                {(model.replica.sqlError || model.replica.ioError) && <div className="mt-1 font-mono text-fg">{model.replica.sqlError || model.replica.ioError}</div>}
+              </div>
+            )}
+            {has('replicationLag')
+              ? <TimeChart points={model.series.replicationLag.points} unit="s" lines={[cl('seconds', 'lag', 6)]} />
+              : <div className="py-4 text-center text-xs text-muted">No lag figure: the server reported it as NULL throughout.</div>}
           </ChartCard>
         )}
         {has('galera') && (
@@ -876,9 +894,7 @@ function Report({ model }) {
           "126k rows/s scanned" — and this is the only thing in the archive that
           can say by what. */}
       {has('digests') && (
-        <Card title="Statements by rows examined" subtitle="performance_schema digest summary, cumulative since the server started. Rows examined is what decides how much of the dataset has to be in cache. Click a column to sort.">
-          <div className="p-3"><SortableTable columns={DIGEST_COLS} rows={model.digests} initial={{ key: 'rowsExamined', dir: 'desc' }} /></div>
-        </Card>
+        <DigestCard digests={model.digests} window={model.digestsWindow} />
       )}
       {has('processlist') && (
         <Card title="MySQL processlist" subtitle="consolidated per thread + query — a query recurring across captures is one row (Time = longest observed, Seen = captures). Click a column to sort.">
@@ -953,15 +969,116 @@ function Report({ model }) {
         </Card>
       )}
       {model.deadlock?.detected && (
-        <Card title="Latest detected deadlock" subtitle={model.deadlock.when ? fmtDateTime(model.deadlock.when) : ''}>
+        <Card title="Latest detected deadlock" subtitle={deadlockWhen(model.deadlock)}>
           <pre className="max-h-72 overflow-auto whitespace-pre-wrap p-3 font-mono text-[11px] text-fg">{model.deadlock.text}</pre>
         </Card>
       )}
     </div>
+    </ChartMarks.Provider>
   )
 }
 
+// CaptureBar says what the capture is before anything is read from it: how it was
+// taken (sampled on demand or triggered, and on what), the window and how many samples
+// it holds, the server's role, and the things that change how every number below must be
+// read — a restart or a gap inside the window, a server still warming up, collectors that
+// failed, and how much of the load is the capture's own.
+function CaptureBar({ cap }) {
+  const [open, setOpen] = useState(false)
+  if (!cap) return null
+  const samples = (cap.iterations || []).reduce((n, it) => n + (it.samples || 0), 0)
+  const secs = cap.from && cap.to ? cap.to - cap.from : 0
+  const trig = cap.trigger
+  const how = cap.mode === 'triggered' && trig
+    ? `triggered on ${trig.variable || trig.function || '?'} > ${trig.threshold || '?'}${trig.value ? ' (was ' + trig.value + ')' : ''}`
+    : 'sampled on demand (no trigger)'
+  const chips = []
+  if ((cap.restarts || []).length) chips.push({ level: 'crit', text: `server restarted ${cap.restarts.length === 1 ? 'once' : cap.restarts.length + ' times'} inside the window` })
+  if ((cap.gaps || []).length) chips.push({ level: 'warn', text: `${cap.gaps.length} gap${cap.gaps.length > 1 ? 's' : ''} in sampling` })
+  if ((cap.stalls || []).length) chips.push({ level: 'warn', text: `${cap.stalls.length} stalled sample${cap.stalls.length > 1 ? 's' : ''}` })
+  if (cap.warmup) chips.push({ level: 'warn', text: 'server still warming up — cache and rate findings are held back' })
+  if (cap.archiveCut) chips.push({ level: 'crit', text: 'archive ends early (' + cap.archiveCut + ') — files after the cut are missing' })
+  if ((cap.clipped || []).length) chips.push({ level: 'warn', text: 'read in part: ' + cap.clipped.join(', ') })
+  if ((cap.collectorErrors || []).length) chips.push({ level: 'info', text: `${cap.collectorErrors.length} collector error${cap.collectorErrors.length > 1 ? 's' : ''}` })
+  const tone = { crit: 'border-danger/40 bg-danger/10 text-danger', warn: 'border-warning/40 bg-warning/10 text-warning', info: 'border-border bg-surface2 text-muted' }
+  return (
+    <Card title="This capture" subtitle="How it was taken, and what changes how the numbers below should be read">
+      <div className="space-y-2 p-3 text-xs">
+        <div className="flex flex-wrap gap-x-5 gap-y-1 text-muted">
+          <span>Mode: <span className="text-fg">{how}</span></span>
+          {secs > 0 && <span>Window: <span className="text-fg">{fmtDateTime(cap.from * 1000)} · {secs}s · {samples} samples</span></span>}
+          {cap.role && <span title={cap.roleWhy || ''}>Role: <span className="text-fg">{cap.role}{cap.galeraState ? ' (' + cap.galeraState + ')' : ''}</span></span>}
+          {cap.uptimeAtStart > 0 && <span>Uptime at start: <span className="text-fg">{fmtUptime(cap.uptimeAtStart)}</span></span>}
+          {cap.cpus > 0 && <span>CPUs seen: <span className="text-fg">{cap.cpus}</span></span>}
+          {cap.ownQps > 0 && <span title={cap.ownHow || ''}>Capture's own load: <span className="text-fg">~{Math.round(cap.ownQps)} queries/s</span></span>}
+        </div>
+        {chips.length > 0 && (
+          <div className="flex flex-wrap gap-1.5">
+            {chips.map((c, i) => <span key={i} className={`rounded border px-2 py-0.5 ${tone[c.level]}`}>{c.text}</span>)}
+          </div>
+        )}
+        <button type="button" className="text-[11px] text-muted underline decoration-dotted" onClick={() => setOpen(!open)}>
+          {open ? 'Hide' : 'Show'} files and collector errors
+        </button>
+        {open && (
+          <div className="space-y-1.5 text-[11px] text-muted">
+            <div>Read ({(cap.filesRead || []).length}): <span className="font-mono text-fg">{(cap.filesRead || []).join(', ')}</span></div>
+            <div>Collected but not read yet ({(cap.filesUnread || []).length}): <span className="font-mono">{(cap.filesUnread || []).join(', ') || '—'}</span></div>
+            {(cap.collectorErrors || []).length > 0 && (
+              <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface2 p-2 font-mono">{cap.collectorErrors.join('\n')}</pre>
+            )}
+          </div>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+function fmtUptime(s) {
+  if (s < 120) return Math.round(s) + 's'
+  if (s < 7200) return Math.round(s / 60) + ' min'
+  if (s < 172800) return (s / 3600).toFixed(1) + ' h'
+  return Math.round(s / 86400) + ' days'
+}
+
 // cl builds a chart line spec: value key, legend label, palette slot.
+// The digest table, windowed to the capture when the capture took a start snapshot.
+// The capture's own statements (SHOW GLOBAL STATUS and the performance_schema reads it
+// runs every second) sit at the top of a quiet server's table; they are hidden by default
+// so the first row is something the application ran.
+function DigestCard({ digests, window }) {
+  const [showOwn, setShowOwn] = useState(false)
+  const own = digests.filter((d) => d.own).length
+  const rows = (showOwn ? digests : digests.filter((d) => !d.own)).map((d) => ({ ...d, digest: (d.partial ? '† ' : '') + d.digest }))
+  const sub = window === 'capture'
+    ? 'performance_schema digest summary, during the capture only (end snapshot minus start snapshot). † = not in the start snapshot\'s top 30, so its numbers may include work from before the capture.'
+    : 'performance_schema digest summary, cumulative since the server started — this capture has no start snapshot, so a statement here may be expensive from long before it.'
+  return (
+    <Card title="Statements by rows examined" subtitle={sub + ' Click a column to sort.'}>
+      <div className="p-3">
+        {own > 0 && (
+          <label className="mb-2 flex items-center gap-1.5 text-[11px] text-muted">
+            <input type="checkbox" checked={showOwn} onChange={(e) => setShowOwn(e.target.checked)} />
+            show the capture's own {own} statement{own > 1 ? 's' : ''}
+          </label>
+        )}
+        {rows.length > 0
+          ? <SortableTable columns={DIGEST_COLS} rows={rows} initial={{ key: 'rowsExamined', dir: 'desc' }} />
+          : <div className="py-4 text-center text-xs text-muted">Nothing but the capture's own statements ran during the window.</div>}
+      </div>
+    </Card>
+  )
+}
+
+function deadlockWhen(d) {
+  if (d.at) {
+    const at = fmtDateTime(d.at)
+    if (d.ageSec > 120) return `${at} — about ${Math.round(d.ageSec / 60)} min before this capture; it is history, not something the capture saw`
+    return at
+  }
+  return d.when ? 'as reported at ' + fmtDateTime(d.when) : ''
+}
+
 function cl(key, label, color) { return { key, label, color } }
 
 // SectionHead is a full-width group heading inside the chart grid.
@@ -1052,6 +1169,7 @@ const ERRLOG_COLS = [
   { key: 'time', label: 'Time', mono: true, muted: true },
   { key: 'category', label: 'Category' },
   { key: 'severity', label: 'Severity', muted: true },
+  { key: 'when', label: 'When', muted: true },
   { key: 'message', label: 'Message', mono: true, wide: true },
 ]
 const TRXCENSUS_COLS = [

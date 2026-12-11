@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -455,6 +456,32 @@ func adviseThreads(m *vsModel) *vsVerdict {
 	means := "`connected` is how many clients hold a connection; `running` is how many are " +
 		"actually executing at this instant. Running is the one that reflects load."
 	found := fmt.Sprintf("%.0f running of %.0f connected", running, connected)
+	// The ceiling first: refused connections are an outage for whoever was refused, and
+	// they happen in bursts the median never sees.
+	peak := seriesMax(s, "connected")
+	maxConn, haveMax := m.varNum("max_connections")
+	refused := 0.0
+	if r := m.Series["connRefused"]; r != nil {
+		for _, p := range r.Points {
+			refused += p.V["perSec"]
+		}
+	}
+	if refused >= 1 {
+		f := fmt.Sprintf("%.0f connections refused (max_connections reached); peak %.0f connected", refused, peak)
+		if haveMax {
+			f += fmt.Sprintf(" of %.0f", maxConn)
+		}
+		return advice(vsCrit, means, f,
+			"Clients were turned away with \"Too many connections\". Raising max_connections only "+
+				"moves the ceiling: find what opened them all at once (the processlist shows who "+
+				"and what they were waiting on) — a pool sized above the server's limit, a retry "+
+				"storm after a slowdown, or sessions piling up behind a lock. Note the capture's "+
+				"own collectors are refused too, so samples may be missing for the same seconds.")
+	}
+	if haveMax && maxConn > 0 && peak >= 0.9*maxConn {
+		return advice(vsWarn, means, fmt.Sprintf("peak %.0f connected of max_connections %.0f", peak, maxConn),
+			"Within a tenth of the connection limit at peak: the next burst is refused.")
+	}
 	if running >= 32 {
 		return advice(vsWarn, means, found,
 			"Many statements executing at once, which past a point makes everything slower "+
@@ -513,10 +540,17 @@ func adviseTmpDiskTables(m *vsModel) *vsVerdict {
 	if s == nil {
 		return nil
 	}
-	n := seriesMedian(s, "perSec")
+	total := seriesMedian(s, "perSec")
+	own, how := vsOwnTmpDisk(m)
+	n := math.Max(total-own, 0)
 	means := "Temporary tables that spilled to disk because they outgrew the in-memory limit. " +
-		"Caused by sorts, GROUP BY, DISTINCT and UNION over more rows than will fit."
-	found := fmt.Sprintf("%s/s", compactNum(n))
+		"Caused by sorts, GROUP BY, DISTINCT and UNION over more rows than will fit. " +
+		"pt-stalk's own performance_schema and information_schema reads create about two a " +
+		"second on any server, so that much is taken off before this is judged."
+	found := fmt.Sprintf("%s/s", compactNum(total))
+	if own > 0 {
+		found = fmt.Sprintf("%s/s, of which ~%s/s is the capture's own (%s)", compactNum(total), compactNum(own), how)
+	}
 	if n >= 1 {
 		return advice(vsWarn, means, found,
 			"Queries are spilling to disk. Raising tmp_table_size and max_heap_table_size helps "+
@@ -525,6 +559,28 @@ func adviseTmpDiskTables(m *vsModel) *vsVerdict {
 	}
 	return advice(vsOK, means, found, "Nothing meaningful spilling to disk.")
 }
+
+// vsOwnTmpDisk is the capture's own rate of on-disk temporary tables. With windowed digests
+// it is read from the capture's own statements; without, it is the rate measured on an
+// idle PS 9.7 with pt-stalk 3.7 (2/s), which is what every quiet lab capture showed.
+func vsOwnTmpDisk(m *vsModel) (float64, string) {
+	if m.DigestsWindow == "capture" && m.Capture != nil && m.Capture.To > m.Capture.From {
+		var own float64
+		for _, d := range m.Digests {
+			if d["own"] != "" {
+				own += num(d["tmpDiskTables"])
+			}
+		}
+		// The digest table is a top 30 by rows examined, so the capture's own small
+		// statements are often below the cut; never take less than the measured rate.
+		if r := own / float64(m.Capture.To-m.Capture.From); r > vsOwnTmpDiskMeasured {
+			return r, "from its statements in the digest table"
+		}
+	}
+	return vsOwnTmpDiskMeasured, "measured on an idle server"
+}
+
+const vsOwnTmpDiskMeasured = 2
 
 func adviseSlowQueries(m *vsModel) *vsVerdict {
 	s := m.Series["slowQueries"]
@@ -576,24 +632,76 @@ func adviseAbortedConns(m *vsModel) *vsVerdict {
 
 func adviseReplicationLag(m *vsModel) *vsVerdict {
 	s := m.Series["replicationLag"]
-	if s == nil {
+	r := m.Replica
+	if s == nil && r == nil {
 		return nil
 	}
+	means := "How far behind the source this replica is, and whether it is replicating at all. " +
+		"A stopped SQL thread reports its lag as NULL, so the lag line simply ends; the thread " +
+		"state is what says the replica has stopped."
+	// A stopped thread outranks any lag figure: the replica is not catching up at all.
+	if r != nil && (r.SQLStopped > 0 || r.IOStopped > 0) {
+		which, errno, msg := "SQL (apply)", r.SQLErrno, r.SQLError
+		if r.SQLStopped == 0 {
+			which, errno, msg = "I/O (receive)", r.IOErrno, r.IOError
+		}
+		stopped := r.SQLStopped
+		if stopped < r.IOStopped {
+			stopped = r.IOStopped
+		}
+		found := fmt.Sprintf("%s thread stopped in %d of %d samples", which, stopped, r.Samples)
+		if errno != "" {
+			found += " · error " + errno
+		}
+		act := "Replication has stopped, and every read served here is getting staler by the second. "
+		switch errno {
+		case "1062", "1032":
+			act += "Error " + errno + " is a row the replica already has (1062) or is missing (1032): " +
+				"something wrote to this replica directly. Find what (read_only / super_read_only " +
+				"off, a client pointed at the wrong host), fix the row, and only then START REPLICA; " +
+				"skipping the transaction leaves the data different from the source."
+		case "":
+			act += "No error number was reported: the thread may have been stopped by hand (STOP REPLICA)."
+		default:
+			act += "Last error: " + msg
+		}
+		if (errno == "1062" || errno == "1032") && msg != "" {
+			act += " Server said: " + truncate(msg, 300)
+		}
+		return advice(vsCrit, means, found, act)
+	}
+	if s == nil {
+		return advice(vsOK, means, "both threads running; no lag figure reported", "Replicating.")
+	}
 	max := seriesMax(s, "seconds")
-	means := "How far behind the source this replica is."
+	// How many samples were at least 5 s behind: a single second of Seconds_Behind_Source
+	// is the counter's own granularity (an event committed in the second the sample read
+	// it), not lag — every quiet replica in the lab showed it.
+	behind := 0
+	for _, p := range s.Points {
+		if p.V["seconds"] >= vsLagWarnSec {
+			behind++
+		}
+	}
 	found := fmt.Sprintf("%.0fs at peak", max)
 	switch {
-	case max >= 30:
+	case max >= 30 && behind >= 3:
 		return advice(vsCrit, means, found,
 			"Far enough behind to matter for reads and for failover. Usually a single-threaded "+
-				"apply against a parallel-writing source: raise replica_parallel_workers, and "+
-				"check the replica is not short of I/O.")
-	case max >= 1:
+				"apply against a parallel-writing source, or one large transaction being applied: "+
+				"raise replica_parallel_workers, check the replica is not short of I/O, and look "+
+				"for a big transaction on the source.")
+	case behind >= 3:
 		return advice(vsWarn, means, found,
-			"Measurable lag. Tolerable for many uses, but reads here are not current.")
+			"Measurable lag for several samples. Tolerable for many uses, but reads here are not current.")
 	}
-	return advice(vsOK, means, found, "Keeping up with the source.")
+	return advice(vsOK, means, found, "Keeping up with the source (a second or two of Seconds_Behind_Source is the counter's resolution, not lag).")
 }
+
+// vsLagWarnSec: below this, Seconds_Behind_Source is noise. It is computed from the
+// timestamp of the event being applied, to the second, so an idle replica applying a
+// heartbeat-sized write reads 1 s routinely.
+const vsLagWarnSec = 5
 
 func adviseGalera(m *vsModel) *vsVerdict {
 	s := m.Series["galera"]

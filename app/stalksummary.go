@@ -9,6 +9,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"path"
 	"regexp"
 	"sort"
 	"strconv"
@@ -45,6 +46,12 @@ type vsDeadlock struct {
 	Detected bool   `json:"detected"`
 	When     string `json:"when,omitempty"`
 	Text     string `json:"text,omitempty"`
+	// At is the deadlock's own time (the line under LATEST DETECTED DEADLOCK), on the same
+	// clock as the monitor output it came in; Before says it happened before the capture,
+	// so it is history, not something this capture saw.
+	At     string `json:"at,omitempty"`
+	Before bool   `json:"before,omitempty"`
+	AgeSec int64  `json:"ageSec,omitempty"`
 }
 
 // vsVerdict is a conclusion rather than a measurement — the difference between
@@ -91,7 +98,11 @@ type vsModel struct {
 	Series      map[string]*vsSeries `json:"series"`                // memory, swap, bufferPool, …
 	Processlist []map[string]string  `json:"processlist,omitempty"` // consolidated processlist (per thread+query)
 	Digests     []map[string]string  `json:"digests,omitempty"`     // statements by rows examined
-	InnodbTrx   []map[string]string  `json:"innodbTrx,omitempty"`   // per-session InnoDB transactions
+	Replica     *vsReplica           `json:"replica,omitempty"`
+	// DigestsWindow says what the digest numbers cover: "capture" when a start snapshot
+	// (digests0) was subtracted, "since startup" when only the end snapshot exists.
+	DigestsWindow string              `json:"digestsWindow,omitempty"`
+	InnodbTrx     []map[string]string `json:"innodbTrx,omitempty"` // per-session InnoDB transactions
 	// LockWaits is pt-stalk's lock-wait report: who is blocking whom, for how
 	// long, and — uniquely in a capture — how long the blocker has been idle
 	// inside its transaction. Only ever populated when a lock wait was actually
@@ -123,6 +134,9 @@ type vsModel struct {
 	Config    []vsConfig      `json:"config,omitempty"`
 	Available map[string]bool `json:"available"`
 	Notes     []string        `json:"notes,omitempty"`
+	// Capture is what kind of capture this is: how it was taken, the seconds it covers, its
+	// gaps and restarts, the server's role, the files read. See stalksummary_anatomy.go.
+	Capture *vsCapture `json:"capture,omitempty"`
 
 	// vars is SHOW GLOBAL VARIABLES from the capture. Not serialized — it is
 	// several hundred entries and the page needs a handful — but the verdicts
@@ -152,18 +166,34 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	// bySuffix groups members by their trailing "-suffix"; also keep flat text files.
 	bySuffix := map[string][]namedFile{}
 	var host string
+	// A cut-off archive (a copy taken while tar was still writing, an upload that stopped)
+	// still holds every member before the cut. Those are read, and the page says the archive
+	// ended early, rather than refusing the whole capture.
+	var truncatedAt string
+	var clipped []string
 	for {
 		hdr, err := tr.Next()
 		if err == io.EOF {
 			break
 		}
 		if err != nil {
+			if len(bySuffix) > 0 {
+				truncatedAt = err.Error()
+				break
+			}
 			return nil, fmt.Errorf("read archive: %w", err)
 		}
 		if hdr.Typeflag != tar.TypeReg {
 			continue
 		}
-		data, _ := io.ReadAll(io.LimitReader(tr, 64<<20))
+		data, rerr := io.ReadAll(io.LimitReader(tr, vsMemberLimit))
+		if rerr != nil && len(data) == 0 {
+			truncatedAt = rerr.Error()
+			break
+		}
+		if hdr.Size > vsMemberLimit || rerr != nil {
+			clipped = append(clipped, fmt.Sprintf("%s (%s, read %s)", path.Base(hdr.Name), humanBytes(float64(hdr.Size)), humanBytes(float64(len(data)))))
+		}
 		name := hdr.Name
 		if host == "" {
 			if i := strings.IndexByte(name, '/'); i > 0 {
@@ -239,11 +269,18 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 
 	// Which statements did the work — the cause behind the counters above.
 	parseDigests(m, bySuffix["digests"])
+	vsDigestDelta(m, bySuffix["digests0"])
+	vsMarkOwnDigests(m)
 
 	// Static facts for the text summary.
 	parsePtSummary(m, flatOf(bySuffix, "pt-summary.out"))
 	parsePtMysqlSummary(m, flatOf(bySuffix, "pt-mysql-summary.out"))
 	parseVariables(m, bySuffix["variables"])
+	m.Capture = vsReadAnatomy(m, bySuffix, snaps)
+	if m.Capture != nil {
+		m.Capture.ArchiveCut = truncatedAt
+		m.Capture.Clipped = clipped
+	}
 
 	computeFindings(m)
 	computeVerdicts(m)
@@ -545,6 +582,14 @@ func r2(v float64) float64 { return math.Round(v*100) / 100 }
 type statSnap struct {
 	t int64
 	v map[string]float64
+	// restart: Uptime went down between the snapshot before this one and this one, so no
+	// counter may be differenced across them (they started again from zero).
+	restart bool
+	// first: the first snapshot of its file (an iteration), timed by the file's own name.
+	first bool
+	// gap: seconds between the two snapshots, from Uptime, more than the 1 s mysqladmin
+	// asked for: the server (or mysqladmin) did not answer in between.
+	gap float64
 }
 
 var admRowRe = regexp.MustCompile(`^\|\s*(\w+)\s*\|\s*([^|]*?)\s*\|$`)
@@ -558,7 +603,7 @@ func parseMysqladmin(files []namedFile) []statSnap {
 		idx := 0
 		push := func() {
 			if cur != nil {
-				out = append(out, statSnap{t: f.ts.Add(time.Duration(idx) * time.Second).Unix(), v: cur})
+				out = append(out, statSnap{t: f.ts.Add(time.Duration(idx) * time.Second).Unix(), v: cur, first: idx == 0})
 				idx++
 			}
 		}
@@ -583,7 +628,40 @@ func parseMysqladmin(files []namedFile) []statSnap {
 		}
 		push()
 	}
-	return out
+	return vsRetimeByUptime(out, files)
+}
+
+// vsRetimeByUptime places each snapshot by the server's own Uptime rather than by counting:
+// mysqladmin's -i1 is a sleep between requests, so a server that answers late (a stall, a
+// lock on the status variables) makes the count drift from the clock, and a restart makes it
+// meaningless. Snapshots from each file are re-timed from that file's first one; a fall in
+// Uptime is a restart, and the snapshot after it is placed Uptime seconds after the last one
+// before it (at least — the time the server was down is not in the file).
+func vsRetimeByUptime(snaps []statSnap, files []namedFile) []statSnap {
+	for i := 1; i < len(snaps); i++ {
+		a, okA := snaps[i-1].v["Uptime"]
+		b, okB := snaps[i].v["Uptime"]
+		if !okA || !okB {
+			continue
+		}
+		// A new file (the next iteration) keeps its own clock, from its file name.
+		if snaps[i].first {
+			snaps[i].restart = b < a
+			continue
+		}
+		switch {
+		case b < a:
+			snaps[i].restart = true
+			snaps[i].t = snaps[i-1].t + int64(b) + 1
+		case b-a >= 2:
+			snaps[i].gap = b - a
+			snaps[i].t = snaps[i-1].t + int64(b-a)
+		default:
+			snaps[i].t = snaps[i-1].t + int64(math.Max(b-a, 1))
+		}
+	}
+	_ = files
+	return snaps
 }
 
 // deriveMysqlSeries turns status snapshots into gauge + per-second-rate series. Returns
@@ -611,7 +689,7 @@ func deriveMysqlSeries(m *vsModel, snaps []statSnap) bool {
 		s := &vsSeries{Metrics: metrics, Unit: unit}
 		for i := 1; i < len(snaps); i++ {
 			dt := float64(snaps[i].t - snaps[i-1].t)
-			if dt <= 0 || dt > 5 { // skip the gap between iterations
+			if dt <= 0 || dt > 5 || snaps[i].restart { // the gap between iterations, or a restart
 				continue
 			}
 			v := map[string]float64{}
@@ -643,7 +721,7 @@ func deriveMysqlSeries(m *vsModel, snaps []statSnap) bool {
 			"dirtyPages": sn.v["Innodb_buffer_pool_pages_dirty"],
 			"freePages":  sn.v["Innodb_buffer_pool_pages_free"],
 		}
-		if i > 0 {
+		if i > 0 && !sn.restart {
 			dt := float64(sn.t - snaps[i-1].t)
 			if dt > 0 && dt <= 5 {
 				dReq := sn.v["Innodb_buffer_pool_read_requests"] - snaps[i-1].v["Innodb_buffer_pool_read_requests"]
@@ -692,6 +770,10 @@ func deriveMysqlSeries(m *vsModel, snaps []statSnap) bool {
 	rate("tmpDiskTables", "/s", []string{"perSec"}, map[string]string{"perSec": "Created_tmp_disk_tables"})
 	rate("slowQueries", "/s", []string{"perSec"}, map[string]string{"perSec": "Slow_queries"})
 	rate("abortedConns", "/s", []string{"clients", "connects"}, map[string]string{"clients": "Aborted_clients", "connects": "Aborted_connects"})
+	// Connections refused because max_connections was reached. The threads gauge cannot
+	// show this: a sample is taken by a client that got in, and the lab's storm of 300
+	// clients against max_connections 151 read as "4 running of 6 connected" at the median.
+	rate("connRefused", "/s", []string{"perSec"}, map[string]string{"perSec": "Connection_errors_max_connections"})
 
 	if hasWsrep {
 		g := &vsSeries{Metrics: []string{"flowControlPausedPct", "recvQueue", "certDepsDistance", "clusterSize"}, Unit: ""}
@@ -701,7 +783,7 @@ func deriveMysqlSeries(m *vsModel, snaps []statSnap) bool {
 				"certDepsDistance": sn.v["wsrep_cert_deps_distance"],
 				"clusterSize":      sn.v["wsrep_cluster_size"],
 			}
-			if i > 0 {
+			if i > 0 && !sn.restart {
 				dt := float64(sn.t - snaps[i-1].t)
 				if dt > 0 && dt <= 5 {
 					// Derived from wsrep_flow_control_paused_ns, a monotonic
@@ -827,6 +909,17 @@ func parseInnodbStatus(m *vsModel, groups ...[]namedFile) {
 				dead.Detected = true
 				dead.When = time.Unix(b.ts, 0).UTC().Format(time.RFC3339)
 				dead.Text = lastLines(seg, 1600)
+				if mm := vsDeadlockAtRe.FindStringSubmatch(seg); mm != nil {
+					if at, err := time.Parse("2006-01-02 15:04:05", mm[1]); err == nil {
+						dead.At = at.UTC().Format(time.RFC3339)
+						dead.AgeSec = b.ts - at.UTC().Unix()
+						// Older than the first monitor output of the capture: InnoDB keeps
+						// reporting the last deadlock until the next one, however old it is.
+						dead.Before = at.UTC().Unix() < blocks[0].ts-5
+					} else {
+						dead.Before = false
+					}
+				}
 			}
 		}
 		for _, t := range parseInnodbTrxBlock(b.text) {
@@ -970,9 +1063,35 @@ func parseInnodbTrxBlock(text string) []trxRec {
 
 // ---- replication ----
 
+// vsReplica is what SHOW REPLICA STATUS said across the capture, beyond the lag: whether
+// the two threads were running, and the last error each reported. A stopped SQL thread
+// reports Seconds_Behind_Source as NULL, so a lag series alone reads a broken replica as
+// one with a little lag — the lab's duplicate-key stop read as "1s at peak".
+type vsReplica struct {
+	Samples      int    `json:"samples"`
+	SQLStopped   int    `json:"sqlStopped,omitempty"`
+	IOStopped    int    `json:"ioStopped,omitempty"`
+	StoppedAt    int64  `json:"stoppedAt,omitempty"` // first sample with either thread not running
+	SQLErrno     string `json:"sqlErrno,omitempty"`
+	SQLError     string `json:"sqlError,omitempty"`
+	IOErrno      string `json:"ioErrno,omitempty"`
+	IOError      string `json:"ioError,omitempty"`
+	SQLErrorTime string `json:"sqlErrorTime,omitempty"`
+	Source       string `json:"source,omitempty"`
+}
+
 func parseReplication(m *vsModel, files []namedFile) {
 	sort.Slice(files, func(i, j int) bool { return files[i].ts.Before(files[j].ts) })
 	s := &vsSeries{Metrics: []string{"seconds"}, Unit: "s"}
+	rep := &vsReplica{}
+	field := func(line string, names ...string) (string, bool) {
+		for _, n := range names {
+			if strings.HasPrefix(line, n+":") {
+				return strings.TrimSpace(line[len(n)+1:]), true
+			}
+		}
+		return "", false
+	}
 	for _, f := range files {
 		// Each file holds ~30 SHOW REPLICA/SLAVE STATUS captures, one per second. Use the
 		// "TS <epoch> <datetime>" marker when present, else synthesize at 1s per capture.
@@ -986,6 +1105,55 @@ func parseReplication(m *vsModel, files []namedFile) {
 				if t, err := time.Parse("2006-01-02 15:04:05", mm[1]); err == nil {
 					curTS = t.UTC().Unix()
 				}
+				continue
+			}
+			sampleT := func() int64 {
+				if curTS != 0 {
+					return curTS
+				}
+				return f.ts.Add(time.Duration(idx) * time.Second).Unix()
+			}
+			if v, ok := field(line, "Replica_IO_Running", "Slave_IO_Running"); ok {
+				rep.Samples++
+				if v != "Yes" {
+					rep.IOStopped++
+					if rep.StoppedAt == 0 {
+						rep.StoppedAt = sampleT()
+					}
+				}
+				continue
+			}
+			if v, ok := field(line, "Replica_SQL_Running", "Slave_SQL_Running"); ok {
+				if v != "Yes" {
+					rep.SQLStopped++
+					if rep.StoppedAt == 0 {
+						rep.StoppedAt = sampleT()
+					}
+				}
+				continue
+			}
+			if v, ok := field(line, "Last_SQL_Errno"); ok && v != "0" && v != "" {
+				rep.SQLErrno = v
+				continue
+			}
+			if v, ok := field(line, "Last_SQL_Error"); ok && v != "" {
+				rep.SQLError = truncate(v, 600)
+				continue
+			}
+			if v, ok := field(line, "Last_IO_Errno"); ok && v != "0" && v != "" {
+				rep.IOErrno = v
+				continue
+			}
+			if v, ok := field(line, "Last_IO_Error"); ok && v != "" {
+				rep.IOError = truncate(v, 600)
+				continue
+			}
+			if v, ok := field(line, "Last_SQL_Error_Timestamp"); ok && v != "" {
+				rep.SQLErrorTime = v
+				continue
+			}
+			if v, ok := field(line, "Source_Host", "Master_Host"); ok {
+				rep.Source = v
 				continue
 			}
 			if strings.HasPrefix(line, "Seconds_Behind_Master:") || strings.HasPrefix(line, "Seconds_Behind_Source:") {
@@ -1007,6 +1175,10 @@ func parseReplication(m *vsModel, files []namedFile) {
 		sort.Slice(s.Points, func(i, j int) bool { return s.Points[i].T < s.Points[j].T })
 		m.Series["replicationLag"] = s
 		m.Available["replicationLag"] = true
+	}
+	if rep.Samples > 0 {
+		m.Replica = rep
+		m.Available["replica"] = true
 	}
 }
 
@@ -1412,6 +1584,80 @@ func parseDigests(m *vsModel, files []namedFile) {
 	if len(out) > 0 {
 		m.Digests = out
 		m.Available["digests"] = true
+		m.DigestsWindow = "since startup"
+	}
+}
+
+// vsOwnDigestRe matches the statements pt-stalk and its mysql/mysqladmin calls run on
+// every sample. On a quiet server they are the top of the digest table, and naming them
+// as the most expensive statement is naming the capture as the problem.
+var vsOwnDigestRe = regexp.MustCompile("(?i)^(SHOW (GLOBAL |FULL )?(STATUS|VARIABLES|PROCESSLIST|ENGINE INNODB (STATUS|MUTEX)|OPEN TABLES|SLAVE STATUS|REPLICA STATUS)|SELECT @@`version_comment`|SELECT .*FROM `(performance_schema|information_schema)` \\.)")
+
+func vsMarkOwnDigests(m *vsModel) {
+	for _, r := range m.Digests {
+		if vsOwnDigestRe.MatchString(strings.TrimSpace(r["digest"])) {
+			r["own"] = "1"
+		}
+	}
+}
+
+// vsDigestDelta turns the cumulative digest table into what ran during the capture, when
+// the capture also took a snapshot at its start (digests0). Without it the table is "since
+// the server started", and a statement that was expensive last week reads as the cause of
+// today's capture — which is how the page used to name a schema load as the problem.
+//
+// Each statement's start numbers are subtracted from its end numbers. A statement missing
+// from the start snapshot is taken as new (the table is top-N, so it may simply have been
+// below the cut; the row is marked "partial" so it is not ranked above firm deltas blindly).
+// A statement that ran nothing during the capture is dropped. The result is re-sorted by
+// rows examined during the window.
+func vsDigestDelta(m *vsModel, start []namedFile) {
+	if len(start) == 0 || len(m.Digests) == 0 {
+		return
+	}
+	tmp := &vsModel{Available: map[string]bool{}}
+	parseDigests(tmp, start[:1])
+	before := map[string]map[string]string{}
+	for _, r := range tmp.Digests {
+		before[r["schema"]+"\x00"+r["digest"]] = r
+	}
+	var out []map[string]string
+	for _, r := range m.Digests {
+		b := before[r["schema"]+"\x00"+r["digest"]]
+		row := map[string]string{}
+		for k, v := range r {
+			row[k] = v
+		}
+		if b != nil {
+			for _, k := range []string{"count", "rowsExamined", "rowsSent", "noIndexUsed", "tmpDiskTables", "totalSec"} {
+				d := num(r[k]) - num(b[k])
+				if d < 0 { // the table was truncated or the server restarted between snapshots
+					d = num(r[k])
+				}
+				if k == "totalSec" {
+					row[k] = strconv.FormatFloat(d, 'f', 3, 64)
+				} else {
+					row[k] = strconv.FormatFloat(d, 'f', 0, 64)
+				}
+			}
+			if c := num(row["count"]); c > 0 {
+				row["avgMs"] = strconv.FormatFloat(num(row["totalSec"])/c*1000, 'f', 3, 64)
+			}
+		} else {
+			row["partial"] = "1"
+		}
+		if num(row["count"]) == 0 {
+			continue
+		}
+		out = append(out, row)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return num(out[i]["rowsExamined"]) > num(out[j]["rowsExamined"])
+	})
+	m.Digests = out
+	m.DigestsWindow = "capture"
+	if len(out) == 0 {
+		delete(m.Available, "digests")
 	}
 }
 
@@ -1547,7 +1793,7 @@ func computeFindings(m *vsModel) {
 		f["peakHandlerReadRndNextPerSec"] = round1(seriesMax(s, "perSec"))
 		f["handlerReadRndNextPerSec"] = round1(seriesMedian(s, "perSec"))
 	}
-	if m.Deadlock != nil && m.Deadlock.Detected {
+	if m.Deadlock != nil && m.Deadlock.Detected && !m.Deadlock.Before {
 		f["deadlockDetected"] = 1
 	}
 	for _, r := range m.Processlist { // sorted by time desc; first running row with a query
@@ -1768,8 +2014,15 @@ const (
 // back to a server whose interesting moment had passed. With ptDigestSnippet in
 // the capture the answer travels with the archive.
 func verdictScans(m *vsModel) *vsVerdict {
-	if len(m.Digests) > 0 {
-		d := m.Digests[0] // ordered by rows examined; see ptDigestSnippet
+	var top map[string]string
+	for _, d := range m.Digests { // ordered by rows examined; the capture's own statements are skipped
+		if d["own"] == "" {
+			top = d
+			break
+		}
+	}
+	if top != nil {
+		d := top
 		examined, sent := num(d["rowsExamined"]), num(d["rowsSent"])
 		ratio := examined
 		if sent > 0 {
@@ -2432,6 +2685,17 @@ var errorLogPatterns = []struct {
 	{regexp.MustCompile(`(?i)\[ERROR\]`), "error"},
 }
 
+var vsDeadlockAtRe = regexp.MustCompile(`(?m)^(\d{4}-\d\d-\d\d \d\d:\d\d:\d\d) 0x`)
+
+// vsMemberLimit caps what is read of one archive member. pt-stalk's own files can be huge:
+// on a replica applying a one-million-row transaction its "transactions" collector wrote
+// 3 GB in 20 seconds (INNODB_TRX plus every row lock, once a second).
+const vsMemberLimit = 64 << 20
+
+// vsErrorLogBacklog is how many lines pt-stalk's `tail -f` of the error log prints before it
+// starts following: they were written before the capture began.
+const vsErrorLogBacklog = 10
+
 // parseErrorLog reads the tail of the server's error log that pt-stalk captured
 // with `tail -f` for the duration of the run. Only lines matching a curated set
 // of patterns are kept: an error log is mostly startup noise, and a report that
@@ -2440,12 +2704,20 @@ func parseErrorLog(m *vsModel, files []namedFile) {
 	counts := map[string]int{}
 	var rows []map[string]string
 	seen := map[string]bool{}
+	before := 0
 	for _, f := range files {
+		n := 0
 		for _, line := range strings.Split(string(f.data), "\n") {
 			l := strings.TrimSpace(line)
 			if l == "" {
 				continue
 			}
+			n++
+			// pt-stalk collects this file with `tail -f`, which prints the log's last ten lines
+			// before it follows: those were written before the capture and are not counted
+			// against it (a capture once read as "membership changed" from a view a day old).
+			// Only for a real capture file (it carries pt-stalk's stamp); a bare log has no backlog.
+			isBefore := !f.ts.IsZero() && n <= vsErrorLogBacklog
 			severity := ""
 			if i := strings.Index(l, "[Warning]"); i >= 0 {
 				severity = "warning"
@@ -2464,7 +2736,11 @@ func parseErrorLog(m *vsModel, files []namedFile) {
 			if cat == "" {
 				continue
 			}
-			counts[cat]++
+			if isBefore {
+				before++
+			} else {
+				counts[cat]++
+			}
 			// Collapse repeats: an error log that says the same thing four
 			// hundred times is one finding, with a count.
 			key := cat + "|" + collapseLogLine(l)
@@ -2473,10 +2749,14 @@ func parseErrorLog(m *vsModel, files []namedFile) {
 			}
 			seen[key] = true
 			ts, msg := splitLogLine(l)
-			rows = append(rows, map[string]string{
+			row := map[string]string{
 				"time": ts, "category": cat, "severity": severity,
 				"message": truncate(msg, 300),
-			})
+			}
+			if isBefore {
+				row["when"] = "before the capture"
+			}
+			rows = append(rows, row)
 		}
 	}
 	if len(rows) == 0 {
@@ -2487,6 +2767,9 @@ func parseErrorLog(m *vsModel, files []namedFile) {
 	}
 	m.ErrorLog = rows
 	m.ErrorLogCounts = map[string]string{}
+	if before > 0 {
+		m.ErrorLogCounts["before"] = strconv.Itoa(before)
+	}
 	for k, v := range counts {
 		m.ErrorLogCounts[k] = strconv.Itoa(v)
 	}

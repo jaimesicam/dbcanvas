@@ -248,12 +248,21 @@ func ptStalkName(dep Deployment) string { return "ptstalk-" + hostnameOf(dep) + 
 // which is the question the rest of this report is about. Failure is ignored
 // throughout — performance_schema can be compiled out or disabled, and a missing
 // file just omits the panel.
+//
+// It runs twice: once before pt-stalk ($DIGSUF=digests0) and once after (digests), so
+// the page can subtract one from the other and show what ran during the capture rather
+// than since the server started. The start snapshot is written outside $PTDEST and moved
+// in afterwards, so nothing pt-stalk does to its destination can touch it.
+//
+// No SCHEMA_NAME filter: statements run without a default schema (every client that
+// connects without a database, which is most of them in practice) have a NULL schema,
+// and the filter dropped them all — on a lab it left the file empty.
 const ptDigestSnippet = `mysql -e "SELECT SCHEMA_NAME, DIGEST_TEXT, COUNT_STAR, SUM_ROWS_EXAMINED, SUM_ROWS_SENT,
   SUM_NO_INDEX_USED, SUM_CREATED_TMP_DISK_TABLES, ROUND(SUM_TIMER_WAIT/1000000000000,3) AS TOTAL_SEC,
   ROUND(AVG_TIMER_WAIT/1000000000,3) AS AVG_MS
   FROM performance_schema.events_statements_summary_by_digest
-  WHERE DIGEST_TEXT IS NOT NULL AND SCHEMA_NAME IS NOT NULL
-  ORDER BY SUM_ROWS_EXAMINED DESC LIMIT 30" > "$PTDEST/$(date +%Y_%m_%d_%H_%M_%S)-digests" 2>>"$PTDEST/capture-errors.log" || true`
+  WHERE DIGEST_TEXT IS NOT NULL
+  ORDER BY SUM_ROWS_EXAMINED DESC LIMIT 30" > "$DIGOUT/$(date +%Y_%m_%d_%H_%M_%S)-$DIGSUF" 2>>"$PTDEST/capture-errors.log" || true`
 
 // ------------------------------------------------------------------ scripts
 
@@ -286,7 +295,11 @@ rm -rf "$PTDEST" /tmp/ptstalk.tar.gz
 mkdir -p "$PTDEST/samples"
 pt-summary > "$PTDEST/pt-summary.out" 2>>"$PTDEST/capture-errors.log" || true
 pt-mysql-summary --save-samples="$PTDEST/samples" > "$PTDEST/pt-mysql-summary.out" 2>>"$PTDEST/capture-errors.log" || true
+DIGOUT=/tmp/ptstalk-digests0; rm -rf "$DIGOUT"; mkdir -p "$DIGOUT"; DIGSUF=digests0
+` + ptDigestSnippet + `
 pt-stalk --no-stalk --iterations=2 --sleep=30 --dest="$PTDEST" >>"$PTDEST/capture-errors.log" 2>&1 || true
+mv "$DIGOUT"/* "$PTDEST"/ 2>/dev/null || true; rm -rf "$DIGOUT"
+DIGOUT=$PTDEST; DIGSUF=digests
 ` + ptDigestSnippet + `
 tar czf /tmp/ptstalk.tar.gz -C /tmp "$(basename "$PTDEST")"
 test -s /tmp/ptstalk.tar.gz || { echo "pt-stalk archive was not produced"; exit 1; }

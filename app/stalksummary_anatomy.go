@@ -1,0 +1,356 @@
+package main
+
+// stalksummary_anatomy.go — what kind of capture this is, read before anything is judged.
+//
+// A pt-stalk archive is 20 to 90 seconds of one server, and what those seconds mean depends
+// on facts the charts do not show: whether the capture was taken on purpose by hand or fired
+// by a trigger (and on what), whether it ran in one piece or in iterations with gaps between,
+// whether the server restarted in the middle, what role it plays, and how much of the load
+// on it was the capture itself. Every rule after this reads these facts first (the gates in
+// stalksummary_gates.go), and the page shows them above everything else.
+//
+// Measured on Percona Server 9.7 with pt-stalk 3.7.2 (lab-sps, 2026-12-11): the `trigger`
+// file says "Not stalking; collect triggered immediately" for --no-stalk and records the
+// options it ran with; `output` holds the collectors' own errors (lsof missing, mysqladmin
+// printing its help); `mysqladmin` holds one SHOW GLOBAL STATUS per second with Uptime in
+// each, which is the server's own clock and the way to see a restart or a stall.
+
+import (
+	"regexp"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// vsCapture is the capture's anatomy.
+type vsCapture struct {
+	// Mode: "sampled" (pt-stalk --no-stalk, or a DBCanvas capture), "triggered" (a
+	// condition fired), or "" when the archive does not say.
+	Mode    string     `json:"mode,omitempty"`
+	Trigger *vsTrigger `json:"trigger,omitempty"`
+	// Window is the seconds the capture covers, first sample to last (the host's clock).
+	From       int64         `json:"from,omitempty"`
+	To         int64         `json:"to,omitempty"`
+	Iterations []vsIteration `json:"iterations,omitempty"`
+	Gaps       []vsSpan      `json:"gaps,omitempty"`
+	// Restarts are falls in Uptime between two status samples; Stalls are status samples
+	// further apart than the second mysqladmin asked for.
+	Restarts []vsSpan `json:"restarts,omitempty"`
+	Stalls   []vsSpan `json:"stalls,omitempty"`
+	// UptimeAtStart is the server's Uptime at the first status sample, in seconds.
+	UptimeAtStart float64 `json:"uptimeAtStart,omitempty"`
+	Role          string  `json:"role,omitempty"`    // writer | replica | galera | group-replication | standalone
+	RoleWhy       string  `json:"roleWhy,omitempty"` // the variables it was read from
+	GaleraState   string  `json:"galeraState,omitempty"`
+	Version       string  `json:"version,omitempty"`
+	CPUs          int     `json:"cpus,omitempty"`
+	ToolVersion   string  `json:"toolVersion,omitempty"`
+	// Files: what the archive holds, which of those this page reads, and collectors that
+	// failed (from `output`).
+	FilesRead   []string `json:"filesRead,omitempty"`
+	FilesUnread []string `json:"filesUnread,omitempty"`
+	Collectors  []string `json:"collectorErrors,omitempty"`
+	// OwnQPS is what the capture's own statements add to Questions per second (estimated;
+	// see vsCaptureOwnQPS), and OwnHow how that was decided.
+	OwnQPS float64 `json:"ownQps,omitempty"`
+	OwnHow string  `json:"ownHow,omitempty"`
+	// Warmup: the server started recently enough that its caches are still filling.
+	Warmup bool `json:"warmup,omitempty"`
+	// ArchiveCut: the archive ended early (the error), so files after the cut are missing.
+	// Clipped: members larger than what is read, read only in part.
+	ArchiveCut string   `json:"archiveCut,omitempty"`
+	Clipped    []string `json:"clipped,omitempty"`
+}
+
+type vsTrigger struct {
+	Function  string `json:"function,omitempty"`
+	Variable  string `json:"variable,omitempty"`
+	Threshold string `json:"threshold,omitempty"`
+	Cycles    string `json:"cycles,omitempty"`
+	Match     string `json:"match,omitempty"`
+	RunTime   string `json:"runTime,omitempty"`
+	// Fired is the line that says what the variable read when the trigger fired.
+	Fired string `json:"fired,omitempty"`
+	Value string `json:"value,omitempty"`
+	At    int64  `json:"at,omitempty"`
+}
+
+type vsIteration struct {
+	Start   int64 `json:"start"`
+	End     int64 `json:"end"`
+	Samples int   `json:"samples"`
+}
+
+type vsSpan struct {
+	From int64  `json:"from"`
+	To   int64  `json:"to"`
+	Note string `json:"note,omitempty"`
+}
+
+// vsWarmupSec: below this Uptime a server's buffer pool and caches are still filling, and
+// cache rules are held. Ten minutes, unless the buffer pool load status says it is done.
+const vsWarmupSec = 600
+
+// vsKnownSuffixes are the files this page reads.
+var vsKnownSuffixes = map[string]bool{
+	"mpstat": true, "vmstat": true, "meminfo": true, "iostat": true, "mysqladmin": true,
+	"innodbstatus1": true, "innodbstatus2": true, "slave-status": true, "replica-status": true,
+	"processlist": true, "lock-waits": true, "transactions": true, "netstat_s": true,
+	"log_error": true, "ps-locks-transactions": true, "netstat": true, "digests": true,
+	"digests0": true, "variables": true, "pt-summary.out": true, "pt-mysql-summary.out": true,
+	"trigger": true, "output": true,
+}
+
+var (
+	vsOptRe     = regexp.MustCompile(`--([a-z-]+)=(\S*)`)
+	vsFiredRe   = regexp.MustCompile(`Check results: (\w+)\(([^)]*)\)=(\S+?),`)
+	vsStampRe   = regexp.MustCompile(`^(\d{4})_(\d{2})_(\d{2})_(\d{2})_(\d{2})_(\d{2})\s`)
+	vsToolVerRe = regexp.MustCompile(`pt-stalk (\d+\.\d+\.\d+)`)
+)
+
+// vsReadAnatomy reads the anatomy from the archive's files and the parsed status snapshots.
+func vsReadAnatomy(m *vsModel, by map[string][]namedFile, snaps []statSnap) *vsCapture {
+	c := &vsCapture{}
+	// The trigger and the options it ran with.
+	for _, f := range by["trigger"] {
+		for _, line := range strings.Split(string(f.data), "\n") {
+			if strings.Contains(line, "Not stalking") {
+				c.Mode = "sampled"
+			}
+			if strings.Contains(line, "ran with") || strings.Contains(line, "Starting ") {
+				t := c.Trigger
+				if t == nil {
+					t = &vsTrigger{}
+				}
+				for _, mm := range vsOptRe.FindAllStringSubmatch(line, -1) {
+					switch mm[1] {
+					case "function":
+						t.Function = mm[2]
+					case "variable":
+						t.Variable = mm[2]
+					case "threshold":
+						t.Threshold = mm[2]
+					case "cycles":
+						t.Cycles = mm[2]
+					case "match":
+						t.Match = mm[2]
+					case "run-time":
+						t.RunTime = mm[2]
+					}
+				}
+				c.Trigger = t
+			}
+			if mm := vsFiredRe.FindStringSubmatch(line); mm != nil {
+				if c.Trigger == nil {
+					c.Trigger = &vsTrigger{}
+				}
+				c.Mode = "triggered"
+				c.Trigger.Fired = strings.TrimSpace(line[len(line)-len(strings.TrimLeft(line, "0123456789_ ")):])
+				c.Trigger.Value = mm[3]
+				if s := vsStampRe.FindStringSubmatch(line); s != nil {
+					c.Trigger.At = mustTime(s[1:]).Unix()
+				}
+			}
+		}
+	}
+	if c.Mode == "sampled" && c.Trigger != nil {
+		// A sampled capture has no condition; keep only how long it ran.
+		c.Trigger = &vsTrigger{RunTime: c.Trigger.RunTime}
+	}
+	if c.Mode == "" && c.Trigger != nil && c.Trigger.Function != "" {
+		c.Mode = "triggered"
+	}
+	// Collector failures and the tool's version.
+	for _, key := range []string{"output", "pt-stalk.log", "capture-errors.log"} {
+		for _, f := range by[key] {
+			for _, line := range strings.Split(string(f.data), "\n") {
+				l := strings.TrimSpace(line)
+				if mm := vsToolVerRe.FindStringSubmatch(l); mm != nil && c.ToolVersion == "" {
+					c.ToolVersion = mm[1]
+				}
+				low := strings.ToLower(l)
+				switch {
+				case strings.HasPrefix(l, "-") || strings.HasPrefix(line, " "):
+					// Option help: a client printed its usage (below), not an error each.
+				case strings.Contains(low, "command not found"):
+					c.Collectors = append(c.Collectors, l)
+				case strings.HasPrefix(low, "usage: ") && strings.Contains(low, "mysqladmin"):
+					c.Collectors = append(c.Collectors, "mysqladmin printed its usage: one of pt-stalk's mysqladmin calls is not accepted by this version (the per-second status still ran)")
+				case strings.Contains(low, "error 1045") || strings.Contains(low, "error 2002") || strings.Contains(low, "error 2003") ||
+					strings.Contains(low, "error 2013") || strings.Contains(low, "access denied"):
+					c.Collectors = append(c.Collectors, l)
+				}
+			}
+		}
+	}
+	c.Collectors = vsDedupe(c.Collectors, 8)
+
+	// Iterations: one per file-name stamp that carries a status file.
+	var its []vsIteration
+	for _, f := range by["mysqladmin"] {
+		if f.ts.IsZero() {
+			continue
+		}
+		its = append(its, vsIteration{Start: f.ts.Unix()})
+	}
+	sort.Slice(its, func(i, j int) bool { return its[i].Start < its[j].Start })
+	for i := range its {
+		lo, hi := its[i].Start, int64(1<<62)
+		if i+1 < len(its) {
+			hi = its[i+1].Start
+		}
+		for _, s := range snaps {
+			if s.t >= lo && s.t < hi {
+				its[i].Samples++
+				if s.t > its[i].End {
+					its[i].End = s.t
+				}
+			}
+		}
+		if its[i].End == 0 {
+			its[i].End = its[i].Start
+		}
+	}
+	c.Iterations = its
+	for i := 1; i < len(its); i++ {
+		if its[i].Start-its[i-1].End > 2 {
+			c.Gaps = append(c.Gaps, vsSpan{From: its[i-1].End, To: its[i].Start, Note: "between iterations"})
+		}
+	}
+	if len(snaps) > 0 {
+		c.From, c.To = snaps[0].t, snaps[len(snaps)-1].t
+		c.UptimeAtStart = snaps[0].v["Uptime"]
+	} else if t := earliestTS(by); !t.IsZero() {
+		c.From = t.Unix()
+	}
+	for i, s := range snaps {
+		if i == 0 {
+			continue
+		}
+		if s.restart {
+			c.Restarts = append(c.Restarts, vsSpan{From: snaps[i-1].t, To: s.t,
+				Note: "Uptime fell from " + strconv.FormatFloat(snaps[i-1].v["Uptime"], 'f', 0, 64) + " to " + strconv.FormatFloat(s.v["Uptime"], 'f', 0, 64)})
+		}
+		if s.gap >= 2 && !s.first {
+			c.Stalls = append(c.Stalls, vsSpan{From: snaps[i-1].t, To: s.t,
+				Note: "no status sample for " + strconv.FormatFloat(s.gap, 'f', 0, 64) + " s"})
+		}
+	}
+	// Warm-up: started recently, or restarted inside the capture.
+	if len(c.Restarts) > 0 || (c.UptimeAtStart > 0 && c.UptimeAtStart < vsWarmupSec) {
+		c.Warmup = true
+		if st := m.vars["innodb_buffer_pool_load_at_startup"]; st == "ON" {
+			// A pool loaded from its dump is warm once the load is done; the status line
+			// says so in innodbstatus or the error log, which this does not read yet.
+			c.Warmup = c.UptimeAtStart < 120 || len(c.Restarts) > 0
+		}
+	}
+
+	// Role, version, CPUs.
+	c.Version = m.vars["version"]
+	c.Role, c.RoleWhy, c.GaleraState = vsRole(m, by, snaps)
+	if m.CPU != nil {
+		c.CPUs = len(m.CPU.Order)
+	}
+
+	// Files present, read and not read.
+	seen := map[string]bool{}
+	for suf := range by {
+		if seen[suf] || suf == "" {
+			continue
+		}
+		seen[suf] = true
+		if vsKnownSuffixes[suf] {
+			c.FilesRead = append(c.FilesRead, suf)
+		} else {
+			c.FilesUnread = append(c.FilesUnread, suf)
+		}
+	}
+	sort.Strings(c.FilesRead)
+	sort.Strings(c.FilesUnread)
+
+	c.OwnQPS, c.OwnHow = vsOwnLoad(m, by)
+	return c
+}
+
+// vsRole reads what this server is from its variables and status.
+func vsRole(m *vsModel, by map[string][]namedFile, snaps []statSnap) (role, why, galera string) {
+	last := map[string]float64{}
+	if len(snaps) > 0 {
+		last = snaps[len(snaps)-1].v
+	}
+	if strings.EqualFold(m.vars["wsrep_on"], "ON") || last["wsrep_cluster_size"] > 0 {
+		galera = vsGaleraStateName(last["wsrep_local_state"])
+		return "galera", "wsrep_on is ON", galera
+	}
+	if strings.EqualFold(m.vars["group_replication_single_primary_mode"], "ON") && m.vars["group_replication_group_name"] != "" {
+		return "group-replication", "group_replication_group_name is set", ""
+	}
+	replica := false
+	for _, key := range []string{"replica-status", "slave-status"} {
+		for _, f := range by[key] {
+			t := string(f.data)
+			if strings.Contains(t, "Replica_IO_Running") || strings.Contains(t, "Slave_IO_Running") {
+				replica = true
+			}
+		}
+	}
+	ro := strings.EqualFold(m.vars["read_only"], "ON") || strings.EqualFold(m.vars["super_read_only"], "ON")
+	switch {
+	case replica && ro:
+		return "replica", "replication is configured and read_only is ON", ""
+	case replica:
+		return "replica", "replication is configured (read_only is OFF: writes on a replica are possible)", ""
+	case ro:
+		return "standalone", "read_only is ON and no replication is configured", ""
+	}
+	if last["Rpl_semi_sync_source_clients"] > 0 || last["Rpl_semi_sync_master_clients"] > 0 {
+		return "writer", "semi-synchronous replicas are connected", ""
+	}
+	return "writer", "read_only is OFF and no replication is configured here (replicas may still read from it)", ""
+}
+
+// vsGaleraStateName names wsrep_local_state.
+func vsGaleraStateName(v float64) string {
+	switch int(v) {
+	case 1:
+		return "Joining"
+	case 2:
+		return "Donor/Desynced"
+	case 3:
+		return "Joined"
+	case 4:
+		return "Synced"
+	}
+	return ""
+}
+
+// vsCaptureOwnQPSMeasured is what pt-stalk 3.7's own collectors add to Questions per second
+// on an idle Percona Server 9.7 (lab-sps q-idle, 2026-12-11); vsCaptureOwnQPS is the older
+// figure it replaces where nothing better is known.
+const vsCaptureOwnQPSMeasured = 70.0
+
+// vsOwnLoad estimates the capture's own statements per second.
+func vsOwnLoad(m *vsModel, by map[string][]namedFile) (float64, string) {
+	return vsCaptureOwnQPSMeasured, "estimated from an idle lab server: pt-stalk's own status, process-list, InnoDB and lock queries"
+}
+
+func vsDedupe(in []string, max int) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if seen[s] {
+			continue
+		}
+		seen[s] = true
+		out = append(out, s)
+		if len(out) == max {
+			break
+		}
+	}
+	return out
+}
+
+// vsClock formats a capture time (the host's own clock, read as written) as HH:MM:SS.
+func vsClock(t int64) string { return time.Unix(t, 0).UTC().Format("15:04:05") }
