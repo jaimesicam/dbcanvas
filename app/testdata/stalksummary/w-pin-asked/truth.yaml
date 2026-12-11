@@ -1,0 +1,5 @@
+# lab-pxc4, pxc-2 just after it was restarted without its galera.cache: its gcache begins
+# at seqno 432, after the position pxc-3 left at (404), so it cannot serve pxc-3's IST
+# though pxc-3 names it in wsrep_sst_donor. It is not the donor.
+scenario: the donor that was asked for and could not serve the IST
+allow: [errorLog, tmpDiskTables]

@@ -2171,6 +2171,10 @@ func vsNetQPS(m *vsModel) (net, own float64) {
 	if o := m.Series["ownLoad"]; o != nil {
 		own = seriesMedian(o, "questions")
 	}
+	// What is left for the capture once statements known to be somebody else's are taken out.
+	if raw := seriesMedian(s, "questions"); own > raw-net && raw >= net {
+		own = raw - net
+	}
 	return net, own
 }
 

@@ -430,6 +430,10 @@ func finishInnodbMeasures(m *vsModel) {
 }
 
 // adviseFlushing is D17: flushing against its ceiling.
+// vsFlushOverPct: flushing this far past innodb_io_capacity_max, in percent, is not paced
+// flushing any more. The lab's lowest second while redo was full was 1,160%.
+const vsFlushOverPct = 150.0
+
 func adviseFlushing(m *vsModel) *vsVerdict {
 	s := m.Series["flushing"]
 	if s == nil {
@@ -437,20 +441,45 @@ func adviseFlushing(m *vsModel) *vsVerdict {
 	}
 	pages, peak := seriesMedian(s, "pages"), seriesMax(s, "pages")
 	means := "Pages InnoDB wrote from the buffer pool to the data files each second. " +
-		"innodb_io_capacity_max is the most it lets itself flush in a second; flushing that stays at " +
-		"that ceiling while redo fills is InnoDB asked to hold back by its own setting."
+		"innodb_io_capacity_max is the most it lets itself flush in a second while it paces the work; " +
+		"when the redo log has no room left it stops pacing and flushes as fast as the storage takes."
 	max, ok := m.varNum("innodb_io_capacity_max")
 	if !ok || max <= 0 {
 		return advice(vsInfo, means, fmt.Sprintf("%s pages/s flushed (peak %s)", compactNum(pages), compactNum(peak)), "innodb_io_capacity_max is not in this capture, so this cannot be put against its ceiling.")
 	}
-	at := 0
+	// at: seconds at the ceiling (90% to 150% of it; paced flushing after a load read 124%
+	// to 130% of the setting in the lab, for four seconds); over: seconds well past it. Lab
+	// (Percona Server 9.7.4, innodb_io_capacity_max=100, an 8 MB redo log, four writers):
+	// 4,000 to 6,500 pages a second, 40 to 65 times the ceiling, in every second the
+	// checkpoint age stood at its limit. The ceiling does not hold when redo is full.
+	at, over := 0, 0
+	var overSum float64
 	for _, p := range s.Points {
-		if p.V["pctOfMax"] >= 90 {
+		switch pct := p.V["pctOfMax"]; {
+		case pct >= vsFlushOverPct:
+			over++
+			overSum += p.V["pages"]
+		case pct >= 90:
 			at++
 		}
 	}
 	found := fmt.Sprintf("%s pages/s flushed (peak %s, %.0f%% of innodb_io_capacity_max %s)", compactNum(pages), compactNum(peak), peak/max*100, compactNum(max))
-	if lvl, _, ok := vsRedoRead(m); ok && at >= 5 && (lvl == vsWarn || lvl == vsCrit) {
+	lvl, _, redoOK := vsRedoRead(m)
+	pressed := redoOK && (lvl == vsWarn || lvl == vsCrit)
+	// Pages flushed to free a page for a query (LRU flushing) are in the same counter and
+	// are not bound by the ceiling either. Lab: a 256 MB redo log and a 128 MB buffer pool,
+	// 6,800 pages a second against a ceiling of 400 with 20 waits a second for a free page.
+	bp := ""
+	if w := m.Series["bpPressure"]; w != nil && seriesMean(w, "waitFree") > 0 {
+		bp = "; here queries also waited for free pages (the buffer pool finding), and pages flushed for them are not bound by the ceiling either"
+	}
+	switch {
+	case over >= 5 && pressed:
+		return advice(lvl, means, fmt.Sprintf("%s pages/s flushed in %d of %d s, %.0f times innodb_io_capacity_max (%s): InnoDB was flushing as fast as it could, not at the pace it was set",
+			compactNum(overSum/float64(over)), over, len(s.Points), overSum/float64(over)/max, compactNum(max)),
+			"Flushing passes its own ceiling when InnoDB stops pacing it: the redo log is at its limit (the redo finding) and it flushes to make room while writers wait"+bp+". "+
+				"The ceiling is not what held it back, so raising it changes nothing here. Give the redo log room (innodb_redo_log_capacity), and set innodb_io_capacity to what the device sustains so that flushing starts before the log is full.")
+	case at >= 5 && pressed:
 		return advice(vsWarn, means, found+fmt.Sprintf("; at the ceiling in %d of %d s", at, len(s.Points)),
 			"Flushing ran at its ceiling while the redo log was close to its limit: the setting, not the storage, was the brake. If the device has room (the disk charts), raise innodb_io_capacity_max.")
 	}

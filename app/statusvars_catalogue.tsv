@@ -566,7 +566,7 @@ rocksdb_bloom_filter_useful	rate	MyRocks bloom filter: useful. 0 in the lab.
 rocksdb_bytes_read	rate	MyRocks: bytes read by point lookups (uncompressed).
 rocksdb_bytes_written	rate	MyRocks: bytes written to the database (uncompressed). Lab: 31 MB for 128,000 rows of 100 bytes.
 rocksdb_compact_read_bytes	rate	MyRocks: bytes read by compaction. 0 in the lab (14 s, nothing flushed).
-rocksdb_compact_write_bytes	rate	MyRocks: bytes written by compaction.
+rocksdb_compact_write_bytes	rate	MyRocks: bytes written by compaction. Lab: 44 to 736 MB a second during the stall run, 15 times what the clients wrote: the write amplification of tiny files.
 rocksdb_compaction_key_drop_new	rate	MyRocks: keys dropped during compaction (new). 0 in the lab.
 rocksdb_compaction_key_drop_obsolete	rate	MyRocks: keys dropped during compaction (obsolete). 0 in the lab.
 rocksdb_compaction_key_drop_user	rate	MyRocks: keys dropped during compaction (user). 0 in the lab.
@@ -636,17 +636,17 @@ rocksdb_rows_read	rate	MyRocks: rows read. Lab: 81 million in 14 s from a client
 rocksdb_rows_unfiltered_no_snapshot	rate	MyRocks: rows unfiltered no snapshot. 0 in the lab.
 rocksdb_rows_updated	rate	MyRocks: rows updated.
 rocksdb_snapshot_conflict_errors	event	MyRocks: transactions rolled back because a row changed after their snapshot (REPEATABLE READ). 0 in the lab.
-rocksdb_stall_l0_file_count_limit_slowdowns	event	MyRocks: write slowdowns caused by l0 file count limit. 0 in the lab.
+rocksdb_stall_l0_file_count_limit_slowdowns	event	MyRocks: write slowdowns because level 0 had too many files waiting for compaction. Lab: 2,140 in the stall run.
 rocksdb_stall_l0_file_count_limit_stops	event	MyRocks: write stops caused by l0 file count limit. 0 in the lab.
 rocksdb_stall_locked_l0_file_count_limit_slowdowns	event	MyRocks: write slowdowns caused by locked l0 file count limit. 0 in the lab.
 rocksdb_stall_locked_l0_file_count_limit_stops	event	MyRocks: write stops caused by locked l0 file count limit. 0 in the lab.
 rocksdb_stall_memtable_limit_slowdowns	event	MyRocks: write slowdowns caused by memtable limit. 0 in the lab.
-rocksdb_stall_memtable_limit_stops	event	MyRocks: write stops caused by memtable limit. 0 in the lab.
-rocksdb_stall_micros	rate	MyRocks: microseconds writers were stalled waiting for flush or compaction. 0 in the lab (no run made a stall). Its delta over the elapsed time is the share of time writes were held.
+rocksdb_stall_memtable_limit_stops	event	MyRocks: write stops because the memtables were full and not yet flushed. Lab: 89 in the stall run.
+rocksdb_stall_micros	rate	MyRocks: microseconds writers were held by a write stall, summed over the writers. Lab (256 KB memtables, level-0 slowdown at 2 files and stop at 4, six clients inserting): 200,000 to 700,000 in every second for 21 s, 10.3 s in total. 0 with default settings and one client. The MyRocks finding reports it in ms per second.
 rocksdb_stall_pending_compaction_limit_slowdowns	event	MyRocks: write slowdowns caused by pending compaction limit. 0 in the lab.
 rocksdb_stall_pending_compaction_limit_stops	event	MyRocks: write stops caused by pending compaction limit. 0 in the lab.
-rocksdb_stall_total_slowdowns	event	MyRocks: times writes were slowed down for the same reason. 0 in the lab.
-rocksdb_stall_total_stops	event	MyRocks: times writes were stopped outright because flush or compaction could not keep up. 0 in the lab; shown as an event when it moves, with no verdict until a lab makes one.
+rocksdb_stall_total_slowdowns	event	MyRocks: times writes were slowed down. Lab: 2,140 in 21 s, all at the level-0 file limit.
+rocksdb_stall_total_stops	event	MyRocks: times writes were stopped outright. Lab: 89 in 21 s, all at the memtable limit. Folded into one event per stall; any makes the MyRocks finding a warning.
 rocksdb_system_rows_deleted	rate	MyRocks: rows deleted in system tables. 0 in the lab.
 rocksdb_system_rows_inserted	rate	MyRocks: rows inserted in system tables. 0 in the lab.
 rocksdb_system_rows_read	rate	MyRocks: rows read in system tables. 0 in the lab.
@@ -730,11 +730,11 @@ Telemetry_metrics_supported	fact	Build capability.
 Telemetry_traces_supported	fact	Build capability.
 TempTable_count_hit_max_ram	event	Internal temporary tables that reached temptable_max_ram and overflowed. The spill signal `Created_tmp_disk_tables` can miss; any rate is a finding for the temporary-table advisor.
 Threadpool_average_hp_queue_wait_us	state	Percona thread pool. The same text for the high-priority queue (requests of sessions already in a transaction). Lab: all zeros, cnt 0.
-Threadpool_average_queue_wait_us	state	Percona thread pool. Text `avg: 7.822, min: 0.000, max: 1167.000, dev: 38.782, cnt: 3189` (lab, 9.7.4): the wait in the pool's queue in microseconds, averaged since start-up over `cnt` requests. The app takes the wait of each second from two samples: the difference of avg × cnt over the difference of cnt (lab: 5 to 28 µs). Class state because it is text; every sample differs while the pool is in use.
+Threadpool_average_queue_wait_us	state	Percona thread pool. Text `avg: 7.822, min: 0.000, max: 1167.000, dev: 38.782, cnt: 3189` (lab, 9.7.4): the wait in the pool's queue in microseconds, averaged since start-up over `cnt` requests. The app takes the wait of each interval from two samples: the difference of avg × cnt over the difference of cnt. Lab: 5 to 28 µs with the pool keeping up; 20 to 1,000 µs with one idle thread group; 12 to 32 s per request in a saturated pool, whose `max` rose to 60,021,602. This is what the thread pool finding judges (0.1 s a warning, 1 s critical; both mine). Class state because it is text.
 Threadpool_idle_threads	level	Percona thread pool: idle worker threads. 0 when thread_handling is not pool-of-threads.
-Threadpool_requests_starved_in_queue	event	Percona thread pool: requests that waited in the queue past the starvation limit. 0 in the lab (no run saturated the pool). Each step is an event and makes the thread pool finding a warning.
+Threadpool_requests_starved_in_queue	event	Percona thread pool: requests counted as starved in the queue. Not the signal of a saturated pool: in the lab (9.7.4, one thread group capped at 4 threads, 40 statements of 6 s) it stayed 0 while requests waited up to 60 s and 46 were queued at a sample. An event if it ever moves; the thread pool finding is judged by the queue wait.
 Threadpool_requests_waiting_in_hp_queue	level	Percona thread pool: requests waiting in the high-priority queue.
-Threadpool_requests_waiting_in_queue	level	Percona thread pool: requests waiting to run. With the pool on, this, not `Threads_running`, is the run queue.
+Threadpool_requests_waiting_in_queue	level	Percona thread pool: requests waiting in the queue now. Lab: 0 at every sample of a pool keeping up; 46, 26 and 20 at the samples that got through a saturated one (the status samples themselves waited there, 61 s at worst).
 Threadpool_threads	level	Percona thread pool: worker threads. Lab (9.7.4): 0 with thread_handling=one-thread-per-connection, 8 to 11 with pool-of-threads and thread_pool_size=4. Above 0 is how the app knows the pool is on; `Threads_created` then counts these threads and `Threads_cached` stays 0, so the thread-cache readings are not made.
 Threads_cached	level	Threads kept for reuse. Measured: 8 to 0 in the second of the storm. At 0 with `Threads_created` moving, thread_cache_size is too small for the connect rate.
 Threads_connected	level	Open connections.
@@ -788,7 +788,7 @@ wsrep_ist_receive_status	state	Text progress of the IST (lab: `33% complete, rec
 wsrep_last_applied	pos	Last sequence number applied here.
 wsrep_last_committed	pos	Last sequence number committed here. Its rate is the cluster's commit rate as this member sees it (lab: 15/s, three writers at 5/s). The same number means the same transaction on every member, so it orders any two captures of one cluster, even from different days, and members compared in the same second show who is behind.
 wsrep_local_bf_aborts	event	Local transactions aborted by a replicated one. Lab: 21 in 30 s while two members updated the same rows. The application sees these as deadlock errors. A new rule with `wsrep_local_cert_failures`: writes to the same rows on more than one member.
-wsrep_local_cached_downto	pos	Lowest sequence number still in the gcache. `wsrep_last_committed` minus this is how far back an IST can reach. Measured: 47 to 4,492 eleven seconds after the 81 MB write-set, when its gcache page was dropped and everything older went with it: a member that had been down since before that second would need a full SST. It is what decides between IST and SST for a member coming back (rule N21): lab, a member that left at seqno 1529 needed 1530; both others had 1564 after three 65 MiB write-sets, and it got a full copy. After an SST the joiner's own value starts near the position it was given (1573, where it had been 2); after an IST it is what it was (gcache.recover=yes).
+wsrep_local_cached_downto	pos	Lowest sequence number still in the gcache. `wsrep_last_committed` minus this is how far back an IST can reach. Measured: 47 to 4,492 eleven seconds after the 81 MB write-set, when its gcache page was dropped and everything older went with it: a member that had been down since before that second would need a full SST. It is what decides between IST and SST for a member coming back (rule N21): lab, a member that left at seqno 1529 needed 1530; both others had 1564 after three 65 MiB write-sets, and it got a full copy. After an SST the joiner's own value starts near the position it was given (1573, where it had been 2); after an IST it is what it was (gcache.recover=yes). A second lab: after an SST by clone the joiner's value starts at 1075; a member restarted without its galera.cache starts at the position it rejoined (432) and cannot serve an older IST, and Galera then picks another donor even when wsrep_sst_donor names this one.
 wsrep_local_cert_failures	event	Local transactions that failed certification against a concurrent write on another member. Lab: 38 in 30 s. Today's page showed only "1 row-lock wait/s" for this scenario.
 wsrep_local_commits	rate	Transactions committed that started on this member. Which members take writes: 5/s on each in the lab, 22/s on the two that wrote in the conflict scenario. Gives each member's role in a multi-writer cluster.
 wsrep_local_index	level	This member's index in the cluster's view. It reads 2^64-1 on a member that has left (lab: 2, unset at the shutdown, 2 again).

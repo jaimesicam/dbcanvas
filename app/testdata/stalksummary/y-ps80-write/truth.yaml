@@ -1,0 +1,9 @@
+# lab-ps81, Percona Server 8.0.46-37: one INSERT every 0.2 s for the whole capture, and one
+# UPDATE of 100,000 rows (63 MiB of binary log) 10 s in. Every second reads about 67
+# statements, of which 52 are a round of collectors; the fit takes all 67 for the capture
+# (the round measured on 9.7 costs 70), so the page floors what is left at the writes it
+# counted: 5 a second.
+scenario: a light writer on Percona Server 8.0, and what the capture's own share cannot hide
+quiet: true
+mode: sampled
+events: ["Large transaction written: 63 MiB"]

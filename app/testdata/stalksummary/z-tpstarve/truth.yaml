@@ -1,0 +1,10 @@
+# lab-ps2, Percona Server 9.7.4, thread_handling=pool-of-threads with one thread group and
+# thread_pool_max_threads=4; 40 clients each running SELECT SLEEP(6) from 18:38:18Z. The
+# four threads are taken and everything else waits in the pool's queue, the capture's own
+# mysqladmin included: no status sample for 61 s, 18 s and 42 s. The samples that get
+# through read 46, 26 and 20 requests waiting; the pool's wait counter goes from 49 µs to
+# 4 s on average and 60 s at worst. Threadpool_requests_starved_in_queue stays 0.
+scenario: a saturated thread pool
+expect:
+  threadPool: crit
+allow: [errorLog]

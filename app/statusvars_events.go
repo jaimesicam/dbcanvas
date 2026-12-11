@@ -355,7 +355,8 @@ func deriveStatusEvents(m *vsModel, st *vsStatus) {
 	for _, e := range evs {
 		key := e.Kind + "\x00" + e.Var
 		folds := e.Kind == "marker" || e.Kind == "errorlog" || e.Var == "Connection_errors_max_connections" ||
-			e.Var == "wsrep_flow_control_sent" || e.Var == "wsrep_flow_control_recv"
+			e.Var == "wsrep_flow_control_sent" || e.Var == "wsrep_flow_control_recv" ||
+			e.Var == "rocksdb_stall_total_stops" || e.Var == "rocksdb_stall_total_slowdowns"
 		if k, ok := last[key]; ok && folds && e.Sample-ends[k] <= 1 {
 			p := &out[k]
 			ends[k] = e.Sample
@@ -368,6 +369,10 @@ func deriveStatusEvents(m *vsModel, st *vsStatus) {
 				p.Title = fmt.Sprintf("Error log wrote %.0f event(s)", p.N)
 			case e.Var == "Connection_errors_max_connections":
 				p.Title = fmt.Sprintf("%.0f connections refused at max_connections", p.N)
+			case e.Var == "rocksdb_stall_total_stops":
+				p.Title = fmt.Sprintf("MyRocks stopped writes ×%.0f", p.N)
+			case e.Var == "rocksdb_stall_total_slowdowns":
+				p.Title = fmt.Sprintf("MyRocks slowed down writes ×%.0f", p.N)
 			}
 			continue
 		}

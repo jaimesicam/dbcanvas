@@ -1,0 +1,6 @@
+# lab-pxc4, PXC 9.7.2, three members, a writer on pxc-1: mysqld on pxc-3 is killed with
+# kill -9 12 s into the capture (18:53:22Z, at seqno 97). Its last sample still reads
+# Synced, at 95; there is no sample of it leaving. grastate.dat holds seqno -1. systemd
+# starts it again and the start recovers 97 from InnoDB.
+scenario: a PXC member killed, as its own capture sees it
+allow: [errorLog]

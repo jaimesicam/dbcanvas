@@ -1,0 +1,7 @@
+# lab-pxc4, pxc-2: pxc-3 returns without its grastate.dat ("Local state: 00000000-...:-1")
+# and gets an SST by clone though pxc-2's gcache (from 432) and pxc-1's (from 1) both held
+# everything since 1048. pxc-2 is Donor/Desynced for 6 s, with INSTALL PLUGIN at the start
+# of the spell and UNINSTALL PLUGIN at its end, and no backup lock.
+scenario: the donor of an SST by clone to a member that did not know its position
+allow: [errorLog, writeStall]
+events: ["Donor of an SST by clone: a full copy of the data sent to a joining member, 6 s", "INSTALL PLUGIN", "UNINSTALL PLUGIN"]

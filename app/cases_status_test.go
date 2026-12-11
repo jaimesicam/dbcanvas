@@ -283,6 +283,25 @@ func TestCaseRejoinByISTAndBySST(t *testing.T) {
 	if r.Confidence != "inferred" {
 		t.Errorf("confidence: %s", r.Confidence)
 	}
+	// Three more returns, from a second lab (the same build and gcache).
+	// Killed with kill -9: no sample of it leaving, a position recovered at start, an IST.
+	r, _ = read("w-crash-leaver/pxc-3", "w-crash-donor/pxc-2", "w-crash-after/pxc-3")
+	if r.Level != vsInfo {
+		t.Errorf("a killed member back by IST is information: %s", r.Level)
+	}
+	has(r, "pxc-3 came back by IST", "had seqno 95 committed in the last sample", "it did not leave cleanly (a crash or a kill)", "from 96 at the earliest", "pxc-2 was the donor")
+	// A donor asked for that cannot serve the IST: Galera takes the member that can.
+	r, _ = read("w-pin-leaver/pxc-3", "w-pin-donor/pxc-1", "w-pin-asked/pxc-2", "w-pin-after/pxc-3")
+	has(r, "pxc-3 came back by IST", "pxc-1's reached back to seqno 1 and pxc-2's reached back to seqno 432", "from 405 on",
+		"It had asked for pxc-2 as its donor (wsrep_sst_donor), whose gcache did not reach back far enough for an IST; Galera chose pxc-1, which could.")
+	// grastate.dat removed: an SST (here by clone) though a member still held everything.
+	r, _ = read("w-clone-leaver/pxc-3", "w-clone-donor/pxc-2", "w-clone-after/pxc-3")
+	if r.Level != vsWarn || strings.Contains(r.Advice, "Size gcache.size") || !strings.Contains(r.Advice, "grastate.dat") {
+		t.Errorf("an SST the gcache did not cause: %s / %s", r.Level, r.Advice)
+	}
+	has(r, "pxc-3 came back by SST, a full copy of the data", "pxc-2 could still have sent the write-sets from 1049", "the joiner does not know its own position",
+		"2285850242 before and 2258103739 after", "pxc-2 was the donor (Donor/Desynced for 6 s from 19:02:42, by clone)")
+
 	// Each capture alone states its part.
 	want := map[string]string{
 		"w-ist-leaver/pxc-3":    "This member left the cluster with seqno 142 committed",
@@ -290,6 +309,7 @@ func TestCaseRejoinByISTAndBySST(t *testing.T) {
 		"w-ist-receiving/pxc-3": "Receiving an IST: write-sets 475 to 544",
 		"w-sst-leaver/pxc-3":    "This member left the cluster with seqno 1529 committed",
 		"w-sst-donor/pxc-1":     "Donor of an SST: a full copy of the data sent to a joining member, 15 s",
+		"w-clone-donor/pxc-2":   "Donor of an SST by clone: a full copy of the data sent to a joining member, 6 s",
 	}
 	for name, title := range want {
 		raw, err := os.ReadFile("testdata/stalksummary/" + name + ".tar.gz")

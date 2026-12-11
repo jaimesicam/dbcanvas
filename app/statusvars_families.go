@@ -140,24 +140,26 @@ func deriveFamilyMeasures(m *vsModel, st *vsStatus) {
 // vsPoolWait reads the Percona thread pool's "avg: 7.822, min: 0.000, max: 1167.000, dev: 38.782,
 // cnt: 3189" text: the average wait and the number of requests it is the average of.
 func vsPoolWait(txt string) (avg, cnt float64, ok bool) {
-	get := func(key string) (float64, bool) {
-		i := strings.Index(txt, key)
-		if i < 0 {
-			return 0, false
-		}
-		rest := txt[i+len(key):]
-		if j := strings.IndexByte(rest, ','); j >= 0 {
-			rest = rest[:j]
-		}
-		var v float64
-		if _, err := fmt.Sscanf(strings.TrimSpace(rest), "%g", &v); err != nil {
-			return 0, false
-		}
-		return v, true
-	}
-	a, okA := get("avg:")
-	c, okC := get("cnt:")
+	a, okA := vsPoolField(txt, "avg:")
+	c, okC := vsPoolField(txt, "cnt:")
 	return a, c, okA && okC
+}
+
+// vsPoolField reads one "key: number" of that text.
+func vsPoolField(txt, key string) (float64, bool) {
+	i := strings.Index(txt, key)
+	if i < 0 {
+		return 0, false
+	}
+	rest := txt[i+len(key):]
+	if j := strings.IndexByte(rest, ','); j >= 0 {
+		rest = rest[:j]
+	}
+	var v float64
+	if _, err := fmt.Sscanf(strings.TrimSpace(rest), "%g", &v); err != nil {
+		return 0, false
+	}
+	return v, true
 }
 
 // deriveLabFamilies: the families measured in the Percona Server 9.7.4 and MariaDB 11.4.9
@@ -184,11 +186,11 @@ func deriveLabFamilies(m *vsModel, st *vsStatus, delta func(*vsStatCol, int) (fl
 		return false
 	}
 
-	// Percona thread pool. Lab: Threadpool_threads is 0 with thread_handling=one-thread-per-
+	// Percona thread pool. (m.Capture is not built yet here; the advisor reads it later.) Lab: Threadpool_threads is 0 with thread_handling=one-thread-per-
 	// connection and 8 to 11 with pool-of-threads; Threads_created then counts the pool's
 	// threads and Threads_cached stays 0, so the thread-cache readings do not apply.
 	if tp := col("Threadpool_threads"); tp != nil && st.colMax(tp) > 0 {
-		s := &vsSeries{Metrics: []string{"threads", "idle", "waiting", "queueWaitUs", "requests"}, Unit: ""}
+		s := &vsSeries{Metrics: []string{"threads", "idle", "waiting", "queueWaitUs", "requests", "maxWaitUs"}, Unit: ""}
 		idle, wq, whp, wait := col("Threadpool_idle_threads"), col("Threadpool_requests_waiting_in_queue"), col("Threadpool_requests_waiting_in_hp_queue"), col("Threadpool_average_queue_wait_us")
 		for i := 0; i < n; i++ {
 			x, ok := tp.at(i)
@@ -196,7 +198,9 @@ func deriveLabFamilies(m *vsModel, st *vsStatus, delta func(*vsStatCol, int) (fl
 				continue
 			}
 			v := map[string]float64{"threads": x, "idle": idle.val(i), "waiting": wq.val(i) + whp.val(i)}
-			if _, pair := st.Pair(i); i > 0 && pair {
+			// Across a gap too: a saturated pool makes the status samples themselves wait
+			// (lab: 61 s between two samples), and those are the seconds that matter.
+			if i > 0 && !st.Restart(i) {
 				a, okA := wait.textAt(i - 1)
 				b, okB := wait.textAt(i)
 				a1, c1, ok1 := vsPoolWait(a)
@@ -206,6 +210,9 @@ func deriveLabFamilies(m *vsModel, st *vsStatus, delta func(*vsStatCol, int) (fl
 					// second is the difference of the two totals over the requests between them.
 					v["queueWaitUs"] = math.Max(0, math.Round((a2*c2-a1*c1)/(c2-c1)*10)/10)
 					v["requests"] = c2 - c1
+				}
+				if mx, ok := vsPoolField(b, "max:"); ok {
+					v["maxWaitUs"] = mx
 				}
 			}
 			s.Points = append(s.Points, vsPoint{T: st.T(i), V: v})
@@ -300,7 +307,7 @@ func deriveLabFamilies(m *vsModel, st *vsStatus, delta func(*vsStatCol, int) (fl
 	// MyRocks, when its tables are being used. Innodb_rows_* do not move for them.
 	rocks := []*vsStatCol{col("rocksdb_rows_read"), col("rocksdb_rows_inserted"), col("rocksdb_rows_updated"), col("rocksdb_rows_deleted")}
 	if moved(rocks[0]) || moved(rocks[1]) || moved(rocks[2]) || moved(rocks[3]) {
-		s := &vsSeries{Metrics: []string{"read", "inserted", "updated", "deleted", "walSyncs", "stallPct", "memtableBytes"}, Unit: "/s"}
+		s := &vsSeries{Metrics: []string{"read", "inserted", "updated", "deleted", "walSyncs", "stallMs", "memtableBytes"}, Unit: "/s"}
 		wal, stall, mem := col("rocksdb_wal_synced"), col("rocksdb_stall_micros"), col("rocksdb_memtable_unflushed")
 		for i := 1; i < n; i++ {
 			d, dt, ok := delta(rocks[0], i)
@@ -320,7 +327,9 @@ func deriveLabFamilies(m *vsModel, st *vsStatus, delta func(*vsStatCol, int) (fl
 				v["walSyncs"] = y / dt
 			}
 			if y, _, ok := delta(stall, i); ok {
-				v["stallPct"] = math.Min(100, math.Round(y/dt/1e4*10)/10)
+				// Milliseconds writers were held in this second, summed over the writers:
+				// six writers can be held 6,000 ms in one second.
+				v["stallMs"] = math.Round(y / dt / 1e3)
 			}
 			s.Points = append(s.Points, vsPoint{T: st.T(i), V: v})
 		}
@@ -329,8 +338,8 @@ func deriveLabFamilies(m *vsModel, st *vsStatus, delta func(*vsStatCol, int) (fl
 			c := col(e.v)
 			for i := 1; i < n; i++ {
 				if d, _, ok := delta(c, i); ok && d > 0 {
-					ev(i, "innodb", e.v, fmt.Sprintf("MyRocks %s writes ×%.0f", e.what, d),
-						"RocksDB held writers back because memtable flushes or compaction were behind. The rocksdb_stall_* counters say which limit; rocksdb_stall_micros how long.", vsWarn, d)
+					ev(i, "engine", e.v, fmt.Sprintf("MyRocks %s writes ×%.0f", e.what, d),
+						"RocksDB held writers back because memtable flushes or compaction were behind. The MyRocks finding names the limit that was hit and how long writers were held.", vsWarn, d)
 				}
 			}
 		}
@@ -345,8 +354,18 @@ func deriveLabFamilies(m *vsModel, st *vsStatus, delta func(*vsStatCol, int) (fl
 	}
 }
 
-// adviseThreadPool reads the Percona thread pool. No lab run made a request wait or starve,
-// so it reports and leaves the judging to the starvation events.
+// Thread pool thresholds. The lab gives the two ends: a pool keeping up makes a request wait
+// 5 to 28 µs, and one thread group idle 20 to 1,000 µs; a pool of 4 threads given 40
+// statements of 6 s each made requests wait 1.9 s on average, 60 s at worst, and the
+// capture's own status samples 61 s. Where the line between is drawn is a first value.
+const (
+	vsPoolWaitWarnUs = 100e3 // a request waited 0.1 s on average in some interval
+	vsPoolWaitCritUs = 1e6   // 1 s
+)
+
+// adviseThreadPool reads the Percona thread pool: how long requests waited in its queue
+// before a thread took them. Threadpool_requests_starved_in_queue is not the signal: in
+// the lab it stayed 0 while requests waited a minute.
 func adviseThreadPool(m *vsModel) *vsVerdict {
 	s := m.Series["threadPool"]
 	if s == nil {
@@ -355,18 +374,30 @@ func adviseThreadPool(m *vsModel) *vsVerdict {
 	means := "The thread pool is on (thread_handling=pool-of-threads): statements are run by a fixed set of " +
 		"worker threads, and one that cannot start waits in the pool's queue. That queue, not `Threads_running`, " +
 		"is the run queue here; `Threads_created` counts the pool's own threads and the thread cache is not used."
-	found := fmt.Sprintf("%.0f worker threads, %.0f idle", seriesMax(s, "threads"), seriesMedian(s, "idle"))
-	waiting := seriesMax(s, "waiting")
-	var reqs, waitSum, worst float64
-	for _, p := range s.Points {
+	found := fmt.Sprintf("%.0f worker threads", seriesMax(s, "threads"))
+	if mx, ok := m.varNum("thread_pool_max_threads"); ok && mx > 0 && mx < 100000 {
+		found += fmt.Sprintf(" of at most %.0f (thread_pool_max_threads)", mx)
+	}
+	waiting, waitingSamples := seriesMax(s, "waiting"), 0
+	var reqs, waitSum, worst, worstReqs, maxSeen, maxFirst float64
+	var worstT int64
+	for i, p := range s.Points {
+		if p.V["waiting"] > 0 {
+			waitingSamples++
+		}
 		if r := p.V["requests"]; r > 0 {
 			reqs += r
 			waitSum += r * p.V["queueWaitUs"]
-			worst = math.Max(worst, p.V["queueWaitUs"])
+			if p.V["queueWaitUs"] > worst {
+				worst, worstReqs, worstT = p.V["queueWaitUs"], r, p.T
+			}
 		}
-	}
-	if reqs > 0 {
-		found += fmt.Sprintf(" · %s requests waited %.0f µs in the queue on average (worst second %.0f µs)", compactNum(reqs), waitSum/reqs, worst)
+		if mx, ok := p.V["maxWaitUs"]; ok {
+			if i == 0 || maxFirst == 0 {
+				maxFirst = mx
+			}
+			maxSeen = math.Max(maxSeen, mx)
+		}
 	}
 	starved := 0.0
 	for _, e := range m.Events {
@@ -374,15 +405,132 @@ func adviseThreadPool(m *vsModel) *vsVerdict {
 			starved += e.N
 		}
 	}
-	switch {
-	case starved > 0:
-		return advice(vsWarn, means, fmt.Sprintf("%.0f request(s) starved in the queue · ", starved)+found,
-			"Requests waited past the pool's starvation limit: every thread group was busy. See what the running statements were waiting on before raising thread_pool_size or thread_pool_oversubscribe.")
-	case waiting > 0:
-		return advice(vsInfo, means, fmt.Sprintf("up to %.0f request(s) waiting in the queue at a sample · ", waiting)+found,
-			"Requests were queued when sampled. The queue wait above says how long they waited.")
+	us := func(v float64) string {
+		switch {
+		case v >= 1e6:
+			return fmt.Sprintf("%.1f s", v/1e6)
+		case v >= 1e3:
+			return fmt.Sprintf("%.0f ms", v/1e3)
+		}
+		return fmt.Sprintf("%.0f µs", v)
 	}
-	return advice(vsOK, means, found+" · no request was waiting at any sample", "The pool kept up.")
+	if reqs > 0 {
+		found += fmt.Sprintf(" · %s requests waited %s in the queue on average", compactNum(reqs), us(waitSum/reqs))
+	}
+	if worst < vsPoolWaitWarnUs && starved == 0 {
+		if waiting > 0 {
+			return advice(vsInfo, means, fmt.Sprintf("up to %.0f request(s) waiting in the queue at a sample · ", waiting)+found,
+				"Requests were queued when sampled, and none waited long.")
+		}
+		return advice(vsOK, means, found+" · no request was waiting at any sample", "The pool kept up.")
+	}
+	if worst < vsPoolWaitWarnUs {
+		return advice(vsWarn, means, fmt.Sprintf("%.0f request(s) counted as starved in the queue · ", starved)+found,
+			"The pool counted requests that waited past its starvation limit, though none of the intervals sampled shows a long wait.")
+	}
+	lvl := vsWarn
+	if worst >= vsPoolWaitCritUs {
+		lvl = vsCrit
+	}
+	head := fmt.Sprintf("requests waited for a thread: %s on average for the %.0f that started in the interval ending %s", us(worst), worstReqs, vsClockT(worstT))
+	if waiting > 0 {
+		head += fmt.Sprintf(" · up to %.0f waiting at a sample (%d sample(s))", waiting, waitingSamples)
+	}
+	if maxSeen > maxFirst && maxSeen >= vsPoolWaitWarnUs {
+		head += fmt.Sprintf(" · the longest wait since start-up rose to %s", us(maxSeen))
+	}
+	if starved > 0 {
+		head += fmt.Sprintf(" · %.0f counted as starved", starved)
+	}
+	todo := "Every worker thread was busy and new statements, connections included, waited in the pool's queue. "
+	if c := m.Capture; c != nil && len(c.Stalls) > 0 {
+		todo += fmt.Sprintf("The capture's own status samples waited there too (%d stretch(es) without a sample): what the page shows for those seconds is thin for that reason. ", len(c.Stalls))
+	}
+	todo += "Look at what the running statements were doing (the processlist and the lock panels) before raising thread_pool_size, thread_pool_oversubscribe or thread_pool_max_threads: " +
+		"more threads help when they wait on something else than the CPU, and make it worse when they do not."
+	return advice(lvl, means, head+" · "+found, todo)
+}
+
+// vsRocksStallCauses: the counters that say which of RocksDB's limits held writers back.
+var vsRocksStallCauses = []struct{ v, what string }{
+	{"rocksdb_stall_memtable_limit_stops", "stops at the memtable limit (memtables full and not yet flushed)"},
+	{"rocksdb_stall_l0_file_count_limit_stops", "stops at the level-0 file limit"},
+	{"rocksdb_stall_pending_compaction_limit_stops", "stops at the pending-compaction limit"},
+	{"rocksdb_stall_memtable_limit_slowdowns", "slowdowns at the memtable limit"},
+	{"rocksdb_stall_l0_file_count_limit_slowdowns", "slowdowns at the level-0 file limit (files waiting for compaction)"},
+	{"rocksdb_stall_pending_compaction_limit_slowdowns", "slowdowns at the pending-compaction limit"},
+}
+
+// adviseMyRocks reads MyRocks write stalls. Lab (Percona Server 9.7.4, 256 KB memtables,
+// level-0 slowdown at 2 files and stop at 4, six clients inserting): 2,140 slowdowns and 89
+// stops in 21 s, writers held 10.3 s in total, 200 to 700 ms in every second, while
+// compaction wrote 15 times the bytes the clients did. With default settings and one
+// client, none (corpus z-rocks).
+func adviseMyRocks(m *vsModel) *vsVerdict {
+	s := m.Series["myRocks"]
+	st := m.status
+	if s == nil || st == nil {
+		return nil
+	}
+	means := "MyRocks writes go to a memtable and are flushed and compacted in the background. When that falls behind, " +
+		"RocksDB slows writers down or stops them until it catches up: a write stall. `rocksdb_stall_micros` is the " +
+		"time writers were held, summed over the writers."
+	var ms, worst, during float64
+	secs := 0
+	for _, p := range s.Points {
+		if x := p.V["stallMs"]; x > 0 {
+			ms += x
+			secs++
+			worst = math.Max(worst, x)
+			during += p.V["inserted"] + p.V["updated"] + p.V["deleted"]
+		}
+	}
+	written := seriesMedian(s, "inserted") + seriesMedian(s, "updated") + seriesMedian(s, "deleted")
+	found := fmt.Sprintf("%s rows written/s, %s read/s", compactNum(written), compactNum(seriesMedian(s, "read")))
+	var causes []string
+	for _, c := range vsRocksStallCauses {
+		col := st.Col(c.v)
+		total := 0.0
+		for i := 1; i < st.N(); i++ {
+			if d, _, _, ok := st.Delta(col, i); ok && d > 0 {
+				total += d
+			}
+		}
+		if total > 0 {
+			causes = append(causes, fmt.Sprintf("%.0f %s", total, c.what))
+		}
+	}
+	if len(causes) == 0 {
+		// A build without the per-limit counters: the totals still say it happened.
+		for _, c := range []struct{ v, what string }{{"rocksdb_stall_total_stops", "stops"}, {"rocksdb_stall_total_slowdowns", "slowdowns"}} {
+			col := st.Col(c.v)
+			total := 0.0
+			for i := 1; i < st.N(); i++ {
+				if d, _, _, ok := st.Delta(col, i); ok && d > 0 {
+					total += d
+				}
+			}
+			if total > 0 {
+				causes = append(causes, fmt.Sprintf("%.0f %s", total, c.what))
+			}
+		}
+	}
+	if secs == 0 && len(causes) == 0 {
+		return advice(vsOK, means, found+" · no write stall", "Flushes and compaction kept up with the writes.")
+	}
+	head := fmt.Sprintf("writers were held %.1f s in total over %d s (up to %.0f ms in one second)", ms/1e3, secs, worst)
+	if len(causes) > 0 {
+		head += ": " + strings.Join(causes, "; ")
+	}
+	if secs > 0 {
+		// The seconds of the stall, not the capture's median: a stall of 20 s in a capture
+		// of 60 has a median of nothing.
+		found = fmt.Sprintf("%s rows written/s in those seconds", compactNum(during/float64(secs)))
+	}
+	return advice(vsWarn, means, head+" · "+found,
+		"Flushes or compaction could not keep up with the writes, and RocksDB held the writers back. The limits named are the ones that were hit. "+
+			"More background work (rocksdb_max_background_jobs), larger memtables (write_buffer_size in rocksdb_default_cf_options) and later level-0 triggers move them; "+
+			"a rate limiter set too low, or storage that is itself the limit (the disk charts), cause the same and are not fixed by settings.")
 }
 
 // adviseQueryCache reads the query cache when it is in use.

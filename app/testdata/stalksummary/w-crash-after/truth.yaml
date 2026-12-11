@@ -1,0 +1,4 @@
+# lab-pxc4, pxc-3 from the second it answered after being killed: Synced, the redo log
+# UUID it had, its gcache still reaching back to 2.
+scenario: a PXC member just back by IST after being killed
+allow: [errorLog, tmpDiskTables]

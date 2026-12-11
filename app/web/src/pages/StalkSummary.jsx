@@ -1023,10 +1023,10 @@ function Report({ model, src, baseline }) {
           </ChartCard>
         )}
         {has('myRocks') && (
-          <ChartCard title="MyRocks" subtitle="rows read and changed in MyRocks tables /s (Innodb_rows_* do not count them), log syncs, and the share of each second writers were stalled">
+          <ChartCard advisor={adv('myRocks')} title="MyRocks" subtitle="rows changed in MyRocks tables /s (Innodb_rows_* do not count them) and log syncs; ms writers were held by a write stall in each second, summed over the writers">
             <div className="grid grid-cols-2 gap-2">
               <TimeChart points={model.series.myRocks.points} unit="/s" lines={[cl('inserted', 'inserted', 1), cl('updated', 'updated', 4), cl('deleted', 'deleted', 5), cl('walSyncs', 'log syncs', 6)]} height={148} />
-              <TimeChart points={model.series.myRocks.points} unit="/s" lines={[cl('read', 'rows read', 0)]} height={148} />
+              <TimeChart points={model.series.myRocks.points} unit="ms" lines={[cl('stallMs', 'writers held', 5)]} height={148} />
             </div>
           </ChartCard>
         )}
@@ -1222,7 +1222,7 @@ function CaptureBar({ cap }) {
   const st = cap.status
   const mb = cap.membership
   if (mb?.leftAt) chips.push({ level: 'crit', text: `this member left its cluster during the capture, with seqno ${mb.leftSeq} committed` })
-  for (const d of mb?.donor || []) chips.push({ level: d.kind === 'SST' ? 'warn' : 'info', text: d.kind === 'SST' ? `donor of an SST (a full copy to a joining member) for ${d.secs} s` : `donor of an IST to a joining member (${d.secs} s)` })
+  for (const d of mb?.donor || []) chips.push({ level: d.kind === 'SST' ? 'warn' : 'info', text: d.kind === 'SST' ? `donor of an SST${d.method === 'clone' ? ' by clone' : ''} (a full copy to a joining member) for ${d.secs} s` : `donor of an IST to a joining member (${d.secs} s)` })
   if (mb?.istFrom) chips.push({ level: 'info', text: `sampled while receiving an IST: write-sets ${mb.istFrom} to ${mb.istTo}` })
   if (st?.overlap) chips.push({ level: 'info', text: `two iterations overlap: ${st.overlap} sample${st.overlap > 1 ? 's' : ''} covering seconds already sampled ${st.overlap > 1 ? 'were' : 'was'} left out` })
   if (st?.surpriseN) chips.push({ level: 'warn', text: `${st.surpriseN} time${st.surpriseN > 1 ? 's' : ''} a counter went backwards with no restart or reset` })
@@ -1288,7 +1288,7 @@ function CaptureBar({ cap }) {
 // They come from the status file alone, so they are there even when no log is. The same
 // moments are ruled on every chart below.
 const fmtClock = (t) => fmtTime(t * 1000)
-const EVENT_KIND = { size: 'transaction', replication: 'replication', marker: 'statement', galera: 'Galera', binlog: 'binary log', tables: 'tables', connections: 'connections', errorlog: 'error log', innodb: 'InnoDB', state: 'state', clock: 'server' }
+const EVENT_KIND = { size: 'transaction', replication: 'replication', marker: 'statement', galera: 'Galera', binlog: 'binary log', tables: 'tables', connections: 'connections', engine: 'MyRocks', errorlog: 'error log', innodb: 'InnoDB', state: 'state', clock: 'server' }
 function EventsCard({ events, dropped, errorLane }) {
   const [all, setAll] = useState(false)
   if (!(events || []).length) return null

@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 )
@@ -224,5 +225,36 @@ func TestStatusNoVerdictFromAbsentVariables(t *testing.T) {
 	}
 	if _, ok := m.Advisors["bufferPoolReads"]; ok {
 		t.Error("a buffer-pool advisor from absent variables")
+	}
+}
+
+// What is left after the capture's own statements is never fewer than the writes counted:
+// the capture does not write. (Percona Server 8.0.46 lab: a round costs 52 there, a writer
+// made every second read 67, and the fit took all 67 for the capture.)
+func TestStatusNetQuestionsNotBelowTheWrites(t *testing.T) {
+	raw, err := os.ReadFile("testdata/stalksummary/y-ps80-write/ps-01.tar.gz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := parsePtStalk(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	net, own := vsNetQPS(m)
+	if net < 4 || net > 8 || own < 50 || own > 64 {
+		t.Errorf("net %.1f, own %.1f; want about 5 and about 62", net, own)
+	}
+	for _, p := range m.Series["qps"].Points {
+		if n, ok := p.V["questionsNet"]; ok && n < p.V["write"] {
+			t.Errorf("net %.1f below the writes %.1f at %d", n, p.V["write"], p.T)
+		}
+	}
+	// The idle capture of the same server is still nothing after its own.
+	raw, _ = os.ReadFile("testdata/stalksummary/y-ps80-idle/ps-01.tar.gz")
+	if m, err = parsePtStalk(raw); err != nil {
+		t.Fatal(err)
+	}
+	if net, _ := vsNetQPS(m); net != 0 {
+		t.Errorf("idle Percona Server 8.0: %.1f left after the capture's own", net)
 	}
 }

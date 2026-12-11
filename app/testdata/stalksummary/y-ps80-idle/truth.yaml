@@ -1,0 +1,8 @@
+# lab-ps81, Percona Server 8.0.46-37, standalone, idle. All 541 of its status variables
+# are in the catalogue or reached by an alias. A round of collectors asks 52 statements
+# here (70 on 9.7, 52 on MySQL Community 8.0.46 too); fitted from the capture, what is left
+# after the capture's own is 0.
+scenario: idle Percona Server 8.0
+quiet: true
+mode: sampled
+idle: true

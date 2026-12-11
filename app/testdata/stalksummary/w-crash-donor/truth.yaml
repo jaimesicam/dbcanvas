@@ -1,0 +1,8 @@
+# lab-pxc4, pxc-2 while pxc-3 is killed and comes back 9 s later. The cluster takes no
+# write for 5 s (until the dead member is given up: view 3 → 2), then pxc-3 returns and
+# pxc-2 is the donor of an IST of 98 to 107. A crash did not force an SST.
+scenario: the donor of an IST to a member that had been killed
+expect:
+  writeStall: crit
+allow: [errorLog]
+events: ["Donor of an IST: missed write-sets sent to a joining member, 1 s", "Cluster view changed: 3 → 2 members"]

@@ -1,0 +1,7 @@
+# lab-pxc4, pxc-1 through the whole run: pxc-3 leaves (404), pxc-2 is restarted without its
+# gcache, pxc-3 returns asking for pxc-2 as donor. pxc-1's gcache reaches back to 1 and it
+# is the donor Galera picks ("requested state transfer from 'pxc-2'. Selected pxc-1"):
+# twice the donor of an IST here, once for pxc-2 and once for pxc-3.
+scenario: the member Galera chose over the donor that was asked for
+allow: [errorLog, writeStall]
+events: ["Donor of an IST: missed write-sets sent to a joining member, 1 s"]

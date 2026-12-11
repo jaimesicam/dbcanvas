@@ -1,0 +1,3 @@
+# lab-pxc4, pxc-3 back by IST from pxc-1, with wsrep_sst_donor=pxc-2 in its variables.
+scenario: a PXC member back by IST from another member than the donor it asked for
+allow: [errorLog, tmpDiskTables]

@@ -1,0 +1,7 @@
+# lab-pxc4, PXC 9.7.2: pxc-3 is stopped cleanly with seqno 404 committed, to come back
+# with wsrep_sst_donor=pxc-2.
+scenario: a PXC member leaving, before a return with a pinned donor
+expect:
+  "verdict:serverState": crit
+allow: [errorLog]
+events: ["This member left the cluster with seqno 404 committed"]

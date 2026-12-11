@@ -67,6 +67,7 @@ var advisorRules = map[string]func(*vsModel) *vsVerdict{
 	"semiSync":           adviseSemiSync,
 	"threadPool":         adviseThreadPool,
 	"queryCache":         adviseQueryCache,
+	"myRocks":            adviseMyRocks,
 	"groupReplication":   adviseGroupReplication,
 }
 

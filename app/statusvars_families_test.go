@@ -183,7 +183,7 @@ func TestStatusLabFamilies(t *testing.T) {
 	if tp == nil || tp.Points[5].V["queueWaitUs"] != 10 || tp.Points[5].V["requests"] != 100 {
 		t.Fatalf("thread pool queue wait of the second: %+v", tp)
 	}
-	if a := m.Advisors["threadPool"]; a.Level != vsWarn || !strings.Contains(a.Headline, "20 request(s) starved") || !strings.Contains(a.Headline, "waited 10 µs") {
+	if a := m.Advisors["threadPool"]; a.Level != vsWarn || !strings.Contains(a.Headline, "20 request(s) counted as starved") || !strings.Contains(a.Headline, "waited 10 µs") {
 		t.Errorf("thread pool: %+v", a)
 	}
 	if a := m.Advisors["queryCache"]; a.Level != vsInfo || !strings.Contains(a.Headline, "406 hits, 406 results stored, 319 thrown out") {
@@ -203,6 +203,9 @@ func TestStatusLabFamilies(t *testing.T) {
 		titles = append(titles, e.Title)
 	}
 	all := strings.Join(titles, " | ")
+	if a := m.Advisors["myRocks"]; a.Level != vsWarn || !strings.Contains(a.Headline, "1 stops") {
+		t.Errorf("a MyRocks stop is a warning: %+v", a)
+	}
 	for _, want := range []string{"request(s) starved in the thread pool's queue", "3 audit event(s) lost", "MyRocks stopped writes ×1"} {
 		if !strings.Contains(all, want) {
 			t.Errorf("no event %q in: %s", want, all)
@@ -213,5 +216,58 @@ func TestStatusLabFamilies(t *testing.T) {
 	}
 	if a, c, ok := vsPoolWait("avg: 7.822, min: 0.000, max: 1167.000, dev: 38.782, cnt: 3189"); !ok || a != 7.822 || c != 3189 {
 		t.Errorf("vsPoolWait: %v %v %v", a, c, ok)
+	}
+}
+
+// A saturated thread pool is judged by how long requests waited for a thread, across the
+// gaps its own status samples have for the same reason; the starvation counter is not the
+// signal (lab: 0 while requests waited a minute). MyRocks stalls name the limit that was hit.
+func TestStatusThreadPoolSaturatedAndMyRocksStall(t *testing.T) {
+	var b strings.Builder
+	cnt, sum, up := 300.0, 3000.0, 900
+	stops, slow, micros := 0, 0, 0
+	for i := 0; i < 20; i++ {
+		waiting := 0
+		switch {
+		case i == 8: // the sample that got through after a minute: 100 requests waited 12 s each
+			up += 60
+			cnt, sum, waiting = cnt+100, sum+100*12e6, 46
+		case i > 0:
+			up++
+			cnt, sum = cnt+80, sum+80*60
+		}
+		if i >= 10 {
+			stops, slow, micros = stops+2, slow+100, micros+500000
+		}
+		b.WriteString(vsTestSample("Uptime", fmt.Sprint(up), "Questions", fmt.Sprint(i*100), "Threadpool_threads", "4", "Threadpool_idle_threads", "3",
+			"Threadpool_requests_waiting_in_queue", fmt.Sprint(waiting), "Threadpool_requests_waiting_in_hp_queue", "0", "Threadpool_requests_starved_in_queue", "0",
+			"Threadpool_average_queue_wait_us", fmt.Sprintf("avg: %.3f, min: 0.000, max: %d, dev: 1.000, cnt: %.0f", sum/cnt, map[bool]int{false: 224, true: 60021602}[i >= 8], cnt),
+			"rocksdb_rows_read", "0", "rocksdb_rows_inserted", fmt.Sprint(i*60000), "rocksdb_rows_updated", "0", "rocksdb_rows_deleted", "0",
+			"rocksdb_stall_micros", fmt.Sprint(micros), "rocksdb_stall_total_stops", fmt.Sprint(stops), "rocksdb_stall_total_slowdowns", fmt.Sprint(slow),
+			"rocksdb_stall_memtable_limit_stops", fmt.Sprint(stops), "rocksdb_stall_l0_file_count_limit_slowdowns", fmt.Sprint(slow)))
+	}
+	m := vsTestModel(t, map[string]string{"2026_12_11_10_00_00-mysqladmin": b.String(), "2026_12_11_10_00_00-variables": "thread_pool_max_threads\t4\n"})
+	a := m.Advisors["threadPool"]
+	if a.Level != vsCrit || !strings.Contains(a.Headline, "requests waited for a thread: 12.0 s on average for the 100") ||
+		!strings.Contains(a.Headline, "up to 46 waiting at a sample") || !strings.Contains(a.Headline, "the longest wait since start-up rose to 60.0 s") ||
+		!strings.Contains(a.Headline, "4 worker threads of at most 4 (thread_pool_max_threads)") {
+		t.Errorf("saturated pool: %+v", a)
+	}
+	r := m.Advisors["myRocks"]
+	if r.Level != vsWarn || !strings.Contains(r.Headline, "writers were held 5.0 s in total over 10 s (up to 500 ms in one second)") ||
+		!strings.Contains(r.Headline, "20 stops at the memtable limit") || !strings.Contains(r.Headline, "1000 slowdowns at the level-0 file limit") {
+		t.Errorf("MyRocks stall: %+v", r)
+	}
+	n := 0
+	for _, e := range m.Events {
+		if strings.HasPrefix(e.Title, "MyRocks stopped writes") {
+			n++
+			if e.Title != "MyRocks stopped writes ×20" {
+				t.Errorf("the seconds of one stall are one event: %s", e.Title)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d stop events, want 1", n)
 	}
 }

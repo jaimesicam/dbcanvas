@@ -199,3 +199,29 @@ func TestStatusTLSFlushingAndRedoETA(t *testing.T) {
 		t.Errorf("redo with its seconds to the limit: %+v", redo)
 	}
 }
+
+// Flushing far past innodb_io_capacity_max is not paced flushing: the redo log is full and
+// InnoDB flushes as fast as it can. The finding takes the redo finding's level and does not
+// advise raising the ceiling. (Lab: 4,800 pages a second against a ceiling of 100.)
+func TestStatusFlushingPastItsCeiling(t *testing.T) {
+	var b strings.Builder
+	flushed := 0
+	for i := 0; i < 40; i++ {
+		age := 99_000_000
+		if i < 5 {
+			age = 1_000_000
+		} else {
+			flushed += 4800
+		}
+		b.WriteString(vsTestSample("Uptime", fmt.Sprint(300+i), "Innodb_buffer_pool_pages_flushed", fmt.Sprint(flushed),
+			"Innodb_checkpoint_age", fmt.Sprint(age), "Innodb_checkpoint_max_age", "100000000", "Questions", fmt.Sprint(i*10)))
+	}
+	m := vsTestModel(t, map[string]string{"2026_12_11_10_00_00-mysqladmin": b.String(), "2026_12_11_10_00_00-variables": "innodb_io_capacity_max\t100\n"})
+	fl := m.Advisors["flushing"]
+	if fl.Level != vsCrit || !strings.Contains(fl.Headline, "4.8k pages/s flushed in 35 of 39 s, 48 times innodb_io_capacity_max (100)") {
+		t.Errorf("flushing past its ceiling: %+v", fl)
+	}
+	if strings.Contains(fl.Action, "raise innodb_io_capacity_max") || !strings.Contains(fl.Action, "innodb_redo_log_capacity") {
+		t.Errorf("the advice is room for the redo log, not a higher ceiling: %s", fl.Action)
+	}
+}

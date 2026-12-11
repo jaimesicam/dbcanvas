@@ -168,7 +168,15 @@ func (s *vsStatus) roundScale(name string) float64 {
 		}
 		if cost := s.ownMeasuredRound(name); len(ds) >= 5 && cost > 0 {
 			sort.Float64s(ds)
-			if typical := ds[len(ds)/2]; typical < cost {
+			// The row and byte counters' cost is a formula in the number of variables, right
+			// to a few rows on 9.7 and 32 rows short on Percona Server 8.0.46 (1,230 where
+			// the formula says 1,198). Within 5% above it the typical second is taken as
+			// the cost itself; the findings on these counters start in the thousands.
+			limit := cost
+			if name == "Handler_write" || name == "Handler_read_rnd_next" || name == "Bytes_sent" {
+				limit = cost * 1.05
+			}
+			if typical := ds[len(ds)/2]; typical < limit {
 				scale = typical / cost
 			}
 		}
@@ -316,6 +324,13 @@ func deriveStatusMeasures(m *vsModel, st *vsStatus) {
 			}
 			if seen {
 				p.V["write"], p.V["writeOther"] = all, other
+				// The capture never writes. Where its share was fitted from seconds that
+				// held a steady load of somebody else's (Percona Server 8.0.46 lab: a round
+				// costs 52, one writer made every second read 67, and the fit took all 67),
+				// the statements left over cannot be fewer than the writes counted.
+				if net, ok := p.V["questionsNet"]; ok && net < all {
+					p.V["questionsNet"] = all
+				}
 			}
 		}
 	}

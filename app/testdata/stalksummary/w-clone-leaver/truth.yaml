@@ -1,0 +1,7 @@
+# lab-pxc4 with wsrep_sst_method=clone in my.cnf: pxc-3 is stopped cleanly with seqno 1048
+# committed and its grastate.dat is then removed.
+scenario: a PXC member leaving, before an SST by clone
+expect:
+  "verdict:serverState": crit
+allow: [errorLog]
+events: ["This member left the cluster with seqno 1048 committed"]

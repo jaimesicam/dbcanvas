@@ -16,7 +16,9 @@
 //     write-set its gcache can still send. A joiner that left at S needs S+1.
 //   - A donor reads Donor/Desynced in the second the cluster's view grows: for one sample
 //     and with no backup lock for an IST; for 15 s with LOCK TABLES FOR BACKUP inside for
-//     an SST (xtrabackup).
+//     an SST by xtrabackup; for 6 s with INSTALL PLUGIN at its start and UNINSTALL PLUGIN
+//     at its end, and no lock at all, for an SST by clone (a fourth run, wsrep_sst_method
+//     = clone, the joiner's grastate.dat removed).
 //   - A joiner sampled while it receives an IST states the range itself
 //     (wsrep_ist_receive_seqno_start and _end).
 //   - After an IST the joiner's Innodb_redo_log_uuid is the one it had and its own gcache
@@ -48,8 +50,10 @@ type vsDonorSpell struct {
 	From int64 `json:"from"`
 	To   int64 `json:"to"`
 	Secs int   `json:"secs"`
-	// Kind: "SST" when a backup lock was taken inside the spell, "IST" otherwise.
-	Kind string `json:"kind"`
+	// Kind: "SST" when a backup lock was taken inside the spell (xtrabackup) or the clone
+	// plugin was installed inside it (clone), "IST" otherwise. Method says which.
+	Kind   string `json:"kind"`
+	Method string `json:"method,omitempty"`
 	// Downto: how far back this member's gcache reached when the spell began.
 	Downto float64 `json:"downto,omitempty"`
 }
@@ -133,8 +137,23 @@ func deriveMembership(m *vsModel, st *vsStatus) *vsMembership {
 				}
 			}
 		}
-		if lockAt > 0 {
-			sp.Kind = "SST"
+		// Clone: the SST script installs the clone plugin on the donor for the transfer
+		// and removes it after. No lock is taken.
+		cloneAt := 0
+		if c := st.cols["Com_install_plugin"]; c != nil && lockAt == 0 {
+			for k := i; k <= j+1 && k < n; k++ {
+				if a, okA := c.at(k - 1); okA {
+					if b, okB := c.at(k); okB && b > a && cloneAt == 0 {
+						cloneAt = k
+					}
+				}
+			}
+		}
+		switch {
+		case lockAt > 0:
+			sp.Kind, sp.Method = "SST", "xtrabackup"
+		case cloneAt > 0:
+			sp.Kind, sp.Method = "SST", "clone"
 		}
 		reach := ""
 		if d, ok := vsSeqno(down, i); ok {
@@ -142,7 +161,12 @@ func deriveMembership(m *vsModel, st *vsStatus) *vsMembership {
 			reach = fmt.Sprintf(" Its gcache reached back to seqno %.0f at that moment.", d)
 		}
 		out.Donor = append(out.Donor, sp)
-		if sp.Kind == "SST" {
+		if sp.Method == "clone" {
+			ev(i, "wsrep_local_state_comment", fmt.Sprintf("Donor of an SST by clone: a full copy of the data sent to a joining member, %d s", sp.Secs),
+				fmt.Sprintf("This member was Donor/Desynced for %d s from the second the cluster's view grew, and the clone plugin was installed in that time (at %s) and removed after: it sent its whole data directory to the member that joined, by clone. "+
+					"A joiner gets a full copy when no member's gcache still holds the write-sets it missed, or when it does not know its own position.%s Clone takes no backup lock; while it is a donor the member takes no part in flow control.",
+					sp.Secs, vsClockT(st.T(cloneAt)), reach), vsWarn, float64(sp.Secs))
+		} else if sp.Kind == "SST" {
 			ev(i, "wsrep_local_state_comment", fmt.Sprintf("Donor of an SST: a full copy of the data sent to a joining member, %d s", sp.Secs),
 				fmt.Sprintf("This member was Donor/Desynced for %d s from the second the cluster's view grew, and took a backup lock in that time (at %s): it streamed its whole data directory to the member that joined. "+
 					"A joiner gets a full copy when no member's gcache still holds the write-sets it missed.%s While it is a donor it takes no part in flow control, and the backup reads every page.",

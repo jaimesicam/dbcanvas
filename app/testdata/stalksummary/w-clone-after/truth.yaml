@@ -1,0 +1,4 @@
+# lab-pxc4, pxc-3 from the second it answered after the SST by clone (Uptime 13): another
+# redo log UUID (2258103739, it was 2285850242) and a gcache that starts at seqno 1075.
+scenario: a PXC member just back by SST by clone
+allow: [errorLog, tmpDiskTables]

@@ -1,0 +1,10 @@
+# lab-ps2, Percona Server 9.7.4 with innodb_io_capacity_max=100 and the smallest redo log
+# (8 MB): four clients updating 2,000-row ranges for 25 s from 18:40:58Z. The checkpoint age
+# stands at its limit and InnoDB flushes 4,000 to 6,500 pages a second, 40 to 65 times its
+# ceiling: with the redo log full the ceiling does not hold.
+scenario: flushing far past innodb_io_capacity_max because the redo log is full
+expect:
+  checkpointAge: crit
+  flushing: crit
+  "verdict:redo": crit
+allow: [errorLog, "verdict:scans", handlerReadRndNext, writeStall]

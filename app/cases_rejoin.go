@@ -61,14 +61,27 @@ func caseRejoinReading(caps []caseCapture, a, b caseCapture, nameOf, frameOf map
 	// What the member itself said.
 	var text []string
 	leftAt := endA
+	clean := false
 	if mb := a.m.Capture; mb != nil && mb.Membership != nil && mb.Membership.LeftAt > 0 {
+		clean = true
 		leftAt = utc(a, mb.Membership.LeftAt)
 		text = append(text, fmt.Sprintf("%s left the cluster at %s UTC with seqno %.0f committed, and the server the next capture sampled was started at %s.", who, clockT(leftAt), left, clockT(startB)))
 	} else {
 		text = append(text, fmt.Sprintf("%s had seqno %.0f committed in the last sample of %s (%s UTC), and the server the next capture sampled was started at %s. It had committed at least that when it stopped.",
 			who, left, a.it.Name, clockT(endA), clockT(startB)))
+		if c := a.m.Capture; c != nil && c.StatusEnded > 0 {
+			// Lab: kill -9 with a writer running. The last sample still read Synced, at 95;
+			// grastate.dat held seqno -1; the start recovered 97 from InnoDB and an IST of
+			// 98 to 107 followed.
+			text = append(text, "Its status samples stop there with the member still in its cluster: it did not leave cleanly (a crash or a kill). "+
+				"A member that dies has no saved position (seqno -1 in grastate.dat); the start recovers it from InnoDB, so a crash by itself does not force a full copy.")
+		}
 	}
-	text = append(text, fmt.Sprintf("To catch up without a full copy it needed every write-set from %.0f on.", need))
+	if clean {
+		text = append(text, fmt.Sprintf("To catch up without a full copy it needed every write-set from %.0f on.", need))
+	} else {
+		text = append(text, fmt.Sprintf("To catch up without a full copy it needed the write-sets after its position: from %.0f at the earliest.", need))
+	}
 	cites := []caseCite{{Item: a.it.ID, File: "mysqladmin", T: leftAt, What: "wsrep_last_committed, wsrep_local_state_comment"},
 		{Item: b.it.ID, File: "mysqladmin", T: utc(b, sb.T(0)), What: "Uptime, Innodb_redo_log_uuid"}}
 	items, nodes := []string{a.it.ID, b.it.ID}, []string{a.it.NodeID}
@@ -159,7 +172,11 @@ func caseRejoinReading(caps []caseCapture, a, b caseCapture, nameOf, frameOf map
 			group = o.seq
 		}
 		if o.donor != nil {
-			donor = append(donor, fmt.Sprintf("%s was the donor (Donor/Desynced for %d s from %s)", o.name, o.donor.Secs, clockT(o.donorAt)))
+			how := ""
+			if o.donor.Method == "clone" {
+				how = ", by clone"
+			}
+			donor = append(donor, fmt.Sprintf("%s was the donor (Donor/Desynced for %d s from %s%s)", o.name, o.donor.Secs, clockT(o.donorAt), how))
 		}
 		if o.lostAt > 0 {
 			s := fmt.Sprintf("%s's gcache dropped its older write-sets at %s", o.name, clockT(o.lostAt))
@@ -191,16 +208,28 @@ func caseRejoinReading(caps []caseCapture, a, b caseCapture, nameOf, frameOf map
 			r.Title = who + " came back by SST, not IST: no member's gcache still held what it had missed"
 			text = append(text, fmt.Sprintf("No member could send it the write-sets from %.0f (an IST), so it was given a full copy of the data instead (an SST): its redo log UUID is %s before and %s after.", need, dirA, dirB))
 		default:
+			// Lab: grastate.dat removed from a cleanly stopped member. It started with
+			// "Local state: 00000000-0000-0000-0000-000000000000:-1" and was given an SST
+			// though both other members held everything since it left. (A member killed
+			// with kill -9 kept its file and recovered its position: IST. A donor named by
+			// wsrep_sst_donor that cannot serve the range does not cause this either:
+			// Galera picked the member that could.)
 			text = append(text, fmt.Sprintf("%s could still have sent the write-sets from %.0f, and it was given a full copy all the same: its redo log UUID is %s before and %s after. "+
-				"That happens when the joiner cannot trust its own position (a crash leaves seqno -1 in grastate.dat), when its state UUID differs, or when the donor chosen is one that cannot serve the range. "+
-				"Its error log says which, at \"State transfer required\".", vsJoinAnd(could), need, dirA, dirB))
+				"That happens when the joiner does not know its own position when it starts: grastate.dat missing or damaged, or a state UUID that is not the cluster's (a data directory from somewhere else). "+
+				"Its error log says so at \"State transfer required\", where \"Local state\" then reads all zeros and -1.", vsJoinAnd(could), need, dirA, dirB))
 		}
 		if len(lost) > 0 {
 			text = append(text, vsJoinAnd(lost)+".")
 		}
-		r.Advice = "A member that is down while more write-sets are written than gcache.size holds comes back by SST: slower, and a load on the donor. " +
-			"Size gcache.size for the bytes the cluster writes during the longest outage a member should survive (wsrep_replicated_bytes and wsrep_received_bytes give the rate), " +
-			"and keep single transactions small: one write-set larger than what is free pushes out everything older."
+		switch {
+		case len(others) > 0 && len(could) > 0:
+			r.Advice = "The gcache was not the reason here: a member still held what this one had missed. Look at why it started without a position: " +
+				"grastate.dat on that node (removed, emptied, or restored from elsewhere) and the first lines of its error log after the start."
+		default:
+			r.Advice = "A member that is down while more write-sets are written than gcache.size holds comes back by SST: slower, and a load on the donor. " +
+				"Size gcache.size for the bytes the cluster writes during the longest outage a member should survive (wsrep_replicated_bytes and wsrep_received_bytes give the rate), " +
+				"and keep single transactions small: one write-set larger than what is free pushes out everything older."
+		}
 	default:
 		r.Level = vsInfo
 		r.Title = who + " came back by IST: a member still held the write-sets it had missed"
@@ -224,6 +253,26 @@ func caseRejoinReading(caps []caseCapture, a, b caseCapture, nameOf, frameOf map
 	}
 	if len(donor) > 0 {
 		text = append(text, vsJoinAnd(donor)+".")
+	}
+	// The donor it asked for, when another served it. Lab: pxc-3 had wsrep_sst_donor=pxc-2,
+	// whose gcache began after pxc-3's position; Galera logged "requested state transfer
+	// from 'pxc-2'. Selected pxc-1 as donor" and pxc-1 sent an IST.
+	if asked := strings.TrimSpace(strings.Trim(b.m.vars["wsrep_sst_donor"], ",")); asked != "" {
+		served := ""
+		for _, o := range others {
+			if o.donor != nil {
+				served = o.name
+			}
+		}
+		if served != "" && !strings.EqualFold(caseShort(asked), served) {
+			s := fmt.Sprintf("It had asked for %s as its donor (wsrep_sst_donor); %s served it.", asked, served)
+			for _, o := range others {
+				if strings.EqualFold(caseShort(asked), o.name) && o.downto > need {
+					s = fmt.Sprintf("It had asked for %s as its donor (wsrep_sst_donor), whose gcache did not reach back far enough for an IST; Galera chose %s, which could.", asked, served)
+				}
+			}
+			text = append(text, s)
+		}
 	}
 	r.Text = strings.Join(text, " ")
 	r.Items, r.Nodes, r.Cites = items, nodes, cites
