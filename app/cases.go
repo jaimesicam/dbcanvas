@@ -167,6 +167,14 @@ type caseFacts struct {
 	Lines    int        `json:"lines,omitempty"`
 	Summary  string     `json:"summary,omitempty"`
 	Problems []string   `json:"problems,omitempty"`
+	// From a capture's status file (cases_status.go): its clock exactly, the data
+	// directory's identity, where it sits in a Galera cluster's sequence, and notes on the
+	// server's life.
+	ClockOffset *int64   `json:"clockOffset,omitempty"`
+	DataDir     string   `json:"dataDir,omitempty"`
+	SeqFrom     int64    `json:"seqFrom,omitempty"`
+	SeqTo       int64    `json:"seqTo,omitempty"`
+	Notes       []string `json:"notes,omitempty"`
 }
 
 type caseMemb struct {
@@ -664,8 +672,6 @@ func caseReadLog(f *caseFacts, medium string, data []byte) {
 	}
 }
 
-var caseAdmStrRe = regexp.MustCompile(`(?m)^\|\s*(wsrep_gcomm_uuid|wsrep_local_state_uuid|wsrep_cluster_state_uuid)\s*\|\s*([0-9a-f-]{36})\s*\|`)
-
 func caseReadPtStalk(f *caseFacts, data []byte) {
 	m, err := parsePtStalk(data)
 	if err != nil {
@@ -709,17 +715,8 @@ func caseReadPtStalk(f *caseFacts, data []byte) {
 			f.ZoneOK, f.ZoneHow = true, "system_time_zone="+v+" in its variables"
 		}
 	}
-	// String status values the charts do not keep: Galera's own and its cluster's UUIDs.
-	if r, ok := caseTarMember(data, "-mysqladmin"); ok {
-		for _, mm := range caseAdmStrRe.FindAllStringSubmatch(string(r), 4) {
-			switch mm[1] {
-			case "wsrep_gcomm_uuid":
-				f.Keys = caseAddKey(f.Keys, "galera:"+mm[2])
-			default:
-				f.Frame = caseAddKey(f.Frame, "galera-group:"+mm[2])
-			}
-		}
-	}
+	// What the status file states: the clock, identities, the cluster's members.
+	caseStatusFacts(f, m)
 	if m.Replica != nil && m.Replica.Source != "" {
 		f.Source = caseAddKey(f.Source, "host:"+caseNorm(m.Replica.Source))
 		f.Kind = "replication"
@@ -1099,6 +1096,9 @@ func caseClocks(c *caseRecord) {
 		it.Clock = caseClock{Zone: it.Facts.Zone}
 		if it.Facts.ZoneOK {
 			off, _ := caseZoneOffset(it.Facts.Zone)
+			if it.Facts.ClockOffset != nil { // stated by the capture itself, to the second
+				off = *it.Facts.ClockOffset
+			}
 			it.Clock.Fixed, it.Clock.Offset, it.Clock.How = true, off, it.Facts.ZoneHow
 		}
 	}

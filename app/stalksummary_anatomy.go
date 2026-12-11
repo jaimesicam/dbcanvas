@@ -44,6 +44,10 @@ type vsCapture struct {
 	// Status is the status file as read: samples, variables, the ones the catalogue does
 	// not have, and counters that went backwards. See statusvars.go.
 	Status *vsStatusFacts `json:"status,omitempty"`
+	// ClockOffset: seconds to add to this capture's times (the host's local time, read as if
+	// UTC) to get UTC, when the capture says; ClockHow is where it says so.
+	ClockOffset *int64 `json:"clockOffset,omitempty"`
+	ClockHow    string `json:"clockHow,omitempty"`
 	// States: performance_schema dropping data, the certificate's end, states that are wrong
 	// whenever seen. See statusvars_events.go.
 	States *vsStatusStates `json:"states,omitempty"`
@@ -272,6 +276,9 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, st *vsStatus) *vsCaptu
 		}
 	}
 	c.Status = st.Facts()
+	if off, how, ok := vsClockOffset(by, st); ok {
+		c.ClockOffset, c.ClockHow = &off, how
+	}
 	c.States = vsReadStatusStates(st)
 	// Status samples that stop before the capture was due to end: mysqladmin exits when the
 	// server goes away (lab p-kill9: samples stop at the kill, and the 44 s after it, the
@@ -493,4 +500,48 @@ func vsMysqldCPU(files []namedFile, cpus int) (cpu, share float64) {
 	sort.Float64s(cpusX)
 	sort.Float64s(shares)
 	return cpusX[len(cpusX)/2], shares[len(shares)/2]
+}
+
+var vsTSEpochRe = regexp.MustCompile(`(?m)^TS\s+(\d+)\.\d+\s+(\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})`)
+
+// vsClockOffset finds what to add to the capture's own times to get UTC. The capture's
+// times are the host's local time; two things in it carry UTC as well: pt-stalk's "TS" line
+// at the head of each per-second sample (the epoch beside the local time), and, in the
+// status file, Deprecated_use_i_s_processlist_last_timestamp (microseconds since the epoch,
+// set every second by pt-stalk's own process-list query).
+func vsClockOffset(by map[string][]namedFile, st *vsStatus) (int64, string, bool) {
+	snap := func(d int64) int64 { // a time zone is a multiple of 15 minutes
+		if r := int64(math.Round(float64(d)/900)) * 900; absI64(d-r) <= 90 {
+			return r
+		}
+		return d
+	}
+	for _, suf := range []string{"processlist", "netstat", "vmstat", "iostat", "mpstat", "df", "meminfo"} {
+		for _, f := range by[suf] {
+			head := f.data
+			if len(head) > 4096 {
+				head = head[:4096]
+			}
+			if mm := vsTSEpochRe.FindSubmatch(head); mm != nil {
+				epoch, _ := strconv.ParseInt(string(mm[1]), 10, 64)
+				if local, err := time.Parse("2006-01-02 15:04:05", string(mm[2])); err == nil && epoch > 0 {
+					return snap(epoch - local.Unix()), "pt-stalk's TS lines carry the epoch beside the local time (" + suf + ")", true
+				}
+			}
+		}
+	}
+	c := st.Col("Deprecated_use_i_s_processlist_last_timestamp")
+	var ds []int64
+	for i := 1; i < st.N(); i++ {
+		a, okA := c.at(i - 1)
+		b, okB := c.at(i)
+		if okA && okB && b > a && !st.Restart(i) { // set within the last second
+			ds = append(ds, int64(b/1e6)-st.T(i))
+		}
+	}
+	if len(ds) >= 3 {
+		sort.Slice(ds, func(i, j int) bool { return ds[i] < ds[j] })
+		return snap(ds[len(ds)/2]), "the status file's own UTC timestamp (Deprecated_use_i_s_processlist_last_timestamp), set every second by the capture's process-list query", true
+	}
+	return 0, "", false
 }

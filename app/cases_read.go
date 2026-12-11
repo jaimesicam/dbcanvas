@@ -92,6 +92,7 @@ type caseReadingOut struct {
 	Questions []caseQuestion `json:"questions"`
 	Gaps      []caseGap      `json:"gaps"`
 	NotRead   []string       `json:"notRead,omitempty"` // items with no reader yet, or unread
+	caps      []caseCapture  // the captures as read, for what compares two of them
 	Rules     string         `json:"rules"`
 	ReadAt    string         `json:"readAt"`
 }
@@ -109,7 +110,9 @@ func caseTopicOf(id string) string {
 		{"space", "disk-full diskfull wal-full diskspace"},
 		{"restart", "crash unclean-restart clean-stop bootstrap killed startup restart"},
 		{"refused", "too-many-connections conn-limit connlimit proxysql pgbouncer refused aborted"},
-		{"replica", "replication repl lag source- silent-reconnect too-stale replicalag replica"},
+		{"throughput", "purgelag iopending bufferpoolpressure"},
+		{"unreachable", "serverstate"},
+		{"replica", "replication repl lag source- silent-reconnect too-stale replicalag replica applyscan"},
 		{"unreachable", "partition quorum unavailab disagreement member-down dcs-lost split no-primary noprimary election failover vote cluster-down"},
 		{"membership", "sst ist desync transfer clone initial-sync rejoin"},
 		{"stall", "flow-control flowcontrol toi big-writeset bigwriteset rsu chained-stall conflicts galera writestall"},
@@ -161,7 +164,13 @@ func caseRead(c *caseRecord) *caseReadingOut {
 		}
 		switch {
 		case it.Medium == medPtStalk:
-			out.Readings = append(out.Readings, caseReadCapture(c, it)...)
+			rs, m := caseReadCapture(c, it)
+			out.Readings = append(out.Readings, rs...)
+			if m != nil {
+				cp := caseCapture{it: it, m: m}
+				out.caps = append(out.caps, cp)
+				out.Readings = append(out.Readings, caseEventReadings(cp)...)
+			}
 		case caseMediumInfo[it.Medium].Reader == "log-summary":
 			logItems = append(logItems, it)
 		default:
@@ -171,6 +180,8 @@ func caseRead(c *caseRecord) *caseReadingOut {
 	if len(logItems) > 0 {
 		out.Readings = append(out.Readings, caseReadLogs(c, logItems)...)
 	}
+	// What two captures say about each other in the same second.
+	out.Readings = append(out.Readings, caseCompareCaptures(c, out.caps)...)
 	for i := range out.Readings {
 		r := &out.Readings[i]
 		if r.Node != "" {
@@ -181,6 +192,7 @@ func caseRead(c *caseRecord) *caseReadingOut {
 	caseIncidents(c, out)
 	out.Questions = caseQuestions(c, out)
 	out.Gaps = caseGaps(c, out)
+	out.caps = nil // the models are large; nothing after this needs them
 	sort.SliceStable(out.Readings, func(i, j int) bool { return out.Readings[i].At < out.Readings[j].At })
 	if key != "" {
 		caseReadCache.Store(key, out)
@@ -202,14 +214,14 @@ func caseItemBytes(cid int64, it caseItem) []byte {
 }
 
 // caseReadCapture takes Stalk Summary's findings (after its gates) with their citations.
-func caseReadCapture(c *caseRecord, it caseItem) []caseReading {
+func caseReadCapture(c *caseRecord, it caseItem) ([]caseReading, *vsModel) {
 	data := caseItemBytes(c.ID, it)
 	if data == nil {
-		return nil
+		return nil, nil
 	}
 	m, err := parsePtStalk(data)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	off := it.Clock.Offset
 	var out []caseReading
@@ -265,7 +277,7 @@ func caseReadCapture(c *caseRecord, it caseItem) []caseReading {
 				Cites: []caseCite{{Item: it.ID, File: "mysqladmin", T: m.Capture.StatusEnded + off, What: "the last status sample"}}})
 		}
 	}
-	return out
+	return out, m
 }
 
 var caseAdvisorTitles = map[string]string{
@@ -275,6 +287,8 @@ var caseAdvisorTitles = map[string]string{
 	"historyList": "Purge (history list)", "galera": "Galera flow control", "innodbTrx": "Long transactions",
 	"tmpDiskTables": "Temporary tables on disk", "slowQueries": "Slow queries", "abortedConns": "Aborted connections",
 	"tableCache": "Table cache", "handlerReadRndNext": "Table scans", "swap": "Swap", "memory": "Memory",
+	"bufferPoolPressure": "Buffer pool pressure", "purgeLag": "Purge lag", "applyScan": "Replica applying by scan",
+	"galeraConflicts": "Galera conflicts", "writeStall": "Writes stopped", "ioPending": "InnoDB I/O in flight",
 }
 
 func caseTitleFor(id string, v vsVerdict) string {
@@ -377,7 +391,7 @@ const (
 	caseJoinExplainSecs = 120 // a cause in one medium up to this long before its effect
 )
 
-var caseCauseTopics = map[string]bool{"unreachable": true, "restart": true, "membership": true, "space": true}
+var caseCauseTopics = map[string]bool{"unreachable": true, "restart": true, "membership": true, "space": true, "action": true}
 var caseEffectTopics = map[string]bool{"stall": true, "throughput": true, "waiting": true, "replica": true, "refused": true}
 
 // caseJoin corroborates, explains and contradicts across media. A joined reading replaces
@@ -393,6 +407,19 @@ func caseJoin(c *caseRecord, out *caseReadingOut) {
 	for i := range rs {
 		for j := i + 1; j < len(rs); j++ {
 			a, b := &rs[i], &rs[j]
+			// An event read from one capture's counters (an ALTER, a large write-set, a
+			// member leaving Synced) is a cause for a finding in another capture of the same
+			// frame: "writes stopped on spx-2; ALTER TABLE ran on spx-1 in the same second".
+			if ev, fd := a, b; (a.Kind == "event") != (b.Kind == "event") && a.At != 0 && b.At != 0 {
+				if b.Kind == "event" {
+					ev, fd = b, a
+				}
+				d := fd.At - ev.At
+				if fd.Kind == "finding" && caseEffectTopics[fd.Topic] && fd.ExplainedBy == "" && caseShares(ev.Items, fd.Items) == "" &&
+					ev.Node != "" && fd.Node != "" && frameOf[ev.Node] != "" && frameOf[ev.Node] == frameOf[fd.Node] && d >= -3 && d <= 15 {
+					fd.ExplainedBy = ev.ID
+				}
+			}
 			if caseShares(a.Media, b.Media) != "" || a.At == 0 || b.At == 0 {
 				continue
 			}
@@ -535,6 +562,30 @@ func caseIncidents(c *caseRecord, out *caseReadingOut) {
 			incs = append(incs, caseIncident{N: len(incs) + 1, From: r.At, To: end, Level: r.Level, Title: r.Title,
 				Nodes: append([]string{}, r.Nodes...), Readings: []string{r.ID}, Media: append([]string{}, r.Media...)})
 			r.Incident = len(incs)
+		}
+	}
+	// An event belongs to the incident of the finding it explains; a reading made from two
+	// captures to the incident it falls in.
+	for i := range out.Readings {
+		r := &out.Readings[i]
+		if r.Incident != 0 {
+			continue
+		}
+		switch {
+		case r.Kind == "event":
+			for _, x := range out.Readings {
+				if x.ExplainedBy == r.ID && x.Incident > 0 && r.Incident == 0 {
+					r.Incident = x.Incident
+					incs[x.Incident-1].Readings = append(incs[x.Incident-1].Readings, r.ID)
+				}
+			}
+		case r.Kind == "joined" && len(r.Joined) == 0 && r.At > 0:
+			for _, in := range incs {
+				if r.At >= in.From-caseJoinSameSecs && r.At <= in.To+caseJoinSameSecs && caseShares(in.Nodes, r.Nodes) != "" {
+					r.Incident = in.N
+					break
+				}
+			}
 		}
 	}
 	for i := range out.Readings {
@@ -817,6 +868,7 @@ func caseGaps(c *caseRecord, out *caseReadingOut) []caseGap {
 				Collect: "the same node's error log (a server start anchors them), its system_time_zone, or an offset set by hand"})
 		}
 	}
+	gaps = append(gaps, caseStatusGaps(c, out.caps)...)
 	sort.SliceStable(gaps, func(i, j int) bool { return gaps[i].Weight > gaps[j].Weight })
 	return gaps
 }

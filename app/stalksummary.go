@@ -1060,6 +1060,18 @@ type vsReplica struct {
 	Source       string `json:"source,omitempty"`
 	// Delay is SOURCE_DELAY: a replica configured to stay behind by this many seconds.
 	Delay float64 `json:"delay,omitempty"`
+	// pos: where the receiver and the applier were in the source's binary log at each
+	// sample (for Case Analysis, which has the source's position in the same second).
+	pos []vsReplPos
+}
+
+// vsReplPos is one SHOW REPLICA STATUS sample's positions in the source's binary log.
+type vsReplPos struct {
+	T        int64
+	ReadFile string // Source_Log_File: the file the receiver is reading
+	ReadPos  float64
+	ExecFile string // Relay_Source_Log_File: the file the applier has executed up to
+	ExecPos  float64
 }
 
 func parseReplication(m *vsModel, files []namedFile) {
@@ -1141,6 +1153,24 @@ func parseReplication(m *vsModel, files []namedFile) {
 			if v, ok := field(line, "Source_Host", "Master_Host"); ok {
 				rep.Source = v
 				continue
+			}
+			if v, ok := field(line, "Source_Log_File", "Master_Log_File"); ok {
+				rep.pos = append(rep.pos, vsReplPos{T: sampleT(), ReadFile: v})
+				continue
+			}
+			if k := len(rep.pos) - 1; k >= 0 {
+				if v, ok := field(line, "Read_Source_Log_Pos", "Read_Master_Log_Pos"); ok {
+					rep.pos[k].ReadPos = num(v)
+					continue
+				}
+				if v, ok := field(line, "Relay_Source_Log_File", "Relay_Master_Log_File"); ok {
+					rep.pos[k].ExecFile = v
+					continue
+				}
+				if v, ok := field(line, "Exec_Source_Log_Pos", "Exec_Master_Log_Pos"); ok {
+					rep.pos[k].ExecPos = num(v)
+					continue
+				}
 			}
 			if strings.HasPrefix(line, "Seconds_Behind_Master:") || strings.HasPrefix(line, "Seconds_Behind_Source:") {
 				val := strings.TrimSpace(line[strings.IndexByte(line, ':')+1:])

@@ -178,6 +178,7 @@ const LEVEL_WORD = { crit: 'critical', warn: 'warning', info: 'note', ok: 'ok' }
 // contradicting) are drawn with both badges.
 function Story({ c, r, win, onError }) {
   const [open, setOpen] = useState(null)
+  const [showEvents, setShowEvents] = useState(false)
   if (!c.items.length) return <div className="text-xs text-muted">Add evidence to read.</div>
   if (!r) return <div className="text-xs text-muted">Reading…</div>
   const nodeName = Object.fromEntries(c.nodes.map((n) => [n.id, n.name]))
@@ -185,6 +186,7 @@ function Story({ c, r, win, onError }) {
   const byID = Object.fromEntries(r.readings.map((x) => [x.id, x]))
   const inWin = (x) => !win || (x.at >= win.from && x.at <= win.to)
   const joins = r.readings.filter((x) => x.kind === 'joined' && inWin(x))
+  const events = r.readings.filter((x) => x.kind === 'event' && inWin(x))
   const reading = (x) => (
     <li key={x.id} className={`rounded border-l-2 px-2 py-1.5 ${LEVEL_CLS[x.level] || ''}`}>
       <div className="flex flex-wrap items-baseline gap-x-2 text-[11px]">
@@ -231,8 +233,17 @@ function Story({ c, r, win, onError }) {
       ))}
       {joins.length > 0 && (
         <div>
-          <div className="mb-1 text-sm font-semibold text-fg">Across media</div>
+          <div className="mb-1 text-sm font-semibold text-fg">Across items and media</div>
           <ul className="space-y-1">{joins.map(reading)}</ul>
+        </div>
+      )}
+      {events.length > 0 && (
+        <div>
+          <button type="button" className="mb-1 text-sm font-semibold text-fg underline decoration-dotted" onClick={() => setShowEvents(!showEvents)}>
+            {showEvents ? 'Hide' : 'Show'} the {events.length} events read from the captures' counters
+          </button>
+          <div className="text-[11px] text-muted">Statements such as ALTER and FLUSH, state changes, large transactions: what was done to each server, with its second. One that explains a finding is listed under its incident.</div>
+          {showEvents && <ul className="mt-1 space-y-1">{events.map(reading)}</ul>}
         </div>
       )}
       {r.notRead?.length > 0 && <div className="text-[11px] text-muted">{r.notRead.map((s, i) => <div key={i}>{s}</div>)}</div>}
@@ -538,6 +549,7 @@ function EvidenceTable({ c, nodeName, onTag, onRemove, win, ask, onError }) {
                 <button type="button" className="truncate text-left font-medium text-fg hover:underline" onClick={() => openInReader(c, it, onError)}>{it.name}</button>
                 {it.from && <div className="text-[10px] text-muted">from {it.from}</div>}
                 {it.facts?.summary && <div className="text-[10px] text-muted">{it.facts.summary}</div>}
+                {(it.facts?.notes || []).map((n, i) => <div key={i} className="text-[10px] text-muted">{n}</div>)}
                 {it.why && <div className="text-[10px] text-muted">{it.why}</div>}
                 {it.conflict && <div className="text-[10px] text-warning">{it.conflict}</div>}
                 {(it.facts?.problems || []).map((p, i) => <div key={i} className="text-[10px] text-danger">{p}</div>)}
