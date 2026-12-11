@@ -381,10 +381,17 @@ func adviseScans(m *vsModel) *vsVerdict {
 		return nil
 	}
 	rows := seriesMedian(s, "perSec")
+	raw := rows
+	if indexOf(s.Metrics, "net") >= 0 {
+		rows = seriesMedian(s, "net") // the capture's own status listings are table scans too
+	}
 	means := "Rows read by walking a table in order rather than by looking them up — " +
 		"`Handler_read_rnd_next`. It counts full *table* scans only, so an expensive full " +
 		"*index* scan does not appear here at all."
 	found := fmt.Sprintf("%s rows/s", compactNum(rows))
+	if raw-rows >= 1 {
+		found += fmt.Sprintf(" (%s/s counted, less the capture's own %s/s)", compactNum(raw), compactNum(raw-rows))
+	}
 	todo := "Cross-check against the statement table below, which is sorted by rows examined " +
 		"and catches both kinds."
 	if rows >= scanRowsPerSecWarn {
@@ -476,6 +483,10 @@ func adviseRowLockWaits(m *vsModel) *vsVerdict {
 	means := "How often a statement had to wait for a row lock another transaction held. " +
 		"Sustained waits are the precursor to deadlocks and to unpredictable latency."
 	found := fmt.Sprintf("%s waits/s", compactNum(waits))
+	// How long a wait lasted during the capture, not since start-up (Innodb_row_lock_time_avg).
+	if avg, peak := seriesMean(s, "avgWaitMs"), seriesMax(s, "avgWaitMs"); avg > 0 {
+		found += fmt.Sprintf(" · a wait lasted %s ms on average in this capture, %s ms in its worst second", compactNum(avg), compactNum(peak))
+	}
 	if waits >= 1 {
 		return advice(vsWarn, means, found,
 			"Transactions are contending for the same rows. Shorten them — do the reads before "+
@@ -544,6 +555,14 @@ func adviseQPS(m *vsModel) *vsVerdict {
 		"captures — every other panel explains it, but this is what actually got delivered."
 	found := fmt.Sprintf("%s queries/s — %s select, %s insert, %s update, %s delete",
 		compactNum(q), compactNum(sel), compactNum(ins), compactNum(upd), compactNum(del))
+	// Writes the three counters above do not see: INSERT ... SELECT, REPLACE, multi-table
+	// UPDATE and DELETE, LOAD DATA. Judged by the mean, because they come in bursts.
+	if other := seriesMean(s, "writeOther"); other >= 0.05 {
+		found += fmt.Sprintf(", %s other writes (INSERT ... SELECT, REPLACE, multi-table, LOAD)", compactNum(other))
+	}
+	if net, own := vsNetQPS(m); own > 0 {
+		found += fmt.Sprintf(" · %s/s net of the capture's own %s/s", compactNum(net), compactNum(own))
+	}
 	return advice(vsInfo, means, found,
 		"On its own this is neither good nor bad. Pin this capture as a baseline and load "+
 			"another to see whether a change actually helped.")
@@ -579,6 +598,11 @@ func adviseTmpDiskTables(m *vsModel) *vsVerdict {
 	total := seriesMedian(s, "perSec")
 	own, how := vsOwnTmpDisk(m)
 	n := math.Max(total-own, 0)
+	if indexOf(s.Metrics, "net") >= 0 {
+		// Counted sample by sample from the collectors' own statements.
+		n = seriesMedian(s, "net")
+		own, how = math.Max(total-n, 0), "counted from its own statements in each sample"
+	}
 	means := "Temporary tables that spilled to disk because they outgrew the in-memory limit. " +
 		"Caused by sorts, GROUP BY, DISTINCT and UNION over more rows than will fit. " +
 		"pt-stalk's own performance_schema and information_schema reads create about two a " +
@@ -586,6 +610,12 @@ func adviseTmpDiskTables(m *vsModel) *vsVerdict {
 	found := fmt.Sprintf("%s/s", compactNum(total))
 	if own > 0 {
 		found = fmt.Sprintf("%s/s, of which ~%s/s is the capture's own (%s)", compactNum(total), compactNum(own), how)
+	}
+	if t := m.Series["tmpTables"]; t != nil {
+		if hit := seriesMean(t, "hitMaxRam"); hit > 0 {
+			found += fmt.Sprintf(" · %s/s more overflowed TempTable's memory into mapped files", compactNum(hit))
+			n += hit
+		}
 	}
 	if n >= 1 {
 		return advice(vsWarn, means, found,
@@ -666,9 +696,10 @@ func adviseAbortedConns(m *vsModel) *vsVerdict {
 				other += r
 			}
 		}
+		// Refusals at max_connections are not in Aborted_connects (measured: it stayed at 1
+		// while 599 connections were refused), so nothing is taken off for them.
 		if r := seriesMean(e, "maxConnections"); r > 0 {
-			found += fmt.Sprintf(" · %s/s refused at max_connections (see threads)", compactNum(r))
-			connects = math.Max(connects-r, 0)
+			found += fmt.Sprintf(" · separately, %s/s refused at max_connections (see threads)", compactNum(r))
 		}
 	}
 	if len(causes) > 0 {
@@ -1191,7 +1222,13 @@ func adviseWriteStall(m *vsModel) *vsVerdict {
 	if s == nil || len(s.Points) < vsMinSamples {
 		return nil
 	}
-	w := func(p vsPoint) float64 { return p.V["insert"] + p.V["update"] + p.V["delete"] }
+	// Every statement that changes rows (D2), not only the three the chart draws.
+	w := func(p vsPoint) float64 {
+		if x, ok := p.V["write"]; ok {
+			return x
+		}
+		return p.V["insert"] + p.V["update"] + p.V["delete"]
+	}
 	var xs []float64
 	for _, p := range s.Points {
 		xs = append(xs, w(p))

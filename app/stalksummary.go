@@ -275,6 +275,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	st := vsBuildStatus(statParts)
 	m.status = st
 	hasWsrep := deriveMysqlSeries(m, st)
+	deriveStatusMeasures(m, st)
 	if hasWsrep {
 		m.Source.Engine = "pxc"
 	}
@@ -2083,9 +2084,26 @@ func verdictSaturation(m *vsModel) *vsVerdict {
 	return v
 }
 
-// vsCaptureOwnQPS is the query rate under which a capture is taken to be mostly measuring
-// itself: pt-stalk's collectors alone were measured at about 70 statements a second.
-const vsCaptureOwnQPS = 100
+// vsCaptureIdleQPS: under this many statements a second of its own (net of the capture's),
+// the server is taken to be idle and the capture to be mostly measuring itself.
+const vsCaptureIdleQPS = 30
+
+// vsNetQPS is the statements per second net of the capture's own, and the capture's own.
+// Without a count of the capture's own it is the raw figure and 0.
+func vsNetQPS(m *vsModel) (net, own float64) {
+	s := m.Series["qps"]
+	if s == nil {
+		return 0, 0
+	}
+	if indexOf(s.Metrics, "questionsNet") < 0 {
+		return seriesMedian(s, "questions"), 0
+	}
+	net = seriesMedian(s, "questionsNet")
+	if o := m.Series["ownLoad"]; o != nil {
+		own = seriesMedian(o, "questions")
+	}
+	return net, own
+}
 
 // verdictThroughput is context rather than a problem — but without it there is
 // no way to tell which of two captures is the faster server, which is the first
@@ -2104,7 +2122,12 @@ func verdictThroughput(m *vsModel) *vsVerdict {
 	// pt-stalk asks the server for its status, variables, process list and InnoDB state every
 	// second while it captures, and those statements are counted like any other. On an idle
 	// server that is the whole figure: "69 queries/s sustained" was the capture reading itself.
-	idle := qps < vsCaptureOwnQPS
+	// The collectors count themselves, so their share is taken off sample by sample.
+	net, own := vsNetQPS(m)
+	idle := net < vsCaptureIdleQPS
+	if own > 0 && !idle {
+		v.Headline = fmt.Sprintf("%s queries/s sustained, %s of them the capture's own", compactNum(qps), compactNum(own))
+	}
 	if idle {
 		v.Headline = fmt.Sprintf("%s queries/s, about what the capture itself asks", compactNum(qps))
 	}

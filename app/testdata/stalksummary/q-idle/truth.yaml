@@ -1,3 +1,4 @@
 # lab-sps, PS 9.7.4 source with two replicas, idle apart from pt-stalk itself.
 scenario: idle source, sampled 40 s
 quiet: true
+idle: true

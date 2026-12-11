@@ -135,6 +135,8 @@ type vsStatus struct {
 	LongLines int   // lines too long to be a status row, skipped
 	// Surprises are forward-only variables that fell with no restart and no reset.
 	Surprises []vsStatSurprise
+
+	own *vsOwn // the capture's own load per pair of samples; see Own (statusvars_derive.go)
 }
 
 // vsStatCol is one variable over the capture.

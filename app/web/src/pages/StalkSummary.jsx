@@ -880,7 +880,8 @@ function Report({ model, src }) {
         )}
         {has('handlerReadRndNext') && (
           <ChartCard advisor={adv('handlerReadRndNext')} title="Rows scanned without index" subtitle="Handler_read_rnd_next /s">
-            <TimeChart points={model.series.handlerReadRndNext.points} unit="/s" lines={[cl('perSec', 'rows/s', 7)]} />
+            <TimeChart points={model.series.handlerReadRndNext.points} unit="/s"
+              lines={(model.series.handlerReadRndNext.metrics || []).includes('net') ? [cl('perSec', 'rows/s counted', 7), cl('net', "less the capture's own", 0)] : [cl('perSec', 'rows/s', 7)]} />
           </ChartCard>
         )}
         {has('historyList') && (
@@ -926,12 +927,7 @@ function Report({ model, src }) {
             <TimeChart points={model.series.threads.points} lines={[cl('running', 'running', 0), cl('connected', 'connected', 1)]} />
           </ChartCard>
         )}
-        {has('qps') && (
-          <ChartCard advisor={adv('qps')} title="Query throughput" subtitle="questions + statement mix /s">
-            <TimeChart points={model.series.qps.points} unit="/s"
-              lines={[cl('questions', 'questions', 0), cl('select', 'select', 1), cl('insert', 'insert', 3), cl('update', 'update', 2), cl('delete', 'delete', 6)]} />
-          </ChartCard>
-        )}
+        {has('qps') && <QpsChart model={model} advisor={adv('qps')} />}
         {has('innodbRowOps') && (
           <ChartCard advisor={adv('innodbRowOps')} title="InnoDB row operations" subtitle="/s">
             <TimeChart points={model.series.innodbRowOps.points} unit="/s"
@@ -940,7 +936,8 @@ function Report({ model, src }) {
         )}
         {has('tmpDiskTables') && (
           <ChartCard advisor={adv('tmpDiskTables')} title="Temp tables on disk" subtitle="Created_tmp_disk_tables /s">
-            <TimeChart points={model.series.tmpDiskTables.points} unit="/s" lines={[cl('perSec', 'tmp disk tables', 2)]} />
+            <TimeChart points={model.series.tmpDiskTables.points} unit="/s"
+              lines={(model.series.tmpDiskTables.metrics || []).includes('net') ? [cl('perSec', 'counted', 2), cl('net', "less the capture's own", 0)] : [cl('perSec', 'tmp disk tables', 2)]} />
           </ChartCard>
         )}
         {has('slowQueries') && (
@@ -1074,6 +1071,7 @@ function CaptureBar({ cap }) {
   for (const r of cap.resets || []) chips.push({ level: 'warn', text: `status counters were reset at ${fmtDateTime(r.to * 1000)} (FLUSH STATUS) — no rate is taken across it` })
   const st = cap.status
   if (st?.surpriseN) chips.push({ level: 'warn', text: `${st.surpriseN} time${st.surpriseN > 1 ? 's' : ''} a counter went backwards with no restart or reset` })
+  if (cap.otherPolling >= 0.2) chips.push({ level: 'info', text: `something else is polling the server: ~${cap.otherPolling} status or process-list statements a second beyond this capture's own` })
   if (st?.unknownN) chips.push({ level: 'info', text: `${st.unknownN} status variable${st.unknownN > 1 ? 's' : ''} not in the catalogue` })
   if (cap.warmup) chips.push({ level: 'warn', text: 'server still warming up — cache and rate findings are held back' })
   if (cap.archiveCut) chips.push({ level: 'crit', text: 'archive ends early (' + cap.archiveCut + ') — files after the cut are missing' })
@@ -1198,6 +1196,36 @@ function deadlockWhen(d) {
 }
 
 function cl(key, label, color) { return { key, label, color } }
+
+// QpsChart is the statement mix. pt-stalk's own collectors are statements too (about 70 a
+// second, counted in each sample from the collectors' own counters), so the chart opens on
+// the figures with those taken off and says so; "As counted" shows the raw counters.
+function QpsChart({ model, advisor }) {
+  const s = model.series.qps
+  const hasNet = (s.metrics || []).includes('questionsNet')
+  const [raw, setRaw] = useState(false)
+  const net = hasNet && !raw
+  const own = model.capture?.ownQps
+  const otherWrites = (s.points || []).some((p) => (p.v?.writeOther || 0) > 0)
+  const lines = [
+    net ? cl('questionsNet', 'questions', 0) : cl('questions', 'questions', 0),
+    net ? cl('selectNet', 'select', 1) : cl('select', 'select', 1),
+    cl('insert', 'insert', 3), cl('update', 'update', 2), cl('delete', 'delete', 6),
+    ...(otherWrites ? [cl('writeOther', 'other writes', 4)] : []),
+  ]
+  return (
+    <ChartCard advisor={advisor} title="Query throughput"
+      subtitle={net ? `questions + statement mix /s · less the capture's own${own ? ' (~' + Math.round(own) + '/s)' : ''}` : 'questions + statement mix /s · as counted, the capture\'s own included'}>
+      {hasNet && (
+        <div className="mb-1 flex justify-end gap-1 text-[11px]">
+          <button type="button" onClick={() => setRaw(false)} className={`rounded border px-1.5 py-0.5 ${net ? 'border-primary/60 text-fg' : 'border-border text-muted'}`}>Less the capture</button>
+          <button type="button" onClick={() => setRaw(true)} className={`rounded border px-1.5 py-0.5 ${!net ? 'border-primary/60 text-fg' : 'border-border text-muted'}`}>As counted</button>
+        </div>
+      )}
+      <TimeChart points={s.points} unit="/s" lines={lines} />
+    </ChartCard>
+  )
+}
 
 // SectionHead is a full-width group heading inside the chart grid.
 function SectionHead({ children }) {

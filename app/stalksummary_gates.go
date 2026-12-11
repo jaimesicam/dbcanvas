@@ -52,7 +52,7 @@ var vsAdvisorGates = map[string][]vsGate{
 	"tmpDiskTables":   {gateCoverage("tmpDiskTables")},
 	"rowLockWaits":    {gateCoverage("rowLockWaits"), gatePersist("rowLockWaits", "perSec", 1)},
 	"handlerReadRndNext": {gateCoverage("handlerReadRndNext"), gateWarmup,
-		gatePersist("handlerReadRndNext", "perSec", scanRowsPerSecWarn)},
+		gatePersist("handlerReadRndNext", "net", scanRowsPerSecWarn)},
 	"slowQueries":    {gateCoverage("slowQueries"), gateLongQueryTime},
 	"abortedConns":   {gateCoverage("abortedConns")},
 	"replicationLag": {gateRole("replica")},
@@ -131,6 +131,9 @@ func gateWarmup(m *vsModel, v *vsVerdict) (string, string) {
 	why := fmt.Sprintf("the server had been up %.0f s", m.Capture.UptimeAtStart)
 	if len(m.Capture.Restarts) > 0 {
 		why = "the server restarted inside the capture"
+	}
+	if m.Capture.WarmupWhy != "" {
+		why = m.Capture.WarmupWhy
 	}
 	return "warm-up", why + ", so its caches are still filling and miss rates describe the restart, not the workload"
 }

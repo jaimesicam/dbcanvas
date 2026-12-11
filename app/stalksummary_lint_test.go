@@ -23,6 +23,9 @@ type vsTruth struct {
 	Allow []string `yaml:"allow"`
 	// Mode: what the capture anatomy must say it was ("sampled" or "triggered").
 	Mode string `yaml:"mode"`
+	// Idle: nothing but the capture ran against this server, so every figure "less the
+	// capture's own" must come out at zero (lint S12).
+	Idle bool `yaml:"idle"`
 }
 
 func loadCorpus(t *testing.T) map[string][]string {
@@ -94,6 +97,19 @@ func TestStalkCorpusTruth(t *testing.T) {
 				sort.Strings(extra)
 				if len(extra) > 0 {
 					t.Errorf("%s (%s): raised beyond its truth: %v", name, tr.Scenario, extra)
+				}
+			}
+			// S12: on an idle server, what is left after the capture's own load is nothing.
+			if tr.Idle {
+				for _, c := range [][2]string{{"qps", "questionsNet"}, {"qps", "selectNet"}, {"handlerReadRndNext", "net"}, {"tmpDiskTables", "net"}, {"connChurn", "connections"}, {"tmpTables", "created"}} {
+					s := m.Series[c[0]]
+					if s == nil {
+						t.Errorf("S12 %s: no %s series", name, c[0])
+						continue
+					}
+					if got, raw := seriesMedian(s, c[1]), seriesMedian(m.Series["qps"], "questions"); got > 2 {
+						t.Errorf("S12 %s: %s.%s is %.1f/s on an idle server (%.0f questions/s counted)", name, c[0], c[1], got, raw)
+					}
 				}
 			}
 			lintCapture(t, name, m)

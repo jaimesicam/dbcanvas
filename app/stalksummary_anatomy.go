@@ -60,12 +60,16 @@ type vsCapture struct {
 	FilesRead   []string `json:"filesRead,omitempty"`
 	FilesUnread []string `json:"filesUnread,omitempty"`
 	Collectors  []string `json:"collectorErrors,omitempty"`
-	// OwnQPS is what the capture's own statements add to Questions per second (estimated;
-	// see vsCaptureOwnQPS), and OwnHow how that was decided.
+	// OwnQPS is what the capture's own statements add to Questions per second (counted per
+	// sample; see vsOwnLoad), and OwnHow how that was decided.
 	OwnQPS float64 `json:"ownQps,omitempty"`
 	OwnHow string  `json:"ownHow,omitempty"`
+	// OtherPolling: statements a second of the kinds the collectors run (status, process
+	// list) beyond what this capture explains: another monitor is polling the server.
+	OtherPolling float64 `json:"otherPolling,omitempty"`
 	// Warmup: the server started recently enough that its caches are still filling.
-	Warmup bool `json:"warmup,omitempty"`
+	Warmup    bool   `json:"warmup,omitempty"`
+	WarmupWhy string `json:"warmupWhy,omitempty"`
 	// ReplThreads: threads that count in Threads_running only because they exist — binlog
 	// dump threads, the event scheduler, a replica's receiver/applier threads — averaged
 	// over the processlist samples. Subtracted before Threads_running is judged.
@@ -288,6 +292,13 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, st *vsStatus) *vsCaptu
 			c.Warmup = c.UptimeAtStart < 120 || len(c.Restarts) > 0
 		}
 	}
+	// Whatever Uptime says, the pool is warming while the server says it is still loading it
+	// (a large pool takes many minutes). "load completed" is not the reverse: a server
+	// started for the first time completes a load of nothing.
+	if txt, ok := st.Text("Innodb_buffer_pool_load_status", nSt-1); ok && strings.Contains(txt, "Load") && !strings.Contains(txt, "completed") && !strings.Contains(txt, "not started") {
+		c.Warmup = true
+		c.WarmupWhy = "the buffer pool was still loading: " + txt
+	}
 
 	// Role, version, CPUs.
 	c.Version = m.vars["version"]
@@ -312,7 +323,7 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, st *vsStatus) *vsCaptu
 	sort.Strings(c.FilesRead)
 	sort.Strings(c.FilesUnread)
 
-	c.OwnQPS, c.OwnHow = vsOwnLoad(m, by)
+	c.OwnQPS, c.OwnHow, c.OtherPolling = vsOwnLoad(m, st)
 	return c
 }
 
@@ -366,14 +377,20 @@ func vsGaleraStateName(v float64) string {
 	return ""
 }
 
-// vsCaptureOwnQPSMeasured is what pt-stalk 3.7's own collectors add to Questions per second
-// on an idle Percona Server 9.7 (lab-sps q-idle, 2026-12-11); vsCaptureOwnQPS is the older
-// figure it replaces where nothing better is known.
+// vsCaptureOwnQPSMeasured is what one round of pt-stalk 3.7's collectors adds to Questions
+// on an idle Percona Server 9.7 (lab-sps q-idle, 2026-12-11). It is the figure used when the
+// status file cannot count the rounds.
 const vsCaptureOwnQPSMeasured = 70.0
 
-// vsOwnLoad estimates the capture's own statements per second.
-func vsOwnLoad(m *vsModel, by map[string][]namedFile) (float64, string) {
-	return vsCaptureOwnQPSMeasured, "estimated from an idle lab server: pt-stalk's own status, process-list, InnoDB and lock queries"
+// vsOwnLoad is the capture's own statements per second (the median of what was counted in
+// each sample), how that was counted, and how many statements a second of the collectors'
+// kinds came from something else polling the server.
+func vsOwnLoad(m *vsModel, st *vsStatus) (qps float64, how string, other float64) {
+	if s := m.Series["ownLoad"]; s != nil && st.N() > 1 {
+		o := st.Own()
+		return seriesMedian(s, "questions"), o.How, math.Round(o.Other*10) / 10
+	}
+	return vsCaptureOwnQPSMeasured, "estimated from an idle lab server: pt-stalk's own status, process-list, InnoDB and lock queries", 0
 }
 
 func vsDedupe(in []string, max int) []string {
