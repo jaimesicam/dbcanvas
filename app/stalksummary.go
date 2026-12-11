@@ -147,6 +147,12 @@ type vsModel struct {
 	// gaps and restarts, the server's role, the files read. See stalksummary_anatomy.go.
 	Capture *vsCapture `json:"capture,omitempty"`
 
+	// Events are what was done to the server and what it did, second by second, read from
+	// the status file: marker statements, state changes, rotations, refusals. See
+	// statusvars_events.go.
+	Events        []vsEvent `json:"events,omitempty"`
+	EventsDropped int       `json:"eventsDropped,omitempty"`
+
 	// vars is SHOW GLOBAL VARIABLES from the capture. Not serialized — it is
 	// several hundred entries and the page needs a handful — but the verdicts
 	// need it, because a counter without the setting it should be judged
@@ -307,6 +313,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	parsePtSummary(m, flatOf(bySuffix, "pt-summary.out"))
 	parsePtMysqlSummary(m, flatOf(bySuffix, "pt-mysql-summary.out"))
 	parseVariables(m, bySuffix["variables"])
+	deriveStatusEvents(m, st) // after the variables: an event may be judged against a setting
 	m.Capture = vsReadAnatomy(m, bySuffix, st)
 	if m.Capture != nil {
 		m.Capture.ArchiveCut = truncatedAt
@@ -1794,6 +1801,7 @@ const (
 // to the wrong conclusion at least once while analysing real captures.
 func computeVerdicts(m *vsModel) {
 	for _, rule := range []func(*vsModel) *vsVerdict{
+		verdictServerState,
 		verdictBufferPool,
 		verdictPageCache,
 		verdictRedoHeadroom,

@@ -9,7 +9,7 @@ import { stalkApi } from '../lib/stalkApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { useHandoff } from '../lib/handoff.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
-import { fmtDateTime } from '../lib/time.js'
+import { fmtDateTime, fmtTime } from '../lib/time.js'
 
 // Stalk Summary — upload (or pull from a node) a pt-stalk archive and render it as
 // professional timeline charts. ~90% charts, ~10% text. Every card renders only if its
@@ -734,9 +734,16 @@ function Report({ model, src }) {
   const adv = (k) => model.advisors?.[k]
   const cap = model.capture
   // Restarts and sampling gaps break every chart's lines and are marked on them.
+  // Events read from the status file (a marker statement, a state change, a rotation) are
+  // marked too, except the kinds that are lanes of their own or would rule every second.
+  const eventMarks = (model.events || [])
+    .filter((e) => e.kind !== 'clock' && e.kind !== 'errorlog' && !(e.kind === 'connections' && !e.level))
+    .slice(0, 40)
+    .map((e) => ({ t: e.t, label: e.title }))
   const chartMarks = {
-    breaks: [...(cap?.restarts || []).map((r) => r.to), ...(cap?.gaps || []).map((g) => g.to)],
-    marks: (cap?.restarts || []).map((r) => ({ t: r.to, label: 'server restarted' + (r.note ? ' — ' + r.note : '') })),
+    breaks: [...(cap?.restarts || []).map((r) => r.to), ...(cap?.gaps || []).map((g) => g.to), ...(cap?.resets || []).map((r) => r.to)],
+    marks: [...(cap?.restarts || []).map((r) => ({ t: r.to, label: 'server restarted' + (r.note ? ' — ' + r.note : '') })),
+      ...(cap?.resets || []).map((r) => ({ t: r.to, label: 'status counters reset (FLUSH STATUS)' })), ...eventMarks],
   }
 
   return (
@@ -754,6 +761,7 @@ function Report({ model, src }) {
       )}
       <CaptureBar cap={cap} />
       <Verdicts verdicts={model.verdicts} />
+      <EventsCard events={model.events} dropped={model.eventsDropped} errorLane={model.series?.errorLogEvents} />
       <WhyNot held={model.held} />
       <ConfigAdvice config={model.config} />
 
@@ -1071,6 +1079,8 @@ function CaptureBar({ cap }) {
   for (const r of cap.resets || []) chips.push({ level: 'warn', text: `status counters were reset at ${fmtDateTime(r.to * 1000)} (FLUSH STATUS) — no rate is taken across it` })
   const st = cap.status
   if (st?.surpriseN) chips.push({ level: 'warn', text: `${st.surpriseN} time${st.surpriseN > 1 ? 's' : ''} a counter went backwards with no restart or reset` })
+  const states = cap.states
+  if ((states?.psLost || []).length) chips.push({ level: 'warn', text: `performance_schema dropped data (${states.psLost.length} instrument${states.psLost.length > 1 ? 's' : ''}) — the statement and lock tables below are incomplete` })
   if (cap.otherPolling >= 0.2) chips.push({ level: 'info', text: `something else is polling the server: ~${cap.otherPolling} status or process-list statements a second beyond this capture's own` })
   if (st?.unknownN) chips.push({ level: 'info', text: `${st.unknownN} status variable${st.unknownN > 1 ? 's' : ''} not in the catalogue` })
   if (cap.warmup) chips.push({ level: 'warn', text: 'server still warming up — cache and rate findings are held back' })
@@ -1105,6 +1115,9 @@ function CaptureBar({ cap }) {
             {(cap.collectorErrors || []).length > 0 && (
               <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface2 p-2 font-mono">{cap.collectorErrors.join('\n')}</pre>
             )}
+            {(states?.psLost || []).length > 0 && <div>performance_schema lost: <span className="font-mono text-fg">{states.psLost.join(', ')}</span></div>}
+            {states?.poolLoadDone && <div>Buffer pool load completed at <span className="text-fg">{states.poolLoadDone}</span> (server time)</div>}
+            {states?.certNotAfter && <div>Server certificate ends <span className="text-fg">{fmtDateTime(states.certNotAfter)}</span>{states.certDays !== undefined ? ` (${states.certDays} days from the capture)` : ''}</div>}
             {(cap.resets || []).map((r, i) => <div key={'r' + i}>Counters reset at {fmtDateTime(r.to * 1000)}: <span className="text-fg">{r.note}</span></div>)}
             {st?.unknownN > 0 && (
               <div>Status variables not in the catalogue ({st.unknownN}; kept, classified from their samples, judged by no rule): <span className="font-mono text-fg">{(st.unknown || []).join(', ')}{st.unknownN > (st.unknown || []).length ? ', …' : ''}</span></div>
@@ -1114,6 +1127,50 @@ function CaptureBar({ cap }) {
                 <pre className="mt-1 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface2 p-2 font-mono">{(st.surprises || []).map((x) => `sample ${x.sample} · ${fmtDateTime(x.t * 1000)} · ${x.var} (${x.class}) ${x.from} → ${x.to}`).join('\n')}{st.surpriseN > (st.surprises || []).length ? '\n…' : ''}</pre>
               </div>
             )}
+          </div>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+// EventsCard lists what was done to the server and what it did, in the second it happened:
+// marker statements (ALTER, FLUSH, KILL, backup locks), state changes, rotations, refusals.
+// They come from the status file alone, so they are there even when no log is. The same
+// moments are ruled on every chart below.
+const fmtClock = (t) => fmtTime(t * 1000)
+const EVENT_KIND = { marker: 'statement', galera: 'Galera', binlog: 'binary log', tables: 'tables', connections: 'connections', errorlog: 'error log', innodb: 'InnoDB', state: 'state', clock: 'server' }
+function EventsCard({ events, dropped, errorLane }) {
+  const [all, setAll] = useState(false)
+  if (!(events || []).length) return null
+  const tone = { crit: 'text-danger', warn: 'text-warning' }
+  const shown = all ? events : events.slice(0, 12)
+  return (
+    <Card title="Events" subtitle={`${events.length}${dropped ? '+' : ''} things that happened during the capture, from the status counters — marked on the charts below`}>
+      <div className="p-3 text-xs">
+        <table className="w-full">
+          <tbody>
+            {shown.map((e, i) => (
+              <tr key={i} className="border-t border-border/50 align-top first:border-t-0">
+                <td className="whitespace-nowrap py-1 pr-3 font-mono text-muted">{fmtClock(e.t)}{e.to && e.to !== e.t ? '–' + fmtClock(e.to) : ''}</td>
+                <td className="whitespace-nowrap py-1 pr-3 text-muted">{EVENT_KIND[e.kind] || e.kind}</td>
+                <td className="py-1">
+                  <span className={`font-medium ${tone[e.level] || 'text-fg'}`}>{e.title}</span>
+                  {e.detail && <span className="text-muted"> — {e.detail}</span>}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {events.length > 12 && (
+          <button type="button" className="mt-2 text-[11px] text-muted underline decoration-dotted" onClick={() => setAll(!all)}>
+            {all ? 'Show the first 12' : `Show all ${events.length}`}
+          </button>
+        )}
+        {errorLane && (
+          <div className="mt-3">
+            <div className="mb-1 text-[11px] text-muted">Error-log events per second (Error_log_buffered_events): what the log wrote, whether or not the log is in the archive</div>
+            <TimeChart points={errorLane.points} unit="/s" height={90} lines={[cl('perSec', 'log events', 5)]} />
           </div>
         )}
       </div>

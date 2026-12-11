@@ -521,6 +521,13 @@ func adviseThreads(m *vsModel) *vsVerdict {
 		if haveMax {
 			f += fmt.Sprintf(" of %.0f", maxConn)
 		}
+		// N14: the burst outran the thread cache too.
+		for _, e := range m.Events {
+			if e.Var == "Threads_cached" {
+				f += fmt.Sprintf(" · the thread cache ran empty at %s (%.0f threads created in that second)", vsClockT(e.T), e.N)
+				break
+			}
+		}
 		return advice(vsCrit, means, f,
 			"Clients were turned away with \"Too many connections\". Raising max_connections only "+
 				"moves the ceiling: find what opened them all at once (the processlist shows who "+

@@ -70,6 +70,19 @@ func vsConfigAdvice(m *vsModel) []vsConfig {
 	ram := vsHostMemBytes(m)
 	galera := m.Source.Engine == "pxc"
 
+	// The server certificate's end (Ssl_server_not_after, from the status file): replicas
+	// and clients that verify stop connecting the second it passes.
+	if st := m.Capture; st != nil && st.States != nil && st.States.CertNotAfter != "" {
+		switch d := st.States.CertDays; {
+		case d < 0:
+			add(vsConfig{Level: vsCrit, Variable: "server certificate", Current: "expired " + st.States.CertNotAfter,
+				Suggest: "renew now", Why: "The server's TLS certificate has expired. Replication channels and clients that verify the certificate cannot connect."})
+		case d <= 30:
+			add(vsConfig{Level: vsWarn, Variable: "server certificate", Current: fmt.Sprintf("ends %s (%.0f days)", st.States.CertNotAfter, d),
+				Suggest: "renew before it ends", Why: "The server's TLS certificate ends within 30 days. Replication channels and clients that verify the certificate stop connecting the second it does."})
+		}
+	}
+
 	// ---- what the machine and the workload actually did ---------------------------
 	var reqs, misses, missPct float64
 	if s := m.Series["bufferPool"]; s != nil {

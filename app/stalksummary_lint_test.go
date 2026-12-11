@@ -23,6 +23,11 @@ type vsTruth struct {
 	Allow []string `yaml:"allow"`
 	// Mode: what the capture anatomy must say it was ("sampled" or "triggered").
 	Mode string `yaml:"mode"`
+	// Unknown: prefixes of status variables this capture has and the catalogue does not
+	// (a family named here on purpose; anything else unknown fails lint S8).
+	Unknown []string `yaml:"unknown"`
+	// Reset: the status counters were reset inside the capture (lint S13).
+	Reset bool `yaml:"reset"`
 	// Idle: nothing but the capture ran against this server, so every figure "less the
 	// capture's own" must come out at zero (lint S12).
 	Idle bool `yaml:"idle"`
@@ -112,8 +117,30 @@ func TestStalkCorpusTruth(t *testing.T) {
 					}
 				}
 			}
+			// S13: a capture with a reset inside it says so, and takes no rate across it.
+			if tr.Reset {
+				if m.Capture == nil || len(m.Capture.Resets) == 0 {
+					t.Errorf("S13 %s: the reset was not found", name)
+				} else {
+					at := m.Capture.Resets[0].To
+					for _, key := range []string{"qps", "innodbRowOps", "tableCache", "fsyncs", "innodbIO", "networkThroughput", "rowLockWaits",
+						"tmpDiskTables", "slowQueries", "abortedConns", "connRefused", "connErrors", "handlerReadRndNext", "writeTrx",
+						"connChurn", "readPaths", "tmpTables", "rowsPerChange", "binlogBytes", "storedStmts", "ownLoad"} {
+						if s := m.Series[key]; s != nil && vsSeriesAt(s, at) != nil {
+							t.Errorf("S13 %s: %s has a point at the reset (%d)", name, key, at)
+						}
+					}
+					if len(m.status.Surprises) > 0 {
+						t.Errorf("S13 %s: counters falling at the reset were reported as surprises: %+v", name, m.status.Surprises)
+					}
+				}
+			}
+			// On an idle server nothing happened: no events.
+			if tr.Idle && len(m.Events) > 0 {
+				t.Errorf("%s: events on an idle server: %+v", name, m.Events)
+			}
 			lintCapture(t, name, m)
-			lintStatus(t, name, m.status)
+			lintStatus(t, name, m.status, tr.Unknown)
 		}
 	}
 }
@@ -202,12 +229,22 @@ func lintCapture(t *testing.T, name string, m *vsModel) {
 }
 
 // lintStatus applies the lint of the status-variables spec (section 12) that needs no truth.
-func lintStatus(t *testing.T, name string, st *vsStatus) {
+func lintStatus(t *testing.T, name string, st *vsStatus, allow []string) {
 	if st.N() == 0 {
 		return
 	}
-	// S8: every variable of every corpus capture is in the catalogue.
-	if unk := st.Unknown(); len(unk) > 0 {
+	// S8: every variable of every corpus capture is in the catalogue, or the truth names it.
+	var unk []string
+	for _, v := range st.Unknown() {
+		named := false
+		for _, p := range allow {
+			named = named || strings.HasPrefix(v, p)
+		}
+		if !named {
+			unk = append(unk, v)
+		}
+	}
+	if len(unk) > 0 {
 		t.Errorf("S8 %s: %d status variables are not in the catalogue: %v", name, len(unk), unk)
 	}
 	// S9: no catalogued class contradicts the capture.

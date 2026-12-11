@@ -44,6 +44,9 @@ type vsCapture struct {
 	// Status is the status file as read: samples, variables, the ones the catalogue does
 	// not have, and counters that went backwards. See statusvars.go.
 	Status *vsStatusFacts `json:"status,omitempty"`
+	// States: performance_schema dropping data, the certificate's end, states that are wrong
+	// whenever seen. See statusvars_events.go.
+	States *vsStatusStates `json:"states,omitempty"`
 	// StatusEnded: the time status samples stopped, when that was well before the capture
 	// was due to end (the server went away); 0 otherwise.
 	StatusEnded int64 `json:"statusEnded,omitempty"`
@@ -269,6 +272,7 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, st *vsStatus) *vsCaptu
 		}
 	}
 	c.Status = st.Facts()
+	c.States = vsReadStatusStates(st)
 	// Status samples that stop before the capture was due to end: mysqladmin exits when the
 	// server goes away (lab p-kill9: samples stop at the kill, and the 44 s after it, the
 	// restart included, are not in the file). The other collectors kept going; the error log

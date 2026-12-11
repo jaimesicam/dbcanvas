@@ -1,0 +1,7 @@
+# lab-gr, Percona Server 8.4.13 Group Replication primary, one INSERT every 0.2 s, and
+# FLUSH STATUS 17 s into a 40 s capture (2026-12-11T14:32:11Z).
+scenario: FLUSH STATUS inside the capture
+quiet: true
+mode: sampled
+reset: true
+unknown: ["Gr_", "group_replication_"]
