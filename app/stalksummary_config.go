@@ -16,6 +16,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -104,6 +105,12 @@ func vsConfigAdvice(m *vsModel) []vsConfig {
 	if s := m.Series["checkpointAge"]; s != nil {
 		if cap, ok := m.redoCapacityBytes(); ok && cap > 0 {
 			ckptPct = seriesMax(s, "age") / cap * 100
+		}
+	}
+	// Every second, when the status file has it: the sparse readings above miss the peaks.
+	if s := m.Series["redo"]; s != nil {
+		if cap, ok := m.redoCapacityBytes(); ok && cap > 0 {
+			ckptPct = math.Max(ckptPct, seriesMax(s, "age")/cap*100)
 		}
 	}
 

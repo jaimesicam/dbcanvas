@@ -128,7 +128,7 @@ func deriveStatusEvents(m *vsModel, st *vsStatus) {
 	if n < 2 {
 		return
 	}
-	var evs []vsEvent
+	evs := append([]vsEvent{}, m.Events...) // what the InnoDB measures already found
 	add := func(i int, kind, v, title, detail, level string, count float64) {
 		evs = append(evs, vsEvent{T: st.T(i), Sample: i + 1, Kind: kind, Var: v, Title: title, Detail: detail, Level: level, N: count})
 	}

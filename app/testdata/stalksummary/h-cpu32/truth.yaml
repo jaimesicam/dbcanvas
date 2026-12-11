@@ -4,4 +4,7 @@
 scenario: CPU saturation, 32 clients on 9 CPUs
 expect:
   threads: warn
-allow: [cpu, bufferPoolReads, checkpointAge, "verdict:bufferPool", "verdict:saturation", "verdict:redo"]
+  # 191 threads a second waited for a free buffer-pool page (Innodb_buffer_pool_wait_free).
+  bufferPoolPressure: warn
+# purgeLag: purge was 170,000 transactions behind and still falling back at the end.
+allow: [cpu, bufferPoolReads, checkpointAge, purgeLag, "verdict:bufferPool", "verdict:saturation", "verdict:redo"]

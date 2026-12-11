@@ -5,3 +5,6 @@ scenario: a filesystem fills during the capture
 expect:
   diskSpace: crit
   errorLog: crit
+# Read every second, the checkpoint age reached 79.5% of its limit (the lab's 100 MiB redo
+# log under INSERT ... SELECT); the two readings per iteration from InnoDB status missed it.
+allow: [checkpointAge, "verdict:redo"]

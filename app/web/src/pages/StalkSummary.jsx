@@ -897,9 +897,33 @@ function Report({ model, src }) {
             <TimeChart points={model.series.historyList.points} lines={[cl('value', 'history list', 4)]} />
           </ChartCard>
         )}
-        {has('checkpointAge') && (
+        {has('purgeLag') && (
+          <ChartCard advisor={adv('purgeLag')} title="Purge lag" subtitle="transactions purge has not reached, and the age of the oldest read view · every second">
+            <TimeChart points={model.series.purgeLag.points} lines={[cl('trx', 'purge behind (transactions)', 4), cl('snapshot', 'oldest read view (transactions old)', 6)]} skipMissing />
+          </ChartCard>
+        )}
+        {has('redo') ? (
+          <ChartCard advisor={adv('checkpointAge')} title="Redo log against its limit" subtitle={'checkpoint age, % of the limit · every second' + (model.redoBasis && !/checkpoint age against/.test(model.redoBasis) ? ' · of the redo capacity (this server has no checkpoint-age counter)' : '')}>
+            <TimeChart points={model.series.redo.points} unit="%" lines={[cl('pct', '% of the limit', 5)]} />
+          </ChartCard>
+        ) : has('checkpointAge') && (
           <ChartCard advisor={adv('checkpointAge')} title="InnoDB checkpoint age" subtitle="redo since last checkpoint (sparse)">
             <TimeChart points={model.series.checkpointAge.points} unit="B" lines={[cl('age', 'checkpoint age', 5)]} />
+          </ChartCard>
+        )}
+        {has('bpPressure') && (
+          <ChartCard advisor={adv('bufferPoolPressure')} title="Buffer pool pressure" subtitle="threads that waited for a free page /s">
+            <TimeChart points={model.series.bpPressure.points} unit="/s" lines={[cl('waitFree', 'waits for a free page', 5)]} />
+          </ChartCard>
+        )}
+        {has('ioPending') && (
+          <ChartCard advisor={adv('ioPending')} title="InnoDB I/O in flight" subtitle="reads, writes and fsyncs asked for and not yet back, at each sample">
+            <TimeChart points={model.series.ioPending.points} kind="stacked" lines={[cl('reads', 'reads', 0), cl('writes', 'writes', 5), cl('fsyncs', 'data fsyncs', 2), cl('logFsyncs', 'log fsyncs', 4)]} />
+          </ChartCard>
+        )}
+        {adv('applyScan') && has('rowsPerChange') && (
+          <ChartCard advisor={adv('applyScan')} title="Rows read per row changed" subtitle="on a replica: 1 is a row found by its key, thousands is a scan for every row">
+            <TimeChart points={model.series.rowsPerChange.points} lines={[cl('ratio', 'rows read per row changed', 7)]} skipMissing />
           </ChartCard>
         )}
         {(has('replicationLag') || has('replica')) && (
@@ -1139,7 +1163,7 @@ function CaptureBar({ cap }) {
 // They come from the status file alone, so they are there even when no log is. The same
 // moments are ruled on every chart below.
 const fmtClock = (t) => fmtTime(t * 1000)
-const EVENT_KIND = { marker: 'statement', galera: 'Galera', binlog: 'binary log', tables: 'tables', connections: 'connections', errorlog: 'error log', innodb: 'InnoDB', state: 'state', clock: 'server' }
+const EVENT_KIND = { size: 'transaction', marker: 'statement', galera: 'Galera', binlog: 'binary log', tables: 'tables', connections: 'connections', errorlog: 'error log', innodb: 'InnoDB', state: 'state', clock: 'server' }
 function EventsCard({ events, dropped, errorLane }) {
   const [all, setAll] = useState(false)
   if (!(events || []).length) return null

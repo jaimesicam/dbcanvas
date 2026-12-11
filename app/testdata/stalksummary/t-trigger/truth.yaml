@@ -4,4 +4,7 @@ scenario: a triggered capture during CPU saturation
 mode: triggered
 expect:
   threads: warn
-allow: [bufferPoolReads, "verdict:bufferPool", checkpointAge, "verdict:redo"]
+  # 94 threads a second waited for a free buffer-pool page.
+  bufferPoolPressure: warn
+# purgeLag: 100,000 transactions behind and growing under the same load.
+allow: [bufferPoolReads, "verdict:bufferPool", checkpointAge, "verdict:redo", purgeLag]

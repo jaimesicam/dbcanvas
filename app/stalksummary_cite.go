@@ -52,6 +52,12 @@ var vsCounterCites = map[string]vsCounterCite{
 	"networkThroughput":  {"networkThroughput", "sent", []string{"Bytes_received", "Bytes_sent"}},
 	"galera":             {"galera", "flowControlPausedPct", []string{"wsrep_flow_control_paused_ns", "wsrep_local_recv_queue", "wsrep_flow_control_sent", "wsrep_flow_control_recv"}},
 	"verdict:bufferPool": {"bufferPool", "missRatioPct", []string{"Innodb_buffer_pool_read_requests", "Innodb_buffer_pool_reads", "Innodb_buffer_pool_pages_free"}},
+	"checkpointAge":      {"redo", "pct", []string{"Innodb_checkpoint_age", "Innodb_checkpoint_max_age", "Innodb_redo_log_logical_size", "Innodb_redo_log_capacity_resized", "Innodb_os_log_written"}},
+	"verdict:redo":       {"redo", "pct", []string{"Innodb_checkpoint_age", "Innodb_checkpoint_max_age", "Innodb_redo_log_logical_size", "Innodb_redo_log_capacity_resized", "Innodb_os_log_written"}},
+	"bufferPoolPressure": {"bpPressure", "waitFree", []string{"Innodb_buffer_pool_wait_free", "Innodb_buffer_pool_pages_made_young", "Innodb_buffer_pool_pages_made_not_young", "Innodb_buffer_pool_pages_free"}},
+	"ioPending":          {"ioPending", "reads", []string{"Innodb_data_pending_reads", "Innodb_data_pending_writes", "Innodb_data_pending_fsyncs", "Innodb_os_log_pending_fsyncs"}},
+	"purgeLag":           {"purgeLag", "trx", []string{"Innodb_max_trx_id", "Innodb_purge_trx_id", "Innodb_oldest_view_low_limit_trx_id"}},
+	"applyScan":          {"rowsPerChange", "ratio", []string{"Innodb_rows_read", "Innodb_rows_inserted", "Innodb_rows_updated", "Innodb_rows_deleted", "Handler_read_rnd_next", "Handler_read_key"}},
 }
 
 // vsTSCites: findings read from a file with per-second "TS" blocks, and the lines of the

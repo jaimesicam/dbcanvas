@@ -58,6 +58,10 @@ var advisorRules = map[string]func(*vsModel) *vsVerdict{
 	"metadataLocks":      adviseMetadataLocks,
 	"diskSpace":          adviseDiskSpace,
 	"writeStall":         adviseWriteStall,
+	"bufferPoolPressure": adviseBufferPoolPressure,
+	"ioPending":          adviseIOPending,
+	"purgeLag":           advisePurgeLag,
+	"applyScan":          adviseApplyScan,
 }
 
 func computeAdvisors(m *vsModel) {
@@ -435,6 +439,10 @@ func adviseHistoryList(m *vsModel) *vsVerdict {
 }
 
 func adviseCheckpointAge(m *vsModel) *vsVerdict {
+	// Every second against InnoDB's own limit, when the status file has it (N1).
+	if lvl, head, ok := vsRedoRead(m); ok {
+		return advice(lvl, vsRedoMeans, head, vsRedoAction(lvl))
+	}
 	s := m.Series["checkpointAge"]
 	if s == nil {
 		return nil

@@ -5,4 +5,5 @@ scenario: one large transaction, replica side
 expect:
   replicationLag: warn
 # The writes it stopped are real: the writer could not get in / the applier was busy.
-allow: [writeStall]
+# checkpointAge: the million-row transaction took the checkpoint age to 93.9% of its limit.
+allow: [writeStall, checkpointAge, "verdict:redo"]

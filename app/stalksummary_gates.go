@@ -40,7 +40,7 @@ const vsActivityReadReqs = 1000
 
 var vsWarmupRules = map[string]bool{
 	"bufferPoolReads": true, "bufferPoolPages": true, "innodbIO": true, "tableCache": true,
-	"handlerReadRndNext": true,
+	"handlerReadRndNext": true, "bufferPoolPressure": true,
 }
 
 var vsAdvisorGates = map[string][]vsGate{
@@ -57,6 +57,10 @@ var vsAdvisorGates = map[string][]vsGate{
 	"abortedConns":   {gateCoverage("abortedConns")},
 	"replicationLag": {gateRole("replica")},
 	"galera":         {gateRole("galera")},
+	// Waits for a free page are normal while a pool fills after a start.
+	"bufferPoolPressure": {gateCoverage("bpPressure"), gateWarmup},
+	"purgeLag":           {gateCoverage("purgeLag")},
+	"applyScan":          {gateRole("replica")},
 }
 
 // vsVerdictGates are the same gates for the top-level verdicts, which read the same series.
@@ -346,6 +350,21 @@ func rateConfidence(m *vsModel) {
 			v.Confidence, v.Why = "measured", "the capture states it"
 		case id == "threads" && strings.Contains(v.Headline, "refused"):
 			v.Confidence, v.Why = "measured", "Connection_errors_max_connections counted the refusals"
+		case id == "bufferPoolPressure" || id == "purgeLag" || id == "applyScan":
+			v.Confidence, v.Why = "measured", "the server's own counters state it, every second"
+		case id == "disk":
+			// InnoDB's own queue on the device agrees with the device's figures, or does not.
+			if s := m.Series["ioPending"]; s != nil {
+				if a := adviseIOPending(m); a != nil && a.Level == vsInfo {
+					v.Confidence, v.Why = "strong", "InnoDB had I/O in flight on the device for much of the capture (Innodb_data_pending_*)"
+				} else {
+					v.Confidence, v.Why = "likely", "the device's figures alone: InnoDB itself had almost nothing in flight in any sample, so the load on the device may be another process's or another tenant's"
+				}
+			} else {
+				v.Confidence, v.Why = "likely", "one signal; nothing in the capture contradicts it"
+			}
+		case (id == "bufferPoolReads" || id == "verdict:bufferPool") && m.Series["bpPressure"] != nil && seriesMedian(m.Series["bpPressure"], "waitFree") >= 1:
+			v.Confidence, v.Why = "strong", "threads were also waiting for a free page (Innodb_buffer_pool_wait_free)"
 		case id == "bufferPoolReads" || id == "verdict:bufferPool":
 			if s := m.Series["innodbIO"]; s != nil && seriesMedian(s, "read") >= 1<<20 {
 				v.Confidence, v.Why = "strong", "InnoDB was also reading from storage (Innodb_data_read)"

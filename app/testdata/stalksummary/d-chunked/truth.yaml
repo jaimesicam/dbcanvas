@@ -1,4 +1,7 @@
 # Replica while the source updates one million rows in 10,000-row transactions: the good
 # practice; the replica keeps up.
 scenario: chunked large update, replica side
-quiet: true
+# Not quiet once redo is read every second: applying the chunks took the checkpoint age to
+# 90.5% of its limit for a second and above 75% for five (the lab's 100 MiB redo log). That
+# is a real finding about this server's redo log, not about chunking.
+allow: [checkpointAge, "verdict:redo"]

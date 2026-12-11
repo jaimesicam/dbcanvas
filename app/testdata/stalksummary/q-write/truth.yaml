@@ -1,0 +1,9 @@
+# lab-sps replica (PS 9.7.4) applying a write-heavy load from its source, redo log 100 MiB.
+# Read every second the checkpoint age reaches 99.8% of InnoDB's limit and stays above 90%
+# for 11 of 60 s; the two readings per iteration in InnoDB status gave 27.7% (rule N1).
+scenario: redo log at its limit under writes, replica side
+expect:
+  checkpointAge: crit
+  "verdict:redo": crit
+# The lab's three servers share one host.
+allow: [cpu, "verdict:saturation"]

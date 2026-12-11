@@ -152,6 +152,8 @@ type vsModel struct {
 	// statusvars_events.go.
 	Events        []vsEvent `json:"events,omitempty"`
 	EventsDropped int       `json:"eventsDropped,omitempty"`
+	// RedoBasis says what the per-second redo series is measured against.
+	RedoBasis string `json:"redoBasis,omitempty"`
 
 	// vars is SHOW GLOBAL VARIABLES from the capture. Not serialized — it is
 	// several hundred entries and the page needs a handful — but the verdicts
@@ -288,6 +290,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 
 	// InnoDB status (sparse): history list length + latest deadlock.
 	parseInnodbStatus(m, bySuffix["innodbstatus1"], bySuffix["innodbstatus2"])
+	deriveInnodbMeasures(m, st)
 
 	// Replication lag: slave-status (<=8.0) or replica-status (8.4+); PXC uses wsrep queue.
 	parseReplication(m, append(append([]namedFile{}, bySuffix["slave-status"]...), bySuffix["replica-status"]...))
@@ -1942,8 +1945,13 @@ func verdictPageCache(m *vsModel) *vsVerdict {
 // on a small log however full it gets.
 func verdictRedoHeadroom(m *vsModel) *vsVerdict {
 	s := m.Series["checkpointAge"]
-	if s == nil {
+	if s == nil && m.Series["redo"] == nil {
 		return nil
+	}
+	// Every second against InnoDB's own limit, when the status file has it.
+	if lvl, head, ok := vsRedoRead(m); ok {
+		return &vsVerdict{ID: "redo", Title: "Redo log headroom", Level: lvl, Headline: head,
+			Detail: vsRedoAction(lvl) + " Measured as " + m.RedoBasis + "."}
 	}
 	capacity, ok := m.redoCapacityBytes()
 	if !ok || capacity <= 0 {

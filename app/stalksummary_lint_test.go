@@ -214,8 +214,11 @@ func lintCapture(t *testing.T, name string, m *vsModel) {
 		if m.Capture == nil || m.Capture.From == 0 {
 			return
 		}
+		// The window is the status samples'. The collectors that run once when the iteration
+		// ends (replica status, InnoDB status) are stamped when they answer, which on a busy
+		// server is some seconds after the last status sample (6 s in e2-nopk).
 		for _, c := range v.Cites {
-			if c.T != 0 && (c.T < m.Capture.From-2 || c.T > m.Capture.To+2) {
+			if c.T != 0 && (c.T < m.Capture.From-2 || c.T > m.Capture.To+30) {
 				t.Errorf("S1 %s: %s cites %s at %d, outside %d–%d", name, id, c.File, c.T, m.Capture.From, m.Capture.To)
 			}
 		}

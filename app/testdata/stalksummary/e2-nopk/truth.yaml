@@ -1,0 +1,10 @@
+# lab-sps replica applying one UPDATE of 100,000 rows on a table with no primary key and no
+# index: every row event scans the table. 3,400 rows read per row changed, the apply rate
+# falling as it goes, 112 s behind (rule N10). pt-stalk's transactions collector wrote 6 GB
+# here; trimmed to 4 MB in this copy.
+scenario: replica applying rows by scanning, table without a key
+expect:
+  applyScan: crit
+  replicationLag: crit
+# The scan itself: real, and the same cause.
+allow: [handlerReadRndNext, innodbRowOps, "verdict:scans"]
