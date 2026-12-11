@@ -145,7 +145,8 @@ func caseEventTopic(e vsEvent) string {
 	switch {
 	case e.Kind == "clock":
 		return "restart"
-	case e.Kind == "galera" && (strings.Contains(e.Title, "view changed") || strings.Contains(e.Title, "status")):
+	case e.Kind == "galera" && (strings.Contains(e.Title, "view changed") || strings.Contains(e.Title, "status") ||
+		strings.Contains(e.Title, "left the cluster") || strings.HasPrefix(e.Title, "Donor of") || strings.HasPrefix(e.Title, "Receiving an IST") || strings.HasPrefix(e.Title, "gcache history lost")):
 		return "membership"
 	case e.Var == "Connection_errors_max_connections":
 		return "refused"
@@ -202,8 +203,13 @@ func caseCompareCaptures(c *caseRecord, caps []caseCapture) []caseReading {
 			if a.it.NodeID == "" || b.it.NodeID == "" {
 				continue
 			}
-			// The same node twice: was its data directory the same one?
+			// The same node twice: a Galera member that left and came back (by IST or by
+			// SST, and why); otherwise, was its data directory the same one?
 			if a.it.NodeID == b.it.NodeID {
+				if r := caseRejoinReading(caps, a, b, nameOf, frameOf); r != nil {
+					out = append(out, *r)
+					continue
+				}
 				if x, y := a.it.Facts.DataDir, b.it.Facts.DataDir; x != "" && y != "" && x != y {
 					out = append(out, caseReading{ID: "datadir:" + a.it.ID + "+" + b.it.ID, Kind: "joined", Relation: "orders", Level: vsWarn, Topic: "membership",
 						Node: a.it.NodeID, Nodes: []string{a.it.NodeID}, Media: []string{medPtStalk}, Items: []string{a.it.ID, b.it.ID},

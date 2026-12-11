@@ -1,0 +1,5 @@
+# lab-pxc2 run 1, pxc-3 again from the second it answered after the IST (Uptime 4): Synced
+# from its first sample, the redo log UUID it had before (569300133), and its own gcache
+# still reaching back to seqno 2.
+scenario: a PXC member just back by IST
+allow: [errorLog, tmpDiskTables]

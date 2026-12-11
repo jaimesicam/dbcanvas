@@ -52,6 +52,9 @@ type vsCapture struct {
 	// States: performance_schema dropping data, the certificate's end, states that are wrong
 	// whenever seen. See statusvars_events.go.
 	States *vsStatusStates `json:"states,omitempty"`
+	// Membership: this Galera member leaving its cluster, being a donor, or receiving an
+	// IST inside the capture. See statusvars_transfer.go.
+	Membership *vsMembership `json:"membership,omitempty"`
 	// StatusEnded: the time status samples stopped, when that was well before the capture
 	// was due to end (the server went away); 0 otherwise.
 	StatusEnded int64 `json:"statusEnded,omitempty"`
@@ -284,6 +287,7 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, st *vsStatus) *vsCaptu
 		c.ClockOffset, c.ClockHow = &off, how
 	}
 	c.States = vsReadStatusStates(st)
+	c.Membership = m.membership
 	// Status samples that stop before the capture was due to end: mysqladmin exits when the
 	// server goes away (lab p-kill9: samples stop at the kill, and the 44 s after it, the
 	// restart included, are not in the file). The other collectors kept going; the error log

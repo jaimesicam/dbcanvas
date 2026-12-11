@@ -1,0 +1,7 @@
+# lab-pxc2 run 2, pxc-3 from the second it answered: two 25 MiB write-sets were written
+# while it was down, so the IST of 475 to 544 took two seconds and the first sample caught
+# it: "Joining: receiving State Transfer", wsrep_ist_receive_seqno_start 475, _end 544,
+# "33% complete". The 49 MiB it then applied are in its binary log in one second.
+scenario: a PXC member sampled while receiving an IST
+allow: [errorLog, tmpDiskTables]
+events: ["Receiving an IST: write-sets 475 to 544", "Galera state: Joining: receiving State Transfer → Synced"]

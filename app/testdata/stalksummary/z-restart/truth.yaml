@@ -1,0 +1,8 @@
+# lab-ps, Percona Server 9.7.4, idle: two 12 s iterations 40 s apart, and systemctl restart
+# mysqld 18 s after the first began (2026-12-11T16:30:24Z). Uptime reads 314 at the end of
+# the first and 21 at the start of the second: a restart, with no rate taken across it.
+scenario: a restart between two iterations
+quiet: true
+mode: sampled
+allow: [errorLog]
+events: ["Server restarted"]

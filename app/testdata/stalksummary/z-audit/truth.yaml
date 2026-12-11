@@ -1,0 +1,4 @@
+# lab-ps, Percona Server 9.7.4 just after the Audit Log Filter component was installed and
+# with no filter assigned: about 8 audit events generated per statement, none written.
+scenario: Audit Log Filter component installed, nothing audited
+quiet: true

@@ -108,3 +108,110 @@ func TestStatusRenamedMarkerOnce(t *testing.T) {
 		t.Errorf("want one STOP REPLICA marker: %+v", m.Events)
 	}
 }
+
+// Two iterations that overlap keep each second once, and a restart between two iterations
+// is a restart: neither is a counter going backwards. (Lab: pt-stalk --run-time=15 --sleep=14
+// made the first; --run-time=12 --sleep=40 with a restart 18 s in made the second.)
+func TestStatusOverlapAndRestartBetweenIterations(t *testing.T) {
+	file := func(up0, q0, n int) string {
+		var b strings.Builder
+		for i := 0; i < n; i++ {
+			b.WriteString(vsTestSample("Uptime", fmt.Sprint(up0+i), "Questions", fmt.Sprint(q0+i*70), "Com_select", fmt.Sprint(q0/2+i*30)))
+		}
+		return b.String()
+	}
+	// The second file starts in the last second of the first.
+	m := vsTestModel(t, map[string]string{"2026_12_11_10_00_00-mysqladmin": file(767, 1000, 15), "2026_12_11_10_00_14-mysqladmin": file(781, 1000+14*70-5, 8)})
+	st := m.status
+	if st.Overlap != 1 || st.N() != 22 {
+		t.Fatalf("overlap %d, samples %d; want 1 and 22", st.Overlap, st.N())
+	}
+	if f := st.Facts(); f.SurpriseN != 0 || f.Overlap != 1 {
+		t.Errorf("an overlap is not a counter going backwards: %+v", f)
+	}
+	if len(m.Capture.Restarts) != 0 {
+		t.Errorf("an overlap is not a restart: %+v", m.Capture.Restarts)
+	}
+	// A restart between the iterations: Uptime starts again below the time that passed.
+	m = vsTestModel(t, map[string]string{"2026_12_11_10_00_00-mysqladmin": file(303, 1000, 12), "2026_12_11_10_00_40-mysqladmin": file(21, 51, 12)})
+	st = m.status
+	if st.Overlap != 0 || len(m.Capture.Restarts) != 1 || st.Facts().SurpriseN != 0 {
+		t.Fatalf("restart between iterations: overlap %d restarts %+v surprises %d", st.Overlap, m.Capture.Restarts, st.Facts().SurpriseN)
+	}
+	for _, p := range m.Series["qps"].Points {
+		if p.V["questions"] < 0 || p.V["questions"] > 200 {
+			t.Errorf("a rate was taken across the restart: %+v", p)
+		}
+	}
+}
+
+// The families measured in the Percona Server 9.7.4 and MariaDB labs: the thread pool's
+// queue wait is read from its text, a starved request is a warning, the thread cache is not
+// read under the pool; the query cache throwing out most of what it stores is said; MyRocks
+// rows are named beside InnoDB's; lost audit events and X Protocol statements are shown.
+func TestStatusLabFamilies(t *testing.T) {
+	var b strings.Builder
+	cnt, sum := 100.0, 800.0
+	for i := 0; i < 30; i++ {
+		// Each second 100 requests wait 10 µs each, on top of 100 that waited 8 µs before.
+		if i > 0 {
+			cnt, sum = cnt+100, sum+1000
+		}
+		starved := 0
+		if i >= 20 {
+			starved = (i - 19) * 2
+		}
+		cached := 4
+		if i == 10 {
+			cached = 0
+		}
+		b.WriteString(vsTestSample("Uptime", fmt.Sprint(900+i), "Questions", fmt.Sprint(i*200), "Threadpool_threads", "9", "Threadpool_idle_threads", "7",
+			"Threadpool_requests_waiting_in_queue", "0", "Threadpool_requests_waiting_in_hp_queue", "0", "Threadpool_requests_starved_in_queue", fmt.Sprint(starved),
+			"Threadpool_average_queue_wait_us", fmt.Sprintf("avg: %.3f, min: 0.000, max: 160.000, dev: 1.000, cnt: %.0f", sum/cnt, cnt),
+			"Threads_cached", fmt.Sprint(cached), "Threads_created", fmt.Sprint(9+i), "Connections", fmt.Sprint(i*20),
+			"Mysqlx_stmt_execute_sql", fmt.Sprint(i*15), "Mysqlx_sessions_accepted", fmt.Sprint(i*5),
+			"Audit_log_filter_events", fmt.Sprint(i*700), "Audit_log_filter_events_written", fmt.Sprint(i*90), "Audit_log_filter_events_lost", fmt.Sprint(i/25*3),
+			"Qcache_hits", fmt.Sprint(i*14), "Qcache_inserts", fmt.Sprint(i*14), "Qcache_lowmem_prunes", fmt.Sprint(i*11), "Qcache_not_cached", "0", "Qcache_queries_in_cache", "77",
+			"rocksdb_rows_read", fmt.Sprint(i*4000), "rocksdb_rows_inserted", fmt.Sprint(i*900), "rocksdb_rows_updated", fmt.Sprint(i*50), "rocksdb_rows_deleted", fmt.Sprint(i*50),
+			"rocksdb_stall_micros", "0", "rocksdb_stall_total_stops", fmt.Sprint(i/28), "Innodb_rows_read", "5", "Innodb_rows_inserted", "0", "Innodb_rows_updated", "0", "Innodb_rows_deleted", "0"))
+	}
+	m := vsTestModel(t, map[string]string{"2026_12_11_10_00_00-mysqladmin": b.String()})
+	if u := m.status.Unknown(); len(u) != 0 {
+		t.Errorf("unknown: %v", u)
+	}
+	tp := m.Series["threadPool"]
+	if tp == nil || tp.Points[5].V["queueWaitUs"] != 10 || tp.Points[5].V["requests"] != 100 {
+		t.Fatalf("thread pool queue wait of the second: %+v", tp)
+	}
+	if a := m.Advisors["threadPool"]; a.Level != vsWarn || !strings.Contains(a.Headline, "20 request(s) starved") || !strings.Contains(a.Headline, "waited 10 µs") {
+		t.Errorf("thread pool: %+v", a)
+	}
+	if a := m.Advisors["queryCache"]; a.Level != vsInfo || !strings.Contains(a.Headline, "406 hits, 406 results stored, 319 thrown out") {
+		t.Errorf("query cache: %+v", a)
+	}
+	if a := m.Advisors["innodbRowOps"]; !strings.Contains(a.Headline, "MyRocks tables, not counted here: 4.0k rows read/s, 1.0k written/s") {
+		t.Errorf("row operations name MyRocks: %+v", a)
+	}
+	if x := m.Series["xProtocol"]; x == nil || x.Points[3].V["sql"] != 15 || x.Points[3].V["sessions"] != 5 {
+		t.Errorf("X Protocol: %+v", x)
+	}
+	if a := m.Series["auditLog"]; a == nil || a.Points[3].V["events"] != 700 || a.Points[3].V["written"] != 90 {
+		t.Errorf("audit log: %+v", a)
+	}
+	var titles []string
+	for _, e := range m.Events {
+		titles = append(titles, e.Title)
+	}
+	all := strings.Join(titles, " | ")
+	for _, want := range []string{"request(s) starved in the thread pool's queue", "3 audit event(s) lost", "MyRocks stopped writes ×1"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("no event %q in: %s", want, all)
+		}
+	}
+	if strings.Contains(all, "Thread cache empty") {
+		t.Errorf("the thread cache is not read under the thread pool: %s", all)
+	}
+	if a, c, ok := vsPoolWait("avg: 7.822, min: 0.000, max: 1167.000, dev: 38.782, cnt: 3189"); !ok || a != 7.822 || c != 3189 {
+		t.Errorf("vsPoolWait: %v %v %v", a, c, ok)
+	}
+}

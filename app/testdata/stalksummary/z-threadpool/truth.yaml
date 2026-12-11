@@ -1,0 +1,6 @@
+# lab-ps, Percona Server 9.7.4 with thread_handling=pool-of-threads, thread_pool_size=4:
+# one writer and bursts of 12 short clients. Threadpool_threads 8 to 11, no request waiting
+# at any sample, a request waiting 8 µs in the queue on average. Threads_created follows
+# the pool's threads, Threads_cached is 0 and Threads_running reads 2 with one client.
+scenario: the Percona thread pool, keeping up
+quiet: true

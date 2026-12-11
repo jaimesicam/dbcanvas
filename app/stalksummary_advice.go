@@ -65,6 +65,8 @@ var advisorRules = map[string]func(*vsModel) *vsVerdict{
 	"galeraConflicts":    adviseGaleraConflicts,
 	"flushing":           adviseFlushing,
 	"semiSync":           adviseSemiSync,
+	"threadPool":         adviseThreadPool,
+	"queryCache":         adviseQueryCache,
 	"groupReplication":   adviseGroupReplication,
 }
 
@@ -518,6 +520,12 @@ func adviseThreads(m *vsModel) *vsVerdict {
 	means := "`connected` is how many clients hold a connection; `running` is how many are " +
 		"actually executing at this instant. Running is the one that reflects load."
 	found := fmt.Sprintf("%.0f running of %.0f connected", running, connected)
+	if m.Series["threadPool"] != nil {
+		// Lab (Percona Server 9.7.4, pool-of-threads): `Threads_running` read 2 with one client
+		// connected, so it is not a count of busy clients here.
+		means += " With the thread pool on, a statement that cannot start waits in the pool's queue and is not " +
+			"a running thread: read the thread pool panel for the queue."
+	}
 	// The ceiling first: refused connections are an outage for whoever was refused, and
 	// they happen in bursts the median never sees.
 	peak := seriesMax(s, "connected")
@@ -597,6 +605,11 @@ func adviseRowOps(m *vsModel) *vsVerdict {
 	means := "Rows InnoDB touched, as against statements executed. The ratio between rows read " +
 		"and rows returned to clients is the single best measure of wasted work."
 	found := fmt.Sprintf("%s rows read/s, %s rows written/s", compactNum(read), compactNum(written))
+	if r := m.Series["myRocks"]; r != nil {
+		// Lab: Innodb_rows_* stood still while a MyRocks table took 12,000 rows a second.
+		found += fmt.Sprintf(" · MyRocks tables, not counted here: %s rows read/s, %s written/s",
+			compactNum(seriesMedian(r, "read")), compactNum(seriesMedian(r, "inserted")+seriesMedian(r, "updated")+seriesMedian(r, "deleted")))
+	}
 	if q := m.Series["qps"]; q != nil {
 		if qps := seriesMedian(q, "questions"); qps > 0 && read/qps > 1000 {
 			return advice(vsWarn, means, found,

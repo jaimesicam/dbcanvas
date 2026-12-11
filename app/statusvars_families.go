@@ -133,6 +133,283 @@ func deriveFamilyMeasures(m *vsModel, st *vsStatus) {
 			}
 		}
 	}
+
+	deriveLabFamilies(m, st, delta, ev)
+}
+
+// vsPoolWait reads the Percona thread pool's "avg: 7.822, min: 0.000, max: 1167.000, dev: 38.782,
+// cnt: 3189" text: the average wait and the number of requests it is the average of.
+func vsPoolWait(txt string) (avg, cnt float64, ok bool) {
+	get := func(key string) (float64, bool) {
+		i := strings.Index(txt, key)
+		if i < 0 {
+			return 0, false
+		}
+		rest := txt[i+len(key):]
+		if j := strings.IndexByte(rest, ','); j >= 0 {
+			rest = rest[:j]
+		}
+		var v float64
+		if _, err := fmt.Sscanf(strings.TrimSpace(rest), "%g", &v); err != nil {
+			return 0, false
+		}
+		return v, true
+	}
+	a, okA := get("avg:")
+	c, okC := get("cnt:")
+	return a, c, okA && okC
+}
+
+// deriveLabFamilies: the families measured in the Percona Server 9.7.4 and MariaDB 11.4.9
+// labs of 2026-12-12: the thread pool, the X Protocol, the Audit Log Filter component, the
+// query cache and MyRocks. Each gets a series only when the capture has it in use.
+func deriveLabFamilies(m *vsModel, st *vsStatus, delta func(*vsStatCol, int) (float64, float64, bool), ev func(int, string, string, string, string, string, float64)) {
+	n := st.N()
+	col := st.Col
+	put := func(id string, s *vsSeries) {
+		if len(s.Points) > 1 {
+			m.Series[id] = s
+			m.Available[id] = true
+		}
+	}
+	moved := func(c *vsStatCol) bool {
+		if c == nil {
+			return false
+		}
+		for i := 1; i < n; i++ {
+			if d, _, ok := delta(c, i); ok && d > 0 {
+				return true
+			}
+		}
+		return false
+	}
+
+	// Percona thread pool. Lab: Threadpool_threads is 0 with thread_handling=one-thread-per-
+	// connection and 8 to 11 with pool-of-threads; Threads_created then counts the pool's
+	// threads and Threads_cached stays 0, so the thread-cache readings do not apply.
+	if tp := col("Threadpool_threads"); tp != nil && st.colMax(tp) > 0 {
+		s := &vsSeries{Metrics: []string{"threads", "idle", "waiting", "queueWaitUs", "requests"}, Unit: ""}
+		idle, wq, whp, wait := col("Threadpool_idle_threads"), col("Threadpool_requests_waiting_in_queue"), col("Threadpool_requests_waiting_in_hp_queue"), col("Threadpool_average_queue_wait_us")
+		for i := 0; i < n; i++ {
+			x, ok := tp.at(i)
+			if !ok {
+				continue
+			}
+			v := map[string]float64{"threads": x, "idle": idle.val(i), "waiting": wq.val(i) + whp.val(i)}
+			if _, pair := st.Pair(i); i > 0 && pair {
+				a, okA := wait.textAt(i - 1)
+				b, okB := wait.textAt(i)
+				a1, c1, ok1 := vsPoolWait(a)
+				a2, c2, ok2 := vsPoolWait(b)
+				if okA && okB && ok1 && ok2 && c2 > c1 {
+					// The text is an average since start-up; the wait of the requests of this
+					// second is the difference of the two totals over the requests between them.
+					v["queueWaitUs"] = math.Max(0, math.Round((a2*c2-a1*c1)/(c2-c1)*10)/10)
+					v["requests"] = c2 - c1
+				}
+			}
+			s.Points = append(s.Points, vsPoint{T: st.T(i), V: v})
+		}
+		put("threadPool", s)
+		starved := col("Threadpool_requests_starved_in_queue")
+		for i := 1; i < n; i++ {
+			if d, _, ok := delta(starved, i); ok && d > 0 {
+				ev(i, "connections", "Threadpool_requests_starved_in_queue", fmt.Sprintf("%.0f request(s) starved in the thread pool's queue", d),
+					"Requests waited in the pool's queue past its starvation limit: the pool's groups were all busy. The thread pool chart has the queue and the wait.", vsWarn, d)
+			}
+		}
+	}
+
+	// X Protocol. Lab: its sessions are counted in Connections and its statements in
+	// Questions, so the workload totals already include them; this says how much of it is X.
+	if x := col("Mysqlx_stmt_execute_sql"); moved(x) || moved(col("Mysqlx_crud_find")) {
+		s := &vsSeries{Metrics: []string{"sql", "crud", "sessions"}, Unit: "/s", src: map[string]string{"sql": "Mysqlx_stmt_execute_sql", "sessions": "Mysqlx_sessions_accepted"}}
+		crud := []*vsStatCol{col("Mysqlx_crud_find"), col("Mysqlx_crud_insert"), col("Mysqlx_crud_update"), col("Mysqlx_crud_delete")}
+		sess := col("Mysqlx_sessions_accepted")
+		for i := 1; i < n; i++ {
+			d, dt, ok := delta(x, i)
+			if !ok {
+				continue
+			}
+			v := map[string]float64{"sql": d / dt}
+			for _, c := range crud {
+				if y, _, ok := delta(c, i); ok {
+					v["crud"] += y / dt
+				}
+			}
+			if y, _, ok := delta(sess, i); ok {
+				v["sessions"] = y / dt
+			}
+			s.Points = append(s.Points, vsPoint{T: st.T(i), V: v})
+		}
+		put("xProtocol", s)
+	}
+
+	// Audit Log Filter component: events generated and written, and events lost.
+	if a := col("Audit_log_filter_events"); a != nil {
+		s := &vsSeries{Metrics: []string{"events", "written", "filtered"}, Unit: "/s", src: map[string]string{"events": "Audit_log_filter_events", "written": "Audit_log_filter_events_written"}}
+		wr, fl := col("Audit_log_filter_events_written"), col("Audit_log_filter_events_filtered")
+		for i := 1; i < n; i++ {
+			d, dt, ok := delta(a, i)
+			if !ok {
+				continue
+			}
+			v := map[string]float64{"events": d / dt}
+			if y, _, ok := delta(wr, i); ok {
+				v["written"] = y / dt
+			}
+			if y, _, ok := delta(fl, i); ok {
+				v["filtered"] = y / dt
+			}
+			s.Points = append(s.Points, vsPoint{T: st.T(i), V: v})
+		}
+		put("auditLog", s)
+		lost := col("Audit_log_filter_events_lost")
+		for i := 1; i < n; i++ {
+			if d, _, ok := delta(lost, i); ok && d > 0 {
+				ev(i, "connections", "Audit_log_filter_events_lost", fmt.Sprintf("%.0f audit event(s) lost", d),
+					"The Audit Log Filter component dropped events it could not buffer (an asynchronous strategy with a full buffer). That activity is not in the audit log.", vsWarn, d)
+			}
+		}
+	}
+
+	// Query cache (MariaDB; MySQL up to 5.7), when it is in use.
+	if h := col("Qcache_hits"); h != nil && (moved(h) || moved(col("Qcache_inserts"))) {
+		s := &vsSeries{Metrics: []string{"hits", "inserts", "prunes", "notCached", "entries"}, Unit: "/s", src: map[string]string{"hits": "Qcache_hits", "inserts": "Qcache_inserts", "prunes": "Qcache_lowmem_prunes"}}
+		ins, pr, nc, ent := col("Qcache_inserts"), col("Qcache_lowmem_prunes"), col("Qcache_not_cached"), col("Qcache_queries_in_cache")
+		for i := 1; i < n; i++ {
+			d, dt, ok := delta(h, i)
+			if !ok {
+				continue
+			}
+			v := map[string]float64{"hits": d / dt, "entries": ent.val(i)}
+			if y, _, ok := delta(ins, i); ok {
+				v["inserts"] = y / dt
+			}
+			if y, _, ok := delta(pr, i); ok {
+				v["prunes"] = y / dt
+			}
+			if y, _, ok := delta(nc, i); ok {
+				v["notCached"] = y / dt
+			}
+			s.Points = append(s.Points, vsPoint{T: st.T(i), V: v})
+		}
+		put("queryCache", s)
+	}
+
+	// MyRocks, when its tables are being used. Innodb_rows_* do not move for them.
+	rocks := []*vsStatCol{col("rocksdb_rows_read"), col("rocksdb_rows_inserted"), col("rocksdb_rows_updated"), col("rocksdb_rows_deleted")}
+	if moved(rocks[0]) || moved(rocks[1]) || moved(rocks[2]) || moved(rocks[3]) {
+		s := &vsSeries{Metrics: []string{"read", "inserted", "updated", "deleted", "walSyncs", "stallPct", "memtableBytes"}, Unit: "/s"}
+		wal, stall, mem := col("rocksdb_wal_synced"), col("rocksdb_stall_micros"), col("rocksdb_memtable_unflushed")
+		for i := 1; i < n; i++ {
+			d, dt, ok := delta(rocks[0], i)
+			if !ok {
+				continue
+			}
+			v := map[string]float64{"read": d / dt, "memtableBytes": mem.val(i)}
+			for k, name := range []string{"", "inserted", "updated", "deleted"} {
+				if k == 0 {
+					continue
+				}
+				if y, _, ok := delta(rocks[k], i); ok {
+					v[name] = y / dt
+				}
+			}
+			if y, _, ok := delta(wal, i); ok {
+				v["walSyncs"] = y / dt
+			}
+			if y, _, ok := delta(stall, i); ok {
+				v["stallPct"] = math.Min(100, math.Round(y/dt/1e4*10)/10)
+			}
+			s.Points = append(s.Points, vsPoint{T: st.T(i), V: v})
+		}
+		put("myRocks", s)
+		for _, e := range []struct{ v, what string }{{"rocksdb_stall_total_stops", "stopped"}, {"rocksdb_stall_total_slowdowns", "slowed down"}} {
+			c := col(e.v)
+			for i := 1; i < n; i++ {
+				if d, _, ok := delta(c, i); ok && d > 0 {
+					ev(i, "innodb", e.v, fmt.Sprintf("MyRocks %s writes ×%.0f", e.what, d),
+						"RocksDB held writers back because memtable flushes or compaction were behind. The rocksdb_stall_* counters say which limit; rocksdb_stall_micros how long.", vsWarn, d)
+				}
+			}
+		}
+		for _, e := range []struct{ v, what string }{{"rocksdb_row_lock_deadlocks", "MyRocks deadlock(s)"}, {"rocksdb_row_lock_wait_timeouts", "MyRocks row-lock wait(s) timed out"}} {
+			c := col(e.v)
+			for i := 1; i < n; i++ {
+				if d, _, ok := delta(c, i); ok && d > 0 {
+					ev(i, "locks", e.v, fmt.Sprintf("%.0f %s", d, e.what), "", "", d)
+				}
+			}
+		}
+	}
+}
+
+// adviseThreadPool reads the Percona thread pool. No lab run made a request wait or starve,
+// so it reports and leaves the judging to the starvation events.
+func adviseThreadPool(m *vsModel) *vsVerdict {
+	s := m.Series["threadPool"]
+	if s == nil {
+		return nil
+	}
+	means := "The thread pool is on (thread_handling=pool-of-threads): statements are run by a fixed set of " +
+		"worker threads, and one that cannot start waits in the pool's queue. That queue, not `Threads_running`, " +
+		"is the run queue here; `Threads_created` counts the pool's own threads and the thread cache is not used."
+	found := fmt.Sprintf("%.0f worker threads, %.0f idle", seriesMax(s, "threads"), seriesMedian(s, "idle"))
+	waiting := seriesMax(s, "waiting")
+	var reqs, waitSum, worst float64
+	for _, p := range s.Points {
+		if r := p.V["requests"]; r > 0 {
+			reqs += r
+			waitSum += r * p.V["queueWaitUs"]
+			worst = math.Max(worst, p.V["queueWaitUs"])
+		}
+	}
+	if reqs > 0 {
+		found += fmt.Sprintf(" · %s requests waited %.0f µs in the queue on average (worst second %.0f µs)", compactNum(reqs), waitSum/reqs, worst)
+	}
+	starved := 0.0
+	for _, e := range m.Events {
+		if e.Var == "Threadpool_requests_starved_in_queue" {
+			starved += e.N
+		}
+	}
+	switch {
+	case starved > 0:
+		return advice(vsWarn, means, fmt.Sprintf("%.0f request(s) starved in the queue · ", starved)+found,
+			"Requests waited past the pool's starvation limit: every thread group was busy. See what the running statements were waiting on before raising thread_pool_size or thread_pool_oversubscribe.")
+	case waiting > 0:
+		return advice(vsInfo, means, fmt.Sprintf("up to %.0f request(s) waiting in the queue at a sample · ", waiting)+found,
+			"Requests were queued when sampled. The queue wait above says how long they waited.")
+	}
+	return advice(vsOK, means, found+" · no request was waiting at any sample", "The pool kept up.")
+}
+
+// adviseQueryCache reads the query cache when it is in use.
+func adviseQueryCache(m *vsModel) *vsVerdict {
+	s := m.Series["queryCache"]
+	if s == nil {
+		return nil
+	}
+	var hits, ins, prunes float64
+	for i, p := range s.Points {
+		dt := 1.0
+		if i > 0 {
+			dt = math.Max(float64(p.T-s.Points[i-1].T), 1)
+		}
+		hits += p.V["hits"] * dt
+		ins += p.V["inserts"] * dt
+		prunes += p.V["prunes"] * dt
+	}
+	means := "The query cache stores the result of a SELECT and returns it for the same text until a table it read " +
+		"changes. Every lookup, store and invalidation takes one global lock, and a SELECT answered from it is " +
+		"counted in `Qcache_hits`, not `Com_select`."
+	found := fmt.Sprintf("%.0f hits, %.0f results stored, %.0f thrown out to make room", hits, ins, prunes)
+	if ins >= 20 && prunes >= ins/2 {
+		return advice(vsInfo, means, found,
+			"Most of what was stored was thrown out for lack of room before it could be used much: the cache is working mainly as overhead. Either it is too small for these results (query_cache_size, query_cache_limit) or the workload does not suit it.")
+	}
+	return advice(vsOK, means, found, "The cache is being used and is not short of room.")
 }
 
 // adviseSemiSync judges semi-synchronous replication on a source.

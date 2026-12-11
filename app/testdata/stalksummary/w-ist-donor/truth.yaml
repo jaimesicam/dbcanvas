@@ -1,0 +1,6 @@
+# lab-pxc2 run 1, pxc-2: pxc-3 leaves (view 3 → 2) and comes back 20 s later (2 → 3). pxc-2
+# is chosen as donor: Donor/Desynced for one sample, no backup lock, its gcache reaching
+# back to seqno 2 while the joiner needed 143. The error log has the IST of 143 to 236.
+scenario: the donor of an IST
+allow: [errorLog]
+events: ["Donor of an IST: missed write-sets sent to a joining member, 1 s", "Cluster view changed: 3 → 2 members", "Cluster view changed: 2 → 3 members"]

@@ -227,3 +227,85 @@ func TestCaseLogWriteAnchor(t *testing.T) {
 		t.Errorf("a log with no line in the seconds the capture saw it written is a conflict: %+v", c.Anchors)
 	}
 }
+
+// A Galera member that left and came back: by IST when a member's gcache still held what it
+// had missed, by SST when none did, and the reading says which and why. The captures are
+// the lab's (PXC 9.7.2, three members, gcache.size=128M; statusvars_transfer.go).
+func TestCaseRejoinByISTAndBySST(t *testing.T) {
+	read := func(names ...string) (caseReading, *caseReadingOut) {
+		var paths []string
+		for _, n := range names {
+			paths = append(paths, "testdata/stalksummary/"+n+".tar.gz")
+		}
+		c := caseFromFiles(t, paths...)
+		out := caseRead(&c)
+		for _, r := range out.Readings {
+			if strings.HasPrefix(r.ID, "rejoin:") {
+				return r, out
+			}
+		}
+		t.Fatalf("no rejoin reading for %v", names)
+		return caseReading{}, nil
+	}
+	has := func(r caseReading, wants ...string) {
+		t.Helper()
+		for _, w := range wants {
+			if !strings.Contains(r.Title+" | "+r.Text, w) {
+				t.Errorf("want %q in: %s | %s", w, r.Title, r.Text)
+			}
+		}
+	}
+	// Run 1: stopped 30 s under light writes. The others still hold everything since 2.
+	r, _ := read("w-ist-leaver/pxc-3", "w-ist-donor/pxc-2", "w-ist-after/pxc-3")
+	if r.Level != vsInfo {
+		t.Errorf("an IST is information: %s", r.Level)
+	}
+	has(r, "pxc-3 came back by IST", "with seqno 142 committed", "from 143 on", "pxc-2's reached back to seqno 2", "redo log UUID 569300133 in both captures", "pxc-2 was the donor (Donor/Desynced for 1 s")
+
+	// Run 3: three 65 MiB write-sets while it was down pushed its position out of both gcaches.
+	r, out := read("w-sst-leaver/pxc-3", "w-sst-donor/pxc-1", "w-sst-other/pxc-2", "w-sst-after/pxc-3")
+	if r.Level != vsWarn || r.Advice == "" || len(r.Nodes) != 3 {
+		t.Errorf("an SST is a warning, with advice, on the three members: %+v", r)
+	}
+	has(r, "pxc-3 came back by SST, not IST: no member's gcache still held what it had missed", "with seqno 1529 committed", "from 1530 on",
+		"pxc-1's reached back to seqno 1564 and pxc-2's reached back to seqno 1564", "569300133 before and 3187576385 after",
+		"pxc-1's gcache dropped its older write-sets at 17:23:52, in the seconds of a 65 MiB write-set (gcache.size is 128M)",
+		"pxc-1 was the donor (Donor/Desynced for 15 s")
+	for _, x := range out.Readings {
+		if strings.HasPrefix(x.ID, "datadir:") {
+			t.Errorf("the rejoin reading replaces the bare data-directory one: %+v", x)
+		}
+	}
+	// Without the other members the SST is still told from the data directory, and the
+	// reading says what it cannot know.
+	r, _ = read("w-sst-leaver/pxc-3", "w-sst-after/pxc-3")
+	has(r, "pxc-3 came back by SST", "No capture of another member covers the moment it returned")
+	if r.Confidence != "inferred" {
+		t.Errorf("confidence: %s", r.Confidence)
+	}
+	// Each capture alone states its part.
+	want := map[string]string{
+		"w-ist-leaver/pxc-3":    "This member left the cluster with seqno 142 committed",
+		"w-ist-donor/pxc-2":     "Donor of an IST: missed write-sets sent to a joining member, 1 s",
+		"w-ist-receiving/pxc-3": "Receiving an IST: write-sets 475 to 544",
+		"w-sst-leaver/pxc-3":    "This member left the cluster with seqno 1529 committed",
+		"w-sst-donor/pxc-1":     "Donor of an SST: a full copy of the data sent to a joining member, 15 s",
+	}
+	for name, title := range want {
+		raw, err := os.ReadFile("testdata/stalksummary/" + name + ".tar.gz")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m, err := parsePtStalk(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		found := false
+		for _, e := range m.Events {
+			found = found || e.Title == title
+		}
+		if !found {
+			t.Errorf("%s: no event %q", name, title)
+		}
+	}
+}

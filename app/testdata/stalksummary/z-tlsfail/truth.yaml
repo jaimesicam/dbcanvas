@@ -1,0 +1,6 @@
+# lab-ps, Percona Server 9.7.4: clients that failed their TLS handshake (a client
+# offering only TLS 1.1) between 16:20:34Z and 16:20:37Z. Ssl_accepts rose by 20 and
+# Ssl_finished_accepts by none: the difference is the failed handshakes (measure D16).
+scenario: TLS handshakes failing
+quiet: true
+events: ["TLS handshake(s) failed"]

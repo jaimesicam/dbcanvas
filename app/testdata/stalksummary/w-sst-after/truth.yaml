@@ -1,0 +1,5 @@
+# lab-pxc2 run 3, pxc-3 from the second it answered after the SST (Uptime 23: the copy took
+# 20 s inside the start): Synced, a new redo log UUID (3187576385, it was 569300133) and a
+# gcache that starts at seqno 1573 where it had reached back to 2.
+scenario: a PXC member just back by SST
+allow: [errorLog, tmpDiskTables]

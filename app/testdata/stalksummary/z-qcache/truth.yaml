@@ -1,0 +1,7 @@
+# lab-mdb, MariaDB 11.4.9: the query cache switched on at 1 MB five seconds into the
+# capture, then 800 SELECTs of which half repeat. 399 hits, 401 results stored, 324 thrown
+# out to make room.
+scenario: a query cache too small for its results
+quiet: true
+unknown: [""]
+differs: [Handler_discover]

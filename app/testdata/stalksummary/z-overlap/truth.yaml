@@ -1,0 +1,9 @@
+# lab-ps, Percona Server 9.7.4, idle: pt-stalk --no-stalk --run-time=15 --iterations=2
+# --sleep=14 (2026-12-11T16:19:40Z). The second collection starts one second before the
+# first ends, so both files have Uptime 781. That second is kept once; nothing went
+# backwards. The server was restarted two seconds after the last sample.
+scenario: two iterations that overlap by a second
+mode: sampled
+# The restart that ended the run is in the error log lines the second iteration collected.
+expect:
+  errorLog: warn

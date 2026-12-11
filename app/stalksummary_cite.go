@@ -63,6 +63,8 @@ var vsCounterCites = map[string]vsCounterCite{
 	"galeraConflicts":    {"galeraConflicts", "certFailures", []string{"wsrep_local_cert_failures", "wsrep_local_bf_aborts", "wsrep_local_commits", "wsrep_last_committed", "Handler_rollback"}},
 	"semiSync":           {"semiSync", "notAcked", []string{"Rpl_semi_sync_source_status", "Rpl_semi_sync_source_no_times", "Rpl_semi_sync_source_no_tx", "Rpl_semi_sync_source_yes_tx", "Rpl_semi_sync_source_clients", "Rpl_semi_sync_source_tx_waits", "Rpl_semi_sync_source_tx_wait_time"}},
 	"groupReplication":   {"groupRepl", "consensusMs", []string{"Gr_all_consensus_proposals_count", "Gr_all_consensus_time_sum", "Gr_extended_consensus_count", "Gr_data_messages_sent_count", "Gr_data_messages_sent_roundtrip_time_sum"}},
+	"threadPool":         {"threadPool", "waiting", []string{"Threadpool_threads", "Threadpool_idle_threads", "Threadpool_requests_waiting_in_queue", "Threadpool_requests_starved_in_queue", "Threadpool_average_queue_wait_us"}},
+	"queryCache":         {"queryCache", "prunes", []string{"Qcache_hits", "Qcache_inserts", "Qcache_lowmem_prunes", "Qcache_not_cached", "Qcache_queries_in_cache", "Qcache_free_memory"}},
 	"flushing":           {"flushing", "pages", []string{"Innodb_buffer_pool_pages_flushed", "Innodb_buffer_pool_pages_dirty", "Innodb_checkpoint_age"}},
 	"applyScan":          {"rowsPerChange", "ratio", []string{"Innodb_rows_read", "Innodb_rows_inserted", "Innodb_rows_updated", "Innodb_rows_deleted", "Handler_read_rnd_next", "Handler_read_key"}},
 }
@@ -95,6 +97,31 @@ func citeFindings(m *vsModel, by map[string][]namedFile, st *vsStatus) {
 			}
 		}
 		switch id {
+		case "verdict:serverState":
+			// The states are read at the last sample: quote them there and at the one before.
+			if n := st.N(); n > 0 {
+				names := []string{"wsrep_local_state_comment", "wsrep_cluster_status", "wsrep_ready", "wsrep_connected", "wsrep_cluster_size", "wsrep_last_committed",
+					"Innodb_redo_log_enabled", "Innodb_redo_log_read_only", "wsrep_evs_evict_list", "wsrep_evs_delayed"}
+				var b strings.Builder
+				var vars []string
+				for j := maxInt(0, n-2); j < n; j++ {
+					fmt.Fprintf(&b, "sample %d · %s · Uptime %.0f\n", j+1, vsClockT(st.T(j)), st.Val("Uptime", j))
+					for _, name := range names {
+						if txt, ok := st.Text(name, j); ok {
+							fmt.Fprintf(&b, "  %-36s %s\n", name, vsClip(txt, 60))
+						} else if x, ok := vsSeqno(st.cols[name], j); ok {
+							fmt.Fprintf(&b, "  %-36s %.0f\n", name, x)
+						}
+					}
+				}
+				for _, name := range names {
+					if st.Has(name) {
+						vars = append(vars, name)
+					}
+				}
+				out = append(out, vsCite{File: "mysqladmin", T: st.T(n - 1), Sample: n, Vars: vars,
+					What: "the server's own state at the last status sample and the one before", Excerpt: strings.TrimRight(b.String(), "\n")})
+			}
 		case "cpu", "verdict:saturation":
 			if c := vsCiteOS(by["mpstat"], "mpstat"); c != nil {
 				out = append(out, *c)

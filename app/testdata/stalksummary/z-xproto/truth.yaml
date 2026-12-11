@@ -1,0 +1,5 @@
+# lab-ps, Percona Server 9.7.4: 30 mysqlsh sessions over the X Protocol (port 33060), three
+# statements each, 16:22:37Z to 16:22:40Z. Their sessions are counted in Connections and
+# their statements in Questions as well as in Mysqlx_stmt_execute_sql (90).
+scenario: an X Protocol client
+quiet: true

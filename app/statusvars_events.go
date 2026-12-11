@@ -69,6 +69,7 @@ var vsStateQuiet = map[string]bool{
 	"wsrep_evs_repl_latency": true, "wsrep_flow_control_interval": true, "Threadpool_average_queue_wait_us": true,
 	"Max_used_connections_time": true, "wsrep_local_state_comment": true, "Binlog_snapshot_file": true,
 	"wsrep_cluster_status": true, "wsrep_incoming_addresses": true, "wsrep_evs_state": true,
+	"wsrep_connected": true, "wsrep_ready": true, "wsrep_ist_receive_status": true,
 	"Binlog_snapshot_gtid_executed": true, "wsrep_last_applied": true, "wsrep_last_committed": true,
 	"Innodb_buffer_pool_load_status": true,
 	"Rpl_semi_sync_source_status":    true, "Rpl_semi_sync_master_status": true,
@@ -243,6 +244,9 @@ func deriveStatusEvents(m *vsModel, st *vsStatus) {
 			a, okA := c.at(i - 1)
 			b, okB := c.at(i)
 			if okA && okB && a != b && !st.Restart(i) {
+				if b > 1e18 {
+					continue // no view at all: this member left, and deriveMembership says so
+				}
 				lvl := ""
 				if size.val(i) < size.val(i-1) {
 					lvl = vsWarn
@@ -291,7 +295,7 @@ func deriveStatusEvents(m *vsModel, st *vsStatus) {
 			add(i, "connections", "Max_used_connections", fmt.Sprintf("New connection record: %.0f", to), "More connections at once than at any time since the server started.", "", 0)
 		}
 	})
-	if c := st.Col("Threads_cached"); c != nil && !c.Constant() {
+	if c := st.Col("Threads_cached"); c != nil && !c.Constant() && st.colMax(st.cols["Threadpool_threads"]) == 0 {
 		created := st.Col("Threads_created")
 		for i := 1; i < n; i++ {
 			if a, b := c.val(i-1), c.val(i); a > 0 && b == 0 && created.val(i) > created.val(i-1) && live(i) {
@@ -461,8 +465,21 @@ func verdictServerState(m *vsModel) *vsVerdict {
 		return nil
 	}
 	ab := m.Capture.States.Abnormal
-	return &vsVerdict{ID: "serverState", Title: "Server state", Level: vsCrit,
+	v := &vsVerdict{ID: "serverState", Title: "Server state", Level: vsCrit,
 		Headline: ab[0],
 		Detail: "The server's own status says it is not in a normal state: " + strings.Join(ab, "; ") + ". " +
 			"These are states, not rates: they are wrong for as long as they read this way, whatever the load."}
+	// A member that left its cluster in the capture's last samples and then stopped
+	// answering was shut down: say that, and the position it left at (lab: the same number
+	// as in its grastate.dat).
+	if mb := m.Capture.Membership; mb != nil && mb.LeftAt > 0 && m.status != nil && m.status.N() > 0 && m.status.T(m.status.N()-1)-mb.LeftAt <= 5 {
+		v.Headline = fmt.Sprintf("This member left the cluster at %s with seqno %.0f committed", vsClockT(mb.LeftAt), mb.LeftSeq)
+		if m.Capture.StatusEnded > 0 {
+			v.Headline += ", then stopped answering: it was shut down"
+		}
+		v.Detail = fmt.Sprintf("Its last status sample reads Initialized, wsrep_ready OFF and a cluster of no members. When it comes back it needs every write-set from %.0f on: "+
+			"by IST if a member's gcache still reaches back that far (wsrep_local_cached_downto at most %.0f on a donor), by a full copy (SST) if none does. "+
+			"A capture of the other members at the moment it returns says which, and Case Analysis joins the two.", mb.LeftSeq+1, mb.LeftSeq+1)
+	}
+	return v
 }

@@ -33,13 +33,19 @@ captures**. Kept captures remain after the node or stack is deleted. Each one ha
   size, `sync_binlog` and `flush_log_at_trx_commit`, plus a flag if a deadlock was
   detected.
 - **This capture**: how the capture was taken and what changes how its numbers should be
-  read: restarts, gaps, a reset of the status counters (`FLUSH STATUS`), a server still
-  warming up, how many queries a second are the capture's own, and whether something else
-  was polling the server.
+  read: restarts, gaps, two iterations that overlap (the repeated seconds are counted
+  once), a reset of the status counters (`FLUSH STATUS`), a server still warming up, how
+  many queries a second are the capture's own, and whether something else was polling the
+  server. For a Galera member it also says when the member left its cluster inside the
+  capture (and the last transaction it had committed), when it was the donor of a state
+  transfer and of which kind (IST, or SST: a full copy), and when it was sampled while
+  receiving an IST.
 - **Events**: what was done to the server and what it did, with the second it happened:
   statements such as `ALTER TABLE`, `FLUSH` and `KILL`, Galera state changes and flow
-  control, binary log rotations, refused connections, large transactions and write-sets
-  with their size. They are read from the status counters, so they are there even when no
+  control, a member leaving, a donor's IST or SST, the write-set cache (gcache) losing its
+  history, binary log rotations, refused connections, failed TLS handshakes, large
+  transactions and write-sets with their size, lost audit events, requests starved in the
+  thread pool, MyRocks write stalls. They are read from the status counters, so they are there even when no
   log is in the archive, and each is marked on the charts.
 - **Verdicts**: conclusions drawn from the measurements, each with *What this measures* and
   *What to do*. Examples are buffer pool sizing, whether buffer pool misses reach the disk,
@@ -52,16 +58,18 @@ captures**. Kept captures remain after the node or stack is deleted. Each one ha
   | Operating system | CPU busy (overall and per CPU), Memory, Swap used |
   | Disk | Utilization, throughput, IOPS and latency (overall and per device) |
   | Network | MySQL network throughput, connection states, socket backlog, TCP retransmits |
-  | MySQL / InnoDB | Buffer pool pages and reads, buffer pool pressure (waits for a free page), InnoDB I/O against device I/O, InnoDB I/O in flight, durability cost (fsyncs/s), rows scanned without index, history list length, purge lag, redo log against its limit (every second), replication lag, rows read per row changed on a replica, row-lock waits, threads, query throughput (with or without the capture's own statements), row operations, temp tables on disk, slow queries, aborted connections, thread states |
+  | MySQL / InnoDB | Buffer pool pages and reads, buffer pool pressure (waits for a free page), InnoDB I/O against device I/O, InnoDB I/O in flight, durability cost (fsyncs/s), rows scanned without index, history list length, purge lag, redo log against its limit (every second), InnoDB flushing against `innodb_io_capacity_max`, replication lag, rows read per row changed on a replica, row-lock waits, threads, query throughput (with or without the capture's own statements), row operations, temp tables on disk, slow queries, aborted connections, thread states |
   | Galera | Flow control and receive queue, conflicts, write-sets originated and received, gcache reach, who writes, group communication latency |
   | Replication | Semi-synchronous replication (commits acknowledged and not), Group Replication timings (a round of consensus, delivery to a majority) |
+  | Plugins and other engines (when in use) | Thread pool (worker threads, queue, and how long a request waited to start), X Protocol statements and sessions, query cache, MyRocks rows and log syncs, audit events |
 
 - **Status** (the second tab): every status variable of the capture in one table, with its
   class, start and end values, change, median and peak rate, a sparkline and a note on what
   it is for. Filter to the ones that moved, to events and markers, or to variables the
   catalogue does not have. Drag across the chart at the top to select a stretch of time,
   and the table is ordered by what was most different inside it. Click the dot beside a
-  variable to pin it as a chart. With a baseline pinned, the table also shows the baseline
+  variable to pin it as a chart; pinned variables are also lanes at the top of the
+  **Charts** tab, beside the other charts. With a baseline pinned, the table also shows the baseline
   and can be ordered by the difference. **Open these variables in Status**, under a
   finding's evidence, opens the tab at those variables and that second.
 - **Tables** (click a column to sort): statements by rows examined, MySQL processlist
@@ -75,6 +83,8 @@ captures**. Kept captures remain after the node or stack is deleted. Each one ha
   **Compare N captures**. The first one ticked is the baseline. The result lists the
   settings that differ, every measurement side by side with its change, and verdicts such
   as *Did throughput change?*, *Did the buffer pool change help?* and *What got worse*.
+  **Show every status variable, the newest capture against the baseline** opens the
+  Status table for the two, ordered by what differs most.
 - **Against a pinned capture.** With a capture open, click **Pin as baseline to compare**,
   then open another capture. The **Comparison** card shows settings that differ,
   measurements and verdicts that changed.

@@ -1,0 +1,10 @@
+# lab-pxc2 run 3, pxc-1: three UPDATEs of 300,000 rows (65 MiB write-sets) while pxc-3 is
+# down; the gcache (128M) loses its history at the second one (wsrep_local_cached_downto 1
+# → 1556 → 1564). pxc-3 returns needing 1530: no IST is possible, and pxc-1 is the donor of
+# an SST: Donor/Desynced for 15 s with LOCK TABLES FOR BACKUP inside. The lab's redo log is
+# small for these transactions.
+scenario: the donor of an SST after the gcache lost what the joiner needed
+expect:
+  checkpointAge: warn
+allow: [errorLog, "verdict:redo"]
+events: ["gcache history lost", "Donor of an SST: a full copy of the data sent to a joining member, 15 s", "Large write-set originated here: 65 MiB", "LOCK TABLES FOR BACKUP"]

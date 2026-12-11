@@ -288,7 +288,7 @@ var caseAdvisorTitles = map[string]string{
 	"tmpDiskTables": "Temporary tables on disk", "slowQueries": "Slow queries", "abortedConns": "Aborted connections",
 	"tableCache": "Table cache", "handlerReadRndNext": "Table scans", "swap": "Swap", "memory": "Memory",
 	"bufferPoolPressure": "Buffer pool pressure", "purgeLag": "Purge lag", "applyScan": "Replica applying by scan",
-	"flushing": "InnoDB flushing", "semiSync": "Semi-synchronous replication", "groupReplication": "Group Replication",
+	"flushing": "InnoDB flushing", "semiSync": "Semi-synchronous replication", "threadPool": "Thread pool", "queryCache": "Query cache", "groupReplication": "Group Replication",
 	"galeraConflicts": "Galera conflicts", "writeStall": "Writes stopped", "ioPending": "InnoDB I/O in flight",
 }
 

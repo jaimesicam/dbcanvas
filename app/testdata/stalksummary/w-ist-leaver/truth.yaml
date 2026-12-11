@@ -1,0 +1,8 @@
+# lab-pxc2, PXC 9.7.2, three members, gcache.size=128M, a writer on pxc-1 (one INSERT every
+# 0.2 s). Run 1: pxc-3 is stopped cleanly 12 s into the capture. Its last sample reads
+# Initialized, a cluster of 0 and wsrep_last_committed 142, the seqno its grastate.dat had.
+scenario: a PXC member leaving its cluster (shutdown), before an IST
+expect:
+  "verdict:serverState": crit
+allow: [errorLog]
+events: ["This member left the cluster with seqno 142 committed", "Galera state: Synced → Initialized"]

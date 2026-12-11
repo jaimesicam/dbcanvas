@@ -2,6 +2,16 @@ variable	class	note
 Aborted_clients	event	Connections that ended without a clean close: the client died, a timeout cut it, it was killed, or a packet was too large. Rate per second; a step with `Com_kill` moving is an operator killing sessions, a steady rate is a pool or a timeout. The host and user are only in the error log (verbosity 3).
 Aborted_connects	event	Connection attempts that failed before authenticating: wrong credentials, missing grant, handshake or TLS failure, connect_timeout. Measured: refusals at max_connections are NOT counted here (it stayed at 1 while 599 clients were refused), so the advice text that names max_connections under this counter is wrong. A steady 1-2/s with no `Connection_errors_*` is a TCP health check.
 Acl_cache_items_count	level	Cached privilege objects (a user with its active roles). A fact about the server; growth means many user-and-role combinations. No rule.
+Audit_log_filter_current_size	level	Audit Log Filter: bytes in the current audit log file (lab: 337 to 356).
+Audit_log_filter_direct_writes	rate	Audit Log Filter: events written straight to the file because they did not fit the buffer. 0 in the lab.
+Audit_log_filter_event_max_drop_size	peak	Audit Log Filter: size of the largest event dropped in the PERFORMANCE strategy. 0 in the lab.
+Audit_log_filter_events	rate	Audit Log Filter component (Percona Server 8.4 and later): audit events generated, whether or not a filter keeps them. Lab (9.7.4): about 8 for every statement, counted with no filter assigned to any account.
+Audit_log_filter_events_filtered	rate	Audit Log Filter: events a filter rejected. 0 in the lab.
+Audit_log_filter_events_lost	event	Audit Log Filter: events lost, in the asynchronous strategies when the buffer is full. 0 in the lab. Each step is activity that should be in the audit log and is not: an event when it moves.
+Audit_log_filter_events_written	rate	Audit Log Filter: events written to the audit log. 0 in the lab with no filter assigned: installing the component audits nothing until a filter is assigned to an account.
+Audit_log_filter_regex_match_errors	event	Audit Log Filter: errors applying a filter's regular expression. 0 in the lab (9.7.4); not in the manual for 8.4.
+Audit_log_filter_total_size	level	Audit Log Filter: bytes in all audit log files; it falls when old files are pruned (lab: 356 to 849).
+Audit_log_filter_write_waits	event	Audit Log Filter: times a session waited for room in the audit buffer (the ASYNCHRONOUS strategy). 0 in the lab.
 Binlog_cache_disk_use	event	Transactions larger than binlog_cache_size that spilled to a temporary file. Each step is one large transaction committing (lab: +1 per transaction in the chunked update, +1 for the single 1M-row update). Marker "large transaction" on the source and on replicas that log their updates; ratio to `Binlog_cache_use` for the config advice on binlog_cache_size.
 Binlog_cache_use	rate	Transactions that used the binary log cache: write transactions committed and logged. The honest commit rate (Com_commit misses autocommit; Handler_commit counts read-only statements). On a replica: transactions applied.
 Binlog_snapshot_file	state	Percona. The current binary log file. A change is a binlog rotation (lab: at xtrabackup's FLUSH and at max_binlog_size under load): an event on the timeline, and the file name joins a capture to a backup or to a replica's `Source_Log_File`.
@@ -336,7 +346,7 @@ Innodb_os_log_pending_fsyncs	level	Redo fsyncs in flight. Sustained at 1 means t
 Innodb_os_log_pending_writes	level	Redo writes in flight.
 Innodb_os_log_written	rate	Bytes written to the redo log. The measure of write volume: per hour it sizes innodb_redo_log_capacity, and with the checkpoint age it gives "full in N seconds".
 Innodb_page_size	fact	Page size in bytes.
-Innodb_pages0_read	fact	Percona. First pages of tablespaces read (at start-up). Constant in every capture.
+Innodb_pages0_read	rate	Percona. First pages of tablespaces read: at start-up, and once for each tablespace opened later. Lab (9.7.4): 8 to 9 when the Audit Log Filter component created its tables; still in every other capture.
 Innodb_pages_created	rate	Pages created: table growth, or a rebuild (lab: 9,527/s during the TOI ALTER on every member).
 Innodb_pages_read	rate	Pages read from storage.
 Innodb_pages_written	rate	Pages written to storage.
@@ -460,7 +470,7 @@ Mysqlx_stmt_drop_collection_index	rate	X Protocol counter (stmt drop collection 
 Mysqlx_stmt_enable_notices	rate	X Protocol counter (stmt enable notices). 0 unless an X Protocol client is in use; then part of that client's workload mix.
 Mysqlx_stmt_ensure_collection	rate	X Protocol counter (stmt ensure collection). 0 unless an X Protocol client is in use; then part of that client's workload mix.
 Mysqlx_stmt_execute_mysqlx	rate	X Protocol counter (stmt execute mysqlx). 0 unless an X Protocol client is in use; then part of that client's workload mix.
-Mysqlx_stmt_execute_sql	rate	SQL statements executed over the X Protocol: workload not counted in Com_*.
+Mysqlx_stmt_execute_sql	rate	SQL statements executed over the X Protocol. Lab (9.7.4, 30 mysqlsh sessions of three statements): 90, and the same statements are counted in `Questions` and `Com_select`, and the sessions in `Connections`, so the usual totals already include X Protocol work; this says how much of it there is.
 Mysqlx_stmt_execute_xplugin	rate	X Protocol counter (stmt execute xplugin). 0 unless an X Protocol client is in use; then part of that client's workload mix.
 Mysqlx_stmt_get_collection_options	rate	X Protocol counter (stmt get collection options). 0 unless an X Protocol client is in use; then part of that client's workload mix.
 Mysqlx_stmt_kill_client	rate	X Protocol counter (stmt kill client). 0 unless an X Protocol client is in use; then part of that client's workload mix.
@@ -517,10 +527,139 @@ Performance_schema_thread_classes_lost	event	Instruments of this kind (thread cl
 Performance_schema_thread_instances_lost	event	Threads that could not be instrumented. Non-zero means the processlist-to-thread joins in the lock collectors miss sessions. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
 Performance_schema_users_lost	event	Users that could not be added to the users table. Must be 0; any other value goes in the capture bar as "performance_schema is dropping data".
 Prepared_stmt_count	level	Prepared statements currently allocated, against max_prepared_stmt_count. Rising with flat connections is a statement leak.
+Qcache_free_blocks	level	Query cache: free blocks; a high count against `Qcache_total_blocks` is fragmentation.
+Qcache_free_memory	level	Query cache: bytes free. Lab: 1,031,264 when empty, close to 0 while it pruned.
+Qcache_hits	rate	Query cache (MariaDB; MySQL up to 5.7): SELECTs answered from the cache. They are not counted in `Com_select`. Lab (MariaDB 11.4.9, 1 MB cache): 399 hits for 800 SELECTs.
+Qcache_inserts	rate	Query cache: results stored. Lab: 401.
+Qcache_lowmem_prunes	rate	Query cache: results thrown out to make room. Lab: 324 of the 401 stored, with a 1 MB cache and 13 KB results: the cache was mostly storing results it then discarded.
+Qcache_not_cached	rate	Query cache: SELECTs that could not be cached or were not asked to be. Lab: 24.
+Qcache_queries_in_cache	level	Query cache: results held now (lab: 0 to 77).
+Qcache_total_blocks	level	Query cache: blocks in the cache (lab: 1 to 160).
 Queries	rate	Statements executed, including those inside stored programs. `Queries` minus `Questions` is statements run inside stored programs.
 Questions	rate	Statements sent by clients. The capture's own share is about 70/s.
 Replica_open_temp_tables	level	Temporary tables the replica's applier holds open (statement-based events). Must be 0 before a replica is stopped for good. Same value as `Slave_open_temp_tables`: read one.
 Resource_group_supported	fact	Whether resource groups can be used on this platform.
+rocksdb_additional_compaction_triggers	rate	MyRocks: additional compaction triggers. 0 in the lab.
+rocksdb_block_cache_add	rate	MyRocks block cache: add. 0 in the lab.
+rocksdb_block_cache_add_failures	event	MyRocks block cache: add failures. 0 in the lab.
+rocksdb_block_cache_bytes_read	rate	MyRocks block cache: bytes read. 0 in the lab.
+rocksdb_block_cache_bytes_write	rate	MyRocks block cache: bytes write. 0 in the lab.
+rocksdb_block_cache_data_add	rate	MyRocks block cache: data add. 0 in the lab.
+rocksdb_block_cache_data_bytes_insert	rate	MyRocks block cache: data bytes insert. 0 in the lab.
+rocksdb_block_cache_data_hit	rate	MyRocks block cache: data hit. 0 in the lab.
+rocksdb_block_cache_data_miss	rate	MyRocks block cache: data miss. 0 in the lab.
+rocksdb_block_cache_filter_add	rate	MyRocks block cache: filter add. 0 in the lab.
+rocksdb_block_cache_filter_bytes_insert	rate	MyRocks block cache: filter bytes insert. 0 in the lab.
+rocksdb_block_cache_filter_hit	rate	MyRocks block cache: filter hit. 0 in the lab.
+rocksdb_block_cache_filter_miss	rate	MyRocks block cache: filter miss. 0 in the lab.
+rocksdb_block_cache_hit	rate	MyRocks: block cache hits. 0 in the lab: every read was served from the memtable.
+rocksdb_block_cache_index_add	rate	MyRocks block cache: index add. 0 in the lab.
+rocksdb_block_cache_index_bytes_insert	rate	MyRocks block cache: index bytes insert. 0 in the lab.
+rocksdb_block_cache_index_hit	rate	MyRocks block cache: index hit. 0 in the lab.
+rocksdb_block_cache_index_miss	rate	MyRocks block cache: index miss. 0 in the lab.
+rocksdb_block_cache_miss	rate	MyRocks: block cache misses, each a read from an SST file.
+rocksdb_bloom_filter_full_positive	rate	MyRocks bloom filter: full positive. 0 in the lab.
+rocksdb_bloom_filter_full_true_positive	rate	MyRocks bloom filter: full true positive. 0 in the lab.
+rocksdb_bloom_filter_prefix_checked	rate	MyRocks bloom filter: prefix checked. 0 in the lab.
+rocksdb_bloom_filter_prefix_useful	rate	MyRocks bloom filter: prefix useful. 0 in the lab.
+rocksdb_bloom_filter_useful	rate	MyRocks bloom filter: useful. 0 in the lab.
+rocksdb_bytes_read	rate	MyRocks: bytes read by point lookups (uncompressed).
+rocksdb_bytes_written	rate	MyRocks: bytes written to the database (uncompressed). Lab: 31 MB for 128,000 rows of 100 bytes.
+rocksdb_compact_read_bytes	rate	MyRocks: bytes read by compaction. 0 in the lab (14 s, nothing flushed).
+rocksdb_compact_write_bytes	rate	MyRocks: bytes written by compaction.
+rocksdb_compaction_key_drop_new	rate	MyRocks: keys dropped during compaction (new). 0 in the lab.
+rocksdb_compaction_key_drop_obsolete	rate	MyRocks: keys dropped during compaction (obsolete). 0 in the lab.
+rocksdb_compaction_key_drop_user	rate	MyRocks: keys dropped during compaction (user). 0 in the lab.
+rocksdb_covered_secondary_key_lookups	rate	MyRocks: covered secondary key lookups. 0 in the lab.
+rocksdb_flush_write_bytes	rate	MyRocks: bytes written by memtable flushes.
+rocksdb_get_hit_l0	rate	MyRocks: point lookups answered from L0. 0 in the lab.
+rocksdb_get_hit_l1	rate	MyRocks: point lookups answered from L1. 0 in the lab.
+rocksdb_get_hit_l2_and_up	rate	MyRocks: point lookups answered from L2 AND UP. 0 in the lab.
+rocksdb_get_updates_since_calls	rate	MyRocks: get updates since calls. 0 in the lab.
+rocksdb_iter_bytes_read	rate	MyRocks: bytes read through iterators (range scans). Lab: 9.3 GB for the 81 million rows the counts read.
+rocksdb_last_level_seek_data	rate	MyRocks: seek statistics by level (last level seek data). 0 in the lab.
+rocksdb_last_level_seek_data_useful_filter_match	rate	MyRocks: seek statistics by level (last level seek data useful filter match). 0 in the lab.
+rocksdb_last_level_seek_data_useful_no_filter	rate	MyRocks: seek statistics by level (last level seek data useful no filter). 0 in the lab.
+rocksdb_last_level_seek_filter_match	rate	MyRocks: seek statistics by level (last level seek filter match). 0 in the lab.
+rocksdb_last_level_seek_filtered	rate	MyRocks: seek statistics by level (last level seek filtered). 0 in the lab.
+rocksdb_manual_compactions_cancelled	event	MyRocks: manual compactions cancelled. 0 in the lab.
+rocksdb_manual_compactions_pending	level	MyRocks: manual compactions waiting.
+rocksdb_manual_compactions_processed	rate	MyRocks: manual compactions processed. 0 in the lab.
+rocksdb_manual_compactions_running	level	MyRocks: manual compactions running.
+rocksdb_memtable_hit	rate	MyRocks: point lookups answered from a memtable.
+rocksdb_memtable_miss	rate	MyRocks: point lookups a memtable did not have. Lab: one per row inserted (the uniqueness check).
+rocksdb_memtable_total	level	MyRocks: bytes in all memtables. Lab: grew from 4 KB to 20 MB during the writes and no flush happened in 14 s.
+rocksdb_memtable_unflushed	level	MyRocks: bytes in memtables not yet flushed to an SST file. What a crash would replay from the write-ahead log.
+rocksdb_no_file_errors	event	MyRocks: errors opening an SST file. 0 in the lab.
+rocksdb_no_file_opens	rate	MyRocks: no file opens. 0 in the lab.
+rocksdb_non_last_level_seek_data	rate	MyRocks: seek statistics by level (non last level seek data). 0 in the lab.
+rocksdb_non_last_level_seek_data_useful_filter_match	rate	MyRocks: seek statistics by level (non last level seek data useful filter match). 0 in the lab.
+rocksdb_non_last_level_seek_data_useful_no_filter	rate	MyRocks: seek statistics by level (non last level seek data useful no filter). 0 in the lab.
+rocksdb_non_last_level_seek_filter_match	rate	MyRocks: seek statistics by level (non last level seek filter match). 0 in the lab.
+rocksdb_non_last_level_seek_filtered	rate	MyRocks: seek statistics by level (non last level seek filtered). 0 in the lab.
+rocksdb_number_db_next	rate	MyRocks: iterator steps forward. The rows a scan walked.
+rocksdb_number_db_next_found	rate	MyRocks: steps forward that found a key.
+rocksdb_number_db_prev	rate	MyRocks: iterator steps backward.
+rocksdb_number_db_prev_found	rate	MyRocks: steps backward that found a key.
+rocksdb_number_db_seek	rate	MyRocks: iterator seeks (the start of a range read).
+rocksdb_number_db_seek_found	rate	MyRocks: seeks that found a key.
+rocksdb_number_keys_read	rate	MyRocks: keys read by point lookups.
+rocksdb_number_keys_updated	rate	MyRocks: keys updated in place. 0 in the lab.
+rocksdb_number_keys_written	rate	MyRocks: keys written.
+rocksdb_number_merge_failures	event	MyRocks: number merge failures. 0 in the lab.
+rocksdb_number_multiget_bytes_read	rate	MyRocks MultiGet: bytes read. 0 in the lab.
+rocksdb_number_multiget_get	rate	MyRocks MultiGet: get. 0 in the lab.
+rocksdb_number_multiget_keys_read	rate	MyRocks MultiGet: keys read. 0 in the lab.
+rocksdb_number_reseeks_iteration	rate	MyRocks: number reseeks iteration. 0 in the lab.
+rocksdb_number_sst_entry_delete	rate	MyRocks: SST entries of kind delete seen by compaction. 0 in the lab.
+rocksdb_number_sst_entry_merge	rate	MyRocks: SST entries of kind merge seen by compaction. 0 in the lab.
+rocksdb_number_sst_entry_other	rate	MyRocks: SST entries of kind other seen by compaction. 0 in the lab.
+rocksdb_number_sst_entry_put	rate	MyRocks: SST entries of kind put seen by compaction. 0 in the lab.
+rocksdb_number_sst_entry_singledelete	rate	MyRocks: SST entries of kind singledelete seen by compaction. 0 in the lab.
+rocksdb_number_superversion_acquires	rate	MyRocks: superversion acquisitions, an internal counter. 15 and still in the lab.
+rocksdb_number_superversion_cleanups	rate	MyRocks: number superversion cleanups. 0 in the lab.
+rocksdb_number_superversion_releases	rate	MyRocks: number superversion releases. 0 in the lab.
+rocksdb_partial_index_groups_materialized	rate	MyRocks partial indexes: groups materialized. 0 in the lab.
+rocksdb_partial_index_groups_sorted	rate	MyRocks partial indexes: groups sorted. 0 in the lab.
+rocksdb_partial_index_rows_materialized	rate	MyRocks partial indexes: rows materialized. 0 in the lab.
+rocksdb_partial_index_rows_sorted	rate	MyRocks partial indexes: rows sorted. 0 in the lab.
+rocksdb_queries_point	rate	MyRocks: point queries. Lab: one per single-row update, read and delete.
+rocksdb_queries_range	rate	MyRocks: range queries.
+rocksdb_row_lock_deadlocks	event	MyRocks: deadlocks detected (rocksdb_deadlock_detect). 0 in the lab.
+rocksdb_row_lock_wait_timeouts	event	MyRocks: row-lock waits that timed out. 0 in the lab.
+rocksdb_rows_deleted	rate	MyRocks: rows deleted.
+rocksdb_rows_deleted_blind	rate	MyRocks: rows deleted blind. 0 in the lab.
+rocksdb_rows_expired	rate	MyRocks: rows expired. 0 in the lab.
+rocksdb_rows_filtered	rate	MyRocks: rows filtered. 0 in the lab.
+rocksdb_rows_inserted	rate	MyRocks: rows inserted. Lab (Percona Server 9.7.4): about 9,000 a second from one client inserting 100 rows a statement. `Innodb_rows_*` do not move for these tables, so a MyRocks workload shows only here and in the Handler counters.
+rocksdb_rows_read	rate	MyRocks: rows read. Lab: 81 million in 14 s from a client counting a growing table, with `rocksdb_number_db_next` beside it.
+rocksdb_rows_unfiltered_no_snapshot	rate	MyRocks: rows unfiltered no snapshot. 0 in the lab.
+rocksdb_rows_updated	rate	MyRocks: rows updated.
+rocksdb_snapshot_conflict_errors	event	MyRocks: transactions rolled back because a row changed after their snapshot (REPEATABLE READ). 0 in the lab.
+rocksdb_stall_l0_file_count_limit_slowdowns	event	MyRocks: write slowdowns caused by l0 file count limit. 0 in the lab.
+rocksdb_stall_l0_file_count_limit_stops	event	MyRocks: write stops caused by l0 file count limit. 0 in the lab.
+rocksdb_stall_locked_l0_file_count_limit_slowdowns	event	MyRocks: write slowdowns caused by locked l0 file count limit. 0 in the lab.
+rocksdb_stall_locked_l0_file_count_limit_stops	event	MyRocks: write stops caused by locked l0 file count limit. 0 in the lab.
+rocksdb_stall_memtable_limit_slowdowns	event	MyRocks: write slowdowns caused by memtable limit. 0 in the lab.
+rocksdb_stall_memtable_limit_stops	event	MyRocks: write stops caused by memtable limit. 0 in the lab.
+rocksdb_stall_micros	rate	MyRocks: microseconds writers were stalled waiting for flush or compaction. 0 in the lab (no run made a stall). Its delta over the elapsed time is the share of time writes were held.
+rocksdb_stall_pending_compaction_limit_slowdowns	event	MyRocks: write slowdowns caused by pending compaction limit. 0 in the lab.
+rocksdb_stall_pending_compaction_limit_stops	event	MyRocks: write stops caused by pending compaction limit. 0 in the lab.
+rocksdb_stall_total_slowdowns	event	MyRocks: times writes were slowed down for the same reason. 0 in the lab.
+rocksdb_stall_total_stops	event	MyRocks: times writes were stopped outright because flush or compaction could not keep up. 0 in the lab; shown as an event when it moves, with no verdict until a lab makes one.
+rocksdb_system_rows_deleted	rate	MyRocks: rows deleted in system tables. 0 in the lab.
+rocksdb_system_rows_inserted	rate	MyRocks: rows inserted in system tables. 0 in the lab.
+rocksdb_system_rows_read	rate	MyRocks: rows read in system tables. 0 in the lab.
+rocksdb_system_rows_updated	rate	MyRocks: rows updated in system tables. 0 in the lab.
+rocksdb_table_index_stats_failure	event	MyRocks: table index stats failure. 0 in the lab.
+rocksdb_table_index_stats_req_queue_length	level	MyRocks: requests waiting for index statistics to be recalculated.
+rocksdb_table_index_stats_success	rate	MyRocks: table index stats success. 0 in the lab.
+rocksdb_wal_bytes	rate	MyRocks: bytes written to its write-ahead log. Lab: about half of `rocksdb_bytes_written`.
+rocksdb_wal_group_syncs	rate	MyRocks: group syncs of the write-ahead log. Lab: one per commit with a single client.
+rocksdb_wal_synced	rate	MyRocks: write-ahead log syncs. Lab: one per commit (3,845 for 3,840 commits) with the default rocksdb_flush_log_at_trx_commit=1.
+rocksdb_write_other	rate	MyRocks: writes done for this thread by another, the leader of a write group.
+rocksdb_write_self	rate	MyRocks: writes done by the thread that asked for them, not by a group leader for it.
+rocksdb_write_wal	rate	MyRocks: writes that went to the write-ahead log.
 Rpl_semi_sync_replica_status	state	ON while this replica's receiver is connected as a semi-synchronous replica. Lab: OFF for the 17 s its receiver was stopped. OFF on every replica is the cause of the source's fallback.
 Rpl_semi_sync_source_clients	level	Semi-synchronous replicas connected to this source. Lab (MySQL 8.0.46, old plugin name `Rpl_semi_sync_master_clients`): 2 throughout, also while both receivers were stopped for 17 s. 0 with the plugin enabled means every commit is waiting for nobody.
 Rpl_semi_sync_source_net_avg_wait_time	avg	Average time the source waited for a replica's reply, microseconds, since start-up. 0 in the lab on 8.0.46 (the timer is off by default). Shown, never judged.
@@ -590,17 +729,17 @@ Telemetry_logs_supported	fact	Build capability.
 Telemetry_metrics_supported	fact	Build capability.
 Telemetry_traces_supported	fact	Build capability.
 TempTable_count_hit_max_ram	event	Internal temporary tables that reached temptable_max_ram and overflowed. The spill signal `Created_tmp_disk_tables` can miss; any rate is a finding for the temporary-table advisor.
-Threadpool_average_hp_queue_wait_us	state	Percona thread pool. Text "avg, min, max" of high-priority queue wait in microseconds; parse the three numbers when the pool is in use.
-Threadpool_average_queue_wait_us	state	Percona thread pool. Text "avg, min, max" of queue wait in microseconds. When the pool is in use this is the real time statements waited to start.
+Threadpool_average_hp_queue_wait_us	state	Percona thread pool. The same text for the high-priority queue (requests of sessions already in a transaction). Lab: all zeros, cnt 0.
+Threadpool_average_queue_wait_us	state	Percona thread pool. Text `avg: 7.822, min: 0.000, max: 1167.000, dev: 38.782, cnt: 3189` (lab, 9.7.4): the wait in the pool's queue in microseconds, averaged since start-up over `cnt` requests. The app takes the wait of each second from two samples: the difference of avg × cnt over the difference of cnt (lab: 5 to 28 µs). Class state because it is text; every sample differs while the pool is in use.
 Threadpool_idle_threads	level	Percona thread pool: idle worker threads. 0 when thread_handling is not pool-of-threads.
-Threadpool_requests_starved_in_queue	event	Percona thread pool: requests that waited past the starvation limit. Any step is saturation.
+Threadpool_requests_starved_in_queue	event	Percona thread pool: requests that waited in the queue past the starvation limit. 0 in the lab (no run saturated the pool). Each step is an event and makes the thread pool finding a warning.
 Threadpool_requests_waiting_in_hp_queue	level	Percona thread pool: requests waiting in the high-priority queue.
 Threadpool_requests_waiting_in_queue	level	Percona thread pool: requests waiting to run. With the pool on, this, not `Threads_running`, is the run queue.
-Threadpool_threads	level	Percona thread pool: worker threads.
+Threadpool_threads	level	Percona thread pool: worker threads. Lab (9.7.4): 0 with thread_handling=one-thread-per-connection, 8 to 11 with pool-of-threads and thread_pool_size=4. Above 0 is how the app knows the pool is on; `Threads_created` then counts these threads and `Threads_cached` stays 0, so the thread-cache readings are not made.
 Threads_cached	level	Threads kept for reuse. Measured: 8 to 0 in the second of the storm. At 0 with `Threads_created` moving, thread_cache_size is too small for the connect rate.
 Threads_connected	level	Open connections.
 Threads_created	rate	Threads created because none was cached. Lab: +139 in one second. A sustained rate is connection churn the thread cache cannot absorb.
-Threads_running	level	Threads not sleeping.
+Threads_running	level	Threads not sleeping. Under the Percona thread pool it is not a count of busy clients (lab: 2 with one client connected); the pool's queue is the run queue there.
 Tls_library_version	fact	The TLS library and its version.
 Uptime	clock	Seconds since start-up.
 Uptime_since_flush_status	clock	Seconds since FLUSH STATUS. When it falls while `Uptime` rises, the counters were reset between two samples: every delta across that pair is void, and the page says so. Not used today.
@@ -609,7 +748,7 @@ wsrep_apply_oool	avg	Share of write-sets whose apply finished out of order behin
 wsrep_apply_waits	rate	Times the apply monitor had to wait. Lab: 5/s while two members wrote the same rows.
 wsrep_apply_window	avg	Average distance between the lowest and highest sequence numbers being applied together.
 wsrep_causal_reads	rate	Documented as reads that waited for causality (wsrep_sync_wait). Measured: moved one-for-one with `wsrep_local_cert_failures` in the conflict scenario and nowhere else. Shown as observed; no rule until that is understood.
-wsrep_cert_bucket_count	fact	Hash buckets of the certification index.
+wsrep_cert_bucket_count	level	Hash buckets of the certification index. It grows in steps (lab: 127 to 257 on a member just back by IST).
 wsrep_cert_deps_distance	avg	Average distance between write-sets that could be applied in parallel.
 wsrep_cert_index_size	level	Entries in the certification index. Measured: 71 to 202,361 in the second the 1M-row write-set arrived, on every member. A jump is a large write-set, with its size in keys.
 wsrep_cert_interval	avg	Average number of write-sets received while one transaction replicates: the window in which a conflict can happen.
@@ -630,8 +769,8 @@ wsrep_evs_repl_latency	state	Text of five numbers: minimum, average, maximum, de
 wsrep_evs_state	state	OPERATIONAL normally; GATHER or INSTALL while the membership changes. Transitions are events.
 wsrep_flow_control_active	state	Whether flow control is in effect in the cluster now.
 wsrep_flow_control_interval	state	Text "[low, high]": the receive-queue bounds for flow control (173 in the lab: gcs.fc_limit 100 scaled for three members). The denominator for the receive queue.
-wsrep_flow_control_interval_high	fact	The upper bound as a number.
-wsrep_flow_control_interval_low	fact	The lower bound as a number.
+wsrep_flow_control_interval_high	level	The upper bound as a number. It follows the size of the cluster (gcs.fc_limit × √members): lab, 173 with three members, 141 the second one left, 0 on the member that left. The receive queue is judged against the value of each sample.
+wsrep_flow_control_interval_low	level	The lower bound as a number; it moves with the upper one.
 wsrep_flow_control_paused	avg	Share of time paused since the last flush; it decays. Not used (see `wsrep_flow_control_paused_ns`).
 wsrep_flow_control_paused_ns	rate	Nanoseconds paused by flow control.
 wsrep_flow_control_recv	event	Flow-control messages received. Lab: 1 on each of the two other members when the third asked.
@@ -641,18 +780,18 @@ wsrep_flow_control_status	state	ON or OFF: whether flow control is on now.
 wsrep_gcache_pool_size	level	Bytes the gcache occupies. Measured: +81 MB in one step when the large write-set was written to a gcache page.
 wsrep_gcomm_uuid	id	This member's identity in the group: the "My UUID" of its error log. Node key for Case Analysis.
 wsrep_gmcast_segment	fact	The member's network segment (WAN setups).
-wsrep_incoming_addresses	id	Addresses of every member. The topology in one value; a change is a membership change.
-wsrep_ist_receive_seqno_current	level	Sequence number an incremental state transfer has reached. With start and end: progress and time left for a joiner.
-wsrep_ist_receive_seqno_end	level	Last sequence number of the transfer.
-wsrep_ist_receive_seqno_start	level	First sequence number of the transfer.
-wsrep_ist_receive_status	state	Text progress of the transfer; empty when none runs.
+wsrep_incoming_addresses	state	Addresses of every member. The topology in one value; it changes with the view and reads empty on a member that has left its cluster.
+wsrep_ist_receive_seqno_current	level	Sequence number the IST has reached. With start and end: progress, for the seconds an IST lasts.
+wsrep_ist_receive_seqno_end	level	Last sequence number of that IST (lab: 544): where the cluster was when the member asked.
+wsrep_ist_receive_seqno_start	level	First sequence number of an IST this member is receiving; 0 when none runs. Lab: 475 in the one sample that caught a 50 MiB IST, 0 a second later. The joiner's own position was one less. Rule N21 reads it.
+wsrep_ist_receive_status	state	Text progress of the IST (lab: `33% complete, received seqno 498 of 475-544`); empty when none runs.
 wsrep_last_applied	pos	Last sequence number applied here.
 wsrep_last_committed	pos	Last sequence number committed here. Its rate is the cluster's commit rate as this member sees it (lab: 15/s, three writers at 5/s). The same number means the same transaction on every member, so it orders any two captures of one cluster, even from different days, and members compared in the same second show who is behind.
 wsrep_local_bf_aborts	event	Local transactions aborted by a replicated one. Lab: 21 in 30 s while two members updated the same rows. The application sees these as deadlock errors. A new rule with `wsrep_local_cert_failures`: writes to the same rows on more than one member.
-wsrep_local_cached_downto	pos	Lowest sequence number still in the gcache. `wsrep_last_committed` minus this is how far back an IST can reach. Measured: 47 to 4,492 eleven seconds after the 81 MB write-set, when its gcache page was dropped and everything older went with it: a member that had been down since before that second would need a full SST.
+wsrep_local_cached_downto	pos	Lowest sequence number still in the gcache. `wsrep_last_committed` minus this is how far back an IST can reach. Measured: 47 to 4,492 eleven seconds after the 81 MB write-set, when its gcache page was dropped and everything older went with it: a member that had been down since before that second would need a full SST. It is what decides between IST and SST for a member coming back (rule N21): lab, a member that left at seqno 1529 needed 1530; both others had 1564 after three 65 MiB write-sets, and it got a full copy. After an SST the joiner's own value starts near the position it was given (1573, where it had been 2); after an IST it is what it was (gcache.recover=yes).
 wsrep_local_cert_failures	event	Local transactions that failed certification against a concurrent write on another member. Lab: 38 in 30 s. Today's page showed only "1 row-lock wait/s" for this scenario.
 wsrep_local_commits	rate	Transactions committed that started on this member. Which members take writes: 5/s on each in the lab, 22/s on the two that wrote in the conflict scenario. Gives each member's role in a multi-writer cluster.
-wsrep_local_index	id	This member's index in the cluster.
+wsrep_local_index	level	This member's index in the cluster's view. It reads 2^64-1 on a member that has left (lab: 2, unset at the shutdown, 2 again).
 wsrep_local_recv_queue	level	Write-sets waiting to be applied.
 wsrep_local_recv_queue_avg	avg	Average queue since the last flush. Not used.
 wsrep_local_recv_queue_max	peak	Longest queue since the last flush.
@@ -663,7 +802,7 @@ wsrep_local_send_queue_avg	avg	Average send queue since the last flush. Not used
 wsrep_local_send_queue_max	peak	Longest send queue since the last flush.
 wsrep_local_send_queue_min	peak	Shortest send queue since the last flush.
 wsrep_local_state	level	The member's state as a number: 1 joining, 2 donor/desynced, 3 joined, 4 synced. Same information as `wsrep_local_state_comment`.
-wsrep_local_state_comment	state	The member's state in words. Transitions are events (lab: Synced, Donor/Desynced for 30 s, Synced, around the FTWRL and around the RSU ALTER). Dropped by today's parser because it is text.
+wsrep_local_state_comment	state	The member's state in words. Transitions are events (lab: Synced, Donor/Desynced for 30 s, Synced, around the FTWRL and around the RSU ALTER). Dropped by today's parser because it is text. A donor reads Donor/Desynced from the second the view grows: one sample for an IST, 15 s for an SST. A member shutting down reads Initialized in its last sample; a joiner caught mid-IST reads `Joining: receiving State Transfer`.
 wsrep_local_state_uuid	id	The cluster state this member holds. Differs from `wsrep_cluster_state_uuid` on a member that has not joined properly.
 wsrep_open_connections	level	Client connections with a write-set open.
 wsrep_open_transactions	level	Transactions with a write-set in progress.

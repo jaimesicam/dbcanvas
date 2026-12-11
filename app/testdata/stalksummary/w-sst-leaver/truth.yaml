@@ -1,0 +1,8 @@
+# lab-pxc2 run 3: pxc-3 is stopped cleanly with seqno 1529 committed. While it is down
+# three 65 MiB write-sets are written on pxc-1, which push everything older than seqno
+# 1564 out of the other members' gcache.
+scenario: a PXC member leaving its cluster (shutdown), before an SST
+expect:
+  "verdict:serverState": crit
+allow: [errorLog]
+events: ["This member left the cluster with seqno 1529 committed"]

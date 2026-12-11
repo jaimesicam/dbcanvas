@@ -1004,6 +1004,37 @@ function Report({ model, src, baseline }) {
             <TimeChart points={model.series.semiSync.points} unit="/s" lines={[cl('acked', 'acknowledged', 1), cl('notAcked', 'not acknowledged', 5)]} />
           </ChartCard>
         )}
+        {has('threadPool') && (
+          <ChartCard advisor={adv('threadPool')} title="Thread pool" subtitle="worker threads, idle ones and requests waiting in the pool's queue; µs a request of that second waited to start">
+            <div className="grid grid-cols-2 gap-2">
+              <TimeChart points={model.series.threadPool.points} lines={[cl('threads', 'threads', 0), cl('idle', 'idle', 1), cl('waiting', 'waiting in queue', 5)]} height={148} />
+              <TimeChart points={model.series.threadPool.points} unit="µs" lines={[cl('queueWaitUs', 'queue wait', 4)]} height={148} skipMissing />
+            </div>
+          </ChartCard>
+        )}
+        {has('xProtocol') && (
+          <ChartCard title="X Protocol" subtitle="statements and sessions arriving over the X Protocol /s; they are already counted in Questions and Connections">
+            <TimeChart points={model.series.xProtocol.points} unit="/s" lines={[cl('sql', 'SQL statements', 0), cl('crud', 'CRUD operations', 4), cl('sessions', 'sessions accepted', 2)]} />
+          </ChartCard>
+        )}
+        {has('queryCache') && (
+          <ChartCard advisor={adv('queryCache')} title="Query cache" subtitle="SELECTs answered from the cache, results stored, and results thrown out to make room /s">
+            <TimeChart points={model.series.queryCache.points} unit="/s" lines={[cl('hits', 'hits', 1), cl('inserts', 'stored', 0), cl('prunes', 'thrown out for room', 5), cl('notCached', 'not cached', 6)]} />
+          </ChartCard>
+        )}
+        {has('myRocks') && (
+          <ChartCard title="MyRocks" subtitle="rows read and changed in MyRocks tables /s (Innodb_rows_* do not count them), log syncs, and the share of each second writers were stalled">
+            <div className="grid grid-cols-2 gap-2">
+              <TimeChart points={model.series.myRocks.points} unit="/s" lines={[cl('inserted', 'inserted', 1), cl('updated', 'updated', 4), cl('deleted', 'deleted', 5), cl('walSyncs', 'log syncs', 6)]} height={148} />
+              <TimeChart points={model.series.myRocks.points} unit="/s" lines={[cl('read', 'rows read', 0)]} height={148} />
+            </div>
+          </ChartCard>
+        )}
+        {has('auditLog') && (
+          <ChartCard title="Audit log" subtitle="audit events generated and written /s (Audit Log Filter component)">
+            <TimeChart points={model.series.auditLog.points} unit="/s" lines={[cl('events', 'generated', 0), cl('written', 'written', 1), cl('filtered', 'filtered out', 6)]} />
+          </ChartCard>
+        )}
         {has('groupRepl') && (
           <ChartCard advisor={adv('groupReplication')} title="Group Replication timings" subtitle="ms for a round of consensus, and for a transaction sent from here to reach a majority">
             <TimeChart points={model.series.groupRepl.points} unit="ms" lines={[cl('consensusMs', 'consensus round', 0), cl('deliveryMs', 'delivery to a majority', 4)]} skipMissing />
@@ -1189,6 +1220,10 @@ function CaptureBar({ cap }) {
   // skips the two samples around it, and totals since start-up no longer are.
   for (const r of cap.resets || []) chips.push({ level: 'warn', text: `status counters were reset at ${fmtDateTime(r.to * 1000)} (FLUSH STATUS) — no rate is taken across it` })
   const st = cap.status
+  const mb = cap.membership
+  if (mb?.leftAt) chips.push({ level: 'crit', text: `this member left its cluster during the capture, with seqno ${mb.leftSeq} committed` })
+  for (const d of mb?.donor || []) chips.push({ level: d.kind === 'SST' ? 'warn' : 'info', text: d.kind === 'SST' ? `donor of an SST (a full copy to a joining member) for ${d.secs} s` : `donor of an IST to a joining member (${d.secs} s)` })
+  if (mb?.istFrom) chips.push({ level: 'info', text: `sampled while receiving an IST: write-sets ${mb.istFrom} to ${mb.istTo}` })
   if (st?.overlap) chips.push({ level: 'info', text: `two iterations overlap: ${st.overlap} sample${st.overlap > 1 ? 's' : ''} covering seconds already sampled ${st.overlap > 1 ? 'were' : 'was'} left out` })
   if (st?.surpriseN) chips.push({ level: 'warn', text: `${st.surpriseN} time${st.surpriseN > 1 ? 's' : ''} a counter went backwards with no restart or reset` })
   const states = cap.states

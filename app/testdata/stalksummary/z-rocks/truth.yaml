@@ -1,0 +1,6 @@
+# lab-ps, Percona Server 9.7.4 with MyRocks: one client inserting 100 rows a statement into
+# a MyRocks table, counting it, and changing single rows, for 14 s. Innodb_rows_* stand
+# still; rocksdb_rows_inserted moves 9,000 a second. The counts are full scans.
+scenario: a MyRocks workload
+expect:
+  handlerReadRndNext: warn

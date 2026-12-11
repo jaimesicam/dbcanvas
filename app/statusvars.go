@@ -678,6 +678,20 @@ func (c *vsStatCol) textAt(i int) (string, bool) {
 }
 
 // Constant: the variable held one number in every sample.
+// colMax is the largest value of a numeric column, 0 without one.
+func (s *vsStatus) colMax(c *vsStatCol) float64 {
+	m := 0.0
+	if c == nil {
+		return m
+	}
+	for i := 0; i < s.n; i++ {
+		if v, ok := c.at(i); ok && v > m {
+			m = v
+		}
+	}
+	return m
+}
+
 func (c *vsStatCol) Constant() bool { return c != nil && c.constant }
 
 // IsText: the variable held text in at least one sample.

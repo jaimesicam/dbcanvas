@@ -1,0 +1,8 @@
+# lab-pxc2 run 3, pxc-2: the member that was not the donor. It received the three 65 MiB
+# write-sets and its gcache lost its history too (down to 1564), so it could not have
+# served the IST either.
+scenario: the member that was not the donor, its gcache gone too
+expect:
+  checkpointAge: crit
+allow: [errorLog, "verdict:redo"]
+events: ["gcache history lost", "Large write-set received: 65 MiB"]

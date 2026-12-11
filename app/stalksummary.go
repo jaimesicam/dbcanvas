@@ -171,6 +171,8 @@ type vsModel struct {
 	vars map[string]string
 	// status is the status file as a table: every variable of every sample. Not serialized.
 	status *vsStatus
+	// membership: a Galera member leaving, donating or receiving, until the anatomy takes it.
+	membership *vsMembership
 }
 
 // namedFile is one tar member: its trigger timestamp (from the filename) + contents.
@@ -328,6 +330,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	parsePtMysqlSummary(m, flatOf(bySuffix, "pt-mysql-summary.out"))
 	parseVariables(m, bySuffix["variables"])
 	finishInnodbMeasures(m)
+	m.membership = deriveMembership(m, st)
 	deriveStatusEvents(m, st) // after the variables: an event may be judged against a setting
 	m.Capture = vsReadAnatomy(m, bySuffix, st)
 	if m.Capture != nil {
