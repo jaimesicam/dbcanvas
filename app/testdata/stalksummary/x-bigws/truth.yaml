@@ -1,0 +1,5 @@
+# lab-spx: one UPDATE of 300,000 rows on spx-1, a 77 MiB write-set (rule N3), which pushed
+# the older write-sets out of the gcache (rule N4). This is the member it ran on.
+scenario: a large write-set, the member that originated it
+quiet: true
+events: ["Large write-set originated here: 77 MiB", "gcache history lost"]

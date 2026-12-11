@@ -23,6 +23,8 @@ type vsTruth struct {
 	Allow []string `yaml:"allow"`
 	// Mode: what the capture anatomy must say it was ("sampled" or "triggered").
 	Mode string `yaml:"mode"`
+	// Events: text that must be in the title of an event read from the status file.
+	Events []string `yaml:"events"`
 	// Unknown: prefixes of status variables this capture has and the catalogue does not
 	// (a family named here on purpose; anything else unknown fails lint S8).
 	Unknown []string `yaml:"unknown"`
@@ -115,6 +117,15 @@ func TestStalkCorpusTruth(t *testing.T) {
 					if got, raw := seriesMedian(s, c[1]), seriesMedian(m.Series["qps"], "questions"); got > 2 {
 						t.Errorf("S12 %s: %s.%s is %.1f/s on an idle server (%.0f questions/s counted)", name, c[0], c[1], got, raw)
 					}
+				}
+			}
+			for _, want := range tr.Events {
+				found := false
+				for _, e := range m.Events {
+					found = found || strings.Contains(e.Title, want)
+				}
+				if !found {
+					t.Errorf("%s (%s): no event %q among %d", name, tr.Scenario, want, len(m.Events))
 				}
 			}
 			// S13: a capture with a reset inside it says so, and takes no rate across it.

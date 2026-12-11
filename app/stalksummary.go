@@ -291,6 +291,7 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	// InnoDB status (sparse): history list length + latest deadlock.
 	parseInnodbStatus(m, bySuffix["innodbstatus1"], bySuffix["innodbstatus2"])
 	deriveInnodbMeasures(m, st)
+	deriveGaleraMeasures(m, st)
 
 	// Replication lag: slave-status (<=8.0) or replica-status (8.4+); PXC uses wsrep queue.
 	parseReplication(m, append(append([]namedFile{}, bySuffix["slave-status"]...), bySuffix["replica-status"]...))

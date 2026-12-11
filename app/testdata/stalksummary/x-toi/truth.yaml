@@ -5,3 +5,4 @@
 scenario: TOI schema change stops writes on every member
 expect:
   writeStall: warn
+events: ["ALTER TABLE"]

@@ -1,0 +1,3 @@
+# The same 49 seconds on spx-3, which does not write those rows: no conflict is its own.
+scenario: two members writing the same rows, the member that does not
+quiet: true

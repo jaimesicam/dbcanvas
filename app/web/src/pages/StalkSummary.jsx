@@ -949,6 +949,31 @@ function Report({ model, src }) {
             </div>
           </ChartCard>
         )}
+        {has('galeraConflicts') && (
+          <ChartCard advisor={adv('galeraConflicts')} title="Galera conflicts" subtitle="this member's transactions that lost to the cluster, per second">
+            <TimeChart points={model.series.galeraConflicts.points} lines={[cl('certFailures', 'certification failures', 5), cl('bfAborts', 'brute-force aborts', 2)]} />
+          </ChartCard>
+        )}
+        {has('galeraWriteSets') && (
+          <ChartCard title="Galera write-sets" subtitle="bytes replicated from here and received from the others /s · a spike is one large transaction">
+            <TimeChart points={model.series.galeraWriteSets.points} unit="B/s" lines={[cl('replicatedBytes', 'originated here', 0), cl('receivedBytes', 'received', 4)]} />
+          </ChartCard>
+        )}
+        {has('galeraReach') && (
+          <ChartCard title="gcache reach" subtitle="write-sets of history this member can still give a joiner by IST · a fall means older members need a full SST">
+            <TimeChart points={model.series.galeraReach.points} lines={[cl('writeSets', 'write-sets cached', 3)]} />
+          </ChartCard>
+        )}
+        {has('galeraShare') && (
+          <ChartCard title="Who writes" subtitle="commits by clients of this member against the whole cluster's /s">
+            <TimeChart points={model.series.galeraShare.points} unit="/s" lines={[cl('cluster', 'cluster', 1), cl('local', 'this member', 0)]} />
+          </ChartCard>
+        )}
+        {has('galeraLatency') && (
+          <ChartCard title="Group communication latency" subtitle="ms between members (wsrep_evs_repl_latency) · a jump in the maximum is the network stalling">
+            <TimeChart points={model.series.galeraLatency.points} unit="ms" lines={[cl('avgMs', 'average', 0), cl('maxMs', 'maximum', 5)]} />
+          </ChartCard>
+        )}
         {has('rowLockWaits') && (
           <ChartCard advisor={adv('rowLockWaits')} title="InnoDB row-lock waits" subtitle="lock contention (deadlock precursor) /s">
             <TimeChart points={model.series.rowLockWaits.points} unit="/s" lines={[cl('perSec', 'lock waits', 5)]} />

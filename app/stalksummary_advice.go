@@ -62,6 +62,7 @@ var advisorRules = map[string]func(*vsModel) *vsVerdict{
 	"ioPending":          adviseIOPending,
 	"purgeLag":           advisePurgeLag,
 	"applyScan":          adviseApplyScan,
+	"galeraConflicts":    adviseGaleraConflicts,
 }
 
 func computeAdvisors(m *vsModel) {
@@ -843,21 +844,55 @@ func adviseGalera(m *vsModel) *vsVerdict {
 		"node: a *writer* being paused means some other member is the slow one, and the queue " +
 		"below will be flat here and deep on that member."
 	found := fmt.Sprintf("%.1f%% paused, peak recv queue %.0f", paused, recv)
+	// What this member's own counters say about its part: the queue against the bound at
+	// which it asks for a pause, whether it sent flow control itself, whether it left
+	// Synced, and how much of the cluster's writing is done here.
+	desyncSecs, sent, queuePct, share := vsGaleraRead(m)
+	limit := seriesMax(s, "recvQueueLimit")
+	if limit > 0 {
+		found += fmt.Sprintf(" (%.0f%% of its limit of %.0f)", queuePct, limit)
+	}
+	if desyncSecs > 0 {
+		found += fmt.Sprintf(" · not Synced for %d s", desyncSecs)
+	}
+	if sent > 0 {
+		found += fmt.Sprintf(" · this member sent flow control %.0f time(s)", sent)
+	}
+	if share > 0 {
+		found += fmt.Sprintf(" · %.0f%% of the cluster's writes originate here", share)
+	}
+	who := "It is usually the slowest disk in the cluster, or a node doing less apply work in " +
+		"parallel — check wsrep_slave_threads and the storage on this member."
+	if sent == 0 && m.status.Has("wsrep_flow_control_sent") {
+		who = "This member sent no flow control itself (wsrep_flow_control_sent did not move): another " +
+			"member asked for the pauses. The slow member is the one whose wsrep_flow_control_sent moved."
+	}
 	switch {
 	case paused >= 10:
 		return advice(vsCrit, means, found,
-			"This node is holding the cluster back for a tenth of the time or more. It is "+
-				"usually the slowest disk in the cluster, or a node doing less apply work in "+
-				"parallel — check wsrep_slave_threads and the storage on this member.")
+			"The cluster was paused for a tenth of the time or more as seen from this node. "+who)
 	case paused >= 1:
 		return advice(vsWarn, means, found,
-			"Some flow control. Worth watching if writes grow.")
+			"Some flow control. Worth watching if writes grow. "+who)
 	}
 	// A receive queue that only grows: this member stopped applying. Flow control may not
 	// follow (a desynced member, or a cluster whose limit is not reached yet), so the queue is
 	// the only sign — lab-spx: FLUSH TABLES WITH READ LOCK on one member, queue 0 → 277 in
 	// 29 s at about 10 writes a second, flow control 0% throughout.
-	if grow, secs := vsQueueGrowth(s); grow >= vsRecvGrowMin {
+	// Against the member's own bound where it is known (a quarter of it), not a fixed 50.
+	growMin := float64(vsRecvGrowMin)
+	if limit > 0 {
+		growMin = math.Max(limit/4, 16)
+	}
+	if grow, secs := vsQueueGrowth(s); grow >= growMin {
+		if desyncSecs > 0 {
+			return advice(vsWarn, means, found+fmt.Sprintf(" · grew by %.0f in %d s", grow, secs),
+				"This member left Synced (desynced: a backup, FLUSH TABLES WITH READ LOCK, an RSU schema "+
+					"change, or wsrep_desync) and stopped applying while still receiving. Desynced, it does "+
+					"not pause the cluster, so the queue is the only sign; when it resyncs it has this much "+
+					"to apply, and if that passes the limit the whole cluster pauses for it. The Events "+
+					"card has the second it left and came back.")
+		}
 		return advice(vsWarn, means, found+fmt.Sprintf(" · grew by %.0f in %d s", grow, secs),
 			"This member stopped applying the cluster's writes for those seconds while still "+
 				"receiving them: something local held the applier — a global read lock (FLUSH TABLES "+
@@ -1298,6 +1333,11 @@ func adviseWriteStall(m *vsModel) *vsVerdict {
 		found += fmt.Sprintf(" (%d stops in the capture)", len(runs))
 	}
 	todo := "Something stopped the commit path for those seconds. Look at the thread states and the lock panels at that second, and the error log."
+	// What the status file saw happen in those seconds, or just before them.
+	near := vsEventsNear(m, s.Points[longest.from].T-3, s.Points[longest.to].T+1)
+	if len(near) > 0 {
+		found += " · in those seconds: " + strings.Join(near, "; ")
+	}
 	if m.Capture != nil && m.Capture.Role == "galera" {
 		todo = "On a Galera member a stop like this is usually cluster-wide: a TOI schema change (ALTER, OPTIMIZE, CREATE INDEX), a very large write-set being certified and applied, or flow control from a member that cannot keep up. The same seconds on the other members, and their error logs, say which."
 	}

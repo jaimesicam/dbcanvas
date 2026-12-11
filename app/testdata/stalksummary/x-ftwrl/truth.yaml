@@ -7,3 +7,4 @@ expect:
   writeStall: crit
   metadataLocks: crit
   galera: warn
+events: ["FLUSH", "Galera state: Synced → Donor/Desynced", "Tables flushed", "Flow control sent by this member"]

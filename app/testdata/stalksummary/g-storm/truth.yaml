@@ -4,3 +4,4 @@ expect:
   threads: crit
 # The writes it stopped are real: the writer could not get in / the applier was busy.
 allow: [writeStall]
+events: ["599 connections refused at max_connections", "Thread cache empty"]

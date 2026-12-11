@@ -57,6 +57,7 @@ var vsCounterCites = map[string]vsCounterCite{
 	"bufferPoolPressure": {"bpPressure", "waitFree", []string{"Innodb_buffer_pool_wait_free", "Innodb_buffer_pool_pages_made_young", "Innodb_buffer_pool_pages_made_not_young", "Innodb_buffer_pool_pages_free"}},
 	"ioPending":          {"ioPending", "reads", []string{"Innodb_data_pending_reads", "Innodb_data_pending_writes", "Innodb_data_pending_fsyncs", "Innodb_os_log_pending_fsyncs"}},
 	"purgeLag":           {"purgeLag", "trx", []string{"Innodb_max_trx_id", "Innodb_purge_trx_id", "Innodb_oldest_view_low_limit_trx_id"}},
+	"galeraConflicts":    {"galeraConflicts", "certFailures", []string{"wsrep_local_cert_failures", "wsrep_local_bf_aborts", "wsrep_local_commits", "wsrep_last_committed", "Handler_rollback"}},
 	"applyScan":          {"rowsPerChange", "ratio", []string{"Innodb_rows_read", "Innodb_rows_inserted", "Innodb_rows_updated", "Innodb_rows_deleted", "Handler_read_rnd_next", "Handler_read_key"}},
 }
 

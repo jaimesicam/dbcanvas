@@ -1,0 +1,7 @@
+# lab-spx (PXC 9.7.2, three members): spx-1 and spx-2 both update the same 20 rows; spx-3
+# only reads. On spx-2: 38 certification failures and 21 brute-force aborts (rule N2).
+scenario: two members writing the same rows, a writer's side
+expect:
+  galeraConflicts: warn
+# The same contention seen as row-lock waits before the conflict is decided.
+allow: [rowLockWaits]

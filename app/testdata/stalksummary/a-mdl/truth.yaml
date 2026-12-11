@@ -3,3 +3,4 @@
 scenario: metadata-lock queue behind ALTER TABLE
 expect:
   metadataLocks: crit
+events: ["ALTER TABLE"]

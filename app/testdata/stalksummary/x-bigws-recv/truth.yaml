@@ -1,0 +1,6 @@
+# The same write-set on spx-2, which received and applied it: local writes stop for 2 s
+# while it does, and the stall names the write-set.
+scenario: a large write-set, a member that received it
+expect:
+  writeStall: warn
+events: ["Large write-set received: 77 MiB", "gcache history lost"]

@@ -61,6 +61,7 @@ var vsAdvisorGates = map[string][]vsGate{
 	"bufferPoolPressure": {gateCoverage("bpPressure"), gateWarmup},
 	"purgeLag":           {gateCoverage("purgeLag")},
 	"applyScan":          {gateRole("replica")},
+	"galeraConflicts":    {gateRole("galera")},
 }
 
 // vsVerdictGates are the same gates for the top-level verdicts, which read the same series.
@@ -350,7 +351,7 @@ func rateConfidence(m *vsModel) {
 			v.Confidence, v.Why = "measured", "the capture states it"
 		case id == "threads" && strings.Contains(v.Headline, "refused"):
 			v.Confidence, v.Why = "measured", "Connection_errors_max_connections counted the refusals"
-		case id == "bufferPoolPressure" || id == "purgeLag" || id == "applyScan":
+		case id == "bufferPoolPressure" || id == "purgeLag" || id == "applyScan" || id == "galeraConflicts":
 			v.Confidence, v.Why = "measured", "the server's own counters state it, every second"
 		case id == "disk":
 			// InnoDB's own queue on the device agrees with the device's figures, or does not.
