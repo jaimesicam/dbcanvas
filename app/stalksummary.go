@@ -76,6 +76,8 @@ type vsVerdict struct {
 	// it. Detail stays populated either way so nothing downstream has to care.
 	Means  string `json:"means,omitempty"`
 	Action string `json:"action,omitempty"`
+	// Cites are the samples and lines the finding rests on (stalksummary_cite.go).
+	Cites []vsCite `json:"cites,omitempty"`
 }
 
 type vsModel struct {
@@ -129,6 +131,8 @@ type vsModel struct {
 	// Advisors explain one chart each — what it measures, what this capture's
 	// numbers say, and what to change. Keyed by chart. See stalksummary_advice.go.
 	Advisors map[string]vsVerdict `json:"advisors,omitempty"`
+	// Held lists findings a gate set aside, with the gate and the number (the "Why not?").
+	Held []vsHeld `json:"held,omitempty"`
 	// Config is the server variables worth changing, argued from this capture and from
 	// benchmark runs on known hardware. See stalksummary_config.go.
 	Config    []vsConfig      `json:"config,omitempty"`
@@ -285,6 +289,8 @@ func parsePtStalk(gzData []byte) (*vsModel, error) {
 	computeFindings(m)
 	computeVerdicts(m)
 	computeAdvisors(m)
+	applyGates(m)
+	citeFindings(m, bySuffix, snaps)
 	// What to CHANGE, as opposed to what happened. Reads the whole capture rather than
 	// one chart; see stalksummary_config.go.
 	m.Config = vsConfigAdvice(m)
@@ -774,6 +780,12 @@ func deriveMysqlSeries(m *vsModel, snaps []statSnap) bool {
 	// show this: a sample is taken by a client that got in, and the lab's storm of 300
 	// clients against max_connections 151 read as "4 running of 6 connected" at the median.
 	rate("connRefused", "/s", []string{"perSec"}, map[string]string{"perSec": "Connection_errors_max_connections"})
+	// Why connections failed, by cause — Aborted_connects alone cannot tell a password typo
+	// from a full server from a health check that disconnects without logging in.
+	rate("connErrors", "/s", []string{"accept", "internal", "maxConnections", "peerAddress", "select", "tcpwrap"}, map[string]string{
+		"accept": "Connection_errors_accept", "internal": "Connection_errors_internal",
+		"maxConnections": "Connection_errors_max_connections", "peerAddress": "Connection_errors_peer_address",
+		"select": "Connection_errors_select", "tcpwrap": "Connection_errors_tcpwrap"})
 
 	if hasWsrep {
 		g := &vsSeries{Metrics: []string{"flowControlPausedPct", "recvQueue", "certDepsDistance", "clusterSize"}, Unit: ""}
@@ -1078,6 +1090,8 @@ type vsReplica struct {
 	IOError      string `json:"ioError,omitempty"`
 	SQLErrorTime string `json:"sqlErrorTime,omitempty"`
 	Source       string `json:"source,omitempty"`
+	// Delay is SOURCE_DELAY: a replica configured to stay behind by this many seconds.
+	Delay float64 `json:"delay,omitempty"`
 }
 
 func parseReplication(m *vsModel, files []namedFile) {
@@ -1150,6 +1164,10 @@ func parseReplication(m *vsModel, files []namedFile) {
 			}
 			if v, ok := field(line, "Last_SQL_Error_Timestamp"); ok && v != "" {
 				rep.SQLErrorTime = v
+				continue
+			}
+			if v, ok := field(line, "SQL_Delay"); ok {
+				rep.Delay = num(v)
 				continue
 			}
 			if v, ok := field(line, "Source_Host", "Master_Host"); ok {
@@ -2676,6 +2694,10 @@ var errorLogPatterns = []struct {
 	re  *regexp.Regexp
 	cat string
 }{
+	// A server start. Whether it followed a clean shutdown is decided in adviseErrorLog: a
+	// kill -9 or an OOM kill writes nothing at all, so the start is the only line there is.
+	{regexp.MustCompile(`(?i)starting as process`), "restart"},
+	{regexp.MustCompile(`(?i)Shutdown complete|Received SHUTDOWN|Normal shutdown`), "shutdown"},
 	{regexp.MustCompile(`(?i)mysqld got signal|InnoDB: Assertion|Assertion failure|got exception|corrupt`), "crash"},
 	{regexp.MustCompile(`(?i)suspecting node|declaring .* inactive|forgetting|evicting|left the group|no longer in the group`), "membership"},
 	{regexp.MustCompile(`(?i)non-primary|Primary-Component|view\(.*memb|cluster view|partition`), "membership"},
@@ -2843,6 +2865,13 @@ func parseMetadataLocks(m *vsModel, files []namedFile) {
 				} else {
 					obj = n
 				}
+			}
+			// Locks on performance_schema and information_schema tables are the capture's own
+			// queries (pt-stalk reads data_locks and metadata_locks every second), and on a
+			// busy server they briefly queue behind each other. On the lab's large-transaction
+			// replica that read as "1 pending on performance_schema.data_locks, 24 holders".
+			if sch := kv["OBJECT_SCHEMA"]; sch == "performance_schema" || sch == "information_schema" || sch == "sys" {
+				continue
 			}
 			key := kv["processlist_id"] + "|" + obj + "|" + kv["LOCK_TYPE"] + "|" + kv["LOCK_STATUS"]
 			r := byKey[key]

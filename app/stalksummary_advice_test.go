@@ -119,8 +119,10 @@ func TestAdviseSwap(t *testing.T) {
 		t.Fatalf("active swapping under a database is critical, got %+v", v)
 	}
 	stale := mdl(nil, map[string]*vsSeries{"swap": flat(map[string]float64{"used": 200, "in": 0, "out": 0})})
-	if v := adviseSwap(stale); v == nil || v.Level != vsWarn {
-		t.Fatalf("swapped-out-and-idle is a warning, got %+v", v)
+	// Pages swapped out long ago and not moving are a note, not a warning: only
+	// swap traffic during the capture costs anything now.
+	if v := adviseSwap(stale); v == nil || v.Level != vsInfo {
+		t.Fatalf("swapped-out-and-idle is a note, got %+v", v)
 	}
 	clean := mdl(nil, map[string]*vsSeries{"swap": flat(map[string]float64{"used": 0, "in": 0, "out": 0})})
 	if v := adviseSwap(clean); v == nil || v.Level != vsOK {
@@ -621,15 +623,25 @@ func TestAdviseHistoryListBranches(t *testing.T) {
 		{9_999_999, vsWarn},  // just under crit
 		{10_000_000, vsCrit}, // purge badly behind
 	} {
-		m := &vsModel{Series: map[string]*vsSeries{"historyList": mkSeries("value", c.val, 5)}}
+		// Rising during the capture: the backlog is happening now.
+		s := mkSeries("value", c.val, 5)
+		s.Points[0].V["value"] = c.val * 0.9
+		m := &vsModel{Series: map[string]*vsSeries{"historyList": s}}
 		v := adviseHistoryList(m)
 		if v == nil || v.Level != c.level {
 			t.Errorf("history list %.0f → %v, want %s", c.val, v, c.level)
 		}
 	}
+	// Large but flat over the capture is a backlog from before it: a note, not a warning.
+	flatBig := &vsModel{Series: map[string]*vsSeries{"historyList": mkSeries("value", 2e7, 5)}}
+	if v := adviseHistoryList(flatBig); v == nil || v.Level != vsInfo {
+		t.Errorf("a flat history list is a note, got %+v", v)
+	}
 	// The crit advice must name the cause, since the whole point is that a long
 	// transaction is holding the snapshot open.
-	m := &vsModel{Series: map[string]*vsSeries{"historyList": mkSeries("value", 2e7, 5)}}
+	rising := mkSeries("value", 2e7, 5)
+	rising.Points[0].V["value"] = 1.5e7
+	m := &vsModel{Series: map[string]*vsSeries{"historyList": rising}}
 	if v := adviseHistoryList(m); !strings.Contains(v.Action, "long-running transaction") {
 		t.Errorf("crit advice should name the cause, got %q", v.Action)
 	}

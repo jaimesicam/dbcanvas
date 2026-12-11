@@ -1,0 +1,4 @@
+# Replica while the source updates one million rows in 10,000-row transactions: the good
+# practice; the replica keeps up.
+scenario: chunked large update, replica side
+quiet: true

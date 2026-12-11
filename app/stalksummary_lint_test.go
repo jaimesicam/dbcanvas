@@ -1,0 +1,186 @@
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"testing"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// The lab corpus (testdata/stalksummary/<case>/<node>.tar.gz, trimmed to the files the page
+// reads) with what each capture is known to contain in truth.yaml. Every capture is checked
+// against the lint rules and against its truth: a quiet capture
+// must raise nothing, and a scenario must raise what it is about at the level stated.
+type vsTruth struct {
+	Scenario string            `yaml:"scenario"`
+	Quiet    bool              `yaml:"quiet"`
+	Expect   map[string]string `yaml:"expect"`
+	// Allow lists findings that are real in this capture but not what it is about (a busy
+	// shared host, the lab's small redo log); anything else raised is a false positive.
+	Allow []string `yaml:"allow"`
+}
+
+func loadCorpus(t *testing.T) map[string][]string {
+	t.Helper()
+	dirs, _ := filepath.Glob("testdata/stalksummary/*/truth.yaml")
+	if len(dirs) == 0 {
+		t.Skip("no pt-stalk corpus")
+	}
+	out := map[string][]string{}
+	for _, tf := range dirs {
+		d := filepath.Dir(tf)
+		archives, _ := filepath.Glob(filepath.Join(d, "*.tar.gz"))
+		out[d] = archives
+	}
+	return out
+}
+
+func findings(m *vsModel) map[string]string {
+	f := map[string]string{}
+	for k, v := range m.Advisors {
+		if v.Level == vsWarn || v.Level == vsCrit {
+			f[k] = v.Level
+		}
+	}
+	for _, v := range m.Verdicts {
+		if v.Level == vsWarn || v.Level == vsCrit {
+			f["verdict:"+v.ID] = v.Level
+		}
+	}
+	return f
+}
+
+func TestStalkCorpusTruth(t *testing.T) {
+	for dir, archives := range loadCorpus(t) {
+		var tr vsTruth
+		raw, err := os.ReadFile(filepath.Join(dir, "truth.yaml"))
+		if err != nil || yaml.Unmarshal(raw, &tr) != nil {
+			t.Fatalf("%s: bad truth.yaml", dir)
+		}
+		for _, a := range archives {
+			data, _ := os.ReadFile(a)
+			m, err := parsePtStalk(data)
+			if err != nil {
+				t.Errorf("%s: %v", a, err)
+				continue
+			}
+			got := findings(m)
+			name := filepath.Base(dir) + "/" + filepath.Base(a)
+			// S7: a quiet capture raises nothing.
+			if tr.Quiet && len(got) > 0 {
+				t.Errorf("S7 %s (%s) is quiet but raised %v", name, tr.Scenario, got)
+			}
+			for id, lvl := range tr.Expect {
+				if got[id] != lvl {
+					t.Errorf("%s (%s): want %s=%s, got %q (all: %v)", name, tr.Scenario, id, lvl, got[id], got)
+				}
+			}
+			// Anything raised that the truth does not name is a false positive.
+			if !tr.Quiet {
+				var extra []string
+				for id := range got {
+					if _, ok := tr.Expect[id]; !ok && !vsAllowed(tr.Allow, id) {
+						extra = append(extra, id+"="+got[id])
+					}
+				}
+				sort.Strings(extra)
+				if len(extra) > 0 {
+					t.Errorf("%s (%s): raised beyond its truth: %v", name, tr.Scenario, extra)
+				}
+			}
+			lintCapture(t, name, m)
+		}
+	}
+}
+
+// lintCapture applies the lint rules that do not need a truth file.
+func lintCapture(t *testing.T, name string, m *vsModel) {
+	t.Helper()
+	// S2: no two verdicts with the same headline.
+	seen := map[string]string{}
+	for _, v := range m.Verdicts {
+		if v.Headline == "" {
+			continue
+		}
+		if prev, ok := seen[v.Headline]; ok {
+			t.Errorf("S2 %s: %s and %s share the headline %q", name, prev, v.ID, v.Headline)
+		}
+		seen[v.Headline] = v.ID
+	}
+	// S3: no buffer-pool ratio finding under its activity gate.
+	if v, ok := m.Advisors["bufferPoolReads"]; ok && (v.Level == vsWarn || v.Level == vsCrit) {
+		if s := m.Series["bufferPool"]; s != nil && seriesMedian(s, "readReqPerSec") < vsActivityReadReqs {
+			t.Errorf("S3 %s: miss-ratio finding on %0.f read requests/s", name, seriesMedian(s, "readReqPerSec"))
+		}
+	}
+	// S4: no rule about a role the server does not have.
+	if m.Capture != nil {
+		if v, ok := m.Advisors["galera"]; ok && (v.Level == vsWarn || v.Level == vsCrit) && m.Capture.Role != "galera" {
+			t.Errorf("S4 %s: Galera finding on a %s", name, m.Capture.Role)
+		}
+		if v, ok := m.Advisors["replicationLag"]; ok && (v.Level == vsWarn || v.Level == vsCrit) && m.Capture.Role != "replica" && m.Replica == nil {
+			t.Errorf("S4 %s: replication finding on a %s", name, m.Capture.Role)
+		}
+	}
+	// S5: no negative per-second figure (a rate taken across a restart or a reset).
+	for key, s := range m.Series {
+		if !strings.HasSuffix(s.Unit, "/s") {
+			continue
+		}
+		for _, p := range s.Points {
+			for k, v := range p.V {
+				if v < 0 {
+					t.Errorf("S5 %s: %s.%s is %.1f at %d", name, key, k, v, p.T)
+				}
+			}
+		}
+	}
+	// S6: no two pieces of config advice pulling the same variable different ways.
+	cfg := map[string]string{}
+	for _, c := range m.Config {
+		if c.Suggest == "" {
+			continue
+		}
+		if prev, ok := cfg[c.Variable]; ok && prev != c.Suggest {
+			t.Errorf("S6 %s: %s advised as both %s and %s", name, c.Variable, prev, c.Suggest)
+		}
+		cfg[c.Variable] = c.Suggest
+	}
+	// S1: every finding cites at least one sample, and a timed citation is inside the
+	// capture window.
+	check := func(id string, v vsVerdict) {
+		if v.Level != vsWarn && v.Level != vsCrit {
+			return
+		}
+		if len(v.Cites) == 0 {
+			t.Errorf("S1 %s: %s (%s) cites nothing", name, id, v.Headline)
+			return
+		}
+		if m.Capture == nil || m.Capture.From == 0 {
+			return
+		}
+		for _, c := range v.Cites {
+			if c.T != 0 && (c.T < m.Capture.From-2 || c.T > m.Capture.To+2) {
+				t.Errorf("S1 %s: %s cites %s at %d, outside %d–%d", name, id, c.File, c.T, m.Capture.From, m.Capture.To)
+			}
+		}
+	}
+	for k, v := range m.Advisors {
+		check(k, v)
+	}
+	for _, v := range m.Verdicts {
+		check("verdict:"+v.ID, v)
+	}
+}
+
+func vsAllowed(xs []string, x string) bool {
+	for _, y := range xs {
+		if y == x {
+			return true
+		}
+	}
+	return false
+}

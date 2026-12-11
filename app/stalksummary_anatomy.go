@@ -16,6 +16,7 @@ package main
 // each, which is the server's own clock and the way to see a restart or a stall.
 
 import (
+	"math"
 	"regexp"
 	"sort"
 	"strconv"
@@ -38,6 +39,9 @@ type vsCapture struct {
 	// further apart than the second mysqladmin asked for.
 	Restarts []vsSpan `json:"restarts,omitempty"`
 	Stalls   []vsSpan `json:"stalls,omitempty"`
+	// StatusEnded: the time status samples stopped, when that was well before the capture
+	// was due to end (the server went away); 0 otherwise.
+	StatusEnded int64 `json:"statusEnded,omitempty"`
 	// UptimeAtStart is the server's Uptime at the first status sample, in seconds.
 	UptimeAtStart float64 `json:"uptimeAtStart,omitempty"`
 	Role          string  `json:"role,omitempty"`    // writer | replica | galera | group-replication | standalone
@@ -57,6 +61,15 @@ type vsCapture struct {
 	OwnHow string  `json:"ownHow,omitempty"`
 	// Warmup: the server started recently enough that its caches are still filling.
 	Warmup bool `json:"warmup,omitempty"`
+	// ReplThreads: threads that count in Threads_running only because they exist — binlog
+	// dump threads, the event scheduler, a replica's receiver/applier threads — averaged
+	// over the processlist samples. Subtracted before Threads_running is judged.
+	ReplThreads float64 `json:"replThreads,omitempty"`
+	// MysqldCPU is mysqld's own CPU from the `top` samples (median, in % of one CPU), so the
+	// page can tell a busy server from a busy host: on a host shared with other servers
+	// (containers, a lab's three nodes on one VM) the CPU charts are the host's.
+	MysqldCPU   float64 `json:"mysqldCpu,omitempty"`
+	MysqldShare float64 `json:"mysqldShare,omitempty"`
 	// ArchiveCut: the archive ended early (the error), so files after the cut are missing.
 	// Clipped: members larger than what is read, read only in part.
 	ArchiveCut string   `json:"archiveCut,omitempty"`
@@ -112,6 +125,9 @@ var (
 // vsReadAnatomy reads the anatomy from the archive's files and the parsed status snapshots.
 func vsReadAnatomy(m *vsModel, by map[string][]namedFile, snaps []statSnap) *vsCapture {
 	c := &vsCapture{}
+	c.ReplThreads = vsBackgroundThreads(by["processlist"])
+	// CPUs is set further down; read top once it is.
+	defer func() { c.MysqldCPU, c.MysqldShare = vsMysqldCPU(by["top"], c.CPUs) }()
 	// The trigger and the options it ran with.
 	for _, f := range by["trigger"] {
 		for _, line := range strings.Split(string(f.data), "\n") {
@@ -237,6 +253,20 @@ func vsReadAnatomy(m *vsModel, by map[string][]namedFile, snaps []statSnap) *vsC
 				Note: "no status sample for " + strconv.FormatFloat(s.gap, 'f', 0, 64) + " s"})
 		}
 	}
+	// Status samples that stop before the capture was due to end: mysqladmin exits when the
+	// server goes away (lab p-kill9: samples stop at the kill, and the 44 s after it, the
+	// restart included, are not in the file). The other collectors kept going; the error log
+	// says what happened.
+	if c.Trigger != nil && len(its) > 0 && len(snaps) > 0 {
+		if rt, err := strconv.Atoi(strings.TrimSuffix(c.Trigger.RunTime, "s")); err == nil && rt > 0 {
+			due := its[len(its)-1].Start + int64(rt)
+			if c.To < due-5 {
+				c.StatusEnded = c.To
+				c.Stalls = append(c.Stalls, vsSpan{From: c.To, To: due,
+					Note: "status samples stop " + strconv.FormatInt(due-c.To, 10) + " s before the capture was due to end: the server stopped answering"})
+			}
+		}
+	}
 	// Warm-up: started recently, or restarted inside the capture.
 	if len(c.Restarts) > 0 || (c.UptimeAtStart > 0 && c.UptimeAtStart < vsWarmupSec) {
 		c.Warmup = true
@@ -354,3 +384,82 @@ func vsDedupe(in []string, max int) []string {
 
 // vsClock formats a capture time (the host's own clock, read as written) as HH:MM:SS.
 func vsClock(t int64) string { return time.Unix(t, 0).UTC().Format("15:04:05") }
+
+// vsBackgroundThreads averages, over the processlist samples, the threads that are never
+// idle by construction: Binlog Dump (one per connected replica), the event scheduler
+// (Daemon), and a replica's own threads (Command "Connect", user "system user").
+func vsBackgroundThreads(files []namedFile) float64 {
+	samples, n := 0, 0
+	for _, f := range files {
+		user := ""
+		for _, line := range strings.Split(string(f.data), "\n") {
+			l := strings.TrimSpace(line)
+			switch {
+			case strings.HasPrefix(l, "TS "):
+				samples++
+			case strings.HasPrefix(l, "User:"):
+				user = strings.TrimSpace(l[5:])
+			case strings.HasPrefix(l, "Command:"):
+				c := strings.TrimSpace(l[8:])
+				if strings.HasPrefix(c, "Binlog Dump") || c == "Daemon" || (c == "Connect" && user == "system user") {
+					n++
+				}
+			}
+		}
+	}
+	if samples == 0 {
+		return 0
+	}
+	return math.Round(float64(n)/float64(samples)*10) / 10
+}
+
+// vsMysqldCPU reads top's samples: for each, mysqld's %CPU and the host's busy share from
+// the "%Cpu(s)" line. It returns mysqld's median %CPU and its median share of the host's
+// busy CPU time, both over the samples where the host was at least half busy (the moments a
+// CPU finding is about); zeros when there are too few such samples.
+func vsMysqldCPU(files []namedFile, cpus int) (cpu, share float64) {
+	var cpusX, shares []float64
+	for _, f := range files {
+		col := -1
+		busy := -1.0
+		for _, line := range strings.Split(string(f.data), "\n") {
+			fs := strings.Fields(line)
+			if strings.HasPrefix(line, "%Cpu(s):") {
+				// Busy is working time: idle and iowait are both time the CPU did nothing.
+				idle, wait := -1.0, 0.0
+				for i := 1; i+1 < len(fs); i++ {
+					switch strings.TrimSuffix(fs[i+1], ",") {
+					case "id":
+						idle = num(fs[i])
+					case "wa":
+						wait = num(fs[i])
+					}
+				}
+				if idle >= 0 {
+					busy = 100 - idle - wait
+				}
+				continue
+			}
+			if len(fs) > 8 && fs[0] == "PID" {
+				for i, h := range fs {
+					if h == "%CPU" {
+						col = i
+					}
+				}
+				continue
+			}
+			if col >= 0 && len(fs) > col && fs[len(fs)-1] == "mysqld" && busy >= 50 && cpus > 0 {
+				if v, err := strconv.ParseFloat(fs[col], 64); err == nil {
+					cpusX = append(cpusX, v)
+					shares = append(shares, v/(busy*float64(cpus)))
+				}
+			}
+		}
+	}
+	if len(cpusX) < 3 {
+		return 0, 0
+	}
+	sort.Float64s(cpusX)
+	sort.Float64s(shares)
+	return cpusX[len(cpusX)/2], shares[len(shares)/2]
+}

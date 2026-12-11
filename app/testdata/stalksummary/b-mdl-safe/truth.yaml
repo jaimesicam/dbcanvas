@@ -1,0 +1,5 @@
+# The same ALTER retried with a short lock_wait_timeout: each attempt still queues readers
+# for its timeout, so the queue is real but short-lived.
+scenario: ALTER TABLE with lock_wait_timeout and retries
+expect:
+  metadataLocks: crit

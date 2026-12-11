@@ -1,0 +1,4 @@
+# 300 clients each holding SELECT SLEEP(20) against max_connections 151.
+scenario: connection storm past max_connections
+expect:
+  threads: crit

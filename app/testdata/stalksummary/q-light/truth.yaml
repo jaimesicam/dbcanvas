@@ -1,0 +1,3 @@
+# lab-sps replica while the source runs a light reader and writer (one each).
+scenario: replica under light load, sampled 40 s
+quiet: true

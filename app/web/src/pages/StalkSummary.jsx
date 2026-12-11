@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useRef, useState } from 'react'
 import { Card, Button, Badge } from '../components/ui.jsx'
 import { TargetPicker, nodeTarget } from '../components/TargetPicker.jsx'
 import { Icon } from '../components/Icons.jsx'
 import TimeChart, { ChartMarks } from '../components/TimeChart.jsx'
+import StalkFiles from '../components/StalkFiles.jsx'
 import { stalkApi } from '../lib/stalkApi.js'
 import { usePolling } from '../lib/usePolling.jsx'
 import { useHandoff } from '../lib/handoff.js'
@@ -93,9 +94,11 @@ export default function StalkSummary() {
     return () => { live = false }
   }, [sel]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const loadUpload = (file) => file && run(() => stalkApi.upload(file))
-  const loadNode = (stackId, nodeId) => run(() => stalkApi.fromNode(stackId, nodeId))
-  const loadArchive = (id) => { setCmp(null); return run(() => stalkApi.fromArchive(id)) }
+  // Where the archive itself is, for the file viewer: the uploaded file, or a kept capture.
+  const [upFile, setUpFile] = useState(null)
+  const loadUpload = (file) => { if (!file) return; setUpFile(file); run(() => stalkApi.upload(file)) }
+  const loadNode = (stackId, nodeId) => { setUpFile(null); run(() => stalkApi.fromNode(stackId, nodeId)) }
+  const loadArchive = (id) => { setUpFile(null); setCmp(null); return run(() => stalkApi.fromArchive(id)) }
 
   // Ticking captures compares them; the order ticked is the order compared, so
   // the first is the baseline and "did this change help" reads left to right.
@@ -193,7 +196,7 @@ export default function StalkSummary() {
       )}
       {cmp && <HeadToHead cmp={cmp} />}
       {model && baseline && !sameCapture(baseline, model) && <Comparison a={baseline} b={model} />}
-      {model && <Report model={model} />}
+      {model && <Report model={model} file={upFile} />}
     </div>
   )
 }
@@ -567,6 +570,37 @@ export function VerdictBody({ v, className = '' }) {
     <div className={`mt-1.5 space-y-1.5 ${className}`}>
       {v.means && <VerdictPart label="What this measures" text={v.means} />}
       {v.action && <VerdictPart label="What to do" text={v.action} />}
+      <Evidence cites={v.cites} />
+    </div>
+  )
+}
+
+// Evidence: the samples and lines a finding rests on, each opening its file at that sample.
+function Evidence({ cites }) {
+  const open = useContext(OpenFile)
+  const [show, setShow] = useState(false)
+  if (!cites || cites.length === 0) return null
+  return (
+    <div>
+      <button type="button" className="text-[11px] text-muted underline decoration-dotted" onClick={() => setShow(!show)}>
+        {show ? 'Hide' : 'Show'} the evidence ({cites.length})
+      </button>
+      {show && (
+        <div className="mt-1 space-y-2">
+          {cites.map((c, i) => (
+            <div key={i} className="rounded border border-border p-2">
+              <div className="mb-1 flex flex-wrap items-center gap-x-2 text-[11px] text-muted">
+                <span className="font-mono text-fg">{c.file}</span>
+                {c.t ? <span>{fmtDateTime(c.t * 1000)}</span> : null}
+                {c.sample ? <span>sample {c.sample}</span> : null}
+                <span>{c.what}</span>
+                {open && <button type="button" className="ml-auto underline decoration-dotted" onClick={() => open({ suffix: c.file, sample: c.sample, what: c.what })}>open the file here</button>}
+              </div>
+              {c.excerpt && <pre className="max-h-48 overflow-auto whitespace-pre-wrap font-mono text-[11px] text-fg">{c.excerpt}</pre>}
+            </div>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -667,7 +701,15 @@ export function ConfigAdvice({ config }) {
   )
 }
 
-function Report({ model }) {
+// OpenFile lets any finding's evidence open the file viewer at its sample.
+const OpenFile = createContext(null)
+
+function Report({ model, file }) {
+  const [fileOpen, setFileOpen] = useState(null)
+  const filesRef = useRef(null)
+  const source = file ? { file } : model.source?.archiveId ? { archiveId: model.source.archiveId } : null
+  const readSet = new Set([...(model.capture?.filesRead || [])])
+  const openFile = source ? (t) => { setFileOpen(t); setTimeout(() => filesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 50) } : null
   const f = model.summary?.findings || {}
   const facts = model.summary?.facts || {}
   const has = (k) => model.available?.[k]
@@ -681,10 +723,12 @@ function Report({ model }) {
   }
 
   return (
+    <OpenFile.Provider value={openFile}>
     <ChartMarks.Provider value={chartMarks}>
     <div className="space-y-4">
       <CaptureBar cap={cap} />
       <Verdicts verdicts={model.verdicts} />
+      <WhyNot held={model.held} />
       <ConfigAdvice config={model.config} />
 
       {/* 10% text: source facts + headline findings */}
@@ -973,8 +1017,10 @@ function Report({ model }) {
           <pre className="max-h-72 overflow-auto whitespace-pre-wrap p-3 font-mono text-[11px] text-fg">{model.deadlock.text}</pre>
         </Card>
       )}
+      <div ref={filesRef}><StalkFiles source={source} readSet={readSet} open={fileOpen} onOpen={setFileOpen} /></div>
     </div>
     </ChartMarks.Provider>
+    </OpenFile.Provider>
   )
 }
 
@@ -995,6 +1041,7 @@ function CaptureBar({ cap }) {
   const chips = []
   if ((cap.restarts || []).length) chips.push({ level: 'crit', text: `server restarted ${cap.restarts.length === 1 ? 'once' : cap.restarts.length + ' times'} inside the window` })
   if ((cap.gaps || []).length) chips.push({ level: 'warn', text: `${cap.gaps.length} gap${cap.gaps.length > 1 ? 's' : ''} in sampling` })
+  if (cap.statusEnded) chips.push({ level: 'crit', text: `status samples stop at ${fmtDateTime(cap.statusEnded * 1000)}, before the capture was due to end — the server stopped answering` })
   if ((cap.stalls || []).length) chips.push({ level: 'warn', text: `${cap.stalls.length} stalled sample${cap.stalls.length > 1 ? 's' : ''}` })
   if (cap.warmup) chips.push({ level: 'warn', text: 'server still warming up — cache and rate findings are held back' })
   if (cap.archiveCut) chips.push({ level: 'crit', text: 'archive ends early (' + cap.archiveCut + ') — files after the cut are missing' })
@@ -1028,6 +1075,35 @@ function CaptureBar({ cap }) {
               <pre className="max-h-40 overflow-auto whitespace-pre-wrap rounded bg-surface2 p-2 font-mono">{cap.collectorErrors.join('\n')}</pre>
             )}
           </div>
+        )}
+      </div>
+    </Card>
+  )
+}
+
+// WhyNot lists the findings a gate set aside: what the rule would have said, which gate
+// held it, and the number that failed the gate. A reader who expected a warning can see it
+// was considered, rather than wondering whether it was checked at all.
+const GATE_LABEL = { coverage: 'too few samples', activity: 'too little activity', role: 'not this server\'s role', 'warm-up': 'server warming up', window: 'outside the capture', persistence: 'did not last', 'own-load': 'the capture\'s own load' }
+function WhyNot({ held }) {
+  const [open, setOpen] = useState(false)
+  if (!held || held.length === 0) return null
+  return (
+    <Card title="Why not?" subtitle={`${held.length} finding${held.length > 1 ? 's' : ''} held back by a gate`}>
+      <div className="p-3 text-xs">
+        <button type="button" className="text-[11px] text-muted underline decoration-dotted" onClick={() => setOpen(!open)}>{open ? 'Hide' : 'Show'} them</button>
+        {open && (
+          <ul className="mt-2 space-y-1.5">
+            {held.map((h, i) => (
+              <li key={i} className="flex flex-wrap items-baseline gap-x-2">
+                <VerdictMark level={h.would} />
+                <span className="font-semibold text-fg">{h.id}</span>
+                {h.headline && <span className="text-muted">{h.headline}</span>}
+                <span className="rounded border border-border bg-surface2 px-1.5 text-[11px] text-muted">{GATE_LABEL[h.gate] || h.gate}</span>
+                <span className="text-muted">{h.reason}</span>
+              </li>
+            ))}
+          </ul>
         )}
       </div>
     </Card>

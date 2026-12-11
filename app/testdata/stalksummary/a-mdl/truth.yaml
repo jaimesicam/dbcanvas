@@ -1,0 +1,5 @@
+# An uncommitted reader holds a shared metadata lock on lab.big; an ALTER waits for it and
+# the next reader queues behind the ALTER.
+scenario: metadata-lock queue behind ALTER TABLE
+expect:
+  metadataLocks: crit

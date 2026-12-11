@@ -1,0 +1,4 @@
+# A replica captured right after a clean restart (Uptime 1 s at the first sample): cold
+# caches, which must not read as an undersized buffer pool.
+scenario: capture straight after a clean restart
+quiet: true

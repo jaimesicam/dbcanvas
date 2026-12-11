@@ -130,7 +130,13 @@ func adviseMemory(m *vsModel) *vsVerdict {
 		"which holds file data InnoDB has read — memory that is available to be reclaimed, and " +
 		"also the reason a buffer pool miss may cost nothing."
 	found := fmt.Sprintf("%.0f MB used, %.0f MB cache, %.0f MB free", used, cache, free)
-	if total > 0 && free/total < 0.02 && cache/total < 0.05 {
+	swapping := false
+	if sw := m.Series["swap"]; sw != nil {
+		swapping = seriesMax(sw, "in")+seriesMax(sw, "out") > 0
+	}
+	// Little free memory is the design of a dedicated server with a large pool and O_DIRECT;
+	// it is only a finding when the machine is also swapping.
+	if total > 0 && free/total < 0.02 && cache/total < 0.05 && swapping {
 		return advice(vsWarn, means, found,
 			"Very little free and very little reclaimable cache: this machine is genuinely out "+
 				"of memory, and the next allocation is a swap or an OOM kill. Reduce "+
@@ -159,7 +165,7 @@ func adviseSwap(m *vsModel) *vsVerdict {
 				"thing on this page: latency will be wild and unpredictable. Cut "+
 				"innodb_buffer_pool_size until it stops, and consider vm.swappiness=1.")
 	case used > 0:
-		return advice(vsWarn, means, found,
+		return advice(vsInfo, means, found,
 			"Something was swapped out earlier and has not come back. Not costing anything right "+
 				"now, but it means memory was overcommitted at some point.")
 	}
@@ -179,16 +185,28 @@ func adviseDisk(m *vsModel) *vsVerdict {
 		"util saturates long before the device does, so latency is the more honest signal."
 	found := fmt.Sprintf("util %.0f%% · read %.0f KB/s, write %.0f KB/s · await %.1f/%.1f ms",
 		util, rkb, wkb, rAwait, wAwait)
+	// Latency, judged against this device's own quiet seconds and required to persist;
+	// %util alone is not a finding (a device serving requests in parallel reads 100% long
+	// before it is full).
+	quiet := vsQuietAwait(s)
+	slowFrac, _ := vsPersistence(s, "rAwait", func(x float64) bool { return x >= 20 })
+	slowFracW, _ := vsPersistence(s, "wAwait", func(x float64) bool { return x >= 20 })
+	aw := math.Max(rAwait, wAwait)
 	switch {
-	case rAwait >= 20 || wAwait >= 20:
+	case math.Max(slowFrac, slowFracW) >= 1.0/3:
 		return advice(vsCrit, means, found,
-			"Requests are taking tens of milliseconds, which is a device at or past its limit. "+
-				"Either reduce the I/O (a bigger buffer pool is usually the cheapest way) or "+
-				"move to faster storage.")
+			"Requests are taking tens of milliseconds for a third of the capture or more, which "+
+				"is a device at or past its limit. Either reduce the I/O (a bigger buffer pool is "+
+				"usually the cheapest way) or move to faster storage.")
+	case aw >= 5 && quiet > 0 && aw >= 4*quiet:
+		return advice(vsWarn, means, found+fmt.Sprintf(" · %.1f ms in its quiet seconds", quiet),
+			"Requests take several times longer than this device does when it is quiet: it is "+
+				"queueing. Look at what is writing (the InnoDB I/O and fsync panels) before "+
+				"blaming the hardware.")
 	case util >= 80:
-		return advice(vsWarn, means, found,
-			"Busy nearly all the time. If latency is still low the device may have queue depth "+
-				"to spare, but there is no headroom left for a burst.")
+		return advice(vsInfo, means, found,
+			"Busy nearly all the time by %util, but latency stayed near its quiet level, so the "+
+				"device still had capacity: %util cannot see requests served in parallel.")
 	}
 	return advice(vsOK, means, found, "Storage has headroom during this capture.")
 }
@@ -250,8 +268,8 @@ func adviseBufferPoolPages(m *vsModel) *vsVerdict {
 		return advice(vsOK, means, found,
 			fmt.Sprintf("%.0f%% of the pool has never been allocated, so it is larger than this "+
 				"workload needs. There is nothing to gain by raising it.", free/total*100))
-	case dirtyPct >= 70:
-		return advice(vsWarn, means, found,
+	case dirtyPct >= vsMaxDirtyPct(m):
+		return advice(vsWarn, means, found+fmt.Sprintf(" · above innodb_max_dirty_pages_pct=%.0f", vsMaxDirtyPct(m)),
 			"Most of what the pool holds is unwritten changes. If flushing cannot keep up, "+
 				"InnoDB will start forcing it and write latency will spike — check "+
 				"innodb_io_capacity and innodb_max_dirty_pages_pct.")
@@ -380,9 +398,17 @@ func adviseHistoryList(m *vsModel) *vsVerdict {
 		return nil
 	}
 	max := seriesMax(s, "value")
+	slope := vsHistorySlope(s)
 	means := "Old row versions InnoDB is keeping so that open transactions still see a " +
 		"consistent snapshot. Purge removes them once no transaction needs them."
-	found := fmt.Sprintf("peaked at %s undo records", compactNum(max))
+	found := fmt.Sprintf("peaked at %s undo records, %+.0f/s over the capture", compactNum(max), slope)
+	// A large value that is not growing is a backlog from before the capture, being worked
+	// off (or merely not yet purged); it is worth a note, not a warning about now.
+	if slope <= 0 && max >= 1e6 {
+		return advice(vsInfo, means, found,
+			"Large but not growing during the capture: the backlog is from before it. If it "+
+				"stays flat for hours, a transaction is still holding an old snapshot open.")
+	}
 	switch {
 	case max >= 1e7:
 		return advice(vsCrit, means, found,
@@ -426,6 +452,15 @@ func adviseCheckpointAge(m *vsModel) *vsVerdict {
 				"innodb_redo_log_capacity is cheap insurance.")
 	}
 	return advice(vsOK, means, found, "Plenty of headroom for this write rate.")
+}
+
+// vsMaxDirtyPct is innodb_max_dirty_pages_pct (90 by default since 8.0), the point past
+// which InnoDB flushes aggressively — dirty pages are judged against it, not a fixed 70%.
+func vsMaxDirtyPct(m *vsModel) float64 {
+	if v, ok := m.varNum("innodb_max_dirty_pages_pct"); ok && v > 0 {
+		return v
+	}
+	return 90
 }
 
 func adviseRowLockWaits(m *vsModel) *vsVerdict {
@@ -482,11 +517,8 @@ func adviseThreads(m *vsModel) *vsVerdict {
 		return advice(vsWarn, means, fmt.Sprintf("peak %.0f connected of max_connections %.0f", peak, maxConn),
 			"Within a tenth of the connection limit at peak: the next burst is refused.")
 	}
-	if running >= 32 {
-		return advice(vsWarn, means, found,
-			"Many statements executing at once, which past a point makes everything slower "+
-				"rather than faster as they contend for the same latches. A connection pool "+
-				"that caps concurrency usually raises total throughput here.")
+	if lvl, f, todo := vsThreadsRunning(m, running); lvl != "" {
+		return advice(lvl, means, f+fmt.Sprintf(" · %.0f connected", connected), todo)
 	}
 	if connected > 0 && running/connected < 0.05 && connected >= 100 {
 		return advice(vsInfo, means, found,
@@ -617,11 +649,43 @@ func adviseAbortedConns(m *vsModel) *vsVerdict {
 	means := "`Aborted_connects` is connection attempts that never authenticated; " +
 		"`Aborted_clients` is established connections that vanished without closing cleanly."
 	found := fmt.Sprintf("%s clients/s, %s connects/s", compactNum(clients), compactNum(connects))
+	// Split by cause. Refusals at max_connections are the threads panel's finding; what
+	// remains with no Connection_errors_* behind it is a client that connected and left
+	// without logging in — the signature of a TCP health check from a proxy or balancer,
+	// which arrives at a steady rate and is not a fault.
+	var causes []string
+	other := 0.0
+	if e := m.Series["connErrors"]; e != nil {
+		for _, k := range []string{"accept", "internal", "peerAddress", "select", "tcpwrap"} {
+			if r := seriesMean(e, k); r > 0 {
+				causes = append(causes, fmt.Sprintf("%s %s/s", k, compactNum(r)))
+				other += r
+			}
+		}
+		if r := seriesMean(e, "maxConnections"); r > 0 {
+			found += fmt.Sprintf(" · %s/s refused at max_connections (see threads)", compactNum(r))
+			connects = math.Max(connects-r, 0)
+		}
+	}
+	if len(causes) > 0 {
+		found += " · " + strings.Join(causes, ", ")
+	}
+	steady := false
+	if connects >= 1 {
+		if frac, _ := vsPersistence(s, "connects", func(x float64) bool { return x >= 1 }); frac >= 0.8 && other == 0 && connects <= 2 && m.Series["connErrors"] != nil {
+			steady = true
+		}
+	}
 	switch {
+	case steady:
+		return advice(vsInfo, means, found,
+			"A steady trickle of connections that never log in, with no connection errors behind "+
+				"them: usually a proxy's or load balancer's TCP health check. Check the error log "+
+				"(with log_error_verbosity=3) for the host before treating it as a fault.")
 	case connects >= 1:
 		return advice(vsWarn, means, found,
 			"Connections are failing before they authenticate — wrong credentials, a missing "+
-				"grant, TLS trouble, or max_connections reached. The error log will say which.")
+				"grant or TLS trouble. The error log (log_error_verbosity=3) names the user and host.")
 	case clients >= 1:
 		return advice(vsInfo, means, found,
 			"Clients are disappearing without closing. Usually an application not closing "+
@@ -674,6 +738,15 @@ func adviseReplicationLag(m *vsModel) *vsVerdict {
 		return advice(vsOK, means, "both threads running; no lag figure reported", "Replicating.")
 	}
 	max := seriesMax(s, "seconds")
+	if r != nil && r.Delay > 0 {
+		// A replica told to stay SOURCE_DELAY seconds behind is on time at that lag.
+		means += fmt.Sprintf(" This replica is configured with SOURCE_DELAY=%.0f, which is subtracted.", r.Delay)
+		ss := &vsSeries{Metrics: s.Metrics, Unit: s.Unit}
+		for _, p := range s.Points {
+			ss.Points = append(ss.Points, vsPoint{T: p.T, V: map[string]float64{"seconds": math.Max(p.V["seconds"]-r.Delay, 0)}})
+		}
+		s, max = ss, math.Max(max-r.Delay, 0)
+	}
 	// How many samples were at least 5 s behind: a single second of Seconds_Behind_Source
 	// is the counter's own granularity (an event committed in the second the sample read
 	// it), not lag — every quiet replica in the lab showed it.
@@ -905,7 +978,7 @@ func adviseErrorLog(m *vsModel) *vsVerdict {
 		"connections and errors. Membership lines are the important ones on a cluster: they are " +
 		"the only place an eviction is reported in words rather than as a counter that moved."
 	var parts []string
-	for _, k := range []string{"crash", "membership", "state transfer", "error", "connections", "locking"} {
+	for _, k := range []string{"restart", "shutdown", "crash", "membership", "state transfer", "error", "connections", "locking"} {
 		if n := c(k); n > 0 {
 			parts = append(parts, fmt.Sprintf("%.0f %s", n, k))
 		}
@@ -915,6 +988,16 @@ func adviseErrorLog(m *vsModel) *vsVerdict {
 		found = fmt.Sprintf("%d notable lines", len(m.ErrorLog))
 	}
 	switch {
+	case c("restart") > 0 && c("shutdown") == 0:
+		return advice(vsCrit, means, found,
+			"The server started again during the capture with no shutdown before it: it was "+
+				"killed (kill -9, the OOM killer, a container or host restart) or it crashed "+
+				"without writing anything. Check dmesg / the journal for an OOM kill, and the "+
+				"supervisor's log; everything measured across the restart is two servers, not one.")
+	case c("restart") > 0:
+		return advice(vsWarn, means, found,
+			"The server was shut down and started again during the capture. Counters reset at "+
+				"the restart and caches start cold; the charts break there.")
 	case c("crash") > 0:
 		return advice(vsCrit, means, found,
 			"The server logged a crash or an assertion failure. Everything else in this report "+

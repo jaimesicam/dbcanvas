@@ -1,0 +1,6 @@
+# read_only turned off on this replica, a row written here, the same key then written on the
+# source: the SQL thread stops with error 1062 a few seconds into the capture.
+scenario: write on a replica, then duplicate key from the source
+expect:
+  replicationLag: crit
+  errorLog: warn

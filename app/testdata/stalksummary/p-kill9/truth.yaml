@@ -1,0 +1,6 @@
+# kill -9 of mysqld on a replica 15 s into a 60 s capture; systemd starts it again 8 s
+# later. mysqladmin exits with the server, so status samples stop at the kill; the only
+# record of the restart is the error log's start lines, with no shutdown before them.
+scenario: mysqld killed (kill -9) and restarted during the capture
+expect:
+  errorLog: crit

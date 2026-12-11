@@ -1,0 +1,6 @@
+# Replica while the source runs one UPDATE of 1,000,000 rows in a single transaction. The
+# replica applies it as one transaction and falls ~26 s behind; pt-stalk's transactions
+# collector writes gigabytes here (trimmed to 4 MB in this copy).
+scenario: one large transaction, replica side
+expect:
+  replicationLag: warn

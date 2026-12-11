@@ -1,0 +1,7 @@
+# 6 clients of point SELECTs with an UPDATE every tenth against lab.big (~250 MB) with a
+# 128 MiB buffer pool: a real, undersized pool, and a busy shared host.
+scenario: OLTP on an undersized buffer pool
+expect:
+  bufferPoolReads: warn
+  "verdict:bufferPool": warn
+allow: [cpu, checkpointAge, "verdict:saturation", "verdict:redo"]

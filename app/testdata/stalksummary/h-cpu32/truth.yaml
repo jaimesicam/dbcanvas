@@ -1,0 +1,7 @@
+# 32 clients streaming point SELECTs (an UPDATE every tenth) on a 9-CPU host, buffer pool
+# 128 MiB against a ~250 MB table, redo 100 MiB. The point: more runnable statements than
+# CPUs, with the CPUs busy.
+scenario: CPU saturation, 32 clients on 9 CPUs
+expect:
+  threads: warn
+allow: [cpu, bufferPoolReads, checkpointAge, "verdict:bufferPool", "verdict:saturation", "verdict:redo"]
