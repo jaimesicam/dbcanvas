@@ -1528,7 +1528,20 @@ func (g *fg) trend(v []float64) (slope, last, r2 float64, i0 int, ok bool) {
 		}
 		sl, la, rr, fit := g.fit(v[i0:], mask)
 		if fit && rr >= 0.8 && g.holds(v[i0:], mask, 0.15) {
-			return sl, la, rr, i0, true
+			// The coarse step may start the trend a little before it began, flattening
+			// its slope: among the starts up to two steps later, the one the line fits
+			// best is where it began.
+			best, bestR := i0, rr
+			for k := i0 + 1; k <= i0+2*stride && len(v)-k >= minLen; k++ {
+				var mk []bool
+				if g.mask != nil {
+					mk = g.mask[k:]
+				}
+				if s2, l2, r2b, ok2 := g.fit(v[k:], mk); ok2 && r2b > bestR && g.holds(v[k:], mk, 0.15) {
+					best, bestR, sl, la = k, r2b, s2, l2
+				}
+			}
+			return sl, la, bestR, best, true
 		}
 	}
 	return 0, 0, 0, 0, false

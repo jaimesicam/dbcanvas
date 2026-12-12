@@ -9,6 +9,7 @@ package main
 // shards that shows it.
 
 import (
+	"bytes"
 	"fmt"
 	"math"
 	"sort"
@@ -133,10 +134,53 @@ func mdShardSkew(ws *mdWorkspace, from, to float64) []fdFinding {
 				Action: "sh.status() and db.collection.getShardDistribution() say where the data is; Statements of this span on the router and on " + s.busiest + " say which statements went there.",
 				From:   ep.From, To: ep.To, Breach: ep.Breach, Confidence: "derived",
 				Evidence: []fdRef{{Label: "operations /s on " + s.busiest, Expr: msOpsExpr(), Unit: "/s"}}}
+			if one, more := mdRouterTargets(ws, ep.From, ep.To); one+more >= 20 {
+				if more == 0 {
+					f.Detail += fmt.Sprintf(" Every one of the %s slow statements the routers logged in this stretch was sent to a single shard.", fgNum(float64(one)))
+				} else {
+					f.Detail += fmt.Sprintf(" Of the slow statements the routers logged in this stretch, %s went to a single shard and %s to more.", fgNum(float64(one)), fgNum(float64(more)))
+				}
+			}
 			out = append(out, f)
 		}
 	}
 	return out
+}
+
+// mdRouterTargets counts the routers' slow-operation lines in [from, to] that went to one
+// shard and to more than one.
+func mdRouterTargets(ws *mdWorkspace, from, to float64) (one, more int) {
+	key := []byte(`"nShards":`)
+	for i := range ws.Nodes {
+		n := &ws.Nodes[i]
+		if n.Kind != "mongos" {
+			continue
+		}
+		raw := ws.logRaw(n)
+		if raw == nil {
+			continue
+		}
+		for line := range bytes.SplitSeq(mlSlowLines(mlWindow(raw, from, to)), []byte("\n")) {
+			k := bytes.Index(line, key)
+			if k < 0 {
+				continue
+			}
+			v := 0
+			for _, ch := range line[k+len(key):] {
+				if ch < '0' || ch > '9' {
+					break
+				}
+				v = v*10 + int(ch-'0')
+			}
+			switch {
+			case v == 1:
+				one++
+			case v > 1:
+				more++
+			}
+		}
+	}
+	return one, more
 }
 
 // msOpsExpr is the operations a member served a second, as an expression.

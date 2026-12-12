@@ -742,10 +742,10 @@ func TestForecastFollowsTheCurrentTrend(t *testing.T) {
 	if !ok {
 		t.Fatal("forty minutes of filling at the end was not a trend")
 	}
-	if i0 < 380 || i0 > 410 {
+	if i0 < 395 || i0 > 405 {
 		t.Errorf("the trend starts at %d, want near 400", i0)
 	}
-	if math.Abs(-slope-3e6) > 0.3e6 {
+	if math.Abs(-slope-3e6) > 0.1e6 {
 		t.Errorf("rate %v B/s, want 3 MB/s", -slope)
 	}
 	// Twenty minutes is not enough.
