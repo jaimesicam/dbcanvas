@@ -33,6 +33,8 @@ type fdStatement struct {
 	Sentence string `json:"sentence"`
 	Index    string `json:"index,omitempty"`
 	Advice   string `json:"advice,omitempty"`
+	// IndexNote is what the collection's indexes on the running node say of Index.
+	IndexNote string `json:"indexNote,omitempty"`
 	// Source is "log" or "profiler".
 	Source string `json:"source"`
 }

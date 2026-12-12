@@ -868,3 +868,26 @@ func TestHeadroomOfAFixture(t *testing.T) {
 		}
 	}
 }
+
+// Index advice set against the indexes the collection has.
+func TestIndexAdviceAgainstExistingIndexes(t *testing.T) {
+	adv := msAdvisedFields("{ status: 1, amount: 1, created: 1 }")
+	if strings.Join(adv, ",") != "status,amount,created" {
+		t.Fatalf("fields: %v", adv)
+	}
+	id := msIndex{Name: "_id_", Keys: []string{"_id"}, Spec: "{ _id: 1 }"}
+	for _, c := range []struct {
+		have []msIndex
+		want string
+	}{
+		{[]msIndex{id}, ""},
+		{[]msIndex{id, {Name: "s_a_c", Keys: []string{"status", "amount", "created", "x"}, Spec: "{ status: 1, amount: 1, created: 1, x: 1 }"}}, "serves it now"},
+		{[]msIndex{id, {Name: "s", Keys: []string{"status"}, Spec: "{ status: 1 }"}}, "extending it"},
+		{[]msIndex{id, {Name: "c_s", Keys: []string{"customer", "status"}, Spec: "{ customer: 1, status: 1 }"}}, "holds status but not first"},
+	} {
+		got := msIndexVerdict(adv, c.have)
+		if (c.want == "" && got != "") || (c.want != "" && !strings.Contains(got, c.want)) {
+			t.Errorf("with %v: %q, want %q", c.have, got, c.want)
+		}
+	}
+}

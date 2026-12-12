@@ -1740,6 +1740,7 @@ func (a *App) handleMDReading(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	a.msIndexNotes(ws, nil, rd)
 	writeJSON(w, http.StatusOK, rd)
 }
 

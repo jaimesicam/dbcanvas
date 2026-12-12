@@ -348,7 +348,9 @@ func (a *App) handleMDStatements(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	from, to := mdWindow(r)
-	writeJSON(w, http.StatusOK, map[string]any{"nodes": ws.statements(from, to), "captures": msCaptureStates(ws.ID)})
+	nodes := ws.statements(from, to)
+	a.msIndexNotes(ws, nodes, nil)
+	writeJSON(w, http.StatusOK, map[string]any{"nodes": nodes, "captures": msCaptureStates(ws.ID)})
 }
 
 // ---------------------------------------------------------------------------------------

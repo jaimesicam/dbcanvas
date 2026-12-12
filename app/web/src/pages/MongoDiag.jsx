@@ -348,6 +348,7 @@ function StatementNote({ s }) {
       {s.shape && s.shape !== '{}' && (
         <pre className="mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-surface2 px-2 py-1.5 font-mono text-[11.5px] leading-snug text-fg">{s.op} {s.ns} {s.shape}</pre>
       )}
+      {s.indexNote && <p className="mt-1.5 text-[12.5px] leading-relaxed text-fg">{s.indexNote}</p>}
       {index && (
         <div className="mt-1.5 flex items-start gap-2">
           <pre className="min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded bg-surface2 px-2 py-1.5 font-mono text-[11.5px] leading-snug text-fg">{index}</pre>
@@ -816,6 +817,7 @@ function mergeShapes(nodes) {
         if (r.maxMs > q.maxMs) { q.maxMs = r.maxMs; q.planName = r.planName }
       }
       if (!m.index && s.index) m.index = s.index
+      if (!m.indexNote && s.indexNote) m.indexNote = s.indexNote
       m.where.push(n.label)
       m.members.push(member)
     }
@@ -1126,6 +1128,49 @@ function StatementsTab({ ws, win, focus, onReopen }) {
   )
 }
 
+// maskValues replaces every value in a JSON sample with ?, keeping its keys and operators:
+// the statement can be shown to someone without the data in it.
+function maskValues(text) {
+  const ext = /^\$(oid|date|numberLong|numberDecimal|numberInt|numberDouble|binary|uuid|timestamp|regularExpression)$/
+  const walk = (v) => {
+    if (Array.isArray(v)) return v.map(walk)
+    if (v && typeof v === 'object') {
+      const ks = Object.keys(v)
+      if (ks.length === 1 && ext.test(ks[0])) return '?'
+      return Object.fromEntries(ks.map((k) => [k, walk(v[k])]))
+    }
+    return '?'
+  }
+  try {
+    const doc = JSON.parse(text)
+    // The command's own first field names the collection, which is not data.
+    const [first] = Object.keys(doc)
+    const out = walk(doc)
+    if (first && typeof doc[first] === 'string') out[first] = doc[first]
+    return JSON.stringify(out)
+  } catch {
+    // A sample cut short is not JSON: strings and numbers by pattern.
+    // Every string is taken left to right; one followed by a colon is a key and stays.
+    return text.replace(/"(?:[^"\\]|\\.)*"/g, (m, off, all) => (/^\s*:/.test(all.slice(off + m.length)) ? m : '"?"')).replace(/:\s*-?\d+(\.\d+)?/g, ': ?')
+  }
+}
+
+function SampleBox({ text }) {
+  const [masked, setMasked] = useState(() => { try { return localStorage.getItem('dbcanvas.mongodiag.mask') === '1' } catch { return false } })
+  const shown = masked ? maskValues(text) : text
+  const toggle = () => { const v = !masked; setMasked(v); try { localStorage.setItem('dbcanvas.mongodiag.mask', v ? '1' : '0') } catch { /* private mode */ } }
+  return (
+    <div className="mt-2">
+      <div className="mb-1 flex items-center gap-2 text-[11px] text-muted">
+        <span>The slowest run, as recorded</span>
+        <label className="ml-auto flex items-center gap-1"><input type="checkbox" checked={masked} onChange={toggle} /> hide the values (to share it)</label>
+        <CopyBtn text={shown} size={12} />
+      </div>
+      <pre className="max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-surface p-2 font-mono text-[11px] text-fg">{shown}</pre>
+    </div>
+  )
+}
+
 function FragmentRow({ s, ratio, flags, share, open, onToggle, win }) {
   return (
     <>
@@ -1156,14 +1201,14 @@ function FragmentRow({ s, ratio, flags, share, open, onToggle, win }) {
           {(s.plans || []).length > 0 && <div className="mt-2 text-[12px]"><span className="text-muted">Plans: </span>{s.plans.map((p) => <span key={p.name} className="mr-3 font-mono text-fg">{p.name} <span className="text-muted">×{p.ops.toLocaleString()}</span></span>)}</div>}
           {s.index && (
             <div className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[12px] text-fg">
-              It scans the collection and no index serves its filter. One on <span className="font-mono">{s.index}</span> would let it read only what matches (fields matched exactly first, then the sort, then ranges). Look at the collection's indexes first: one that begins with the same fields may only need extending.
+              It scans the collection and no index served its filter. One on <span className="font-mono">{s.index}</span> would let it read only what matches (fields matched exactly first, then the sort, then ranges).{s.indexNote ? ` ${s.indexNote}` : ' Look at the collection\'s indexes first: one that begins with the same fields may only need extending.'}
             </div>
           )}
           <TimeSplit t={s.time} />
           <RunsChart s={s} from={win.from} to={win.to} />
           <PlanHistory s={s} />
           <MembersOfShape s={s} />
-          {s.sample && <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-surface p-2 font-mono text-[11px] text-fg">{s.sample}</pre>}
+          {s.sample && <SampleBox text={s.sample} />}
         </td></tr>
       )}
     </>

@@ -132,7 +132,10 @@ The rules exist to be quiet on a healthy server and right on a sick one.
   a collection and its filter is one an index can be read off, the index is given (fields
   matched exactly, then the sort, then ranges) as a command to copy. Nothing is named
   when no one shape is most of it, and no index is offered for a filter with an `$or`, an
-  expression, a pattern or a negation.
+  expression, a pattern or a negation. On a running stack the collection's indexes are
+  listed (read-only) and the advice says what they change: an index that serves the
+  filter exists already, one begins the same way and only needs extending, or one holds
+  the field but not first and cannot serve it.
 - **One shard doing the work of all.** With two shards or more, the operations each shard
   served are compared: a shard serving 70% or more of them (and over three times its even
   share) for a minute or longer is a finding, with the likely reasons (a shard key whose
@@ -181,6 +184,8 @@ sorts, spills, write conflicts and statements that mostly waited.
   million in the same span: this record is under 0.1% of the operations, 61% of their time
   and 95% of the documents examined." Statements faster than the threshold are not in the
   record at all.
+- **A sample can be shown without its data.** "Hide the values" replaces every value in
+  the slowest run's text with `?`, keeping its fields and operators, for sharing it.
 - **Opening a shape** shows where its time went (queued for admission, waiting for
   locks, waiting for the write concern, evicting from the cache, reading from disk,
   choosing a plan, on the CPU, and what the server does not attribute), its runs over the
