@@ -804,14 +804,18 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 		for j := range fs {
 			g := &fs[j]
 			m := kindOf[g.Node]
-			if i == j || g.Level == "info" || m == nil || m.Role != "shard member" || g.Rule == f.Rule || g.Rule == "overcommit" || !overlaps(g, f) {
+			// What holds for the whole window explains nothing in particular.
+			whole := g.Rule == "overcommit" || g.Rule == "shard-skew" || g.Rule == "forecast" || strings.HasPrefix(g.Rule, "setting")
+			if i == j || g.Level == "info" || m == nil || m.Role != "shard member" || g.Rule == f.Rule || whole || !overlaps(g, f) {
 				continue
 			}
 			// The shard's own root, not one of its consequences.
 			if g.Cause != "" && byID[g.Cause] != nil && kindOf[byID[g.Cause].Node] != nil && kindOf[byID[g.Cause].Node].Role == "shard member" {
 				continue
 			}
-			if span := math.Min(g.To, f.To) - math.Max(g.From, f.From); span > bestSpan {
+			// The most overlap, and of equals the tightest.
+			span := math.Min(g.To, f.To) - math.Max(g.From, f.From)
+			if span > bestSpan+1 || (best >= 0 && math.Abs(span-bestSpan) <= 1 && g.To-g.From < fs[best].To-fs[best].From) || best < 0 && span > 0 {
 				best, bestSpan = j, span
 			}
 		}
@@ -1258,7 +1262,11 @@ func mdAccount(ws *mdWorkspace, per []*fdReading, rd *mdReading) []string {
 			if lead != nil {
 				s += ". It led to: " + strings.ToLower(lead.Title[:1]) + lead.Title[1:]
 				if total > 1 {
-					s += fmt.Sprintf(", and %d more findings under that", total-1)
+					if total == 2 {
+						s += ", and 1 more finding under that"
+					} else {
+						s += fmt.Sprintf(", and %d more findings under that", total-1)
+					}
 				}
 			}
 		}
