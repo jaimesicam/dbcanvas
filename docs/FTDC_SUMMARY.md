@@ -28,6 +28,10 @@ Open it from **Diagnose › FTDC** on the rail, at `#diagnose/ftdc`, or with
   **by the directory they sit in**, so a folder per host keeps the members apart and puts
   each log with the data beside it. The archive **Download logs and diagnostic data**
   produces on a MongoDB node is read back as it is.
+- **A log is checked against its data.** A log whose start line or options name another
+  host, port or replica set than the diagnostic data beside it is from another process: it
+  is kept in the Logs tab and not read into that process's findings, with a note saying
+  what did not match. A log that does not overlap the data in time is read, with a note.
 - **Read before.** Workspaces are kept, with their captures indexed on disk and their logs
   beside them, and reopen without the cluster. A workspace reads the same after DBCanvas
   restarts, on a page that was open all along as well as on one opened afterwards.
@@ -48,7 +52,8 @@ Everything on the page shows **one window in time**.
   **Drag across it, or across any chart, to zoom everything**; double-click for the whole
   capture; **Back** returns to the window before. Click a process's name to choose it,
   ⌘-click (Ctrl-click) to choose several. Scrolled down the page, the timeline comes with
-  you and shows the findings and the chosen process only.
+  you and shows the findings and the chosen process only. Where a process's log was read,
+  ticks above its row mark where the log had warnings (amber) or errors (red).
 - **What happened** is the account: a few sentences, then the findings, each with its
   span, what it means, what to do, the series it rests on with the span marked, and under
   it the findings it explains. Over a long window the account names the dozen things that
@@ -62,9 +67,14 @@ Everything on the page shows **one window in time**.
 - **Logs** is the log records of the window, of every process or the chosen one, each
   explained; hovering a line marks its moment on every chart.
 - **Statements** is the workload by statement shape (below).
-- **Cluster and settings** lists the processes, which of them share a host, the settings
-  that differ between processes of a kind, and the parameters that changed while the
-  capture ran.
+- **Cluster and settings** starts with the cluster as the captures saw it over the window:
+  the routers, then each replica set with each member's states, and a matrix of how each
+  member reached every other (the median heartbeat round trip, how long it was 50 ms or
+  more, how long the member was unreachable). When every member found one member slow and
+  the others reached one another normally, it says the trouble is that member or its
+  network; when one member found every other slow, it says the trouble is on its side.
+  Below come the processes, which of them share a host, the settings that differ between
+  processes of a kind, and the parameters that changed while the capture ran.
 
 Times in sentences and on axes follow the time zone chosen in Settings.
 

@@ -267,6 +267,27 @@ func mdBuild(label, source string, owner int64, stackID int64, stackName string,
 		rec := lsNewBundle(label, origin, stackID, stackName, logs)
 		ws.LogBundle = rec.ID
 		usable++
+		// A log handed over with a capture may not be its log: one from another member
+		// in the same folder, or an old file. What the log says of its process is set
+		// against what the capture says.
+		for i := range ws.Nodes {
+			n := &ws.Nodes[i]
+			if n.LogSrc < 0 || n.Capture == "" {
+				continue
+			}
+			c, err := n.capture()
+			if err != nil {
+				continue
+			}
+			a := c.anatomy()
+			note, refuse := mlCheckLog(n.Label, c.Meta, a.From, a.To, logs[n.LogSrc].Data)
+			if note != "" {
+				ws.Notes = append(ws.Notes, note)
+			}
+			if refuse {
+				n.LogSrc = -1
+			}
+		}
 		// Kept on disk too: the bundle itself lives in memory and a restart loses it.
 		if dir, err := mdDir(); err == nil {
 			d := filepath.Join(dir, ws.ID, "logs")

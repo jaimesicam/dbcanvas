@@ -679,3 +679,98 @@ func mlHas(list []string, s string) bool {
 	}
 	return false
 }
+
+// ---------------------------------------------------------------------------------------
+// Does a log belong to its capture?
+
+// mlIdent is what a log says about the process that wrote it.
+type mlIdent struct {
+	Host, DBPath, ReplSet string
+	Port                  int
+	First, Last           float64
+}
+
+// mlIdentity reads a log's own account of its process: the first start line's host,
+// port and data directory, the set from its options, and the span of its lines.
+func mlIdentity(raw []byte) mlIdent {
+	var id mlIdent
+	start := []byte(`"id":4615611,`)
+	opts := []byte(`"id":21951,`)
+	for line := range bytes.SplitSeq(raw, []byte("\n")) {
+		if t := mlLineTime(line); t > 0 {
+			if id.First == 0 {
+				id.First = t
+			}
+			id.Last = t
+		}
+		switch {
+		case id.Host == "" && bytes.Contains(line, start):
+			var r struct {
+				Attr struct {
+					Host   string `json:"host"`
+					Port   int    `json:"port"`
+					DBPath string `json:"dbPath"`
+				} `json:"attr"`
+			}
+			if json.Unmarshal(line, &r) == nil {
+				id.Host, id.Port, id.DBPath = r.Attr.Host, r.Attr.Port, r.Attr.DBPath
+			}
+		case id.ReplSet == "" && bytes.Contains(line, opts):
+			var r struct {
+				Attr struct {
+					Options struct {
+						Replication struct {
+							Name string `json:"replSetName"`
+							Set  string `json:"replSet"`
+						} `json:"replication"`
+					} `json:"options"`
+				} `json:"attr"`
+			}
+			if json.Unmarshal(line, &r) == nil {
+				id.ReplSet = r.Attr.Options.Replication.Name
+				if id.ReplSet == "" {
+					id.ReplSet = r.Attr.Options.Replication.Set
+				}
+			}
+		}
+	}
+	return id
+}
+
+func mlShortHost(h string) string {
+	h = strings.ToLower(strings.TrimSpace(h))
+	if i := strings.IndexByte(h, ':'); i >= 0 {
+		h = h[:i]
+	}
+	if i := strings.IndexByte(h, '.'); i > 0 {
+		h = h[:i]
+	}
+	return h
+}
+
+// mlCheckLog compares what a log says of its process with what the capture beside it
+// says. refuse is true when they name different processes outright (another host, or
+// another port on it); note says what did not match, or is empty.
+func mlCheckLog(label string, meta map[string]string, cFrom, cTo float64, raw []byte) (note string, refuse bool) {
+	id := mlIdentity(raw)
+	var diff []string
+	if id.Host != "" && meta["host"] != "" && mlShortHost(id.Host) != mlShortHost(meta["host"]) {
+		diff = append(diff, "host "+id.Host+" against "+meta["host"])
+		refuse = true
+	}
+	if id.Port > 0 && meta["port"] != "" && strconv.Itoa(id.Port) != meta["port"] {
+		diff = append(diff, "port "+strconv.Itoa(id.Port)+" against "+meta["port"])
+		refuse = refuse || len(diff) > 0
+	}
+	if id.ReplSet != "" && meta["replSet"] != "" && id.ReplSet != meta["replSet"] {
+		diff = append(diff, "replica set "+id.ReplSet+" against "+meta["replSet"])
+		refuse = true
+	}
+	if len(diff) > 0 {
+		return "The log given with " + label + " says it was written by another process than its diagnostic data (" + strings.Join(diff, "; ") + "). It is kept in the Logs tab and not read into " + label + "'s findings.", refuse
+	}
+	if id.First > 0 && cTo > cFrom && (id.Last < cFrom-3600 || id.First > cTo+3600) {
+		return "The log given with " + label + " covers " + fgDay(id.First) + " to " + fgClock(id.Last) + " and its diagnostic data " + fgDay(cFrom) + " to " + fgClock(cTo) + ": they do not overlap, so the log says nothing about what the data shows.", false
+	}
+	return "", false
+}

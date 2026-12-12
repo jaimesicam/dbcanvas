@@ -108,6 +108,16 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
     return () => ro.disconnect()
   }, [])
 
+  // The logs' warnings and errors over the whole capture, per process: a tick above each
+  // row where its log had something to say.
+  const [logLane, setLogLane] = useState(null)
+  useEffect(() => {
+    if (!ws.logBundle) { setLogLane(null); return undefined }
+    let live = true
+    fetch(`/api/logsummary/bundles/${ws.logBundle}/timeline?fromTs=${from}&toTs=${to}&buckets=400&sev=bad,warn`, { credentials: 'same-origin' })
+      .then((r) => (r.ok ? r.json() : null)).then((d) => live && setLogLane(d)).catch(() => {})
+    return () => { live = false }
+  }, [ws.logBundle, from, to])
   const X = useCallback((t) => labelW + ((t - from) / Math.max(1, to - from)) * (width - labelW - 8), [from, to, width])
   const T = useCallback((x) => from + ((Math.min(width - 8, Math.max(labelW, x)) - labelW) / Math.max(1, width - labelW - 8)) * (to - from), [from, to, width])
 
@@ -178,6 +188,17 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
         g.fillRect(X(Math.max(st, from)), mid - h / 2, Math.max(1, X(e) - X(Math.max(st, from))), h)
         g.globalAlpha = 1
       })
+      // Its log's warnings and errors, as ticks above the row.
+      if (logLane && n.logSrc >= 0) {
+        const bw = Math.max(1.5, (X(to) - X(from)) / 400)
+        for (const bk of logLane.buckets || []) {
+          if (bk.src !== n.logSrc || bk.bad + bk.warn === 0) continue
+          g.fillStyle = css(bk.bad > 0 ? '--danger' : '--warning')
+          g.globalAlpha = Math.min(0.9, 0.35 + 0.15 * Math.log2(1 + bk.bad + bk.warn))
+          g.fillRect(X(bk.ts), mid - h / 2 - 2.5, bw, 2)
+        }
+        g.globalAlpha = 1
+      }
       // This process's own findings, as a line under its row.
       for (const f of reading?.findings || []) {
         if (f.node !== n.label || f.level === 'info') continue
@@ -242,7 +263,7 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
   useEffect(draw)
   useEffect(() => bus.on((t) => { hover.current = t; draw() }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [bus, width, reading, win, focus, ws, compact])
+    [bus, width, reading, win, focus, ws, compact, logLane])
 
   const local = (ev) => ev.clientX - canvas.current.getBoundingClientRect().left
   const rowAt = (ev) => Math.floor((ev.clientY - canvas.current.getBoundingClientRect().top - lane) / rowH)
@@ -255,7 +276,15 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
     const near = (to - from) / Math.max(1, width - labelW) * 5
     const evs = (reading?.events || []).filter((e) => Math.abs(e.t - t) <= near).slice(0, 4)
     const fs = (reading?.findings || []).filter((f) => !f.cause && f.rule !== 'overcommit' && f.rule !== 'forecast' && f.level !== 'info' && t >= f.from - near && t <= f.to + near).slice(0, 3)
-    setTip({ x, t, evs, fs })
+    const ri = rowAt(ev)
+    const rn = ri >= 0 && ri < nodes.length ? nodes[ri] : null
+    let logs = null
+    if (rn && logLane && rn.logSrc >= 0) {
+      const bw = (to - from) / 400
+      const bk = (logLane.buckets || []).find((b) => b.src === rn.logSrc && t >= b.ts && t < b.ts + bw)
+      if (bk && bk.bad + bk.warn > 0) logs = { node: rn.label, bad: bk.bad, warn: bk.warn }
+    }
+    setTip({ x, t, evs, fs, logs })
   }
   const up = (ev) => {
     const d = drag.current
@@ -289,6 +318,7 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
           <div className="font-mono text-muted">{clock(tip.t)}</div>
           {tip.fs.map((f) => <div key={f.id} className={f.level === 'crit' ? 'text-danger' : 'text-warning'}>{f.title}</div>)}
           {tip.evs.map((e, i) => <div key={i} className="text-fg"><span className="text-muted">{e.node}</span> {e.title}</div>)}
+          {tip.logs && <div className="text-fg"><span className="text-muted">{tip.logs.node}'s log:</span> {[tip.logs.bad && `${tip.logs.bad} error${tip.logs.bad === 1 ? '' : 's'}`, tip.logs.warn && `${tip.logs.warn} warning${tip.logs.warn === 1 ? '' : 's'}`].filter(Boolean).join(', ')} here; the Logs tab has them</div>}
         </div>
       )}
     </div>
@@ -1099,7 +1129,146 @@ function FragmentRow({ s, ratio, flags, share, open, onToggle, win }) {
 
 // ------------------------------------------------------------------------------ cluster
 
-function ClusterTab({ ws, reading, onFocus }) {
+// SpellBar is a member's states across the window, as one thin bar.
+function SpellBar({ spells, from, to, gaps = [] }) {
+  if (!(to > from)) return null
+  const W = 100
+  return (
+    <svg viewBox={`0 0 ${W} 6`} preserveAspectRatio="none" className="h-2 w-full rounded-sm bg-surface2">
+      {(spells || []).map((sp, i) => {
+        const a = Math.max(sp.from, from)
+        const b = Math.min(sp.to, to)
+        if (b <= a) return null
+        return <rect key={i} x={((a - from) / (to - from)) * W} width={Math.max(0.3, ((b - a) / (to - from)) * W)} y="0" height="6" fill={STATE_COLOR[sp.name] || '#868E96'}><title>{`${sp.name.toLowerCase()} ${clock(a)} – ${clock(b)}`}</title></rect>
+      })}
+      {gaps.map(([ga, gb], i) => {
+        const a = Math.max(ga, from)
+        const b = Math.min(gb, to)
+        if (b <= a) return null
+        return <rect key={`g${i}`} x={((a - from) / (to - from)) * W} width={Math.max(0.3, ((b - a) / (to - from)) * W)} y="0" height="6" fill="var(--bg)"><title>{`no samples ${clock(a)} – ${clock(b)}`}</title></rect>
+      })}
+    </svg>
+  )
+}
+
+function linkCell(l) {
+  if (!l) return { text: '—', tone: 'text-muted', title: 'not seen from here' }
+  const parts = []
+  if (l.ping != null) parts.push(l.ping < 1 ? '<1 ms' : `${l.ping < 10 ? l.ping.toFixed(1) : Math.round(l.ping)} ms`)
+  const title = `${l.from} → ${l.to}: median round trip ${l.ping == null ? 'not measured' : `${l.ping.toFixed(2)} ms`}, highest ${l.pingMax == null ? '—' : `${Math.round(l.pingMax)} ms`}${l.down > 0 ? `, unreachable for ${dur(l.down)}` : ''}${(l.states || []).length ? `; seen as ${l.states.map((x) => x.toLowerCase()).join(', ')}` : ''}`
+  if (l.down >= 1) return { text: `down ${dur(l.down)}`, sub: parts[0], tone: 'text-danger bg-danger/10', title }
+  const slow = (l.ping != null && l.ping >= 20) || l.slow >= 10
+  if (l.slow >= 10) return { text: `slow ${dur(l.slow)}`, sub: `up to ${Math.round(l.pingMax)} ms, median ${parts[0]}`, tone: 'text-warning bg-warning/10', title: title + `; 50 ms or more for ${dur(l.slow)}` }
+  const sub = l.pingMax != null && l.pingMax >= 20 && l.pingMax >= 5 * Math.max(1, l.ping || 0) ? `max ${Math.round(l.pingMax)} ms` : ''
+  return { text: parts[0] || '—', sub, tone: slow ? 'text-warning bg-warning/10' : 'text-fg', title: title + (l.slow > 0 ? `; 50 ms or more for ${dur(l.slow)}` : '') }
+}
+
+// ClusterMap is the topology as the captures saw it over the window: routers, then each
+// replica set with its members' states, then how each member reached the others.
+function ClusterMap({ ws, win, onFocus, reading }) {
+  const [links, setLinks] = useState(null)
+  const [err, setErr] = useState(null)
+  const from = win?.from || ws.from
+  const to = win?.to || ws.to
+  useEffect(() => {
+    let live = true
+    setLinks(null)
+    mdApi.links(ws.id, win).then((l) => live && setLinks(l)).catch((e) => live && setErr(e.message))
+    return () => { live = false }
+  }, [ws.id, win])
+  const routers = ws.nodes.filter((n) => n.kind === 'mongos')
+  const sets = useMemo(() => {
+    const by = {}
+    for (const n of ws.nodes) {
+      if (!n.replSet || !n.anatomy) continue
+      const s = (by[n.replSet] ||= { name: n.replSet, role: n.role || '', members: {}, own: {} })
+      s.own[n.anatomy.members?.find((m) => m.self)?.name || n.label] = n
+      for (const m of n.anatomy.members || []) {
+        const name = m.name || `member ${m.id}`
+        // A member's own view of itself is the best; otherwise the first that saw it.
+        if (m.self || !s.members[name]) s.members[name] = { name, spells: m.spells || [], self: m.self }
+      }
+    }
+    const order = (s) => (/config/.test(s.role) ? 0 : /shard/.test(s.role) ? 1 : 2)
+    return Object.values(by).sort((a, b) => order(a) - order(b) || a.name.localeCompare(b.name))
+  }, [ws])
+  if (sets.length === 0 && routers.length === 0) return null
+  const elections = (set) => (reading?.findings || []).filter((f) => f.rule === 'election' && f.subject === set && / elected primary/.test(f.title)).length
+  return (
+    <Card title="The cluster as the captures saw it" subtitle={`${clock(from)} – ${clock(to)} · each member's states across the window, and the heartbeat round trip from each member that has a capture to every other`}>
+      {routers.length > 0 && (
+        <div className="mb-3 flex flex-wrap items-center gap-2 text-[12px]">
+          <span className="text-muted">Routers</span>
+          {routers.map((r) => <button key={r.key} type="button" onClick={() => onFocus(r.key, false)} className="rounded-md border px-2 py-1 font-medium text-fg hover:bg-surface2" style={{ borderColor: '#22B8CF' }}>{r.label}</button>)}
+          <span className="text-muted">→ {sets.filter((s) => /shard/.test(s.role)).length} shards</span>
+        </div>
+      )}
+      {err && <p className="text-xs text-danger">{err}</p>}
+      <div className="grid gap-3 lg:grid-cols-2 2xl:grid-cols-3">
+        {sets.map((s) => {
+          const sl = (links || []).find((x) => x.set === s.name)
+          const members = Object.values(s.members).sort((a, b) => a.name.localeCompare(b.name))
+          const names = members.map((m) => m.name)
+          const observers = sl?.observers || []
+          const n = elections(s.name)
+          return (
+            <div key={s.name} className="rounded-lg border bg-bg/40 p-3">
+              <div className="mb-2 flex items-baseline gap-2">
+                <span className="font-semibold text-fg">{s.name}</span>
+                <span className="text-[11px] text-muted">{/config/.test(s.role) ? 'config servers' : /shard/.test(s.role) ? 'shard' : 'replica set'}</span>
+                {n > 0 && <span className="ml-auto rounded bg-warning/15 px-1.5 py-0.5 text-[10.5px] text-warning">{n} election{n === 1 ? '' : 's'}</span>}
+              </div>
+              <div className="space-y-1">
+                {members.map((m) => {
+                  const own = s.own[m.name]
+                  return (
+                    <div key={m.name} className="grid grid-cols-[88px_minmax(0,1fr)] items-center gap-2 text-[12px]">
+                      <button type="button" disabled={!own} onClick={() => own && onFocus(own.key, false)} className={`truncate text-left ${own ? 'text-fg hover:underline' : 'text-muted'}`} title={own ? `${m.name}: host #${own.hostGroup + 1}` : `${m.name}: no capture of its own`}>{m.name}</button>
+                      <SpellBar spells={own?.anatomy?.spells?.length ? own.anatomy.spells : m.spells} gaps={own?.anatomy?.gaps || []} from={from} to={to} />
+                    </div>
+                  )
+                })}
+              </div>
+              {observers.length > 0 && (
+                <table className="mt-3 w-full table-fixed text-[11.5px]">
+                  <thead><tr><th className="w-[88px] text-left text-[10.5px] font-normal text-muted">seen from ↓ to →</th>{names.map((nm) => <th key={nm} className="truncate px-1 text-center text-[10.5px] font-medium text-muted">{nm}</th>)}</tr></thead>
+                  <tbody>
+                    {observers.map((o) => (
+                      <tr key={o}>
+                        <td className="truncate py-0.5 text-muted">{o}</td>
+                        {names.map((nm) => {
+                          if (nm === o) return <td key={nm} className="px-1 text-center text-muted/50">·</td>
+                          const c = linkCell(sl.links.find((l) => l.from === o && l.to === nm))
+                          return <td key={nm} title={c.title} className={`rounded px-1 py-0.5 text-center font-mono ${c.tone}`}>{c.text}{c.sub && <div className="text-[10px] opacity-75">{c.sub}</div>}</td>
+                        })}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+              {!links && <div className="mt-3 h-10 animate-pulse rounded bg-surface2/60" />}
+              {sl && (() => {
+                // A member everyone found slow is the member; one watcher who found everyone slow is the watcher.
+                const bad = (l) => (l.ping ?? 0) >= 20 || l.slow >= 10 || l.down >= 1
+                const slowTo = names.filter((nm) => { const ls = sl.links.filter((l) => l.to === nm); return ls.length >= 2 && ls.every(bad) })
+                const slowFrom = observers.filter((o) => { const ls = sl.links.filter((l) => l.from === o); return ls.length >= 2 && ls.every(bad) })
+                if (slowTo.length === 1 && (slowFrom.length === 0 || (slowFrom.length === 1 && slowFrom[0] === slowTo[0]))) return <p className="mt-2 text-[12px] text-fg">Every member saw {slowTo[0]} slow or unreachable{slowFrom[0] === slowTo[0] ? `, and ${slowTo[0]} saw them so too` : ''}, while the others reached one another normally: the trouble is {slowTo[0]} or its network, not the members watching it.</p>
+                if (slowFrom.length === 1 && slowTo.length === 0) return <p className="mt-2 text-[12px] text-fg">{slowFrom[0]} saw every other member slow or unreachable, and they did not see one another so: the trouble is on {slowFrom[0]}'s side.</p>
+                return null
+              })()}
+            </div>
+          )
+        })}
+      </div>
+      <div className="mt-2 flex flex-wrap gap-x-3 gap-y-0.5 text-[10.5px] text-muted">
+        {['PRIMARY', 'SECONDARY', 'STARTUP2', 'ROLLBACK', 'DOWN'].map((x) => <span key={x} className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm" style={{ background: STATE_COLOR[x] }} />{x === 'STARTUP2' ? 'starting / recovering' : x.toLowerCase()}</span>)}
+        <span>gap: no samples · cells: median round trip of the window, the highest when it was far above it, or the time it was unreachable</span>
+      </div>
+    </Card>
+  )
+}
+
+function ClusterTab({ ws, reading, onFocus, win }) {
   const [params, setParams] = useState({})
   const withData = ws.nodes.filter((n) => n.capture)
   useEffect(() => {
@@ -1138,6 +1307,7 @@ function ClusterTab({ ws, reading, onFocus }) {
   const hosts = new Set(withData.map((n) => n.hostGroup)).size
   return (
     <div className="space-y-4">
+      <ClusterMap ws={ws} win={win} onFocus={onFocus} reading={reading} />
       <Card title="Processes" subtitle={`${withData.length} with diagnostic data, on ${hosts} host${hosts === 1 ? '' : 's'} (processes that share a machine are judged for its memory, CPU and disks once)`}>
         <div className="overflow-auto">
           <table className="w-full text-[12.5px]">
@@ -1437,7 +1607,7 @@ export default function MongoDiag() {
         </span>
       </div>
       {err && <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{err} <button type="button" className="underline" onClick={() => setErr(null)}>dismiss</button></div>}
-      {(ws.notes || []).map((n, i) => <div key={i} className="rounded-lg border bg-surface2 px-3 py-2 text-xs text-muted">{n}</div>)}
+      {(ws.notes || []).map((n, i) => <div key={i} className="rounded-lg border bg-surface2 px-3 py-2 text-xs text-muted">{fill(n)}</div>)}
 
       <div ref={topMark} className="h-px" />
       <div className="sticky top-0 z-20 rounded-xl border bg-surface/95 px-2 pb-1 pt-2 backdrop-blur">
@@ -1457,6 +1627,7 @@ export default function MongoDiag() {
           {['PRIMARY', 'SECONDARY', 'STARTUP2', 'DOWN'].map((s) => <span key={s} className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm" style={{ background: STATE_COLOR[s] }} />{s === 'STARTUP2' ? 'starting / recovering' : s.toLowerCase()}</span>)}
           <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm" style={{ background: '#22B8CF' }} />router</span>
           <span>blank: no samples</span>
+          {ws.logBundle && <span className="inline-flex items-center gap-1"><span className="inline-block h-0.5 w-3" style={{ background: 'var(--warning)' }} /><span className="inline-block h-0.5 w-3" style={{ background: 'var(--danger)' }} />above a row: its log's warnings and errors</span>}
         </div>
       </div>
 
@@ -1468,7 +1639,7 @@ export default function MongoDiag() {
       {tab === 'explore' && <Explore ws={ws} focus={focus} win={win} bus={bus} onWin={setWin} explainReq={explainReq} clearExplain={() => setExplainReq(null)} />}
       {tab === 'logs' && <LogsTab ws={ws} win={win} focus={focus} bus={bus} onWin={setWin} onStale={() => mdApi.get(ws.id).then((w) => setWs((cur) => (cur && cur.id === w.id ? w : cur))).catch(() => {})} />}
       {tab === 'statements' && <StatementsTab ws={ws} win={win} focus={focus} onReopen={reopen} />}
-      {tab === 'cluster' && <ClusterTab ws={ws} reading={reading} onFocus={onFocus} />}
+      {tab === 'cluster' && <ClusterTab ws={ws} reading={reading} onFocus={onFocus} win={win} />}
     </div>
   )
 }

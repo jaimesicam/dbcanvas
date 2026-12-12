@@ -641,7 +641,7 @@ func TestWorkspaceIsWholeAfterARestart(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	log := []byte(`{"t":{"$date":"2026-12-11T23:51:19.066+00:00"},"s":"I",  "c":"CONTROL",  "id":4615611, "ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":814,"port":27017,"host":"db1"}}` + "\n")
+	log := []byte(`{"t":{"$date":"2026-12-11T23:51:19.066+00:00"},"s":"I",  "c":"CONTROL",  "id":4615611, "ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":814}}` + "\n")
 	ws, err := mdBuild("after a restart", "upload", 1, 0, "", []mdInput{{Label: "db1", Files: []ftdcNamed{{Name: "metrics.interim", Data: data}}, Log: log, LogName: "mongod.log"}})
 	if err != nil {
 		t.Fatal(err)
@@ -787,5 +787,35 @@ func TestStatementTimeAndPlans(t *testing.T) {
 	}
 	if len(s.Runs) != 3 || s.Runs[2].Plan != 1 || s.Runs[2].MaxMs != 900 || s.Runs[0].Plan != 0 || s.Runs[0].T-from != 12.5 {
 		t.Errorf("runs: %+v", s.Runs)
+	}
+}
+
+// A log handed over with a capture is checked against it: another host, port or set is
+// another process.
+func TestLogMustBelongToItsCapture(t *testing.T) {
+	start := func(host string, port int, set string) []byte {
+		return []byte(`{"t":{"$date":"2026-12-11T23:51:19.066+00:00"},"s":"I",  "c":"CONTROL",  "id":4615611, "ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":814,"port":` + strconv.Itoa(port) + `,"dbPath":"/var/lib/mongo","host":"` + host + `"}}
+{"t":{"$date":"2026-12-11T23:51:19.070+00:00"},"s":"I",  "c":"CONTROL",  "id":21951,   "ctx":"initandlisten","msg":"Options set by command line","attr":{"options":{"net":{"port":` + strconv.Itoa(port) + `},"replication":{"replSetName":"` + set + `"}}}}
+{"t":{"$date":"2026-12-12T00:30:00.000+00:00"},"s":"I",  "c":"NETWORK",  "id":22943,   "ctx":"listener","msg":"Connection accepted"}
+`)
+	}
+	meta := map[string]string{"host": "db1.example.net", "port": "27017", "replSet": "rs0"}
+	from := float64(time.Date(2026, 12, 11, 23, 50, 0, 0, time.UTC).Unix())
+	to := from + 7200
+	if note, refuse := mlCheckLog("db1", meta, from, to, start("db1", 27017, "rs0")); note != "" || refuse {
+		t.Errorf("its own log: %q %v", note, refuse)
+	}
+	for name, raw := range map[string][]byte{
+		"another host": start("db2", 27017, "rs0"),
+		"another port": start("db1", 27018, "rs0"),
+		"another set":  start("db1", 27017, "rs1"),
+	} {
+		if note, refuse := mlCheckLog("db1", meta, from, to, raw); !refuse || !strings.Contains(note, "another process") {
+			t.Errorf("%s: %q %v", name, note, refuse)
+		}
+	}
+	// Its own log, from last week: kept, with a note.
+	if note, refuse := mlCheckLog("db1", meta, from+7*86400, to+7*86400, start("db1", 27017, "rs0")); refuse || !strings.Contains(note, "do not overlap") {
+		t.Errorf("a week apart: %q %v", note, refuse)
 	}
 }

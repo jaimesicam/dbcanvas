@@ -28,6 +28,7 @@ export const mdApi = {
   explain: (id, node, w, base) => post(`/api/mongodiag/${id}/explain`, { node, from: w.from, to: w.to, baseFrom: base?.from || 0, baseTo: base?.to || 0 }),
   params: (id, node) => get(`/api/mongodiag/${id}/params?node=${node}`),
   statements: (id, w) => get(`/api/mongodiag/${id}/statements?${win(w)}`),
+  links: (id, w) => get(`/api/mongodiag/${id}/links?${win(w)}`),
   profiling: (id) => get(`/api/mongodiag/${id}/profiling`),
   profileRead: (id, nodes) => post(`/api/mongodiag/${id}/profile/read`, { nodes }),
   capture: (id, body) => post(`/api/mongodiag/${id}/capture`, body),

@@ -878,6 +878,8 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "The chosen charts of one process (`node`) over a window (`from`, `to`)."},
 		{Method: "GET", Path: "/api/mongodiag/{id}/params", Group: gFTDC, Handler: m((*App).handleMDParams),
 			Summary: "The server parameters and header facts one process (`node`) recorded, with what changed while the capture ran."},
+		{Method: "GET", Path: "/api/mongodiag/{id}/links", Group: gFTDC, Handler: m((*App).handleMDLinks),
+			Summary: "How each member of each replica set saw each other one over a window (`from`, `to`): the median and highest heartbeat round trip, the seconds it was unreachable, and the states it was seen in. Only members whose own capture is in the workspace have a row."},
 		{Method: "GET", Path: "/api/mongodiag/{id}/statements", Group: gFTDC, Handler: m((*App).handleMDStatements),
 			Summary: "The statements of a window (`from`, `to`) by shape, per process: from its log's slow-operation lines or its profiler documents, whichever recorded more, with how much of the metrics' totals they cover."},
 		{Method: "GET", Path: "/api/mongodiag/{id}/profiling", Group: gFTDC, Handler: m((*App).handleMDProfiling),
