@@ -254,7 +254,7 @@ unless the setting names a fixed `user@`.
 | **Stacks** | Each stack's state, last hour of load and lifetime, what needs attention, recent activity, and this machine's CPU, memory and disk. |
 | [**Log Summary**](LOG_SUMMARY.md) | Several nodes' logs on one timeline, sorted by severity. |
 | [**Packet Inspector**](PACKET_INSPECTOR.md) | Captures traffic on a node and decodes MySQL, PostgreSQL, MongoDB or Valkey. |
-| [**Stalk Summary**](STALK_SUMMARY.md) / [**FTDC Summary**](FTDC_SUMMARY.md) | Charts and findings from a pt-stalk archive or MongoDB diagnostic data. |
+| [**Stalk Summary**](STALK_SUMMARY.md) / [**MongoDB Diagnosis**](FTDC_SUMMARY.md) | Charts and findings from a pt-stalk archive or MongoDB diagnostic data. |
 | [**Kubernetes States**](KUBERNETES_STATES.md) | A live board of every object in a Kubernetes cluster — red when broken, highlighted when it changes. |
 
 ## Saving a topology for next time

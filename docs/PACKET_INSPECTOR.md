@@ -567,4 +567,4 @@ On PostgreSQL, a server with `ssl = off` answers `SSLRequest` with `N`. Clients 
 
 ---
 
-See also: [Log Summary](LOG_SUMMARY.md) · [FTDC Summary](FTDC_SUMMARY.md) · [Stacks](STACKS.md)
+See also: [Log Summary](LOG_SUMMARY.md) · [MongoDB Diagnosis](FTDC_SUMMARY.md) · [Stacks](STACKS.md)

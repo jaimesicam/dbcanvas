@@ -1148,16 +1148,29 @@ Several nodes' logs on one timeline, classified by severity. See
 
 ## FTDC Summary
 
-Charts and findings from MongoDB's `diagnostic.data`. See [FTDC Summary](FTDC_SUMMARY.md).
-
-![FTDC Summary: a decoded capture, with the charts worth looking at called out](screenshots/ftdc-summary.png)
+MongoDB Diagnosis: `diagnostic.data`, logs and statements of one process or a whole
+cluster, read together. See [MongoDB Diagnosis](FTDC_SUMMARY.md). The section keeps its
+name because the page lives at `#diagnose/ftdc`.
 
 | To do this | API |
 | --- | --- |
 | MongoDB nodes that can be read | `GET /api/ftdc/targets` |
-| Read a running node's `diagnostic.data` | `POST …/nodes/{nid}/ftdc` |
-| Compare two windows | `POST /api/ftdc/compare` |
-| Upload `diagnostic.data` | `POST /api/ftdc/upload` *(multipart, field `files`)* |
+| Read nodes of a stack into a workspace (data and logs) | `POST /api/mongodiag/open` `{stackId, nodeIds, logs}` |
+| Upload diagnostic data, logs, profiler exports or archives | `POST /api/mongodiag/upload` *(multipart: `files`, and their relative `paths` as a JSON array)* |
+| Kept workspaces; one workspace; forget one | `GET /api/mongodiag`, `GET /api/mongodiag/{id}`, `DELETE /api/mongodiag/{id}` |
+| The account, findings and events of a window | `GET /api/mongodiag/{id}/reading?from=&to=` |
+| Evaluate expressions on processes over a window | `POST /api/mongodiag/{id}/series` `{nodes, from, to, n, exprs: [{label, expr}]}` |
+| Search a process's metrics | `GET /api/mongodiag/{id}/catalogue?node=&q=&prefix=&moving=1` |
+| Rank what moved in a window | `POST /api/mongodiag/{id}/explain` `{node, from, to}` |
+| Parameters and header facts a process recorded | `GET /api/mongodiag/{id}/params?node=` |
+| Statements of a window by shape, with coverage | `GET /api/mongodiag/{id}/statements?from=&to=` |
+| Profiling settings of the running nodes | `GET /api/mongodiag/{id}/profiling` |
+| Copy `system.profile` into the workspace | `POST /api/mongodiag/{id}/profile/read` `{nodes}` |
+| Record statements for a while, then restore | `POST /api/mongodiag/{id}/capture` `{nodes, mode, slowms, sampleRate, seconds}`, `POST …/capture/stop` |
+| One capture as the older chart model | `POST …/nodes/{nid}/ftdc`, `POST /api/ftdc/upload` *(multipart, field `files`)*, `POST /api/ftdc/compare` |
+
+Times inside `title`, `detail` and `account` are written as `{{t:<epoch seconds>}}` (a time
+of day) and `{{d:<epoch seconds>}}` (a date and time), for the reader to put in a zone.
 
 ## Stalk Summary
 

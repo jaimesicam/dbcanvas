@@ -349,7 +349,7 @@ verbosity.
   `pbm` command and never reaches an agent's log.
 - **Config servers down:** besides "no primary", what it cost — measured with the only config
   server killed: every write through the mongos waited about 15 s, two failed.
-- **Cannot see:** replication lag (use [FTDC Summary](FTDC_SUMMARY.md) on
+- **Cannot see:** replication lag (use [MongoDB Diagnosis](FTDC_SUMMARY.md) on
   `diagnostic.data`), or failed routing on a `mongos`.
 
 ### PostgreSQL (standalone, streaming replication, Patroni, repmgr)
