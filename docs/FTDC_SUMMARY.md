@@ -1,165 +1,160 @@
-# FTDC Summary
+# MongoDB Diagnosis (FTDC, logs and statements)
 
 Every `mongod` and `mongos` writes FTDC (full-time diagnostic data capture) to a
 `diagnostic.data` directory. About once a second it records `serverStatus`,
 `replSetGetStatus`, WiredTiger statistics and the host's CPU, memory and disk counters, with
-no setup needed. FTDC Summary decodes that directory and charts it, so you can see what the
-server was doing at any moment in the recorded period. Most of these numbers, including
-replication lag, never appear in the server log.
+no setup needed. MongoDB Diagnosis reads that record for one process or a whole cluster,
+together with each process's log and, when they exist, its slow-operation lines and
+profiler documents, and says what happened: when, to whom, what caused what, with the
+samples to check it against.
 
-Open it from **Diagnose › FTDC** on the rail, at
-`#diagnose/ftdc`, or with **Investigate › FTDC** on a MongoDB node.
-
-![FTDC Summary: a decoded capture, with the charts worth looking at called out](screenshots/ftdc-summary.png)
+Open it from **Diagnose › FTDC** on the rail, at `#diagnose/ftdc`, or with
+**Investigate › FTDC** on a MongoDB node.
 
 > [!NOTE]
 > A MongoDB node or cluster, or a Linux Client, can also serve **Big Hole**, a separate
-> browser-based FTDC viewer (see [Stacks](STACKS.md#big-hole)). FTDC Summary gives you findings and selected charts. Big Hole plots
-> every metric so you can explore them yourself. Both read the same files.
+> browser-based FTDC viewer (see [Stacks](STACKS.md#big-hole)). Both read the same files.
 
-## Load a capture
+## Load something
 
-Use any of these:
+- **Read a running cluster.** Pick a stack, leave every MongoDB node chosen or click the
+  ones you do not want, and click **Read**. Each node's `diagnostic.data` and its log are
+  read together: shard members, config servers and routers included. On a router the
+  directory sits beside its log (`mongos.log` → `mongos.diagnostic.data`). Nothing is
+  changed on the nodes.
+- **Bring files.** Drop files or folders on the page, or choose them: `metrics.*` files, a
+  whole `diagnostic.data` directory, `mongod` and `mongos` logs, exports of
+  `system.profile`, or a `.tar.gz` / `.zip` of any of them. Files are sorted into processes
+  **by the directory they sit in**, so a folder per host keeps the members apart and puts
+  each log with the data beside it. The archive **Download logs and diagnostic data**
+  produces on a MongoDB node is read back as it is.
+- **Read before.** Workspaces are kept, with their captures indexed on disk, and reopen
+  without the cluster.
 
-- **From a running node.** Pick a MongoDB node under **Read from a running node** and click
-  **Read diagnostic.data**. Every MongoDB process is listed, including shard members,
-  config servers and mongos routers. On a mongos the directory sits next to its log
-  (`mongos.log` → `mongos.diagnostic.data`), and both locations are checked.
-- **Compare members.** Under **…or compare several members over the same window**, select
-  2 to 4 nodes and click **Compare members**. Their charts are overlaid, so you can see the
-  set from every member's point of view at once.
-- **Upload.** Choose the `metrics.*` files, a `.tar.gz` or `.zip` of the directory, or the
-  whole `diagnostic.data` folder, then click **Chart N file(s)**. When you pick a folder,
-  files that are not `metrics.*` or archives are ignored. An upload can be up to 256 MB in
-  all.
+A capture is decoded once and stored under DBCanvas's data folder (`ftdc/`). Memory in use
+while reading is one chunk of about five minutes, whatever the capture's length, and any
+window is read again from the store at the width it is drawn: a zoom is never a magnified
+copy of a thinned line. The store keeps up to 4 GiB and drops the captures opened longest
+ago.
 
-Nodes that run as VMs work the same way, both for reading a node and for the download below.
+## The page
 
-To keep the files instead, right-click a MongoDB node in the stack designer and choose
-**Download diagnostic.data with mongod.log** (or **mongos.log** on a router). You get both
-in one `.tar.gz`.
+Everything on the page shows **one window in time**.
 
-Notes on uploads:
+- **The timeline** at the top has a row per process: its replica-set state as colour
+  (primary, secondary, starting, down), blank where there are no samples, and its findings
+  as a line underneath. The lane above the rows is every finding of the window.
+  **Drag across it, or across any chart, to zoom everything**; double-click for the whole
+  capture; **Back** returns to the window before. Click a process's name to choose it,
+  ⌘-click (Ctrl-click) to choose several.
+- **What happened** is the account: a few sentences, then the findings, each with its
+  span, what it means, what to do, the series it rests on with the span marked, and under
+  it the findings it explains.
+- **Charts** are the chosen charts of the chosen process, each drawn with the band between
+  the lowest and highest sample of every bucket, so a two-second dip is visible at any
+  zoom. With several processes chosen, a chart that has one line overlays them.
+- **Every metric** searches all of them (an 8.x member records about 7,000), draws any of
+  them, takes expressions, and ranks **what moved in this window**.
+- **Logs** is the log records of the window, of every process or the chosen one, each
+  explained; hovering a line marks its moment on every chart.
+- **Statements** is the workload by statement shape (below).
+- **Cluster and settings** lists the processes, which of them share a host, the settings
+  that differ between processes of a kind, and the parameters that changed while the
+  capture ran.
 
-- Upload the **whole directory**. On a recently started `mongod`, most of the data is still
-  in `metrics.interim`, and the numbered file may hold no samples yet.
-- A partly written last chunk is normal. Chunks that cannot be decoded are skipped and
-  counted rather than failing the whole read.
+Times in sentences and on axes follow the time zone chosen in Settings.
 
-## Read the page
+## How findings are decided
 
-From top to bottom:
+The rules exist to be quiet on a healthy server and right on a sick one.
 
-1. **Window.** The page starts on the whole capture. Drag across any chart to zoom in.
-   The zoomed range is read again from the source at full resolution. **last 15 min** and
-   **last hour** are presets, and **Back** and **Whole capture** undo a zoom.
-2. **Summary.** Host, version, role (replica-set member, config server or router), replica
-   set, time window, span, samples and metric count. **Capture header** expands to show
-   what the server reported about itself. Gaps in the timeline are stated here. A chart
-   draws a straight line across a gap, but nothing was recorded there, which usually means
-   the server was not running.
-3. **What stands out.** Every chart whose advisor raised a warning (**worth a look**) or a
-   critical finding (**needs attention**), as jump links. The full set of charts is still
-   below.
-4. **Configuration.** Settings to change, or to keep, based on this capture's numbers.
-   Each one shows **Now** and **Change to** where they apply, and the reason. Settings
-   covered include `cacheSizeGB`, eviction threads, the execution ticket count,
-   `journal.commitIntervalMs`, oplog size against cache size, `blockCompressor`,
-   transparent huge pages, `ulimit -n` and CPU allocation.
-5. **Charts**, grouped as below. Each chart has a note on what it measures and an advisor
-   that reads this capture's values.
+- **Start-up is described, not judged.** From a process's start until it is a primary or a
+  secondary (plus half a minute), nothing is a finding: the first election of a new set,
+  the seconds before it has a configuration and its cache filling are one line of the
+  account.
+- **Absent is not zero.** A metric is read only where it existed. A member that has not
+  joined yet has no lag; a counter that appears is not a spike.
+- **A counter is its change in the window**, never its value since start-up.
+- **Episodes.** A condition is a finding when it held for its sustain time, with short
+  recoveries bridged; one sample past a line is not. Each finding states its span and the
+  seconds actually in breach.
+- **A ratio needs volume under it**, and a sentinel (2^63-1, -1) is never a measurement.
+- **Relative to this capture** where no documented trigger exists: latency, error and
+  connection rates are compared with the same server's own usual.
+- **Causes.** Where a cause is found over the same span, what it explains is listed under
+  it: latency under the slow journal, the journal under the slow disk, the disk under the
+  bulk load. A cause is as serious as what it caused.
+- **One host, once.** Processes that share a machine (the same kernel boot time and
+  memory) are judged for its memory, CPU and disks once, with every witness named. A
+  finding that several of them share (they all missed their samples in the same minutes)
+  is one finding.
+- **One event, once.** An election is stated once for the set with who saw it, and "a
+  member was unreachable" is joined to what that member's own capture says: a gap and a
+  new process is a member that was down, not cut off.
+- **Confidence** is stated: measured, derived from two counters, or inferred. A rule whose
+  thresholds have no lab run behind them yet is marked *first threshold*.
 
-A chart appears only when the capture contains its metrics. On a mongos, the replication
-and storage-engine charts are missing because a router has neither. On a primary, the
-oplog-application charts are missing because a primary does not apply oplog.
+Lag is measured as *how long ago the furthest member was where this member is now*. The
+plain difference of optimes reads ten to fourteen seconds on an idle set, where a no-op is
+written every ten seconds and members hear of one another by heartbeat.
 
-## Charts
+## Every metric, and what moved
 
-**Replication**
+- **Search** takes words in any order ("cache dirty", "tcp retrans"); families narrow it.
+  A counter is drawn as its rate.
+- **Expressions** combine metrics: a name in double quotes is its value, and `rate()`,
+  `peak()`, `min()`, `max()`, `sum()` and `+ - * /` work bucket by bucket.
+  `rate("serverStatus.opLatencies.reads.latency") / rate("serverStatus.opLatencies.reads.ops") / 1000`
+  is the average read latency in milliseconds; `lag(1)` is how far member 1 is behind.
+- **What moved in this window** compares every metric that ever changed between the window
+  and the stretch just before it, counters as rates, and ranks them by how far outside
+  their own usual range they went and how much that amounts to. *First* is when each left
+  its range: an order, not a cause. Open it from a finding with **What else moved**.
 
-| Chart | What it shows |
-| --- | --- |
-| Replica-set member state | which member was primary, and when that changed |
-| Members able to acknowledge a write | whether a `w:majority` write could be acknowledged at all |
-| Replication lag | how far behind each member was, measured against the most up-to-date member |
-| Majority commit point lag | what majority writes and reads were waiting for |
-| Time spent waiting for write concern | replication lag as the client experiences it, in ms |
-| Oplog application | whether a lagging member was slow to apply the oplog or was not receiving it |
-| Oplog fetched from the sync source | whether the oplog is reaching this member |
-| Oplog size · Oplog window | whether a member that falls behind can still catch up |
-| Sync source | which member replicated from which, and how often that changed |
-| Elections called | failovers, why they happened, and operations killed during step-down |
-| Catch-up after an election | how a new primary caught up |
-| Flow control | whether the primary was slowing writes to let secondaries keep up |
+## Statements
 
-**Work**
+The metrics count every operation and name none. What names them is the log's
+slow-operation lines and the profiler's `system.profile`; both are read into one table by
+statement shape (literal values removed): executions, total and mean time, the slowest,
+documents examined against returned, plans, and flags for collection scans, in-memory
+sorts, spills, write conflicts and statements that mostly waited.
 
-| Chart | What it shows |
-| --- | --- |
-| Average operation latency | read, write and command latency |
-| Operations · Commands by name | the load, and which commands made it up |
-| Documents examined per document returned | missing indexes (hundreds to one) |
-| Contention and avoidable work | write conflicts, sorts without an index, lock queueing |
-| Time operations spent waiting | where operations spent their time waiting |
-| Errors returned to clients | errors that are not logged at the default verbosity |
-| Connections | connection pool growth, and how close it came to the limit |
-| Client network throughput | how much data queries returned |
-| Reads by preference and where they ran | read preference in practice |
-| Session and retryable-write storage | session and retryable-write state |
+- **Coverage is stated first.** "11 thousand operations recorded. The metrics counted 29.1
+  million in the same span: this record is under 0.1% of the operations, 61% of their time
+  and 95% of the documents examined." Statements faster than the threshold are not in the
+  record at all.
+- **A process's statements come from its log or its profiler, never both.** The same
+  operation is in each; the one that recorded more is used and the other is counted.
+- **Record statements for a while** lowers the slow-operation threshold (**into the log**:
+  nothing is written to the database, and it works on routers) or switches the profiler on
+  at level 1, on the chosen nodes, for 1 to 15 minutes, then **puts every setting back**.
+  The previous settings are written down before anything is changed; if DBCanvas stops
+  mid-way they are restored when it next starts. A threshold of 0 ms is refused without a
+  sample rate.
+- **Read what the profiler already holds** copies `system.profile` of each node's
+  databases into the workspace and changes nothing.
 
-**Storage engine**
+## What the charts show
 
-| Chart | What it shows |
-| --- | --- |
-| Execution tickets available · Time waiting for an execution ticket · Operations queued | whether operations queued to get into WiredTiger |
-| WiredTiger cache · Cache pressure against WiredTiger's thresholds | cache use, dirty data and eviction thresholds |
-| Eviction | whether application threads were forced to evict pages |
-| Journal sync latency | the minimum latency for every durable write, set by the disk |
-| Storage engine I/O | disk reads, a sign that the cache is too small |
-| Checkpoint duration | periodic checkpoint stalls |
-| History store · The oplog's share of the cache | what was filling the cache |
-| Memory · Allocator heap against memory in use | resident memory against cache and heap |
-| Index build: the external sort | how much an index build spilled to disk |
-| Data handles and the catalogue | open data handles |
+The chosen charts are grouped: **Workload** (operations, latency, documents examined and
+returned, connections, failures), **Admission** (operations waiting for a ticket, tickets
+in use), **Replication** (lag of each member, the majority commit point, the apply buffer,
+flow control), **Cache** (used, dirty and updates against WiredTiger's triggers; client
+threads' time spent evicting or waiting on disk reads; checkpoints), **Storage** (journal
+sync time, engine I/O, each disk's service time and busy share), **Host** (CPU, memory,
+page faults and swap, network, TCP retransmissions) and **Sharding** (shards a query
+touched, stale routing, the pool of connections to shards). A chart whose metrics a
+capture does not carry is not drawn. Older servers' names for the same thing (6.0 and 7.0
+tickets, for instance) are tried automatically.
 
-**Host**
+## API
 
-| Chart | What it shows |
-| --- | --- |
-| CPU | user, system and iowait as a share of the machine |
-| Resource pressure (PSI) · Pressure on the mongod process | time stalled on CPU, I/O or memory |
-| Host memory · Major faults and swapping | memory left, and paging |
-| Disk `<device>` | utilisation and service time, one chart for each active device, busiest first |
-| Free space | disk space |
-| TCP trouble | retransmissions and other TCP errors |
-| How long FTDC took to collect a sample | collection stalls, themselves a sign of a stalled host |
+Under **MongoDB Diagnosis** in the [API reference](API_REFERENCE.md#ftdc-summary):
+`POST /api/mongodiag/open` and `/upload` make a workspace; `GET …/reading` returns the
+account, findings and events of a window; `POST …/series` evaluates expressions;
+`GET …/catalogue` and `POST …/explain` search and rank metrics; `GET …/statements`,
+`GET …/profiling`, `POST …/profile/read` and `POST …/capture` are the statements side. The
+older `POST /api/ftdc/upload` and `POST /api/stacks/{id}/nodes/{nid}/ftdc` still return
+the single-capture chart model.
 
-**Sharding**
-
-| Chart | Where | What it shows |
-| --- | --- | --- |
-| Operations by how many shards they touched | mongos | queries broadcast to every shard because they lack the shard key |
-| Round-trip time to each shard member · Router connections in use, by shard member | mongos | which shard member is slow, named by host |
-| Shard operations by how long they took | mongos | latency of routed operations |
-| Router connections to the shards | mongos | connection pool churn |
-| Routing table refreshes | all | routers struggling to keep up with chunk moves |
-| Chunk migrations · Writes blocked for migration commit · Orphan cleanup after migrations | shard | balancer activity and its effect on writes |
-
-## Reading the numbers
-
-- **Utilisation over 100%** on a multi-queue or virtual disk is real. The advisor reports
-  it as **saturated**.
-- **Rates use the actual sample spacing.** A counter that goes backwards, for example after
-  a restart, counts as zero.
-- **Long captures are downsampled** by keeping every nth point, not by averaging, so short
-  spikes are not smoothed into shapes that never happened. Zoom in to see full resolution.
-- **Members are numbered, not named.** FTDC records no member names, so charts say
-  "member 0" and mark `self`. A mongos capture is the exception: it names every shard member
-  by host.
-- **Version differences are handled.** Metrics that MongoDB moved between releases, and the
-  role-grouped layout a sharded cluster uses in 8.0 and later, are read from wherever the
-  capture keeps them.
-
----
-
-See also: [Log Summary](LOG_SUMMARY.md) · [Packet Inspector](PACKET_INSPECTOR.md) · [Stalk Summary](STALK_SUMMARY.md)
+See also: [Log Summary](LOG_SUMMARY.md) · [Stacks](STACKS.md)

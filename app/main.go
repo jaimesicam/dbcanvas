@@ -172,6 +172,9 @@ func runServer(o serveOpts) error {
 	handler = app.activity.wrap(handler)
 	go app.watchIdle(o.ctx, o.stop)
 	go app.watchBinary(o.ctx, o.stop)
+	// A statement capture that was running when DBCanvas last stopped left a profiler on
+	// or a threshold lowered; put them back.
+	go app.msRecoverPending()
 
 	errc := make(chan error, 2)
 	var servers []*http.Server

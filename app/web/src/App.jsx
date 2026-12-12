@@ -95,7 +95,7 @@ export const NAV = [
   { id: 'case-analysis', label: 'Case Analysis', icon: 'Folder', page: CaseAnalysis, short: 'All the evidence about one incident', hint: 'Every piece of evidence about one incident — captures, logs and dumps from every node — on one board and one clock' },
   { id: 'stalk-summary', label: 'Stalk Summary', icon: 'Trigger', page: StalkSummary, short: 'Charts from a pt-stalk archive', hint: 'Charts from a pt-stalk archive' },
   { id: 'log-summary', label: 'Log Summary', icon: 'Logs', page: LogSummary, short: 'Several nodes\' logs on one timeline', hint: "Several nodes' logs on one timeline — the good, the warning and the bad" },
-  { id: 'ftdc-summary', label: 'FTDC Summary', icon: 'Timeline', page: FTDCSummary, short: 'MongoDB\'s diagnostic.data', hint: "MongoDB's diagnostic.data — the black box every mongod already writes" },
+  { id: 'ftdc-summary', label: 'MongoDB Diagnosis', icon: 'Timeline', page: FTDCSummary, short: 'Diagnostic data and logs, read together', hint: "MongoDB's diagnostic.data (FTDC) and logs, for one process or a whole cluster: what happened, what caused what, and every metric to check it against" },
   { id: 'operator-summary', label: 'Operator Summary', icon: 'Kubernetes', page: OperatorSummary, short: 'A cluster-dump, distilled', hint: 'A pt-k8s-debug-collector cluster-dump, distilled — what is not running, and what the operator says about it' },
   // Beside Operator Summary deliberately: that page reads a capture of a cluster after the
   // fact, this one watches a live one. Same subject, opposite tense.

@@ -60,6 +60,7 @@ var paramDocByPrefix = map[string]map[string]string{
 	"/api/benchmark/runs":       {"id": "The benchmark run's id."},
 	"/api/pktinspect/captures":  {"id": "The capture's id."},
 	"/api/logsummary/bundles":   {"id": "The log bundle's id."},
+	"/api/mongodiag":            {"id": "The workspace's id, as POST /api/mongodiag/open or /upload returned it."},
 	"/api/notifications":        {"id": "The notification's numeric id."},
 	"/api/stalksummary/archive": {"aid": "A kept pt-stalk archive's numeric id."},
 	"/api/cases":                {"cid": "The case's numeric id.", "iid": "An evidence item's id within the case, as the case lists it."},

@@ -30,7 +30,10 @@ const LAST_WINDOWS = [
   { label: 'last hour', secs: 3600 },
 ]
 
-export default function FTDCSummary() {
+// The page this file used to be. It read one capture into sixty charts with an opinion each;
+// MongoDiag.jsx replaced it and is what the app shows. Its pieces below are still drawn by
+// the chosen charts of a single process.
+export function LegacyFTDCSummary() {
   const [model, setModel] = useState(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState(null)
@@ -566,3 +569,6 @@ export function Advice({ a }) {
     </div>
   )
 }
+
+// The page: MongoDB Diagnosis.
+export { default } from './MongoDiag.jsx'
