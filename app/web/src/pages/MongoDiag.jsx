@@ -125,7 +125,8 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
     g.font = '11px var(--ui-text, sans-serif)'
     g.textBaseline = 'middle'
     // Findings lane: what happened, at a glance.
-    const roots = (reading?.findings || []).filter((f) => !f.cause && (f.worst || f.level) !== 'info')
+    const whole = new Set((reading?.findings || []).filter((f) => f.rule === 'overcommit' || f.rule === 'forecast').map((f) => f.id))
+    const roots = (reading?.findings || []).filter((f) => !whole.has(f.id) && (!f.cause || whole.has(f.cause)) && (f.worst || f.level) !== 'info')
     for (const f of roots) {
       const a = X(f.from)
       const b = Math.max(a + 3, X(f.to))
@@ -252,7 +253,7 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
     bus.emit(t)
     const near = (to - from) / Math.max(1, width - labelW) * 5
     const evs = (reading?.events || []).filter((e) => Math.abs(e.t - t) <= near).slice(0, 4)
-    const fs = (reading?.findings || []).filter((f) => !f.cause && f.level !== 'info' && t >= f.from - near && t <= f.to + near).slice(0, 3)
+    const fs = (reading?.findings || []).filter((f) => !f.cause && f.rule !== 'overcommit' && f.rule !== 'forecast' && f.level !== 'info' && t >= f.from - near && t <= f.to + near).slice(0, 3)
     setTip({ x, t, evs, fs })
   }
   const up = (ev) => {
@@ -300,7 +301,7 @@ function LevelDot({ level }) {
   return <span className={`mt-[5px] inline-block h-2 w-2 shrink-0 rounded-full ${c}`} />
 }
 
-function FindingCard({ f, byId, ws, bus, onWin, onExplain, depth = 0, startOpen = false }) {
+function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, depth = 0, startOpen = false }) {
   const [open, setOpen] = useState(startOpen)
   const kids = (f.explains || []).map((id) => byId[id]).filter(Boolean)
   const node = ws.nodes.find((n) => n.label === f.node)
@@ -331,6 +332,9 @@ function FindingCard({ f, byId, ws, bus, onWin, onExplain, depth = 0, startOpen 
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => onWin(view)}><Icon.Search size={12} /> Zoom everything here</Button>
             {node?.capture && <Button size="sm" variant="outline" onClick={() => onExplain(node.key, { from: f.from, to: f.to })}><Icon.Sparkles size={12} /> What else moved</Button>}
+            {onStatements && ['scan', 'cache-read', 'conflicts', 'latency', 'queue', 'errors', 'evict-app', 'timeouts', 'sort-spill'].includes(f.rule) && (
+              <Button size="sm" variant="outline" onClick={() => onStatements({ from: f.from, to: f.to })}><Icon.Table size={12} /> Statements of this span</Button>
+            )}
           </div>
           {node?.capture && (f.evidence || []).length > 0 && (
             <div className="mt-3 grid gap-3 lg:grid-cols-2">
@@ -346,7 +350,7 @@ function FindingCard({ f, byId, ws, bus, onWin, onExplain, depth = 0, startOpen 
             <div className="mt-3">
               <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">What it explains</div>
               <div className="space-y-0.5">
-                {kids.map((k) => <FindingCard key={k.id} f={k} byId={byId} ws={ws} bus={bus} onWin={onWin} onExplain={onExplain} depth={depth + 1} />)}
+                {kids.map((k) => <FindingCard key={k.id} f={k} byId={byId} ws={ws} bus={bus} onWin={onWin} onExplain={onExplain} onStatements={onStatements} depth={depth + 1} />)}
               </div>
             </div>
           )}
@@ -356,7 +360,7 @@ function FindingCard({ f, byId, ws, bus, onWin, onExplain, depth = 0, startOpen 
   )
 }
 
-function Account({ ws, reading, bus, onWin, onExplain, win }) {
+function Account({ ws, reading, bus, onWin, onExplain, onStatements, win }) {
   if (!reading) return <div className="py-10 text-center text-sm text-muted">Reading…</div>
   const byId = Object.fromEntries(reading.findings.map((f) => [f.id, f]))
   const roots = reading.findings.filter((f) => !f.cause || !byId[f.cause])
@@ -376,7 +380,7 @@ function Account({ ws, reading, bus, onWin, onExplain, win }) {
             Nothing held long enough, with enough behind it, to be a finding. Start-up is described above and is not judged.
           </div>
         )}
-        {raised.map((f, i) => <FindingCard key={f.id} f={f} byId={byId} ws={ws} bus={bus} onWin={onWin} onExplain={onExplain} startOpen={i === 0} />)}
+        {raised.map((f, i) => <FindingCard key={f.id} f={f} byId={byId} ws={ws} bus={bus} onWin={onWin} onExplain={onExplain} onStatements={onStatements} startOpen={i === 0} />)}
         {notes.length > 0 && (
           <div className="pt-1">
             <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Work that was going on</div>
@@ -416,7 +420,7 @@ function ChartsTab({ ws, focus, win, bus, onWin, reading }) {
   const flat = useMemo(() => defs.flatMap((c) => c.exprs.map((e) => ({ label: e.label, expr: e.expr, alt: e.alt, unit: e.unit || '' }))), [defs])
   const keys = compare ? focus : node ? [node.key] : []
   const { data, loading, err } = useSeries(ws.id, keys, flat, win, 420, !!node)
-  const marks = useMemo(() => (reading?.findings || []).filter((f) => f.level !== 'info' && !f.cause && (!node || f.node === node.label || f.scope !== 'process'))
+  const marks = useMemo(() => (reading?.findings || []).filter((f) => f.level !== 'info' && !f.cause && f.rule !== 'overcommit' && f.rule !== 'forecast' && (!node || f.node === node.label || f.scope !== 'process'))
     .map((f) => ({ from: f.from, to: f.to, level: f.level })), [reading, node])
   if (!node) return <p className="py-8 text-center text-sm text-muted">No process with diagnostic data to chart.</p>
   let off = 0
@@ -711,6 +715,14 @@ function StatementsTab({ ws, win, focus, onReopen }) {
   // is not on screen.
   usePolling(() => { load(); setTick((t) => t + 1) }, 3000, { enabled: !!running })
   const nodes = (data?.nodes || []).filter((n) => n.source)
+  // Start on the process chosen on the timeline when it has statements.
+  const started = useRef(false)
+  useEffect(() => {
+    if (started.current || !nodes.length) return
+    started.current = true
+    if (nodes.some((n) => n.key === focus[0])) setWho(focus[0])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nodes.length])
   const chosen = who === 'all' ? nodes : nodes.filter((n) => n.key === who)
   const shapes = useMemo(() => mergeShapes(chosen).filter((s) => internal || !s.internal).sort((a, b) => (b[sort] || 0) - (a[sort] || 0)), [chosen, sort, internal])
   const total = shapes.reduce((a, s) => a + (s.millis || 0), 0) || 1
@@ -783,7 +795,15 @@ function StatementsTab({ ws, win, focus, onReopen }) {
           </div>
           <Card>
             <div className="space-y-1.5 text-[13px] leading-relaxed">
-              {chosen.map((n) => (
+              {chosen.length > 3 && (() => {
+                const sum = (f) => chosen.reduce((a, n) => a + f(n), 0)
+                const rec = sum((n) => n.stats.ops)
+                const all = sum((n) => n.coverage?.ops || 0)
+                const ms = sum((n) => n.stats.millis)
+                const allMs = sum((n) => n.coverage?.millis || 0)
+                return <p><span className="font-medium text-fg">{chosen.length} processes:</span> <span className="text-fg">{rec.toLocaleString()} operations recorded{all > 0 ? `, of ${num(all)} the metrics counted: ${(100 * rec / all).toFixed(rec / all < 0.01 ? 2 : 1)}% of the operations and ${Math.min(100, 100 * ms / Math.max(1, allMs)).toFixed(0)}% of their time` : ''}.</span> <span className="text-muted">Choose a process above for its own figures.</span></p>
+              })()}
+              {chosen.length <= 3 && chosen.map((n) => (
                 <p key={n.key}><span className="font-medium text-fg">{n.label}</span> <span className="text-muted">from its {n.source === 'profiler' ? 'profiler documents' : "log's slow-operation lines"}: </span>
                   <span className="text-fg">{n.coverage ? n.coverage.sentence : `${n.stats.ops.toLocaleString()} operations recorded; no metrics for this span to set them against.`}</span>
                   {n.otherOps > 0 && <span className="text-muted"> The {n.source === 'profiler' ? 'log' : 'profiler'} holds {n.otherOps.toLocaleString()} for the same span and was not added: they are the same operations.</span>}</p>
@@ -1203,7 +1223,7 @@ export default function MongoDiag() {
       <div className={pageTabs}>
         {TABS.map(([id, label]) => <button key={id} type="button" className={pageTab(tab === id)} onClick={() => setTab(id)}>{label}</button>)}
       </div>
-      {tab === 'account' && <Account ws={ws} reading={reading} bus={bus} onWin={setWin} onExplain={onExplain} win={win} />}
+      {tab === 'account' && <Account ws={ws} reading={reading} bus={bus} onWin={setWin} onExplain={onExplain} onStatements={(w) => { setWin(w); setTab('statements') }} win={win} />}
       {tab === 'charts' && <ChartsTab ws={ws} focus={focus} win={win} bus={bus} onWin={setWin} reading={reading} />}
       {tab === 'explore' && <Explore ws={ws} focus={focus} win={win} bus={bus} onWin={setWin} explainReq={explainReq} clearExplain={() => setExplainReq(null)} />}
       {tab === 'logs' && <LogsTab ws={ws} win={win} focus={focus} bus={bus} onWin={setWin} />}

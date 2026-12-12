@@ -14,6 +14,7 @@ package main
 import (
 	"fmt"
 	"math"
+	"sort"
 	"strconv"
 	"strings"
 )
@@ -205,9 +206,13 @@ func (p *fxParser) factor() (*fxNode, error) {
 			if len(n.args) != 1 || n.args[0].op != 'n' {
 				return nil, fmt.Errorf("lag takes a member number")
 			}
+		case "pctl":
+			if len(n.args) != 2 || n.args[0].op != 'm' || n.args[1].op != 'n' {
+				return nil, fmt.Errorf(`pctl takes a class and a percentile: pctl("reads", 99)`)
+			}
 		case "sum":
 		default:
-			return nil, fmt.Errorf("unknown function %s (rate, peak, min, max, avg, sum, lag)", fn)
+			return nil, fmt.Errorf("unknown function %s (rate, peak, min, max, avg, sum, lag, pctl)", fn)
 		}
 		return n, nil
 	}
@@ -220,6 +225,12 @@ func (n *fxNode) metrics(c *fsCapture, out map[string]bool) {
 	case 'm':
 		out[n.name] = true
 	case 'f':
+		if n.fn == "pctl" {
+			for _, name := range fxHistNames(c, n.args[0].name) {
+				out[name] = true
+			}
+			return
+		}
 		if n.fn == "lag" {
 			for _, m := range c.anatomy().Members {
 				out["replSetGetStatus.members."+strconv.Itoa(m.Idx)+".optimeDate"] = true
@@ -300,6 +311,8 @@ func (n *fxNode) eval(c *fsCapture, cols map[string]*fsBuckets, size int, stepOf
 				}
 			}
 			return out
+		case "pctl":
+			return fxPctl(c, cols, n.args[0].name, n.args[1].num, size)
 		case "lag":
 			idx := int(n.args[0].num)
 			out := fxNaN(size)
@@ -499,9 +512,12 @@ func (c *fsCapture) series(reqs []fxRequest, from, to float64, n int) (*fxResult
 					missing = m
 				}
 			}
-			if missing != "" && node.op == 'f' && node.fn != "sum" && node.fn != "lag" {
+			if missing != "" && node.op == 'f' && node.fn != "sum" && node.fn != "lag" && node.fn != "pctl" {
 				s.Err = "this capture has no metric " + missing
 			}
+		}
+		if node.op == 'f' && node.fn == "pctl" && s.Unit == "" {
+			s.Unit = "µs"
 		}
 		if node.op == 'f' && s.Unit == "" && (node.fn == "rate" || node.fn == "peak") {
 			if u := fsUnit(node.args[0].name); u != "" {
@@ -533,4 +549,89 @@ func fsUnit(name string) string {
 		return "s"
 	}
 	return ""
+}
+
+// fxHistNames lists the metrics of one latency histogram: reads, writes, commands or
+// transactions.
+func fxHistNames(c *fsCapture, class string) []string {
+	prefix := "serverStatus.opLatencies." + class + ".histogram."
+	var out []string
+	for i := range c.Metrics {
+		if strings.HasPrefix(c.Metrics[i].Name, prefix) {
+			out = append(out, c.Metrics[i].Name)
+		}
+	}
+	return out
+}
+
+// fxPctl is a latency percentile per bucket, in microseconds, from the server's own
+// histogram. The histogram is a list of (lower bound, count so far) that gains an entry
+// the first time a bound is used, so entries are matched by their bound and never by
+// their position. The answer is the upper edge of the bound the percentile falls in: the
+// server's buckets double, so it is right to within a factor of two and says so by being
+// a round number.
+func fxPctl(c *fsCapture, cols map[string]*fsBuckets, class string, q float64, size int) []float64 {
+	out := fxNaN(size)
+	prefix := "serverStatus.opLatencies." + class + ".histogram."
+	type slot struct{ micros, count *fsBuckets }
+	var slots []slot
+	for i := 0; i < 64; i++ {
+		m, k := cols[prefix+strconv.Itoa(i)+".micros"], cols[prefix+strconv.Itoa(i)+".count"]
+		if m == nil || k == nil {
+			if i > 0 {
+				break
+			}
+			continue
+		}
+		slots = append(slots, slot{m, k})
+	}
+	if len(slots) == 0 || q <= 0 || q > 100 {
+		return out
+	}
+	prev := map[float64]float64{}
+	have := false
+	for b := 0; b < size; b++ {
+		cur := map[float64]float64{}
+		for _, s := range slots {
+			if bound, n := s.micros.Max[b], s.count.Max[b]; !math.IsNaN(bound) && !math.IsNaN(n) {
+				cur[bound] = n
+			}
+		}
+		if len(cur) == 0 {
+			continue
+		}
+		if have {
+			bounds := make([]float64, 0, len(cur))
+			total := 0.0
+			for bound, n := range cur {
+				bounds = append(bounds, bound)
+				if d := n - prev[bound]; d > 0 {
+					total += d
+				}
+			}
+			sort.Float64s(bounds)
+			if total >= 1 {
+				need := total * q / 100
+				run := 0.0
+				for i, bound := range bounds {
+					if d := cur[bound] - prev[bound]; d > 0 {
+						run += d
+					}
+					if run >= need {
+						upper := bound * 2
+						if i+1 < len(bounds) {
+							upper = bounds[i+1]
+						}
+						if bound == 0 && upper == 0 {
+							upper = 1
+						}
+						out[b] = upper
+						break
+					}
+				}
+			}
+		}
+		prev, have = cur, true
+	}
+	return out
 }

@@ -264,6 +264,17 @@ func mdBuild(label, source string, owner int64, stackID int64, stackName string,
 		rec := lsNewBundle(label, origin, stackID, stackName, logs)
 		ws.LogBundle = rec.ID
 		usable++
+		// Kept on disk too: the bundle itself lives in memory and a restart loses it.
+		if dir, err := mdDir(); err == nil {
+			d := filepath.Join(dir, ws.ID, "logs")
+			if os.MkdirAll(d, 0o700) == nil {
+				for i := range ws.Nodes {
+					if n := &ws.Nodes[i]; n.LogSrc >= 0 {
+						os.WriteFile(filepath.Join(d, n.Key+".log"), logs[n.LogSrc].Data, 0o600)
+					}
+				}
+			}
+		}
 	}
 	if usable == 0 {
 		msg := "no diagnostic data or MongoDB log was found in that"
@@ -597,6 +608,7 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 		}
 		fs = append(fs, f)
 	}
+	mdLogJoin(ws, fs)
 	fs = append(fs, mdOvercommit(ws, from, to)...)
 	fs = mdGroupSame(ws, fs)
 	byID := map[string]*fdFinding{}
@@ -665,6 +677,68 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 				f.Cause = g.ID
 				break
 			}
+		}
+	}
+	// What a host-wide finding explains on each of its processes: nine journals slow at
+	// once is the storage they share, and one member's slow writes over the same seconds
+	// belong under it.
+	overlaps := func(a, b *fdFinding) bool {
+		lo, hi := math.Max(a.From, b.From), math.Min(a.To, b.To)
+		return hi-lo >= 0.3*math.Min(a.To-a.From, b.To-b.From) && hi > lo
+	}
+	explains := func(cause, rule string) bool {
+		for _, r := range fdGates[cause] {
+			if r == rule {
+				return true
+			}
+		}
+		return false
+	}
+	for i := range fs {
+		h := &fs[i]
+		if h.Scope != "host" || h.Level == "info" || h.Rule == "overcommit" {
+			continue
+		}
+		for j := range fs {
+			f := &fs[j]
+			if i == j || f.Cause != "" || f.Scope == "host" || hostOf[f.Node] != hostOf[h.Node] {
+				continue
+			}
+			if explains(h.Rule, f.Rule) && overlaps(h, f) && h.Cause != f.ID {
+				f.Cause = h.ID
+			}
+		}
+	}
+	// A router has no data of its own: when it was slow or failing while a shard had a
+	// finding, the shard's finding is where to look.
+	kindOf := map[string]*mdNode{}
+	for k := range ws.Nodes {
+		kindOf[ws.Nodes[k].Label] = &ws.Nodes[k]
+	}
+	for i := range fs {
+		f := &fs[i]
+		n := kindOf[f.Node]
+		if n == nil || n.Kind != "mongos" || f.Cause != "" || (f.Rule != "latency" && f.Rule != "errors" && f.Rule != "queue" && f.Rule != "timeouts") {
+			continue
+		}
+		best, bestSpan := -1, 0.0
+		for j := range fs {
+			g := &fs[j]
+			m := kindOf[g.Node]
+			if i == j || g.Level == "info" || m == nil || m.Role != "shard member" || g.Rule == f.Rule || g.Rule == "overcommit" || !overlaps(g, f) {
+				continue
+			}
+			// The shard's own root, not one of its consequences.
+			if g.Cause != "" && byID[g.Cause] != nil && kindOf[byID[g.Cause].Node] != nil && kindOf[byID[g.Cause].Node].Role == "shard member" {
+				continue
+			}
+			if span := math.Min(g.To, f.To) - math.Max(g.From, f.From); span > bestSpan {
+				best, bestSpan = j, span
+			}
+		}
+		if best >= 0 {
+			f.Cause = fs[best].ID
+			f.Detail = strings.TrimSpace(f.Detail + " Over the same seconds " + fs[best].Node + ", a shard behind this router, had the finding this is listed under.")
 		}
 	}
 	// Rebuild Explains from Cause, drop dangling causes, break cycles.
@@ -1482,14 +1556,48 @@ func (a *App) handleMDGet(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	// The log bundle lives in memory; say so when a restart has dropped it.
-	if ws.LogBundle != "" && lsGet(ws.LogBundle) == nil {
-		ws.mu.Lock()
-		ws.LogBundle = ""
-		ws.Notes = append(ws.Notes, "The logs of this workspace were read in an earlier run of DBCanvas and are no longer held; read the nodes again to have them back.")
-		ws.mu.Unlock()
-	}
+	ws.restoreLogs()
 	writeJSON(w, http.StatusOK, ws)
+}
+
+// restoreLogs rebuilds the workspace's log bundle from the copies kept on disk when a
+// restart of DBCanvas has dropped the one in memory.
+func (ws *mdWorkspace) restoreLogs() {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if ws.LogBundle == "" || lsGet(ws.LogBundle) != nil {
+		return
+	}
+	dir, err := mdDir()
+	if err != nil {
+		return
+	}
+	var logs []lsInput
+	for i := range ws.Nodes {
+		n := &ws.Nodes[i]
+		if n.LogSrc < 0 {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(dir, ws.ID, "logs", n.Key+".log"))
+		if err != nil {
+			n.LogSrc = -1
+			continue
+		}
+		n.LogSrc = len(logs)
+		logs = append(logs, lsInput{Name: n.Label, Path: n.LogFile, Origin: "node", Engine: pktEngineMongoDB, Data: data})
+	}
+	if len(logs) == 0 {
+		ws.LogBundle = ""
+		ws.Notes = append(ws.Notes, "The logs of this workspace are no longer held; read the nodes again to have them back.")
+		return
+	}
+	origin := "upload"
+	if ws.Source == "stack" {
+		origin = "node"
+	}
+	ws.LogBundle = lsNewBundle(ws.Label, origin, ws.StackID, ws.StackName, logs).ID
+	ws.readings = nil
+	ws.save()
 }
 
 func (a *App) handleMDDelete(w http.ResponseWriter, r *http.Request) {

@@ -397,3 +397,64 @@ func TestProfilerDocumentIsASlowOperation(t *testing.T) {
 		t.Fatalf("digest: %d ops, %d documents, %d scans, %d shapes", stats.Ops, stats.Docs, stats.Collscans, len(stats.Digest))
 	}
 }
+
+// The log says how a process ended: an orderly shutdown, a fatal assertion, or nothing at
+// all, which is a process killed from outside. The first lines a new process writes
+// before it announces itself are its own.
+func TestLogSaysHowAProcessEnded(t *testing.T) {
+	line := func(ts, rest string) string { return `{"t":{"$date":"2026-12-12T` + ts + `+00:00"},` + rest + "}\n" }
+	log := line("00:00:01.000", `"s":"I","c":"CONTROL","id":4615611,"ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":1}`) +
+		line("00:49:09.372", `"s":"I","c":"NETWORK","id":22944,"ctx":"conn713","msg":"Connection ended"`) +
+		line("01:04:09.900", `"s":"I","c":"CONTROL","id":23285,"ctx":"main","msg":"Automatically disabling TLS 1.0"`) +
+		line("01:04:10.100", `"s":"I","c":"CONTROL","id":4615611,"ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":2}`) +
+		line("02:00:00.000", `"s":"I","c":"CONTROL","id":23377,"ctx":"SignalHandler","msg":"Received signal","attr":{"signal":15,"signalName":"Terminated"}`) +
+		line("02:00:01.000", `"s":"I","c":"CONTROL","id":4784931,"ctx":"SignalHandler","msg":"mongod shutdown complete"`) +
+		line("02:00:30.000", `"s":"I","c":"CONTROL","id":4615611,"ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":3}`)
+	ss := mlStarts([]byte(log))
+	if len(ss) != 3 {
+		t.Fatalf("%d starts, want 3", len(ss))
+	}
+	if ss[1].Clean || ss[1].Fatal || fdPlain(fgClock(ss[1].LastBefore)) != "00:49:09" {
+		t.Fatalf("the killed process: %+v", ss[1])
+	}
+	if !ss[2].Clean || ss[2].Signal != "Terminated" {
+		t.Fatalf("the orderly shutdown: %+v", ss[2])
+	}
+}
+
+// Percentiles come from the server's histogram, matched by bound and not by position: the
+// list gains an entry the first time a bound is used, and every later entry moves down.
+func TestPercentilesFromTheHistogram(t *testing.T) {
+	nan := math.NaN()
+	col := func(v ...float64) *fsBuckets { return &fsBuckets{Max: v} }
+	p := "serverStatus.opLatencies.reads.histogram."
+	// Three intervals. At first two bounds exist (64 µs and 512 µs). In the third a new
+	// bound, 8 µs, has appeared in front of them, so 64 µs is now entry 1 and 512 µs entry 2.
+	cols := map[string]*fsBuckets{
+		p + "0.micros": col(64, 64, 8), p + "0.count": col(100, 190, 5),
+		p + "1.micros": col(512, 512, 64), p + "1.count": col(10, 20, 280),
+		p + "2.micros": col(nan, nan, 512), p + "2.count": col(nan, nan, 120),
+	}
+	p50 := fxPctl(nil, cols, "reads", 50, 3)
+	p99 := fxPctl(nil, cols, "reads", 99, 3)
+	// Interval 2: 90 operations at 64 µs and 10 at 512 µs.
+	if p50[1] != 512 || p99[1] != 1024 {
+		t.Fatalf("second interval: p50 %v (want 512, the upper edge of the 64 µs bucket), p99 %v", p50[1], p99[1])
+	}
+	// Interval 3: 5 at 8 µs, 90 at 64 µs, 100 at 512 µs, read through the shift.
+	if p50[2] != 1024 || !math.IsNaN(p50[0]) {
+		t.Fatalf("third interval: p50 %v, first %v", p50[2], p50[0])
+	}
+	// A server that records no histogram gives no percentile and no error.
+	st := fsNewStore(t.TempDir())
+	c, _ := fsFixture(t, st, "metrics.shard80")
+	res, err := c.series([]fxRequest{{Expr: `pctl("reads", 99)`}}, 0, 0, 12)
+	if err != nil || res.Series[0].Err != "" {
+		t.Fatalf("%v %q", err, res.Series[0].Err)
+	}
+	for _, v := range res.Series[0].V {
+		if !math.IsNaN(v) {
+			t.Fatalf("a percentile from a capture with no histogram: %v", v)
+		}
+	}
+}

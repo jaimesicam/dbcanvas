@@ -91,6 +91,12 @@ The rules exist to be quiet on a healthy server and right on a sick one.
 - **One event, once.** An election is stated once for the set with who saw it, and "a
   member was unreachable" is joined to what that member's own capture says: a gap and a
   new process is a member that was down, not cut off.
+- **The log names what the metrics time.** When a process's log was read with its data, a
+  restart says how the process ended: an orderly shutdown (with the signal), a fatal
+  assertion, or a log that stops mid-work with no shutdown line, which is a process killed
+  from outside. The time is the log's last line, which is later than the last sample: the
+  final minute of a process that dies is not in its diagnostic data. Failed commands are
+  named from the log's own error names.
 - **Confidence** is stated: measured, derived from two counters, or inferred. A rule whose
   thresholds have no lab run behind them yet is marked *first threshold*.
 
@@ -105,7 +111,9 @@ written every ten seconds and members hear of one another by heartbeat.
 - **Expressions** combine metrics: a name in double quotes is its value, and `rate()`,
   `peak()`, `min()`, `max()`, `sum()` and `+ - * /` work bucket by bucket.
   `rate("serverStatus.opLatencies.reads.latency") / rate("serverStatus.opLatencies.reads.ops") / 1000`
-  is the average read latency in milliseconds; `lag(1)` is how far member 1 is behind.
+  is the average read latency in milliseconds; `lag(1)` is how far member 1 is behind;
+  `pctl("reads", 99)` is the 99th percentile of read latency per interval, from the
+  server's own histogram where it records one (8.3 does; 6.0 to 8.0 do not).
 - **What moved in this window** compares every metric that ever changed between the window
   and the stretch just before it, counters as rates, and ranks them by how far outside
   their own usual range they went and how much that amounts to. *First* is when each left
