@@ -59,6 +59,11 @@ Everything on the page shows **one window in time**.
   it the findings it explains. Over a long window the account names the dozen things that
   weigh most (what ended a process, lost writes or cost a majority before what slowed the
   work) and says how many more are in the list.
+- **Headroom**, beside the account, is how close each resource of the chosen process came
+  to its limit in the window: the host's CPU, memory and busiest disk, connections, the
+  cache and its dirty share (against the 20% at which clients must evict), read and write
+  tickets, each as its typical level and its peak; and the oplog window, how long a member
+  can be away and still catch up (or, until the oplog first fills, how much it holds).
 - **Charts** are the chosen charts of the chosen process, each drawn with the band between
   the lowest and highest sample of every bucket, so a two-second dip is visible at any
   zoom. With several processes chosen, a chart that has one line overlays them.

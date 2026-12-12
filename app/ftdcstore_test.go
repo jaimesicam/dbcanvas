@@ -842,3 +842,29 @@ func TestOneShardDoingTheWork(t *testing.T) {
 		t.Errorf("the evidence does not parse: %v", err)
 	}
 }
+
+// Headroom reads each resource against its limit; shares stay shares.
+func TestHeadroomOfAFixture(t *testing.T) {
+	st := fsNewStore(t.TempDir())
+	for _, name := range []string{"metrics.rs70-mongo01", "metrics.mongos80"} {
+		c, _ := fsFixture(t, st, name)
+		hs := c.headroom(0, 0)
+		keys := map[string]fdHead{}
+		for _, h := range hs {
+			keys[h.Key] = h
+			if h.Key != "oplog" && (h.Typical < 0 || h.Peak < h.Typical-1e-9 || h.Peak > 1.5) {
+				t.Errorf("%s %s: typical %v peak %v", name, h.Key, h.Typical, h.Peak)
+			}
+		}
+		if _, ok := keys["connections"]; !ok {
+			t.Errorf("%s: no connections headroom (%d rows)", name, len(hs))
+		}
+		if strings.Contains(name, "mongos") {
+			if _, ok := keys["cache"]; ok {
+				t.Errorf("a router has a cache headroom")
+			}
+		} else if _, ok := keys["cache"]; !ok {
+			t.Errorf("%s: no cache headroom", name)
+		}
+	}
+}

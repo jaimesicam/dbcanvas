@@ -136,7 +136,9 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
     g.font = '11px var(--ui-text, sans-serif)'
     g.textBaseline = 'middle'
     // Findings lane: what happened, at a glance.
-    const whole = new Set((reading?.findings || []).filter((f) => f.rule === 'overcommit' || f.rule === 'forecast' || f.rule.startsWith('setting')).map((f) => f.id))
+    // What holds for most of the window is said in the account; on the lane it would
+    // hide everything else.
+    const whole = new Set((reading?.findings || []).filter((f) => f.rule === 'overcommit' || f.rule === 'forecast' || f.rule.startsWith('setting') || f.to - f.from > 0.6 * ((win?.to || to) - (win?.from || from))).map((f) => f.id))
     const roots = (reading?.findings || []).filter((f) => !whole.has(f.id) && (!f.cause || whole.has(f.cause)) && (f.worst || f.level) !== 'info')
     for (const f of roots) {
       const a = X(f.from)
@@ -416,7 +418,45 @@ function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, depth =
   )
 }
 
-function Account({ ws, reading, bus, onWin, onExplain, onStatements, win }) {
+// Headroom is how close each resource of one process came to its limit in the window.
+function Headroom({ ws, reading, focus }) {
+  const withHead = ws.nodes.filter((n) => reading?.nodes?.[n.key]?.headroom?.length)
+  const [pick, setPick] = useState(null)
+  if (withHead.length === 0) return null
+  const node = withHead.find((n) => n.key === pick) || withHead.find((n) => n.key === focus?.[0]) || withHead.find((n) => n.kind !== 'mongos') || withHead[0]
+  const rows = reading.nodes[node.key].headroom
+  // A full cache is the engine working as meant: it is drawn, not coloured as a warning.
+  const toneOf = (h) => (h.key === 'cache' ? 'var(--primary)' : h.peak >= 0.9 ? 'var(--danger)' : h.peak >= 0.75 ? 'var(--warning)' : 'var(--success)')
+  return (
+    <Card title="Headroom" subtitle="How close each resource came to its limit in this window: the bar is its typical level, the tick its peak">
+      {withHead.length > 1 && (
+        <select className={`${inputCls} mb-2 w-full px-2 py-1 text-xs`} value={node.key} onChange={(e) => setPick(e.target.value)}>
+          {withHead.map((n) => <option key={n.key} value={n.key}>{n.label}</option>)}
+        </select>
+      )}
+      <div className="space-y-2">
+        {rows.map((h) => (h.key === 'oplog' ? (
+          <div key={h.key} className="text-[12px]" title={h.note}>
+            <div className="flex justify-between"><span className="text-fg">{h.label}</span><span className="font-mono text-fg">{dur(h.peak)}</span></div>
+            <p className="text-[11px] leading-snug text-muted">{h.note}</p>
+          </div>
+        ) : (
+          <div key={h.key} className="text-[12px]" title={h.note || `${h.label}: typically ${Math.round(h.typical * 100)}%, at most ${Math.round(h.peak * 100)}% of ${h.limit}`}>
+            <div className="flex justify-between gap-2"><span className="truncate text-fg">{h.label}{h.scope === 'host' && <span className="text-muted"> (host)</span>}</span><span className="shrink-0 font-mono text-muted">{Math.round(h.typical * 100)}% · <span style={{ color: toneOf(h) }}>{Math.round(h.peak * 100)}%</span></span></div>
+            <div className="relative mt-0.5 h-1.5 rounded bg-surface2">
+              <div className="h-1.5 rounded" style={{ width: `${Math.min(100, h.typical * 100)}%`, background: toneOf(h), opacity: 0.55 }} />
+              <div className="absolute top-[-2px] h-[10px] w-[2px] rounded" style={{ left: `calc(${Math.min(100, h.peak * 100)}% - 1px)`, background: toneOf(h) }} />
+            </div>
+            {h.note && <p className="mt-0.5 text-[11px] leading-snug text-muted">{h.note}</p>}
+            <div className="text-[10.5px] text-muted">of {h.limit}</div>
+          </div>
+        )))}
+      </div>
+    </Card>
+  )
+}
+
+function Account({ ws, reading, bus, onWin, onExplain, onStatements, win, focus }) {
   if (!reading) return <div className="py-10 text-center text-sm text-muted">Reading…</div>
   const byId = Object.fromEntries(reading.findings.map((f) => [f.id, f]))
   const roots = reading.findings.filter((f) => !f.cause || !byId[f.cause])
@@ -444,6 +484,8 @@ function Account({ ws, reading, bus, onWin, onExplain, onStatements, win }) {
           </div>
         )}
       </div>
+      <div className="space-y-4">
+      <Headroom ws={ws} reading={reading} focus={focus} />
       <Card title="Events" subtitle="Things with a moment, in order">
         {reading.events.length === 0 && <p className="text-xs text-muted">None in this window.</p>}
         <ol className="space-y-2">
@@ -461,6 +503,7 @@ function Account({ ws, reading, bus, onWin, onExplain, onStatements, win }) {
           ))}
         </ol>
       </Card>
+      </div>
     </div>
   )
 }
@@ -1634,7 +1677,7 @@ export default function MongoDiag() {
       <div className={pageTabs}>
         {TABS.map(([id, label]) => <button key={id} type="button" className={pageTab(tab === id)} onClick={() => setTab(id)}>{label}</button>)}
       </div>
-      {tab === 'account' && <Account ws={ws} reading={reading} bus={bus} onWin={setWin} onExplain={onExplain} onStatements={(w) => { setWin(w); setTab('statements') }} win={win} />}
+      {tab === 'account' && <Account ws={ws} focus={focus} reading={reading} bus={bus} onWin={setWin} onExplain={onExplain} onStatements={(w) => { setWin(w); setTab('statements') }} win={win} />}
       {tab === 'charts' && <ChartsTab ws={ws} focus={focus} win={win} bus={bus} onWin={setWin} reading={reading} />}
       {tab === 'explore' && <Explore ws={ws} focus={focus} win={win} bus={bus} onWin={setWin} explainReq={explainReq} clearExplain={() => setExplainReq(null)} />}
       {tab === 'logs' && <LogsTab ws={ws} win={win} focus={focus} bus={bus} onWin={setWin} onStale={() => mdApi.get(ws.id).then((w) => setWs((cur) => (cur && cur.id === w.id ? w : cur))).catch(() => {})} />}

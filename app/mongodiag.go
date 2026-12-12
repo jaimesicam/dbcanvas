@@ -450,6 +450,8 @@ type mdNodeReading struct {
 	Step  float64            `json:"step"`
 	Quiet bool               `json:"quiet"`
 	Err   string             `json:"err,omitempty"`
+	// Headroom is how close each resource came to its limit in the window.
+	Headroom []fdHead `json:"headroom,omitempty"`
 }
 
 func (ws *mdWorkspace) read(from, to float64) (*mdReading, error) {
@@ -473,6 +475,7 @@ func (ws *mdWorkspace) read(from, to float64) (*mdReading, error) {
 	ws.bind()
 	per := make([]*fdReading, len(ws.Nodes))
 	errs := make([]string, len(ws.Nodes))
+	heads := make([][]fdHead, len(ws.Nodes))
 	var wg sync.WaitGroup
 	sem := make(chan struct{}, 4)
 	for i := range ws.Nodes {
@@ -499,10 +502,18 @@ func (ws *mdWorkspace) read(from, to float64) (*mdReading, error) {
 				return
 			}
 			per[i] = rd
+			heads[i] = c.headroom(from, to)
 		}(i)
 	}
 	wg.Wait()
 	out := mdMerge(ws, per, from, to)
+	for i, h := range heads {
+		if len(h) > 0 {
+			nr := out.Nodes[ws.Nodes[i].Key]
+			nr.Headroom = h
+			out.Nodes[ws.Nodes[i].Key] = nr
+		}
+	}
 	for i, e := range errs {
 		if e != "" {
 			nr := out.Nodes[ws.Nodes[i].Key]
