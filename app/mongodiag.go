@@ -70,6 +70,7 @@ type mdWorkspace struct {
 
 	mu       sync.Mutex
 	readings map[string]*mdReading
+	stmts    map[string][]msNode
 	// bound is set once the nodes share their captures' own anatomy: see bind.
 	bound bool
 }
@@ -1665,7 +1666,7 @@ func (ws *mdWorkspace) restoreLogs() {
 		origin = "node"
 	}
 	ws.LogBundle = lsNewBundle(ws.Label, origin, ws.StackID, ws.StackName, logs).ID
-	ws.readings = nil
+	ws.readings, ws.stmts = nil, nil
 	ws.save()
 }
 

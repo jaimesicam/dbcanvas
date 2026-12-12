@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -722,5 +723,69 @@ func TestGapBetweenSamples(t *testing.T) {
 	}
 	if _, err := fxParse("gap(1)"); err == nil {
 		t.Errorf("gap(1) parsed")
+	}
+}
+
+// A forecast follows the current trend, not the whole window: forty minutes of a disk
+// filling at the end of four quiet hours is a disk filling.
+func TestForecastFollowsTheCurrentTrend(t *testing.T) {
+	const n = 480 // four hours at 30 s
+	g := &fg{from: 0, to: n * 30, step: 30, n: n, t: make([]float64, n)}
+	v := make([]float64, n)
+	for i := range v {
+		v[i] = 400e9 + 2e6*math.Sin(float64(i)/5)
+		if i >= 400 {
+			v[i] -= float64(i-400) * 30 * 3e6 // 3 MB/s from 3 h 20 min
+		}
+	}
+	slope, _, _, i0, ok := g.trend(v)
+	if !ok {
+		t.Fatal("forty minutes of filling at the end was not a trend")
+	}
+	if i0 < 380 || i0 > 410 {
+		t.Errorf("the trend starts at %d, want near 400", i0)
+	}
+	if math.Abs(-slope-3e6) > 0.3e6 {
+		t.Errorf("rate %v B/s, want 3 MB/s", -slope)
+	}
+	// Twenty minutes is not enough.
+	for i := range v {
+		v[i] = 400e9
+		if i >= 440 {
+			v[i] -= float64(i-440) * 30 * 3e6
+		}
+	}
+	if _, _, _, _, ok := g.trend(v); ok {
+		t.Errorf("twenty minutes of filling was taken as a trend")
+	}
+}
+
+// Where a statement's time went, the plans it ran with and when, from its own lines.
+func TestStatementTimeAndPlans(t *testing.T) {
+	line := func(ts string, dur int, plan string, extra string) string {
+		return `{"t":{"$date":"2026-12-12T01:` + ts + `.000+00:00"},"s":"I","c":"COMMAND","id":51803,"ctx":"conn1","msg":"Slow query","attr":{"type":"command","ns":"shop.orders","command":{"find":"orders","filter":{"status":"x"}},"planSummary":"` + plan + `","docsExamined":100,"nreturned":1,"durationMillis":` + strconv.Itoa(dur) + `,"workingMillis":` + strconv.Itoa(dur) + extra + `}}`
+	}
+	log := strings.Join([]string{
+		line("00:10", 100, "IXSCAN { status: 1 }", `,"cpuNanos":20000000,"storage":{"data":{"bytesRead":1,"timeReadingMicros":70000}}`),
+		line("00:20", 100, "IXSCAN { status: 1 }", `,"cpuNanos":20000000,"storage":{"data":{"bytesRead":1,"timeReadingMicros":70000}}`),
+		line("05:00", 900, "COLLSCAN", `,"cpuNanos":800000000,"waitForWriteConcernDurationMillis":0,"queues":{"execution":{"totalTimeQueuedMicros":50000}}`),
+	}, "\n") + "\n"
+	recs := msInWindow(lsFoldMongo([]byte(log)), 0, 4e9)
+	st, _ := lsMongoScanSlow(recs)
+	from := float64(time.Date(2026, 12, 12, 1, 0, 0, 0, time.UTC).Unix())
+	msEnrich(recs, &st, from, from+600)
+	if len(st.Digest) != 1 {
+		t.Fatalf("%d shapes", len(st.Digest))
+	}
+	s := st.Digest[0]
+	tm := s.Time
+	if tm == nil || tm.Total != 1100 || math.Abs(tm.CPU-840) > 0.01 || math.Abs(tm.Disk-140) > 0.01 || math.Abs(tm.Queued-50) > 0.01 || math.Abs(tm.Other-70) > 0.01 || !tm.CPUKnown {
+		t.Errorf("time split: %+v", tm)
+	}
+	if len(s.PlanSpans) != 2 || s.PlanSpans[0].Plan != "IXSCAN { status: 1 }" || s.PlanSpans[0].Ops != 2 || s.PlanSpans[1].Plan != "COLLSCAN" || s.PlanSpans[1].First-from != 300 {
+		t.Errorf("plan spans: %+v", s.PlanSpans)
+	}
+	if len(s.Runs) != 3 || s.Runs[2].Plan != 1 || s.Runs[2].MaxMs != 900 || s.Runs[0].Plan != 0 || s.Runs[0].T-from != 12.5 {
+		t.Errorf("runs: %+v", s.Runs)
 	}
 }

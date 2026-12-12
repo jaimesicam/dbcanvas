@@ -707,23 +707,201 @@ function LogsTab({ ws, win, focus, bus, onWin, onStale }) {
 // --------------------------------------------------------------------------- statements
 
 // mergeShapes adds the same statement shape across processes.
+const TIME_PARTS = ['queued', 'locks', 'writeConcern', 'cache', 'storage', 'disk', 'planning', 'cpu', 'other']
+
 function mergeShapes(nodes) {
   const by = new Map()
   for (const n of nodes) {
     for (const s of n.stats?.digest || []) {
       const k = s.key
+      const member = { label: n.label, ops: s.ops, millis: s.millis, maxMs: s.maxMs, docsExamined: s.docsExamined, returned: s.returned, plan: (s.plans || [])[0]?.name || '', hist: s.hist || [], time: s.time }
+      // Runs carry their plan by name: the index is each process's own.
+      const runs = (s.runs || []).map((r) => ({ ...r, planName: r.plan >= 0 ? s.planSpans?.[r.plan]?.plan || '' : '' }))
       const m = by.get(k)
-      if (!m) { by.set(k, { ...s, plans: [...(s.plans || [])], where: [n.label] }); continue }
+      if (!m) {
+        by.set(k, { ...s, plans: [...(s.plans || [])], where: [n.label], members: [member], runs, planSpans: (s.planSpans || []).map((p) => ({ ...p })), time: s.time ? { ...s.time } : null })
+        continue
+      }
       for (const f of ['ops', 'millis', 'waitedMs', 'cpuNanos', 'docsExamined', 'keysExamined', 'returned', 'bytesRead', 'timeReadingMicros', 'collscans', 'inMemSorts', 'spilled', 'writeConflicts']) m[f] = (m[f] || 0) + (s[f] || 0)
       if (s.maxMs > m.maxMs) { m.maxMs = s.maxMs; m.sample = s.sample }
       m.firstTs = Math.min(m.firstTs, s.firstTs)
       m.lastTs = Math.max(m.lastTs, s.lastTs)
       for (const p of s.plans || []) { const q = m.plans.find((x) => x.name === p.name); if (q) q.ops += p.ops; else m.plans.push({ ...p }) }
+      for (const p of s.planSpans || []) {
+        const q = m.planSpans.find((x) => x.plan === p.plan)
+        if (q) { q.ops += p.ops; q.millis += p.millis; q.docsExamined += p.docsExamined; q.first = Math.min(q.first, p.first); q.last = Math.max(q.last, p.last) } else m.planSpans.push({ ...p })
+      }
+      if (s.time) {
+        if (!m.time) m.time = { ...s.time }
+        else { for (const f of ['total', ...TIME_PARTS]) m.time[f] = (m.time[f] || 0) + (s.time[f] || 0); m.time.cpuKnown = m.time.cpuKnown && s.time.cpuKnown; m.time.scaled = m.time.scaled || s.time.scaled }
+      }
+      for (const r of runs) {
+        const q = m.runs.find((x) => Math.abs(x.t - r.t) < 1e-3)
+        if (!q) { m.runs.push(r); continue }
+        q.avgMs = (q.avgMs * q.ops + r.avgMs * r.ops) / (q.ops + r.ops)
+        q.ops += r.ops
+        if (r.maxMs > q.maxMs) { q.maxMs = r.maxMs; q.planName = r.planName }
+      }
       if (!m.index && s.index) m.index = s.index
       m.where.push(n.label)
+      m.members.push(member)
     }
   }
+  for (const m of by.values()) {
+    m.runs.sort((a, b) => a.t - b.t)
+    m.planSpans.sort((a, b) => a.first - b.first)
+  }
   return [...by.values()]
+}
+
+// histP reads a percentile back from a shape's duration histogram: four buckets per
+// doubling, bucket b holding durations up to 2^((b+1)/4) - 1 ms.
+function histP(hist, p) {
+  const total = hist.reduce((a, [, n]) => a + n, 0)
+  if (!total) return null
+  let run = 0
+  for (const [b, n] of hist) {
+    run += n
+    if (run >= p * total) return Math.pow(2, (b + 1) / 4) - 1
+  }
+  return null
+}
+
+const TIME_LOOK = {
+  queued: ['Queued for admission', 'var(--color-node-5)', 'Most of its time it was queued for admission: the server was already running as many operations as it lets in at once. The queue is the cause of the wait, not this statement.'],
+  locks: ['Waiting for locks', 'var(--danger)', 'Most of its time it waited for locks other operations held: what held them is in the operations that ran at the same time.'],
+  writeConcern: ['Waiting for the write concern', 'var(--warning)', 'Most of its time it waited for other members to acknowledge the write (the write concern). Their lag, their disks and the network to them are the usual reason; a primary too starved to send them its oplog is the other.'],
+  cache: ['Evicting from the cache', 'var(--color-node-4)', 'Most of its time it was evicting pages from the cache itself before it could go on: the cache was too full of changes not yet written.'],
+  storage: ['Other storage-engine waits', 'var(--color-node-3)', 'Most of its time it waited inside the storage engine.'],
+  disk: ['Reading from disk', 'var(--info)', 'Most of its time it was reading from disk: what it needs is not in the cache. Fewer documents examined (an index) or a larger cache are the two ways out.'],
+  planning: ['Choosing a plan', 'var(--color-node-2)', 'Most of its time went on choosing a plan: the plan cache does not keep one for it, or keeps replanning.'],
+  cpu: ['On the CPU', 'var(--primary)', 'Most of its time it was on the CPU: it does a lot of work each run (documents examined, sorting, computing). Examining fewer documents is what makes it cheaper.'],
+  other: ['Not attributed', 'var(--muted)', 'Most of its time is not attributed by the server: yields, sending results to the client, or work it does not count.'],
+}
+
+function TimeSplit({ t }) {
+  if (!t || !t.total) return null
+  const parts = TIME_PARTS.map((k) => [k, t[k] || 0]).filter(([, v]) => v > 0.005 * t.total)
+  const [top] = [...parts].sort((a, b) => b[1] - a[1])
+  return (
+    <div className="mt-3">
+      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Where its time went</div>
+      <div className="flex h-3 overflow-hidden rounded bg-surface2">
+        {parts.map(([k, v]) => <div key={k} className="h-3" title={`${TIME_LOOK[k][0]}: ${num(v, 'ms')} (${(100 * v / t.total).toFixed(1)}%)`} style={{ width: `${100 * v / t.total}%`, background: TIME_LOOK[k][1] }} />)}
+      </div>
+      <div className="mt-1 flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted">
+        {parts.map(([k, v]) => <span key={k} className="inline-flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-sm" style={{ background: TIME_LOOK[k][1] }} />{TIME_LOOK[k][0]} {(100 * v / t.total).toFixed(v / t.total < 0.1 ? 1 : 0)}%</span>)}
+      </div>
+      {top && top[1] >= 0.5 * t.total && <p className="mt-1.5 text-[12.5px] leading-relaxed text-fg">{TIME_LOOK[top[0]][2]}</p>}
+      <p className="mt-1 text-[11px] text-muted">From what the server recorded for each run{t.cpuKnown ? '' : '; this server does not report CPU time, so it is inside "not attributed"'}{t.scaled ? '; the parts overlapped and are scaled to the whole' : ''}.</p>
+    </div>
+  )
+}
+
+// RunsChart is a shape's executions over the window: the slowest of each slice as a bar,
+// coloured by the plan it used, and the mean as a tick.
+function RunsChart({ s, from, to }) {
+  const runs = s.runs || []
+  if (runs.length < 2 || !(to > from)) return null
+  const names = (s.planSpans || []).map((p) => p.plan)
+  const colours = ['var(--primary)', 'var(--warning)', 'var(--danger)', 'var(--color-node-3)', 'var(--color-node-4)']
+  const colour = (name) => (names.indexOf(name) >= 0 ? colours[names.indexOf(name) % colours.length] : 'var(--primary)')
+  const top = Math.max(...runs.map((r) => r.maxMs), 1)
+  const W = 1000
+  const H = 70
+  const bw = Math.max(2, (W / 120) * 0.8)
+  return (
+    <div className="mt-3">
+      <div className="mb-1 flex items-baseline gap-2 text-[11px] text-muted"><span className="font-medium uppercase tracking-wide">Its runs over the window</span><span>slowest of each slice, up to {num(top, 'ms')}; the tick is the mean</span></div>
+      <svg viewBox={`0 0 ${W} ${H + 14}`} className="h-[84px] w-full" preserveAspectRatio="none">
+        <line x1="0" x2={W} y1={H + 0.5} y2={H + 0.5} stroke="var(--border)" />
+        {runs.map((r, i) => {
+          const x = ((r.t - from) / (to - from)) * W
+          const h = Math.max(1.5, (r.maxMs / top) * (H - 4))
+          const ya = H - Math.max(0, (r.avgMs / top) * (H - 4))
+          return (
+            <g key={i}>
+              <title>{`${clock(r.t)}: ${r.ops} run${r.ops === 1 ? '' : 's'}, slowest ${num(r.maxMs, 'ms')}, mean ${num(r.avgMs, 'ms')}${r.planName ? `, ${r.planName}` : ''}`}</title>
+              <rect x={x - bw / 2} y={H - h} width={bw} height={h} fill={colour(r.planName)} opacity="0.75" />
+              <line x1={x - bw / 2 - 1} x2={x + bw / 2 + 1} y1={ya} y2={ya} stroke="var(--fg)" strokeWidth="1.2" />
+            </g>
+          )
+        })}
+        <text x="2" y={H + 12} fontSize="10" fill="var(--muted)">{clock(from)}</text>
+        <text x={W - 2} y={H + 12} fontSize="10" fill="var(--muted)" textAnchor="end">{clock(to)}</text>
+      </svg>
+      {names.length > 1 && <div className="mt-0.5 flex flex-wrap gap-x-3 text-[11px] text-muted">{names.map((n) => <span key={n} className="inline-flex items-center gap-1"><span className="inline-block h-2 w-2 rounded-sm" style={{ background: colour(n) }} /><span className="font-mono">{n}</span></span>)}</div>}
+    </div>
+  )
+}
+
+function PlanHistory({ s }) {
+  // EOF is no plan at all (nothing to read, or a collection that did not exist yet).
+  const spans = (s.planSpans || []).filter((p) => p.plan !== 'EOF')
+  if (spans.length < 2) return null
+  const mean = (p) => p.millis / Math.max(1, p.ops)
+  const best = [...spans].sort((a, b) => mean(a) - mean(b))[0]
+  return (
+    <div className="mt-3">
+      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Plans it ran with</div>
+      <table className="w-full text-[12px]">
+        <thead className="text-left text-[11px] text-muted"><tr><th className="py-1 pr-2">Plan</th><th className="px-2 py-1">First</th><th className="px-2 py-1">Last</th><th className="px-2 py-1 text-right">Runs</th><th className="px-2 py-1 text-right">Mean</th><th className="px-2 py-1 text-right">Examined per run</th></tr></thead>
+        <tbody>
+          {spans.map((p) => (
+            <tr key={p.plan} className="border-t">
+              <td className="max-w-[360px] truncate py-1 pr-2 font-mono text-fg" title={p.plan}>{p.plan}</td>
+              <td className="px-2 py-1 font-mono text-muted">{clock(p.first)}</td><td className="px-2 py-1 font-mono text-muted">{clock(p.last)}</td>
+              <td className="px-2 py-1 text-right font-mono text-fg">{p.ops.toLocaleString()}</td>
+              <td className={`px-2 py-1 text-right font-mono ${p === best ? 'text-success' : 'text-fg'}`}>{num(mean(p), 'ms')}</td>
+              <td className="px-2 py-1 text-right font-mono text-muted">{num(p.docsExamined / Math.max(1, p.ops))}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="mt-1 text-[12px] leading-relaxed text-fg">
+        The same statement ran with {spans.length} plans in this window{spans[1].first > spans[0].last ? `, and changed at ${clock(spans[1].first)}` : ', in turns'}. {mean(best) * 2 < Math.max(...spans.map(mean)) ? `${best.plan} was the fastest by far; a plan cache that keeps choosing another is worth a look (planCacheListFilters, or a hint).` : 'Their costs are close.'}
+      </p>
+    </div>
+  )
+}
+
+function MembersOfShape({ s }) {
+  const ms = s.members || []
+  if (ms.length < 2) return null
+  const mean = (m) => m.millis / Math.max(1, m.ops)
+  const means = ms.map(mean)
+  const lo = Math.min(...means)
+  return (
+    <div className="mt-3">
+      <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">On each process</div>
+      <table className="w-full text-[12px]">
+        <thead className="text-left text-[11px] text-muted"><tr><th className="py-1 pr-2">Process</th><th className="px-2 py-1 text-right">Runs</th><th className="px-2 py-1 text-right">Mean</th><th className="px-2 py-1 text-right">p95</th><th className="px-2 py-1 text-right">Slowest</th><th className="px-2 py-1 text-right">Examined / returned</th><th className="px-2 py-1">Plan</th></tr></thead>
+        <tbody>
+          {ms.map((m) => {
+            const slow = mean(m) > 3 * lo && mean(m) - lo > 20
+            return (
+              <tr key={m.label} className="border-t">
+                <td className="py-1 pr-2 text-fg">{m.label}</td>
+                <td className="px-2 py-1 text-right font-mono text-fg">{m.ops.toLocaleString()}</td>
+                <td className={`px-2 py-1 text-right font-mono ${slow ? 'text-danger' : 'text-fg'}`}>{num(mean(m), 'ms')}</td>
+                <td className="px-2 py-1 text-right font-mono text-muted">{histP(m.hist, 0.95) == null ? '—' : num(histP(m.hist, 0.95), 'ms')}</td>
+                <td className="px-2 py-1 text-right font-mono text-muted">{num(m.maxMs, 'ms')}</td>
+                <td className="px-2 py-1 text-right font-mono text-muted">{m.docsExamined ? `${num(m.docsExamined)} / ${num(m.returned)}` : '—'}</td>
+                <td className="max-w-[220px] truncate px-2 py-1 font-mono text-[11px] text-muted" title={m.plan}>{m.plan}</td>
+              </tr>
+            )
+          })}
+        </tbody>
+      </table>
+      {(() => {
+        const plans = new Set(ms.map((m) => m.plan).filter(Boolean))
+        const slowest = ms.reduce((a, m) => (mean(m) > mean(a) ? m : a), ms[0])
+        if (plans.size > 1) return <p className="mt-1 text-[12px] text-fg">The processes do not use the same plan for it: each keeps its own plan cache, and statistics differ between members.</p>
+        if (mean(slowest) > 3 * lo && mean(slowest) - lo > 20) return <p className="mt-1 text-[12px] text-fg">It is {(mean(slowest) / Math.max(lo, 0.001)).toFixed(0)} times slower on {slowest.label} with the same plan: that process, not the statement, is the difference (its cache, its disk, what else it ran).</p>
+        return null
+      })()}
+    </div>
+  )
 }
 
 const STMT_SORTS = [['millis', 'Total time'], ['ops', 'Executions'], ['maxMs', 'Slowest'], ['docsExamined', 'Documents examined'], ['bytesRead', 'Read from disk'], ['writeConflicts', 'Write conflicts']]
@@ -856,9 +1034,13 @@ function StatementsTab({ ws, win, focus, onReopen }) {
                 {shapes.slice(0, 200).map((s) => {
                   const ratio = s.returned > 0 ? s.docsExamined / s.returned : s.docsExamined
                   const flags = [s.collscans > 0 && 'scans the collection', s.inMemSorts > 0 && 'sorts in memory', s.spilled > 0 && 'spills to disk', s.writeConflicts > 0 && `${s.writeConflicts.toLocaleString()} conflicts`,
-                    s.waitedMs > 0.5 * s.millis && s.millis > 0 && 'mostly waiting'].filter(Boolean)
+                    s.time && s.time.writeConcern > 0.5 * s.time.total && 'waits for the write concern',
+                    s.time && s.time.disk > 0.5 * s.time.total && 'waits on disk reads',
+                    s.time && s.time.queued > 0.5 * s.time.total && 'queued for admission',
+                    (s.planSpans || []).filter((p) => p.plan !== 'EOF').length > 1 && `${s.planSpans.filter((p) => p.plan !== 'EOF').length} plans`,
+                    !(s.time && (s.time.writeConcern > 0.5 * s.time.total || s.time.queued > 0.5 * s.time.total)) && s.waitedMs > 0.5 * s.millis && s.millis > 0 && 'mostly waiting'].filter(Boolean)
                   return (
-                    <FragmentRow key={s.key} s={s} ratio={ratio} flags={flags} share={(s.millis || 0) / total} open={open === s.key} onToggle={() => setOpen(open === s.key ? null : s.key)} />
+                    <FragmentRow key={s.key} s={s} win={{ from: data.nodes?.[0]?.from || win?.from || ws.from, to: data.nodes?.[0]?.to || win?.to || ws.to }} ratio={ratio} flags={flags} share={(s.millis || 0) / total} open={open === s.key} onToggle={() => setOpen(open === s.key ? null : s.key)} />
                   )
                 })}
               </tbody>
@@ -871,7 +1053,7 @@ function StatementsTab({ ws, win, focus, onReopen }) {
   )
 }
 
-function FragmentRow({ s, ratio, flags, share, open, onToggle }) {
+function FragmentRow({ s, ratio, flags, share, open, onToggle, win }) {
   return (
     <>
       <tr className="cursor-pointer border-t align-top hover:bg-surface2" onClick={onToggle}>
@@ -895,7 +1077,7 @@ function FragmentRow({ s, ratio, flags, share, open, onToggle }) {
             <div><span className="text-muted">Keys examined</span> <span className="font-mono text-fg">{num(s.keysExamined)}</span></div>
             <div><span className="text-muted">Read from disk</span> <span className="font-mono text-fg">{num(s.bytesRead, 'bytes')} in {num(s.timeReadingMicros, 'µs')}</span></div>
             <div><span className="text-muted">On CPU</span> <span className="font-mono text-fg">{s.cpuOps ? num(s.cpuNanos / 1000, 'µs') : 'not reported'}</span></div>
-            <div><span className="text-muted">Not working (queued, locked, waiting)</span> <span className="font-mono text-fg">{num(s.waitedMs, 'ms')}</span></div>
+            {!s.time && <div><span className="text-muted">Not working (queued, locked, waiting)</span> <span className="font-mono text-fg">{num(s.waitedMs, 'ms')}</span></div>}
             <div><span className="text-muted">Where</span> <span className="text-fg">{(s.where || []).join(', ')}{s.app ? ` · from ${s.app}` : ''}</span></div>
           </div>
           {(s.plans || []).length > 0 && <div className="mt-2 text-[12px]"><span className="text-muted">Plans: </span>{s.plans.map((p) => <span key={p.name} className="mr-3 font-mono text-fg">{p.name} <span className="text-muted">×{p.ops.toLocaleString()}</span></span>)}</div>}
@@ -904,6 +1086,10 @@ function FragmentRow({ s, ratio, flags, share, open, onToggle }) {
               It scans the collection and no index serves its filter. One on <span className="font-mono">{s.index}</span> would let it read only what matches (fields matched exactly first, then the sort, then ranges). Look at the collection's indexes first: one that begins with the same fields may only need extending.
             </div>
           )}
+          <TimeSplit t={s.time} />
+          <RunsChart s={s} from={win.from} to={win.to} />
+          <PlanHistory s={s} />
+          <MembersOfShape s={s} />
           {s.sample && <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-surface p-2 font-mono text-[11px] text-fg">{s.sample}</pre>}
         </td></tr>
       )}

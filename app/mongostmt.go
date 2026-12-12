@@ -178,6 +178,10 @@ func (ws *mdWorkspace) saveProfile(key string, docs [][]byte, replace bool) erro
 		return err
 	}
 	defer f.Close()
+	// What was read from the profiler changes every reading and statement table.
+	ws.mu.Lock()
+	ws.readings, ws.stmts = nil, nil
+	ws.mu.Unlock()
 	w := bufio.NewWriter(f)
 	for _, d := range docs {
 		w.Write(d)
@@ -259,6 +263,13 @@ func (ws *mdWorkspace) statements(from, to float64) []msNode {
 		to = ws.To
 	}
 	ws.restoreLogs()
+	key := fmt.Sprintf("%.3f|%.3f", from, to)
+	ws.mu.Lock()
+	if have, ok := ws.stmts[key]; ok {
+		ws.mu.Unlock()
+		return have
+	}
+	ws.mu.Unlock()
 	out := make([]msNode, len(ws.Nodes))
 	var wg sync.WaitGroup
 	for i := range ws.Nodes {
@@ -270,6 +281,7 @@ func (ws *mdWorkspace) statements(from, to float64) []msNode {
 			use, source, other := ws.slowOps(n, from, to)
 			m.Source, m.OtherOps = source, other
 			m.Stats, _ = lsMongoScanSlow(use)
+			msEnrich(use, &m.Stats, from, to)
 			for k := range m.Stats.Digest {
 				s := &m.Stats.Digest[k]
 				if s.Collscans > 0 && !s.Internal && msUserNS(s.NS) && s.Docs >= 10000 && float64(s.Docs) >= 100*math.Max(1, float64(s.Returned)) {
@@ -307,6 +319,12 @@ func (ws *mdWorkspace) statements(from, to float64) []msNode {
 		}(i)
 	}
 	wg.Wait()
+	ws.mu.Lock()
+	if ws.stmts == nil || len(ws.stmts) > 16 {
+		ws.stmts = map[string][]msNode{}
+	}
+	ws.stmts[key] = out
+	ws.mu.Unlock()
 	return out
 }
 

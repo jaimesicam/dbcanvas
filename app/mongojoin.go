@@ -89,12 +89,38 @@ func mlWindow(raw []byte, from, to float64) []byte {
 	return raw[a:b]
 }
 
+// mlSlowLines keeps the slow-operation lines of a log and drops the rest, so that only
+// they are parsed: on a busy member they are a few percent of its lines.
+func mlSlowLines(raw []byte) []byte {
+	key := []byte(`"id":51803,`)
+	var out []byte
+	for len(raw) > 0 {
+		i := bytes.Index(raw, key)
+		if i < 0 {
+			break
+		}
+		start := bytes.LastIndexByte(raw[:i], '\n') + 1
+		end := bytes.IndexByte(raw[i:], '\n')
+		if end < 0 {
+			end = len(raw)
+		} else {
+			end += i + 1
+		}
+		out = append(out, raw[start:end]...)
+		if end == len(raw) && (len(out) == 0 || out[len(out)-1] != '\n') {
+			out = append(out, '\n')
+		}
+		raw = raw[end:]
+	}
+	return out
+}
+
 // slowOps are the slow operations a process recorded in [from, to], from whichever of
 // its log and its profiler documents held more, and which that was.
 func (ws *mdWorkspace) slowOps(n *mdNode, from, to float64) (recs []lsMongoRecord, source string, other int) {
 	var logRecs []lsMongoRecord
 	if raw := ws.logRaw(n); raw != nil {
-		logRecs = msInWindow(lsFoldMongo(mlWindow(raw, from, to)), from, to)
+		logRecs = msInWindow(lsFoldMongo(mlSlowLines(mlWindow(raw, from, to))), from, to)
 	}
 	profRecs := msInWindow(ws.loadProfile(n.Key), from, to)
 	if len(profRecs) > len(logRecs) {
@@ -129,6 +155,7 @@ func mlStatementJoin(ws *mdWorkspace, node *mdNode, f *fdFinding) {
 		return
 	}
 	st, _ := lsMongoScanSlow(recs)
+	msEnrich(recs, &st, f.From-1, f.To+5)
 	counted := math.NaN()
 	if counter != "" {
 		if c, err := node.capture(); err == nil {

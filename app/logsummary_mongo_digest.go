@@ -77,6 +77,11 @@ type lsSlowShape struct {
 	// Index is an index the shape's filter could use, where it scans a collection and
 	// one can be read off it. MongoDB Diagnosis fills it; see mongoshape.go.
 	Index string `json:"index,omitempty"`
+	// Time, PlanSpans and Runs are where its time went, the plans it ran with and when,
+	// and its executions over the span; MongoDB Diagnosis fills them (mongoshape.go).
+	Time      *msTimeSplit `json:"time,omitempty"`
+	PlanSpans []msPlanSpan `json:"planSpans,omitempty"`
+	Runs      []msRun      `json:"runs,omitempty"`
 	// The slowest single occurrence: its command with session and auth noise removed.
 	Sample     string  `json:"sample,omitempty"`
 	SampleLine int     `json:"sampleLine,omitempty"`

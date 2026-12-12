@@ -155,6 +155,13 @@ sorts, spills, write conflicts and statements that mostly waited.
   million in the same span: this record is under 0.1% of the operations, 61% of their time
   and 95% of the documents examined." Statements faster than the threshold are not in the
   record at all.
+- **Opening a shape** shows where its time went (queued for admission, waiting for
+  locks, waiting for the write concern, evicting from the cache, reading from disk,
+  choosing a plan, on the CPU, and what the server does not attribute), its runs over the
+  window coloured by plan, the plans it ran with and when it changed, and the same shape
+  on each process side by side. When one part is most of the time it is said in words: an
+  update that spent 99% of its time waiting for the write concern was waiting for the
+  other members, not working.
 - **A scan with no index says which index.** A shape that scans a collection and reads a
   hundred documents or more for each one it returns carries the index its filter asks
   for, where one can be read off it.

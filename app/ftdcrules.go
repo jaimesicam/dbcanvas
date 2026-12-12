@@ -1503,12 +1503,41 @@ func (g *fg) holds(v []float64, mask []bool, tol float64) bool {
 	return m > 0 && hi > lo && errSum/m <= tol*(hi-lo)
 }
 
+// trend is the current trend of v: the longest stretch reaching to the end of the
+// window, half an hour or more, along which a straight line fits and, fitted to its first
+// two thirds, predicted the last third. A level that only started falling ten minutes ago,
+// or a sawtooth, has none. The window may be longer than the trend: a disk that has been
+// filling for forty minutes of a four-hour capture is still filling.
+func (g *fg) trend(v []float64) (slope, last, r2 float64, i0 int, ok bool) {
+	if g.step <= 0 {
+		return 0, 0, 0, 0, false
+	}
+	minLen := int(math.Ceil(1800 / g.step))
+	if minLen < 30 {
+		minLen = 30
+	}
+	if len(v) < minLen {
+		return 0, 0, 0, 0, false
+	}
+	stride := max(1, len(v)/40)
+	var mask []bool
+	for i0 = 0; len(v)-i0 >= minLen; i0 += stride {
+		if g.mask != nil {
+			mask = g.mask[i0:]
+		}
+		sl, la, rr, fit := g.fit(v[i0:], mask)
+		if fit && rr >= 0.8 && g.holds(v[i0:], mask, 0.15) {
+			return sl, la, rr, i0, true
+		}
+	}
+	return 0, 0, 0, 0, false
+}
+
 // ruleCapacity: what is close to a limit, and what is heading for one.
 //
-// A forecast is offered only for a window of half an hour or more, only when a straight
-// line fits it (R squared of 0.8) and only when the same line fitted to the first two
-// thirds would have predicted the last third. No capture long enough to check the numbers
-// against an outcome exists yet, so every forecast is marked as a first value.
+// A forecast is offered only for a trend of half an hour or more reaching to the end of
+// the window, only when a straight line fits it (R squared of 0.8) and only when the same
+// line fitted to its first two thirds would have predicted the last third.
 func ruleCapacity(r *fgRun) {
 	g := r.g
 	c := g.c
@@ -1547,14 +1576,10 @@ func ruleCapacity(r *fgRun) {
 	if g.dry {
 		return
 	}
-	long := g.to-g.from >= 1800
 	horizon := 7 * 86400.0
-	forecast := func(title, what string, v []float64, limit float64, falling bool, ev fdRef) {
-		if !long {
-			return
-		}
-		slope, last, r2, ok := g.fit(v, g.mask)
-		if !ok || r2 < 0.8 || !g.holds(v, g.mask, 0.15) {
+	forecast := func(title, what string, v []float64, limit float64, falling bool, ev fdRef, perSecond func(float64) string) {
+		slope, last, r2, i0, ok := g.trend(v)
+		if !ok {
 			return
 		}
 		if (falling && slope >= 0) || (!falling && slope <= 0) {
@@ -1568,9 +1593,10 @@ func ruleCapacity(r *fgRun) {
 		if eta < 86400 {
 			lvl = "warn"
 		}
+		since := g.from + float64(i0)*g.step
 		r.add(fdFinding{Rule: "forecast", Level: lvl, Scope: "host", Title: title + " in about " + fgDur(eta) + " at this rate",
-			Detail: what + " A straight line fits this window (R² " + fmt.Sprintf("%.2f", r2) + ") and, fitted to its first two thirds, predicted the last third. It says nothing about a change in the workload.",
-			From:   g.from, To: g.to, Confidence: "inferred", Unconfirmed: true, Evidence: []fdRef{ev}})
+			Detail: what + " " + perSecond(math.Abs(slope)) + " since " + fgClock(since) + ". A straight line fits that stretch (R² " + fmt.Sprintf("%.2f", r2) + ") and, fitted to its first two thirds, predicted the last third. It says nothing about a change in the workload.",
+			From:   since, To: g.to, Confidence: "inferred", Evidence: []fdRef{ev}})
 	}
 	for i, m := range mounts {
 		share := fgDiv(ms[i].avail, ms[i].capacity, 0)
@@ -1585,7 +1611,7 @@ func ruleCapacity(r *fgRun) {
 				Detail: "MongoDB stops with an error when it cannot write: the journal, a checkpoint or the diagnostic data itself. " + fgBytes(fgQuantile(ms[i].avail, nil, 0)) + " was left at the lowest.",
 				From:   ep.From, To: ep.To, Breach: ep.Breach, Evidence: []fdRef{ref}})
 		}
-		forecast("The file system at "+m.name+" fills", "Available space is falling steadily.", ms[i].avail, 0, true, ref)
+		forecast("The file system at "+m.name+" fills", "Available space has fallen by", ms[i].avail, 0, true, ref, func(v float64) string { return fgBytes(v) + " a second" })
 	}
 	// Connections towards their limit.
 	limit := math.NaN()
@@ -1596,12 +1622,12 @@ func ruleCapacity(r *fgRun) {
 		}
 	}
 	if !math.IsNaN(limit) {
-		forecast("Connections reach the limit of "+fgNum(limit), "Open connections are rising steadily.", conn, limit, false, refVal("open connections", "serverStatus.connections.current", ""))
+		forecast("Connections reach the limit of "+fgNum(limit), "Open connections have risen by", conn, limit, false, refVal("open connections", "serverStatus.connections.current", ""), func(v float64) string { return fgNum(v*60) + " a minute" })
 	}
 	// Host memory towards nothing available.
 	if t := fgQuantile(memTot, nil, 0.5); !math.IsNaN(t) && t > 0 {
 		floor := 0.05 * t
-		forecast("The host runs out of available memory", "Available memory is falling steadily towards the 5% at which the kernel starts taking memory back from programs.", memAv, floor, true,
-			fdRef{Label: "memory available", Expr: fgQ("systemMetrics.memory.MemAvailable_kb"), Unit: "KiB"})
+		forecast("The host runs out of available memory", "Available memory, heading for the 5% at which the kernel starts taking memory back from programs, has fallen by", memAv, floor, true,
+			fdRef{Label: "memory available", Expr: fgQ("systemMetrics.memory.MemAvailable_kb"), Unit: "KiB"}, func(v float64) string { return fgBytes(v*1024) + " a second" })
 	}
 }

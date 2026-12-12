@@ -9,9 +9,11 @@ package main
 // off, says which.
 
 import (
+	"encoding/json"
 	"fmt"
 	"math"
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -313,6 +315,39 @@ func msUserNS(ns string) bool {
 	return ns != "" && !strings.HasPrefix(ns, "local.") && !strings.HasPrefix(ns, "config.")
 }
 
+// msTimeWords says what most of a shape's time went on, when one part is most of it.
+func msTimeWords(t *msTimeSplit) string {
+	if t == nil || t.Total < 500 {
+		return ""
+	}
+	parts := []struct {
+		v    float64
+		what string
+	}{
+		{t.WriteConcern, "waiting for other members to acknowledge the writes (the write concern). Their lag, their disks and the network to them are the usual reason; a primary too starved to send them its oplog is the other"},
+		{t.Queued, "queued for admission: the server was already running as many operations as it lets in"},
+		{t.Locks, "waiting for locks other operations held"},
+		{t.Cache, "evicting from a cache too full of changes before it could go on"},
+		{t.Disk, "reading from disk: what it needed was not in the cache"},
+		{t.CPU, "on the CPU: work done each run, documents examined and sorted"},
+	}
+	best := 0
+	for i := range parts {
+		if parts[i].v > parts[best].v {
+			best = i
+		}
+	}
+	share := parts[best].v / t.Total
+	if share < 0.5 {
+		return ""
+	}
+	q := "Most"
+	if share >= 0.9 {
+		q = "Nearly all"
+	}
+	return fmt.Sprintf(" %s of its time (%.0f%%) was %s.", q, share*100, parts[best].what)
+}
+
 // msStatementFor picks, from the slow operations recorded over a finding's span, the
 // shape the finding is about. counted is what the metrics counted of the same measure
 // over the span (NaN when they do not count it).
@@ -432,5 +467,217 @@ func msStatementFor(rule string, st lsMongoStats, counted float64, source string
 		}
 		out.Sentence += "."
 	}
+	if out.Sentence != "" && rule != "index-build" {
+		out.Sentence += msTimeWords(pick.Time)
+	}
 	return out
+}
+
+// ---------------------------------------------------------------------------------------
+// Where a statement's time went, and how it ran over the span.
+
+// msTimeSplit is a shape's time, summed over its executions, in milliseconds, by what the
+// server says each operation spent it on. The parts come from different counters and can
+// overlap a little (a read from disk is also time not on the CPU); Other is what none of
+// them accounts for, and Scaled says the parts added up to more than the whole and were
+// scaled down to it.
+type msTimeSplit struct {
+	Total        float64 `json:"total"`
+	Queued       float64 `json:"queued"`       // waiting for admission (ingress and execution)
+	Locks        float64 `json:"locks"`        // waiting to acquire locks
+	WriteConcern float64 `json:"writeConcern"` // waiting for the write concern
+	Cache        float64 `json:"cache"`        // evicting from the cache itself before it could go on
+	Storage      float64 `json:"storage"`      // other storage-engine waits
+	Disk         float64 `json:"disk"`         // reading data from disk
+	Planning     float64 `json:"planning"`
+	CPU          float64 `json:"cpu"`
+	Other        float64 `json:"other"`
+	Scaled       bool    `json:"scaled,omitempty"`
+	// CPUKnown is false when the server does not report cpuNanos (before 7.0, or not
+	// on Linux): Other then holds the CPU time too.
+	CPUKnown bool `json:"cpuKnown"`
+}
+
+// msRun is the executions of a shape that fell in one slice of the span: how many, the
+// slowest, and the plan the slowest used.
+type msRun struct {
+	T     float64 `json:"t"`
+	Ops   int     `json:"ops"`
+	MaxMs int64   `json:"maxMs"`
+	AvgMs float64 `json:"avgMs"`
+	Plan  int     `json:"plan"` // index into PlanSpans, -1 for none
+}
+
+// msPlanSpan is one plan a shape ran with, and over what stretch.
+type msPlanSpan struct {
+	Plan   string  `json:"plan"`
+	First  float64 `json:"first"`
+	Last   float64 `json:"last"`
+	Ops    int     `json:"ops"`
+	Millis int64   `json:"millis"`
+	Docs   int64   `json:"docsExamined"`
+}
+
+func msMicros(raw []byte, path ...string) float64 {
+	var v any
+	if json.Unmarshal(raw, &v) != nil {
+		return 0
+	}
+	for _, p := range path {
+		m, ok := v.(map[string]any)
+		if !ok {
+			return 0
+		}
+		v = m[p]
+	}
+	f, _ := v.(float64)
+	return f
+}
+
+// msLockWait sums timeAcquiringMicros over every lock of an operation.
+func msLockWait(raw []byte) float64 {
+	var locks map[string]struct {
+		Acq map[string]float64 `json:"timeAcquiringMicros"`
+	}
+	if json.Unmarshal(raw, &locks) != nil {
+		return 0
+	}
+	t := 0.0
+	for _, l := range locks {
+		for _, v := range l.Acq {
+			t += v
+		}
+	}
+	return t
+}
+
+const msRunSlices = 120
+
+// msEnrich adds to each shape of a digest where its time went, the plans it ran with and
+// when, and its executions over the span. recs are the records the digest was made from.
+func msEnrich(recs []lsMongoRecord, st *lsMongoStats, from, to float64) {
+	if len(st.Digest) == 0 {
+		return
+	}
+	idx := map[string]int{}
+	for i := range st.Digest {
+		idx[st.Digest[i].Key] = i
+	}
+	type acc struct {
+		t      msTimeSplit
+		plans  map[string]*msPlanSpan
+		order  []string
+		slices map[int]*msRun
+		sums   map[int]float64
+	}
+	accs := make([]*acc, len(st.Digest))
+	width := (to - from) / msRunSlices
+	for _, r := range recs {
+		if r.ID != 51803 {
+			continue
+		}
+		ns := r.str("ns")
+		op, shape, _, _ := lsMongoShape(r)
+		i, ok := idx[ns+"|"+op+"|"+shape]
+		if !ok {
+			continue
+		}
+		a := accs[i]
+		if a == nil {
+			a = &acc{plans: map[string]*msPlanSpan{}, slices: map[int]*msRun{}, sums: map[int]float64{}}
+			accs[i] = a
+		}
+		dur, _ := r.num("durationMillis")
+		a.t.Total += float64(dur)
+		if q, ok := r.Attr["queues"]; ok {
+			a.t.Queued += (msMicros(q, "ingress", "totalTimeQueuedMicros") + msMicros(q, "execution", "totalTimeQueuedMicros")) / 1000
+		}
+		if l, ok := r.Attr["locks"]; ok {
+			a.t.Locks += msLockWait(l) / 1000
+		}
+		if w, ok := r.num("waitForWriteConcernDurationMillis"); ok {
+			a.t.WriteConcern += float64(w)
+		}
+		if s, ok := r.Attr["storage"]; ok {
+			a.t.Cache += msMicros(s, "timeWaitingMicros", "cacheMandatoryMicros") / 1000
+			a.t.Storage += msMicros(s, "timeWaitingMicros", "storageEngineMicros") / 1000
+			a.t.Disk += msMicros(s, "data", "timeReadingMicros") / 1000
+		}
+		if p, ok := r.num("planningTimeMicros"); ok {
+			a.t.Planning += float64(p) / 1000
+		}
+		if c, ok := r.num("cpuNanos"); ok {
+			a.t.CPU += float64(c) / 1e6
+			a.t.CPUKnown = true
+		}
+		plan := r.str("planSummary")
+		pi := -1
+		if plan != "" {
+			ps := a.plans[plan]
+			if ps == nil {
+				ps = &msPlanSpan{Plan: plan, First: r.TS}
+				a.plans[plan] = ps
+				a.order = append(a.order, plan)
+			}
+			ps.Ops++
+			ps.Millis += dur
+			if d, ok := r.num("docsExamined"); ok {
+				ps.Docs += d
+			}
+			if r.TS < ps.First {
+				ps.First = r.TS
+			}
+			if r.TS > ps.Last {
+				ps.Last = r.TS
+			}
+			for k, name := range a.order {
+				if name == plan {
+					pi = k
+				}
+			}
+		}
+		if width > 0 {
+			k := int((r.TS - from) / width)
+			k = max(0, min(msRunSlices-1, k))
+			sl := a.slices[k]
+			if sl == nil {
+				sl = &msRun{T: from + (float64(k)+0.5)*width, Plan: -1}
+				a.slices[k] = sl
+			}
+			sl.Ops++
+			a.sums[k] += float64(dur)
+			if dur >= sl.MaxMs {
+				sl.MaxMs, sl.Plan = dur, pi
+			}
+		}
+	}
+	for i, a := range accs {
+		if a == nil {
+			continue
+		}
+		t := a.t
+		parts := t.Queued + t.Locks + t.WriteConcern + t.Cache + t.Storage + t.Disk + t.Planning + t.CPU
+		if parts > t.Total && parts > 0 {
+			f := t.Total / parts
+			t.Queued, t.Locks, t.WriteConcern, t.Cache, t.Storage, t.Disk, t.Planning, t.CPU = t.Queued*f, t.Locks*f, t.WriteConcern*f, t.Cache*f, t.Storage*f, t.Disk*f, t.Planning*f, t.CPU*f
+			t.Scaled = parts > t.Total*1.05
+			parts = t.Total
+		}
+		t.Other = math.Max(0, t.Total-parts)
+		s := &st.Digest[i]
+		s.Time = &t
+		for _, name := range a.order {
+			s.PlanSpans = append(s.PlanSpans, *a.plans[name])
+		}
+		keys := make([]int, 0, len(a.slices))
+		for k := range a.slices {
+			keys = append(keys, k)
+		}
+		sort.Ints(keys)
+		for _, k := range keys {
+			sl := a.slices[k]
+			sl.AvgMs = a.sums[k] / float64(sl.Ops)
+			s.Runs = append(s.Runs, *sl)
+		}
+	}
 }
