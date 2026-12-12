@@ -1628,10 +1628,13 @@ export default function MongoDiag() {
 
   // A view asked for by the address, applied once its workspace is open.
   const pending = useRef(null)
+  // A process chosen by the address is not replaced by the one with the most to say.
+  const keptFocus = useRef(false)
   // Coming back to the page can write its address without the view: written again.
   const [hashTick, setHashTick] = useState(0)
   const open = useCallback((w) => {
     setWs(w); setRaw(null); setWinState(null); setStack([]); setTab('account'); setExplainReq(null)
+    keptFocus.current = false
     const first = w.nodes.find((n) => n.capture)
     setFocus(first ? [first.key] : [])
     const v = pending.current
@@ -1640,7 +1643,7 @@ export default function MongoDiag() {
       if (v.to > v.from && v.from >= w.from - 1 && v.to <= w.to + 1) setWinState({ from: v.from, to: v.to })
       if (TABS.some(([id]) => id === v.tab)) setTab(v.tab)
       const keys = w.nodes.filter((n) => v.focus.includes(n.label)).map((n) => n.key)
-      if (keys.length) setFocus(keys)
+      if (keys.length) { setFocus(keys); keptFocus.current = true }
     }
     try { localStorage.setItem(LAST_KEY, w.id) } catch { /* private mode */ }
   }, [])
@@ -1683,7 +1686,7 @@ export default function MongoDiag() {
       if (!live) return
       setRaw(r)
       // Start on the process with the most to say.
-      if (!win) {
+      if (!win && !keptFocus.current) {
         const worst = ws.nodes.filter((n) => n.capture).map((n) => [n, (r.nodes[n.key]?.crit || 0) * 100 + (r.nodes[n.key]?.warn || 0)]).sort((a, b) => b[1] - a[1])[0]
         if (worst && worst[1] > 0) setFocus((f) => (f.length === 1 ? [worst[0].key] : f))
       }
