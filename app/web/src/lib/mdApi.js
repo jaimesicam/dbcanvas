@@ -179,6 +179,13 @@ export const CHARTS = [
       { label: 'writes running', expr: q(`${ss}queues.execution.write.out`), alt: [q(`${wt}concurrentTransactions.write.out`)] },
       { label: 'read pool', expr: q(`${ss}queues.execution.read.totalTickets`), alt: [q(`${wt}concurrentTransactions.read.totalTickets`)], dashed: true },
       { label: 'write pool', expr: q(`${ss}queues.execution.write.totalTickets`), alt: [q(`${wt}concurrentTransactions.write.totalTickets`)], dashed: true }] },
+  { group: 'Admission', id: 'priority', title: 'Time executing, by priority', why: 'Seconds spent executing a second, as 8.x admission control counts it by class: how many operations were running in each at once. Deprioritized work is what the server holds back when it is busy; exempt work bypasses the tickets.',
+    series: [
+      { label: 'normal', expr: `(${rate(`${ss}queues.execution.read.normalPriority.totalTimeProcessingMicros`)} + ${rate(`${ss}queues.execution.write.normalPriority.totalTimeProcessingMicros`)}) / 1000000` },
+      { label: 'deprioritized', expr: `(${rate(`${ss}queues.execution.read.deprioritizable.totalTimeProcessingMicros`)} + ${rate(`${ss}queues.execution.write.deprioritizable.totalTimeProcessingMicros`)}) / 1000000` },
+      { label: 'exempt', expr: `(${rate(`${ss}queues.execution.read.exempt.totalTimeProcessingMicros`)} + ${rate(`${ss}queues.execution.write.exempt.totalTimeProcessingMicros`)}) / 1000000` },
+      { label: 'held a ticket too long', expr: `(${rate(`${ss}queues.execution.read.normalPriority.totalAcquisitionDelinquencyMillis`)} + ${rate(`${ss}queues.execution.write.normalPriority.totalAcquisitionDelinquencyMillis`)}) / 1000`, dashed: true },
+    ] },
   { group: 'Admission', id: 'active', title: 'Active clients', why: 'Clients with an operation in progress.',
     series: [{ label: 'readers', expr: q(`${ss}globalLock.activeClients.readers`) }, { label: 'writers', expr: q(`${ss}globalLock.activeClients.writers`) }] },
 

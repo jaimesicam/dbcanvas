@@ -1025,3 +1025,21 @@ func TestMarksCarryToTheNextReading(t *testing.T) {
 		t.Errorf("another owner got the marks: %+v", third.Marks)
 	}
 }
+
+// rate() of a counter the store classed as a gauge (one that reset somewhere) is per
+// second, not per bucket.
+func TestRateOfAGaugeIsPerSecond(t *testing.T) {
+	n, err := fxParse(`rate("x")`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	nan := math.NaN()
+	cols := map[string]*fsBuckets{"x": {Max: []float64{100, 200, nan, 400, 50, 150}}}
+	got := n.eval(nil, cols, 6, 10)
+	want := []float64{nan, 10, nan, 10, nan, 10}
+	for i := range want {
+		if math.IsNaN(want[i]) != math.IsNaN(got[i]) || (!math.IsNaN(want[i]) && math.Abs(got[i]-want[i]) > 1e-9) {
+			t.Fatalf("rate of a gauge: %v, want %v", got, want)
+		}
+	}
+}

@@ -352,14 +352,15 @@ func (n *fxNode) eval(c *fsCapture, cols map[string]*fsBuckets, size int, stepOf
 			if b.Rate != nil {
 				return b.Rate
 			}
-			// A gauge asked for as a rate: difference of bucket maxima, falls ignored.
+			// A gauge asked for as a rate: difference of bucket maxima, falls ignored, per
+			// second (a bucket is stepOf seconds wide).
 			out := fxNaN(size)
 			prev := math.NaN()
 			var prevI int
 			for i, v := range b.Max {
 				if !math.IsNaN(v) {
-					if !math.IsNaN(prev) && v >= prev && i > prevI {
-						out[i] = (v - prev) / float64(i-prevI)
+					if !math.IsNaN(prev) && v >= prev && i > prevI && stepOf > 0 {
+						out[i] = (v - prev) / (float64(i-prevI) * stepOf)
 					}
 					prev, prevI = v, i
 				}
