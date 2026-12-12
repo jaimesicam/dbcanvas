@@ -136,7 +136,7 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
     g.font = '11px var(--ui-text, sans-serif)'
     g.textBaseline = 'middle'
     // Findings lane: what happened, at a glance.
-    const whole = new Set((reading?.findings || []).filter((f) => f.rule === 'overcommit' || f.rule === 'forecast').map((f) => f.id))
+    const whole = new Set((reading?.findings || []).filter((f) => f.rule === 'overcommit' || f.rule === 'forecast' || f.rule.startsWith('setting')).map((f) => f.id))
     const roots = (reading?.findings || []).filter((f) => !whole.has(f.id) && (!f.cause || whole.has(f.cause)) && (f.worst || f.level) !== 'info')
     for (const f of roots) {
       const a = X(f.from)
@@ -201,7 +201,7 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
       }
       // This process's own findings, as a line under its row.
       for (const f of reading?.findings || []) {
-        if (f.node !== n.label || f.level === 'info') continue
+        if (f.node !== n.label || f.level === 'info' || whole.has(f.id)) continue
         g.fillStyle = css(LEVEL_COLOR[f.level])
         g.fillRect(X(f.from), mid + h / 2 + 1, Math.max(2, X(f.to) - X(f.from)), 2)
       }
@@ -275,7 +275,7 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
     bus.emit(t)
     const near = (to - from) / Math.max(1, width - labelW) * 5
     const evs = (reading?.events || []).filter((e) => Math.abs(e.t - t) <= near).slice(0, 4)
-    const fs = (reading?.findings || []).filter((f) => !f.cause && f.rule !== 'overcommit' && f.rule !== 'forecast' && f.level !== 'info' && t >= f.from - near && t <= f.to + near).slice(0, 3)
+    const fs = (reading?.findings || []).filter((f) => !f.cause && f.rule !== 'overcommit' && f.rule !== 'forecast' && !f.rule.startsWith('setting') && f.level !== 'info' && t >= f.from - near && t <= f.to + near).slice(0, 3)
     const ri = rowAt(ev)
     const rn = ri >= 0 && ri < nodes.length ? nodes[ri] : null
     let logs = null
@@ -388,7 +388,7 @@ function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, depth =
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => onWin(view)}><Icon.Search size={12} /> Zoom everything here</Button>
             {node?.capture && <Button size="sm" variant="outline" onClick={() => onExplain(node.key, { from: f.from, to: f.to })}><Icon.Sparkles size={12} /> What else moved</Button>}
-            {onStatements && ['scan', 'cache-read', 'conflicts', 'latency', 'queue', 'errors', 'evict-app', 'timeouts', 'sort-spill', 'index-build'].includes(f.rule) && (
+            {onStatements && ['scan', 'cache-read', 'conflicts', 'latency', 'queue', 'errors', 'evict-app', 'timeouts', 'sort-spill', 'index-build', 'shard-skew'].includes(f.rule) && (
               <Button size="sm" variant="outline" onClick={() => onStatements({ from: f.from, to: f.to })}><Icon.Table size={12} /> Statements of this span</Button>
             )}
           </div>
@@ -476,7 +476,7 @@ function ChartsTab({ ws, focus, win, bus, onWin, reading }) {
   const flat = useMemo(() => defs.flatMap((c) => c.exprs.map((e) => ({ label: e.label, expr: e.expr, alt: e.alt, unit: e.unit || '' }))), [defs])
   const keys = compare ? focus : node ? [node.key] : []
   const { data, loading, err } = useSeries(ws.id, keys, flat, win, 420, !!node)
-  const marks = useMemo(() => (reading?.findings || []).filter((f) => f.level !== 'info' && !f.cause && f.rule !== 'overcommit' && f.rule !== 'forecast' && (!node || f.node === node.label || f.scope !== 'process'))
+  const marks = useMemo(() => (reading?.findings || []).filter((f) => f.level !== 'info' && !f.cause && f.rule !== 'overcommit' && f.rule !== 'forecast' && !f.rule.startsWith('setting') && (!node || f.node === node.label || f.scope !== 'process'))
     .map((f) => ({ from: f.from, to: f.to, level: f.level })), [reading, node])
   if (!node) return <p className="py-8 text-center text-sm text-muted">No process with diagnostic data to chart.</p>
   let off = 0

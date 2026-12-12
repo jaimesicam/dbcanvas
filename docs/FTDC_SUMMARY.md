@@ -128,6 +128,17 @@ The rules exist to be quiet on a healthy server and right on a sick one.
   matched exactly, then the sort, then ranges) as a command to copy. Nothing is named
   when no one shape is most of it, and no index is offered for a filter with an `$or`, an
   expression, a pattern or a negation.
+- **One shard doing the work of all.** With two shards or more, the operations each shard
+  served are compared: a shard serving 70% or more of them (and over three times its even
+  share) for a minute or longer is a finding, with the likely reasons (a shard key whose
+  values land in one chunk, a collection that is not sharded, statements that target one
+  range). On the lab the whole workload went to `rs0`.
+- **Settings worth knowing.** An open-file limit under 64000, transparent huge pages on, a
+  process held to fewer cores than the machine has, a full cache on a host with memory to
+  spare, and an oplog holding a quarter or more of the cache are notes. Each is listed as
+  the cause of what it leads to when that happens and nothing nearer explains it
+  (refused connections under the file limit, disk reads into the cache under the small
+  cache), and then takes that finding's level.
 - **A cause does not follow its effect.** Something that began more than two minutes
   before a restart, a scan or a slow disk is not listed under it.
 - **Confidence** is stated: measured, derived from two counters, or inferred. A rule whose

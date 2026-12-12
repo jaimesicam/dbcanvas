@@ -22,6 +22,7 @@ var fgRules = []func(*fgRun){
 	ruleLifecycle, ruleLoad, ruleElections, ruleMembers, ruleLag, ruleQueue, ruleLatency,
 	ruleCache, ruleDisk, ruleJournal, ruleCPU, ruleMemory, ruleConnections, ruleScans,
 	ruleConflicts, ruleErrors, ruleNetwork, ruleActivity, ruleSharding, ruleParams, ruleCapacity,
+	ruleSettings,
 }
 
 const (
@@ -1629,5 +1630,72 @@ func ruleCapacity(r *fgRun) {
 		floor := 0.05 * t
 		forecast("The host runs out of available memory", "Available memory, heading for the 5% at which the kernel starts taking memory back from programs, has fallen by", memAv, floor, true,
 			fdRef{Label: "memory available", Expr: fgQ("systemMetrics.memory.MemAvailable_kb"), Unit: "KiB"}, func(v float64) string { return fgBytes(v*1024) + " a second" })
+	}
+}
+
+// ruleSettings: settings that are worth knowing about whatever happened, and that are
+// listed as the cause of what they lead to when it happens. Each is a note on its own; a
+// note under which something went wrong takes that thing's level.
+func ruleSettings(r *fgRun) {
+	g := r.g
+	c := g.c
+	cacheMax := g.max(wt + "cache.maximum bytes configured")
+	inCache := g.max(wt + "cache.bytes currently in the cache")
+	readIn := g.rate(wt + "cache.bytes read into cache")
+	avail := g.min("systemMetrics.memory.MemAvailable_kb")
+	swapIO := g.sumRates("systemMetrics.vmstat.pswpin", "systemMetrics.vmstat.pswpout")
+	oplog := g.max("local.oplog.rs.stats.storageStats.wiredTiger.cache.bytes currently in the cache")
+	if g.dry {
+		return
+	}
+	note := func(rule, title, detail, action string, ev ...fdRef) {
+		scope := "process"
+		if rule == "setting-thp" {
+			scope = "host"
+		}
+		r.add(fdFinding{Rule: rule, Level: "info", Scope: scope, Title: title, Detail: detail, Action: action,
+			From: g.from, To: g.to, Confidence: "measured", Evidence: ev})
+	}
+	// File descriptors: every connection is one, and every file the engine has open.
+	if fd, err := strconv.ParseFloat(c.Meta["fileDescriptors"], 64); err == nil && fd > 0 && fd < 64000 {
+		note("setting-fds", "This mongod may open only "+fgNum(fd)+" files",
+			"Its open-file limit (ulimit -n) is "+fgNum(fd)+", below the 64000 MongoDB asks for. Every connection is a file, and so is every collection and index the engine has open: a connection storm or many collections reach this before any limit of the server's own, and the refusal looks like a network fault.",
+			"Raise the limit for the mongod service (LimitNOFILE in its systemd unit, or the container's ulimits) to 64000 and restart it.")
+	}
+	// Transparent huge pages.
+	if thp := c.Meta["thp"]; thp == "always" || strings.Contains(thp, "[always]") {
+		note("setting-thp", "Transparent huge pages are on for the host",
+			"The kernel gives this process huge pages whenever it can. MongoDB asks for them to be off: they inflate resident memory and lengthen allocation stalls, which on a host short of memory is the difference between tight and swapping.",
+			"Set /sys/kernel/mm/transparent_hugepage/enabled to never (or madvise) at boot, as the production notes describe.")
+	}
+	// Fewer cores than the machine.
+	cores, _ := strconv.ParseFloat(c.Meta["cores"], 64)
+	avl, _ := strconv.ParseFloat(c.Meta["coresAvailable"], 64)
+	if cores > 0 && avl > 0 && avl < cores {
+		note("setting-cores", "This mongod may use "+fgNum(avl)+" of the machine's "+fgNum(cores)+" cores",
+			"It is held to fewer cores than the machine has (a container's CPU set or limit). Its thread pools and admission are sized from what it sees, and the machine's CPU figures are not its own.",
+			"Read its CPU against "+fgNum(avl)+" cores. If it runs out of CPU, the allocation is the ceiling.")
+	}
+	maxB := fgQuantile(cacheMax, nil, 1)
+	if !(maxB > 0) {
+		return
+	}
+	// A cache the working set does not fit in, on a host with memory to spare.
+	fill := fgQuantile(fgDiv(inCache, cacheMax, 0), g.mask, 0.5)
+	reading := fgQuantile(readIn, g.mask, 0.5)
+	freeKB := fgQuantile(avail, nil, 0)
+	swapping := fgQuantile(swapIO, nil, 0.9)
+	if fill >= 0.9 && reading >= 20<<20 && freeKB*1024 >= math.Max(4<<30, maxB) && !(swapping > 10) {
+		note("setting-cache", "The cache is full and the host has memory to spare",
+			"The cache ("+fgBytes(maxB)+") was "+fgPct(fill)+" full for most of the window while "+fgBytes(reading)+" a second was read back from disk, and the host never had less than "+fgBytes(freeKB*1024)+" available. The working set does not fit, and the limit is the setting, not the machine.",
+			"Raise storage.wiredTiger.engineConfig.cacheSizeGB, within what every mongod on this host is allowed together, and give it to the member that serves the reads.",
+			refVal("cache in use", wt+"cache.bytes currently in the cache", "bytes"), refRate("read into the cache /s", wt+"cache.bytes read into cache"))
+	}
+	// The oplog crowding the cache.
+	if share := fgQuantile(fgDiv(oplog, cacheMax, 0), g.mask, 0.5); share >= 0.25 {
+		note("setting-oplog", "The oplog holds "+fgPct(share)+" of the cache",
+			"The oplog is a collection and is cached with the data: for most of the window it held "+fgPct(share)+" of a "+fgBytes(maxB)+" cache, which the working set did not get.",
+			"Size the cache for the working set and the oplog together, or write less.",
+			refVal("oplog in the cache", "local.oplog.rs.stats.storageStats.wiredTiger.cache.bytes currently in the cache", "bytes"))
 	}
 }

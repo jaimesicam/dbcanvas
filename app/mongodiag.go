@@ -663,6 +663,7 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 	fs, logEvents = mlReplJoin(ws, fs, from, to)
 	out.Events = append(out.Events, logEvents...)
 	fs = append(fs, mdOvercommit(ws, from, to)...)
+	fs = append(fs, mdShardSkew(ws, from, to)...)
 	fs = mdGroupSame(ws, fs)
 	byID := map[string]*fdFinding{}
 	for i := range fs {
@@ -940,6 +941,11 @@ var mdGroupWords = map[string]string{
 	"checkpoint-slow": "Checkpoints slowed on %d processes, %s to %s",
 	"index-build":     "An index build ran on %d members, %s to %s",
 	"sort-spill":      "Sorts spilled to disk on %d processes, %s to %s",
+	// Settings hold for the whole window: no times.
+	"setting-fds":   "%d mongod on this host may open too few files",
+	"setting-cores": "%d mongod on this host may use fewer cores than it has",
+	"setting-cache": "%d mongod on this host have a full cache and memory to spare",
+	"setting-oplog": "The oplog crowds the cache of %d mongod on this host",
 }
 
 // mdGroupSame folds the same finding on several processes of one host into one. Sixteen
@@ -990,7 +996,11 @@ func mdGroupSame(ws *mdWorkspace, fs []fdFinding) []fdFinding {
 		if g.Rule == "ping" {
 			count = len(members)
 		}
-		g.Title = fmt.Sprintf(words, count, fgClock(lo), fgClock(hi))
+		if strings.Count(words, "%s") == 2 {
+			g.Title = fmt.Sprintf(words, count, fgClock(lo), fgClock(hi))
+		} else {
+			g.Title = fmt.Sprintf(words, count)
+		}
 		g.Scope, g.Subject = "host", ""
 		g.From, g.To = lo, hi
 		var lines []string
@@ -1063,7 +1073,7 @@ func mdList(items []string, max int) string {
 var mdWeight = map[string]int{
 	"memory": 3, "overcommit": 3, "restart": 3, "rollback": 3, "no-majority": 3, "disk-space": 3, "stall": 3, "swap": 3, "state": 3,
 	"scan": 2, "conflicts": 2, "lag": 2, "member-down": 2, "election": 2, "cache-read": 2, "cache-dirty": 2, "cache-full": 2, "evict-app": 2,
-	"queue": 2, "conn-limit": 2, "conn-refused": 2, "disk": 2, "cpu": 2, "index-build": 2, "forecast": 2,
+	"queue": 2, "shard-skew": 2, "conn-limit": 2, "conn-refused": 2, "disk": 2, "cpu": 2, "index-build": 2, "forecast": 2,
 }
 
 func mdAccount(ws *mdWorkspace, per []*fdReading, rd *mdReading) []string {

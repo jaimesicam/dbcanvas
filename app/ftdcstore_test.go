@@ -819,3 +819,26 @@ func TestLogMustBelongToItsCapture(t *testing.T) {
 		t.Errorf("a week apart: %q %v", note, refuse)
 	}
 }
+
+// One shard serving the operations of all of them is found by comparing the shards.
+func TestOneShardDoingTheWork(t *testing.T) {
+	const n = 300
+	g := &fg{from: 0, to: 3000, step: 10, n: n, t: make([]float64, n)}
+	share := make([]float64, n)
+	for i := range share {
+		share[i] = 0.33
+		if (i >= 20 && i < 140) || (i >= 150 && i < 280) {
+			share[i] = 0.98
+		}
+	}
+	eps := g.episodes(share, nil, func(x float64) bool { return x >= 0.7 }, 60, math.Max(30, 3000.0/20))
+	if len(eps) != 1 || eps[0].From != 200 || eps[0].To != 2800 {
+		t.Errorf("episodes: %+v", eps)
+	}
+	if !strings.Contains(msOpsExpr(), `rate("serverStatus.opcounters.getmore")`) {
+		t.Errorf("expression: %s", msOpsExpr())
+	}
+	if _, err := fxParse(msOpsExpr()); err != nil {
+		t.Errorf("the evidence does not parse: %v", err)
+	}
+}

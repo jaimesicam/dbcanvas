@@ -930,10 +930,15 @@ var fdGates = map[string][]string{
 	"queue":       {"latency", "connections"},
 	"election":    {"errors", "latency"},
 	"journal":     {"latency"},
+	// Settings explain only what nothing nearer explains: they are tried last.
+	"setting-fds":   {"connections", "listen", "conn-storm"},
+	"setting-cache": {"cache-read", "evict-app", "disk", "iowait"},
+	"setting-oplog": {"cache-read", "evict-app"},
+	"setting-cores": {"cpu"},
 }
 
 // fdGateOrder is the order causes are tried in: the earliest link of a chain first.
-var fdGateOrder = []string{"memory", "swap", "restart", "stall", "scan", "index-build", "bulk-write", "disk", "cache-read", "cache-dirty", "evict-app",
+var fdGateOrder = []string{"setting-fds", "setting-cache", "setting-oplog", "setting-cores", "memory", "swap", "restart", "stall", "scan", "index-build", "bulk-write", "disk", "cache-read", "cache-dirty", "evict-app",
 	"conn-storm", "conflicts", "cpu", "faults", "net-retrans", "no-majority", "member-down", "lag", "queue", "election", "journal"}
 
 func fdGate(fs []fdFinding) {
