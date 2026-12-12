@@ -21,7 +21,7 @@ import (
 var fgRules = []func(*fgRun){
 	ruleLifecycle, ruleLoad, ruleElections, ruleMembers, ruleLag, ruleQueue, ruleLatency,
 	ruleCache, ruleDisk, ruleJournal, ruleCPU, ruleMemory, ruleConnections, ruleScans,
-	ruleConflicts, ruleErrors, ruleNetwork, ruleActivity, ruleSharding, ruleParams, ruleCapacity,
+	ruleConflicts, ruleLocks, ruleErrors, ruleNetwork, ruleActivity, ruleSharding, ruleParams, ruleCapacity,
 	ruleSettings,
 }
 
@@ -1710,5 +1710,84 @@ func ruleSettings(r *fgRun) {
 			"The oplog is a collection and is cached with the data: for most of the window it held "+fgPct(share)+" of a "+fgBytes(maxB)+" cache, which the working set did not get.",
 			"Size the cache for the working set and the oplog together, or write less.",
 			refVal("oplog in the cache", "local.oplog.rs.stats.storageStats.wiredTiger.cache.bytes currently in the cache", "bytes"))
+	}
+}
+
+// fdLockWords says what a lock is and what usually holds it.
+var fdLockWords = map[string][2]string{
+	"Global":                     {"the global lock", "Held exclusively by fsyncLock, by some administrative commands and during a step-down; a long exclusive hold stops every operation."},
+	"Database":                   {"database locks", "Held exclusively by commands that change a database's catalogue (creating or dropping collections and indexes in older versions, renames)."},
+	"Collection":                 {"collection locks", "Held exclusively by commands that change one collection (an index build's start and end, collMod, renames, drops)."},
+	"ReplicationStateTransition": {"the replication state lock", "Taken exclusively when a member steps up or down: every operation waits while it changes state."},
+	"ParallelBatchWriterMode":    {"the batch-apply lock", "Taken by a secondary while it applies a batch of the oplog: readers of that secondary wait for each batch."},
+	"Metadata":                   {"the metadata lock", "Taken by sharding metadata changes: chunk migrations and refreshes of the routing table."},
+	"oplog":                      {"the oplog lock", "Taken to write to and truncate the oplog."},
+	"Mutex":                      {"server mutexes", "Internal mutexes; waits here are rare and point at a bug or an extreme load."},
+}
+
+var fdWTLockWords = map[string][2]string{
+	"schema lock application thread wait time (usecs)":        {"the storage engine's schema lock", "Taken to create, drop and open tables (collections and indexes) and by checkpoints: many collections, or DDL during a checkpoint, make operations wait for it."},
+	"dhandle lock application thread time waiting (usecs)":    {"the storage engine's handle lock", "Taken to open and close table handles: many collections and indexes in use, more than the engine keeps open, make operations wait for it."},
+	"txn global lock application thread time waiting (usecs)": {"the storage engine's transaction lock", "Taken to begin and end transactions: very many short transactions at once contend on it."},
+	"btree page lock application thread wait time (usecs)":    {"page locks in the storage engine", "Taken on one page at a time: many writers on the same small range of a collection or index contend on it."},
+}
+
+// ruleLocks: operations waiting for a named lock.
+//
+// Every lock the server takes counts the microseconds operations spent waiting to acquire
+// it. As a rate that is how many operations, on average, were waiting at each moment: half
+// an operation waiting all the time, for twenty seconds, is a finding, and the lock's name
+// says what held it.
+func ruleLocks(r *fgRun) {
+	g := r.g
+	type lk struct {
+		name, what, holds string
+		series            []float64
+		ref               string
+	}
+	var locks []lk
+	for i := range g.c.Metrics {
+		n := g.c.Metrics[i].Name
+		if strings.HasPrefix(n, "serverStatus.locks.") && strings.Contains(n, ".timeAcquiringMicros.") {
+			parts := strings.Split(strings.TrimPrefix(n, "serverStatus.locks."), ".")
+			if len(parts) != 3 {
+				continue
+			}
+			w, ok := fdLockWords[parts[0]]
+			if !ok {
+				w = [2]string{"the " + parts[0] + " lock", ""}
+			}
+			mode := map[string]string{"R": " (shared)", "W": " (exclusive)", "r": " (intent to read)", "w": " (intent to write)"}[parts[2]]
+			locks = append(locks, lk{name: parts[0] + "." + parts[2], what: w[0] + mode, holds: w[1], series: g.rate(n), ref: n})
+		}
+		if strings.HasPrefix(n, wt+"lock.") {
+			key := strings.TrimPrefix(n, wt+"lock.")
+			if w, ok := fdWTLockWords[key]; ok {
+				locks = append(locks, lk{name: "wt." + key, what: w[0], holds: w[1], series: g.rate(n), ref: n})
+			}
+		}
+	}
+	if g.dry {
+		return
+	}
+	for _, l := range locks {
+		waiting := make([]float64, len(l.series))
+		for i, v := range l.series {
+			waiting[i] = v / 1e6 // operations waiting, on average
+		}
+		for _, ep := range g.episodes(waiting, g.mask, func(x float64) bool { return x >= 0.5 }, 20, 15) {
+			lvl := "warn"
+			if ep.Mean >= 4 {
+				lvl = "crit"
+			}
+			detail := fgNum(ep.Mean) + " operations were waiting for " + l.what + " at any moment on average (" + fgNum(ep.Peak) + " at the peak)."
+			if l.holds != "" {
+				detail += " " + l.holds
+			}
+			r.add(fdFinding{Rule: "locks", Level: lvl, Title: "Operations waited for " + l.what + ", " + ep.words(),
+				Detail: detail, Action: "db.currentOp({waitingForLock: true}) during such a stretch shows who waits and, in its lockStats, who holds; the slow-operation lines of the log carry the same per statement.",
+				From: ep.From, To: ep.To, Breach: ep.Breach,
+				Evidence: []fdRef{{Label: "operations waiting for " + l.what, Expr: "rate(" + fgQ(l.ref) + ") / 1000000", Unit: ""}}})
+		}
 	}
 }

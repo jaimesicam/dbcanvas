@@ -1569,6 +1569,26 @@ function Sources({ onOpen, busy, setBusy, setErr, refresh }) {
 
 const TABS = [['account', 'What happened'], ['charts', 'Charts'], ['explore', 'Every metric'], ['logs', 'Logs'], ['statements', 'Statements'], ['cluster', 'Cluster and settings']]
 
+// The view the address asks for: #diagnose/ftdc/<workspace>?from=&to=&tab=&focus=a,b
+function readView() {
+  const [path, q = ''] = location.hash.replace(/^#/, '').split('?')
+  const parts = path.split('/')
+  if (parts[0] !== 'diagnose' || parts[1] !== 'ftdc' || !parts[2]) return null
+  const p = new URLSearchParams(q)
+  return { id: parts[2], from: Number(p.get('from')) || 0, to: Number(p.get('to')) || 0, tab: p.get('tab') || '', focus: (p.get('focus') || '').split(',').filter(Boolean) }
+}
+// Diagnose keeps every tool mounted; only the one in the address is on screen.
+const onThisPage = () => /^#diagnose\/ftdc(\/|\?|$)/.test(location.hash)
+
+function CopyLink() {
+  const [done, setDone] = useState(false)
+  return (
+    <Button size="sm" variant="ghost" onClick={async () => { try { await navigator.clipboard.writeText(location.href) } catch { /* no clipboard */ } setDone(true); setTimeout(() => setDone(false), 1500) }}>
+      {done ? <Icon.Check size={13} /> : <Icon.Link size={13} />} {done ? 'Copied' : 'Copy link to this view'}
+    </Button>
+  )
+}
+
 export default function MongoDiag() {
   const [ws, setWs] = useState(null)
   const [raw, setRaw] = useState(null)
@@ -1606,18 +1626,55 @@ export default function MongoDiag() {
     return () => { io.disconnect(); setStuck(false) }
   }, [wsId])
 
+  // A view asked for by the address, applied once its workspace is open.
+  const pending = useRef(null)
+  // Coming back to the page can write its address without the view: written again.
+  const [hashTick, setHashTick] = useState(0)
   const open = useCallback((w) => {
     setWs(w); setRaw(null); setWinState(null); setStack([]); setTab('account'); setExplainReq(null)
     const first = w.nodes.find((n) => n.capture)
     setFocus(first ? [first.key] : [])
+    const v = pending.current
+    pending.current = null
+    if (v && v.id === w.id) {
+      if (v.to > v.from && v.from >= w.from - 1 && v.to <= w.to + 1) setWinState({ from: v.from, to: v.to })
+      if (TABS.some(([id]) => id === v.tab)) setTab(v.tab)
+      const keys = w.nodes.filter((n) => v.focus.includes(n.label)).map((n) => n.key)
+      if (keys.length) setFocus(keys)
+    }
     try { localStorage.setItem(LAST_KEY, w.id) } catch { /* private mode */ }
   }, [])
 
   useEffect(() => {
-    let id = null
-    try { id = localStorage.getItem(LAST_KEY) } catch { /* private mode */ }
-    if (id) mdApi.get(id).then(open).catch(() => {})
+    const v = readView()
+    let id = v?.id || null
+    if (id) pending.current = v
+    else { try { id = localStorage.getItem(LAST_KEY) } catch { /* private mode */ } }
+    if (id) mdApi.get(id).then(open).catch(() => { pending.current = null })
+    // A link pasted while the page is open names another view.
+    const onHash = () => {
+      setHashTick((k) => k + 1)
+      const nv = readView()
+      if (nv?.id && nv.id !== wsRef.current?.id) { pending.current = nv; mdApi.get(nv.id).then(open).catch(() => {}) }
+    }
+    addEventListener('hashchange', onHash)
+    return () => removeEventListener('hashchange', onHash)
   }, [open])
+  const wsRef = useRef(null)
+  wsRef.current = ws
+
+  // The address follows the view, so a link or a bookmark opens the same window, tab and
+  // processes. Replaced, not pushed: zooming is not navigation, and Back is on the page.
+  useEffect(() => {
+    if (!ws || !onThisPage()) return
+    const labels = focus.map((k) => ws.nodes.find((n) => n.key === k)?.label).filter(Boolean)
+    const q = new URLSearchParams()
+    if (win) { q.set('from', win.from.toFixed(0)); q.set('to', win.to.toFixed(0)) }
+    if (tab !== 'account') q.set('tab', tab)
+    if (labels.length) q.set('focus', labels.join(','))
+    const want = `#diagnose/ftdc/${ws.id}${q.toString() ? `?${q}` : ''}`
+    if (location.hash !== want) history.replaceState(history.state, '', want)
+  }, [ws, win, tab, focus, hashTick])
 
   useEffect(() => {
     if (!ws) return undefined
@@ -1644,6 +1701,46 @@ export default function MongoDiag() {
   const back = () => { setStack((s) => { const prev = s[s.length - 1]; setWinState(prev || null); return s.slice(0, -1) }) }
   const onFocus = (key, add) => setFocus((f) => (add ? (f.includes(key) ? (f.length > 1 ? f.filter((k) => k !== key) : f) : [...f, key]) : [key]))
   const onExplain = (node, w) => { setExplainReq({ node, win: w }); setFocus([node]); setTab('explore') }
+
+  // Keys, while this page is the one shown and nothing is being typed into.
+  const [keysHelp, setKeysHelp] = useState(false)
+  const keyState = useRef({})
+  keyState.current = { ws, win, reading, setWin, back, setTab }
+  useEffect(() => {
+    const onKey = (e) => {
+      const { ws: w, win: cur, reading: rd, setWin: sw, back: bk, setTab: st } = keyState.current
+      if (!w || !onThisPage() || e.metaKey || e.ctrlKey || e.altKey) return
+      const t = e.target
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return
+      const from = cur?.from ?? w.from
+      const to = cur?.to ?? w.to
+      const span = to - from
+      const clamp = (a, b) => {
+        const len = Math.min(b - a, w.to - w.from)
+        let lo = Math.max(w.from, a)
+        if (lo + len > w.to) lo = w.to - len
+        return lo <= w.from && lo + len >= w.to ? null : { from: lo, to: lo + len }
+      }
+      const roots = (rd?.findings || []).filter((f) => !f.cause && (f.worst || f.level) !== 'info' && f.to - f.from < 0.6 * (w.to - w.from)).sort((a, b) => a.from - b.from)
+      const mid = (from + to) / 2
+      let done = true
+      if (/^[1-6]$/.test(e.key)) st(TABS[Number(e.key) - 1][0])
+      else if (e.key === 'Escape') { if (keysHelp) setKeysHelp(false); else sw(null) }
+      else if (e.key === 'b') bk()
+      else if (e.key === '?') setKeysHelp((v) => !v)
+      else if (e.key === '=' || e.key === '+') sw(clamp(mid - span / 4, mid + span / 4))
+      else if (e.key === '-') sw(clamp(mid - span, mid + span))
+      else if (e.key === 'ArrowLeft') sw(clamp(from - span / 2, to - span / 2))
+      else if (e.key === 'ArrowRight') sw(clamp(from + span / 2, to + span / 2))
+      else if (e.key === ']' || e.key === '[') {
+        const next = e.key === ']' ? roots.find((f) => f.from > mid + 1) : [...roots].reverse().find((f) => f.to < mid - 1 || f.from < mid - 1)
+        if (next) { const pad = Math.max(60, (next.to - next.from) * 0.6); sw(clamp(next.from - pad, next.to + pad)) }
+      } else done = false
+      if (done) e.preventDefault()
+    }
+    addEventListener('keydown', onKey)
+    return () => removeEventListener('keydown', onKey)
+  }, [keysHelp])
 
   // reopen reads the same nodes again and stays on the tab and window the reader is on.
   const reopen = async () => {
@@ -1690,10 +1787,21 @@ export default function MongoDiag() {
           {reading && !counts.crit && !counts.warn && <Badge tone="success">nothing raised</Badge>}
         </span>
         <span className="ml-auto flex items-center gap-2">
+          <Hint text="Keys: 1–6 tabs · ← → move the window · + − zoom · ] [ next and previous finding · Esc whole capture · b back · ? this list"><button type="button" className="rounded border px-1.5 py-0.5 font-mono text-[11px] text-muted hover:bg-surface2" onClick={() => setKeysHelp((v) => !v)}>?</button></Hint>
+          <CopyLink />
           {ws.source === 'stack' && <Button size="sm" variant="outline" disabled={busy} onClick={reopen}><Icon.Refresh size={13} /> {busy ? 'Reading…' : 'Read again'}</Button>}
           <Button size="sm" variant="ghost" onClick={() => { setWs(null); try { localStorage.removeItem(LAST_KEY) } catch { /* private mode */ } }}>Another capture</Button>
         </span>
       </div>
+      {keysHelp && (
+        <div className="rounded-lg border bg-surface px-3 py-2 text-[12px] text-fg">
+          <div className="mb-1 flex items-center"><span className="font-medium">Keys</span><button type="button" className="ml-auto text-muted hover:text-fg" onClick={() => setKeysHelp(false)}>close</button></div>
+          <div className="grid gap-x-6 gap-y-0.5 sm:grid-cols-2 lg:grid-cols-3">
+            {[['1 – 6', 'the tabs, in order'], ['← →', 'move the window by half its width'], ['+  −', 'zoom in and out around its middle'], [']  [', 'the next and previous finding'], ['Esc', 'the whole capture'], ['b', 'back to the window before'], ['?', 'this list']].map(([k, w]) => <div key={k}><span className="inline-block w-14 font-mono text-muted">{k}</span>{w}</div>)}
+          </div>
+          <p className="mt-1 text-[11px] text-muted">The address of the page holds the window, the tab and the chosen processes: copy it, or bookmark it, to come back to this view.</p>
+        </div>
+      )}
       {err && <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{err} <button type="button" className="underline" onClick={() => setErr(null)}>dismiss</button></div>}
       {(ws.notes || []).map((n, i) => <div key={i} className="rounded-lg border bg-surface2 px-3 py-2 text-xs text-muted">{fill(n)}</div>)}
 

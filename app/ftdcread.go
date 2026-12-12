@@ -910,10 +910,10 @@ func fdLevelRank(l string) int {
 var fdGates = map[string][]string{
 	"memory":      {"restart", "stall", "faults", "checkpoint", "checkpoint-slow", "member-down", "no-majority", "latency", "queue", "disk", "iowait", "journal", "cpu", "lag", "commit-lag", "flow-control", "ping", "errors", "timeouts"},
 	"swap":        {"faults", "latency", "stall", "queue"},
-	"stall":       {"latency", "queue", "lag", "commit-lag", "ping"},
-	"restart":     {"election", "member-down", "no-majority", "lag", "errors", "latency", "conn-storm"},
+	"stall":       {"locks", "latency", "queue", "lag", "commit-lag", "ping"},
+	"restart":     {"locks", "election", "member-down", "no-majority", "lag", "errors", "latency", "conn-storm"},
 	"scan":        {"cache-read", "cpu", "latency", "queue", "disk", "evict-app", "iowait", "cache-dirty"},
-	"index-build": {"lag", "cache-dirty", "disk", "cpu", "latency", "sort-spill", "checkpoint-slow", "journal", "queue"},
+	"index-build": {"locks", "lag", "cache-dirty", "disk", "cpu", "latency", "sort-spill", "checkpoint-slow", "journal", "queue"},
 	"bulk-write":  {"lag", "cache-dirty", "disk", "journal", "flow-control", "commit-lag", "checkpoint", "checkpoint-slow", "latency", "evict-app", "iowait"},
 	"disk":        {"journal", "checkpoint", "checkpoint-slow", "cache-dirty", "evict-app", "latency", "queue", "lag", "commit-lag", "iowait", "flow-control"},
 	"cache-read":  {"disk", "latency", "queue", "evict-app", "iowait"},
@@ -921,6 +921,7 @@ var fdGates = map[string][]string{
 	"evict-app":   {"latency", "queue"},
 	"conn-storm":  {"queue", "latency", "cpu", "listen"},
 	"conflicts":   {"latency", "cpu", "errors"},
+	"locks":       {"latency", "queue", "errors", "timeouts"},
 	"cpu":         {"latency", "queue"},
 	"faults":      {"latency", "queue", "stall"},
 	"net-retrans": {"lag", "latency", "ping"},
@@ -928,7 +929,7 @@ var fdGates = map[string][]string{
 	"member-down": {"lag", "commit-lag", "flow-control", "election"},
 	"lag":         {"commit-lag", "flow-control"},
 	"queue":       {"latency", "connections"},
-	"election":    {"errors", "latency"},
+	"election":    {"locks", "errors", "latency"},
 	"journal":     {"latency"},
 	// Settings explain only what nothing nearer explains: they are tried last.
 	"setting-fds":   {"connections", "listen", "conn-storm"},
@@ -939,7 +940,7 @@ var fdGates = map[string][]string{
 
 // fdGateOrder is the order causes are tried in: the earliest link of a chain first.
 var fdGateOrder = []string{"setting-fds", "setting-cache", "setting-oplog", "setting-cores", "memory", "swap", "restart", "stall", "scan", "index-build", "bulk-write", "disk", "cache-read", "cache-dirty", "evict-app",
-	"conn-storm", "conflicts", "cpu", "faults", "net-retrans", "no-majority", "member-down", "lag", "queue", "election", "journal"}
+	"conn-storm", "conflicts", "locks", "cpu", "faults", "net-retrans", "no-majority", "member-down", "lag", "queue", "election", "journal"}
 
 func fdGate(fs []fdFinding) {
 	defer func() {

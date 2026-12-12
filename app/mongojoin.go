@@ -628,6 +628,23 @@ func mlReplJoin(ws *mdWorkspace, fs []fdFinding, from, to float64) ([]fdFinding,
 			// Asked for, and ended: something to know, not an emergency.
 			f.Level = "warn"
 		}
+		// The same lock seen from the member's own side: its writers waited for the
+		// global lock. That is the cause, and the lag is under it.
+		for j := range fs {
+			g := &fs[j]
+			if g.Rule != "locks" || (g.Node != f.Subject && !mlHas(g.Witnesses, f.Subject)) || !mdOverlap(g, f, 60) {
+				continue
+			}
+			if !strings.Contains(g.Detail, "fsyncLock") {
+				g.Detail = strings.TrimSpace(g.Detail + why)
+				g.Action = f.Action
+				g.Confidence = "measured"
+			}
+			if g.Cause != f.ID {
+				f.Cause = g.ID
+			}
+			break
+		}
 	}
 	for label, ls := range lines {
 		for _, l := range ls {

@@ -81,6 +81,12 @@ Everything on the page shows **one window in time**.
   Below come the processes, which of them share a host, the settings that differ between
   processes of a kind, and the parameters that changed while the capture ran.
 
+**Keys and links.** The address of the page holds the workspace, the window, the tab and the
+chosen processes, so a link or a bookmark opens the same view; **Copy link to this view**
+copies it. Keys, when nothing is being typed into: 1 to 6 for the tabs, ← → to move the
+window by half its width, + and − to zoom around its middle, ] and [ for the next and
+previous finding, Esc for the whole capture, b for the window before, ? for the list.
+
 Times in sentences and on axes follow the time zone chosen in Settings.
 
 ## How findings are decided
@@ -141,6 +147,12 @@ The rules exist to be quiet on a healthy server and right on a sick one.
   counters did not reach one (and is not said twice when a metrics finding names it); a
   statement that ran with two plans, one at least three times slower, is a finding with
   both plans, their costs and when each ran.
+- **Locks by name.** Every lock counts the time operations waited to acquire it; half an
+  operation waiting all the time, for twenty seconds, is a finding that names the lock and
+  its mode and says what usually holds it (the global lock, the replication state lock, the
+  batch-apply lock of a secondary, the storage engine's schema and handle locks, …). On the
+  lab both `fsyncLock` runs read as writers waiting for the global lock, with the log's
+  lock and unlock times and the member's lag under it.
 - **One shard doing the work of all.** With two shards or more, the operations each shard
   served are compared: a shard serving 70% or more of them (and over three times its even
   share) for a minute or longer is a finding, with the likely reasons (a shard key whose
