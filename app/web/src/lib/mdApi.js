@@ -21,6 +21,8 @@ export const mdApi = {
   open: (stackId, nodeIds = [], logs = true) => post('/api/mongodiag/open', { stackId, nodeIds, logs }),
   get: (id) => get(`/api/mongodiag/${id}`),
   remove: async (id) => toJSON(await fetch(`/api/mongodiag/${id}`, { method: 'DELETE', credentials: 'same-origin' })),
+  saveMark: (id, mark) => post(`/api/mongodiag/${id}/marks`, mark),
+  deleteMark: async (id, mid) => toJSON(await fetch(`/api/mongodiag/${id}/marks/${mid}`, { method: 'DELETE', credentials: 'same-origin' })),
   reading: (id, w) => get(`/api/mongodiag/${id}/reading?${win(w)}`),
   series: (id, nodes, exprs, w, n) => post(`/api/mongodiag/${id}/series`, { nodes, exprs, from: w?.from || 0, to: w?.to || 0, n }),
   catalogue: (id, node, q, prefix, moving, limit = 300) =>

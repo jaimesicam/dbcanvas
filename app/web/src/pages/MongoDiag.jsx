@@ -85,7 +85,7 @@ function ExprChart({ ws, nodeKeys, exprs, win, unit, marks, events, bus, onZoom,
 
 // ---------------------------------------------------------------------------- timeline
 
-function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
+function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact, onMark }) {
   const wrap = useRef(null)
   const canvas = useRef(null)
   const [width, setWidth] = useState(0)
@@ -214,6 +214,19 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
         g.beginPath(); g.moveTo(x, mid - h / 2 - 3); g.lineTo(x + 3.5, mid - h / 2 + 2); g.lineTo(x - 3.5, mid - h / 2 + 2); g.closePath(); g.fill()
       }
     })
+    // Marks: a light band over their stretch and a flag at the top of the lane.
+    const yAxis0 = lane + nodes.length * rowH + 2
+    for (const m of ws.marks || []) {
+      const a = X(m.from)
+      const b = Math.max(a + 2, X(m.to))
+      g.fillStyle = css('--primary')
+      g.globalAlpha = 0.07
+      g.fillRect(a, 0, b - a, yAxis0)
+      g.globalAlpha = 0.9
+      g.fillRect(a, 0, 2, 14)
+      g.beginPath(); g.moveTo(a + 2, 0); g.lineTo(a + 9, 3.5); g.lineTo(a + 2, 7); g.closePath(); g.fill()
+      g.globalAlpha = 1
+    }
     // Axis.
     const yAxis = lane + nodes.length * rowH + 2
     g.strokeStyle = border
@@ -266,6 +279,7 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
   useEffect(() => bus.on((t) => { hover.current = t; draw() }),
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [bus, width, reading, win, focus, ws, compact, logLane])
+  // ws.marks changes redraw through ws itself.
 
   const local = (ev) => ev.clientX - canvas.current.getBoundingClientRect().left
   const rowAt = (ev) => Math.floor((ev.clientY - canvas.current.getBoundingClientRect().top - lane) / rowH)
@@ -286,7 +300,8 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
       const bk = (logLane.buckets || []).find((b) => b.src === rn.logSrc && t >= b.ts && t < b.ts + bw)
       if (bk && bk.bad + bk.warn > 0) logs = { node: rn.label, bad: bk.bad, warn: bk.warn }
     }
-    setTip({ x, t, evs, fs, logs })
+    const ms = (ws.marks || []).filter((m) => t >= m.from - near && t <= m.to + near).slice(0, 2)
+    setTip({ x, t, evs, fs, logs, ms })
   }
   const up = (ev) => {
     const d = drag.current
@@ -300,6 +315,12 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
     } else if (d.a < labelW) {
       const i = rowAt(ev)
       if (nodes[i]) onFocus(nodes[i].key, ev.metaKey || ev.ctrlKey || ev.shiftKey)
+    } else if (onMark && ev.clientY - canvas.current.getBoundingClientRect().top < lane) {
+      // A click on a mark's flag opens its view.
+      const t = T(x)
+      const near = (to - from) / Math.max(1, width - labelW) * 8
+      const m = (ws.marks || []).find((k) => Math.abs(k.from - t) <= near || (t >= k.from && t <= k.to))
+      if (m) onMark(m)
     }
     draw()
   }
@@ -318,6 +339,7 @@ function Timeline({ ws, reading, win, onWin, bus, focus, onFocus, compact }) {
           style={{ top: H - 6, ...(tip.x > width / 2 ? { right: width - tip.x } : { left: tip.x }) }}
         >
           <div className="font-mono text-muted">{clock(tip.t)}</div>
+          {(tip.ms || []).map((m) => <div key={m.id} className="text-primary">✎ {m.text.length > 120 ? `${m.text.slice(0, 120)}…` : m.text}</div>)}
           {tip.fs.map((f) => <div key={f.id} className={f.level === 'crit' ? 'text-danger' : 'text-warning'}>{f.title}</div>)}
           {tip.evs.map((e, i) => <div key={i} className="text-fg"><span className="text-muted">{e.node}</span> {e.title}</div>)}
           {tip.logs && <div className="text-fg"><span className="text-muted">{tip.logs.node}'s log:</span> {[tip.logs.bad && `${tip.logs.bad} error${tip.logs.bad === 1 ? '' : 's'}`, tip.logs.warn && `${tip.logs.warn} warning${tip.logs.warn === 1 ? '' : 's'}`].filter(Boolean).join(', ')} here; the Logs tab has them</div>}
@@ -359,7 +381,7 @@ function StatementNote({ s }) {
   )
 }
 
-function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, depth = 0, startOpen = false }) {
+function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, onNote, depth = 0, startOpen = false }) {
   const [open, setOpen] = useState(startOpen)
   const kids = (f.explains || []).map((id) => byId[id]).filter(Boolean)
   const node = ws.nodes.find((n) => n.label === f.node)
@@ -390,9 +412,11 @@ function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, depth =
           {f.action && <p className="mt-2 text-[13px] leading-relaxed text-muted"><span className="font-medium text-fg">What to do. </span>{f.action}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => onWin(view)}><Icon.Search size={12} /> Zoom everything here</Button>
+            {onNote && <Button size="sm" variant="ghost" onClick={() => onNote({ from: f.from, to: f.to, text: `${fill(f.title)}: `, finding: f.id })}><Icon.Pencil size={12} /> Note this</Button>}
             {node?.capture && <Button size="sm" variant="outline" onClick={() => onExplain(node.key, { from: f.from, to: f.to })}><Icon.Sparkles size={12} /> What else moved</Button>}
             {onStatements && ['scan', 'cache-read', 'conflicts', 'latency', 'queue', 'errors', 'evict-app', 'timeouts', 'sort-spill', 'index-build', 'shard-skew', 'stmt-scan', 'stmt-plan'].includes(f.rule) && (
               <Button size="sm" variant="outline" onClick={() => onStatements({ from: f.from, to: f.to })}><Icon.Table size={12} /> Statements of this span</Button>
+
             )}
           </div>
           {node?.capture && (f.evidence || []).length > 0 && (
@@ -409,7 +433,7 @@ function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, depth =
             <div className="mt-3">
               <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">What it explains</div>
               <div className="space-y-0.5">
-                {kids.map((k) => <FindingCard key={k.id} f={k} byId={byId} ws={ws} bus={bus} onWin={onWin} onExplain={onExplain} onStatements={onStatements} depth={depth + 1} />)}
+                {kids.map((k) => <FindingCard key={k.id} f={k} byId={byId} ws={ws} bus={bus} onWin={onWin} onExplain={onExplain} onStatements={onStatements} onNote={onNote} depth={depth + 1} />)}
               </div>
             </div>
           )}
@@ -457,7 +481,29 @@ function Headroom({ ws, reading, focus }) {
   )
 }
 
-function Account({ ws, reading, bus, onWin, onExplain, onStatements, win, focus }) {
+// Marks is what the person noted on this workspace: each opens the view it was made in.
+function Marks({ ws, onMark, onNote }) {
+  const marks = ws.marks || []
+  return (
+    <Card title="Marks" subtitle={marks.length ? 'What you noted; each opens the window, tab and processes it was made in' : 'Note a window or a finding to come back to it, or to hand it on'}>
+      {marks.length === 0 && <p className="text-[12px] text-muted">None yet. "Note this window" above, or "Note this" on a finding.</p>}
+      <div className="space-y-2">
+        {marks.map((m) => (
+          <div key={m.id} className="rounded-lg border bg-bg/40 px-2.5 py-2 text-[12px]">
+            <div className="flex items-center gap-2">
+              <button type="button" className="font-mono text-[11px] text-primary hover:underline" onClick={() => onMark(m)}>{clock(m.from)} – {clock(m.to)}</button>
+              <span className="text-[10.5px] text-muted">{dur(m.to - m.from)}{m.focus?.length ? ` · ${m.focus.join(', ')}` : ''}</span>
+              <button type="button" className="ml-auto text-[11px] text-muted hover:text-fg" onClick={() => onNote(m)}>edit</button>
+            </div>
+            <p className="mt-0.5 whitespace-pre-wrap text-fg">{m.text}</p>
+          </div>
+        ))}
+      </div>
+    </Card>
+  )
+}
+
+function Account({ ws, reading, bus, onWin, onExplain, onStatements, win, focus, onNote, onMark }) {
   if (!reading) return <div className="py-10 text-center text-sm text-muted">Reading…</div>
   const byId = Object.fromEntries(reading.findings.map((f) => [f.id, f]))
   const roots = reading.findings.filter((f) => !f.cause || !byId[f.cause])
@@ -477,15 +523,16 @@ function Account({ ws, reading, bus, onWin, onExplain, onStatements, win, focus 
             Nothing held long enough, with enough behind it, to be a finding. Start-up is described above and is not judged.
           </div>
         )}
-        {raised.map((f, i) => <FindingCard key={f.id} f={f} byId={byId} ws={ws} bus={bus} onWin={onWin} onExplain={onExplain} onStatements={onStatements} startOpen={i === 0} />)}
+        {raised.map((f, i) => <FindingCard key={f.id} f={f} byId={byId} ws={ws} bus={bus} onWin={onWin} onExplain={onExplain} onStatements={onStatements} onNote={onNote} startOpen={i === 0} />)}
         {notes.length > 0 && (
           <div className="pt-1">
             <div className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">Work that was going on</div>
-            <div className="space-y-2">{notes.map((f) => <FindingCard key={f.id} f={f} byId={byId} ws={ws} bus={bus} onWin={onWin} onExplain={onExplain} />)}</div>
+            <div className="space-y-2">{notes.map((f) => <FindingCard key={f.id} f={f} byId={byId} ws={ws} bus={bus} onWin={onWin} onExplain={onExplain} onNote={onNote} />)}</div>
           </div>
         )}
       </div>
       <div className="space-y-4">
+      <Marks ws={ws} onMark={onMark} onNote={onNote} />
       <Headroom ws={ws} reading={reading} focus={focus} />
       <Card title="Events" subtitle="Things with a moment, in order">
         {reading.events.length === 0 && <p className="text-xs text-muted">None in this window.</p>}
@@ -1580,6 +1627,65 @@ function readView() {
 // Diagnose keeps every tool mounted; only the one in the address is on screen.
 const onThisPage = () => /^#diagnose\/ftdc(\/|\?|$)/.test(location.hash)
 
+// mdReport is the reading as a document to paste into a case or a ticket: what was read,
+// the account, every finding with what it means, what to do, its statement and what it
+// led to, and the marks. Times as the page shows them, with the zone said.
+function mdReport(ws, reading, win) {
+  const L = []
+  const tz = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone } catch { return '' } })()
+  const from = win?.from ?? ws.from
+  const to = win?.to ?? ws.to
+  L.push(`# MongoDB Diagnosis: ${ws.label}`, '')
+  L.push(`Window ${stamp(from)} to ${stamp(to)} (${dur(to - from)})${tz ? `, times in ${tz}` : ''}. ${ws.nodes.length} processes: ${ws.nodes.map((n) => `${n.label}${n.version ? ` ${n.version}` : ''}`).join(', ')}.`, '')
+  L.push('## What happened', '')
+  for (const s of reading.account) L.push(s, '')
+  const byId = Object.fromEntries(reading.findings.map((f) => [f.id, f]))
+  const roots = reading.findings.filter((f) => !f.cause || !byId[f.cause])
+  const lvl = { crit: 'Critical', warn: 'Warning', info: 'Note' }
+  const one = (f, depth) => {
+    const ind = '  '.repeat(depth)
+    L.push(`${ind}- **${lvl[f.worst || f.level] || f.level}** · ${f.node}${f.witnesses?.length ? ` (also ${f.witnesses.join(', ')})` : ''} · ${fill(f.title)}`)
+    if (f.detail) L.push(`${ind}  ${fill(f.detail)}`)
+    if (f.statement?.sentence) L.push(`${ind}  Statement: ${fill(f.statement.sentence)}${f.statement.index ? ` Index: \`${f.statement.index}\` on ${f.statement.ns}.` : ''}${f.statement.indexNote ? ` ${f.statement.indexNote}` : ''}`)
+    if (f.action) L.push(`${ind}  What to do: ${fill(f.action)}`)
+    for (const id of f.explains || []) if (byId[id]) one(byId[id], depth + 1)
+  }
+  const raised = roots.filter((f) => (f.worst || f.level) !== 'info')
+  const notes = roots.filter((f) => (f.worst || f.level) === 'info')
+  if (raised.length) { L.push('## Findings', ''); raised.forEach((f) => one(f, 0)); L.push('') }
+  if (notes.length) { L.push('## Notes', ''); notes.forEach((f) => one(f, 0)); L.push('') }
+  const marks = (ws.marks || []).filter((m) => m.to >= from && m.from <= to)
+  if (marks.length) {
+    L.push('## Marks', '')
+    for (const m of marks) L.push(`- ${clock(m.from)} – ${clock(m.to)}${m.focus?.length ? ` (${m.focus.join(', ')})` : ''}: ${m.text.replace(/\n+/g, ' ')}`)
+    L.push('')
+  }
+  return L.join('\n')
+}
+
+function ReportButton({ ws, reading, win }) {
+  const [done, setDone] = useState('')
+  if (!reading) return null
+  const copy = async () => {
+    try { await navigator.clipboard.writeText(mdReport(ws, reading, win)); setDone('Copied') } catch { setDone('No clipboard') }
+    setTimeout(() => setDone(''), 1600)
+  }
+  const save = () => {
+    const blob = new Blob([mdReport(ws, reading, win)], { type: 'text/markdown' })
+    const a = document.createElement('a')
+    a.href = URL.createObjectURL(blob)
+    a.download = `mongodb-diagnosis-${ws.label.replace(/[^A-Za-z0-9._-]+/g, '-')}.md`
+    a.click()
+    setTimeout(() => URL.revokeObjectURL(a.href), 2000)
+  }
+  return (
+    <span className="inline-flex items-center">
+      <Button size="sm" variant="ghost" onClick={copy}>{done ? <Icon.Check size={13} /> : <Icon.Copy size={13} />} {done || 'Copy as a report'}</Button>
+      <Hint text="Download the report as a Markdown file"><button type="button" onClick={save} className="rounded px-1 py-1 text-muted hover:bg-surface2 hover:text-fg"><Icon.File size={13} /></button></Hint>
+    </span>
+  )
+}
+
 function CopyLink() {
   const [done, setDone] = useState(false)
   return (
@@ -1705,6 +1811,34 @@ export default function MongoDiag() {
   const onFocus = (key, add) => setFocus((f) => (add ? (f.includes(key) ? (f.length > 1 ? f.filter((k) => k !== key) : f) : [...f, key]) : [key]))
   const onExplain = (node, w) => { setExplainReq({ node, win: w }); setFocus([node]); setTab('explore') }
 
+  // Marks: a note on a stretch, with the view it was made in.
+  const [composer, setComposer] = useState(null)
+  const onNote = (m) => {
+    const labels = focus.map((k) => ws?.nodes.find((n) => n.key === k)?.label).filter(Boolean)
+    setComposer({ tab, focus: labels, ...m, from: m.from ?? (win?.from ?? ws.from), to: m.to ?? (win?.to ?? ws.to), text: m.text ?? '' })
+  }
+  const onMark = (m) => {
+    const whole = m.from <= ws.from + 1 && m.to >= ws.to - 1
+    setWin(whole ? null : { from: m.from, to: m.to })
+    if (m.tab && TABS.some(([id]) => id === m.tab)) setTab(m.tab)
+    const keys = ws.nodes.filter((n) => (m.focus || []).includes(n.label)).map((n) => n.key)
+    if (keys.length) { setFocus(keys); keptFocus.current = true }
+  }
+  const saveMark = async (m) => {
+    try {
+      const marks = await mdApi.saveMark(ws.id, m)
+      setWs((cur) => (cur && cur.id === ws.id ? { ...cur, marks } : cur))
+      setComposer(null)
+    } catch (e) { setErr(e.message) }
+  }
+  const deleteMark = async (m) => {
+    try {
+      const marks = await mdApi.deleteMark(ws.id, m.id)
+      setWs((cur) => (cur && cur.id === ws.id ? { ...cur, marks } : cur))
+      setComposer(null)
+    } catch (e) { setErr(e.message) }
+  }
+
   // Keys, while this page is the one shown and nothing is being typed into.
   const [keysHelp, setKeysHelp] = useState(false)
   const keyState = useRef({})
@@ -1791,11 +1925,34 @@ export default function MongoDiag() {
         </span>
         <span className="ml-auto flex items-center gap-2">
           <Hint text="Keys: 1–6 tabs · ← → move the window · + − zoom · ] [ next and previous finding · Esc whole capture · b back · ? this list"><button type="button" className="rounded border px-1.5 py-0.5 font-mono text-[11px] text-muted hover:bg-surface2" onClick={() => setKeysHelp((v) => !v)}>?</button></Hint>
+          <Button size="sm" variant="ghost" onClick={() => onNote({})}><Icon.Pencil size={13} /> Note this window</Button>
+          <ReportButton ws={ws} reading={reading} win={win} />
           <CopyLink />
           {ws.source === 'stack' && <Button size="sm" variant="outline" disabled={busy} onClick={reopen}><Icon.Refresh size={13} /> {busy ? 'Reading…' : 'Read again'}</Button>}
           <Button size="sm" variant="ghost" onClick={() => { setWs(null); try { localStorage.removeItem(LAST_KEY) } catch { /* private mode */ } }}>Another capture</Button>
         </span>
       </div>
+      {composer && (
+        <div className="rounded-lg border border-primary/40 bg-surface px-3 py-2">
+          <div className="mb-1 flex items-center gap-2 text-[12px]">
+            <span className="font-medium text-fg">{composer.id ? 'Mark' : 'New mark'}</span>
+            <span className="font-mono text-muted">{clock(composer.from)} – {clock(composer.to)} ({dur(composer.to - composer.from)})</span>
+            {composer.focus?.length > 0 && <span className="text-muted">· {composer.focus.join(', ')}</span>}
+          </div>
+          <textarea
+            autoFocus rows={3} value={composer.text} onChange={(e) => setComposer({ ...composer, text: e.target.value })}
+            onKeyDown={(e) => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) saveMark(composer); if (e.key === 'Escape') setComposer(null) }}
+            placeholder="What you saw here, what you think, what to check next"
+            className={`${inputCls} w-full px-2 py-1.5 text-[12.5px]`}
+          />
+          <div className="mt-1.5 flex items-center gap-2">
+            <Button size="sm" disabled={!composer.text.trim()} onClick={() => saveMark(composer)}>Save</Button>
+            <Button size="sm" variant="ghost" onClick={() => setComposer(null)}>Cancel</Button>
+            {composer.id && <Button size="sm" variant="ghost" onClick={() => deleteMark(composer)}><Icon.Trash size={12} /> Remove</Button>}
+            <span className="ml-auto text-[11px] text-muted">Kept with the workspace, and carried to the next reading of the stack · ⌘↵ to save</span>
+          </div>
+        </div>
+      )}
       {keysHelp && (
         <div className="rounded-lg border bg-surface px-3 py-2 text-[12px] text-fg">
           <div className="mb-1 flex items-center"><span className="font-medium">Keys</span><button type="button" className="ml-auto text-muted hover:text-fg" onClick={() => setKeysHelp(false)}>close</button></div>
@@ -1821,7 +1978,7 @@ export default function MongoDiag() {
           {ws.nodes.length > 4 && <button type="button" className="rounded bg-surface2 px-2 py-0.5 text-fg hover:opacity-80" onClick={() => setCompact(!isCompact)}>{isCompact ? `Show all ${ws.nodes.length} processes` : 'Show only the chosen'}</button>}
           <span className="ml-auto hidden text-muted lg:inline">Drag across the timeline or any chart to zoom everything · double-click to reset</span>
         </div>
-        <Timeline ws={ws} reading={reading} win={win} onWin={setWin} bus={bus} focus={focus} onFocus={onFocus} compact={isCompact} />
+        <Timeline ws={ws} reading={reading} win={win} onWin={setWin} bus={bus} focus={focus} onFocus={onFocus} compact={isCompact} onMark={onMark} />
         <div className={`flex-wrap gap-x-3 gap-y-0.5 px-1 pb-1 text-[10.5px] text-muted ${stuck ? 'hidden' : 'flex'}`}>
           {['PRIMARY', 'SECONDARY', 'STARTUP2', 'DOWN'].map((s) => <span key={s} className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm" style={{ background: STATE_COLOR[s] }} />{s === 'STARTUP2' ? 'starting / recovering' : s.toLowerCase()}</span>)}
           <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm" style={{ background: '#22B8CF' }} />router</span>
@@ -1833,7 +1990,7 @@ export default function MongoDiag() {
       <div className={pageTabs}>
         {TABS.map(([id, label]) => <button key={id} type="button" className={pageTab(tab === id)} onClick={() => setTab(id)}>{label}</button>)}
       </div>
-      {tab === 'account' && <Account ws={ws} focus={focus} reading={reading} bus={bus} onWin={setWin} onExplain={onExplain} onStatements={(w) => { setWin(w); setTab('statements') }} win={win} />}
+      {tab === 'account' && <Account ws={ws} focus={focus} reading={reading} bus={bus} onWin={setWin} onExplain={onExplain} onStatements={(w) => { setWin(w); setTab('statements') }} win={win} onNote={onNote} onMark={onMark} />}
       {tab === 'charts' && <ChartsTab ws={ws} focus={focus} win={win} bus={bus} onWin={setWin} reading={reading} />}
       {tab === 'explore' && <Explore ws={ws} focus={focus} win={win} bus={bus} onWin={setWin} explainReq={explainReq} clearExplain={() => setExplainReq(null)} />}
       {tab === 'logs' && <LogsTab ws={ws} win={win} focus={focus} bus={bus} onWin={setWin} onStale={() => mdApi.get(ws.id).then((w) => setWs((cur) => (cur && cur.id === w.id ? w : cur))).catch(() => {})} />}

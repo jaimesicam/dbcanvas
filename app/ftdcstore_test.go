@@ -989,3 +989,39 @@ func TestHowALogEnds(t *testing.T) {
 		t.Errorf("crashed not seen")
 	}
 }
+
+// A stack read again keeps the marks of its last reading.
+func TestMarksCarryToTheNextReading(t *testing.T) {
+	t.Setenv("DBCANVAS_DATA", t.TempDir())
+	fsStoreOnce, fsStoreInst = sync.Once{}, nil
+	defer func() { fsStoreOnce, fsStoreInst = sync.Once{}, nil }()
+	data, err := os.ReadFile("testdata/ftdc/metrics.rs70-mongo01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	in := []mdInput{{Label: "db1", Files: []ftdcNamed{{Name: "metrics.interim", Data: data}}}}
+	first, err := mdBuild("lab", "stack", 7, 42, "lab", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	first.Marks = []mdMark{{ID: "m1", From: first.From, To: first.From + 60, Text: "the scan starts here"}}
+	first.Created = "2026-01-01T00:00:00Z"
+	first.save()
+	other, _ := mdBuild("other", "stack", 7, 43, "other", in)
+	other.Marks = []mdMark{{ID: "m9", From: other.From, To: other.From + 1, Text: "another stack"}}
+	other.save()
+	second, err := mdBuild("lab", "stack", 7, 42, "lab", in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mdCarryMarks(second)
+	if len(second.Marks) != 1 || second.Marks[0].Text != "the scan starts here" {
+		t.Errorf("marks carried: %+v", second.Marks)
+	}
+	// Someone else's reading of the same stack is not theirs to carry.
+	third, _ := mdBuild("lab", "stack", 8, 42, "lab", in)
+	mdCarryMarks(third)
+	if len(third.Marks) != 0 {
+		t.Errorf("another owner got the marks: %+v", third.Marks)
+	}
+}

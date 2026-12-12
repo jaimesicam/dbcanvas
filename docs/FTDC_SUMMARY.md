@@ -81,6 +81,14 @@ Everything on the page shows **one window in time**.
   Below come the processes, which of them share a host, the settings that differ between
   processes of a kind, and the parameters that changed while the capture ran.
 
+**Marks and reports.** "Note this window", or "Note this" on a finding, keeps a few words on a
+stretch of time with the tab and processes it was made in: a flag on the timeline, a
+list beside the account, and a saved view that opens where it was made. Marks are kept
+with the workspace and carried to the next reading of the same stack. "Copy as a report"
+copies the window's account, every finding with what it means, what to do, its statement
+and what it led to, and the marks, as Markdown to paste into a case or a ticket (or
+download it as a file).
+
 **Keys and links.** The address of the page holds the workspace, the window, the tab and the
 chosen processes, so a link or a bookmark opens the same view; **Copy link to this view**
 copies it. Keys, when nothing is being typed into: 1 to 6 for the tabs, ← → to move the

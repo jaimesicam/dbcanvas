@@ -67,6 +67,8 @@ type mdWorkspace struct {
 	From      float64  `json:"from"`
 	To        float64  `json:"to"`
 	Notes     []string `json:"notes,omitempty"`
+	// Marks are what the person noted: see mongomarks.go.
+	Marks []mdMark `json:"marks,omitempty"`
 
 	mu       sync.Mutex
 	readings map[string]*mdReading
@@ -1176,6 +1178,7 @@ func mdAccount(ws *mdWorkspace, per []*fdReading, rd *mdReading) []string {
 	var out []string
 	sets := map[string]int{}
 	routers, version := 0, ""
+	var versions []string
 	for _, n := range ws.Nodes {
 		if n.Anatomy == nil {
 			continue
@@ -1185,8 +1188,15 @@ func mdAccount(ws *mdWorkspace, per []*fdReading, rd *mdReading) []string {
 		} else {
 			sets[n.ReplSet]++
 		}
-		if version == "" {
-			version = n.Version
+		if n.Version != "" && !mlHas(versions, n.Version) {
+			versions = append(versions, n.Version)
+		}
+	}
+	sort.Strings(versions)
+	if len(versions) > 0 {
+		version = strings.Join(versions, ", ")
+		if len(versions) > 1 {
+			version = strings.Join(versions[:len(versions)-1], ", ") + " and " + versions[len(versions)-1]
 		}
 	}
 	var what []string
@@ -1638,6 +1648,7 @@ func (a *App) handleMDOpen(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	mdCarryMarks(ws)
 	writeJSON(w, http.StatusOK, ws)
 }
 

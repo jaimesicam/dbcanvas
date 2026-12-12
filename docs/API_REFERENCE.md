@@ -1165,6 +1165,7 @@ name because the page lives at `#diagnose/ftdc`.
 | Parameters and header facts a process recorded | `GET /api/mongodiag/{id}/params?node=` |
 | Statements of a window by shape, with coverage | `GET /api/mongodiag/{id}/statements?from=&to=` |
 | How each member of each set saw the others (round trips, unreachable time) | `GET /api/mongodiag/{id}/links?from=&to=` |
+| Add or change a mark (a stretch, a text, the view it was made in); remove one | `POST /api/mongodiag/{id}/marks` `{id?, from, to, text, tab, focus, finding}`, `DELETE /api/mongodiag/{id}/marks/{mid}` |
 | Profiling settings of the running nodes | `GET /api/mongodiag/{id}/profiling` |
 | Copy `system.profile` into the workspace | `POST /api/mongodiag/{id}/profile/read` `{nodes}` |
 | Record statements for a while, then restore | `POST /api/mongodiag/{id}/capture` `{nodes, mode, slowms, sampleRate, seconds}`, `POST …/capture/stop` |
