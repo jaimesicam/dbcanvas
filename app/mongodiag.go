@@ -597,10 +597,27 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 		}
 		fs = append(fs, f)
 	}
+	fs = append(fs, mdOvercommit(ws, from, to)...)
 	fs = mdGroupSame(ws, fs)
 	byID := map[string]*fdFinding{}
 	for i := range fs {
 		byID[fs[i].ID] = &fs[i]
+	}
+	// A host that ran out of memory under processes allowed more than it has: the
+	// allowance is the cause, and it was there to be read before anything went wrong.
+	hostOf := map[string]int{}
+	for _, n := range ws.Nodes {
+		hostOf[n.Label] = n.HostGroup
+	}
+	for i := range fs {
+		if fs[i].Rule != "memory" || fs[i].Cause != "" {
+			continue
+		}
+		for j := range fs {
+			if fs[j].Rule == "overcommit" && hostOf[fs[j].Node] == hostOf[fs[i].Node] {
+				fs[i].Cause = fs[j].ID
+			}
+		}
 	}
 	// A member that others lost, joined to what its own capture says happened to it.
 	for i := range fs {
@@ -714,6 +731,68 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 		out.Events = []fdEvent{}
 	}
 	out.Account = mdAccount(ws, per, out)
+	return out
+}
+
+// mdOvercommit is the prediction that would have saved the lab's host: add up what the
+// mongod on one machine are each allowed for their cache and compare it with the machine.
+// Every mongod sizes its cache from the memory it can see, so sixteen of them on a 26 GiB
+// host are each allowed 12.5 GiB. They fit while their data is small; the day the data
+// grows, the kernel starts killing them. That is knowable before it happens.
+func mdOvercommit(ws *mdWorkspace, from, to float64) []fdFinding {
+	type host struct {
+		labels           []string
+		cache, used, mem float64
+		first            *mdNode
+	}
+	hosts := map[int]*host{}
+	for i := range ws.Nodes {
+		n := &ws.Nodes[i]
+		c, err := n.capture()
+		if err != nil || n.Kind == "mongos" {
+			continue
+		}
+		a := c.anatomy()
+		if to < a.From || from > a.To {
+			continue
+		}
+		_, bk, err := c.buckets([]string{"serverStatus.wiredTiger.cache.maximum bytes configured", "serverStatus.wiredTiger.cache.bytes currently in the cache"}, math.Max(from, a.From), math.Min(to, a.To), 1)
+		if err != nil || bk[0].Max == nil || math.IsNaN(bk[0].Max[0]) {
+			continue
+		}
+		h := hosts[n.HostGroup]
+		if h == nil {
+			h = &host{first: n, mem: a.MemMB * (1 << 20)}
+			hosts[n.HostGroup] = h
+		}
+		h.labels = append(h.labels, n.Label)
+		h.cache += bk[0].Max[0]
+		if bk[1].Max != nil && !math.IsNaN(bk[1].Max[0]) {
+			h.used += bk[1].Max[0]
+		}
+	}
+	var out []fdFinding
+	for g, h := range hosts {
+		if h.mem <= 0 || h.cache <= 0.8*h.mem {
+			continue
+		}
+		lvl := "warn"
+		if h.used > 0.5*h.mem {
+			lvl = "crit"
+		}
+		title := fmt.Sprintf("The %d mongod on this host may use %s of cache between them; the host has %s", len(h.labels), fgBytes(h.cache), fgBytes(h.mem))
+		if len(h.labels) == 1 {
+			title = fmt.Sprintf("%s may use %s for its cache on a host with %s", h.labels[0], fgBytes(h.cache), fgBytes(h.mem))
+		}
+		out = append(out, fdFinding{ID: fmt.Sprintf("overcommit-%d", g), Rule: "overcommit", Level: lvl, Scope: "host", Node: h.first.Label,
+			Title: title,
+			Detail: fmt.Sprintf("Each mongod sizes its cache from the memory it can see (half of it, less half a gigabyte), and each of these saw the whole host. At their fullest in this window their caches held %s together. They fit only while their data is smaller than that allowance: as the data and the load grow, each cache grows towards its own limit, the host runs out, and the kernel kills one of them. Processes: %s.",
+				fgBytes(h.used), mdList(h.labels, 8)),
+			Action: "Set storage.wiredTiger.engineConfig.cacheSizeGB on each so that the caches together take about 60% of the host, or give each container a memory limit, which mongod then sizes its cache from. It can be changed without a restart: db.adminCommand({setParameter: 1, wiredTigerEngineRuntimeConfig: \"cache_size=2G\"}) (and written to the configuration file, or it is lost at the next start).",
+			From:   from, To: to, Confidence: "derived",
+			Evidence: []fdRef{refVal("cache allowed", "serverStatus.wiredTiger.cache.maximum bytes configured", "bytes"), refVal("cache in use", "serverStatus.wiredTiger.cache.bytes currently in the cache", "bytes"),
+				{Label: "memory available on the host", Expr: fgQ("systemMetrics.memory.MemAvailable_kb"), Unit: "KiB"}}})
+	}
 	return out
 }
 
@@ -931,6 +1010,10 @@ func mdAccount(ws *mdWorkspace, per []*fdReading, rd *mdReading) []string {
 		out = append(out, s+" (medians over the window).")
 	}
 	// What happened, in order.
+	byID := map[string]*fdFinding{}
+	for i := range rd.Findings {
+		byID[rd.Findings[i].ID] = &rd.Findings[i]
+	}
 	var roots []fdFinding
 	for _, f := range rd.Findings {
 		if f.Cause == "" && f.Worst != "info" {
@@ -949,8 +1032,31 @@ func mdAccount(ws *mdWorkspace, per []*fdReading, rd *mdReading) []string {
 		case f.Node != "" && f.Scope != "set" && !strings.Contains(s, f.Node):
 			s = f.Node + ": " + s
 		}
-		if n := len(f.Explains); n > 0 {
-			s += fmt.Sprintf(". %d other finding(s) over the same span are its consequences", n)
+		if len(f.Explains) > 0 {
+			// Everything under it, and the most serious thing directly under it by name.
+			var count func(id string) int
+			count = func(id string) int {
+				n := 0
+				for _, k := range byID[id].Explains {
+					if byID[k] != nil {
+						n += 1 + count(k)
+					}
+				}
+				return n
+			}
+			var lead *fdFinding
+			for _, k := range f.Explains {
+				if c := byID[k]; c != nil && (lead == nil || fdLevelRank(c.Worst) > fdLevelRank(lead.Worst)) {
+					lead = c
+				}
+			}
+			total := count(f.ID)
+			if lead != nil {
+				s += ". It led to: " + strings.ToLower(lead.Title[:1]) + lead.Title[1:]
+				if total > 1 {
+					s += fmt.Sprintf(", and %d more findings under that", total-1)
+				}
+			}
 		}
 		if len(f.Witnesses) > 0 && f.Scope != "host" {
 			s += " (also seen by " + mdList(f.Witnesses, 4) + ")"

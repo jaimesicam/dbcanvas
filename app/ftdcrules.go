@@ -21,7 +21,7 @@ import (
 var fgRules = []func(*fgRun){
 	ruleLifecycle, ruleLoad, ruleElections, ruleMembers, ruleLag, ruleQueue, ruleLatency,
 	ruleCache, ruleDisk, ruleJournal, ruleCPU, ruleMemory, ruleConnections, ruleScans,
-	ruleConflicts, ruleErrors, ruleNetwork, ruleActivity, ruleSharding, ruleParams,
+	ruleConflicts, ruleErrors, ruleNetwork, ruleActivity, ruleSharding, ruleParams, ruleCapacity,
 }
 
 const (
@@ -83,6 +83,9 @@ func ruleLifecycle(r *fgRun) {
 			detail = strings.Join(phases, ", ") + ". " + detail
 		}
 		if st > a.From {
+			if a.StartupEnd[i] < g.from || st > g.to+1 {
+				continue
+			}
 			down := 0.0
 			for _, gp := range a.Gaps {
 				if gp[0] <= st+2 && gp[1] >= st-2 {
@@ -1212,11 +1215,18 @@ func ruleNetwork(r *fgRun) {
 	c := g.c
 	retr := g.rate("systemMetrics.netstat.Tcp:RetransSegs")
 	out := g.rate("systemMetrics.netstat.Tcp:OutSegs")
+	// A member's own heartbeats measure the round trip every two seconds. The connection
+	// pool's figure is refreshed far less often and stays at its last value for minutes,
+	// so it is used only where there are no heartbeats: on a router.
 	var pings []string
+	router := g.a.Kind == "mongos"
 	for i := range c.Metrics {
 		n := c.Metrics[i].Name
-		if c.Metrics[i].EID >= 0 && (strings.HasPrefix(n, "connPoolStats.replicaSetPingTimesMillis.") ||
-			(strings.HasPrefix(n, "replSetGetStatus.members.") && strings.HasSuffix(n, ".pingMs"))) {
+		if c.Metrics[i].EID < 0 {
+			continue
+		}
+		if (router && strings.HasPrefix(n, "connPoolStats.replicaSetPingTimesMillis.")) ||
+			(!router && strings.HasPrefix(n, "replSetGetStatus.members.") && strings.HasSuffix(n, ".pingMs")) {
 			pings = append(pings, n)
 		}
 	}
@@ -1334,14 +1344,28 @@ func ruleActivity(r *fgRun) {
 			Detail: fgNum(ep.Mean*ep.Breach) + " documents in all (usually " + fgNum(usual) + " a second).",
 			From:   ep.From, To: ep.To, Breach: ep.Breach, Evidence: []fdRef{refRate("documents inserted /s", insKey)}})
 	}
-	for _, k := range []struct{ name, title string }{
-		{"serverStatus.indexBuilds.total", "An index build started"},
-	} {
-		pts := c.changes(k.name)
-		for i := 1; i < len(pts); i++ {
-			if !pts[i].Absent && !pts[i-1].Absent && pts[i].V > pts[i-1].V && !r.inStartup(pts[i].T) {
-				r.event(fdEvent{T: pts[i].T, Kind: "index", Title: k.title})
+	// An index build: from the moment the server counts one started to the moment it
+	// counts the next commit.
+	starts := c.changes("serverStatus.indexBuilds.total")
+	commits := c.changes("serverStatus.indexBuilds.phases.commit")
+	for i := 1; i < len(starts); i++ {
+		t := starts[i].T
+		if starts[i].Absent || starts[i-1].Absent || starts[i].V <= starts[i-1].V || r.inStartup(t) || t < g.from || t > g.to {
+			continue
+		}
+		end := t + 30
+		for k := 1; k < len(commits); k++ {
+			if commits[k].T >= t && !commits[k].Absent && commits[k].V > commits[k-1].V {
+				end = commits[k].T
+				break
 			}
+		}
+		r.event(fdEvent{T: t, Kind: "index", Title: "An index build started", Detail: "It ran for " + fgDur(end-t) + "."})
+		if end-t >= 10 {
+			r.add(fdFinding{Rule: "index-build", Level: "info", Title: "An index build ran for " + fgDur(end-t) + " from " + fgClock(t),
+				Detail: "Building an index reads the whole collection, sorts its keys (spilling to disk past its memory limit) and writes the index, on every member at once. It competes with clients for the cache, the disk and the CPU while it runs.",
+				From:   t, To: end, Breach: end - t,
+				Evidence: []fdRef{refVal("index builds started", "serverStatus.indexBuilds.total", ""), refRate("keys sorted /s", "serverStatus.indexBulkBuilder.numSorted")}})
 		}
 	}
 }
@@ -1405,4 +1429,179 @@ func fgCap(s string) string {
 		return s
 	}
 	return strings.ToUpper(s[:1]) + s[1:]
+}
+
+// fgFit is a straight line through the values outside the mask: slope per second, the
+// value at the last bucket, and how well it fits (R squared). ok is false with too little
+// to fit.
+func (g *fg) fit(v []float64, mask []bool) (slope, last, r2 float64, ok bool) {
+	var n, sx, sy, sxx, sxy, syy float64
+	for i, y := range v {
+		if math.IsNaN(y) || (mask != nil && mask[i]) {
+			continue
+		}
+		x := float64(i) * g.step
+		n++
+		sx += x
+		sy += y
+		sxx += x * x
+		sxy += x * y
+		syy += y * y
+		last = y
+	}
+	den := n*sxx - sx*sx
+	if n < 30 || den == 0 {
+		return 0, last, 0, false
+	}
+	slope = (n*sxy - sx*sy) / den
+	vy := n*syy - sy*sy
+	if vy <= 0 {
+		return 0, last, 0, false
+	}
+	r := (n*sxy - sx*sy) / math.Sqrt(den*vy)
+	return slope, last, r * r, true
+}
+
+// holds reports whether a line fitted to the first two thirds of v predicts the last third
+// within tol of the range: a forecast that could not have predicted the recent past is not
+// offered for the future.
+func (g *fg) holds(v []float64, mask []bool, tol float64) bool {
+	cut := len(v) * 2 / 3
+	head := make([]float64, len(v))
+	for i := range head {
+		head[i] = math.NaN()
+		if i < cut {
+			head[i] = v[i]
+		}
+	}
+	slope, _, _, ok := g.fit(head, mask)
+	if !ok {
+		return false
+	}
+	// Intercept through the head's own mean.
+	var n, sx, sy float64
+	for i := 0; i < cut; i++ {
+		if !math.IsNaN(v[i]) && (mask == nil || !mask[i]) {
+			n++
+			sx += float64(i) * g.step
+			sy += v[i]
+		}
+	}
+	icpt := sy/n - slope*sx/n
+	lo, hi := math.Inf(1), math.Inf(-1)
+	var errSum, m float64
+	for i, y := range v {
+		if math.IsNaN(y) {
+			continue
+		}
+		lo, hi = math.Min(lo, y), math.Max(hi, y)
+		if i >= cut {
+			errSum += math.Abs(icpt + slope*float64(i)*g.step - y)
+			m++
+		}
+	}
+	return m > 0 && hi > lo && errSum/m <= tol*(hi-lo)
+}
+
+// ruleCapacity: what is close to a limit, and what is heading for one.
+//
+// A forecast is offered only for a window of half an hour or more, only when a straight
+// line fits it (R squared of 0.8) and only when the same line fitted to the first two
+// thirds would have predicted the last third. No capture long enough to check the numbers
+// against an outcome exists yet, so every forecast is marked as a first value.
+func ruleCapacity(r *fgRun) {
+	g := r.g
+	c := g.c
+	// File systems, one per distinct device: bind mounts of the same one repeat it.
+	type mount struct{ name, avail, capacity string }
+	seen := map[[2]int64]string{}
+	for i := range c.Metrics {
+		n := c.Metrics[i].Name
+		if !strings.HasPrefix(n, "systemMetrics.mounts.") || !strings.HasSuffix(n, ".capacity") {
+			continue
+		}
+		name := strings.TrimSuffix(strings.TrimPrefix(n, "systemMetrics.mounts."), ".capacity")
+		av := c.metric("systemMetrics.mounts." + name + ".available")
+		if av == nil || c.Metrics[i].Last < 1<<30 {
+			continue
+		}
+		k := [2]int64{c.Metrics[i].Last, av.Last}
+		if old, ok := seen[k]; !ok || len(name) < len(old) {
+			seen[k] = name
+		}
+	}
+	var mounts []mount
+	for _, name := range seen {
+		mounts = append(mounts, mount{name, "systemMetrics.mounts." + name + ".available", "systemMetrics.mounts." + name + ".capacity"})
+	}
+	sort.Slice(mounts, func(i, j int) bool { return mounts[i].name < mounts[j].name })
+	type series struct{ avail, capacity []float64 }
+	ms := make([]series, len(mounts))
+	for i, m := range mounts {
+		ms[i] = series{g.avg(m.avail), g.avg(m.capacity)}
+	}
+	conn := g.avg("serverStatus.connections.current")
+	connAv := g.avg("serverStatus.connections.available")
+	memAv := g.avg("systemMetrics.memory.MemAvailable_kb")
+	memTot := g.avg("systemMetrics.memory.MemTotal_kb")
+	if g.dry {
+		return
+	}
+	long := g.to-g.from >= 1800
+	horizon := 7 * 86400.0
+	forecast := func(title, what string, v []float64, limit float64, falling bool, ev fdRef) {
+		if !long {
+			return
+		}
+		slope, last, r2, ok := g.fit(v, g.mask)
+		if !ok || r2 < 0.8 || !g.holds(v, g.mask, 0.15) {
+			return
+		}
+		if (falling && slope >= 0) || (!falling && slope <= 0) {
+			return
+		}
+		eta := (limit - last) / slope
+		if eta <= 0 || eta > horizon {
+			return
+		}
+		lvl := "info"
+		if eta < 86400 {
+			lvl = "warn"
+		}
+		r.add(fdFinding{Rule: "forecast", Level: lvl, Scope: "host", Title: title + " in about " + fgDur(eta) + " at this rate",
+			Detail: what + " A straight line fits this window (R² " + fmt.Sprintf("%.2f", r2) + ") and, fitted to its first two thirds, predicted the last third. It says nothing about a change in the workload.",
+			From:   g.from, To: g.to, Confidence: "inferred", Unconfirmed: true, Evidence: []fdRef{ev}})
+	}
+	for i, m := range mounts {
+		share := fgDiv(ms[i].avail, ms[i].capacity, 0)
+		ref := fdRef{Label: "space available on " + m.name, Expr: fgQ(m.avail), Unit: "bytes"}
+		for _, ep := range g.episodes(share, nil, func(x float64) bool { return x <= 0.10 }, 30, 60) {
+			lvl := "warn"
+			if ep.Peak <= 0.03 {
+				lvl = "crit"
+			}
+			low := fgQuantile(share, nil, 0)
+			r.add(fdFinding{Rule: "disk-space", Level: lvl, Scope: "host", Subject: m.name, Title: "The file system at " + m.name + " was down to " + fgPct(low) + " free, " + ep.words(),
+				Detail: "MongoDB stops with an error when it cannot write: the journal, a checkpoint or the diagnostic data itself. " + fgBytes(fgQuantile(ms[i].avail, nil, 0)) + " was left at the lowest.",
+				From:   ep.From, To: ep.To, Breach: ep.Breach, Evidence: []fdRef{ref}})
+		}
+		forecast("The file system at "+m.name+" fills", "Available space is falling steadily.", ms[i].avail, 0, true, ref)
+	}
+	// Connections towards their limit.
+	limit := math.NaN()
+	for i := len(conn) - 1; i >= 0; i-- {
+		if !math.IsNaN(conn[i]) && !math.IsNaN(connAv[i]) {
+			limit = conn[i] + connAv[i]
+			break
+		}
+	}
+	if !math.IsNaN(limit) {
+		forecast("Connections reach the limit of "+fgNum(limit), "Open connections are rising steadily.", conn, limit, false, refVal("open connections", "serverStatus.connections.current", ""))
+	}
+	// Host memory towards nothing available.
+	if t := fgQuantile(memTot, nil, 0.5); !math.IsNaN(t) && t > 0 {
+		floor := 0.05 * t
+		forecast("The host runs out of available memory", "Available memory is falling steadily towards the 5% at which the kernel starts taking memory back from programs.", memAv, floor, true,
+			fdRef{Label: "memory available", Expr: fgQ("systemMetrics.memory.MemAvailable_kb"), Unit: "KiB"})
+	}
 }

@@ -910,7 +910,7 @@ var fdGates = map[string][]string{
 	"stall":       {"latency", "queue", "lag", "commit-lag", "ping"},
 	"restart":     {"election", "member-down", "no-majority", "lag", "errors", "latency", "conn-storm"},
 	"scan":        {"cache-read", "cpu", "latency", "queue", "disk", "evict-app", "iowait", "cache-dirty"},
-	"index-build": {"lag", "cache-dirty", "disk", "cpu"},
+	"index-build": {"lag", "cache-dirty", "disk", "cpu", "latency", "sort-spill", "checkpoint-slow", "journal", "queue"},
 	"bulk-write":  {"lag", "cache-dirty", "disk", "journal", "flow-control", "commit-lag", "checkpoint", "checkpoint-slow", "latency", "evict-app", "iowait"},
 	"disk":        {"journal", "checkpoint", "checkpoint-slow", "cache-dirty", "evict-app", "latency", "queue", "lag", "commit-lag", "iowait", "flow-control"},
 	"cache-read":  {"disk", "latency", "queue", "evict-app", "iowait"},
@@ -941,6 +941,9 @@ func fdGate(fs []fdFinding) {
 		}
 		for i := range fs {
 			f := &fs[i]
+			if f.Rule == "latency" && f.Cause == "" && !strings.Contains(f.Detail, "What else moved") {
+				f.Detail += " None of the rules found a cause for it over the same span. That is not the same as there being none: \"What else moved\" ranks every metric over this stretch, and the statements of these seconds name what was running."
+			}
 			if c := byID[f.Cause]; f.Rule == "restart" && c != nil && c.Rule == "memory" && !strings.Contains(f.Detail, "OOM") {
 				f.Confidence = "inferred"
 				f.Detail = strings.TrimSpace(f.Detail + " The host was out of memory when it stopped, and a process that ends with no warning on such a host has usually been killed by the kernel's OOM killer. The kernel log (dmesg, journalctl -k) and systemctl status mongod on the host say so in one line.")
