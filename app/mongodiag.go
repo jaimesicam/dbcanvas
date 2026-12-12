@@ -70,6 +70,8 @@ type mdWorkspace struct {
 
 	mu       sync.Mutex
 	readings map[string]*mdReading
+	// bound is set once the nodes share their captures' own anatomy: see bind.
+	bound bool
 }
 
 var mdSpaces = struct {
@@ -345,6 +347,28 @@ func mdNames(ws *mdWorkspace) {
 	}
 }
 
+// bind makes each node's anatomy the one its capture holds, and names the members on it.
+// The rules read a capture's own anatomy; a workspace loaded from disk has a copy, and
+// names written on the copy never reached the findings ("member 0 was unreachable").
+func (ws *mdWorkspace) bind() {
+	ws.mu.Lock()
+	defer ws.mu.Unlock()
+	if ws.bound {
+		return
+	}
+	for i := range ws.Nodes {
+		n := &ws.Nodes[i]
+		if n.Capture == "" {
+			continue
+		}
+		if c, err := n.capture(); err == nil {
+			n.Anatomy = c.anatomy()
+		}
+	}
+	mdNames(ws)
+	ws.bound = true
+}
+
 // mdHostGroups finds the processes that share a machine: same memory size, and the same
 // kernel counter read at the same moment. Host findings are then stated once per machine.
 func mdHostGroups(ws *mdWorkspace) {
@@ -420,7 +444,11 @@ func (ws *mdWorkspace) read(from, to float64) (*mdReading, error) {
 		return r, nil
 	}
 	ws.mu.Unlock()
-	mdNames(ws)
+	// A workspace read from disk, or one whose logs the process no longer holds, is put
+	// back as it was built before it is read: the page that asks may have been open
+	// since before DBCanvas restarted.
+	ws.restoreLogs()
+	ws.bind()
 	per := make([]*fdReading, len(ws.Nodes))
 	errs := make([]string, len(ws.Nodes))
 	var wg sync.WaitGroup
@@ -1008,6 +1036,14 @@ func mdList(items []string, max int) string {
 }
 
 // mdAccount says in sentences what the processes did.
+// mdWeight orders findings of one level for the account: what ended a process, lost
+// writes or took a set's majority first, then what limited the work, then the rest.
+var mdWeight = map[string]int{
+	"memory": 3, "overcommit": 3, "restart": 3, "rollback": 3, "no-majority": 3, "disk-space": 3, "stall": 3, "swap": 3, "state": 3,
+	"scan": 2, "conflicts": 2, "lag": 2, "member-down": 2, "election": 2, "cache-read": 2, "cache-dirty": 2, "cache-full": 2, "evict-app": 2,
+	"queue": 2, "conn-limit": 2, "conn-refused": 2, "disk": 2, "cpu": 2, "index-build": 2, "forecast": 2,
+}
+
 func mdAccount(ws *mdWorkspace, per []*fdReading, rd *mdReading) []string {
 	var out []string
 	sets := map[string]int{}
@@ -1104,6 +1140,33 @@ func mdAccount(ws *mdWorkspace, per []*fdReading, rd *mdReading) []string {
 			roots = append(roots, f)
 		}
 	}
+	// An account is read, not scanned: past a dozen things it keeps the dozen that weigh
+	// most (the most serious, then what a process or its data did not survive before what
+	// only slowed it, then those with the most under them, then the longest) and says how
+	// many it left for the list below.
+	left := 0
+	if keep := 12; len(roots) > keep {
+		under := func(f *fdFinding) int { return len(f.Explains) }
+		sort.SliceStable(roots, func(i, j int) bool {
+			a, b := &roots[i], &roots[j]
+			if ra, rb := fdLevelRank(a.Worst), fdLevelRank(b.Worst); ra != rb {
+				return ra > rb
+			}
+			if wa, wb := mdWeight[a.Rule], mdWeight[b.Rule]; wa != wb {
+				return wa > wb
+			}
+			// One with its statement named is one somebody can act on.
+			if (a.Statement != nil) != (b.Statement != nil) {
+				return a.Statement != nil
+			}
+			if ua, ub := under(a), under(b); ua != ub {
+				return ua > ub
+			}
+			return a.To-a.From > b.To-b.From
+		})
+		left = len(roots) - keep
+		roots = roots[:keep]
+	}
 	sort.SliceStable(roots, func(i, j int) bool { return roots[i].From < roots[j].From })
 	if len(roots) == 0 {
 		out = append(out, "Nothing limited these processes in this window: no condition held long enough, with enough behind it, to be a finding.")
@@ -1146,6 +1209,9 @@ func mdAccount(ws *mdWorkspace, per []*fdReading, rd *mdReading) []string {
 			s += " (also seen by " + mdList(f.Witnesses, 4) + ")"
 		}
 		out = append(out, s+".")
+	}
+	if left > 0 {
+		out = append(out, fmt.Sprintf("%d more things of less weight were found; they are listed below with these, in order. A shorter window is read on its own.", left))
 	}
 	// Retention.
 	for _, n := range ws.Nodes {

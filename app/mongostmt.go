@@ -258,6 +258,7 @@ func (ws *mdWorkspace) statements(from, to float64) []msNode {
 	if to <= 0 {
 		to = ws.To
 	}
+	ws.restoreLogs()
 	out := make([]msNode, len(ws.Nodes))
 	var wg sync.WaitGroup
 	for i := range ws.Nodes {

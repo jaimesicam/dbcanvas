@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -626,5 +627,64 @@ func TestForecastOnlyWhenTheLineHeld(t *testing.T) {
 		if offered(v) {
 			t.Errorf("%s was forecast", name)
 		}
+	}
+}
+
+// A workspace is read the same after DBCanvas restarts: its logs are put back and its
+// members are named, whoever asks first.
+func TestWorkspaceIsWholeAfterARestart(t *testing.T) {
+	t.Setenv("DBCANVAS_DATA", t.TempDir())
+	fsStoreOnce, fsStoreInst = sync.Once{}, nil
+	defer func() { fsStoreOnce, fsStoreInst = sync.Once{}, nil }()
+	data, err := os.ReadFile("testdata/ftdc/metrics.rs70-mongo01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	log := []byte(`{"t":{"$date":"2026-12-11T23:51:19.066+00:00"},"s":"I",  "c":"CONTROL",  "id":4615611, "ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":814,"port":27017,"host":"db1"}}` + "\n")
+	ws, err := mdBuild("after a restart", "upload", 1, 0, "", []mdInput{{Label: "db1", Files: []ftdcNamed{{Name: "metrics.interim", Data: data}}, Log: log, LogName: "mongod.log"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mdRemember(ws)
+	if ws.logRaw(&ws.Nodes[0]) == nil {
+		t.Fatal("the log was not kept at build")
+	}
+	// The process ends: nothing it held in memory is left.
+	id := ws.ID
+	mdSpaces.Lock()
+	delete(mdSpaces.m, id)
+	mdSpaces.Unlock()
+	lsForget(ws.LogBundle)
+	st, _ := ftdcStore()
+	st.mu.Lock()
+	st.open = map[string]*fsCapture{}
+	st.mu.Unlock()
+
+	again := mdGet(id)
+	if again == nil || again == ws {
+		t.Fatal("the workspace was not read from disk")
+	}
+	if _, err := again.read(0, 0); err != nil {
+		t.Fatal(err)
+	}
+	n := &again.Nodes[0]
+	if again.logRaw(n) == nil {
+		t.Errorf("a reading asked for before anything else did not put the logs back")
+	}
+	c, err := n.capture()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n.Anatomy != c.anatomy() {
+		t.Errorf("the node's anatomy is a copy, not the one the rules read")
+	}
+	named := false
+	for _, m := range c.anatomy().Members {
+		if m.Self {
+			named = m.Name == n.Label
+		}
+	}
+	if !named {
+		t.Errorf("the member is not named on the anatomy the rules read: %+v", c.anatomy().Members)
 	}
 }

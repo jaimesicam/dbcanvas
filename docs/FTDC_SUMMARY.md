@@ -28,8 +28,9 @@ Open it from **Diagnose › FTDC** on the rail, at `#diagnose/ftdc`, or with
   **by the directory they sit in**, so a folder per host keeps the members apart and puts
   each log with the data beside it. The archive **Download logs and diagnostic data**
   produces on a MongoDB node is read back as it is.
-- **Read before.** Workspaces are kept, with their captures indexed on disk, and reopen
-  without the cluster.
+- **Read before.** Workspaces are kept, with their captures indexed on disk and their logs
+  beside them, and reopen without the cluster. A workspace reads the same after DBCanvas
+  restarts, on a page that was open all along as well as on one opened afterwards.
 
 A capture is decoded once and stored under DBCanvas's data folder (`ftdc/`). Memory in use
 while reading is one chunk of about five minutes, whatever the capture's length, and any
@@ -46,10 +47,13 @@ Everything on the page shows **one window in time**.
   as a line underneath. The lane above the rows is every finding of the window.
   **Drag across it, or across any chart, to zoom everything**; double-click for the whole
   capture; **Back** returns to the window before. Click a process's name to choose it,
-  ⌘-click (Ctrl-click) to choose several.
+  ⌘-click (Ctrl-click) to choose several. Scrolled down the page, the timeline comes with
+  you and shows the findings and the chosen process only.
 - **What happened** is the account: a few sentences, then the findings, each with its
   span, what it means, what to do, the series it rests on with the span marked, and under
-  it the findings it explains.
+  it the findings it explains. Over a long window the account names the dozen things that
+  weigh most (what ended a process, lost writes or cost a majority before what slowed the
+  work) and says how many more are in the list.
 - **Charts** are the chosen charts of the chosen process, each drawn with the band between
   the lowest and highest sample of every bucket, so a two-second dip is visible at any
   zoom. With several processes chosen, a chart that has one line overlays them.

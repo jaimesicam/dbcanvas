@@ -630,13 +630,14 @@ function Explore({ ws, focus, win, bus, onWin, explainReq, clearExplain }) {
 
 const SEV_CLASS = { crit: 'bg-danger', bad: 'bg-danger', error: 'bg-danger', warn: 'bg-warning', warning: 'bg-warning', notice: 'bg-accent', info: 'bg-muted/50', good: 'bg-success' }
 
-function LogsTab({ ws, win, focus, bus, onWin }) {
+function LogsTab({ ws, win, focus, bus, onWin, onStale }) {
   const [q, setQ] = useState('')
   const [sev, setSev] = useState('notable')
   const [only, setOnly] = useState(false)
   const [res, setRes] = useState(null)
   const [err, setErr] = useState(null)
   const [open, setOpen] = useState(null)
+  const asked = useRef(null)
   const node = ws.nodes.find((n) => n.key === focus[0])
   const src = only && node ? node.logSrc : -1
   useEffect(() => {
@@ -644,7 +645,14 @@ function LogsTab({ ws, win, focus, bus, onWin }) {
     let live = true
     const h = setTimeout(() => {
       mdApi.logEvents(ws.logBundle, { from: win?.from, to: win?.to, src, q, sev: sev === 'notable' ? 'bad,warn,notice,good' : sev === 'bad' ? 'bad' : '' })
-        .then((r) => live && (setRes(r), setErr(null))).catch((e) => live && setErr(e.message))
+        .then((r) => live && (setRes(r), setErr(null)))
+        .catch((e) => {
+          if (!live) return
+          // The logs are held by the running DBCanvas: after it restarts they are read
+          // again from the workspace under a new name, which asking for the workspace gives.
+          if (onStale && asked.current !== ws.logBundle) { asked.current = ws.logBundle; onStale(); return }
+          setErr(e.message)
+        })
     }, 200)
     return () => { live = false; clearTimeout(h) }
   }, [ws.logBundle, win, src, q, sev])
@@ -1272,7 +1280,7 @@ export default function MongoDiag() {
       {tab === 'account' && <Account ws={ws} reading={reading} bus={bus} onWin={setWin} onExplain={onExplain} onStatements={(w) => { setWin(w); setTab('statements') }} win={win} />}
       {tab === 'charts' && <ChartsTab ws={ws} focus={focus} win={win} bus={bus} onWin={setWin} reading={reading} />}
       {tab === 'explore' && <Explore ws={ws} focus={focus} win={win} bus={bus} onWin={setWin} explainReq={explainReq} clearExplain={() => setExplainReq(null)} />}
-      {tab === 'logs' && <LogsTab ws={ws} win={win} focus={focus} bus={bus} onWin={setWin} />}
+      {tab === 'logs' && <LogsTab ws={ws} win={win} focus={focus} bus={bus} onWin={setWin} onStale={() => mdApi.get(ws.id).then((w) => setWs((cur) => (cur && cur.id === w.id ? w : cur))).catch(() => {})} />}
       {tab === 'statements' && <StatementsTab ws={ws} win={win} focus={focus} onReopen={reopen} />}
       {tab === 'cluster' && <ClusterTab ws={ws} reading={reading} onFocus={onFocus} />}
     </div>
