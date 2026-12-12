@@ -743,6 +743,7 @@ func mdOvercommit(ws *mdWorkspace, from, to float64) []fdFinding {
 	type host struct {
 		labels           []string
 		cache, used, mem float64
+		top              float64
 		first            *mdNode
 	}
 	hosts := map[int]*host{}
@@ -769,6 +770,10 @@ func mdOvercommit(ws *mdWorkspace, from, to float64) []fdFinding {
 		h.cache += bk[0].Max[0]
 		if bk[1].Max != nil && !math.IsNaN(bk[1].Max[0]) {
 			h.used += bk[1].Max[0]
+			// The evidence is drawn for the process whose cache grew furthest.
+			if bk[1].Max[0] > h.top {
+				h.top, h.first = bk[1].Max[0], n
+			}
 		}
 	}
 	var out []fdFinding
@@ -806,6 +811,8 @@ var mdGroupWords = map[string]string{
 	"ping":            "Round trips between members rose on %d links, %s to %s",
 	"apply-buffer":    "%d members fetched faster than they applied, %s to %s",
 	"checkpoint-slow": "Checkpoints slowed on %d processes, %s to %s",
+	"index-build":     "An index build ran on %d members, %s to %s",
+	"sort-spill":      "Sorts spilled to disk on %d processes, %s to %s",
 }
 
 // mdGroupSame folds the same finding on several processes of one host into one. Sixteen
