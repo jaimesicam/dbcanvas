@@ -908,7 +908,7 @@ func fdLevelRank(l string) int {
 // fdGates says which rule explains which. A finding whose cause was found over the same
 // span is listed under the cause.
 var fdGates = map[string][]string{
-	"memory":      {"restart", "stall", "faults", "checkpoint", "checkpoint-slow", "member-down", "no-majority", "latency", "queue", "disk", "iowait", "journal", "cpu", "lag", "commit-lag", "flow-control", "ping", "errors", "timeouts"},
+	"memory":      {"restart", "stopped", "stall", "faults", "checkpoint", "checkpoint-slow", "member-down", "no-majority", "latency", "queue", "disk", "iowait", "journal", "cpu", "lag", "commit-lag", "flow-control", "ping", "errors", "timeouts"},
 	"swap":        {"faults", "latency", "stall", "queue"},
 	"stall":       {"locks", "latency", "queue", "lag", "commit-lag", "ping"},
 	"restart":     {"locks", "election", "member-down", "no-majority", "lag", "errors", "latency", "conn-storm"},

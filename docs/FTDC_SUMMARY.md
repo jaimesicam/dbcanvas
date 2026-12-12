@@ -121,7 +121,10 @@ The rules exist to be quiet on a healthy server and right on a sick one.
   assertion, or a log that stops mid-work with no shutdown line, which is a process killed
   from outside. A killed process records nothing at its end, so the finding gives the last
   thing it is known to have done, in its log or its samples, and says "shortly after".
-  Failed commands are named from the log's own error names.
+  Failed commands are named from the log's own error names. A process asked to stop whose
+  shutdown never completed (a service manager's stop timeout cut it off) reads as that,
+  not as an orderly shutdown or a kill; one whose data ends a minute or more before the
+  others' and does not start again is a finding of its own, with how its log ended.
 - **The log says why.** An election says why the member stood (no primary for the election
   timeout, a priority takeover, a catch-up takeover, a step-up request) and a step-down
   says why the primary gave up (a newer term, a `replSetStepDown`, no majority in sight).
@@ -164,6 +167,11 @@ The rules exist to be quiet on a healthy server and right on a sick one.
   the cause of what it leads to when that happens and nothing nearer explains it
   (refused connections under the file limit, disk reads into the cache under the small
   cache), and then takes that finding's level.
+- **The caches a host has promised.** Each mongod sizes its cache from the memory it sees,
+  so several on one host can be allowed more between them than the host has. That is a
+  finding before anything goes wrong, and what the change would be is given: a split of
+  60% of the host in proportion to how much of its cache each used at its fullest, none
+  below 0.25 GB, as the cacheSizeGB of each.
 - **A cause does not follow its effect.** Something that began more than two minutes
   before a restart, a scan or a slow disk is not listed under it.
 - **Confidence** is stated: measured, derived from two counters, or inferred. A rule whose

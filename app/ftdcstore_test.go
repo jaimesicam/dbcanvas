@@ -413,10 +413,24 @@ func TestLogSaysHowAProcessEnded(t *testing.T) {
 		line("01:04:10.100", `"s":"I","c":"CONTROL","id":4615611,"ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":2}`) +
 		line("02:00:00.000", `"s":"I","c":"CONTROL","id":23377,"ctx":"SignalHandler","msg":"Received signal","attr":{"signal":15,"signalName":"Terminated"}`) +
 		line("02:00:01.000", `"s":"I","c":"CONTROL","id":4784931,"ctx":"SignalHandler","msg":"mongod shutdown complete"`) +
-		line("02:00:30.000", `"s":"I","c":"CONTROL","id":4615611,"ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":3}`)
+		line("02:00:30.000", `"s":"I","c":"CONTROL","id":4615611,"ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":3}`) +
+		// systemctl restart: the shutdown's lines under a second before the next start.
+		line("03:00:00.100", `"s":"I","c":"CONTROL","id":23377,"ctx":"SignalHandler","msg":"Received signal","attr":{"signal":15,"signalName":"Terminated"}`) +
+		line("03:00:00.700", `"s":"I","c":"CONTROL","id":4784931,"ctx":"SignalHandler","msg":"mongod shutdown complete"`) +
+		line("03:00:01.000", `"s":"I","c":"CONTROL","id":4615611,"ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":4}`)
+	log += line("04:00:00.000", `"s":"I","c":"CONTROL","id":23377,"ctx":"SignalHandler","msg":"Received signal","attr":{"signal":15,"error":"Terminated"}`) +
+		line("04:00:07.000", `"s":"I","c":"REPL","id":4784900,"ctx":"SignalHandler","msg":"Stepping down the ReplicationCoordinator for shutdown"`) +
+		line("04:00:29.000", `"s":"I","c":"REPL","id":4695102,"ctx":"SignalHandler","msg":"Entering quiesce mode for shutdown"`) +
+		line("04:00:33.000", `"s":"I","c":"CONTROL","id":4615611,"ctx":"initandlisten","msg":"MongoDB starting","attr":{"pid":5}`)
 	ss := mlStarts([]byte(log))
-	if len(ss) != 3 {
-		t.Fatalf("%d starts, want 3", len(ss))
+	if len(ss) != 5 {
+		t.Fatalf("%d starts, want 5", len(ss))
+	}
+	if ss[4].Clean || ss[4].AskedAt == 0 || ss[4].Signal != "Terminated" || ss[3].AskedAt != 0 {
+		t.Errorf("a shutdown killed part way: %+v (and the restart before it %+v)", ss[4], ss[3])
+	}
+	if !ss[3].Clean || fdPlain(fgClock(ss[3].LastBefore)) != "03:00:00" {
+		t.Errorf("a restart a second long: %+v", ss[3])
 	}
 	if ss[1].Clean || ss[1].Fatal || fdPlain(fgClock(ss[1].LastBefore)) != "00:49:09" {
 		t.Fatalf("the killed process: %+v", ss[1])
@@ -943,5 +957,35 @@ func TestFindingsFromStatementsAlone(t *testing.T) {
 		if f.Rule == "stmt-scan" {
 			t.Errorf("the scan was named twice")
 		}
+	}
+}
+
+// What the change would be: the host's budget split by use, with a floor.
+func TestCacheSplit(t *testing.T) {
+	gib := float64(1 << 30)
+	got := mdCacheSplit(map[string]float64{"a": 6 * gib, "b": 2 * gib, "c": 0.01 * gib, "d": 0.01 * gib}, 10*gib)
+	for _, want := range []string{"a 7.0", "b 2.5", "0.25 for the other 2", "10.0 GB together"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("split lacks %q: %s", want, got)
+		}
+	}
+}
+
+// How a log ends says how its process ended.
+func TestHowALogEnds(t *testing.T) {
+	ln := func(sec int, s, msg string) string {
+		return fmt.Sprintf(`{"t":{"$date":"2026-12-12T06:08:%02d.000+00:00"},"s":"%s","c":"X","id":1,"ctx":"c","msg":"%s"}`, sec, s, msg)
+	}
+	killed := strings.Join([]string{ln(40, "I", "Applied op"), ln(44, "I", "Connection accepted")}, "\n") + "\n"
+	if last, clean, _, fatal := mlEnd([]byte(killed)); clean || fatal || last == 0 {
+		t.Errorf("killed: %v %v %v", last, clean, fatal)
+	}
+	stopped := strings.Join([]string{ln(40, "I", "Applied op"), `{"t":{"$date":"2026-12-12T06:08:41.000+00:00"},"s":"I","c":"CONTROL","id":23377,"ctx":"SignalHandler","msg":"Received signal","attr":{"signal":15,"error":"Terminated","signalName":"SIGTERM"}}`, ln(42, "I", "shutdown complete")}, "\n")
+	if _, clean, sig, _ := mlEnd([]byte(stopped)); !clean || sig != "SIGTERM" {
+		t.Errorf("stopped: %v %q", clean, sig)
+	}
+	crashed := strings.Join([]string{ln(40, "I", "Applied op"), ln(41, "F", "Fatal assertion")}, "\n")
+	if _, _, _, fatal := mlEnd([]byte(crashed)); !fatal {
+		t.Errorf("crashed not seen")
 	}
 }

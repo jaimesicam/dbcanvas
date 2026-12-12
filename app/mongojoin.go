@@ -183,6 +183,9 @@ type mlStart struct {
 	Clean  bool
 	Signal string
 	Fatal  bool
+	// AskedAt is when the previous process was asked to stop (a signal or a shutdown
+	// command) when it never finished shutting down: it was killed part way.
+	AskedAt float64
 }
 
 // mlStarts finds every process start in a log.
@@ -190,6 +193,8 @@ func mlStarts(raw []byte) []mlStart {
 	var out []mlStart
 	marker := []byte(`"id":4615611,`)
 	var recent [][]byte // the last lines seen, newest last
+	// Since the last start: the latest request to stop, and whether a shutdown completed.
+	asked, askedSig, completed := 0.0, "", false
 	for len(raw) > 0 {
 		nl := bytes.IndexByte(raw, '\n')
 		line := raw
@@ -203,22 +208,27 @@ func mlStarts(raw []byte) []mlStart {
 		}
 		if bytes.Contains(line, marker) {
 			s := mlStart{At: mlLineTime(line)}
+			shutAt := 0.0
 			for k := len(recent) - 1; k >= 0; k-- {
 				l := recent[k]
 				// A new process writes a few lines before it announces itself; they are
-				// its own, not the end of the one before.
+				// its own, not the end of the one before. A shutdown's own lines can be
+				// as little as a second before the next start, so they are looked for
+				// closer in than the last line is.
 				lt := mlLineTime(l)
-				if lt == 0 || lt > s.At-1.5 {
+				if lt == 0 || lt > s.At-0.2 {
 					continue
 				}
-				if s.LastBefore == 0 {
+				if s.LastBefore == 0 && lt <= s.At-1.5 {
 					s.LastBefore = lt
 				}
 				switch {
 				case bytes.Contains(l, []byte(`shutdown complete`)) || bytes.Contains(l, []byte(`"msg":"Shutting down`)) || bytes.Contains(l, []byte(`Shutdown: `)):
 					s.Clean = true
+					shutAt = math.Max(shutAt, lt)
 				case bytes.Contains(l, []byte(`Received signal`)):
 					s.Clean = true
+					shutAt = math.Max(shutAt, lt)
 					if i := bytes.Index(l, []byte(`"signalName":"`)); i >= 0 {
 						rest := l[i+14:]
 						if j := bytes.IndexByte(rest, '"'); j > 0 && j < 40 {
@@ -229,8 +239,32 @@ func mlStarts(raw []byte) []mlStart {
 					s.Fatal = true
 				}
 			}
+			if shutAt > s.LastBefore {
+				s.LastBefore = shutAt
+			}
+			// Asked to stop, and never finished: a shutdown that ran out of time and was
+			// killed (a service manager's stop timeout), not an orderly one.
+			if asked > 0 && !completed && !s.Fatal {
+				s.Clean, s.AskedAt = false, asked
+				if s.Signal == "" {
+					s.Signal = askedSig
+				}
+			}
+			asked, askedSig, completed = 0, "", false
 			out = append(out, s)
 			recent = recent[:0]
+		}
+		switch {
+		case bytes.Contains(line, []byte(`"msg":"Received signal"`)) || bytes.Contains(line, []byte(`"id":4784901,`)):
+			asked = mlLineTime(line)
+			if i := bytes.Index(line, []byte(`"error":"`)); i >= 0 {
+				rest := line[i+9:]
+				if j := bytes.IndexByte(rest, '"'); j > 0 && j < 40 {
+					askedSig = string(rest[:j])
+				}
+			}
+		case bytes.Contains(line, []byte(`shutdown complete`)) || bytes.Contains(line, []byte(`"msg":"Shutting down with code`)):
+			completed = true
 		}
 		if len(recent) == 60 {
 			copy(recent, recent[1:])
@@ -328,6 +362,14 @@ func mdLogJoin(ws *mdWorkspace, fs []fdFinding) {
 					}
 					f.Title = "mongod was shut down at " + fgClock(s.LastBefore) + " and started again at " + fgClock(s.At) + " (" + fgDur(down) + " down)"
 					f.Detail = "Its log shows " + how + ", the last line at " + fgClock(s.LastBefore) + ", and a new process at " + fgClock(s.At) + ". Somebody or something stopped it on purpose."
+				case s.AskedAt > 0:
+					what := "asked to stop"
+					if s.Signal != "" {
+						what += " (" + s.Signal + ")"
+					}
+					f.Title = "mongod was " + what + " at " + fgClock(s.AskedAt) + ", killed before it finished shutting down, and started again at " + fgClock(s.At)
+					f.Detail = "Its log shows the request to stop at " + fgClock(s.AskedAt) + " and its shutdown under way, but never complete: the last line is at " + fgClock(s.LastBefore) + ", and the next start found an unclean shutdown. A service manager kills a process whose shutdown outlasts its stop timeout (TimeoutStopSec for systemd); a member stepping down and waiting for its secondaries can take that long."
+					s.LastBefore = s.AskedAt
 				case s.Fatal:
 					f.Title = "mongod crashed at " + fgClock(s.LastBefore) + " and was started again at " + fgClock(s.At) + " (" + fgDur(down) + " down)"
 					f.Detail = "Its log ends with a fatal assertion at " + fgClock(s.LastBefore) + ": the server stopped itself. The lines just before " + fgClock(s.LastBefore) + " in the Logs tab say what it could not continue from."
@@ -790,4 +832,92 @@ func mlCheckLog(label string, meta map[string]string, cFrom, cTo float64, raw []
 		return "The log given with " + label + " covers " + fgDay(id.First) + " to " + fgClock(id.Last) + " and its diagnostic data " + fgDay(cFrom) + " to " + fgClock(cTo) + ": they do not overlap, so the log says nothing about what the data shows.", false
 	}
 	return "", false
+}
+
+// ---------------------------------------------------------------------------------------
+// A process that stopped and did not come back.
+
+// mlEnd reads how a log ends: the time of its last line and whether the lines before it
+// are a shutdown (and by which signal) or a fatal assertion. A log that just stops was
+// killed.
+func mlEnd(raw []byte) (last float64, clean bool, signal string, fatal bool) {
+	tail := raw
+	if len(tail) > 64<<10 {
+		tail = tail[len(tail)-64<<10:]
+	}
+	lines := bytes.Split(tail, []byte("\n"))
+	for k := len(lines) - 1; k >= 0 && k >= len(lines)-60; k-- {
+		l := lines[k]
+		lt := mlLineTime(l)
+		if lt == 0 {
+			continue
+		}
+		if last == 0 {
+			last = lt
+		}
+		switch {
+		case bytes.Contains(l, []byte(`shutdown complete`)) || bytes.Contains(l, []byte(`"msg":"Shutting down`)) || bytes.Contains(l, []byte(`Shutdown: `)):
+			clean = true
+		case bytes.Contains(l, []byte(`Received signal`)):
+			clean = true
+			if i := bytes.Index(l, []byte(`"signalName":"`)); i >= 0 {
+				rest := l[i+14:]
+				if j := bytes.IndexByte(rest, '"'); j > 0 && j < 40 {
+					signal = string(rest[:j])
+				}
+			}
+		case bytes.Contains(l, []byte(`"s":"F"`)):
+			fatal = true
+		}
+	}
+	return last, clean, signal, fatal
+}
+
+// mdStopped finds the processes whose capture ends well before the others' and does not
+// start again: they stopped, and their logs say how.
+func mdStopped(ws *mdWorkspace, from, to float64) []fdFinding {
+	var out []fdFinding
+	for i := range ws.Nodes {
+		n := &ws.Nodes[i]
+		a := n.Anatomy
+		if a == nil || n.Capture == "" {
+			continue
+		}
+		// It ended inside the window, and a minute or more before the workspace did.
+		if a.To < from || a.To > to || ws.To-a.To < 60 {
+			continue
+		}
+		f := fdFinding{ID: "stopped-" + n.Key, Rule: "stopped", Level: "crit", Scope: "process", Node: n.Label, From: a.To, To: math.Min(to, ws.To),
+			Confidence: "derived", Evidence: []fdRef{{Label: "seconds between samples", Expr: "gap()", Unit: "s"}}}
+		f.Breach = f.To - f.From
+		f.Title = n.Label + " stopped at " + fgClock(a.To) + " and was not running again by the end of the capture"
+		f.Detail = "Its diagnostic data ends at " + fgClock(a.To) + ", " + fgDur(ws.To-a.To) + " before the others'."
+		if raw := ws.logRaw(n); raw != nil {
+			last, clean, sig, fatal := mlEnd(raw)
+			switch {
+			case last > 0 && last < a.To-120:
+				// The log ended long before the data: not the same story.
+			case clean:
+				how := "an orderly shutdown"
+				if sig != "" {
+					how += " (" + sig + ")"
+				}
+				f.Title = "mongod on " + n.Label + " was shut down at " + fgClock(last) + " and not started again"
+				f.Detail += " Its log ends with " + how + ": somebody or something stopped it on purpose."
+				f.Level = "warn"
+				f.Confidence = "measured"
+			case fatal:
+				f.Title = "mongod on " + n.Label + " crashed at " + fgClock(last) + " and was not started again"
+				f.Detail += " Its log ends with a fatal assertion: the lines before it say what it could not continue from."
+				f.Confidence = "measured"
+			case last > 0:
+				f.Title = "mongod on " + n.Label + " was killed shortly after " + fgClock(math.Max(last, a.To)) + " and was not started again"
+				f.Detail += " Its log stops in the middle of ordinary work at " + fgClock(last) + ", with no shutdown line: it was killed from outside, by kill -9 or by an out-of-memory killer. When the host still had memory, the killer was a limit of its own: a container's or cgroup's memory limit, which mongod does not see and sizes its cache past (dmesg on the host names it: \"Memory cgroup out of memory\")."
+				f.Confidence = "measured"
+			}
+		}
+		f.Action = "Start it again (systemctl start mongod), and before that find out why it stopped: the log's last lines, the kernel log (dmesg, journalctl -k) and the service manager (systemctl status mongod). A service that is not restarted on failure (Restart=no) leaves the member down until somebody notices."
+		out = append(out, f)
+	}
+	return out
 }

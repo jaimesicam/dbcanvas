@@ -687,6 +687,7 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 	var logEvents []fdEvent
 	fs, logEvents = mlReplJoin(ws, fs, from, to)
 	out.Events = append(out.Events, logEvents...)
+	fs = append(fs, mdStopped(ws, from, to)...)
 	fs = append(fs, mdOvercommit(ws, from, to)...)
 	fs = append(fs, mdShardSkew(ws, from, to)...)
 	fs = mdGroupSame(ws, fs)
@@ -721,7 +722,7 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 			continue
 		}
 		// A restart explains an absence better than a stall does, so it is looked for first.
-		for _, rule := range []string{"restart", "stall"} {
+		for _, rule := range []string{"restart", "stopped", "stall"} {
 			found := false
 			for j := range fs {
 				g := &fs[j]
@@ -733,8 +734,11 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 					continue
 				}
 				f.Cause = g.ID
-				if rule == "restart" {
+				switch rule {
+				case "restart":
 					f.Detail = strings.TrimSpace(f.Detail + " " + f.Subject + "'s own capture has no samples for that stretch and then a new process: it was down, not cut off.")
+				case "stopped":
+					f.Detail = strings.TrimSpace(f.Detail + " " + f.Subject + "'s own capture ends there: it was down, not cut off.")
 				}
 				found = true
 				break
@@ -902,6 +906,7 @@ func mdOvercommit(ws *mdWorkspace, from, to float64) []fdFinding {
 		cache, used, mem float64
 		top              float64
 		first            *mdNode
+		peak             map[string]float64 // each process's cache at its fullest
 	}
 	hosts := map[int]*host{}
 	for i := range ws.Nodes {
@@ -925,7 +930,11 @@ func mdOvercommit(ws *mdWorkspace, from, to float64) []fdFinding {
 		}
 		h.labels = append(h.labels, n.Label)
 		h.cache += bk[0].Max[0]
+		if h.peak == nil {
+			h.peak = map[string]float64{}
+		}
 		if bk[1].Max != nil && !math.IsNaN(bk[1].Max[0]) {
+			h.peak[n.Label] = bk[1].Max[0]
 			h.used += bk[1].Max[0]
 			// The evidence is drawn for the process whose cache grew furthest.
 			if bk[1].Max[0] > h.top {
@@ -950,12 +959,63 @@ func mdOvercommit(ws *mdWorkspace, from, to float64) []fdFinding {
 			Title: title,
 			Detail: fmt.Sprintf("Each mongod sizes its cache from the memory it can see (half of it, less half a gigabyte), and each of these saw the whole host. At their fullest in this window their caches held %s together. They fit only while their data is smaller than that allowance: as the data and the load grow, each cache grows towards its own limit, the host runs out, and the kernel kills one of them. Processes: %s.",
 				fgBytes(h.used), mdList(h.labels, 8)),
-			Action: "Set storage.wiredTiger.engineConfig.cacheSizeGB on each so that the caches together take about 60% of the host, or give each container a memory limit, which mongod then sizes its cache from. It can be changed without a restart: db.adminCommand({setParameter: 1, wiredTigerEngineRuntimeConfig: \"cache_size=2G\"}) (and written to the configuration file, or it is lost at the next start).",
+			Action: "Set storage.wiredTiger.engineConfig.cacheSizeGB on each so that the caches together take about 60% of the host, or give each container a memory limit, which mongod then sizes its cache from. " + mdCacheSplit(h.peak, 0.6*h.mem) + " It can be changed without a restart: db.adminCommand({setParameter: 1, wiredTigerEngineRuntimeConfig: \"cache_size=2G\"}) (and written to the configuration file, or it is lost at the next start).",
 			From:   from, To: to, Confidence: "derived",
 			Evidence: []fdRef{refVal("cache allowed", "serverStatus.wiredTiger.cache.maximum bytes configured", "bytes"), refVal("cache in use", "serverStatus.wiredTiger.cache.bytes currently in the cache", "bytes"),
 				{Label: "memory available on the host", Expr: fgQ("systemMetrics.memory.MemAvailable_kb"), Unit: "KiB"}}})
 	}
 	return out
+}
+
+// mdCacheSplit is what the change would be: a budget divided between the processes in
+// proportion to how much of its cache each used at its fullest in the window, none below
+// 256 MiB, rounded to a tenth of a gigabyte as cacheSizeGB takes it.
+func mdCacheSplit(peak map[string]float64, budget float64) string {
+	if len(peak) == 0 || budget <= 0 {
+		return ""
+	}
+	type kv struct {
+		n string
+		v float64
+	}
+	var all []kv
+	total := 0.0
+	for n, v := range peak {
+		all = append(all, kv{n, v})
+		total += v
+	}
+	if total <= 0 {
+		return ""
+	}
+	floor := float64(256 << 20)
+	sort.Slice(all, func(i, j int) bool { return all[i].v > all[j].v || (all[i].v == all[j].v && all[i].n < all[j].n) })
+	// Floors first, then the rest in proportion to use.
+	rest := budget - floor*float64(len(all))
+	if rest < 0 {
+		rest = 0
+	}
+	var parts []string
+	sum := 0.0
+	small := 0
+	for _, e := range all {
+		gb := math.Round((floor+rest*e.v/total)/(1<<30)*10) / 10
+		if gb <= 0.3 {
+			small++
+			sum += 0.25
+			continue
+		}
+		sum += gb
+		parts = append(parts, fmt.Sprintf("%s %.1f", e.n, gb))
+	}
+	out := "A split that fits, in proportion to how much of its cache each used at its fullest here (cacheSizeGB): " + strings.Join(parts, ", ")
+	if small > 0 {
+		if len(parts) > 0 {
+			out += fmt.Sprintf(", and 0.25 for the other %d", small)
+		} else {
+			out += fmt.Sprintf("0.25 for each of the %d", small)
+		}
+	}
+	return out + fmt.Sprintf("; %.1f GB together.", sum)
 }
 
 // mdGroupWords is how a finding that several processes of one host share is titled.
