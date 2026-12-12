@@ -670,6 +670,20 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 		fs = append(fs, f)
 	}
 	mdLogJoin(ws, fs)
+	// Findings from statements alone, each under what explains it on the same process.
+	for _, sf := range mdStatementFindings(ws, from, to, fs) {
+		for j := range fs {
+			g := &fs[j]
+			if g.Node != sf.Node && !mlHas(g.Witnesses, sf.Node) {
+				continue
+			}
+			if mlHas(fdGates[g.Rule], sf.Rule) && mdOverlap(&sf, g, 30) {
+				sf.Cause = g.ID
+				break
+			}
+		}
+		fs = append(fs, sf)
+	}
 	var logEvents []fdEvent
 	fs, logEvents = mlReplJoin(ws, fs, from, to)
 	out.Events = append(out.Events, logEvents...)

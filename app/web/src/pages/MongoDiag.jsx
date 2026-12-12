@@ -391,7 +391,7 @@ function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, depth =
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => onWin(view)}><Icon.Search size={12} /> Zoom everything here</Button>
             {node?.capture && <Button size="sm" variant="outline" onClick={() => onExplain(node.key, { from: f.from, to: f.to })}><Icon.Sparkles size={12} /> What else moved</Button>}
-            {onStatements && ['scan', 'cache-read', 'conflicts', 'latency', 'queue', 'errors', 'evict-app', 'timeouts', 'sort-spill', 'index-build', 'shard-skew'].includes(f.rule) && (
+            {onStatements && ['scan', 'cache-read', 'conflicts', 'latency', 'queue', 'errors', 'evict-app', 'timeouts', 'sort-spill', 'index-build', 'shard-skew', 'stmt-scan', 'stmt-plan'].includes(f.rule) && (
               <Button size="sm" variant="outline" onClick={() => onStatements({ from: f.from, to: f.to })}><Icon.Table size={12} /> Statements of this span</Button>
             )}
           </div>

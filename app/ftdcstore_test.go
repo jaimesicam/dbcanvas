@@ -891,3 +891,57 @@ func TestIndexAdviceAgainstExistingIndexes(t *testing.T) {
 		}
 	}
 }
+
+// Statements alone make findings: a scan the metrics did not reach, a plan that changed and
+// cost several times as much.
+func TestFindingsFromStatementsAlone(t *testing.T) {
+	t.Setenv("DBCANVAS_DATA", t.TempDir())
+	fsStoreOnce, fsStoreInst = sync.Once{}, nil
+	defer func() { fsStoreOnce, fsStoreInst = sync.Once{}, nil }()
+	data, err := os.ReadFile("testdata/ftdc/metrics.rs70-mongo01")
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe, err := mdBuild("probe", "upload", 1, 0, "", []mdInput{{Label: "db1", Files: []ftdcNamed{{Name: "metrics.interim", Data: data}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t0 := probe.Nodes[0].Anatomy.From + 300
+	var b strings.Builder
+	line := func(at float64, cmd, plan string, docs, ret, ms int) {
+		ts := time.Unix(0, int64(at*1e9)).UTC().Format("2006-01-02T15:04:05.000+00:00")
+		fmt.Fprintf(&b, `{"t":{"$date":"%s"},"s":"I","c":"COMMAND","id":51803,"ctx":"conn1","msg":"Slow query","attr":{"type":"command","ns":"shop.orders","command":%s,"planSummary":"%s","docsExamined":%d,"nreturned":%d,"durationMillis":%d}}`+"\n", ts, cmd, plan, docs, ret, ms)
+	}
+	for i := 0; i < 3; i++ {
+		line(t0+float64(i)*10, `{"find":"orders","filter":{"note":"x"}}`, "COLLSCAN", 2_000_000, 1, 900)
+	}
+	for i := 0; i < 30; i++ {
+		plan, ms := "IXSCAN { status: 1 }", 15
+		if i >= 15 {
+			plan, ms = "IXSCAN { created: 1 }", 240
+		}
+		line(t0+60+float64(i)*5, `{"find":"orders","filter":{"status":"a","created":{"$gt":1}}}`, plan, 100, 10, ms)
+	}
+	ws, err := mdBuild("stmts", "upload", 1, 0, "", []mdInput{{Label: "db1", Files: []ftdcNamed{{Name: "metrics.interim", Data: data}}, Log: []byte(b.String()), LogName: "mongod.log"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs := mdStatementFindings(ws, ws.From, ws.To, nil)
+	rules := map[string]fdFinding{}
+	for _, f := range fs {
+		rules[f.Rule] = f
+	}
+	if f, ok := rules["stmt-scan"]; !ok || !strings.Contains(fdPlain(f.Title), "scanned the collection 3 times") || !strings.Contains(f.Action, "{ note: 1 }") {
+		t.Errorf("scan: %+v", f)
+	}
+	if f, ok := rules["stmt-plan"]; !ok || !strings.Contains(f.Title, "2 plans, one 16 times slower") {
+		t.Errorf("plan: %+v", f)
+	}
+	// A scan a metrics finding already names is not said twice.
+	named := []fdFinding{{Node: ws.Nodes[0].Label, Statement: &fdStatement{NS: "shop.orders", Op: "find"}}}
+	for _, f := range mdStatementFindings(ws, ws.From, ws.To, named) {
+		if f.Rule == "stmt-scan" {
+			t.Errorf("the scan was named twice")
+		}
+	}
+}

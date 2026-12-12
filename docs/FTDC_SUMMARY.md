@@ -136,6 +136,11 @@ The rules exist to be quiet on a healthy server and right on a sick one.
   listed (read-only) and the advice says what they change: an index that serves the
   filter exists already, one begins the same way and only needs extending, or one holds
   the field but not first and cannot serve it.
+- **Statements make findings of their own.** A collection scan that examined a million
+  documents or more, a thousand for each one returned, is a finding even when the server's
+  counters did not reach one (and is not said twice when a metrics finding names it); a
+  statement that ran with two plans, one at least three times slower, is a finding with
+  both plans, their costs and when each ran.
 - **One shard doing the work of all.** With two shards or more, the operations each shard
   served are compared: a shard serving 70% or more of them (and over three times its even
   share) for a minute or longer is a finding, with the likely reasons (a shard key whose
