@@ -1097,10 +1097,23 @@ func ruleScans(r *fgRun) {
 func ruleConflicts(r *fgRun) {
 	g := r.g
 	k := ssm + "operation.writeConflicts"
-	wc := g.rate(k)
+	wcOps := g.rate(k)
+	// Inside a transaction a conflict is not retried by the server, so the operation
+	// counter misses it; the storage engine counts every one. The larger of the two.
+	wtk := wt + "transaction.update conflicts"
+	wtc := g.rate(wtk)
+	aborted := g.rate("serverStatus.transactions.totalAborted")
 	upd := g.sumRates("serverStatus.opcounters.update", "serverStatus.opcounters.insert", "serverStatus.opcounters.delete")
 	if g.dry {
 		return
+	}
+	wc := make([]float64, len(wcOps))
+	for i := range wc {
+		wc[i] = wcOps[i]
+		if i < len(wtc) && !math.IsNaN(wtc[i]) && (math.IsNaN(wc[i]) || wtc[i] > wc[i]) {
+			wc[i] = wtc[i]
+			k = wtk
+		}
 	}
 	for _, ep := range g.episodes(wc, g.mask, func(x float64) bool { return x >= 20 }, 20, 15) {
 		w := fgMean(upd, nil, ep.i0, ep.i1+1)
@@ -1112,8 +1125,12 @@ func ruleConflicts(r *fgRun) {
 				lvl = "crit"
 			}
 		}
+		tail := ". A conflict is a write that found its document changed under it and started again; the retries cost CPU and show as latency, not as errors."
+		if ab := fgMean(aborted, nil, ep.i0, ep.i1+1); ab >= 5 {
+			tail = ", and " + fgNum(ab) + " transactions a second were aborted. Inside a transaction a conflict is not retried by the server: the transaction is aborted and the client gets a TransientTransactionError to retry it, so it shows as failed commands as well as latency."
+		}
 		r.add(fdFinding{Rule: "conflicts", Level: lvl, Title: "Writers collided on the same documents, " + ep.words(),
-			Detail: detail + ". A conflict is a write that found its document changed under it and started again; the retries cost CPU and show as latency, not as errors.",
+			Detail: detail + tail,
 			Action: "Many writers on few documents is an application pattern (a counter, a queue head, a status row). The statements are in the slow-operation log with their writeConflicts counts.",
 			From:   ep.From, To: ep.To, Breach: ep.Breach, Evidence: []fdRef{refRate("write conflicts /s", k)}})
 	}
@@ -1349,6 +1366,36 @@ func ruleActivity(r *fgRun) {
 	// counts the next commit.
 	starts := c.changes("serverStatus.indexBuilds.total")
 	commits := c.changes("serverStatus.indexBuilds.phases.commit")
+	addBuild := func(t, end float64, ev fdRef) {
+		r.event(fdEvent{T: t, Kind: "index", Title: "An index build started", Detail: "It ran for " + fgDur(end-t) + "."})
+		if end-t >= 10 {
+			r.add(fdFinding{Rule: "index-build", Level: "info", Title: "An index build ran for " + fgDur(end-t) + " from " + fgClock(t),
+				Detail: "Building an index reads the whole collection, sorts its keys (spilling to disk past its memory limit) and writes the index, on every member at once. It competes with clients for the cache, the disk and the CPU while it runs.",
+				From:   t, To: end, Breach: end - t,
+				Evidence: []fdRef{ev, refRate("keys sorted /s", "serverStatus.indexBulkBuilder.numSorted")}})
+		}
+	}
+	// 6.0 counts no builds, only the ones running: a build is a stretch with one or more.
+	if len(starts) == 0 {
+		active := c.changes("serverStatus.activeIndexBuilds.total")
+		for i := 1; i < len(active); i++ {
+			if active[i].Absent || active[i-1].Absent || active[i].V <= 0 || active[i-1].V > 0 {
+				continue
+			}
+			t := active[i].T
+			if r.inStartup(t) || t < g.from || t > g.to {
+				continue
+			}
+			end := t + 30
+			for k := i + 1; k < len(active); k++ {
+				if active[k].Absent || active[k].V <= 0 {
+					end = active[k].T
+					break
+				}
+			}
+			addBuild(t, end, refVal("index builds running", "serverStatus.activeIndexBuilds.total", ""))
+		}
+	}
 	for i := 1; i < len(starts); i++ {
 		t := starts[i].T
 		if starts[i].Absent || starts[i-1].Absent || starts[i].V <= starts[i-1].V || r.inStartup(t) || t < g.from || t > g.to {
@@ -1361,13 +1408,7 @@ func ruleActivity(r *fgRun) {
 				break
 			}
 		}
-		r.event(fdEvent{T: t, Kind: "index", Title: "An index build started", Detail: "It ran for " + fgDur(end-t) + "."})
-		if end-t >= 10 {
-			r.add(fdFinding{Rule: "index-build", Level: "info", Title: "An index build ran for " + fgDur(end-t) + " from " + fgClock(t),
-				Detail: "Building an index reads the whole collection, sorts its keys (spilling to disk past its memory limit) and writes the index, on every member at once. It competes with clients for the cache, the disk and the CPU while it runs.",
-				From:   t, To: end, Breach: end - t,
-				Evidence: []fdRef{refVal("index builds started", "serverStatus.indexBuilds.total", ""), refRate("keys sorted /s", "serverStatus.indexBulkBuilder.numSorted")}})
-		}
+		addBuild(t, end, refVal("index builds started", "serverStatus.indexBuilds.total", ""))
 	}
 }
 

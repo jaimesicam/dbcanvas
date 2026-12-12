@@ -1042,8 +1042,10 @@ var mdGroupWords = map[string]string{
 // happened to a host, with sixteen witnesses, not sixteen findings.
 func mdGroupSame(ws *mdWorkspace, fs []fdFinding) []fdFinding {
 	hostOf := map[string]int{}
+	setOf := map[string]string{}
 	for _, n := range ws.Nodes {
 		hostOf[n.Label] = n.HostGroup
+		setOf[n.Label] = n.ReplSet
 	}
 	gone := make([]bool, len(fs))
 	redirect := map[string]string{}
@@ -1058,6 +1060,11 @@ func mdGroupSame(ws *mdWorkspace, fs []fdFinding) []fdFinding {
 			grew = false
 			for j := range fs {
 				if j == i || gone[j] || fs[j].Rule != fs[i].Rule || hostOf[fs[j].Node] != hostOf[fs[i].Node] {
+					continue
+				}
+				// An index build or a member's apply belongs to its set: two sets on one
+				// host building at once are two builds.
+				if (fs[i].Rule == "index-build" || fs[i].Rule == "apply-buffer") && setOf[fs[j].Node] != setOf[fs[i].Node] {
 					continue
 				}
 				in := false
