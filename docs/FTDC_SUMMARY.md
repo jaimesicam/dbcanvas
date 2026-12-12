@@ -136,7 +136,8 @@ written every ten seconds and members hear of one another by heartbeat.
   `rate("serverStatus.opLatencies.reads.latency") / rate("serverStatus.opLatencies.reads.ops") / 1000`
   is the average read latency in milliseconds; `lag(1)` is how far member 1 is behind;
   `pctl("reads", 99)` is the 99th percentile of read latency per interval, from the
-  server's own histogram where it records one (8.3 does; 6.0 to 8.0 do not).
+  server's own histogram where it records one (8.3 does; 6.0 to 8.0 do not); `gap()` is
+  the seconds between one sample and the next, which is what a stall is drawn with.
 - **What moved in this window** compares every metric that ever changed between the window
   and the stretch just before it, counters as rates, and ranks them by how far outside
   their own usual range they went and how much that amounts to. *First* is when each left

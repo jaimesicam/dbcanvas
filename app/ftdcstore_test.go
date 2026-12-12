@@ -688,3 +688,39 @@ func TestWorkspaceIsWholeAfterARestart(t *testing.T) {
 		t.Errorf("the member is not named on the anatomy the rules read: %+v", c.anatomy().Members)
 	}
 }
+
+// gap() is what a stall's evidence draws: the collector's interval, and the length of a
+// silence where the samples resume.
+func TestGapBetweenSamples(t *testing.T) {
+	c, _ := fsFixture(t, fsNewStore(t.TempDir()), "metrics.rs70-mongo01")
+	res, err := c.series([]fxRequest{{Label: "seconds between samples", Expr: "gap()"}}, 0, 0, 300)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := res.Series[0]
+	if s.Err != "" || len(s.V) == 0 || len(res.T) != len(s.V) || s.Unit != "s" {
+		t.Fatalf("gap(): err %q, %d values, %d times, unit %q", s.Err, len(s.V), len(res.T), s.Unit)
+	}
+	a := c.anatomy()
+	usual := 0
+	for _, v := range s.V {
+		if v == a.Interval {
+			usual++
+		}
+	}
+	if usual < len(s.V)/2 {
+		t.Errorf("%d of %d buckets at the usual interval of %v s", usual, len(s.V), a.Interval)
+	}
+	a2 := *a
+	a2.Gaps = [][2]float64{{a.From + 100, a.From + 160}}
+	c.mu.Lock()
+	c.anat = &a2
+	c.mu.Unlock()
+	v := fxGap(c, a.From, 10, 30)
+	if v[16] != 60 || !math.IsNaN(v[12]) || v[5] != a.Interval {
+		t.Errorf("a silence of 60 s from 100 s in: bucket 16 = %v, bucket 12 = %v, bucket 5 = %v", v[16], v[12], v[5])
+	}
+	if _, err := fxParse("gap(1)"); err == nil {
+		t.Errorf("gap(1) parsed")
+	}
+}

@@ -210,9 +210,13 @@ func (p *fxParser) factor() (*fxNode, error) {
 			if len(n.args) != 2 || n.args[0].op != 'm' || n.args[1].op != 'n' {
 				return nil, fmt.Errorf(`pctl takes a class and a percentile: pctl("reads", 99)`)
 			}
+		case "gap":
+			if len(n.args) != 0 {
+				return nil, fmt.Errorf("gap takes nothing: gap()")
+			}
 		case "sum":
 		default:
-			return nil, fmt.Errorf("unknown function %s (rate, peak, min, max, avg, sum, lag, pctl)", fn)
+			return nil, fmt.Errorf("unknown function %s (rate, peak, min, max, avg, sum, lag, pctl, gap)", fn)
 		}
 		return n, nil
 	}
@@ -409,6 +413,33 @@ type fxResult struct {
 }
 
 // series evaluates expressions over a window at n buckets.
+// fxGap is the seconds between one sample and the next: the collector's own interval
+// where it ran, nothing where there are no samples, and the length of the silence at the
+// moment the samples resume.
+func fxGap(c *fsCapture, from, step float64, n int) []float64 {
+	a := c.anatomy()
+	out := make([]float64, n)
+	for i := range out {
+		t0, t1 := from+float64(i)*step, from+float64(i+1)*step
+		out[i] = a.Interval
+		if t1 <= a.From || t0 >= a.To {
+			out[i] = math.NaN()
+		}
+	}
+	for _, g := range a.Gaps {
+		for i := range out {
+			t0, t1 := from+float64(i)*step, from+float64(i+1)*step
+			switch {
+			case g[1] >= t0 && g[1] < t1:
+				out[i] = g[1] - g[0]
+			case t0 >= g[0] && t1 <= g[1]:
+				out[i] = math.NaN()
+			}
+		}
+	}
+	return out
+}
+
 func (c *fsCapture) series(reqs []fxRequest, from, to float64, n int) (*fxResult, error) {
 	cf, ct := c.window()
 	if from <= 0 {
@@ -491,6 +522,19 @@ func (c *fsCapture) series(reqs []fxRequest, from, to float64, n int) (*fxResult
 			continue
 		}
 		s := &out.Series[i]
+		if node.op == 'f' && node.fn == "gap" {
+			s.V = fxGap(c, from, out.Step, n)
+			if len(out.T) != n {
+				out.T = make([]float64, n)
+				for k := range out.T {
+					out.T[k] = from + (float64(k)+0.5)*out.Step
+				}
+			}
+			if s.Unit == "" {
+				s.Unit = "s"
+			}
+			continue
+		}
 		s.V = node.eval(c, cols, n, out.Step)
 		if node.op == 'm' {
 			if b := cols[node.name]; b != nil {
