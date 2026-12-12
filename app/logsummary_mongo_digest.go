@@ -74,6 +74,9 @@ type lsSlowShape struct {
 	// doubling (see lsDigestBucket). It is what lets the page compute p95 for one member
 	// or for all of them merged, which a percentile computed here could not do.
 	Hist [][2]int64 `json:"hist"`
+	// Index is an index the shape's filter could use, where it scans a collection and
+	// one can be read off it. MongoDB Diagnosis fills it; see mongoshape.go.
+	Index string `json:"index,omitempty"`
 	// The slowest single occurrence: its command with session and auth noise removed.
 	Sample     string  `json:"sample,omitempty"`
 	SampleLine int     `json:"sampleLine,omitempty"`
@@ -256,6 +259,8 @@ var lsShapeDrop = map[string]bool{
 	"saslSupportedMechs": true, "payload": true, "conversationId": true, "compression": true,
 	"helloOk": true, "backpressure": true, "signature": true, "txnRetryCounter": true,
 	"readOnce": true, "$queryOptions": true, "let": true, "allowDiskUse": true,
+	// What a router adds to a statement on its way to a shard.
+	"clientOperationKey": true, "ifrFlags": true, "originalQueryShapeHash": true, "stmtIds": true,
 }
 
 // lsInternalCmds are commands every client and every member sends as plumbing.

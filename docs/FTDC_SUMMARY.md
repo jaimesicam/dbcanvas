@@ -94,9 +94,28 @@ The rules exist to be quiet on a healthy server and right on a sick one.
 - **The log names what the metrics time.** When a process's log was read with its data, a
   restart says how the process ended: an orderly shutdown (with the signal), a fatal
   assertion, or a log that stops mid-work with no shutdown line, which is a process killed
-  from outside. The time is the log's last line, which is later than the last sample: the
-  final minute of a process that dies is not in its diagnostic data. Failed commands are
-  named from the log's own error names.
+  from outside. A killed process records nothing at its end, so the finding gives the last
+  thing it is known to have done, in its log or its samples, and says "shortly after".
+  Failed commands are named from the log's own error names.
+- **The log says why.** An election says why the member stood (no primary for the election
+  timeout, a priority takeover, a catch-up takeover, a step-up request) and a step-down
+  says why the primary gave up (a newer term, a `replSetStepDown`, no majority in sight).
+  A member that fell behind while it was locked with `fsyncLock` says so, with the times
+  it was locked and unlocked.
+- **A rollback is a finding.** It often takes under a second and is not in the metrics at
+  all. From the log's own summary: how many writes were undone, of what kind, in which
+  collections, when they had been written, and where the removed documents were kept. It
+  is listed under the restart or the stall that took the member out of the set.
+- **The statement behind a finding.** Where the log or the profiler recorded statements
+  over a finding's span, the finding names the one it is about: for documents examined,
+  the shape that examined most of them, with its share of everything the server examined
+  in the span; for an index build, the collection and the key. When that statement scans
+  a collection and its filter is one an index can be read off, the index is given (fields
+  matched exactly, then the sort, then ranges) as a command to copy. Nothing is named
+  when no one shape is most of it, and no index is offered for a filter with an `$or`, an
+  expression, a pattern or a negation.
+- **A cause does not follow its effect.** Something that began more than two minutes
+  before a restart, a scan or a slow disk is not listed under it.
 - **Confidence** is stated: measured, derived from two counters, or inferred. A rule whose
   thresholds have no lab run behind them yet is marked *first threshold*.
 
@@ -131,6 +150,9 @@ sorts, spills, write conflicts and statements that mostly waited.
   million in the same span: this record is under 0.1% of the operations, 61% of their time
   and 95% of the documents examined." Statements faster than the threshold are not in the
   record at all.
+- **A scan with no index says which index.** A shape that scans a collection and reads a
+  hundred documents or more for each one it returns carries the index its filter asks
+  for, where one can be read off it.
 - **A process's statements come from its log or its profiler, never both.** The same
   operation is in each; the one that recorded more is used and the other is counted.
 - **Record statements for a while** lowers the slow-operation threshold (**into the log**:

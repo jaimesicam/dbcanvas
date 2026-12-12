@@ -258,10 +258,6 @@ func (ws *mdWorkspace) statements(from, to float64) []msNode {
 	if to <= 0 {
 		to = ws.To
 	}
-	var rec *lsBundleRec
-	if ws.LogBundle != "" {
-		rec = lsGet(ws.LogBundle)
-	}
 	out := make([]msNode, len(ws.Nodes))
 	var wg sync.WaitGroup
 	for i := range ws.Nodes {
@@ -270,23 +266,18 @@ func (ws *mdWorkspace) statements(from, to float64) []msNode {
 			defer wg.Done()
 			n := &ws.Nodes[i]
 			m := msNode{Key: n.Key, Label: n.Label, From: from, To: to}
-			var logRecs []lsMongoRecord
-			if rec != nil && n.LogSrc >= 0 {
-				rec.mu.Lock()
-				raw := rec.raw[n.LogSrc]
-				rec.mu.Unlock()
-				logRecs = msInWindow(lsFoldMongo(raw), from, to)
-			}
-			profRecs := msInWindow(ws.loadProfile(n.Key), from, to)
-			use := logRecs
-			m.Source, m.OtherOps = "log", len(profRecs)
-			if len(profRecs) > len(logRecs) {
-				use, m.Source, m.OtherOps = profRecs, "profiler", len(logRecs)
-			}
-			if len(use) == 0 {
-				m.Source = ""
-			}
+			use, source, other := ws.slowOps(n, from, to)
+			m.Source, m.OtherOps = source, other
 			m.Stats, _ = lsMongoScanSlow(use)
+			for k := range m.Stats.Digest {
+				s := &m.Stats.Digest[k]
+				if s.Collscans > 0 && !s.Internal && msUserNS(s.NS) && s.Docs >= 10000 && float64(s.Docs) >= 100*math.Max(1, float64(s.Returned)) {
+					filter, sortBy := msFilterOf(s.Op, shParse(s.Shape))
+					if fields, ok := msIndexFor(filter, sortBy); ok {
+						s.Index = msIndexSpec(fields)
+					}
+				}
+			}
 			if c, err := n.capture(); err == nil && len(use) > 0 {
 				cv := &msCoverage{}
 				for _, k := range []string{"reads", "writes", "commands"} {

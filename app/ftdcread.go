@@ -68,6 +68,9 @@ type fdFinding struct {
 	// Worst is the most serious level among this finding and everything it explains: a
 	// bulk load is a note, a bulk load that made writes slow is where to look.
 	Worst string `json:"worst,omitempty"`
+	// Statement is the statement shape the finding is put down to, where the log or the
+	// profiler recorded it over the same span.
+	Statement *fdStatement `json:"statement,omitempty"`
 }
 
 // fdEvent is something with a moment.
@@ -748,7 +751,7 @@ func fgNum(v float64) string {
 		return fmt.Sprintf("%.1f million", v/1e6)
 	case a >= 10000:
 		return fmt.Sprintf("%.0f thousand", v/1000)
-	case a >= 100:
+	case a >= 100, v == math.Trunc(v):
 		return fmt.Sprintf("%.0f", v)
 	case a >= 10:
 		return fmt.Sprintf("%.1f", v)
@@ -951,6 +954,11 @@ func fdGate(fs []fdFinding) {
 		}
 	}()
 	overlap := func(a, b *fdFinding) bool {
+		// What began well before a thing is not caused by it. Memory is the exception
+		// just below: it is felt before it is low enough to be named.
+		if a.Rule != "memory" && b.From < a.From-120 {
+			return false
+		}
 		lo, hi := math.Max(a.From, b.From), math.Min(a.To, b.To)
 		if hi-lo <= 0 {
 			// Memory running out is seen first as faults and slow operations, a minute

@@ -10,8 +10,12 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"math"
+	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -32,6 +36,113 @@ func mlLineTime(line []byte) float64 {
 		return 0
 	}
 	return float64(t.UnixNano()) / 1e9
+}
+
+// mlWindow returns the lines of a log written in [from, to]. A log is in time order, so
+// each end is found by bisection and nothing outside is read.
+func mlWindow(raw []byte, from, to float64) []byte {
+	lineAt := func(p int) (end int, t float64) {
+		e := bytes.IndexByte(raw[p:], '\n')
+		if e < 0 {
+			return len(raw), mlLineTime(raw[p:])
+		}
+		return p + e + 1, mlLineTime(raw[p : p+e])
+	}
+	first := func(t float64) int { // the first line written at or after t
+		lo, hi := 0, len(raw)
+		for hi-lo > 8192 {
+			mid := (lo + hi) / 2
+			nl := bytes.IndexByte(raw[mid:hi], '\n')
+			if nl < 0 {
+				hi = mid
+				continue
+			}
+			p := mid + nl + 1
+			q, lt := p, 0.0
+			for q < hi && lt == 0 {
+				var e int
+				e, lt = lineAt(q)
+				if lt == 0 {
+					q = e
+				}
+			}
+			if lt == 0 || lt >= t {
+				hi = mid
+			} else {
+				lo = p
+			}
+		}
+		for lo < len(raw) {
+			e, lt := lineAt(lo)
+			if lt >= t {
+				return lo
+			}
+			lo = e
+		}
+		return len(raw)
+	}
+	a := first(from)
+	b := first(math.Nextafter(to, math.Inf(1)))
+	if b < a {
+		b = a
+	}
+	return raw[a:b]
+}
+
+// slowOps are the slow operations a process recorded in [from, to], from whichever of
+// its log and its profiler documents held more, and which that was.
+func (ws *mdWorkspace) slowOps(n *mdNode, from, to float64) (recs []lsMongoRecord, source string, other int) {
+	var logRecs []lsMongoRecord
+	if raw := ws.logRaw(n); raw != nil {
+		logRecs = msInWindow(lsFoldMongo(mlWindow(raw, from, to)), from, to)
+	}
+	profRecs := msInWindow(ws.loadProfile(n.Key), from, to)
+	if len(profRecs) > len(logRecs) {
+		return profRecs, "profiler", len(logRecs)
+	}
+	if len(logRecs) == 0 {
+		return nil, "", 0
+	}
+	return logRecs, "log", len(profRecs)
+}
+
+// mlStatementRules are the findings a statement can be named for, and the counter that
+// says how much of the same thing the server did in all.
+var mlStatementRules = map[string]string{
+	"scan":        "serverStatus.metrics.queryExecutor.scannedObjects",
+	"cache-read":  "serverStatus.wiredTiger.cache.bytes read into cache",
+	"conflicts":   "",
+	"latency":     "",
+	"index-build": "",
+	"sort-spill":  "",
+}
+
+// mlStatementJoin names the statement behind a finding from what the process recorded
+// over the finding's span.
+func mlStatementJoin(ws *mdWorkspace, node *mdNode, f *fdFinding) {
+	counter, ok := mlStatementRules[f.Rule]
+	if !ok || (f.Rule == "latency" && f.Cause != "") {
+		return
+	}
+	recs, source, _ := ws.slowOps(node, f.From-1, f.To+5)
+	if len(recs) == 0 {
+		return
+	}
+	st, _ := lsMongoScanSlow(recs)
+	counted := math.NaN()
+	if counter != "" {
+		if c, err := node.capture(); err == nil {
+			counted = c.delta(counter, f.From-1, f.To+5)
+		}
+	}
+	s := msStatementFor(f.Rule, st, counted, source)
+	if s == nil {
+		return
+	}
+	f.Statement = s
+	if s.Advice != "" && f.Rule == "scan" {
+		f.Action = s.Advice
+	}
 }
 
 // mlStart is one "MongoDB starting" line and how the process before it ended.
@@ -150,7 +261,7 @@ func mdLogJoin(ws *mdWorkspace, fs []fdFinding) {
 	starts := map[string][]mlStart{}
 	for i := range fs {
 		f := &fs[i]
-		if f.Rule != "restart" && f.Rule != "errors" {
+		if _, st := mlStatementRules[f.Rule]; f.Rule != "restart" && f.Rule != "errors" && !st {
 			continue
 		}
 		var node *mdNode
@@ -160,6 +271,10 @@ func mdLogJoin(ws *mdWorkspace, fs []fdFinding) {
 			}
 		}
 		if node == nil {
+			continue
+		}
+		if _, st := mlStatementRules[f.Rule]; st {
+			mlStatementJoin(ws, node, f)
 			continue
 		}
 		raw := ws.logRaw(node)
@@ -229,4 +344,311 @@ func mdLogJoin(ws *mdWorkspace, fs []fdFinding) {
 			f.Detail = strings.TrimSpace(f.Detail + " The log names the slow ones among them: " + strings.Join(parts, ", ") + ".")
 		}
 	}
+}
+
+// ---------------------------------------------------------------------------------------
+// Elections and rollbacks.
+//
+// The metrics show a term rising and a state changing. Why a member stood for election,
+// why a primary stepped down, and what a rollback undid are lines of the log; a rollback
+// that takes under a second may not be in the metrics at all.
+
+// mlReplLine is one line about an election or a rollback.
+type mlReplLine struct {
+	T    float64
+	Kind string // stand | stepdown | rollback | fsynclock | fsyncunlock
+	Why  string // for stand and stepdown, in words that finish "because …"
+	// For a rollback.
+	First, Last       float64 // the wall-clock span of the writes undone
+	Entries           int
+	Counts            map[string]int
+	Namespaces        []string
+	Dir, Source       string
+	ShardIdentityGone bool
+}
+
+func mlDate(raw json.RawMessage) float64 {
+	var d struct {
+		Date string `json:"$date"`
+	}
+	if json.Unmarshal(raw, &d) != nil || d.Date == "" {
+		return 0
+	}
+	t, err := time.Parse(time.RFC3339Nano, d.Date)
+	if err != nil {
+		return 0
+	}
+	return float64(t.UnixNano()) / 1e9
+}
+
+// mlRepl reads the election and rollback lines of a log.
+func mlRepl(raw []byte) []mlReplLine {
+	var out []mlReplLine
+	has := bytes.Contains
+	for len(raw) > 0 {
+		nl := bytes.IndexByte(raw, '\n')
+		line := raw
+		if nl >= 0 {
+			line, raw = raw[:nl], raw[nl+1:]
+		} else {
+			raw = nil
+		}
+		switch {
+		case has(line, []byte(`"msg":"Starting an election`)):
+			l := mlReplLine{T: mlLineTime(line), Kind: "stand"}
+			switch {
+			case has(line, []byte("priority takeover")):
+				l.Why = "it has the highest priority in the set and takes the primary role back once it has caught up (a priority takeover)"
+			case has(line, []byte("catchup takeover")):
+				l.Why = "it was ahead of the member that had just been elected (a catch-up takeover)"
+			case has(line, []byte("no PRIMARY in election timeout")):
+				l.Why = "it had heard from no primary for the whole election timeout"
+			case has(line, []byte("step up")):
+				l.Why = "it was asked to, by replSetStepUp or by a primary that was stepping down"
+			}
+			out = append(out, l)
+		case has(line, []byte(`"msg":"Stepping down from primary`)), has(line, []byte(`relinquishing primary`)), has(line, []byte(`"msg":"Attempting to step down in response to replSetStepDown`)):
+			l := mlReplLine{T: mlLineTime(line), Kind: "stepdown"}
+			switch {
+			case has(line, []byte("new term has begun")):
+				l.Why = "another member had been elected in a newer term: this one had been out of touch (stopped, frozen or cut off) long enough for the others to elect without it, and stepped down when it heard"
+			case has(line, []byte("replSetStepDown")):
+				l.Why = "it was asked to, by a replSetStepDown command"
+			case has(line, []byte("relinquishing primary")):
+				l.Why = "it could no longer see a majority of the set"
+			}
+			out = append(out, l)
+		case has(line, []byte(`instance is locked, blocking all writes`)):
+			out = append(out, mlReplLine{T: mlLineTime(line), Kind: "fsynclock"})
+		case has(line, []byte(`"msg":"fsyncUnlock complete`)):
+			out = append(out, mlReplLine{T: mlLineTime(line), Kind: "fsyncunlock"})
+		case has(line, []byte(`"id":21612,`)):
+			var rec struct {
+				Attr struct {
+					Start      json.RawMessage `json:"startTime"`
+					Source     string          `json:"syncSource"`
+					Dir        string          `json:"rollbackDataFileDirectory"`
+					First      json.RawMessage `json:"firstOpWallClockTimeAfterCommonPoint"`
+					Last       json.RawMessage `json:"lastWallClockTimeRolledBack"`
+					Namespaces []string        `json:"affectedNamespaces"`
+					Counts     map[string]int  `json:"rollbackCommandCounts"`
+					Entries    int             `json:"totalEntriesRolledBackIncludingNoops"`
+					Shard      bool            `json:"shardIdentityRolledBack"`
+				} `json:"attr"`
+			}
+			if json.Unmarshal(line, &rec) != nil {
+				continue
+			}
+			l := mlReplLine{T: mlDate(rec.Attr.Start), Kind: "rollback", First: mlDate(rec.Attr.First), Last: mlDate(rec.Attr.Last), Entries: rec.Attr.Entries,
+				Counts: rec.Attr.Counts, Namespaces: rec.Attr.Namespaces, Dir: rec.Attr.Dir, Source: rec.Attr.Source, ShardIdentityGone: rec.Attr.Shard}
+			if l.T == 0 {
+				l.T = mlLineTime(line)
+			}
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+func mlPlural(n int, one string) string {
+	if n == 1 {
+		return "1 " + one
+	}
+	return strconv.Itoa(n) + " " + one + "s"
+}
+
+// mlRollback is the finding for one rollback.
+func mlRollback(label string, l mlReplLine) fdFinding {
+	var kinds []string
+	total := 0
+	for _, k := range []string{"insert", "update", "delete"} {
+		if c := l.Counts[k]; c > 0 {
+			kinds = append(kinds, mlPlural(c, k))
+			total += c
+		}
+	}
+	for k, c := range l.Counts {
+		if k != "insert" && k != "update" && k != "delete" && c > 0 {
+			kinds = append(kinds, mlPlural(c, k))
+			total += c
+		}
+	}
+	sort.Strings(kinds[min(len(kinds), 3):])
+	if total == 0 {
+		total = l.Entries
+	}
+	f := fdFinding{Rule: "rollback", Level: "crit", Scope: "set", Node: label, From: l.T, To: l.T + 1, Breach: 1, Confidence: "measured",
+		Title: label + " rolled back " + mlPlural(total, "write") + " when it rejoined at " + fgClock(l.T)}
+	if total == 0 {
+		f.Level = "warn"
+		f.Title = label + " went through a rollback at " + fgClock(l.T) + " that undid nothing"
+	}
+	d := "It had been primary and had taken writes the other members never received"
+	if l.First > 0 && l.Last >= l.First {
+		d += ", written between " + fgClock(l.First) + " and " + fgClock(l.Last)
+	}
+	d += ". When it came back and found another primary it undid them to match"
+	if l.Source != "" {
+		d += " " + l.Source
+	}
+	d += "."
+	if len(kinds) > 0 {
+		d += " Undone: " + strings.Join(kinds, ", ")
+		if len(l.Namespaces) > 0 {
+			ns := l.Namespaces
+			more := ""
+			if len(ns) > 4 {
+				more = fmt.Sprintf(" and %d more", len(ns)-4)
+				ns = ns[:4]
+			}
+			d += ", in " + strings.Join(ns, ", ") + more
+		}
+		d += "."
+	}
+	d += " A write acknowledged with w: 1 in that stretch was acknowledged and is gone from the set; a write that asked for w: majority was never acknowledged."
+	if l.ShardIdentityGone {
+		d += " The shard identity document was among what was rolled back: this member no longer knows which shard it is."
+	}
+	f.Detail = d
+	dir := l.Dir
+	if dir == "" {
+		dir = "the rollback directory under its dbPath"
+	}
+	f.Action = "The documents it removed are kept as BSON under " + dir + " on " + label + ", one directory per collection: bsondump reads them, and whether to apply them again is the application's decision. Writes that must survive the loss of a primary need w: majority."
+	return f
+}
+
+// mlReplJoin adds what the logs say of elections and rollbacks to the findings: a reason
+// on each election, and a finding for each rollback.
+func mlReplJoin(ws *mdWorkspace, fs []fdFinding, from, to float64) ([]fdFinding, []fdEvent) {
+	var evs []fdEvent
+	lines := map[string][]mlReplLine{}
+	for i := range ws.Nodes {
+		n := &ws.Nodes[i]
+		if raw := ws.logRaw(n); raw != nil {
+			lines[n.Label] = mlRepl(mlWindow(raw, from-30, to+30))
+		}
+	}
+	if len(lines) == 0 {
+		return fs, nil
+	}
+	for i := range fs {
+		f := &fs[i]
+		if f.Rule != "election" {
+			continue
+		}
+		who, kind := "", ""
+		if strings.Contains(f.Title, " was elected primary") {
+			who, kind = strings.SplitN(f.Title, " was elected primary", 2)[0], "stand"
+		} else if strings.Contains(f.Title, " stopped being primary") {
+			who, kind = strings.SplitN(f.Title, " stopped being primary", 2)[0], "stepdown"
+		}
+		if who == "" {
+			continue
+		}
+		// The moment is the one the title gives: a finding several members saw spans
+		// all their sightings.
+		at := f.From + 12
+		if kind == "stepdown" {
+			at = f.From + 5
+		}
+		if m := mlTitleTime.FindStringSubmatch(f.Title); m != nil {
+			if v, err := strconv.ParseFloat(m[1], 64); err == nil {
+				at = v
+			}
+		}
+		for _, l := range lines[who] {
+			if l.Kind == kind && l.Why != "" && math.Abs(l.T-at) <= 15 && !strings.Contains(f.Detail, "The election was called because") {
+				verb := "stood for election"
+				if kind == "stepdown" {
+					verb = "stepped down"
+				}
+				f.Detail = strings.TrimSpace(f.Detail + " Its log says why it " + verb + ": " + l.Why + ".")
+				f.Confidence = "measured"
+				break
+			}
+		}
+	}
+	// A member that fell behind while it was locked against writes: a backup's fsyncLock.
+	for i := range fs {
+		f := &fs[i]
+		if f.Rule != "lag" {
+			continue
+		}
+		locked, unlocked := 0.0, 0.0
+		for _, l := range lines[f.Subject] {
+			switch {
+			case l.Kind == "fsynclock" && l.T >= f.From-120 && l.T <= f.To && locked == 0:
+				locked = l.T
+			case l.Kind == "fsyncunlock" && locked > 0 && l.T >= locked && unlocked == 0:
+				unlocked = l.T
+			}
+		}
+		if locked == 0 {
+			continue
+		}
+		why := " Its log says why: it was locked against writes with fsyncLock at " + fgClock(locked)
+		if unlocked > 0 {
+			why += " and unlocked at " + fgClock(unlocked)
+		} else {
+			why += " and its log has no unlock after it"
+		}
+		why += ". A locked member goes on receiving the oplog and cannot apply it."
+		f.Detail = strings.TrimSpace(f.Detail + why)
+		f.Action = "fsyncLock is what a file-system snapshot or a copy of the data files takes. If a backup did this, the lag is its price and ends with fsyncUnlock; if nothing was meant to, db.currentOp() on " + f.Subject + " shows fsyncLock: true until somebody runs db.fsyncUnlock()."
+		f.Confidence = "measured"
+		if f.Level == "crit" && unlocked > 0 {
+			// Asked for, and ended: something to know, not an emergency.
+			f.Level = "warn"
+		}
+	}
+	for label, ls := range lines {
+		for _, l := range ls {
+			if l.Kind != "rollback" || l.T < from || l.T > to {
+				continue
+			}
+			nf := mlRollback(label, l)
+			// The metrics may have caught the state as well; the log's account replaces it.
+			merged := false
+			for i := range fs {
+				if fs[i].Rule == "state" && fs[i].Node == label && strings.Contains(fs[i].Title, "ROLLBACK") && math.Abs(fs[i].From-l.T) < 15 {
+					nf.ID, nf.Cause, nf.Evidence = fs[i].ID, fs[i].Cause, fs[i].Evidence
+					fs[i] = nf
+					merged = true
+				}
+			}
+			if !merged {
+				nf.ID = "log:" + label + ":rollback:" + strconv.FormatInt(int64(l.T), 10)
+				nf.Evidence = []fdRef{refVal("state of "+label, "replSetGetStatus.myState", "")}
+				// What took it out of the set is the cause: its own restart or stall, the
+				// nearest before.
+				best := -1
+				for i := range fs {
+					g := &fs[i]
+					if (g.Rule == "restart" || g.Rule == "stall") && (g.Node == label || mlHas(g.Witnesses, label)) && g.From <= l.T && l.T-g.To < 600 {
+						if best < 0 || g.From > fs[best].From || (g.Rule == "restart" && fs[best].Rule == "stall" && math.Abs(g.From-fs[best].From) < 120) {
+							best = i
+						}
+					}
+				}
+				if best >= 0 {
+					nf.Cause = fs[best].ID
+				}
+				fs = append(fs, nf)
+			}
+			evs = append(evs, fdEvent{T: l.T, Kind: "rollback", Level: nf.Level, Scope: "set", Node: label, Title: "Rolled back", Detail: nf.Title})
+		}
+	}
+	return fs, evs
+}
+
+var mlTitleTime = regexp.MustCompile(`\{\{t:([0-9.]+)\}\}`)
+
+func mlHas(list []string, s string) bool {
+	for _, x := range list {
+		if x == s {
+			return true
+		}
+	}
+	return false
 }

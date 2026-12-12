@@ -2,12 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The store and the reading built on it, checked against captures taken from real 6.0,
@@ -455,6 +457,174 @@ func TestPercentilesFromTheHistogram(t *testing.T) {
 	for _, v := range res.Series[0].V {
 		if !math.IsNaN(v) {
 			t.Fatalf("a percentile from a capture with no histogram: %v", v)
+		}
+	}
+}
+
+func TestIndexReadOffAShape(t *testing.T) {
+	for _, c := range []struct{ op, shape, want string }{
+		{"find", "{filter: {status: ?, created: {$gte: ?, $lt: ?}}, sort: {amount: ?}, limit: ?}", "{ status: 1, amount: 1, created: 1 }"},
+		{"aggregate", "{pipeline: [{$match: {note: {$gte: ?, $lte: ?}}}, {$group: {_id: ?, n: {$sum: ?}}}]}", "{ note: 1 }"},
+		{"aggregate", "{pipeline: [{$match: {a: ?, b: {$in: [?]}}}, {$sort: {c: ?}}, {$limit: ?}]}", "{ a: 1, b: 1, c: 1 }"},
+		{"update", "{multi: ?, q: {$and: [{customer: ?}, {when: {$gt: ?}}]}, u: {$set: {x: ?}}, upsert: ?}", "{ customer: 1, when: 1 }"},
+		{"find", "{filter: {$or: [{a: ?}, {b: ?}]}}", ""},
+		{"find", "{filter: {name: {$regex: ?}}}", ""},
+		{"find", "{filter: {a: ?, b: {$ne: ?}}}", ""},
+		{"find", "{filter: {a: ?, b: {$gt: ?", ""}, // cut short
+		{"find", "{filter: {}}", ""},
+	} {
+		filter, sortBy := msFilterOf(c.op, shParse(c.shape))
+		got := ""
+		if fields, ok := msIndexFor(filter, sortBy); ok {
+			got = msIndexSpec(fields)
+		}
+		if got != c.want {
+			t.Errorf("%s %s: index %q, want %q", c.op, c.shape, got, c.want)
+		}
+	}
+}
+
+func TestStatementBehindAFinding(t *testing.T) {
+	scan := lsSlowShape{Op: "aggregate", NS: "shop.orders", Shape: "{pipeline: [{$match: {note: {$gte: ?, $lte: ?}}}]}", Ops: 120, Millis: 590000, MaxMs: 9000,
+		Docs: 1000000000, Collscans: 120, Plans: []lsSlowCount{{Name: "COLLSCAN", Ops: 120}}}
+	small := lsSlowShape{Op: "find", NS: "shop.orders", Shape: "{filter: {_id: ?}}", Ops: 3, Millis: 400, Docs: 3, Returned: 3}
+	oplog := lsSlowShape{Op: "getMore:find", NS: "local.oplog.rs", Shape: "{filter: {ts: {$gte: ?}}}", Ops: 1, Docs: 5000000000, Collscans: 1}
+	st := lsMongoStats{Ops: 124, Docs: 1000000003, Millis: 590400, Digest: []lsSlowShape{small, oplog, scan}}
+	s := msStatementFor("scan", st, 1010000000, "log")
+	if s == nil || s.NS != "shop.orders" || s.Op != "aggregate" || s.Index != "{ note: 1 }" {
+		t.Fatalf("scan: %+v", s)
+	}
+	if !strings.Contains(s.Sentence, "99% of the documents the server examined") || !strings.Contains(s.Sentence, "120 times") {
+		t.Errorf("scan sentence: %s", s.Sentence)
+	}
+	// No one shape is most of it: no statement is named.
+	st.Docs = 5000000000
+	if s := msStatementFor("scan", st, math.NaN(), "log"); s != nil {
+		t.Errorf("a fifth of the documents was named the statement: %+v", s)
+	}
+	build := lsSlowShape{Op: "createIndexes", NS: "shop.orders", Shape: "{indexes: [{key: {customer: ?, note: ?}, name: ?}]}", Ops: 1, Millis: 42000, MaxMs: 42000}
+	if s := msStatementFor("index-build", lsMongoStats{Digest: []lsSlowShape{small, build}}, math.NaN(), "log"); s == nil || !strings.Contains(s.Sentence, "key { customer, note }") {
+		t.Errorf("index build: %+v", s)
+	}
+	if got := msWhat("update", "shop.$cmd"); got != "update commands on the database shop" {
+		t.Errorf("msWhat: %s", got)
+	}
+}
+
+func TestLogWindowByBisection(t *testing.T) {
+	var b strings.Builder
+	base := time.Date(2026, 1, 2, 3, 0, 0, 0, time.UTC)
+	for i := 0; i < 20000; i++ {
+		if i%977 == 0 {
+			b.WriteString("a line with no time on it\n")
+		}
+		fmt.Fprintf(&b, `{"t":{"$date":"%s"},"s":"I","c":"COMMAND","id":51803,"ctx":"conn%d","msg":"Slow query","attr":{"n":%d}}`+"\n", base.Add(time.Duration(i)*100*time.Millisecond).Format("2006-01-02T15:04:05.000+00:00"), i, i)
+	}
+	raw := []byte(b.String())
+	for _, w := range [][2]float64{{100, 200}, {0, 5}, {1990, 2500}, {-50, -10}, {700.05, 700.25}} {
+		from, to := float64(base.Unix())+w[0], float64(base.Unix())+w[1]
+		got := 0
+		for _, line := range strings.Split(string(mlWindow(raw, from, to)), "\n") {
+			if tt := mlLineTime([]byte(line)); tt != 0 {
+				if tt < from || tt > to {
+					t.Fatalf("window %v holds a line at %v", w, tt-float64(base.Unix()))
+				}
+				got++
+			}
+		}
+		want := 0
+		for i := 0; i < 20000; i++ {
+			if tt := float64(i) / 10; tt >= w[0] && tt <= w[1] {
+				want++
+			}
+		}
+		if got != want {
+			t.Errorf("window %v: %d lines, want %d", w, got, want)
+		}
+	}
+}
+
+func TestACauseDoesNotFollowItsEffect(t *testing.T) {
+	fs := []fdFinding{
+		{ID: "a", Rule: "restart", Level: "warn", From: 5000, To: 5100},
+		{ID: "b", Rule: "member-down", Level: "warn", From: 4000, To: 5050},
+		{ID: "c", Rule: "election", Level: "warn", From: 5090, To: 5095},
+	}
+	fdGate(fs)
+	if fs[1].Cause != "" {
+		t.Errorf("an absence that began a quarter of an hour before the restart was put down to it")
+	}
+	if fs[2].Cause != "a" {
+		t.Errorf("the election after the restart has cause %q", fs[2].Cause)
+	}
+}
+
+func TestLogSaysWhyAndWhatWasRolledBack(t *testing.T) {
+	log := `{"t":{"$date":"2026-12-12T01:47:50.966+00:00"},"s":"I",  "c":"REPL",     "id":21402,   "ctx":"ReplCoord-37","msg":"Stepping down from primary, because a new term has begun","attr":{"term":4}}
+{"t":{"$date":"2026-12-12T01:47:51.955+00:00"},"s":"I",  "c":"ROLLBACK", "id":21612,   "ctx":"BackgroundSync","msg":"Rollback summary","attr":{"startTime":{"$date":"2026-12-12T01:47:51.077Z"},"endTime":{"$date":"2026-12-12T01:47:51.954Z"},"syncSource":"db3.example.net:27017","rollbackDataFileDirectory":"/var/lib/mongo/rollback/","lastWallClockTimeRolledBack":{"$date":"2026-12-12T01:47:50.978Z"},"firstOpWallClockTimeAfterCommonPoint":{"$date":"2026-12-12T01:47:30.367Z"},"shardIdentityRolledBack":false,"affectedNamespaces":["shop.heartbeat","shop.orders"],"rollbackCommandCounts":{"update":2,"insert":1},"totalEntriesRolledBackIncludingNoops":3}}
+{"t":{"$date":"2026-12-12T01:48:03.127+00:00"},"s":"I",  "c":"ELECTION", "id":4615660, "ctx":"ReplCoord-32","msg":"Starting an election for a priority takeover"}
+{"t":{"$date":"2026-12-12T01:58:03.127+00:00"},"s":"I",  "c":"ELECTION", "id":4615652, "ctx":"ReplCoord-2","msg":"Starting an election, since we've seen no PRIMARY in election timeout period","attr":{"electionTimeoutPeriodMillis":10000}}
+`
+	if lk := mlRepl([]byte(`{"t":{"$date":"2026-12-12T01:36:38.100+00:00"},"s":"W",  "c":"COMMAND",  "id":20471,   "ctx":"fsyncLockWorker","msg":"WARNING: instance is locked, blocking all writes. The fsync command has finished execution, remember to unlock the instance using fsyncUnlock()."}
+{"t":{"$date":"2026-12-12T01:38:38.100+00:00"},"s":"I",  "c":"COMMAND",  "id":20466,   "ctx":"conn10","msg":"fsyncUnlock complete","attr":{"lockCount":0}}
+`)); len(lk) != 2 || lk[0].Kind != "fsynclock" || lk[1].Kind != "fsyncunlock" || lk[1].T-lk[0].T != 120 {
+		t.Errorf("fsyncLock lines: %+v", lk)
+	}
+	ls := mlRepl([]byte(log))
+	if len(ls) != 4 || ls[0].Kind != "stepdown" || ls[1].Kind != "rollback" || ls[2].Kind != "stand" || ls[3].Kind != "stand" {
+		t.Fatalf("lines: %+v", ls)
+	}
+	if !strings.Contains(ls[0].Why, "newer term") || !strings.Contains(ls[2].Why, "priority takeover") || !strings.Contains(ls[3].Why, "no primary") {
+		t.Errorf("reasons: %q / %q / %q", ls[0].Why, ls[2].Why, ls[3].Why)
+	}
+	f := mlRollback("db1", ls[1])
+	title, detail := fdPlain(f.Title), fdPlain(f.Detail)
+	if f.Level != "crit" || title != "db1 rolled back 3 writes when it rejoined at 01:47:51" {
+		t.Errorf("rollback: %s %q", f.Level, title)
+	}
+	for _, want := range []string{"between 01:47:30 and 01:47:50", "1 insert, 2 updates", "shop.heartbeat, shop.orders", "db3.example.net:27017"} {
+		if !strings.Contains(detail, want) {
+			t.Errorf("rollback detail lacks %q: %s", want, detail)
+		}
+	}
+	if !strings.Contains(f.Action, "/var/lib/mongo/rollback/") {
+		t.Errorf("rollback action: %s", f.Action)
+	}
+	// One that undid nothing is not an alarm.
+	if f := mlRollback("db1", mlReplLine{T: 100, Kind: "rollback"}); f.Level != "warn" {
+		t.Errorf("an empty rollback is %s", f.Level)
+	}
+}
+
+func TestForecastOnlyWhenTheLineHeld(t *testing.T) {
+	const n = 600
+	g := &fg{from: 0, to: n * 10, step: 10, n: n, t: make([]float64, n)}
+	offered := func(v []float64) bool {
+		_, _, r2, ok := g.fit(v, nil)
+		return ok && r2 >= 0.8 && g.holds(v, nil, 0.15)
+	}
+	mk := func(f func(i int) float64) []float64 {
+		v := make([]float64, n)
+		for i := range v {
+			v[i] = f(i)
+		}
+		return v
+	}
+	wobble := func(i int) float64 { return 3 * math.Sin(float64(i)/7) }
+	if v := mk(func(i int) float64 { return 1000 - float64(i) + wobble(i) }); !offered(v) {
+		t.Errorf("a steady fall is not forecast")
+	} else if slope, last, _, _ := g.fit(v, nil); math.Abs((0-last)/slope-4000) > 400 {
+		t.Errorf("a fall of 0.1 a second from 400 reaches zero in %v s, want about 4000", (0-last)/slope)
+	}
+	for name, v := range map[string][]float64{
+		"a sawtooth":                 mk(func(i int) float64 { return 1000 - float64(i%120)*5 }),
+		"a step in the last third":   mk(func(i int) float64 { return map[bool]float64{false: 1000, true: 400}[i > 450] + wobble(i) }),
+		"a fall that levelled off":   mk(func(i int) float64 { return 400 + 600*math.Exp(-float64(i)/60) }),
+		"a level with noise":         mk(func(i int) float64 { return 1000 + 20*wobble(i) }),
+		"a fall that began just now": mk(func(i int) float64 { return 1000 - math.Max(0, float64(i-520))*8 }),
+	} {
+		if offered(v) {
+			t.Errorf("%s was forecast", name)
 		}
 	}
 }

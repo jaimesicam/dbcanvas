@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Card, Button, Badge, inputCls, pageTabs, pageTab } from '../components/ui.jsx'
 import { Icon } from '../components/Icons.jsx'
 import { Hint } from '../components/Tooltip.jsx'
+import { CopyButton as CopyBtn } from '../components/Secret.jsx'
 import { useTimeZone } from '../lib/time.js'
 import { useLiveRefresh } from '../lib/useRefresh.jsx'
 import { usePolling } from '../lib/usePolling.jsx'
@@ -301,6 +302,30 @@ function LevelDot({ level }) {
   return <span className={`mt-[5px] inline-block h-2 w-2 shrink-0 rounded-full ${c}`} />
 }
 
+// StatementNote is the statement a finding is put down to: what it did, its shape, and
+// the index its filter asks for where one can be read off.
+function StatementNote({ s }) {
+  const coll = (s.ns || '').split('.').slice(1).join('.')
+  const index = s.index && coll && !coll.startsWith('$') ? `db.getSiblingDB(${JSON.stringify(s.ns.split('.')[0])}).getCollection(${JSON.stringify(coll)}).createIndex(${s.index})` : ''
+  return (
+    <div className="mt-2 rounded-lg border bg-bg/40 px-3 py-2">
+      <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-muted">
+        <Icon.Table size={11} /> The statement, from the {s.source === 'profiler' ? 'profiler' : 'log'}
+      </div>
+      <p className="text-[13px] leading-relaxed text-fg">{s.sentence}</p>
+      {s.shape && s.shape !== '{}' && (
+        <pre className="mt-1.5 max-h-28 overflow-auto whitespace-pre-wrap break-words rounded bg-surface2 px-2 py-1.5 font-mono text-[11.5px] leading-snug text-fg">{s.op} {s.ns} {s.shape}</pre>
+      )}
+      {index && (
+        <div className="mt-1.5 flex items-start gap-2">
+          <pre className="min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words rounded bg-surface2 px-2 py-1.5 font-mono text-[11.5px] leading-snug text-fg">{index}</pre>
+          <CopyBtn text={index} />
+        </div>
+      )}
+    </div>
+  )
+}
+
 function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, depth = 0, startOpen = false }) {
   const [open, setOpen] = useState(startOpen)
   const kids = (f.explains || []).map((id) => byId[id]).filter(Boolean)
@@ -328,11 +353,12 @@ function FindingCard({ f, byId, ws, bus, onWin, onExplain, onStatements, depth =
       {open && (
         <div className={depth ? 'pb-2' : 'border-t px-4 py-3'}>
           {f.detail && <p className="text-[13px] leading-relaxed text-fg">{f.detail}</p>}
+          {f.statement && <StatementNote s={f.statement} />}
           {f.action && <p className="mt-2 text-[13px] leading-relaxed text-muted"><span className="font-medium text-fg">What to do. </span>{f.action}</p>}
           <div className="mt-2 flex flex-wrap gap-2">
             <Button size="sm" variant="outline" onClick={() => onWin(view)}><Icon.Search size={12} /> Zoom everything here</Button>
             {node?.capture && <Button size="sm" variant="outline" onClick={() => onExplain(node.key, { from: f.from, to: f.to })}><Icon.Sparkles size={12} /> What else moved</Button>}
-            {onStatements && ['scan', 'cache-read', 'conflicts', 'latency', 'queue', 'errors', 'evict-app', 'timeouts', 'sort-spill'].includes(f.rule) && (
+            {onStatements && ['scan', 'cache-read', 'conflicts', 'latency', 'queue', 'errors', 'evict-app', 'timeouts', 'sort-spill', 'index-build'].includes(f.rule) && (
               <Button size="sm" variant="outline" onClick={() => onStatements({ from: f.from, to: f.to })}><Icon.Table size={12} /> Statements of this span</Button>
             )}
           </div>
@@ -685,6 +711,7 @@ function mergeShapes(nodes) {
       m.firstTs = Math.min(m.firstTs, s.firstTs)
       m.lastTs = Math.max(m.lastTs, s.lastTs)
       for (const p of s.plans || []) { const q = m.plans.find((x) => x.name === p.name); if (q) q.ops += p.ops; else m.plans.push({ ...p }) }
+      if (!m.index && s.index) m.index = s.index
       m.where.push(n.label)
     }
   }
@@ -864,6 +891,11 @@ function FragmentRow({ s, ratio, flags, share, open, onToggle }) {
             <div><span className="text-muted">Where</span> <span className="text-fg">{(s.where || []).join(', ')}{s.app ? ` · from ${s.app}` : ''}</span></div>
           </div>
           {(s.plans || []).length > 0 && <div className="mt-2 text-[12px]"><span className="text-muted">Plans: </span>{s.plans.map((p) => <span key={p.name} className="mr-3 font-mono text-fg">{p.name} <span className="text-muted">×{p.ops.toLocaleString()}</span></span>)}</div>}
+          {s.index && (
+            <div className="mt-2 rounded-lg border border-warning/40 bg-warning/10 px-2.5 py-1.5 text-[12px] text-fg">
+              It scans the collection and no index serves its filter. One on <span className="font-mono">{s.index}</span> would let it read only what matches (fields matched exactly first, then the sort, then ranges). Look at the collection's indexes first: one that begins with the same fields may only need extending.
+            </div>
+          )}
           {s.sample && <pre className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap break-all rounded-lg border bg-surface p-2 font-mono text-[11px] text-fg">{s.sample}</pre>}
         </td></tr>
       )}
@@ -1105,10 +1137,22 @@ export default function MongoDiag() {
   const [err, setErr] = useState(null)
   const [explainReq, setExplainReq] = useState(null)
   const [compact, setCompact] = useState(null)
+  // Whether the timeline has been scrolled to the top of the page and is being carried
+  // along: a mark just above it leaves the screen when it is.
+  const topMark = useRef(null)
+  const [stuck, setStuck] = useState(false)
   // The page's refresh re-reads what can be opened: nodes come and go with their stacks.
   const [refresh, setRefresh] = useState(0)
   useLiveRefresh(() => setRefresh((k) => k + 1), !ws)
   const bus = useMemo(() => createBus(), [])
+  const wsId = ws?.id
+  useEffect(() => {
+    const el = topMark.current
+    if (!el || typeof IntersectionObserver === 'undefined') return undefined
+    const io = new IntersectionObserver(([e]) => setStuck(!e.isIntersecting))
+    io.observe(el)
+    return () => { io.disconnect(); setStuck(false) }
+  }, [wsId])
 
   const open = useCallback((w) => {
     setWs(w); setRaw(null); setWinState(null); setStack([]); setTab('account'); setExplainReq(null)
@@ -1177,8 +1221,9 @@ export default function MongoDiag() {
   }
   const span = win ? win.to - win.from : ws.to - ws.from
   // Sixteen rows pinned to the top of the page leave no page; past a handful of processes
-  // the timeline shows the chosen ones once the reader has left the account.
-  const isCompact = compact ?? (ws.nodes.length > 6 && tab !== 'account' && tab !== 'cluster')
+  // the timeline shows the chosen ones once the reader has left the account, or has
+  // scrolled down it.
+  const isCompact = compact ?? (ws.nodes.length > 6 && (stuck || (tab !== 'account' && tab !== 'cluster')))
   const counts = reading ? reading.findings.filter((f) => !f.cause).reduce((a, f) => ({ ...a, [f.worst || f.level]: (a[f.worst || f.level] || 0) + 1 }), {}) : {}
   return (
     <div className="space-y-3">
@@ -1200,6 +1245,7 @@ export default function MongoDiag() {
       {err && <div className="rounded-lg border border-danger/40 bg-danger/10 px-3 py-2 text-sm text-danger">{err} <button type="button" className="underline" onClick={() => setErr(null)}>dismiss</button></div>}
       {(ws.notes || []).map((n, i) => <div key={i} className="rounded-lg border bg-surface2 px-3 py-2 text-xs text-muted">{n}</div>)}
 
+      <div ref={topMark} className="h-px" />
       <div className="sticky top-0 z-20 rounded-xl border bg-surface/95 px-2 pb-1 pt-2 backdrop-blur">
         <div className="mb-1 flex flex-wrap items-center gap-2 px-1 text-xs">
           <span className="font-medium text-fg">{win ? `${clock(win.from)} – ${clock(win.to)}` : 'The whole capture'}</span>
@@ -1213,7 +1259,7 @@ export default function MongoDiag() {
           <span className="ml-auto hidden text-muted lg:inline">Drag across the timeline or any chart to zoom everything · double-click to reset</span>
         </div>
         <Timeline ws={ws} reading={reading} win={win} onWin={setWin} bus={bus} focus={focus} onFocus={onFocus} compact={isCompact} />
-        <div className="flex flex-wrap gap-x-3 gap-y-0.5 px-1 pb-1 text-[10.5px] text-muted">
+        <div className={`flex-wrap gap-x-3 gap-y-0.5 px-1 pb-1 text-[10.5px] text-muted ${stuck ? 'hidden' : 'flex'}`}>
           {['PRIMARY', 'SECONDARY', 'STARTUP2', 'DOWN'].map((s) => <span key={s} className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm" style={{ background: STATE_COLOR[s] }} />{s === 'STARTUP2' ? 'starting / recovering' : s.toLowerCase()}</span>)}
           <span className="inline-flex items-center gap-1"><span className="inline-block h-2 w-3 rounded-sm" style={{ background: '#22B8CF' }} />router</span>
           <span>blank: no samples</span>

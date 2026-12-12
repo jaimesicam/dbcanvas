@@ -609,6 +609,9 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 		fs = append(fs, f)
 	}
 	mdLogJoin(ws, fs)
+	var logEvents []fdEvent
+	fs, logEvents = mlReplJoin(ws, fs, from, to)
+	out.Events = append(out.Events, logEvents...)
 	fs = append(fs, mdOvercommit(ws, from, to)...)
 	fs = mdGroupSame(ws, fs)
 	byID := map[string]*fdFinding{}
