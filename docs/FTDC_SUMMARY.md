@@ -132,7 +132,8 @@ The rules exist to be quiet on a healthy server and right on a sick one.
   Failed commands are named from the log's own error names. A process asked to stop whose
   shutdown never completed (a service manager's stop timeout cut it off) reads as that,
   not as an orderly shutdown or a kill; one whose data ends a minute or more before the
-  others' and does not start again is a finding of its own, with how its log ended.
+  others' and does not start again is a finding of its own, with how its log ended; a kill
+  while its host was out of memory is placed under the shortage, as the kernel's choice.
 - **The log says why.** An election says why the member stood (no primary for the election
   timeout, a priority takeover, a catch-up takeover, a step-up request) and a step-down
   says why the primary gave up (a newer term, a `replSetStepDown`, no majority in sight).
@@ -161,9 +162,19 @@ The rules exist to be quiet on a healthy server and right on a sick one.
 - **History held for an old reader.** The storage engine keeps every version written since
   the oldest snapshot anyone may still read. A reader holding one open for five minutes or
   more (a long transaction, a long snapshot query) is a finding with how long, and how much
-  the history store on disk grew; fifteen minutes or more of history held for any reason
-  (a majority commit point that stopped) is another. Both are listed as the cause of the
-  cache filling and the slowdowns that follow.
+  the history store on disk grew. A primary keeps five minutes on purpose for snapshot reads
+  (minSnapshotHistoryWindowInSeconds), so the whole range is read against the capture's own
+  usual level: ten minutes or more beyond it (a majority commit point that fell behind or
+  stopped) is another finding. Both are listed as the cause of the cache filling and the
+  slowdowns that follow. 6.0 and 7.0 report the ranges directly; 8.x reports the whole range
+  under another name and the reader's as a timestamp, and both are read.
+- **Delayed members read as configured.** When the logs were read with the data, each
+  replica set configuration that came into use ("New replica set config in use") is kept with
+  its time. A member configured with secondaryDelaySecs that lags no more than its delay is a
+  note that says so, not a lag finding, and what had been placed under its lag moves to the
+  commit point. When delayed members hold a majority of the votes, the commit point's finding
+  says that majority writes wait for the delay by configuration, and how to give the votes
+  back to members that are not delayed.
 - **Locks by name.** Every lock counts the time operations waited to acquire it; half an
   operation waiting all the time, for twenty seconds, is a finding that names the lock and
   its mode and says what usually holds it (the global lock, the replication state lock, the

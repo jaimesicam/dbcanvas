@@ -688,6 +688,7 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 	}
 	var logEvents []fdEvent
 	fs, logEvents = mlReplJoin(ws, fs, from, to)
+	fs = mdDelayed(ws, fs)
 	out.Events = append(out.Events, logEvents...)
 	fs = append(fs, mdStopped(ws, from, to)...)
 	fs = append(fs, mdOvercommit(ws, from, to)...)
@@ -711,6 +712,26 @@ func mdMerge(ws *mdWorkspace, per []*fdReading, from, to float64) *mdReading {
 			if fs[j].Rule == "overcommit" && hostOf[fs[j].Node] == hostOf[fs[i].Node] {
 				fs[i].Cause = fs[j].ID
 			}
+		}
+	}
+	// A process killed from outside while its host was out of memory: the kernel's killer
+	// chose it, and the shortage is the cause.
+	for i := range fs {
+		f := &fs[i]
+		if (f.Rule != "stopped" && f.Rule != "restart") || f.Cause != "" || !strings.Contains(f.Title, " was killed ") {
+			continue
+		}
+		for j := range fs {
+			g := &fs[j]
+			if g.Rule != "memory" || hostOf[g.Node] != hostOf[f.Node] || g.From > f.From+5 || g.To < f.From-60 {
+				continue
+			}
+			f.Cause = g.ID
+			if k := strings.Index(f.Detail, " When the host still had memory,"); k >= 0 {
+				f.Detail = f.Detail[:k]
+			}
+			f.Detail += " The host had run out of memory from " + fgClock(g.From) + ": the kernel's out-of-memory killer chose it (dmesg on the host names it: \"Out of memory: Killed process\", or \"Memory cgroup out of memory\" when a container's limit was reached first)."
+			break
 		}
 	}
 	// A member that others lost, joined to what its own capture says happened to it.

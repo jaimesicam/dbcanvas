@@ -54,6 +54,8 @@ type fdFinding struct {
 	To      float64 `json:"to"`
 	// Breach is the seconds the condition actually held inside [From, To].
 	Breach float64 `json:"breach,omitempty"`
+	// Peak is the episode's worst value, in the rule's own unit, where later passes compare it.
+	Peak float64 `json:"peak,omitempty"`
 	// Confidence is measured (the server counted it), derived (computed from two
 	// counters) or inferred (a cause consistent with what is seen).
 	Confidence string  `json:"confidence"`

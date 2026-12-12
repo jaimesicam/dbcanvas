@@ -485,7 +485,7 @@ func ruleLag(r *fgRun) {
 				Title:  name + " fell " + fgDur(ep.Peak) + " behind, " + ep.words(),
 				Detail: "Its last applied write was up to " + fgDur(ep.Peak) + " older than the newest in the set (" + fgDur(ep.Mean) + " on average over the episode). Reads from it were that stale, and a failover to it would have had that much to catch up.",
 				Action: "Whether it could not fetch or could not apply is in its own capture: a full apply buffer is a member that cannot apply fast enough, an empty one with lag is a member that is not being sent the oplog.",
-				From:   ep.From, To: ep.To, Breach: ep.Breach, Confidence: "derived",
+				From:   ep.From, To: ep.To, Breach: ep.Breach, Peak: ep.Peak, Confidence: "derived",
 				Evidence: []fdRef{{Label: "lag of " + name, Expr: "lag(" + strconv.Itoa(i) + ")", Unit: "s"}}})
 		}
 	}
@@ -505,7 +505,7 @@ func ruleLag(r *fgRun) {
 		r.add(fdFinding{Rule: "commit-lag", Level: lvl, Scope: "set", Subject: a.ReplSet,
 			Title:  "Majority writes waited: the commit point was up to " + fgDur(ep.Peak) + " behind, " + ep.words(),
 			Detail: "A write with w:majority is acknowledged when a majority has it. For this stretch the majority was that far behind the primary, so every such write waited about that long, and majority reads were that stale.",
-			From:   ep.From, To: ep.To, Breach: ep.Breach, Confidence: "derived",
+			From:   ep.From, To: ep.To, Breach: ep.Breach, Peak: ep.Peak, Confidence: "derived",
 			Evidence: []fdRef{{Label: "commit point behind applied", Expr: `(` + fgQ("replSetGetStatus.optimes.lastAppliedWallTime") + ` - ` + fgQ("replSetGetStatus.optimes.lastCommittedWallTime") + `) / 1000`, Unit: "s"}}})
 	}
 	// Flow control: the primary slowing its own writes so that the majority can keep up.
@@ -1843,23 +1843,36 @@ func ruleLocks(r *fgRun) {
 func ruleHistory(r *fgRun) {
 	g := r.g
 	kRead := wt + "transaction.transaction range of timestamps pinned by the oldest active read timestamp"
+	kReadTs := wt + "transaction.transaction read timestamp of the oldest active reader"
+	kStable := wt + "transaction.transaction global stable timestamp"
 	kAll := wt + "transaction.transaction range of timestamps currently pinned"
+	kOld := wt + "transaction.transaction range of timestamps pinned by the oldest timestamp"
 	kHS := wt + "cache.history store table on-disk size"
 	read := g.max(kRead)
+	readTs := g.min(kReadTs)
+	stable := g.max(kStable)
 	all := g.max(kAll)
+	old := g.max(kOld)
 	hs := g.max(kHS)
 	if g.dry {
 		return
 	}
+	const tsUnit = 4294967296 // a timestamp's seconds sit in its high 32 bits
 	secs := func(v []float64) []float64 {
 		out := make([]float64, len(v))
 		for i, x := range v {
 			out[i] = math.NaN()
 			if !math.IsNaN(x) && x >= 0 && x < fgSentry {
-				out[i] = math.Floor(x / 4294967296)
+				out[i] = math.Floor(x / tsUnit)
 			}
 		}
 		return out
+	}
+	at := func(v []float64, i int) float64 {
+		if i < len(v) {
+			return v[i]
+		}
+		return math.NaN()
 	}
 	hsGrowth := func(i0, i1 int) string {
 		if i0 < 0 || i1 >= len(hs) {
@@ -1871,7 +1884,17 @@ func ruleHistory(r *fgRun) {
 		}
 		return " The history store on disk grew by " + fgBytes(b-a) + " over it."
 	}
+	// The oldest reader: the range WiredTiger reports, or (where it reports none, as 8.x does) the
+	// distance from the stable timestamp back to the oldest reader's read timestamp.
 	rs := secs(read)
+	readExpr := fgQ(kRead) + " / 4294967296"
+	for i := range rs {
+		ts, st := at(readTs, i), at(stable, i)
+		if (math.IsNaN(rs[i]) || rs[i] == 0) && ts > 0 && st > ts {
+			rs[i] = math.Floor((st - ts) / tsUnit)
+			readExpr = "(" + fgQ(kStable) + " - " + fgQ(kReadTs) + ") / 4294967296"
+		}
+	}
 	for _, ep := range g.episodes(rs, g.mask, func(x float64) bool { return x >= 300 }, 60, 30) {
 		lvl := "warn"
 		if ep.Peak >= 1800 {
@@ -1881,14 +1904,37 @@ func ruleHistory(r *fgRun) {
 			Detail: "The oldest read still running began reading " + fgDur(ep.Peak) + " before the end of this stretch, and every version of every document written since has to be kept for it: in the cache first, then in the history store." + hsGrowth(ep.i0, ep.i1) + " A long transaction, or a long query reading in a snapshot, does this; the cache fills with old versions and the server's own work slows (a first threshold: five minutes).",
 			Action: "db.currentOp({\"transaction.timeOpenMicros\": {$gt: 300000000}}) or db.currentOp({secs_running: {$gt: 300}}) finds it; transactionLifetimeLimitSeconds (60 s by default) bounds transactions, maxTimeMS bounds queries.",
 			From:   ep.From, To: ep.To, Breach: ep.Breach,
-			Evidence: []fdRef{{Label: "seconds of history pinned by the oldest read", Expr: fgQ(kRead) + " / 4294967296", Unit: "s"}, refVal("history store on disk", kHS, "bytes")}})
+			Evidence: []fdRef{{Label: "seconds of history pinned by the oldest read", Expr: readExpr, Unit: "s"}, refVal("history store on disk", kHS, "bytes")}})
 	}
-	as := secs(all)
-	for _, ep := range g.episodes(as, g.mask, func(x float64) bool { return x >= 900 }, 60, 30) {
-		r.add(fdFinding{Rule: "history", Level: "warn", Title: "The engine kept " + fgDur(ep.Peak) + " of history, " + ep.words(),
-			Detail: "The oldest timestamp the engine may discard was up to " + fgDur(ep.Peak) + " old, and every version written since was kept." + hsGrowth(ep.i0, ep.i1) + " On a replica set the majority commit point holds it: when a majority of the members is behind, or unreachable, nothing newer than what they have can be thrown away (a first threshold: fifteen minutes).",
+	// Everything pinned: the oldest timestamp the engine may discard. 6.0 and 7.0 report both
+	// figures alike; 8.x reports only the second.
+	as, ol := secs(all), secs(old)
+	allKey := kAll
+	for i := range as {
+		if o := at(ol, i); !math.IsNaN(o) && (math.IsNaN(as[i]) || o > as[i]) {
+			as[i] = o
+			allKey = kOld
+		}
+	}
+	// A primary keeps minSnapshotHistoryWindowInSeconds (300 s by default) on purpose, so the
+	// usual level of this capture is the floor and only what lies beyond it is held back.
+	base := fgQuantile(as, g.mask, 0.1)
+	if math.IsNaN(base) || base < 0 || base > 900 {
+		base = 300
+	}
+	for _, ep := range g.episodes(as, g.mask, func(x float64) bool { return x-base >= 600 }, 60, 30) {
+		lvl := "warn"
+		if ep.Peak-base >= 3600 {
+			lvl = "crit"
+		}
+		usual := ""
+		if base >= 1 {
+			usual = ", " + fgDur(base) + " of it the window this process keeps for snapshot reads on purpose (minSnapshotHistoryWindowInSeconds)"
+		}
+		r.add(fdFinding{Rule: "history", Level: lvl, Title: "The engine kept " + fgDur(ep.Peak) + " of history, " + fgDur(ep.Peak-base) + " beyond its usual, " + ep.words(),
+			Detail: "The oldest timestamp the engine may discard was up to " + fgDur(ep.Peak) + " old" + usual + ", and every version written since was kept." + hsGrowth(ep.i0, ep.i1) + " On a replica set the majority commit point holds the rest: when a majority of the members is behind, or unreachable, nothing newer than what they have can be thrown away (a first threshold: ten minutes beyond the usual level).",
 			Action: "Look at the members' lag and reachability over the same stretch; an arbiter in a set that has lost a data-bearing member keeps a majority that cannot acknowledge (the commit point stops), which is the usual way this grows for hours.",
 			From:   ep.From, To: ep.To, Breach: ep.Breach,
-			Evidence: []fdRef{{Label: "seconds of history pinned", Expr: fgQ(kAll) + " / 4294967296", Unit: "s"}, refVal("history store on disk", kHS, "bytes")}})
+			Evidence: []fdRef{{Label: "seconds of history pinned", Expr: fgQ(allKey) + " / 4294967296", Unit: "s"}, refVal("history store on disk", kHS, "bytes")}})
 	}
 }
