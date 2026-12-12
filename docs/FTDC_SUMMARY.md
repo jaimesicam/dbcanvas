@@ -158,6 +158,12 @@ The rules exist to be quiet on a healthy server and right on a sick one.
   counters did not reach one (and is not said twice when a metrics finding names it); a
   statement that ran with two plans, one at least three times slower, is a finding with
   both plans, their costs and when each ran.
+- **History held for an old reader.** The storage engine keeps every version written since
+  the oldest snapshot anyone may still read. A reader holding one open for five minutes or
+  more (a long transaction, a long snapshot query) is a finding with how long, and how much
+  the history store on disk grew; fifteen minutes or more of history held for any reason
+  (a majority commit point that stopped) is another. Both are listed as the cause of the
+  cache filling and the slowdowns that follow.
 - **Locks by name.** Every lock counts the time operations waited to acquire it; half an
   operation waiting all the time, for twenty seconds, is a finding that names the lock and
   its mode and says what usually holds it (the global lock, the replication state lock, the

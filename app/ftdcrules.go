@@ -22,7 +22,7 @@ var fgRules = []func(*fgRun){
 	ruleLifecycle, ruleLoad, ruleElections, ruleMembers, ruleLag, ruleQueue, ruleLatency,
 	ruleCache, ruleDisk, ruleJournal, ruleCPU, ruleMemory, ruleConnections, ruleScans,
 	ruleConflicts, ruleLocks, ruleErrors, ruleNetwork, ruleActivity, ruleSharding, ruleParams, ruleCapacity,
-	ruleSettings,
+	ruleSettings, ruleHistory,
 }
 
 const (
@@ -1830,5 +1830,65 @@ func ruleLocks(r *fgRun) {
 				From: ep.From, To: ep.To, Breach: ep.Breach,
 				Evidence: []fdRef{{Label: "operations waiting for " + l.what, Expr: "rate(" + fgQ(l.ref) + ") / 1000000", Unit: ""}}})
 		}
+	}
+}
+
+// ruleHistory: history the storage engine has to keep because something still reads it.
+//
+// Every version of a document written since the oldest snapshot anyone may still read is
+// kept: in the cache, and when the cache cannot hold it, in the history store on disk. A
+// reader that holds a snapshot open for minutes (a long transaction, a cursor reading in a
+// snapshot) or a majority commit point that has fallen behind pins all of it. The engine
+// counts the span pinned as a timestamp range: seconds in its upper 32 bits.
+func ruleHistory(r *fgRun) {
+	g := r.g
+	kRead := wt + "transaction.transaction range of timestamps pinned by the oldest active read timestamp"
+	kAll := wt + "transaction.transaction range of timestamps currently pinned"
+	kHS := wt + "cache.history store table on-disk size"
+	read := g.max(kRead)
+	all := g.max(kAll)
+	hs := g.max(kHS)
+	if g.dry {
+		return
+	}
+	secs := func(v []float64) []float64 {
+		out := make([]float64, len(v))
+		for i, x := range v {
+			out[i] = math.NaN()
+			if !math.IsNaN(x) && x >= 0 && x < fgSentry {
+				out[i] = math.Floor(x / 4294967296)
+			}
+		}
+		return out
+	}
+	hsGrowth := func(i0, i1 int) string {
+		if i0 < 0 || i1 >= len(hs) {
+			return ""
+		}
+		a, b := hs[i0], hs[i1]
+		if math.IsNaN(a) || math.IsNaN(b) || b-a < 64<<20 {
+			return ""
+		}
+		return " The history store on disk grew by " + fgBytes(b-a) + " over it."
+	}
+	rs := secs(read)
+	for _, ep := range g.episodes(rs, g.mask, func(x float64) bool { return x >= 300 }, 60, 30) {
+		lvl := "warn"
+		if ep.Peak >= 1800 {
+			lvl = "crit"
+		}
+		r.add(fdFinding{Rule: "history", Level: lvl, Title: "A reader held a snapshot open for up to " + fgDur(ep.Peak) + ", " + ep.words(),
+			Detail: "The oldest read still running began reading " + fgDur(ep.Peak) + " before the end of this stretch, and every version of every document written since has to be kept for it: in the cache first, then in the history store." + hsGrowth(ep.i0, ep.i1) + " A long transaction, or a long query reading in a snapshot, does this; the cache fills with old versions and the server's own work slows (a first threshold: five minutes).",
+			Action: "db.currentOp({\"transaction.timeOpenMicros\": {$gt: 300000000}}) or db.currentOp({secs_running: {$gt: 300}}) finds it; transactionLifetimeLimitSeconds (60 s by default) bounds transactions, maxTimeMS bounds queries.",
+			From:   ep.From, To: ep.To, Breach: ep.Breach,
+			Evidence: []fdRef{{Label: "seconds of history pinned by the oldest read", Expr: fgQ(kRead) + " / 4294967296", Unit: "s"}, refVal("history store on disk", kHS, "bytes")}})
+	}
+	as := secs(all)
+	for _, ep := range g.episodes(as, g.mask, func(x float64) bool { return x >= 900 }, 60, 30) {
+		r.add(fdFinding{Rule: "history", Level: "warn", Title: "The engine kept " + fgDur(ep.Peak) + " of history, " + ep.words(),
+			Detail: "The oldest timestamp the engine may discard was up to " + fgDur(ep.Peak) + " old, and every version written since was kept." + hsGrowth(ep.i0, ep.i1) + " On a replica set the majority commit point holds it: when a majority of the members is behind, or unreachable, nothing newer than what they have can be thrown away (a first threshold: fifteen minutes).",
+			Action: "Look at the members' lag and reachability over the same stretch; an arbiter in a set that has lost a data-bearing member keeps a majority that cannot acknowledge (the commit point stops), which is the usual way this grows for hours.",
+			From:   ep.From, To: ep.To, Breach: ep.Breach,
+			Evidence: []fdRef{{Label: "seconds of history pinned", Expr: fgQ(kAll) + " / 4294967296", Unit: "s"}, refVal("history store on disk", kHS, "bytes")}})
 	}
 }

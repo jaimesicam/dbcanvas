@@ -925,9 +925,10 @@ var fdGates = map[string][]string{
 	"cpu":         {"latency", "queue"},
 	"faults":      {"latency", "queue", "stall"},
 	"net-retrans": {"lag", "latency", "ping"},
-	"no-majority": {"member-down", "election", "errors", "latency"},
-	"member-down": {"lag", "commit-lag", "flow-control", "election"},
-	"lag":         {"commit-lag", "flow-control"},
+	"no-majority": {"member-down", "election", "errors", "latency", "history"},
+	"member-down": {"lag", "commit-lag", "flow-control", "election", "history"},
+	"lag":         {"commit-lag", "flow-control", "history"},
+	"history":     {"cache-dirty", "cache-full", "evict-app", "cache-read", "latency", "disk"},
 	"queue":       {"latency", "connections"},
 	"election":    {"locks", "errors", "latency"},
 	"journal":     {"latency"},
@@ -940,7 +941,7 @@ var fdGates = map[string][]string{
 
 // fdGateOrder is the order causes are tried in: the earliest link of a chain first.
 var fdGateOrder = []string{"setting-fds", "setting-cache", "setting-oplog", "setting-cores", "memory", "swap", "restart", "stall", "scan", "index-build", "bulk-write", "disk", "cache-read", "cache-dirty", "evict-app",
-	"conn-storm", "conflicts", "locks", "cpu", "faults", "net-retrans", "no-majority", "member-down", "lag", "queue", "election", "journal"}
+	"conn-storm", "conflicts", "locks", "cpu", "faults", "net-retrans", "no-majority", "member-down", "lag", "history", "queue", "election", "journal"}
 
 func fdGate(fs []fdFinding) {
 	defer func() {
