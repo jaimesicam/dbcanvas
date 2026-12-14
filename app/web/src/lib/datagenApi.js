@@ -133,7 +133,7 @@ export const GENERATOR_LABELS = {
   lorem: 'Lorem ipsum',
   enum: 'Enum-like value',
   fk: 'Foreign key sampler',
-  pgvector: 'pgvector embedding',
+  pgvector: 'Vector embedding',
   ts_metric: 'TimescaleDB metric',
   ts_device: 'Device/sensor ID',
   // MongoDB / BSON generators

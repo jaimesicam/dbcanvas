@@ -73,6 +73,8 @@ type mariadbConfig struct {
 	OrchestratedBy string `json:"orchestratedBy"`
 	Ports          []int  `json:"ports"`
 	ExportPort     int    `json:"exportPort"`
+	// DuckDB is set when the node has the DuckDB storage engine (mariadb_duckdb.go).
+	DuckDB bool `json:"duckdb,omitempty"`
 }
 
 // mariadbUnit is the systemd unit name. Unlike Percona Server (mysqld on RHEL,
@@ -257,7 +259,7 @@ func (a *App) provisionMariaDB(st Stack, n designNode, doc designDoc) {
 	frame := designFrame{
 		Type: "mariadbrepl", Label: n.Label,
 		OS: n.OS, OSVersion: n.OSVersion, Arch: n.Arch,
-		MariaDBMajor: n.MariaDBMajor, MariaDBVersion: n.MariaDBVersion, GTID: n.GTID,
+		MariaDBMajor: n.MariaDBMajor, MariaDBVersion: n.MariaDBVersion, GTID: n.GTID, DuckDB: n.DuckDB,
 		UseProxy: n.UseProxy, GenerateCert: n.GenerateCert,
 		CertTTLValue: n.CertTTLValue, CertTTLUnit: n.CertTTLUnit, PMMNodeID: n.PMMNodeID,
 		mysqlTuning: n.mysqlTuning,
@@ -278,7 +280,7 @@ func (a *App) provisionMariaDB(st Stack, n designNode, doc designDoc) {
 		MariaDBMajor: mariadbMajorOf(n.MariaDBMajor), MariaDBVersion: n.MariaDBVersion,
 		GTID: n.GTID, GTIDDomainID: mariadbGTIDDomain(n.Label),
 		GenerateCert: n.GenerateCert, UseProxy: n.UseProxy, MonitoredBy: monitoredBy,
-		Ports: mariadbPorts,
+		Ports: mariadbPorts, DuckDB: n.DuckDB,
 	}
 	cfgJSON, _ := json.Marshal(cfg)
 	secJSON, _ := json.Marshal(sec)
@@ -392,6 +394,7 @@ func (a *App) provisionMariaDBFrame(st Stack, frame designFrame, doc designDoc) 
 			ReplMode: mariadbReplMode(frame.ReplMode), GTID: frame.GTID, GTIDDomainID: gtidDomain,
 			ReadOnly: role == "secondary", GenerateCert: frame.GenerateCert, UseProxy: frame.UseProxy,
 			MonitoredBy: monitoredBy, OrchestratedBy: orchestratedBy, Ports: mariadbPorts,
+			DuckDB: frame.DuckDB,
 		}
 		if role == "secondary" {
 			cfg.SourceHost = primaryFQDN
@@ -606,7 +609,7 @@ func (a *App) provisionMariaDBGaleraFrame(st Stack, frame designFrame, doc desig
 			MariaDBMajor: mariadbMajorOf(frame.MariaDBMajor), MariaDBVersion: frame.MariaDBVersion,
 			ClusterAddress: clusterAddr, SSTMethod: "mariabackup",
 			GenerateCert: frame.GenerateCert, UseProxy: frame.UseProxy,
-			MonitoredBy: monitoredBy, Ports: mariadbPorts,
+			MonitoredBy: monitoredBy, Ports: mariadbPorts, DuckDB: frame.DuckDB,
 		}
 		cfgJSON, _ := json.Marshal(cfg)
 		a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, State: DeployPending, Config: cfgJSON, Secrets: secJSON})
@@ -784,6 +787,14 @@ func (a *App) mariadbPrepareNode(ctx context.Context, st Stack, frame designFram
 		return pr.fail("install MariaDB %s: %v", major, err)
 	}
 	pr.logln("MariaDB " + major + " installed (" + pkgs + ")")
+	// Fatal: the node was asked for the engine, and one that deploys "fine" and then refuses
+	// every ENGINE=DuckDB table is the harder of the two to diagnose.
+	if frame.DuckDB {
+		pr.phase("Installing the DuckDB engine", 45)
+		if err := a.installMariaDBDuckDB(ctx, id, frame.OS, pr.logln); err != nil {
+			return pr.fail("%v", err)
+		}
+	}
 
 	if frame.PMMNodeID != "" {
 		pmmScript := pxcInstallPMMClientRHEL
@@ -797,6 +808,9 @@ func (a *App) mariadbPrepareNode(ctx context.Context, st Stack, frame designFram
 	}
 	a.ensureRsyslog(ctx, id, frame.OS, pr.logln)
 
+	if frame.DuckDB {
+		cnf += mariadbDuckDBCnf(n.MemoryGB)
+	}
 	dir, base := mariadbCnfDir(frame.OS)
 	if err := a.engCtx(ctx).CopyFile(ctx, id, dir, base, 0o644, []byte(cnf)); err != nil {
 		return pr.fail("write %s: %v", mariadbCnfPath(frame.OS), err)
@@ -827,6 +841,11 @@ func (a *App) mariadbSetupBaseline(ctx context.Context, st Stack, frame designFr
 		return pr.fail("configure %s baseline: %v", role, err)
 	}
 	pr.logln(role + " baseline ready; users created; GTID reset")
+	if frame.DuckDB {
+		if err := a.checkMariaDBDuckDB(ctx, dep.ContainerID, frame.OS, sec.RootPassword, pr.logln); err != nil {
+			return pr.fail("%v", err)
+		}
+	}
 	if mariadbReplMode(frame.ReplMode) == "semisync" {
 		// MariaDB 10.3+ has semi-sync built in — no INSTALL PLUGIN, just the
 		// enable variable, and the names differ from MySQL's plugin variables.
@@ -888,6 +907,11 @@ func (a *App) mariadbGaleraBootstrap(ctx context.Context, st Stack, frame design
 		return pr.fail("bootstrap Galera: %v", err)
 	}
 	pr.logln("Galera cluster bootstrapped; SST account " + sec.ClusterUser + " ready")
+	if frame.DuckDB {
+		if err := a.checkMariaDBDuckDB(ctx, dep.ContainerID, frame.OS, sec.RootPassword, pr.logln); err != nil {
+			return pr.fail("%v", err)
+		}
+	}
 	return nil
 }
 
@@ -902,6 +926,11 @@ func (a *App) mariadbGaleraJoin(ctx context.Context, st Stack, frame designFrame
 		return pr.fail("join Galera: %v", err)
 	}
 	pr.logln("joined the cluster (Synced)")
+	if frame.DuckDB {
+		if err := a.checkMariaDBDuckDB(ctx, dep.ContainerID, frame.OS, sec.RootPassword, pr.logln); err != nil {
+			return pr.fail("%v", err)
+		}
+	}
 	return nil
 }
 

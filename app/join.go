@@ -1231,7 +1231,7 @@ func (a *App) joinMariaDBFrame(st Stack, frame designFrame, doc designDoc, fresh
 			MariaDBMajor: mariadbMajorOf(frame.MariaDBMajor), MariaDBVersion: frame.MariaDBVersion,
 			ReplMode: mariadbReplMode(frame.ReplMode), GTID: frame.GTID, GTIDDomainID: gtidDomain,
 			ReadOnly: true, GenerateCert: frame.GenerateCert, UseProxy: frame.UseProxy,
-			MonitoredBy: monitoredBy, OrchestratedBy: orchestratedBy, Ports: mariadbPorts,
+			MonitoredBy: monitoredBy, OrchestratedBy: orchestratedBy, Ports: mariadbPorts, DuckDB: frame.DuckDB,
 		}
 		cfgJSON, _ := json.Marshal(cfg)
 		a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, State: DeployPending, Config: cfgJSON, Secrets: secJSON})
@@ -1337,6 +1337,7 @@ func (a *App) joinMariaDBGaleraFrame(st Stack, frame designFrame, doc designDoc,
 			MariaDBMajor: mariadbMajorOf(frame.MariaDBMajor), MariaDBVersion: frame.MariaDBVersion,
 			ClusterAddress: clusterAddr, SSTMethod: "mariabackup",
 			GenerateCert: frame.GenerateCert, UseProxy: frame.UseProxy, MonitoredBy: monitoredBy, Ports: mariadbPorts,
+			DuckDB: frame.DuckDB,
 		}
 		cfgJSON, _ := json.Marshal(cfg)
 		a.store.UpsertDeployment(Deployment{StackID: st.ID, NodeID: n.ID, State: DeployPending, Config: cfgJSON, Secrets: secJSON})

@@ -505,7 +505,7 @@ type dgColumn struct {
 	CharLen      int      `json:"charLen"`
 	NumPrecision int      `json:"numPrecision"`
 	NumScale     int      `json:"numScale"`
-	VectorDim    int      `json:"vectorDim"` // >0 for pgvector columns
+	VectorDim    int      `json:"vectorDim"` // >0 for pgvector and MySQL VECTOR(N) columns
 	FK           *dgFK    `json:"fk"`
 	Enum         []string `json:"enum"` // enum labels when the type is an enum (or a MySQL SET's members)
 	Generator    string   `json:"generator"`

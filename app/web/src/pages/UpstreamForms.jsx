@@ -229,6 +229,44 @@ function ExportRow({ node: n, patchNode, deployed }) {
 
 // ---------------------------------------------------------------- MariaDB
 
+// DUCKDB_MIN is the first release of each MariaDB series with the DuckDB plugin ('' = any
+// release of it); a series not listed has none. The same table is app/mariadb_duckdb.go's.
+const DUCKDB_MIN = { '11.4': '11.4.13', '11.8': '11.8.9', '12.3': '12.3.3', '13.0': '13.0.2', '13.1': '13.1.1', '13.2': '' }
+
+// olderThan compares two dotted release numbers field by field.
+function olderThan(a, b) {
+  const x = a.split('.').map(Number); const y = b.split('.').map(Number)
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) < (y[i] || 0)
+  }
+  return false
+}
+
+// duckDBBlocked says why the picked MariaDB series or version has no DuckDB plugin, or ''.
+export function duckDBBlocked(major, version) {
+  if (!(major in DUCKDB_MIN)) return `MariaDB ${major} has no DuckDB plugin: pick 11.4 or newer.`
+  const min = DUCKDB_MIN[major]
+  if (min && version && olderThan(version, min)) return `Needs ${min} or newer in the ${major} series.`
+  return ''
+}
+
+// DuckDBOption installs the DuckDB storage engine plugin on a MariaDB node or on every member
+// of a MariaDB cluster. It stays ticked when the version moves out of range, so the reason
+// shows and validation refuses the deploy, rather than the choice vanishing unseen.
+function DuckDBOption({ obj, patch, deployed, galera }) {
+  const why = duckDBBlocked(obj.mariadbMajor, obj.mariadbVersion)
+  return (
+    <div>
+      <Check disabled={deployed || (!!why && !obj.duckdb)} checked={!!obj.duckdb} onChange={(v) => patch({ duckdb: v })}
+        label="DuckDB storage engine (columnar analytics)" help={HELP.mariadbDuckDB} />
+      {why && <p className={`ml-6 text-xs ${obj.duckdb ? 'text-danger' : 'text-muted'}`}>{why}</p>}
+      {!why && obj.duckdb && galera && (
+        <p className="ml-6 text-xs text-warning">Galera replicates InnoDB tables only: a DuckDB table's rows stay on the member that wrote them.</p>
+      )}
+    </div>
+  )
+}
+
 export function MariaDBNodeForm({ node: n, nodes, patchNode, deleteNode, deployed }) {
   const patch = (p) => patchNode(n.id, p)
   const cat = useUpstreamCatalog({
@@ -243,6 +281,7 @@ export function MariaDBNodeForm({ node: n, nodes, patchNode, deleteNode, deploye
       </div>
       <Field label="Name" help={HELP.label}><input className={inputCls} value={n.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} /></Field>
       <VersionPickers obj={n} patch={patch} deployed={deployed} majorKey="mariadbMajor" versionKey="mariadbVersion" majorLabel="MariaDB" cat={cat} />
+      <DuckDBOption obj={n} patch={patch} deployed={deployed} />
       <CommonOptions obj={n} patch={patch} nodes={nodes} deployed={deployed} showGtid />
       <ExportRow node={n} patchNode={patchNode} deployed={deployed} />
     </div>
@@ -268,6 +307,7 @@ export function MariaDBFrameForm({ frame: f, stackId, nodes, patchFrame, deleteF
           <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} />
         </Field>
         <VersionPickers obj={f} patch={patch} deployed={deployed} majorKey="mariadbMajor" versionKey="mariadbVersion" majorLabel="MariaDB" cat={cat} />
+        <DuckDBOption obj={f} patch={patch} deployed={deployed} />
         <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} showGtid showRepl cluster part="general" />
       </SettingsSection>
       <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>
@@ -321,6 +361,7 @@ export function MariaDBGaleraFrameForm({ frame: f, nodes, patchFrame, deleteFram
           <input className={inputCls} value={f.label} disabled={deployed} onChange={(e) => patch({ label: e.target.value })} />
         </Field>
         <VersionPickers obj={f} patch={patch} deployed={deployed} majorKey="mariadbMajor" versionKey="mariadbVersion" majorLabel="MariaDB" cat={cat} />
+        <DuckDBOption obj={f} patch={patch} deployed={deployed} galera />
         <CommonOptions obj={f} patch={patch} nodes={nodes} deployed={deployed} galera cluster part="general" />
       </SettingsSection>
       <SettingsSection title="Replication" summary={replicationSummary(f, nodes)}>

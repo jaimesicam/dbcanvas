@@ -100,6 +100,14 @@ type benchRun struct {
 	crud   *crudPlan   // CRUD workload only
 	sample *crudSample // CRUD workload only — sampled filter-key pool
 
+	// Vector workload only (benchmark_vector.go).
+	nVec, nextVecID int64 // nextVecID is atomic
+	vecModel        *benchVecModel
+	vecSQL          benchVecSQL
+	vecIndexUsed    bool
+	vecRecall       float64
+	vecRecallProbes int
+
 	stackName string       // for the run's label once the stack is gone
 	series    []benchPoint // throughput each second of the measured window
 }
@@ -219,6 +227,10 @@ func (run *benchRun) fail(msg string) {
 
 func (run *benchRun) setRanges() {
 	sf := int64(run.cfg.Scale)
+	if run.cfg.Workload == "vector" {
+		run.nVec = benchVecPerSF * sf
+		return
+	}
 	run.nCust = benchCustPerSF * sf
 	run.nProd = benchProdPerSF * sf
 	run.nOrd = benchOrderPerSF * sf
@@ -349,6 +361,11 @@ func (run *benchRun) execute(ctx context.Context) {
 		run.fail(err.Error())
 		return
 	}
+	if run.cfg.Workload == "vector" {
+		dsn = benchVecDSN(dsn, run.cfg.VectorEfSearch)
+		run.vecModel = newBenchVecModel(run.cfg.Seed, run.cfg.VectorDims)
+		run.vecSQL = buildBenchVecSQL(run.cfg)
+	}
 	db, err := run.app.openStackDB(run.cfg.StackID, run.nodeContainerID, run.driver, dsn)
 	if err != nil {
 		run.fail("open: " + err.Error())
@@ -376,6 +393,11 @@ func (run *benchRun) execute(ctx context.Context) {
 		run.sample = &crudSample{}
 		run.crudRefreshSample(ctx, db) // initial pool from existing rows
 		go run.crudSampler(ctx, db)
+	} else if run.cfg.Workload == "vector" {
+		if err := run.prepareVector(ctx, db); err != nil {
+			run.fail(err.Error())
+			return
+		}
 	} else {
 		if err := run.prepare(ctx, db); err != nil {
 			run.fail(err.Error())
@@ -397,6 +419,9 @@ func (run *benchRun) execute(ctx context.Context) {
 	}
 
 	run.measure(func() { run.drive(ctx, db, s, time.Duration(run.cfg.DurationS)*time.Second, true) })
+	if run.cfg.Workload == "vector" && ctx.Err() == nil {
+		run.measureRecall(ctx, db)
+	}
 
 	if !run.cfg.KeepData && run.cfg.Workload != "crud" {
 		// Fresh context so a stopped/expired run still cleans up its tables. CRUD never
@@ -430,6 +455,9 @@ func (run *benchRun) prepare(ctx context.Context, db *sql.DB) error {
 
 func (run *benchRun) dropSchema(ctx context.Context, db *sql.DB) error {
 	_, drops := benchDDL(run.engine)
+	if run.cfg.Workload == "vector" {
+		_, drops = benchVecDDL(run.cfg.VectorDims)
+	}
 	for _, s := range drops {
 		if _, err := db.ExecContext(ctx, s); err != nil {
 			return err
@@ -514,6 +542,8 @@ func (run *benchRun) unit(ctx context.Context, db *sql.DB, s benchSQL, rng *rand
 		err = run.unitRW(ctx, db, s, rng, record)
 	case "crud":
 		err = run.unitCRUD(ctx, db, rng, record)
+	case "vector":
+		err = run.unitVector(ctx, db, rng, record)
 	default:
 		err = run.unitOLTP(ctx, db, s, rng, record)
 	}
@@ -729,6 +759,9 @@ type benchRunDTO struct {
 	StackName  string         `json:"stackName,omitempty"`
 	NodeID     string         `json:"nodeId,omitempty"`
 	Series     []benchPoint   `json:"series,omitempty"`
+	// Vector is the Vector workload's settings, whether the index served the searches,
+	// and its recall against exact search.
+	Vector *benchVectorDTO `json:"vector,omitempty"`
 	// Saved is set on a run read back from the database rather than this session's.
 	Saved bool `json:"saved,omitempty"`
 }
@@ -754,7 +787,7 @@ func (run *benchRun) snapshot() benchRunDTO {
 		Database: run.cfg.Database, Table: run.cfg.Table, Scale: run.cfg.Scale, Threads: run.cfg.Threads,
 		DurationS: run.cfg.DurationS, KeepData: run.cfg.KeepData,
 		RowsLoaded: atomic.LoadInt64(&run.rowsLoaded),
-		RowsTarget: run.nCust + run.nProd + run.nOrd*3,
+		RowsTarget: run.nCust + run.nProd + run.nOrd*3 + run.nVec,
 		Txns:       atomic.LoadInt64(&run.txns),
 		Start:      run.start.Format(time.RFC3339),
 		StackID:    run.cfg.StackID,
@@ -764,6 +797,13 @@ func (run *benchRun) snapshot() benchRunDTO {
 	}
 	if !run.end.IsZero() {
 		dto.End = run.end.Format(time.RFC3339)
+	}
+	if run.cfg.Workload == "vector" {
+		dto.Vector = &benchVectorDTO{
+			Dims: run.cfg.VectorDims, Metric: run.cfg.VectorMetric, K: run.cfg.VectorK,
+			EfSearch: run.cfg.VectorEfSearch, WritePct: run.cfg.VectorWritePct,
+			IndexUsed: run.vecIndexUsed, Recall: run.vecRecall, RecallQueries: run.vecRecallProbes,
+		}
 	}
 	// Measured window elapsed.
 	if !run.measureAt.IsZero() {

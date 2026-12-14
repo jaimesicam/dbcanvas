@@ -148,7 +148,7 @@ func dexBuildMutation(engine string, detail dexObjectDetail, qualified string, r
 		}
 		// Column order follows the table's, not the map's, so the generated
 		// statement is stable and readable rather than randomised per request.
-		var cols []string
+		var cols, phs []string
 		var args []any
 		var display []string
 		for _, c := range detail.Columns {
@@ -162,13 +162,16 @@ func dexBuildMutation(engine string, detail dexObjectDetail, qualified string, r
 			}
 			cols = append(cols, dexQuoteIdent(engine, c.Name))
 			args = append(args, v)
-			display = append(display, dexDisplayValue(v))
+			ph := dexPlaceholder(engine, len(cols))
+			if s, isText := v.(string); isText && dexIsVectorType(engine, c.Type) {
+				ph = "TO_VECTOR(" + ph + ")"
+				display = append(display, "TO_VECTOR("+dexDisplayValue(s)+")")
+			} else {
+				display = append(display, dexDisplayValue(v))
+			}
+			phs = append(phs, ph)
 		}
-		ph := strings.TrimSuffix(strings.Repeat(dexPlaceholder(engine, 0)+", ", len(cols)), ", ")
-		if engine == dexPostgres {
-			ph = dexNumberedPlaceholders(1, len(cols))
-		}
-		sqlText := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", qualified, strings.Join(cols, ", "), ph)
+		sqlText := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", qualified, strings.Join(cols, ", "), strings.Join(phs, ", "))
 		preview := fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", qualified, strings.Join(cols, ", "), strings.Join(display, ", "))
 		return dexSQLMutation{SQL: sqlText, Args: args, Preview: preview}, nil
 
@@ -199,8 +202,13 @@ func dexBuildMutation(engine string, detail dexObjectDetail, qualified string, r
 				if err != nil {
 					return fail(fmt.Sprintf("the value for %q is not valid JSON", c.Name))
 				}
-				setParts = append(setParts, dexQuoteIdent(engine, c.Name)+" = "+dexPlaceholder(engine, n))
-				setDisplay = append(setDisplay, dexQuoteIdent(engine, c.Name)+" = "+dexDisplayValue(v))
+				if s, isText := v.(string); isText && dexIsVectorType(engine, c.Type) {
+					setParts = append(setParts, dexQuoteIdent(engine, c.Name)+" = TO_VECTOR("+dexPlaceholder(engine, n)+")")
+					setDisplay = append(setDisplay, dexQuoteIdent(engine, c.Name)+" = TO_VECTOR("+dexDisplayValue(s)+")")
+				} else {
+					setParts = append(setParts, dexQuoteIdent(engine, c.Name)+" = "+dexPlaceholder(engine, n))
+					setDisplay = append(setDisplay, dexQuoteIdent(engine, c.Name)+" = "+dexDisplayValue(v))
+				}
 				args = append(args, v)
 				n++
 			}
@@ -289,14 +297,6 @@ func dexPlaceholder(engine string, n int) string {
 		return "$" + strconv.Itoa(n)
 	}
 	return "?"
-}
-
-func dexNumberedPlaceholders(from, count int) string {
-	parts := make([]string, 0, count)
-	for i := 0; i < count; i++ {
-		parts = append(parts, "$"+strconv.Itoa(from+i))
-	}
-	return strings.Join(parts, ", ")
 }
 
 // dexDecodeValue turns one JSON value from the grid into something a driver can bind.

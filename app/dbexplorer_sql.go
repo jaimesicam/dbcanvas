@@ -16,6 +16,7 @@ package main
 import (
 	"database/sql"
 	"encoding/base64"
+	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -429,9 +430,11 @@ func dexScanRows(rows *sql.Rows, limit int) (dexResultSet, error) {
 	}
 	set := dexResultSet{Kind: dexSetRows, Rows: [][]any{}}
 	sems := make([]string, len(cts))
+	vecs := make([]bool, len(cts))
 	for i, ct := range cts {
 		dbt := ct.DatabaseTypeName()
 		sems[i] = dexSemanticOf(dbt)
+		vecs[i] = strings.EqualFold(dbt, "VECTOR")
 		set.Columns = append(set.Columns, dexColumn{Name: ct.Name(), DatabaseType: dbt, SemanticType: sems[i]})
 	}
 	for rows.Next() {
@@ -449,6 +452,12 @@ func dexScanRows(rows *sql.Rows, limit int) (dexResultSet, error) {
 		}
 		row := make([]any, len(cts))
 		for i := range hold {
+			if b, ok := hold[i].([]byte); ok && vecs[i] {
+				if s, ok := dexVectorText(b); ok {
+					row[i] = s
+					continue
+				}
+			}
 			row[i] = dexCell(hold[i], sems[i])
 		}
 		set.Rows = append(set.Rows, row)
@@ -458,6 +467,35 @@ func dexScanRows(rows *sql.Rows, limit int) (dexResultSet, error) {
 	}
 	set.RowCount = len(set.Rows)
 	return set, nil
+}
+
+// dexVectorText renders a MySQL VECTOR value, which the server sends as its stored form
+// (little-endian float32s, four bytes each), as the text TO_VECTOR() reads: [0.1,0.2,0.3].
+// Each element is written in the fewest digits that read back as the same float32, so a
+// copied cell pasted into a query finds the same vector. ok is false when the bytes are
+// not whole floats, and the value is then shown as binary like any other.
+func dexVectorText(b []byte) (string, bool) {
+	if len(b)%4 != 0 {
+		return "", false
+	}
+	var s strings.Builder
+	s.WriteByte('[')
+	for i := 0; i < len(b); i += 4 {
+		if i > 0 {
+			s.WriteByte(',')
+		}
+		f := math.Float32frombits(binary.LittleEndian.Uint32(b[i:]))
+		s.WriteString(strconv.FormatFloat(float64(f), 'g', -1, 32))
+	}
+	s.WriteByte(']')
+	return s.String(), true
+}
+
+// dexIsVectorType says whether a MySQL column type (vector(3)) is a VECTOR: a value
+// written to one goes through TO_VECTOR(), since the grid edits it as its text form.
+func dexIsVectorType(engine, colType string) bool {
+	t := strings.ToLower(strings.TrimSpace(colType))
+	return engine == dexMySQL && (t == "vector" || strings.HasPrefix(t, "vector("))
 }
 
 // dexTextSet builds a one-column result set out of lines of text — what a textual

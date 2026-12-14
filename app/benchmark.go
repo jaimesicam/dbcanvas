@@ -43,6 +43,8 @@ var benchStmtTypes = []string{
 	// MongoDB op buckets (insert/update/delete are shared with the SQL set above).
 	"point_find", "range_find",
 	"agg_q1", "agg_q2", "agg_q3", "agg_q4", "agg_q5",
+	// The Vector workload (benchmark_vector.go).
+	"vector_knn", "vector_insert",
 }
 
 // benchWeights are the relative CRUD operation weights.
@@ -59,7 +61,7 @@ type benchConfig struct {
 	NodeID    string `json:"nodeId"`
 	Database  string `json:"database"`
 	CreateDB  bool   `json:"createDb"`
-	Workload  string `json:"workload"` // oltp | olap | rw | ro | crud
+	Workload  string `json:"workload"` // oltp | olap | rw | ro | crud | vector
 	Scale     int    `json:"scale"`
 	Threads   int    `json:"threads"`
 	DurationS int    `json:"durationS"`
@@ -71,6 +73,14 @@ type benchConfig struct {
 	Schema        string       `json:"schema"`
 	FilterColumns []string     `json:"filterColumns"`
 	Weights       benchWeights `json:"weights"`
+	// Vector workload (benchmark_vector.go): the embeddings' dimensions, the index's metric
+	// (cosine | euclidean), the neighbours each search asks for, the session's
+	// innodb_hnsw_ef_search (0 keeps the server's), and the share of operations that insert.
+	VectorDims     int    `json:"vectorDims,omitempty"`
+	VectorMetric   string `json:"vectorMetric,omitempty"`
+	VectorK        int    `json:"vectorK,omitempty"`
+	VectorEfSearch int    `json:"vectorEfSearch,omitempty"`
+	VectorWritePct int    `json:"vectorWritePct,omitempty"`
 }
 
 // ------------------------------------------------------------------- handlers
@@ -166,6 +176,8 @@ func (a *App) handleBenchStart(w http.ResponseWriter, r *http.Request) {
 	}
 	switch cfg.Workload {
 	case "oltp", "olap", "rw", "ro":
+	case "vector":
+		benchVecDefaults(&cfg)
 	case "crud":
 		if !benchIdentRe.MatchString(cfg.Table) {
 			writeErr(w, http.StatusBadRequest, "CRUD requires an existing table (simple identifier)")
@@ -182,7 +194,7 @@ func (a *App) handleBenchStart(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	default:
-		writeErr(w, http.StatusBadRequest, "workload must be one of oltp, olap, rw, ro, crud")
+		writeErr(w, http.StatusBadRequest, "workload must be one of oltp, olap, rw, ro, crud, vector")
 		return
 	}
 	if strings.TrimSpace(cfg.Database) == "" {
@@ -239,6 +251,10 @@ func (a *App) handleBenchStart(w http.ResponseWriter, r *http.Request) {
 		run = newBenchRun(a, cfg, engine, containerID, label, user, pass)
 		// Non-zero only for an All-in-One instance, which never uses a default port.
 		run.dbPort = port
+	}
+	if cfg.Workload == "vector" && run.engine != "mysql" {
+		writeErr(w, http.StatusBadRequest, "the Vector workload runs on Percona Server for MySQL 9.7.4-4 or newer — pick a MySQL-family server")
+		return
 	}
 	run.stackName = a.stackNameOf(cfg.StackID)
 	ctx, cancel := context.WithCancel(context.Background())

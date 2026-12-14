@@ -83,6 +83,8 @@ in the editor.
   (`NULL` is an empty field, `""` a quoted one).
 - Binary values show as hex (`BINARY[3] 0x000102`); the value viewer has the full value in
   base64.
+- A MySQL `VECTOR` value (MySQL 9.x, Percona Server 9.7) shows as its elements, `[0.1,0.2,0.3]`:
+  the text `TO_VECTOR()` reads, so a copied cell can go straight into a query.
 - Large integers (MySQL `BIGINT UNSIGNED`, ClickHouse `UInt64`) keep every digit.
 - Numbers are right-aligned, booleans show as ✓ / ✗, timestamps as UTC RFC 3339 with
   milliseconds.
@@ -170,7 +172,7 @@ available.
 
 | Engine | Editing |
 | --- | --- |
-| **MySQL, PostgreSQL** | Insert, edit and delete rows. |
+| **MySQL, PostgreSQL** | Insert, edit and delete rows. A MySQL `VECTOR` column is edited as its text, `[0.1,0.2,0.3]`, and written with `TO_VECTOR()`. |
 | **MongoDB** | Insert, replace and delete documents by `_id`. Editing replaces the whole document. |
 | **Valkey** | Set a string, set a hash field, push or replace a list element, add or remove a set member, add a sorted-set member with a score, set or clear a TTL, delete a key. |
 | **ClickHouse** | No row editing. Use `ALTER TABLE … UPDATE` / `DELETE` in the editor. |

@@ -22,12 +22,14 @@ const WORKLOADS = [
   { v: 'rw', label: 'Read-Write', hint: 'Write-heavy transactions' },
   { v: 'ro', label: 'Read-Only', hint: 'Point + range reads (replica-safe)' },
   { v: 'crud', label: 'CRUD', hint: 'Insert/update/delete/select an existing table' },
+  { v: 'vector', label: 'Vector', hint: 'k-NN search on an HNSW index (Percona Server 9.7.4-4+)', mysqlOnly: true },
 ]
 
 const defaults = {
   target: '', database: 'dbcanvas_bench', createDb: true, workload: 'oltp',
   scale: 1, threads: 8, durationS: 30, warmupS: 5, keepData: false, seed: 0,
   table: '', schema: '', filterColumns: [], weights: { insert: 25, update: 25, delete: 25, select: 25 },
+  vectorDims: 128, vectorMetric: 'cosine', vectorK: 10, vectorEfSearch: 0, vectorWritePct: 0,
 }
 
 export default function Benchmark() {
@@ -93,8 +95,11 @@ export default function Benchmark() {
     ...c, filterColumns: c.filterColumns.includes(name) ? c.filterColumns.filter((x) => x !== name) : [...c.filterColumns, name],
   }))
   const isCrud = cfg.workload === 'crud'
+  const isVector = cfg.workload === 'vector'
   const selEngine = (targets || []).find((t) => benchTargetKey(t) === cfg.target)?.engine
   const isMongo = selEngine === 'mongodb'
+  // The Vector workload is MySQL-family only; the server itself is checked when the run starts.
+  useEffect(() => { if (isVector && selEngine && selEngine !== 'mysql') set({ workload: 'oltp' }) }, [selEngine])
 
   async function doRun() {
     setErr(''); setBusy(true)
@@ -107,6 +112,10 @@ export default function Benchmark() {
         workload: cfg.workload, scale: Number(cfg.scale), threads: Number(cfg.threads),
         durationS: Number(cfg.durationS), warmupS: Number(cfg.warmupS),
         keepData: cfg.keepData, seed: Number(cfg.seed) || 0,
+        ...(cfg.workload === 'vector' ? {
+          vectorDims: Number(cfg.vectorDims), vectorMetric: cfg.vectorMetric, vectorK: Number(cfg.vectorK),
+          vectorEfSearch: Number(cfg.vectorEfSearch) || 0, vectorWritePct: Number(cfg.vectorWritePct) || 0,
+        } : {}),
         ...(cfg.workload === 'crud' ? {
           table: cfg.table, schema: cfg.schema, filterColumns: cfg.filterColumns,
           weights: {
@@ -134,7 +143,7 @@ export default function Benchmark() {
         </div>
       )}
 
-      <Card title="New benchmark" subtitle={isMongo ? 'Loads a bench_* embedded-document dataset into the chosen database, then drives it with the selected workload.' : 'Loads a bench_* star schema into the chosen database, then drives it with the selected workload.'}>
+      <Card title="New benchmark" subtitle={isMongo ? 'Loads a bench_* embedded-document dataset into the chosen database, then drives it with the selected workload.' : isVector ? 'Loads a bench_vector table of embeddings, builds an HNSW index on it, then drives k-nearest-neighbour searches.' : 'Loads a bench_* star schema into the chosen database, then drives it with the selected workload.'}>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
           <Field label="Server" help={TOOL_HELP.bmServer}>
             {/* A proxy carries any workload but CRUD, which reads its table's layout from a node. */}
@@ -159,16 +168,38 @@ export default function Benchmark() {
 
         <div className="mt-3">
           <div className="mb-1 text-xs font-medium text-muted">Workload</div>
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
-            {WORKLOADS.map((wl) => (
-              <button key={wl.v} onClick={() => set({ workload: wl.v })} title={wl.hint}
-                className={`rounded-lg border px-3 py-2 text-left text-sm ${cfg.workload === wl.v ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-surface2'}`}>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {WORKLOADS.map((wl) => {
+              const off = wl.mysqlOnly && selEngine && selEngine !== 'mysql'
+              return (
+              <button key={wl.v} onClick={() => set({ workload: wl.v })} disabled={off}
+                title={off ? 'Runs on Percona Server for MySQL 9.7.4-4 or newer' : wl.hint}
+                className={`rounded-lg border px-3 py-2 text-left text-sm disabled:opacity-50 ${cfg.workload === wl.v ? 'border-primary bg-primary/10 text-primary' : 'hover:bg-surface2'}`}>
                 <div className="font-medium">{wl.label}</div>
                 <div className="text-[11px] text-muted">{wl.hint}</div>
               </button>
-            ))}
+              )
+            })}
           </div>
         </div>
+
+        {isVector && (
+          <div className="mt-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
+            <div className="flex flex-wrap gap-x-6 gap-y-3">
+              <Field label="Dimensions" help={TOOL_HELP.bmVectorDims}><input type="number" min="2" max="2048" value={cfg.vectorDims} onChange={(e) => set({ vectorDims: e.target.value })} className={`${inputCls} w-28`} /></Field>
+              <Field label="Metric" help={TOOL_HELP.bmVectorMetric}>
+                <select value={cfg.vectorMetric} onChange={(e) => set({ vectorMetric: e.target.value })} className={`${inputCls} w-32`}>
+                  <option value="cosine">cosine</option>
+                  <option value="euclidean">euclidean</option>
+                </select>
+              </Field>
+              <Field label="k (neighbours)" help={TOOL_HELP.bmVectorK}><input type="number" min="1" max="100" value={cfg.vectorK} onChange={(e) => set({ vectorK: e.target.value })} className={`${inputCls} w-28`} /></Field>
+              <Field label="ef_search (0 = server's)" help={TOOL_HELP.bmVectorEf}><input type="number" min="0" max="100000" value={cfg.vectorEfSearch} onChange={(e) => set({ vectorEfSearch: e.target.value })} className={`${inputCls} w-28`} /></Field>
+              <Field label="Inserts (%)" help={TOOL_HELP.bmVectorWrites}><input type="number" min="0" max="100" value={cfg.vectorWritePct} onChange={(e) => set({ vectorWritePct: e.target.value })} className={`${inputCls} w-28`} /></Field>
+            </div>
+            <p className="mt-2 text-xs text-muted">Needs Percona Server for MySQL 9.7.4-4 or newer, where vector indexes are a tech preview. After the run, recall@k is measured against exact search.</p>
+          </div>
+        )}
 
         {isCrud && (
           <div className="mt-3 space-y-3 rounded-lg border border-primary/30 bg-primary/5 p-3">
@@ -212,7 +243,7 @@ export default function Benchmark() {
 
         {/* Short numbers: fields their size, side by side. */}
         <div className="mt-3 flex flex-wrap gap-x-6 gap-y-3">
-          {!isCrud && <Field label="Scale" help={TOOL_HELP.bmScale} hint="× ~360k rows"><input type="number" min="1" max="50" value={cfg.scale} onChange={(e) => set({ scale: e.target.value })} className={`${inputCls} w-28`} /></Field>}
+          {!isCrud && <Field label="Scale" help={TOOL_HELP.bmScale} hint={isVector ? '× 10k vectors' : '× ~360k rows'}><input type="number" min="1" max="50" value={cfg.scale} onChange={(e) => set({ scale: e.target.value })} className={`${inputCls} w-28`} /></Field>}
           <Field label="Threads" help={TOOL_HELP.bmThreads}><input type="number" min="1" max="128" value={cfg.threads} onChange={(e) => set({ threads: e.target.value })} className={`${inputCls} w-28`} /></Field>
           <Field label="Duration (s)" help={TOOL_HELP.bmDuration}><input type="number" min="1" max="3600" value={cfg.durationS} onChange={(e) => set({ durationS: e.target.value })} className={`${inputCls} w-28`} /></Field>
           <Field label="Warmup (s)" help={TOOL_HELP.bmWarmup}><input type="number" min="0" max="600" value={cfg.warmupS} onChange={(e) => set({ warmupS: e.target.value })} className={`${inputCls} w-28`} /></Field>
@@ -257,12 +288,13 @@ const BENCH_METRICS = [
   { key: 'p50', label: 'p50 latency', unit: 'ms', better: 'lower', digits: 1 },
   { key: 'p95', label: 'p95 latency', unit: 'ms', better: 'lower', digits: 1 },
   { key: 'p99', label: 'p99 latency', unit: 'ms', better: 'lower', digits: 1 },
+  { key: 'recall', label: 'Recall@k (Vector)', better: 'higher', digits: 3, optional: true },
 ]
 export const historyRun = (h) => ({
   id: h.id, at: h.start, status: h.status, title: h.workload.toUpperCase(),
-  sub: `${h.stackName ? `${h.stackName} › ` : ''}${h.label} · ${h.engine} · scale ${h.scale} · ${h.threads} threads`,
+  sub: `${h.stackName ? `${h.stackName} › ` : ''}${h.label} · ${h.engine} · scale ${h.scale} · ${h.threads} threads${h.vector ? ` · ${h.vector.dims}d ${h.vector.metric} k=${h.vector.k}${h.vector.efSearch ? ` ef=${h.vector.efSearch}` : ''}` : ''}`,
   stack: h.stackId ? { id: h.stackId, name: h.stackName } : null,
-  metrics: { tps: h.tps, qps: h.qps, p50: h.txnP50Ms, p95: h.txnP95Ms, p99: h.txnP99Ms },
+  metrics: { tps: h.tps, qps: h.qps, p50: h.txnP50Ms, p95: h.txnP95Ms, p99: h.txnP99Ms, ...(h.vector?.recallQueries ? { recall: h.vector.recall } : {}) },
   raw: h,
 })
 
@@ -329,6 +361,8 @@ function Results({ run }) {
         <Metric label="Other QPS/TPS" value={pm.label === 'TPS' ? `${run.qps} qps` : `${run.tps} tps`} />
       </div>
 
+      {run.vector && <VectorFindings v={run.vector} done={['done', 'stopped'].includes(run.status)} />}
+
       {run.series?.length > 1 && <div className="mt-4"><ThroughputChart runs={[{ name: 'This run', run }]} /></div>}
 
       {run.stmts?.length > 0 && (
@@ -353,6 +387,27 @@ function Results({ run }) {
         </div>
       )}
     </Card>
+  )
+}
+
+// VectorFindings is what the Vector workload found beyond throughput: whether the HNSW index
+// served the searches at all, and how many of the true nearest neighbours it returned.
+function VectorFindings({ v, done }) {
+  return (
+    <div className="mt-3 space-y-2">
+      {!v.indexUsed && done && (
+        <div className="rounded-lg border border-warning/40 bg-warning/10 px-3 py-2 text-sm text-warning">
+          The searches did not use the vector index: EXPLAIN showed a table scan, so these figures are for exact search.
+        </div>
+      )}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <Metric label={`Recall@${v.k}`} value={v.recallQueries ? v.recall : '—'} />
+        <Metric label="Index used" value={v.indexUsed ? 'yes' : (done ? 'no' : '—')} />
+        <Metric label="Vectors" value={`${v.dims}d ${v.metric}`} />
+        <Metric label="ef_search" value={v.efSearch || 'server default'} />
+      </div>
+      {v.recallQueries > 0 && <p className="text-xs text-muted">Recall is the share of the true {v.k} nearest neighbours the index returned, over {v.recallQueries} queries compared with exact search.</p>}
+    </div>
   )
 }
 

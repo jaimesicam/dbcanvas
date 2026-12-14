@@ -1335,8 +1335,8 @@ export const frameVersionLabel = (f) => {
   if (f?.type === 'proxysql') return `ProxySQL ${f?.proxysqlVersion || f?.proxysqlMajor || ''}`.trim()
   if (f?.type === 'mysql') return `Percona Server ${f?.psVersion || f?.psMajor || ''} replication`.trim()
   if (f?.type === 'innodb') return `${f?.replMode === 'groupreplication' ? 'Group Replication' : 'InnoDB Cluster'}${f?.pdpsRepo ? ` · ${f.pdpsRepo}` : ''}`
-  if (f?.type === 'mariadbrepl') return `MariaDB ${f?.mariadbVersion || f?.mariadbMajor || ''} replication`.replace(/\s+/g, ' ').trim()
-  if (f?.type === 'mariadbgalera') return `MariaDB ${f?.mariadbVersion || f?.mariadbMajor || ''} Galera`.replace(/\s+/g, ' ').trim()
+  if (f?.type === 'mariadbrepl') return `MariaDB ${f?.mariadbVersion || f?.mariadbMajor || ''} replication${f?.duckdb ? ' · DuckDB' : ''}`.replace(/\s+/g, ' ').trim()
+  if (f?.type === 'mariadbgalera') return `MariaDB ${f?.mariadbVersion || f?.mariadbMajor || ''} Galera${f?.duckdb ? ' · DuckDB' : ''}`.replace(/\s+/g, ' ').trim()
   if (f?.type === 'mysqlcerepl') return `MySQL ${f?.mysqlceVersion || f?.mysqlceMajor || ''} replication`.replace(/\s+/g, ' ').trim()
   if (f?.type === 'mysqlceinnodb') return `MySQL ${f?.mysqlceVersion || f?.mysqlceMajor || ''} · ${f?.replMode === 'groupreplication' ? 'Group Replication' : 'InnoDB Cluster'}`.replace(/\s+/g, ' ').trim()
   if (f?.type === 'psmdb' && isMDB(f)) return `MDB ${f?.psmdbVersion || f?.psmdbMajor || ''} sharded · ${f?.psmdbSetup === 'minimum' ? 'minimum' : 'standard'}`.replace(/\s+/g, ' ').trim()

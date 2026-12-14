@@ -10,7 +10,8 @@ import { getSharedTarget } from '../lib/sharedTarget.js'
 // help?" is the question all of them get asked.
 //
 // runs: [{ id, at, title, sub, status, stack: { id, name }, metrics: { key: number } }], newest first.
-// metrics: [{ key, label, unit, better: 'higher' | 'lower', digits }], what to compare.
+// metrics: [{ key, label, unit, better: 'higher' | 'lower', digits, optional }], what to compare;
+// an optional one is left out of a comparison where neither run has it.
 // compareExtra(a, b): more to show under the two runs' figures (Benchmark's throughput chart).
 //
 // Runs are kept across restarts, so the list soon holds more than one stack's: with two or
@@ -101,7 +102,7 @@ export function RunCompare({ a, b, metrics }) {
         </tr>
       </thead>
       <tbody>
-        {metrics.map((m) => {
+        {metrics.filter((m) => !m.optional || a.metrics?.[m.key] != null || b.metrics?.[m.key] != null).map((m) => {
           const c = change(a.metrics?.[m.key], b.metrics?.[m.key], m.better)
           const [cls, arrow, word] = c ? DIR[c.dir] : ['text-muted', '', '']
           return (

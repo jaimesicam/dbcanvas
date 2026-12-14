@@ -37,6 +37,13 @@ type releaseNote struct {
 var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.3",
+		Date:    "2026-12-14",
+		Title:   "Vectors on Percona Server 9.7, and the DuckDB engine for MariaDB",
+		Body:    "Benchmark has a Vector workload for Percona Server for MySQL 9.7.4-4 and later: k-nearest-neighbour searches on an HNSW index, with whether the index was used and recall@k against exact search. The Data Generator fills VECTOR(N) columns and the Database Explorer shows and edits vectors as [0.1,0.2,0.3]. MariaDB nodes and clusters can install the DuckDB storage engine (11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1 and later).",
+		Doc:     "docs/BENCHMARK.md",
+	},
+	{
+		Version: "0.1.3",
 		Date:    "2026-12-10",
 		Title:   "Log Summary: every line explained, incidents, and Generate",
 		Body:    "What happened gives one line per incident, its steps in order, each a record you can open, with the records that are absent marked. Every finding says what kind of claim it is and what supports it, what else fits, how to settle it and which logs are missing. The Files card explains every line of a log. Paste the journal or dmesg output a finding asks for and it settles what killed the server. Generate reads what was done and gives a lab, a Performance Sim scenario, a runbook and a Scratchboard checklist; Run in DBCanvas builds the lab, carries the steps out and compares the lab's records with the original's, keeping a run that reproduces it as a lab case. Compare pairs incidents across bundles; notes, a Markdown report, keys and links make a reading shareable; collected bundles show what DBCanvas itself did.",

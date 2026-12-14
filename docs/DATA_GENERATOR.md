@@ -107,7 +107,7 @@ among generators of that type, so `link_count INT` gets an integer, never a URL.
 1. Generated, identity and serial columns → **Use database default** (left out of the INSERT).
 2. Foreign key → **Foreign key sampler**; a nullable reference to its own table → **Tree of this
    table** (below).
-3. pgvector → **pgvector embedding**; enum → **Enum-like value** with the real labels; MySQL SET →
+3. pgvector, or MySQL's `VECTOR(N)` → **Vector embedding**; enum → **Enum-like value** with the real labels; MySQL SET →
    **Set members**; TimescaleDB hypertable time column → **Time-series timestamp**.
 4. A CHECK the generator can read: a list of values → **One of a list**; a pattern
    (`col ~ '^[0-9]{5}$'`, `REGEXP`) → **Pattern**; a range → the bounds of the number generators.
@@ -141,7 +141,7 @@ from 314 first names, 297 last names and 77 cities in 42 countries.
 | Array of values | **elements** min–max |
 | Random boolean | **true%** |
 | Random bytes, Token | **length** |
-| pgvector embedding | **dim** |
+| Vector embedding | **dim** (the column's own dimension by default) |
 | Device/sensor ID | **devices** |
 | Constant value | the value |
 | Computed from other columns | an **expression** over the row's other columns (below) |
@@ -272,7 +272,11 @@ array, rename, retype, remove.
 | Engine | Types |
 | --- | --- |
 | PostgreSQL | smallint/integer/bigint, serial/identity, numeric/real/double/money, boolean, char/varchar/text/citext, uuid, date/time/timetz/timestamp/timestamptz, interval, json/jsonb, inet/cidr, macaddr/macaddr8, bytea, bit/varbit, xml, tsvector, point, int4range/int8range/numrange/tsrange/tstzrange/daterange, arrays of any of these, enums, domains (as their base type, with their CHECK), generated columns, pgvector |
-| MySQL | tinyint…bigint (signed and unsigned), decimal/float/double, bit(n), boolean, char/varchar, text types, date/time/datetime(n)/timestamp(n)/year, json, binary/varbinary/blob types, enum, set, point/linestring/polygon/multipoint/geometry (with the column's SRID), generated and auto-increment columns |
+| MySQL | tinyint…bigint (signed and unsigned), decimal/float/double, bit(n), boolean, char/varchar, text types, date/time/datetime(n)/timestamp(n)/year, json, binary/varbinary/blob types, enum, set, point/linestring/polygon/multipoint/geometry (with the column's SRID), vector(n) (MySQL 9.x and Percona Server 9.7), generated and auto-increment columns |
+
+A MySQL `VECTOR(N)` column is filled with `TO_VECTOR('[…]')` values of exactly `N` elements, which
+is what a vector index on it (Percona Server 9.7.4-4 or newer) requires. Those values have no plain
+text form for `LOAD DATA`, so a bulk fill of such a table inserts its rows instead.
 
 A type with no generator (PostgreSQL box, hstore, multiranges, …) is shown as **unsupported**: left
 to the database when it has a default or is nullable, otherwise give it a Constant.

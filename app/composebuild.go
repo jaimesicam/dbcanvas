@@ -395,6 +395,7 @@ func (b *composeBuilder) add(s composeNodeSpec) error {
 		{s.AlertEmail != "", kind.takes("alertEmail"), "alertEmail"},
 		{s.MCA, kind.takes("mca"), "mca"},
 		{s.PGVector, kind.takes("pgvector"), "pgvector"},
+		{s.DuckDB, kind.takes("duckdb"), "duckdb"},
 		{s.PGAudit, kind.takes("pgaudit"), "pgaudit"},
 		{s.PGAuditLog != "", kind.takes("pgauditLog"), "pgauditLog"},
 		{s.SetUser, kind.takes("setUser"), "setUser"},
@@ -558,6 +559,7 @@ func (b *composeBuilder) add(s composeNodeSpec) error {
 		fr.ValkeyReplicas = s.Replicas
 		fr.MCACredentials = s.MCA
 		fr.PGVector = s.PGVector
+		fr.DuckDB = s.DuckDB
 		fr.PGAudit, fr.PGAuditLog, fr.PGSetUser, fr.PGBenchScale = s.PGAudit || s.PGAuditLog != "", s.PGAuditLog, s.SetUser, s.PGBench
 		fr.PGTDEWal = s.TDEWal
 		fr.PGSyncStandbys = s.SyncStandbys
@@ -673,6 +675,7 @@ func (b *composeBuilder) add(s composeNodeSpec) error {
 		n.Mode, n.AlertEmail, n.TLS = s.Mode, s.AlertEmail, s.TLS
 		n.MCACredentials, n.ViewOnly = s.MCA, s.ViewOnly
 		n.PGVector = s.PGVector
+		n.DuckDB = s.DuckDB
 		n.PGAudit, n.PGAuditLog, n.PGSetUser, n.PGBenchScale = s.PGAudit || s.PGAuditLog != "", s.PGAuditLog, s.SetUser, s.PGBench
 		n.PGTDEWal = s.TDEWal
 		n.Buckets = s.Buckets

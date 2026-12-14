@@ -50,7 +50,7 @@ const (
 	genConstant  = "constant"
 	genEnum      = "enum"
 	genFK        = "fk"
-	genVector    = "pgvector"
+	genVector    = "pgvector" // the id saved plans use; it fills MySQL's VECTOR too
 	genTSMetric  = "ts_metric"
 	genTSDevice  = "ts_device"
 
@@ -1635,6 +1635,12 @@ func (g colGen) valueRaw(ctx *genCtx) string {
 			b.WriteString(strconv.FormatFloat(lo+r.Float64()*(hi-lo), 'f', 6, 64))
 		}
 		b.WriteByte(']')
+		// MySQL 9's VECTOR (Percona Server 9.7 indexes it): the text form goes through
+		// TO_VECTOR. Such a value has no plain text a LOAD DATA file could carry, so a bulk
+		// fill of the table inserts its rows instead.
+		if ctx.engine == "mysql" {
+			return "TO_VECTOR(" + ctx.lit(b.String()) + ")"
+		}
 		cast := "::vector"
 		if strings.EqualFold(c.UDT, "halfvec") {
 			cast = "::halfvec"

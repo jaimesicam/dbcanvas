@@ -242,6 +242,7 @@ var catalogMySQLFamily = []catalogEntry{
 				{Field: "mariadbMajor", Default: "13.2", Desc: "MariaDB series (e.g. \"10.11\", \"11.8\", \"12.3\", \"13.2\"), from GET /api/catalog/mariadb for the chosen image; coverage differs per OS. Locked once deployed."},
 				{Field: "mariadbVersion", Desc: "Exact MariaDB version (e.g. \"11.4.5\"); \"\" is the newest of the series. Locked once deployed."},
 				{Field: "gtid", Default: true, Desc: "Enable GTID-based positioning (MariaDB domain-server-sequence GTIDs)."},
+				{Field: "duckdb", Desc: "Install the DuckDB storage engine (ENGINE=DuckDB, columnar, for analytical queries) from mariadb.org's plugin package, at the server's exact version. Needs 11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1 or newer in those series, or any 13.2; mariadb.org's EL repository has the plugin for those first releases only. Gamma maturity. Locked once deployed."},
 				mysqlCatUseProxy,
 			},
 			mysqlCatCert,
@@ -515,6 +516,7 @@ var catalogMySQLFamily = []catalogEntry{
 				{Field: "mariadbVersion", Desc: "Exact MariaDB version (e.g. \"11.4.5\"); \"\" is the newest of the series. Locked once deployed."},
 				{Field: "replMode", Default: "async", Values: []string{"async", "semisync"}, Desc: "\"async\" replication, or \"semisync\" (the primary waits for one replica to acknowledge each commit)."},
 				{Field: "gtid", Default: true, Desc: "Replicate with MariaDB GTIDs (MASTER_USE_GTID); the GTID domain is derived from the cluster name. Off: binary-log file/position."},
+				{Field: "duckdb", Desc: "Install the DuckDB storage engine (ENGINE=DuckDB, columnar, for analytical queries) from mariadb.org's plugin package, at the server's exact version, on every member. Needs 11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1 or newer in those series, or any 13.2; mariadb.org's EL repository has the plugin for those first releases only. Gamma maturity. Locked once deployed."},
 				mysqlCatUseProxy,
 			},
 			mysqlCatCert,
@@ -538,6 +540,7 @@ var catalogMySQLFamily = []catalogEntry{
 			[]catalogOption{
 				{Field: "mariadbMajor", Default: "13.2", Desc: "MariaDB series (e.g. \"10.11\", \"11.8\", \"13.2\"), from GET /api/catalog/mariadb for the chosen image. Locked once deployed."},
 				{Field: "mariadbVersion", Desc: "Exact MariaDB version (e.g. \"11.4.5\"); \"\" is the newest of the series. Locked once deployed."},
+				{Field: "duckdb", Desc: "Install the DuckDB storage engine (ENGINE=DuckDB, columnar, for analytical queries) from mariadb.org's plugin package, at the server's exact version, on every member; Galera replicates InnoDB tables only, so a DuckDB table stays on the member that wrote it. Needs 11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1 or newer in those series, or any 13.2; mariadb.org's EL repository has the plugin for those first releases only. Gamma maturity. Locked once deployed."},
 				mysqlCatUseProxy,
 			},
 			mysqlCatCert,

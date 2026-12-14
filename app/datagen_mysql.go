@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"regexp"
 	"sort"
+	"strconv"
+	"strings"
 )
 
 // MySQL / PXC introspection for the Data Generator. All SQL runs via the mysql client
@@ -115,6 +117,11 @@ func (a *App) myTableMeta(ctx context.Context, c dbConn, db, schema, table strin
 		if m.UDT == "enum" || m.UDT == "set" {
 			col.Enum = parseEnumType(m.DataType)
 		}
+		// VECTOR(N) (MySQL 9, Percona Server 9.7): N is the column's dimension, which a vector
+		// index requires every row to have exactly.
+		if strings.EqualFold(m.UDT, "vector") {
+			col.VectorDim = parseVectorDim(m.DataType)
+		}
 		meta.Columns = append(meta.Columns, col)
 	}
 	for _, s := range srids {
@@ -180,6 +187,18 @@ func (a *App) myTableMeta(ctx context.Context, c dbConn, db, schema, table strin
 		applyCheck(&meta, ck.Name, ck.Def)
 	}
 	return meta, nil
+}
+
+var vectorDimRe = regexp.MustCompile(`(?i)^vector\((\d+)\)`)
+
+// parseVectorDim reads N out of a MySQL vector(N) column type; 0 when there is none.
+func parseVectorDim(colType string) int {
+	m := vectorDimRe.FindStringSubmatch(strings.TrimSpace(colType))
+	if m == nil {
+		return 0
+	}
+	n, _ := strconv.Atoi(m[1])
+	return n
 }
 
 var enumMemberRe = regexp.MustCompile(`'((?:[^']|'')*)'`)

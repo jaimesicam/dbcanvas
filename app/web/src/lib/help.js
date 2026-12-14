@@ -556,6 +556,14 @@ export const HELP = {
     'Loads pgbench\'s four tables into a database called pgbench at deploy (pgbench -i -s N). Scale 1 is 100,000 rows in pgbench_accounts, about 16 MB. Loaded after encryption is set up and before the first pgBackRest backup, so both include it. On Patroni it is loaded on the leader and streams to the replicas. Run a workload against it later with pgbench -c 8 -T 60 pgbench.',
   pgSetUser:
     'set_user lets a role become a superuser through set_user() / set_user_u() only, and logs who did it. While escalated, ALTER SYSTEM, COPY PROGRAM and changes to log_statement are blocked, so the escalation cannot hide itself. Preloaded and created in postgres and template1.',
+  mariadbDuckDB:
+    'The DuckDB storage engine: tables created with ENGINE=DuckDB are stored in DuckDB\'s columnar format and their ' +
+    'queries run in DuckDB, for fast scans and aggregations over large tables. It comes from mariadb.org\'s plugin ' +
+    'package (mariadb-plugin-duckdb, MariaDB-duckdb-engine), installed on every member at the server\'s exact version, ' +
+    'and loads at startup; check it with SHOW ENGINES. Gamma maturity. Needs 11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1 ' +
+    'or newer in those series, or any 13.2; on Oracle Linux, mariadb.org has the plugin for those first releases only, ' +
+    'so pick one of them as the version. A DuckDB table needs a primary key, which is recorded but not enforced, ' +
+    'and has no temporary, partitioned or generated-column form.',
   pgVector:
     'pgvector adds a `vector` column type, the distance operators <-> (L2), <=> (cosine) and <#> (negative inner ' +
     'product), and two approximate nearest-neighbour index methods, HNSW and IVFFlat — similarity search over ' +
@@ -1025,6 +1033,11 @@ export const TOOL_HELP = {
   bmDuration: 'How long to measure for. Short runs are dominated by warm-up effects; a minute or more is where the numbers settle.',
   bmWarmup: 'Run this long before the clock starts, so caches are warm and the measured window is steady state rather than a cold start.',
   bmSeed: 'Fixes the random sequence so two runs generate and access the same data. Set it when you are comparing configurations rather than exploring.',
+  bmVectorDims: 'Each embedding\'s length: the VECTOR(N) column\'s N. Text-embedding models produce 384 to 3072; the default 128 keeps the data set small. The vectors are clustered around a few dozen centres, as real embeddings are.',
+  bmVectorMetric: 'The HNSW index\'s metric, and the DISTANCE() metric the searches use: cosine for normalized embeddings, euclidean (L2) otherwise. The index serves only searches with its own metric.',
+  bmVectorK: 'How many nearest neighbours each search returns (its LIMIT). Recall is measured at this k.',
+  bmVectorEf: 'innodb_hnsw_ef_search for the run\'s sessions: how many candidates a search keeps while walking the graph. Higher finds more of the true neighbours and costs time; 0 keeps the server\'s value (40 by default).',
+  bmVectorWrites: 'The share of operations that insert a new vector instead of searching. Every insert adds the vector to the graph, so writes compete with searches for the index.',
 
   // Data Generator
   dgTotalRows: 'How many rows to create. The generator streams them, so this is bounded by disk rather than memory.',

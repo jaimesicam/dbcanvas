@@ -169,6 +169,19 @@ InnoDB and binary log settings (below) and resource limits.
 These do not offer OpenBao encryption (Oracle's packages have no vault keyring); MySQL and MySQL
 Replication offer a keyring file instead. They all offer the MySQL tools.
 
+**DuckDB engine** (MariaDB, MariaDB Replication and MariaDB Galera, under the version): installs
+mariadb.org's DuckDB storage engine plugin, so a table created with `ENGINE=DuckDB` is stored in
+DuckDB's columnar format and its queries run in DuckDB. The engine is at gamma maturity. It ships
+for MariaDB 11.4.13, 11.8.9, 12.3.3, 13.0.2 and 13.1.1 and later in each series, and 13.2; earlier
+releases and 10.6 / 10.11 cannot take it. The plugin package must match the server's exact version,
+and on Oracle Linux mariadb.org publishes it for the first releases above only, so pick one of
+them there (the deploy names the versions it has when the server's is missing); Ubuntu has it for
+every release. The deploy checks that the engine is loaded (`information_schema.ENGINES`). On a node
+with a memory limit, `duckdb_memory_limit` is set to half of it, since DuckDB otherwise sizes its
+memory from the host's. On **MariaDB Galera**, the `CREATE TABLE` reaches every member but Galera
+replicates InnoDB rows only, so a DuckDB table's rows stay on the member that wrote them. In a
+[compose entry](CLI.md#compose-entries) it is `duckdb=true`.
+
 **MySQL** and **MySQL Replication** also offer XtraBackup to SeaweedFS, with the same backups,
 restores and point-in-time recovery as Percona Server, and a keyring file (below). Oracle's packages do not include
 XtraBackup, so the series that matches the server (8.0, 8.4 or 9.7) is installed from Percona's

@@ -43,7 +43,7 @@ func parseComposeNode(arg string) (map[string]any, error) {
 		// And the plain switches.
 		"export": "export", "cert": "cert", "proxy": "proxy", "gtid": "gtid",
 		"mysqlrouter": "mysqlRouter", "tls": "tls",
-		"netalltraffic": "netAllTraffic", "pgvector": "pgvector",
+		"netalltraffic": "netAllTraffic", "pgvector": "pgvector", "duckdb": "duckdb",
 		"pgaudit": "pgaudit", "setuser": "setUser", "tdewal": "tdeWal",
 		"mca": "mca", "viewonly": "viewOnly",
 	}

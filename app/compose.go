@@ -137,6 +137,7 @@ type composeNodeSpec struct {
 	ViewOnly    bool     `json:"viewOnly"`    // mclusteradmin: start the panel with every write disabled
 	CertTTL     string   `json:"certTtl"`     // "365d", "30m", "2h" — short ones expire on purpose
 	PGVector    bool     `json:"pgvector"`    // pg/patroni/repmgr/pg-stream/spock: install pgvector, CREATE EXTENSION vector
+	DuckDB      bool     `json:"duckdb"`      // mariadb/mariadb-repl/mariadb-galera: the DuckDB storage engine
 	PGAudit     bool     `json:"pgaudit"`     // pg/patroni: pgAudit, logging PGAuditLog's classes
 	PGAuditLog  string   `json:"pgauditLog"`  // pgaudit.log, e.g. "ddl,role" (the default) or "all,-misc"
 	SetUser     bool     `json:"setUser"`     // pg/patroni: set_user, audited privilege escalation
@@ -581,8 +582,9 @@ var composeKinds = []composeKind{
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) {
 			n.MariaDBMajor, n.MariaDBVersion = major, minor
 		}, CanExport: true, CanCert: true, CanGTID: true,
-		Links: []string{"monitor"},
-		About: "MariaDB Server, standalone."},
+		Scalars: []string{"duckdb"},
+		Links:   []string{"monitor"},
+		About:   "MariaDB Server, standalone. duckdb=true installs the DuckDB storage engine (11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1 or newer in those series, or 13.2)."},
 	{Kind: "mysql", Type: "mysqlce", CanShape: true, Catalog: "mysql_community",
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) {
 			n.MySQLCEMajor, n.MySQLCEVersion = major, minor
@@ -683,9 +685,10 @@ var composeKinds = []composeKind{
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) {
 			f.MariaDBMajor, f.MariaDBVersion = major, minor
 		}, CanCert: true,
-		Links: []string{"monitor"},
-		About: "MariaDB Galera Cluster."},
-	{Kind: "mariadb-repl", Type: "mariadbrepl", CanShape: true, Scalars: []string{"replMode"}, Frame: true, Members: 3, MinMembers: 2, MaxMembers: 9,
+		Scalars: []string{"duckdb"},
+		Links:   []string{"monitor"},
+		About:   "MariaDB Galera Cluster. duckdb=true installs the DuckDB storage engine on every member; Galera replicates InnoDB tables only, so a DuckDB table stays on the member that wrote it."},
+	{Kind: "mariadb-repl", Type: "mariadbrepl", CanShape: true, Scalars: []string{"replMode", "duckdb"}, Frame: true, Members: 3, MinMembers: 2, MaxMembers: 9,
 		Catalog: "mariadb",
 		SetVersion: func(major, minor string, n *designNode, f *designFrame) {
 			f.MariaDBMajor, f.MariaDBVersion = major, minor

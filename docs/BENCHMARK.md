@@ -26,6 +26,7 @@ A run goes through four phases: load the dataset (or reuse it), warm up, measure
 | **Read-Write** | Write-heavy transactions: an order insert, updates, a delete and a couple of reads. | TPS |
 | **Read-Only** | Point and range reads only. Safe against a replica. | QPS |
 | **CRUD** | Inserts, updates, deletes and selects against an **existing** table or collection, in the proportions you set. | TPS |
+| **Vector** | k-nearest-neighbour searches on an HNSW vector index, with an optional share of inserts. Percona Server for MySQL 9.7.4-4 or newer only. | TPS, and recall@k |
 
 ## The dataset
 
@@ -41,6 +42,43 @@ the benchmark creates starts with `bench_`.
   transactions).
 
 **Scale 1** is about 10,000 customers, 1,000 products, 100,000 orders and about 250,000 order items (one to four per order).
+
+## Vector search
+
+The **Vector** workload measures vector search on Percona Server for MySQL 9.7.4-4 or newer, where
+InnoDB has HNSW vector indexes (a tech preview in that release). It is offered for MySQL-family
+servers, and a run on a server without vector indexes stops at once and says so.
+
+The run loads `bench_vector` (a `BIGINT UNSIGNED` key, a cluster number and a `VECTOR(N) NOT NULL`
+column) with **Scale** × 10,000 embeddings, then builds the index once the rows are in
+(`CREATE VECTOR INDEX … TYPE hnsw (metric = …)`, with the server's default `M` and
+`ef_construction`) and runs `ANALYZE TABLE`, which the optimizer needs before it picks the index.
+The embeddings are scattered around a few dozen centres, as real embeddings are, and each search
+asks for the neighbours of a new point drawn the same way:
+
+```sql
+SELECT id FROM bench_vector ORDER BY DISTANCE(embedding, TO_VECTOR(?), 'COSINE') LIMIT 10
+```
+
+| Field | Meaning | Default |
+| --- | --- | --- |
+| **Dimensions** | The length of each embedding, `N` in `VECTOR(N)` (2 to 2048). | 128 |
+| **Metric** | The index's metric, and the one the searches use: **cosine** or **euclidean**. | cosine |
+| **k (neighbours)** | The `LIMIT` of each search (1 to 100). | 10 |
+| **ef_search** | `innodb_hnsw_ef_search` for the run's sessions: higher finds more of the true neighbours and costs time. **0** keeps the server's value. | 0 |
+| **Inserts (%)** | The share of operations that insert a new vector instead of searching. | 0 |
+
+The statement table shows `vector_knn` and `vector_insert`. The result adds:
+
+- **Index used**: whether `EXPLAIN FORMAT=TREE` showed *Vector index search* before the run. If it
+  did not, the run measured exact search over the whole table, and the page says so.
+- **Recall@k**: after the measured window, 20 searches are run both ways, through the index and
+  as exact search (`IGNORE INDEX`), and recall is the share of the true *k* nearest the index
+  returned. An HNSW index is approximate; raising **ef_search** raises recall.
+
+**Keep data after run** keeps `bench_vector` and `bench_vector_meta`, and a later run reuses them
+when the scale, seed, dimensions and metric match. The workload's own tables never touch the
+`bench_*` star schema.
 
 ## CRUD on your own table
 
@@ -61,7 +99,7 @@ CRUD never creates the database, never loads data and never drops your table.
 | **Server** | The node to benchmark. | — | — |
 | **Database** | Where the `bench_*` objects (or your CRUD table) live. **Create it if missing** creates the database when it does not exist. | `dbcanvas_bench` | letters, digits, underscore |
 | **Workload** | See [Workloads](#workloads). | OLTP | — |
-| **Scale** | Dataset size factor (not shown for CRUD). | 1 | 50 |
+| **Scale** | Dataset size factor (not shown for CRUD); 10,000 vectors each for **Vector**. | 1 | 50 |
 | **Threads** | Concurrent workers. | 8 | 128 |
 | **Duration (s)** | Length of the measured phase. | 30 | 3600 |
 | **Warmup (s)** | Unmeasured run before recording starts. | 5 | 600 |

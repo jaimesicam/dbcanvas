@@ -145,6 +145,9 @@ type designNode struct {
 	// Packages come from mariadb.org, whose repo is per major series.
 	MariaDBMajor   string `json:"mariadbMajor"`   // "10.6" | "10.11" | "11.4" | "11.8" | "12.3" | "13.0" | "13.1" | "13.2"| "10.11" | "11.4" | "11.8" | "12.3"
 	MariaDBVersion string `json:"mariadbVersion"` // minor; "" → latest
+	// DuckDB installs mariadb.org's DuckDB storage engine plugin (columnar, for analytical
+	// queries) at the server's exact version; see mariadb_duckdb.go.
+	DuckDB bool `json:"duckdb"`
 	// MySQL Community node fields (Type=="mysqlce" standalone; "mysqlcerepl" and
 	// "mysqlceinnodb" members take these from their frame). Oracle's community
 	// packages from repo.mysql.com — only 8.0 and 8.4 are published for this image
@@ -579,6 +582,9 @@ type designFrame struct {
 	// OrchestratorNodeID, UseProxy, GTID, ReplMode, GenerateCert/CertTTL above.
 	MariaDBMajor   string `json:"mariadbMajor"`   // "10.6" | "10.11" | "11.4" | "11.8" | "12.3" | "13.0" | "13.1" | "13.2"| "10.11" | "11.4" | "11.8" | "12.3"
 	MariaDBVersion string `json:"mariadbVersion"` // minor; "" → latest
+	// DuckDB installs mariadb.org's DuckDB storage engine plugin (columnar, for analytical
+	// queries) at the server's exact version; see mariadb_duckdb.go.
+	DuckDB bool `json:"duckdb"`
 	// MySQL Community frame config (Type=="mysqlcerepl" replication |
 	// "mysqlceinnodb" InnoDB Cluster / Group Replication). Reuses the same shared
 	// fields, plus ReplMode and MySQLRouter for the InnoDB frame.
@@ -1545,6 +1551,9 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 			}
 			out = append(out, upstreamVersionIssues(n.Type, n.Label, n.OS, n.OSVersion, n.Arch,
 				n.MariaDBMajor, n.MariaDBVersion, n.MySQLCEMajor, n.MySQLCEVersion)...)
+			if n.Type == "mariadb" && n.DuckDB {
+				out = append(out, mariadbDuckDBIssues("MariaDB node "+n.Label, n.MariaDBMajor, n.MariaDBVersion)...)
+			}
 			if n.Type == "mysqlce" {
 				out = append(out, keyringFileIssues("MySQL node "+n.Label, n.Type, n.KeyringFile, false)...)
 				out = append(out, mysqlEncryptionIssues("MySQL node "+n.Label, n.mysqlEncryption, n.KeyringFile, true,
@@ -1973,6 +1982,9 @@ func (a *App) validateStackIssues(ctx context.Context, st Stack) []issue {
 		}
 		out = append(out, upstreamVersionIssues(f.Type, f.Label, f.OS, f.OSVersion, f.Arch,
 			f.MariaDBMajor, f.MariaDBVersion, f.MySQLCEMajor, f.MySQLCEVersion)...)
+		if (f.Type == "mariadbrepl" || f.Type == "mariadbgalera") && f.DuckDB {
+			out = append(out, mariadbDuckDBIssues(pretty+" "+f.Label, f.MariaDBMajor, f.MariaDBVersion)...)
+		}
 	}
 	for key, c := range upstreamNames {
 		if name := key[strings.IndexByte(key, 0)+1:]; c > 1 && name != "" {
