@@ -3,12 +3,24 @@
 What changed in each DBCanvas release, newest first. To upgrade, see
 [Upgrade](README.md#upgrade).
 
-## 0.1.3
+## 0.1.4
 
 <details open>
-<summary><b>Vectors on Percona Server 9.7, and the DuckDB engine for MariaDB</b></summary>
+<summary><b>MongoDB Diagnosis: diagnostic data, logs and statements read together</b></summary>
 
-Percona Server for MySQL 9.7.4-4 has HNSW vector indexes (a tech preview), and the tools now work with its `VECTOR` columns. **Benchmark** has a **Vector** workload: it loads clustered embeddings, builds the index, drives k-nearest-neighbour searches with an optional share of inserts, says whether the searches used the index and measures recall@k against exact search, with the dimensions, metric, *k* and `innodb_hnsw_ef_search` to set. The **Data Generator** fills a MySQL `VECTOR(N)` column with `TO_VECTOR()` values of the column's own dimension. The **Database Explorer** shows a vector as `[0.1,0.2,0.3]` instead of raw bytes, and edits it as that text. MariaDB, MariaDB Replication and MariaDB Galera have a **DuckDB engine** option, which installs mariadb.org's DuckDB storage engine plugin at the server's exact version (MariaDB 11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1 and later in each series) and checks that it loaded; `duckdb=true` in a compose entry. See [Benchmark](docs/BENCHMARK.md#vector-search) and [MySQL (Community) and MariaDB](docs/STACKS.md#mysql-community-and-mariadb).
+FTDC Summary is now **MongoDB Diagnosis**: a capture's `diagnostic.data`, the logs beside it and the statements the log or the profiler recorded are read together, per process and across a replica set or sharded cluster. A healthy cluster no longer raises findings: a first election, an idle member or a set still forming read as what they are. Findings name the statement behind them and where its time went (queued for admission, locks, write concern, cache, disk, planning, CPU), with its plans and runs and an index checked against the collection's own indexes on a running stack. The log says how a process ended (shut down, an assertion, or killed from outside), and causes cross processes: a router's failures sit under the shard finding they match. New rules cover a host whose mongod are allowed more cache than it has memory (with the cacheSizeGB that would fit), one shard doing the work of all, locks by name, history pinned by an old reader, delayed members, write conflicts on 6.0 and 7.0, and index builds folded into one finding per set. **Headroom** shows how close each resource came to its limit, a forecast says when a trend reaches one, the **Cluster map** shows each member's states and how it reached the others, and marks, links to a view, keys and a Markdown report make a reading shareable. See [MongoDB Diagnosis](docs/FTDC_SUMMARY.md).
+</details>
+
+<details>
+<summary><b>Stalk Summary: every status variable, what was done to the server, and the capture read first</b></summary>
+
+Stalk Summary reads a pt-stalk capture before judging it: sampled or triggered, its iterations and gaps, restarts, the server's role, warm-up, the files it read and the capture's own load, shown as **This capture**. Every one of the several hundred status variables is kept, once a second, from a catalogue of the 644 variables of Percona Server and PXC 9.7, and the new **Status** tab lists them all with their change, rates, a sparkline and what each is for; drag across a chart to rank what changed in that stretch. What was done to the server (ALTER, CREATE INDEX, FLUSH, KILL, backup locks, replication control, account changes, Galera state changes and flow control) is an event in the second it happened and ruled on every chart. InnoDB is judged every second (redo against its own limit, waits for a free page), Galera from one member's counters (conflicts, large write-sets, gcache reach, a member back by IST or SST), and semi-synchronous replication, Group Replication and the thread pool have rules of their own. A warning that fails a gate (too few samples, too little activity, a role the server does not have, a condition that did not last) is held and listed under **Why not?**, and thresholds are relative to the host. See [Stalk Summary](docs/STALK_SUMMARY.md).
+</details>
+
+<details>
+<summary><b>Case Analysis: every piece of evidence about one incident on one board</b></summary>
+
+**Case Analysis** is a new Diagnose tab. A case holds the evidence about one incident (pt-stalk captures, error logs, cluster dumps, FTDC, packet captures, core dumps, pastes) placed on the nodes it is about and on one UTC clock. The topology is proposed from the evidence: host names, server UUIDs, Galera members and the members a capture lists. A capture fixes its own offset from UTC, and what was done to a server becomes a cause on the board. The readings of Stalk Summary and Log Summary are joined across media, with the questions and gaps left. A case is exported and imported as one archive, checked file by file.
 </details>
 
 <details>
@@ -24,9 +36,41 @@ The application workload can now run as an open model: operations arrive at a se
 </details>
 
 <details>
+<summary><b>Data Generator: fourteen scenarios, run modes, proxies and Valkey</b></summary>
+
+Fourteen **scenarios** create a schema and fill it under their own rules, with checks and sample queries: starter, ecommerce, hr, library, blog, helpdesk, restaurant, bank, hotel, iot, airline, school, hospital and logistics, at a scale up to 1,000. More generators keep people and places consistent within a row and cover patterns, weighted lists, prices, time series, ranges, arrays and geometry, with computed columns, a foreign key's spread over its parents and self-references as trees. Several tables fill at once in foreign-key order, and templates export and import as YAML. Run modes add a rate limit, trickle, until a size, truncate first, churn, bulk loads with `COPY` and `LOAD DATA`, and writing rows to a SQL, CSV or NDJSON file. It writes through proxies (ProxySQL, HAProxy, PgBouncer, MySQL Router), to operator clusters in K3D and to Valkey keys, and refuses a job aimed at a replica. `dbcanvas datagen` and `dbcanvas up --data NODE=SCENARIO` do the same from the command line. See [Data Generator](docs/DATA_GENERATOR.md#scenarios).
+</details>
+
+<details>
+<summary><b>Vectors on Percona Server 9.7, and the DuckDB engine for MariaDB</b></summary>
+
+Percona Server for MySQL 9.7.4-4 has HNSW vector indexes (a tech preview), and the tools now work with its `VECTOR` columns. **Benchmark** has a **Vector** workload: it loads clustered embeddings, builds the index, drives k-nearest-neighbour searches with an optional share of inserts, says whether the searches used the index and measures recall@k against exact search, with the dimensions, metric, *k* and `innodb_hnsw_ef_search` to set. The **Data Generator** fills a MySQL `VECTOR(N)` column with `TO_VECTOR()` values of the column's own dimension. The **Database Explorer** shows a vector as `[0.1,0.2,0.3]` instead of raw bytes, and edits it as that text. MariaDB, MariaDB Replication and MariaDB Galera have a **DuckDB engine** option, which installs mariadb.org's DuckDB storage engine plugin at the server's exact version (MariaDB 11.4.13, 11.8.9, 12.3.3, 13.0.2, 13.1.1 and later in each series) and checks that it loaded; `duckdb=true` in a compose entry. See [Benchmark](docs/BENCHMARK.md#vector-search) and [MySQL (Community) and MariaDB](docs/STACKS.md#mysql-community-and-mariadb).
+</details>
+
+<details>
+<summary><b>Two DBCanvas panes side by side, and a page comes back as it was left</b></summary>
+
+The top bar's **Split** button, ⌘K, or a Shift- or Alt-click on a page in the rail or a Diagnose tab opens a second DBCanvas beside the first, with its own pages, address and history: the same stack or capture in both, or two different ones, and neither follows the other. The line between them drags and takes the arrow keys, and a reload keeps the split. Going to another page and back now returns to the address it was left at, the open stack included.
+</details>
+
+<details>
+<summary><b>A node leads to its tools, and a crash to its core</b></summary>
+
+A running database node has **Work with it** in its menu and panel: Query in Explorer, Generate data, Benchmark and Run queries in parallel, each opening the tool on that node; ⌘K offers the same. Pages whose lists follow what is running read them again when they come back on screen. A database that restarts on its own goes on the stack's timeline and is notified. **Analyse a core from one of your nodes** lists the cores a MySQL-family node has written and brings one, with mysqld and its libraries, to an analysis client, and MySQL-family nodes have a **Keep core dumps** setting. See [Core Dump Analyzer](docs/CORE_DUMP_ANALYZER.md).
+</details>
+
+<details>
+<summary><b>Smaller changes</b></summary>
+
+New Percona Server, PXC and MySQL Community nodes and clusters, All-in-One PXC instances and the Linux Client's MySQL client start on 8.4, the LTS series. The Explorer draws EXPLAIN as a tree in the Explain tab, one plan per statement, reads MySQL 9's wrapped FORMAT=JSON and MongoDB plans, keeps undo working after add and delete, and reads MongoDB filters typed in the editor again. Canvas connections go round the cards they do not join. Everything clickable shows the hand cursor. Terminals have a text size (the **T** in a terminal window's bar), shared by every terminal and Cluster Cadet. Cluster Cadet's skill map says each module's state in words, a module's levels and documentation are a right-click away, a new lab starts with clean terminals, and a failed gate always leads to something to do. In the stack header Destroy sits left of Validate, a lifetime can be shortened, and Stop asks first. Log Summary, Stalk Summary and FTDC readings of idle and new systems no longer raise faults that are not there. The version catalog is refreshed for both architectures, with Percona Server and PXC 9.7.4-4 and the latest Percona PostgreSQL releases.
+</details>
+
+## 0.1.3
+
+<details open>
 <summary><b>Cluster Cadet: learn Kubernetes on a real cluster</b></summary>
 
-Cluster Cadet is a new application node that teaches Kubernetes skill by skill on a Kubeadm Cluster. A skill map covers three tracks, Cluster Operator, App Builder and Cluster Guardian, each skill at Basic, Intermediate and Advanced level; right-clicking a module on the map lists its three levels with where each stands, and links to its documentation. Each level has concept cards with step-by-step animations, commands memorized by typing them, a guided lab on the real cluster, and a gate (recall, scenario questions, a timed lab without hints) before what depends on it unlocks. Mastered skills come back as spaced reviews, and a lab can be reset to its base or the cluster repaired. Progress is kept in DBCanvas's data folder, so the stack can be destroyed and deployed again without losing it. Start from the Kubernetes (kubeadm) + Cluster Cadet template. See [Cluster Cadet](docs/STACKS.md#application-simulators).
+Cluster Cadet is a new application node that teaches Kubernetes skill by skill on a Kubeadm Cluster. A skill map covers three tracks, Cluster Operator, App Builder and Cluster Guardian, each skill at Basic, Intermediate and Advanced level: concept cards with step-by-step animations, commands memorized by typing them, a guided lab on the real cluster, and a gate (recall, scenario questions, a timed lab without hints) before what depends on it unlocks. Mastered skills come back as spaced reviews, and a lab can be reset to its base or the cluster repaired. Progress is kept in DBCanvas's data folder, so the stack can be destroyed and deployed again without losing it. Start from the Kubernetes (kubeadm) + Cluster Cadet template. See [Cluster Cadet](docs/STACKS.md#application-simulators).
 </details>
 
 <details>
