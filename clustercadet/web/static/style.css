@@ -469,3 +469,13 @@ body.dr .status { gap: 10px; }
 .dock-font button:disabled { opacity: .4; cursor: default; }
 #dock-size { font: 11px var(--mono); min-width: 44px; }
 #dock-larger { font-size: 14px; }
+
+/* A chip's right-click menu (app.js chipMenu): its levels, then its documentation. */
+.chip-menu { position: fixed; z-index: 40; min-width: 240px; max-width: 320px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px; box-shadow: 0 12px 32px #1f1d2b2e; font-size: 13px; }
+.chip-menu .cm-head { display: flex; flex-direction: column; gap: 1px; padding: 4px 8px 6px; }
+.chip-menu .cm-label { font-size: 11px; font-weight: 600; color: var(--muted); padding: 6px 8px 2px; }
+.chip-menu .cm-sep { height: 1px; background: var(--line); margin: 6px 2px; }
+.chip-menu .cm-item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 7px; color: var(--ink); text-decoration: none; outline: none; }
+.chip-menu .cm-item .status-tag { margin-left: auto; }
+.chip-menu a.cm-item:hover, .chip-menu a.cm-item:focus-visible, .chip-menu a.cm-item:focus { background: var(--brand-soft); color: var(--brand-ink); }
+.chip-menu .cm-item[aria-disabled="true"] { color: var(--muted); cursor: default; }

@@ -361,7 +361,7 @@ function pageMap (v) {
     <span class="sep"></span><span>Dots: Basic · Intermediate · Advanced</span>
     <span><span class="lv"></span>locked</span><span><span class="lv unlocked"></span>ready</span><span><span class="lv in_progress"></span>in progress</span><span><span class="lv mastered"></span>mastered</span><span><span class="lv fluent"></span>fluent</span><span><span class="lv none"></span>coming later</span></div>`;
   return `<div class="grid map-grid ${sel ? 'picked' : ''}"><div class="card"><div class="row spread"><h2>${h(t.title)}</h2>${legend}</div>
-    <p class="small muted" style="margin:8px 0 0">${sel ? '' : 'Pick a module to see its skills and what it requires. Locked skills can still be read; the gate decides when they count.'}</p>
+    <p class="small muted" style="margin:8px 0 0">${sel ? '' : 'Pick a module to see its skills and what it requires, or right-click one for its levels and documentation. Locked skills can still be read; the gate decides when they count.'}</p>
     <div class="map-wrap" style="margin-top:10px"><div class="lanes" id="lanes">${lanes}<svg class="edges" id="edges"></svg></div></div></div>
     ${sel ? `<div class="side">${moduleSide(v, sel)}</div>` : ''}</div>`;
 }
@@ -415,6 +415,96 @@ function drawEdges () {
   }
   svg.innerHTML = paths;
 }
+
+// ---------------------------------------------------------------- chip menu
+
+// A right-click on a chip, or the menu key (Shift+F10) on a focused one, opens the module's
+// properties: each level with where the learner stands, a link into it, and the module's
+// documentation.
+function chipMenu (chip, x, y) {
+  closeChipMenu();
+  const m = (S.view?.track?.modules || []).find((x) => x.id === chip.dataset.module);
+  if (!m) return;
+  const mod = S.idx.modules[m.id] || {};
+  const many = m.skills.length > 1;
+  let html = `<div class="cm-head"><span class="code mono tiny muted">${h(m.code)}</span><strong>${h(m.title)}</strong></div>`;
+  for (const sid of m.skills) {
+    const s = S.idx.skills[sid];
+    if (!s) continue;
+    if (many) html += `<div class="cm-label">${h(s.title)}</div>`;
+    for (const l of LEVELS) {
+      const st = s.levels[l] ? S.view.skills[sid]?.[l]?.status || 'locked' : 'none';
+      const tag = `<span class="status-tag ${st}">${STATUS_NAME[st] || st}</span>`;
+      html += st === 'none'
+        ? `<span class="cm-item" role="menuitem" aria-disabled="true" tabindex="-1"><span class="lv none"></span>${LEVEL_NAME[l]}${tag}</span>`
+        : `<a class="cm-item" role="menuitem" tabindex="-1" href="${skillURL(sid, l)}"><span class="lv ${st}"></span>${LEVEL_NAME[l]}${tag}</a>`;
+    }
+  }
+  html += '<div class="cm-sep" role="separator"></div><div class="cm-label">Documentation</div>';
+  const docs = (mod.docs || []).filter((d) => /^https:\/\//.test(d.url || ''));
+  html += docs.length
+    ? docs.map((d) => `<a class="cm-item ext" role="menuitem" tabindex="-1" href="${h(d.url)}" target="_blank" rel="noopener noreferrer">${h(d.title || shortURL(d.url))}</a>`).join('')
+    : '<span class="cm-item" role="menuitem" aria-disabled="true" tabindex="-1">No documentation linked</span>';
+  const menu = document.createElement('div');
+  menu.className = 'chip-menu';
+  menu.setAttribute('role', 'menu');
+  menu.setAttribute('aria-label', `${m.code} ${m.title}: properties`);
+  menu.dataset.for = m.id;
+  menu.innerHTML = html;
+  document.body.appendChild(menu);
+  // Kept inside the window: a menu opened near the right or bottom edge opens the other way.
+  const r = menu.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(x, innerWidth - r.width - 4)) + 'px';
+  menu.style.top = Math.max(4, y + r.height > innerHeight - 4 ? y - r.height : y) + 'px';
+  menu.querySelector('a.cm-item')?.focus();
+}
+
+function closeChipMenu (refocus) {
+  const menu = $('.chip-menu');
+  if (!menu) return;
+  menu.remove();
+  if (refocus) document.querySelector(`.chip[data-module="${CSS.escape(menu.dataset.for)}"]`)?.focus();
+}
+
+document.addEventListener('contextmenu', (ev) => {
+  // Inside the menu the browser's own menu opens, to copy a documentation link.
+  if (ev.target.closest('.chip-menu')) return;
+  const chip = ev.target.closest('.chip');
+  if (!chip) { closeChipMenu(); return; }
+  ev.preventDefault();
+  if (ev.clientX || ev.clientY) chipMenu(chip, ev.clientX, ev.clientY);
+  else { const r = chip.getBoundingClientRect(); chipMenu(chip, r.left, r.bottom + 4); }
+});
+document.addEventListener('keydown', (ev) => {
+  // Not every browser turns the menu key or Shift+F10 into a contextmenu event.
+  const chip = ev.target.closest?.('.chip');
+  if (chip && (ev.key === 'ContextMenu' || (ev.shiftKey && ev.key === 'F10'))) {
+    ev.preventDefault();
+    const r = chip.getBoundingClientRect();
+    chipMenu(chip, r.left, r.bottom + 4);
+    return;
+  }
+  const menu = $('.chip-menu');
+  if (!menu) return;
+  if (ev.key === 'Escape') { ev.preventDefault(); closeChipMenu(true); return; }
+  if (ev.key === 'Tab') { closeChipMenu(true); ev.preventDefault(); return; }
+  if (ev.key !== 'ArrowDown' && ev.key !== 'ArrowUp' && ev.key !== 'Home' && ev.key !== 'End') return;
+  ev.preventDefault();
+  const items = [...menu.querySelectorAll('a.cm-item')];
+  if (!items.length) return;
+  const i = items.indexOf(document.activeElement);
+  const n = ev.key === 'Home' ? 0 : ev.key === 'End' ? items.length - 1
+    : ev.key === 'ArrowDown' ? (i + 1) % items.length : (i - 1 + items.length) % items.length;
+  items[n].focus();
+}, true);
+// A click anywhere closes the menu; one on a level follows its link first.
+document.addEventListener('mousedown', (ev) => { if (!ev.target.closest('.chip-menu')) closeChipMenu(); }, true);
+document.addEventListener('click', (ev) => { if (ev.target.closest('.chip-menu a')) setTimeout(() => closeChipMenu(), 0); });
+// Only the page or the map moving closes it: a terminal in the dock scrolling with output does not.
+addEventListener('scroll', (ev) => { if (ev.target === document || ev.target.classList?.contains('map-wrap')) closeChipMenu(); }, true);
+addEventListener('resize', () => closeChipMenu());
+addEventListener('blur', () => closeChipMenu());
+addEventListener('hashchange', () => closeChipMenu());
 
 // ---------------------------------------------------------------- skill page
 
