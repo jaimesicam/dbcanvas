@@ -106,13 +106,18 @@ for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () =>
 // Everything that can be chosen sounds when the pointer reaches it and when it is chosen:
 // every enabled button, and a ticket card. The sound button keeps its own blip.
 const PICKABLE = 'button:not(:disabled):not(#btnSound), .ticket';
+// pickKey names what a pickable is, so a redrawn copy of it reads as the same one.
+const pickKey = (el) => el.id || el.dataset.act || el.dataset.id || el.textContent.trim();
 let hovered = null;
 document.addEventListener('pointerover', (ev) => {
   if (ev.pointerType && ev.pointerType !== 'mouse') return; // a tap is a choice, not a hover
   const el = ev.target.closest?.(PICKABLE);
   if (el === hovered) return;
+  // The ticket panel is redrawn when a periodic check starts and when it answers, which
+  // puts a new copy of the same button under a pointer that did not move: not a new pick.
+  const redrawn = el && hovered && !hovered.isConnected && pickKey(el) === pickKey(hovered);
   hovered = el;
-  if (el) Sound.hover();
+  if (el && !redrawn) Sound.hover();
 });
 document.addEventListener('click', (ev) => { if (ev.target.closest?.(PICKABLE)) Sound.select(); }, true);
 
