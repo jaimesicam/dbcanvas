@@ -97,8 +97,11 @@ type shareHub struct {
 	termSeq    int
 	// browsers are the shared browser windows (browse.go): opened by the driver or
 	// the host, shown to everyone, and kept at the path the driver last had.
-	browsers   map[string]*sharedBrowser
-	timers     []*time.Timer
+	browsers map[string]*sharedBrowser
+	timers   []*time.Timer
+	// timerGen counts how often the timers were armed: a timer that fired just as
+	// the host added time belongs to an older generation and does nothing.
+	timerGen   int
 	driverLost *time.Timer
 	lastChat   map[int64]time.Time
 	ended      bool
@@ -136,8 +139,16 @@ type hubClient struct {
 
 func (c *hubClient) isHost() bool { return c.guestID == 0 }
 
-// armTimers schedules the two warnings and the end itself.
+// armTimers schedules the two warnings and the end itself, from the session's
+// current expiry. The caller holds h.mu, or has the only reference to h.
 func (h *shareHub) armTimers() {
+	h.timerGen++
+	gen := h.timerGen
+	current := func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		return !h.ended && h.timerGen == gen
+	}
 	exp := h.sess.expires()
 	for _, w := range []struct {
 		before time.Duration
@@ -145,14 +156,41 @@ func (h *shareHub) armTimers() {
 	}{{10 * time.Minute, "This session ends in 10 minutes"}, {2 * time.Minute, "This session ends in 2 minutes"}} {
 		if d := time.Until(exp.Add(-w.before)); d > 0 {
 			text := w.text
-			h.timers = append(h.timers, time.AfterFunc(d, func() { h.event("expiry-warning", 0, "", text) }))
+			h.timers = append(h.timers, time.AfterFunc(d, func() {
+				if current() {
+					h.event("expiry-warning", 0, "", text)
+				}
+			}))
 		}
 	}
 	left := time.Until(exp)
 	if left < 0 {
 		left = 0
 	}
-	h.timers = append(h.timers, time.AfterFunc(left, func() { h.end("expired") }))
+	h.timers = append(h.timers, time.AfterFunc(left, func() {
+		if current() {
+			h.end("expired")
+		}
+	}))
+}
+
+// extend moves the session's end to expiresAt and re-arms the warnings and the end
+// for it. It reports false for a session that has already ended.
+func (h *shareHub) extend(expiresAt string) bool {
+	h.mu.Lock()
+	if h.ended {
+		h.mu.Unlock()
+		return false
+	}
+	for _, t := range h.timers {
+		t.Stop()
+	}
+	h.timers = nil
+	h.sess.ExpiresAt = expiresAt
+	h.armTimers()
+	h.mu.Unlock()
+	h.broadcastPresence()
+	return true
 }
 
 func (h *shareHub) send(c *hubClient, v any) {
@@ -208,6 +246,7 @@ func (h *shareHub) presence() map[string]any {
 	controller := h.controller
 	mirror := h.mirror
 	guestsDraw := h.sess.GuestsDraw
+	expiresAt := h.sess.ExpiresAt
 	var recording any
 	if h.recording != nil {
 		recording = map[string]any{"id": h.recording.ID, "startedAt": h.recording.StartedAt}
@@ -229,7 +268,7 @@ func (h *shareHub) presence() map[string]any {
 	}
 	return map[string]any{
 		"t": "presence", "host": host,
-		"guests": people, "controller": controller, "expiresAt": h.sess.ExpiresAt, "hideSecrets": h.sess.HideSecrets,
+		"guests": people, "controller": controller, "expiresAt": expiresAt, "hideSecrets": h.sess.HideSecrets,
 		"mirror": mirror, "guestsDraw": guestsDraw, "recording": recording,
 	}
 }

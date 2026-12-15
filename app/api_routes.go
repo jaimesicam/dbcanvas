@@ -1314,6 +1314,8 @@ func buildAPIRoutes() []apiRoute {
 			Summary: "Start a shared session from anywhere — it covers the whole application — and return its link, once. Requires the owner's browser session, not a token. Body: {minutes, hideSecrets, mirror}."},
 		{Method: "POST", Path: "/api/share/sessions/{sid}/mirror", Group: gShare, Handler: m((*App).handleShareMirror),
 			Summary: "Turn Mirror everything on or off: {\"mirror\": true} shows everyone exactly the driver's screen."},
+		{Method: "POST", Path: "/api/share/sessions/{sid}/extend", Group: gShare, Handler: m((*App).handleShareExtend),
+			Summary: "Add time to a live shared session: {\"minutes\": 30}. The time left is never more than the longest link Settings allow; more is cut to that. Returns the new expiresAt and the minutes added."},
 		{Method: "GET", Path: "/api/stacks/{id}/share/transcripts", Group: gShare, Handler: m((*App).handleStackTranscripts),
 			Summary: "The shared sessions filed on a stack, with how long each transcript is."},
 		{Method: "GET", Path: "/api/share/sessions", Group: gShare, Handler: m((*App).handleListShares),

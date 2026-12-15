@@ -285,6 +285,97 @@ func TestExpiryIsTheServersClock(t *testing.T) {
 	}
 }
 
+func (f *shareFixture) extend(t *testing.T, minutes int) (int, time.Time) {
+	t.Helper()
+	w := httptest.NewRecorder()
+	r := f.asHost(httptest.NewRequest("POST", "/", strings.NewReader(`{"minutes":`+strconv.Itoa(minutes)+`}`)))
+	r.SetPathValue("sid", strconv.FormatInt(f.sess.ID, 10))
+	f.app.handleShareExtend(w, r)
+	var out struct {
+		ExpiresAt string `json:"expiresAt"`
+	}
+	json.Unmarshal(w.Body.Bytes(), &out)
+	exp, _ := time.Parse(time.RFC3339, out.ExpiresAt)
+	return w.Code, exp
+}
+
+func TestHostAddsTime(t *testing.T) {
+	f := newShareFixture(t)
+	c, g := f.join(t, "Jane")
+	f.admit(t, g)
+	near := func(got time.Time, want time.Duration) bool {
+		d := time.Until(got) - want
+		return d > -5*time.Second && d < 5*time.Second
+	}
+
+	// 30 minutes on a 30-minute session: an hour left, in the row and in the hub.
+	code, exp := f.extend(t, 30)
+	if code != http.StatusOK || !near(exp, time.Hour) {
+		t.Fatalf("add 30 minutes: %d, ends %v", code, exp)
+	}
+	if s, _ := f.app.store.GetShareSession(f.sess.ID); s.expires() != exp {
+		t.Errorf("stored expiry %s, want %s", s.ExpiresAt, exp)
+	}
+	if h := shareHubs.get(f.sess.ID); h == nil || h.presence()["expiresAt"] != exp.UTC().Format(time.RFC3339) {
+		t.Errorf("the hub still shows the old expiry")
+	}
+
+	// More than the longest link is cut to it, and then there is nothing to add.
+	if code, exp := f.extend(t, 120); code != http.StatusOK || !near(exp, 2*time.Hour) {
+		t.Errorf("add 120 minutes: %d, ends %v, want two hours from now", code, exp)
+	}
+	if code, _ := f.extend(t, 30); code != http.StatusConflict {
+		t.Errorf("add at the longest link: %d, want 409", code)
+	}
+	for _, m := range []int{0, 4, 121} {
+		if code, _ := f.extend(t, m); code != http.StatusBadRequest {
+			t.Errorf("add %d minutes: %d, want 400", m, code)
+		}
+	}
+
+	// The guest's browser asks for its cookie again, to last until the new end.
+	w := httptest.NewRecorder()
+	r := httptest.NewRequest("GET", "/", nil)
+	r.SetPathValue("token", f.token)
+	r.AddCookie(c)
+	f.app.handleJoinStatus(w, r)
+	var renewed *http.Cookie
+	for _, k := range w.Result().Cookies() {
+		if k.Name == guestCookieName {
+			renewed = k
+		}
+	}
+	if renewed == nil || renewed.Value != c.Value || !near(renewed.Expires, 2*time.Hour) {
+		t.Errorf("guest cookie not renewed to the new expiry: %+v", renewed)
+	}
+
+	// Only the host adds time.
+	if code, reached := f.call(t, "POST /api/share/sessions/{sid}/extend", c); reached || code == http.StatusOK {
+		t.Errorf("a guest added time: %d", code)
+	}
+
+	// Nothing brings back a session that ended.
+	f.app.endShare(f.sess, "ended")
+	if code, _ := f.extend(t, 30); code != http.StatusConflict {
+		t.Errorf("add to an ended session: %d, want 409", code)
+	}
+}
+
+// A timer armed for the old expiry does nothing once the host has added time.
+func TestAddingTimeDisarmsTheOldEnd(t *testing.T) {
+	f := newShareFixture(t)
+	h := f.app.hubFor(f.sess)
+	h.extend(time.Now().Add(50 * time.Millisecond).UTC().Format(time.RFC3339Nano))
+	h.extend(time.Now().Add(time.Hour).UTC().Format(time.RFC3339))
+	time.Sleep(200 * time.Millisecond)
+	h.mu.Lock()
+	ended := h.ended
+	h.mu.Unlock()
+	if ended {
+		t.Fatal("the session ended at its old expiry")
+	}
+}
+
 func TestSwitchingSessionsOffShutsGuestsOut(t *testing.T) {
 	f := newShareFixture(t)
 	c, g := f.join(t, "Jane")

@@ -33,6 +33,8 @@ export const shareApi = {
   mute: (sid, gid, muted) => request('POST', `/api/share/sessions/${sid}/guests/${gid}/mute`, { muted }),
   control: (sid, to) => request('POST', `/api/share/sessions/${sid}/control`, { to }),
   newLink: (sid) => request('POST', `/api/share/sessions/${sid}/link`),
+  // Add time to a live session; the time left never goes past the longest link.
+  extend: (sid, minutes) => request('POST', `/api/share/sessions/${sid}/extend`, { minutes }),
   end: (sid) => request('POST', `/api/share/sessions/${sid}/end`),
   // drawing on the screen (app/sharedraw.go): every guest, or one
   setGuestsDraw: (sid, draw) => request('POST', `/api/share/sessions/${sid}/draw`, { draw }),

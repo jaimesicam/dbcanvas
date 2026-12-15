@@ -4,7 +4,8 @@ A **shared session** lets colleagues watch you work in DBCanvas from their own b
 you, draw on the screen, and take control when you hand it to them. You send a link; guests wait in
 a lobby until you admit them, then follow you across the whole application. Nothing needs to be
 installed or port-forwarded on their side: pages, terminals and VNC desktops all go through
-DBCanvas's own address. A link lasts at most two hours.
+DBCanvas's own address. A session runs for at most two hours at a time; the host can
+[add time](#add-time) while it runs.
 
 ![A shared session from the host's side: the stack on the canvas with its VNC desktop shared in a window, and the session panel with a guest in the lobby, one in the session, and the chat](screenshots/shared-session-host.png)
 
@@ -19,7 +20,7 @@ sessions** with **Allow shared sessions**. The same row sets:
 
 | Setting | Range | Default |
 | --- | --- | --- |
-| **Longest link** | 5–120 minutes | 120 |
+| **Longest link** | 5–120 minutes; also the most time a session can have left after [Add time](#add-time) | 120 |
 | **Keep ended sessions** | 0–3,650 days (0 keeps them) | 90 |
 | **Purge recordings after** | 1–3,650 days | 30 |
 
@@ -225,6 +226,20 @@ Only the host can download a recording, not guests. Find it under
 
 Recordings are deleted on their date, independently of the session's other records. They are stored as files
 beside the database, in `~/.dbcanvas/recordings`, so back them up with it.
+
+## Add time
+
+A session ends when its time is up, even with guests in it. To keep it going, click **Add time**
+next to **ends in** at the top of the session panel and pick **15 min**, **30 min** or **1 hour**.
+
+- The time left after adding is never more than the **Longest link** setting (two hours by
+  default). Asking for more gives the session that much time left; when it already has it, the
+  buttons are greyed out.
+- Everyone's countdown moves at once, the chat notes who added how much, and the 10- and 2-minute
+  warnings come again before the new end.
+- Only the host adds time. Guests already in stay in, the link keeps working, and a recording keeps
+  running.
+- A session that has ended cannot be brought back; start a new one.
 
 ## End a session
 

@@ -1449,7 +1449,8 @@ reference that is not one, is refused with `400`.
 ## Shared sessions
 
 The owner shares a live session through a link that lasts up to two hours (the
-**Shared sessions** setting may set less). Guests give a name and email, wait in a
+**Shared sessions** setting may set less); the owner can add time while it runs, never
+past that much left. Guests give a name and email, wait in a
 lobby until admitted, then follow the host and chat; a guest given control can do
 anything the host can in the workspace. It is off until `allowGuestSessions` is
 turned on in **Settings**. Guests reach the port through the `publicUrl` in
@@ -1463,6 +1464,7 @@ actions) are deleted after `sessionRetentionDays` (default 90). Recordings are k
 | --- | --- |
 | Start a session and get its link *(refuses a token)* | `POST /api/share/sessions` `{"minutes": 5–120, "hideSecrets": false, "mirror": true}`, or `POST /api/stacks/{id}/share` to file it on a stack |
 | Mirror everything on or off | `POST /api/share/sessions/{sid}/mirror` `{"mirror"}` |
+| Add time (the time left is capped at the longest link) | `POST /api/share/sessions/{sid}/extend` `{"minutes": 30}` → `{"expiresAt", "addedMinutes"}` |
 | Your sessions (`?live=1` for running ones) | `GET /api/share/sessions` |
 | One session: guests and who has control | `GET /api/share/sessions/{sid}` |
 | Admit · deny · remove a guest | `POST …/sessions/{sid}/guests/{gid}/admit` · `/deny` · `/remove` |

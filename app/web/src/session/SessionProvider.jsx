@@ -3,6 +3,7 @@ import { shareApi } from '../lib/shareApi.js'
 import { useAuth } from '../auth/AuthProvider.jsx'
 import { playSound } from '../lib/sessionSounds.js'
 import { recorder } from './recorder.js'
+import { joinToken } from '../lib/guest.js'
 
 // SessionProvider — this browser's side of a shared session (app/share.go,
 // app/sharehub.go).
@@ -42,7 +43,7 @@ const INERT = {
   connected: false, link: '', unread: 0,
   publishFollow: () => {}, publishUI: () => {}, publishCursor: () => {}, sendChat: () => {},
   requestControl: () => {}, releaseControl: () => {}, takeControl: async () => {}, giveControl: async () => {},
-  admit: async () => {}, deny: async () => {}, remove: async () => {}, mute: async () => {}, end: async () => {},
+  admit: async () => {}, deny: async () => {}, remove: async () => {}, mute: async () => {}, end: async () => {}, extend: async () => {},
   start: async () => { throw new Error('no session') }, openSharedTerm: async () => {}, closeSharedTerm: async () => {},
   shareBrowser: () => {},
   mirror: false, mirroring: false, setMirror: async () => {}, sendMirror: () => {}, onMirror: () => () => {}, requestResync: () => {},
@@ -133,6 +134,7 @@ export function SessionProvider({ children }) {
   myIdRef.current = myId
   const hostRef = useRef(isHost)
   hostRef.current = isHost
+  const expiresRef = useRef('')
 
   // A host finds their live session again after a reload.
   useEffect(() => {
@@ -192,6 +194,12 @@ export function SessionProvider({ children }) {
             break
           }
           case 'presence':
+            // The guest cookie lasts until the expiry it was set with; when the host
+            // adds time, the join status call sets it again to last until the new one.
+            if (!hostRef.current && joinToken() && m.expiresAt && expiresRef.current && m.expiresAt !== expiresRef.current) {
+              shareApi.joinStatus(joinToken()).catch(() => {})
+            }
+            expiresRef.current = m.expiresAt || ''
             setPresence(m)
             break
           case 'message': {
@@ -380,6 +388,8 @@ export function SessionProvider({ children }) {
     remove: (gid) => hostCall(() => shareApi.remove(sid, gid)),
     mute: (gid, muted) => hostCall(() => shareApi.mute(sid, gid, muted)),
     end: () => hostCall(() => shareApi.end(sid)),
+    // extend adds minutes to the session; the hub sends everyone the new end.
+    extend: (minutes) => hostCall(() => shareApi.extend(sid, minutes)),
     // newLink replaces the link — the way to invite back a guest who left — and
     // returns the new one, shown once like the first.
     newLink: async () => {

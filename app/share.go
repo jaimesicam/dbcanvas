@@ -22,7 +22,8 @@ import (
 
 // share.go — shared sessions.
 //
-// A host shares a live DBCanvas session through a link that lasts at most two hours.
+// A host shares a live DBCanvas session through a link that lasts at most two hours,
+// unless the host adds time while it runs (never more than two hours left).
 // Whoever opens it gives a name and an email and waits in a lobby; the host admits
 // them; from then on they follow everything the host does, across every tab, and
 // chat. A guest may ask for control, and while they hold it they can do anything the
@@ -609,6 +610,60 @@ func (a *App) handleShareMirror(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"mirror": in.Mirror})
 }
 
+// handleShareExtend is the host adding time to a live session: {"minutes": 30}. The
+// time left after it is never more than the longest link Settings allow, so a
+// session goes on only as long as the host keeps adding time; asking for more is
+// cut to that, and asking when the session already has it is refused.
+func (a *App) handleShareExtend(w http.ResponseWriter, r *http.Request) {
+	sess, u, ok := a.loadHostedSession(w, r)
+	if !ok {
+		return
+	}
+	now := time.Now()
+	if !sess.live(now) {
+		writeErr(w, http.StatusConflict, "this session has ended")
+		return
+	}
+	_, maxMinutes := a.guestSessionSettings()
+	var in struct {
+		Minutes int `json:"minutes"`
+	}
+	if err := decode(r, &in); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	if in.Minutes < shareMinMinutes || in.Minutes > maxMinutes {
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("add from %d to %d minutes", shareMinMinutes, maxMinutes))
+		return
+	}
+	cur := sess.expires()
+	want := cur.Add(time.Duration(in.Minutes) * time.Minute)
+	if limit := now.Add(time.Duration(maxMinutes) * time.Minute); want.After(limit) {
+		want = limit
+	}
+	want = want.Truncate(time.Second)
+	added := want.Sub(cur).Round(time.Minute)
+	if added < time.Minute {
+		writeErr(w, http.StatusConflict, fmt.Sprintf("the session already has the longest time left that Settings allow (%d minutes)", maxMinutes))
+		return
+	}
+	if err := a.store.ExtendShareSession(sess.ID, want); err != nil {
+		writeErr(w, http.StatusConflict, "this session has ended")
+		return
+	}
+	sess.ExpiresAt = want.UTC().Format(time.RFC3339)
+	h := a.hubFor(sess)
+	if !h.extend(sess.ExpiresAt) {
+		writeErr(w, http.StatusConflict, "this session has ended")
+		return
+	}
+	mins := int(added / time.Minute)
+	left := int(time.Until(want).Round(time.Minute) / time.Minute)
+	h.event("extend", 0, u.displayName(), fmt.Sprintf("%s added %s; the session ends in %s",
+		u.displayName(), plural(mins, "1 minute", fmt.Sprintf("%d minutes", mins)), plural(left, "1 minute", fmt.Sprintf("%d minutes", left))))
+	writeJSON(w, http.StatusOK, map[string]any{"expiresAt": sess.ExpiresAt, "addedMinutes": mins})
+}
+
 func (a *App) handleListShares(w http.ResponseWriter, r *http.Request) {
 	_, ok := a.currentUser(r)
 	if !ok {
@@ -1038,11 +1093,7 @@ func (a *App) enterLobby(w http.ResponseWriter, r *http.Request, sess ShareSessi
 		writeErr(w, http.StatusInternalServerError, "failed to join")
 		return
 	}
-	http.SetCookie(w, &http.Cookie{
-		Name: guestCookieName, Value: secret, Path: "/", HttpOnly: true,
-		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil,
-		Expires: sess.expires(), MaxAge: int(time.Until(sess.expires()).Seconds()),
-	})
+	setGuestCookie(w, r, secret, sess)
 	who := g.Email
 	h := a.hubFor(sess)
 	h.event("lobby", g.ID, g.Name, fmt.Sprintf("%s (%s, from %s) is waiting in the lobby", g.Name, who, g.RemoteAddr))
@@ -1052,6 +1103,15 @@ func (a *App) enterLobby(w http.ResponseWriter, r *http.Request, sess ShareSessi
 		Body:    fmt.Sprintf("%s (%s) is waiting in the lobby of your shared session.", g.Name, who),
 		StackID: sess.StackID})
 	writeJSON(w, http.StatusOK, g)
+}
+
+// setGuestCookie hands a guest's browser its cookie, kept until the session's expiry.
+func setGuestCookie(w http.ResponseWriter, r *http.Request, secret string, sess ShareSession) {
+	http.SetCookie(w, &http.Cookie{
+		Name: guestCookieName, Value: secret, Path: "/", HttpOnly: true,
+		SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil,
+		Expires: sess.expires(), MaxAge: int(time.Until(sess.expires()).Seconds()),
+	})
 }
 
 // joinSession is the session a /join/<token> request is about: the one the link
@@ -1102,6 +1162,12 @@ func (a *App) handleJoinStatus(w http.ResponseWriter, r *http.Request) {
 	state := g.State
 	if !sess.live(time.Now()) {
 		state = "ended"
+	} else if g.State == guestWaiting || g.State == guestAdmitted {
+		// The cookie was set to last until the expiry at the time; after the host
+		// added time, the guest's browser asks here again to keep it that long.
+		if c, err := r.Cookie(guestCookieName); err == nil {
+			setGuestCookie(w, r, c.Value, sess)
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"state": state, "sessionId": sess.ID, "guest": g,
 		"hostName": sess.HostName, "stackName": sess.StackName, "expiresAt": sess.ExpiresAt})

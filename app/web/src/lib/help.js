@@ -851,7 +851,7 @@ export const HELP = {
     'and an email and waits in a lobby until the host admits them; admitted guests follow everything the ' +
     'host does across every tab, and chat. A guest the host gives control to can do anything the host can ' +
     'in their workspace \u2014 but never reach the host\u2019s account, API tokens or administration. A link ' +
-    'lasts at most the time set here, two hours at most. Turning this off ends every live session at once. ' +
+    'starts with at most the time set here, two hours at most; the host can add time while it runs, never past that much left. Turning this off ends every live session at once. ' +
     'DBCanvas listens on this machine only, so guests reach it through a reverse proxy or a tunnel; set publicUrl in ~/.dbcanvas/config.yaml to that address.',
   sessionRetention:
     'How long the record of an ended shared session is kept: its guests (with the names, emails and ' +

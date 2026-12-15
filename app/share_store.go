@@ -17,8 +17,8 @@ import (
 const shareSchema = `
 -- One row per share link. The token is shown to the host once, inside the link;
 -- only its SHA-256 is kept, so a copy of the database is not a copy of the link.
--- expires_at is at most two hours after created_at, which share.go enforces on the
--- way in; ended_at is set by End session, a revoke, or the expiry. A session covers
+-- expires_at is at most the longest link (two hours at most) after created_at or
+-- after the host last added time, which share.go enforces on the way in; ended_at is set by End session, a revoke, or the expiry. A session covers
 -- the whole application; stack_id is only the stack it was started from, if any.
 -- mirror is the host's
 -- "Mirror everything" switch (sharemirror.go); draw is whether guests may draw on
@@ -60,7 +60,7 @@ CREATE TABLE IF NOT EXISTS share_messages (
   author_kind  TEXT NOT NULL,         -- host | guest | system
   guest_id     INTEGER NOT NULL DEFAULT 0,
   author       TEXT NOT NULL DEFAULT '',
-  kind         TEXT NOT NULL,         -- chat | join | leave | lobby | link | control | action | expiry-warning | end
+  kind         TEXT NOT NULL,         -- chat | join | leave | lobby | link | control | action | extend | expiry-warning | end
   body         TEXT NOT NULL,
   created_at   TEXT NOT NULL
 );
@@ -323,6 +323,20 @@ func (s *Store) ListShareSessions() ([]ShareSession, error) {
 // ListStackShareSessions is every session filed on a stack — its transcripts.
 func (s *Store) ListStackShareSessions(stackID int64) ([]ShareSession, error) {
 	return s.listShareSessions("s.stack_id = ?", stackID)
+}
+
+// ExtendShareSession moves a live session's expiry. A session that has ended or
+// run out of time stays as it is: errShareNotFound.
+func (s *Store) ExtendShareSession(id int64, expires time.Time) error {
+	res, err := s.db.Exec(`UPDATE share_sessions SET expires_at = ? WHERE id = ? AND ended_at IS NULL AND expires_at > ?`,
+		expires.UTC().Format(time.RFC3339), id, nowRFC3339())
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		return errShareNotFound
+	}
+	return nil
 }
 
 // EndShareSession marks a session ended. Ending one that already ended keeps the

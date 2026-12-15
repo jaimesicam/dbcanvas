@@ -4,6 +4,7 @@ import { Icon } from './Icons.jsx'
 import { Button } from './ui.jsx'
 import { useDialog } from './Dialog.jsx'
 import { useSession } from '../session/SessionProvider.jsx'
+import { useSettings } from '../settings/SettingsProvider.jsx'
 import { shareApi } from '../lib/shareApi.js'
 import { joinToken } from '../lib/guest.js'
 import { EMOJI_GROUPS, onlyEmoji, withEmoji } from '../lib/emoji.js'
@@ -25,6 +26,9 @@ import { fmtTime } from '../lib/time.js'
 // Enter sends, Shift+Enter starts a new line; the bell in the chat header turns the
 // alert sounds off for this browser (lib/sessionSounds.js).
 //
+// The host may add time while the session runs; the time left never goes past the
+// longest link Settings allow (app/share.go handleShareExtend).
+//
 // Anyone may draw on the screen (session/DrawLayer.jsx) unless the host turned it off
 // for everyone or for them. The host may also record the session (session/recorder.js):
 // everyone sees that it is being recorded, and the recordings are kept for the host to
@@ -41,6 +45,9 @@ function useCountdown(iso) {
   const s = Math.floor((left % 60000) / 1000)
   return { left, text: `${m}:${String(s).padStart(2, '0')}` }
 }
+
+// What the host may add at a time, in minutes.
+const ADD_TIME = [15, 30, 60]
 
 function when(iso) {
   return iso ? fmtTime(iso, { seconds: false }) : ''
@@ -79,7 +86,7 @@ function groupStart(prev, m) {
   return (Date.parse(m.createdAt) || 0) - (Date.parse(prev.createdAt) || 0) > GROUP_MS
 }
 
-const EVENT_ICON = { draw: '✏️', record: '⏺️', control: '🎮', join: '👋', leave: '🚪', lobby: '🛎️', 'expiry-warning': '⏰', end: '🏁', start: '▶️', browser: '🌐', link: '🔗', action: '🛠️' }
+const EVENT_ICON = { draw: '✏️', record: '⏺️', control: '🎮', join: '👋', leave: '🚪', lobby: '🛎️', 'expiry-warning': '⏰', extend: '⏱️', end: '🏁', start: '▶️', browser: '🌐', link: '🔗', action: '🛠️' }
 
 // Elapsed is m:ss (or h:mm:ss) since a moment, ticking each second.
 function useElapsed(since) {
@@ -104,6 +111,9 @@ export default function SessionPanel({ onClose }) {
   const elapsed = useElapsed(recordingHere && rec.status === 'recording' ? rec.startedAt : 0)
   const p = s.presence
   const { left, text } = useCountdown(p?.expiresAt)
+  const { system } = useSettings()
+  const maxLeft = (system.maxGuestMinutes || 120) * 60000
+  const [adding, setAdding] = useState(false)
   const [draft, setDraft] = useState('')
   const [copied, setCopied] = useState(false)
   const [picker, setPicker] = useState(false)
@@ -246,6 +256,10 @@ export default function SessionPanel({ onClose }) {
             {s.isGuest ? `${p?.host?.name || 'The host'}'s workspace` : `${inRoom.length} guest${inRoom.length === 1 ? '' : 's'}`}
             {' · '}
             <span className={low ? 'font-medium text-warning' : ''}>ends in {text}</span>
+            {s.isHost && (
+              <button onClick={() => setAdding((a) => !a)} aria-expanded={adding}
+                title="Add time to the session" className="ml-1.5 text-primary hover:underline">Add time</button>
+            )}
             {p?.recording && (
               <span className="ml-1.5 inline-flex items-center gap-1 rounded bg-danger/15 px-1 text-[11px] font-semibold text-danger" title="The host is recording this session">
                 <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-danger" />REC
@@ -256,6 +270,23 @@ export default function SessionPanel({ onClose }) {
         </div>
         {onClose && <button title="Hide the panel" onClick={onClose} className="rounded p-1 text-muted hover:bg-surface2 hover:text-fg"><Icon.Close size={14} /></button>}
       </div>
+
+      {/* adding time, the host's */}
+      {s.isHost && adding && (
+        <div className="flex flex-wrap items-center gap-1.5 border-b bg-surface2/40 px-3 py-2 text-[13px]">
+          <Icon.Plus size={13} className="text-muted" />
+          <span className="text-muted">Add</span>
+          {ADD_TIME.filter((m) => m * 60000 <= maxLeft).map((m) => (
+            <Button key={m} variant="outline" disabled={left >= maxLeft - 60000}
+              onClick={async () => { await s.extend(m); setAdding(false) }}>
+              {m < 60 ? `${m} min` : `${m / 60} hour`}
+            </Button>
+          ))}
+          {left >= maxLeft - 60000 && (
+            <span className="w-full text-xs text-muted">The session already has the longest time left that Settings allow.</span>
+          )}
+        </div>
+      )}
 
       {/* control */}
       <div className="space-y-2 border-b px-3 py-2.5 text-[13px]">
