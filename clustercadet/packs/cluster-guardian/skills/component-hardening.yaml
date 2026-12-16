@@ -24,16 +24,18 @@ levels:
               permissions of the files they read. **kube-bench** runs those checks on a node and
               prints `[PASS]`, `[FAIL]` or `[WARN]` for each, numbered like the benchmark (for
               example `1.3.2 Ensure that the --profiling argument is set to false`), with the fix
-              under "Remediations". It runs as a Job with the node's folders mounted, so it can read
-              the manifests and config files.
+              under "Remediations". It reads the manifests and config files of the node it runs on:
+              either as a Job with the node's folders mounted, or as a binary run on the node itself
+              (`./kube-bench run --targets master`), which is how this cluster has it, in
+              `/root/kube-bench` on the control plane.
             source: https://github.com/aquasecurity/kube-bench
           - kind: exercise
             lab: harden-learn-1
           - kind: callout
             style: fast
             text: >-
-              `kubectl logs job/kube-bench -n <ns> | grep -A2 FAIL` shows the failures with their
-              numbers; `grep -A5 '^1.3.2'` in the Remediations part shows how to fix one.
+              Save the report to a file, then `grep '^\[FAIL\]' report.txt` lists the failures with
+              their numbers; `grep -A5 '^1.3.2'` in the Remediations part shows how to fix one.
             source: https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md
 
       - id: flags

@@ -1,7 +1,7 @@
 name: kube-bench
-title: kube-bench (the CIS benchmark as a Job manifest at /root/kube-bench/job-master.yaml)
+title: "kube-bench (the CIS benchmark: the binary and its cfg in /root/kube-bench, and a Job manifest at /root/kube-bench/job-master.yaml)"
 check: |
-  test -s /root/kube-bench/job-master.yaml
+  test -s /root/kube-bench/job-master.yaml && test -x /root/kube-bench/kube-bench && test -d /root/kube-bench/cfg
 install: |
   mkdir -p /root/kube-bench
   cat > /root/kube-bench/job-master.yaml <<'KUBEBENCH'
@@ -125,6 +125,9 @@ install: |
             hostPath:
               path: "/etc/group"
   KUBEBENCH
+  # The binary and its benchmark definitions, copied out of the image, to run on the node itself.
+  ctr -n k8s.io images pull docker.io/aquasec/kube-bench:latest >/dev/null
+  ctr -n k8s.io run --rm --mount type=bind,src=/root/kube-bench,dst=/out,options=rbind:rw docker.io/aquasec/kube-bench:latest cc-kbcopy-$$ sh -c 'cp /usr/local/bin/kube-bench /out/ && rm -rf /out/cfg && cp -r /opt/kube-bench/cfg /out/cfg'
 docs:
   - title: kube-bench
     url: https://github.com/aquasecurity/kube-bench
