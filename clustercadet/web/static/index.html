@@ -18,6 +18,7 @@
     <nav aria-label="Main" class="nav">
       <a href="#/today" data-nav="today">Today</a>
       <a href="#/map" data-nav="map">Skill map</a>
+      <a href="#/drills" data-nav="drills">Drills</a>
       <a href="#/reviews" data-nav="reviews">Reviews <span id="due-badge" class="badge" hidden></span></a>
       <a href="#/rush" data-nav="exam">Friday rush</a>
     </nav>
@@ -27,22 +28,31 @@
 <main id="main" tabindex="-1"><p class="muted pad">Loading…</p></main>
 <section id="dock" hidden aria-label="Terminals">
   <div id="dock-grip" title="Drag to make the terminal taller or shorter. Double-click for the usual size."></div>
+  <div id="dock-vgrip" title="Drag to make the terminal wider or narrower. Double-click for the usual width."></div>
   <div class="dock-bar" id="dock-bar"><div id="dock-tabs" class="dock-tabs"></div>
+    <span class="dock-modes" role="group" aria-label="Where the terminal sits in this window">
+      <button id="dock-mode-bottom" class="ghost" data-dock-mode="bottom" title="Along the bottom of the page">▁ Bottom</button>
+      <button id="dock-mode-side" class="ghost" data-dock-mode="side" title="Beside the lesson: the page moves over, nothing is covered">▕ Side</button>
+      <button id="dock-mode-float" class="ghost" data-dock-mode="float" title="A window over the page: move it by its bar, resize it from any edge">❐ Float</button>
+    </span>
+    <button id="dock-detach" class="ghost" hidden title="Move this terminal into a DBCanvas window: the same shell, free to go anywhere in DBCanvas, snap to a half, or sit beside this window">↗ DBCanvas window</button>
+    <button id="dock-beside" class="ghost" hidden title="Cluster Cadet on the left half of DBCanvas, this terminal on the right">◧ Beside the lesson</button>
+    <button id="dock-popout" class="ghost" hidden title="Open this terminal in a browser window of its own, for example on a second screen">⧉ Pop out</button>
     <span class="dock-font" role="group" aria-label="Text size, every terminal">
       <button id="dock-smaller" class="ghost" title="Smaller text in every terminal" aria-label="Smaller text">A−</button>
       <button id="dock-size" class="ghost" title="Text size. Click for the usual size." aria-live="polite">13 px</button>
       <button id="dock-larger" class="ghost" title="Larger text in every terminal" aria-label="Larger text">A+</button>
     </span>
-    <button id="dock-float" class="ghost" title="Undock: a window you can move by its bar and resize from any edge or corner. Again to dock it.">⇱ Undock</button>
     <button id="dock-full" class="ghost" title="Stretch over the whole page, and back">⤢ Stretch</button>
-    <button id="dock-min" class="ghost">▾ Hide</button></div>
-  <div id="dock-panes" class="dock-panes"></div>
+    <button id="dock-min" class="ghost" title="Hide or show the terminal (Ctrl+`)">▾ Hide</button></div>
+  <div id="dock-panes" class="dock-panes"><div id="dock-away" class="dock-away" hidden></div></div>
   <div id="dock-corner" title="Drag to resize"></div>
 </section>
 <div id="toast" role="status" aria-live="polite"></div>
 <script src="vendor/xterm/xterm.js"></script>
 <script src="vendor/xterm/addon-fit.js"></script>
 <script src="term.js"></script>
+<script src="lesson.js"></script>
 <script src="story.js"></script>
 <script src="app.js"></script>
 </body>

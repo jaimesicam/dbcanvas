@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Terminal · Cluster Cadet</title>
+<link rel="stylesheet" href="vendor/xterm/xterm.css">
+<style>
+  html, body { margin: 0; height: 100%; background: #141228; color: #ecebf5; font: 13px system-ui, sans-serif; }
+  #bar { display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #1d1a36; }
+  #bar .t { flex: 1; font-family: ui-monospace, Menlo, monospace; font-size: 12px; opacity: .85; }
+  #bar button { font: inherit; font-size: 12px; color: #cfcbe6; background: transparent; border: 1px solid #3a3666; border-radius: 7px; padding: 4px 10px; cursor: pointer; }
+  #term { position: absolute; top: 36px; left: 0; right: 0; bottom: 0; padding: 4px; }
+  #gone { padding: 24px; display: none; }
+</style>
+</head>
+<body>
+<div id="bar"><span class="t" id="title">Terminal</span><button id="back" title="Close this window: the terminal goes back into Cluster Cadet">Back to Cluster Cadet</button></div>
+<div id="term"></div>
+<div id="gone">This terminal is no longer open in Cluster Cadet. Close this window.</div>
+<script src="vendor/xterm/xterm.js"></script>
+<script src="vendor/xterm/addon-fit.js"></script>
+<script>
+'use strict';
+// A Cluster Cadet terminal in a browser window of its own: the same shell as in the page
+// that opened it (term.js popOut), which relays its output here and this window's keys and
+// size to the shell. Closing this window gives the terminal back to the page.
+(() => {
+  const id = decodeURIComponent(location.hash.slice(1))
+  const term = new Terminal({ fontFamily: 'ui-monospace, "SF Mono", Menlo, Consolas, monospace', fontSize: 13, lineHeight: 1.1, cursorBlink: true, scrollback: 5000,
+    theme: { background: '#141228', foreground: '#ecebf5', cursor: '#9d8cff', cursorAccent: '#141228', selectionBackground: '#6246ea66' } })
+  const fit = new FitAddon.FitAddon()
+  term.loadAddon(fit)
+  term.open(document.getElementById('term'))
+  const api = {
+    write: (d) => term.write(d),
+    reset: () => term.reset(),
+    font: (n) => { term.options.fontSize = n; try { fit.fit() } catch { /* */ } },
+    close: () => { link = null; window.close() },
+  }
+  let link = null
+  try { link = window.opener && window.opener.Term && window.opener.Term.popoutReady(id, api) } catch { link = null }
+  if (!link) {
+    document.getElementById('term').style.display = 'none'
+    document.getElementById('gone').style.display = 'block'
+    return
+  }
+  document.title = link.title
+  document.getElementById('title').textContent = link.title
+  term.options.fontSize = link.fontSize
+  term.onData((d) => link && link.input(d))
+  term.onResize(({ cols, rows }) => link && link.resize(cols, rows))
+  const refit = () => { try { fit.fit() } catch { /* */ } }
+  addEventListener('resize', refit)
+  refit()
+  link.resize(term.cols, term.rows)
+  term.focus()
+  document.getElementById('back').addEventListener('click', () => window.close())
+  addEventListener('pagehide', () => { if (link) { const l = link; link = null; l.closed() } })
+})()
+</script>
+</body>
+</html>
