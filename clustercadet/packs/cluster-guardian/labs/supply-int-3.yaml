@@ -12,9 +12,13 @@ task: |
   **LL-966 from Pret Zell:** in namespaces labelled `images=digest` (such as `{{ns}}`), reject any Pod with a container
   or init container image not pinned by a sha256 digest, with the message `pin images by digest`. Name the
   policy and its binding `digest-only`.
-hints: []
+hints:
+  - "object.spec.containers.all(c, c.image.contains('@sha256:'))"
+  - "Guard the init containers: !has(object.spec.initContainers) || object.spec.initContainers.all(...)"
+  - "Binding digest-only: validationActions [Deny], namespaceSelector images: digest."
 checks:
   - name: Tags are rejected with the message, digests are admitted
+    explain: "A tag is refused with the message, a digest admitted."
     node_cmd:
       run: |
         o=$(kubectl run cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server 2>&1) && { echo "nginx:1.27 is admitted"; exit 1; }
@@ -22,6 +26,7 @@ checks:
         d=nginx@sha256:0000000000000000000000000000000000000000000000000000000000000000
         kubectl run cc-probe --image=$d -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "a digest is rejected"; exit 1; }
   - name: Init containers are checked too
+    explain: "An init container with a tag is refused too."
     node_cmd:
       run: |
         d=nginx@sha256:0000000000000000000000000000000000000000000000000000000000000000

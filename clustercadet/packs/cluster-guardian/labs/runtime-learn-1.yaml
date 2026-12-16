@@ -1,0 +1,41 @@
+id: runtime-learn-1
+skill: runtime-forensics
+kind: exercise
+title: Stop it, keep it
+scope: namespace
+target_time: 240
+variables:
+  ns: [cc-learn-runtime-forensics]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment web --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl create deployment beacon --image=busybox:1.36 -n {{ns}} -- sh -c 'nc -lk -p 4444 -e true' >/dev/null
+  kubectl rollout status deployment/beacon -n {{ns}} --timeout=120s >/dev/null
+task: |
+  One Pod in `{{ns}}` listens on TCP port 4444. Find it through `/proc/net/tcp`, find what owns it, and scale
+  that owner to zero so it stops but stays for the investigation. Leave `web` running.
+hints:
+  - "printf '%X\\n' 4444 gives 115C. Look for :115C in each Pod's /proc/net/tcp."
+  - "for p in $(kubectl get pods -n {{ns}} -o name); do kubectl exec -n {{ns}} $p -- grep -q ':115C ' /proc/net/tcp 2>/dev/null && echo $p; done"
+  - "Its ownerReferences name a ReplicaSet beacon-...; the Deployment is beacon. kubectl scale deployment beacon --replicas=0 -n {{ns}}"
+checks:
+  - name: beacon is kept, scaled to 0
+    explain: Scaling keeps the Deployment and its spec as evidence; deleting the Pod alone would let it come back.
+    node_cmd:
+      run: |
+        r=$(kubectl get deployment beacon -n {{ns}} -o jsonpath='{.spec.replicas}' 2>/dev/null) || { echo "beacon was deleted, not kept"; exit 1; }
+        [ "$r" = 0 ] || { echo "beacon has $r replicas"; exit 1; }
+  - name: web still runs
+    explain: Only the listener is stopped.
+    jsonpath: {kind: deployment, name: web, ns: "{{ns}}", path: "{.status.readyReplicas}", equals: "1"}
+solution:
+  imperative:
+    - "for p in $(kubectl get pods -n {{ns}} -o name); do kubectl exec -n {{ns}} $p -- grep -q ':115C ' /proc/net/tcp 2>/dev/null && echo $p; done"
+    - "kubectl get pod <pod> -n {{ns}} -o jsonpath='{.metadata.ownerReferences[0].name}'"
+    - kubectl scale deployment beacon --replicas=0 -n {{ns}}
+docs:
+  - title: Owners and dependents
+    url: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
+solve: |
+  kubectl rollout status deployment/web -n {{ns}} --timeout=120s >/dev/null
+  kubectl scale deployment beacon --replicas=0 -n {{ns}} >/dev/null

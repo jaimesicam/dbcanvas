@@ -16,9 +16,12 @@ task: |
   **LL-965 from Pret Zell:** five manifests wait for review in `/root/review` on {{control_plane}}. Reject any that
   runs a container privileged, shares the node's network, or explicitly runs as root (user 0). Write the
   file names you reject, one per line (for example `x.yaml`), into `/root/{{file}}`.
-hints: []
+hints:
+  - "grep -lE 'privileged: true|hostNetwork: true|runAsUser: 0[,} ]' /root/review/*.yaml"
+  - "Read the matches: runAsUser: 0 must not match runAsUser: 1000."
 checks:
   - name: /root/{{file}} rejects exactly the risky ones
+    explain: "scales, thermo and timer each break one rule; the others are safe."
     node_cmd:
       run: |
         got=$(sed 's/[[:space:]]*$//; s#.*/##' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')

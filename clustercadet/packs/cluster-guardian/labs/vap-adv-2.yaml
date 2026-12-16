@@ -13,9 +13,13 @@ task: |
   ReplicaSet. In namespaces labelled `hostnet=forbidden` (such as `{{ns}}`), reject `hostNetwork: true` in Pods,
   Deployments, StatefulSets and DaemonSets, at the object the user creates, with the message `hostNetwork
   is not allowed`. Name the policy and binding `no-hostnetwork`.
-hints: []
+hints:
+  - "Match pods and apps/v1 deployments, statefulsets, daemonsets."
+  - "A variable podSpec: object.kind == 'Pod' ? object.spec : object.spec.template.spec"
+  - "expression: !has(variables.podSpec.hostNetwork) || !variables.podSpec.hostNetwork"
 checks:
   - name: Rejected as a Pod, a Deployment, a StatefulSet and a DaemonSet
+    explain: "Rejected at the object the user creates, for each kind."
     node_cmd:
       run: |
         tpl='{"metadata":{"labels":{"app":"x"}},"spec":{"hostNetwork":true,"containers":[{"name":"c","image":"busybox:1.36"}]}}'
@@ -27,6 +31,7 @@ checks:
         printf '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"cc-probe"},"spec":{"hostNetwork":true,"containers":[{"name":"c","image":"busybox:1.36"}]}}' | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1 && { echo "a Pod with hostNetwork is admitted"; exit 1; }
         exit 0
   - name: Without hostNetwork they are admitted
+    explain: "Without hostNetwork they all pass."
     node_cmd:
       run: |
         kubectl create deployment cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "a plain Deployment is rejected"; exit 1; }

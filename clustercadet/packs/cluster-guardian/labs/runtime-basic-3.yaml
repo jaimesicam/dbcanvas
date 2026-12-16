@@ -18,14 +18,18 @@ task: |
   **LL-973 from Pret Zell:** a node's CPU alert fired, and a process called `xmrig` (a crypto miner) is running in
   one of the cluster's containers. Find the Pod, write it as `namespace/name` into `/root/{{file}}` on
   {{control_plane}}, and remove whatever runs it so it does not come back. Leave everything else running.
-hints: []
+hints:
+  - "On each node: for c in $(crictl ps -q); do crictl exec $c ps 2>/dev/null | grep -q xmrig && crictl inspect $c | grep io.kubernetes.pod; done"
+  - "Follow the Pod's ownerReferences to its Deployment and delete that."
 checks:
   - name: /root/{{file}} names the miner's Pod
+    explain: "The miner's namespace/name, found through crictl on the node running it."
     node_cmd:
       run: |
         v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
         case "$v" in "{{ns}}-batch/{{bad}}-"*) ;; *) echo "it names ${v:-nothing}"; exit 1;; esac
   - name: Its Deployment is gone, the rest still run
+    explain: "Deleting the Deployment removes it for good; deleting the Pod alone would bring it back."
     node_cmd:
       run: |
         kubectl get deployment {{bad}} -n {{ns}}-batch >/dev/null 2>&1 && { echo "{{bad}} still exists"; exit 1; }

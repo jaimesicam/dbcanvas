@@ -19,14 +19,19 @@ task: |
   the leaked one. Its image has no shell and no tools. Without restarting or changing the Pod's containers,
   read the `API_TOKEN` environment variable of its running process and write its value into `/root/{{file}}`
   on {{control_plane}}.
-hints: []
+hints:
+  - "kubectl exec fails: there is no shell. kubectl debug adds a container that has one."
+  - "kubectl debug -it {{pod}} -n {{ns}} --image=busybox:1.36 --target={{pod}} --profile=general -- sh"
+  - "Inside: tr '\0' '\n' < /proc/1/environ | grep API_TOKEN"
 checks:
   - name: /root/{{file}} holds the process's API_TOKEN
+    explain: "The value of API_TOKEN in the running process's environment."
     node_cmd:
       run: |
         v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
         [ -n "$v" ] && [ "$v" = "$(cat /root/.clustercadet-token-{{instance}})" ] || { echo "it holds ${v:-nothing}"; exit 1; }
   - name: The Pod was not restarted
+    explain: "An ephemeral container is added without restarting the Pod's containers."
     jsonpath: {kind: pod, name: "{{pod}}", ns: "{{ns}}", path: "{.status.containerStatuses[0].restartCount}/{.status.phase}", equals: 0/Running}
 solution:
   imperative:

@@ -12,9 +12,13 @@ task: |
   **LL-932 from Pret Zell:** in namespaces labelled `images=pinned` (such as `{{ns}}`), reject any Pod with
   a container image that has no tag or the tag `latest`, with the message `image tags must be pinned`.
   Name the policy and its binding `pinned-images`.
-hints: []
+hints:
+  - "An image without a tag has no ':' after its last '/'."
+  - "object.spec.containers.all(c, c.image.split('/')[size(c.image.split('/'))-1].contains(':') && !c.image.endsWith(':latest'))"
+  - "Binding pinned-images: validationActions [Deny], namespaceSelector images: pinned."
 checks:
   - name: "nginx:latest and nginx are rejected with the message"
+    explain: "Both forms of latest are refused, with the message."
     node_cmd:
       run: |
         for img in nginx:latest nginx; do
@@ -22,9 +26,11 @@ checks:
           echo "$o" | grep -q 'image tags must be pinned' || { echo "$img is rejected, but with: $(echo "$o" | cut -c1-160)"; exit 1; }
         done
   - name: nginx:1.27 is admitted
+    explain: "A version tag passes."
     node_cmd:
       run: kubectl run cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "nginx:1.27 is rejected"; exit 1; }
   - name: The binding pinned-images denies
+    explain: "validationActions must include Deny to reject."
     jsonpath: {kind: validatingadmissionpolicybinding, name: pinned-images, path: "{.spec.policyName}/{.spec.validationActions[0]}", equals: pinned-images/Deny}
 solution:
   yaml: |

@@ -1,0 +1,82 @@
+id: vap-learn-1
+skill: admission-policies
+kind: exercise
+title: Your first policy
+scope: namespace
+target_time: 360
+variables:
+  ns: [cc-learn-admission-policies]
+namespaces: ["{{ns}}"]
+task: |
+  Write a ValidatingAdmissionPolicy `cc-learn-max-replicas` that rejects Deployments with more than 3 replicas,
+  with the message `at most 3 replicas`, and a binding `cc-learn-max-replicas` that applies it only in `{{ns}}`
+  (select it by its label `kubernetes.io/metadata.name`). Test it with `--dry-run=server`.
+hints:
+  - "Copy the max-replicas example from the lesson; change the number and the message."
+  - "Binding: policyName cc-learn-max-replicas, validationActions [Deny], namespaceSelector matchLabels kubernetes.io/metadata.name: {{ns}}"
+  - "kubectl create deployment t --image=nginx:1.27 --replicas=4 -n {{ns}} --dry-run=server should be rejected."
+checks:
+  - name: 4 replicas are rejected in {{ns}} with the message
+    explain: The expression object.spec.replicas <= 3 is false, and the binding denies.
+    node_cmd:
+      run: |
+        o=$(kubectl create deployment cc-probe --image=nginx:1.27 --replicas=4 -n {{ns}} --dry-run=server 2>&1) && { echo "4 replicas are admitted"; exit 1; }
+        echo "$o" | grep -q 'at most 3 replicas' || { echo "$o"; exit 1; }
+  - name: 3 replicas pass here, 4 pass elsewhere
+    explain: The binding's namespaceSelector limits the rule to {{ns}}.
+    node_cmd:
+      run: |
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=3 -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "3 replicas are rejected"; exit 1; }
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=4 -n default --dry-run=server >/dev/null 2>&1 || { echo "4 replicas are rejected in default too"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicy
+    metadata: {name: cc-learn-max-replicas}
+    spec:
+      failurePolicy: Fail
+      matchConstraints:
+        resourceRules:
+        - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments]}
+      validations:
+      - expression: "object.spec.replicas <= 3"
+        message: at most 3 replicas
+    ---
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicyBinding
+    metadata: {name: cc-learn-max-replicas}
+    spec:
+      policyName: cc-learn-max-replicas
+      validationActions: [Deny]
+      matchResources:
+        namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cc-learn-admission-policies}}
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+reset: |
+  kubectl delete validatingadmissionpolicybinding cc-learn-max-replicas --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy cc-learn-max-replicas --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: cc-learn-max-replicas}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments]}
+    validations:
+    - expression: "object.spec.replicas <= 3"
+      message: at most 3 replicas
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: cc-learn-max-replicas}
+  spec:
+    policyName: cc-learn-max-replicas
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cc-learn-admission-policies}}
+  YAML
+  sleep 5

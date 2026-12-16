@@ -16,9 +16,12 @@ setup: |
 task: |
   **LL-964 from Pret Zell:** list every Pod in `{{ns}}` and `{{ns}}-batch` whose image has no tag or uses the tag
   `latest`, as `namespace/name`, one per line, into `/root/{{file}}` on {{control_plane}}.
-hints: []
+hints:
+  - "List namespace/name and images with jsonpath, one Pod per line."
+  - "grep -E ' [^ :]+$| [^ ]+:latest$' keeps untagged and latest images."
 checks:
   - name: /root/{{file}} names exactly those Pods
+    explain: "cache (nginx, no tag) and worker (busybox:latest), and nothing else."
     node_cmd:
       run: |
         got=$(sed 's/[[:space:]]*$//' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')

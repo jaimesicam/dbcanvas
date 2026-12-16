@@ -1,0 +1,44 @@
+id: runtime-drill-1
+skill: runtime-forensics
+kind: drill
+area: runtime
+title: Evidence, then delete
+scope: namespace
+target_time: 90
+variables:
+  ns: [orders, refunds]
+  pod: [probe, scraper]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/drill-evidence
+  kubectl run {{pod}} --image=busybox:1.36 -n {{ns}} -- sh -c 'echo "connect 198.51.100.9:6667"; sleep 3600' >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  Save the logs of `{{pod}}` in `{{ns}}` to `/root/drill-evidence/{{pod}}.log` and its object as YAML to
+  `/root/drill-evidence/{{pod}}.yaml`, then delete the Pod.
+hints: []
+checks:
+  - name: Evidence saved, Pod gone
+    explain: "kubectl logs > .log and kubectl get -o yaml > .yaml before kubectl delete."
+    node_cmd:
+      run: |
+        grep -q 198.51.100.9 /root/drill-evidence/{{pod}}.log 2>/dev/null || { echo "no logs saved"; exit 1; }
+        grep -q 'name: {{pod}}' /root/drill-evidence/{{pod}}.yaml 2>/dev/null || { echo "no YAML saved"; exit 1; }
+        kubectl get pod {{pod}} -n {{ns}} >/dev/null 2>&1 && { echo "{{pod}} still exists"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - mkdir -p /root/drill-evidence
+    - kubectl logs {{pod}} -n {{ns}} > /root/drill-evidence/{{pod}}.log
+    - kubectl get pod {{pod}} -n {{ns}} -o yaml > /root/drill-evidence/{{pod}}.yaml
+    - kubectl delete pod {{pod}} -n {{ns}} --wait=false
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -rf /root/drill-evidence
+solve: |
+  mkdir -p /root/drill-evidence
+  kubectl logs {{pod}} -n {{ns}} > /root/drill-evidence/{{pod}}.log
+  kubectl get pod {{pod}} -n {{ns}} -o yaml > /root/drill-evidence/{{pod}}.yaml
+  kubectl delete pod {{pod}} -n {{ns}} --wait=false >/dev/null

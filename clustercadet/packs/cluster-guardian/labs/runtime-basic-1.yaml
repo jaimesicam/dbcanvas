@@ -19,16 +19,22 @@ task: |
   our apps uses that port. Find the Pod listening on it, write it as `namespace/name` into
   `/root/{{file}}` on {{control_plane}}, then stop it by scaling whatever owns it to zero, keeping it for the
   investigation.
-hints: []
+hints:
+  - "printf '%X\n' 4444 is 115C; grep each Pod's /proc/net/tcp for ':115C '."
+  - "The Pod's ownerReferences name a ReplicaSet; its name without the last part is the Deployment."
+  - "kubectl scale deployment <owner> --replicas=0 -n <ns> keeps it for the investigation."
 checks:
   - name: /root/{{file}} names the listener
+    explain: "The listener's namespace/name, from the Pod whose /proc/net/tcp has :115C in LISTEN state (0A)."
     node_cmd:
       run: |
         v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
         case "$v" in "{{ns}}-ops/{{bad}}-"*) ;; *) echo "it names ${v:-nothing}"; exit 1;; esac
   - name: Its Deployment is kept, scaled to 0
+    explain: "Scaled to 0, the Deployment stays as evidence and nothing runs."
     jsonpath: {kind: deployment, name: "{{bad}}", ns: "{{ns}}-ops", path: "{.spec.replicas}", equals: "0"}
   - name: The other apps still run
+    explain: "Only the listener is stopped."
     node_cmd:
       run: |
         [ "$(kubectl get deployment till -n {{ns}} -o jsonpath='{.status.readyReplicas}')" = 1 ] && [ "$(kubectl get deployment stock-sync -n {{ns}}-ops -o jsonpath='{.status.readyReplicas}')" = 1 ] || { echo "another app was stopped"; exit 1; }

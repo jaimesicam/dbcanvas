@@ -17,9 +17,12 @@ setup: |
 task: |
   **LL-975 from Pret Zell:** for the review, list the Pods in `{{ns}}` whose main process runs as root (user 0)
   right now, whatever their specs say, one name per line, into `/root/{{file}}` on {{control_plane}}.
-hints: []
+hints:
+  - "The spec does not tell you: images can default to root. Ask each process."
+  - "for p in $(kubectl get pods -n {{ns}} -o name); do echo \"$p $(kubectl exec $p -n {{ns}} -- awk '/^Uid/{print $2}' /proc/1/status)\"; done"
 checks:
   - name: /root/{{file}} names exactly the root Pods
+    explain: "The Pods whose /proc/1/status Uid line starts with 0, and only those."
     node_cmd:
       run: |
         got=$(sed 's/[[:space:]]*$//; s#^pod/##' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')

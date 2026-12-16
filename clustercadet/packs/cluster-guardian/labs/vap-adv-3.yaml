@@ -13,14 +13,18 @@ task: |
   `maxReplicas`) in its own namespace; a namespace without one has no limit. Write a policy `team-replicas`
   and a binding `team-replicas` for Deployments that apply this to every namespace. `{{ns}}-a` allows 2 today;
   `{{ns}}-b` has no ConfigMap.
-hints: []
+hints:
+  - "paramKind ConfigMap; expression object.spec.replicas <= int(params.data.maxReplicas)."
+  - "Binding paramRef: name team-limits, no namespace (the request's own), parameterNotFoundAction: Allow."
 checks:
   - name: "{{ns}}-a allows 2 and rejects 3"
+    explain: "In {{ns}}-a the ConfigMap there sets the limit."
     node_cmd:
       run: |
         for i in $(seq 1 10); do kubectl create deployment cc-probe --image=nginx:1.27 --replicas=3 -n {{ns}}-a --dry-run=server >/dev/null 2>&1 || break; [ $i = 10 ] && { echo "3 replicas are admitted in {{ns}}-a"; exit 1; }; sleep 2; done
         kubectl create deployment cc-probe --image=nginx:1.27 --replicas=2 -n {{ns}}-a --dry-run=server >/dev/null 2>&1 || { echo "2 replicas are rejected in {{ns}}-a"; exit 1; }
   - name: "{{ns}}-b, without a ConfigMap, is not limited"
+    explain: "Without a ConfigMap, Allow lets everything through."
     node_cmd:
       run: kubectl create deployment cc-probe --image=nginx:1.27 --replicas=10 -n {{ns}}-b --dry-run=server >/dev/null 2>&1 || { echo "10 replicas are rejected in {{ns}}-b"; exit 1; }
 solution:

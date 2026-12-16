@@ -35,19 +35,24 @@ task: |
   **LL-933 from Bea Guette:** the `require-team` policy blocks half the team's releases in `{{ns}}`.
   Until the next sprint, Deployments without a `team` label must be admitted again, but each one
   must still show the user a warning and be recorded in the audit log. Keep the policy as it is.
-hints: []
+hints:
+  - "The binding, not the policy, decides what happens on failure."
+  - "kubectl edit validatingadmissionpolicybinding require-team: validationActions: [Warn, Audit]"
 checks:
   - name: The binding warns and audits, and does not deny
+    explain: "Warn and Audit, without Deny."
     node_cmd:
       run: |
         v=$(kubectl get validatingadmissionpolicybinding require-team -o jsonpath='{.spec.validationActions[*]}' | tr ' ' '\n' | sort | tr '\n' ' ')
         [ "$v" = "Audit Warn " ] || { echo "validationActions: $v"; exit 1; }
   - name: A Deployment without a team label is admitted, with a warning
+    explain: "Admitted, and kubectl prints the policy's message as a warning."
     node_cmd:
       run: |
         o=$(kubectl create deployment cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server 2>&1) || { echo "it is rejected"; exit 1; }
         echo "$o" | grep -qi 'warning.*team label' || { echo "no warning shown"; exit 1; }
   - name: The policy still requires the label
+    explain: "The policy's expression is unchanged."
     jsonpath: {kind: validatingadmissionpolicy, name: require-team, path: "{.spec.validations[0].message}", equals: every Deployment needs a team label}
 solution:
   imperative:

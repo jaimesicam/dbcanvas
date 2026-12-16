@@ -3,7 +3,7 @@ module: G6
 title: Hardening the components
 needs:
   addons: [kube-bench]
-docs_version: "1.35"
+docs_version: "1.36"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
   basic:

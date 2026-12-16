@@ -1,0 +1,55 @@
+id: vap-drill-1
+skill: admission-policies
+kind: drill
+area: microservices
+title: Soften a binding
+scope: cluster
+target_time: 60
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: drill-team}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments]}
+    validations:
+    - expression: "has(object.metadata.labels) && 'team' in object.metadata.labels"
+      message: Deployments need a team label
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: drill-team}
+  spec:
+    policyName: drill-team
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: "{{ns}}"}}
+  YAML
+task: |
+  The binding `drill-team` rejects Deployments without a `team` label in `{{ns}}`. Make it warn and audit instead
+  of rejecting.
+hints: []
+checks:
+  - name: drill-team warns and audits, does not deny
+    explain: "validationActions: [Warn, Audit]."
+    node_cmd:
+      run: |
+        v=$(kubectl get validatingadmissionpolicybinding drill-team -o jsonpath='{.spec.validationActions[*]}' | tr ' ' '\n' | sort | tr '\n' ' ')
+        [ "$v" = "Audit Warn " ] || { echo "validationActions: ${v:-none}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch validatingadmissionpolicybinding drill-team --type=merge -p '{\"spec\":{\"validationActions\":[\"Warn\",\"Audit\"]}}'"
+docs:
+  - title: Validation actions
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#validation-actions
+reset: |
+  kubectl delete validatingadmissionpolicybinding drill-team --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy drill-team --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl patch validatingadmissionpolicybinding drill-team --type=merge -p '{"spec":{"validationActions":["Warn","Audit"]}}' >/dev/null

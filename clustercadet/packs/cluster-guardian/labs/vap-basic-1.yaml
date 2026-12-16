@@ -12,19 +12,24 @@ task: |
   **LL-931 from Bea Guette:** test namespaces (label `env=test`, such as `{{ns}}`) keep eating the
   cluster. With a ValidatingAdmissionPolicy `max-replicas` and a binding `max-replicas-test`, reject
   any Deployment with more than 5 replicas in namespaces labelled `env=test`, and only there.
-hints: []
+hints:
+  - "Policy max-replicas: resourceRules for apps/v1 deployments, expression object.spec.replicas <= 5."
+  - "Binding max-replicas-test: validationActions [Deny], namespaceSelector matchLabels env: test."
 checks:
   - name: 6 replicas are rejected in {{ns}}
+    explain: "6 replicas fail the expression in a namespace labelled env=test."
     node_cmd:
       run: |
         kubectl create deployment cc-probe --image=nginx:1.27 --replicas=6 -n {{ns}} --dry-run=server >/dev/null 2>&1 && { echo "6 replicas are admitted in {{ns}}"; exit 1; }
         exit 0
   - name: 5 replicas are admitted in {{ns}}, 6 in {{ns}}-prod
+    explain: "5 pass, and namespaces without the label are not checked."
     node_cmd:
       run: |
         kubectl create deployment cc-probe --image=nginx:1.27 --replicas=5 -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "5 replicas are rejected in {{ns}}"; exit 1; }
         kubectl create deployment cc-probe --image=nginx:1.27 --replicas=6 -n {{ns}}-prod --dry-run=server >/dev/null 2>&1 || { echo "6 replicas are rejected in {{ns}}-prod"; exit 1; }
   - name: The binding max-replicas-test denies
+    explain: "validationActions must include Deny to reject."
     jsonpath: {kind: validatingadmissionpolicybinding, name: max-replicas-test, path: "{.spec.policyName}/{.spec.validationActions[0]}", equals: max-replicas/Deny}
 solution:
   yaml: |

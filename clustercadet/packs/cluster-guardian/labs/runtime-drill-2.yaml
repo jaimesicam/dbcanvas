@@ -1,0 +1,36 @@
+id: runtime-drill-2
+skill: runtime-forensics
+kind: drill
+area: runtime
+title: Who runs as root?
+scope: namespace
+target_time: 120
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/drill-root.txt
+  kubectl run alpha --image=busybox:1.36 -n {{ns}} -- sleep 3600 >/dev/null
+  kubectl run bravo --image=busybox:1.36 -n {{ns}} --overrides='{"spec":{"securityContext":{"runAsUser":1000}}}' -- sleep 3600 >/dev/null
+  kubectl run charlie --image=busybox:1.36 -n {{ns}} --overrides='{"spec":{"securityContext":{"runAsUser":2000}}}' -- sleep 3600 >/dev/null
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=120s >/dev/null
+task: |
+  Write the names of the Pods in `{{ns}}` whose main process runs as user 0, one per line, into `/root/drill-root.txt`.
+hints: []
+checks:
+  - name: Exactly the root Pods
+    explain: "kubectl exec <pod> -- awk '/^Uid/{print $2}' /proc/1/status for each Pod; only alpha shows 0."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//; s#^pod/##' /root/drill-root.txt 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "alpha " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "for p in $(kubectl get pods -n {{ns}} -o name); do echo \"$p $(kubectl exec $p -n {{ns}} -- awk '/^Uid/{print $2}' /proc/1/status)\"; done"
+docs:
+  - title: proc_pid_status
+    url: https://man7.org/linux/man-pages/man5/proc_pid_status.5.html
+reset: |
+  rm -f /root/drill-root.txt
+solve: |
+  echo alpha > /root/drill-root.txt

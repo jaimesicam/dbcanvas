@@ -17,9 +17,12 @@ task: |
   **LL-961 from Pret Zell:** a tag like `nginx:1.27` can be moved to other content at any time. Pin `{{app}}`
   in `{{ns}}` to the exact image its Pods run now, by digest, so the image can never change under it.
   The rollout must finish.
-hints: []
+hints:
+  - "The Pod's status.containerStatuses[0].imageID has the digest it runs."
+  - "kubectl set image deployment/{{app}} nginx=nginx@sha256:<digest> -n {{ns}}"
 checks:
   - name: The image is pinned by digest to what ran before
+    explain: "The template's image ends in @sha256: with the digest the old Pods ran."
     node_cmd:
       run: |
         img=$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
@@ -27,6 +30,7 @@ checks:
         want=$(cat /root/.clustercadet/digest-{{instance}} 2>/dev/null)
         [ "${img##*@}" = "$want" ] || { echo "it is pinned to ${img##*@}, not to the digest that was running"; exit 1; }
   - name: The rollout finished
+    explain: "The new Pods run with the pinned image."
     ready: {kind: deployment, name: "{{app}}", ns: "{{ns}}"}
 solution:
   imperative:

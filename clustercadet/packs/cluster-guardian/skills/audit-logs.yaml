@@ -1,7 +1,7 @@
 id: audit-logs
 module: G5
 title: Audit logs
-docs_version: "1.35"
+docs_version: "1.36"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
   basic:

@@ -13,14 +13,18 @@ task: |
   **LL-978 from Ned Ing:** a node runs a container that no Pod owns: someone started it straight on the container
   runtime, so `kubectl` and `crictl ps` never show it. It runs `sleep 86400`. Write the name of the node it runs
   on into `/root/{{file}}` on {{control_plane}}, then stop it and remove it from that node's runtime.
-hints: []
+hints:
+  - "On each node: ps -eo pid,args | grep '[s]leep 86400', and compare with crictl ps."
+  - "ctr -n k8s.io containers ls lists it; ctr -n k8s.io task kill -s KILL <name>, then ctr -n k8s.io containers rm <name>."
 checks:
   - name: /root/{{file}} names the node
+    explain: "The node where ctr, but not crictl, lists the container."
     node_cmd:
       run: |
         v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')
         [ "$v" = "{{worker2}}" ] || { echo "it names ${v:-nothing}"; exit 1; }
   - name: The container is gone from {{worker2}}
+    explain: "Its task killed and the container removed from containerd."
     node_cmd:
       run: |
         ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'ctr -n k8s.io containers ls -q' 2>/dev/null | grep -qx '{{name}}' && { echo "{{name}} is still there"; exit 1; }

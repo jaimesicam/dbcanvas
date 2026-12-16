@@ -13,9 +13,12 @@ task: |
   container or an init container has no memory limit, with the message `every container needs a memory
   limit`. Write the policy `memory-limits` with a variable `all` holding every container of both lists,
   and bind it as `memory-limits`.
-hints: []
+hints:
+  - "variables: [{name: all, expression: object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])}]"
+  - "variables.all.all(c, has(c.resources) && has(c.resources.limits) && 'memory' in c.resources.limits)"
 checks:
   - name: Missing limits are rejected, in either list
+    explain: "A missing limit in either list is refused, with the message."
     node_cmd:
       run: |
         o=$(kubectl run cc-probe --image=nginx:1.27 -n {{ns}} --dry-run=server 2>&1) && { echo "a Pod without limits is admitted"; exit 1; }
@@ -23,6 +26,7 @@ checks:
         printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: cc-probe}\nspec:\n  initContainers: [{name: i, image: "busybox:1.36"}]\n  containers: [{name: c, image: "nginx:1.27", resources: {limits: {memory: 64Mi}}}]\n' | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1 && { echo "an init container without a limit is admitted"; exit 1; }
         exit 0
   - name: Limits everywhere are admitted, and the policy uses a variable all
+    explain: "With limits everywhere the Pod passes, and the policy defines all."
     node_cmd:
       run: |
         printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: cc-probe}\nspec:\n  initContainers: [{name: i, image: "busybox:1.36", resources: {limits: {memory: 32Mi}}}]\n  containers: [{name: c, image: "nginx:1.27", resources: {limits: {memory: 64Mi}}}]\n' | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1 || { echo "a Pod with limits everywhere is rejected"; exit 1; }

@@ -16,9 +16,12 @@ task: |
   **LL-962 from Pret Zell:** only two sources are trusted: Docker Hub's official images (`docker.io/library/...`)
   and `registry.k8s.io`. Write the names of the Pods in `{{ns}}` whose image comes from anywhere else, one
   per line, into `/root/{{file}}` on {{control_plane}}. Mind the images written without a registry.
-hints: []
+hints:
+  - "kubectl get pods -n {{ns}} -o custom-columns=NAME:.metadata.name,IMAGE:.spec.containers[*].image"
+  - "No slash means docker.io/library/: official. A slash with no registry part means a Docker Hub account."
 checks:
   - name: /root/{{file}} names exactly the untrusted Pods
+    explain: "cache (ghcr.io), metrics (quay.io) and mirror (a Docker Hub account), and nothing else."
     node_cmd:
       run: |
         got=$(sed 's/[[:space:]]*$//; s#^pod/##' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')

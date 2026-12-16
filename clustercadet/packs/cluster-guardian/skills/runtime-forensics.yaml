@@ -1,7 +1,7 @@
 id: runtime-forensics
 module: G8
 title: Runtime forensics
-docs_version: "1.35"
+docs_version: "1.36"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
   basic:
@@ -9,40 +9,136 @@ levels:
     story: >-
       **LL-971 from Ned Ing:** something listens on an odd port, the shop front was defaced from
       inside its container, and a crypto miner is eating a node's CPU.
-    card:
-      - text: >-
-          On a node, `crictl ps` lists its containers and `crictl exec <id> ps` shows their
-          processes; `/proc/net/tcp` shows listening ports even without netstat. A Pod name leads to its
-          owner through `ownerReferences`: scale that to zero to keep the evidence, or delete it so
-          the Pod does not come back. `readOnlyRootFilesystem` stops changes to a container's files.
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: proc, label: process xmrig, sub: on a node, x: 20, y: 75, w: 150, h: 56, tone: node}
-            - {id: ctr, label: container, sub: crictl ps / exec, x: 210, y: 75, w: 140, h: 56, tone: pod}
-            - {id: pod, label: Pod, sub: namespace/name, x: 380, y: 75, w: 110, h: 56, tone: pod}
-            - {id: own, label: Deployment, sub: ownerReferences, x: 520, y: 75, w: 110, h: 56, tone: control}
-          arrows:
-            - {id: a1, from: proc, to: ctr}
-            - {id: a2, from: ctr, to: pod}
-            - {id: a3, from: pod, to: own}
-          steps:
-            - caption: Start from what you see on the node.
-              travel: a1
-              highlight: [ctr]
-              predict:
-                q: You delete the miner's Pod. What happens?
-                options: [Its ReplicaSet starts a new one, It is gone for good, The node is cordoned]
+    minutes: 35
+    lesson:
+      - id: mindset
+        title: Find, stop, keep it from coming back
+        minutes: 4
+        blocks:
+          - kind: text
+            text: >-
+              Runtime work starts when something is already wrong: an odd port, a changed file, a
+              process that should not exist. Three questions, in order: **which Pod** is it, **what
+              owns** that Pod, and **how do you stop it** without destroying what the investigators
+              need. Deleting a Pod alone rarely works: its ReplicaSet makes a new one within seconds.
+            source: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
+          - kind: predict
+            q: "You run kubectl delete pod on a Pod created by a Deployment. What happens next?"
+            options: [A new Pod with a new name starts, The Deployment is deleted too, Nothing more]
+            answer: 0
+            why: The ReplicaSet sees one Pod too few and creates a replacement.
+            source: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/
+
+      - id: which
+        title: Which Pod? Ports and processes
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Minimal images rarely have `netstat` or `ss`, but every Linux process can read
+              `/proc/net/tcp`. Each line is a socket; the local address is `IP:PORT` in **hex**, and
+              state `0A` means LISTEN. Port 4444 is `115C` (`printf '%X\n' 4444`). For processes, use
+              the node: `crictl ps` lists its containers, `crictl exec <id> ps` their processes, and
+              `crictl inspect <id>` names the Pod in the labels `io.kubernetes.pod.name` and
+              `io.kubernetes.pod.namespace`.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl run listener -n {{ns}} --image=busybox:1.36 -- sh -c 'nc -lk -p 8081 -e true'
+              - printf '%X\n' 8081
+              - kubectl wait -n {{ns}} --for=condition=Ready pod/listener && kubectl exec -n {{ns}} listener -- cat /proc/net/tcp
+            notice: "Look for :1F91 with state 0A in the local-address column: that is port 8081, listening."
+            source: https://man7.org/linux/man-pages/man5/proc_pid_net.5.html
+          - kind: terminal_step
+            safe: true
+            commands:
+              - ssh {{worker1}} crictl ps
+            notice: Containers on that node, with the Pod each belongs to in the last column.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+
+      - id: owner
+        title: Who owns it, and stopping it
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `metadata.ownerReferences` names a Pod's owner: usually a ReplicaSet, whose own owner is
+              the Deployment. To **keep** evidence, scale the Deployment to 0: the object and its
+              spec stay for the investigators, nothing runs. To **remove** it for good, delete the
+              Deployment (or the DaemonSet, StatefulSet, Job). A bare Pod with no owner can simply be
+              deleted.
+            source: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
+          - kind: annotated_yaml
+            text: |
+              metadata:
+                name: stock-sync-7d9f8c6b5-x2kq4
+                ownerReferences:
+                - apiVersion: apps/v1
+                  kind: ReplicaSet
+                  name: stock-sync-7d9f8c6b5
+                  controller: true
+            notes:
+              3: "Who created this Pod."
+              5: "A ReplicaSet: look at its ownerReferences for the Deployment."
+              6: "The Deployment's name plus the pod-template hash."
+            cover: [5]
+            source: https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/
+          - kind: exercise
+            lab: runtime-learn-1
+
+      - id: readonly
+        title: Stop changes to the container's files
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              If an attacker changed files inside a container, the fix has two parts: restore the
+              original (recreating the Pod does that, since the image is unchanged) and prevent a
+              repeat with `securityContext.readOnlyRootFilesystem: true`. Most programs still need a
+              few writable folders: mount an `emptyDir` volume on exactly those (`/var/cache/nginx`
+              and `/var/run` for nginx, often `/tmp` for others).
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+          - kind: annotated_yaml
+            text: |
+              containers:
+              - name: nginx
+                image: nginx:1.27
+                securityContext:
+                  readOnlyRootFilesystem: true
+                volumeMounts:
+                - {name: cache, mountPath: /var/cache/nginx}
+                - {name: run, mountPath: /var/run}
+              volumes:
+              - {name: cache, emptyDir: {}}
+              - {name: run, emptyDir: {}}
+            notes:
+              5: "Nothing in the image's filesystem can change."
+              7: "Writable scratch where nginx needs it."
+              10: "emptyDir: empty, writable, gone with the Pod."
+            cover: [5, 10]
+            source: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+          - kind: exercise
+            lab: runtime-learn-2
+
+      - id: together
+        title: Putting it together
+        minutes: 4
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A miner runs in a Pod owned by a Deployment and must not come back. What do you delete?"
+                options: [The Deployment, The Pod, The ReplicaSet]
                 answer: 0
-            - caption: crictl labels name the Pod and its namespace.
-              travel: a2
-              highlight: [pod]
-            - caption: Stop the owner, not just the Pod.
-              travel: a3
-              highlight: [own]
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+                why: Deleting the Pod or the ReplicaSet lets the Deployment recreate it.
+              - q: "Port 443 in /proc/net/tcp is written as"
+                options: [01BB, 0443, 1BB0]
+                answer: 0
+                why: 443 in hex is 1BB, padded to four digits.
+          - kind: docs_hunt
+            items:
+              - q: Find the page on owners and dependents.
+                accept: ["https://kubernetes.io/docs/concepts/overview/working-with-objects/owners-dependents/"]
+                path: Concepts → Overview → Objects In Kubernetes → Owners and Dependents
     concept_checks:
       - q: Which command lists the containers running on a node?
         options: [crictl ps, kubectl get pods --node, ctr ps]
@@ -99,38 +195,93 @@ levels:
     story: >-
       **LL-974 from Pret Zell:** a suspect Pod must be isolated but kept, the review wants every
       process running as root, and a Pod must go only after its evidence is saved.
-    card:
-      - text: >-
-          Removing the label a ReplicaSet selects takes a Pod out of it: the Pod keeps running, the
-          ReplicaSet starts a replacement, and a Service no longer sends it traffic. A NetworkPolicy
-          that selects a quarantine label and allows nothing isolates it both ways. `/proc/1/status`
-          shows the user a container really runs as, whatever its spec says. Save logs and the
-          object before you delete anything.
-        source: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: pod, label: suspect Pod, sub: "app- , quarantine=true", x: 20, y: 75, w: 200, h: 56, tone: pod}
-            - {id: rs, label: ReplicaSet, sub: starts a replacement, x: 270, y: 20, w: 170, h: 56, tone: control}
-            - {id: np, label: NetworkPolicy quarantine, sub: nothing in or out, x: 270, y: 135, w: 170, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: pod, to: rs}
-            - {id: a2, from: np, to: pod}
-          steps:
-            - caption: Relabel the Pod.
-              highlight: [pod]
-              predict:
-                q: Its app label is removed. What does the ReplicaSet do?
-                options: [Lets it go and starts another Pod, Deletes it, Puts the label back]
+    minutes: 30
+    lesson:
+      - id: quarantine
+        title: Quarantine without deleting
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A ReplicaSet owns the Pods that match its selector. Remove the label it selects (`kubectl
+              label pod x app-`) and the Pod is **orphaned**: it keeps running, its ownerReference is
+              removed, the ReplicaSet starts a replacement, and the Service stops sending it traffic.
+              Add `quarantine=true` in the same command, then a NetworkPolicy that selects that label
+              with both policy types and no rules: nothing in, nothing out.
+            source: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset
+          - kind: annotated_yaml
+            text: |
+              apiVersion: networking.k8s.io/v1
+              kind: NetworkPolicy
+              metadata: {name: quarantine}
+              spec:
+                podSelector:
+                  matchLabels: {quarantine: "true"}
+                policyTypes: [Ingress, Egress]
+            notes:
+              6: "Only the quarantined Pods."
+              7: "Both directions isolated, and no rules allow anything."
+            cover: [7]
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-and-all-egress-traffic
+          - kind: exercise
+            lab: runtime-learn-3
+
+      - id: whoami
+        title: Who does it really run as?
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A spec without `runAsUser` runs as the image's user, often root. The truth is in the
+              process: `/proc/1/status` has a line `Uid: real effective saved fs`. `0` is root.
+              Loop over the Pods with `kubectl exec` to check a namespace.
+            source: https://man7.org/linux/man-pages/man5/proc_pid_status.5.html
+          - kind: terminal_step
+            safe: true
+            commands:
+              - for p in $(kubectl get pods -n {{ns}} -o name); do echo "$p $(kubectl exec $p -n {{ns}} -- awk '/^Uid/{print $2}' /proc/1/status 2>/dev/null)"; done
+            notice: Each Pod with the user its main process runs as.
+            source: https://man7.org/linux/man-pages/man5/proc_pid_status.5.html
+
+      - id: evidence
+        title: Evidence first
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A deleted Pod takes its logs and its exact spec with it. Before removing anything, save
+              `kubectl logs <pod>` (add `--previous` for a crashed container, `--all-containers` for
+              several) and `kubectl get pod <pod> -o yaml`. Then delete.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+          - kind: callout
+            style: trap
+            text: >-
+              `kubectl describe` is a summary, not evidence: it omits fields. Save `-o yaml`.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl run gone -n {{ns}} --image=busybox:1.36 -- sh -c 'echo "fetch http://198.51.100.4/x"; sleep 3600'
+              - kubectl wait -n {{ns}} --for=condition=Ready pod/gone && mkdir -p ~/evidence && kubectl logs gone -n {{ns}} > ~/evidence/gone.log && kubectl get pod gone -n {{ns}} -o yaml > ~/evidence/gone.yaml
+              - kubectl delete pod gone -n {{ns}} --wait=false && cat ~/evidence/gone.log
+            expect: fetch http://198.51.100.4/x
+            notice: The Pod is gone, its output and its spec are not.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "After kubectl label pod web-1 app-, the Deployment web has how many Pods running app=web?"
+                options: [Back to its replica count, One fewer, Zero]
                 answer: 0
-            - caption: The ReplicaSet no longer owns it, and replaces it.
-              travel: a1
-              highlight: [rs]
-            - caption: The policy cuts it off, but it keeps running for the investigators.
-              travel: a2
-              highlight: [np]
-        source: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset
+                why: The ReplicaSet sees one missing and starts a replacement.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on isolating Pods from a ReplicaSet.
+                accept: ["https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset"]
+                path: Concepts → Workloads → Workload Management → ReplicaSet → Isolating Pods from a ReplicaSet
     concept_checks:
       - q: Where do you see the user a container's process really runs as?
         options: [/proc/1/status (Uid), The Pod spec, kubectl get pod -o wide]
@@ -187,36 +338,93 @@ levels:
     story: >-
       **LL-977 from Pret Zell:** one image has no shell, one container runs outside Kubernetes, and the
       investigators want a copy rather than the real thing.
-    card:
-      - text: >-
-          `kubectl debug --target` adds an ephemeral container that shares the target's process namespace,
-          so its `/proc/1` is the target's process, environment and files included, without a restart.
-          `--copy-to` with `--share-processes` makes a copy of the Pod to explore instead. Containers started
-          straight on containerd with `ctr` have no Pod: `crictl` and `kubectl` miss them, `ctr -n k8s.io
-          containers ls` and `ps` on the node do not.
-        source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: app, label: app container, sub: no shell, x: 20, y: 75, w: 170, h: 56, tone: pod}
-            - {id: dbg, label: ephemeral busybox, sub: "--target=app", x: 240, y: 75, w: 170, h: 56, tone: control}
-            - {id: proc, label: /proc/1/environ, sub: the app's environment, x: 460, y: 75, w: 160, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: dbg, to: app}
-            - {id: a2, from: dbg, to: proc}
-          steps:
-            - caption: kubectl debug adds a container to the running Pod.
-              travel: a1
-              highlight: [dbg]
-              predict:
-                q: Does adding the ephemeral container restart the app?
-                options: ["No", "Yes", Only if it has a liveness probe]
+    minutes: 35
+    lesson:
+      - id: debug
+        title: No shell? Bring your own
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              Distroless images have no shell, so `kubectl exec` has nothing to run. `kubectl debug
+              -it <pod> --image=busybox:1.36 --target=<container>` adds an **ephemeral container**
+              that shares the target's process namespace: its `ps` shows the target's processes, and
+              `/proc/<pid>/environ`, `/proc/<pid>/root/` expose their environment and files. Nothing
+              restarts. Ephemeral containers cannot be removed afterwards, only the Pod.
+            source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl run quiet -n {{ns}} --image=hashicorp/http-echo:1.0 --env=COLOR=teal -- -text=hi
+              - kubectl wait -n {{ns}} --for=condition=Ready pod/quiet && kubectl debug -n {{ns}} quiet --image=busybox:1.36 --target=quiet --profile=general -- sh -c "sleep 2; tr '\0' '\n' < /proc/1/environ | grep COLOR"
+              - kubectl logs -n {{ns}} quiet -c $(kubectl get pod quiet -n {{ns}} -o jsonpath='{.spec.ephemeralContainers[-1:].name}')
+            expect: COLOR=teal
+            notice: "The debug container read the target's environment through /proc/1/environ."
+            source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container
+          - kind: exercise
+            lab: runtime-learn-4
+
+      - id: copy
+        title: Investigate a copy
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl debug <pod> --copy-to=<pod>-copy --container=inspect --image=busybox:1.36
+              --share-processes -it -- sh` makes a new Pod from the original's spec plus your tool
+              container, with a shared process namespace. The original keeps running untouched; you
+              can break the copy.
+            source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#copying-a-pod-while-adding-a-new-container
+          - kind: callout
+            style: trap
+            text: >-
+              A copy carries the original's labels unless you change them, so a Service may send it
+              real traffic. Use `--same-node` only when needed, and check `kubectl get endpoints`.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_debug/
+          - kind: predict
+            q: "You run kubectl debug web --copy-to=web-copy ... and then delete web-copy. What happens to web?"
+            options: [Nothing, It restarts, It is deleted too]
+            answer: 0
+            why: The copy is a separate Pod; the original was never touched.
+            source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#copying-a-pod-while-adding-a-new-container
+
+      - id: hidden
+        title: Containers Kubernetes cannot see
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              containerd keeps its containers in namespaces; the kubelet's are in `k8s.io`. Someone
+              with root on a node can start one with `ctr -n k8s.io run`: it has no Pod, so `kubectl`
+              does not list it, and `crictl ps` (which lists CRI sandboxes) does not either. `ctr -n
+              k8s.io containers ls` and plain `ps` on the node do. Stop it with `ctr task kill`, then
+              `ctr containers rm`.
+            source: https://github.com/containerd/containerd/blob/main/docs/getting-started.md
+          - kind: terminal_step
+            safe: true
+            commands:
+              - ssh {{worker1}} 'ctr -n k8s.io containers ls -q | wc -l; crictl ps -aq | wc -l'
+            notice: ctr counts more than crictl, because it also lists the Pods' sandbox (pause) containers. A container in neither Pod list is suspect.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which flag makes the debug container see the target container's processes?"
+                options: ["--target", "--share-processes", "--attach"]
                 answer: 0
-            - caption: With --target it sees the app's processes and reads PID 1's environment.
-              travel: a2
-              highlight: [proc]
-        source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container-example
+                why: "--target joins that container's process namespace; --share-processes is for --copy-to."
+              - q: "A container started with ctr run shows up in"
+                options: [ctr -n k8s.io containers ls, crictl ps, kubectl get pods -A]
+                answer: 0
+                why: It was never created through the CRI, so only containerd's own tool lists it.
+          - kind: docs_hunt
+            items:
+              - q: Find how to debug with an ephemeral container.
+                accept: ["https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container"]
+                path: Tasks → Monitoring, Logging, and Debugging → Troubleshooting Applications → Debug Running Pods → Ephemeral container
     concept_checks:
       - q: Which tool lists containers started with ctr outside Kubernetes?
         options: [ctr -n k8s.io containers ls, crictl ps, kubectl get pods -A]

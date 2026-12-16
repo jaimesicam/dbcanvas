@@ -1,0 +1,54 @@
+id: runtime-learn-3
+skill: runtime-forensics
+kind: exercise
+title: Quarantine a Pod
+scope: namespace
+target_time: 300
+variables:
+  ns: [cc-learn-runtime-forensics]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment api --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/api -n {{ns}} --timeout=120s >/dev/null
+  kubectl get pods -n {{ns}} -l app=api -o jsonpath='{.items[0].metadata.name}' > /root/cc-learn-suspect.txt
+task: |
+  The Pod named in `/root/cc-learn-suspect.txt` may be compromised. Keep it running, label it `quarantine=true`,
+  take it out of the Deployment `api` (which should start a replacement), and create a NetworkPolicy
+  `quarantine` in `{{ns}}` that lets nothing in or out of Pods labelled `quarantine=true`.
+hints:
+  - "kubectl label pod $(cat /root/cc-learn-suspect.txt) -n {{ns}} quarantine=true app-"
+  - "The NetworkPolicy: podSelector matchLabels quarantine: \"true\", policyTypes [Ingress, Egress], no rules."
+checks:
+  - name: The suspect is quarantined, orphaned and running
+    explain: Without the app label the ReplicaSet no longer owns it, so it keeps running on its own.
+    node_cmd:
+      run: |
+        p=$(cat /root/cc-learn-suspect.txt)
+        v=$(kubectl get pod $p -n {{ns}} -o jsonpath='{.metadata.labels.quarantine}/{.metadata.labels.app}/{.status.phase}/{.metadata.ownerReferences}' 2>/dev/null)
+        [ "$v" = "true//Running/" ] || { echo "$p is: ${v:-missing} (want quarantine=true, no app label, Running, no owner)"; exit 1; }
+  - name: api has 2 ready replicas again
+    explain: The ReplicaSet replaced the Pod it lost.
+    jsonpath: {kind: deployment, name: api, ns: "{{ns}}", path: "{.status.readyReplicas}", equals: "2"}
+  - name: The policy isolates it both ways
+    explain: Both policy types with no rules deny all traffic in and out.
+    node_cmd:
+      run: |
+        v=$(kubectl get netpol quarantine -n {{ns}} -o jsonpath='{.spec.podSelector.matchLabels.quarantine}|{.spec.policyTypes}|{.spec.ingress}{.spec.egress}' 2>/dev/null)
+        case "$v" in 'true|["Ingress","Egress"]|'|'true|["Egress","Ingress"]|') ;; *) echo "quarantine is: ${v:-missing}"; exit 1;; esac
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: quarantine}
+    spec:
+      podSelector: {matchLabels: {quarantine: "true"}}
+      policyTypes: [Ingress, Egress]
+docs:
+  - title: Isolating Pods from a ReplicaSet
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset
+reset: |
+  rm -f /root/cc-learn-suspect.txt
+solve: |
+  kubectl label pod $(cat /root/cc-learn-suspect.txt) -n {{ns}} quarantine=true app- >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: quarantine}\nspec:\n  podSelector: {matchLabels: {quarantine: "true"}}\n  policyTypes: [Ingress, Egress]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 3; kubectl rollout status deployment/api -n {{ns}} --timeout=120s >/dev/null

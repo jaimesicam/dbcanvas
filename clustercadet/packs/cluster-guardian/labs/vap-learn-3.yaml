@@ -1,0 +1,80 @@
+id: vap-learn-3
+skill: admission-policies
+kind: exercise
+title: A variable for every container
+scope: namespace
+target_time: 480
+variables:
+  ns: [cc-learn-admission-policies]
+namespaces: ["{{ns}}"]
+task: |
+  Write a policy `cc-learn-no-privileged` with a variable `all` holding the containers and the init containers,
+  rejecting any Pod in which one of them sets `securityContext.privileged: true` (message
+  `no privileged containers`), and a binding `cc-learn-no-privileged` for `{{ns}}` only.
+hints:
+  - "variables: [{name: all, expression: \"object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])\"}]"
+  - "expression: \"variables.all.all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || !c.securityContext.privileged)\""
+checks:
+  - name: Privileged containers and init containers are rejected
+    explain: The variable joins both lists, so one validation covers them.
+    node_cmd:
+      run: |
+        for where in containers initContainers; do
+          if [ $where = containers ]; then body='containers: [{name: c, image: "busybox:1.36", securityContext: {privileged: true}}]'
+          else body='initContainers: [{name: i, image: "busybox:1.36", securityContext: {privileged: true}}]
+          containers: [{name: c, image: "busybox:1.36"}]'; fi
+          o=$(printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: cc-probe}\nspec:\n  %s\n' "$body" | kubectl apply -n {{ns}} --dry-run=server -f - 2>&1) && { echo "a privileged $where entry is admitted"; exit 1; }
+          echo "$o" | grep -q 'no privileged containers' || { echo "$o"; exit 1; }
+        done
+  - name: Ordinary Pods pass, and the policy has the variable all
+    explain: "Pods without a securityContext at all must not error: has() guards the optional fields."
+    node_cmd:
+      run: |
+        kubectl run cc-probe --image=busybox:1.36 -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "a plain Pod is rejected"; exit 1; }
+        [ "$(kubectl get validatingadmissionpolicy cc-learn-no-privileged -o jsonpath='{.spec.variables[*].name}')" = all ] || { echo "no variable all"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      failurePolicy: Fail
+      matchConstraints:
+        resourceRules:
+        - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+      variables:
+      - name: all
+        expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+      validations:
+      - expression: "variables.all.all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || !c.securityContext.privileged)"
+        message: no privileged containers
+docs:
+  - title: Variable composition
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#variable-composition
+reset: |
+  kubectl delete validatingadmissionpolicybinding cc-learn-no-privileged --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy cc-learn-no-privileged --ignore-not-found >/dev/null 2>&1
+solve: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: cc-learn-no-privileged}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+    variables:
+    - name: all
+      expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+    validations:
+    - expression: "variables.all.all(c, !has(c.securityContext) || !has(c.securityContext.privileged) || !c.securityContext.privileged)"
+      message: no privileged containers
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: cc-learn-no-privileged}
+  spec:
+    policyName: cc-learn-no-privileged
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cc-learn-admission-policies}}
+  YAML
+  sleep 5

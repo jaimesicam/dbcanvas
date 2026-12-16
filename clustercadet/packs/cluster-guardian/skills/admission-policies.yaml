@@ -1,7 +1,7 @@
 id: admission-policies
 module: G4
 title: Admission policies
-docs_version: "1.35"
+docs_version: "1.36"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
   basic:
@@ -9,40 +9,130 @@ levels:
     story: >-
       **LL-931 from Pret Zell:** test namespaces run huge Deployments, images arrive with
       `latest`, and a new rule blocked releases on its first day.
-    card:
-      - text: >-
-          A ValidatingAdmissionPolicy holds the rule: which resources and operations it matches,
-          and CEL expressions over `object` that must be true, with a message. A
-          ValidatingAdmissionPolicyBinding puts it to work: where (`matchResources`, for example a
-          namespaceSelector) and how (`validationActions`: Deny, Warn, Audit).
-        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: req, label: create Deployment, sub: replicas 6, x: 20, y: 75, w: 160, h: 56, tone: pod}
-            - {id: bind, label: binding, sub: "env=test → Deny", x: 230, y: 75, w: 170, h: 56, tone: control}
-            - {id: pol, label: policy, sub: "object.spec.replicas <= 5", x: 450, y: 20, w: 180, h: 56, tone: data}
-            - {id: no, label: rejected, sub: with the message, x: 450, y: 135, w: 180, h: 56}
-          arrows:
-            - {id: a1, from: req, to: bind}
-            - {id: a2, from: bind, to: pol}
-            - {id: a3, from: bind, to: no}
-          steps:
-            - caption: The binding decides whether this request is in scope.
-              travel: a1
-              highlight: [bind]
-              predict:
-                q: The same request in a namespace without env=test?
-                options: [Admitted; the binding does not match it, Rejected; the policy matches Deployments, Admitted with a warning]
+    minutes: 35
+    lesson:
+      - id: where
+        title: Where admission sits
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              Every write to the API server passes **authentication** (who are you), **authorization**
+              (may you do this) and then **admission** (is this object acceptable). Admission is
+              where rules about content live: no `latest` tags, no more than 5 replicas, every Pod
+              needs a team label. A **ValidatingAdmissionPolicy** expresses such a rule in CEL and runs
+              inside the API server: no webhook, nothing to deploy.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+          - kind: predict
+            q: "A user with full RBAC rights creates a Deployment a policy rejects. What happens?"
+            options: [It is rejected, It is created because RBAC allows it, It is created with a warning]
+            answer: 0
+            why: Admission runs after authorization; being allowed to write does not make the object acceptable.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/
+
+      - id: policy
+        title: The policy, the rule
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A policy has `matchConstraints` (which resources and operations it looks at) and
+              `validations`, each a CEL `expression` that must be **true** for the object to pass,
+              plus a `message`. In the expression, `object` is the incoming object, `oldObject` the
+              current one on an UPDATE. `failurePolicy: Fail` rejects if the expression itself errors.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+          - kind: annotated_yaml
+            text: |
+              apiVersion: admissionregistration.k8s.io/v1
+              kind: ValidatingAdmissionPolicy
+              metadata: {name: max-replicas}
+              spec:
+                failurePolicy: Fail
+                matchConstraints:
+                  resourceRules:
+                  - apiGroups: [apps]
+                    apiVersions: [v1]
+                    operations: [CREATE, UPDATE]
+                    resources: [deployments]
+                validations:
+                - expression: "object.spec.replicas <= 5"
+                  message: at most 5 replicas
+            notes:
+              5: "If the expression errors, reject."
+              8: "Deployments are in the apps group."
+              10: "Creating and changing; scaling is an UPDATE too."
+              13: "Must be true to pass."
+            cover: [8, 13]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+
+      - id: binding
+        title: The binding, where and how
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A policy alone does nothing. A **ValidatingAdmissionPolicyBinding** names it in
+              `policyName`, limits where it applies with `matchResources` (a `namespaceSelector` on
+              namespace labels, an `objectSelector` on the object's labels), and sets
+              `validationActions`: `Deny` rejects, `Warn` returns a warning to the client, `Audit`
+              records the failure in the audit log. Warn and Audit together let a rule in gently.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#validation-actions
+          - kind: annotated_yaml
+            text: |
+              apiVersion: admissionregistration.k8s.io/v1
+              kind: ValidatingAdmissionPolicyBinding
+              metadata: {name: max-replicas-test}
+              spec:
+                policyName: max-replicas
+                validationActions: [Deny]
+                matchResources:
+                  namespaceSelector:
+                    matchLabels: {env: test}
+            notes:
+              5: "Which policy to put to work."
+              6: "Reject. [Warn, Audit] would admit and report."
+              9: "Only namespaces with this label."
+            cover: [6, 9]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+          - kind: exercise
+            lab: vap-learn-1
+
+      - id: testing
+        title: Test without creating
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `--dry-run=server` sends the request through admission and stops before storing it: the
+              fastest way to test a policy. Expect a few seconds after creating a policy before it is
+              enforced. `kubectl get validatingadmissionpolicy <name> -o yaml` shows in `status` any
+              type-checking problems with the expressions.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl create deployment big -n {{ns}} --image=nginx:1.27 --replicas=9 --dry-run=server -o name
+            notice: Admitted (no policy here), and nothing was created; kubectl get deploy -n {{ns}} shows none.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which validationActions let a new rule in without rejecting anything yet?"
+                options: ["[Warn, Audit]", "[Deny]", "[]"]
                 answer: 0
-            - caption: In scope, the policy's expressions are evaluated.
-              travel: a2
-              highlight: [pol]
-            - caption: False under Deny means rejected, with the policy's message.
-              travel: a3
-              highlight: [no]
-        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+                why: Users see warnings, the audit log records failures, nothing is refused.
+              - q: "In the expression, the object being created is called"
+                options: [object, request, self]
+                answer: 0
+                why: "object, and oldObject for the current version on an UPDATE."
+          - kind: docs_hunt
+            items:
+              - q: Find the section on validation actions.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#validation-actions"]
+                path: Reference → API Access Control → Validating Admission Policy → Validation actions
     concept_checks:
       - q: Where does the namespaceSelector go?
         options: [The binding's matchResources, The policy's validations, The namespace]
@@ -99,38 +189,90 @@ levels:
     story: >-
       **LL-934 from Bea Guette:** the replica limit changes every sprint, developers want to know
       which image was refused, and a new policy blocks every Pod.
-    card:
-      - text: >-
-          A policy with `paramKind` reads its limits from a parameter object (a ConfigMap, say) that
-          the binding names in `paramRef`; expressions see it as `params`. `messageExpression` builds
-          the message from the request. `matchConditions` skip requests the policy should not judge.
-          An expression that fails to evaluate counts as a failure under `failurePolicy: Fail`; the
-          policy's `status.typeChecking` warns about it.
-        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: pol, label: policy, sub: "paramKind ConfigMap", x: 20, y: 75, w: 170, h: 56, tone: control}
-            - {id: bind, label: binding, sub: "paramRef replica-limits", x: 240, y: 75, w: 180, h: 56, tone: pod}
-            - {id: cm, label: ConfigMap, sub: "maxReplicas: 3", x: 470, y: 75, w: 160, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: bind, to: pol}
-            - {id: a2, from: bind, to: cm}
-          steps:
-            - caption: The policy declares what kind of parameter it takes.
-              highlight: [pol]
-              predict:
-                q: The ConfigMap changes to maxReplicas 6. What must you change in the policy?
-                options: [Nothing; it reads the ConfigMap each time, The expression, The binding]
+    minutes: 35
+    lesson:
+      - id: params
+        title: Limits that live outside the policy
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              `paramKind` in the policy names a kind of parameter object (a ConfigMap is fine). The
+              binding's `paramRef` picks which one, by `name` and `namespace`. The expression then
+              reads it as `params`: `object.spec.replicas <= int(params.data.maxReplicas)` (ConfigMap
+              values are strings, so convert). Change the ConfigMap and the limit follows, no policy
+              edit.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+          - kind: annotated_yaml
+            text: |
+              # policy
+              spec:
+                paramKind: {apiVersion: v1, kind: ConfigMap}
+                validations:
+                - expression: "object.spec.replicas <= int(params.data.maxReplicas)"
+              # binding
+              spec:
+                paramRef:
+                  name: replica-limits
+                  namespace: policy-params
+                  parameterNotFoundAction: Deny
+            notes:
+              3: "What kind of object holds the settings."
+              5: "params is that object; data values are strings."
+              9: "Which ConfigMap, and where."
+              11: "What to do if it is missing."
+            cover: [5, 11]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+
+      - id: messages
+        title: Messages that help, and skipping requests
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `messageExpression` builds the message with CEL, so it can name the culprit:
+              `'image ' + object.spec.containers.filter(c, c.image.endsWith(':latest'))[0].image +
+              ' must use a pinned tag'`. `matchConditions` are CEL tests that decide whether the
+              policy judges a request at all: false means skipped, not rejected. Use them for
+              exceptions such as Pods labelled `debug=true`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#message-expression
+          - kind: exercise
+            lab: vap-learn-2
+
+      - id: debug
+        title: When a policy blocks everything
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A wrong expression with `failurePolicy: Fail` rejects everything it matches. Read the
+              rejection: an evaluation error says *expression ... failed*, not your message. Then
+              `kubectl get validatingadmissionpolicy <name> -o yaml`: `status.typeChecking` lists
+              type errors. Common causes: a field that may be absent (`metadata.labels`) read
+              without `has()`, and comparing a string to an int.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#type-checking
+          - kind: quiz
+            questions:
+              - q: "object.metadata.labels['team'] != '' on a Pod with no labels at all:"
+                options: [Errors, which with Fail rejects the Pod, Is false, Is true]
                 answer: 0
-            - caption: The binding says which object to use.
-              travel: a2
-              highlight: [bind, cm]
-            - caption: The expression reads params.data.maxReplicas.
-              travel: a1
-              highlight: [pol]
-        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+                why: "labels is absent; guard it with has(object.metadata.labels) && 'team' in object.metadata.labels."
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A matchCondition evaluates to false for a request. The request is"
+                options: [Not judged by this policy, Rejected, Warned]
+                answer: 0
+                why: matchConditions select what the policy looks at.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on parameter resources.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources"]
+                path: Reference → API Access Control → Validating Admission Policy → Parameter resources
     concept_checks:
       - q: Where is the parameter object named?
         options: [In the binding's paramRef, In the policy's paramKind, In the namespace's labels]
@@ -187,41 +329,90 @@ levels:
     story: >-
       **LL-937 from Bea Guette:** a check must cover init containers too, Deployments should fail at once
       rather than in their ReplicaSet, and each team wants its own limit.
-    card:
-      - text: >-
-          `variables` name an expression once (`variables.all`) for every validation to use. One policy can
-          match Pods and the workload kinds that hold a Pod template, picking `object.spec` or
-          `object.spec.template.spec` by `object.kind`. A `paramKind` plus the binding's `paramRef` gives
-          the policy per-namespace settings as `params`; `parameterNotFoundAction` says what happens when
-          the object is missing.
-        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: dep, label: Deployment, sub: replicas 4, x: 20, y: 75, w: 170, h: 56, tone: pod}
-            - {id: pol, label: ValidatingAdmissionPolicy, sub: "params.data.maxReplicas", x: 240, y: 75, w: 200, h: 56, tone: control}
-            - {id: cm, label: ConfigMap team-limits, sub: in the same namespace, x: 470, y: 20, w: 150, h: 56, tone: data}
-            - {id: none, label: no ConfigMap, sub: Allow, x: 470, y: 135, w: 150, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: dep, to: pol}
-            - {id: a2, from: cm, to: pol}
-            - {id: a3, from: none, to: pol}
-          steps:
-            - caption: A Deployment arrives.
-              travel: a1
-              highlight: [pol]
-            - caption: The binding's paramRef finds team-limits in the Deployment's namespace.
-              travel: a2
-              highlight: [cm]
-              predict:
-                q: maxReplicas is 2 and the Deployment asks for 4. What happens?
-                options: [It is rejected, It is created with 2, It is created with a warning]
+    minutes: 35
+    lesson:
+      - id: variables
+        title: Name it once with variables
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `variables` are named CEL expressions, computed once and read as `variables.<name>`.
+              Put the hard part there: every container of both lists is
+              `object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])`.
+              Then each validation stays short: `variables.all.all(c, has(c.resources.limits) &&
+              'memory' in c.resources.limits)`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#variable-composition
+          - kind: annotated_yaml
+            text: |
+              spec:
+                variables:
+                - name: all
+                  expression: "object.spec.containers + (has(object.spec.initContainers) ? object.spec.initContainers : [])"
+                validations:
+                - expression: "variables.all.all(c, has(c.resources) && has(c.resources.limits) && 'memory' in c.resources.limits)"
+                  message: every container needs a memory limit
+            notes:
+              3: "Read as variables.all."
+              4: "The init containers only if there are any."
+              6: "Each check guards the optional fields."
+            cover: [4]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#variable-composition
+          - kind: exercise
+            lab: vap-learn-3
+
+      - id: kinds
+        title: Catch it at the object the user creates
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A policy on Pods only rejects the Pods a ReplicaSet tries to make: the user's Deployment
+              is accepted and then silently runs nothing. Match the workload kinds too and pick the
+              Pod spec by kind: a variable `podSpec` = `object.kind == 'Pod' ? object.spec :
+              object.spec.template.spec` covers Pods, Deployments, StatefulSets, DaemonSets,
+              ReplicaSets and Jobs (CronJobs nest one level deeper: `spec.jobTemplate.spec.template.spec`).
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+          - kind: predict
+            q: "A Pod-only policy rejects hostNetwork. A user creates a Deployment with hostNetwork: true. What do they see?"
+            options: [deployment created, and no Pods appear, An error from the policy, A warning]
+            answer: 0
+            why: The Deployment is not matched; its ReplicaSet's Pod creations are rejected out of sight.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+
+      - id: perns
+        title: Per-namespace parameters
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A `paramRef` with a `name` and **no** `namespace` looks for the parameter object in the
+              namespace of the request itself. So each team keeps its own `team-limits` ConfigMap.
+              `parameterNotFoundAction: Allow` lets namespaces without one through; `Deny` rejects
+              them.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+          - kind: quiz
+            questions:
+              - q: "paramRef has name team-limits, no namespace. A Deployment is created in shop. Which ConfigMap is used?"
+                options: [team-limits in shop, team-limits in default, team-limits in kube-system]
                 answer: 0
-            - caption: With parameterNotFoundAction Allow, a namespace without one is not checked.
-              travel: a3
-              highlight: [none]
-        source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
+                why: Without a namespace, the request's namespace is used.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "How is the variable all read in a validation?"
+                options: [variables.all, params.all, all]
+                answer: 0
+                why: Variables live under variables.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on variable composition.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#variable-composition"]
+                path: Reference → API Access Control → Validating Admission Policy → Variable composition
     concept_checks:
       - q: How does a validation use a variable named all?
         options: [variables.all, params.all, self.all]

@@ -18,17 +18,22 @@ task: |
   investigation, but cut it off: label it `quarantine=true`, take it out of the Deployment and the Service
   (the Deployment should start a replacement), and with a NetworkPolicy `quarantine` let no traffic in or
   out of any Pod labelled `quarantine=true`.
-hints: []
+hints:
+  - "kubectl label pod $(cat /root/suspect.txt) -n {{ns}} quarantine=true app-"
+  - "A NetworkPolicy quarantine selecting quarantine: \"true\" with policyTypes [Ingress, Egress] and no rules."
 checks:
   - name: The suspect is labelled, out of the Deployment, and still running
+    explain: "Without the app label the ReplicaSet releases it: no owner, still Running."
     node_cmd:
       run: |
         p=$(cat /root/suspect.txt)
         v=$(kubectl get pod $p -n {{ns}} -o jsonpath='{.metadata.labels.quarantine}/{.metadata.labels.app}/{.status.phase}/{.metadata.ownerReferences}' 2>/dev/null)
         case "$v" in true//Running/) ;; *) echo "quarantine/app/phase/owner: ${v:-gone}"; exit 1;; esac
   - name: shop has 2 ready replicas again
+    explain: "The ReplicaSet replaced the Pod it lost."
     jsonpath: {kind: deployment, name: shop, ns: "{{ns}}", path: "{.status.readyReplicas}", equals: "2"}
   - name: The policy quarantine isolates it both ways
+    explain: "Both policy types with no rules: nothing in, nothing out."
     node_cmd:
       run: |
         v=$(kubectl get netpol quarantine -n {{ns}} -o jsonpath='{.spec.podSelector.matchLabels.quarantine}|{.spec.policyTypes}|{.spec.ingress}{.spec.egress}' 2>/dev/null)

@@ -16,11 +16,15 @@ task: |
   Put the real page back, and make the container's filesystem read-only so that cannot happen again,
   with writable scratch space only where nginx needs it (`/var/cache/nginx` and `/var/run`). It must
   keep serving.
-hints: []
+hints:
+  - "Recreating the Pod restores the page: the image never changed."
+  - "readOnlyRootFilesystem: true on the container, plus emptyDir volumes on /var/cache/nginx and /var/run."
 checks:
   - name: The root filesystem is read-only
+    explain: "readOnlyRootFilesystem is on the container's securityContext in the Deployment."
     jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}", equals: "true"}
   - name: The real page is back and cannot be replaced
+    explain: "The new Pods serve the image's page, and writing to /usr/share/nginx/html fails."
     node_cmd:
       run: |
         kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }

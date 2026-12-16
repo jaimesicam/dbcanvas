@@ -1,0 +1,55 @@
+id: vap-drill-2
+skill: admission-policies
+kind: drill
+area: microservices
+title: Bind an existing policy
+scope: cluster
+target_time: 90
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} tier=sandbox --overwrite >/dev/null
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: drill-replicas}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [deployments]}
+    validations:
+    - expression: "object.spec.replicas <= 2"
+      message: at most 2 replicas
+  YAML
+task: |
+  The policy `drill-replicas` exists but does nothing. Bind it as `drill-replicas` so it rejects in namespaces
+  labelled `tier=sandbox` (such as `{{ns}}`).
+hints: []
+checks:
+  - name: 3 replicas are rejected in {{ns}}, admitted in default
+    explain: "A binding with policyName drill-replicas, validationActions [Deny], namespaceSelector tier: sandbox."
+    node_cmd:
+      run: |
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=3 -n {{ns}} --dry-run=server >/dev/null 2>&1 && { echo "3 replicas are admitted in {{ns}}"; exit 1; }
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=3 -n default --dry-run=server >/dev/null 2>&1 || { echo "3 replicas are rejected in default"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicyBinding
+    metadata: {name: drill-replicas}
+    spec:
+      policyName: drill-replicas
+      validationActions: [Deny]
+      matchResources:
+        namespaceSelector: {matchLabels: {tier: sandbox}}
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+reset: |
+  kubectl delete validatingadmissionpolicybinding drill-replicas --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy drill-replicas --ignore-not-found >/dev/null 2>&1
+solve: |
+  printf 'apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicyBinding\nmetadata: {name: drill-replicas}\nspec:\n  policyName: drill-replicas\n  validationActions: [Deny]\n  matchResources:\n    namespaceSelector: {matchLabels: {tier: sandbox}}\n' | kubectl apply -f - >/dev/null
+  sleep 5

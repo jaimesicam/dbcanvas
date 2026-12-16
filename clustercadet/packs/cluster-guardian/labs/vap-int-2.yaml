@@ -35,14 +35,18 @@ task: |
   not say which image. Make the rejection say `image <image> must use a pinned tag`, naming the first
   offending image (for example `image nginx:latest must use a pinned tag`). Pods labelled `debug=true`
   must not be checked at all.
-hints: []
+hints:
+  - "messageExpression builds the message with CEL; filter(...)[0].image is the first offender."
+  - "matchConditions with an expression that is false for Pods labelled debug=true."
 checks:
   - name: The message names the image
+    explain: "messageExpression names the first image that fails."
     node_cmd:
       run: |
         o=$(kubectl run cc-probe --image=nginx:latest -n {{ns}} --dry-run=server 2>&1) && { echo "nginx:latest is admitted"; exit 1; }
         echo "$o" | grep -q 'image nginx:latest must use a pinned tag' || { echo "the message is: $(echo "$o" | cut -c1-160)"; exit 1; }
   - name: Pods labelled debug=true are not checked, pinned tags pass
+    explain: "debug=true Pods are skipped; others with pinned tags pass."
     node_cmd:
       run: |
         kubectl run cc-probe --image=nginx:latest --labels=debug=true -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "a debug=true Pod is rejected"; exit 1; }

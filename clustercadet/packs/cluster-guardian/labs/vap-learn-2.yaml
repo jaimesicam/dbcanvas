@@ -1,0 +1,71 @@
+id: vap-learn-2
+skill: admission-policies
+kind: exercise
+title: Name the culprit, skip debug Pods
+scope: namespace
+target_time: 420
+variables:
+  ns: [cc-learn-admission-policies]
+namespaces: ["{{ns}}"]
+setup: |
+  cat <<'YAML' | kubectl apply -f - >/dev/null
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: cc-learn-no-latest}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [pods]}
+    validations:
+    - expression: "object.spec.containers.all(c, !c.image.endsWith(':latest'))"
+      message: image not allowed
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: cc-learn-no-latest}
+  spec:
+    policyName: cc-learn-no-latest
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cc-learn-admission-policies}}
+  YAML
+task: |
+  The policy `cc-learn-no-latest` says only `image not allowed`. Make the rejection read
+  `image <image> uses latest`, naming the first offending image, and make the policy skip Pods labelled
+  `debug=true` entirely.
+hints:
+  - "messageExpression: \"'image ' + object.spec.containers.filter(c, c.image.endsWith(':latest'))[0].image + ' uses latest'\""
+  - "matchConditions: [{name: not-debug, expression: \"!has(object.metadata.labels) || !('debug' in object.metadata.labels) || object.metadata.labels['debug'] != 'true'\"}]"
+checks:
+  - name: The message names the image
+    explain: messageExpression is evaluated only when the validation fails, so filter(...)[0] always exists there.
+    node_cmd:
+      run: |
+        o=$(kubectl run cc-probe --image=busybox:latest -n {{ns}} --dry-run=server 2>&1) && { echo "busybox:latest is admitted"; exit 1; }
+        echo "$o" | grep -q 'image busybox:latest uses latest' || { echo "$o"; exit 1; }
+  - name: debug=true Pods are not checked, others still are
+    explain: A false matchCondition means the policy does not judge the request.
+    node_cmd:
+      run: |
+        kubectl run cc-probe --image=busybox:latest -l debug=true -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "a debug=true Pod is rejected"; exit 1; }
+        kubectl run cc-probe --image=busybox:latest -l debug=false -n {{ns}} --dry-run=server >/dev/null 2>&1 && { echo "a debug=false Pod is admitted"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    spec:
+      matchConditions:
+      - name: not-debug
+        expression: "!has(object.metadata.labels) || !('debug' in object.metadata.labels) || object.metadata.labels['debug'] != 'true'"
+      validations:
+      - expression: "object.spec.containers.all(c, !c.image.endsWith(':latest'))"
+        messageExpression: "'image ' + object.spec.containers.filter(c, c.image.endsWith(':latest'))[0].image + ' uses latest'"
+docs:
+  - title: Message expression
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#message-expression
+reset: |
+  kubectl delete validatingadmissionpolicybinding cc-learn-no-latest --ignore-not-found >/dev/null 2>&1
+  kubectl delete validatingadmissionpolicy cc-learn-no-latest --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl patch validatingadmissionpolicy cc-learn-no-latest --type=merge -p '{"spec":{"matchConditions":[{"name":"not-debug","expression":"!has(object.metadata.labels) || !(\"debug\" in object.metadata.labels) || object.metadata.labels[\"debug\"] != \"true\""}],"validations":[{"expression":"object.spec.containers.all(c, !c.image.endsWith(\":latest\"))","messageExpression":"\"image \" + object.spec.containers.filter(c, c.image.endsWith(\":latest\"))[0].image + \" uses latest\""}]}}' >/dev/null
+  sleep 5

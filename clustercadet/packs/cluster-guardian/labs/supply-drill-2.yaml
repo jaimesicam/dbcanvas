@@ -1,0 +1,36 @@
+id: supply-drill-2
+skill: supply-chain
+kind: drill
+area: supply-chain
+title: Find the digest
+scope: namespace
+target_time: 90
+variables:
+  ns: [orders, refunds]
+  pod: [shelf, crate]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/drill-digest.txt
+  kubectl run {{pod}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  Write the `sha256:...` digest of the image `{{pod}}` in `{{ns}}` actually runs into `/root/drill-digest.txt`.
+hints: []
+checks:
+  - name: The running digest
+    explain: "status.containerStatuses[0].imageID, the part after @."
+    node_cmd:
+      run: |
+        want=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].imageID}'); want=${want#*@}
+        got=$(head -n1 /root/drill-digest.txt 2>/dev/null | tr -d '[:space:]'); got=${got#*@}
+        [ -n "$got" ] && [ "$got" = "$want" ] || { echo "it holds ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].imageID}' | cut -d@ -f2"
+docs:
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/
+reset: |
+  rm -f /root/drill-digest.txt
+solve: |
+  kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.status.containerStatuses[0].imageID}' | cut -d@ -f2 > /root/drill-digest.txt

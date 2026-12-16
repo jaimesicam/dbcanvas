@@ -13,9 +13,12 @@ task: |
   a container image outside Docker Hub's official images and `registry.k8s.io`, with the message
   `untrusted registry`. An image without a registry and without a slash (`nginx:1.27`) is an official
   image. Name the policy and its binding `trusted-registries`.
-hints: []
+hints:
+  - "A ValidatingAdmissionPolicy on Pods with the expression from the lesson, message untrusted registry."
+  - "The binding: validationActions [Deny], namespaceSelector matchLabels registries: trusted."
 checks:
   - name: Untrusted images are rejected with the message
+    explain: "Each untrusted image is refused at admission with the message."
     node_cmd:
       run: |
         for img in quay.io/ladle/metrics:2.1 ghcr.io/ladle/cache:1.0 docker.io/ladlemirror/nginx:1.27; do
@@ -23,12 +26,14 @@ checks:
           echo "$o" | grep -q 'untrusted registry' || { echo "$img is rejected, but with: $(echo "$o" | cut -c1-140)"; exit 1; }
         done
   - name: Trusted images are admitted
+    explain: "Official images, written either way, and registry.k8s.io pass."
     node_cmd:
       run: |
         for img in nginx:1.27 docker.io/library/nginx:1.27 registry.k8s.io/pause:3.10; do
           kubectl run cc-probe --image=$img -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "$img is rejected"; exit 1; }
         done
   - name: The binding trusted-registries denies
+    explain: "Without validationActions Deny the policy only evaluates."
     jsonpath: {kind: validatingadmissionpolicybinding, name: trusted-registries, path: "{.spec.policyName}/{.spec.validationActions[0]}", equals: trusted-registries/Deny}
 solution:
   yaml: |

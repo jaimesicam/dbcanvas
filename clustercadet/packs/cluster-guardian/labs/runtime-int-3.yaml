@@ -15,14 +15,18 @@ task: |
   **LL-976 from Pret Zell:** the Pod `{{pod}}` in `{{ns}}` has to go, but the investigators need what it leaves
   behind. Save its logs to `/root/evidence/{{pod}}.log` and its full object, as YAML, to
   `/root/evidence/{{pod}}.yaml` on {{control_plane}}; then delete the Pod.
-hints: []
+hints:
+  - "mkdir -p /root/evidence; kubectl logs ... > the .log; kubectl get pod ... -o yaml > the .yaml"
+  - "Delete the Pod only after both files are written."
 checks:
   - name: The logs and the object are saved
+    explain: "The log has the Pod's output and the YAML its full object."
     node_cmd:
       run: |
         grep -q '203.0.113.7' /root/evidence/{{pod}}.log 2>/dev/null || { echo "/root/evidence/{{pod}}.log does not have its logs"; exit 1; }
         grep -q 'name: {{pod}}' /root/evidence/{{pod}}.yaml 2>/dev/null && grep -q '^status:' /root/evidence/{{pod}}.yaml || { echo "/root/evidence/{{pod}}.yaml is not its full object"; exit 1; }
   - name: The Pod is gone
+    explain: "With the evidence saved, the Pod can go."
     absent: {kind: pod, name: "{{pod}}", ns: "{{ns}}"}
 solution:
   imperative:

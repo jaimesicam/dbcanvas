@@ -1,0 +1,38 @@
+id: supply-learn-1
+skill: supply-chain
+kind: exercise
+title: Pin by digest
+scope: namespace
+target_time: 240
+variables:
+  ns: [cc-learn-supply-chain]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment shelf --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl rollout status deployment/shelf -n {{ns}} --timeout=120s >/dev/null
+task: |
+  Pin the Deployment `shelf` in `{{ns}}` to the exact image its Pod runs now, by digest. The rollout must finish.
+hints:
+  - "kubectl get pods -n {{ns}} -l app=shelf -o jsonpath='{.items[0].status.containerStatuses[0].imageID}'"
+  - "kubectl set image deployment/shelf busybox=<that imageID> -n {{ns}}"
+checks:
+  - name: shelf is pinned to the digest it ran
+    explain: "The image ends in @sha256:<the same digest as the Pod's imageID>."
+    node_cmd:
+      run: |
+        img=$(kubectl get deployment shelf -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+        case "$img" in *@sha256:*) ;; *) echo "the image is $img"; exit 1;; esac
+        kubectl rollout status deployment/shelf -n {{ns}} --timeout=30s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }
+        run=$(kubectl get pods -n {{ns}} -l app=shelf -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
+        [ "${img#*@}" = "${run#*@}" ] || { echo "the digest differs from what runs"; exit 1; }
+solution:
+  imperative:
+    - "d=$(kubectl get pods -n {{ns}} -l app=shelf -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
+    - kubectl set image deployment/shelf busybox=$d -n {{ns}}
+docs:
+  - title: Image names
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-names
+solve: |
+  d=$(kubectl get pods -n {{ns}} -l app=shelf -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
+  kubectl set image deployment/shelf busybox=$d -n {{ns}} >/dev/null
+  kubectl rollout status deployment/shelf -n {{ns}} --timeout=120s >/dev/null

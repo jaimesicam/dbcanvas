@@ -1,0 +1,47 @@
+id: runtime-learn-2
+skill: runtime-forensics
+kind: exercise
+title: Read-only nginx
+scope: namespace
+target_time: 300
+variables:
+  ns: [cc-learn-runtime-forensics]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment front --image=nginx:1.27 -n {{ns}} >/dev/null
+task: |
+  Make the container of the Deployment `front` in `{{ns}}` run with a read-only root filesystem, with
+  `emptyDir` volumes on `/var/cache/nginx` and `/var/run` so nginx still starts.
+hints:
+  - "kubectl edit deployment front -n {{ns}}: securityContext: {readOnlyRootFilesystem: true} on the container."
+  - "volumes: [{name: cache, emptyDir: {}}, {name: run, emptyDir: {}}] and matching volumeMounts."
+  - "If the new Pod crashes, kubectl logs shows which folder nginx could not write."
+checks:
+  - name: The root filesystem is read-only
+    explain: readOnlyRootFilesystem is on the container's securityContext.
+    jsonpath: {kind: deployment, name: front, ns: "{{ns}}", path: "{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}", equals: "true"}
+  - name: front runs, and its files cannot be changed
+    explain: Without the two writable folders nginx fails to start; with them it serves and the HTML stays as shipped.
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/front -n {{ns}} --timeout=30s >/dev/null 2>&1 || { echo "front is not running"; exit 1; }
+        kubectl exec deploy/front -n {{ns}} -- sh -c 'echo x > /usr/share/nginx/html/index.html' 2>/dev/null && { echo "the page can still be changed"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    containers:
+    - name: nginx
+      image: nginx:1.27
+      securityContext: {readOnlyRootFilesystem: true}
+      volumeMounts:
+      - {name: cache, mountPath: /var/cache/nginx}
+      - {name: run, mountPath: /var/run}
+    volumes:
+    - {name: cache, emptyDir: {}}
+    - {name: run, emptyDir: {}}
+docs:
+  - title: Security context
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+solve: |
+  kubectl patch deployment front -n {{ns}} --type=json -p '[{"op":"add","path":"/spec/template/spec/volumes","value":[{"name":"cache","emptyDir":{}},{"name":"run","emptyDir":{}}]},{"op":"add","path":"/spec/template/spec/containers/0/volumeMounts","value":[{"name":"cache","mountPath":"/var/cache/nginx"},{"name":"run","mountPath":"/var/run"}]},{"op":"add","path":"/spec/template/spec/containers/0/securityContext","value":{"readOnlyRootFilesystem":true}}]' >/dev/null
+  kubectl rollout status deployment/front -n {{ns}} --timeout=120s >/dev/null

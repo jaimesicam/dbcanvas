@@ -1,0 +1,36 @@
+id: supply-drill-1
+skill: supply-chain
+kind: drill
+area: supply-chain
+title: Untrusted images, fast
+scope: namespace
+target_time: 120
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/drill-untrusted.txt
+  for p in "web nginx:1.27" "sidecar quay.io/ladle/agent:3.0" "pause registry.k8s.io/pause:3.10" "tool ladletools/kit:1.2"; do
+    set -- $p; kubectl run $1 --image=$2 -n {{ns}} >/dev/null
+  done
+task: |
+  Only Docker Hub's official images and `registry.k8s.io` are trusted. Write the names of the Pods in `{{ns}}`
+  using anything else, one per line, into `/root/drill-untrusted.txt`.
+hints: []
+checks:
+  - name: Exactly the untrusted Pods
+    explain: "quay.io is another registry; ladletools/kit is docker.io/ladletools/kit, an account, not an official image."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//; s#^pod/##' /root/drill-untrusted.txt 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "sidecar tool " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl get pods -n {{ns}} -o custom-columns=NAME:.metadata.name,IMAGE:.spec.containers[*].image
+docs:
+  - title: Image names
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-names
+reset: |
+  rm -f /root/drill-untrusted.txt
+solve: |
+  printf 'sidecar\ntool\n' > /root/drill-untrusted.txt

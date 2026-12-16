@@ -1,0 +1,35 @@
+id: supply-learn-3
+skill: supply-chain
+kind: exercise
+title: Review four manifests
+scope: node
+target_time: 240
+setup: |
+  rm -rf /root/cc-learn/review; mkdir -p /root/cc-learn/review; rm -f /root/cc-learn/rejected.txt
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: a}\nspec:\n  containers: [{name: a, image: "nginx:1.27"}]\n' > /root/cc-learn/review/a.yaml
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: b}\nspec:\n  hostPID: true\n  containers: [{name: b, image: "busybox:1.36"}]\n' > /root/cc-learn/review/b.yaml
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: c}\nspec:\n  containers: [{name: c, image: "busybox:1.36", securityContext: {capabilities: {add: [SYS_ADMIN]}}}]\n' > /root/cc-learn/review/c.yaml
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: d}\nspec:\n  containers: [{name: d, image: "busybox:1.36", securityContext: {runAsNonRoot: true, runAsUser: 1000, allowPrivilegeEscalation: false}}]\n' > /root/cc-learn/review/d.yaml
+task: |
+  Four manifests are in `/root/cc-learn/review`. Write the names of those that share a host namespace or add a
+  capability, one per line (for example `x.yaml`), into `/root/cc-learn/rejected.txt`.
+hints:
+  - "grep -lE 'hostPID|hostNetwork|hostIPC|capabilities' /root/cc-learn/review/*.yaml"
+  - "Read what grep finds: d.yaml has a securityContext too, but only safe settings."
+checks:
+  - name: rejected.txt names b.yaml and c.yaml
+    explain: "b shares the node's process namespace (hostPID); c adds SYS_ADMIN, close to privileged."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//; s#.*/##' /root/cc-learn/rejected.txt 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "b.yaml c.yaml " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "grep -lE 'hostPID|hostNetwork|hostIPC|capabilities' /root/cc-learn/review/*.yaml | xargs -n1 basename > /root/cc-learn/rejected.txt"
+docs:
+  - title: Pod Security Standards
+    url: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+reset: |
+  rm -rf /root/cc-learn/review /root/cc-learn/rejected.txt
+solve: |
+  grep -lE 'hostPID|hostNetwork|hostIPC|capabilities' /root/cc-learn/review/*.yaml | xargs -n1 basename > /root/cc-learn/rejected.txt

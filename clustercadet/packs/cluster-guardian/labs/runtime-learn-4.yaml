@@ -1,0 +1,40 @@
+id: runtime-learn-4
+skill: runtime-forensics
+kind: exercise
+title: Read a shell-less process
+scope: namespace
+target_time: 300
+variables:
+  ns: [cc-learn-runtime-forensics]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/cc-learn-region.txt
+  kubectl run echo -n {{ns}} --image=hashicorp/http-echo:1.0 --env=REGION=eu-west-$((RANDOM % 9 + 1)) -- -text=hi >/dev/null
+  kubectl wait --for=condition=Ready pod/echo -n {{ns}} --timeout=120s >/dev/null
+task: |
+  The Pod `echo` in `{{ns}}` has no shell. Without restarting it, read the `REGION` environment variable of its
+  running process and write the value into `/root/cc-learn-region.txt`.
+hints:
+  - "kubectl debug -it echo -n {{ns}} --image=busybox:1.36 --target=echo --profile=general -- sh"
+  - "Inside: tr '\\0' '\\n' < /proc/1/environ | grep REGION"
+checks:
+  - name: /root/cc-learn-region.txt holds REGION
+    explain: The debug container shares the process namespace, so /proc/1 is the echo process.
+    node_cmd:
+      run: |
+        want=$(kubectl get pod echo -n {{ns}} -o jsonpath='{.spec.containers[0].env[?(@.name=="REGION")].value}')
+        got=$(head -n1 /root/cc-learn-region.txt 2>/dev/null | tr -d '[:space:]')
+        [ -n "$got" ] && [ "$got" = "$want" ] || { echo "it holds ${got:-nothing}"; exit 1; }
+  - name: echo was not restarted
+    explain: An ephemeral container is added to the running Pod; the app container keeps running.
+    jsonpath: {kind: pod, name: echo, ns: "{{ns}}", path: "{.status.containerStatuses[0].restartCount}", equals: "0"}
+solution:
+  imperative:
+    - "kubectl debug echo -n {{ns}} --image=busybox:1.36 --target=echo --profile=general -it -- sh -c \"tr '\\\\0' '\\\\n' < /proc/1/environ | grep REGION\""
+docs:
+  - title: Debugging with an ephemeral container
+    url: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/#ephemeral-container
+reset: |
+  rm -f /root/cc-learn-region.txt
+solve: |
+  kubectl get pod echo -n {{ns}} -o jsonpath='{.spec.containers[0].env[?(@.name=="REGION")].value}' > /root/cc-learn-region.txt

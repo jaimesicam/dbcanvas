@@ -15,14 +15,18 @@ task: |
   policy for that. Write a ValidatingAdmissionPolicy `param-replicas` that rejects Deployments with more
   replicas than `maxReplicas` in the ConfigMap `replica-limits` (namespace `policy-params`, now `{{max}}`), and
   a binding `param-replicas-test` that applies it, with that ConfigMap, to namespaces labelled `env=test`.
-hints: []
+hints:
+  - "Policy: paramKind {apiVersion: v1, kind: ConfigMap}; expression object.spec.replicas <= int(params.data.maxReplicas)."
+  - "Binding: paramRef {name: replica-limits, namespace: policy-params, parameterNotFoundAction: Deny} and namespaceSelector env: test."
 checks:
   - name: More than {{max}} replicas are rejected in {{ns}}, {{max}} are admitted
+    explain: "The limit comes from the ConfigMap through params."
     node_cmd:
       run: |
         kubectl create deployment cc-probe --image=nginx:1.27 --replicas=$(({{max}} + 1)) -n {{ns}} --dry-run=server >/dev/null 2>&1 && { echo "$(({{max}} + 1)) replicas are admitted"; exit 1; }
         kubectl create deployment cc-probe --image=nginx:1.27 --replicas={{max}} -n {{ns}} --dry-run=server >/dev/null 2>&1 || { echo "{{max}} replicas are rejected"; exit 1; }
   - name: The limit follows the ConfigMap
+    explain: "Changing maxReplicas changes the limit, with no policy edit."
     node_cmd:
       run: |
         kubectl patch configmap replica-limits -n policy-params -p '{"data":{"maxReplicas":"6"}}' >/dev/null
