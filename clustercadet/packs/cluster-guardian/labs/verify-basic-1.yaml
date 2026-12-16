@@ -1,0 +1,39 @@
+id: verify-basic-1
+skill: binary-verify
+title: The mirrored kubectl
+scope: node
+target_time: 240
+setup: |
+  rm -rf /root/downloads; mkdir -p /root/downloads
+  sha512sum /usr/bin/kubectl | cut -d' ' -f1 > /root/downloads/kubectl.sha512
+  cp /usr/bin/kubectl /root/downloads/kubectl; printf 'cc{{instance}}' >> /root/downloads/kubectl
+  rm -f /root/kubectl-check.txt
+task: |
+  **LL-1201 from Pret Zell:** `/root/downloads/kubectl` on {{control_plane}} came from the file share; `/root/downloads/kubectl.sha512` is
+  the checksum published by the project. Check the binary against it and write `OK` or `FAILED` into `/root/kubectl-check.txt`. If it
+  failed, delete the binary.
+hints:
+  - "The .sha512 file holds only the hash; sha512sum --check wants lines of <hash>  <file>, with two spaces."
+  - "cd /root/downloads; echo \"$(cat kubectl.sha512)  kubectl\" | sha512sum --check"
+checks:
+  - name: The result is recorded
+    explain: The hash differs from the published one.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/kubectl-check.txt 2>/dev/null)" = FAILED ] || { echo "kubectl-check.txt does not say FAILED"; exit 1; }'
+  - name: The bad binary is gone
+    explain: A binary that fails its checksum is not used.
+    node_cmd:
+      run: '[ ! -e /root/downloads/kubectl ] || { echo "/root/downloads/kubectl is still there"; exit 1; }'
+solution:
+  imperative:
+    - cd /root/downloads && echo "$(cat kubectl.sha512)  kubectl" | sha512sum --check
+    - echo FAILED > /root/kubectl-check.txt; rm /root/downloads/kubectl
+docs:
+  - title: Install and set up kubectl on Linux
+    url: https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
+reset: |
+  rm -rf /root/downloads /root/kubectl-check.txt
+solve: |
+  cd /root/downloads
+  if echo "$(cat kubectl.sha512)  kubectl" | sha512sum --check --status; then echo OK; else echo FAILED; fi > /root/kubectl-check.txt
+  grep -q FAILED /root/kubectl-check.txt && rm -f /root/downloads/kubectl

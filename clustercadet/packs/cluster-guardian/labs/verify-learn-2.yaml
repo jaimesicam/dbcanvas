@@ -1,0 +1,32 @@
+id: verify-learn-2
+skill: binary-verify
+kind: exercise
+title: The digest a Pod runs
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-binary-verify]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/digest.txt
+  kubectl run web -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  kubectl wait --for=condition=Ready pod/web -n {{ns}} --timeout=120s >/dev/null
+task: |
+  Write the image ID that Pod `web` in `{{ns}}` runs (the whole value, with `@sha256:`) into `/root/cc-learn/digest.txt`.
+hints:
+  - "kubectl get pod web -n {{ns}} -o jsonpath='{.status.containerStatuses[0].imageID}'"
+checks:
+  - name: The imageID of web
+    explain: From the container status.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/digest.txt 2>/dev/null)" = "$(kubectl get pod web -n {{ns}} -o jsonpath={.status.containerStatuses[0].imageID})" ] || { echo "not the image ID"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get pod web -n {{ns}} -o jsonpath='{.status.containerStatuses[0].imageID}' > /root/cc-learn/digest.txt
+docs:
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/
+reset: |
+  rm -f /root/cc-learn/digest.txt
+solve: |
+  kubectl get pod web -n {{ns}} -o jsonpath='{.status.containerStatuses[0].imageID}' > /root/cc-learn/digest.txt

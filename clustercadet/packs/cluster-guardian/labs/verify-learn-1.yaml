@@ -1,0 +1,27 @@
+id: verify-learn-1
+skill: binary-verify
+kind: exercise
+title: Hash a binary
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/kubelet.sha512
+task: |
+  Write the SHA-512 hash (only the hash) of `/usr/bin/kubelet` on {{control_plane}} into `/root/cc-learn/kubelet.sha512`.
+hints:
+  - "sha512sum /usr/bin/kubelet | cut -d' ' -f1"
+checks:
+  - name: The hash of kubelet
+    explain: The first field of sha512sum's output.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/kubelet.sha512 2>/dev/null)" = "$(sha512sum /usr/bin/kubelet | cut -d" " -f1)" ] || { echo "not the hash"; exit 1; }'
+solution:
+  imperative:
+    - sha512sum /usr/bin/kubelet | cut -d' ' -f1 > /root/cc-learn/kubelet.sha512
+docs:
+  - title: sha512sum
+    url: https://man7.org/linux/man-pages/man1/sha512sum.1.html
+reset: |
+  rm -f /root/cc-learn/kubelet.sha512
+solve: |
+  sha512sum /usr/bin/kubelet | cut -d' ' -f1 > /root/cc-learn/kubelet.sha512

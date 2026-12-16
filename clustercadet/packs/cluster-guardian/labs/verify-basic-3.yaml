@@ -1,0 +1,37 @@
+id: verify-basic-3
+skill: binary-verify
+title: A changed kubectl on a worker
+scope: node
+target_time: 360
+setup: |
+  sha512sum /usr/bin/kubectl | cut -d' ' -f1 > /root/kubectl-v1.36.8.sha512
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'mkdir -p /root/.clustercadet; cp -p /usr/bin/kubectl /root/.clustercadet/kubectl-{{instance}}.orig; printf "cc{{instance}}" >> /usr/bin/kubectl'
+task: |
+  **LL-1203 from Pret Zell:** the release checksum of kubectl v1.36.8 is in `/root/kubectl-v1.36.8.sha512` on {{control_plane}}. The copy on
+  {{worker1}} does not match it. Replace `/usr/bin/kubectl` on {{worker1}} with a verified copy, keeping it executable.
+hints:
+  - "ssh {{worker1}} sha512sum /usr/bin/kubectl, and compare."
+  - "Verify {{control_plane}}'s own /usr/bin/kubectl first, then scp it to {{worker1}}:/usr/bin/kubectl."
+checks:
+  - name: kubectl on {{worker1}} matches the release
+    explain: Its hash equals the published one.
+    node_cmd:
+      run: |
+        h=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} sha512sum /usr/bin/kubectl | cut -d' ' -f1)
+        [ "$h" = "$(cat /root/kubectl-v1.36.8.sha512)" ] || { echo "it does not match"; exit 1; }
+  - name: It runs
+    explain: The mode stays executable.
+    node_cmd:
+      run: ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} /usr/bin/kubectl version --client >/dev/null 2>&1 || { echo "kubectl does not run on {{worker1}}"; exit 1; }
+solution:
+  imperative:
+    - echo "$(cat /root/kubectl-v1.36.8.sha512)  /usr/bin/kubectl" | sha512sum --check
+    - scp -p /usr/bin/kubectl {{worker1}}:/usr/bin/kubectl
+docs:
+  - title: Download Kubernetes
+    url: https://kubernetes.io/releases/download/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'o=/root/.clustercadet/kubectl-{{instance}}.orig; [ -f $o ] && cp -p $o /usr/bin/kubectl; rm -f $o' 2>/dev/null
+  rm -f /root/kubectl-v1.36.8.sha512
+solve: |
+  scp -q -p -o BatchMode=yes -o StrictHostKeyChecking=no /usr/bin/kubectl {{worker1}}:/usr/bin/kubectl

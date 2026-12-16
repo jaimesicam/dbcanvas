@@ -1,0 +1,45 @@
+id: verify-int-1
+skill: binary-verify
+title: Pin to the reviewed image
+scope: namespace
+target_time: 360
+variables:
+  ns: [payments, checkout]
+  app: [gateway, cart]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  kubectl get pods -n {{ns}} -l app={{app}} -o jsonpath='{.items[0].status.containerStatuses[0].imageID}' | sed 's/.*@//' > /root/.clustercadet-{{instance}}-digest
+task: |
+  **LL-1204 from Pret Zell:** `{{app}}` in `{{ns}}` runs `nginx:1.27`, a tag anyone can move. Pin the Deployment to the digest of the image its
+  Pods run now, so that a retagged image can never replace it. It must stay available.
+hints:
+  - "kubectl get pods -n {{ns}} -l app={{app}} -o jsonpath='{.items[0].status.containerStatuses[0].imageID}'"
+  - "kubectl set image deploy/{{app}} -n {{ns}} nginx=<that value, from docker.io/library/nginx@sha256:...>"
+checks:
+  - name: The Deployment uses the running digest
+    explain: The image reference ends in @sha256:<digest of the reviewed image>.
+    node_cmd:
+      run: |
+        img=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+        case "$img" in *@sha256:*) ;; *) echo "the image is $img, not a digest"; exit 1;; esac
+        want=$(cat /root/.clustercadet-{{instance}}-digest 2>/dev/null)
+        [ "${img##*@}" = "$want" ] || { echo "the digest is not the one the Pods ran"; exit 1; }
+  - name: "{{app}} is available"
+    explain: The pinned image is the same content, so it starts.
+    node_cmd:
+      run: kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
+solution:
+  imperative:
+    - "d=$(kubectl get pods -n {{ns}} -l app={{app}} -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
+    - kubectl set image deploy/{{app}} -n {{ns}} nginx=$d
+docs:
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-names
+reset: |
+  rm -f /root/.clustercadet-{{instance}}-digest
+solve: |
+  d=$(kubectl get pods -n {{ns}} -l app={{app}} -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
+  kubectl set image deploy/{{app}} -n {{ns}} nginx=$d >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=120s >/dev/null

@@ -1,0 +1,44 @@
+id: verify-basic-2
+skill: binary-verify
+title: One SUMS file, several binaries
+scope: node
+target_time: 300
+variables:
+  bad: [kubeadm, kubelet]
+setup: |
+  d=/opt/k8s-mirror; rm -rf $d; mkdir -p $d
+  for b in kubeadm kubectl kubelet; do cp /usr/bin/$b $d/$b; done
+  (cd $d && sha512sum kubeadm kubectl kubelet > SHA512SUMS)
+  printf 'cc{{instance}}' >> $d/{{bad}}
+  rm -f /root/failed-binaries.txt
+task: |
+  **LL-1202 from Pret Zell:** `/opt/k8s-mirror` on {{control_plane}} holds three binaries and the project's `SHA512SUMS`. Write the name of
+  every binary that fails its checksum into `/root/failed-binaries.txt`, one per line, and delete those binaries. Keep the ones that pass.
+hints:
+  - "cd /opt/k8s-mirror && sha512sum --check SHA512SUMS"
+  - "--quiet prints only the failures: kubelet: FAILED"
+checks:
+  - name: failed-binaries.txt names the bad one
+    explain: "sha512sum --check marks it FAILED."
+    node_cmd:
+      run: '[ "$(sed "s/[[:space:]:]*$//" /root/failed-binaries.txt 2>/dev/null | grep . | tr "\n" " ")" = "{{bad}} " ] || { echo "it lists: $(cat /root/failed-binaries.txt 2>/dev/null)"; exit 1; }'
+  - name: Only the good binaries remain
+    explain: The failing file is deleted; the rest pass.
+    node_cmd:
+      run: |
+        [ ! -e /opt/k8s-mirror/{{bad}} ] || { echo "{{bad}} is still there"; exit 1; }
+        cd /opt/k8s-mirror && sha512sum --check --ignore-missing --quiet SHA512SUMS >/dev/null 2>&1 || { echo "a remaining binary fails"; exit 1; }
+        [ "$(ls /opt/k8s-mirror | grep -vc SHA512SUMS)" = 2 ] || { echo "a good binary was deleted"; exit 1; }
+solution:
+  imperative:
+    - cd /opt/k8s-mirror && sha512sum --check --quiet SHA512SUMS
+    - echo {{bad}} > /root/failed-binaries.txt; rm /opt/k8s-mirror/{{bad}}
+docs:
+  - title: sha512sum
+    url: https://man7.org/linux/man-pages/man1/sha512sum.1.html
+reset: |
+  rm -rf /opt/k8s-mirror /root/failed-binaries.txt
+solve: |
+  cd /opt/k8s-mirror
+  sha512sum --check --quiet SHA512SUMS 2>/dev/null | grep FAILED | cut -d: -f1 > /root/failed-binaries.txt
+  xargs rm -f < /root/failed-binaries.txt

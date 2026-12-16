@@ -1,0 +1,31 @@
+id: verify-drill-1
+skill: binary-verify
+kind: drill
+area: supply-chain
+title: Which file fails?
+scope: node
+target_time: 45
+variables:
+  bad: [kubectl, kubeadm]
+setup: |
+  d=/root/cc-drill-sums; rm -rf $d; mkdir -p $d
+  for b in kubeadm kubectl; do cp /usr/bin/$b $d/; done
+  (cd $d && sha512sum kubeadm kubectl > SHA512SUMS); printf x >> $d/{{bad}}; rm -f /root/cc-drill-failed.txt
+task: |
+  In `/root/cc-drill-sums`, write the name of the binary that fails `SHA512SUMS` into `/root/cc-drill-failed.txt`.
+hints: []
+checks:
+  - name: The failing binary
+    explain: cd /root/cc-drill-sums && sha512sum --check --quiet SHA512SUMS
+    node_cmd:
+      run: '[ "$(sed "s/[[:space:]:]*$//" /root/cc-drill-failed.txt 2>/dev/null)" = {{bad}} ] || { echo "not the failing file"; exit 1; }'
+solution:
+  imperative:
+    - cd /root/cc-drill-sums && sha512sum --check --quiet SHA512SUMS
+docs:
+  - title: sha512sum
+    url: https://man7.org/linux/man-pages/man1/sha512sum.1.html
+reset: |
+  rm -rf /root/cc-drill-sums /root/cc-drill-failed.txt
+solve: |
+  cd /root/cc-drill-sums && sha512sum --check --quiet SHA512SUMS 2>/dev/null | cut -d: -f1 > /root/cc-drill-failed.txt

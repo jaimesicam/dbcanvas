@@ -1,0 +1,222 @@
+id: binary-verify
+module: G12
+title: Verify platform binaries
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Checksums before you trust a binary
+    story: >-
+      **LL-1201 from Pret Zell:** someone has been "helpfully" mirroring Kubernetes binaries on a file share.
+      Before anything from there touches a node, prove each file is the one the project released.
+    minutes: 30
+    lesson:
+      - id: why
+        title: A binary you did not build
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              kubelet and kubeadm run as root on every node. A modified copy, from a compromised mirror or
+              a man in the middle, owns the node. The Kubernetes project publishes a checksum next to every
+              binary: `https://dl.k8s.io/release/v1.36.8/bin/linux/amd64/kubectl.sha512`. If the file's
+              SHA-512 hash matches the published one, it is the released file, byte for byte.
+            source: https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
+          - kind: annotated_yaml
+            text: |
+              curl -LO https://dl.k8s.io/release/v1.36.8/bin/linux/amd64/kubectl
+              curl -LO https://dl.k8s.io/release/v1.36.8/bin/linux/amd64/kubectl.sha512
+              echo "$(cat kubectl.sha512)  kubectl" | sha512sum --check
+            notes:
+              1: "The binary."
+              2: "Its published checksum: only the hash, no file name."
+              3: "Two spaces between hash and file name; prints kubectl: OK or FAILED."
+            cover: [3]
+            source: https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
+          - kind: exercise
+            lab: verify-learn-1
+
+      - id: check
+        title: sha512sum --check
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `sha512sum file` prints the hash and the name. `sha512sum --check SUMS` reads lines of
+              `<hash>  <file>` and prints `file: OK` or `file: FAILED` for each, exiting non-zero if any
+              failed; `--quiet` prints only the failures. Release pages often ship one SHA512SUMS file for
+              all binaries. The hash says nothing about where the checksum came from: fetch it from the
+              project, not from the same mirror as the binary.
+            source: https://man7.org/linux/man-pages/man1/sha512sum.1.html
+          - kind: predict
+            q: "The binary and its .sha512 both come from the same unofficial mirror, and they match. Is the binary genuine?"
+            options: [You cannot tell, Yes, No]
+            answer: 0
+            why: Whoever changed the binary could change its checksum too.
+            source: https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
+
+      - id: nodes
+        title: Binaries already on a node
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              The same check works on installed files: `sha512sum /usr/bin/kubelet` on each node against
+              the release checksum for that version and architecture (`kubelet --version`, `uname -m`).
+              A node whose hash differs from the others for the same version has been changed.
+            source: https://kubernetes.io/releases/download/
+          - kind: quiz
+            questions:
+              - q: "Two nodes run kubelet v1.36.8 on the same architecture, with different SHA-512 hashes. What does it mean?"
+                options: [One of them is not the released file, Nothing, They were installed on different days]
+                answer: 0
+                why: The same release file has one hash.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which command prints only the files whose checksum fails?"
+                options: ["sha512sum --check --quiet SUMS", "sha512sum SUMS", "sha512sum --status"]
+                answer: 0
+                why: "--quiet hides the OK lines."
+          - kind: docs_hunt
+            items:
+              - q: Find the Kubernetes page on downloading releases.
+                accept: ["https://kubernetes.io/releases/download/"]
+                path: Releases → Download Kubernetes
+    concept_checks:
+      - q: Where should the checksum come from?
+        options: [The project's release server, The same mirror as the binary, The node]
+        answer: 0
+        why: A checksum from the same source proves nothing.
+      - q: How many spaces separate hash and file name in a SUMS line?
+        options: ["Two", "One", "A tab"]
+        answer: 0
+        why: Two spaces mark text mode in sha512sum's format.
+    imperative:
+      - echo "$(cat kubectl.sha512)  kubectl" | sha512sum --check
+      - sha512sum --check --quiet SHA512SUMS
+    yaml: |
+      3f2a...e91c  kubectl
+      9b07...41d2  kubelet
+    know_by_heart:
+      - id: check
+        kind: cloze
+        prompt: "Verify files against a sums file: sha512sum ____ SHA512SUMS"
+        answer: "--check"
+        source: https://man7.org/linux/man-pages/man1/sha512sum.1.html
+    look_it_up:
+      - "The URL pattern of a release checksum on dl.k8s.io"
+    hook: "Hash from the project, file from anywhere: they must match byte for byte."
+    labs:
+      guided: verify-basic-1
+      gate: [verify-basic-2, verify-basic-3]
+    read_more:
+      - title: Install and set up kubectl on Linux (verify the binary)
+        url: https://kubernetes.io/docs/tasks/tools/install-kubectl-linux/
+  intermediate:
+    title: Images by digest
+    story: >-
+      **LL-1204 from Pret Zell:** a tag can be moved to a different image at any time. For the payment
+      services, run exactly the image that was reviewed, and check the nodes run the same binaries.
+    minutes: 30
+    lesson:
+      - id: digest
+        title: Tags move, digests do not
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              `nginx:1.27` is a name someone can point at new content. `nginx@sha256:<digest>` is the
+              hash of the image manifest: the runtime refuses anything else. The digest the node pulled is
+              in the Pod's status, `.status.containerStatuses[0].imageID`, and in `crictl images
+              --digests` on the node. Pinning a Deployment to it makes the image immutable.
+            source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get pods -n kube-system -l component=kube-apiserver -o jsonpath='{.items[0].status.containerStatuses[0].imageID}'"
+            notice: The part after @ is the digest of the image the node runs.
+            source: https://kubernetes.io/docs/concepts/containers/images/
+          - kind: exercise
+            lab: verify-learn-2
+
+      - id: pin
+        title: Pinning a workload
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl set image deploy/x c=nginx@sha256:<digest>` (or `nginx:1.27@sha256:<digest>`,
+              where the tag is only a label) pins it. Take the digest from a Pod that runs the reviewed
+              version, or from the registry, never from a guess.
+            source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+          - kind: predict
+            q: "The image is nginx:1.27@sha256:abc… and someone retags nginx:1.27. What does the next Pod run?"
+            options: [The image with digest abc…, The new 1.27, It fails to start]
+            answer: 0
+            why: With a digest, the tag is ignored.
+            source: https://kubernetes.io/docs/concepts/containers/images/#image-names
+
+      - id: compare
+        title: Comparing nodes
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              To find a changed binary without the release file, compare nodes:
+              `for n in node1 node2; do ssh $n sha512sum /usr/bin/kubeadm /usr/bin/kubectl
+              /usr/bin/kubelet; done | sort` and look for the hash that appears once.
+            source: https://man7.org/linux/man-pages/man1/sha512sum.1.html
+          - kind: quiz
+            questions:
+              - q: "Which field holds the digest a Pod's container actually runs?"
+                options: [".status.containerStatuses[].imageID", ".spec.containers[].image", ".metadata.annotations"]
+                answer: 0
+                why: The spec has what was asked for; the status has what runs.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "What does the digest in an image reference identify?"
+                options: [The exact image manifest, The registry, The newest version]
+                answer: 0
+                why: It is the hash of the manifest.
+          - kind: docs_hunt
+            items:
+              - q: Find the Images page section on image names.
+                accept: ["https://kubernetes.io/docs/concepts/containers/images/#image-names"]
+                path: Concepts → Containers → Images → Image names
+    concept_checks:
+      - q: How do you pin a Deployment's container to a digest?
+        options: ["kubectl set image deploy/x c=repo@sha256:<d>", "kubectl annotate deploy/x digest=<d>", "imagePullPolicy: Never"]
+        answer: 0
+        why: The digest goes in the image reference.
+    imperative:
+      - kubectl get pod <p> -o jsonpath='{.status.containerStatuses[0].imageID}'
+      - kubectl set image deploy/<d> <c>=<repo>@sha256:<digest>
+    yaml: |
+      containers:
+      - name: web
+        image: nginx@sha256:<digest>
+    know_by_heart:
+      - id: field
+        kind: field
+        prompt: "The Pod status field with the running image's digest"
+        answer: ".status.containerStatuses[].imageID"
+        source: https://kubernetes.io/docs/concepts/containers/images/
+    look_it_up:
+      - "crictl images --digests on a node"
+    hook: "Run digests, not tags; the hash that appears once is the changed binary."
+    labs:
+      guided: verify-int-1
+      gate: [verify-int-2, verify-int-3]
+    read_more:
+      - title: Images
+        url: https://kubernetes.io/docs/concepts/containers/images/

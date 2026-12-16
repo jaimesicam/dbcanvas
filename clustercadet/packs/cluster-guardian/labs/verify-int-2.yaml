@@ -1,0 +1,39 @@
+id: verify-int-2
+skill: binary-verify
+title: The odd node out
+scope: node
+target_time: 420
+variables:
+  bin: [kubeadm, kubelet]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'mkdir -p /root/.clustercadet; cp -p /usr/bin/{{bin}} /root/.clustercadet/{{bin}}-{{instance}}.orig; printf "cc{{instance}}" >> /usr/bin/{{bin}}'
+  rm -f /root/odd-binary.txt
+task: |
+  **LL-1205 from Pret Zell:** one of `/usr/bin/kubeadm`, `/usr/bin/kubectl` or `/usr/bin/kubelet` on one node differs from the same version
+  everywhere else. Compare all nodes and write `<node> <path>` (for example `kube09 /usr/bin/kubectl`) into `/root/odd-binary.txt` on
+  {{control_plane}}. Leave it in place for the forensics team.
+hints:
+  - "for n in $(kubectl get nodes -o name | cut -d/ -f2); do ssh $n sha512sum /usr/bin/kubeadm /usr/bin/kubectl /usr/bin/kubelet | sed \"s|^|$n |\"; done"
+  - "Sort by hash; the line whose hash appears once is the odd one."
+checks:
+  - name: odd-binary.txt names the node and the file
+    explain: "{{worker2}}'s {{bin}} has a hash no other node has."
+    node_cmd:
+      run: '[ "$(tr -s "[:space:]" " " < /root/odd-binary.txt 2>/dev/null | sed "s/ $//")" = "{{worker2}} /usr/bin/{{bin}}" ] || { echo "it says: $(cat /root/odd-binary.txt 2>/dev/null)"; exit 1; }'
+solution:
+  imperative:
+    - "for n in $(kubectl get nodes -o name | cut -d/ -f2); do ssh $n sha512sum /usr/bin/kubeadm /usr/bin/kubectl /usr/bin/kubelet | sed \"s|^|$n |\"; done | sort -k2"
+    - echo "{{worker2}} /usr/bin/{{bin}}" > /root/odd-binary.txt
+docs:
+  - title: sha512sum
+    url: https://man7.org/linux/man-pages/man1/sha512sum.1.html
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'o=/root/.clustercadet/{{bin}}-{{instance}}.orig; [ -f $o ] && cp -p $o /usr/bin/{{bin}}; rm -f $o' 2>/dev/null
+  rm -f /root/odd-binary.txt
+solve: |
+  for n in $(kubectl get nodes -o name | cut -d/ -f2); do
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n sha512sum /usr/bin/kubeadm /usr/bin/kubectl /usr/bin/kubelet | sed "s|^|$n |"
+  done > /tmp/cc-hashes-{{instance}}
+  h=$(awk '{print $2}' /tmp/cc-hashes-{{instance}} | sort | uniq -u)
+  awk -v h="$h" '$2==h {print $1, $3}' /tmp/cc-hashes-{{instance}} > /root/odd-binary.txt
+  rm -f /tmp/cc-hashes-{{instance}}
