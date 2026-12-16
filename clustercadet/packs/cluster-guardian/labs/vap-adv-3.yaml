@@ -7,6 +7,12 @@ variables:
   ns: [shop, orders]
 namespaces: ["{{ns}}-a", "{{ns}}-b"]
 setup: |
+  # Aggregated API servers such as Calico's run the same admission policies, and need to read
+  # ConfigMaps for any policy that takes them as params, or they stop being ready.
+  if kubectl get serviceaccount calico-apiserver -n calico-system >/dev/null 2>&1; then
+    kubectl create clusterrole clustercadet-policy-params --verb=get,list,watch --resource=configmaps --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    kubectl create clusterrolebinding clustercadet-policy-params --clusterrole=clustercadet-policy-params --serviceaccount=calico-system:calico-apiserver --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  fi
   # Kubernetes 1.36 API server bug: once the last policy that reads ConfigMaps as params is deleted,
   # later ones find no params until the API server restarts. A permanent policy that matches nothing
   # keeps that lookup alive, so it is never the last one.
