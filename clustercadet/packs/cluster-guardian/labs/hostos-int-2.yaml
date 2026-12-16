@@ -10,6 +10,9 @@ setup: |
   ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} bash -s <<'CC'
   mksock() { printf "[Unit]\nDescription=%s\n[Socket]\nListenStream=0.0.0.0:%s\nAccept=yes\n[Install]\nWantedBy=sockets.target\n" "$1" "$2" > /etc/systemd/system/$1.socket; printf "[Service]\nExecStart=/bin/cat\nStandardInput=socket\n" > /etc/systemd/system/$1@.service; systemctl daemon-reload; systemctl enable --now $1.socket >/dev/null 2>&1; }
   mksock {{unit}} {{port}}
+  systemctl disable --now {{unit}}.socket >/dev/null 2>&1
+  mv /etc/systemd/system/{{unit}}.socket /etc/systemd/system/{{unit}}@.service /usr/lib/systemd/system/
+  systemctl daemon-reload; systemctl enable --now {{unit}}.socket >/dev/null 2>&1
   CC
 task: |
   **LL-1185 from Pret Zell:** `{{unit}}.socket` on {{worker1}} opens port {{port}}. Close it, and make sure nothing, not even
@@ -36,6 +39,6 @@ docs:
   - title: systemctl
     url: https://man7.org/linux/man-pages/man1/systemctl.1.html
 reset: |
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'systemctl unmask {{unit}}.socket; systemctl disable --now {{unit}}.socket; rm -f /etc/systemd/system/{{unit}}.socket /etc/systemd/system/{{unit}}@.service; systemctl daemon-reload' >/dev/null 2>&1
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'systemctl unmask {{unit}}.socket; systemctl disable --now {{unit}}.socket; rm -f /etc/systemd/system/{{unit}}.socket /etc/systemd/system/{{unit}}@.service /usr/lib/systemd/system/{{unit}}.socket /usr/lib/systemd/system/{{unit}}@.service; systemctl daemon-reload' >/dev/null 2>&1
 solve: |
   ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'systemctl disable --now {{unit}}.socket; systemctl mask {{unit}}.socket' >/dev/null 2>&1

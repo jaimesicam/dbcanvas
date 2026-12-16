@@ -5,25 +5,25 @@ title: Which package owns it?
 scope: node
 target_time: 120
 setup: |
-  mkdir -p /root/cc-learn; rm -f /root/cc-learn/ss-pkg.txt
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/modprobe-pkg.txt
 task: |
-  On {{control_plane}}, write the name of the package that installed `/usr/bin/ss` into `/root/cc-learn/ss-pkg.txt`.
+  On {{control_plane}}, write the name of the package that installed `/usr/sbin/modprobe` into `/root/cc-learn/modprobe-pkg.txt`.
 hints:
-  - "dpkg -S /usr/bin/ss"
+  - "dpkg -S /usr/sbin/modprobe"
 checks:
-  - name: The package that owns /usr/bin/ss
+  - name: The package that owns /usr/sbin/modprobe
     explain: "dpkg -S prints package: path."
     node_cmd:
       run: |
-        want=$(dpkg -S /usr/bin/ss 2>/dev/null | cut -d: -f1)
-        [ "$(tr -d '[:space:]' < /root/cc-learn/ss-pkg.txt 2>/dev/null)" = "$want" ] || { echo "not the package"; exit 1; }
+        want=$(dpkg -S /usr/sbin/modprobe 2>/dev/null | cut -d: -f1)
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-learn/modprobe-pkg.txt 2>/dev/null)" = "$want" ] || { echo "not the package"; exit 1; }
 solution:
   imperative:
-    - "dpkg -S /usr/bin/ss | cut -d: -f1 > /root/cc-learn/ss-pkg.txt"
+    - "dpkg -S /usr/sbin/modprobe | cut -d: -f1 > /root/cc-learn/modprobe-pkg.txt"
 docs:
   - title: dpkg
     url: https://man7.org/linux/man-pages/man1/dpkg.1.html
 reset: |
-  rm -f /root/cc-learn/ss-pkg.txt
+  rm -f /root/cc-learn/modprobe-pkg.txt
 solve: |
-  dpkg -S /usr/bin/ss | cut -d: -f1 > /root/cc-learn/ss-pkg.txt
+  dpkg -S /usr/sbin/modprobe | cut -d: -f1 > /root/cc-learn/modprobe-pkg.txt

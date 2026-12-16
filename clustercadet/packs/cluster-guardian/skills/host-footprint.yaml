@@ -169,7 +169,8 @@ levels:
             text: >-
               A disabled unit can still be started by hand or as a dependency of another unit.
               `systemctl mask x` links it to /dev/null so nothing can start it; `systemctl
-              is-enabled x` then prints `masked`. Use it for services that must never run on a node.
+              is-enabled x` then prints `masked`. Masking only works for units shipped in `/usr/lib/systemd/system`; a unit file
+              written straight into `/etc/systemd/system` must be removed instead. Use it for services that must never run on a node.
             source: https://man7.org/linux/man-pages/man1/systemctl.1.html
           - kind: quiz
             questions:
