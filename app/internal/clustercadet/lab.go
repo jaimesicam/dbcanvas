@@ -20,6 +20,9 @@ const LabLabel = "clustercadet.lab"
 
 var placeholderRe = regexp.MustCompile(`\{\{\s*([a-z][a-z0-9_]*)\s*\}\}`)
 
+// LessonNSPrefix starts the namespaces lessons and their exercises work in.
+const LessonNSPrefix = "cc-learn-"
+
 // builtins are the placeholders every lab can use.
 var builtins = map[string]bool{"instance": true, "control_plane": true, "worker1": true, "worker2": true, "worker3": true}
 
@@ -411,7 +414,11 @@ func SetupScript(l *LabFile, inst Instance) (string, error) {
 	}
 	for _, ns := range nss {
 		fmt.Fprintf(&b, "if kubectl get ns %s >/dev/null 2>&1; then\n  owner=$(kubectl get ns %s -o jsonpath='{.metadata.labels.clustercadet\\.lab}')\n", sq(ns), sq(ns))
-		fmt.Fprintf(&b, "  if [ -z \"$owner\" ]; then echo %s >&2; exit 3; fi\n", sq("namespace "+ns+" already exists and was not made by a lab; delete it (kubectl delete ns "+ns+") and start again"))
+		// A lesson's namespace (cc-learn-*) is Cluster Cadet's even when the learner made it
+		// while following the lesson: an exercise starts it afresh.
+		if !strings.HasPrefix(ns, LessonNSPrefix) {
+			fmt.Fprintf(&b, "  if [ -z \"$owner\" ]; then echo %s >&2; exit 3; fi\n", sq("namespace "+ns+" already exists and was not made by a lab; delete it (kubectl delete ns "+ns+") and start again"))
+		}
 		fmt.Fprintf(&b, "  kubectl delete ns %s --wait=true --timeout=60s >/dev/null\nfi\n", sq(ns))
 		fmt.Fprintf(&b, "kubectl create ns %s >/dev/null\nkubectl label ns %s %s=%s --overwrite >/dev/null\n", sq(ns), sq(ns), LabLabel, sq(inst.ID))
 	}

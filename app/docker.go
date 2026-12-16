@@ -294,6 +294,46 @@ func (d *Docker) ImagePull(ctx context.Context, repo, tag, platform string) erro
 	}
 }
 
+// ImageID is a local image's ID ("" when it is not there).
+func (d *Docker) ImageID(ctx context.Context, ref string) (string, error) {
+	resp, err := d.do(ctx, "GET", "/images/"+ref+"/json", nil)
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode == 404 {
+		drain(resp)
+		return "", nil
+	}
+	if resp.StatusCode != 200 {
+		return "", errBody("inspect image", resp)
+	}
+	var out struct {
+		ID string `json:"Id"`
+	}
+	if err := json.Unmarshal(drain(resp), &out); err != nil {
+		return "", err
+	}
+	return out.ID, nil
+}
+
+// ContainerImageID is the ID of the image a container was created from.
+func (d *Docker) ContainerImageID(ctx context.Context, id string) (string, error) {
+	resp, err := d.do(ctx, "GET", "/containers/"+id+"/json", nil)
+	if err != nil {
+		return "", err
+	}
+	if resp.StatusCode != 200 {
+		return "", errBody("inspect container", resp)
+	}
+	var out struct {
+		Image string `json:"Image"`
+	}
+	if err := json.Unmarshal(drain(resp), &out); err != nil {
+		return "", err
+	}
+	return out.Image, nil
+}
+
 // ImageArch is a local image's architecture (amd64, arm64).
 func (d *Docker) ImageArch(ctx context.Context, ref string) (string, error) {
 	resp, err := d.do(ctx, "GET", "/images/"+ref+"/json", nil)

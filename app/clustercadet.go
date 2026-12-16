@@ -281,6 +281,32 @@ func (a *App) clusterCadetResolve(st Stack, doc designDoc, f designFrame) ([]clu
 
 // ---------------------------------------------------------------- provisioning
 
+// clusterCadetStale reports whether a running Cluster Cadet node was created from an older
+// build of its image than the one tagged now. A deploy then provisions it again: the app
+// keeps nothing (progress is in the data folder, labs on the cluster are kept in its
+// deployment record), so a newer build reaches the learner without destroying the stack.
+func (a *App) clusterCadetStale(ctx context.Context, d Deployment) bool {
+	if d.State != DeployRunning || d.ContainerID == "" {
+		return false
+	}
+	var dk *Docker
+	switch e := a.engCtx(ctx).(type) {
+	case *Docker:
+		dk = e
+	case *engineRouter:
+		dk = e.dockerFor(d.ContainerID)
+	}
+	if dk == nil {
+		return false
+	}
+	want, err := dk.ImageID(ctx, clusterCadetImage)
+	if err != nil || want == "" {
+		return false
+	}
+	have, err := dk.ContainerImageID(ctx, d.ContainerID)
+	return err == nil && have != "" && have != want
+}
+
 func (a *App) provisionClusterCadet(st Stack, n designNode, doc designDoc) {
 	domain := envOr("DOMAIN", "example.net")
 	host := firstNonEmpty(stackHostnames(doc)[n.ID], sanitizeName(n.Label))

@@ -84,8 +84,10 @@ export function TerminalProvider({ children }) {
   const shareRef = useRef(share)
   shareRef.current = share
 
-  // attach creates a session from a socket URL: the xterm, its host div, its window tab.
-  const attach = useCallback(({ id, title, url, shared, stackId, nodeId, user, pod }) => {
+  // attach creates a session from a socket URL: the xterm, its host div, its window tab. conn,
+  // given instead of a URL, is a relay with a WebSocket's shape (send, close, onmessage, …):
+  // a terminal another page draws, moved into a window here (attachRelay).
+  const attach = useCallback(({ id, title, url, conn, shared, stackId, nodeId, user, pod, back }) => {
     const term = new Terminal({
       fontSize: fontSizeRef.current, cursorBlink: true, convertEol: false,
       fontFamily: TERM_FONT, ...xtermOptions(termDarkRef.current),
@@ -101,11 +103,11 @@ export function TerminalProvider({ children }) {
       try { fit.fit() } catch { /* */ }
     })
 
-    const ws = new WebSocket(url)
-    ws.binaryType = 'arraybuffer'
+    const ws = conn || new WebSocket(url)
+    if (!conn) ws.binaryType = 'arraybuffer'
     const enc = new TextEncoder()
 
-    ws.onmessage = (e) => term.write(new Uint8Array(e.data))
+    ws.onmessage = (e) => term.write(typeof e.data === 'string' ? e.data : new Uint8Array(e.data))
     ws.onopen = () => {
       setStatus(id, 'connected')
       try { ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows })) } catch { /* */ }
@@ -122,8 +124,20 @@ export function TerminalProvider({ children }) {
     host.style.background = xtermOptions(termDarkRef.current).theme.background
 
     termsRef.current.set(id, { term, fit, ws, host, opened: false, shared })
-    setSessions((ss) => [...ss, { id, title, status: 'connecting', shared: !!shared, stackId, nodeId, user: user || '', pod: pod?.name || '' }])
+    setSessions((ss) => [...ss, { id, title, status: 'connecting', shared: !!shared, stackId, nodeId, user: user || '', pod: pod?.name || '', back: back || '' }])
+    if (conn) setTimeout(() => { try { ws.onopen?.() } catch { /* */ } }, 0)
   }, [setStatus])
+
+  // attachRelay draws a terminal another page relays (a Cluster Cadet lab terminal) in a
+  // window here, as a tab like any other: the same shell, only drawn here. Closing the tab
+  // gives it back to the page (back names where it goes).
+  const relays = useRef(0)
+  const attachRelay = useCallback(({ win, title, stackId, nodeId, conn, back }) => {
+    const id = `relay:${win}:${++relays.current}`
+    attach({ id, title, conn, stackId, nodeId, back })
+    dockRef.current?.focusSoon(`term:${id}`)
+    return id
+  }, [attach])
 
   // pod, when given, opens the console one layer further in: inside a container of a
   // pod in the Kubernetes cluster this node runs, rather than in the node itself
@@ -221,7 +235,7 @@ export function TerminalProvider({ children }) {
     }
   }, [share.active, share.sid, share.terms, attach, dropTerminal])
 
-  const value = { sessions, openTerminal, closeTerminal, canClose, setConsoleNodes }
+  const value = { sessions, openTerminal, closeTerminal, canClose, setConsoleNodes, attachRelay, dropRelay: dropTerminal }
   const labels = tabLabels(sessions)
   return (
     <TermCtx.Provider value={value}>
@@ -230,7 +244,15 @@ export function TerminalProvider({ children }) {
         <DockPanel key={s.id} id={`term:${s.id}`} title={s.title} tab={labels.get(s.id)?.tab} tip={labels.get(s.id)?.tip} status={s.status} stackId={s.stackId}
           icon={<Icon.Terminal size={12} />} onClose={() => closeTerminal(s.id)}
           onFocus={() => termsRef.current.get(s.id)?.term.focus()}
-          header={!s.shared && s.nodeId && !s.pod ? (
+          header={s.back ? (
+            <>
+              <span className="min-w-0 truncate font-mono text-[11px] opacity-70" title={s.title}>{s.title}</span>
+              <button type="button" onClick={() => dropTerminal(s.id)} title="The same shell goes back into the Cluster Cadet window"
+                className="ml-auto flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-muted hover:bg-surface2 hover:text-fg">
+                Back to {s.back}
+              </button>
+            </>
+          ) : !s.shared && s.nodeId && !s.pod ? (
             // The row says which node and user this console is on (a tab shows a short name), and
             // holds the way to another one.
             <>

@@ -154,6 +154,8 @@ export function BrowserProvider({ children }) {
   // watches, and the page is told which it is (control). A page says dbcanvas:term-hello
   // when it loads, and is offered every shared terminal of its window.
   const terms = useTerminals()
+  const termsLive = useRef(terms)
+  termsLive.current = terms
   const relays = useRef(new Map()) // window id → Set of relay closers
   const relayed = useRef(new Map()) // shared terminal id → its relay's closer here
   const asked = useRef(new Map()) // owner tag → { win, port } of the page that asked
@@ -188,6 +190,7 @@ export function BrowserProvider({ children }) {
       if (done) return
       done = true
       clearInterval(watch)
+      if (surface) { const s = surface; surface = null; try { s.fake.onclose?.() } catch { /* */ } termsLive.current?.dropRelay?.(s.id) }
       set.delete(stop)
       if (sharedId && relayed.current.get(sharedId) === stop) relayed.current.delete(sharedId)
       try { ws?.close() } catch { /* */ }
@@ -195,6 +198,47 @@ export function BrowserProvider({ children }) {
       port.close()
     }
     stop.control = (driving) => tell({ type: 'control', driving })
+    // The page may move its terminal into a DBCanvas window (detach): the same socket then
+    // also feeds a terminal tab here, whose keys go to the shell and, as typed, to the page
+    // (it keeps the command lines for its debrief). The page keeps drawing it out of sight,
+    // so giving it back loses nothing. ring is the recent output, to fill the new tab in.
+    const ring = []
+    let ringBytes = 0
+    const size = (d) => (typeof d === 'string' ? d.length : d.byteLength)
+    const keepOut = (d) => {
+      ring.push(typeof d === 'string' ? d : d.slice(0))
+      ringBytes += size(d)
+      while (ringBytes > 262144 && ring.length > 1) ringBytes -= size(ring.shift())
+    }
+    let surface = null // { id, fake }
+    const detach = (title, nodeId) => {
+      if (surface || !termsLive.current?.attachRelay) return
+      const fake = {
+        readyState: 1, onmessage: null, onopen: null, onclose: null, onerror: null,
+        send: (d) => {
+          if (!ws || ws.readyState !== WebSocket.OPEN) return
+          const driving = !sharedId || !!sessRef.current.isDriver
+          if (typeof d === 'string') { if (driving) ws.send(d); return }
+          if (!driving) return
+          ws.send(d)
+          tell({ type: 'typed', data: d })
+        },
+        close: () => {
+          if (fake.readyState === 3) return
+          fake.readyState = 3
+          if (surface?.fake === fake) {
+            surface = null
+            tell({ type: 'placed', where: 'page' })
+          }
+        },
+      }
+      const id = termsLive.current.attachRelay({ win: win.id, title: title || 'Terminal', stackId: win.stackId, nodeId, conn: fake, back: win.title || 'the page' })
+      surface = { id, fake }
+      setTimeout(() => { for (const d of ring) fake.onmessage?.({ data: typeof d === 'string' ? d : d.slice(0) }) }, 0)
+      tell({ type: 'placed', where: 'dbcanvas' })
+    }
+    const giveBack = () => { if (surface) termsLive.current?.dropRelay?.(surface.id) }
+    stop.giveBack = giveBack
     const watch = setInterval(() => { if (Date.now() - seen > 45000) stop() }, 5000)
     set.add(stop)
     if (sharedId) relayed.current.set(sharedId, stop)
@@ -207,7 +251,11 @@ export function BrowserProvider({ children }) {
         tell({ type: 'open' })
         if (sharedId) stop.control(!!sessRef.current.isDriver)
       }
-      ws.onmessage = (e) => tell({ type: 'data', data: e.data }, typeof e.data === 'string' ? [] : [e.data])
+      ws.onmessage = (e) => {
+        keepOut(e.data)
+        if (surface) surface.fake.onmessage?.({ data: typeof e.data === 'string' ? e.data : e.data.slice(0) })
+        tell({ type: 'data', data: e.data }, typeof e.data === 'string' ? [] : [e.data])
+      }
       ws.onclose = () => {
         if (done) return
         const still = sharedId && sessRef.current.active && sessRef.current.terms.some((t) => t.id === sharedId)
@@ -220,6 +268,8 @@ export function BrowserProvider({ children }) {
       const m = e.data || {}
       seen = Date.now()
       const open = ws && ws.readyState === WebSocket.OPEN
+      if (m.type === 'detach') { detach(String(m.title || ''), String(m.nodeId || '')); return }
+      if (m.type === 'return') { giveBack(); return }
       if (m.type === 'data' && open) ws.send(m.data)
       else if (m.type === 'resize' && open && (!sharedId || sessRef.current.isDriver)) {
         ws.send(JSON.stringify({ type: 'resize', cols: m.cols | 0, rows: m.rows | 0 }))
@@ -262,12 +312,27 @@ export function BrowserProvider({ children }) {
     const on = (ev) => {
       const d = ev.data
       if (ev.origin !== location.origin || !d || typeof d !== 'object') return
-      if (!['dbcanvas:open-terminal', 'dbcanvas:open-stack', 'dbcanvas:term-attach', 'dbcanvas:term-hello'].includes(d.type)) return
+      if (!['dbcanvas:open-terminal', 'dbcanvas:open-stack', 'dbcanvas:term-attach', 'dbcanvas:term-hello', 'dbcanvas:arrange'].includes(d.type)) return
       let win = null
       for (const f of document.querySelectorAll('iframe[data-win]')) {
         if (f.contentWindow === ev.source) win = winsRef.current.find((w) => w.id === f.dataset.win)
       }
       if (!win || !TERM_KINDS.has(win.kind) || Number(d.stackId) !== win.stackId) return
+      if (d.type === 'dbcanvas:arrange') {
+        // Beside the lesson: the page's window on the left half, its terminal's on the right.
+        const dk = dockRef.current
+        if (!dk) return
+        const mine = dk.wins.find((w) => w.tabs.includes(dockId(win.id)))
+        const tw = dk.wins.find((w) => w.tabs.some((t) => t.startsWith(`term:relay:${win.id}:`)))
+        if (d.layout === 'free') {
+          if (mine) dk.patchWin(mine.id, { mode: 'free', min: false })
+          if (tw) dk.patchWin(tw.id, { mode: 'free', min: false })
+          return
+        }
+        if (mine) dk.patchWin(mine.id, { mode: tw ? 'left' : 'full', min: false })
+        if (tw) dk.patchWin(tw.id, { mode: 'right', min: false })
+        return
+      }
       if (d.type === 'dbcanvas:open-stack') {
         dispatchEvent(new CustomEvent('dbcanvas:open-stack', { detail: win.stackId }))
         return

@@ -1127,8 +1127,19 @@ func checkLab(p *Pack, id string, l *LabFile, skills map[string]*SkillFile, bad 
 			bad("%s: an exercise needs hints and a solution", where)
 		}
 		for _, ns := range l.Namespaces {
-			if !strings.HasPrefix(ns, "cc-learn-") {
-				bad("%s: an exercise works in cc-learn-* namespaces only, not %q", where, ns)
+			// A namespace may be a variable: every value it can take must be a lesson's.
+			names := []string{ns}
+			if m := placeholderRe.FindStringSubmatch(ns); m != nil && len(l.Variables[m[1]]) > 0 {
+				names = nil
+				for _, v := range l.Variables[m[1]] {
+					names = append(names, strings.Replace(ns, m[0], v, 1))
+				}
+			}
+			for _, n := range names {
+				// The lesson's own steps use {{ns}}, which the page fills in as cc-learn-<skill>.
+				if n != LessonNSPrefix+l.Skill {
+					bad("%s: an exercise works in its lesson's namespace %s%s, not %q", where, LessonNSPrefix, l.Skill, n)
+				}
 			}
 		}
 	case "drill":

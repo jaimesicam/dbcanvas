@@ -2589,7 +2589,10 @@ func (a *App) handleDeployStack(w http.ResponseWriter, r *http.Request) {
 			// itself, not by adding canvas nodes. Re-enter it when the planned
 			// instance set has changed so the new instances get built; provisionAIO
 			// reuses the container and skips the ones already there.
-			if !(n.Type == "aio" && d.State == DeployRunning && aioNeedsRedeploy(a, st, n, d)) {
+			// A Cluster Cadet node on an older build of its image is provisioned again, so a
+			// newer build reaches it (clusterCadetStale).
+			if !(n.Type == "aio" && d.State == DeployRunning && aioNeedsRedeploy(a, st, n, d)) &&
+				!(n.Type == "clustercadet" && a.clusterCadetStale(bg, d)) {
 				continue
 			}
 		}
