@@ -1,0 +1,36 @@
+id: inv-drill-1
+skill: incident-investigation
+kind: drill
+area: runtime
+title: Which Pod calls out?
+scope: namespace
+target_time: 60
+variables:
+  ns: [cc-drill-investigation]
+  bad: [b, c]
+namespaces: ["{{ns}}"]
+setup: |
+  for a in a b c d; do
+    if [ $a = {{bad}} ]; then m="connect 203.0.113.9"; else m="ok"; fi
+    kubectl run $a -n {{ns}} --image=busybox:1.36 -- sh -c "echo $m; sleep 86400" >/dev/null
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=120s >/dev/null
+  rm -f /root/cc-drill-pod.txt
+task: |
+  Write the name of the Pod in `{{ns}}` whose log mentions `203.0.113.9` into `/root/cc-drill-pod.txt`.
+hints: []
+checks:
+  - name: The Pod
+    explain: "for p in a b c d; do kubectl logs -n {{ns}} $p | grep -q 203.0.113.9 && echo $p; done"
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-pod.txt 2>/dev/null)" = {{bad}} ] || { echo "not the Pod"; exit 1; }'
+solution:
+  imperative:
+    - "for p in $(kubectl get pods -n {{ns}} -o name); do kubectl logs -n {{ns}} $p | grep -q 203.0.113.9 && echo ${p#pod/}; done > /root/cc-drill-pod.txt"
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -f /root/cc-drill-pod.txt
+solve: |
+  for p in $(kubectl get pods -n {{ns}} -o name); do kubectl logs -n {{ns}} $p | grep -q 203.0.113.9 && echo ${p#pod/}; done > /root/cc-drill-pod.txt

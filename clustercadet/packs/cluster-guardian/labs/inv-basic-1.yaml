@@ -1,0 +1,48 @@
+id: inv-basic-1
+skill: incident-investigation
+title: Talking to a bad address
+scope: cluster
+target_time: 360
+variables:
+  ns: [storefront, portal]
+  bad: [recommender, image-resizer]
+  ip: [203.0.113.66, 198.51.100.77]
+namespaces: ["{{ns}}"]
+setup: |
+  for a in cart search {{bad}} profile; do
+    if [ $a = {{bad}} ]; then msg="connect {{ip}}:4444 ok"; else msg="GET /healthz 200"; fi
+    kubectl create deployment $a -n {{ns}} --image=busybox:1.36 -- sh -c "while true; do echo \"\$(date +%T) $msg\"; sleep 5; done" >/dev/null
+  done
+  kubectl wait --for=condition=Available deploy --all -n {{ns}} --timeout=120s >/dev/null
+  sleep 6; rm -f /root/incident.txt
+task: |
+  **LL-1211 from Pret Zell:** the firewall saw connections from `{{ns}}` to `{{ip}}`. Find the Deployment whose Pods make them, write its
+  name into `/root/incident.txt`, and contain it: no Pod of it may run, but the Deployment must stay for the investigation.
+hints:
+  - "for p in $(kubectl get pods -n {{ns}} -o name); do kubectl logs -n {{ns}} $p | grep -q {{ip}} && echo $p; done"
+  - "kubectl scale deploy/<name> -n {{ns}} --replicas=0"
+checks:
+  - name: incident.txt names the Deployment
+    explain: Its Pods log the connections.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/incident.txt 2>/dev/null)" = "{{bad}}" ] || { echo "it says: $(cat /root/incident.txt 2>/dev/null)"; exit 1; }'
+  - name: "{{bad}} is contained, not deleted"
+    explain: Zero replicas, Deployment kept.
+    node_cmd:
+      run: |
+        r=$(kubectl get deploy {{bad}} -n {{ns}} -o jsonpath='{.spec.replicas}' 2>/dev/null) || { echo "the Deployment was deleted"; exit 1; }
+        [ "$r" = 0 ] || { echo "it has $r replicas"; exit 1; }
+        for a in cart search profile; do [ "$(kubectl get deploy $a -n {{ns}} -o jsonpath='{.status.availableReplicas}')" = 1 ] || { echo "$a was stopped too"; exit 1; }; done
+solution:
+  imperative:
+    - "for p in $(kubectl get pods -n {{ns}} -o name); do kubectl logs -n {{ns}} $p | grep -q {{ip}} && echo $p; done"
+    - echo {{bad}} > /root/incident.txt
+    - kubectl scale deploy/{{bad}} -n {{ns}} --replicas=0
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -f /root/incident.txt
+solve: |
+  echo {{bad}} > /root/incident.txt
+  kubectl scale deploy/{{bad}} -n {{ns}} --replicas=0 >/dev/null

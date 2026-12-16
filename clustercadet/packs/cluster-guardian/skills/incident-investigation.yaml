@@ -1,0 +1,214 @@
+id: incident-investigation
+module: G29
+title: Investigating an attack
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Find it, contain it, keep the evidence
+    story: >-
+      **LL-1211 from Pret Zell:** the firewall team reports a workload talking to a known bad address, and
+      somebody granted themselves cluster-admin overnight. Find out which, contain it, and record what you
+      found.
+    minutes: 30
+    lesson:
+      - id: order
+        title: Find, contain, then clean
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              In an incident, the first job is to know **what** is affected; the second is to stop it
+              spreading without destroying evidence; cleaning up comes last. Scaling a Deployment to 0
+              or isolating its Pods with a deny-all NetworkPolicy contains it; deleting the namespace
+              destroys the logs and the objects you need to explain what happened. Write down what you
+              find as you go.
+            source: https://kubernetes.io/docs/concepts/security/security-checklist/
+          - kind: predict
+            q: "A Deployment's Pods talk to a bad address. What contains it while keeping the Deployment to inspect?"
+            options: ["kubectl scale --replicas=0", "kubectl delete namespace", "kubectl delete deployment"]
+            answer: 0
+            why: The object, its spec and image stay; no Pod runs.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_scale/
+
+      - id: logs
+        title: Logs across many Pods
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl logs` reads one Pod; to search all of them, loop: `for p in $(kubectl get pods -A
+              -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{" "}{end}'); do
+              kubectl logs -n ${p%/*} ${p#*/} --all-containers 2>/dev/null | grep -q 203.0.113.66 &&
+              echo $p; done`. `--previous` reads a crashed container's last run.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+          - kind: exercise
+            lab: inv-learn-1
+
+      - id: rbac
+        title: Who gave themselves power
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              List every ClusterRoleBinding to `cluster-admin` and look at its subjects:
+              `kubectl get clusterrolebindings -o json | jq -r '.items[] | select(.roleRef.name=="cluster-admin")
+              | .metadata.name + " " + ([.subjects[]? | .kind + ":" + (.namespace // "") + ":" + .name] | join(","))'`.
+              kubeadm's own bindings name system groups; a ServiceAccount in an application namespace stands
+              out. The binding's `creationTimestamp` says when.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings
+          - kind: quiz
+            questions:
+              - q: "Which subject of a cluster-admin binding is expected on a kubeadm cluster?"
+                options: ["Group system:masters", "ServiceAccount shop:builder", "User intern"]
+                answer: 0
+                why: The default cluster-admin binding names system:masters.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which flag reads the logs of a container's previous, crashed run?"
+                options: ["--previous", "--since", "--tail"]
+                answer: 0
+                why: "--previous reads the last terminated container."
+          - kind: docs_hunt
+            items:
+              - q: Find the kubectl logs reference.
+                accept: ["https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/"]
+                path: Reference → kubectl → kubectl logs
+    concept_checks:
+      - q: What comes before cleaning up in an incident?
+        options: [Finding what is affected and containing it, Deleting the namespace, Rebooting the nodes]
+        answer: 0
+        why: Cleaning first destroys the evidence.
+      - q: How do you stop a Deployment's Pods without deleting the Deployment?
+        options: ["kubectl scale --replicas=0", "kubectl rollout undo", "kubectl label"]
+        answer: 0
+        why: The spec stays for inspection.
+    imperative:
+      - kubectl logs -n <ns> <pod> --all-containers | grep <ip>
+      - kubectl scale deploy/<d> -n <ns> --replicas=0
+      - kubectl get clusterrolebindings -o wide
+    yaml: |
+      kubectl scale deploy/miner -n shop --replicas=0
+    know_by_heart:
+      - id: order
+        kind: field
+        prompt: "The order of incident work"
+        answer: "find, contain, clean"
+        source: https://kubernetes.io/docs/concepts/security/security-checklist/
+    look_it_up:
+      - "Auditing: the API server's audit log records who did what"
+    hook: "Find what, contain without deleting, write it down, then clean."
+    labs:
+      guided: inv-basic-1
+      gate: [inv-basic-2, inv-basic-3]
+    read_more:
+      - title: kubectl logs
+        url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+  intermediate:
+    title: From a process on a node to a Pod
+    story: >-
+      **LL-1214 from Pret Zell:** a worker's CPU is pinned by a process named like a kernel thread. Trace it
+      back to the Pod that runs it, and find every other Pod from the same image.
+    minutes: 30
+    lesson:
+      - id: proc
+        title: A PID to a Pod
+        minutes: 10
+        blocks:
+          - kind: text
+            text: >-
+              Containers are ordinary processes on the node. `ps -eo pid,comm,args` on the node shows them;
+              `/proc/<pid>/cgroup` names the cgroup, which contains the Pod's UID (for example
+              `kubepods-besteffort-pod1b2c..._...slice`, with `_` in place of `-`). `kubectl get pods -A
+              -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,UID:.metadata.uid` maps it back.
+              `crictl ps` and `crictl inspect <id>` on the node give the same link through container IDs.
+            source: https://kubernetes.io/docs/concepts/architecture/cgroups/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "cat /proc/$(pgrep -o kubelet)/cgroup"
+            notice: The kubelet is not in a Pod, so it has no pod UID; a container's process has one.
+            source: https://man7.org/linux/man-pages/man7/cgroups.7.html
+          - kind: exercise
+            lab: inv-learn-2
+
+      - id: files
+        title: What changed inside a container
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A replaced Pod starts from the image again, so look before you delete: `kubectl exec <pod> --
+              find /tmp /var/tmp -newer /etc/hostname -type f` lists files written after the container
+              started. Copy anything you need out with `kubectl cp` first.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cp/
+          - kind: predict
+            q: "You delete a compromised Pod of a Deployment. Is the dropped file in the new Pod?"
+            options: [No, it starts from the image, Yes, Only if the node is the same]
+            answer: 0
+            why: Container filesystems are not kept, unless the file was on a volume.
+            source: https://kubernetes.io/docs/concepts/storage/volumes/
+
+      - id: image
+        title: Every Pod from a bad image
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              Once one image is known bad, find all Pods running it by digest, whatever the tag:
+              `kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}
+              {" "}{.status.containerStatuses[*].imageID}{"\n"}{end}' | grep <digest>`.
+            source: https://kubernetes.io/docs/concepts/containers/images/
+          - kind: quiz
+            questions:
+              - q: "Why search by imageID rather than by image name?"
+                options: [The same image can be pulled under different tags, Names are case sensitive, imageID is shorter]
+                answer: 0
+                why: The digest identifies the content.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where on the node is the link from a PID to its Pod UID?"
+                options: ["/proc/<pid>/cgroup", "/proc/<pid>/environ only", "/var/log/syslog"]
+                answer: 0
+                why: The cgroup path carries the pod UID.
+          - kind: docs_hunt
+            items:
+              - q: Find the kubectl cp reference.
+                accept: ["https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cp/"]
+                path: Reference → kubectl → kubectl cp
+    concept_checks:
+      - q: What does the cgroup of a container process contain that identifies its Pod?
+        options: [The Pod UID, The Pod name, The namespace]
+        answer: 0
+        why: kubepods slices are named after the Pod UID.
+    imperative:
+      - ps -eo pid,comm,args | grep <name>
+      - cat /proc/<pid>/cgroup
+      - kubectl get pods -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,UID:.metadata.uid
+    yaml: |
+      0::/kubepods.slice/kubepods-besteffort.slice/kubepods-besteffort-pod1b2c3d4e_5f60_...slice/cri-containerd-....scope
+    know_by_heart:
+      - id: cg
+        kind: cloze
+        prompt: "The file that links a PID to its Pod: /proc/<pid>/____"
+        answer: "cgroup"
+        source: https://man7.org/linux/man-pages/man7/cgroups.7.html
+    look_it_up:
+      - "crictl inspect's info.pid field"
+    hook: "PID → cgroup → pod UID → Pod; then every Pod with the same digest."
+    labs:
+      guided: inv-int-1
+      gate: [inv-int-2, inv-int-3]
+    read_more:
+      - title: About cgroup v2
+        url: https://kubernetes.io/docs/concepts/architecture/cgroups/

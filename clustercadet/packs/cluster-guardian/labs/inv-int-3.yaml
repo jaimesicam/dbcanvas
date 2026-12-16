@@ -1,0 +1,46 @@
+id: inv-int-3
+skill: incident-investigation
+title: Every Pod from the bad image
+scope: cluster
+target_time: 420
+variables:
+  ns1: [shop, crm]
+  ns2: [batch, reports]
+namespaces: ["{{ns1}}", "{{ns2}}"]
+setup: |
+  kubectl create deployment cache -n {{ns1}} --image=nginx:1.27 >/dev/null
+  kubectl create deployment api -n {{ns1}} --image=busybox:1.36 -- sleep 86400 >/dev/null
+  kubectl rollout status deploy/cache -n {{ns1}} --timeout=120s >/dev/null
+  d=$(kubectl get pods -n {{ns1}} -l app=cache -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
+  kubectl run export -n {{ns2}} --image="${d#docker.io/}" >/dev/null
+  kubectl create deployment worker -n {{ns2}} --image=busybox:1.36 -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/export -n {{ns2}} --timeout=120s >/dev/null
+  echo "${d##*@}" > /root/bad-image-digest.txt
+  rm -f /root/bad-image-pods.txt
+task: |
+  **LL-1216 from Pret Zell:** the image with digest in `/root/bad-image-digest.txt` is compromised. Some Pods use it under a tag, some by
+  digest. Write every Pod in `{{ns1}}` and `{{ns2}}` that runs it into `/root/bad-image-pods.txt` as `namespace/name`, one per line.
+hints:
+  - "kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{\" \"}{.status.containerStatuses[*].imageID}{\"\\n\"}{end}'"
+  - "grep for the digest, then keep the first field."
+checks:
+  - name: bad-image-pods.txt lists both
+    explain: Matched by imageID, not by the name in the spec.
+    node_cmd:
+      run: |
+        want=$(printf '%s\n' "{{ns1}}/$(kubectl get pods -n {{ns1}} -l app=cache -o jsonpath='{.items[0].metadata.name}')" "{{ns2}}/export" | sort | tr '\n' ' ')
+        got=$(sed 's/[[:space:]]*$//' /root/bad-image-pods.txt 2>/dev/null | grep . | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pods -n {{ns1}} -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{\" \"}{.status.containerStatuses[*].imageID}{\"\\n\"}{end}' | grep $(cat /root/bad-image-digest.txt) | cut -d' ' -f1 > /root/bad-image-pods.txt"
+    - same for {{ns2}}, appending with >>
+docs:
+  - title: Images
+    url: https://kubernetes.io/docs/concepts/containers/images/
+reset: |
+  rm -f /root/bad-image-pods.txt /root/bad-image-digest.txt
+solve: |
+  for n in {{ns1}} {{ns2}}; do
+    kubectl get pods -n $n -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{" "}{.status.containerStatuses[*].imageID}{"\n"}{end}'
+  done | grep "$(cat /root/bad-image-digest.txt)" | cut -d' ' -f1 > /root/bad-image-pods.txt

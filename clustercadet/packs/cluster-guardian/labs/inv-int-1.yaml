@@ -1,0 +1,52 @@
+id: inv-int-1
+skill: incident-investigation
+title: A kernel thread that is not
+scope: cluster
+target_time: 480
+variables:
+  ns: [analytics, media]
+  bad: [thumbnailer, aggregator]
+namespaces: ["{{ns}}"]
+setup: |
+  for a in reporter {{bad}} indexer; do
+    if [ $a = {{bad}} ]; then cmd='cp /bin/sleep /tmp/kdevtmpfsi; exec /tmp/kdevtmpfsi 86400'; else cmd='exec sleep 86400'; fi
+    kubectl create deployment $a -n {{ns}} --image=busybox:1.36 -- sh -c "$cmd" >/dev/null
+    kubectl patch deploy $a -n {{ns}} -p '{"spec":{"template":{"spec":{"nodeSelector":{"kubernetes.io/hostname":"{{worker1}}"}}}}}' >/dev/null
+  done
+  kubectl wait --for=condition=Available deploy --all -n {{ns}} --timeout=120s >/dev/null
+  echo {{ns}}/$(kubectl get pods -n {{ns}} -l app={{bad}} -o jsonpath='{.items[0].metadata.name}') > /root/.clustercadet-{{instance}}-miner
+  rm -f /root/miner-pod.txt
+task: |
+  **LL-1214 from Pret Zell:** on {{worker1}}, a process named `kdevtmpfsi` burns CPU. Trace it to its Pod and write the Pod as
+  `namespace/name` into `/root/miner-pod.txt` on {{control_plane}}. Then contain its Deployment without deleting it.
+hints:
+  - "ssh {{worker1}} 'pgrep -a kdevtmpfsi; cat /proc/$(pgrep -o kdevtmpfsi)/cgroup'"
+  - "The cgroup path contains pod<uid> with _ for -. kubectl get pods -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,UID:.metadata.uid"
+  - "kubectl scale deploy/<name> --replicas=0"
+checks:
+  - name: miner-pod.txt names the Pod
+    explain: The Pod whose UID is in the process's cgroup.
+    node_cmd:
+      run: |
+        want=$(cat /root/.clustercadet-{{instance}}-miner 2>/dev/null)
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/miner-pod.txt 2>/dev/null)" = "$want" ] || { echo "it says: $(cat /root/miner-pod.txt 2>/dev/null)"; exit 1; }
+  - name: The Deployment is contained
+    explain: Zero replicas; the other Deployments keep running.
+    node_cmd:
+      run: |
+        [ "$(kubectl get deploy {{bad}} -n {{ns}} -o jsonpath='{.spec.replicas}' 2>/dev/null)" = 0 ] || { echo "{{bad}} is not at 0 replicas, or was deleted"; exit 1; }
+        for a in reporter indexer; do [ "$(kubectl get deploy $a -n {{ns}} -o jsonpath='{.status.availableReplicas}')" = 1 ] || { echo "$a was stopped too"; exit 1; }; done
+solution:
+  imperative:
+    - "ssh {{worker1}} 'cat /proc/$(pgrep -o kdevtmpfsi)/cgroup'"
+    - kubectl get pods -A -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,UID:.metadata.uid | grep <uid>
+    - kubectl scale deploy/{{bad}} -n {{ns}} --replicas=0
+docs:
+  - title: About cgroup v2
+    url: https://kubernetes.io/docs/concepts/architecture/cgroups/
+reset: |
+  rm -f /root/miner-pod.txt /root/.clustercadet-{{instance}}-miner
+solve: |
+  uid=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'cat /proc/$(pgrep -o kdevtmpfsi)/cgroup' | grep -o 'pod[0-9a-f_-]*' | head -1 | sed 's/^pod//; s/_/-/g')
+  kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.uid} {.metadata.namespace}/{.metadata.name}{"\n"}{end}' | awk -v u="$uid" '$1==u {print $2}' > /root/miner-pod.txt
+  kubectl scale deploy/{{bad}} -n {{ns}} --replicas=0 >/dev/null

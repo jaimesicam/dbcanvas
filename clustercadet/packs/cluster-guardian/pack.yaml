@@ -168,6 +168,14 @@ modules:
     docs:
       - title: Download Kubernetes
         url: https://kubernetes.io/releases/download/
+  - code: G29
+    title: Investigating an attack
+    area: runtime
+    requires: [G0]
+    skills: [incident-investigation]
+    docs:
+      - title: kubectl logs
+        url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -206,6 +214,7 @@ track:
     - module: G16
     - module: G18
     - module: G12
+    - module: G29
     - {module: app-builder/A4, area: microservices}
     - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

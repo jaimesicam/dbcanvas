@@ -1,0 +1,32 @@
+id: inv-learn-1
+skill: incident-investigation
+kind: exercise
+title: Count the errors
+scope: namespace
+target_time: 150
+variables:
+  ns: [cc-learn-incident-investigation]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/errors.txt
+  kubectl run talker -n {{ns}} --image=busybox:1.36 --restart=Never -- sh -c 'for i in 1 2 3 4 5 6 7; do echo "INFO step $i"; [ $((i % 3)) = 0 ] && echo "ERROR step $i"; done; sleep 86400' >/dev/null 2>&1 || true
+  kubectl wait --for=condition=Ready pod/talker -n {{ns}} --timeout=120s >/dev/null; sleep 2
+task: |
+  Write the number of log lines of Pod `talker` in `{{ns}}` that contain `ERROR` into `/root/cc-learn/errors.txt`.
+hints:
+  - "kubectl logs talker -n {{ns}} | grep -c ERROR"
+checks:
+  - name: The count
+    explain: grep -c counts matching lines.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/errors.txt 2>/dev/null)" = 2 ] || { echo "not the count"; exit 1; }'
+solution:
+  imperative:
+    - kubectl logs talker -n {{ns}} | grep -c ERROR > /root/cc-learn/errors.txt
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -f /root/cc-learn/errors.txt
+solve: |
+  kubectl logs talker -n {{ns}} | grep -c ERROR > /root/cc-learn/errors.txt

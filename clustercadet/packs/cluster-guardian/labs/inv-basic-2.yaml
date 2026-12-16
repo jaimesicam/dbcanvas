@@ -1,0 +1,48 @@
+id: inv-basic-2
+skill: incident-investigation
+title: Cluster-admin overnight
+scope: cluster
+target_time: 360
+variables:
+  ns: [ci, tooling]
+  sa: [builder, deployer]
+  crb: [ci-helper, tmp-debug]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl create serviceaccount viewer -n {{ns}} >/dev/null
+  kubectl create clusterrolebinding {{crb}}-{{instance}} --clusterrole=cluster-admin --serviceaccount={{ns}}:{{sa}} >/dev/null
+  kubectl create clusterrolebinding viewer-{{instance}} --clusterrole=view --serviceaccount={{ns}}:viewer >/dev/null
+  rm -f /root/escalation.txt
+task: |
+  **LL-1212 from Pret Zell:** a ServiceAccount was given cluster-admin overnight. Find the binding, write the ServiceAccount as
+  `namespace:name` into `/root/escalation.txt`, and remove that grant. Keep the ServiceAccount and every other binding.
+hints:
+  - "kubectl get clusterrolebindings -o wide | grep cluster-admin"
+  - "kubeadm's own cluster-admin bindings name system:masters or kubeadm:cluster-admins; look for a ServiceAccount."
+checks:
+  - name: escalation.txt names the ServiceAccount
+    explain: The subject of the new cluster-admin binding.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/escalation.txt 2>/dev/null)" = "{{ns}}:{{sa}}" ] || { echo "it says: $(cat /root/escalation.txt 2>/dev/null)"; exit 1; }'
+  - name: The grant is gone, nothing else
+    explain: Delete only the cluster-admin binding.
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i '*' '*' --as=system:serviceaccount:{{ns}}:{{sa}})" = no ] || { echo "{{sa}} is still cluster-admin"; exit 1; }
+        kubectl get sa {{sa}} -n {{ns}} >/dev/null 2>&1 || { echo "the ServiceAccount was deleted"; exit 1; }
+        kubectl get clusterrolebinding viewer-{{instance}} >/dev/null 2>&1 || { echo "an unrelated binding was deleted"; exit 1; }
+solution:
+  imperative:
+    - kubectl get clusterrolebindings -o wide | grep cluster-admin
+    - echo {{ns}}:{{sa}} > /root/escalation.txt
+    - kubectl delete clusterrolebinding {{crb}}-{{instance}}
+docs:
+  - title: Default roles and role bindings
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings
+reset: |
+  kubectl delete clusterrolebinding {{crb}}-{{instance}} viewer-{{instance}} --ignore-not-found >/dev/null
+  rm -f /root/escalation.txt
+solve: |
+  echo {{ns}}:{{sa}} > /root/escalation.txt
+  kubectl delete clusterrolebinding {{crb}}-{{instance}} >/dev/null
