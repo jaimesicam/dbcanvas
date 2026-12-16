@@ -1,0 +1,57 @@
+id: hostnet-basic-2
+skill: host-network
+title: A port on the node
+scope: namespace
+target_time: 300
+variables:
+  ns: [shop, intranet]
+  app: [metrics-exporter, debug-proxy]
+  port: ["9100", "8888"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl apply -n {{ns}} -f - >/dev/null <<YAML
+  apiVersion: apps/v1
+  kind: Deployment
+  metadata: {name: {{app}}}
+  spec:
+    replicas: 1
+    selector: {matchLabels: {app: {{app}}}}
+    template:
+      metadata: {labels: {app: {{app}}}}
+      spec:
+        containers:
+        - name: web
+          image: nginx:1.27
+          ports: [{containerPort: 80, hostPort: {{port}}}]
+  YAML
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1192 from Ned Ing:** port {{port}} answers on one of the workers; it comes from a workload in `{{ns}}`. Stop it opening a node port,
+  keep it running, and give it a ClusterIP Service `{{app}}` on port 80 so the cluster can still reach it.
+hints:
+  - "kubectl get deploy -n {{ns}} -o yaml | grep -n hostPort"
+  - "Remove hostPort from the container port (kubectl edit, or a json patch), then kubectl expose deploy {{app}} -n {{ns}} --port=80."
+checks:
+  - name: No hostPort in {{ns}}
+    explain: The container port keeps containerPort only.
+    node_cmd:
+      run: |
+        kubectl get pods,deploy -n {{ns}} -o yaml | grep -q 'hostPort:' && { echo "a hostPort is still set"; exit 1; } || exit 0
+  - name: A ClusterIP Service {{app}} reaches it
+    explain: kubectl expose deploy {{app}} --port=80
+    node_cmd:
+      run: |
+        [ "$(kubectl get svc {{app}} -n {{ns}} -o jsonpath='{.spec.type}' 2>/dev/null)" = ClusterIP ] || { echo "no ClusterIP Service {{app}}"; exit 1; }
+        [ -n "$(kubectl get endpointslices -n {{ns}} -l kubernetes.io/service-name={{app}} -o jsonpath='{.items[*].endpoints[*].addresses[*]}')" ] || { echo "the Service has no endpoints"; exit 1; }
+        kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=60s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/ports/0/hostPort\"}]'"
+    - kubectl expose deploy {{app}} -n {{ns}} --port=80
+docs:
+  - title: Service
+    url: https://kubernetes.io/docs/concepts/services-networking/service/
+solve: |
+  kubectl patch deploy {{app}} -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/template/spec/containers/0/ports/0/hostPort"}]' >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=120s >/dev/null
+  kubectl expose deploy {{app}} -n {{ns}} --port=80 >/dev/null

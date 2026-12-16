@@ -1,0 +1,30 @@
+id: hostnet-learn-1
+skill: host-network
+kind: exercise
+title: The host network in kube-system
+scope: node
+target_time: 180
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/hostnet.txt
+task: |
+  Write the names of the Pods in `kube-system` that use the host network into `/root/cc-learn/hostnet.txt`, one per line.
+hints:
+  - "kubectl get pods -n kube-system -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.name}{\"\\n\"}{end}'"
+checks:
+  - name: The list matches
+    explain: The control plane Pods and kube-proxy.
+    node_cmd:
+      run: |
+        want=$(kubectl get pods -n kube-system -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.name}{"\n"}{end}' | sort | tr '\n' ' ')
+        got=$(sed 's/[[:space:]]*$//' /root/cc-learn/hostnet.txt 2>/dev/null | grep . | sort | tr '\n' ' ')
+        [ -n "$got" ] && [ "$got" = "$want" ] || { echo "not the list"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pods -n kube-system -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.name}{\"\\n\"}{end}' > /root/cc-learn/hostnet.txt"
+docs:
+  - title: JSONPath support
+    url: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+reset: |
+  rm -f /root/cc-learn/hostnet.txt
+solve: |
+  kubectl get pods -n kube-system -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.name}{"\n"}{end}' > /root/cc-learn/hostnet.txt

@@ -1,0 +1,29 @@
+id: hostnet-drill-1
+skill: host-network
+kind: drill
+area: system
+title: NodePort to ClusterIP, fast
+scope: namespace
+target_time: 30
+variables:
+  ns: [cc-drill-hostnet]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deploy web -n {{ns}} --port=80 --type=NodePort >/dev/null
+task: |
+  Make the Service `web` in `{{ns}}` reachable from inside the cluster only.
+hints: []
+checks:
+  - name: web is ClusterIP
+    explain: "kubectl patch svc web -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+    node_cmd:
+      run: '[ "$(kubectl get svc web -n {{ns}} -o jsonpath={.spec.type})" = ClusterIP ] || { echo "it is still $(kubectl get svc web -n {{ns}} -o jsonpath={.spec.type})"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl patch svc web -n {{ns}} -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+docs:
+  - title: Service
+    url: https://kubernetes.io/docs/concepts/services-networking/service/
+solve: |
+  kubectl patch svc web -n {{ns}} -p '{"spec":{"type":"ClusterIP"}}' >/dev/null

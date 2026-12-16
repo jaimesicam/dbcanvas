@@ -1,0 +1,225 @@
+id: host-network
+module: G18
+title: Host network exposure
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Pods on the node's network, Services on every node
+    story: >-
+      **LL-1191 from Ned Ing:** a scan reached an internal admin page straight on a worker's IP. It turned
+      out a Pod shared the node's network and a Service opened a port on every node. Close both doors.
+    minutes: 30
+    lesson:
+      - id: hostnet
+        title: hostNetwork and hostPort
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A Pod with `hostNetwork: true` uses the node's network namespace: its ports are the node's
+              ports, reachable by anything that reaches the node, and NetworkPolicy does not apply to it.
+              `hostPort` on a container maps one node port to the Pod. Both belong to system
+              components (kube-proxy, the CNI, etcd) and almost never to applications; the Baseline Pod
+              Security level forbids them.
+            source: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get pods -A -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.namespace}/{.metadata.name}{\"\\n\"}{end}'"
+            notice: Only kube-system and calico-system Pods should be in this list.
+            source: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+          - kind: exercise
+            lab: hostnet-learn-1
+
+      - id: nodeport
+        title: NodePort opens a port on every node
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A Service of `type: NodePort` (and every LoadBalancer) opens a port in 30000-32767 on
+              **every** node, whichever node runs the Pods. For something only the cluster uses, the type
+              is `ClusterIP`, reachable only inside the cluster. Changing the type of an existing Service
+              with `kubectl patch` keeps its ClusterIP; the nodePort is released.
+            source: https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport
+          - kind: predict
+            q: "A NodePort Service's Pods run on worker 1 only. Does worker 2 answer on the node port?"
+            options: ["Yes, every node opens it", "No, only worker 1"]
+            answer: 0
+            why: kube-proxy programs the port on every node and forwards it.
+            source: https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport
+
+      - id: fix
+        title: Taking a Pod off the host network
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Remove `hostNetwork: true` (or set it false) and any `hostPort` from the Pod template; the
+              Deployment rolls new Pods onto the Pod network, where NetworkPolicy applies. If the app
+              needs to be reached, put a ClusterIP Service in front of it.
+            source: https://kubernetes.io/docs/concepts/services-networking/service/
+          - kind: quiz
+            questions:
+              - q: "Which Pod Security level is the lowest that forbids hostNetwork?"
+                options: [Baseline, Restricted only, Privileged]
+                answer: 0
+                why: Baseline already disallows host namespaces and hostPort.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which Service type is reachable only from inside the cluster?"
+                options: [ClusterIP, NodePort, LoadBalancer]
+                answer: 0
+                why: Only ClusterIP opens no node port.
+          - kind: docs_hunt
+            items:
+              - q: Find the Service type NodePort section.
+                accept: ["https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport"]
+                path: Concepts → Services, Load Balancing, and Networking → Service → type NodePort
+    concept_checks:
+      - q: Does NetworkPolicy apply to a hostNetwork Pod?
+        options: ["No", "Yes"]
+        answer: 0
+        why: It uses the node's network, not a Pod interface.
+      - q: On which nodes does a NodePort Service open its port?
+        options: [Every node, Nodes running its Pods, The control plane]
+        answer: 0
+        why: kube-proxy programs it everywhere.
+    imperative:
+      - "kubectl patch svc <s> -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+      - "kubectl patch deploy <d> --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/hostNetwork\"}]'"
+    yaml: |
+      spec:
+        type: ClusterIP
+    know_by_heart:
+      - id: range
+        kind: cloze
+        prompt: "The default NodePort range: 30000-____"
+        answer: "32767"
+        source: https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport
+    look_it_up:
+      - "kube-proxy's nodePortAddresses, which limits the node IPs a NodePort listens on"
+    hook: "No hostNetwork or hostPort for apps; ClusterIP unless the outside must reach it."
+    labs:
+      guided: hostnet-basic-1
+      gate: [hostnet-basic-2, hostnet-basic-3]
+    read_more:
+      - title: Service
+        url: https://kubernetes.io/docs/concepts/services-networking/service/
+  intermediate:
+    title: A host firewall for node ports
+    story: >-
+      **LL-1194 from Pret Zell:** etcd and other node services answer any machine on the node network. Only
+      the hosts that need them should get through. Write host firewall rules with iptables.
+    minutes: 30
+    lesson:
+      - id: iptables
+        title: iptables INPUT in one page
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              Packets for the node itself pass the `INPUT` chain. Rules are checked in order; the first
+              that matches with `-j ACCEPT` or `-j DROP` decides. `iptables -A INPUT ...` appends,
+              `-I INPUT ...` inserts first, `-S INPUT` lists, `-D` deletes, `-C` checks a rule exists.
+              Match the port with `-p tcp --dport 2379` (or `-m multiport --dports 2379,2380`), the
+              source with `-s 10.0.0.5` or `! -s`. kube-proxy and Calico add their own chains; leave
+              those alone and add your rules after them.
+            source: https://man7.org/linux/man-pages/man8/iptables.8.html
+          - kind: annotated_yaml
+            text: |
+              iptables -A INPUT -i lo -p tcp --dport 2379 -j ACCEPT
+              iptables -A INPUT -p tcp --dport 2379 -s 10.112.5.5 -j ACCEPT
+              iptables -A INPUT -p tcp --dport 2379 -j DROP
+            notes:
+              1: "Loopback first: the API server reaches etcd on 127.0.0.1."
+              2: "The one other source allowed."
+              3: "Everyone else is dropped."
+            cover: [1]
+            source: https://man7.org/linux/man-pages/man8/iptables-extensions.8.html
+          - kind: predict
+            q: "You add only 'iptables -A INPUT -p tcp --dport 2379 ! -s <node IP> -j DROP'. What happens to the API server?"
+            options: [It loses etcd, since its packets come from 127.0.0.1, Nothing, It gets faster]
+            answer: 0
+            why: Loopback traffic has source 127.0.0.1, which is not the node IP.
+            source: https://kubernetes.io/docs/setup/production-environment/tools/kubeadm/ha-topology/
+
+      - id: test
+        title: Testing a port without tools
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              bash can open TCP connections itself: `timeout 3 bash -c '</dev/tcp/10.0.0.5/2379' &&
+              echo open || echo closed`. Run it from a host that should get in and one that should not;
+              a DROP shows as a timeout, a REJECT as an immediate refusal.
+            source: https://man7.org/linux/man-pages/man1/bash.1.html
+          - kind: exercise
+            lab: hostnet-learn-2
+
+      - id: ports
+        title: Which ports need whom
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              etcd (2379-2380) needs only the control plane nodes. The kubelet (10250) needs the API
+              server, and, for metrics, Pods such as metrics-server. The API server (6443) needs the
+              nodes and its clients. NodePorts (30000-32767) need whatever the Service is for.
+            source: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+          - kind: quiz
+            questions:
+              - q: "Which port range does etcd use on a kubeadm control plane?"
+                options: [2379-2380, 10250, 30000-32767]
+                answer: 0
+                why: Client 2379, peer 2380.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which iptables option checks whether a rule exists, without changing anything?"
+                options: ["-C", "-S", "-L -n"]
+                answer: 0
+                why: "-C exits 0 if the rule is there."
+          - kind: docs_hunt
+            items:
+              - q: Find the Ports and Protocols page.
+                accept: ["https://kubernetes.io/docs/reference/networking/ports-and-protocols/"]
+                path: Reference → Networking Reference → Ports and Protocols
+    concept_checks:
+      - q: Why does an etcd firewall need a loopback rule?
+        options: [The API server talks to etcd on 127.0.0.1, etcd needs DNS, kube-proxy requires it]
+        answer: 0
+        why: kubeadm points the API server at https://127.0.0.1:2379.
+    imperative:
+      - iptables -S INPUT
+      - iptables -A INPUT -p tcp --dport <p> -s <ip> -j ACCEPT
+      - "timeout 3 bash -c '</dev/tcp/<ip>/<p>'"
+    yaml: |
+      iptables -A INPUT -i lo -j ACCEPT
+      iptables -A INPUT -p tcp -m multiport --dports 2379,2380 -s <cp-ip> -j ACCEPT
+      iptables -A INPUT -p tcp -m multiport --dports 2379,2380 -j DROP
+    know_by_heart:
+      - id: chain
+        kind: cloze
+        prompt: "The iptables chain for packets addressed to the node itself: ____"
+        answer: "INPUT"
+        source: https://man7.org/linux/man-pages/man8/iptables.8.html
+    look_it_up:
+      - "iptables-save and iptables-restore, to keep rules across a reboot"
+    hook: "Allow loopback, allow who needs it, drop the rest, then test from both sides."
+    labs:
+      guided: hostnet-int-1
+      gate: [hostnet-int-2, hostnet-int-3]
+    read_more:
+      - title: Ports and protocols
+        url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/

@@ -152,6 +152,14 @@ modules:
     docs:
       - title: Security checklist
         url: https://kubernetes.io/docs/concepts/security/security-checklist/
+  - code: G18
+    title: Host network exposure
+    area: system
+    requires: [G0]
+    skills: [host-network]
+    docs:
+      - title: Ports and protocols
+        url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -188,6 +196,7 @@ track:
     - module: G15
     - module: G17
     - module: G16
+    - module: G18
     - {module: app-builder/A4, area: microservices}
     - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

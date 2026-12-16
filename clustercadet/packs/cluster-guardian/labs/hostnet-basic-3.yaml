@@ -1,0 +1,33 @@
+id: hostnet-basic-3
+skill: host-network
+title: A port on every node
+scope: namespace
+target_time: 240
+variables:
+  ns: [hr, finance]
+  app: [payroll-api, ledger-api]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deploy {{app}} -n {{ns}} --port=80 --type=NodePort >/dev/null
+task: |
+  **LL-1193 from Ned Ing:** `{{app}}` in `{{ns}}` is only called from inside the cluster, yet its Service opens a port on every node.
+  Make the Service reachable inside the cluster only, keeping its name and port 80.
+hints:
+  - "kubectl get svc -n {{ns}}"
+  - "kubectl patch svc {{app}} -n {{ns}} -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+checks:
+  - name: "{{app}} is a ClusterIP Service on port 80"
+    explain: ClusterIP opens no node port.
+    node_cmd:
+      run: |
+        [ "$(kubectl get svc {{app}} -n {{ns}} -o jsonpath='{.spec.type}/{.spec.ports[0].port}')" = ClusterIP/80 ] || { echo "it is $(kubectl get svc {{app}} -n {{ns}} -o jsonpath='{.spec.type}/{.spec.ports[0].port}')"; exit 1; }
+        [ -z "$(kubectl get svc {{app}} -n {{ns}} -o jsonpath='{.spec.ports[0].nodePort}')" ] || { echo "a nodePort is still set"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch svc {{app}} -n {{ns}} -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+docs:
+  - title: Service type NodePort
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport
+solve: |
+  kubectl patch svc {{app}} -n {{ns}} -p '{"spec":{"type":"ClusterIP"}}' >/dev/null

@@ -1,0 +1,28 @@
+id: hostnet-learn-2
+skill: host-network
+kind: exercise
+title: Drop one port
+scope: node
+target_time: 180
+setup: |
+  iptables -D INPUT -p tcp --dport 4999 -j DROP 2>/dev/null || :
+task: |
+  On {{control_plane}}, add an iptables rule to the INPUT chain that drops TCP traffic to port 4999. Confirm it with `iptables -C`.
+hints:
+  - "iptables -A INPUT -p tcp --dport 4999 -j DROP"
+checks:
+  - name: The rule exists
+    explain: "iptables -C exits 0 when the rule is there."
+    node_cmd:
+      run: iptables -C INPUT -p tcp --dport 4999 -j DROP 2>/dev/null || { echo "no such rule"; exit 1; }
+solution:
+  imperative:
+    - iptables -A INPUT -p tcp --dport 4999 -j DROP
+docs:
+  - title: iptables
+    url: https://man7.org/linux/man-pages/man8/iptables.8.html
+reset: |
+  clr() { iptables -S INPUT | grep -E -- "--dports? ([0-9,]*,)?$1(,|[^0-9]|\$)" | sed "s/^-A /-D /" | while read -r r; do eval iptables $r; done; }
+  clr 4999
+solve: |
+  iptables -A INPUT -p tcp --dport 4999 -j DROP
