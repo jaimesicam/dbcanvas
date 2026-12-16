@@ -1,0 +1,64 @@
+id: netsec-basic-3
+skill: network-isolation
+title: The api may call only the database
+scope: cluster
+target_time: 480
+variables:
+  ns: [payments, ledger]
+namespaces: ["{{ns}}", "{{ns}}-data"]
+setup: |
+  kubectl create deployment db --image=nginx:1.27 -n {{ns}}-data >/dev/null
+  kubectl expose deployment db --port=80 -n {{ns}}-data >/dev/null
+  kubectl create deployment cache --image=nginx:1.27 -n {{ns}}-data >/dev/null
+  kubectl expose deployment cache --port=80 -n {{ns}}-data >/dev/null
+  kubectl run api --image=nginx:1.27 --labels=app=api -n {{ns}} >/dev/null
+  for d in db cache; do kubectl rollout status deployment/$d -n {{ns}}-data --timeout=120s >/dev/null; done
+  kubectl wait --for=condition=Ready pod/api -n {{ns}} --timeout=120s >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: deny-all}\nspec: {podSelector: {}, policyTypes: [Ingress, Egress]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: deny-all}\nspec: {podSelector: {}, policyTypes: [Ingress, Egress]}\n' | kubectl apply -n {{ns}}-data -f - >/dev/null
+task: |
+  **LL-1103 from Pret Zell:** both `{{ns}}` and `{{ns}}-data` deny all traffic. Let the `api` Pod (`app=api`) in `{{ns}}` call `db`
+  (`app=db`) in `{{ns}}-data` on TCP 80, by name, and nothing else: not `cache`. Keep both `deny-all` policies.
+hints:
+  - "Three paths to open: DNS out of {{ns}}, api to db out of {{ns}}, and into db in {{ns}}-data."
+  - "In {{ns}}: egress for app=api to namespace {{ns}}-data AND podSelector app=db on 80, plus DNS to kube-system."
+  - "In {{ns}}-data: ingress for app=db from namespace {{ns}} AND podSelector app=api on 80."
+checks:
+  - name: api reaches db by name, not cache
+    explain: Egress on the caller's side and ingress on the callee's side are both needed.
+    node_cmd:
+      run: |
+        c=$(kubectl exec api -n {{ns}} -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://db.{{ns}}-data/ 2>/dev/null)
+        [ "$c" = 200 ] || { echo "api gets ${c:-nothing} from db"; exit 1; }
+        c=$(kubectl exec api -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://cache.{{ns}}-data/ 2>/dev/null)
+        [ "$c" != 200 ] || { echo "api still reaches cache"; exit 1; }
+  - name: Both deny-all policies stay
+    explain: The fix is narrow allows, not removing the denial.
+    node_cmd:
+      run: |
+        for n in {{ns}} {{ns}}-data; do kubectl get netpol deny-all -n $n >/dev/null 2>&1 || { echo "deny-all was removed from $n"; exit 1; }; done
+solution:
+  yaml: |
+    # in {{ns}}
+    spec:
+      podSelector: {matchLabels: {app: api}}
+      policyTypes: [Egress]
+      egress:
+      - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ns}}-data}}, podSelector: {matchLabels: {app: db}}}]
+        ports: [{protocol: TCP, port: 80}]
+      - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}, podSelector: {matchLabels: {k8s-app: kube-dns}}}]
+        ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    # in {{ns}}-data
+    spec:
+      podSelector: {matchLabels: {app: db}}
+      policyTypes: [Ingress]
+      ingress:
+      - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ns}}}}, podSelector: {matchLabels: {app: api}}}]
+        ports: [{protocol: TCP, port: 80}]
+docs:
+  - title: Network Policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: api-to-db}\nspec:\n  podSelector: {matchLabels: {app: api}}\n  policyTypes: [Egress]\n  egress:\n  - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ns}}-data}}, podSelector: {matchLabels: {app: db}}}]\n    ports: [{protocol: TCP, port: 80}]\n  - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}, podSelector: {matchLabels: {k8s-app: kube-dns}}}]\n    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: db-from-api}\nspec:\n  podSelector: {matchLabels: {app: db}}\n  policyTypes: [Ingress]\n  ingress:\n  - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ns}}}}, podSelector: {matchLabels: {app: api}}}]\n    ports: [{protocol: TCP, port: 80}]\n' | kubectl apply -n {{ns}}-data -f - >/dev/null
+  sleep 3

@@ -1,0 +1,32 @@
+id: netsec-drill-2
+skill: network-isolation
+kind: drill
+area: setup
+title: Block the metadata address, fast
+scope: namespace
+target_time: 60
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+task: |
+  With a NetworkPolicy `deny-metadata`, let every Pod in `{{ns}}` reach anything except `169.254.169.254`.
+hints: []
+checks:
+  - name: deny-metadata is as asked
+    explain: "egress to ipBlock {cidr: 0.0.0.0/0, except: [169.254.169.254/32]} for podSelector {}."
+    node_cmd:
+      run: |
+        v=$(kubectl get netpol deny-metadata -n {{ns}} -o jsonpath='{.spec.podSelector}|{.spec.egress[0].to[0].ipBlock.cidr}|{.spec.egress[0].to[0].ipBlock.except[0]}' 2>/dev/null)
+        [ "$v" = '{}|0.0.0.0/0|169.254.169.254/32' ] || { echo "deny-metadata is: ${v:-missing}"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      podSelector: {}
+      policyTypes: [Egress]
+      egress:
+      - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]
+docs:
+  - title: Network Policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-resource
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: deny-metadata}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null

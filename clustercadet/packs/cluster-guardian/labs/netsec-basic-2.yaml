@@ -1,0 +1,51 @@
+id: netsec-basic-2
+skill: network-isolation
+title: Only the web namespace gets in
+scope: cluster
+target_time: 420
+variables:
+  ns: [payments, ledger]
+namespaces: ["{{ns}}", "{{ns}}-web", "{{ns}}-other"]
+setup: |
+  kubectl create deployment api --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment api --port=80 -n {{ns}} >/dev/null
+  for n in {{ns}}-web {{ns}}-other; do kubectl run client --image=nginx:1.27 -n $n >/dev/null; done
+  kubectl label namespace {{ns}}-other team=web --overwrite >/dev/null
+  kubectl rollout status deployment/api -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}}-web --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}}-other --timeout=120s >/dev/null
+task: |
+  **LL-1102 from Pret Zell:** `api` in `{{ns}}` must accept traffic only from the namespace `{{ns}}-web`, on TCP 80. Note that
+  `{{ns}}-other` carries the label `team=web` too, but it is not the web namespace. Write a NetworkPolicy `api-from-web`.
+hints:
+  - "Select {{ns}}-web by its kubernetes.io/metadata.name label, which nobody can set by hand."
+  - "podSelector app=api, policyTypes [Ingress], from namespaceSelector kubernetes.io/metadata.name: {{ns}}-web, ports TCP 80."
+checks:
+  - name: "{{ns}}-web reaches api, {{ns}}-other does not"
+    explain: "A team label can be put on any namespace; the name label cannot."
+    node_cmd:
+      run: |
+        c=$(kubectl exec client -n {{ns}}-web -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://api.{{ns}}/ 2>/dev/null)
+        [ "$c" = 200 ] || { echo "{{ns}}-web gets ${c:-nothing}"; exit 1; }
+        c=$(kubectl exec client -n {{ns}}-other -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://api.{{ns}}/ 2>/dev/null)
+        [ "$c" != 200 ] || { echo "{{ns}}-other still gets in"; exit 1; }
+  - name: api-from-web uses the name label
+    explain: "namespaceSelector matchLabels kubernetes.io/metadata.name: {{ns}}-web."
+    node_cmd:
+      run: |
+        v=$(kubectl get netpol api-from-web -n {{ns}} -o jsonpath='{.spec.ingress[0].from[0].namespaceSelector.matchLabels.kubernetes\.io/metadata\.name}' 2>/dev/null)
+        [ "$v" = "{{ns}}-web" ] || { echo "api-from-web selects: ${v:-something else}"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      podSelector: {matchLabels: {app: api}}
+      policyTypes: [Ingress]
+      ingress:
+      - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ns}}-web}}}]
+        ports: [{protocol: TCP, port: 80}]
+docs:
+  - title: Targeting a namespace by its name
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#targeting-a-namespace-by-its-name
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: api-from-web}\nspec:\n  podSelector: {matchLabels: {app: api}}\n  policyTypes: [Ingress]\n  ingress:\n  - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{ns}}-web}}}]\n    ports: [{protocol: TCP, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 3

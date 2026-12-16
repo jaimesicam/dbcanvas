@@ -1,0 +1,46 @@
+id: netsec-int-2
+skill: network-isolation
+title: A deny-all that forgot the metadata
+scope: namespace
+target_time: 420
+variables:
+  ns: [payments, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  for n in {{worker1}} {{worker2}}; do ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n 'ip addr add 169.254.169.254/32 dev lo 2>/dev/null; mkdir -p /run/cc-meta/latest/meta-data; echo cc-node-$(hostname) > /run/cc-meta/latest/meta-data/instance-id; ss -ltn "sport = :80" | grep -q 169.254.169.254 || (cd /run/cc-meta && setsid nohup python3 -m http.server 80 --bind 169.254.169.254 >/dev/null 2>&1 < /dev/null &)'; done
+  kubectl create deployment api --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment api --port=80 -n {{ns}} >/dev/null
+  kubectl run client --image=nginx:1.27 --labels=app=client -n {{ns}} >/dev/null
+  kubectl rollout status deployment/api -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: client-egress}\nspec:\n  podSelector: {matchLabels: {app: client}}\n  policyTypes: [Egress]\n  egress:\n  - to: [{podSelector: {matchLabels: {app: api}}}]\n    ports: [{protocol: TCP, port: 80}]\n  - to: [{ipBlock: {cidr: 169.254.0.0/16}}]\n  - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]\n    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-1105 from Ned Ing:** the policy `client-egress` in `{{ns}}` was meant to let the client call only `api` (and DNS), yet the
+  client can still read the metadata service. Fix `client-egress` so the metadata address is unreachable while the client still
+  reaches `api` by name.
+hints:
+  - "kubectl get netpol client-egress -n {{ns}} -o yaml: one of its rules allows more than api and DNS."
+  - "The ipBlock 169.254.0.0/16 rule covers the metadata address; remove that rule."
+checks:
+  - name: The metadata address does not answer
+    explain: "169.254.0.0/16 contained 169.254.169.254; without that rule, nothing allows it."
+    node_cmd:
+      run: |
+        kubectl exec client -n {{ns}} -- curl -s -m 3 http://169.254.169.254/latest/meta-data/instance-id 2>/dev/null | grep -q cc-node && { echo "the metadata service still answers"; exit 1; }
+        exit 0
+  - name: The client still reaches api by name, through client-egress
+    explain: The api and DNS rules stay.
+    node_cmd:
+      run: |
+        kubectl get netpol client-egress -n {{ns}} >/dev/null 2>&1 || { echo "client-egress was deleted"; exit 1; }
+        c=$(kubectl exec client -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://api/ 2>/dev/null)
+        [ "$c" = 200 ] || { echo "the client gets ${c:-nothing} from api"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch netpol client-egress -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/egress/1\"}]'"
+docs:
+  - title: Network Policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  kubectl patch netpol client-egress -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/egress/1"}]' >/dev/null
+  sleep 3
