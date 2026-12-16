@@ -1,0 +1,55 @@
+id: immut-basic-2
+skill: immutable-containers
+title: Two containers, both locked
+scope: namespace
+target_time: 360
+variables:
+  ns: [payments, checkout]
+  app: [receipts, invoices]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - {name: web, image: "nginx:1.27"}\n      - {name: shipper, image: "busybox:1.36", command: [sh, -c, "while true; do date >> /var/log/ship/ship.log; sleep 5; done"]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1002 from Pret Zell:** `{{app}}` in `{{ns}}` has two containers, `web` (nginx) and `shipper`. Make the
+  root filesystem of both read-only. nginx needs `/var/cache/nginx` and `/var/run` writable, and `shipper`
+  appends to `/var/log/ship/ship.log`. Both must keep running and `web` must keep serving.
+hints:
+  - "readOnlyRootFilesystem goes on each container: one setting does not cover both."
+  - "Three emptyDir volumes: cache and run for web, ship for shipper at /var/log/ship."
+  - "If a container crashes, kubectl logs deploy/{{app}} -n {{ns}} -c <container> names the path."
+checks:
+  - name: Both containers are read-only
+    explain: The setting is per container.
+    node_cmd:
+      run: |
+        v=$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{range .spec.template.spec.containers[*]}{.name}={.securityContext.readOnlyRootFilesystem} {end}')
+        [ "$v" = "web=true shipper=true " ] || { echo "got: $v"; exit 1; }
+  - name: web serves and shipper still writes its log
+    explain: "Each writable path is an emptyDir; everything else refuses writes."
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }
+        sleep 6
+        kubectl exec deploy/{{app}} -n {{ns}} -c shipper -- test -s /var/log/ship/ship.log 2>/dev/null || { echo "shipper writes no log"; exit 1; }
+        ip=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[0].status.podIP}')
+        kubectl exec deploy/{{app}} -n {{ns}} -c shipper -- wget -qO- -T 5 http://$ip/ 2>/dev/null | grep -qi nginx || { echo "web does not serve"; exit 1; }
+        kubectl exec deploy/{{app}} -n {{ns}} -c web -- touch /usr/share/nginx/html/x 2>/dev/null && { echo "web's files can change"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    containers:
+    - name: web
+      image: nginx:1.27
+      securityContext: {readOnlyRootFilesystem: true}
+      volumeMounts: [{name: cache, mountPath: /var/cache/nginx}, {name: run, mountPath: /var/run}]
+    - name: shipper
+      securityContext: {readOnlyRootFilesystem: true}
+      volumeMounts: [{name: ship, mountPath: /var/log/ship}]
+    volumes: [{name: cache, emptyDir: {}}, {name: run, emptyDir: {}}, {name: ship, emptyDir: {}}]
+docs:
+  - title: Configure a security context
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+solve: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - {name: web, image: "nginx:1.27", securityContext: {readOnlyRootFilesystem: true}, volumeMounts: [{name: cache, mountPath: /var/cache/nginx}, {name: run, mountPath: /var/run}]}\n      - {name: shipper, image: "busybox:1.36", command: [sh, -c, "while true; do date >> /var/log/ship/ship.log; sleep 5; done"], securityContext: {readOnlyRootFilesystem: true}, volumeMounts: [{name: ship, mountPath: /var/log/ship}]}\n      volumes: [{name: cache, emptyDir: {}}, {name: run, emptyDir: {}}, {name: ship, emptyDir: {}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

@@ -1,0 +1,38 @@
+id: sa-int-3
+skill: serviceaccount-hygiene
+title: Who has a token?
+scope: namespace
+target_time: 360
+variables:
+  ns: [shop, storefront]
+  file: [tokens.txt, mounted.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  printf 'apiVersion: v1\nkind: ServiceAccount\nmetadata: {name: quiet}\nautomountServiceAccountToken: false\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl run alpha --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl run bravo --image=busybox:1.36 -n {{ns}} --overrides='{"spec":{"automountServiceAccountToken":false}}' -- sleep 86400 >/dev/null
+  kubectl run charlie --image=busybox:1.36 -n {{ns}} --overrides='{"spec":{"serviceAccountName":"quiet"}}' -- sleep 86400 >/dev/null
+  kubectl run delta --image=busybox:1.36 -n {{ns}} --overrides='{"spec":{"serviceAccountName":"quiet","automountServiceAccountToken":true}}' -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1016 from Pret Zell:** for the review, write the names of the Pods in `{{ns}}` that have an API token
+  mounted, one per line, into `/root/{{file}}` on {{control_plane}}.
+hints:
+  - "The Pod's setting wins over the account's; with neither set, a token is mounted."
+  - "Or ask each Pod: kubectl exec <pod> -- ls /var/run/secrets/kubernetes.io/serviceaccount/"
+checks:
+  - name: /root/{{file}} names exactly the Pods with a token
+    explain: "alpha (defaults), delta (the Pod says true over the account's false); bravo opts out, charlie inherits false."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//; s#^pod/##' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "alpha delta " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "for p in $(kubectl get pods -n {{ns}} -o name); do kubectl exec $p -n {{ns}} -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token 2>/dev/null && echo ${p#pod/}; done > /root/{{file}}"
+docs:
+  - title: Opt out of API credential automounting
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#opt-out-of-api-credential-automounting
+solve: |
+  printf 'alpha\ndelta\n' > /root/{{file}}

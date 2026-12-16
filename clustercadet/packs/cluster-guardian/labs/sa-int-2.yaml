@@ -1,0 +1,56 @@
+id: sa-int-2
+skill: serviceaccount-hygiene
+title: Clear out the old tokens
+scope: namespace
+target_time: 420
+variables:
+  ns: [shop, storefront]
+  file: [ci-token.txt, deploy-token.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl create serviceaccount ci -n {{ns}} >/dev/null
+  kubectl create serviceaccount backup -n {{ns}} >/dev/null
+  for s in ci:ci-token-2019 ci:ci-token-2021 backup:backup-token; do
+    printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\n  annotations: {kubernetes.io/service-account.name: %s}\ntype: kubernetes.io/service-account-token\n' ${s#*:} ${s%%:*} | kubectl apply -n {{ns}} -f - >/dev/null
+  done
+  kubectl create secret generic db-password -n {{ns}} --from-literal=password=hunter2 >/dev/null
+task: |
+  **LL-1015 from Pret Zell:** `{{ns}}` holds ServiceAccount tokens that never expire, stored in Secrets. Delete all
+  of them (and nothing else), then give the CI job a token for the ServiceAccount `ci` valid for 15 minutes, written
+  into `/root/{{file}}` on {{control_plane}}.
+hints:
+  - "kubectl get secrets -n {{ns}} --field-selector type=kubernetes.io/service-account-token"
+  - "kubectl delete secrets -n {{ns}} --field-selector type=kubernetes.io/service-account-token"
+  - "kubectl create token ci -n {{ns}} --duration=15m > /root/{{file}}"
+checks:
+  - name: No token Secrets left, db-password kept
+    explain: "Deleting the Secret revokes its token at once; the Opaque Secret is not a token."
+    node_cmd:
+      run: |
+        n=$(kubectl get secrets -n {{ns}} --field-selector type=kubernetes.io/service-account-token -o name | wc -l)
+        [ "$n" = 0 ] || { echo "$n token Secrets remain"; exit 1; }
+        kubectl get secret db-password -n {{ns}} >/dev/null 2>&1 || { echo "db-password was deleted"; exit 1; }
+  - name: /root/{{file}} is a working ci token that expires within 15 minutes
+    explain: "The API server accepts it as system:serviceaccount:{{ns}}:ci, and exp - iat <= 900."
+    node_cmd:
+      run: |
+        t=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)
+        [ -n "$t" ] || { echo "no token in /root/{{file}}"; exit 1; }
+        u=$(kubectl --token="$t" --kubeconfig=/dev/null --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt auth whoami -o jsonpath='{.status.userInfo.username}' 2>/dev/null)
+        [ "$u" = "system:serviceaccount:{{ns}}:ci" ] || { echo "the API server sees: ${u:-nothing}"; exit 1; }
+        p=$(echo "$t" | cut -d. -f2 | tr '_-' '/+'); while [ $(( ${#p} % 4 )) -ne 0 ]; do p="$p="; done
+        l=$(echo "$p" | base64 -d 2>/dev/null | jq '.exp - .iat')
+        [ "$l" -le 900 ] || { echo "it lives $l seconds"; exit 1; }
+solution:
+  imperative:
+    - kubectl delete secrets -n {{ns}} --field-selector type=kubernetes.io/service-account-token
+    - kubectl create token ci -n {{ns}} --duration=15m > /root/{{file}}
+docs:
+  - title: ServiceAccount token Secrets
+    url: https://kubernetes.io/docs/concepts/configuration/secret/#serviceaccount-token-secrets
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  kubectl delete secrets -n {{ns}} --field-selector type=kubernetes.io/service-account-token >/dev/null
+  kubectl create token ci -n {{ns}} --duration=15m > /root/{{file}}

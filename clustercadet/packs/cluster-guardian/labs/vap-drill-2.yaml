@@ -1,7 +1,7 @@
 id: vap-drill-2
 skill: admission-policies
 kind: drill
-area: microservices
+area: supply-chain
 title: Bind an existing policy
 scope: cluster
 target_time: 90

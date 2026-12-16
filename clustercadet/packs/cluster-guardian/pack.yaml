@@ -70,6 +70,30 @@ modules:
     docs:
       - title: Debugging Kubernetes nodes with crictl
         url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+  - code: G28
+    title: Immutable containers
+    area: runtime
+    requires: [G1]
+    skills: [immutable-containers]
+    docs:
+      - title: Configure a security context
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+  - code: G14
+    title: ServiceAccount hygiene
+    area: hardening
+    requires: [cluster-operator/L3]
+    skills: [serviceaccount-hygiene]
+    docs:
+      - title: Service accounts
+        url: https://kubernetes.io/docs/concepts/security/service-accounts/
+  - code: G20
+    title: Handling Secrets
+    area: microservices
+    requires: [G14]
+    skills: [handling-secrets]
+    docs:
+      - title: Good practices for Kubernetes Secrets
+        url: https://kubernetes.io/docs/concepts/security/secrets-good-practices/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -96,6 +120,9 @@ track:
     - module: G6
     - module: G7
     - module: G8
+    - module: G28
+    - module: G14
+    - module: G20
     - {module: app-builder/A4, area: microservices}
     - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

@@ -1,0 +1,36 @@
+id: sa-learn-2
+skill: serviceaccount-hygiene
+kind: exercise
+title: A short token by hand
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-serviceaccount-hygiene]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/cc-learn-token.txt
+  kubectl create serviceaccount robot -n {{ns}} >/dev/null 2>&1 || true
+task: |
+  Write a token for the ServiceAccount `robot` in `{{ns}}` that expires in 10 minutes into `/root/cc-learn-token.txt`.
+hints:
+  - "kubectl create token robot -n {{ns}} --duration=10m > /root/cc-learn-token.txt"
+checks:
+  - name: A robot token for at most 10 minutes
+    explain: "Its payload says sub system:serviceaccount:{{ns}}:robot and exp - iat <= 600."
+    node_cmd:
+      run: |
+        t=$(tr -d '[:space:]' < /root/cc-learn-token.txt 2>/dev/null); [ -n "$t" ] || { echo "no token"; exit 1; }
+        p=$(echo "$t" | cut -d. -f2 | tr '_-' '/+'); while [ $(( ${#p} % 4 )) -ne 0 ]; do p="$p="; done
+        j=$(echo "$p" | base64 -d 2>/dev/null)
+        [ "$(echo "$j" | jq -r .sub)" = "system:serviceaccount:{{ns}}:robot" ] || { echo "it is for $(echo "$j" | jq -r .sub)"; exit 1; }
+        [ $(echo "$j" | jq '.exp - .iat') -le 600 ] || { echo "it lives too long"; exit 1; }
+solution:
+  imperative:
+    - kubectl create token robot -n {{ns}} --duration=10m > /root/cc-learn-token.txt
+docs:
+  - title: kubectl create token
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/
+reset: |
+  rm -f /root/cc-learn-token.txt
+solve: |
+  kubectl create token robot -n {{ns}} --duration=10m > /root/cc-learn-token.txt

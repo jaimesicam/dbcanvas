@@ -1,0 +1,38 @@
+id: sa-basic-1
+skill: serviceaccount-hygiene
+title: No token for the shop front
+scope: namespace
+target_time: 240
+variables:
+  ns: [shop, storefront]
+  app: [till, basket]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1011 from Pret Zell:** `{{app}}` in `{{ns}}` never calls the Kubernetes API, yet its Pods carry an API
+  token. Stop mounting it in the Deployment's Pods. The rollout must finish.
+hints:
+  - "automountServiceAccountToken: false in the Pod template's spec."
+  - "kubectl patch deployment {{app}} -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"automountServiceAccountToken\":false}}}}'"
+checks:
+  - name: The template opts out
+    explain: In the Pod spec, it applies whatever the ServiceAccount says.
+    jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.automountServiceAccountToken}", equals: "false"}
+  - name: The running Pod has no token
+    explain: The rollout replaced the old Pods, which kept their mount.
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }
+        kubectl exec deploy/{{app}} -n {{ns}} -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token 2>/dev/null && { echo "the Pod still has a token"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - "kubectl patch deployment {{app}} -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"automountServiceAccountToken\":false}}}}'"
+docs:
+  - title: Opt out of API credential automounting
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#opt-out-of-api-credential-automounting
+solve: |
+  kubectl patch deployment {{app}} -n {{ns}} -p '{"spec":{"template":{"spec":{"automountServiceAccountToken":false}}}}' >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

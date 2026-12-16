@@ -1,0 +1,50 @@
+id: sa-basic-2
+skill: serviceaccount-hygiene
+title: One account each
+scope: namespace
+target_time: 420
+variables:
+  ns: [shop, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  for d in catalog cart checkout; do kubectl create deployment $d --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null; done
+task: |
+  **LL-1012 from Pret Zell:** `catalog`, `cart` and `checkout` in `{{ns}}` all run as `default`. Give each its own
+  ServiceAccount, named like the Deployment, that does not mount a token into its Pods, and make each
+  Deployment use its own. The rollouts must finish.
+hints:
+  - "kubectl create serviceaccount catalog -n {{ns}}, and the same for cart and checkout."
+  - "kubectl patch serviceaccount catalog -n {{ns}} -p '{\"automountServiceAccountToken\":false}'"
+  - "kubectl set serviceaccount deployment catalog catalog -n {{ns}}"
+checks:
+  - name: Each Deployment uses its own account
+    explain: "serviceAccountName in the template, one per workload."
+    node_cmd:
+      run: |
+        for d in catalog cart checkout; do
+          v=$(kubectl get deployment $d -n {{ns}} -o jsonpath='{.spec.template.spec.serviceAccountName}')
+          [ "$v" = $d ] || { echo "$d runs as ${v:-default}"; exit 1; }
+        done
+  - name: The accounts mount no token, and the Pods have none
+    explain: "automountServiceAccountToken: false on each ServiceAccount; the new Pods get no token."
+    node_cmd:
+      run: |
+        for d in catalog cart checkout; do
+          [ "$(kubectl get serviceaccount $d -n {{ns}} -o jsonpath='{.automountServiceAccountToken}' 2>/dev/null)" = false ] || { echo "account $d mounts a token"; exit 1; }
+          kubectl rollout status deployment/$d -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "$d is not available"; exit 1; }
+          kubectl exec deploy/$d -n {{ns}} -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token 2>/dev/null && { echo "$d's Pod has a token"; exit 1; }
+        done
+        exit 0
+solution:
+  imperative:
+    - "for d in catalog cart checkout; do kubectl create serviceaccount $d -n {{ns}}; kubectl patch serviceaccount $d -n {{ns}} -p '{\"automountServiceAccountToken\":false}'; kubectl set serviceaccount deployment $d $d -n {{ns}}; done"
+docs:
+  - title: Service accounts
+    url: https://kubernetes.io/docs/concepts/security/service-accounts/
+solve: |
+  for d in catalog cart checkout; do
+    kubectl create serviceaccount $d -n {{ns}} >/dev/null
+    kubectl patch serviceaccount $d -n {{ns}} -p '{"automountServiceAccountToken":false}' >/dev/null
+    kubectl set serviceaccount deployment $d $d -n {{ns}} >/dev/null
+  done
+  for d in catalog cart checkout; do kubectl rollout status deployment/$d -n {{ns}} --timeout=120s >/dev/null; done

@@ -1,0 +1,60 @@
+id: sa-int-1
+skill: serviceaccount-hygiene
+title: A token for one audience
+scope: namespace
+target_time: 420
+variables:
+  ns: [shop, storefront]
+  pod: [vault-client, secret-reader]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{pod}} -n {{ns}} >/dev/null
+task: |
+  **LL-1014 from Pret Zell:** `{{pod}}` must talk to the vault, which accepts only tokens for the audience `vault`
+  that live at most 10 minutes. Run a Pod `{{pod}}` in `{{ns}}` (image `busybox:1.36`, command `sleep 86400`) as the
+  ServiceAccount `{{pod}}`, with no default API token, and such a token at `/var/run/secrets/tokens/vault-token`.
+hints:
+  - "automountServiceAccountToken: false, plus a projected volume mounted at /var/run/secrets/tokens."
+  - "sources: [{serviceAccountToken: {path: vault-token, audience: vault, expirationSeconds: 600}}]"
+checks:
+  - name: The token is there, for vault, for at most 10 minutes
+    explain: "The token's payload has aud [vault] and exp - iat <= 600."
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=30s >/dev/null 2>&1 || { echo "{{pod}} is not Ready"; exit 1; }
+        t=$(kubectl exec {{pod}} -n {{ns}} -- cat /var/run/secrets/tokens/vault-token 2>/dev/null) || { echo "no token at /var/run/secrets/tokens/vault-token"; exit 1; }
+        p=$(echo "$t" | cut -d. -f2 | tr '_-' '/+'); while [ $(( ${#p} % 4 )) -ne 0 ]; do p="$p="; done
+        j=$(echo "$p" | base64 -d 2>/dev/null)
+        echo "$j" | jq -e '.aud | index("vault")' >/dev/null || { echo "the audience is $(echo "$j" | jq -c .aud)"; exit 1; }
+        [ $(echo "$j" | jq '.exp - .iat') -le 600 ] || { echo "it lives $(echo "$j" | jq '.exp - .iat') seconds"; exit 1; }
+        [ "$(echo "$j" | jq -r '.sub')" = "system:serviceaccount:{{ns}}:{{pod}}" ] || { echo "it is for $(echo "$j" | jq -r .sub)"; exit 1; }
+  - name: No default API token
+    explain: "automountServiceAccountToken: false removes the default mount; the projected volume stays."
+    node_cmd:
+      run: |
+        kubectl exec {{pod}} -n {{ns}} -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token 2>/dev/null && { echo "the default token is mounted"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: Pod
+    metadata: {name: {{pod}}}
+    spec:
+      serviceAccountName: {{pod}}
+      automountServiceAccountToken: false
+      containers:
+      - name: {{pod}}
+        image: busybox:1.36
+        command: [sleep, "86400"]
+        volumeMounts: [{name: tokens, mountPath: /var/run/secrets/tokens}]
+      volumes:
+      - name: tokens
+        projected:
+          sources:
+          - serviceAccountToken: {path: vault-token, audience: vault, expirationSeconds: 600}
+docs:
+  - title: Projected volumes
+    url: https://kubernetes.io/docs/concepts/storage/projected-volumes/#serviceaccounttoken
+solve: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: {{pod}}}\nspec:\n  serviceAccountName: {{pod}}\n  automountServiceAccountToken: false\n  containers:\n  - {name: {{pod}}, image: "busybox:1.36", command: [sleep, "86400"], volumeMounts: [{name: tokens, mountPath: /var/run/secrets/tokens}]}\n  volumes:\n  - name: tokens\n    projected:\n      sources:\n      - serviceAccountToken: {path: vault-token, audience: vault, expirationSeconds: 600}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=120s >/dev/null

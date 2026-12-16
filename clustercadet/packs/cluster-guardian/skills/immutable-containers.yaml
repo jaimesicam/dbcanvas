@@ -1,0 +1,266 @@
+id: immutable-containers
+module: G28
+title: Immutable containers
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Nothing in the image can change
+    story: >-
+      **LL-1001 from Pret Zell:** the auditor found three apps whose containers can rewrite their own
+      programs. Lock their filesystems, and give each app only the folders it really writes to.
+    minutes: 30
+    lesson:
+      - id: why
+        title: Why a container should not change
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              An image is reviewed and scanned once; a running container that can change its own
+              files is no longer that image. An attacker who gets a shell drops tools in `/usr/local/bin`,
+              edits a web page or a config, and the change survives until the Pod is replaced.
+              `securityContext.readOnlyRootFilesystem: true` makes the container's image filesystem
+              read-only: the program runs as shipped, every time.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl run open -n {{ns}} --image=busybox:1.36 -- sleep 86400
+              - kubectl wait -n {{ns}} --for=condition=Ready pod/open && kubectl exec -n {{ns}} open -- sh -c 'echo evil > /bin/helper && ls -l /bin/helper'
+            notice: Anyone with a shell in this container can add programs to it.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+
+      - id: lock
+        title: Lock it, then open only what it needs
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Most programs write somewhere: `/tmp`, a cache, a PID file, a log folder. With a
+              read-only root they fail at start-up with *Read-only file system*. Mount an `emptyDir`
+              volume on exactly those paths: it starts empty, is writable, and disappears with the
+              Pod, so nothing persists. `kubectl logs` of a crashing container names the path it
+              could not write.
+            source: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+          - kind: annotated_yaml
+            text: |
+              spec:
+                containers:
+                - name: app
+                  image: busybox:1.36
+                  command: [sh, -c, "while true; do date > /tmp/beat; sleep 5; done"]
+                  securityContext:
+                    readOnlyRootFilesystem: true
+                  volumeMounts:
+                  - {name: tmp, mountPath: /tmp}
+                volumes:
+                - name: tmp
+                  emptyDir: {}
+            notes:
+              5: "It writes to /tmp every 5 seconds."
+              7: "The image's files cannot change."
+              9: "Except here: an emptyDir on /tmp."
+              12: "Empty, writable, gone with the Pod."
+            cover: [7, 9]
+            source: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+          - kind: exercise
+            lab: immut-learn-1
+
+      - id: prove
+        title: Prove it
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Check twice: the spec says `readOnlyRootFilesystem: true`, and a write into the image's
+              folders fails from inside (`touch /bin/x` gives *Read-only file system*), while the
+              emptyDir paths still accept writes. The setting is per container: a Pod with two
+              containers needs it on both.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+          - kind: predict
+            q: "readOnlyRootFilesystem is true and /tmp is an emptyDir. Inside, echo x > /tmp/a and echo x > /etc/a. What happens?"
+            options: ["/tmp/a is written, /etc/a fails", Both fail, Both are written]
+            answer: 0
+            why: Only the mounted emptyDir is writable.
+            source: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+          - kind: callout
+            style: trap
+            text: >-
+              `readOnlyRootFilesystem` is a container field. It is not valid in the Pod's own
+              `securityContext`, and `kubectl apply` will refuse it there.
+            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context-1
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "nginx crashes after you set readOnlyRootFilesystem. Where do you look first?"
+                options: [kubectl logs, which names the path it could not write, kubectl get events only, The node's kernel log]
+                answer: 0
+                why: Programs report the failed write; mount an emptyDir there.
+              - q: "Data in an emptyDir after the Pod is deleted is"
+                options: [Gone, Kept on the node, Copied to the next Pod]
+                answer: 0
+                why: An emptyDir lives as long as its Pod.
+          - kind: docs_hunt
+            items:
+              - q: Find the emptyDir volume type.
+                accept: ["https://kubernetes.io/docs/concepts/storage/volumes/#emptydir"]
+                path: Concepts → Storage → Volumes → emptyDir
+    concept_checks:
+      - q: Where does readOnlyRootFilesystem go?
+        options: ["The container's securityContext", "The Pod's securityContext", "The volume"]
+        answer: 0
+        why: It is a container field.
+      - q: Which volume gives a read-only container a writable scratch folder that does not outlive the Pod?
+        options: [emptyDir, hostPath, configMap]
+        answer: 0
+        why: hostPath writes to the node; configMap is read-only.
+    imperative:
+      - kubectl exec <pod> -- touch /bin/x   # Read-only file system
+      - kubectl logs <pod>   # which path it could not write
+    yaml: |
+      securityContext: {readOnlyRootFilesystem: true}
+      volumeMounts: [{name: tmp, mountPath: /tmp}]
+      # volumes: [{name: tmp, emptyDir: {}}]
+    know_by_heart:
+      - id: field
+        kind: cloze
+        prompt: "Make the container's image filesystem read-only: securityContext: {____: true}"
+        answer: readOnlyRootFilesystem
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+      - id: scratch
+        kind: field
+        prompt: "The volume type for writable scratch space that lives as long as the Pod"
+        answer: emptyDir
+        source: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+    look_it_up:
+      - "emptyDir medium: Memory and sizeLimit"
+    hook: "Read-only root, emptyDir where it writes, a failed touch to prove it."
+    labs:
+      guided: immut-basic-1
+      gate: [immut-basic-2, immut-basic-3]
+    read_more:
+      - title: Configure a security context
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+      - title: emptyDir
+        url: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+  intermediate:
+    title: Find the mutable ones and fix them
+    story: >-
+      **LL-1004 from Pret Zell:** the auditor wants a list of every container that can change its files
+      or runs as root, then those fixed or removed, as the ticket says.
+    minutes: 30
+    lesson:
+      - id: find
+        title: Find them with jq
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A container is mutable unless its `securityContext.readOnlyRootFilesystem` is `true`;
+              missing counts as false. `kubectl get pods -o json | jq` walks every container and
+              prints the ones that do not set it. The `//` operator gives a default for a missing
+              field.
+            source: https://jqlang.org/manual/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get pods -A -o json | jq -r '.items[] | .metadata.namespace as $n | .metadata.name as $p | .spec.containers[] | select((.securityContext.readOnlyRootFilesystem // false) | not) | \"\\($n)/\\($p) \\(.name)\"' | head"
+            notice: Each line is a container that can still change its own files.
+            source: https://jqlang.org/manual/
+          - kind: exercise
+            lab: immut-learn-2
+
+      - id: root
+        title: Root, in the spec and in the process
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Root and a writable filesystem together are the worst case. The spec tells you only
+              what was asked: `runAsUser` and `runAsNonRoot` may be on the Pod or the container (the
+              container wins), and if neither is set the image decides. Check the running process:
+              `awk '/^Uid/{print $2}' /proc/1/status` inside the container.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+          - kind: predict
+            q: "A Pod sets runAsUser: 1000, and its container sets runAsUser: 0. Which user does the container run as?"
+            options: ["0", "1000", "The image's user"]
+            answer: 0
+            why: The container's securityContext overrides the Pod's.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+
+      - id: fix
+        title: Fix or remove, as the ticket says
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Fix what is owned by a Deployment by changing its template (`kubectl patch` or
+              `edit`): the rollout replaces the Pods. A bare Pod cannot change its securityContext;
+              delete it and recreate it fixed, or remove it if the ticket says it is not needed. Read
+              the ticket: removing what should be fixed breaks an app.
+            source: https://kubernetes.io/docs/concepts/workloads/pods/#pod-update-and-replacement
+          - kind: quiz
+            questions:
+              - q: "You kubectl edit a running bare Pod to add readOnlyRootFilesystem. What happens?"
+                options: [The edit is refused, The container restarts read-only, It applies at the next restart]
+                answer: 0
+                why: Most Pod spec fields, securityContext included, cannot change after creation.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "In jq, .securityContext.readOnlyRootFilesystem // false gives, for a container without a securityContext:"
+                options: ["false", "null", An error]
+                answer: 0
+                why: "// returns the right side when the left is null or false."
+          - kind: docs_hunt
+            items:
+              - q: Find the jq manual's section on the alternative operator.
+                accept: ["https://jqlang.org/manual/#alternative-operator"]
+                path: jq manual → Alternative operator //
+    concept_checks:
+      - q: A container sets no securityContext at all. Is its root filesystem read-only?
+        options: ["No", "Yes", "Only if the Pod says so"]
+        answer: 0
+        why: The default is writable, and the field is a container field.
+      - q: How do you fix a Deployment's containers?
+        options: [Change its Pod template, Edit each Pod, Restart the kubelet]
+        answer: 0
+        why: The rollout replaces the Pods from the template.
+    imperative:
+      - "kubectl get pods -n <ns> -o json | jq -r '.items[] | .metadata.name as $p | .spec.containers[] | select((.securityContext.readOnlyRootFilesystem // false) | not) | \"\\($p)/\\(.name)\"'"
+      - "kubectl exec <pod> -c <container> -- awk '/^Uid/{print $2}' /proc/1/status"
+    yaml: |
+      securityContext:
+        readOnlyRootFilesystem: true
+        runAsNonRoot: true
+        runAsUser: 1000
+    know_by_heart:
+      - id: default
+        kind: cloze
+        prompt: "jq: give false for a missing field: .securityContext.readOnlyRootFilesystem ____ false"
+        answer: "//"
+        source: https://jqlang.org/manual/
+      - id: uid
+        kind: field
+        prompt: "The file inside a container whose Uid line shows the user its main process runs as"
+        answer: /proc/1/status
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+    look_it_up:
+      - "The Pod Security Standards' restricted profile, which requires runAsNonRoot"
+    hook: "jq finds them, the template fixes them, the ticket decides what goes."
+    labs:
+      guided: immut-int-1
+      gate: [immut-int-2, immut-int-3]
+    read_more:
+      - title: Configure a security context
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+      - title: jq manual
+        url: https://jqlang.org/manual/

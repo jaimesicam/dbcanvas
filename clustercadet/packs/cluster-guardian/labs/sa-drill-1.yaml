@@ -1,0 +1,38 @@
+id: sa-drill-1
+skill: serviceaccount-hygiene
+kind: drill
+area: microservices
+title: Own account, no token
+scope: namespace
+target_time: 90
+variables:
+  ns: [orders, refunds]
+  app: [picker, packer]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment {{app}} --image=busybox:1.36 -n {{ns}} -- sleep 3600 >/dev/null
+task: |
+  Make `{{app}}` in `{{ns}}` run as a new ServiceAccount `{{app}}`, and stop mounting API tokens into its Pods.
+hints: []
+checks:
+  - name: "{{app}} runs as {{app}}, without a token"
+    explain: "kubectl create serviceaccount, kubectl set serviceaccount, and automountServiceAccountToken: false on the account or the template."
+    node_cmd:
+      run: |
+        [ "$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.serviceAccountName}')" = {{app}} ] || { echo "it does not run as {{app}}"; exit 1; }
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "not available"; exit 1; }
+        kubectl exec deploy/{{app}} -n {{ns}} -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token 2>/dev/null && { echo "its Pod has a token"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - kubectl create serviceaccount {{app}} -n {{ns}}
+    - "kubectl patch serviceaccount {{app}} -n {{ns}} -p '{\"automountServiceAccountToken\":false}'"
+    - kubectl set serviceaccount deployment {{app}} {{app}} -n {{ns}}
+docs:
+  - title: Service accounts
+    url: https://kubernetes.io/docs/concepts/security/service-accounts/
+solve: |
+  kubectl create serviceaccount {{app}} -n {{ns}} >/dev/null
+  kubectl patch serviceaccount {{app}} -n {{ns}} -p '{"automountServiceAccountToken":false}' >/dev/null
+  kubectl set serviceaccount deployment {{app}} {{app}} -n {{ns}} >/dev/null
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=120s >/dev/null

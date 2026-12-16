@@ -1,7 +1,7 @@
 id: vap-drill-1
 skill: admission-policies
 kind: drill
-area: microservices
+area: supply-chain
 title: Soften a binding
 scope: cluster
 target_time: 60

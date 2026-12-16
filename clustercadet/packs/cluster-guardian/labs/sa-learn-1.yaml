@@ -1,0 +1,39 @@
+id: sa-learn-1
+skill: serviceaccount-hygiene
+kind: exercise
+title: An account without a token
+scope: namespace
+target_time: 240
+variables:
+  ns: [cc-learn-serviceaccount-hygiene]
+namespaces: ["{{ns}}"]
+task: |
+  In `{{ns}}`, create a ServiceAccount `quiet` that does not mount tokens, and run a Pod `calm` (image `busybox:1.36`,
+  command `sleep 86400`) as `quiet`. Check inside that it has no token.
+hints:
+  - "kubectl create serviceaccount quiet -n {{ns}}, then kubectl patch serviceaccount quiet -n {{ns}} -p '{\"automountServiceAccountToken\":false}'"
+  - "kubectl run calm -n {{ns}} --image=busybox:1.36 --overrides='{\"spec\":{\"serviceAccountName\":\"quiet\"}}' -- sleep 86400"
+checks:
+  - name: quiet does not mount tokens
+    explain: The account's setting applies to every Pod that does not say otherwise.
+    jsonpath: {kind: serviceaccount, name: quiet, ns: "{{ns}}", path: "{.automountServiceAccountToken}", equals: "false"}
+  - name: calm runs as quiet with no token
+    explain: No token directory inside the container.
+    node_cmd:
+      run: |
+        [ "$(kubectl get pod calm -n {{ns}} -o jsonpath='{.spec.serviceAccountName}' 2>/dev/null)" = quiet ] || { echo "calm does not run as quiet"; exit 1; }
+        kubectl wait --for=condition=Ready pod/calm -n {{ns}} --timeout=20s >/dev/null 2>&1 || { echo "calm is not Ready"; exit 1; }
+        kubectl exec calm -n {{ns}} -- test -e /var/run/secrets/kubernetes.io/serviceaccount/token 2>/dev/null && { echo "calm has a token"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - kubectl create serviceaccount quiet -n {{ns}}
+    - "kubectl patch serviceaccount quiet -n {{ns}} -p '{\"automountServiceAccountToken\":false}'"
+    - "kubectl run calm -n {{ns}} --image=busybox:1.36 --overrides='{\"spec\":{\"serviceAccountName\":\"quiet\"}}' -- sleep 86400"
+docs:
+  - title: Opt out of API credential automounting
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/configure-service-account/#opt-out-of-api-credential-automounting
+solve: |
+  printf 'apiVersion: v1\nkind: ServiceAccount\nmetadata: {name: quiet}\nautomountServiceAccountToken: false\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl run calm -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"serviceAccountName":"quiet"}}' -- sleep 86400 >/dev/null
+  kubectl wait --for=condition=Ready pod/calm -n {{ns}} --timeout=120s >/dev/null
