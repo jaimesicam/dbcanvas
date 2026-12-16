@@ -1,0 +1,36 @@
+id: hostos-int-1
+skill: host-footprint
+title: Protocols no node needs
+scope: node
+target_time: 300
+setup: |
+  rm -f /etc/modprobe.d/cc-disable.conf
+task: |
+  **LL-1184 from Pret Zell:** on {{control_plane}}, stop the kernel ever loading the modules `sctp`, `dccp`, `rds` and `tipc`, by hand or
+  on demand. Put the rules in `/etc/modprobe.d/cc-disable.conf`.
+hints:
+  - "One line per module: install <module> /bin/false"
+  - "Check with modprobe --showconfig | grep -E '^install (sctp|dccp|rds|tipc)'"
+checks:
+  - name: Every load of the four modules fails
+    explain: "install <m> /bin/false replaces the load; blacklist alone does not stop modprobe <m>."
+    node_cmd:
+      run: |
+        c=$(modprobe --showconfig 2>/dev/null)
+        for m in sctp dccp rds tipc; do
+          echo "$c" | grep -qE "^install $m /(usr/)?bin/(false|true)" || { echo "$m can still be loaded"; exit 1; }
+        done
+  - name: The rules are in cc-disable.conf
+    explain: One file is easy to audit.
+    node_cmd:
+      run: grep -qE '^install sctp ' /etc/modprobe.d/cc-disable.conf 2>/dev/null || { echo "not in /etc/modprobe.d/cc-disable.conf"; exit 1; }
+solution:
+  imperative:
+    - "printf 'install %s /bin/false\\nblacklist %s\\n' sctp sctp dccp dccp rds rds tipc tipc > /etc/modprobe.d/cc-disable.conf"
+docs:
+  - title: modprobe.d
+    url: https://man7.org/linux/man-pages/man5/modprobe.d.5.html
+reset: |
+  rm -f /etc/modprobe.d/cc-disable.conf
+solve: |
+  printf 'install %s /bin/false\nblacklist %s\n' sctp sctp dccp dccp rds rds tipc tipc > /etc/modprobe.d/cc-disable.conf

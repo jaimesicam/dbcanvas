@@ -1,0 +1,48 @@
+id: hostos-int-3
+skill: host-footprint
+title: An exposure audit
+scope: node
+target_time: 420
+variables:
+  a: [print-spooler, legacy-snmp]
+  b: [x11-forward, nfs-helper]
+setup: |
+  mksock() { printf "[Unit]\nDescription=%s\n[Socket]\nListenStream=0.0.0.0:%s\nAccept=yes\n[Install]\nWantedBy=sockets.target\n" "$1" "$2" > /etc/systemd/system/$1.socket; printf "[Service]\nExecStart=/bin/cat\nStandardInput=socket\n" > /etc/systemd/system/$1@.service; systemctl daemon-reload; systemctl enable --now $1.socket >/dev/null 2>&1; }
+  mksock {{a}} 631
+  mksock {{b}} 6010
+  rm -f /root/exposed-ports.txt
+task: |
+  **LL-1186 from Pret Zell:** on {{control_plane}}, two leftover socket units listen on non-loopback addresses for services this node
+  does not run (a print spooler or SNMP agent, and an X11 or NFS helper). Close both for good. Then write every TCP port still listening
+  on a non-loopback address into `/root/exposed-ports.txt`, one per line, sorted numerically.
+hints:
+  - "ss -tlnp shows systemd owning the two leftovers."
+  - "ss -tlnH | awk '{print $4}' | grep -v '^127\\.' | grep -v '^\\[::1\\]' | sed 's/.*://' | sort -un"
+checks:
+  - name: Both leftovers are closed for good
+    explain: "disable --now (or mask) both sockets."
+    node_cmd:
+      run: |
+        for u in {{a}} {{b}}; do
+          case "$(systemctl is-active $u.socket 2>/dev/null)/$(systemctl is-enabled $u.socket 2>/dev/null)" in active/*|*/enabled*) echo "$u.socket is still on"; exit 1;; esac
+        done
+  - name: exposed-ports.txt matches the node
+    explain: Every port not bound to 127.* or [::1].
+    node_cmd:
+      run: |
+        want=$(ss -tlnH | awk '{print $4}' | grep -v '^127\.' | grep -v '^\[::1\]' | sed 's/.*://' | sort -un | tr '\n' ' ')
+        got=$(grep -o '[0-9]*' /root/exposed-ports.txt 2>/dev/null | sort -un | tr '\n' ' ')
+        [ -n "$got" ] && [ "$got" = "$want" ] || { echo "expected: $want got: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - systemctl disable --now {{a}}.socket {{b}}.socket
+    - "ss -tlnH | awk '{print $4}' | grep -v '^127\\.' | grep -v '^\\[::1\\]' | sed 's/.*://' | sort -un > /root/exposed-ports.txt"
+docs:
+  - title: ss
+    url: https://man7.org/linux/man-pages/man8/ss.8.html
+reset: |
+  for u in {{a}} {{b}}; do systemctl unmask $u.socket; systemctl disable --now $u.socket; rm -f /etc/systemd/system/$u.socket /etc/systemd/system/$u@.service; done >/dev/null 2>&1
+  systemctl daemon-reload; rm -f /root/exposed-ports.txt
+solve: |
+  systemctl disable --now {{a}}.socket {{b}}.socket >/dev/null 2>&1
+  ss -tlnH | awk '{print $4}' | grep -v '^127\.' | grep -v '^\[::1\]' | sed 's/.*://' | sort -un > /root/exposed-ports.txt

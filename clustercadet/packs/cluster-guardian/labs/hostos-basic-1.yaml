@@ -1,0 +1,39 @@
+id: hostos-basic-1
+skill: host-footprint
+title: An FTP port on the control plane
+scope: node
+target_time: 240
+setup: |
+  mksock() { printf "[Unit]\nDescription=%s\n[Socket]\nListenStream=0.0.0.0:%s\nAccept=yes\n[Install]\nWantedBy=sockets.target\n" "$1" "$2" > /etc/systemd/system/$1.socket; printf "[Service]\nExecStart=/bin/cat\nStandardInput=socket\n" > /etc/systemd/system/$1@.service; systemctl daemon-reload; systemctl enable --now $1.socket >/dev/null 2>&1; }
+  mksock legacy-ftp 21
+task: |
+  **LL-1181 from Ned Ing:** port 21 (FTP) is open on {{control_plane}}. Nobody uses FTP. Close the port so that it stays closed after a
+  reboot.
+hints:
+  - "ss -tlnp | grep ':21 ' shows systemd owns it: a socket unit."
+  - "systemctl list-units --type=socket finds it; systemctl disable --now <name>.socket."
+checks:
+  - name: Nothing listens on port 21
+    explain: Disabling the socket unit closes the port.
+    node_cmd:
+      run: ss -tlnH | awk '{print $4}' | grep -q ':21$' && { echo "port 21 is still open"; exit 1; } || exit 0
+  - name: It will not come back at boot
+    explain: "disable removes it from sockets.target."
+    node_cmd:
+      run: |
+        s=$(systemctl is-enabled legacy-ftp.socket 2>/dev/null)
+        case "$s" in enabled|enabled-runtime) echo "legacy-ftp.socket is still $s"; exit 1;; esac
+        exit 0
+solution:
+  imperative:
+    - ss -tlnp | grep ':21 '
+    - systemctl list-units --type=socket
+    - systemctl disable --now legacy-ftp.socket
+docs:
+  - title: systemctl
+    url: https://man7.org/linux/man-pages/man1/systemctl.1.html
+reset: |
+  systemctl disable --now legacy-ftp.socket >/dev/null 2>&1; systemctl unmask legacy-ftp.socket >/dev/null 2>&1
+  rm -f /etc/systemd/system/legacy-ftp.socket /etc/systemd/system/legacy-ftp@.service; systemctl daemon-reload
+solve: |
+  systemctl disable --now legacy-ftp.socket >/dev/null 2>&1

@@ -1,0 +1,27 @@
+id: hostos-learn-1
+skill: host-footprint
+kind: exercise
+title: Who listens on 6443?
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/6443.txt
+task: |
+  On {{control_plane}}, write the name of the process listening on TCP port 6443 into `/root/cc-learn/6443.txt`.
+hints:
+  - "ss -tlnp | grep ':6443 '"
+checks:
+  - name: The process on 6443
+    explain: "ss -p shows users:((\"name\",pid=...))."
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/6443.txt 2>/dev/null)" = kube-apiserver ] || { echo "not the process name"; exit 1; }'
+solution:
+  imperative:
+    - echo kube-apiserver > /root/cc-learn/6443.txt
+docs:
+  - title: ss
+    url: https://man7.org/linux/man-pages/man8/ss.8.html
+reset: |
+  rm -f /root/cc-learn/6443.txt
+solve: |
+  echo kube-apiserver > /root/cc-learn/6443.txt

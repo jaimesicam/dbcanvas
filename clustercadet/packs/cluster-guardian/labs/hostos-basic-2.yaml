@@ -1,0 +1,44 @@
+id: hostos-basic-2
+skill: host-footprint
+title: Whose port is it?
+scope: node
+target_time: 300
+variables:
+  port: ["2323", "8021"]
+  unit: [vendor-agent, remote-console]
+setup: |
+  mksock() { printf "[Unit]\nDescription=%s\n[Socket]\nListenStream=0.0.0.0:%s\nAccept=yes\n[Install]\nWantedBy=sockets.target\n" "$1" "$2" > /etc/systemd/system/$1.socket; printf "[Service]\nExecStart=/bin/cat\nStandardInput=socket\n" > /etc/systemd/system/$1@.service; systemctl daemon-reload; systemctl enable --now $1.socket >/dev/null 2>&1; }
+  mksock {{unit}} {{port}}
+  rm -f /root/port-owner.txt
+task: |
+  **LL-1182 from Ned Ing:** a scan found port {{port}} open on {{control_plane}}. Find the systemd unit responsible, write its full name
+  (for example `x.socket`) into `/root/port-owner.txt`, and close the port for good.
+hints:
+  - "ss -tlnp | grep ':{{port}} '"
+  - "systemctl list-units --type=socket --all shows which socket listens on {{port}}."
+checks:
+  - name: port-owner.txt names the unit
+    explain: The socket unit, not systemd itself.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/port-owner.txt 2>/dev/null)" = "{{unit}}.socket" ] || { echo "it says: $(cat /root/port-owner.txt 2>/dev/null)"; exit 1; }'
+  - name: Port {{port}} is closed, and stays closed
+    explain: "disable --now on the socket."
+    node_cmd:
+      run: |
+        ss -tlnH | awk '{print $4}' | grep -q ':{{port}}$' && { echo "port {{port}} is still open"; exit 1; }
+        case "$(systemctl is-enabled {{unit}}.socket 2>/dev/null)" in enabled*) echo "it is still enabled"; exit 1;; esac
+        exit 0
+solution:
+  imperative:
+    - systemctl list-units --type=socket --all
+    - echo {{unit}}.socket > /root/port-owner.txt
+    - systemctl disable --now {{unit}}.socket
+docs:
+  - title: systemd.socket
+    url: https://man7.org/linux/man-pages/man5/systemd.socket.5.html
+reset: |
+  systemctl disable --now {{unit}}.socket >/dev/null 2>&1; systemctl unmask {{unit}}.socket >/dev/null 2>&1
+  rm -f /etc/systemd/system/{{unit}}.socket /etc/systemd/system/{{unit}}@.service /root/port-owner.txt; systemctl daemon-reload
+solve: |
+  echo {{unit}}.socket > /root/port-owner.txt
+  systemctl disable --now {{unit}}.socket >/dev/null 2>&1

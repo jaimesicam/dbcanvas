@@ -1,0 +1,43 @@
+id: hostos-basic-3
+skill: host-footprint
+title: A package nobody remembers
+scope: node
+target_time: 240
+variables:
+  pkg: [legacy-netutils, vendor-debug-tools]
+setup: |
+  d=$(mktemp -d); mkdir -p $d/DEBIAN $d/usr/local/bin $d/etc/{{pkg}}
+  printf 'Package: {{pkg}}\nVersion: 1.0\nArchitecture: all\nMaintainer: Vendor <ops@example.net>\nDescription: Remote debugging helpers\n' > $d/DEBIAN/control
+  printf '#!/bin/sh\necho debug shell\n' > $d/usr/local/bin/{{pkg}}-shell; echo listen=0.0.0.0 > $d/etc/{{pkg}}/config
+  chmod -R 755 $d; chmod 644 $d/DEBIAN/control $d/etc/{{pkg}}/config
+  dpkg-deb --build $d /root/.clustercadet-{{instance}}.deb >/dev/null && dpkg -i /root/.clustercadet-{{instance}}.deb >/dev/null
+  rm -rf $d /root/.clustercadet-{{instance}}.deb
+task: |
+  **LL-1183 from Ned Ing:** `/usr/local/bin/{{pkg}}-shell` on {{control_plane}} opens a debug shell; nobody remembers installing it.
+  Find the package it came from and remove it, configuration included.
+hints:
+  - "dpkg -S /usr/local/bin/{{pkg}}-shell"
+  - "apt-get purge -y <package> removes its configuration as well."
+checks:
+  - name: The package is gone
+    explain: "dpkg -s fails for a package that is not installed."
+    node_cmd:
+      run: |
+        dpkg -s {{pkg}} >/dev/null 2>&1 && { echo "{{pkg}} is installed"; exit 1; }
+        dpkg -l {{pkg}} 2>/dev/null | grep -q '^rc' && { echo "removed, but its configuration is still there (rc)"; exit 1; }
+        exit 0
+  - name: Its files are gone
+    explain: Purge removes the binary and /etc/{{pkg}}.
+    node_cmd:
+      run: '[ ! -e /usr/local/bin/{{pkg}}-shell ] && [ ! -e /etc/{{pkg}}/config ] || { echo "files remain"; exit 1; }'
+solution:
+  imperative:
+    - dpkg -S /usr/local/bin/{{pkg}}-shell
+    - apt-get purge -y {{pkg}}
+docs:
+  - title: dpkg
+    url: https://man7.org/linux/man-pages/man1/dpkg.1.html
+reset: |
+  dpkg --purge {{pkg}} >/dev/null 2>&1; rm -rf /etc/{{pkg}} /usr/local/bin/{{pkg}}-shell
+solve: |
+  apt-get purge -y {{pkg}} >/dev/null 2>&1 || dpkg --purge {{pkg}} >/dev/null

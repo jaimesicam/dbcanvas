@@ -1,0 +1,41 @@
+id: hostos-int-2
+skill: host-footprint
+title: Off for good on a worker
+scope: node
+target_time: 360
+variables:
+  unit: [rsh-legacy, telnet-legacy]
+  port: ["2513", "2323"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} bash -s <<'CC'
+  mksock() { printf "[Unit]\nDescription=%s\n[Socket]\nListenStream=0.0.0.0:%s\nAccept=yes\n[Install]\nWantedBy=sockets.target\n" "$1" "$2" > /etc/systemd/system/$1.socket; printf "[Service]\nExecStart=/bin/cat\nStandardInput=socket\n" > /etc/systemd/system/$1@.service; systemctl daemon-reload; systemctl enable --now $1.socket >/dev/null 2>&1; }
+  mksock {{unit}} {{port}}
+  CC
+task: |
+  **LL-1185 from Pret Zell:** `{{unit}}.socket` on {{worker1}} opens port {{port}}. Close it, and make sure nothing, not even
+  another unit or an admin by mistake, can start it again.
+hints:
+  - "ssh {{worker1}} systemctl stop {{unit}}.socket"
+  - "systemctl mask makes a unit impossible to start; check with systemctl is-enabled."
+checks:
+  - name: Port {{port}} is closed on {{worker1}}
+    explain: The socket is stopped.
+    node_cmd:
+      run: ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "ss -tlnH | awk '{print \$4}'" | grep -q ':{{port}}$' && { echo "port {{port}} is open"; exit 1; } || exit 0
+  - name: The socket is masked
+    explain: "is-enabled prints masked."
+    node_cmd:
+      run: |
+        s=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} systemctl is-enabled {{unit}}.socket 2>/dev/null)
+        [ "$s" = masked ] || { echo "it is $s, not masked"; exit 1; }
+solution:
+  imperative:
+    - ssh {{worker1}} systemctl disable --now {{unit}}.socket
+    - ssh {{worker1}} systemctl mask {{unit}}.socket
+docs:
+  - title: systemctl
+    url: https://man7.org/linux/man-pages/man1/systemctl.1.html
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'systemctl unmask {{unit}}.socket; systemctl disable --now {{unit}}.socket; rm -f /etc/systemd/system/{{unit}}.socket /etc/systemd/system/{{unit}}@.service; systemctl daemon-reload' >/dev/null 2>&1
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'systemctl disable --now {{unit}}.socket; systemctl mask {{unit}}.socket' >/dev/null 2>&1

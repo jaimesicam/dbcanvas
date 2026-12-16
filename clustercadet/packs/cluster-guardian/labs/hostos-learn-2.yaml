@@ -1,0 +1,29 @@
+id: hostos-learn-2
+skill: host-footprint
+kind: exercise
+title: Which package owns it?
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/ss-pkg.txt
+task: |
+  On {{control_plane}}, write the name of the package that installed `/usr/bin/ss` into `/root/cc-learn/ss-pkg.txt`.
+hints:
+  - "dpkg -S /usr/bin/ss"
+checks:
+  - name: The package that owns /usr/bin/ss
+    explain: "dpkg -S prints package: path."
+    node_cmd:
+      run: |
+        want=$(dpkg -S /usr/bin/ss 2>/dev/null | cut -d: -f1)
+        [ "$(tr -d '[:space:]' < /root/cc-learn/ss-pkg.txt 2>/dev/null)" = "$want" ] || { echo "not the package"; exit 1; }
+solution:
+  imperative:
+    - "dpkg -S /usr/bin/ss | cut -d: -f1 > /root/cc-learn/ss-pkg.txt"
+docs:
+  - title: dpkg
+    url: https://man7.org/linux/man-pages/man1/dpkg.1.html
+reset: |
+  rm -f /root/cc-learn/ss-pkg.txt
+solve: |
+  dpkg -S /usr/bin/ss | cut -d: -f1 > /root/cc-learn/ss-pkg.txt

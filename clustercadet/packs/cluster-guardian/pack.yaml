@@ -144,6 +144,14 @@ modules:
     docs:
       - title: PKI certificates and requirements
         url: https://kubernetes.io/docs/setup/best-practices/certificates/
+  - code: G16
+    title: Host OS footprint
+    area: system
+    requires: [G0]
+    skills: [host-footprint]
+    docs:
+      - title: Security checklist
+        url: https://kubernetes.io/docs/concepts/security/security-checklist/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -179,6 +187,7 @@ track:
     - module: G11
     - module: G15
     - module: G17
+    - module: G16
     - {module: app-builder/A4, area: microservices}
     - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

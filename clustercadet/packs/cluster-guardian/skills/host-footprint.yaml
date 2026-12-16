@@ -1,0 +1,239 @@
+id: host-footprint
+module: G16
+title: Host OS footprint
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Services, ports and packages nobody needs
+    story: >-
+      **LL-1181 from Ned Ing:** a scan of the control plane found an FTP port open and packages no one
+      remembers installing. A node should run Kubernetes and little else. Shrink it.
+    minutes: 30
+    lesson:
+      - id: why
+        title: Every extra program is a way in
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              A node needs the container runtime, the kubelet, SSH for administration and not much
+              more. Each additional service is code that can have a vulnerability, and each listening
+              port is a door. Shrinking the footprint means three habits: know what listens, stop what
+              is not needed, and remove packages that only add risk.
+            source: https://kubernetes.io/docs/concepts/security/security-checklist/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - ss -tlnp
+            notice: "Addresses 127.0.0.1 are only reachable from the node; 0.0.0.0 and * from anywhere."
+            source: https://man7.org/linux/man-pages/man8/ss.8.html
+          - kind: exercise
+            lab: hostos-learn-1
+
+      - id: units
+        title: Stopping a service for good
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              systemd starts services from **units**. `systemctl stop x` stops it now, `systemctl
+              disable x` stops it starting at boot, and `systemctl disable --now x` does both. A port
+              owned by `systemd` itself in `ss` comes from a `.socket` unit: systemd listens and starts
+              the service on the first connection, so disable the socket, not only the service.
+              `systemctl list-units --type=socket` lists them.
+            source: https://man7.org/linux/man-pages/man1/systemctl.1.html
+          - kind: predict
+            q: "ss shows port 21 owned by systemd. You run systemctl disable --now vsftpd.service. Is port 21 closed?"
+            options: ["Not if a .socket unit still listens on it", "Yes, always", "Only after a reboot"]
+            answer: 0
+            why: The socket unit holds the port and would start the service again on the next connection.
+            source: https://man7.org/linux/man-pages/man5/systemd.socket.5.html
+
+      - id: packages
+        title: Removing packages
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              On Debian and Ubuntu, `dpkg -l` lists installed packages and `dpkg -S /path` tells you which
+              package owns a file. `apt-get purge <pkg>` removes the package and its configuration;
+              `apt-get remove` keeps the configuration. Check with `dpkg -s <pkg>`, which fails once it
+              is gone.
+            source: https://man7.org/linux/man-pages/man1/dpkg.1.html
+          - kind: quiz
+            questions:
+              - q: "Which command tells you which package installed /usr/sbin/vsftpd?"
+                options: ["dpkg -S /usr/sbin/vsftpd", "apt-get show vsftpd", "which vsftpd"]
+                answer: 0
+                why: dpkg -S searches the installed packages' file lists.
+          - kind: exercise
+            lab: hostos-learn-2
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "What does systemctl disable --now do?"
+                options: [Stops the unit and stops it starting at boot, Deletes the unit file, Stops it until the next reboot]
+                answer: 0
+                why: "--now adds the stop to the disable."
+          - kind: docs_hunt
+            items:
+              - q: Find the Kubernetes security checklist.
+                accept: ["https://kubernetes.io/docs/concepts/security/security-checklist/"]
+                path: Concepts → Security → Security Checklist
+    concept_checks:
+      - q: Which ss address means a port is reachable only from the node itself?
+        options: ["127.0.0.1", "0.0.0.0", "*"]
+        answer: 0
+        why: Loopback is local only.
+      - q: A port is owned by systemd. What do you disable?
+        options: [The .socket unit, The kubelet, The ssh service]
+        answer: 0
+        why: Socket activation keeps the port open.
+    imperative:
+      - ss -tlnp
+      - systemctl list-units --type=socket
+      - systemctl disable --now <unit>
+      - apt-get purge -y <pkg>
+    yaml: |
+      systemctl disable --now legacy-ftp.socket
+      apt-get purge -y legacy-tools
+    know_by_heart:
+      - id: ss
+        kind: cloze
+        prompt: "Listening TCP ports with their process: ss ____"
+        answer: "-tlnp"
+        source: https://man7.org/linux/man-pages/man8/ss.8.html
+      - id: disable
+        kind: cloze
+        prompt: "Stop a unit and keep it from starting at boot: systemctl disable ____ <unit>"
+        answer: "--now"
+        source: https://man7.org/linux/man-pages/man1/systemctl.1.html
+    look_it_up:
+      - "systemctl mask, which stops anything starting a unit"
+    hook: "Know what listens; disable what is not needed, sockets included; purge what only adds risk."
+    labs:
+      guided: hostos-basic-1
+      gate: [hostos-basic-2, hostos-basic-3]
+    read_more:
+      - title: Security checklist
+        url: https://kubernetes.io/docs/concepts/security/security-checklist/
+  intermediate:
+    title: Kernel modules and masked units
+    story: >-
+      **LL-1184 from Pret Zell:** a container escape last year began with a rarely used network protocol
+      module the kernel loaded on demand. Stop the nodes loading modules they never need, and make sure the
+      services you disabled stay off.
+    minutes: 30
+    lesson:
+      - id: modules
+        title: Modules the kernel loads by itself
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              The kernel loads a module the first time something asks for it: an unprivileged process
+              opening an SCTP socket loads `sctp`. Modules no one needs (sctp, dccp, rds, tipc) are
+              attack surface. A file in `/etc/modprobe.d/` stops them: `install sctp /bin/false` makes
+              any load run /bin/false instead; `blacklist sctp` only stops automatic loading by alias.
+              `modprobe --showconfig` shows the effective rules.
+            source: https://man7.org/linux/man-pages/man5/modprobe.d.5.html
+          - kind: annotated_yaml
+            text: |
+              # /etc/modprobe.d/cc-disable.conf
+              install sctp /bin/false
+              install dccp /bin/false
+              blacklist sctp
+              blacklist dccp
+            notes:
+              2: "Any attempt to load sctp runs /bin/false instead."
+              4: "Not loaded automatically by alias; on its own, modprobe sctp still works."
+            cover: [2]
+            source: https://man7.org/linux/man-pages/man5/modprobe.d.5.html
+          - kind: predict
+            q: "Only 'blacklist sctp' is set. Can root still run modprobe sctp?"
+            options: ["Yes", "No"]
+            answer: 0
+            why: blacklist ignores aliases only; install ... /bin/false blocks every load.
+            source: https://man7.org/linux/man-pages/man5/modprobe.d.5.html
+
+      - id: mask
+        title: Disabled is not off for good
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A disabled unit can still be started by hand or as a dependency of another unit.
+              `systemctl mask x` links it to /dev/null so nothing can start it; `systemctl
+              is-enabled x` then prints `masked`. Use it for services that must never run on a node.
+            source: https://man7.org/linux/man-pages/man1/systemctl.1.html
+          - kind: quiz
+            questions:
+              - q: "Which state guarantees a unit cannot be started, even by another unit?"
+                options: [masked, disabled, inactive]
+                answer: 0
+                why: Masking links the unit to /dev/null.
+
+      - id: audit
+        title: An exposure audit
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `ss -tlnH` without `-p` prints listening sockets without a header. Keep the ones whose
+              local address is not loopback (`127.*`, `[::1]`): those are the node's exposure.
+              `ss -tlnH | awk '{print $4}' | grep -v '^127\.' | grep -v '^\[::1\]' | sed 's/.*://' | sort -un`
+              prints their ports.
+            source: https://man7.org/linux/man-pages/man8/ss.8.html
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "ss -tlnH | awk '{print $4}' | grep -v '^127\\.' | grep -v '^\\[::1\\]' | sed 's/.*://' | sort -un"
+            notice: 22 (SSH), 179 (Calico BGP), 2379/2380 (etcd), 6443, 10250, 10256 are expected on this control plane.
+            source: https://man7.org/linux/man-pages/man8/ss.8.html
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where do module rules such as 'install dccp /bin/false' go?"
+                options: ["/etc/modprobe.d/*.conf", "/etc/sysctl.d/*.conf", "/etc/modules"]
+                answer: 0
+                why: modprobe reads /etc/modprobe.d.
+          - kind: docs_hunt
+            items:
+              - q: Find the modprobe.d manual page.
+                accept: ["https://man7.org/linux/man-pages/man5/modprobe.d.5.html"]
+                path: man7.org → modprobe.d(5)
+    concept_checks:
+      - q: Which line stops every load of dccp?
+        options: ["install dccp /bin/false", "blacklist dccp", "options dccp off"]
+        answer: 0
+        why: install replaces the load command.
+    imperative:
+      - modprobe --showconfig | grep -E '^(install|blacklist) (sctp|dccp)'
+      - systemctl mask <unit>
+    yaml: |
+      install sctp /bin/false
+      blacklist sctp
+    know_by_heart:
+      - id: install
+        kind: cloze
+        prompt: "Make every load of sctp fail: install sctp ____"
+        answer: "/bin/false"
+        source: https://man7.org/linux/man-pages/man5/modprobe.d.5.html
+    look_it_up:
+      - "The CIS benchmark's list of uncommon network protocols to disable"
+    hook: "install <module> /bin/false for what no node needs; mask what must never run."
+    labs:
+      guided: hostos-int-1
+      gate: [hostos-int-2, hostos-int-3]
+    read_more:
+      - title: modprobe.d(5)
+        url: https://man7.org/linux/man-pages/man5/modprobe.d.5.html
