@@ -70,7 +70,7 @@ reset: |
     old=$(crictl ps -q --name kube-apiserver | head -1)
     crictl stop $old >/dev/null 2>&1
     for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
-    ready 30 && for t in 1 2 3; do for r in secrets configmaps; do kubectl get $r -A -o json | jq 'del(.items[].metadata.resourceVersion)' | kubectl replace -f - >/dev/null 2>&1; done; [ "$(encrypted)" = 0 ] && break; sleep 3; done
+    ready 60; for t in $(seq 1 10); do ready 15; for r in secrets configmaps; do kubectl get $r -A -o json | jq 'del(.items[].metadata.resourceVersion)' | kubectl replace -f - >/dev/null 2>&1; done; [ "$(encrypted)" = 0 ] && break; sleep 5; done
   fi
   if [ "$(encrypted)" = 0 ]; then
     if [ -f "$b" ]; then

@@ -16,16 +16,17 @@ checks:
     explain: "grep -L -- --profiling=false /etc/kubernetes/manifests/*.yaml lists the files that do not contain it."
     node_cmd:
       run: |
+        [ -f /root/profiling.txt ] || { echo "no /root/profiling.txt"; exit 1; }
         want=$(cd /etc/kubernetes/manifests && grep -L -- '--profiling=false' *.yaml | sort | tr '\n' ' ')
         got=$(sed 's#.*/##; s/[[:space:]]*$//' /root/profiling.txt 2>/dev/null | grep . | sort -u | tr '\n' ' ')
         [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
 solution:
   imperative:
-    - cd /etc/kubernetes/manifests && grep -L -- --profiling=false *.yaml > /root/profiling.txt
+    - cd /etc/kubernetes/manifests && grep -L -- --profiling=false *.yaml > /root/profiling.txt || true
 docs:
   - title: kube-scheduler
     url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
 reset: |
   rm -f /root/profiling.txt
 solve: |
-  cd /etc/kubernetes/manifests && grep -L -- --profiling=false *.yaml > /root/profiling.txt
+  cd /etc/kubernetes/manifests && grep -L -- --profiling=false *.yaml > /root/profiling.txt || true
