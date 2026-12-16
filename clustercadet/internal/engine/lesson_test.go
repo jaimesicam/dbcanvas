@@ -195,3 +195,19 @@ func TestDoTenTakesTheMostAtRisk(t *testing.T) {
 		}
 	}
 }
+
+// Tracks are independent: a requirement on a module another track holds is ignored.
+func TestRequirementOffTrackIsIgnored(t *testing.T) {
+	e, _ := newTestEngine(t)
+	m := e.ix.modules["track/M2"]
+	m.Requires = []string{"elsewhere/X9"}
+	defer func() { m.Requires = nil }()
+	for _, r := range e.ix.requires("track/M2") {
+		if r == "elsewhere/X9" {
+			t.Fatal("a module off the track is still required")
+		}
+	}
+	if got := e.ix.requires("track/M2"); len(got) != 1 || got[0] != "base/M1" {
+		t.Fatalf("on-track requirement lost: %v", got)
+	}
+}

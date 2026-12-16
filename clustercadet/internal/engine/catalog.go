@@ -349,18 +349,31 @@ func newIndex(c *Catalog, trackID string) *index {
 	return ix
 }
 
-// requires is a module's requirements on the current track.
+// requires is a module's requirements on the current track. Tracks are independent courses:
+// a requirement on a module the track does not list (another course's module) is dropped, so
+// nothing on a track waits for progress made on a different one.
 func (ix *index) requires(moduleID string) []string {
 	m := ix.modules[moduleID]
 	if m == nil {
 		return nil
 	}
-	out := append([]string(nil), m.Requires...)
-	if ix.track != nil {
-		for _, tm := range ix.track.Modules {
-			if tm.Module == moduleID {
-				out = append(out, tm.Requires...)
-			}
+	all := append([]string(nil), m.Requires...)
+	if ix.track == nil {
+		return all
+	}
+	on := map[string]bool{}
+	for _, tm := range ix.track.Modules {
+		on[tm.Module] = true
+		if tm.Module == moduleID {
+			all = append(all, tm.Requires...)
+		}
+	}
+	var out []string
+	seen := map[string]bool{}
+	for _, r := range all {
+		if on[r] && !seen[r] {
+			seen[r] = true
+			out = append(out, r)
 		}
 	}
 	return out
