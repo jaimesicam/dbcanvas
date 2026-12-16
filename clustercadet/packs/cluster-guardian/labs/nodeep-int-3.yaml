@@ -1,0 +1,45 @@
+id: nodeep-int-3
+skill: node-endpoints
+title: The policy that cut off the API
+scope: namespace
+target_time: 420
+variables:
+  ns: [payments, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+  EX=$(kubectl get nodes -o jsonpath='{range .items[*]}{.status.addresses[?(@.type=="InternalIP")].address}/32,{end}' | sed 's/,$//')
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: no-node-ports}\nspec:\n  podSelector: {}\n  policyTypes: [Egress]\n  egress:\n  - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [%s]}}]\n  - to: [{ipBlock: {cidr: 10.96.0.1/32}}]\n    ports: [{protocol: TCP, port: 443}]\n' "$EX" | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-1116 from Brie Oche:** since `no-node-ports` went into `{{ns}}`, the Pods there cannot reach the Kubernetes API, although
+  the policy "allows the API Service". Fix `no-node-ports` so `https://kubernetes.default.svc` answers again, while the kubelets
+  (10250) stay unreachable.
+hints:
+  - "Policies see the address after the Service translation: kubectl get endpoints kubernetes shows where 10.96.0.1:443 really goes."
+  - "Replace the 10.96.0.1/32 port 443 rule with the control plane's IP /32 on TCP 6443."
+checks:
+  - name: The API server answers
+    explain: "kubernetes.default (10.96.0.1:443) is translated to the control plane's IP on 6443 before the policy sees it."
+    node_cmd:
+      run: |
+        c=$(kubectl exec client -n {{ns}} -- curl -sk -o /dev/null -m 4 -w '%{http_code}' https://kubernetes.default.svc/version 2>/dev/null)
+        [ "$c" != 000 ] || { echo "the API server does not answer"; exit 1; }
+  - name: The kubelets stay unreachable
+    explain: The node addresses stay excepted for every other port.
+    node_cmd:
+      run: |
+        W1=$(kubectl get node {{worker1}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+        c=$(kubectl exec client -n {{ns}} -- curl -sk -o /dev/null -m 3 -w '%{http_code}' https://$W1:10250/healthz 2>/dev/null)
+        [ "$c" = 000 ] || { echo "the kubelet on {{worker1}} answers"; exit 1; }
+solution:
+  imperative:
+    - kubectl get endpoints kubernetes -o wide
+    - "kubectl patch netpol no-node-ports -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/egress/1\",\"value\":{\"to\":[{\"ipBlock\":{\"cidr\":\"<cp-ip>/32\"}}],\"ports\":[{\"protocol\":\"TCP\",\"port\":6443}]}}]'"
+docs:
+  - title: Network Policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  CP=$(kubectl get node {{control_plane}} -o jsonpath='{.status.addresses[?(@.type=="InternalIP")].address}')
+  kubectl patch netpol no-node-ports -n {{ns}} --type=json -p "[{\"op\":\"replace\",\"path\":\"/spec/egress/1\",\"value\":{\"to\":[{\"ipBlock\":{\"cidr\":\"$CP/32\"}}],\"ports\":[{\"protocol\":\"TCP\",\"port\":6443}]}}]" >/dev/null
+  sleep 3

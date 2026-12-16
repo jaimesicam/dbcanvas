@@ -1,0 +1,31 @@
+id: nodeep-drill-1
+skill: node-endpoints
+kind: drill
+area: setup
+title: Which port, fast
+scope: node
+target_time: 30
+variables:
+  what: ["the kube-scheduler", "the kube-controller-manager", "the kubelet"]
+setup: |
+  rm -f /root/drill-port.txt
+task: |
+  Write the TCP port {{what}} listens on into `/root/drill-port.txt`.
+hints: []
+checks:
+  - name: The right port
+    explain: "kube-scheduler 10259, kube-controller-manager 10257, kubelet 10250."
+    node_cmd:
+      run: |
+        case "{{what}}" in *scheduler) w=10259;; *controller-manager) w=10257;; *) w=10250;; esac
+        [ "$(tr -d '[:space:]' < /root/drill-port.txt 2>/dev/null)" = "$w" ] || { echo "not that one"; exit 1; }
+solution:
+  imperative:
+    - ss -tlpn | grep -E 'kube'
+docs:
+  - title: Ports and protocols
+    url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+reset: |
+  rm -f /root/drill-port.txt
+solve: |
+  case "{{what}}" in *scheduler) echo 10259;; *controller-manager) echo 10257;; *) echo 10250;; esac > /root/drill-port.txt

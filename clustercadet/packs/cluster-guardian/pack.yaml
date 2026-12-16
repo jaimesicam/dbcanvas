@@ -120,6 +120,14 @@ modules:
     docs:
       - title: Network Policies
         url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+  - code: G11
+    title: Node endpoints and metadata
+    area: setup
+    requires: [G9]
+    skills: [node-endpoints]
+    docs:
+      - title: Ports and protocols
+        url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -152,6 +160,7 @@ track:
     - module: G14
     - module: G20
     - module: G9
+    - module: G11
     - {module: app-builder/A4, area: microservices}
     - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

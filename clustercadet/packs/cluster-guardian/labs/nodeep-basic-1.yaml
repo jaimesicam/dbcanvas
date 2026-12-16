@@ -1,0 +1,38 @@
+id: nodeep-basic-1
+skill: node-endpoints
+title: Map the control plane's ports
+scope: node
+target_time: 300
+variables:
+  file: [ports.txt, listeners.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-1111 from Ned Ing:** on {{control_plane}}, write the TCP port each of these listens on, one per line as `name port`, into
+  `/root/{{file}}`: `kube-apiserver`, `kube-controller-manager`, `kube-scheduler`, and `etcd` (its client port).
+hints:
+  - "ss -tlpn shows each listening socket with the program's name."
+  - "etcd listens on two ports: the client port is the one the API server's --etcd-servers names."
+checks:
+  - name: The four ports are right
+    explain: "6443, 10257, 10259 and 2379 on a kubeadm control plane, as ss -tlpn shows."
+    node_cmd:
+      run: |
+        f=/root/{{file}}
+        [ -s $f ] || { echo "/root/{{file}} is empty"; exit 1; }
+        for c in kube-apiserver:6443 kube-controller-manager:10257 kube-scheduler:10259 etcd:2379; do
+          n=${c%%:*}; p=${c#*:}
+          ss -tlnp | grep -q "\"$(echo $n | cut -c1-15)\"" || true
+          grep -qE "^$n[[:space:]]+$p[[:space:]]*$" $f || { echo "the line for $n is wrong or missing"; exit 1; }
+        done
+solution:
+  imperative:
+    - ss -tlpn | grep -E 'kube|etcd'
+    - "printf 'kube-apiserver 6443\\nkube-controller-manager 10257\\nkube-scheduler 10259\\netcd 2379\\n' > /root/{{file}}"
+docs:
+  - title: Ports and protocols
+    url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  printf 'kube-apiserver 6443\nkube-controller-manager 10257\nkube-scheduler 10259\netcd 2379\n' > /root/{{file}}

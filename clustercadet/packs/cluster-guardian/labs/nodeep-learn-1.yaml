@@ -1,0 +1,29 @@
+id: nodeep-learn-1
+skill: node-endpoints
+kind: exercise
+title: Who is on 2380?
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/port-2380.txt
+task: |
+  On {{control_plane}}, write the name of the program listening on TCP 2380 into `/root/cc-learn/port-2380.txt`.
+hints:
+  - "ss -tlpn 'sport = :2380'"
+checks:
+  - name: The program on 2380
+    explain: "etcd talks to its peers on 2380, and to clients on 2379."
+    node_cmd:
+      run: |
+        want=$(ss -tlpn 'sport = :2380' | grep -o 'users:(("[^"]*"' | head -1 | cut -d'"' -f2)
+        [ -n "$want" ] && [ "$(head -n1 /root/cc-learn/port-2380.txt 2>/dev/null | tr -d '[:space:]')" = "$want" ] || { echo "not ${want:-the program}"; exit 1; }
+solution:
+  imperative:
+    - "ss -tlpn 'sport = :2380'"
+docs:
+  - title: Ports and protocols
+    url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+reset: |
+  rm -f /root/cc-learn/port-2380.txt
+solve: |
+  ss -tlpn 'sport = :2380' | grep -o 'users:(("[^"]*"' | head -1 | cut -d'"' -f2 > /root/cc-learn/port-2380.txt

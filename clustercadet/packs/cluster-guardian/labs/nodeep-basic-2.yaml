@@ -1,0 +1,37 @@
+id: nodeep-basic-2
+skill: node-endpoints
+title: Who listens on the worker?
+scope: node
+target_time: 240
+variables:
+  file: [worker-ports.txt, w-listeners.txt]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  **LL-1112 from Ned Ing:** on {{worker1}}, find the program listening on TCP 10250 and the one on TCP 10256, and write them as
+  `10250 <program>` and `10256 <program>`, one per line, into `/root/{{file}}` on {{control_plane}}.
+hints:
+  - "ssh {{worker1}} ss -tlpn | grep -E ':10250|:10256'"
+  - "The program name is in users:((\"...\",pid=...))."
+checks:
+  - name: The two listeners are right
+    explain: "The kubelet serves its API on 10250; kube-proxy reports its health on 10256."
+    node_cmd:
+      run: |
+        f=/root/{{file}}
+        for p in 10250 10256; do
+          want=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "ss -tlpn 'sport = :$p'" | grep -o 'users:(("[^"]*"' | head -1 | cut -d'"' -f2)
+          [ -n "$want" ] || { echo "nothing listens on $p on {{worker1}}"; exit 1; }
+          grep -qE "^$p[[:space:]]+$want[[:space:]]*$" $f 2>/dev/null || { echo "the line for $p is wrong or missing"; exit 1; }
+        done
+solution:
+  imperative:
+    - "ssh {{worker1}} ss -tlpn | grep -E ':10250|:10256'"
+    - "printf '10250 kubelet\\n10256 kube-proxy\\n' > /root/{{file}}"
+docs:
+  - title: Ports and protocols
+    url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  for p in 10250 10256; do echo "$p $(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "ss -tlpn 'sport = :$p'" | grep -o 'users:(("[^"]*"' | head -1 | cut -d'"' -f2)"; done > /root/{{file}}

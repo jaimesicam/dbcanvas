@@ -1,0 +1,238 @@
+id: node-endpoints
+module: G11
+title: Node endpoints and metadata
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: What listens where
+    story: >-
+      **LL-1111 from Ned Ing:** the auditor wants a map of every port the nodes listen on, and which of
+      them a Pod could reach. Nobody has one.
+    minutes: 30
+    lesson:
+      - id: ports
+        title: The control plane's ports
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Each component listens on known ports: the **API server** on 6443, **etcd** on 2379
+              (clients) and 2380 (other etcd members), the **controller manager** on 10257 and the
+              **scheduler** on 10259 (both only on 127.0.0.1 with kubeadm), the **kubelet** on 10250
+              on every node, kube-proxy's health check on 10256, and NodePorts in 30000-32767. Only
+              6443 needs to be reachable from outside the control plane.
+            source: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+          - kind: table
+            columns: [Port, Who, Reachable from]
+            rows:
+              - ["6443", "kube-apiserver", "everyone who uses the API"]
+              - ["2379-2380", "etcd", "the API server and etcd members only"]
+              - ["10250", "kubelet", "the API server (and metrics-server)"]
+              - ["10257 / 10259", "controller manager / scheduler", "localhost"]
+              - ["30000-32767", "NodePort Services", "whoever the Service is for"]
+            source: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - ss -tlpn | awk 'NR==1 || /kube|etcd/'
+            notice: "Local Address shows where each listens: 0.0.0.0 or * means every interface, 127.0.0.1 only this node."
+            source: https://man7.org/linux/man-pages/man8/ss.8.html
+          - kind: exercise
+            lab: nodeep-learn-1
+
+      - id: kubelet
+        title: The kubelet's ports
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              10250 is the kubelet's authenticated API: logs, exec, port-forward all go through it,
+              so it must require authentication (`authentication.anonymous.enabled: false`) and
+              authorization (`authorization.mode: Webhook`). 10255, the old **read-only port**, needs
+              neither: anyone who reaches it reads every Pod spec on the node. It must be off
+              (`readOnlyPort: 0`, the default with kubeadm).
+            source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+          - kind: predict
+            q: "A node answers on 10255. What can a Pod that reaches it read?"
+            options: [Every Pod spec on that node, Nothing without a token, Only its own Pod]
+            answer: 0
+            why: The read-only port has no authentication.
+            source: https://kubernetes.io/docs/reference/command-line-tools-reference/kubelet/
+
+      - id: frompods
+        title: What a Pod can reach
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              By default a Pod reaches every node IP on every port the node listens on, including
+              the kubelet and etcd if they listen on all interfaces. Test from a Pod with `curl -sk
+              https://<node-ip>:10250/healthz`: *Unauthorized* still means reachable. Blocking that
+              is the intermediate level.
+            source: https://kubernetes.io/docs/concepts/security/security-checklist/#network-security
+          - kind: quiz
+            questions:
+              - q: "curl to a node's 10250 from a Pod returns 401 Unauthorized. Is the port reachable?"
+                options: ["Yes", "No"]
+                answer: 0
+                why: Something answered; it only refused you.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which port do etcd members use to talk to each other?"
+                options: ["2380", "2379", "6443"]
+                answer: 0
+                why: 2379 is for clients such as the API server.
+          - kind: docs_hunt
+            items:
+              - q: Find the ports and protocols reference.
+                accept: ["https://kubernetes.io/docs/reference/networking/ports-and-protocols/"]
+                path: Reference → Networking Reference → Ports and Protocols
+    concept_checks:
+      - q: Which kubelet port needs no authentication and should be off?
+        options: ["10255", "10250", "10256"]
+        answer: 0
+        why: The read-only port.
+      - q: Which command lists listening TCP ports with their programs?
+        options: ["ss -tlpn", "ip route", "kubectl get svc"]
+        answer: 0
+        why: t TCP, l listening, p programs, n numbers.
+    imperative:
+      - ss -tlpn
+      - "kubectl exec <pod> -- curl -sk -m 3 https://<node-ip>:10250/healthz"
+    yaml: |
+      # /var/lib/kubelet/config.yaml
+      readOnlyPort: 0
+      authentication: {anonymous: {enabled: false}}
+      authorization: {mode: Webhook}
+    know_by_heart:
+      - id: kubelet
+        kind: cloze
+        prompt: "The kubelet's API port: ____"
+        answer: "10250"
+        source: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+      - id: etcd
+        kind: cloze
+        prompt: "etcd's client port: ____"
+        answer: "2379"
+        source: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+    look_it_up:
+      - "The kubelet's --address flag, to bind it to one interface"
+    hook: "6443 for the world, 10250 for the API server, the rest stays local."
+    labs:
+      guided: nodeep-basic-1
+      gate: [nodeep-basic-2, nodeep-basic-3]
+    read_more:
+      - title: Ports and protocols
+        url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+      - title: Kubelet authentication and authorization
+        url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+  intermediate:
+    title: Keep Pods away from node ports
+    story: >-
+      **LL-1114 from Pret Zell:** the payment Pods can reach every kubelet in the cluster. Cut them off,
+      without breaking their access to the Kubernetes API.
+    minutes: 30
+    lesson:
+      - id: nodeips
+        title: Node addresses in a policy
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Node IPs are not Pods, so policies reach them with `ipBlock`. Allow `0.0.0.0/0` but
+              `except` each node's address (`/32`), then add the API server back: Pods call
+              `kubernetes.default` (a Service IP), and after the Service translation the traffic goes
+              to the control plane's address on 6443. Policies see that real destination, so allow
+              the control plane's IP on TCP 6443.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-resource
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name} {.status.addresses[?(@.type==\"InternalIP\")].address}{\"\\n\"}{end}'"
+            notice: Each node and its address, for the except list.
+            source: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+          - kind: exercise
+            lab: nodeep-learn-2
+
+      - id: exceptions
+        title: One workload may, the others may not
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A metrics collector legitimately scrapes kubelets on 10250. Give it its own policy
+              (selected by its label) allowing the node IPs on 10250; policies add up, so it gets
+              both, while every other Pod only gets the restricted rule.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+          - kind: predict
+            q: "Policy A (all Pods) excepts node IPs; policy B (app=scraper) allows node IPs on 10250. Can the scraper reach 10250?"
+            options: ["Yes: B allows it", "No: A blocks it", "Only on the control plane"]
+            answer: 0
+            why: Allows from any selecting policy add up.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+
+      - id: verify
+        title: Prove it from a Pod
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              Test the blocked port and the allowed one from a Pod in the namespace: `curl -sk -m 3
+              -w '%{http_code}' https://<node-ip>:10250/healthz` must print `000` (no connection),
+              while `https://kubernetes.default.svc/version` must still answer.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+          - kind: predict
+            q: "curl to a node's 10250 prints 401 after your policy. Is the kubelet blocked?"
+            options: ["No: it answered", "Yes"]
+            answer: 0
+            why: Any HTTP code means a connection was made; 000 means none.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "After excepting all node IPs, kubectl in a Pod fails to reach the API. What is missing?"
+                options: [The control plane IP on 6443, DNS, The Service IP 10.96.0.1]
+                answer: 0
+                why: Policies see the translated destination.
+          - kind: docs_hunt
+            items:
+              - q: Find the kubelet authentication and authorization page.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/"]
+                path: Reference → API Access Control → Kubelet authentication/authorization
+    concept_checks:
+      - q: Which policy field reaches node addresses?
+        options: [ipBlock, podSelector, namespaceSelector]
+        answer: 0
+        why: Nodes are not Pods or namespaces.
+    imperative:
+      - "kubectl get nodes -o wide"
+    yaml: |
+      egress:
+      - to: [{ipBlock: {cidr: 0.0.0.0/0, except: [<node-ip>/32, 169.254.169.254/32]}}]
+      - to: [{ipBlock: {cidr: <control-plane-ip>/32}}]
+        ports: [{protocol: TCP, port: 6443}]
+    know_by_heart:
+      - id: api
+        kind: cloze
+        prompt: "Pods reach the API server on the control plane's IP, TCP ____"
+        answer: "6443"
+        source: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+    look_it_up:
+      - "Calico GlobalNetworkPolicy and host endpoints, to protect nodes from everything"
+    hook: "Except the nodes, add back 6443 on the control plane."
+    labs:
+      guided: nodeep-int-1
+      gate: [nodeep-int-2, nodeep-int-3]
+    read_more:
+      - title: Network Policies
+        url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
