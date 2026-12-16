@@ -129,6 +129,9 @@ var ccRunners = struct {
 	m map[string]*ccRunner
 }{m: map[string]*ccRunner{}}
 
+// ccResetTimeout bounds one lab's reset script.
+const ccResetTimeout = 8 * time.Minute
+
 func ccRunnerFor(stackID int64, nodeID string) *ccRunner {
 	key := fmt.Sprintf("%d/%s", stackID, nodeID)
 	ccRunners.Lock()
@@ -622,9 +625,11 @@ func (a *App) clusterCadetReset(st Stack, nodeID string, nodes []clusterCadetNod
 		l, _ = set.Lab(inst.Lab)
 	}
 	if cp, ok := ccNode(nodes, ""); ok {
-		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		// A reset may restart the API server and rewrite every Secret (the encryption labs), which
+		// takes several minutes on a busy cluster: cut short, it leaves the next lab a mess.
+		ctx, cancel := context.WithTimeout(context.Background(), ccResetTimeout+time.Minute)
 		run.labMu.Lock()
-		if _, err := a.ccExec(ctx, cp, clustercadet.ResetScript(l, inst), nil, 2*time.Minute); err != nil {
+		if _, err := a.ccExec(ctx, cp, clustercadet.ResetScript(l, inst), nil, ccResetTimeout); err != nil {
 			log.Printf("stack %d: Cluster Cadet: resetting lab %s: %v", st.ID, instanceID, err)
 		}
 		run.labMu.Unlock()
@@ -677,14 +682,14 @@ func (a *App) clearClusterCadet(ctx context.Context, st Stack, d Deployment) {
 		return
 	}
 	set, _ := clusterCadetPacks()
-	c, cancel := context.WithTimeout(ctx, 4*time.Minute)
+	c, cancel := context.WithTimeout(ctx, ccResetTimeout+2*time.Minute)
 	defer cancel()
 	for _, inst := range cfg.Active {
 		var l *clustercadet.LabFile
 		if set != nil {
 			l, _ = set.Lab(inst.Lab)
 		}
-		a.ccExec(c, cp, clustercadet.ResetScript(l, inst), nil, 2*time.Minute)
+		a.ccExec(c, cp, clustercadet.ResetScript(l, inst), nil, ccResetTimeout)
 	}
 }
 
