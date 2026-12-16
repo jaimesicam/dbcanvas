@@ -42,7 +42,13 @@ setup: |
     old=$(crictl ps -q --name kube-apiserver | head -1); crictl stop $old >/dev/null 2>&1
     for i in $(seq 1 60); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
     for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
-    kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
+    # Calico's API server does not recover from an API server restart by itself: give it fresh Pods
+    # once the API server is ready, and wait until its APIService is available again.
+    sleep 10
+    for t in 1 2 3; do kubectl get apiservice v3.projectcalico.org >/dev/null 2>&1 || break
+      kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || break
+      for i in $(seq 1 45); do [ "$(kubectl get apiservice v3.projectcalico.org -o jsonpath='{.status.conditions[?(@.type=="Available")].status}' 2>/dev/null)" = True ] && break 2; sleep 2; done
+    done
   fi
   kubectl delete validatingadmissionpolicybinding $p --ignore-not-found >/dev/null 2>&1
   kubectl delete validatingadmissionpolicy $p --ignore-not-found >/dev/null 2>&1
