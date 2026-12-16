@@ -14,14 +14,18 @@ task: |
   **LL-1156 from Pret Zell:** harden `{{app}}` in `{{ns}}` (nginx built to run unprivileged, on port 8080):
   never root, no privilege escalation, every capability dropped, the runtime's default seccomp
   profile, and a read-only root filesystem. It must still serve its page on port 8080.
-hints: []
+hints:
+  - "runAsNonRoot, allowPrivilegeEscalation false, drop ALL, seccompProfile RuntimeDefault, readOnlyRootFilesystem."
+  - "nginx still writes /tmp: give it an emptyDir there."
 checks:
   - name: The Pod template is hardened
+    explain: "Every hardening field is in the template."
     node_cmd:
       run: |
         v=$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.securityContext.runAsNonRoot}{.spec.template.spec.containers[0].securityContext.runAsNonRoot}|{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}|{.spec.template.spec.containers[0].securityContext.capabilities.drop}|{.spec.template.spec.securityContext.seccompProfile.type}{.spec.template.spec.containers[0].securityContext.seccompProfile.type}|{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}')
         [ "$v" = 'true|false|["ALL"]|RuntimeDefault|true' ] || { echo "runAsNonRoot|allowPrivilegeEscalation|drop|seccomp|readOnly: $v"; exit 1; }
   - name: It serves on 8080
+    explain: "It still serves with the writable paths mounted."
     node_cmd:
       run: |
         kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }

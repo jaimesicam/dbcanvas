@@ -15,15 +15,21 @@ setup: |
 task: |
   **LL-523 from Fo Kasha:** the bot `{{sa}}` (a ServiceAccount in `{{ns}}`) updates prices. It may get
   and update the ConfigMap `{{cm}}` in `{{ns}}`, and no other ConfigMap.
-hints: []
+hints:
+  - "--resource=configmaps --resource-name={{cm}} --verb=get,update"
+  - "resourceNames cannot cover list, so do not grant it."
 checks:
   - name: "{{sa}} can update configmap {{cm}}"
+    explain: "update on {{cm}} by name."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: update, resource: "configmaps/{{cm}}", ns: "{{ns}}", expect: "yes"}
   - name: "{{sa}} can get configmap {{cm}}"
+    explain: "get on {{cm}} by name."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: get, resource: "configmaps/{{cm}}", ns: "{{ns}}", expect: "yes"}
   - name: "{{sa}} cannot get the other ConfigMap"
+    explain: "resourceNames keeps other ConfigMaps out."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: get, resource: configmaps/secrets-of-the-house, ns: "{{ns}}", expect: "no"}
   - name: "{{sa}} cannot list ConfigMaps"
+    explain: "list is not granted."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: configmaps, ns: "{{ns}}", expect: "no"}
 solution:
   imperative:

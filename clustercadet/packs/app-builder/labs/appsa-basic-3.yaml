@@ -13,9 +13,12 @@ task: |
   **LL-1129 from Ned Ing:** the in-house dashboard runs as the ServiceAccount `{{sa}}` in `{{ns}}`. Let it
   list and watch Pods and read their logs in `{{ns}}`, and nothing else. Use a Role `pod-reader` and
   a RoleBinding `{{sa}}-reads-pods`.
-hints: []
+hints:
+  - "Role pod-reader: pods get,list,watch and pods/log get."
+  - "kubectl create rolebinding {{sa}}-reads-pods --role=pod-reader --serviceaccount={{ns}}:{{sa}} -n {{ns}}"
 checks:
   - name: "{{sa}} can list and watch Pods and read logs"
+    explain: "Pods and their logs are readable."
     node_cmd:
       run: |
         u=system:serviceaccount:{{ns}}:{{sa}}
@@ -23,6 +26,7 @@ checks:
           [ "$(kubectl auth can-i $a -n {{ns}} --as=$u 2>/dev/null)" = yes ] || { echo "cannot $a"; exit 1; }
         done
   - name: "{{sa}} cannot change Pods or read Secrets"
+    explain: "Nothing that changes Pods or reads Secrets."
     node_cmd:
       run: |
         u=system:serviceaccount:{{ns}}:{{sa}}
@@ -30,6 +34,7 @@ checks:
           [ "$(kubectl auth can-i $a -n {{ns}} --as=$u 2>/dev/null)" = no ] || { echo "it can $a"; exit 1; }
         done
   - name: The RoleBinding {{sa}}-reads-pods binds pod-reader
+    explain: "The binding names the Role asked for."
     jsonpath: {kind: rolebinding, name: "{{sa}}-reads-pods", ns: "{{ns}}", path: "{.roleRef.kind}/{.roleRef.name}", equals: Role/pod-reader}
 solution:
   imperative:

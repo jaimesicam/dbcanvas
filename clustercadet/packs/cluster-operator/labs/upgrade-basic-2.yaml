@@ -14,27 +14,33 @@ task: |
   **LL-442 from Ned Ing:** the control plane is upgraded. Now upgrade the worker `{{worker1}}` to
   the same release: kubeadm, its node configuration, then the kubelet and kubectl, drained while
   you do it. Keep the packages held, and leave the node schedulable.
-hints: []
+hints:
+  - "On {{worker1}} (ssh): point /etc/apt/sources.list.d/kubernetes.list at the control plane's minor, apt-get update, then upgrade kubeadm and run kubeadm upgrade node."
+  - "From the control plane: kubectl drain {{worker1}} --ignore-daemonsets; on the node upgrade kubelet and kubectl, daemon-reload, restart the kubelet; then kubectl uncordon {{worker1}}."
 checks:
   - name: The kubelet on {{worker1}} runs the control plane's release
+    explain: "The worker's kubelet matches the control plane's minor."
     node_cmd:
       run: |
         s=$(kubectl version -o json | grep -A15 serverVersion | sed -nE 's/.*"gitVersion": "([^"]+)".*/\1/p' | head -1)
         v=$(kubectl get node {{worker1}} -o jsonpath='{.status.nodeInfo.kubeletVersion}')
         [ "$v" = "$s" ] || { echo "{{worker1}} reports $v, the API server $s"; exit 1; }
   - name: kubeadm on {{worker1}} is the same release
+    explain: "kubeadm was upgraded before kubeadm upgrade node."
     node_cmd:
       run: |
         s=$(kubectl version -o json | grep -A15 serverVersion | sed -nE 's/.*"gitVersion": "([^"]+)".*/\1/p' | head -1)
         v=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} kubeadm version -o short)
         [ "$v" = "$s" ] || { echo "kubeadm on {{worker1}} is $v"; exit 1; }
   - name: kubeadm, kubelet and kubectl are held on {{worker1}}
+    explain: "Held, so apt does not move them by itself."
     node_cmd:
       on: "{{worker1}}"
       run: |
         h=$(apt-mark showhold)
         for p in kubelet kubeadm kubectl; do echo "$h" | grep -qx $p || { echo "$p is not held"; exit 1; }; done
   - name: "{{worker1}} is Ready and schedulable"
+    explain: "Uncordoned after the kubelet came back."
     node_cmd:
       run: |
         [ "$(kubectl get node {{worker1}} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')" = True ] || { echo "not Ready"; exit 1; }

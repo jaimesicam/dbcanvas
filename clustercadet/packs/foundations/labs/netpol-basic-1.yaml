@@ -22,10 +22,12 @@ hints:
   - "kubectl apply -n {{ns}} -f with: spec.podSelector.matchLabels.app=payments, ingress[0].from[0].podSelector.matchLabels.app=till, ports [{port: 80}]"
 checks:
   - name: The till reaches payments
+    explain: "The till is allowed by the policy's from entry."
     node_cmd:
       run: kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/
       expect: "200"
   - name: The menu is refused
+    explain: "Once payments is isolated, anything not allowed is refused."
     node_cmd:
       run: |
         code=$(kubectl exec menu -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/ 2>/dev/null)

@@ -19,9 +19,11 @@ hints:
   - "The manifest of kube-controller-manager has a wrong value; compare it with the other components' manifests."
 checks:
   - name: kube-controller-manager is running
+    explain: "The controller manager's static Pod is running again."
     node_cmd:
       run: kubectl get pods -n kube-system -l component=kube-controller-manager --no-headers | grep -q '1/1 *Running' || { echo 'kube-controller-manager is not running'; exit 1; }
   - name: web in {{ns}} is running
+    explain: "Its Deployment controller creates the ReplicaSet and the Pod."
     ready: {kind: deployment, name: web, ns: "{{ns}}"}
 solution:
   imperative:

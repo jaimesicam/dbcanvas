@@ -1,0 +1,36 @@
+id: appsa-drill-1
+skill: app-service-accounts
+kind: drill
+area: config
+title: A 30-minute token
+scope: namespace
+target_time: 45
+variables:
+  ns: [orders, refunds]
+  sa: [exporter, syncer]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/drill-token.txt
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+task: |
+  Write a token for the ServiceAccount `{{sa}}` in `{{ns}}`, valid 30 minutes, into `/root/drill-token.txt`.
+hints: []
+checks:
+  - name: A {{sa}} token for at most 30 minutes
+    explain: "kubectl create token {{sa}} -n {{ns}} --duration=30m"
+    node_cmd:
+      run: |
+        t=$(tr -d '[:space:]' < /root/drill-token.txt 2>/dev/null); [ -n "$t" ] || { echo "no token"; exit 1; }
+        p=$(echo "$t" | cut -d. -f2 | tr '_-' '/+'); while [ $(( ${#p} % 4 )) -ne 0 ]; do p="$p="; done
+        j=$(echo "$p" | base64 -d 2>/dev/null)
+        [ "$(echo "$j" | jq -r .sub)" = "system:serviceaccount:{{ns}}:{{sa}}" ] && [ $(echo "$j" | jq '.exp - .iat') -le 1800 ] || { echo "not a 30-minute {{sa}} token"; exit 1; }
+solution:
+  imperative:
+    - kubectl create token {{sa}} -n {{ns}} --duration=30m > /root/drill-token.txt
+docs:
+  - title: kubectl create token
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/
+reset: |
+  rm -f /root/drill-token.txt
+solve: |
+  kubectl create token {{sa}} -n {{ns}} --duration=30m > /root/drill-token.txt

@@ -13,15 +13,19 @@ task: |
   **LL-1132 from Chia Batta:** build Pods in `{{ns}}` run as the ServiceAccount `{{sa}}` and pull from the
   private registry `registry.ladle.test`. Store the login (user `ci`, password `bake-2026`) as a
   registry Secret `regcred`, and make every new Pod that runs as `{{sa}}` use it without naming it.
-hints: []
+hints:
+  - "kubectl create secret docker-registry regcred --docker-server=registry.ladle.test --docker-username=ci --docker-password=bake-2026 -n {{ns}}"
+  - "kubectl patch serviceaccount {{sa}} -n {{ns}} -p '{\"imagePullSecrets\":[{\"name\":\"regcred\"}]}'"
 checks:
   - name: regcred is a registry Secret for registry.ladle.test
+    explain: "A dockerconfigjson Secret for that registry."
     node_cmd:
       run: |
         t=$(kubectl get secret regcred -n {{ns}} -o jsonpath='{.type}' 2>/dev/null)
         d=$(kubectl get secret regcred -n {{ns}} -o jsonpath='{.data.\.dockerconfigjson}' 2>/dev/null | base64 -d 2>/dev/null)
         [ "$t" = kubernetes.io/dockerconfigjson ] && echo "$d" | grep -q 'registry.ladle.test' || { echo "regcred: ${t:-missing}"; exit 1; }
   - name: A new Pod as {{sa}} gets regcred
+    explain: "New Pods as {{sa}} get it in imagePullSecrets."
     node_cmd:
       run: |
         v=$(kubectl run cc-probe --image=busybox:1.36 -n {{ns}} --overrides='{"spec":{"serviceAccountName":"{{sa}}"}}' --dry-run=server -o jsonpath='{.spec.imagePullSecrets[*].name}' 2>/dev/null)

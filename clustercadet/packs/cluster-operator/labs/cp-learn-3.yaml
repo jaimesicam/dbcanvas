@@ -1,0 +1,31 @@
+id: cp-learn-3
+skill: control-plane-components
+kind: exercise
+title: The API server's admission plugins
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/plugins.txt
+task: |
+  On {{control_plane}}, write the value of the API server's `--enable-admission-plugins` flag, as the running Pod has
+  it, into `/root/cc-learn/plugins.txt`.
+hints:
+  - "kubectl get pod -n kube-system -l component=kube-apiserver -o yaml | grep admission"
+checks:
+  - name: The enabled admission plugins
+    explain: Before adding a plugin, keep the ones already on.
+    node_cmd:
+      run: |
+        want=$(kubectl get pod -n kube-system -l component=kube-apiserver -o jsonpath='{.items[0].spec.containers[0].command}' | tr ',' '\n' | tr -d '"[]' | grep -- '--enable-admission-plugins=' | head -n1 | cut -d= -f2)
+        got=$(tr -d '[:space:]' < /root/cc-learn/plugins.txt 2>/dev/null); got=${got#--enable-admission-plugins=}
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "not ${want:-the value}"; exit 1; }
+solution:
+  imperative:
+    - "grep -o -- '--enable-admission-plugins=[^ ]*' /etc/kubernetes/manifests/kube-apiserver.yaml | cut -d= -f2 > /root/cc-learn/plugins.txt"
+docs:
+  - title: Admission controllers
+    url: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/
+reset: |
+  rm -f /root/cc-learn/plugins.txt
+solve: |
+  grep -o -- '--enable-admission-plugins=[^ ]*' /etc/kubernetes/manifests/kube-apiserver.yaml | head -n1 | cut -d= -f2 > /root/cc-learn/plugins.txt

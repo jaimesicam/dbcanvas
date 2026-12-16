@@ -1,0 +1,31 @@
+id: cp-learn-2
+skill: control-plane-components
+kind: exercise
+title: Read the API server's log without kubectl
+scope: node
+target_time: 180
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/apiserver-id.txt
+task: |
+  On {{control_plane}}, using `crictl` only, write the container ID of the running kube-apiserver into
+  `/root/cc-learn/apiserver-id.txt`, then look at its last log lines with `crictl logs --tail 5`.
+hints:
+  - "crictl ps --name kube-apiserver -q"
+checks:
+  - name: The running kube-apiserver container
+    explain: crictl talks to containerd directly, so it works when the API server does not.
+    node_cmd:
+      run: |
+        id=$(tr -d '[:space:]' < /root/cc-learn/apiserver-id.txt 2>/dev/null)
+        [ -n "$id" ] && crictl ps -q --name kube-apiserver | grep -q "^$id" || { echo "${id:-nothing} is not the running kube-apiserver"; exit 1; }
+solution:
+  imperative:
+    - crictl ps --name kube-apiserver -q > /root/cc-learn/apiserver-id.txt
+    - crictl logs --tail 5 $(cat /root/cc-learn/apiserver-id.txt)
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+reset: |
+  rm -f /root/cc-learn/apiserver-id.txt
+solve: |
+  crictl ps --name kube-apiserver -q | head -n1 > /root/cc-learn/apiserver-id.txt

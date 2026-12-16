@@ -1,7 +1,7 @@
 id: network-policy
 module: N3
 title: NetworkPolicy
-docs_version: "1.35"
+docs_version: "1.36"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
   basic:
@@ -9,36 +9,102 @@ levels:
     story: >-
       **LL-231 from Pret Zell:** right now any Pod can call the payments service. Only the
       till should, and nothing else in the cluster.
-    card:
-      - text: >-
-          By default every Pod accepts traffic from everywhere. Once a NetworkPolicy selects a
-          Pod for ingress, only traffic some policy allows gets in. Rules allow; nothing denies.
-        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
-      - sandbox:
-          width: 640
-          height: 230
-          boxes:
-            - {id: till, label: till, sub: "app=till", x: 20, y: 30, w: 140, h: 56, tone: pod}
-            - {id: menu, label: menu, sub: "app=menu", x: 20, y: 150, w: 140, h: 56, tone: pod}
-            - {id: pay, label: payments, sub: "app=payments", x: 460, y: 90, w: 160, h: 56, tone: pod}
-          arrows:
-            - {id: t-ok, from: till, to: pay, label: allowed, hidden: true}
-            - {id: m-ok, from: menu, to: pay, label: allowed, hidden: true}
-          switches:
-            - {id: deny, label: "Policy selecting payments, no rules (default deny)"}
-            - {id: allow, label: "Rule: from Pods with app=till"}
-          outcomes:
-            - when: {deny: false, allow: false}
-              show: [t-ok, m-ok]
-              text: No policy selects payments, so every Pod may reach it.
-            - when: {deny: true, allow: false}
-              highlight: [pay]
-              text: A policy now selects payments for ingress and allows nothing, so all traffic to it is dropped.
-            - when: {allow: true}
-              show: [t-ok]
-              highlight: [till]
-              text: The rule allows Pods labelled app=till. The till gets in; the menu, matching no rule, does not.
-        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+    minutes: 30
+    lesson:
+      - id: open
+        title: Every Pod is open by default
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Without NetworkPolicy, any Pod can connect to any other Pod in the cluster, in any
+              namespace. A **NetworkPolicy** selects Pods with `podSelector` and, for the directions
+              listed in `policyTypes`, makes them **isolated**: only traffic that some policy's rules
+              allow gets through. Rules only allow; there is no deny rule. The CNI plugin enforces
+              policies, so it must support them (Calico and Cilium do; flannel alone does not).
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl create deployment payments -n {{ns}} --image=nginx:1.27 && kubectl expose deployment payments -n {{ns}} --port=80
+              - kubectl run menu -n {{ns}} --image=nginx:1.27 --labels=app=menu && kubectl wait -n {{ns}} --for=condition=Ready pod/menu && kubectl rollout status -n {{ns}} deployment/payments
+              - kubectl exec -n {{ns}} menu -- curl -s -o /dev/null -w '%{http_code}\n' -m 4 http://payments/
+            expect: "200"
+            notice: The menu reaches payments. Nothing stops it yet.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#the-two-sorts-of-pod-isolation
+
+      - id: allow
+        title: Allow one client in
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A policy for ingress names the Pods it protects (`podSelector`), then lists `ingress`
+              rules: each says **from** whom (`podSelector`, `namespaceSelector` or `ipBlock`) and on
+              which **ports**. A `podSelector` in a `from` entry matches Pods in the policy's own
+              namespace. Everything not allowed is refused.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-resource
+          - kind: annotated_yaml
+            text: |
+              apiVersion: networking.k8s.io/v1
+              kind: NetworkPolicy
+              metadata: {name: payments-from-till}
+              spec:
+                podSelector:
+                  matchLabels: {app: payments}
+                policyTypes: [Ingress]
+                ingress:
+                - from:
+                  - podSelector:
+                      matchLabels: {app: till}
+                  ports:
+                  - {protocol: TCP, port: 80}
+            notes:
+              6: "The Pods this policy protects."
+              7: "Isolate them for incoming traffic."
+              11: "Allow Pods labelled app=till, in this namespace."
+              13: "On TCP 80 only."
+            cover: [6, 11]
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-resource
+          - kind: exercise
+            lab: netpol-learn-1
+
+      - id: deny
+        title: Default deny
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `podSelector: {}` selects every Pod in the namespace. With `policyTypes: [Ingress]` and
+              no rules, it isolates them all and allows nothing: a **default deny**. Add narrow
+              allow policies next to it; policies add up, so a Pod gets in if **any** policy
+              allows it.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-traffic
+          - kind: predict
+            q: "default-deny-ingress and payments-from-till both exist. Can the till reach payments?"
+            options: ["Yes: one policy allows it", "No: deny wins", "Only if the deny is deleted"]
+            answer: 0
+            why: Policies are additive; the allow is enough.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A policy's podSelector is {}. Which Pods does it select?"
+                options: [Every Pod in its namespace, No Pod, Every Pod in the cluster]
+                answer: 0
+                why: An empty selector matches all, within the policy's namespace.
+              - q: "The till's label is app=til (a typo). The policy allows app=till. What happens?"
+                options: [The till is refused, It gets in, The policy errors]
+                answer: 0
+                why: Labels must match exactly; check with kubectl get pod --show-labels.
+          - kind: docs_hunt
+            items:
+              - q: Find the NetworkPolicy concept page.
+                accept: ["https://kubernetes.io/docs/concepts/services-networking/network-policies/"]
+                path: Concepts → Services, Load Balancing, and Networking → Network Policies
     concept_checks:
       - q: "A NetworkPolicy has podSelector: {} and policyTypes: [Ingress], with no rules. What does it do?"
         options: [Denies all ingress to every Pod in its namespace, Allows everything, Nothing until rules are added]
@@ -103,40 +169,106 @@ levels:
     story: >-
       **LL-511 from Pret Zell:** the auditors want the till locked down both ways, and payments
       opened only to the storefront team's namespace.
-    card:
-      - text: >-
-          An Egress policy guards what a Pod may call. Deny egress and the Pod can no longer
-          resolve names either: allow UDP and TCP 53 to kube-system. `namespaceSelector` matches
-          namespaces by label (`kubernetes.io/metadata.name` is always set). In one `from` entry,
-          a namespaceSelector and a podSelector must both match; as two entries, either does.
-        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
-      - scene:
-          width: 640
-          height: 220
-          boxes:
-            - {id: one, label: "one entry", sub: "- namespaceSelector + podSelector", x: 20, y: 30, w: 280, h: 56}
-            - {id: two, label: "two entries", sub: "- namespaceSelector / - podSelector", x: 20, y: 130, w: 280, h: 56}
-            - {id: and, label: AND, sub: "till in the frontend namespace", x: 360, y: 30, w: 260, h: 56, tone: data, hidden: true}
-            - {id: or, label: OR, sub: "anything in frontend, or any till", x: 360, y: 130, w: 260, h: 56, tone: data, hidden: true}
-          arrows:
-            - {id: a1, from: one, to: and, hidden: true}
-            - {id: a2, from: two, to: or, hidden: true}
-          steps:
-            - caption: The same two selectors, written as one list entry or as two.
-              highlight: [one, two]
-              predict:
-                q: "Two entries: namespaceSelector team=front, and podSelector app=till. Who gets in?"
-                options: [Every Pod of the front namespaces and every till of this namespace, Only tills in the front namespaces, Nobody]
+    minutes: 35
+    lesson:
+      - id: egress
+        title: Guarding what a Pod may call
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `policyTypes: [Egress]` isolates the selected Pods for **outgoing** traffic: they can
+              then reach only what `egress` rules allow, with `to` instead of `from`. The first thing
+              to break is DNS: a Pod that cannot reach CoreDNS cannot resolve `payments`. Allow UDP
+              and TCP 53 to the `kube-system` namespace.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-egress-traffic
+          - kind: annotated_yaml
+            text: |
+              spec:
+                podSelector:
+                  matchLabels: {app: till}
+                policyTypes: [Egress]
+                egress:
+                - to:
+                  - podSelector: {matchLabels: {app: payments}}
+                  ports: [{protocol: TCP, port: 80}]
+                - to:
+                  - namespaceSelector:
+                      matchLabels: {kubernetes.io/metadata.name: kube-system}
+                  ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+            notes:
+              4: "Guard what the till may call."
+              7: "payments, on 80."
+              11: "kube-system, where CoreDNS runs."
+              12: "DNS uses UDP, and TCP for large answers."
+            cover: [4, 12]
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+          - kind: exercise
+            lab: netpol-learn-2
+
+      - id: namespaces
+        title: Other namespaces
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `namespaceSelector` matches namespaces by label. Every namespace has
+              `kubernetes.io/metadata.name: <name>`, so a namespace can be picked by name; a team
+              label (`team=front`) picks a group that grows on its own. `kubectl label namespace
+              <ns> team=front` adds it.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#targeting-a-namespace-by-its-name
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get namespaces --show-labels | head
+            notice: Every namespace carries kubernetes.io/metadata.name.
+            source: https://kubernetes.io/docs/concepts/overview/working-with-objects/common-labels/
+
+      - id: andor
+        title: AND or OR, by one dash
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Inside one `from` entry, a `namespaceSelector` and a `podSelector` together mean **AND**:
+              those Pods in those namespaces. As two entries (two dashes), they mean **OR**: any Pod in
+              those namespaces, or those Pods here. The difference is one `-`, and it is the most
+              common NetworkPolicy mistake.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+          - kind: annotated_yaml
+            text: |
+              ingress:
+              - from:
+                - namespaceSelector: {matchLabels: {team: front}}
+                  podSelector: {matchLabels: {app: till}}
+              # versus
+              - from:
+                - namespaceSelector: {matchLabels: {team: front}}
+                - podSelector: {matchLabels: {app: till}}
+            notes:
+              3: "One entry: tills, and only in team=front namespaces."
+              4: "No dash: same entry as line 3 (AND)."
+              8: "A dash: a second entry (OR): any till here, or anything in team=front."
+            cover: [4, 8]
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+          - kind: exercise
+            lab: netpol-learn-3
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "You deny all egress for a Pod and allow only payments on 80. curl http://payments fails. Why?"
+                options: [DNS lookups are blocked, Port 80 needs Ingress too, Services cannot be policed]
                 answer: 0
-            - caption: One entry is an AND.
-              show: [and, a1]
-              travel: a1
-              highlight: [and]
-            - caption: Two entries are an OR; the easiest NetworkPolicy mistake to make.
-              show: [or, a2]
-              travel: a2
-              highlight: [or]
-        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+                why: Name resolution goes to CoreDNS on 53, which is not allowed.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on the behavior of to and from selectors.
+                accept: ["https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors"]
+                path: Concepts → Network Policies → Behavior of to and from selectors
     concept_checks:
       - q: After a default-deny egress policy, the Pod's curl http://payments fails at once with a name error. Why?
         options: [DNS to kube-system is blocked too, Payments refuses it, The Service was deleted]
@@ -191,40 +323,83 @@ levels:
     story: >-
       **LL-821 from Pret Zell:** the vault namespace goes zero-trust both ways, the ledger opens a
       range of ports, and policies must survive a port renumbering.
-    card:
-      - text: >-
-          One policy with `podSelector: {}` and both policyTypes and no rules denies all traffic in
-          and out of a namespace; then add back what is needed, DNS first. A port rule may give a
-          range with `port` and `endPort`, or name a container port (`port: http`) so the policy
-          follows the Pods if the number changes.
-        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#targeting-a-range-of-ports
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: deny, label: deny-all, sub: "Ingress + Egress, {}", x: 20, y: 75, w: 180, h: 56, tone: data}
-            - {id: dns, label: allow DNS, sub: to kube-system:53, x: 240, y: 20, w: 170, h: 56}
-            - {id: app, label: allow ledger, sub: "8000-8010", x: 240, y: 135, w: 170, h: 56}
-            - {id: ok, label: only these flows, x: 460, y: 75, w: 160, h: 56, tone: pod}
-          arrows:
-            - {id: a1, from: deny, to: dns}
-            - {id: a2, from: deny, to: app}
-            - {id: a3, from: dns, to: ok}
-            - {id: a4, from: app, to: ok}
-          steps:
-            - caption: Start from nothing in either direction.
-              highlight: [deny]
-              predict:
-                q: After deny-all, what is the first thing every Pod there misses?
-                options: [DNS, The API server, Its own localhost]
+    minutes: 30
+    lesson:
+      - id: zerotrust
+        title: Zero trust, both ways
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              One policy with `podSelector: {}`, both `policyTypes` and no rules denies all traffic in
+              and out of every Pod in the namespace. Then add back exactly what is needed, DNS first,
+              each as its own small policy, so each can be read and removed on its own.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-and-all-egress-traffic
+          - kind: annotated_yaml
+            text: |
+              apiVersion: networking.k8s.io/v1
+              kind: NetworkPolicy
+              metadata: {name: deny-all}
+              spec:
+                podSelector: {}
+                policyTypes: [Ingress, Egress]
+            notes:
+              5: "Every Pod here."
+              6: "Both directions, with no rules: nothing in or out."
+            cover: [6]
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-and-all-egress-traffic
+          - kind: exercise
+            lab: netpol-learn-4
+
+      - id: ports
+        title: Port ranges and named ports
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `port: 8000` with `endPort: 8010` allows a range. `port: http` matches the container port
+              **named** `http` on the destination Pod, whatever its number, so the policy keeps
+              working when the number changes. Policies act on the Pod's port, not the Service's.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#targeting-a-range-of-ports
+          - kind: predict
+            q: "A Service maps port 80 to targetPort 8080. Which port does the policy have to allow?"
+            options: ["8080, the Pod's port", "80, the Service's port", "Both"]
+            answer: 0
+            why: Traffic reaches the Pod on 8080 after the Service translates it.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+
+      - id: ipblock
+        title: Outside the cluster
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              `ipBlock` allows CIDRs outside the cluster, with `except` for holes, such as the cloud
+              metadata address `169.254.169.254/32`. Pod IPs change, so use selectors for Pods and
+              `ipBlock` only for addresses outside.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-resource
+          - kind: quiz
+            questions:
+              - q: "Allow the internet but not the metadata service:"
+                options: ["ipBlock {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}", "Two policies, one denying 169.254.169.254", "ipBlock {cidr: 169.254.169.254/32}"]
                 answer: 0
-            - caption: Add DNS back, then each flow the namespace needs.
-              travel: a1
-              highlight: [dns, app]
-            - caption: Policies add up; nothing else gets through.
-              travel: a4
-              highlight: [ok]
-        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-policies
+                why: There is no deny rule; except carves the hole.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "ports: [{port: http}] matches"
+                options: ["The destination container's port named http", "Port 80", "Any HTTP traffic"]
+                answer: 0
+                why: A string is a port name, looked up on the Pod.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on targeting a range of ports.
+                accept: ["https://kubernetes.io/docs/concepts/services-networking/network-policies/#targeting-a-range-of-ports"]
+                path: Concepts → Network Policies → Targeting a range of ports
     concept_checks:
       - q: Which policy denies all traffic in and out of every Pod of a namespace?
         options: ["podSelector {}, policyTypes [Ingress, Egress], no rules", "podSelector {}, ingress: [{}]", A policy in kube-system]

@@ -1,0 +1,50 @@
+id: netpol-learn-1
+skill: network-policy
+kind: exercise
+title: Only the till gets in
+scope: namespace
+target_time: 300
+variables:
+  ns: [cc-learn-network-policy]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment payments --image=nginx:1.27 -n {{ns}} >/dev/null 2>&1 || true
+  kubectl expose deployment payments --port=80 -n {{ns}} >/dev/null 2>&1 || true
+  kubectl run till --image=nginx:1.27 --labels=app=till -n {{ns}} >/dev/null 2>&1 || true
+  kubectl run menu --image=nginx:1.27 --labels=app=menu -n {{ns}} >/dev/null 2>&1 || true
+  kubectl rollout status deployment/payments -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/till pod/menu -n {{ns}} --timeout=120s >/dev/null
+task: |
+  In `{{ns}}`, let only Pods labelled `app=till` reach the `payments` Pods (`app=payments`) on TCP 80, with a
+  NetworkPolicy `learn-payments`. The `menu` Pod must be refused.
+hints:
+  - "podSelector: {matchLabels: {app: payments}}, policyTypes: [Ingress]"
+  - "ingress: [{from: [{podSelector: {matchLabels: {app: till}}}], ports: [{protocol: TCP, port: 80}]}]"
+checks:
+  - name: till reaches payments, menu does not
+    explain: payments is isolated for ingress, and only the till is allowed.
+    node_cmd:
+      run: |
+        c=$(kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/ 2>/dev/null)
+        [ "$c" = 200 ] || { echo "the till gets ${c:-nothing}"; exit 1; }
+        c=$(kubectl exec menu -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/ 2>/dev/null)
+        [ "$c" != 200 ] || { echo "the menu still gets in"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: learn-payments}
+    spec:
+      podSelector: {matchLabels: {app: payments}}
+      policyTypes: [Ingress]
+      ingress:
+      - from: [{podSelector: {matchLabels: {app: till}}}]
+        ports: [{protocol: TCP, port: 80}]
+docs:
+  - title: Network Policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+reset: |
+  kubectl delete netpol --all -n {{ns}} >/dev/null 2>&1
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: learn-payments}\nspec:\n  podSelector: {matchLabels: {app: payments}}\n  policyTypes: [Ingress]\n  ingress:\n  - from: [{podSelector: {matchLabels: {app: till}}}]\n    ports: [{protocol: TCP, port: 80}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 3

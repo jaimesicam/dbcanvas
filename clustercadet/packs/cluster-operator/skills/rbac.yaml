@@ -2,7 +2,7 @@ id: rbac
 module: L3
 title: RBAC
 needs: {kubeadm: true}
-docs_version: "1.35"
+docs_version: "1.36"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
   basic:
@@ -10,40 +10,102 @@ levels:
     story: >-
       **LL-131 from Pret Zell:** the reporting job runs as its own ServiceAccount. It may
       read what it needs, in its own namespace, and nothing else.
-    card:
-      - text: "A Role lists what may be done. A RoleBinding gives that Role to someone. No binding, no access."
-        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
-      - scene:
-          width: 640
-          height: 260
-          boxes:
-            - {id: sa, label: ServiceAccount, sub: shop/reporter, x: 20, y: 100, w: 150, h: 56}
-            - {id: rb, label: RoleBinding, sub: reporter-pods, x: 240, y: 100, w: 150, h: 56, hidden: true}
-            - {id: role, label: Role, sub: "pods: get, list", x: 460, y: 100, w: 150, h: 56}
-            - {id: api, label: API server, sub: "may reporter list pods?", x: 240, y: 10, w: 170, h: 52, tone: control}
-            - {id: ok, label: allowed, x: 260, y: 200, w: 130, h: 40, tone: pod, hidden: true}
-          arrows:
-            - {id: a-ask, from: sa, to: api, label: list pods}
-            - {id: a-sub, from: rb, to: sa, label: subject, hidden: true}
-            - {id: a-ref, from: rb, to: role, label: roleRef, hidden: true}
-          steps:
-            - caption: The ServiceAccount asks to list pods. A Role allowing it exists, but nothing connects them, so the answer is no.
-              travel: a-ask
-              highlight: [api]
-            - caption: A RoleBinding names a subject (the account) and a roleRef (the Role).
-              show: [rb, a-sub, a-ref]
-              highlight: [rb]
-              predict:
-                q: With the binding in place, can reporter list pods in another namespace?
-                options: ["No, a RoleBinding grants only in its own namespace", "Yes, a Role applies everywhere"]
+    minutes: 30
+    lesson:
+      - id: model
+        title: Nothing is allowed until bound
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Every request to the API server comes from a **subject**: a user, a group, or a
+              ServiceAccount (`system:serviceaccount:<ns>:<name>`). RBAC allows nothing by default.
+              A **Role** lists rules (API groups, resources, verbs) in one namespace; a
+              **RoleBinding** gives the Role to subjects there. No binding, no access. There are no
+              deny rules: rights only add up.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl create serviceaccount reporter -n {{ns}} 2>/dev/null
+              - kubectl auth can-i list pods -n {{ns}} --as=system:serviceaccount:{{ns}}:reporter
+            expect: "no"
+            notice: A new ServiceAccount can do nothing.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/
+
+      - id: role
+        title: A Role and its binding
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl create role pod-reader --verb=get,list,watch --resource=pods -n shop` writes the
+              Role; `kubectl create rolebinding ... --role=pod-reader --serviceaccount=shop:reporter`
+              (or `--user`, `--group`) binds it. Verbs follow what kubectl does: `get` one object,
+              `list` and `watch` many, `create`, `update`, `patch`, `delete`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#role-and-clusterrole
+          - kind: annotated_yaml
+            text: |
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: Role
+              metadata: {name: pod-reader, namespace: shop}
+              rules:
+              - apiGroups: [""]
+                resources: [pods]
+                verbs: [get, list, watch]
+              ---
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: RoleBinding
+              metadata: {name: reporter-reads-pods, namespace: shop}
+              subjects:
+              - {kind: ServiceAccount, name: reporter, namespace: shop}
+              roleRef: {kind: Role, name: pod-reader, apiGroup: rbac.authorization.k8s.io}
+            notes:
+              5: "\"\" is the core API group, where Pods live."
+              7: "What may be done."
+              13: "Who gets it."
+              14: "Which Role; it cannot be changed later, only recreated."
+            cover: [5, 13]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-example
+          - kind: exercise
+            lab: rbac-learn-1
+
+      - id: groups
+        title: Which API group?
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Deployments live in `apps`, Ingresses in `networking.k8s.io`, Roles in
+              `rbac.authorization.k8s.io`; Pods, Services, ConfigMaps and Secrets in the core group
+              `""`. `kubectl api-resources` lists each resource's group. With `kubectl create role`,
+              write `--resource=deployments.apps` or just `deployments`: kubectl finds the group.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl api-resources | grep -E '^(NAME|pods|deployments|ingresses|roles) '
+            notice: The APIVERSION column holds the group before the slash.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_api-resources/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which apiGroups value covers Deployments?"
+                options: [apps, '""', extensions]
                 answer: 0
-            - caption: Now the request is allowed, in the binding's namespace only. Delete the binding and access is gone again.
-              travel: a-ask
-              show: [ok]
-              highlight: [ok]
-        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
-      - try_it: kubectl auth can-i list pods -n shop --as=system:serviceaccount:shop:reporter
-        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/
+                why: Deployments are apps/v1.
+              - q: "Can you change a RoleBinding's roleRef?"
+                options: ["No: delete and recreate it", "Yes, with kubectl edit", "Only with patch"]
+                answer: 0
+                why: roleRef is immutable.
+          - kind: docs_hunt
+            items:
+              - q: Find the RBAC page's Role and ClusterRole section.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/rbac/#role-and-clusterrole"]
+                path: Reference → API Access Control → Using RBAC Authorization → Role and ClusterRole
     concept_checks:
       - q: You delete the RoleBinding. Can the ServiceAccount still list pods?
         options: ["No: the Role still exists, but nothing grants it", "Yes, until the pod restarts", "Yes: the Role is enough"]
@@ -115,42 +177,77 @@ levels:
     story: >-
       **LL-521 from Pret Zell:** the same few permissions keep being copied into every namespace,
       the monitoring team needs to read nodes, and one job may touch exactly one ConfigMap.
-    card:
-      - text: >-
-          A ClusterRole is a Role without a namespace. Bound with a RoleBinding it grants its
-          rules in that binding's namespace only, so one ClusterRole serves many namespaces.
-          Bound with a ClusterRoleBinding it grants them everywhere, and it is the only way to
-          grant cluster-scoped resources such as nodes. `resourceNames` narrows a rule to named
-          objects.
-        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
-      - scene:
-          width: 640
-          height: 220
-          boxes:
-            - {id: cr, label: ClusterRole, sub: pod-reader, x: 20, y: 80, w: 150, h: 56, tone: data}
-            - {id: rb, label: RoleBinding, sub: in bakery, x: 230, y: 20, w: 160, h: 56}
-            - {id: crb, label: ClusterRoleBinding, x: 230, y: 145, w: 160, h: 56}
-            - {id: one, label: pods in bakery, x: 450, y: 20, w: 170, h: 56, tone: pod}
-            - {id: all, label: pods everywhere, x: 450, y: 145, w: 170, h: 56, tone: pod}
-          arrows:
-            - {id: a1, from: rb, to: cr}
-            - {id: a2, from: rb, to: one}
-            - {id: a3, from: crb, to: cr}
-            - {id: a4, from: crb, to: all}
-          steps:
-            - caption: One ClusterRole, the rules only.
-              highlight: [cr]
-            - caption: A RoleBinding that refers to it grants those rules in its own namespace.
-              travel: a2
-              highlight: [rb, one]
-              predict:
-                q: The same ClusterRole, bound by a ClusterRoleBinding. Where does it apply?
-                options: ["In every namespace, and to cluster-scoped resources", "Only in default", "Only to cluster-scoped resources"]
+    minutes: 30
+    lesson:
+      - id: clusterrole
+        title: One ClusterRole, many namespaces
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A **ClusterRole** has no namespace. Bound by a **RoleBinding**, it grants its rules in
+              that binding's namespace only, so one ClusterRole serves many namespaces without
+              copies. Bound by a **ClusterRoleBinding**, it grants them in every namespace, plus on
+              cluster-scoped resources.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+          - kind: exercise
+            lab: rbac-learn-2
+
+      - id: clusterscoped
+        title: Cluster-scoped resources
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Nodes, PersistentVolumes, Namespaces and StorageClasses belong to no namespace. Only a
+              ClusterRole can name them, and only a ClusterRoleBinding makes it count: a RoleBinding
+              to a ClusterRole that allows `list nodes` grants nothing useful.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#clusterrole-example
+          - kind: predict
+            q: "A RoleBinding in shop gives the ClusterRole node-reader (list nodes) to ana. Can ana list nodes?"
+            options: ["No", "Yes", "Only nodes running shop's Pods"]
+            answer: 0
+            why: Nodes are not in any namespace, so a namespaced binding cannot reach them.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+
+      - id: names
+        title: One object only
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `resourceNames` limits a rule to named objects: `get` and `update` on the ConfigMap
+              `prices` only. It cannot limit `list`, `watch` or `create` (the name is unknown or the
+              request is for many), so grant those separately or not at all.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+          - kind: annotated_yaml
+            text: |
+              rules:
+              - apiGroups: [""]
+                resources: [configmaps]
+                resourceNames: [prices]
+                verbs: [get, update]
+            notes:
+              4: "Only the ConfigMap named prices."
+              5: "Verbs that act on one named object."
+            cover: [4]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "kubectl create role x --verb=get --resource=configmaps --resource-name=prices. Can the holder list ConfigMaps?"
+                options: ["No", "Yes, only prices", "Yes, all"]
                 answer: 0
-            - caption: A ClusterRoleBinding grants them in every namespace.
-              travel: a4
-              highlight: [crb, all]
-        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+                why: Only get is granted, and only on prices.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on RoleBinding and ClusterRoleBinding.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding"]
+                path: Reference → Using RBAC Authorization → RoleBinding and ClusterRoleBinding
     concept_checks:
       - q: Can a Role grant access to nodes?
         options: [No; nodes are cluster-scoped and need a ClusterRole and a ClusterRoleBinding, Yes; in the namespace of the Role, Yes; with resourceNames]
@@ -204,43 +301,96 @@ levels:
     story: >-
       **LL-621 from Pret Zell:** the new contractor needs cluster access with their own name, not
       a shared admin kubeconfig. Issue them a certificate through the cluster's CA.
-    card:
-      - text: >-
-          Kubernetes has no user objects: a client certificate signed by the cluster CA is a
-          user, its CN the name and its O fields the groups. Submit a CertificateSigningRequest
-          with signerName `kubernetes.io/kube-apiserver-client`, approve it with `kubectl
-          certificate approve`, take the issued certificate from its status, and build a
-          kubeconfig with it.
-        source: https://kubernetes.io/docs/tasks/tls/certificate-issue-client-csr/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: key, label: key + CSR, sub: "openssl, CN=ada", x: 20, y: 75, w: 150, h: 56, tone: data}
-            - {id: csr, label: CertificateSigningRequest, sub: Pending, x: 200, y: 75, w: 200, h: 56}
-            - {id: cert, label: certificate, sub: signed by the CA, x: 430, y: 20, w: 190, h: 56, tone: data, hidden: true}
-            - {id: kc, label: kubeconfig, sub: user ada, x: 430, y: 135, w: 190, h: 56, hidden: true}
-          arrows:
-            - {id: a1, from: key, to: csr, label: kubectl apply}
-            - {id: a2, from: csr, to: cert, label: approve, hidden: true}
-            - {id: a3, from: cert, to: kc, hidden: true}
-          steps:
-            - caption: The user's key and request become a CertificateSigningRequest, Pending.
-              travel: a1
-              highlight: [csr]
-              predict:
-                q: Once the certificate is issued, what can ada do?
-                options: [Authenticate as ada; what she may do is up to RBAC, Everything; she has a cluster certificate, Nothing until a User object exists]
+    minutes: 35
+    lesson:
+      - id: users
+        title: A user is a certificate
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Kubernetes has no User objects. A client certificate signed by the cluster CA **is** a
+              user: its CN is the user name, its O fields the groups. Bind Roles to that name or, for
+              teams, to the group. `kubectl auth whoami` shows who the API server thinks you are.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#x509-client-certificates
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl auth whoami
+            notice: The admin kubeconfig's user and its groups.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_whoami/
+
+      - id: csr
+        title: Issue one through the API
+        minutes: 10
+        blocks:
+          - kind: text
+            text: >-
+              Make a key and a request (`openssl req -new -key ada.key -subj "/CN=ada/O=contractors"`),
+              wrap the request base64-encoded in a **CertificateSigningRequest** with signerName
+              `kubernetes.io/kube-apiserver-client` and usage `client auth`, approve it with
+              `kubectl certificate approve`, then read the certificate from `status.certificate`.
+            source: https://kubernetes.io/docs/tasks/tls/certificate-issue-client-csr/
+          - kind: annotated_yaml
+            text: |
+              apiVersion: certificates.k8s.io/v1
+              kind: CertificateSigningRequest
+              metadata: {name: ada}
+              spec:
+                request: <base64 of ada.csr>
+                signerName: kubernetes.io/kube-apiserver-client
+                expirationSeconds: 86400
+                usages: [client auth]
+            notes:
+              5: "base64 -w0 < ada.csr"
+              6: "A certificate for a client of the API server."
+              7: "One day; ask for no longer than needed."
+            cover: [6]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/
+          - kind: terminal_step
+            commands:
+              - cd /tmp && openssl genrsa -out cc-ada.key 2048 2>/dev/null && openssl req -new -key cc-ada.key -subj "/CN=cc-ada/O=contractors" -out cc-ada.csr
+              - >-
+                printf 'apiVersion: certificates.k8s.io/v1\nkind: CertificateSigningRequest\nmetadata: {name: cc-ada}\nspec:\n  request: %s\n  signerName: kubernetes.io/kube-apiserver-client\n  usages: [client auth]\n' "$(base64 -w0 < /tmp/cc-ada.csr)" | kubectl apply -f - && kubectl certificate approve cc-ada
+              - kubectl get csr cc-ada -o jsonpath='{.status.certificate}' | base64 -d | openssl x509 -noout -subject
+            notice: "subject=O = contractors, CN = cc-ada: a user and a group."
+            source: https://kubernetes.io/docs/tasks/tls/certificate-issue-client-csr/
+          - kind: exercise
+            lab: rbac-learn-3
+
+      - id: aggregation
+        title: Extending the built-in roles
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `view`, `edit` and `admin` are aggregated: a ClusterRole labelled
+              `rbac.authorization.k8s.io/aggregate-to-view: "true"` is folded into `view`
+              automatically. This is how a new CRD becomes readable to everyone who has `view`,
+              without new bindings.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#aggregated-clusterroles
+          - kind: quiz
+            questions:
+              - q: "To let everyone with view read a new CRD, you"
+                options: [Create a ClusterRole labelled aggregate-to-view, Edit view, Bind view again]
                 answer: 0
-            - caption: An admin approves it; the controller manager signs it with the cluster CA.
-              show: [cert, a2]
-              travel: a2
-              highlight: [cert]
-            - caption: The certificate and key go into a kubeconfig. RBAC still decides what ada may do.
-              show: [kc, a3]
-              travel: a3
-              highlight: [kc]
-        source: https://kubernetes.io/docs/reference/access-authn-authz/certificate-signing-requests/
+                why: The controller rewrites view from its labelled parts.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which field of a client certificate becomes the user's groups?"
+                options: [O (organization), CN, OU]
+                answer: 0
+                why: CN is the name, O the groups.
+          - kind: docs_hunt
+            items:
+              - q: Find the task to issue a certificate for a client using a CSR.
+                accept: ["https://kubernetes.io/docs/tasks/tls/certificate-issue-client-csr/"]
+                path: Tasks → TLS → Issue a Certificate for a Kubernetes API Client Using A CertificateSigningRequest
     concept_checks:
       - q: Which part of a client certificate names the user's groups?
         options: [The O (organization) fields, The CN, The SAN list]

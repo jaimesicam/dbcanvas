@@ -14,14 +14,18 @@ setup: |
 task: |
   **LL-603 from Ned Ing:** after someone edited the API server's manifest on {{control_plane}}, the API
   server went away and no new kube-apiserver container is ever started. Find out why and fix it.
-hints: []
+hints:
+  - "crictl shows no new container: look at journalctl -u kubelet for the manifest error."
+  - "Fix the YAML in /etc/kubernetes/manifests/kube-apiserver.yaml (indentation, a stray character)."
 checks:
   - name: The API server answers
+    explain: "The kubelet can parse the manifest and runs the API server."
     node_cmd:
       run: |
         for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
         echo 'the API server does not answer'; exit 1
   - name: The manifest is valid again
+    explain: "The manifest is valid YAML and a valid Pod."
     node_cmd:
       run: grep -q '^  - command:$' /etc/kubernetes/manifests/kube-apiserver.yaml || { echo "the manifest still does not parse"; exit 1; }
 solution:

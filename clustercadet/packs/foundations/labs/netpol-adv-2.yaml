@@ -19,19 +19,24 @@ task: |
   **LL-822 from Rollin Pinn:** the `ledger` Pods in `{{ns}}` (label `app=ledger`) will move between ports
   8000 and 8010. Let Pods labelled `role=client` reach them on any port in that range, with one
   policy `ledger-range`, and nobody else. Keep `deny-in`.
-hints: []
+hints:
+  - "ports: [{protocol: TCP, port: 8000, endPort: 8010}]"
+  - "from: [{podSelector: {matchLabels: {role: client}}}], on podSelector app=ledger."
 checks:
   - name: client reaches ledger
+    explain: "The ledger's current port is inside the range."
     node_cmd:
       run: |
         for i in 1 2 3 4 5; do o=$(kubectl exec client -n {{ns}} -- curl -s -m 4 http://ledger:{{p}}/ 2>/dev/null); [ "$o" = ledger ] && exit 0; sleep 3; done
         echo "client gets ${o:-nothing}"; exit 1
   - name: other is refused
+    explain: "Only role=client is allowed."
     node_cmd:
       run: |
         o=$(kubectl exec other -n {{ns}} -- curl -s -m 4 http://ledger:{{p}}/ 2>/dev/null)
         [ "$o" != ledger ] || { echo "other still reaches ledger"; exit 1; }
   - name: ledger-range covers 8000 to 8010
+    explain: "The range is 8000 to 8010."
     node_cmd:
       run: |
         v=$(kubectl get netpol ledger-range -n {{ns}} -o jsonpath='{.spec.ingress[0].ports[0].port}-{.spec.ingress[0].ports[0].endPort}')

@@ -44,14 +44,18 @@ task: |
   **LL-823 from Ned Ing:** the `api` container moved from port 8080 to 9090 (its port is named `http`), and
   since then `web` gets nothing from `http://api`. Fix the policy `api-in` so it follows the port by
   name, and keeps working the next time the number changes.
-hints: []
+hints:
+  - "kubectl get deploy api -n {{ns}} -o yaml: the container port is named http."
+  - "In api-in, set port: http instead of the number."
 checks:
   - name: web reaches api
+    explain: "The policy now matches the Pod's port by name."
     node_cmd:
       run: |
         for i in 1 2 3 4 5; do o=$(kubectl exec web -n {{ns}} -- curl -s -m 4 http://api/ 2>/dev/null); [ "$o" = api ] && exit 0; sleep 3; done
         echo "web gets ${o:-nothing}"; exit 1
   - name: api-in names the port http
+    explain: "A name keeps working when the number changes."
     jsonpath: {kind: networkpolicy, name: api-in, ns: "{{ns}}", path: "{.spec.ingress[0].ports[0].port}", equals: http}
 solution:
   imperative:

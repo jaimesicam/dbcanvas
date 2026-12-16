@@ -12,15 +12,21 @@ setup: |
 task: |
   **LL-134 from Fo Kasha:** `{{sa}}` (a ServiceAccount in `{{ns}}`) needs to get, list and
   watch ConfigMaps in `{{ns}}`. Nothing more.
-hints: []
+hints:
+  - "kubectl create role ... --verb=get,list,watch --resource=configmaps -n {{ns}}"
+  - "kubectl create rolebinding ... --role=<role> --serviceaccount={{ns}}:{{sa}} -n {{ns}}"
 checks:
   - name: "{{sa}} can watch configmaps in {{ns}}"
+    explain: "watch is one of the three verbs."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: watch, resource: configmaps, ns: "{{ns}}", expect: "yes"}
   - name: "{{sa}} can get configmaps in {{ns}}"
+    explain: "get reads one ConfigMap."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: get, resource: configmaps, ns: "{{ns}}", expect: "yes"}
   - name: "{{sa}} cannot delete configmaps"
+    explain: "delete is not granted."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: delete, resource: configmaps, ns: "{{ns}}", expect: "no"}
   - name: "{{sa}} cannot list secrets"
+    explain: "Secrets are not in the rule."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: secrets, ns: "{{ns}}", expect: "no"}
 solution:
   imperative:

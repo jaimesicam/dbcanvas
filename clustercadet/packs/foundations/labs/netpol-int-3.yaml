@@ -32,23 +32,29 @@ task: |
   **LL-513 from Pret Zell:** the policy `safe-from-front-tills` in `{{ns}}` was meant to let in only
   tills (`app=till`) running in namespaces labelled `team=front`. The menu in `{{ns}}-front` gets in
   too. Fix the policy, keeping its name.
-hints: []
+hints:
+  - "Look at the dashes under from: two entries mean OR."
+  - "Put namespaceSelector and podSelector in one entry: AND."
 checks:
   - name: The till in {{ns}}-front gets in
+    explain: "A till in a team=front namespace matches both selectors."
     node_cmd:
       run: kubectl exec till -n {{ns}}-front -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://safe.{{ns}}.svc.cluster.local/
       expect: "200"
   - name: The menu in {{ns}}-front is refused
+    explain: "The menu matched the namespace entry alone; with AND it no longer does."
     node_cmd:
       run: |
         code=$(kubectl exec menu -n {{ns}}-front -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://safe.{{ns}}.svc.cluster.local/ 2>/dev/null)
         [ "$code" != 200 ] || { echo "the menu still gets in"; exit 1; }
   - name: The till in {{ns}}-misc is refused
+    explain: "A till in another namespace fails the namespace part."
     node_cmd:
       run: |
         code=$(kubectl exec till -n {{ns}}-misc -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://safe.{{ns}}.svc.cluster.local/ 2>/dev/null)
         [ "$code" != 200 ] || { echo "the till in {{ns}}-misc still gets in"; exit 1; }
   - name: The policy safe-from-front-tills is still there
+    explain: "The ticket says fix it, keeping its name."
     exists: {kind: networkpolicy, name: safe-from-front-tills, ns: "{{ns}}"}
 solution:
   yaml: |

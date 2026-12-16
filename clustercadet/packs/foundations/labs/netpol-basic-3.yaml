@@ -27,15 +27,20 @@ task: |
   **LL-237 from Ned Ing:** since this morning the till in `{{ns}}` cannot reach `payments`,
   and the menu must stay locked out. Fix it with NetworkPolicy, without deleting
   `payments-locked`.
-hints: []
+hints:
+  - "kubectl describe netpol payments-locked -n {{ns}}: which labels does it allow?"
+  - "Compare with kubectl get pod till -n {{ns}} --show-labels, then add a policy that allows the till."
 checks:
   - name: payments-locked still exists
+    explain: "The ticket says keep it: add a policy rather than delete."
     exists: {kind: networkpolicy, name: payments-locked, ns: "{{ns}}"}
   - name: The till reaches payments
+    explain: "Policies add up: one that allows the till is enough."
     node_cmd:
       run: kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/
       expect: "200"
   - name: The menu is refused
+    explain: "Nothing allows the menu."
     node_cmd:
       run: |
         code=$(kubectl exec menu -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/ 2>/dev/null)

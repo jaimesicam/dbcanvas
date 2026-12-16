@@ -15,15 +15,18 @@ task: |
   **LL-1131 from Bea Guette:** the reporting server outside the cluster needs to call the API as the
   ServiceAccount `{{sa}}` in `{{ns}}`. Write a token for it, valid for 2 hours, into `/root/{{file}}` on
   {{control_plane}}.
-hints: []
+hints:
+  - "kubectl create token {{sa}} -n {{ns}} --duration=2h > /root/{{file}}"
 checks:
   - name: /root/{{file}} authenticates as {{sa}}
+    explain: "The API server accepts it as {{sa}}."
     node_cmd:
       run: |
         A="--kubeconfig=/dev/null --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt"
         v=$(kubectl $A auth whoami --token="$(cat /root/{{file}} 2>/dev/null)" -o jsonpath='{.status.userInfo.username}' 2>/dev/null)
         [ "$v" = "system:serviceaccount:{{ns}}:{{sa}}" ] || { echo "the token is ${v:-not accepted}"; exit 1; }
   - name: It is valid for 2 hours
+    explain: "exp minus iat is 2 hours."
     node_cmd:
       run: |
         p=$(cut -d. -f2 /root/{{file}} | tr '_-' '/+'); while [ $((${#p} % 4)) -ne 0 ]; do p="$p="; done

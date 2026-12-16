@@ -25,17 +25,21 @@ hints:
   - "kube-system by name: namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}"
 checks:
   - name: The till reaches payments by name
+    explain: "Egress to payments on 80 and DNS to kube-system are allowed."
     node_cmd:
       run: kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://payments/
       expect: "200"
   - name: The till cannot reach menu
+    explain: "Nothing else is allowed out of the till."
     node_cmd:
       run: |
         code=$(kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://menu/ 2>/dev/null)
         [ "$code" != 200 ] || { echo "the till still reaches menu"; exit 1; }
   - name: Policy till-egress guards the till's egress
+    explain: "till-egress selects the till with policyTypes [Egress]."
     jsonpath: {kind: networkpolicy, name: till-egress, ns: "{{ns}}", path: "{.spec.policyTypes[*]}", equals: Egress}
   - name: menu can still call payments
+    explain: "Other Pods are not selected, so not isolated."
     node_cmd:
       run: |
         p=$(kubectl get pod -n {{ns}} -l app=menu -o name | head -1)

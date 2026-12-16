@@ -24,14 +24,17 @@ hints:
   - "Start from the admin kubeconfig's cluster: kubectl config view --raw --minify --flatten > {{dir}}/{{user}}.kubeconfig, then set-credentials {{user}} --client-certificate --client-key --embed-certs, and set-context --current --user={{user}} (all with --kubeconfig {{dir}}/{{user}}.kubeconfig)."
 checks:
   - name: The CSR {{user}} is approved and issued
+    explain: "kubectl certificate approve, then the signer issues it."
     node_cmd:
       run: |
         [ -n "$(kubectl get csr {{user}} -o jsonpath='{.status.certificate}')" ] || { echo "no certificate issued yet"; exit 1; }
   - name: "{{dir}}/{{user}}.crt is the issued certificate"
+    explain: "status.certificate, base64-decoded."
     node_cmd:
       run: |
         openssl x509 -in {{dir}}/{{user}}.crt -noout -subject 2>/dev/null | grep -q "CN *= *{{user}}" || { echo "{{dir}}/{{user}}.crt is not a certificate for {{user}}"; exit 1; }
   - name: The kubeconfig authenticates as {{user}}
+    explain: "The kubeconfig holds the cluster's address and CA, and the user's key and certificate."
     node_cmd:
       run: |
         u=$(kubectl --kubeconfig {{dir}}/{{user}}.kubeconfig auth whoami -o jsonpath='{.status.userInfo.username}' 2>&1)

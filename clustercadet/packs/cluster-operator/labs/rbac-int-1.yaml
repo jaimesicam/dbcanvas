@@ -21,12 +21,16 @@ hints:
   - kubectl create rolebinding {{sa}} --clusterrole={{cr}} --serviceaccount={{ns}}:{{sa}} -n {{ns}}-eu
 checks:
   - name: "{{sa}} can list pods in {{ns}}"
+    explain: "A RoleBinding in {{ns}} to {{cr}}."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: pods, ns: "{{ns}}", expect: "yes"}
   - name: "{{sa}} can list pods in {{ns}}-eu"
+    explain: "Another RoleBinding in {{ns}}-eu."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: pods, ns: "{{ns}}-eu", expect: "yes"}
   - name: "{{sa}} cannot list pods in default"
+    explain: "No ClusterRoleBinding, so not default."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: pods, ns: default, expect: "no"}
   - name: "{{sa}} cannot delete pods in {{ns}}"
+    explain: "The ClusterRole's verbs, nothing added."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: delete, resource: pods, ns: "{{ns}}", expect: "no"}
 solution:
   imperative:

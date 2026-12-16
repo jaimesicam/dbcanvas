@@ -20,16 +20,19 @@ hints:
   - "Wait for kubectl get --raw /readyz, then kubectl run probe --image=busybox:1.36 -n {{ns}} -- sleep 3600."
 checks:
   - name: The API server is ready
+    explain: "The API server came back with the new flag."
     node_cmd:
       run: |
         for i in $(seq 1 30); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
         echo "the API server is not ready"; exit 1
   - name: AlwaysPullImages is on, NodeRestriction too
+    explain: "Both plugins are listed; NodeRestriction was kept."
     node_cmd:
       run: |
         f=$(grep -- '--enable-admission-plugins=' /etc/kubernetes/manifests/kube-apiserver.yaml)
         echo "$f" | grep -q AlwaysPullImages && echo "$f" | grep -q NodeRestriction || { echo "$f"; exit 1; }
   - name: probe got imagePullPolicy Always
+    explain: "AlwaysPullImages forced imagePullPolicy to Always on the new Pod."
     jsonpath: {kind: pod, name: probe, ns: "{{ns}}", path: "{.spec.containers[0].imagePullPolicy}", equals: Always}
 solution:
   imperative:

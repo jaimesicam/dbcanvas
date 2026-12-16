@@ -20,11 +20,13 @@ hints:
   - "In /etc/kubernetes/manifests/kube-apiserver.yaml, --etcd-servers must use etcd's client port, 2379."
 checks:
   - name: The API server answers
+    explain: "The API server reaches etcd and answers."
     node_cmd:
       run: |
         for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
         echo 'the API server does not answer'; exit 1
   - name: --etcd-servers uses port 2379
+    explain: "Clients of etcd use 2379, not the peer port 2380."
     node_cmd:
       run: grep -q -- '--etcd-servers=https://127.0.0.1:2379' /etc/kubernetes/manifests/kube-apiserver.yaml || { echo "--etcd-servers is not on 2379"; exit 1; }
 solution:

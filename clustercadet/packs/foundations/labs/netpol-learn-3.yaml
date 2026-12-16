@@ -1,0 +1,48 @@
+id: netpol-learn-3
+skill: network-policy
+kind: exercise
+title: One dash too many
+scope: namespace
+target_time: 300
+variables:
+  ns: [cc-learn-network-policy]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment payments --image=nginx:1.27 -n {{ns}} >/dev/null 2>&1 || true
+  kubectl expose deployment payments --port=80 -n {{ns}} >/dev/null 2>&1 || true
+  kubectl run till --image=nginx:1.27 --labels=app=till -n {{ns}} >/dev/null 2>&1 || true
+  kubectl run menu --image=nginx:1.27 --labels=app=menu -n {{ns}} >/dev/null 2>&1 || true
+  kubectl rollout status deployment/payments -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/till pod/menu -n {{ns}} --timeout=120s >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: learn-andor}\nspec:\n  podSelector: {matchLabels: {app: payments}}\n  policyTypes: [Ingress]\n  ingress:\n  - from:\n    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cc-learn-network-policy}}\n    - podSelector: {matchLabels: {app: till}}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  `learn-andor` in `{{ns}}` was meant to let in only tills from this namespace, but the menu gets in too. Fix it,
+  keeping its name and both selectors.
+hints:
+  - "Two dashes make two entries: OR. Anything in the namespace matches the first."
+  - "Make podSelector part of the same entry as namespaceSelector (remove its dash, indent it under the first)."
+checks:
+  - name: The till gets in, the menu does not
+    explain: One entry with both selectors means tills AND this namespace.
+    node_cmd:
+      run: |
+        c=$(kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/ 2>/dev/null)
+        [ "$c" = 200 ] || { echo "the till gets ${c:-nothing}"; exit 1; }
+        c=$(kubectl exec menu -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://payments/ 2>/dev/null)
+        [ "$c" != 200 ] || { echo "the menu still gets in"; exit 1; }
+        n=$(kubectl get netpol learn-andor -n {{ns}} -o jsonpath='{.spec.ingress[0].from[0].namespaceSelector.matchLabels}{.spec.ingress[0].from[0].podSelector.matchLabels}')
+        echo "$n" | grep -q till || { echo "both selectors must be in one entry"; exit 1; }
+solution:
+  yaml: |
+    ingress:
+    - from:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: cc-learn-network-policy}}
+        podSelector: {matchLabels: {app: till}}
+docs:
+  - title: Behavior of to and from selectors
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+reset: |
+  kubectl delete netpol --all -n {{ns}} >/dev/null 2>&1
+solve: |
+  kubectl patch netpol learn-andor -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/ingress/0/from","value":[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"cc-learn-network-policy"}},"podSelector":{"matchLabels":{"app":"till"}}}]}]' >/dev/null
+  sleep 3

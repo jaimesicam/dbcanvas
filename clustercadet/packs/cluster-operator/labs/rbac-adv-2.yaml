@@ -15,26 +15,33 @@ task: |
   Deployments in `{{ns}}`, and nothing else. Create their key, have the cluster CA sign a client
   certificate for them (CSR named `{{user}}`), write a working kubeconfig to
   `/root/{{user}}/kubeconfig`, and grant the access through the group `contractors`.
-hints: []
+hints:
+  - "openssl req -subj \"/CN={{user}}/O=contractors\": O becomes the group."
+  - "Bind a Role for deployments to the group contractors (--group=contractors) in {{ns}}."
 checks:
   - name: The kubeconfig authenticates as {{user}}, in the group contractors
+    explain: "The certificate's CN and O are the user and the group."
     node_cmd:
       run: |
         out=$(kubectl --kubeconfig /root/{{user}}/kubeconfig auth whoami -o jsonpath='{.status.userInfo.username} {.status.userInfo.groups}' 2>&1)
         case "$out" in "{{user}} "*contractors*) ;; *) echo "it authenticates as: $out"; exit 1;; esac
   - name: "{{user}} can update Deployments in {{ns}}"
+    explain: "The Role allows update on deployments in {{ns}}."
     node_cmd:
       run: kubectl --kubeconfig /root/{{user}}/kubeconfig auth can-i update deployments -n {{ns}}
       expect: "yes"
   - name: "{{user}} cannot read Secrets in {{ns}}"
+    explain: "Secrets are not granted."
     node_cmd:
       run: |
         o=$(kubectl --kubeconfig /root/{{user}}/kubeconfig auth can-i get secrets -n {{ns}} 2>/dev/null); [ "$o" = no ] || { echo "can-i says $o"; exit 1; }
   - name: "{{user}} cannot list Deployments in default"
+    explain: "The binding is a RoleBinding in {{ns}}."
     node_cmd:
       run: |
         o=$(kubectl --kubeconfig /root/{{user}}/kubeconfig auth can-i list deployments -n default 2>/dev/null); [ "$o" = no ] || { echo "can-i says $o"; exit 1; }
   - name: The access is granted to the group
+    explain: "The subject is the group, so every contractor gets it."
     node_cmd:
       run: |
         kubectl get rolebinding -n {{ns}} -o jsonpath='{range .items[*]}{range .subjects[*]}{.kind}={.name}{"\n"}{end}{end}' | grep -qx 'Group=contractors' || { echo "no RoleBinding in {{ns}} names the group contractors"; exit 1; }

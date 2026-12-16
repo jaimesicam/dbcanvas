@@ -2,7 +2,7 @@ id: cluster-upgrade
 module: L6
 title: Cluster upgrade
 needs: {kubeadm: true}
-docs_version: "1.35"
+docs_version: "1.36"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
   basic:
@@ -10,45 +10,105 @@ levels:
     story: >-
       **LL-441 from Bea Guette:** our release goes out of support soon. Upgrade the cluster one
       minor version, control plane first, then each worker, with the shop staying up.
-    card:
-      - text: >-
-          An upgrade moves one minor at a time. On the control plane: point apt at the next
-          minor's repository, upgrade kubeadm, `kubeadm upgrade plan`, then `kubeadm upgrade apply
-          v1.X.Y`; drain, upgrade kubelet and kubectl, restart the kubelet, uncordon. Each worker
-          then: kubeadm, `kubeadm upgrade node`, drain, kubelet, uncordon.
-        source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/
-      - scene:
-          width: 640
-          height: 220
-          boxes:
-            - {id: repo, label: apt repository, sub: next minor, x: 20, y: 20, w: 150, h: 56, tone: data}
-            - {id: kadm, label: kubeadm, sub: upgrade apply, x: 200, y: 20, w: 150, h: 56}
-            - {id: cp, label: control plane, sub: API server first, x: 380, y: 20, w: 150, h: 56}
-            - {id: kl, label: kubelet + kubectl, sub: drained node, x: 380, y: 145, w: 150, h: 56}
-            - {id: w, label: workers, sub: upgrade node, x: 200, y: 145, w: 150, h: 56, tone: pod}
-          arrows:
-            - {id: a1, from: repo, to: kadm}
-            - {id: a2, from: kadm, to: cp}
-            - {id: a3, from: cp, to: kl}
-            - {id: a4, from: kl, to: w}
-          steps:
-            - caption: Each minor has its own repository; switch to the next one and upgrade kubeadm.
-              travel: a1
-              highlight: [repo, kadm]
-            - caption: kubeadm upgrade apply moves the control-plane components and etcd.
-              travel: a2
-              highlight: [cp]
-              predict:
-                q: The control plane is on 1.36. Can you upgrade it straight to 1.38?
-                options: [No; one minor at a time, Yes; kubeadm skips versions, Only with --force]
+    minutes: 40
+    lesson:
+      - id: skew
+        title: One minor at a time
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              kubeadm upgrades one minor version per step: 1.35 to 1.36, never 1.35 to 1.37. The
+              control plane goes first, because components may be older than the API server but
+              never newer: a kubelet may lag the API server by up to three minors, kubectl by one
+              either way. Each minor's packages live in their own apt repository
+              (`pkgs.k8s.io/core:/stable:/v1.36/deb/`).
+            source: https://kubernetes.io/releases/version-skew-policy/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get nodes -o custom-columns=NODE:.metadata.name,KUBELET:.status.nodeInfo.kubeletVersion
+              - cat /etc/apt/sources.list.d/kubernetes.list
+            notice: Each node's kubelet, and the minor the repository points at.
+            source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/change-package-repository/
+          - kind: exercise
+            lab: upgrade-learn-1
+
+      - id: controlplane
+        title: The control plane
+        minutes: 12
+        blocks:
+          - kind: text
+            text: >-
+              Point the repository at the next minor and `apt-get update`. Upgrade **kubeadm** first
+              (`apt-mark unhold`, install the exact version from `apt-cache madison kubeadm`, `apt-mark
+              hold`), check `kubeadm upgrade plan`, then `kubeadm upgrade apply v1.X.Y`: it rewrites
+              the static Pod manifests and renews certificates. Then drain the node, upgrade
+              **kubelet** and **kubectl** the same way, `systemctl daemon-reload && systemctl restart
+              kubelet`, and uncordon.
+            source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/
+          - kind: table
+            columns: [Step, Command]
+            rows:
+              - ["Repository", "sed -i 's#/v1.35/#/v1.36/#' /etc/apt/sources.list.d/kubernetes.list && apt-get update"]
+              - ["kubeadm", "apt-mark unhold kubeadm && apt-get install -y kubeadm=1.36.Z-* && apt-mark hold kubeadm"]
+              - ["Plan and apply", "kubeadm upgrade plan; kubeadm upgrade apply v1.36.Z"]
+              - ["Drain", "kubectl drain <node> --ignore-daemonsets"]
+              - ["kubelet, kubectl", "apt-mark unhold kubelet kubectl && apt-get install -y kubelet=1.36.Z-* kubectl=1.36.Z-* && apt-mark hold kubelet kubectl"]
+              - ["Restart, uncordon", "systemctl daemon-reload && systemctl restart kubelet; kubectl uncordon <node>"]
+            source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/
+          - kind: callout
+            style: trap
+            text: >-
+              Forget the hold and a routine `apt-get upgrade` later moves the kubelet on its own.
+              Forget `daemon-reload` and the restarted kubelet may still use the old unit settings.
+            source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/
+          - kind: quiz
+            questions:
+              - q: "On the control plane, what comes first?"
+                options: ["Upgrade kubeadm, then kubeadm upgrade apply", "Upgrade the kubelet", "kubeadm upgrade apply with the old kubeadm"]
                 answer: 0
-            - caption: Then the node's own kubelet and kubectl, with the node drained.
-              travel: a3
-              highlight: [kl]
-            - caption: Workers last, one at a time; a kubelet may be older than the API server, never newer.
-              travel: a4
-              highlight: [w]
-        source: https://kubernetes.io/releases/version-skew-policy/
+                why: The new kubeadm knows how to move the components to its own version.
+
+      - id: workers
+        title: Each worker
+        minutes: 10
+        blocks:
+          - kind: text
+            text: >-
+              On a worker: the same repository change, kubeadm upgraded, then `kubeadm upgrade node`
+              (not apply: it only updates the local kubelet configuration). Drain it from the control
+              plane, upgrade kubelet and kubectl, restart the kubelet, uncordon. One worker at a time
+              keeps the apps running elsewhere.
+            source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/upgrading-linux-nodes/
+          - kind: exercise
+            lab: upgrade-learn-2
+          - kind: predict
+            q: "On a worker, which kubeadm command do you run?"
+            options: ["kubeadm upgrade node", "kubeadm upgrade apply", "kubeadm join"]
+            answer: 0
+            why: apply is for the first control-plane node only.
+            source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/upgrading-linux-nodes/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "The cluster runs 1.35. You want 1.37. What do you do?"
+                options: ["Upgrade to 1.36, then to 1.37", "Upgrade straight to 1.37", "Reinstall at 1.37"]
+                answer: 0
+                why: kubeadm skips no minor.
+              - q: "What does kubectl drain do before the kubelet upgrade?"
+                options: [Cordons the node and evicts its Pods, Stops the kubelet, Removes the node]
+                answer: 0
+                why: Apps move elsewhere while the node restarts its kubelet.
+          - kind: docs_hunt
+            items:
+              - q: Find the kubeadm upgrade task.
+                accept: ["https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-upgrade/"]
+                path: Tasks → Administer a Cluster → Administration with kubeadm → Upgrading kubeadm clusters
     concept_checks:
       - q: Which goes first in an upgrade?
         options: [The control plane, The workers, Either]

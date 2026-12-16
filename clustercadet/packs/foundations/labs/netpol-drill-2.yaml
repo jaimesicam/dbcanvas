@@ -1,0 +1,34 @@
+id: netpol-drill-2
+skill: network-policy
+kind: drill
+area: networking
+title: Allow from a namespace, fast
+scope: namespace
+target_time: 90
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+task: |
+  With a NetworkPolicy `from-front`, let Pods labelled `app=api` in `{{ns}}` accept traffic only from namespaces
+  labelled `team=front`, on TCP 8080.
+hints: []
+checks:
+  - name: from-front is as asked
+    explain: "podSelector app=api; ingress from namespaceSelector team=front on TCP 8080."
+    node_cmd:
+      run: |
+        v=$(kubectl get netpol from-front -n {{ns}} -o jsonpath='{.spec.podSelector.matchLabels.app}|{.spec.ingress[0].from[0].namespaceSelector.matchLabels.team}|{.spec.ingress[0].ports[0].port}' 2>/dev/null)
+        [ "$v" = 'api|front|8080' ] || { echo "from-front is: ${v:-missing}"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      podSelector: {matchLabels: {app: api}}
+      policyTypes: [Ingress]
+      ingress:
+      - from: [{namespaceSelector: {matchLabels: {team: front}}}]
+        ports: [{protocol: TCP, port: 8080}]
+docs:
+  - title: Network Policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: from-front}\nspec:\n  podSelector: {matchLabels: {app: api}}\n  policyTypes: [Ingress]\n  ingress:\n  - from: [{namespaceSelector: {matchLabels: {team: front}}}]\n    ports: [{protocol: TCP, port: 8080}]\n' | kubectl apply -n {{ns}} -f - >/dev/null

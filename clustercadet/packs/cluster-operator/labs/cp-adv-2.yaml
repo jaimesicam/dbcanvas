@@ -16,14 +16,18 @@ task: |
   ready in `/etc/kubernetes/audit/policy.yaml`; write the log to
   `/var/log/kubernetes/audit/audit.log` on the node. Then create a ConfigMap `evidence` in `{{ns}}`:
   its creation must show up in the log.
-hints: []
+hints:
+  - "Flags --audit-policy-file and --audit-log-path, plus hostPath volumes for both folders."
+  - "If it does not come back, crictl logs of the newest kube-apiserver container says why."
 checks:
   - name: The API server is ready
+    explain: "The API server came back with auditing on."
     node_cmd:
       run: |
         for i in $(seq 1 30); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
         echo "the API server is not ready"; exit 1
   - name: The creation of evidence is in the audit log
+    explain: "Requests are written to the log on the node."
     node_cmd:
       run: |
         for i in $(seq 1 10); do grep '"resource":"configmaps"' /var/log/kubernetes/audit/audit.log 2>/dev/null | grep '"namespace":"{{ns}}"' | grep '"name":"evidence"' | grep -q '"verb":"create"' && exit 0; sleep 3; done

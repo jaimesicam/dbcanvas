@@ -1,0 +1,30 @@
+id: upgrade-learn-1
+skill: cluster-upgrade
+kind: exercise
+title: Which minor does apt offer?
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/kubeadm-newest.txt
+task: |
+  On {{control_plane}}, without changing anything, write the newest kubeadm package version that the configured
+  repository offers (as `apt-cache madison` prints it) into `/root/cc-learn/kubeadm-newest.txt`.
+hints:
+  - "apt-cache madison kubeadm lists the versions, newest first."
+checks:
+  - name: The newest kubeadm in the configured repository
+    explain: The repository decides which minor apt can install; changing it is the upgrade's first step.
+    node_cmd:
+      run: |
+        want=$(apt-cache madison kubeadm | awk '{print $3}' | sort -V | tail -1)
+        [ "$(tr -d '[:space:]' < /root/cc-learn/kubeadm-newest.txt 2>/dev/null)" = "$want" ] || { echo "not $want"; exit 1; }
+solution:
+  imperative:
+    - "apt-cache madison kubeadm | awk '{print $3}' | sort -V | tail -1 > /root/cc-learn/kubeadm-newest.txt"
+docs:
+  - title: Changing the Kubernetes package repository
+    url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/change-package-repository/
+reset: |
+  rm -f /root/cc-learn/kubeadm-newest.txt
+solve: |
+  apt-cache madison kubeadm | awk '{print $3}' | sort -V | tail -1 > /root/cc-learn/kubeadm-newest.txt

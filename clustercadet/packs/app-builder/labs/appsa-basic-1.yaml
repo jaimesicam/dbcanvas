@@ -14,11 +14,15 @@ task: |
   **LL-1127 from Pret Zell:** `{{app}}` in `{{ns}}` runs as the namespace's `default` ServiceAccount, which
   everyone shares. Create a ServiceAccount `{{sa}}` and make `{{app}}`'s Pods run as it. The rollout
   must finish.
-hints: []
+hints:
+  - "kubectl create serviceaccount {{sa}} -n {{ns}}"
+  - "kubectl set serviceaccount deployment {{app}} {{sa}} -n {{ns}}"
 checks:
   - name: ServiceAccount {{sa}} exists
+    explain: "The account exists."
     exists: {kind: serviceaccount, name: "{{sa}}", ns: "{{ns}}"}
   - name: "{{app}}'s Pods run as {{sa}}"
+    explain: "The template names it; the rollout replaced the Pods."
     node_cmd:
       run: |
         kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1

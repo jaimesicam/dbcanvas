@@ -1,0 +1,48 @@
+id: rbac-learn-3
+skill: rbac
+kind: exercise
+title: A certificate for a new user
+scope: node
+target_time: 420
+setup: |
+  rm -rf /root/cc-learn/users; mkdir -p /root/cc-learn/users
+  kubectl delete csr cc-learn-bea --ignore-not-found >/dev/null 2>&1
+task: |
+  Issue a client certificate for the user `cc-learn-bea` in the group `auditors` through the cluster's CA: key in
+  `/root/cc-learn/users/bea.key`, a CSR named `cc-learn-bea`, approved, and the certificate in
+  `/root/cc-learn/users/bea.crt`.
+hints:
+  - "openssl genrsa -out /root/cc-learn/users/bea.key 2048; openssl req -new -key ... -subj \"/CN=cc-learn-bea/O=auditors\" -out bea.csr"
+  - "A CertificateSigningRequest with signerName kubernetes.io/kube-apiserver-client and usages [client auth], then kubectl certificate approve cc-learn-bea."
+  - "kubectl get csr cc-learn-bea -o jsonpath='{.status.certificate}' | base64 -d > /root/cc-learn/users/bea.crt"
+checks:
+  - name: bea.crt is signed by the cluster CA, for cc-learn-bea in auditors
+    explain: "CN is the user, O the group."
+    node_cmd:
+      run: |
+        f=/root/cc-learn/users/bea.crt
+        openssl verify -CAfile /etc/kubernetes/pki/ca.crt $f >/dev/null 2>&1 || { echo "bea.crt is not signed by the cluster CA"; exit 1; }
+        s=$(openssl x509 -in $f -noout -subject -nameopt RFC2253 2>/dev/null)
+        echo "$s" | grep -q 'CN=cc-learn-bea' && echo "$s" | grep -q 'O=auditors' || { echo "subject is: $s"; exit 1; }
+        [ "$(openssl x509 -in $f -noout -pubkey | sha256sum)" = "$(openssl pkey -in /root/cc-learn/users/bea.key -pubout | sha256sum)" ] || { echo "bea.crt does not match bea.key"; exit 1; }
+solution:
+  imperative:
+    - openssl genrsa -out /root/cc-learn/users/bea.key 2048
+    - openssl req -new -key /root/cc-learn/users/bea.key -subj "/CN=cc-learn-bea/O=auditors" -out /root/cc-learn/users/bea.csr
+    - "printf 'apiVersion: certificates.k8s.io/v1\\nkind: CertificateSigningRequest\\nmetadata: {name: cc-learn-bea}\\nspec:\\n  request: %s\\n  signerName: kubernetes.io/kube-apiserver-client\\n  usages: [client auth]\\n' \"$(base64 -w0 < /root/cc-learn/users/bea.csr)\" | kubectl apply -f -"
+    - kubectl certificate approve cc-learn-bea
+    - kubectl get csr cc-learn-bea -o jsonpath='{.status.certificate}' | base64 -d > /root/cc-learn/users/bea.crt
+docs:
+  - title: Issue a certificate for a client
+    url: https://kubernetes.io/docs/tasks/tls/certificate-issue-client-csr/
+reset: |
+  rm -rf /root/cc-learn/users
+  kubectl delete csr cc-learn-bea --ignore-not-found >/dev/null 2>&1
+solve: |
+  cd /root/cc-learn/users
+  openssl genrsa -out bea.key 2048 2>/dev/null
+  openssl req -new -key bea.key -subj "/CN=cc-learn-bea/O=auditors" -out bea.csr
+  printf 'apiVersion: certificates.k8s.io/v1\nkind: CertificateSigningRequest\nmetadata: {name: cc-learn-bea}\nspec:\n  request: %s\n  signerName: kubernetes.io/kube-apiserver-client\n  usages: [client auth]\n' "$(base64 -w0 < bea.csr)" | kubectl apply -f - >/dev/null
+  kubectl certificate approve cc-learn-bea >/dev/null
+  for i in 1 2 3 4 5 6 7 8 9 10; do c=$(kubectl get csr cc-learn-bea -o jsonpath='{.status.certificate}'); [ -n "$c" ] && break; sleep 1; done
+  echo "$c" | base64 -d > bea.crt

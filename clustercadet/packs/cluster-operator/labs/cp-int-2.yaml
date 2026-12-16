@@ -15,14 +15,18 @@ setup: |
 task: |
   **LL-602 from Ned Ing:** the Deployment `web` in `{{ns}}` has a Pod Pending for no visible reason,
   and so does everything new. Fix the cause on {{control_plane}}.
-hints: []
+hints:
+  - "kubectl logs -n kube-system -l component=kube-scheduler: what can it not reach or read?"
+  - "Compare its --kubeconfig and volume paths with the files in /etc/kubernetes/."
 checks:
   - name: web is available
+    explain: "With a working scheduler, web's Pod is placed."
     node_cmd:
       run: |
         for i in $(seq 1 30); do kubectl rollout status deployment/web -n {{ns}} --timeout=3s >/dev/null 2>&1 && exit 0; sleep 3; done
         echo "web is not available"; exit 1
   - name: kube-scheduler uses /etc/kubernetes/scheduler.conf
+    explain: "The scheduler's kubeconfig is /etc/kubernetes/scheduler.conf."
     node_cmd:
       run: '! grep -q scheduler.cnf /etc/kubernetes/manifests/kube-scheduler.yaml || { echo "the manifest still names scheduler.cnf"; exit 1; }'
 solution:

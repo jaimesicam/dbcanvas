@@ -13,12 +13,16 @@ task: |
   **LL-1162 from Ned Ing:** since the security review, `{{app}}` in `{{ns}}` never starts. Find out why from
   its Pod and fix the Deployment so it runs as user 1000, keeping the rule that it must never run as
   root.
-hints: []
+hints:
+  - "kubectl describe pod: container has runAsNonRoot and image will run as root."
+  - "Add runAsUser: 1000, keep runAsNonRoot: true."
 checks:
   - name: "{{app}} is available"
+    explain: "With a non-root user the check passes."
     node_cmd:
       run: kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
   - name: It runs as 1000 and still refuses root
+    explain: "runAsNonRoot stays."
     node_cmd:
       run: |
         v=$(kubectl exec deploy/{{app}} -n {{ns}} -- id -u 2>/dev/null)

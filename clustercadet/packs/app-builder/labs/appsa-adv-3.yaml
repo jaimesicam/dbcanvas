@@ -16,14 +16,18 @@ task: |
   **LL-1126 from Ned Ing:** the `lister` app in `{{ns}}` (ServiceAccount `{{sa}}`) logs "pods is forbidden:
   cannot list resource pods". Someone already made a Role `pod-lister` and a RoleBinding for it. Fix
   them so `{{sa}}` can list Pods in `{{ns}}`, without granting anything beyond get and list on Pods.
-hints: []
+hints:
+  - "Read the forbidden message: subject, verb, resource, group, namespace."
+  - "Compare with the Role's rules and the RoleBinding's subject namespace."
 checks:
   - name: "{{sa}} can list and get Pods"
+    explain: "The Role and binding now match the account and verbs."
     node_cmd:
       run: |
         u=system:serviceaccount:{{ns}}:{{sa}}
         for a in list get; do [ "$(kubectl auth can-i $a pods -n {{ns}} --as=$u 2>/dev/null)" = yes ] || { echo "cannot $a Pods"; exit 1; }; done
   - name: Nothing more
+    explain: "Only get and list on Pods."
     node_cmd:
       run: |
         u=system:serviceaccount:{{ns}}:{{sa}}

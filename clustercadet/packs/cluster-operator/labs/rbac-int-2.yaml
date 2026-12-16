@@ -11,17 +11,24 @@ setup: |
 task: |
   **LL-522 from Ned Ing:** the user `{{user}}` runs the monitoring dashboards. Let `{{user}}` get,
   list and watch nodes across the cluster, through a ClusterRole named `{{cr}}`, and nothing else.
-hints: []
+hints:
+  - "Nodes are cluster-scoped: kubectl create clusterrole {{cr}} --verb=get,list,watch --resource=nodes"
+  - "kubectl create clusterrolebinding <name> --clusterrole={{cr}} --user={{user}}"
 checks:
   - name: "{{user}} can list nodes"
+    explain: "list on nodes, cluster-wide."
     can_i: {as: "{{user}}", verb: list, resource: nodes, expect: "yes"}
   - name: "{{user}} can get nodes"
+    explain: "get on nodes."
     can_i: {as: "{{user}}", verb: get, resource: nodes, expect: "yes"}
   - name: "{{user}} cannot delete nodes"
+    explain: "delete is not granted."
     can_i: {as: "{{user}}", verb: delete, resource: nodes, expect: "no"}
   - name: "{{user}} cannot list pods"
+    explain: "Pods are not in the rule."
     can_i: {as: "{{user}}", verb: list, resource: pods, ns: default, expect: "no"}
   - name: The ClusterRole {{cr}} exists
+    explain: "The ClusterRole has the name asked for."
     exists: {kind: clusterrole, name: "{{cr}}"}
 solution:
   imperative:

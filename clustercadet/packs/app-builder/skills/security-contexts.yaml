@@ -1,7 +1,7 @@
 id: security-contexts
 module: A4
 title: Security contexts
-docs_version: "1.35"
+docs_version: "1.36"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
   basic:
@@ -9,36 +9,88 @@ levels:
     story: >-
       **LL-1157 from Pret Zell:** the auditors found our containers running as root, writing all
       over their filesystems, and holding Linux capabilities they never use.
-    card:
-      - text: >-
-          `securityContext` sets who a container runs as and what it may do. On the Pod: `runAsUser`,
-          `runAsGroup`, `runAsNonRoot`. On a container: `readOnlyRootFilesystem`,
-          `allowPrivilegeEscalation` and `capabilities`. A container's setting wins over the Pod's.
-        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: pod, label: Pod securityContext, sub: "runAsUser 1000, runAsNonRoot", x: 20, y: 75, w: 220, h: 56, tone: control}
-            - {id: c, label: container securityContext, sub: "readOnlyRootFilesystem, drop ALL", x: 290, y: 75, w: 220, h: 56, tone: pod}
-            - {id: proc, label: process, sub: "uid 1000, no caps", x: 540, y: 75, w: 90, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: pod, to: c, label: default}
-            - {id: a2, from: c, to: proc}
-          steps:
-            - caption: The Pod sets defaults for every container.
-              travel: a1
-              highlight: [pod]
-              predict:
-                q: The Pod says runAsUser 1000 and the container says runAsUser 2000. Which wins?
-                options: ["2000, the container's", "1000, the Pod's", The Pod fails validation]
+    minutes: 30
+    lesson:
+      - id: who
+        title: Who the container runs as
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Without a `securityContext`, a container runs as whatever user its image says, often
+              root. `runAsUser` and `runAsGroup` set the numeric user and group; `runAsNonRoot: true`
+              makes the kubelet refuse to start a container that would run as user 0. Set them on the
+              Pod for every container; a container's own `securityContext` overrides the Pod's for
+              that container.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl run whoami -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"securityContext":{"runAsUser":1000,"runAsGroup":3000,"runAsNonRoot":true}}}' -- sleep 86400
+              - kubectl wait -n {{ns}} --for=condition=Ready pod/whoami && kubectl exec -n {{ns}} whoami -- id
+            expect: uid=1000 gid=3000 groups=3000
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+          - kind: exercise
+            lab: secctx-learn-1
+
+      - id: readonly
+        title: A filesystem that cannot change
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `readOnlyRootFilesystem: true` (a container field) makes the image's files read-only.
+              Give the app writable space only where it writes, with an `emptyDir` volume.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+          - kind: predict
+            q: "readOnlyRootFilesystem is true and /tmp is an emptyDir. touch /tmp/a and touch /etc/a give"
+            options: ["/tmp/a works, /etc/a fails", "Both fail", "Both work"]
+            answer: 0
+            why: Only the mounted volume is writable.
+            source: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+
+      - id: caps
+        title: Capabilities and privilege escalation
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Linux splits root's power into **capabilities** (`NET_BIND_SERVICE`, `NET_RAW`,
+              `SYS_ADMIN`...). The runtime gives containers a default set; `capabilities: {drop:
+              [ALL]}` removes them all. `allowPrivilegeEscalation: false` stops a process from gaining
+              more than its parent, for example through a setuid binary. Both are container fields.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-capabilities-for-a-container
+          - kind: annotated_yaml
+            text: |
+              containers:
+              - name: app
+                image: busybox:1.36
+                securityContext:
+                  allowPrivilegeEscalation: false
+                  readOnlyRootFilesystem: true
+                  capabilities:
+                    drop: [ALL]
+            notes:
+              5: "No setuid tricks, no gaining privileges."
+              6: "The image's files cannot change."
+              8: "No Linux capabilities at all."
+            cover: [5, 8]
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-capabilities-for-a-container
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which of these is a container field, not valid on the Pod?"
+                options: [capabilities, runAsUser, runAsNonRoot]
                 answer: 0
-            - caption: Each container adds or overrides its own settings.
-              highlight: [c]
-            - caption: The process starts as that user, with only what it was allowed.
-              travel: a2
-              highlight: [proc]
-        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+                why: capabilities, readOnlyRootFilesystem and allowPrivilegeEscalation are per container.
+          - kind: docs_hunt
+            items:
+              - q: Find the security context task.
+                accept: ["https://kubernetes.io/docs/tasks/configure-pod-container/security-context/"]
+                path: Tasks → Configure Pods and Containers → Configure a Security Context for a Pod or Container
     concept_checks:
       - q: "runAsNonRoot: true and the image's user is root, with no runAsUser. What happens?"
         options: [The kubelet refuses to start the container, It runs as user 1000, It runs as root with a warning]
@@ -103,40 +155,71 @@ levels:
     story: >-
       **LL-1160 from Pret Zell:** reports land in files the team cannot read, the audit sidecar
       must run as its own user, and a hardened app will not start.
-    card:
-      - text: >-
-          `fsGroup` on the Pod makes its volumes, and the files written in them, belong to that
-          group. A container's own `securityContext` overrides the Pod's for that container only.
-          `runAsNonRoot: true` is a check, not a user: when the image's user is root and no
-          `runAsUser` is set, the kubelet refuses to start the container.
-        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: pod, label: Pod, sub: "runAsUser 1000, fsGroup 2000", x: 20, y: 75, w: 200, h: 56, tone: control}
-            - {id: app, label: app, sub: uid 1000, x: 280, y: 20, w: 150, h: 56, tone: pod}
-            - {id: audit, label: audit, sub: "runAsUser 3000", x: 280, y: 135, w: 150, h: 56, tone: pod}
-            - {id: vol, label: /data, sub: "group 2000", x: 490, y: 75, w: 140, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: pod, to: app}
-            - {id: a2, from: pod, to: audit}
-            - {id: a3, from: app, to: vol}
-          steps:
-            - caption: Pod-level settings apply to every container.
-              travel: a1
-              highlight: [pod, app]
-              predict:
-                q: audit sets runAsUser 3000 itself. Which user does it run as?
-                options: ["3000", "1000", Root]
+    minutes: 30
+    lesson:
+      - id: fsgroup
+        title: Groups for volumes
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `fsGroup` on the Pod makes its volumes owned by that group, and files the containers
+              create in them belong to it too, so a team in that group can read them. It applies to
+              volume types that support ownership changes (emptyDir, most persistent volumes).
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
+          - kind: exercise
+            lab: secctx-learn-2
+
+      - id: override
+        title: One container differs
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              The Pod's `securityContext` is the default for all containers; a container's own
+              settings win for that container only. Put the rule on the Pod (`runAsNonRoot`,
+              `runAsUser: 1000`) and only the exception on the container.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+          - kind: predict
+            q: "The Pod sets runAsUser 1000; container audit sets runAsUser 2000. Container app sets nothing. Which users?"
+            options: ["app 1000, audit 2000", "Both 1000", "Both 2000"]
+            answer: 0
+            why: The container's own value overrides the Pod's.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+
+      - id: nonroot
+        title: runAsNonRoot is a check, not a user
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `runAsNonRoot: true` only verifies. If the image's user is root (or a name the kubelet
+              cannot check) and no `runAsUser` is set, the container never starts:
+              `CreateContainerConfigError`, *container has runAsNonRoot and image will run as root*.
+              Add `runAsUser` with a non-zero ID.
+            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context
+          - kind: quiz
+            questions:
+              - q: "busybox (root user) with runAsNonRoot: true and no runAsUser:"
+                options: [Does not start, Starts as nobody, Starts as root with a warning]
                 answer: 0
-            - caption: A container's own setting wins for that container.
-              travel: a2
-              highlight: [audit]
-            - caption: Files written to the volume belong to the fsGroup.
-              travel: a3
-              highlight: [vol]
-        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
+                why: The check fails; nothing picks a user for you.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which field makes files written in a volume belong to a group?"
+                options: [fsGroup, runAsGroup, supplementalGroups]
+                answer: 0
+                why: fsGroup sets volume ownership; runAsGroup is the process's primary group.
+          - kind: docs_hunt
+            items:
+              - q: Find the security context section of the Pod API reference.
+                accept: ["https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context"]
+                path: Reference → Kubernetes API → Workload Resources → Pod → Security context
     concept_checks:
       - q: Which setting makes volume files belong to a group?
         options: [fsGroup on the Pod, runAsGroup on each container, supplementalGroups on the volume]
@@ -194,37 +277,88 @@ levels:
     story: >-
       **LL-1154 from Pret Zell:** ping broke when capabilities were dropped, a web server must
       bind port 80 without root, and the shop front must meet the restricted standard.
-    card:
-      - text: >-
-          Drop `ALL` capabilities and add back only what the app needs, such as `NET_RAW` for ping.
-          A non-root process can bind ports below 1024 if the Pod sets the safe, namespaced sysctl
-          `net.ipv4.ip_unprivileged_port_start` to 0, with no capability at all. A read-only root
-          filesystem usually needs emptyDir volumes for the paths the app writes, like `/tmp`.
-        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-capabilities-for-a-container
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: drop, label: "drop: ALL", x: 20, y: 75, w: 140, h: 56, tone: control}
-            - {id: add, label: "add: NET_RAW", sub: ping only, x: 220, y: 75, w: 160, h: 56, tone: pod}
-            - {id: rest, label: everything else, sub: still denied, x: 440, y: 75, w: 180, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: drop, to: add}
-            - {id: a2, from: add, to: rest}
-          steps:
-            - caption: Start from no capabilities at all.
-              highlight: [drop]
-              predict:
-                q: Which capability does ping need?
-                options: [NET_RAW, NET_ADMIN, SYS_ADMIN]
+    minutes: 35
+    lesson:
+      - id: addback
+        title: Drop all, add back one
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Start from `drop: [ALL]` and add back only what breaks: `ping` needs `NET_RAW`, binding a
+              port below 1024 needs `NET_BIND_SERVICE`. Capability names are written without the
+              `CAP_` prefix. `grep Cap /proc/1/status` inside shows the effective set as a hex mask.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-capabilities-for-a-container
+          - kind: annotated_yaml
+            text: |
+              securityContext:
+                capabilities:
+                  drop: [ALL]
+                  add: [NET_RAW]
+            notes:
+              3: "Everything goes."
+              4: "Then exactly the one ping needs."
+            cover: [4]
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-capabilities-for-a-container
+          - kind: exercise
+            lab: secctx-learn-3
+
+      - id: lowport
+        title: Port 80 without root or capabilities
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              The namespaced sysctl `net.ipv4.ip_unprivileged_port_start` decides from which port
+              non-root processes may bind. Set it to 0 in the Pod's `securityContext.sysctls` and a
+              user-1000 process with no capabilities can listen on 80. It is one of the safe sysctls
+              every kubelet allows.
+            source: https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/
+          - kind: annotated_yaml
+            text: |
+              spec:
+                securityContext:
+                  runAsUser: 1000
+                  sysctls:
+                  - {name: net.ipv4.ip_unprivileged_port_start, value: "0"}
+            notes:
+              5: "Every port is unprivileged in this Pod's network namespace."
+            cover: [5]
+            source: https://kubernetes.io/docs/tasks/administer-cluster/sysctl-cluster/#safe-and-unsafe-sysctls
+
+      - id: restricted
+        title: The restricted standard
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Pod Security's **restricted** profile asks for all of it: `runAsNonRoot: true`,
+              `allowPrivilegeEscalation: false`, `capabilities.drop: [ALL]` (only `NET_BIND_SERVICE`
+              may be added), and a seccomp profile of `RuntimeDefault` or `Localhost`.
+              `readOnlyRootFilesystem` is not required by it, but belongs in a hardened app.
+            source: https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted
+          - kind: quiz
+            questions:
+              - q: "Which capability may restricted Pods add back?"
+                options: [NET_BIND_SERVICE, NET_RAW, SYS_ADMIN]
                 answer: 0
-            - caption: Add back exactly the one the app needs.
-              travel: a1
-              highlight: [add]
-            - caption: The rest stays denied.
-              travel: a2
-              highlight: [rest]
-        source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-capabilities-for-a-container
+                why: It is the only one the restricted profile allows.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "How do you write CAP_NET_RAW in capabilities.add?"
+                options: [NET_RAW, CAP_NET_RAW, net_raw]
+                answer: 0
+                why: Kubernetes takes the name without CAP_.
+          - kind: docs_hunt
+            items:
+              - q: Find the restricted profile of the Pod Security Standards.
+                accept: ["https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted"]
+                path: Concepts → Security → Pod Security Standards → Restricted
     concept_checks:
       - q: How does a non-root container listen on port 80 with no capabilities?
         options: ["sysctl net.ipv4.ip_unprivileged_port_start=0 on the Pod", "add NET_BIND_SERVICE with runAsUser 0", It cannot]

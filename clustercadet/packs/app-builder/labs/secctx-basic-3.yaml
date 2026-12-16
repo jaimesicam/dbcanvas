@@ -14,11 +14,15 @@ task: |
   **LL-1159 from Pret Zell:** the auditors want `{{app}}` in `{{ns}}` stripped down: its container must
   drop every Linux capability and must not be able to gain more privileges than its parent
   process. The rollout must finish.
-hints: []
+hints:
+  - "capabilities: {drop: [ALL]} and allowPrivilegeEscalation: false on the container."
+  - "kubectl edit deployment {{app}} -n {{ns}}, under the container."
 checks:
   - name: All capabilities dropped, no privilege escalation
+    explain: "Both fields are in the Deployment's container securityContext."
     jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].securityContext.capabilities.drop}/{.spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation}", equals: '["ALL"]/false'}
   - name: The running container has no capabilities
+    explain: "CapEff in /proc/1/status is all zeros."
     node_cmd:
       run: |
         kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1

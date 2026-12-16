@@ -19,12 +19,16 @@ hints:
   - kubectl create role {{sa}}-pods --verb={{verbs}} --resource=pods -n {{ns}} && kubectl create rolebinding {{sa}}-pods --role={{sa}}-pods --serviceaccount={{ns}}:{{sa}} -n {{ns}}
 checks:
   - name: "{{sa}} can list pods in {{ns}}"
+    explain: "The Role's verbs on pods, bound to {{sa}}."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: pods, ns: "{{ns}}", expect: "yes"}
   - name: "{{sa}} cannot delete pods in {{ns}}"
+    explain: "delete is not among the verbs."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: delete, resource: pods, ns: "{{ns}}", expect: "no"}
   - name: "{{sa}} cannot list pods in default"
+    explain: "A RoleBinding grants only in its namespace."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: list, resource: pods, ns: default, expect: "no"}
   - name: "{{sa}} cannot read secrets in {{ns}}"
+    explain: "Secrets are another resource, not in the rule."
     can_i: {as: "system:serviceaccount:{{ns}}:{{sa}}", verb: get, resource: secrets, ns: "{{ns}}", expect: "no"}
 solution:
   imperative:

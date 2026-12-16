@@ -16,14 +16,18 @@ task: |
   **LL-1124 from Pret Zell:** the ServiceAccount `{{sa}}` in `{{ns}}` may read the ConfigMap `{{cm}}`, and
   watch it for changes, but no other ConfigMap, and it may not list them. Use a Role `{{sa}}` and a
   RoleBinding of the same name.
-hints: []
+hints:
+  - "--verb=get,watch --resource=configmaps --resource-name={{cm}}"
+  - "No list: resourceNames cannot limit it."
 checks:
   - name: It can get and watch {{cm}}
+    explain: "get and watch on {{cm}} by name."
     node_cmd:
       run: |
         u=system:serviceaccount:{{ns}}:{{sa}}
         for a in get watch; do [ "$(kubectl auth can-i $a configmap/{{cm}} -n {{ns}} --as=$u 2>/dev/null)" = yes ] || { echo "cannot $a {{cm}}"; exit 1; }; done
   - name: It cannot read supplier-terms or list ConfigMaps
+    explain: "Other ConfigMaps and list stay forbidden."
     node_cmd:
       run: |
         u=system:serviceaccount:{{ns}}:{{sa}}

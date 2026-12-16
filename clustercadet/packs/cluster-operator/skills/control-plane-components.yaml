@@ -2,7 +2,7 @@ id: control-plane-components
 module: D2
 title: Control-plane components
 needs: {kubeadm: true}
-docs_version: "1.35"
+docs_version: "1.36"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
   basic:
@@ -10,41 +10,81 @@ levels:
     story: >-
       **LL-1102 from Ned Ing:** new Pods sit in Pending and nobody touched the workloads. When
       the cluster itself misbehaves, look at the control plane's static Pods.
-    card:
-      - text: >-
-          Each control-plane component is a static Pod; a typo in its manifest breaks it. Read
-          its logs with `kubectl logs -n kube-system`, or with `crictl` on the node when the API
-          server itself is down. Fix the manifest and the kubelet restarts it.
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
-      - sandbox:
-          width: 640
-          height: 220
-          boxes:
-            - {id: api, label: kube-apiserver, x: 20, y: 30, w: 180, h: 50, tone: control}
-            - {id: sched, label: kube-scheduler, x: 230, y: 30, w: 180, h: 50, tone: control}
-            - {id: cm, label: controller-manager, x: 440, y: 30, w: 180, h: 50, tone: control}
-            - {id: sym, label: "symptom", sub: "everything works", x: 160, y: 130, w: 320, h: 60, tone: data}
-          switches:
-            - {id: api, label: Break the API server}
-            - {id: sched, label: Break the scheduler}
-            - {id: cm, label: Break the controller manager}
-          outcomes:
-            - when: {api: true}
-              highlight: [api]
-              text: "kubectl itself fails (connection refused). Use `crictl ps -a` and `crictl logs` on the control plane."
-            - when: {sched: true, cm: true}
-              highlight: [sched, cm]
-              text: A new Deployment gets no ReplicaSet (controller manager) and Pods would stay Pending (scheduler).
-            - when: {sched: true}
-              highlight: [sched]
-              text: Pods are created but stay Pending with no node; nothing schedules them.
-            - when: {cm: true}
-              highlight: [cm]
-              text: A new Deployment exists, but no ReplicaSet or Pods appear; no controller acts on it.
-            - when: {}
-              highlight: [sym]
-              text: All three run. Break one to see its symptom.
-        source: https://kubernetes.io/docs/concepts/overview/components/
+    minutes: 30
+    lesson:
+      - id: who
+        title: Who does what
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              The **API server** is the only door: every component and every kubectl talks to it.
+              **etcd** stores the cluster's state. The **scheduler** picks a node for each new Pod;
+              the **controller manager** runs the loops that turn a Deployment into a ReplicaSet and
+              Pods. On a kubeadm cluster all four are **static Pods** on the control plane, defined in
+              `/etc/kubernetes/manifests`.
+            source: https://kubernetes.io/docs/concepts/overview/components/
+          - kind: table
+            columns: [Symptom, Look at]
+            rows:
+              - ["New Pods stay Pending, no events", "kube-scheduler"]
+              - ["Deployment created, no ReplicaSet or Pods", "kube-controller-manager"]
+              - ["kubectl: connection refused", "kube-apiserver (and then etcd)"]
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get pods -n kube-system -l tier=control-plane -o wide
+              - ls /etc/kubernetes/manifests
+            notice: The four components, and the files they come from.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+
+      - id: logs
+        title: Read its log
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              While the API server works, `kubectl logs -n kube-system kube-scheduler-<node>` shows a
+              component's log and `kubectl describe pod` its events. When the API server itself is
+              down, go to the node: `crictl ps -a --name kube-apiserver` and `crictl logs <id>`.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+          - kind: exercise
+            lab: cp-learn-1
+
+      - id: fix
+        title: Fix the manifest, wait for the kubelet
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Copy the manifest outside `/etc/kubernetes/manifests` first, then edit it in place. The
+              kubelet notices the change and recreates the Pod, usually within a minute. Watch with
+              `crictl ps --name kube-scheduler` or `kubectl get pods -n kube-system -w`. Never keep a
+              backup inside the folder: the kubelet would run it too.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+          - kind: predict
+            q: "You save kube-scheduler.yaml.bak inside /etc/kubernetes/manifests. What happens?"
+            options: [The kubelet may run a second scheduler from it, "Nothing, .bak files are ignored", The kubelet refuses to start]
+            answer: 0
+            why: The kubelet reads every manifest file in the folder.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A Deployment exists but has no ReplicaSet. Which component?"
+                options: [kube-controller-manager, kube-scheduler, etcd]
+                answer: 0
+                why: The Deployment controller creates ReplicaSets.
+          - kind: docs_hunt
+            items:
+              - q: Find the Kubernetes components overview.
+                accept: ["https://kubernetes.io/docs/concepts/overview/components/"]
+                path: Concepts → Overview → Kubernetes Components
     concept_checks:
       - q: kubectl answers "connection refused" on the control plane. How do you see why?
         options: ["crictl ps -a, then crictl logs on the API server container", "kubectl logs kube-apiserver", "kubectl describe node"]
@@ -96,35 +136,72 @@ levels:
     story: >-
       **LL-601 from Ned Ing:** the easy breaks are done. These ones only show in a container's
       log, or in the kubelet's when there is no container at all.
-    card:
-      - text: >-
-          A component that starts and crashes leaves its reason in its container log: `crictl ps
-          -a` finds the exited container, `crictl logs` shows why. A manifest the kubelet cannot
-          even parse never becomes a container: the reason is then in `journalctl -u kubelet`.
-          The API server talks to etcd on 2379; 2380 is etcd's peer port.
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: man, label: manifest, sub: /etc/kubernetes/manifests, x: 20, y: 75, w: 170, h: 56, tone: data}
-            - {id: kl, label: kubelet, sub: journalctl -u kubelet, x: 230, y: 75, w: 170, h: 56}
-            - {id: ctr, label: container, sub: crictl logs, x: 440, y: 75, w: 180, h: 56, tone: pod}
-          arrows:
-            - {id: a1, from: man, to: kl, label: parse}
-            - {id: a2, from: kl, to: ctr, label: run}
-          steps:
-            - caption: The kubelet reads every manifest in the folder.
-              travel: a1
-              highlight: [man, kl]
-              predict:
-                q: The manifest is not valid YAML. Where is the error?
-                options: [In the kubelet's journal; no container is ever made, In crictl logs, In kubectl describe pod]
+    minutes: 30
+    lesson:
+      - id: exited
+        title: The container that keeps dying
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A component that starts and crashes leaves exited containers behind. `crictl ps -a
+              --name kube-apiserver` lists them, newest first; `crictl logs <id>` of the latest says
+              why, often in its last lines: a bad flag, an unreachable etcd, a missing file. The same
+              logs are on disk under `/var/log/pods/kube-system_<pod>_*/`.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+          - kind: exercise
+            lab: cp-learn-2
+
+      - id: nocontainer
+        title: No container at all
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              If the manifest is not valid YAML, or not a valid Pod, the kubelet never creates a
+              container, so crictl has nothing to show. The reason is in the kubelet's log:
+              `journalctl -u kubelet --since "5 min ago" | grep -i manifests`.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+          - kind: predict
+            q: "crictl ps -a --name kube-apiserver shows nothing new after your edit. Where do you look?"
+            options: ["journalctl -u kubelet", "crictl logs", "kubectl describe"]
+            answer: 0
+            why: No container was created, so the kubelet's log has the reason.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+
+      - id: ports
+        title: The ports that matter
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              The API server listens on 6443 and reaches etcd on **2379** (2380 is etcd's
+              peer-to-peer port). The scheduler and controller manager use kubeconfig files in
+              `/etc/kubernetes/` (`scheduler.conf`, `controller-manager.conf`) to reach the API
+              server: a wrong path there leaves them running but useless.
+            source: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+          - kind: quiz
+            questions:
+              - q: "--etcd-servers=https://127.0.0.1:2380 means"
+                options: [The API server talks to etcd's peer port and fails, It works, etcd moves to 2380]
                 answer: 0
-            - caption: A valid manifest becomes a container; if it crashes, crictl logs says why.
-              travel: a2
-              highlight: [ctr]
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+                why: Clients use 2379.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where are a static Pod's logs kept on disk?"
+                options: ["/var/log/pods", "/var/log/kubernetes", "/etc/kubernetes/logs"]
+                answer: 0
+                why: The kubelet writes container logs there.
+          - kind: docs_hunt
+            items:
+              - q: Find the ports and protocols reference.
+                accept: ["https://kubernetes.io/docs/reference/networking/ports-and-protocols/"]
+                path: Reference → Networking Reference → Ports and Protocols
     concept_checks:
       - q: The API server container exits at once. kubectl does not answer. Where do you look?
         options: ["crictl ps -a, then crictl logs of the exited container", "kubectl logs -n kube-system", "/var/log/pods only after a reboot"]
@@ -173,36 +250,81 @@ levels:
     story: >-
       **LL-791 from Pret Zell:** security wants every image pulled fresh, a record of who changed
       what, and events kept longer for incident reviews: all three are API server flags.
-    card:
-      - text: >-
-          The API server's flags are in its static Pod manifest; save the file and the kubelet
-          restarts it (a minute or so; a typo means no API at all, so keep a copy). Admission
-          plugins are added with `--enable-admission-plugins`. Auditing needs
-          `--audit-policy-file` and `--audit-log-path`, and both paths mounted into the Pod with
-          hostPath volumes.
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: pol, label: policy.yaml, sub: on the node, x: 20, y: 75, w: 150, h: 56, tone: data}
-            - {id: man, label: kube-apiserver.yaml, sub: flags + volumes, x: 210, y: 75, w: 190, h: 56}
-            - {id: log, label: audit.log, sub: on the node, x: 440, y: 75, w: 180, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: pol, to: man, label: hostPath}
-            - {id: a2, from: man, to: log, label: hostPath}
-          steps:
-            - caption: The policy file is on the node; the API server runs in a container.
-              travel: a1
-              highlight: [pol, man]
-              predict:
-                q: You add --audit-policy-file but no volume. What happens?
-                options: [The API server cannot read the file and does not start, It reads it from the node anyway, It ignores the flag]
+    minutes: 35
+    lesson:
+      - id: flags
+        title: Changing a flag without losing the API
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              API server flags live in `command:` of its manifest. Back up the file outside the
+              folder, change one flag at a time, then wait for `kubectl get --raw /readyz` to answer
+              `ok`. If it does not come back in two minutes, read `crictl logs` of the newest
+              kube-apiserver container, or restore the backup.
+            source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+          - kind: exercise
+            lab: cp-learn-3
+
+      - id: admission
+        title: Admission plugins
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `--enable-admission-plugins` lists plugins to add to the defaults, comma-separated.
+              Keep the ones already there (kubeadm sets `NodeRestriction`) and append:
+              `NodeRestriction,AlwaysPullImages`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/
+          - kind: quiz
+            questions:
+              - q: "You replace --enable-admission-plugins=NodeRestriction with =AlwaysPullImages. What is lost?"
+                options: [NodeRestriction, Nothing, All defaults]
                 answer: 0
-            - caption: Mount the policy in and the log directory out, both as hostPath volumes.
-              travel: a2
-              highlight: [log]
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+                why: The flag lists what is enabled on top of defaults; NodeRestriction is not a default.
+
+      - id: mounts
+        title: Files need mounts
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              The API server runs in a container: a flag naming a file on the node (an audit policy,
+              an encryption config) works only if that path is mounted with a `hostPath` volume and a
+              matching `volumeMount`. A missing mount is the classic reason it never comes back.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+          - kind: annotated_yaml
+            text: |
+              - --audit-policy-file=/etc/kubernetes/audit/policy.yaml
+              - --audit-log-path=/var/log/kubernetes/audit/audit.log
+              # under volumeMounts:
+              - {name: audit, mountPath: /etc/kubernetes/audit, readOnly: true}
+              - {name: audit-log, mountPath: /var/log/kubernetes/audit}
+              # under volumes:
+              - {name: audit, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}
+              - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}
+            notes:
+              1: "A path inside the container..."
+              4: "...that exists there because it is mounted from the node."
+              8: "Where the log ends up on the node."
+            cover: [4]
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which command tells you the API server is ready again?"
+                options: ["kubectl get --raw /readyz", "kubectl version", "systemctl status kube-apiserver"]
+                answer: 0
+                why: It returns ok once every readiness check passes.
+          - kind: docs_hunt
+            items:
+              - q: Find the kube-apiserver command line reference.
+                accept: ["https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/"]
+                path: Reference → Command line tool reference → kube-apiserver
     concept_checks:
       - q: Before editing kube-apiserver.yaml, what is the one thing to do?
         options: [Copy it somewhere outside the manifests folder, Stop the kubelet, Drain the control plane]

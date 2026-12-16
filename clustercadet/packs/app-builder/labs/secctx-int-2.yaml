@@ -12,15 +12,19 @@ task: |
   **LL-1161 from Pret Zell:** in `{{ns}}`, run a Pod `{{pod}}` with two containers, both `busybox:1.36` running
   `sleep 86400`: `app` and `audit`. The Pod as a whole runs as user 1000 and must never run as root;
   only `audit` runs as user `{{uid}}`.
-hints: []
+hints:
+  - "Pod: runAsUser 1000, runAsNonRoot true."
+  - "Only audit's container securityContext: runAsUser {{uid}}."
 checks:
   - name: app runs as 1000, audit as {{uid}}
+    explain: "The container's runAsUser overrides the Pod's for audit only."
     node_cmd:
       run: |
         kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=40s >/dev/null 2>&1
         a=$(kubectl exec {{pod}} -n {{ns}} -c app -- id -u 2>/dev/null); b=$(kubectl exec {{pod}} -n {{ns}} -c audit -- id -u 2>/dev/null)
         [ "$a/$b" = "1000/{{uid}}" ] || { echo "app runs as ${a:-?}, audit as ${b:-?}"; exit 1; }
   - name: The Pod sets runAsUser 1000 and runAsNonRoot
+    explain: "The rule stays on the Pod."
     jsonpath: {kind: pod, name: "{{pod}}", ns: "{{ns}}", path: "{.spec.securityContext.runAsUser}/{.spec.securityContext.runAsNonRoot}", equals: "1000/true"}
 solution:
   yaml: |

@@ -1,0 +1,50 @@
+id: netpol-learn-2
+skill: network-policy
+kind: exercise
+title: The till calls only payments
+scope: namespace
+target_time: 360
+variables:
+  ns: [cc-learn-network-policy]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment payments --image=nginx:1.27 -n {{ns}} >/dev/null 2>&1 || true
+  kubectl expose deployment payments --port=80 -n {{ns}} >/dev/null 2>&1 || true
+  kubectl run till --image=nginx:1.27 --labels=app=till -n {{ns}} >/dev/null 2>&1 || true
+  kubectl run menu --image=nginx:1.27 --labels=app=menu -n {{ns}} >/dev/null 2>&1 || true
+  kubectl rollout status deployment/payments -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/till pod/menu -n {{ns}} --timeout=120s >/dev/null
+task: |
+  In `{{ns}}`, with a NetworkPolicy `learn-till-egress`, let the till (`app=till`) call only `payments` on TCP 80,
+  by name. It must not reach the `menu` Pod.
+hints:
+  - "policyTypes: [Egress] on podSelector app=till."
+  - "Two egress rules: payments on 80, and kube-system on UDP and TCP 53 for DNS."
+checks:
+  - name: The till reaches payments by name, and not menu
+    explain: Without DNS allowed, the name payments would not even resolve.
+    node_cmd:
+      run: |
+        c=$(kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://payments/ 2>/dev/null)
+        [ "$c" = 200 ] || { echo "the till gets ${c:-nothing} from payments"; exit 1; }
+        ip=$(kubectl get pod menu -n {{ns}} -o jsonpath='{.status.podIP}')
+        c=$(kubectl exec till -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://$ip/ 2>/dev/null)
+        [ "$c" != 200 ] || { echo "the till still reaches menu"; exit 1; }
+solution:
+  yaml: |
+    spec:
+      podSelector: {matchLabels: {app: till}}
+      policyTypes: [Egress]
+      egress:
+      - to: [{podSelector: {matchLabels: {app: payments}}}]
+        ports: [{protocol: TCP, port: 80}]
+      - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]
+        ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+docs:
+  - title: Default deny all egress traffic
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-egress-traffic
+reset: |
+  kubectl delete netpol --all -n {{ns}} >/dev/null 2>&1
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: learn-till-egress}\nspec:\n  podSelector: {matchLabels: {app: till}}\n  policyTypes: [Egress]\n  egress:\n  - to: [{podSelector: {matchLabels: {app: payments}}}]\n    ports: [{protocol: TCP, port: 80}]\n  - to: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}}]\n    ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 3

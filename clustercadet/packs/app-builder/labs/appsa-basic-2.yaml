@@ -14,11 +14,15 @@ task: |
   **LL-1128 from Pret Zell:** `{{app}}` in `{{ns}}` never talks to the Kubernetes API, yet every Pod of
   it carries an API token. Change the Deployment so its Pods get no token mounted. The rollout
   must finish.
-hints: []
+hints:
+  - "automountServiceAccountToken: false in the Pod template."
+  - "kubectl patch deployment {{app}} -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"automountServiceAccountToken\":false}}}}'"
 checks:
   - name: The Pod template turns token mounting off
+    explain: "The template opts out."
     jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.automountServiceAccountToken}", equals: "false"}
   - name: No token inside the running Pods
+    explain: "The new Pods have no token directory."
     node_cmd:
       run: |
         kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1

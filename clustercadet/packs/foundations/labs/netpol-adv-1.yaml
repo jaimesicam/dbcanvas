@@ -25,22 +25,26 @@ hints:
   - "kube-system by name: namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}"
 checks:
   - name: keeper resolves names
+    explain: "allow-dns lets lookups out to kube-system on 53."
     node_cmd:
       run: |
         p=$(kubectl get pod -n {{ns}} -l app=keeper -o name | head -1)
         kubectl exec -n {{ns}} $p -- getent hosts web.{{ns}}-out.svc.cluster.local >/dev/null || { echo "keeper cannot resolve"; exit 1; }
   - name: keeper cannot reach web
+    explain: "deny-all blocks every other connection out."
     node_cmd:
       run: |
         p=$(kubectl get pod -n {{ns}} -l app=keeper -o name | head -1)
         c=$(kubectl exec -n {{ns}} $p -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://web.{{ns}}-out/ 2>/dev/null)
         [ "$c" != 200 ] || { echo "keeper still reaches web"; exit 1; }
   - name: Nothing reaches keeper
+    explain: "deny-all also blocks everything in."
     node_cmd:
       run: |
         c=$(kubectl exec probe -n {{ns}}-out -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://keeper.{{ns}}/ 2>/dev/null)
         [ "$c" != 200 ] || { echo "keeper can still be reached"; exit 1; }
   - name: The policies deny-all and allow-dns exist
+    explain: "Both policies exist, under those names."
     node_cmd:
       run: |
         n=$(kubectl get netpol -n {{ns}} -o name | sort | tr '\n' ' ')

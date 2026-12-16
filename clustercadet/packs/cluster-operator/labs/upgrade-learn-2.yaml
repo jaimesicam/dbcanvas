@@ -1,0 +1,38 @@
+id: upgrade-learn-2
+skill: cluster-upgrade
+kind: exercise
+title: Drain a worker, then bring it back
+scope: node
+target_time: 240
+setup: |
+  rm -f /root/cc-learn/drained
+task: |
+  Practise the part of a worker upgrade that moves the apps: drain {{worker2}} (ignore the DaemonSets), check that
+  only DaemonSet Pods are left on it, then uncordon it. Write `done` into `/root/cc-learn/drained` when finished.
+hints:
+  - "kubectl drain {{worker2}} --ignore-daemonsets --delete-emptydir-data"
+  - "kubectl get pods -A -o wide --field-selector spec.nodeName={{worker2}}, then kubectl uncordon {{worker2}}"
+checks:
+  - name: "{{worker2}} is schedulable again, and you marked it done"
+    explain: An upgrade that leaves a node cordoned leaves the cluster one node short.
+    node_cmd:
+      run: |
+        grep -q done /root/cc-learn/drained 2>/dev/null || { echo "not marked done yet"; exit 1; }
+        [ "$(kubectl get node {{worker2}} -o jsonpath='{.spec.unschedulable}')" != true ] || { echo "{{worker2}} is still cordoned"; exit 1; }
+solution:
+  imperative:
+    - kubectl drain {{worker2}} --ignore-daemonsets --delete-emptydir-data
+    - kubectl get pods -A -o wide --field-selector spec.nodeName={{worker2}}
+    - kubectl uncordon {{worker2}}
+    - echo done > /root/cc-learn/drained
+docs:
+  - title: Safely drain a node
+    url: https://kubernetes.io/docs/tasks/administer-cluster/safely-drain-node/
+reset: |
+  kubectl uncordon {{worker2}} >/dev/null 2>&1 || true
+  rm -f /root/cc-learn/drained
+solve: |
+  mkdir -p /root/cc-learn
+  kubectl drain {{worker2}} --ignore-daemonsets --delete-emptydir-data --force --timeout=120s >/dev/null 2>&1 || true
+  kubectl uncordon {{worker2}} >/dev/null
+  echo done > /root/cc-learn/drained

@@ -19,11 +19,13 @@ hints:
   - "The manifest of kube-apiserver has a wrong value; compare it with the other components' manifests."
 checks:
   - name: The API server answers on 6443
+    explain: "The API server listens on 6443 again."
     node_cmd:
       run: |
         for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 3; done
         echo 'the API server does not answer'; exit 1
   - name: The manifest uses port 6443 again
+    explain: "The manifest's --secure-port is 6443."
     node_cmd:
       run: grep -q -- '--secure-port=6443' /etc/kubernetes/manifests/kube-apiserver.yaml || { echo 'the manifest still has the wrong port'; exit 1; }
 solution:

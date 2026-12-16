@@ -1,0 +1,36 @@
+id: rbac-learn-2
+skill: rbac
+kind: exercise
+title: A ClusterRole, bound in one namespace
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-rbac]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount watcher -n {{ns}} >/dev/null 2>&1 || true
+  kubectl create clusterrole cc-learn-svc-reader --verb=get,list --resource=services >/dev/null 2>&1 || true
+task: |
+  The ClusterRole `cc-learn-svc-reader` lets its holder read Services. Give it to the ServiceAccount `watcher` in `{{ns}}`,
+  for `{{ns}}` only, with a binding `watcher-svc`.
+hints:
+  - "A RoleBinding can name a ClusterRole: --clusterrole=cc-learn-svc-reader"
+  - "kubectl create rolebinding watcher-svc -n {{ns}} --clusterrole=cc-learn-svc-reader --serviceaccount={{ns}}:watcher"
+checks:
+  - name: watcher lists Services here, not in default
+    explain: A RoleBinding limits the ClusterRole to its own namespace.
+    node_cmd:
+      run: |
+        a="--as=system:serviceaccount:{{ns}}:watcher"
+        [ "$(kubectl auth can-i list services -n {{ns}} $a)" = yes ] || { echo "watcher cannot list services here"; exit 1; }
+        [ "$(kubectl auth can-i list services -n default $a)" = no ] || { echo "watcher can list services in default"; exit 1; }
+solution:
+  imperative:
+    - kubectl create rolebinding watcher-svc -n {{ns}} --clusterrole=cc-learn-svc-reader --serviceaccount={{ns}}:watcher
+docs:
+  - title: RoleBinding and ClusterRoleBinding
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+reset: |
+  kubectl delete clusterrole cc-learn-svc-reader --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl create rolebinding watcher-svc -n {{ns}} --clusterrole=cc-learn-svc-reader --serviceaccount={{ns}}:watcher >/dev/null

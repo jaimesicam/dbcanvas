@@ -1,0 +1,26 @@
+id: upgrade-drill-1
+skill: cluster-upgrade
+kind: drill
+area: lifecycle
+title: Cordon, fast
+scope: node
+target_time: 30
+task: |
+  Stop new Pods from landing on {{worker1}}, without evicting the ones already there.
+hints: []
+checks:
+  - name: "{{worker1}} is cordoned"
+    explain: "kubectl cordon {{worker1}}; drain would also evict."
+    node_cmd:
+      run: |
+        [ "$(kubectl get node {{worker1}} -o jsonpath='{.spec.unschedulable}')" = true ] || { echo "{{worker1}} is schedulable"; exit 1; }
+solution:
+  imperative:
+    - kubectl cordon {{worker1}}
+docs:
+  - title: kubectl cordon
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_cordon/
+reset: |
+  kubectl uncordon {{worker1}} >/dev/null 2>&1 || true
+solve: |
+  kubectl cordon {{worker1}} >/dev/null

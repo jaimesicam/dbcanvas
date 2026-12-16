@@ -13,14 +13,18 @@ task: |
   **LL-1125 from Ned Ing:** the ServiceAccount `{{sa}}` in `{{ns}}` collects Pod status from `{{ns}}-shop`: let
   it list and watch Pods there, and nowhere else (not in `{{ns}}-payments`, not in its own namespace),
   with a Role `pod-watcher` in `{{ns}}-shop` that grants just those verbs.
-hints: []
+hints:
+  - "The Role and its RoleBinding live in {{ns}}-shop."
+  - "--serviceaccount={{ns}}:{{sa}} names an account from another namespace."
 checks:
   - name: It can list and watch Pods in {{ns}}-shop
+    explain: "The binding in {{ns}}-shop grants list and watch there."
     node_cmd:
       run: |
         u=system:serviceaccount:{{ns}}:{{sa}}
         for a in list watch; do [ "$(kubectl auth can-i $a pods -n {{ns}}-shop --as=$u 2>/dev/null)" = yes ] || { echo "cannot $a Pods in {{ns}}-shop"; exit 1; }; done
   - name: Nowhere else, and nothing more
+    explain: "No binding elsewhere."
     node_cmd:
       run: |
         u=system:serviceaccount:{{ns}}:{{sa}}

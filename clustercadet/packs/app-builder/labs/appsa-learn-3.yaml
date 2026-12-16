@@ -1,0 +1,37 @@
+id: appsa-learn-3
+skill: app-service-accounts
+kind: exercise
+title: One ConfigMap only
+scope: namespace
+target_time: 240
+variables:
+  ns: [cc-learn-app-service-accounts]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount pricer -n {{ns}} >/dev/null 2>&1 || true
+  kubectl create configmap prices -n {{ns}} --from-literal=a=1 >/dev/null 2>&1 || true
+  kubectl create configmap costs -n {{ns}} --from-literal=b=2 >/dev/null 2>&1 || true
+task: |
+  Let `pricer` in `{{ns}}` get and watch the ConfigMap `prices`, and no other ConfigMap, with a Role and RoleBinding both
+  named `pricer`.
+hints:
+  - "kubectl create role pricer -n {{ns}} --verb=get,watch --resource=configmaps --resource-name=prices"
+checks:
+  - name: get prices yes, costs no, list no
+    explain: resourceNames limits get and watch to prices.
+    node_cmd:
+      run: |
+        a="-n {{ns}} --as=system:serviceaccount:{{ns}}:pricer"
+        [ "$(kubectl auth can-i get configmap/prices $a)" = yes ] || { echo "cannot get prices"; exit 1; }
+        [ "$(kubectl auth can-i get configmap/costs $a)" = no ] || { echo "can get costs"; exit 1; }
+        [ "$(kubectl auth can-i list configmaps $a)" = no ] || { echo "can list configmaps"; exit 1; }
+solution:
+  imperative:
+    - kubectl create role pricer -n {{ns}} --verb=get,watch --resource=configmaps --resource-name=prices
+    - kubectl create rolebinding pricer -n {{ns}} --role=pricer --serviceaccount={{ns}}:pricer
+docs:
+  - title: Referring to resources
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+solve: |
+  kubectl create role pricer -n {{ns}} --verb=get,watch --resource=configmaps --resource-name=prices >/dev/null
+  kubectl create rolebinding pricer -n {{ns}} --role=pricer --serviceaccount={{ns}}:pricer >/dev/null

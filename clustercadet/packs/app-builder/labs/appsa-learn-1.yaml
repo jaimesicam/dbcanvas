@@ -1,0 +1,36 @@
+id: appsa-learn-1
+skill: app-service-accounts
+kind: exercise
+title: Its own account
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-app-service-accounts]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment shop -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null 2>&1 || true
+task: |
+  Create a ServiceAccount `shop` in `{{ns}}` and make the Deployment `shop` run as it. The rollout must finish.
+hints:
+  - "kubectl create serviceaccount shop -n {{ns}}"
+  - "kubectl set serviceaccount deployment shop shop -n {{ns}}"
+checks:
+  - name: shop's Pods run as shop
+    explain: serviceAccountName in the Pod template; the rollout replaced the Pods.
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/shop -n {{ns}} --timeout=20s >/dev/null 2>&1 || { echo "the rollout did not finish"; exit 1; }
+        v=$(kubectl get pods -n {{ns}} -l app=shop --field-selector=status.phase=Running -o jsonpath='{.items[*].spec.serviceAccountName}')
+        [ "$v" = shop ] || { echo "its Pods run as: ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl create serviceaccount shop -n {{ns}}
+    - kubectl set serviceaccount deployment shop shop -n {{ns}}
+docs:
+  - title: Service accounts
+    url: https://kubernetes.io/docs/concepts/security/service-accounts/
+solve: |
+  kubectl create serviceaccount shop -n {{ns}} >/dev/null
+  kubectl set serviceaccount deployment shop shop -n {{ns}} >/dev/null
+  kubectl rollout status deployment/shop -n {{ns}} --timeout=120s >/dev/null
+  sleep 5

@@ -19,9 +19,11 @@ hints:
   - "The manifest of kube-scheduler has a wrong value; compare it with the other components' manifests."
 checks:
   - name: kube-scheduler is running
+    explain: "The scheduler's static Pod is running again."
     node_cmd:
       run: kubectl get pods -n kube-system -l component=kube-scheduler --no-headers | grep -q '1/1 *Running' || { echo 'kube-scheduler is not running'; exit 1; }
   - name: web in {{ns}} is running
+    explain: "With a scheduler, the Pending Pod gets a node."
     ready: {kind: deployment, name: web, ns: "{{ns}}"}
 solution:
   imperative:

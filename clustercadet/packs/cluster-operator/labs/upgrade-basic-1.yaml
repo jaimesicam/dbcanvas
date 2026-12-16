@@ -27,23 +27,27 @@ hints:
   - "Then: kubectl drain {{control_plane}} --ignore-daemonsets, upgrade kubelet and kubectl the same way, systemctl daemon-reload, systemctl restart kubelet, kubectl uncordon {{control_plane}}."
 checks:
   - name: The API server runs the next minor
+    explain: "kubeadm upgrade apply moved the static Pods to the next minor."
     node_cmd:
       run: |
         from=$(cat /root/.clustercadet/upgrade-from)
         sm=$(kubectl version -o json | grep -A15 serverVersion | sed -nE 's/.*"minor": "([0-9]+).*/\1/p' | head -1)
         [ "$sm" = "$((from+1))" ] || { echo "the API server runs 1.$sm"; exit 1; }
   - name: The kubelet on {{control_plane}} runs the next minor
+    explain: "kubelet upgraded and restarted after daemon-reload."
     node_cmd:
       run: |
         from=$(cat /root/.clustercadet/upgrade-from)
         v=$(kubectl get node {{control_plane}} -o jsonpath='{.status.nodeInfo.kubeletVersion}')
         case "$v" in v1.$((from+1)).*) ;; *) echo "the kubelet reports $v"; exit 1;; esac
   - name: kubeadm, kubelet and kubectl are held
+    explain: "apt-mark hold keeps apt from moving them by itself."
     node_cmd:
       run: |
         h=$(apt-mark showhold)
         for p in kubelet kubeadm kubectl; do echo "$h" | grep -qx $p || { echo "$p is not held"; exit 1; }; done
   - name: "{{control_plane}} is Ready and schedulable"
+    explain: "Uncordoned after the kubelet came back."
     node_cmd:
       run: |
         [ "$(kubectl get node {{control_plane}} -o jsonpath='{.status.conditions[?(@.type=="Ready")].status}')" = True ] || { echo "not Ready"; exit 1; }

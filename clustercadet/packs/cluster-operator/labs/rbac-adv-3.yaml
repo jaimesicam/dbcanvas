@@ -26,13 +26,18 @@ task: |
   **LL-623 from Fo Kasha:** everyone who has the built-in `view` ClusterRole should also be able to
   get, list and watch Ovens (`ovens.kitchen.example`), without editing `view` itself and without new
   bindings. Create a ClusterRole `{{cr}}` that does it. (`{{user}}` has view, cluster-wide.)
-hints: []
+hints:
+  - "The label rbac.authorization.k8s.io/aggregate-to-view: \"true\" folds a ClusterRole into view."
+  - "kubectl create clusterrole {{cr}} --verb=get,list,watch --resource=ovens.kitchen.example, then label it."
 checks:
   - name: "{{user}} can list ovens"
+    explain: "view now includes the ovens rule."
     can_i: {as: "{{user}}", verb: list, resource: ovens.kitchen.example, ns: default, expect: "yes"}
   - name: "{{user}} cannot delete ovens"
+    explain: "Aggregated into view, so read-only."
     can_i: {as: "{{user}}", verb: delete, resource: ovens.kitchen.example, ns: default, expect: "no"}
   - name: "{{cr}} aggregates into view"
+    explain: "The label is on {{cr}}."
     jsonpath: {kind: clusterrole, name: "{{cr}}", path: '{.metadata.labels.rbac\.authorization\.k8s\.io/aggregate-to-view}', equals: "true"}
 solution:
   yaml: |

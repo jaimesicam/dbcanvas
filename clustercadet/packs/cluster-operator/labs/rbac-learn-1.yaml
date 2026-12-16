@@ -1,0 +1,36 @@
+id: rbac-learn-1
+skill: rbac
+kind: exercise
+title: A reader for the reporter
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-rbac]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount reporter -n {{ns}} >/dev/null 2>&1 || true
+task: |
+  Let the ServiceAccount `reporter` in `{{ns}}` get, list and watch Pods there, with a Role `pod-reader` and a
+  RoleBinding `reporter-reads-pods`.
+hints:
+  - "kubectl create role pod-reader -n {{ns}} --verb=get,list,watch --resource=pods"
+  - "kubectl create rolebinding reporter-reads-pods -n {{ns}} --role=pod-reader --serviceaccount={{ns}}:reporter"
+checks:
+  - name: reporter watches Pods here, and nothing else
+    explain: The Role grants the verbs; the binding gives them to reporter in {{ns}}.
+    node_cmd:
+      run: |
+        a="--as=system:serviceaccount:{{ns}}:reporter"
+        [ "$(kubectl auth can-i watch pods -n {{ns}} $a)" = yes ] || { echo "reporter cannot watch pods"; exit 1; }
+        [ "$(kubectl auth can-i delete pods -n {{ns}} $a)" = no ] || { echo "reporter can delete pods"; exit 1; }
+        [ "$(kubectl auth can-i list pods -n default $a)" = no ] || { echo "reporter can list pods in default"; exit 1; }
+solution:
+  imperative:
+    - kubectl create role pod-reader -n {{ns}} --verb=get,list,watch --resource=pods
+    - kubectl create rolebinding reporter-reads-pods -n {{ns}} --role=pod-reader --serviceaccount={{ns}}:reporter
+docs:
+  - title: Using RBAC authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+solve: |
+  kubectl create role pod-reader -n {{ns}} --verb=get,list,watch --resource=pods >/dev/null
+  kubectl create rolebinding reporter-reads-pods -n {{ns}} --role=pod-reader --serviceaccount={{ns}}:reporter >/dev/null

@@ -10,15 +10,21 @@ namespaces: ["{{ns}}"]
 task: |
   **LL-137 from Chia Batta:** the user `{{user}}` releases to `{{ns}}`. Let `{{user}}` create
   and update Deployments in `{{ns}}`, but not delete them.
-hints: []
+hints:
+  - "Deployments are in apps: --resource=deployments.apps (or deployments)."
+  - "--verb=create,update, bound with --user={{user}}."
 checks:
   - name: "{{user}} can create deployments in {{ns}}"
+    explain: "create on deployments.apps, bound to {{user}}."
     can_i: {as: "{{user}}", verb: create, resource: deployments, ns: "{{ns}}", expect: "yes"}
   - name: "{{user}} can update deployments in {{ns}}"
+    explain: "update too."
     can_i: {as: "{{user}}", verb: update, resource: deployments, ns: "{{ns}}", expect: "yes"}
   - name: "{{user}} cannot delete deployments in {{ns}}"
+    explain: "delete is not granted."
     can_i: {as: "{{user}}", verb: delete, resource: deployments, ns: "{{ns}}", expect: "no"}
   - name: "{{user}} cannot create deployments in default"
+    explain: "The RoleBinding stays in {{ns}}."
     can_i: {as: "{{user}}", verb: create, resource: deployments, ns: default, expect: "no"}
 solution:
   imperative:

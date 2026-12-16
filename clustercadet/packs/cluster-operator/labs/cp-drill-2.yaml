@@ -1,0 +1,32 @@
+id: cp-drill-2
+skill: control-plane-components
+kind: drill
+area: diagnosis
+title: Which component is it?
+scope: node
+target_time: 30
+variables:
+  symptom: ["new Pods stay Pending with no events", "a new Deployment never gets a ReplicaSet"]
+setup: |
+  rm -f /root/drill-component.txt
+task: |
+  Symptom: {{symptom}}. Write the name of the control-plane component to look at first (for example
+  `kube-apiserver`) into `/root/drill-component.txt`.
+hints: []
+checks:
+  - name: The right component
+    explain: "Scheduling is kube-scheduler; ReplicaSets come from kube-controller-manager."
+    node_cmd:
+      run: |
+        case "{{symptom}}" in *Pending*) want=kube-scheduler;; *) want=kube-controller-manager;; esac
+        [ "$(tr -d '[:space:]' < /root/drill-component.txt 2>/dev/null)" = "$want" ] || { echo "not that one"; exit 1; }
+solution:
+  imperative:
+    - echo kube-scheduler > /root/drill-component.txt   # or kube-controller-manager
+docs:
+  - title: Kubernetes components
+    url: https://kubernetes.io/docs/concepts/overview/components/
+reset: |
+  rm -f /root/drill-component.txt
+solve: |
+  case "{{symptom}}" in *Pending*) echo kube-scheduler;; *) echo kube-controller-manager;; esac > /root/drill-component.txt

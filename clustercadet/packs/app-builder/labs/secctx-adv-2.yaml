@@ -11,14 +11,18 @@ task: |
   **LL-1155 from Pret Zell:** in `{{ns}}`, run a Pod `{{pod}}` (image `busybox:1.36`, command
   `httpd -f -p 80 -h /tmp`) as user 1000, with every capability dropped, that still serves on port 80.
   No capability may be added back.
-hints: []
+hints:
+  - "No capability: use the namespaced sysctl net.ipv4.ip_unprivileged_port_start."
+  - "securityContext.sysctls: [{name: net.ipv4.ip_unprivileged_port_start, value: \"0\"}] on the Pod."
 checks:
   - name: "{{pod}} runs as 1000 with ALL dropped and nothing added"
+    explain: "User 1000, ALL dropped, nothing added."
     node_cmd:
       run: |
         v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.securityContext.runAsUser}{.spec.containers[0].securityContext.runAsUser}/{.spec.containers[0].securityContext.capabilities.drop}/{.spec.containers[0].securityContext.capabilities.add}' 2>/dev/null)
         [ "$v" = '1000/["ALL"]/' ] || { echo "runAsUser/drop/add: ${v:-none}"; exit 1; }
   - name: It answers on port 80
+    explain: "The sysctl lets any user bind 80."
     node_cmd:
       run: |
         kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "{{pod}} is not Ready"; exit 1; }

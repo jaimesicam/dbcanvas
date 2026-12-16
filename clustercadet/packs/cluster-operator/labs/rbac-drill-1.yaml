@@ -1,0 +1,31 @@
+id: rbac-drill-1
+skill: rbac
+kind: drill
+area: lifecycle
+title: Role and binding for a user
+scope: namespace
+target_time: 60
+variables:
+  ns: [orders, refunds]
+  user: [ines, olu]
+namespaces: ["{{ns}}"]
+task: |
+  Let the user `{{user}}` create and delete Jobs in `{{ns}}`, with a Role and a RoleBinding both named `{{user}}-jobs`.
+hints: []
+checks:
+  - name: "{{user}} creates and deletes Jobs in {{ns}} only"
+    explain: "kubectl create role {{user}}-jobs --verb=create,delete --resource=jobs.batch; kubectl create rolebinding --user={{user}}."
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i create jobs.batch -n {{ns}} --as={{user}})" = yes ] && [ "$(kubectl auth can-i delete jobs.batch -n {{ns}} --as={{user}})" = yes ] || { echo "{{user}} cannot create and delete jobs"; exit 1; }
+        [ "$(kubectl auth can-i create jobs.batch -n default --as={{user}})" = no ] || { echo "{{user}} can create jobs in default"; exit 1; }
+solution:
+  imperative:
+    - kubectl create role {{user}}-jobs -n {{ns}} --verb=create,delete --resource=jobs.batch
+    - kubectl create rolebinding {{user}}-jobs -n {{ns}} --role={{user}}-jobs --user={{user}}
+docs:
+  - title: Using RBAC authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+solve: |
+  kubectl create role {{user}}-jobs -n {{ns}} --verb=create,delete --resource=jobs.batch >/dev/null
+  kubectl create rolebinding {{user}}-jobs -n {{ns}} --role={{user}}-jobs --user={{user}} >/dev/null

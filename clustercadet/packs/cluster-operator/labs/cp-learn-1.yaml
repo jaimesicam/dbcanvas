@@ -1,0 +1,30 @@
+id: cp-learn-1
+skill: control-plane-components
+kind: exercise
+title: Which kubeconfig does the scheduler use?
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/scheduler-kubeconfig.txt
+task: |
+  On {{control_plane}}, write the path of the kubeconfig the kube-scheduler uses (its `--kubeconfig` flag) into
+  `/root/cc-learn/scheduler-kubeconfig.txt`.
+hints:
+  - "grep kubeconfig /etc/kubernetes/manifests/kube-scheduler.yaml"
+checks:
+  - name: The scheduler's kubeconfig path
+    explain: The scheduler reaches the API server with this file.
+    node_cmd:
+      run: |
+        want=$(grep -o -- '--kubeconfig=[^ ]*' /etc/kubernetes/manifests/kube-scheduler.yaml | head -n1 | cut -d= -f2)
+        [ "$(tr -d '[:space:]' < /root/cc-learn/scheduler-kubeconfig.txt 2>/dev/null)" = "$want" ] || { echo "not $want"; exit 1; }
+solution:
+  imperative:
+    - "grep -o -- '--kubeconfig=[^ ]*' /etc/kubernetes/manifests/kube-scheduler.yaml | cut -d= -f2 > /root/cc-learn/scheduler-kubeconfig.txt"
+docs:
+  - title: Create static Pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+reset: |
+  rm -f /root/cc-learn/scheduler-kubeconfig.txt
+solve: |
+  grep -o -- '--kubeconfig=[^ ]*' /etc/kubernetes/manifests/kube-scheduler.yaml | head -n1 | cut -d= -f2 > /root/cc-learn/scheduler-kubeconfig.txt

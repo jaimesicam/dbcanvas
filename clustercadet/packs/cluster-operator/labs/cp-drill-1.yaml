@@ -1,0 +1,30 @@
+id: cp-drill-1
+skill: control-plane-components
+kind: drill
+area: diagnosis
+title: Where does etcd listen for clients?
+scope: node
+target_time: 45
+setup: |
+  rm -f /root/drill-etcd.txt
+task: |
+  Write the URL(s) of etcd's `--listen-client-urls` flag on {{control_plane}} into `/root/drill-etcd.txt`.
+hints: []
+checks:
+  - name: etcd's client URLs
+    explain: "grep listen-client-urls /etc/kubernetes/manifests/etcd.yaml; the port is 2379."
+    node_cmd:
+      run: |
+        want=$(grep -o -- '--listen-client-urls=[^ ]*' /etc/kubernetes/manifests/etcd.yaml | head -n1 | cut -d= -f2)
+        got=$(tr -d '[:space:]' < /root/drill-etcd.txt 2>/dev/null); got=${got#--listen-client-urls=}
+        [ "$got" = "$want" ] || { echo "not $want"; exit 1; }
+solution:
+  imperative:
+    - "grep -o -- '--listen-client-urls=[^ ]*' /etc/kubernetes/manifests/etcd.yaml | cut -d= -f2 > /root/drill-etcd.txt"
+docs:
+  - title: Ports and protocols
+    url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+reset: |
+  rm -f /root/drill-etcd.txt
+solve: |
+  grep -o -- '--listen-client-urls=[^ ]*' /etc/kubernetes/manifests/etcd.yaml | head -n1 | cut -d= -f2 > /root/drill-etcd.txt

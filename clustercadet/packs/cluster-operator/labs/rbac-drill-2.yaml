@@ -1,0 +1,32 @@
+id: rbac-drill-2
+skill: rbac
+kind: drill
+area: lifecycle
+title: Read nodes, cluster-wide
+scope: cluster
+target_time: 60
+variables:
+  user: [nadia, oscar]
+task: |
+  Let the user `{{user}}` get and list nodes, with a ClusterRole and a ClusterRoleBinding both named `{{user}}-nodes`.
+hints: []
+checks:
+  - name: "{{user}} lists nodes, nothing more"
+    explain: "Nodes are cluster-scoped: a ClusterRole and a ClusterRoleBinding."
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i list nodes --as={{user}})" = yes ] || { echo "{{user}} cannot list nodes"; exit 1; }
+        [ "$(kubectl auth can-i delete nodes --as={{user}})" = no ] || { echo "{{user}} can delete nodes"; exit 1; }
+solution:
+  imperative:
+    - kubectl create clusterrole {{user}}-nodes --verb=get,list --resource=nodes
+    - kubectl create clusterrolebinding {{user}}-nodes --clusterrole={{user}}-nodes --user={{user}}
+docs:
+  - title: ClusterRole example
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#clusterrole-example
+reset: |
+  kubectl delete clusterrolebinding {{user}}-nodes --ignore-not-found >/dev/null 2>&1
+  kubectl delete clusterrole {{user}}-nodes --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl create clusterrole {{user}}-nodes --verb=get,list --resource=nodes >/dev/null
+  kubectl create clusterrolebinding {{user}}-nodes --clusterrole={{user}}-nodes --user={{user}} >/dev/null

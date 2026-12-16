@@ -14,11 +14,15 @@ task: |
   **LL-1154 from Ned Ing:** since `{{app}}` in `{{ns}}` dropped every capability, its `ping` fails with
   "permission denied". Give its container back the one capability ping needs, and only that one;
   everything else stays dropped. The rollout must finish.
-hints: []
+hints:
+  - "ping needs a raw socket."
+  - "capabilities: {drop: [ALL], add: [NET_RAW]}"
 checks:
   - name: Only NET_RAW is added, ALL still dropped
+    explain: "Only NET_RAW is back."
     jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.containers[0].securityContext.capabilities.add}/{.spec.template.spec.containers[0].securityContext.capabilities.drop}", equals: '["NET_RAW"]/["ALL"]'}
   - name: ping works
+    explain: "ping can open its raw socket."
     node_cmd:
       run: |
         kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=40s >/dev/null 2>&1
