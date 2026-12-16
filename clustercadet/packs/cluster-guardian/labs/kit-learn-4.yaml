@@ -1,0 +1,31 @@
+id: kit-learn-4
+skill: working-kit
+kind: exercise
+title: Count with jq
+scope: node
+target_time: 180
+setup: |
+  mkdir -p /root/cc-learn
+  { for u in ana ana bo ana cy bo; do printf '{"verb":"get","user":{"username":"%s"},"objectRef":{"resource":"secrets"}}\n' $u; done; printf '{"verb":"list","user":{"username":"cy"},"objectRef":{"resource":"pods"}}\n'; } > /root/cc-learn/audit.log
+  rm -f /root/cc-learn/top.txt
+task: |
+  `/root/cc-learn/audit.log` has one JSON event per line. Write the username with the most `get` requests on
+  `secrets` into `/root/cc-learn/top.txt`.
+hints:
+  - "jq -r 'select(.verb==\"get\" and .objectRef.resource==\"secrets\") | .user.username' /root/cc-learn/audit.log | sort | uniq -c | sort -rn"
+checks:
+  - name: ana
+    explain: "ana has 3 gets on secrets; bo 2, cy 1 (cy's list on pods does not count)."
+    node_cmd:
+      run: |
+        [ "$(head -n1 /root/cc-learn/top.txt 2>/dev/null | awk '{print $NF}')" = ana ] || { echo "wrong user"; exit 1; }
+solution:
+  imperative:
+    - "jq -r 'select(.verb==\"get\" and .objectRef.resource==\"secrets\") | .user.username' /root/cc-learn/audit.log | sort | uniq -c | sort -rn | head -n1 | awk '{print $2}' > /root/cc-learn/top.txt"
+docs:
+  - title: jq manual
+    url: https://jqlang.org/manual/
+reset: |
+  rm -f /root/cc-learn/audit.log /root/cc-learn/top.txt
+solve: |
+  jq -r 'select(.verb=="get" and .objectRef.resource=="secrets") | .user.username' /root/cc-learn/audit.log | sort | uniq -c | sort -rn | head -n1 | awk '{print $2}' > /root/cc-learn/top.txt

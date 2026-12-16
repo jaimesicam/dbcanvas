@@ -1,0 +1,49 @@
+id: lpr-basic-1
+skill: least-privilege-rbac
+title: From edit to what it needs
+scope: namespace
+target_time: 420
+variables:
+  ns: [shop, storefront]
+  sa: [stock-watch, price-watch]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl create rolebinding {{sa}}-edit -n {{ns}} --clusterrole=edit --serviceaccount={{ns}}:{{sa}} >/dev/null
+task: |
+  **LL-1031 from Pret Zell:** the ServiceAccount `{{sa}}` in `{{ns}}` has `edit` through the RoleBinding `{{sa}}-edit`.
+  It only watches Pods (get, list, watch) and reads ConfigMaps (get). Give it a Role `{{sa}}` with exactly that,
+  bound by a RoleBinding `{{sa}}`, and remove the edit binding.
+hints:
+  - "kubectl create role {{sa}} -n {{ns}} --verb=get,list,watch --resource=pods, then add a rule for configmaps get (kubectl edit role)."
+  - "kubectl create rolebinding {{sa}} -n {{ns}} --role={{sa}} --serviceaccount={{ns}}:{{sa}}; kubectl delete rolebinding {{sa}}-edit -n {{ns}}"
+checks:
+  - name: It can watch Pods and read ConfigMaps
+    explain: The new Role grants exactly those.
+    node_cmd:
+      run: |
+        a="-n {{ns}} --as=system:serviceaccount:{{ns}}:{{sa}}"
+        for c in "watch pods" "list pods" "get pods" "get configmaps"; do [ "$(kubectl auth can-i $c $a)" = yes ] || { echo "it cannot $c"; exit 1; }; done
+  - name: Nothing more
+    explain: "With edit gone, writing, Secrets and exec are no longer allowed."
+    node_cmd:
+      run: |
+        a="-n {{ns}} --as=system:serviceaccount:{{ns}}:{{sa}}"
+        for c in "create deployments.apps" "delete pods" "get secrets" "create pods/exec" "list configmaps"; do [ "$(kubectl auth can-i $c $a)" = no ] || { echo "it can still $c"; exit 1; }; done
+        kubectl get rolebinding {{sa}}-edit -n {{ns}} >/dev/null 2>&1 && { echo "{{sa}}-edit still exists"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata: {name: {{sa}}}
+    rules:
+    - {apiGroups: [""], resources: [pods], verbs: [get, list, watch]}
+    - {apiGroups: [""], resources: [configmaps], verbs: [get]}
+docs:
+  - title: Using RBAC authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+solve: |
+  printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: {{sa}}}\nrules:\n- {apiGroups: [""], resources: [pods], verbs: [get, list, watch]}\n- {apiGroups: [""], resources: [configmaps], verbs: [get]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl create rolebinding {{sa}} -n {{ns}} --role={{sa}} --serviceaccount={{ns}}:{{sa}} >/dev/null
+  kubectl delete rolebinding {{sa}}-edit -n {{ns}} >/dev/null

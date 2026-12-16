@@ -1,0 +1,42 @@
+id: kit-int-1
+skill: working-kit
+title: A scheduler flag, and back healthy
+scope: node
+target_time: 360
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-scheduler.yaml /root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  sed -i '/--profiling=/d' /etc/kubernetes/manifests/kube-scheduler.yaml
+task: |
+  **LL-1044 from Ned Ing:** turn off the scheduler's profiling endpoint: add `--profiling=false` to the kube-scheduler
+  static Pod on {{control_plane}}. It must come back Ready with the flag.
+hints:
+  - "Copy /etc/kubernetes/manifests/kube-scheduler.yaml to /root first, as a backup outside the folder."
+  - "Add - --profiling=false under command:, save, then watch crictl ps --name kube-scheduler."
+checks:
+  - name: The manifest has --profiling=false
+    explain: The kubelet recreates the static Pod from this file.
+    node_cmd:
+      run: |
+        grep -q -- '--profiling=false' /etc/kubernetes/manifests/kube-scheduler.yaml || { echo "the manifest has no --profiling=false"; exit 1; }
+  - name: The running scheduler has it and is Ready
+    explain: The mirror Pod shows the new command once the kubelet restarted it.
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do kubectl get pod -n kube-system -l component=kube-scheduler -o jsonpath='{.items[0].spec.containers[0].command}' 2>/dev/null | grep -q -- '--profiling=false' && kubectl wait --for=condition=Ready pod -l component=kube-scheduler -n kube-system --timeout=5s >/dev/null 2>&1 && exit 0; sleep 2; done
+        echo "the scheduler is not Ready with --profiling=false"; exit 1
+solution:
+  imperative:
+    - cp /etc/kubernetes/manifests/kube-scheduler.yaml /root/kube-scheduler.yaml.bak
+    - "sed -i 's/- kube-scheduler$/- kube-scheduler\\n    - --profiling=false/' /etc/kubernetes/manifests/kube-scheduler.yaml"
+    - watch crictl ps --name kube-scheduler
+docs:
+  - title: Create static Pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+reset: |
+  cp -a /root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml /etc/kubernetes/manifests/kube-scheduler.yaml 2>/dev/null
+  rm -f /root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+solve: |
+  sed -i 's/^\( *\)- kube-scheduler$/\1- kube-scheduler\n\1- --profiling=false/' /etc/kubernetes/manifests/kube-scheduler.yaml
+  sleep 20
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-scheduler --timeout=120s >/dev/null 2>&1 || true

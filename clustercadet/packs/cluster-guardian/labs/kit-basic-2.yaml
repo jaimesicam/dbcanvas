@@ -1,0 +1,35 @@
+id: kit-basic-2
+skill: working-kit
+title: Who runs as which account
+scope: namespace
+target_time: 180
+variables:
+  ns: [shop, storefront]
+  file: [accounts.txt, sa-map.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl create serviceaccount billing -n {{ns}} >/dev/null
+  kubectl run web --image=busybox:1.36 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl run invoicer --image=busybox:1.36 -n {{ns}} --overrides='{"spec":{"serviceAccountName":"billing"}}' -- sleep 86400 >/dev/null
+  kubectl run mailer --image=busybox:1.36 -n {{ns}} --overrides='{"spec":{"serviceAccountName":"billing"}}' -- sleep 86400 >/dev/null
+task: |
+  **LL-1042 from Pret Zell:** write every Pod in `{{ns}}` with its ServiceAccount, one per line as `pod account`
+  (for example `web default`), into `/root/{{file}}` on {{control_plane}}.
+hints:
+  - "jsonpath with range: '{range .items[*]}{.metadata.name} {.spec.serviceAccountName}{\"\\n\"}{end}'"
+checks:
+  - name: /root/{{file}} maps each Pod to its account
+    explain: "spec.serviceAccountName, filled in as default when not set."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//; s/[[:space:]]\+/ /g' /root/{{file}} 2>/dev/null | grep . | sort | tr '\n' ',')
+        [ "$got" = "invoicer billing,mailer billing,web default," ] || { echo "it holds: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.serviceAccountName}{\"\\n\"}{end}' > /root/{{file}}"
+docs:
+  - title: JSONPath support
+    url: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+solve: |
+  kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.serviceAccountName}{"\n"}{end}' > /root/{{file}}

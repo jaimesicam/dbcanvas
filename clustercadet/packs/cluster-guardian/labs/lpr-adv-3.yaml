@@ -1,0 +1,52 @@
+id: lpr-adv-3
+skill: least-privilege-rbac
+title: Take cluster-admin away
+scope: cluster
+target_time: 600
+variables:
+  ns: [shop, storefront]
+  app: [price-sync, stock-sync]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{app}} -n {{ns}} >/dev/null
+  kubectl create configmap {{app}}-state -n {{ns}} --from-literal=last=0 >/dev/null
+  kubectl create clusterrolebinding {{app}}-admin --clusterrole=cluster-admin --serviceaccount={{ns}}:{{app}} >/dev/null
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      serviceAccountName: {{app}}\n      containers:\n      - name: {{app}}\n        image: "busybox:1.36"\n        command: [sh, -c, "while true; do echo \\"GET /api/v1/namespaces/{{ns}}/pods\\"; echo \\"GET /apis/apps/v1/namespaces/{{ns}}/deployments/{{app}}\\"; echo \\"PATCH /api/v1/namespaces/{{ns}}/configmaps/{{app}}-state\\"; sleep 30; done"]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-1039 from Pret Zell:** `{{app}}` in `{{ns}}` runs as the ServiceAccount `{{app}}`, which holds `cluster-admin`
+  through the ClusterRoleBinding `{{app}}-admin`. Its logs list every API call it makes. Give it a Role `{{app}}` and a
+  RoleBinding `{{app}}` in `{{ns}}` with exactly what those calls need (listing Pods, getting its own Deployment,
+  getting and patching its own ConfigMap), then remove the cluster-admin binding.
+hints:
+  - "kubectl logs deploy/{{app}} -n {{ns}}: a GET on a collection is list; on one object, get."
+  - "Use resourceNames for its own Deployment and ConfigMap; a controller usually also needs get on the ConfigMap it patches."
+  - "Create the Role and RoleBinding first, then delete the ClusterRoleBinding."
+checks:
+  - name: The calls in its logs are allowed
+    explain: "list pods; get its Deployment; get and patch its ConfigMap."
+    node_cmd:
+      run: |
+        a="-n {{ns}} --as=system:serviceaccount:{{ns}}:{{app}}"
+        for c in "list pods" "get deployments.apps/{{app}}" "get configmaps/{{app}}-state" "patch configmaps/{{app}}-state"; do [ "$(kubectl auth can-i $c $a)" = yes ] || { echo "it cannot $c"; exit 1; }; done
+  - name: cluster-admin is gone, and nothing more is allowed
+    explain: Only the Role's rules remain.
+    node_cmd:
+      run: |
+        kubectl get clusterrolebinding {{app}}-admin >/dev/null 2>&1 && { echo "{{app}}-admin still exists"; exit 1; }
+        a="--as=system:serviceaccount:{{ns}}:{{app}}"
+        for c in "delete pods -n {{ns}}" "get secrets -n {{ns}}" "list pods -n default" "patch configmaps/other -n {{ns}}" "update deployments.apps/{{app}} -n {{ns}}" "create clusterrolebindings"; do [ "$(kubectl auth can-i $c $a)" = no ] || { echo "it can still $c"; exit 1; }; done
+solution:
+  yaml: |
+    rules:
+    - {apiGroups: [""], resources: [pods], verbs: [list]}
+    - {apiGroups: [apps], resources: [deployments], resourceNames: [{{app}}], verbs: [get]}
+    - {apiGroups: [""], resources: [configmaps], resourceNames: [{{app}}-state], verbs: [get, patch]}
+docs:
+  - title: RBAC good practices
+    url: https://kubernetes.io/docs/concepts/security/rbac-good-practices/
+reset: |
+  kubectl delete clusterrolebinding {{app}}-admin --ignore-not-found >/dev/null 2>&1
+solve: |
+  printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: {{app}}}\nrules:\n- {apiGroups: [""], resources: [pods], verbs: [list]}\n- {apiGroups: [apps], resources: [deployments], resourceNames: [{{app}}], verbs: [get]}\n- {apiGroups: [""], resources: [configmaps], resourceNames: [{{app}}-state], verbs: [get, patch]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl create rolebinding {{app}} -n {{ns}} --role={{app}} --serviceaccount={{ns}}:{{app}} >/dev/null
+  kubectl delete clusterrolebinding {{app}}-admin >/dev/null

@@ -1,0 +1,35 @@
+id: lpr-drill-1
+skill: least-privilege-rbac
+kind: drill
+area: hardening
+title: Role and binding, fast
+scope: namespace
+target_time: 90
+variables:
+  ns: [orders, refunds]
+  sa: [tally, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+task: |
+  Let the ServiceAccount `{{sa}}` in `{{ns}}` get, list and watch Services and Endpoints there, with a Role and a
+  RoleBinding both named `{{sa}}`.
+hints: []
+checks:
+  - name: watch services and endpoints, nothing more
+    explain: "kubectl create role {{sa}} --verb=get,list,watch --resource=services,endpoints; kubectl create rolebinding."
+    node_cmd:
+      run: |
+        a="-n {{ns}} --as=system:serviceaccount:{{ns}}:{{sa}}"
+        [ "$(kubectl auth can-i watch services $a)" = yes ] && [ "$(kubectl auth can-i list endpoints $a)" = yes ] || { echo "it cannot read services and endpoints"; exit 1; }
+        [ "$(kubectl auth can-i delete services $a)" = no ] || { echo "it can delete services"; exit 1; }
+solution:
+  imperative:
+    - kubectl create role {{sa}} -n {{ns}} --verb=get,list,watch --resource=services,endpoints
+    - kubectl create rolebinding {{sa}} -n {{ns}} --role={{sa}} --serviceaccount={{ns}}:{{sa}}
+docs:
+  - title: Using RBAC authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+solve: |
+  kubectl create role {{sa}} -n {{ns}} --verb=get,list,watch --resource=services,endpoints >/dev/null
+  kubectl create rolebinding {{sa}} -n {{ns}} --role={{sa}} --serviceaccount={{ns}}:{{sa}} >/dev/null

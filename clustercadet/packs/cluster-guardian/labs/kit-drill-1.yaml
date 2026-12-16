@@ -1,0 +1,28 @@
+id: kit-drill-1
+skill: working-kit
+kind: drill
+area: setup
+title: Sprint, Pod with labels and a port
+scope: namespace
+target_time: 45
+variables:
+  ns: [orders, refunds]
+  pod: [api, edge]
+namespaces: ["{{ns}}"]
+task: |
+  Run a Pod `{{pod}}` in `{{ns}}` (image `nginx:1.27`) labelled `tier=front`, exposing container port 80.
+hints: []
+checks:
+  - name: "{{pod}} has the label and the port"
+    explain: "kubectl run {{pod}} --image=nginx:1.27 --labels=tier=front --port=80"
+    node_cmd:
+      run: |
+        [ "$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.metadata.labels.tier}/{.spec.containers[0].ports[0].containerPort}' 2>/dev/null)" = front/80 ] || { echo "not as asked"; exit 1; }
+solution:
+  imperative:
+    - kubectl run {{pod}} -n {{ns}} --image=nginx:1.27 --labels=tier=front --port=80
+docs:
+  - title: kubectl run
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_run/
+solve: |
+  kubectl run {{pod}} -n {{ns}} --image=nginx:1.27 --labels=tier=front --port=80 >/dev/null

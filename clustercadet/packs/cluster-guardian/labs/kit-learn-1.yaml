@@ -1,0 +1,39 @@
+id: kit-learn-1
+skill: working-kit
+kind: exercise
+title: A Deployment from the factory
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-working-kit]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/cc-learn-web.yaml
+task: |
+  Write the YAML of a Deployment `web` (image `nginx:1.27`, 3 replicas, namespace `{{ns}}`) into
+  `/root/cc-learn-web.yaml` with `--dry-run=client`, add `readOnlyRootFilesystem: false` under the container's
+  `securityContext` by hand, then apply it.
+hints:
+  - "kubectl create deployment web -n {{ns}} --image=nginx:1.27 --replicas=3 --dry-run=client -o yaml > /root/cc-learn-web.yaml"
+  - "Under the container: securityContext: {readOnlyRootFilesystem: false}, then kubectl apply -f /root/cc-learn-web.yaml"
+checks:
+  - name: The file and the applied Deployment match
+    explain: The generator wrote the skeleton; you added the field it does not know.
+    node_cmd:
+      run: |
+        grep -q 'readOnlyRootFilesystem: false' /root/cc-learn-web.yaml 2>/dev/null || { echo "the file has no securityContext"; exit 1; }
+        v=$(kubectl get deployment web -n {{ns}} -o jsonpath='{.spec.replicas}/{.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem}' 2>/dev/null)
+        [ "$v" = "3/false" ] || { echo "web is: ${v:-missing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl create deployment web -n {{ns}} --image=nginx:1.27 --replicas=3 --dry-run=client -o yaml > /root/cc-learn-web.yaml
+    - vim /root/cc-learn-web.yaml   # add the securityContext
+    - kubectl apply -f /root/cc-learn-web.yaml
+docs:
+  - title: kubectl quick reference
+    url: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+reset: |
+  rm -f /root/cc-learn-web.yaml
+solve: |
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 --replicas=3 --dry-run=client -o yaml | sed 's/^\( *\)- image: nginx:1.27/\1- image: nginx:1.27\n\1  securityContext: {readOnlyRootFilesystem: false}/' > /root/cc-learn-web.yaml
+  kubectl apply -f /root/cc-learn-web.yaml >/dev/null

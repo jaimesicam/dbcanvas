@@ -1,0 +1,40 @@
+id: lpr-adv-2
+skill: least-privilege-rbac
+title: Who holds cluster-admin?
+scope: cluster
+target_time: 420
+variables:
+  ns: [shop, storefront]
+  file: [admins.txt, superusers.txt]
+namespaces: ["{{ns}}", "{{ns}}-ops"]
+setup: |
+  rm -f /root/{{file}}
+  for s in {{ns}}:deployer {{ns}}:reporter {{ns}}-ops:backup {{ns}}-ops:migrator; do kubectl create serviceaccount ${s#*:} -n ${s%%:*} >/dev/null; done
+  kubectl create clusterrolebinding {{ns}}-deployer-admin --clusterrole=cluster-admin --serviceaccount={{ns}}:deployer >/dev/null
+  kubectl create clusterrolebinding {{ns}}-ops-tools --clusterrole=cluster-admin --serviceaccount={{ns}}-ops:backup --serviceaccount={{ns}}-ops:migrator >/dev/null
+  kubectl create clusterrolebinding {{ns}}-reporter-view --clusterrole=view --serviceaccount={{ns}}:reporter >/dev/null
+  kubectl create rolebinding local-admin -n {{ns}} --clusterrole=cluster-admin --serviceaccount={{ns}}:reporter >/dev/null
+task: |
+  **LL-1038 from Pret Zell:** list every ServiceAccount from `{{ns}}` or `{{ns}}-ops` that holds `cluster-admin` across
+  the whole cluster (through a ClusterRoleBinding), as `namespace/name`, one per line, into `/root/{{file}}` on
+  {{control_plane}}.
+hints:
+  - "kubectl get clusterrolebindings -o json | jq -r '.items[] | select(.roleRef.name==\"cluster-admin\") | .subjects[]? | select(.kind==\"ServiceAccount\") | .namespace + \"/\" + .name'"
+  - "A RoleBinding to cluster-admin grants it in one namespace only: it does not count here."
+checks:
+  - name: /root/{{file}} names exactly those ServiceAccounts
+    explain: "deployer, backup and migrator through ClusterRoleBindings; reporter only in {{ns}}, through a RoleBinding."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "{{ns}}-ops/backup {{ns}}-ops/migrator {{ns}}/deployer " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get clusterrolebindings -o json | jq -r '.items[] | select(.roleRef.name==\"cluster-admin\") | .subjects[]? | select(.kind==\"ServiceAccount\" and (.namespace==\"{{ns}}\" or .namespace==\"{{ns}}-ops\")) | .namespace + \"/\" + .name' > /root/{{file}}"
+docs:
+  - title: Referring to subjects
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-subjects
+reset: |
+  for b in deployer-admin ops-tools reporter-view; do kubectl delete clusterrolebinding {{ns}}-$b --ignore-not-found >/dev/null 2>&1; done
+solve: |
+  printf '{{ns}}/deployer\n{{ns}}-ops/backup\n{{ns}}-ops/migrator\n' > /root/{{file}}

@@ -1,0 +1,383 @@
+id: least-privilege-rbac
+module: G13
+title: Least-privilege RBAC
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: What can it do, and what should it?
+    story: >-
+      **LL-1031 from Pret Zell:** the auditor asked what each ServiceAccount can do. Nobody knew. Find out,
+      and cut every one down to what it needs.
+    minutes: 35
+    lesson:
+      - id: model
+        title: Who, what, where
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              RBAC grants are additive: nothing is allowed until a rule allows it, and there is no
+              deny. A **Role** (one namespace) or **ClusterRole** (cluster-wide, or reused in a
+              namespace) lists rules: API groups, resources, verbs. A **RoleBinding** gives a role to
+              subjects in its namespace; a **ClusterRoleBinding** gives it everywhere. So the same
+              ClusterRole can be granted narrowly (RoleBinding) or broadly (ClusterRoleBinding).
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+          - kind: table
+            columns: [Binding, Role kind, Grants in]
+            rows:
+              - [RoleBinding, Role, "its namespace"]
+              - [RoleBinding, ClusterRole, "its namespace only"]
+              - [ClusterRoleBinding, ClusterRole, "every namespace and cluster objects"]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+          - kind: quiz
+            questions:
+              - q: "A RoleBinding in shop grants the ClusterRole edit. Where does it apply?"
+                options: [Only in shop, Everywhere, Nowhere]
+                answer: 0
+                why: A RoleBinding is limited to its namespace, whatever role it names.
+
+      - id: can-i
+        title: Ask the API server
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl auth can-i <verb> <resource> --as=<user>` answers yes or no for one action.
+              A ServiceAccount's user name is `system:serviceaccount:<namespace>:<name>`.
+              `--list` prints everything the subject may do in a namespace. To find **which binding**
+              grants it, look at the RoleBindings and ClusterRoleBindings whose subjects name it.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_can-i/
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl create serviceaccount bot -n {{ns}} 2>/dev/null; kubectl create rolebinding bot-edit -n {{ns}} --clusterrole=edit --serviceaccount={{ns}}:bot 2>/dev/null
+              - kubectl auth can-i --list -n {{ns}} --as=system:serviceaccount:{{ns}}:bot | head -20
+            notice: "edit grants a great deal: creating Deployments, reading Secrets, exec into Pods."
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#user-facing-roles
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get rolebindings,clusterrolebindings -A -o json | jq -r '.items[] | select(any(.subjects[]?; .kind==\"ServiceAccount\" and .name==\"bot\")) | .kind + \" \" + (.metadata.namespace // \"-\") + \"/\" + .metadata.name + \" -> \" + .roleRef.name'"
+            notice: Every binding that names bot, and the role each grants.
+            source: https://jqlang.org/manual/
+
+      - id: narrow
+        title: Grant exactly what is needed
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              Write a Role with the verbs and resources the workload really uses, bind it, then remove
+              the broad binding. `kubectl create role` builds one quickly: `--verb=get,list
+              --resource=pods`. Subresources are separate resources: reading logs is `pods/log`,
+              exec is `create` on `pods/exec`. Check with `auth can-i` both what must work and what
+              must not.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+          - kind: annotated_yaml
+            text: |
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: Role
+              metadata: {name: reader, namespace: shop}
+              rules:
+              - apiGroups: [""]
+                resources: [pods, pods/log]
+                verbs: [get, list, watch]
+              - apiGroups: [apps]
+                resources: [deployments]
+                verbs: [get]
+            notes:
+              5: "\"\" is the core group: Pods, Secrets, ConfigMaps, Services."
+              6: "pods/log is a subresource, granted separately."
+              8: "Deployments are in apps."
+            cover: [5, 8]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#role-example
+          - kind: exercise
+            lab: lpr-learn-1
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which user does kubectl --as take for the ServiceAccount ci in build?"
+                options: ["system:serviceaccount:build:ci", "build:ci", "serviceaccount/ci"]
+                answer: 0
+                why: ServiceAccounts authenticate under that name.
+              - q: "How do you take away a right granted by a ClusterRoleBinding?"
+                options: [Change or delete that binding, Add a Role that denies it, Delete the ServiceAccount's Secrets]
+                answer: 0
+                why: RBAC has no deny rules.
+          - kind: docs_hunt
+            items:
+              - q: Find the RBAC page's section on referring to resources.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources"]
+                path: Reference → API Access Control → Using RBAC Authorization → Referring to resources
+    concept_checks:
+      - q: Does RBAC have deny rules?
+        options: ["No, only allow", "Yes", "Only in ClusterRoles"]
+        answer: 0
+        why: Rights are the union of every binding's rules.
+      - q: A ClusterRole bound with a RoleBinding applies where?
+        options: [In the RoleBinding's namespace, Everywhere, In kube-system]
+        answer: 0
+        why: The binding's kind decides the scope.
+    imperative:
+      - kubectl auth can-i --list -n <ns> --as=system:serviceaccount:<ns>:<sa>
+      - kubectl create role <name> -n <ns> --verb=get,list --resource=pods
+      - kubectl create rolebinding <name> -n <ns> --role=<name> --serviceaccount=<ns>:<sa>
+    yaml: |
+      rules:
+      - apiGroups: [""]
+        resources: [pods]
+        verbs: [get, list, watch]
+    know_by_heart:
+      - id: as
+        kind: cloze
+        prompt: "Check as ServiceAccount ci in build: kubectl auth can-i get pods --as=____"
+        answer: "system:serviceaccount:build:ci"
+        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-subjects
+      - id: core
+        kind: field
+        prompt: "The apiGroups value for Pods, Secrets and ConfigMaps"
+        answer: '""'
+        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#role-example
+    look_it_up:
+      - "The default user-facing roles: view, edit, admin, cluster-admin"
+    hook: "can-i --list to see it, a Role to narrow it, can-i again to prove it."
+    labs:
+      guided: lpr-basic-1
+      gate: [lpr-basic-2, lpr-basic-3]
+    read_more:
+      - title: Using RBAC authorization
+        url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+      - title: RBAC good practices
+        url: https://kubernetes.io/docs/concepts/security/rbac-good-practices/
+  intermediate:
+    title: The rights that grant more rights
+    story: >-
+      **LL-1034 from Pret Zell:** some roles use wildcards, some grant verbs that let their holder give
+      themselves anything, and one "read-only" account can read every Secret.
+    minutes: 35
+    lesson:
+      - id: wildcards
+        title: Wildcards grow by themselves
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `resources: ["*"]` or `verbs: ["*"]` match everything that exists **and everything added
+              later**: a new CRD, a new subresource. List what is needed instead. `kubectl api-resources
+              --verbs=list -o name` shows resource names; `kubectl create role --dry-run=client -o
+              yaml` writes the rule for you.
+            source: https://kubernetes.io/docs/concepts/security/rbac-good-practices/#least-privilege
+          - kind: exercise
+            lab: lpr-learn-2
+
+      - id: escalation
+        title: escalate, bind, impersonate
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              The API server stops you from creating a role with rights you do not have, or binding
+              one you could not create, unless you hold **escalate** on roles or **bind** on roles.
+              **impersonate** on users, groups or serviceaccounts lets you act as them (`--as`). Each
+              of these is a path to cluster-admin. So are `create` on Pods in a namespace with
+              powerful ServiceAccounts, and `get` on Secrets holding tokens.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#privilege-escalation-prevention-and-bootstrapping
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get clusterroles,roles -A -o json | jq -r '.items[] | select(any(.rules[]?; any(.verbs[]; . == \"escalate\" or . == \"bind\" or . == \"impersonate\" or . == \"*\"))) | .kind + \" \" + (.metadata.namespace // \"-\") + \"/\" + .metadata.name' | grep -v system: | head"
+            notice: Roles that can hand out more than they hold (system roles filtered out).
+            source: https://kubernetes.io/docs/concepts/security/rbac-good-practices/#escalate-verb
+
+      - id: listleak
+        title: list reads every Secret
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `list` and `watch` return whole objects. An account with `list secrets` but no `get`
+              cannot run `kubectl get secret x`, but `kubectl get secrets -o yaml` gives every value.
+              Treat `list` and `watch` on Secrets as `get` on all of them.
+            source: https://kubernetes.io/docs/concepts/security/rbac-good-practices/#listing-secrets
+          - kind: predict
+            q: "An account has list on secrets and nothing else. kubectl get secrets -o jsonpath='{.items[0].data}' as that account returns"
+            options: [The first Secret's data, Forbidden, Only the names]
+            answer: 0
+            why: list returns the full objects.
+            source: https://kubernetes.io/docs/concepts/security/rbac-good-practices/#listing-secrets
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which verb on roles lets a user create a role with rights they do not hold?"
+                options: [escalate, bind, update]
+                answer: 0
+                why: bind is the matching verb for bindings.
+          - kind: docs_hunt
+            items:
+              - q: Find RBAC good practices on listing Secrets.
+                accept: ["https://kubernetes.io/docs/concepts/security/rbac-good-practices/#listing-secrets"]
+                path: Concepts → Security → Role Based Access Control Good Practices → Listing secrets
+    concept_checks:
+      - q: Which verbs should be treated like get on all Secrets?
+        options: [list and watch, create and update, patch]
+        answer: 0
+        why: They return the whole objects.
+      - q: Why avoid resources ["*"]?
+        options: [It also covers resources added later, It is slower, It is not valid]
+        answer: 0
+        why: New CRDs and subresources fall under it.
+    imperative:
+      - kubectl api-resources --verbs=list -o name
+      - kubectl create role <name> --verb=get,list --resource=deployments.apps --dry-run=client -o yaml
+    yaml: |
+      rules:
+      - apiGroups: [apps]
+        resources: [deployments, deployments/scale]
+        verbs: [get, list, update]
+    know_by_heart:
+      - id: escalate
+        kind: cloze
+        prompt: "The verb that lets a user create roles with more rights than they hold: ____"
+        answer: escalate
+        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#privilege-escalation-prevention-and-bootstrapping
+      - id: impersonate
+        kind: field
+        prompt: "The verb that lets a user act as another (kubectl --as)"
+        answer: impersonate
+        source: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#user-impersonation
+    look_it_up:
+      - "Node authorization and the NodeRestriction admission plugin"
+    hook: "No stars, no escalate, bind or impersonate, no list on Secrets."
+    labs:
+      guided: lpr-int-1
+      gate: [lpr-int-2, lpr-int-3]
+    read_more:
+      - title: RBAC good practices
+        url: https://kubernetes.io/docs/concepts/security/rbac-good-practices/
+  advanced:
+    title: Aggregation, audits, and taking cluster-admin away
+    story: >-
+      **LL-1037 from Pret Zell:** the view role must cover a new resource, the auditor wants every
+      ServiceAccount with cluster-admin, and one of them must lose it today without the app noticing.
+    minutes: 35
+    lesson:
+      - id: aggregation
+        title: Roles built from other roles
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `view`, `edit` and `admin` are **aggregated** ClusterRoles: a controller fills their
+              rules from every ClusterRole carrying a label such as
+              `rbac.authorization.k8s.io/aggregate-to-view: "true"`. To extend `view`, create a
+              small ClusterRole with that label; never edit `view` itself, the controller overwrites
+              it.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#aggregated-clusterroles
+          - kind: annotated_yaml
+            text: |
+              apiVersion: rbac.authorization.k8s.io/v1
+              kind: ClusterRole
+              metadata:
+                name: view-leases
+                labels:
+                  rbac.authorization.k8s.io/aggregate-to-view: "true"
+              rules:
+              - apiGroups: [coordination.k8s.io]
+                resources: [leases]
+                verbs: [get, list, watch]
+            notes:
+              6: "Folded into view by the aggregation controller."
+              8: "Leases are not in view by default."
+            cover: [6]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#aggregated-clusterroles
+          - kind: exercise
+            lab: lpr-learn-3
+
+      - id: audit
+        title: Audit every binding
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              One jq pass over all RoleBindings and ClusterRoleBindings answers "who has X":
+              select on `roleRef.name`, then print each subject. Remember groups: a binding to the
+              group `system:serviceaccounts:<ns>` covers every ServiceAccount in that namespace.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-subjects
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get clusterrolebindings -o json | jq -r '.items[] | select(.roleRef.name==\"cluster-admin\") | .metadata.name as $b | .subjects[]? | \"\\($b): \\(.kind) \\(.namespace // \"-\")/\\(.name)\"'"
+            notice: Every subject that holds cluster-admin.
+            source: https://jqlang.org/manual/
+
+      - id: remove
+        title: Taking cluster-admin away safely
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Find out what the workload really calls: its logs, or the audit log filtered by
+              `user.username`. Write a Role for exactly that, bind it, and only then delete the
+              cluster-admin binding. Check with `auth can-i`: what it needs is yes, the rest no.
+            source: https://kubernetes.io/docs/concepts/security/rbac-good-practices/#least-privilege
+          - kind: predict
+            q: "You delete the cluster-admin binding first, then write the Role. What risk did you take?"
+            options: [The app fails until the Role is bound, None, The ServiceAccount is deleted]
+            answer: 0
+            why: Rights vanish at once; build the replacement first.
+            source: https://kubernetes.io/docs/concepts/security/rbac-good-practices/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "You add a rule to view directly with kubectl edit. What happens?"
+                options: [The aggregation controller removes it, It stays, View stops working]
+                answer: 0
+                why: Aggregated roles are rewritten from their labelled parts.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on aggregated ClusterRoles.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/rbac/#aggregated-clusterroles"]
+                path: Reference → API Access Control → Using RBAC Authorization → Aggregated ClusterRoles
+    concept_checks:
+      - q: How do you add a resource to the view role?
+        options: [A labelled ClusterRole aggregated into it, kubectl edit clusterrole view, A RoleBinding]
+        answer: 0
+        why: The aggregation controller owns view's rules.
+      - q: Which group covers every ServiceAccount in namespace shop?
+        options: ["system:serviceaccounts:shop", "system:authenticated", "shop:serviceaccounts"]
+        answer: 0
+        why: Each namespace has that group.
+    imperative:
+      - "kubectl get clusterrolebindings -o json | jq -r '.items[] | select(.roleRef.name==\"cluster-admin\") | .subjects[]?'"
+      - kubectl label clusterrole <name> rbac.authorization.k8s.io/aggregate-to-view=true
+    yaml: |
+      metadata:
+        labels:
+          rbac.authorization.k8s.io/aggregate-to-view: "true"
+    know_by_heart:
+      - id: label
+        kind: cloze
+        prompt: "The label that folds a ClusterRole into view: rbac.authorization.k8s.io/____: \"true\""
+        answer: aggregate-to-view
+        source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings
+    look_it_up:
+      - "aggregationRule and clusterRoleSelectors"
+    hook: "Label to extend, jq to audit, replace before you remove."
+    labs:
+      guided: lpr-adv-1
+      gate: [lpr-adv-2, lpr-adv-3]
+    read_more:
+      - title: Aggregated ClusterRoles
+        url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#aggregated-clusterroles

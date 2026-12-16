@@ -1,0 +1,30 @@
+id: kit-drill-2
+skill: working-kit
+kind: drill
+area: setup
+title: Sprint, node names
+scope: cluster
+target_time: 45
+setup: |
+  rm -f /root/drill-nodes.txt
+task: |
+  Write the names of the cluster's nodes, one per line, into `/root/drill-nodes.txt`.
+hints: []
+checks:
+  - name: Every node, one per line
+    explain: "kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{end}' (or -o name, without node/)"
+    node_cmd:
+      run: |
+        want=$(kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | sort | tr '\n' ' ')
+        got=$(sed 's#^node/##; s/[[:space:]]*$//' /root/drill-nodes.txt 2>/dev/null | grep . | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it holds: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{\"\\n\"}{end}' > /root/drill-nodes.txt"
+docs:
+  - title: JSONPath support
+    url: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+reset: |
+  rm -f /root/drill-nodes.txt
+solve: |
+  kubectl get nodes -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' > /root/drill-nodes.txt

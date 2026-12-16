@@ -1,0 +1,39 @@
+id: lpr-int-2
+skill: least-privilege-rbac
+title: Roles that hand out more
+scope: cluster
+target_time: 360
+variables:
+  ns: [shop, storefront]
+  file: [escalators.txt, risky-roles.txt]
+setup: |
+  rm -f /root/{{file}}
+  kubectl create clusterrole {{ns}}-binder --verb=bind --resource=clusterroles >/dev/null
+  kubectl create clusterrole {{ns}}-actor --verb=impersonate --resource=serviceaccounts >/dev/null
+  kubectl create clusterrole {{ns}}-grower --verb=escalate,get --resource=roles >/dev/null
+  kubectl create clusterrole {{ns}}-reader --verb=get,list --resource=pods,services >/dev/null
+  kubectl create clusterrole {{ns}}-deployer --verb=create,update --resource=deployments.apps >/dev/null
+task: |
+  **LL-1035 from Pret Zell:** among the ClusterRoles whose name starts with `{{ns}}-`, list those that grant
+  `escalate`, `bind` or `impersonate`, one name per line, into `/root/{{file}}` on {{control_plane}}.
+hints:
+  - "kubectl get clusterroles -o json | jq -r '.items[] | select(.metadata.name | startswith(\"{{ns}}-\")) | ...'"
+  - "select(any(.rules[]?; any(.verbs[]; . == \"escalate\" or . == \"bind\" or . == \"impersonate\")))"
+checks:
+  - name: /root/{{file}} names exactly those roles
+    explain: "binder, actor and grower each hold a verb that leads to more rights."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//; s#^clusterrole.*/##' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "{{ns}}-actor {{ns}}-binder {{ns}}-grower " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get clusterroles -o json | jq -r '.items[] | select(.metadata.name | startswith(\"{{ns}}-\")) | select(any(.rules[]?; any(.verbs[]; . == \"escalate\" or . == \"bind\" or . == \"impersonate\"))) | .metadata.name' > /root/{{file}}"
+docs:
+  - title: Privilege escalation prevention
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#privilege-escalation-prevention-and-bootstrapping
+reset: |
+  rm -f /root/{{file}}
+  for r in binder actor grower reader deployer; do kubectl delete clusterrole {{ns}}-$r --ignore-not-found >/dev/null 2>&1; done
+solve: |
+  printf '{{ns}}-binder\n{{ns}}-actor\n{{ns}}-grower\n' > /root/{{file}}

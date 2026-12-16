@@ -1,0 +1,51 @@
+id: kit-basic-3
+skill: working-kit
+title: Three one-liners
+scope: namespace
+target_time: 240
+variables:
+  ns: [shop, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -rf /root/oneliners; mkdir -p /root/oneliners
+  kubectl create deployment front --image=nginx:1.27 --replicas=2 -n {{ns}} >/dev/null
+  kubectl rollout status deployment/front -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1043 from Pret Zell:** in `/root/oneliners` on {{control_plane}}, write: `images.txt` with the image of the
+  Deployment `front` in `{{ns}}`; `nodes.txt` with the node each `front` Pod runs on, one per line; and `role.yaml`,
+  the YAML (not applied) of a Role `reader` in `{{ns}}` allowing get and list on Pods.
+hints:
+  - "kubectl get deployment front -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}'"
+  - "kubectl get pods -n {{ns}} -l app=front -o jsonpath='{range .items[*]}{.spec.nodeName}{\"\\n\"}{end}'"
+  - "kubectl create role reader -n {{ns}} --verb=get,list --resource=pods --dry-run=client -o yaml"
+checks:
+  - name: images.txt and nodes.txt are right
+    explain: One jsonpath each.
+    node_cmd:
+      run: |
+        [ "$(tr -d '[:space:]' < /root/oneliners/images.txt 2>/dev/null)" = nginx:1.27 ] || { echo "images.txt is wrong"; exit 1; }
+        want=$(kubectl get pods -n {{ns}} -l app=front -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' | sort | tr '\n' ' ')
+        got=$(grep . /root/oneliners/nodes.txt 2>/dev/null | sed 's/[[:space:]]*$//' | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "nodes.txt holds: ${got:-nothing}"; exit 1; }
+  - name: role.yaml is the Role, not applied
+    explain: "--dry-run=client -o yaml writes it without creating it."
+    node_cmd:
+      run: |
+        kubectl apply -f /root/oneliners/role.yaml --dry-run=client >/dev/null 2>&1 || { echo "role.yaml is not a valid object"; exit 1; }
+        [ "$(kubectl create -f /root/oneliners/role.yaml --dry-run=client -o jsonpath='{.kind}/{.metadata.name}/{.rules[0].verbs}')" = 'Role/reader/["get","list"]' ] || { echo "role.yaml is not the Role asked for"; exit 1; }
+        kubectl get role reader -n {{ns}} >/dev/null 2>&1 && { echo "reader was created"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - "kubectl get deployment front -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}' > /root/oneliners/images.txt"
+    - "kubectl get pods -n {{ns}} -l app=front -o jsonpath='{range .items[*]}{.spec.nodeName}{\"\\n\"}{end}' > /root/oneliners/nodes.txt"
+    - kubectl create role reader -n {{ns}} --verb=get,list --resource=pods --dry-run=client -o yaml > /root/oneliners/role.yaml
+docs:
+  - title: kubectl quick reference
+    url: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+reset: |
+  rm -rf /root/oneliners
+solve: |
+  kubectl get deployment front -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}' > /root/oneliners/images.txt
+  kubectl get pods -n {{ns}} -l app=front -o jsonpath='{range .items[*]}{.spec.nodeName}{"\n"}{end}' > /root/oneliners/nodes.txt
+  kubectl create role reader -n {{ns}} --verb=get,list --resource=pods --dry-run=client -o yaml > /root/oneliners/role.yaml

@@ -1,0 +1,45 @@
+id: lpr-int-1
+skill: least-privilege-rbac
+title: No more stars
+scope: namespace
+target_time: 420
+variables:
+  ns: [shop, storefront]
+  sa: [autoscaler, scaler]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: {{sa}}}\nrules:\n- apiGroups: ["*"]\n  resources: ["*"]\n  verbs: ["*"]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl create rolebinding {{sa}} -n {{ns}} --role={{sa}} --serviceaccount={{ns}}:{{sa}} >/dev/null
+task: |
+  **LL-1034 from Pret Zell:** the Role `{{sa}}` in `{{ns}}` allows everything. `{{sa}}` only reads Deployments (get, list,
+  watch) and changes their replica count through the scale subresource (get, update, patch). Rewrite the Role to
+  exactly that, with no wildcards.
+hints:
+  - "Deployments and deployments/scale are in the apps group."
+  - "Two rules: apps deployments [get, list, watch]; apps deployments/scale [get, update, patch]."
+checks:
+  - name: It reads Deployments and scales them
+    explain: The scale subresource is granted separately from the Deployment.
+    node_cmd:
+      run: |
+        a="-n {{ns}} --as=system:serviceaccount:{{ns}}:{{sa}}"
+        for c in "list deployments.apps" "watch deployments.apps" "update deployments.apps --subresource=scale" "patch deployments.apps --subresource=scale"; do [ "$(kubectl auth can-i $c $a)" = yes ] || { echo "it cannot $c"; exit 1; }; done
+  - name: Nothing more, and no wildcards
+    explain: "update on the Deployment itself would let it change the image."
+    node_cmd:
+      run: |
+        a="-n {{ns}} --as=system:serviceaccount:{{ns}}:{{sa}}"
+        for c in "update deployments.apps" "delete deployments.apps" "get secrets" "create pods"; do [ "$(kubectl auth can-i $c $a)" = no ] || { echo "it can still $c"; exit 1; }; done
+        kubectl get role {{sa}} -n {{ns}} -o json | jq -e '[.rules[] | .apiGroups[], .resources[], .verbs[]] | index("*")' >/dev/null && { echo "the Role still has a wildcard"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    rules:
+    - {apiGroups: [apps], resources: [deployments], verbs: [get, list, watch]}
+    - {apiGroups: [apps], resources: [deployments/scale], verbs: [get, update, patch]}
+docs:
+  - title: Referring to resources
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+solve: |
+  printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: {{sa}}}\nrules:\n- {apiGroups: [apps], resources: [deployments], verbs: [get, list, watch]}\n- {apiGroups: [apps], resources: [deployments/scale], verbs: [get, update, patch]}\n' | kubectl apply -n {{ns}} -f - >/dev/null

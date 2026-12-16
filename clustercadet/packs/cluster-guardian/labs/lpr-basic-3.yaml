@@ -1,0 +1,47 @@
+id: lpr-basic-3
+skill: least-privilege-rbac
+title: From the whole cluster to one namespace
+scope: cluster
+target_time: 360
+variables:
+  ns: [shop, storefront]
+  sa: [cert-sync, key-sync]
+namespaces: ["{{ns}}", "{{ns}}-other"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl create clusterrole {{sa}}-secrets --verb=get,list --resource=secrets >/dev/null
+  kubectl create clusterrolebinding {{sa}}-secrets --clusterrole={{sa}}-secrets --serviceaccount={{ns}}:{{sa}} >/dev/null
+task: |
+  **LL-1033 from Pret Zell:** `{{sa}}` in `{{ns}}` reads Secrets in every namespace through the ClusterRoleBinding
+  `{{sa}}-secrets`. It only works in `{{ns}}`. Make the same ClusterRole apply in `{{ns}}` only, with a RoleBinding
+  `{{sa}}-secrets` there, and remove the ClusterRoleBinding.
+hints:
+  - "A RoleBinding can name a ClusterRole: kubectl create rolebinding {{sa}}-secrets -n {{ns}} --clusterrole={{sa}}-secrets --serviceaccount={{ns}}:{{sa}}"
+  - "kubectl delete clusterrolebinding {{sa}}-secrets"
+checks:
+  - name: It reads Secrets in {{ns}} only
+    explain: A RoleBinding grants its ClusterRole in its own namespace.
+    node_cmd:
+      run: |
+        s=system:serviceaccount:{{ns}}:{{sa}}
+        [ "$(kubectl auth can-i list secrets -n {{ns}} --as=$s)" = yes ] || { echo "it cannot list Secrets in {{ns}}"; exit 1; }
+        [ "$(kubectl auth can-i list secrets -n {{ns}}-other --as=$s)" = no ] || { echo "it can still list Secrets in {{ns}}-other"; exit 1; }
+  - name: Through a RoleBinding, not the ClusterRoleBinding
+    explain: The ClusterRoleBinding is gone; the ClusterRole is reused.
+    node_cmd:
+      run: |
+        kubectl get clusterrolebinding {{sa}}-secrets >/dev/null 2>&1 && { echo "the ClusterRoleBinding still exists"; exit 1; }
+        [ "$(kubectl get rolebinding {{sa}}-secrets -n {{ns}} -o jsonpath='{.roleRef.kind}/{.roleRef.name}' 2>/dev/null)" = "ClusterRole/{{sa}}-secrets" ] || { echo "no RoleBinding {{sa}}-secrets for the ClusterRole"; exit 1; }
+solution:
+  imperative:
+    - kubectl create rolebinding {{sa}}-secrets -n {{ns}} --clusterrole={{sa}}-secrets --serviceaccount={{ns}}:{{sa}}
+    - kubectl delete clusterrolebinding {{sa}}-secrets
+docs:
+  - title: RoleBinding and ClusterRoleBinding
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+reset: |
+  kubectl delete clusterrolebinding {{sa}}-secrets --ignore-not-found >/dev/null 2>&1
+  kubectl delete clusterrole {{sa}}-secrets --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl create rolebinding {{sa}}-secrets -n {{ns}} --clusterrole={{sa}}-secrets --serviceaccount={{ns}}:{{sa}} >/dev/null
+  kubectl delete clusterrolebinding {{sa}}-secrets >/dev/null

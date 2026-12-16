@@ -1,0 +1,364 @@
+id: working-kit
+module: G0
+title: Working kit
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: A shell that saves minutes
+    story: >-
+      **LL-1041 from Pret Zell:** every finding on the auditor's list is a timed job. Before the first one,
+      set up the shell so that YAML, field names and one-line answers come in seconds.
+    minutes: 30
+    lesson:
+      - id: alias
+        title: k, completion, and the namespace you work in
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `alias k=kubectl` and shell completion (`source <(kubectl completion bash)` plus
+              `complete -o default -F __start_kubectl k`) save thousands of keystrokes. Rather than
+              typing `-n shop` every time, set the namespace of the current context:
+              `kubectl config set-context --current --namespace=shop`. Check it with `kubectl config
+              view --minify -o jsonpath='{..namespace}'`, and set it back when you move on.
+            source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+          - kind: terminal_step
+            commands:
+              - alias k=kubectl; source <(kubectl completion bash); complete -o default -F __start_kubectl k
+              - kubectl create namespace {{ns}} 2>/dev/null; k config set-context --current --namespace={{ns}} && k config view --minify -o jsonpath='{..namespace}{"\n"}'
+              - k config set-context --current --namespace=default
+            notice: The namespace followed the context; the last command set it back.
+            source: https://kubernetes.io/docs/reference/kubectl/quick-reference/#kubectl-autocomplete
+
+      - id: factory
+        title: A YAML factory
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl run`, `create deployment`, `create role` and friends accept `--dry-run=client
+              -o yaml`: they print the object instead of creating it. Redirect it to a file, add the
+              fields the generator does not know, and apply. For field names, `kubectl explain
+              pod.spec.securityContext` documents a field, and `--recursive` lists everything under
+              it.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_explain/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl run demo --image=busybox:1.36 --dry-run=client -o yaml -- sleep 3600
+              - kubectl explain pod.spec.containers.securityContext --recursive | head -30
+            notice: A ready Pod skeleton, and every securityContext field name.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_explain/
+          - kind: exercise
+            lab: kit-learn-1
+
+      - id: jsonpath
+        title: One field, from many objects
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `-o jsonpath` prints exactly the fields you ask for. `{.items[*].metadata.name}` lists
+              names on one line; `{range .items[*]}...{"\n"}{end}` prints one line per object, which is
+              what most tasks want in a file. `-o custom-columns=NAME:.metadata.name,SA:.spec.serviceAccountName`
+              does the same as a table.
+            source: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+          - kind: annotated_yaml
+            text: |
+              kubectl get pods -o jsonpath='{range .items[*]}{.metadata.name} {.spec.serviceAccountName}{"\n"}{end}'
+            notes:
+              1: "range ... end repeats for each Pod; {\"\\n\"} ends each line."
+            cover: [1]
+            source: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+          - kind: exercise
+            lab: kit-learn-2
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which flag prints an object instead of creating it?"
+                options: ["--dry-run=client -o yaml", "--validate=false", "--output=name"]
+                answer: 0
+                why: Nothing is sent to be stored; you get the YAML.
+              - q: "How do you list every field under a Pod's securityContext?"
+                options: ["kubectl explain pod.spec.securityContext --recursive", "kubectl describe pod", "kubectl get pod -o wide"]
+                answer: 0
+                why: explain documents the API schema.
+          - kind: docs_hunt
+            items:
+              - q: Find the kubectl quick reference.
+                accept: ["https://kubernetes.io/docs/reference/kubectl/quick-reference/"]
+                path: Reference → Command line tool (kubectl) → kubectl Quick Reference
+    concept_checks:
+      - q: How do you make shop the default namespace for later commands?
+        options: ["kubectl config set-context --current --namespace=shop", "export NAMESPACE=shop", "kubectl use shop"]
+        answer: 0
+        why: The namespace is part of the context.
+      - q: Which jsonpath prints one line per Pod?
+        options: ["{range .items[*]}{.metadata.name}{\"\\n\"}{end}", "{.items[*].metadata.name}", "{.metadata.name}"]
+        answer: 0
+        why: range repeats the template for each item.
+    imperative:
+      - kubectl run x --image=busybox:1.36 --dry-run=client -o yaml -- sleep 3600 > x.yaml
+      - kubectl explain pod.spec.securityContext --recursive
+      - kubectl config set-context --current --namespace=<ns>
+    yaml: |
+      alias k=kubectl
+      source <(kubectl completion bash)
+      complete -o default -F __start_kubectl k
+    know_by_heart:
+      - id: dryrun
+        kind: cloze
+        prompt: "Print a Pod's YAML without creating it: kubectl run x --image=nginx ____ -o yaml"
+        answer: "--dry-run=client"
+        source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+      - id: setns
+        kind: cloze
+        prompt: "kubectl config set-context ____ --namespace=shop"
+        answer: "--current"
+        source: https://kubernetes.io/docs/reference/kubectl/quick-reference/#kubectl-context-and-configuration
+    look_it_up:
+      - "kubectl's -o go-template, for output jsonpath cannot express"
+    hook: "k, a dry-run for every YAML, explain for every field name."
+    labs:
+      guided: kit-basic-1
+      gate: [kit-basic-2, kit-basic-3]
+    read_more:
+      - title: kubectl quick reference
+        url: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+      - title: JSONPath support
+        url: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+  intermediate:
+    title: Working on the nodes
+    story: >-
+      **LL-1044 from Ned Ing:** half the findings are on the nodes: kubelet settings, control-plane flags,
+      containers kubectl cannot see. Learn to work there, and to bring a component back when you break it.
+    minutes: 35
+    lesson:
+      - id: ssh
+        title: On a node
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `ssh <node>` from the control plane, then `sudo -i` if you are not root. `crictl` talks
+              to the container runtime: `crictl ps` (add `-a` for exited ones), `crictl logs <id>`,
+              `crictl inspect <id>`. The kubelet is a systemd service: `systemctl status kubelet`,
+              `journalctl -u kubelet --since "10 min ago"`.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - ssh {{worker1}} 'crictl ps | head -5; systemctl is-active kubelet; journalctl -u kubelet --no-pager -n 3'
+            notice: Its containers, the kubelet's state, and its last log lines.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+
+      - id: static
+        title: Static Pods
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              The API server, scheduler, controller manager and etcd are **static Pods**: the kubelet
+              runs every manifest in `/etc/kubernetes/manifests` and shows a read-only mirror in the
+              API. Edit the file and the kubelet recreates the Pod; delete the mirror with kubectl and
+              it comes straight back. Always copy the manifest **outside** that folder before
+              editing (`cp kube-apiserver.yaml /root/`): a backup left inside would run too.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+          - kind: callout
+            style: trap
+            text: >-
+              After an edit, give it a minute: `watch crictl ps --name kube-apiserver`. If the
+              container keeps exiting, `crictl logs` of the last one says why, while kubectl itself
+              cannot answer.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+          - kind: exercise
+            lab: kit-learn-3
+
+      - id: broken
+        title: When the API server does not come back
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              With the API server down, kubectl fails with *connection refused*. Look below it:
+              `crictl ps -a --name kube-apiserver` shows exited attempts, `crictl logs <id>` the
+              error (an unknown flag, a missing file), and `/var/log/pods/kube-system_kube-apiserver-*`
+              keeps the same logs on disk. Fix the manifest or restore the backup, and wait.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/
+          - kind: predict
+            q: "You add --enable-admission-plugins=NodeRestrictio (a typo) to the API server. What does kubectl show?"
+            options: ["connection refused, until fixed", "A warning", "The flag is ignored"]
+            answer: 0
+            why: The API server exits at start-up on an unknown plugin.
+            source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "You kubectl delete the kube-scheduler Pod. What happens?"
+                options: [It comes back at once, It stays gone, The node is drained]
+                answer: 0
+                why: It is a mirror of a static Pod; only removing the manifest stops it.
+          - kind: docs_hunt
+            items:
+              - q: Find the page on static Pods.
+                accept: ["https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/"]
+                path: Tasks → Configure Pods and Containers → Create static Pods
+    concept_checks:
+      - q: Where does the kubelet look for static Pod manifests on a kubeadm node?
+        options: [/etc/kubernetes/manifests, /var/lib/kubelet/pods, /etc/kubelet.d]
+        answer: 0
+        why: kubeadm sets staticPodPath to that folder.
+      - q: Where do you read why the API server's container exits, with kubectl down?
+        options: [crictl logs on the control plane, kubectl logs, journalctl -u kube-apiserver]
+        answer: 0
+        why: It runs as a container; there is no kube-apiserver unit.
+    imperative:
+      - ssh <node>
+      - crictl ps -a --name kube-apiserver
+      - crictl logs <id>
+      - journalctl -u kubelet --since "10 min ago"
+    yaml: |
+      # /etc/kubernetes/manifests/kube-scheduler.yaml
+      spec:
+        containers:
+        - command:
+          - kube-scheduler
+          - --profiling=false
+    know_by_heart:
+      - id: manifests
+        kind: field
+        prompt: "The folder of static Pod manifests on a kubeadm node"
+        answer: /etc/kubernetes/manifests
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+      - id: crictl
+        kind: cloze
+        prompt: "Show exited containers too: crictl ps ____"
+        answer: "-a"
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+    look_it_up:
+      - "The kubelet's staticPodPath setting"
+    hook: "Back up outside the folder, edit, watch crictl, read crictl logs."
+    labs:
+      guided: kit-int-1
+      gate: [kit-int-2, kit-int-3]
+    read_more:
+      - title: Create static Pods
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+      - title: Debugging Kubernetes nodes with crictl
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+  advanced:
+    title: Reading machine output fast
+    story: >-
+      **LL-1047 from Pret Zell:** audit logs, hundreds of objects, a cluster's worth of bindings: answers
+      hide in JSON. Get them out in one line.
+    minutes: 30
+    lesson:
+      - id: jq
+        title: jq for API objects and logs
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl get ... -o json | jq` answers what jsonpath cannot: filters with `select`,
+              `any`, `//` for defaults, and string building. Audit logs are one JSON object per line,
+              so `jq -c 'select(.verb=="delete" and .objectRef.resource=="secrets")'` reads them
+              directly. `-r` prints raw strings for files.
+            source: https://jqlang.org/manual/
+          - kind: terminal_step
+            commands:
+              - "printf '%s\\n' '{\"verb\":\"get\",\"user\":{\"username\":\"ana\"},\"objectRef\":{\"resource\":\"pods\",\"name\":\"a\"}}' '{\"verb\":\"delete\",\"user\":{\"username\":\"bo\"},\"objectRef\":{\"resource\":\"secrets\",\"name\":\"db\"}}' > /tmp/mini-audit.log"
+              - "jq -r 'select(.verb==\"delete\" and .objectRef.resource==\"secrets\") | .user.username + \" deleted \" + .objectRef.name' /tmp/mini-audit.log"
+            expect: bo deleted db
+            source: https://jqlang.org/manual/
+          - kind: exercise
+            lab: kit-learn-4
+
+      - id: sort
+        title: Sorting and watching
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `--sort-by=.metadata.creationTimestamp` or `--sort-by='.status.containerStatuses[0].restartCount'`
+              orders results by any field. `watch -n2 'kubectl get pods'` repeats a command, and
+              `kubectl get pods -w` streams changes. `--field-selector status.phase!=Running` filters
+              on the server.
+            source: https://kubernetes.io/docs/reference/kubectl/quick-reference/#viewing-and-finding-resources
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get pods -A --sort-by='.status.containerStatuses[0].restartCount' | tail -3
+            notice: The Pods with the most restarts, last.
+            source: https://kubernetes.io/docs/reference/kubectl/quick-reference/#viewing-and-finding-resources
+
+      - id: vim
+        title: vim for YAML
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              Tabs break YAML. In `~/.vimrc`: `set et sw=2 ts=2 ai` (spaces, indent 2, keep indent).
+              `:set paste` before pasting avoids cascading indents. `kubectl edit` uses `$EDITOR`.
+            source: https://kubernetes.io/docs/reference/kubectl/quick-reference/
+          - kind: quiz
+            questions:
+              - q: "Which vim setting turns Tab into spaces?"
+                options: [expandtab (et), shiftwidth (sw), autoindent (ai)]
+                answer: 0
+                why: sw sets the indent size; et makes it spaces.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "In jq, select(.a // false) keeps objects where"
+                options: [a is set and not false or null, a is missing, Always]
+                answer: 0
+                why: "// substitutes false when a is null or missing."
+          - kind: docs_hunt
+            items:
+              - q: Find the quick reference section on viewing and finding resources.
+                accept: ["https://kubernetes.io/docs/reference/kubectl/quick-reference/#viewing-and-finding-resources"]
+                path: Reference → kubectl Quick Reference → Viewing and finding resources
+    concept_checks:
+      - q: Which tool reads an audit log line by line as JSON?
+        options: [jq, kubectl, crictl]
+        answer: 0
+        why: Each line is a JSON object.
+      - q: Which flag orders kubectl output by a field?
+        options: ["--sort-by", "--order", "--field-selector"]
+        answer: 0
+        why: --field-selector filters; --sort-by orders.
+    imperative:
+      - "jq -c 'select(.verb==\"delete\")' /var/log/kubernetes/audit/audit.log"
+      - kubectl get pods -A --sort-by='.status.containerStatuses[0].restartCount'
+      - "kubectl get pods -A --field-selector status.phase!=Running"
+    yaml: |
+      # ~/.vimrc
+      set et sw=2 ts=2 ai
+    know_by_heart:
+      - id: raw
+        kind: cloze
+        prompt: "jq: print strings without quotes: jq ____ '.name'"
+        answer: "-r"
+        source: https://jqlang.org/manual/
+    look_it_up:
+      - "jq's group_by and length, for counting"
+    hook: "select, //, -r: one line of jq per question."
+    labs:
+      guided: kit-adv-1
+      gate: [kit-adv-2, kit-adv-3]
+    read_more:
+      - title: jq manual
+        url: https://jqlang.org/manual/

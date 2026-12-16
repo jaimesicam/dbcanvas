@@ -1,0 +1,35 @@
+id: kit-drill-3
+skill: working-kit
+kind: drill
+area: setup
+title: Sprint, a Service YAML
+scope: namespace
+target_time: 60
+variables:
+  ns: [orders, refunds]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/drill-svc.yaml
+task: |
+  Write, without creating it, the YAML of a ClusterIP Service `api` in `{{ns}}` on port 80 to target port 8080, with
+  selector `app=api`, into `/root/drill-svc.yaml`.
+hints: []
+checks:
+  - name: The Service YAML, not created
+    explain: "kubectl create service clusterip api --tcp=80:8080 -n {{ns}} --dry-run=client -o yaml (its selector is app=api)."
+    node_cmd:
+      run: |
+        v=$(kubectl create -f /root/drill-svc.yaml --dry-run=client -o jsonpath='{.kind}/{.metadata.name}/{.spec.ports[0].port}/{.spec.ports[0].targetPort}/{.spec.selector.app}' 2>/dev/null)
+        [ "$v" = "Service/api/80/8080/api" ] || { echo "the file holds: ${v:-nothing valid}"; exit 1; }
+        kubectl get service api -n {{ns}} >/dev/null 2>&1 && { echo "api was created"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - kubectl create service clusterip api --tcp=80:8080 -n {{ns}} --dry-run=client -o yaml > /root/drill-svc.yaml
+docs:
+  - title: kubectl create service
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_service_clusterip/
+reset: |
+  rm -f /root/drill-svc.yaml
+solve: |
+  kubectl create service clusterip api --tcp=80:8080 -n {{ns}} --dry-run=client -o yaml > /root/drill-svc.yaml

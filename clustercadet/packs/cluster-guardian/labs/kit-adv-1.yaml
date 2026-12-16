@@ -1,0 +1,38 @@
+id: kit-adv-1
+skill: working-kit
+title: Who deleted it?
+scope: node
+target_time: 240
+variables:
+  file: [deleter.txt, culprit.txt]
+setup: |
+  rm -f /root/{{file}}; mkdir -p /root/logs
+  {
+  for i in 1 2 3 4 5 6; do printf '{"verb":"get","user":{"username":"system:serviceaccount:shop:web"},"objectRef":{"resource":"secrets","namespace":"shop","name":"db"},"responseStatus":{"code":200}}\n'; done
+  printf '{"verb":"delete","user":{"username":"lee"},"objectRef":{"resource":"secrets","namespace":"shop","name":"old-cert"},"responseStatus":{"code":200}}\n'
+  printf '{"verb":"delete","user":{"username":"mo"},"objectRef":{"resource":"secrets","namespace":"shop","name":"payments-key"},"responseStatus":{"code":403}}\n'
+  printf '{"verb":"delete","user":{"username":"system:serviceaccount:ops:cleaner"},"objectRef":{"resource":"secrets","namespace":"shop","name":"payments-key"},"responseStatus":{"code":200}}\n'
+  printf '{"verb":"delete","user":{"username":"ana"},"objectRef":{"resource":"configmaps","namespace":"shop","name":"payments-key"},"responseStatus":{"code":200}}\n'
+  } > /root/logs/audit.log
+task: |
+  **LL-1047 from Pret Zell:** the Secret `payments-key` in `shop` was deleted. `/root/logs/audit.log` on {{control_plane}}
+  is an audit log, one JSON event per line. Write the username that actually deleted it into `/root/{{file}}`.
+hints:
+  - "jq -c 'select(.verb==\"delete\" and .objectRef.resource==\"secrets\" and .objectRef.name==\"payments-key\")' /root/logs/audit.log"
+  - "A delete that was refused (code 403) deleted nothing."
+checks:
+  - name: The user who deleted it
+    explain: "mo was refused (403); ana deleted a ConfigMap of the same name."
+    node_cmd:
+      run: |
+        [ "$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')" = "system:serviceaccount:ops:cleaner" ] || { echo "wrong user"; exit 1; }
+solution:
+  imperative:
+    - "jq -r 'select(.verb==\"delete\" and .objectRef.resource==\"secrets\" and .objectRef.name==\"payments-key\" and .responseStatus.code==200) | .user.username' /root/logs/audit.log > /root/{{file}}"
+docs:
+  - title: jq manual
+    url: https://jqlang.org/manual/
+reset: |
+  rm -rf /root/{{file}} /root/logs
+solve: |
+  jq -r 'select(.verb=="delete" and .objectRef.resource=="secrets" and .objectRef.name=="payments-key" and .responseStatus.code==200) | .user.username' /root/logs/audit.log > /root/{{file}}

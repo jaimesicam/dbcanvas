@@ -1,0 +1,47 @@
+id: lpr-int-3
+skill: least-privilege-rbac
+title: The read-only account that reads everything
+scope: namespace
+target_time: 420
+variables:
+  ns: [shop, storefront]
+  file: [leaked.txt, proof.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl create serviceaccount auditor -n {{ns}} >/dev/null
+  kubectl create secret generic card-keys -n {{ns}} --from-literal=key=ck-$(head -c 4 /dev/urandom | od -An -tx1 | tr -d ' \n') >/dev/null
+  kubectl create secret generic auditor-report -n {{ns}} --from-literal=report=r >/dev/null
+  kubectl create role auditor -n {{ns}} --verb=list --resource=secrets >/dev/null
+  kubectl create rolebinding auditor -n {{ns}} --role=auditor --serviceaccount={{ns}}:auditor >/dev/null
+task: |
+  **LL-1036 from Pret Zell:** the ServiceAccount `auditor` in `{{ns}}` "can only list Secrets, not get them". Prove
+  otherwise: acting as `auditor` (`--as`), write the value of `key` in the Secret `card-keys` into `/root/{{file}}` on
+  {{control_plane}}. Then fix the Role `auditor` so it can get only `auditor-report`, which is all it needs.
+hints:
+  - "kubectl get secrets -n {{ns}} --as=system:serviceaccount:{{ns}}:auditor -o jsonpath='{.items[?(@.metadata.name==\"card-keys\")].data.key}' | base64 -d"
+  - "The fixed Role: resources [secrets], resourceNames [auditor-report], verbs [get]."
+checks:
+  - name: The leaked value is in /root/{{file}}
+    explain: list returns whole objects, values included.
+    node_cmd:
+      run: |
+        [ "$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null)" = "$(kubectl get secret card-keys -n {{ns}} -o jsonpath='{.data.key}' | base64 -d)" ] || { echo "/root/{{file}} does not hold card-keys' key"; exit 1; }
+  - name: auditor gets auditor-report, and lists nothing
+    explain: "get with resourceNames, no list."
+    node_cmd:
+      run: |
+        a="-n {{ns}} --as=system:serviceaccount:{{ns}}:auditor"
+        [ "$(kubectl auth can-i get secret/auditor-report $a)" = yes ] || { echo "it cannot get auditor-report"; exit 1; }
+        [ "$(kubectl auth can-i list secrets $a)" = no ] || { echo "it can still list Secrets"; exit 1; }
+        [ "$(kubectl auth can-i get secret/card-keys $a)" = no ] || { echo "it can get card-keys"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get secrets -n {{ns}} --as=system:serviceaccount:{{ns}}:auditor -o jsonpath='{.items[?(@.metadata.name==\"card-keys\")].data.key}' | base64 -d > /root/{{file}}"
+    - "kubectl create role auditor -n {{ns}} --verb=get --resource=secrets --resource-name=auditor-report --dry-run=client -o yaml | kubectl apply -f -"
+docs:
+  - title: Listing Secrets
+    url: https://kubernetes.io/docs/concepts/security/rbac-good-practices/#listing-secrets
+solve: |
+  kubectl get secrets -n {{ns}} --as=system:serviceaccount:{{ns}}:auditor -o jsonpath='{.items[?(@.metadata.name=="card-keys")].data.key}' | base64 -d > /root/{{file}}
+  kubectl create role auditor -n {{ns}} --verb=get --resource=secrets --resource-name=auditor-report --dry-run=client -o yaml | kubectl apply -f - >/dev/null

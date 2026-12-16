@@ -1,0 +1,42 @@
+id: kit-adv-3
+skill: working-kit
+title: Every binding that reads Secrets
+scope: cluster
+target_time: 420
+variables:
+  ns: [shop, storefront]
+  file: [secret-readers.txt, readers.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl create role s-get -n {{ns}} --verb=get --resource=secrets >/dev/null
+  kubectl create role s-list -n {{ns}} --verb=list --resource=secrets,configmaps >/dev/null
+  kubectl create role cm-get -n {{ns}} --verb=get --resource=configmaps >/dev/null
+  printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: star}\nrules:\n- {apiGroups: [""], resources: ["*"], verbs: [get]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl create rolebinding a -n {{ns}} --role=s-get --user=ana >/dev/null
+  kubectl create rolebinding b -n {{ns}} --role=s-list --user=bo >/dev/null
+  kubectl create rolebinding c -n {{ns}} --role=cm-get --user=cy >/dev/null
+  kubectl create rolebinding d -n {{ns}} --role=star --user=di >/dev/null
+task: |
+  **LL-1049 from Pret Zell:** list every RoleBinding in `{{ns}}` whose Role allows `get` on Secrets (directly or through
+  a wildcard), one binding name per line, into `/root/{{file}}` on {{control_plane}}.
+hints:
+  - "For each binding, look up its Role's rules: a rule matches if resources has secrets or *, and verbs has get or *."
+  - "Or ask the API server per subject: kubectl auth can-i get secrets -n {{ns}} --as=<user>"
+checks:
+  - name: /root/{{file}} names exactly those bindings
+    explain: "a (get), d (get on *); b only lists, c only ConfigMaps."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//; s#^rolebinding.*/##' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "a d " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "for b in $(kubectl get rolebindings -n {{ns}} -o name); do u=$(kubectl get $b -n {{ns}} -o jsonpath='{.subjects[0].name}'); [ $(kubectl auth can-i get secrets -n {{ns}} --as=$u) = yes ] && echo ${b#*/}; done > /root/{{file}}"
+docs:
+  - title: Using RBAC authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  printf 'a\nd\n' > /root/{{file}}

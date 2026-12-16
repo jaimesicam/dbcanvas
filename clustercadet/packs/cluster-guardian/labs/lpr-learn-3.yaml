@@ -1,0 +1,37 @@
+id: lpr-learn-3
+skill: least-privilege-rbac
+kind: exercise
+title: Aggregate into view
+scope: namespace
+target_time: 240
+variables:
+  ns: [cc-learn-least-privilege-rbac]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount viewer -n {{ns}} >/dev/null 2>&1 || true
+  kubectl create rolebinding viewer -n {{ns}} --clusterrole=view --serviceaccount={{ns}}:viewer >/dev/null 2>&1 || true
+task: |
+  Create a ClusterRole `cc-learn-view-leases` that is aggregated into `view` and allows get, list and watch on Leases
+  (`coordination.k8s.io`). Then check that `viewer` in `{{ns}}` can list Leases.
+hints:
+  - "kubectl create clusterrole cc-learn-view-leases --verb=get,list,watch --resource=leases.coordination.k8s.io"
+  - "kubectl label clusterrole cc-learn-view-leases rbac.authorization.k8s.io/aggregate-to-view=true"
+checks:
+  - name: viewer can list Leases
+    explain: The label made the controller fold the rule into view.
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i list leases.coordination.k8s.io -n {{ns}} --as=system:serviceaccount:{{ns}}:viewer)" = yes ] || { echo "viewer cannot list Leases"; exit 1; }
+solution:
+  imperative:
+    - kubectl create clusterrole cc-learn-view-leases --verb=get,list,watch --resource=leases.coordination.k8s.io
+    - kubectl label clusterrole cc-learn-view-leases rbac.authorization.k8s.io/aggregate-to-view=true
+docs:
+  - title: Aggregated ClusterRoles
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#aggregated-clusterroles
+reset: |
+  kubectl delete clusterrole cc-learn-view-leases --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl create clusterrole cc-learn-view-leases --verb=get,list,watch --resource=leases.coordination.k8s.io >/dev/null
+  kubectl label clusterrole cc-learn-view-leases rbac.authorization.k8s.io/aggregate-to-view=true >/dev/null
+  sleep 3

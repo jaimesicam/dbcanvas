@@ -1,0 +1,48 @@
+id: lpr-adv-1
+skill: least-privilege-rbac
+title: Extend view without editing it
+scope: cluster
+target_time: 360
+variables:
+  ns: [shop, storefront]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount dashboard -n {{ns}} >/dev/null
+  kubectl create rolebinding dashboard-view -n {{ns}} --clusterrole=view --serviceaccount={{ns}}:dashboard >/dev/null
+task: |
+  **LL-1037 from Pret Zell:** the dashboard (ServiceAccount `dashboard` in `{{ns}}`, bound to `view`) must also read
+  Leases (`coordination.k8s.io`). Make everyone bound to `view` able to get, list and watch Leases, with a new
+  ClusterRole `view-leases`, without editing `view` itself.
+hints:
+  - "The label rbac.authorization.k8s.io/aggregate-to-view: \"true\" folds a ClusterRole into view."
+  - "kubectl create clusterrole view-leases --verb=get,list,watch --resource=leases.coordination.k8s.io, then label it."
+checks:
+  - name: dashboard can list and watch Leases
+    explain: The aggregation controller copied view-leases' rule into view.
+    node_cmd:
+      run: |
+        for i in $(seq 1 10); do [ "$(kubectl auth can-i watch leases.coordination.k8s.io -n {{ns}} --as=system:serviceaccount:{{ns}}:dashboard)" = yes ] && break; [ $i = 10 ] && { echo "dashboard cannot watch Leases"; exit 1; }; sleep 1; done
+        [ "$(kubectl auth can-i list leases.coordination.k8s.io -n {{ns}} --as=system:serviceaccount:{{ns}}:dashboard)" = yes ] || { echo "dashboard cannot list Leases"; exit 1; }
+  - name: Through a labelled view-leases, no write rights
+    explain: "Aggregated rules must stay read-only, or every view holder gets them."
+    node_cmd:
+      run: |
+        [ "$(kubectl get clusterrole view-leases -o jsonpath='{.metadata.labels.rbac\.authorization\.k8s\.io/aggregate-to-view}' 2>/dev/null)" = true ] || { echo "view-leases is missing or not labelled"; exit 1; }
+        [ "$(kubectl auth can-i delete leases.coordination.k8s.io -n {{ns}} --as=system:serviceaccount:{{ns}}:dashboard)" = no ] || { echo "dashboard can delete Leases"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRole
+    metadata:
+      name: view-leases
+      labels: {rbac.authorization.k8s.io/aggregate-to-view: "true"}
+    rules:
+    - {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, list, watch]}
+docs:
+  - title: Aggregated ClusterRoles
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#aggregated-clusterroles
+reset: |
+  kubectl delete clusterrole view-leases --ignore-not-found >/dev/null 2>&1
+solve: |
+  printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: ClusterRole\nmetadata:\n  name: view-leases\n  labels: {rbac.authorization.k8s.io/aggregate-to-view: "true"}\nrules:\n- {apiGroups: [coordination.k8s.io], resources: [leases], verbs: [get, list, watch]}\n' | kubectl apply -f - >/dev/null
+  sleep 3

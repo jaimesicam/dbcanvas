@@ -1,0 +1,35 @@
+id: lpr-learn-2
+skill: least-privilege-rbac
+kind: exercise
+title: Replace a wildcard
+scope: namespace
+target_time: 300
+variables:
+  ns: [cc-learn-least-privilege-rbac]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount restarter -n {{ns}} >/dev/null 2>&1 || true
+  printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: restarter}\nrules:\n- {apiGroups: [apps], resources: ["*"], verbs: ["*"]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl create rolebinding restarter -n {{ns}} --role=restarter --serviceaccount={{ns}}:restarter >/dev/null 2>&1 || true
+task: |
+  The Role `restarter` in `{{ns}}` uses wildcards. `restarter` only runs `kubectl rollout restart deployment`, which
+  needs get and patch on Deployments. Rewrite the Role to exactly that.
+hints:
+  - "kubectl create role restarter -n {{ns}} --verb=get,patch --resource=deployments.apps --dry-run=client -o yaml | kubectl apply -f -"
+checks:
+  - name: get and patch Deployments, nothing else
+    explain: rollout restart patches an annotation on the Pod template.
+    node_cmd:
+      run: |
+        a="-n {{ns}} --as=system:serviceaccount:{{ns}}:restarter"
+        [ "$(kubectl auth can-i patch deployments.apps $a)" = yes ] || { echo "it cannot patch deployments"; exit 1; }
+        [ "$(kubectl auth can-i delete deployments.apps $a)" = no ] || { echo "it can delete deployments"; exit 1; }
+        [ "$(kubectl auth can-i create daemonsets.apps $a)" = no ] || { echo "it can create daemonsets"; exit 1; }
+solution:
+  imperative:
+    - kubectl create role restarter -n {{ns}} --verb=get,patch --resource=deployments.apps --dry-run=client -o yaml | kubectl apply -f -
+docs:
+  - title: RBAC good practices
+    url: https://kubernetes.io/docs/concepts/security/rbac-good-practices/#least-privilege
+solve: |
+  kubectl create role restarter -n {{ns}} --verb=get,patch --resource=deployments.apps --dry-run=client -o yaml | kubectl apply -f - >/dev/null

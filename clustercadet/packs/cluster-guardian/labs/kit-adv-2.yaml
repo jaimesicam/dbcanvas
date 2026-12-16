@@ -1,0 +1,42 @@
+id: kit-adv-2
+skill: working-kit
+title: Deployments short of replicas
+scope: cluster
+target_time: 300
+variables:
+  ns: [shop, storefront]
+  file: [short.txt, degraded.txt]
+namespaces: ["{{ns}}", "{{ns}}-b"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl create deployment ok-one --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl create deployment broken --image=nginx:9.99-nope -n {{ns}} >/dev/null
+  kubectl create deployment ok-two --image=busybox:1.36 --replicas=2 -n {{ns}}-b -- sleep 86400 >/dev/null
+  kubectl create deployment half --image=busybox:1.36 --replicas=2 -n {{ns}}-b -- sleep 86400 >/dev/null
+  kubectl rollout status deployment/half -n {{ns}}-b --timeout=120s >/dev/null
+  kubectl patch deployment half -n {{ns}}-b --type=json -p '[{"op":"add","path":"/spec/template/spec/nodeSelector","value":{"cc-nowhere":"true"}},{"op":"add","path":"/spec/strategy","value":{"type":"Recreate"}}]' >/dev/null
+  kubectl rollout status deployment/ok-one -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/ok-two -n {{ns}}-b --timeout=120s >/dev/null
+task: |
+  **LL-1048 from Pret Zell:** in `{{ns}}` and `{{ns}}-b`, list the Deployments with fewer ready replicas than they ask
+  for, as `namespace/name`, one per line, into `/root/{{file}}` on {{control_plane}}.
+hints:
+  - "kubectl get deployments -A -o json | jq -r '.items[] | select((.status.readyReplicas // 0) < .spec.replicas) | ...'"
+  - "readyReplicas is missing, not 0, when none are ready: use // 0."
+checks:
+  - name: /root/{{file}} names exactly those
+    explain: "broken cannot pull its image; half cannot be scheduled. // 0 catches the missing readyReplicas."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "{{ns}}-b/half {{ns}}/broken " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get deployments -A -o json | jq -r '.items[] | select(.metadata.namespace==\"{{ns}}\" or .metadata.namespace==\"{{ns}}-b\") | select((.status.readyReplicas // 0) < .spec.replicas) | .metadata.namespace + \"/\" + .metadata.name' > /root/{{file}}"
+docs:
+  - title: jq manual
+    url: https://jqlang.org/manual/
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  printf '{{ns}}/broken\n{{ns}}-b/half\n' > /root/{{file}}

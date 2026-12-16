@@ -1,0 +1,32 @@
+id: kit-learn-3
+skill: working-kit
+kind: exercise
+title: crictl on the control plane
+scope: node
+target_time: 180
+setup: |
+  rm -f /root/cc-learn-etcd-image.txt
+task: |
+  On {{control_plane}}, without kubectl, write the image of the running etcd container into
+  `/root/cc-learn-etcd-image.txt`.
+hints:
+  - "crictl ps --name etcd shows its image id; crictl inspect <id> shows the full name."
+  - "crictl inspect -o go-template --template '{{.status.image.image}}' $(crictl ps -q --name etcd)"
+checks:
+  - name: The etcd image
+    explain: crictl talks to containerd directly, so it works even when the API server does not.
+    node_cmd:
+      run: |
+        want=$(kubectl get pod -n kube-system -l component=etcd -o jsonpath='{.items[0].spec.containers[0].image}')
+        got=$(head -n1 /root/cc-learn-etcd-image.txt 2>/dev/null | tr -d '[:space:]')
+        case "$got" in *"${want##*/}"*) ;; *) echo "it holds ${got:-nothing}, not $want"; exit 1;; esac
+solution:
+  imperative:
+    - "crictl inspect $(crictl ps -q --name etcd) | jq -r .status.image.image > /root/cc-learn-etcd-image.txt"
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+reset: |
+  rm -f /root/cc-learn-etcd-image.txt
+solve: |
+  crictl inspect $(crictl ps -q --name etcd | head -n1) | jq -r .status.image.image > /root/cc-learn-etcd-image.txt

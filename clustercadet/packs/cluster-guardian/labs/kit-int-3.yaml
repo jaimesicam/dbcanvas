@@ -1,0 +1,32 @@
+id: kit-int-3
+skill: working-kit
+title: A node gone NotReady
+scope: node
+target_time: 300
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'systemctl stop kubelet'
+task: |
+  **LL-1046 from Ned Ing:** {{worker2}} went NotReady. Find out why on the node and bring it back Ready, in a way that
+  also survives the node's next reboot.
+hints:
+  - "ssh {{worker2}} systemctl status kubelet"
+  - "systemctl enable --now kubelet"
+checks:
+  - name: "{{worker2}} is Ready, and the kubelet runs and is enabled"
+    explain: "The kubelet reports the node's status; enabled means it starts at boot."
+    node_cmd:
+      run: |
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'systemctl is-active kubelet >/dev/null && systemctl is-enabled kubelet >/dev/null' || { echo "the kubelet on {{worker2}} is not active and enabled"; exit 1; }
+        kubectl wait --for=condition=Ready node/{{worker2}} --timeout=60s >/dev/null 2>&1 || { echo "{{worker2}} is not Ready"; exit 1; }
+solution:
+  imperative:
+    - ssh {{worker2}} systemctl status kubelet
+    - ssh {{worker2}} systemctl enable --now kubelet
+docs:
+  - title: Debugging Kubernetes nodes with crictl
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'systemctl enable --now kubelet' >/dev/null 2>&1
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'systemctl enable --now kubelet'
+  kubectl wait --for=condition=Ready node/{{worker2}} --timeout=120s >/dev/null

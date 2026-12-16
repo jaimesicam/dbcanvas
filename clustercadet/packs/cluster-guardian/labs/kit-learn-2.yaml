@@ -1,0 +1,36 @@
+id: kit-learn-2
+skill: working-kit
+kind: exercise
+title: One line per Pod
+scope: namespace
+target_time: 120
+variables:
+  ns: [cc-learn-working-kit]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/cc-learn-images.txt
+  kubectl run one -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null 2>&1 || true
+  kubectl run two -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+task: |
+  Write every Pod in `{{ns}}` with its first container's image, one per line as `name image`, into
+  `/root/cc-learn-images.txt`.
+hints:
+  - "kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].image}{\"\\n\"}{end}'"
+checks:
+  - name: Each Pod and its image
+    explain: range ... end gives one line per Pod.
+    node_cmd:
+      run: |
+        want=$(kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].image}{"\n"}{end}' | sort | tr '\n' ',')
+        got=$(sed 's/[[:space:]]*$//; s/[[:space:]]\+/ /g' /root/cc-learn-images.txt 2>/dev/null | grep . | sort | tr '\n' ',')
+        [ -n "$got" ] && [ "$got" = "$want" ] || { echo "it holds: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].image}{\"\\n\"}{end}' > /root/cc-learn-images.txt"
+docs:
+  - title: JSONPath support
+    url: https://kubernetes.io/docs/reference/kubectl/jsonpath/
+reset: |
+  rm -f /root/cc-learn-images.txt
+solve: |
+  kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[0].image}{"\n"}{end}' > /root/cc-learn-images.txt

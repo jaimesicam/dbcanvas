@@ -1,0 +1,52 @@
+id: lpr-basic-2
+skill: least-privilege-rbac
+title: Which binding grants it?
+scope: cluster
+target_time: 360
+variables:
+  ns: [shop, storefront]
+  file: [culprit.txt, binding.txt]
+namespaces: ["{{ns}}", "{{ns}}-ops"]
+setup: |
+  rm -f /root/{{file}}
+  kubectl create serviceaccount janitor -n {{ns}} >/dev/null
+  kubectl create role read-pods -n {{ns}} --verb=get,list --resource=pods >/dev/null
+  kubectl create rolebinding janitor-read -n {{ns}} --role=read-pods --serviceaccount={{ns}}:janitor >/dev/null
+  kubectl create clusterrole {{ns}}-cleanup --verb=get,list,delete --resource=pods >/dev/null
+  kubectl create rolebinding ops-tools -n {{ns}}-ops --clusterrole=view --serviceaccount={{ns}}:janitor >/dev/null
+  kubectl create rolebinding maintenance -n {{ns}} --clusterrole={{ns}}-cleanup --serviceaccount={{ns}}:janitor --serviceaccount={{ns}}:default >/dev/null
+task: |
+  **LL-1032 from Pret Zell:** the ServiceAccount `janitor` in `{{ns}}` can delete Pods in `{{ns}}`, and it should not.
+  Write the name of the binding that grants it into `/root/{{file}}` on {{control_plane}}, then remove only janitor's
+  right to delete Pods there, keeping its other rights and leaving the binding's other subjects alone.
+hints:
+  - "kubectl get rolebindings,clusterrolebindings -A -o wide | grep janitor"
+  - "The binding maintenance names two subjects: remove janitor from its subjects (kubectl edit rolebinding maintenance -n {{ns}})."
+checks:
+  - name: /root/{{file}} names the binding
+    explain: "maintenance grants {{ns}}-cleanup, which has delete on pods."
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]'); v=${v#*/}
+        [ "$v" = maintenance ] || { echo "it names ${v:-nothing}"; exit 1; }
+  - name: janitor can no longer delete Pods, and keeps the rest
+    explain: "Its read rights come from janitor-read and ops-tools, which stay."
+    node_cmd:
+      run: |
+        j=system:serviceaccount:{{ns}}:janitor
+        [ "$(kubectl auth can-i delete pods -n {{ns}} --as=$j)" = no ] || { echo "janitor can still delete Pods"; exit 1; }
+        [ "$(kubectl auth can-i list pods -n {{ns}} --as=$j)" = yes ] || { echo "janitor can no longer list Pods"; exit 1; }
+        [ "$(kubectl auth can-i list pods -n {{ns}}-ops --as=$j)" = yes ] || { echo "janitor lost view in {{ns}}-ops"; exit 1; }
+        [ "$(kubectl auth can-i delete pods -n {{ns}} --as=system:serviceaccount:{{ns}}:default)" = yes ] || { echo "default lost its right too"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get rolebindings,clusterrolebindings -A -o json | jq -r '.items[] | select(any(.subjects[]?; .name==\"janitor\")) | .metadata.name + \" -> \" + .roleRef.name'"
+    - "kubectl edit rolebinding maintenance -n {{ns}}   # remove janitor from subjects"
+docs:
+  - title: Using RBAC authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/
+reset: |
+  kubectl delete clusterrole {{ns}}-cleanup --ignore-not-found >/dev/null 2>&1
+solve: |
+  echo maintenance > /root/{{file}}
+  kubectl patch rolebinding maintenance -n {{ns}} --type=json -p '[{"op":"replace","path":"/subjects","value":[{"kind":"ServiceAccount","name":"default","namespace":"{{ns}}"}]}]' >/dev/null

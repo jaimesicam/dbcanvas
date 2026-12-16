@@ -1,0 +1,42 @@
+id: lpr-learn-1
+skill: least-privilege-rbac
+kind: exercise
+title: Narrow a ServiceAccount
+scope: namespace
+target_time: 300
+variables:
+  ns: [cc-learn-least-privilege-rbac]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount logreader -n {{ns}} >/dev/null 2>&1 || true
+  kubectl create rolebinding logreader-edit -n {{ns}} --clusterrole=edit --serviceaccount={{ns}}:logreader >/dev/null 2>&1 || true
+task: |
+  `logreader` in `{{ns}}` has `edit`. It only needs to list Pods and read their logs. Replace its binding with a Role
+  and RoleBinding named `logreader` giving exactly that, and delete `logreader-edit`.
+hints:
+  - "Logs are the subresource pods/log: --resource=pods,pods/log with --verb=get,list"
+  - "kubectl create rolebinding logreader -n {{ns}} --role=logreader --serviceaccount={{ns}}:logreader"
+checks:
+  - name: It lists Pods and reads logs, nothing else
+    explain: "pods/log is granted separately from pods."
+    node_cmd:
+      run: |
+        a="-n {{ns}} --as=system:serviceaccount:{{ns}}:logreader"
+        [ "$(kubectl auth can-i list pods $a)" = yes ] || { echo "it cannot list pods"; exit 1; }
+        [ "$(kubectl auth can-i get pods --subresource=log $a)" = yes ] || { echo "it cannot read logs"; exit 1; }
+        [ "$(kubectl auth can-i delete pods $a)" = no ] || { echo "it can delete pods"; exit 1; }
+        [ "$(kubectl auth can-i get secrets $a)" = no ] || { echo "it can read Secrets"; exit 1; }
+        kubectl get rolebinding logreader-edit -n {{ns}} >/dev/null 2>&1 && { echo "logreader-edit still exists"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - kubectl create role logreader -n {{ns}} --verb=get,list --resource=pods,pods/log
+    - kubectl create rolebinding logreader -n {{ns}} --role=logreader --serviceaccount={{ns}}:logreader
+    - kubectl delete rolebinding logreader-edit -n {{ns}}
+docs:
+  - title: Referring to resources
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-resources
+solve: |
+  kubectl create role logreader -n {{ns}} --verb=get,list --resource=pods,pods/log >/dev/null
+  kubectl create rolebinding logreader -n {{ns}} --role=logreader --serviceaccount={{ns}}:logreader >/dev/null
+  kubectl delete rolebinding logreader-edit -n {{ns}} >/dev/null
