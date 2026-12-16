@@ -11,9 +11,12 @@ task: |
   **LL-925 from Ned Ing:** a vendor's debug helper breaks under any seccomp filter. In `{{ns}}`, run a Pod `{{pod}}`
   with two `busybox:1.36` containers running `sleep 86400`: `app` and `helper`. The Pod as a whole uses the
   runtime's default profile; only `helper` runs unconfined.
-hints: []
+hints:
+  - "The Pod's securityContext sets RuntimeDefault for both containers."
+  - "helper's own securityContext: {seccompProfile: {type: Unconfined}} overrides it."
 checks:
   - name: app is filtered, helper is not
+    explain: "app must show Seccomp: 2 and helper 0."
     node_cmd:
       run: |
         kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=40s >/dev/null 2>&1
@@ -21,6 +24,7 @@ checks:
         b=$(kubectl exec {{pod}} -n {{ns}} -c helper -- grep '^Seccomp:' /proc/1/status 2>/dev/null | awk '{print $2}')
         [ "$a/$b" = 2/0 ] || { echo "Seccomp modes: app ${a:-?}, helper ${b:-?}"; exit 1; }
   - name: The Pod's default is RuntimeDefault
+    explain: "The default for the Pod must be RuntimeDefault, so containers added later are filtered."
     jsonpath: {kind: pod, name: "{{pod}}", ns: "{{ns}}", path: "{.spec.securityContext.seccompProfile.type}", equals: RuntimeDefault}
 solution:
   yaml: |

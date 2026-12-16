@@ -1,0 +1,30 @@
+id: seccomp-drill-1
+skill: seccomp
+kind: drill
+area: system
+title: Default filter, fast
+scope: namespace
+target_time: 60
+variables:
+  ns: [orders, refunds]
+  pod: [tally, ledger]
+namespaces: ["{{ns}}"]
+task: |
+  Run a Pod `{{pod}}` in `{{ns}}` (image `busybox:1.36`, command `sleep 3600`) whose containers use the container
+  runtime's default seccomp profile.
+hints: []
+checks:
+  - name: "{{pod}} uses RuntimeDefault"
+    explain: "securityContext: {seccompProfile: {type: RuntimeDefault}} at the Pod level (or on the container)."
+    node_cmd:
+      run: |
+        v=$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath='{.spec.securityContext.seccompProfile.type}{.spec.containers[0].securityContext.seccompProfile.type}' 2>/dev/null)
+        [ "$v" = RuntimeDefault ] || { echo "it uses ${v:-no profile}"; exit 1; }
+solution:
+  imperative:
+    - "kubectl run {{pod}} -n {{ns}} --image=busybox:1.36 --overrides='{\"spec\":{\"securityContext\":{\"seccompProfile\":{\"type\":\"RuntimeDefault\"}}}}' -- sleep 3600"
+docs:
+  - title: seccomp tutorial
+    url: https://kubernetes.io/docs/tutorials/security/seccomp/
+solve: |
+  kubectl run {{pod}} -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"securityContext":{"seccompProfile":{"type":"RuntimeDefault"}}}}' -- sleep 3600 >/dev/null

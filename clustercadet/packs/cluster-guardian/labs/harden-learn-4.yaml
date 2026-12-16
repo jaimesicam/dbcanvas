@@ -1,0 +1,33 @@
+id: harden-learn-4
+skill: component-hardening
+kind: exercise
+title: Back to localhost
+scope: node
+target_time: 180
+setup: |
+  mkdir -p /root/cc-learn
+  cp /etc/kubernetes/manifests/kube-scheduler.yaml /root/cc-learn/kube-scheduler.yaml
+  sed -i 's#--bind-address=127.0.0.1#--bind-address=0.0.0.0#' /root/cc-learn/kube-scheduler.yaml
+task: |
+  `/root/cc-learn/kube-scheduler.yaml` on {{control_plane}} is a copy of the scheduler's manifest (not run) in which
+  someone opened the scheduler's port to every address. Put it back to the node only.
+hints:
+  - "grep bind-address /root/cc-learn/kube-scheduler.yaml"
+  - "--bind-address=127.0.0.1"
+checks:
+  - name: The scheduler binds to 127.0.0.1
+    explain: 0.0.0.0 listens on every interface; 127.0.0.1 only on the node itself.
+    node_cmd:
+      run: |
+        f=/root/cc-learn/kube-scheduler.yaml
+        grep -q -- '--bind-address=127.0.0.1' $f && ! grep -q -- '--bind-address=0.0.0.0' $f || { echo "it has: $(grep -o -- '--bind-address=[^ ]*' $f)"; exit 1; }
+solution:
+  imperative:
+    - "sed -i 's#--bind-address=0.0.0.0#--bind-address=127.0.0.1#' /root/cc-learn/kube-scheduler.yaml"
+docs:
+  - title: kube-scheduler
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
+reset: |
+  rm -f /root/cc-learn/kube-scheduler.yaml
+solve: |
+  sed -i 's#--bind-address=0.0.0.0#--bind-address=127.0.0.1#' /root/cc-learn/kube-scheduler.yaml

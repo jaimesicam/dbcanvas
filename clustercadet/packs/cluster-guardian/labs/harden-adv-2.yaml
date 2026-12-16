@@ -1,0 +1,46 @@
+id: harden-adv-2
+skill: component-hardening
+title: Keys readable by anyone
+scope: cluster
+target_time: 240
+setup: |
+  mkdir -p /root/.clustercadet
+  m=/root/.clustercadet/lab-{{instance}}-modes
+  : > $m
+  for f in /etc/kubernetes/admin.conf /etc/kubernetes/pki/ca.key /etc/kubernetes/pki/sa.key /var/lib/etcd; do echo "$(stat -c %a $f) $f" >> $m; done
+  chmod 644 /etc/kubernetes/admin.conf /etc/kubernetes/pki/ca.key /etc/kubernetes/pki/sa.key
+  chmod 755 /var/lib/etcd
+task: |
+  **LL-958 from Pret Zell:** on {{control_plane}}, the benchmark's file checks fail: the admin kubeconfig, private
+  keys of the cluster and etcd's data folder can be read by any user on the node. Fix every file and folder the
+  benchmark checks in `/etc/kubernetes` and `/var/lib/etcd`.
+hints:
+  - "stat -c '%a %n' /etc/kubernetes/*.conf /etc/kubernetes/pki/*.key /var/lib/etcd"
+  - "Kubeconfigs and keys 600; etcd's data folder 700."
+checks:
+  - name: Kubeconfigs and private keys are 600
+    explain: A readable admin.conf is cluster-admin for anyone on the node; a readable ca.key lets them mint certificates.
+    node_cmd:
+      run: |
+        for f in /etc/kubernetes/*.conf /etc/kubernetes/pki/*.key /etc/kubernetes/pki/etcd/*.key; do
+          [ -e "$f" ] || continue
+          m=$(stat -c %a "$f"); [ "$m" = 600 ] || { echo "$f is $m"; exit 1; }
+        done
+  - name: /var/lib/etcd is 700
+    explain: etcd's data holds every object in the cluster, Secrets included.
+    node_cmd:
+      run: |
+        m=$(stat -c %a /var/lib/etcd); [ "$m" = 700 ] || { echo "/var/lib/etcd is $m"; exit 1; }
+solution:
+  imperative:
+    - chmod 600 /etc/kubernetes/*.conf /etc/kubernetes/pki/*.key /etc/kubernetes/pki/etcd/*.key
+    - chmod 700 /var/lib/etcd
+docs:
+  - title: PKI certificates and requirements
+    url: https://kubernetes.io/docs/setup/best-practices/certificates/
+reset: |
+  m=/root/.clustercadet/lab-{{instance}}-modes
+  if [ -f $m ]; then while read -r mode f; do chmod "$mode" "$f"; done < $m; rm -f $m; fi
+solve: |
+  chmod 600 /etc/kubernetes/*.conf /etc/kubernetes/pki/*.key /etc/kubernetes/pki/etcd/*.key 2>/dev/null
+  chmod 700 /var/lib/etcd

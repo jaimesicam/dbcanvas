@@ -11,15 +11,19 @@ setup: |
 task: |
   **LL-924 from Pret Zell:** teams forget to set a seccomp profile. Make the kubelet on `{{worker1}}` give every
   container that sets none the runtime's default profile, and keep the node Ready.
-hints: []
+hints:
+  - "The setting is in /var/lib/kubelet/config.yaml on {{worker1}} (ssh {{worker1}})."
+  - "seccompDefault: true, then systemctl restart kubelet."
 checks:
   - name: The kubelet on {{worker1}} defaults to RuntimeDefault
+    explain: "seccompDefault: true must be in the kubelet's config on {{worker1}}."
     node_cmd:
       run: |
         v=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'grep "^seccompDefault:" /var/lib/kubelet/config.yaml' 2>/dev/null | awk '{print $2}')
         [ "$v" = true ] || { echo "seccompDefault is ${v:-unset}"; exit 1; }
         kubectl wait --for=condition=Ready node/{{worker1}} --timeout=30s >/dev/null 2>&1 || { echo "{{worker1}} is not Ready"; exit 1; }
   - name: A Pod with no profile on {{worker1}} is filtered
+    explain: "The check runs a Pod with no profile on {{worker1}}; its container must show Seccomp: 2."
     node_cmd:
       run: |
         kubectl delete pod cc-probe -n {{ns}} --ignore-not-found --wait=true >/dev/null 2>&1

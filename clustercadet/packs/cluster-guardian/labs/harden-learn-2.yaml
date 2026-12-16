@@ -1,0 +1,37 @@
+id: harden-learn-2
+skill: component-hardening
+kind: exercise
+title: Edit a manifest, safely
+scope: node
+target_time: 240
+setup: |
+  mkdir -p /root/cc-learn
+  cp /etc/kubernetes/manifests/kube-controller-manager.yaml /root/cc-learn/kube-controller-manager.yaml
+  sed -i '/--profiling/d' /root/cc-learn/kube-controller-manager.yaml
+task: |
+  `/root/cc-learn/kube-controller-manager.yaml` on {{control_plane}} is a copy of the controller manager's manifest
+  (the copy is not run). Add the flag that turns off its profiling endpoints, keeping the file valid YAML with
+  the flag among the command's other flags.
+hints:
+  - "The flags are the items of spec.containers[0].command, one per line, each starting with - --."
+  - "Add the line    - --profiling=false right under    - kube-controller-manager, with the same indentation."
+checks:
+  - name: --profiling=false is one of the command's flags
+    explain: "Indentation matters: the line must sit at the same depth as the other flags, or the kubelet cannot read the manifest."
+    node_cmd:
+      run: |
+        f=/root/cc-learn/kube-controller-manager.yaml
+        a=$(grep -n -- '^    - kube-controller-manager$' $f | cut -d: -f1)
+        p=$(grep -n -- '^    - --profiling=false$' $f | cut -d: -f1)
+        [ -n "$p" ] || { echo "no line '    - --profiling=false' at the flags' indentation"; exit 1; }
+        [ -n "$a" ] && [ "$p" -gt "$a" ] || { echo "the flag is not in the command list"; exit 1; }
+solution:
+  imperative:
+    - "sed -i 's#^    - kube-controller-manager$#    - kube-controller-manager\\n    - --profiling=false#' /root/cc-learn/kube-controller-manager.yaml"
+docs:
+  - title: kube-controller-manager
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/
+reset: |
+  rm -f /root/cc-learn/kube-controller-manager.yaml
+solve: |
+  sed -i 's#^    - kube-controller-manager$#    - kube-controller-manager\n    - --profiling=false#' /root/cc-learn/kube-controller-manager.yaml

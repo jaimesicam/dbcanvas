@@ -9,9 +9,13 @@ setup: |
 task: |
   **LL-951 from Pret Zell:** the benchmark flags the scheduler and the controller manager on {{control_plane}}:
   both serve profiling data. Turn profiling off on both, and make sure both run again afterwards.
-hints: []
+hints:
+  - "The flags are in /etc/kubernetes/manifests/kube-scheduler.yaml and kube-controller-manager.yaml."
+  - "Add - --profiling=false to each command list, at the same indentation as the other flags."
+  - "kubectl -n kube-system get pods -l tier=control-plane shows them coming back."
 checks:
   - name: Both run with --profiling=false
+    explain: "Both manifests need the flag; the kubelet restarts each component when its file changes."
     node_cmd:
       run: |
         for c in kube-scheduler kube-controller-manager; do
@@ -19,6 +23,7 @@ checks:
           ps -eo args | grep -v grep | grep "^$c " | grep -q -- '--profiling=false' || { echo "the running $c does not have it yet"; exit 1; }
         done
   - name: Both are Ready
+    explain: "A typo or wrong indentation keeps the component down: crictl ps -a shows its exited container."
     node_cmd:
       run: |
         kubectl -n kube-system wait --for=condition=Ready pod -l 'component in (kube-scheduler,kube-controller-manager)' --timeout=45s >/dev/null 2>&1 || { echo "not both Ready"; exit 1; }

@@ -16,14 +16,18 @@ task: |
   **LL-956 from Pret Zell:** on a cloud, `169.254.169.254` hands out the node's credentials to anyone who asks.
   With one NetworkPolicy `block-metadata` in `{{ns}}`, stop every Pod there from reaching that address,
   while all other outgoing traffic keeps working.
-hints: []
+hints:
+  - "One NetworkPolicy, podSelector: {}, policyTypes: [Egress]."
+  - "egress: - to: - ipBlock: {cidr: 0.0.0.0/0, except: [169.254.169.254/32]}"
 checks:
   - name: block-metadata allows all egress except 169.254.169.254/32
+    explain: "The policy must select every Pod, restrict egress only, and allow 0.0.0.0/0 except the metadata address."
     node_cmd:
       run: |
         v=$(kubectl get netpol block-metadata -n {{ns}} -o jsonpath='{.spec.podSelector}|{.spec.policyTypes}|{.spec.egress[*].to[*].ipBlock.cidr}|{.spec.egress[*].to[*].ipBlock.except}' 2>/dev/null)
         [ "$v" = '{}|["Egress"]|0.0.0.0/0|["169.254.169.254/32"]' ] || { echo "block-metadata: ${v:-missing}"; exit 1; }
   - name: Other egress still works
+    explain: "client must still reach the api Service: an egress allow list without 0.0.0.0/0 would cut it off."
     node_cmd:
       run: |
         for i in 1 2 3 4 5; do [ "$(kubectl exec client -n {{ns}} -- curl -s -m 3 http://api/ 2>/dev/null)" = api ] && exit 0; sleep 2; done

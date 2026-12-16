@@ -1,6 +1,8 @@
 id: component-hardening
 module: G6
 title: Hardening the components
+needs:
+  addons: [kube-bench]
 docs_version: "1.35"
 gate: {recall_min: 0.9, lab_time_factor: 2}
 levels:
@@ -9,41 +11,131 @@ levels:
     story: >-
       **LL-951 from Pret Zell:** the benchmark report lists profiling endpoints, an
       unauthenticated kubelet port, and kubelets that can change other nodes.
-    card:
-      - text: >-
-          Control-plane components take their settings as flags in their static Pod manifests;
-          editing a manifest restarts the component. `--profiling=false` closes their profiling
-          endpoints. The kubelet's `readOnlyPort` (10255) serves Pod details without authentication,
-          so keep it 0. The `NodeRestriction` admission plugin lets a kubelet change only its own Node
-          and the Pods bound to it.
-        source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#noderestriction
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: k1, label: kubelet of kube02, sub: its own credentials, x: 20, y: 75, w: 180, h: 56, tone: node}
-            - {id: nr, label: NodeRestriction, sub: admission, x: 250, y: 75, w: 160, h: 56, tone: control}
-            - {id: own, label: Node kube02, sub: allowed, x: 470, y: 20, w: 160, h: 56, tone: data}
-            - {id: other, label: Node kube03, sub: forbidden, x: 470, y: 135, w: 160, h: 56}
-          arrows:
-            - {id: a1, from: k1, to: nr}
-            - {id: a2, from: nr, to: own}
-            - {id: a3, from: nr, to: other}
-          steps:
-            - caption: A kubelet sends an update with its node credentials.
-              travel: a1
-              highlight: [nr]
-              predict:
-                q: Without NodeRestriction, can kube02's kubelet label kube03?
-                options: ["Yes", "No", "Only with --force"]
+    minutes: 40
+    lesson:
+      - id: benchmark
+        title: What a benchmark is, and how to run one
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              The **CIS Kubernetes Benchmark** is a list of checks for every component: flags of the
+              API server, controller manager, scheduler and etcd, the kubelet's config, and the
+              permissions of the files they read. **kube-bench** runs those checks on a node and
+              prints `[PASS]`, `[FAIL]` or `[WARN]` for each, numbered like the benchmark (for
+              example `1.3.2 Ensure that the --profiling argument is set to false`), with the fix
+              under "Remediations". It runs as a Job with the node's folders mounted, so it can read
+              the manifests and config files.
+            source: https://github.com/aquasecurity/kube-bench
+          - kind: exercise
+            lab: harden-learn-1
+          - kind: callout
+            style: fast
+            text: >-
+              `kubectl logs job/kube-bench -n <ns> | grep -A2 FAIL` shows the failures with their
+              numbers; `grep -A5 '^1.3.2'` in the Remediations part shows how to fix one.
+            source: https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md
+
+      - id: flags
+        title: Control-plane flags live in static Pod manifests
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              On a kubeadm control plane, the API server, controller manager, scheduler and etcd are
+              static Pods: their flags are the `command` list in
+              `/etc/kubernetes/manifests/<component>.yaml`. The kubelet restarts a component when its
+              file changes. A common finding is `--profiling`: on by default, it serves
+              performance data (`/debug/pprof`) that helps an attacker; `--profiling=false` closes it.
+            source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
+          - kind: file_edit
+            path: /etc/kubernetes/manifests/kube-scheduler.yaml
+            before: |
+                  - kube-scheduler
+                  - --authentication-kubeconfig=/etc/kubernetes/scheduler.conf
+            after: |
+                  - kube-scheduler
+                  - --profiling=false
+                  - --authentication-kubeconfig=/etc/kubernetes/scheduler.conf
+            commands:
+              - cp /etc/kubernetes/manifests/kube-scheduler.yaml /root/kube-scheduler.yaml.bak
+              - vim /etc/kubernetes/manifests/kube-scheduler.yaml
+              - kubectl -n kube-system get pods -l component=kube-scheduler -w
+            notice: The Pod's age resets when the kubelet restarts it with the new flag.
+            source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
+          - kind: callout
+            style: trap
+            text: >-
+              A backup left in `/etc/kubernetes/manifests/` is run too: the kubelet starts every file
+              there, and two schedulers fight over the same port. Keep backups in `/root`.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+
+      - id: readonly
+        title: The kubelet's read-only port
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              The kubelet serves an API on port 10250 (authenticated) and, if `readOnlyPort` is set, a
+              second one on 10255 with **no authentication at all**: `/pods` lists every Pod on the
+              node with its environment. Its settings are in `/var/lib/kubelet/config.yaml` on each
+              node, not in a manifest. Set `readOnlyPort: 0` (or remove the line: 0 is the default),
+              then `systemctl restart kubelet` on that node.
+            source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - grep -E 'readOnlyPort|anonymous|mode:' /var/lib/kubelet/config.yaml
+              - ss -tlnp | grep kubelet
+            notice: Only 10250 (and 10248, the local health port) should be listening for the kubelet.
+            source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+          - kind: predict
+            q: You change readOnlyPort to 0 in config.yaml and do nothing else. Is the port closed?
+            options: ["No: the kubelet reads its config at start", "Yes: the kubelet watches the file", "Only after the node reboots"]
+            answer: 0
+            why: systemctl restart kubelet applies it; running Pods are not affected by the restart.
+
+      - id: noderestriction
+        title: Keep each kubelet to its own node
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Every kubelet has credentials to the API server (`/etc/kubernetes/kubelet.conf`). The
+              **Node** authorizer and the **NodeRestriction** admission plugin together limit them: a
+              kubelet may change only its own Node object and Pods bound to it, and may not set labels
+              under `node-restriction.kubernetes.io/`. Without NodeRestriction, a stolen kubelet
+              credential can relabel another node and attract other teams' Pods. kubeadm enables it;
+              a benchmark checks it is still in `--enable-admission-plugins`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#noderestriction
+          - kind: terminal_step
+            safe: true
+            commands:
+              - grep -- --enable-admission-plugins /etc/kubernetes/manifests/kube-apiserver.yaml
+              - grep -- --authorization-mode /etc/kubernetes/manifests/kube-apiserver.yaml
+            notice: "Expect NodeRestriction in the first and Node,RBAC in the second."
+            source: https://kubernetes.io/docs/reference/access-authn-authz/node/
+          - kind: quiz
+            questions:
+              - q: "A kubelet tries to label a different node. With NodeRestriction on, what happens?"
+                options: [It is refused, It works if RBAC allows it, It works for labels without a prefix]
                 answer: 0
-            - caption: Its own Node is fine.
-              travel: a2
-              highlight: [own]
-            - caption: Any other Node is refused.
-              travel: a3
-              highlight: [other]
-        source: https://kubernetes.io/docs/reference/access-authn-authz/node/
+                why: NodeRestriction limits a kubelet to its own Node object whatever RBAC says.
+
+      - id: together
+        title: Putting it together
+        minutes: 6
+        blocks:
+          - kind: exercise
+            lab: harden-learn-2
+          - kind: docs_hunt
+            items:
+              - q: Find the NodeRestriction admission plugin in the admission controllers reference.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#noderestriction"]
+                path: Reference → API Access Control → Admission Controllers → NodeRestriction
+              - q: Find the kubelet configuration reference (KubeletConfiguration).
+                accept: ["https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/"]
+                path: Reference → Configuration APIs → Kubelet Configuration (v1beta1)
     concept_checks:
       - q: How do you change a flag of the scheduler on a kubeadm cluster?
         options: [Edit its manifest in /etc/kubernetes/manifests, kubectl edit pod kube-scheduler, systemctl edit kube-scheduler]
@@ -99,38 +191,124 @@ levels:
     story: >-
       **LL-954 from Pret Zell:** a kubelet answers anyone, a binding hands cluster-admin to every
       user, and Pods could reach a cloud's credentials service.
-    card:
-      - text: >-
-          The kubelet's API on port 10250 should refuse anonymous callers
-          (`authentication.anonymous.enabled: false`) and ask the API server about each request
-          (`authorization.mode: Webhook`). A ClusterRoleBinding to the group `system:authenticated`
-          grants its role to every user and ServiceAccount. A NetworkPolicy with an `ipBlock` and
-          `except` keeps Pods away from `169.254.169.254`.
-        source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: anon, label: anonymous caller, x: 20, y: 75, w: 150, h: 56, tone: pod}
-            - {id: kl, label: kubelet :10250, sub: "anonymous: false", x: 230, y: 75, w: 170, h: 56, tone: node}
-            - {id: no, label: 401 Unauthorized, x: 470, y: 75, w: 160, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: anon, to: kl}
-            - {id: a2, from: kl, to: no}
-          steps:
-            - caption: A caller with no credentials asks the kubelet for its Pods.
-              travel: a1
-              highlight: [kl]
-              predict:
-                q: With anonymous on and AlwaysAllow, what can that caller do?
-                options: [List Pods and run commands in them, Nothing, Only read metrics]
+    minutes: 35
+    lesson:
+      - id: kubelet-auth
+        title: Who may talk to a kubelet
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Port 10250 can list Pods, read their logs and run commands in their containers. Two
+              settings in `/var/lib/kubelet/config.yaml` protect it. `authentication.anonymous.enabled:
+              false` refuses callers with no credentials (they get 401). `authorization.mode: Webhook`
+              makes the kubelet ask the API server, with a SubjectAccessReview, whether each caller may
+              do what it asks; `AlwaysAllow` lets any authenticated caller do anything. kubeadm sets
+              both safely, and a changed node is a finding.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+          - kind: annotated_yaml
+            text: |
+              authentication:
+                anonymous:
+                  enabled: false
+                webhook:
+                  enabled: true
+                x509:
+                  clientCAFile: /etc/kubernetes/pki/ca.crt
+              authorization:
+                mode: Webhook
+            notes:
+              3: "No credentials, no answer: 401."
+              5: "Bearer tokens are checked with the API server (TokenReview)."
+              7: "Client certificates signed by the cluster CA are accepted (the API server uses one)."
+              9: "Every request is checked against RBAC through the API server."
+            cover: [3, 9]
+            source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - curl -sk -o /dev/null -w '%{http_code}\n' https://localhost:10250/pods
+            expect: |
+              401
+            notice: "401: anonymous requests are refused. 200 would mean anyone who reaches the port can read every Pod."
+            source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+
+      - id: wide-bindings
+        title: Bindings that give everyone too much
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              RBAC is additive: one ClusterRoleBinding to a broad group gives its role to every member.
+              `system:authenticated` contains every user and every ServiceAccount token;
+              `system:unauthenticated` everyone else. A binding of `cluster-admin` (or `edit`) to either
+              is almost always a mistake. Find bindings by subject, not by name: names are chosen to
+              look harmless.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get clusterrolebindings -o json | jq -r '.items[] | select(.subjects[]? | .name==\"system:authenticated\" or .name==\"system:unauthenticated\") | [.metadata.name, .roleRef.name] | @tsv'"
+            notice: Each line is a binding and the role it gives everyone. The defaults give discovery roles only (system:basic-user, system:discovery, system:public-info-viewer).
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings
+          - kind: exercise
+            lab: harden-learn-3
+
+      - id: metadata
+        title: Keep Pods away from the metadata service
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              On a cloud, `169.254.169.254` answers any process on the node, including Pods, with the
+              node's identity and often its credentials. A NetworkPolicy can block it: allow egress to
+              `0.0.0.0/0` **except** `169.254.169.254/32`. Selecting all Pods (`podSelector: {}`) with
+              only that egress rule leaves every other destination reachable.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#networkpolicy-resource
+          - kind: annotated_yaml
+            text: |
+              apiVersion: networking.k8s.io/v1
+              kind: NetworkPolicy
+              metadata:
+                name: block-metadata
+              spec:
+                podSelector: {}
+                policyTypes: [Egress]
+                egress:
+                - to:
+                  - ipBlock:
+                      cidr: 0.0.0.0/0
+                      except: [169.254.169.254/32]
+            notes:
+              6: "Every Pod in the namespace."
+              7: "Only outgoing traffic is restricted; incoming stays as it was."
+              11: "Everything…"
+              12: "…except the metadata address."
+            cover: [7, 12]
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+          - kind: callout
+            style: trap
+            text: >-
+              An egress policy that does not also allow DNS still works here, because `0.0.0.0/0`
+              includes the cluster DNS Service. A stricter allow list must add UDP and TCP port 53
+              to kube-system, or every name lookup fails.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A kubelet has anonymous enabled: false and mode: AlwaysAllow. A ServiceAccount with no RBAC rights calls /pods on 10250 with its token. What happens?"
+                options: [It is allowed, It is refused with 403, It is refused with 401]
                 answer: 0
-            - caption: With anonymous off, it is refused.
-              travel: a2
-              highlight: [no]
-            - caption: With Webhook, even authenticated callers need RBAC permission.
-              highlight: [kl]
-        source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+                why: The token authenticates it; AlwaysAllow then lets it do anything. Webhook would have asked RBAC and refused.
+          - kind: docs_hunt
+            items:
+              - q: Find the page on kubelet authentication and authorization.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/"]
+                path: Reference → API Access Control → Kubelet authentication/authorization
     concept_checks:
       - q: Who is in the group system:authenticated?
         options: [Every user and ServiceAccount that has logged in, Only cluster admins, Only nodes]
@@ -179,3 +357,133 @@ levels:
     read_more:
       - title: Kubelet authentication and authorization
         url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+  advanced:
+    title: Bind addresses and file permissions
+    story: >-
+      **LL-957 from Pret Zell:** the benchmark's last pages: control-plane ports open to the whole network,
+      and files that hold keys readable by every user on the node.
+    minutes: 30
+    lesson:
+      - id: bind
+        title: Listen on localhost only
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              The controller manager (10257) and the scheduler (10259) serve health and metrics
+              endpoints. Nothing outside the control plane needs them, so they should listen on
+              `127.0.0.1`: `--bind-address=127.0.0.1` in their manifests. kubeadm sets this; a node
+              where someone changed it to `0.0.0.0` exposes them to every Pod and node.
+            source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-controller-manager/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - ss -tlnp | grep -E ':(10257|10259|2379|2380|6443|10250)\b'
+            notice: "10257 and 10259 should show 127.0.0.1. 6443 (API server) and 10250 (kubelet) listen on all addresses by design; etcd's 2379 on the node's own address and 127.0.0.1."
+            source: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+          - kind: exercise
+            lab: harden-learn-4
+
+      - id: files
+        title: Who can read the keys
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              The benchmark's first section is file permissions, because a readable key is as good as
+              a password. On the control plane: manifests `600`, `admin.conf` and other kubeconfigs
+              `600`, everything in `/etc/kubernetes/pki/*.key` `600`, and etcd's data folder
+              `/var/lib/etcd` `700`. On every node: `/var/lib/kubelet/config.yaml` and
+              `/etc/kubernetes/kubelet.conf` `600`. `stat -c '%a %U %n' <file>` shows mode and owner.
+            source: https://kubernetes.io/docs/setup/best-practices/certificates/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - stat -c '%a %U %n' /etc/kubernetes/admin.conf /etc/kubernetes/manifests/*.yaml /var/lib/etcd /etc/kubernetes/pki/*.key
+            notice: Anything with a mode wider than 600 (700 for the folder) is a finding.
+            source: https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md
+          - kind: quiz
+            questions:
+              - q: "/var/lib/etcd has mode 755. Who can read etcd's data?"
+                options: [Every user on the node, Only root, Only the etcd process]
+                answer: 0
+                why: 755 lets everyone list and read; 700 keeps it to the owner.
+
+      - id: etcd
+        title: etcd only answers to clients it knows
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              etcd holds every object in the cluster. kubeadm starts it with `--client-cert-auth=true`
+              and `--peer-client-cert-auth=true`: only clients and peers with a certificate signed by
+              etcd's CA may connect. `--auto-tls` and `--peer-auto-tls` (self-signed certificates
+              anyone can make) must not be set. The API server is its only client, with
+              `--etcd-certfile` and `--etcd-keyfile`.
+            source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#securing-etcd-clusters
+          - kind: terminal_step
+            safe: true
+            commands:
+              - grep -E -- '--(client-cert-auth|peer-client-cert-auth|auto-tls|peer-auto-tls|cert-file|trusted-ca-file)' /etc/kubernetes/manifests/etcd.yaml
+            notice: client-cert-auth and peer-client-cert-auth true, no auto-tls lines.
+            source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#securing-etcd-clusters
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: docs_hunt
+            items:
+              - q: Find the table of ports and protocols the control plane and nodes use.
+                accept: ["https://kubernetes.io/docs/reference/networking/ports-and-protocols/"]
+                path: Reference → Networking Reference → Ports and Protocols
+              - q: Find the section on securing etcd clusters.
+                accept: ["https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#securing-etcd-clusters"]
+                path: Tasks → Administer a Cluster → Operating etcd clusters for Kubernetes → Securing etcd clusters
+          - kind: callout
+            style: fast
+            text: >-
+              `chmod 600` and `chmod 700` fix permissions at once and need no restart; flags in a
+              manifest restart the component. Do the file findings first.
+            source: https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md
+    concept_checks:
+      - q: Which bind address keeps the scheduler's port off the network?
+        options: [127.0.0.1, 0.0.0.0, the node's IP]
+        answer: 0
+        why: Only processes on the node itself can reach 127.0.0.1.
+      - q: What mode should /var/lib/etcd have?
+        options: ["700", "755", "644"]
+        answer: 0
+        why: Only its owner may read or enter it.
+    imperative:
+      - "vi /etc/kubernetes/manifests/kube-scheduler.yaml   # - --bind-address=127.0.0.1"
+      - chmod 700 /var/lib/etcd
+      - chmod 600 /etc/kubernetes/admin.conf
+    yaml: |
+      # /etc/kubernetes/manifests/kube-controller-manager.yaml
+      - --bind-address=127.0.0.1
+    know_by_heart:
+      - id: bind
+        kind: flag
+        prompt: "Keep the scheduler's port on the node itself: --bind-address=____"
+        answer: 127.0.0.1
+        source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
+      - id: etcd-mode
+        kind: cloze
+        prompt: "chmod ____ /var/lib/etcd"
+        answer: "700"
+        source: https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md
+      - id: cert-auth
+        kind: flag
+        prompt: "etcd accepts only clients with a certificate from its CA: --____=true"
+        answer: client-cert-auth
+        source: https://kubernetes.io/docs/tasks/administer-cluster/configure-upgrade-etcd/#securing-etcd-clusters
+    look_it_up:
+      - The benchmark's full list of file permission checks (section 1.1)
+    hook: "Localhost for the helpers, 600 for keys, 700 for etcd."
+    labs:
+      guided: harden-adv-1
+      gate: [harden-adv-2, harden-adv-3]
+    read_more:
+      - title: Ports and protocols
+        url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/

@@ -1,0 +1,35 @@
+id: harden-adv-3
+skill: component-hardening
+title: A worker's kubelet files
+scope: node
+target_time: 240
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'm=/root/.clustercadet-modes-{{instance}}; : > $m; for f in /var/lib/kubelet/config.yaml /etc/kubernetes/kubelet.conf; do echo "$(stat -c %a $f) $f" >> $m; done; chmod 644 /var/lib/kubelet/config.yaml /etc/kubernetes/kubelet.conf'
+task: |
+  **LL-959 from Pret Zell:** on `{{worker1}}`, the kubelet's config and its kubeconfig can be read by every user.
+  Make both readable by root only, without stopping the kubelet.
+hints:
+  - "ssh {{worker1}}, then stat -c '%a %n' /var/lib/kubelet/config.yaml /etc/kubernetes/kubelet.conf"
+  - "chmod 600 on both; the kubelet keeps running."
+checks:
+  - name: Both files on {{worker1}} are 600
+    explain: kubelet.conf holds the node's credentials to the API server.
+    node_cmd:
+      run: |
+        o=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'stat -c "%a %n" /var/lib/kubelet/config.yaml /etc/kubernetes/kubelet.conf' 2>/dev/null)
+        echo "$o" | awk '$1 != 600 {print; bad=1} END {exit bad}' || exit 1
+  - name: "{{worker1}} is Ready"
+    explain: Changing a file's mode does not need a kubelet restart.
+    node_cmd:
+      run: |
+        kubectl wait --for=condition=Ready node/{{worker1}} --timeout=45s >/dev/null 2>&1 || { echo "{{worker1}} is not Ready"; exit 1; }
+solution:
+  imperative:
+    - ssh {{worker1}} chmod 600 /var/lib/kubelet/config.yaml /etc/kubernetes/kubelet.conf
+docs:
+  - title: Kubelet configuration
+    url: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'm=/root/.clustercadet-modes-{{instance}}; if [ -f $m ]; then while read -r mode f; do chmod "$mode" "$f"; done < $m; rm -f $m; fi'
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} chmod 600 /var/lib/kubelet/config.yaml /etc/kubernetes/kubelet.conf

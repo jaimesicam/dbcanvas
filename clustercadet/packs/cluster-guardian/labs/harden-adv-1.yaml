@@ -1,0 +1,55 @@
+id: harden-adv-1
+skill: component-hardening
+title: Ports open to the network
+scope: cluster
+target_time: 360
+setup: |
+  mkdir -p /root/.clustercadet
+  for c in kube-scheduler kube-controller-manager; do cp -a /etc/kubernetes/manifests/$c.yaml /root/.clustercadet/lab-{{instance}}-$c.yaml; done
+  for c in kube-scheduler kube-controller-manager; do sed -i 's#--bind-address=127.0.0.1#--bind-address=0.0.0.0#' /etc/kubernetes/manifests/$c.yaml; done
+  sleep 20
+  kubectl -n kube-system wait --for=condition=Ready pod -l 'component in (kube-scheduler,kube-controller-manager)' --timeout=120s >/dev/null 2>&1 || true
+task: |
+  **LL-957 from Pret Zell:** on {{control_plane}}, the scheduler and the controller manager answer on every network
+  address. Make both listen on the node itself only, and make sure both run again afterwards.
+hints:
+  - "ss -tlnp | grep -E ':(10257|10259)' shows where they listen."
+  - "The flag is --bind-address, in /etc/kubernetes/manifests/kube-scheduler.yaml and kube-controller-manager.yaml."
+  - "--bind-address=127.0.0.1 in both; the kubelet restarts them."
+checks:
+  - name: 10257 and 10259 listen on 127.0.0.1 only
+    explain: "0.0.0.0 or * in the Local Address column means every interface; 127.0.0.1 means the node only."
+    node_cmd:
+      run: |
+        sleep 2
+        for p in 10257 10259; do
+          a=$(ss -tlnH "sport = :$p" | awk '{print $4}' | sort -u | tr '\n' ' ')
+          [ -n "$a" ] || { echo "nothing listens on $p"; exit 1; }
+          case "$a" in *127.0.0.1:$p*) ;; *) echo "$p listens on $a"; exit 1;; esac
+          echo "$a" | grep -qE '(0\.0\.0\.0|\*|\[::\]):'$p && { echo "$p also listens on $a"; exit 1; }
+        done
+        exit 0
+  - name: Both are Ready
+    explain: A manifest the kubelet cannot read leaves the component down; check the Pods in kube-system.
+    node_cmd:
+      run: |
+        kubectl -n kube-system wait --for=condition=Ready pod -l 'component in (kube-scheduler,kube-controller-manager)' --timeout=45s >/dev/null 2>&1 || { echo "not both are Ready"; exit 1; }
+solution:
+  imperative:
+    - "sed -i 's#--bind-address=0.0.0.0#--bind-address=127.0.0.1#' /etc/kubernetes/manifests/kube-scheduler.yaml /etc/kubernetes/manifests/kube-controller-manager.yaml"
+docs:
+  - title: Ports and protocols
+    url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+reset: |
+  for c in kube-scheduler kube-controller-manager; do
+    b=/root/.clustercadet/lab-{{instance}}-$c.yaml
+    if [ -f $b ]; then cmp -s $b /etc/kubernetes/manifests/$c.yaml || cp -a $b /etc/kubernetes/manifests/$c.yaml; rm -f $b; fi
+  done
+  sleep 10
+  kubectl -n kube-system wait --for=condition=Ready pod -l 'component in (kube-scheduler,kube-controller-manager)' --timeout=60s >/dev/null 2>&1 || true
+  # after a control-plane restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+solve: |
+  for c in kube-scheduler kube-controller-manager; do sed -i 's#--bind-address=0.0.0.0#--bind-address=127.0.0.1#' /etc/kubernetes/manifests/$c.yaml; done
+  sleep 25
+  kubectl -n kube-system wait --for=condition=Ready pod -l 'component in (kube-scheduler,kube-controller-manager)' --timeout=120s >/dev/null 2>&1

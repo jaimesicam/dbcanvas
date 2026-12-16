@@ -18,15 +18,19 @@ task: |
   **LL-953 from Pret Zell:** a test showed that the kubelet of `{{worker1}}`, with its own credentials, can label
   `{{worker2}}`. A compromised node could then attract other teams' Pods. Make the API server on
   {{control_plane}} limit each kubelet to its own Node and the Pods bound to it.
-hints: []
+hints:
+  - "It is an admission plugin of the API server."
+  - "--enable-admission-plugins=NodeRestriction in /etc/kubernetes/manifests/kube-apiserver.yaml (keep any others on the list)."
 checks:
   - name: NodeRestriction is enabled
+    explain: "NodeRestriction must be on the --enable-admission-plugins list."
     node_cmd:
       run: |
         grep -- '--enable-admission-plugins=' /etc/kubernetes/manifests/kube-apiserver.yaml | grep -q NodeRestriction || { echo "NodeRestriction is not in --enable-admission-plugins"; exit 1; }
         for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 2; done
         echo "the API server is not ready"; exit 1
   - name: "{{worker1}}'s kubelet cannot label {{worker2}}"
+    explain: "The check uses {{worker1}}'s own kubelet credentials to label {{worker2}}; with the plugin on, it is refused."
     node_cmd:
       run: |
         o=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'kubectl --kubeconfig /etc/kubernetes/kubelet.conf label node {{worker2}} cc-probe=1 --overwrite --dry-run=server' 2>&1)

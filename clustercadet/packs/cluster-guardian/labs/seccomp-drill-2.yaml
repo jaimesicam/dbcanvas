@@ -1,0 +1,34 @@
+id: seccomp-drill-2
+skill: seccomp
+kind: drill
+area: system
+title: Deny one call
+scope: node
+target_time: 60
+variables:
+  call: [ptrace, reboot, kexec_load]
+setup: |
+  rm -f /root/deny.json
+task: |
+  Write a seccomp profile to `/root/deny.json` on {{control_plane}} that allows everything except `{{call}}`,
+  which fails with an error.
+hints: []
+checks:
+  - name: "{{call}} is denied, everything else allowed"
+    explain: "{\"defaultAction\": \"SCMP_ACT_ALLOW\", \"syscalls\": [{\"names\": [\"{{call}}\"], \"action\": \"SCMP_ACT_ERRNO\"}]}"
+    node_cmd:
+      run: |
+        f=/root/deny.json
+        jq -e . $f >/dev/null 2>&1 || { echo "not valid JSON"; exit 1; }
+        [ "$(jq -r .defaultAction $f)" = SCMP_ACT_ALLOW ] || { echo "defaultAction is $(jq -r .defaultAction $f)"; exit 1; }
+        jq -e '[.syscalls[] | select(.action=="SCMP_ACT_ERRNO") | .names[]] | index("{{call}}")' $f >/dev/null || { echo "{{call}} is not denied"; exit 1; }
+solution:
+  imperative:
+    - "echo '{\"defaultAction\": \"SCMP_ACT_ALLOW\", \"syscalls\": [{\"names\": [\"{{call}}\"], \"action\": \"SCMP_ACT_ERRNO\"}]}' > /root/deny.json"
+docs:
+  - title: seccomp tutorial
+    url: https://kubernetes.io/docs/tutorials/security/seccomp/
+reset: |
+  rm -f /root/deny.json
+solve: |
+  echo '{"defaultAction": "SCMP_ACT_ALLOW", "syscalls": [{"names": ["{{call}}"], "action": "SCMP_ACT_ERRNO"}]}' > /root/deny.json

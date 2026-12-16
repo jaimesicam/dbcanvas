@@ -1,0 +1,34 @@
+id: seccomp-learn-3
+skill: seccomp
+kind: exercise
+title: Which node lacks the profile?
+scope: node
+target_time: 180
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/missing.txt
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'mkdir -p /var/lib/kubelet/seccomp/profiles && echo "{\"defaultAction\": \"SCMP_ACT_ALLOW\"}" > /var/lib/kubelet/seccomp/profiles/cc-learn.json'
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'rm -f /var/lib/kubelet/seccomp/profiles/cc-learn.json'
+task: |
+  The profile `profiles/cc-learn.json` should be on every worker. Write the names of the workers that do **not**
+  have it, one per line, into `/root/cc-learn/missing.txt` on {{control_plane}}.
+hints:
+  - "ssh to each worker and ls /var/lib/kubelet/seccomp/profiles/."
+  - "kubectl get nodes lists the workers' names."
+checks:
+  - name: missing.txt names {{worker2}}
+    explain: The profile was put on {{worker1}} only; a Pod using it would fail to start on {{worker2}}.
+    node_cmd:
+      run: |
+        got=$(grep . /root/cc-learn/missing.txt 2>/dev/null | sed 's/[[:space:]]*$//' | sort -u | tr '\n' ' ')
+        [ "$got" = "{{worker2}} " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "for n in {{worker1}} {{worker2}}; do ssh $n test -f /var/lib/kubelet/seccomp/profiles/cc-learn.json || echo $n; done > /root/cc-learn/missing.txt"
+docs:
+  - title: seccomp tutorial
+    url: https://kubernetes.io/docs/tutorials/security/seccomp/
+reset: |
+  rm -f /root/cc-learn/missing.txt
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'rm -f /var/lib/kubelet/seccomp/profiles/cc-learn.json' 2>/dev/null
+solve: |
+  for n in {{worker1}} {{worker2}}; do ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n test -f /var/lib/kubelet/seccomp/profiles/cc-learn.json || echo $n; done > /root/cc-learn/missing.txt

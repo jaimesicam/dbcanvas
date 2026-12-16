@@ -10,37 +10,124 @@ levels:
       **LL-921 from Pret Zell:** a container that is broken into can ask the kernel for anything.
       Filter its system calls: the runtime's default set everywhere, tighter profiles where the
       security team wrote them.
-    card:
-      - text: >-
-          `seccompProfile` in a securityContext filters a container's system calls. `RuntimeDefault`
-          uses the container runtime's sensible default. `Localhost` loads a JSON profile from the
-          kubelet's seccomp folder on the node, `/var/lib/kubelet/seccomp/`, by a path relative to it
-          in `localhostProfile`. A missing file stops the container from starting.
-        source: https://kubernetes.io/docs/tutorials/security/seccomp/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: c, label: container, sub: mkdir /tmp/x, x: 20, y: 75, w: 150, h: 56, tone: pod}
-            - {id: f, label: seccomp filter, sub: profiles/no-mkdir.json, x: 230, y: 75, w: 200, h: 56, tone: control}
-            - {id: k, label: kernel, sub: "EPERM for mkdir", x: 490, y: 75, w: 140, h: 56, tone: node}
-          arrows:
-            - {id: a1, from: c, to: f, label: syscall}
-            - {id: a2, from: f, to: k}
-          steps:
-            - caption: Each system call passes the container's filter.
-              travel: a1
-              highlight: [f]
-              predict:
-                q: localhostProfile is profiles/no-mkdir.json. Where must the file be?
-                options: [/var/lib/kubelet/seccomp/profiles/no-mkdir.json on the Pod's node, In a ConfigMap, On the control plane]
+    minutes: 30
+    lesson:
+      - id: why
+        title: The kernel is the attack surface
+        minutes: 4
+        blocks:
+          - kind: text
+            text: >-
+              Every container on a node shares that node's kernel. A process asks the kernel for work
+              through **system calls** (`open`, `mkdir`, `mount`, `ptrace`, about 400 in all), and a
+              kernel bug reachable through one of them is a way out of the container. **seccomp**
+              lets the kernel refuse system calls a process should never make. Kubernetes runs
+              containers **unconfined** unless told otherwise.
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl run plain -n {{ns}} --image=busybox:1.36 -- sleep 86400
+              - kubectl wait -n {{ns}} --for=condition=Ready pod/plain && kubectl exec -n {{ns}} plain -- grep Seccomp /proc/1/status
+            expect: |
+              Seccomp:	0
+              Seccomp_filters:	0
+            notice: "Seccomp: 0 means no filter. 2 means a filter is applied."
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/
+
+      - id: runtimedefault
+        title: RuntimeDefault, the easy win
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `seccompProfile: {type: RuntimeDefault}` applies the container runtime's own profile
+              (containerd's blocks about 50 rarely needed, dangerous calls such as `kexec_load`,
+              `open_by_handle_at` and most of `unshare`). Almost every program runs under it
+              unchanged. Set it in the Pod's `securityContext` for every container, or in a
+              container's for that one; the container's setting wins.
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/#create-pod-that-uses-the-container-runtime-default-seccomp-profile
+          - kind: annotated_yaml
+            text: |
+              spec:
+                securityContext:
+                  seccompProfile:
+                    type: RuntimeDefault
+                containers:
+                - name: app
+                  image: busybox:1.36
+            notes:
+              2: "The Pod's securityContext: applies to every container."
+              4: "The runtime's default filter."
+            cover: [4]
+            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context
+          - kind: exercise
+            lab: seccomp-learn-1
+
+      - id: localhost
+        title: Localhost profiles, written by your team
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `type: Localhost` loads a profile from a JSON file on the node. The kubelet looks in
+              `/var/lib/kubelet/seccomp/`, and `localhostProfile` is the path **relative** to it:
+              `profiles/no-mkdir.json` means `/var/lib/kubelet/seccomp/profiles/no-mkdir.json`. The
+              file must exist on every node where the Pod can run. A profile has a `defaultAction`
+              and a list of rules naming system calls and what to do with them.
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/#create-a-pod-with-a-seccomp-profile-for-syscall-auditing
+          - kind: annotated_yaml
+            text: |
+              {
+                "defaultAction": "SCMP_ACT_ALLOW",
+                "syscalls": [
+                  {"names": ["mkdir", "mkdirat"],
+                   "action": "SCMP_ACT_ERRNO"}
+                ]
+              }
+            notes:
+              2: "Everything not listed is allowed: a deny list."
+              4: "The calls this rule covers (mkdir has two forms)."
+              5: "They fail with an error (EPERM), as if the program were not allowed."
+            cover: [2, 5]
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/
+          - kind: annotated_yaml
+            text: |
+              securityContext:
+                seccompProfile:
+                  type: Localhost
+                  localhostProfile: profiles/no-mkdir.json
+            notes:
+              3: "Load a file from the node."
+              4: "Relative to /var/lib/kubelet/seccomp/: no leading slash."
+            cover: [4]
+            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context
+
+      - id: broken
+        title: When the profile is not there
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              If the file is missing on the node the Pod lands on, the container never starts: the
+              Pod stays in `CreateContainerError`, and `kubectl describe pod` shows an event like
+              `cannot load seccomp profile ... no such file or directory`. Check the path in the
+              Pod against `ls /var/lib/kubelet/seccomp/profiles/` on that node.
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/
+          - kind: quiz
+            questions:
+              - q: "localhostProfile: /var/lib/kubelet/seccomp/profiles/x.json. What goes wrong?"
+                options: [The path must be relative to the kubelet's seccomp folder, Nothing, The file must be YAML]
                 answer: 0
-            - caption: Calls the profile denies fail with an error; the rest reach the kernel.
-              travel: a2
-              highlight: [k]
-            - caption: In the container, /proc/1/status shows Seccomp 2 when a filter is on.
-              highlight: [c]
-        source: https://kubernetes.io/docs/tutorials/security/seccomp/#create-a-pod-with-a-seccomp-profile-that-causes-violation
+                why: The kubelet prepends its own folder; an absolute path points at the wrong place.
+              - q: "Which status does a Pod show when its seccomp profile file is missing?"
+                options: [CreateContainerError, CrashLoopBackOff, Pending]
+                answer: 0
+                why: The Pod is scheduled, but the runtime cannot create the container without its profile.
+          - kind: docs_hunt
+            items:
+              - q: Find the seccomp tutorial.
+                accept: ["https://kubernetes.io/docs/tutorials/security/seccomp/"]
+                path: Tutorials → Security → Restrict a Container's Syscalls with seccomp
     concept_checks:
       - q: "Which seccompProfile type uses the container runtime's default?"
         options: [RuntimeDefault, Unconfined, Localhost]
@@ -98,37 +185,92 @@ levels:
     story: >-
       **LL-924 from Pret Zell:** teams forget profiles, a vendor helper cannot run filtered, and the
       receipt service must never change file permissions.
-    card:
-      - text: >-
-          The kubelet's `seccompDefault: true` gives `RuntimeDefault` to every container that sets no
-          profile. A container's own `seccompProfile` overrides the Pod's, so one container can be
-          `Unconfined` while the rest are filtered. A Localhost profile is JSON: a `defaultAction` and
-          rules that list syscall names with an action such as `SCMP_ACT_ERRNO`.
-        source: https://kubernetes.io/docs/tutorials/security/seccomp/#enable-the-use-of-runtimedefault-as-the-default-seccomp-profile-for-all-workloads
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: none, label: container, sub: no profile set, x: 20, y: 75, w: 160, h: 56, tone: pod}
-            - {id: kubelet, label: kubelet, sub: "seccompDefault: true", x: 240, y: 75, w: 170, h: 56, tone: node}
-            - {id: rd, label: RuntimeDefault, sub: applied, x: 470, y: 75, w: 160, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: none, to: kubelet}
-            - {id: a2, from: kubelet, to: rd}
-          steps:
-            - caption: A container sets no profile.
-              highlight: [none]
-              predict:
-                q: Without seccompDefault, which profile does it get?
-                options: [Unconfined, RuntimeDefault, The node's AppArmor profile]
+    minutes: 30
+    lesson:
+      - id: default
+        title: A filter for everyone who forgets
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              With `seccompDefault: true` in a node's kubelet config (`/var/lib/kubelet/config.yaml`),
+              every container on that node that sets no profile gets `RuntimeDefault`. It is a
+              per-node setting: set it on every node, then `systemctl restart kubelet`. Containers
+              already running keep what they started with until they are recreated.
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/#enable-the-use-of-runtimedefault-as-the-default-seccomp-profile-for-all-workloads
+          - kind: terminal_step
+            safe: true
+            commands:
+              - grep -E '^seccompDefault' /var/lib/kubelet/config.yaml || echo "not set"
+            notice: Not set means containers without a profile run unconfined on this node.
+            source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+
+      - id: exceptions
+        title: One container unconfined, the rest filtered
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              A container's `securityContext.seccompProfile` overrides the Pod's. So the Pod can say
+              `RuntimeDefault` for all, and one container that genuinely cannot run filtered (a
+              vendor's debugger using `ptrace`, say) says `Unconfined`. Keep exceptions in the
+              container, never in the Pod: the Pod-level setting is the one that covers containers
+              added later.
+            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context-1
+          - kind: annotated_yaml
+            text: |
+              spec:
+                securityContext:
+                  seccompProfile: {type: RuntimeDefault}
+                containers:
+                - name: app
+                  image: busybox:1.36
+                - name: helper
+                  image: busybox:1.36
+                  securityContext:
+                    seccompProfile: {type: Unconfined}
+            notes:
+              3: "Every container, unless it says otherwise."
+              10: "Only this container: its setting wins over the Pod's."
+            cover: [3, 10]
+            source: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context-1
+
+      - id: write
+        title: Write a profile
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A deny-list profile is short: `defaultAction: SCMP_ACT_ALLOW`, then a rule listing the
+              calls to refuse with `SCMP_ACT_ERRNO`. Name every variant of a call: `chmod`,
+              `fchmod`, `fchmodat` and `fchmodat2` all change permissions, and a program uses
+              whichever its library prefers. `SCMP_ACT_LOG` allows a call but writes it to the
+              kernel's log, which is how you find out what a program uses before denying anything.
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/
+          - kind: exercise
+            lab: seccomp-learn-2
+          - kind: callout
+            style: fast
+            text: >-
+              Check a profile is valid JSON before it goes on a node: `jq . profile.json`. A broken
+              file makes every Pod using it fail to start.
+            source: https://jqlang.org/manual/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "The Pod says Localhost profiles/a.json and the container says RuntimeDefault. Which filter does the container run with?"
+                options: [RuntimeDefault, profiles/a.json, Both]
                 answer: 0
-            - caption: With seccompDefault on, the kubelet fills in the default.
-              travel: a1
-              highlight: [kubelet]
-            - caption: The container runs filtered.
-              travel: a2
-              highlight: [rd]
-        source: https://kubernetes.io/docs/tutorials/security/seccomp/
+                why: The container's setting overrides the Pod's.
+          - kind: docs_hunt
+            items:
+              - q: Find how to make RuntimeDefault the default for all workloads on a node.
+                accept: ["https://kubernetes.io/docs/tutorials/security/seccomp/#enable-the-use-of-runtimedefault-as-the-default-seccomp-profile-for-all-workloads"]
+                path: Tutorials → Security → seccomp → Enable the use of RuntimeDefault as the default seccomp profile for all workloads
     concept_checks:
       - q: Where is seccompDefault set?
         options: [In each node's kubelet configuration, In the API server, In every Pod]
@@ -171,6 +313,126 @@ levels:
     labs:
       guided: seccomp-int-1
       gate: [seccomp-int-2, seccomp-int-3]
+    read_more:
+      - title: Restrict a container's syscalls with seccomp
+        url: https://kubernetes.io/docs/tutorials/security/seccomp/
+  advanced:
+    title: Profiles on every node, and no container left unconfined
+    story: >-
+      **LL-927 from Pret Zell:** a profile on one worker only breaks every Pod scheduled elsewhere, one
+      Deployment quietly opted out of filtering, and the payment Pods must never create new namespaces.
+    minutes: 30
+    lesson:
+      - id: everywhere
+        title: The file must be on every node
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A Localhost profile is a file on a node. The scheduler does not know about it: it places
+              Pods on any node that fits, and on a node without the file the container never starts.
+              Copy the profile to every node that can run the Pod (`scp` to each worker), or limit the
+              Pod to the nodes that have it with a `nodeSelector`. In larger clusters, a DaemonSet or
+              the Security Profiles Operator puts the files there.
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - for n in $(kubectl get nodes -o name | cut -d/ -f2); do echo "== $n"; ssh -o BatchMode=yes $n ls /var/lib/kubelet/seccomp/profiles/ 2>/dev/null; done
+            notice: A node whose list lacks the profile is a node where that Pod cannot start.
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/
+          - kind: exercise
+            lab: seccomp-learn-3
+
+      - id: audit
+        title: Find who opted out
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              `Unconfined` can be set at the Pod or the container level, so check both. The running
+              truth is in `/proc/1/status` of each container: `Seccomp: 2` filtered, `0` not.
+              jsonpath over the Pod specs finds the configured ones quickly; exec into the containers
+              to confirm.
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get pods -A -o json | jq -r '.items[] | .metadata.namespace + \"/\" + .metadata.name + \" pod=\" + (.spec.securityContext.seccompProfile.type // \"-\") + \" containers=\" + ([.spec.containers[].securityContext.seccompProfile.type // \"-\"] | join(\",\"))' | grep -E 'Unconfined|pod=- containers=-' | head"
+            notice: Pods that opt out, or set nothing (unconfined unless the node's kubelet has seccompDefault).
+            source: https://jqlang.org/manual/
+
+      - id: more
+        title: Denying calls that build containers
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Container escapes often start by creating new namespaces (`unshare`, `clone` with
+              namespace flags, `setns`) or mounting file systems (`mount`). A workload that never
+              needs them can deny them outright. Test with busybox: `unshare -U true` and
+              `mount -t tmpfs none /mnt` should fail inside the confined container, while ordinary
+              commands work.
+            source: https://man7.org/linux/man-pages/man2/unshare.2.html
+          - kind: annotated_yaml
+            text: |
+              {"defaultAction": "SCMP_ACT_ALLOW",
+               "syscalls": [
+                {"names": ["unshare", "setns", "mount", "umount2"],
+                 "action": "SCMP_ACT_ERRNO"}]}
+            notes:
+              3: "New namespaces, joining others, and mounts."
+              4: "Refused with an error."
+            cover: [3]
+            source: https://kubernetes.io/docs/tutorials/security/seccomp/
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A profile exists on kube02 only. A Deployment with 2 replicas uses it. What happens?"
+                options: [Replicas on other nodes fail to start, The scheduler places both on kube02, Both run unconfined]
+                answer: 0
+                why: The scheduler does not know about profile files.
+          - kind: docs_hunt
+            items:
+              - q: Find the seccompProfile field in the Pod API reference.
+                accept: ["https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context"]
+                path: Reference → Kubernetes API → Workload Resources → Pod → Security context
+    concept_checks:
+      - q: How do you make a Localhost profile usable wherever a Pod lands?
+        options: [Put the file on every node that can run it, Put it in a ConfigMap, Put it on the control plane]
+        answer: 0
+        why: The kubelet of the node running the Pod loads it from its own disk.
+      - q: Where is the running truth about a container's filter?
+        options: ["Seccomp: in /proc/1/status inside it", "The Pod's annotations", "kubectl get pod -o wide"]
+        answer: 0
+        why: The spec says what was asked; /proc shows what the kernel applies.
+    imperative:
+      - scp /var/lib/kubelet/seccomp/profiles/x.json kube03:/var/lib/kubelet/seccomp/profiles/
+      - kubectl exec <pod> -c <container> -- grep Seccomp /proc/1/status
+    yaml: |
+      {"defaultAction": "SCMP_ACT_ALLOW",
+       "syscalls": [{"names": ["unshare", "setns", "mount"], "action": "SCMP_ACT_ERRNO"}]}
+    know_by_heart:
+      - id: filtered
+        kind: cloze
+        prompt: "In /proc/1/status, a filtered container shows Seccomp: ____"
+        answer: "2"
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/
+      - id: allow
+        kind: field
+        prompt: "A deny-list profile's defaultAction: ____"
+        answer: SCMP_ACT_ALLOW
+        source: https://kubernetes.io/docs/tutorials/security/seccomp/
+    look_it_up:
+      - The Security Profiles Operator, which distributes profiles to nodes
+    hook: "Every node has the file, every container shows Seccomp: 2."
+    labs:
+      guided: seccomp-adv-1
+      gate: [seccomp-adv-2, seccomp-adv-3]
     read_more:
       - title: Restrict a container's syscalls with seccomp
         url: https://kubernetes.io/docs/tutorials/security/seccomp/

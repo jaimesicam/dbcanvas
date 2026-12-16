@@ -1,0 +1,50 @@
+id: seccomp-adv-2
+skill: seccomp
+title: Nobody left unconfined
+scope: namespace
+target_time: 360
+variables:
+  ns: [payments, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: ledger-api}\nspec:\n  selector: {matchLabels: {app: ledger-api}}\n  template:\n    metadata: {labels: {app: ledger-api}}\n    spec:\n      securityContext: {seccompProfile: {type: RuntimeDefault}}\n      containers:\n      - {name: api, image: "busybox:1.36", command: [sleep, "86400"]}\n      - {name: shipper, image: "busybox:1.36", command: [sleep, "86400"], securityContext: {seccompProfile: {type: Unconfined}}}\n---\napiVersion: apps/v1\nkind: Deployment\nmetadata: {name: nightly}\nspec:\n  selector: {matchLabels: {app: nightly}}\n  template:\n    metadata: {labels: {app: nightly}}\n    spec:\n      containers:\n      - {name: nightly, image: "busybox:1.36", command: [sleep, "86400"]}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deployment/ledger-api -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/nightly -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-928 from Pret Zell:** every container in `{{ns}}` must run under a seccomp filter, and none may ask to be
+  `Unconfined`. Change the Deployments there (not the nodes) so that is true for every running container.
+hints:
+  - "Look at both levels: .spec.template.spec.securityContext and each container's securityContext."
+  - "ledger-api has one container that opts out; nightly sets nothing at all."
+  - "RuntimeDefault at the Pod level for nightly, and remove shipper's Unconfined. Check each container's /proc/1/status."
+checks:
+  - name: Every running container in {{ns}} shows Seccomp 2
+    explain: "The running truth: kubectl exec <pod> -c <container> -- grep Seccomp /proc/1/status."
+    node_cmd:
+      run: |
+        for d in ledger-api nightly; do kubectl rollout status deployment/$d -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "$d is not available"; exit 1; }; done
+        for p in $(kubectl get pods -n {{ns}} --field-selector=status.phase=Running -o jsonpath='{range .items[?(@.metadata.deletionTimestamp)]}{end}{range .items[*]}{.metadata.name}{" "}{end}'); do
+          for c in $(kubectl get pod $p -n {{ns}} -o jsonpath='{.spec.containers[*].name}'); do
+            v=$(kubectl exec $p -n {{ns}} -c $c -- grep '^Seccomp:' /proc/1/status 2>/dev/null | awk '{print $2}')
+            [ "$v" = 2 ] || { echo "$p/$c has Seccomp ${v:-unknown}"; exit 1; }
+          done
+        done
+  - name: No Deployment asks for Unconfined
+    explain: A Pod- or container-level Unconfined is an opt-out the audit must not find.
+    node_cmd:
+      run: |
+        kubectl get deploy -n {{ns}} -o json | grep -q '"Unconfined"' && { echo "a Deployment still asks for Unconfined"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - "kubectl patch deployment nightly -n {{ns}} -p '{\"spec\":{\"template\":{\"spec\":{\"securityContext\":{\"seccompProfile\":{\"type\":\"RuntimeDefault\"}}}}}}'"
+    - "kubectl patch deployment ledger-api -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/1/securityContext\"}]'"
+docs:
+  - title: Pod security context
+    url: https://kubernetes.io/docs/reference/kubernetes-api/workload-resources/pod-v1/#security-context
+solve: |
+  kubectl patch deployment nightly -n {{ns}} -p '{"spec":{"template":{"spec":{"securityContext":{"seccompProfile":{"type":"RuntimeDefault"}}}}}}' >/dev/null
+  kubectl patch deployment ledger-api -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/template/spec/containers/1/securityContext"}]' >/dev/null
+  kubectl rollout status deployment/nightly -n {{ns}} --timeout=120s >/dev/null
+  kubectl rollout status deployment/ledger-api -n {{ns}} --timeout=120s >/dev/null
+  sleep 5

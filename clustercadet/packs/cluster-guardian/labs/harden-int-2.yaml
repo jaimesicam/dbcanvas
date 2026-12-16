@@ -11,13 +11,18 @@ setup: |
 task: |
   **LL-955 from Pret Zell:** a test with a brand-new ServiceAccount found it can delete Nodes. Some binding gives
   every authenticated user far more than it should. Find it and remove it, and only it.
-hints: []
+hints:
+  - "List bindings by their subjects, not their names."
+  - "kubectl get clusterrolebindings -o custom-columns=NAME:.metadata.name,ROLE:.roleRef.name,SUBJECTS:.subjects[*].name | grep system:authenticated"
+  - "Delete the one that gives cluster-admin to system:authenticated."
 checks:
   - name: A new ServiceAccount cannot delete Nodes
+    explain: "Every ServiceAccount is in system:authenticated, so a new one gets whatever is bound to that group."
     node_cmd:
       run: |
         [ "$(kubectl auth can-i delete nodes --as=system:serviceaccount:default:cc-nobody --as-group=system:authenticated 2>/dev/null)" = no ] || { echo "it still can"; exit 1; }
   - name: "{{crb}} is gone, readers-view stays"
+    explain: "readers-view names a specific group and is legitimate; only the wide binding goes."
     node_cmd:
       run: |
         kubectl get clusterrolebinding {{crb}} >/dev/null 2>&1 && { echo "{{crb}} still exists"; exit 1; }

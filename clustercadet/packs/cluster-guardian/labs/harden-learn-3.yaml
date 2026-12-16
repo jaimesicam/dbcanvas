@@ -1,0 +1,39 @@
+id: harden-learn-3
+skill: component-hardening
+kind: exercise
+title: The binding that gives everyone edit
+scope: namespace
+target_time: 240
+variables:
+  ns: [cc-learn-component-hardening]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create rolebinding all-staff -n {{ns}} --clusterrole=edit --group=system:authenticated >/dev/null
+  kubectl create rolebinding readers -n {{ns}} --clusterrole=view --group=shop:readers >/dev/null
+  kubectl create rolebinding deployer -n {{ns}} --clusterrole=edit --serviceaccount={{ns}}:deployer >/dev/null
+task: |
+  In `{{ns}}`, any authenticated user or ServiceAccount can change things. Find the RoleBinding responsible and
+  delete it, and only it.
+hints:
+  - "kubectl get rolebindings -n {{ns}} -o wide shows each binding's role and subjects."
+  - The subject to look for is the group system:authenticated.
+checks:
+  - name: A random ServiceAccount cannot create Deployments in {{ns}}
+    explain: Every authenticated identity is in system:authenticated, so a binding to it grants its role to all.
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i create deployments -n {{ns}} --as=system:serviceaccount:default:cc-nobody --as-group=system:authenticated)" = no ] || { echo "it still can"; exit 1; }
+  - name: readers and deployer stay
+    explain: The other bindings name specific subjects and are legitimate.
+    node_cmd:
+      run: |
+        for b in readers deployer; do kubectl get rolebinding $b -n {{ns}} >/dev/null 2>&1 || { echo "$b was deleted"; exit 1; }; done
+solution:
+  imperative:
+    - kubectl get rolebindings -n {{ns}} -o wide
+    - kubectl delete rolebinding all-staff -n {{ns}}
+docs:
+  - title: Default roles and role bindings
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#default-roles-and-role-bindings
+solve: |
+  kubectl delete rolebinding all-staff -n {{ns}} >/dev/null

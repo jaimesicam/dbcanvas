@@ -1,0 +1,48 @@
+id: seccomp-adv-1
+skill: seccomp
+title: One worker has the profile
+scope: namespace
+target_time: 360
+variables:
+  ns: [payments, ledger]
+  app: [settle, card-api]
+namespaces: ["{{ns}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'mkdir -p /var/lib/kubelet/seccomp/profiles && echo "{\"defaultAction\": \"SCMP_ACT_ALLOW\", \"syscalls\": [{\"names\": [\"ptrace\"], \"action\": \"SCMP_ACT_ERRNO\"}]}" > /var/lib/kubelet/seccomp/profiles/payments.json'
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'rm -f /var/lib/kubelet/seccomp/profiles/payments.json'
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  replicas: 2\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      topologySpreadConstraints: [{maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: DoNotSchedule, labelSelector: {matchLabels: {app: {{app}}}}}]\n      securityContext: {seccompProfile: {type: Localhost, localhostProfile: profiles/payments.json}}\n      containers: [{name: {{app}}, image: "busybox:1.36", command: [sleep, "86400"]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  **LL-927 from Pret Zell:** `{{app}}` in `{{ns}}` runs one replica out of two. Find out why and make both run,
+  one per worker as now, still confined by the team's profile `profiles/payments.json`.
+hints:
+  - "kubectl get pods -n {{ns}} -o wide: which node is the stuck replica on, and what does kubectl describe say?"
+  - "The profile file is on {{worker1}} only (ls /var/lib/kubelet/seccomp/profiles/ on each worker)."
+  - "scp {{worker1}}:/var/lib/kubelet/seccomp/profiles/payments.json to the same folder on {{worker2}}; the Pod then starts by itself."
+checks:
+  - name: Both replicas of {{app}} run
+    explain: The kubelet retries a container that could not be created, so once the file is there the replica starts.
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
+        [ "$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.status.readyReplicas}')" = 2 ] || { echo "not both replicas are ready"; exit 1; }
+  - name: Both still use profiles/payments.json, and both workers have it
+    explain: Removing the profile would make them run, by removing the protection.
+    node_cmd:
+      run: |
+        v=$(kubectl get deploy {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.securityContext.seccompProfile.localhostProfile}')
+        [ "$v" = profiles/payments.json ] || { echo "the template uses ${v:-no profile}"; exit 1; }
+        for n in {{worker1}} {{worker2}}; do ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n test -s /var/lib/kubelet/seccomp/profiles/payments.json || { echo "$n has no profile"; exit 1; }; done
+solution:
+  imperative:
+    - kubectl describe pod -n {{ns}} -l app={{app}} | grep -i seccomp
+    - "scp {{worker1}}:/var/lib/kubelet/seccomp/profiles/payments.json /tmp/ && scp /tmp/payments.json {{worker2}}:/var/lib/kubelet/seccomp/profiles/"
+docs:
+  - title: seccomp tutorial
+    url: https://kubernetes.io/docs/tutorials/security/seccomp/
+reset: |
+  for n in {{worker1}} {{worker2}}; do ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n 'rm -f /var/lib/kubelet/seccomp/profiles/payments.json' 2>/dev/null; done
+solve: |
+  scp -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}}:/var/lib/kubelet/seccomp/profiles/payments.json /tmp/cc-payments.json
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'mkdir -p /var/lib/kubelet/seccomp/profiles'
+  scp -o BatchMode=yes -o StrictHostKeyChecking=no /tmp/cc-payments.json {{worker2}}:/var/lib/kubelet/seccomp/profiles/payments.json
+  kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=180s >/dev/null

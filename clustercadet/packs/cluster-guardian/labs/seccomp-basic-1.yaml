@@ -14,11 +14,15 @@ task: |
   **LL-921 from Pret Zell:** the containers of `{{app}}` in `{{ns}}` can make any system call. Give its
   Pods the container runtime's default seccomp profile, for every container. The rollout must
   finish.
-hints: []
+hints:
+  - "The field is seccompProfile in the Pod template's securityContext."
+  - "kubectl edit deployment {{app}} -n {{ns}}: under spec.template.spec add securityContext: {seccompProfile: {type: RuntimeDefault}}."
 checks:
   - name: The Pod template uses RuntimeDefault
+    explain: "At the Pod level it covers every container of the template."
     jsonpath: {kind: deployment, name: "{{app}}", ns: "{{ns}}", path: "{.spec.template.spec.securityContext.seccompProfile.type}", equals: RuntimeDefault}
   - name: The running container is filtered
+    explain: "Inside the running container /proc/1/status must show Seccomp: 2; the rollout replaces the old Pods."
     node_cmd:
       run: |
         kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1

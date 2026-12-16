@@ -1,0 +1,31 @@
+id: harden-drill-2
+skill: component-hardening
+kind: drill
+area: setup
+title: Find the profiling flag
+scope: node
+target_time: 60
+setup: |
+  rm -f /root/profiling.txt
+task: |
+  Write the names of the control-plane static Pod manifests on {{control_plane}} that do **not** set
+  `--profiling=false`, one file name per line (for example `kube-apiserver.yaml`), into `/root/profiling.txt`.
+hints: []
+checks:
+  - name: /root/profiling.txt lists exactly the manifests without --profiling=false
+    explain: "grep -L -- --profiling=false /etc/kubernetes/manifests/*.yaml lists the files that do not contain it."
+    node_cmd:
+      run: |
+        want=$(cd /etc/kubernetes/manifests && grep -L -- '--profiling=false' *.yaml | sort | tr '\n' ' ')
+        got=$(sed 's#.*/##; s/[[:space:]]*$//' /root/profiling.txt 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - cd /etc/kubernetes/manifests && grep -L -- --profiling=false *.yaml > /root/profiling.txt
+docs:
+  - title: kube-scheduler
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
+reset: |
+  rm -f /root/profiling.txt
+solve: |
+  cd /etc/kubernetes/manifests && grep -L -- --profiling=false *.yaml > /root/profiling.txt

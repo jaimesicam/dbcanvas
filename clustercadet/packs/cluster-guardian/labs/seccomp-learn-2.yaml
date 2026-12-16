@@ -1,0 +1,42 @@
+id: seccomp-learn-2
+skill: seccomp
+kind: exercise
+title: Write a deny-list profile
+scope: node
+target_time: 240
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/no-chmod.json
+task: |
+  Write a seccomp profile to `/root/cc-learn/no-chmod.json` on {{control_plane}} that allows every system call
+  except the four that change file permissions (`chmod`, `fchmod`, `fchmodat`, `fchmodat2`), which must fail
+  with an error.
+hints:
+  - "{\"defaultAction\": \"SCMP_ACT_ALLOW\", \"syscalls\": [ ... ]}"
+  - "One rule: {\"names\": [\"chmod\", \"fchmod\", \"fchmodat\", \"fchmodat2\"], \"action\": \"SCMP_ACT_ERRNO\"}"
+  - "jq . /root/cc-learn/no-chmod.json checks the JSON."
+checks:
+  - name: Valid JSON that allows by default
+    explain: A broken file stops every Pod that uses it from starting.
+    node_cmd:
+      run: |
+        f=/root/cc-learn/no-chmod.json
+        jq -e . $f >/dev/null 2>&1 || { echo "not valid JSON"; exit 1; }
+        [ "$(jq -r .defaultAction $f)" = SCMP_ACT_ALLOW ] || { echo "defaultAction is $(jq -r .defaultAction $f)"; exit 1; }
+  - name: The four chmod calls fail with an error
+    explain: "SCMP_ACT_ERRNO makes the call return an error; every variant must be named, or a program using another one is not stopped."
+    node_cmd:
+      run: |
+        f=/root/cc-learn/no-chmod.json
+        for c in chmod fchmod fchmodat fchmodat2; do
+          jq -e --arg c $c '[.syscalls[] | select(.action=="SCMP_ACT_ERRNO") | .names[]] | index($c)' $f >/dev/null || { echo "$c is not denied"; exit 1; }
+        done
+solution:
+  imperative:
+    - "echo '{\"defaultAction\": \"SCMP_ACT_ALLOW\", \"syscalls\": [{\"names\": [\"chmod\", \"fchmod\", \"fchmodat\", \"fchmodat2\"], \"action\": \"SCMP_ACT_ERRNO\"}]}' > /root/cc-learn/no-chmod.json"
+docs:
+  - title: seccomp tutorial
+    url: https://kubernetes.io/docs/tutorials/security/seccomp/
+reset: |
+  rm -f /root/cc-learn/no-chmod.json
+solve: |
+  echo '{"defaultAction": "SCMP_ACT_ALLOW", "syscalls": [{"names": ["chmod", "fchmod", "fchmodat", "fchmodat2"], "action": "SCMP_ACT_ERRNO"}]}' > /root/cc-learn/no-chmod.json

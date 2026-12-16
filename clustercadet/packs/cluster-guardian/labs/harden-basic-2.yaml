@@ -10,19 +10,25 @@ task: |
   **LL-952 from Pret Zell:** a scan found an unauthenticated kubelet endpoint on `{{worker1}}`, port 10255,
   that lists every Pod on the node. Close it for good in the kubelet's configuration on `{{worker1}}`,
   and keep the node Ready.
-hints: []
+hints:
+  - "The setting is readOnlyPort in /var/lib/kubelet/config.yaml on {{worker1}} (ssh {{worker1}})."
+  - "readOnlyPort: 0, or remove the line."
+  - "systemctl restart kubelet on {{worker1}} applies it."
 checks:
   - name: Port 10255 on {{worker1}} no longer answers
+    explain: "The check calls http://{{worker1}}:10255/pods from the control plane; any answer means the port is still open."
     node_cmd:
       run: |
         curl -s -m 3 http://{{worker1}}:10255/pods >/dev/null 2>&1 && { echo "http://{{worker1}}:10255/pods still answers"; exit 1; }
         exit 0
   - name: The kubelet config disables it
+    explain: "The config itself must close it, so the port stays closed after the next restart."
     node_cmd:
       run: |
         v=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'grep "^readOnlyPort:" /var/lib/kubelet/config.yaml' 2>/dev/null | awk '{print $2}')
         [ -z "$v" ] || [ "$v" = 0 ] || { echo "readOnlyPort is $v"; exit 1; }
   - name: "{{worker1}} is Ready"
+    explain: "A broken config stops the kubelet and the node goes NotReady."
     node_cmd:
       run: kubectl wait --for=condition=Ready node/{{worker1}} --timeout=45s >/dev/null 2>&1 || { echo "{{worker1}} is not Ready"; exit 1; }
 solution:

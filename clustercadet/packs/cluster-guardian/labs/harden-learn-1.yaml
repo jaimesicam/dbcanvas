@@ -1,0 +1,47 @@
+id: harden-learn-1
+skill: component-hardening
+kind: exercise
+title: Run the benchmark
+scope: namespace
+target_time: 300
+variables:
+  ns: [cc-learn-component-hardening]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/cc-learn/bench-fail.txt; mkdir -p /root/cc-learn
+task: |
+  Run kube-bench on the control plane as a Job in `{{ns}}`, from the manifest at
+  `/root/kube-bench/job-master.yaml` on {{control_plane}}. When it has finished, write the number of one
+  check it reports as `[FAIL]` (for example `1.2.5`) into `/root/cc-learn/bench-fail.txt`.
+hints:
+  - "kubectl apply -n {{ns}} -f /root/kube-bench/job-master.yaml"
+  - "kubectl wait -n {{ns}} --for=condition=complete job/kube-bench-master --timeout=180s"
+  - "kubectl logs -n {{ns}} job/kube-bench-master | grep '^\\[FAIL\\]' shows the failures with their numbers."
+checks:
+  - name: The kube-bench Job completed in {{ns}}
+    explain: The Job runs once on the control plane (its manifest selects it and tolerates its taint) and exits.
+    node_cmd:
+      run: |
+        s=$(kubectl get job kube-bench-master -n {{ns}} -o jsonpath='{.status.succeeded}' 2>/dev/null)
+        [ "$s" = 1 ] || { echo "the Job has not completed"; exit 1; }
+  - name: bench-fail.txt names a check that failed
+    explain: Each result line starts with its status and its number, as in [FAIL] 1.2.5 Ensure that ...
+    node_cmd:
+      run: |
+        n=$(head -n1 /root/cc-learn/bench-fail.txt 2>/dev/null | tr -d '[:space:]')
+        [ -n "$n" ] || { echo "the file is empty"; exit 1; }
+        kubectl logs -n {{ns}} job/kube-bench-master 2>/dev/null | grep -q "^\[FAIL\] $n " || { echo "$n is not a FAIL in the report"; exit 1; }
+solution:
+  imperative:
+    - kubectl apply -n {{ns}} -f /root/kube-bench/job-master.yaml
+    - kubectl wait -n {{ns}} --for=condition=complete job/kube-bench-master --timeout=180s
+    - "kubectl logs -n {{ns}} job/kube-bench-master | grep '^\\[FAIL\\]' | head -1 | awk '{print $2}' > /root/cc-learn/bench-fail.txt"
+docs:
+  - title: kube-bench, running it
+    url: https://github.com/aquasecurity/kube-bench/blob/main/docs/running.md
+reset: |
+  rm -f /root/cc-learn/bench-fail.txt
+solve: |
+  kubectl apply -n {{ns}} -f /root/kube-bench/job-master.yaml >/dev/null
+  kubectl wait -n {{ns}} --for=condition=complete job/kube-bench-master --timeout=240s >/dev/null
+  kubectl logs -n {{ns}} job/kube-bench-master | grep '^\[FAIL\]' | head -1 | awk '{print $2}' > /root/cc-learn/bench-fail.txt

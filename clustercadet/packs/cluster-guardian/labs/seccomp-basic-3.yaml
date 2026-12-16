@@ -16,13 +16,18 @@ task: |
   **LL-923 from Ned Ing:** `{{app}}` in `{{ns}}` never starts since it got a seccomp profile. Find out
   why from its Pod and fix the Deployment so it runs, still confined by the security team's
   profile from `/var/lib/kubelet/seccomp/profiles/` on the workers.
-hints: []
+hints:
+  - "kubectl describe pod -n {{ns}} -l app={{app}} shows why the container cannot be created."
+  - "Compare the localhostProfile in the Deployment with the files in /var/lib/kubelet/seccomp/profiles/ on a worker."
+  - "Fix the path in the Deployment to the file that exists."
 checks:
   - name: "{{app}} is available"
+    explain: "Once the path names a file that exists on the node, the container starts and the rollout finishes."
     node_cmd:
       run: |
         kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
   - name: It uses the team's profile
+    explain: "The Deployment must still use the team's profile: removing it would also make it run."
     node_cmd:
       run: |
         v=$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.securityContext.seccompProfile.localhostProfile}{.spec.template.spec.containers[0].securityContext.seccompProfile.localhostProfile}')
