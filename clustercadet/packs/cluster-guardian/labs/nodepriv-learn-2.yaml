@@ -1,0 +1,44 @@
+id: nodepriv-learn-2
+skill: node-privilege
+kind: exercise
+title: A kubeconfig from a token
+scope: namespace
+target_time: 300
+variables:
+  ns: [cc-learn-node-privilege]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/reader.conf
+  kubectl create serviceaccount reader -n {{ns}} >/dev/null 2>&1 || true
+  kubectl create rolebinding reader -n {{ns}} --clusterrole=view --serviceaccount={{ns}}:reader >/dev/null 2>&1 || true
+task: |
+  Build `/root/cc-learn/reader.conf`, a kubeconfig for the ServiceAccount `reader` in `{{ns}}` (a 1-hour token), defaulting to `{{ns}}`.
+  Check that `kubectl --kubeconfig=/root/cc-learn/reader.conf get pods` works.
+hints:
+  - "kubectl config set-cluster k --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt --embed-certs --kubeconfig=/root/cc-learn/reader.conf"
+  - "Then set-credentials (--token=$(kubectl create token reader -n {{ns}} --duration=1h)), set-context --namespace={{ns}}, use-context."
+checks:
+  - name: reader.conf works as reader in {{ns}}
+    explain: The context joins the cluster, the token user and the namespace.
+    node_cmd:
+      run: |
+        k="kubectl --kubeconfig=/root/cc-learn/reader.conf"
+        [ "$($k auth whoami -o jsonpath='{.status.userInfo.username}' 2>/dev/null)" = "system:serviceaccount:{{ns}}:reader" ] || { echo "it does not authenticate as reader"; exit 1; }
+        $k get pods >/dev/null 2>&1 || { echo "it cannot list Pods in its default namespace"; exit 1; }
+solution:
+  imperative:
+    - kubectl config set-cluster k --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt --embed-certs --kubeconfig=/root/cc-learn/reader.conf
+    - kubectl config set-credentials reader --token=$(kubectl create token reader -n {{ns}} --duration=1h) --kubeconfig=/root/cc-learn/reader.conf
+    - kubectl config set-context reader --cluster=k --user=reader --namespace={{ns}} --kubeconfig=/root/cc-learn/reader.conf
+    - kubectl config use-context reader --kubeconfig=/root/cc-learn/reader.conf
+docs:
+  - title: kubectl config
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_config/
+reset: |
+  rm -f /root/cc-learn/reader.conf
+solve: |
+  S=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+  kubectl config set-cluster k --server=$S --certificate-authority=/etc/kubernetes/pki/ca.crt --embed-certs --kubeconfig=/root/cc-learn/reader.conf >/dev/null
+  kubectl config set-credentials reader --token=$(kubectl create token reader -n {{ns}} --duration=1h) --kubeconfig=/root/cc-learn/reader.conf >/dev/null
+  kubectl config set-context reader --cluster=k --user=reader --namespace={{ns}} --kubeconfig=/root/cc-learn/reader.conf >/dev/null
+  kubectl config use-context reader --kubeconfig=/root/cc-learn/reader.conf >/dev/null

@@ -1,0 +1,50 @@
+id: nodepriv-int-2
+skill: node-privilege
+title: Copies of admin.conf
+scope: node
+target_time: 360
+variables:
+  user: [ana, ben]
+setup: |
+  id {{user}} >/dev/null 2>&1 || useradd -m -s /bin/bash {{user}}
+  mkdir -p /home/{{user}}/.kube /opt/backup-{{instance}}
+  cp /etc/kubernetes/admin.conf /home/{{user}}/.kube/config; chown -R {{user}} /home/{{user}}/.kube
+  cp /etc/kubernetes/admin.conf /opt/backup-{{instance}}/cluster-old.yaml
+  cp /etc/kubernetes/admin.conf /tmp/k.yaml
+  rm -f /root/admin-copies.txt
+task: |
+  **LL-1175 from Pret Zell:** copies of `/etc/kubernetes/admin.conf` are scattered on {{control_plane}}, under other names. Find every copy
+  under `/home`, `/opt` and `/tmp`, list their paths in `/root/admin-copies.txt`, one per line, and delete them. The original stays.
+hints:
+  - "A copy has the same client-certificate-data: c=$(grep client-certificate-data /etc/kubernetes/admin.conf | awk '{print $2}' | cut -c1-80)"
+  - "grep -rl \"$c\" /home /opt /tmp"
+checks:
+  - name: admin-copies.txt lists the three copies
+    explain: Found by content, not by name.
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//' /root/admin-copies.txt 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        want=$(printf '%s\n' /home/{{user}}/.kube/config /opt/backup-{{instance}}/cluster-old.yaml /tmp/k.yaml | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+  - name: The copies are gone, the original stays
+    explain: Only /etc/kubernetes/admin.conf should hold the admin certificate.
+    node_cmd:
+      run: |
+        c=$(grep client-certificate-data /etc/kubernetes/admin.conf | awk '{print $2}' | cut -c1-80)
+        [ -n "$c" ] || { echo "admin.conf is damaged"; exit 1; }
+        grep -rlF "$c" /home /opt /tmp 2>/dev/null | grep -q . && { echo "copies remain: $(grep -rlF "$c" /home /opt /tmp 2>/dev/null | tr '\n' ' ')"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - "c=$(grep client-certificate-data /etc/kubernetes/admin.conf | awk '{print $2}' | cut -c1-80)"
+    - "grep -rlF \"$c\" /home /opt /tmp | tee /root/admin-copies.txt | xargs rm -f"
+docs:
+  - title: Certificate management with kubeadm
+    url: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/
+reset: |
+  rm -rf /opt/backup-{{instance}} /tmp/k.yaml /root/admin-copies.txt
+  userdel -r {{user}} >/dev/null 2>&1 || true
+solve: |
+  c=$(grep client-certificate-data /etc/kubernetes/admin.conf | awk '{print $2}' | cut -c1-80)
+  grep -rlF "$c" /home /opt /tmp 2>/dev/null > /root/admin-copies.txt
+  xargs rm -f < /root/admin-copies.txt

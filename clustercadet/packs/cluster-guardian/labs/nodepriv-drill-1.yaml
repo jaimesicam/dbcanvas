@@ -1,0 +1,30 @@
+id: nodepriv-drill-1
+skill: node-privilege
+kind: drill
+area: system
+title: Lock a key, fast
+scope: node
+target_time: 30
+variables:
+  key: [sa.key, front-proxy-ca.key]
+setup: |
+  mkdir -p /root/.clustercadet; stat -c '%a' /etc/kubernetes/pki/{{key}} > /root/.clustercadet/lab-{{instance}}-mode.txt
+  chmod 644 /etc/kubernetes/pki/{{key}}
+task: |
+  Make `/etc/kubernetes/pki/{{key}}` on {{control_plane}} readable and writable by root only.
+hints: []
+checks:
+  - name: "{{key}} is 600"
+    explain: chmod 600 /etc/kubernetes/pki/{{key}}
+    node_cmd:
+      run: '[ "$(stat -c %a /etc/kubernetes/pki/{{key}})" = 600 ] || { echo "it is $(stat -c %a /etc/kubernetes/pki/{{key}})"; exit 1; }'
+solution:
+  imperative:
+    - chmod 600 /etc/kubernetes/pki/{{key}}
+docs:
+  - title: PKI certificates and requirements
+    url: https://kubernetes.io/docs/setup/best-practices/certificates/
+reset: |
+  m=/root/.clustercadet/lab-{{instance}}-mode.txt; [ -f $m ] && chmod $(cat $m) /etc/kubernetes/pki/{{key}}; rm -f $m
+solve: |
+  chmod 600 /etc/kubernetes/pki/{{key}}

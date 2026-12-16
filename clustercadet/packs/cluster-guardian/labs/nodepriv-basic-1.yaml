@@ -1,0 +1,39 @@
+id: nodepriv-basic-1
+skill: node-privilege
+title: Readable by everyone
+scope: node
+target_time: 240
+setup: |
+  mkdir -p /root/.clustercadet
+  for f in /etc/kubernetes/admin.conf /etc/kubernetes/pki/ca.key; do stat -c '%a %n' $f; done > /root/.clustercadet/lab-{{instance}}-modes.txt
+  chmod 644 /etc/kubernetes/admin.conf /etc/kubernetes/pki/ca.key
+task: |
+  **LL-1171 from Pret Zell:** on {{control_plane}}, any user can read the cluster's admin kubeconfig and the CA's private key. Make
+  `/etc/kubernetes/admin.conf` and `/etc/kubernetes/pki/ca.key` readable and writable by root only.
+hints:
+  - "stat -c '%a %U %n' /etc/kubernetes/admin.conf /etc/kubernetes/pki/ca.key"
+  - "chmod 600 on both (they are owned by root already)."
+checks:
+  - name: Both files are 600 and owned by root
+    explain: "600: read and write for the owner, nothing for group or others."
+    node_cmd:
+      run: |
+        for f in /etc/kubernetes/admin.conf /etc/kubernetes/pki/ca.key; do
+          [ "$(stat -c '%a %U' $f)" = "600 root" ] || { echo "$f is $(stat -c '%a %U' $f)"; exit 1; }
+        done
+  - name: kubectl still works for root
+    explain: Root reads them whatever the mode.
+    node_cmd:
+      run: kubectl --kubeconfig=/etc/kubernetes/admin.conf get --raw=/readyz >/dev/null 2>&1 || { echo "admin.conf no longer works"; exit 1; }
+solution:
+  imperative:
+    - chmod 600 /etc/kubernetes/admin.conf /etc/kubernetes/pki/ca.key
+docs:
+  - title: PKI certificates and requirements
+    url: https://kubernetes.io/docs/setup/best-practices/certificates/
+reset: |
+  m=/root/.clustercadet/lab-{{instance}}-modes.txt
+  [ -f $m ] && while read -r mode f; do chmod $mode $f; done < $m
+  rm -f $m
+solve: |
+  chmod 600 /etc/kubernetes/admin.conf /etc/kubernetes/pki/ca.key

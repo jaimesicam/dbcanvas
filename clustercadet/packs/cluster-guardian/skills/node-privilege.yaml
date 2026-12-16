@@ -1,0 +1,235 @@
+id: node-privilege
+module: G17
+title: Least privilege on the nodes
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Who can read the keys
+    story: >-
+      **LL-1171 from Pret Zell:** the auditor logged in to the control plane as an ordinary user and read
+      the cluster's admin credentials. Find every file that let them, and every account that should not be
+      root.
+    minutes: 30
+    lesson:
+      - id: files
+        title: The files that are the cluster
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Whoever reads `/etc/kubernetes/admin.conf` is cluster-admin; whoever reads
+              `/etc/kubernetes/pki/ca.key` can mint any identity; `sa.key` signs every
+              ServiceAccount token; `/etc/kubernetes/kubelet.conf` is a node's identity. These must be
+              owned by root with mode **600** (read and write for root only). Directories such as
+              `/etc/kubernetes/pki` may be 700 or 755, but the key files in them never readable by
+              others.
+            source: https://kubernetes.io/docs/setup/best-practices/certificates/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - stat -c '%a %U:%G %n' /etc/kubernetes/admin.conf /etc/kubernetes/kubelet.conf /etc/kubernetes/pki/*.key
+            notice: Every line should read 600 root:root.
+            source: https://kubernetes.io/docs/setup/best-practices/certificates/
+          - kind: exercise
+            lab: nodepriv-learn-1
+
+      - id: modes
+        title: Reading and fixing modes
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A mode has three digits: owner, group, others; 4 is read, 2 write, 1 execute. `644`
+              lets everyone read; `600` only the owner. `find /etc/kubernetes -name '*.key' -perm
+              /044` lists keys that group or others can read. `chmod 600 <file>` and `chown root:root
+              <file>` fix one.
+            source: https://man7.org/linux/man-pages/man1/chmod.1.html
+          - kind: quiz
+            questions:
+              - q: "admin.conf has mode 640, group adm. Who besides root can read it?"
+                options: [Every member of the adm group, Nobody, Everyone]
+                answer: 0
+                why: The middle digit is the group's rights; 4 is read.
+
+      - id: sudo
+        title: Who is root by another name
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Members of the `sudo` group (on Ubuntu) can become root, and root reads every file
+              above. `getent group sudo` lists them; `gpasswd -d <user> sudo` removes one without
+              deleting the account. Check `/etc/sudoers.d/` too: a file there can grant sudo
+              without the group.
+            source: https://man7.org/linux/man-pages/man8/gpasswd.8.html
+          - kind: predict
+            q: "A user is not in the sudo group, but /etc/sudoers.d/90-ana says ana ALL=(ALL) NOPASSWD:ALL. Can ana become root?"
+            options: ["Yes", "No"]
+            answer: 0
+            why: Both the group and the sudoers files grant it.
+            source: https://man7.org/linux/man-pages/man5/sudoers.5.html
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which file lets its reader mint any client certificate?"
+                options: ["/etc/kubernetes/pki/ca.key", "/etc/kubernetes/pki/ca.crt", "/etc/kubernetes/kubelet.conf"]
+                answer: 0
+                why: The CA's private key signs certificates; the .crt is public.
+          - kind: docs_hunt
+            items:
+              - q: Find the PKI certificates and requirements page.
+                accept: ["https://kubernetes.io/docs/setup/best-practices/certificates/"]
+                path: Getting started → Best practices → PKI certificates and requirements
+    concept_checks:
+      - q: Which mode should /etc/kubernetes/admin.conf have?
+        options: ["600", "644", "755"]
+        answer: 0
+        why: Only root may read it.
+      - q: How do you take a user out of the sudo group without deleting it?
+        options: ["gpasswd -d <user> sudo", "userdel <user>", "passwd -l <user>"]
+        answer: 0
+        why: gpasswd edits group membership.
+    imperative:
+      - "stat -c '%a %U:%G %n' /etc/kubernetes/admin.conf /etc/kubernetes/pki/*.key"
+      - "find /etc/kubernetes -name '*.key' -perm /044"
+      - getent group sudo
+    yaml: |
+      chmod 600 /etc/kubernetes/admin.conf
+      chown root:root /etc/kubernetes/admin.conf
+    know_by_heart:
+      - id: mode
+        kind: cloze
+        prompt: "Readable and writable by the owner only: chmod ____"
+        answer: "600"
+        source: https://man7.org/linux/man-pages/man1/chmod.1.html
+      - id: group
+        kind: cloze
+        prompt: "Remove ana from the sudo group: gpasswd ____ ana sudo"
+        answer: "-d"
+        source: https://man7.org/linux/man-pages/man8/gpasswd.8.html
+    look_it_up:
+      - "The CIS benchmark's file permission checks (section 1.1)"
+    hook: "600 root:root on every key and kubeconfig; sudo for nobody who does not need it."
+    labs:
+      guided: nodepriv-basic-1
+      gate: [nodepriv-basic-2, nodepriv-basic-3]
+    read_more:
+      - title: PKI certificates and requirements
+        url: https://kubernetes.io/docs/setup/best-practices/certificates/
+  intermediate:
+    title: A narrow kubeconfig, and no stray admin copies
+    story: >-
+      **LL-1174 from Pret Zell:** the on-call team copies admin.conf to their home folders to run kubectl.
+      Give them a kubeconfig that can do only their job, and clean up the copies.
+    minutes: 30
+    lesson:
+      - id: narrow
+        title: A kubeconfig for one job
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              A kubeconfig is three parts: a **cluster** (server address and CA), a **user**
+              (certificate or token) and a **context** joining them, with a default namespace. Make one
+              from a ServiceAccount's token: `kubectl config set-cluster`, `set-credentials --token`,
+              `set-context`, `use-context`, all with `--kubeconfig=<file>`. Its rights are the
+              ServiceAccount's rights.
+            source: https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/
+          - kind: annotated_yaml
+            text: |
+              kubectl config set-cluster k --server=https://<cp>:6443 --certificate-authority=/etc/kubernetes/pki/ca.crt --embed-certs --kubeconfig=ops.conf
+              kubectl config set-credentials oncall --token=$(kubectl create token oncall -n ops --duration=8h) --kubeconfig=ops.conf
+              kubectl config set-context ops --cluster=k --user=oncall --namespace=ops --kubeconfig=ops.conf
+              kubectl config use-context ops --kubeconfig=ops.conf
+            notes:
+              1: "Where the API server is, and the CA to trust it (copied into the file)."
+              2: "Who: a ServiceAccount token that expires."
+              3: "The context joins them, with a default namespace."
+              4: "Make it the one kubectl uses."
+            cover: [2]
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_config/
+          - kind: exercise
+            lab: nodepriv-learn-2
+
+      - id: copies
+        title: Finding copies of admin.conf
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A copy has the same `client-certificate-data` as the original. `grep -rl` that
+              certificate's first characters under `/home`, `/root`, `/tmp` and `/opt` finds copies by
+              content, whatever their name. Delete them; if one may have leaked, the certificate stays
+              valid until it expires, so renew it (`kubeadm certs renew admin.conf`).
+            source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/
+          - kind: predict
+            q: "You delete a leaked copy of admin.conf. Can whoever took it still use it?"
+            options: [Yes, until the certificate expires or is renewed with a new key, No, Only from the node]
+            answer: 0
+            why: A client certificate cannot be revoked by deleting a file.
+            source: https://kubernetes.io/docs/tasks/administer-cluster/kubeadm/kubeadm-certs/
+
+      - id: keys
+        title: Every key, not only the famous ones
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              `/etc/kubernetes/pki` holds more than ca.key: `sa.key`, `front-proxy-ca.key`,
+              `apiserver-kubelet-client.key`, and etcd's own CA in `pki/etcd/`. Check them all with one
+              `find`, not one by one.
+            source: https://kubernetes.io/docs/setup/best-practices/certificates/#certificate-paths
+          - kind: quiz
+            questions:
+              - q: "find /etc/kubernetes/pki -name '*.key' -perm /044 prints nothing. What does it mean?"
+                options: [No key is readable by group or others, Every key is readable, The folder is empty]
+                answer: 0
+                why: /044 matches any of those bits.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which kubectl config command sets the default namespace of a context?"
+                options: ["set-context --namespace", "set-cluster --namespace", "use-context --namespace"]
+                answer: 0
+                why: The namespace is part of the context.
+          - kind: docs_hunt
+            items:
+              - q: Find the page on organizing cluster access with kubeconfig files.
+                accept: ["https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/"]
+                path: Concepts → Configuration → Organizing Cluster Access Using kubeconfig Files
+    concept_checks:
+      - q: What decides what a kubeconfig made from a ServiceAccount token may do?
+        options: [The ServiceAccount's bindings, The file's mode, The cluster's CA]
+        answer: 0
+        why: The token authenticates as that account.
+    imperative:
+      - kubectl config set-credentials <u> --token=<t> --kubeconfig=<f>
+      - "grep -rl \"$(grep client-certificate-data /etc/kubernetes/admin.conf | awk '{print $2}' | cut -c1-60)\" /home /root /tmp /opt"
+    yaml: |
+      contexts:
+      - name: ops
+        context: {cluster: k, user: oncall, namespace: ops}
+    know_by_heart:
+      - id: parts
+        kind: field
+        prompt: "The three parts a context joins"
+        answer: "cluster, user, namespace"
+        source: https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/
+    look_it_up:
+      - "kubeadm kubeconfig user, which writes a kubeconfig with a client certificate"
+    hook: "A kubeconfig per job, admin.conf nowhere but /etc/kubernetes, every key 600."
+    labs:
+      guided: nodepriv-int-1
+      gate: [nodepriv-int-2, nodepriv-int-3]
+    read_more:
+      - title: Organizing cluster access using kubeconfig files
+        url: https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/

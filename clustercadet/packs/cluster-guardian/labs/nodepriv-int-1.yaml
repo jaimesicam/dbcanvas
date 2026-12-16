@@ -1,0 +1,53 @@
+id: nodepriv-int-1
+skill: node-privilege
+title: A kubeconfig for on-call
+scope: cluster
+target_time: 480
+variables:
+  ns: [payments, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/oncall.conf
+  kubectl create serviceaccount oncall -n {{ns}} >/dev/null
+  kubectl create rolebinding oncall-view -n {{ns}} --clusterrole=view --serviceaccount={{ns}}:oncall >/dev/null
+task: |
+  **LL-1174 from Pret Zell:** on-call runs kubectl with a copy of admin.conf. Write them a kubeconfig `/root/oncall.conf` on
+  {{control_plane}} that authenticates as the ServiceAccount `oncall` in `{{ns}}` with a token valid 8 hours, trusts the cluster CA, and
+  uses `{{ns}}` as its default namespace.
+hints:
+  - "kubectl config set-cluster k --server=https://<cp-ip>:6443 --certificate-authority=/etc/kubernetes/pki/ca.crt --embed-certs --kubeconfig=/root/oncall.conf"
+  - "set-credentials oncall --token=$(kubectl create token oncall -n {{ns}} --duration=8h); set-context with --namespace={{ns}}; use-context."
+checks:
+  - name: The kubeconfig works as oncall in {{ns}}
+    explain: Its user is the ServiceAccount, its context's namespace {{ns}}.
+    node_cmd:
+      run: |
+        k="kubectl --kubeconfig=/root/oncall.conf"
+        [ "$($k auth whoami -o jsonpath='{.status.userInfo.username}' 2>/dev/null)" = "system:serviceaccount:{{ns}}:oncall" ] || { echo "it does not authenticate as oncall"; exit 1; }
+        [ "$($k config view --minify -o jsonpath='{..namespace}')" = "{{ns}}" ] || { echo "its default namespace is not {{ns}}"; exit 1; }
+        $k get pods >/dev/null 2>&1 || { echo "it cannot list Pods in {{ns}}"; exit 1; }
+  - name: It is not an admin
+    explain: "oncall has view in {{ns}} only."
+    node_cmd:
+      run: |
+        k="kubectl --kubeconfig=/root/oncall.conf"
+        [ "$($k auth can-i get secrets -n {{ns}})" = no ] && [ "$($k auth can-i list pods -n kube-system)" = no ] || { echo "it can do more than view {{ns}}"; exit 1; }
+        grep -q client-key-data /root/oncall.conf && { echo "it holds a client key, like admin.conf"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - "kubectl config set-cluster k --server=https://$(kubectl get node {{control_plane}} -o jsonpath='{.status.addresses[0].address}'):6443 --certificate-authority=/etc/kubernetes/pki/ca.crt --embed-certs --kubeconfig=/root/oncall.conf"
+    - "kubectl config set-credentials oncall --token=$(kubectl create token oncall -n {{ns}} --duration=8h) --kubeconfig=/root/oncall.conf"
+    - kubectl config set-context oncall --cluster=k --user=oncall --namespace={{ns}} --kubeconfig=/root/oncall.conf
+    - kubectl config use-context oncall --kubeconfig=/root/oncall.conf
+docs:
+  - title: Organizing cluster access using kubeconfig files
+    url: https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/
+reset: |
+  rm -f /root/oncall.conf
+solve: |
+  S=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+  kubectl config set-cluster k --server=$S --certificate-authority=/etc/kubernetes/pki/ca.crt --embed-certs --kubeconfig=/root/oncall.conf >/dev/null
+  kubectl config set-credentials oncall --token=$(kubectl create token oncall -n {{ns}} --duration=8h) --kubeconfig=/root/oncall.conf >/dev/null
+  kubectl config set-context oncall --cluster=k --user=oncall --namespace={{ns}} --kubeconfig=/root/oncall.conf >/dev/null
+  kubectl config use-context oncall --kubeconfig=/root/oncall.conf >/dev/null

@@ -1,0 +1,39 @@
+id: nodepriv-int-3
+skill: node-privilege
+title: Every key, checked at once
+scope: node
+target_time: 300
+setup: |
+  mkdir -p /root/.clustercadet
+  find /etc/kubernetes/pki -name '*.key' -exec stat -c '%a %n' {} \; > /root/.clustercadet/lab-{{instance}}-modes.txt
+  chmod 644 /etc/kubernetes/pki/sa.key /etc/kubernetes/pki/front-proxy-ca.key /etc/kubernetes/pki/etcd/peer.key
+task: |
+  **LL-1176 from Pret Zell:** some private keys under `/etc/kubernetes/pki` on {{control_plane}} (subfolders included) are readable by
+  users other than root. Make every one of them 600, owned by root.
+hints:
+  - "find /etc/kubernetes/pki -name '*.key' -perm /044"
+  - "find /etc/kubernetes/pki -name '*.key' -exec chmod 600 {} +"
+checks:
+  - name: No key is readable by group or others
+    explain: "find -perm /044 matches any group or other read bit."
+    node_cmd:
+      run: |
+        f=$(find /etc/kubernetes/pki -name '*.key' -perm /044)
+        [ -z "$f" ] || { echo "still readable: $(echo $f)"; exit 1; }
+  - name: The control plane still runs
+    explain: Its components run as root and read the keys whatever the mode.
+    node_cmd:
+      run: kubectl get --raw=/readyz >/dev/null 2>&1 || { echo "the API server does not answer"; exit 1; }
+solution:
+  imperative:
+    - "find /etc/kubernetes/pki -name '*.key' -perm /044"
+    - "find /etc/kubernetes/pki -name '*.key' -exec chmod 600 {} +"
+docs:
+  - title: Certificate paths
+    url: https://kubernetes.io/docs/setup/best-practices/certificates/#certificate-paths
+reset: |
+  m=/root/.clustercadet/lab-{{instance}}-modes.txt
+  [ -f $m ] && while read -r mode f; do chmod $mode $f; done < $m
+  rm -f $m
+solve: |
+  find /etc/kubernetes/pki -name '*.key' -exec chmod 600 {} +

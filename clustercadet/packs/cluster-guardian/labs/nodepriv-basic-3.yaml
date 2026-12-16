@@ -1,0 +1,49 @@
+id: nodepriv-basic-3
+skill: node-privilege
+title: Root by another name
+scope: node
+target_time: 300
+variables:
+  user: [contractor, temp-admin]
+  user2: [auditor, intern]
+setup: |
+  id {{user}} >/dev/null 2>&1 || useradd -m -s /bin/bash {{user}}
+  id {{user2}} >/dev/null 2>&1 || useradd -m -s /bin/bash {{user2}}
+  usermod -aG sudo {{user}}
+  echo "{{user2}} ALL=(ALL) NOPASSWD:ALL" > /etc/sudoers.d/90-{{user2}}; chmod 440 /etc/sudoers.d/90-{{user2}}
+task: |
+  **LL-1173 from Pret Zell:** on {{control_plane}}, two accounts that should be ordinary users can become root. Find them and take that
+  right away, keeping both accounts.
+hints:
+  - "getent group sudo lists the group's members."
+  - "Also look in /etc/sudoers.d/: a file there can grant sudo without the group."
+  - "gpasswd -d <user> sudo; rm the sudoers.d file."
+checks:
+  - name: Neither can become root
+    explain: "sudo -l -U <user> lists what a user may run with sudo."
+    node_cmd:
+      run: |
+        for u in {{user}} {{user2}}; do
+          sudo -l -U $u 2>/dev/null | grep -q 'may run the following' && { echo "$u can still use sudo"; exit 1; }
+        done
+        exit 0
+  - name: Both accounts still exist
+    explain: The ticket asks to remove the right, not the user.
+    node_cmd:
+      run: |
+        for u in {{user}} {{user2}}; do id $u >/dev/null 2>&1 || { echo "$u was deleted"; exit 1; }; done
+solution:
+  imperative:
+    - getent group sudo; ls /etc/sudoers.d/
+    - gpasswd -d {{user}} sudo
+    - rm /etc/sudoers.d/90-{{user2}}
+docs:
+  - title: sudoers
+    url: https://man7.org/linux/man-pages/man5/sudoers.5.html
+reset: |
+  rm -f /etc/sudoers.d/90-{{user2}}
+  userdel -r {{user}} >/dev/null 2>&1 || true
+  userdel -r {{user2}} >/dev/null 2>&1 || true
+solve: |
+  gpasswd -d {{user}} sudo >/dev/null
+  rm -f /etc/sudoers.d/90-{{user2}}

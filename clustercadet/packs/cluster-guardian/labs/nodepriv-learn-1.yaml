@@ -1,0 +1,28 @@
+id: nodepriv-learn-1
+skill: node-privilege
+kind: exercise
+title: Read the modes
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/ca-mode.txt
+task: |
+  On {{control_plane}}, write the mode (as three digits) of `/etc/kubernetes/pki/ca.key` into `/root/cc-learn/ca-mode.txt`.
+hints:
+  - "stat -c '%a' /etc/kubernetes/pki/ca.key"
+checks:
+  - name: The mode of ca.key
+    explain: "stat -c %a prints it as digits."
+    node_cmd:
+      run: |
+        [ "$(tr -d '[:space:]' < /root/cc-learn/ca-mode.txt 2>/dev/null)" = "$(stat -c %a /etc/kubernetes/pki/ca.key)" ] || { echo "not the mode"; exit 1; }
+solution:
+  imperative:
+    - stat -c '%a' /etc/kubernetes/pki/ca.key > /root/cc-learn/ca-mode.txt
+docs:
+  - title: PKI certificates and requirements
+    url: https://kubernetes.io/docs/setup/best-practices/certificates/
+reset: |
+  rm -f /root/cc-learn/ca-mode.txt
+solve: |
+  stat -c '%a' /etc/kubernetes/pki/ca.key > /root/cc-learn/ca-mode.txt
