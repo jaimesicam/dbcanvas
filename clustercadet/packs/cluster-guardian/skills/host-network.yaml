@@ -27,7 +27,7 @@ levels:
             safe: true
             commands:
               - "kubectl get pods -A -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.namespace}/{.metadata.name}{\"\\n\"}{end}'"
-            notice: Only kube-system and calico-system Pods should be in this list.
+            notice: Only platform Pods (kube-system, calico-system, tigera-operator) should be in this list.
             source: https://kubernetes.io/docs/reference/kubectl/jsonpath/
           - kind: exercise
             lab: hostnet-learn-1
