@@ -6,18 +6,21 @@ target_time: 600
 variables:
   ns: [shop-test, orders-test]
   max: ["3", "4"]
-namespaces: ["{{ns}}", "policy-params"]
+namespaces: ["{{ns}}", "{{ns}}-new"]
 setup: |
   kubectl label namespace {{ns}} env=test --overwrite >/dev/null
-  kubectl create configmap replica-limits -n policy-params --from-literal=maxReplicas={{max}} >/dev/null
+  kubectl label namespace {{ns}}-new env=test --overwrite >/dev/null
+  kubectl create configmap replica-limits -n {{ns}} --from-literal=maxReplicas={{max}} >/dev/null
 task: |
   **LL-934 from Bea Guette:** the test teams' replica limit changes every sprint, and nobody wants to edit a
-  policy for that. Write a ValidatingAdmissionPolicy `param-replicas` that rejects Deployments with more
-  replicas than `maxReplicas` in the ConfigMap `replica-limits` (namespace `policy-params`, now `{{max}}`), and
-  a binding `param-replicas-test` that applies it, with that ConfigMap, to namespaces labelled `env=test`.
+  policy for that. Each test namespace keeps its limit in a ConfigMap `replica-limits` (key `maxReplicas`; in
+  `{{ns}}` it is `{{max}}` today). Write a ValidatingAdmissionPolicy `param-replicas` that rejects Deployments with more
+  replicas than that, and a binding `param-replicas-test` for namespaces labelled `env=test` that reads the ConfigMap
+  from the Deployment's own namespace. A test namespace without the ConfigMap (such as `{{ns}}-new`) must reject
+  every Deployment until its team sets a limit.
 hints:
   - "Policy: paramKind {apiVersion: v1, kind: ConfigMap}; expression object.spec.replicas <= int(params.data.maxReplicas)."
-  - "Binding: paramRef {name: replica-limits, namespace: policy-params, parameterNotFoundAction: Deny} and namespaceSelector env: test."
+  - "Binding: paramRef {name: replica-limits, parameterNotFoundAction: Deny} with no namespace, so the request's own namespace is used; namespaceSelector env: test."
 checks:
   - name: More than {{max}} replicas are rejected in {{ns}}, {{max}} are admitted
     explain: "The limit comes from the ConfigMap through params."
@@ -29,10 +32,16 @@ checks:
     explain: "Changing maxReplicas changes the limit, with no policy edit."
     node_cmd:
       run: |
-        kubectl patch configmap replica-limits -n policy-params -p '{"data":{"maxReplicas":"6"}}' >/dev/null
+        kubectl patch configmap replica-limits -n {{ns}} -p '{"data":{"maxReplicas":"6"}}' >/dev/null
         ok=1; for i in 1 2 3 4 5 6; do kubectl create deployment cc-probe --image=nginx:1.27 --replicas=6 -n {{ns}} --dry-run=server >/dev/null 2>&1 && { ok=0; break; }; sleep 2; done
-        kubectl patch configmap replica-limits -n policy-params -p '{"data":{"maxReplicas":"{{max}}"}}' >/dev/null
+        kubectl patch configmap replica-limits -n {{ns}} -p '{"data":{"maxReplicas":"{{max}}"}}' >/dev/null
         [ $ok = 0 ] || { echo "after raising maxReplicas to 6, 6 replicas are still rejected"; exit 1; }
+  - name: A test namespace without the ConfigMap rejects every Deployment
+    explain: "parameterNotFoundAction: Deny refuses requests when the namespace has no replica-limits."
+    node_cmd:
+      run: |
+        kubectl create deployment cc-probe --image=nginx:1.27 --replicas=1 -n {{ns}}-new --dry-run=server >/dev/null 2>&1 && { echo "{{ns}}-new admits a Deployment without a limit"; exit 1; }
+        exit 0
 solution:
   yaml: |
     apiVersion: admissionregistration.k8s.io/v1
@@ -52,7 +61,7 @@ solution:
     spec:
       policyName: param-replicas
       validationActions: [Deny]
-      paramRef: {name: replica-limits, namespace: policy-params, parameterNotFoundAction: Deny}
+      paramRef: {name: replica-limits, parameterNotFoundAction: Deny}
       matchResources:
         namespaceSelector: {matchLabels: {env: test}}
 docs:
@@ -81,7 +90,7 @@ solve: |
   spec:
     policyName: param-replicas
     validationActions: [Deny]
-    paramRef: {name: replica-limits, namespace: policy-params, parameterNotFoundAction: Deny}
+    paramRef: {name: replica-limits, parameterNotFoundAction: Deny}
     matchResources:
       namespaceSelector: {matchLabels: {env: test}}
   YAML

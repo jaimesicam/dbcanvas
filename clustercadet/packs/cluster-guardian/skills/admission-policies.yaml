@@ -198,10 +198,11 @@ levels:
           - kind: text
             text: >-
               `paramKind` in the policy names a kind of parameter object (a ConfigMap is fine). The
-              binding's `paramRef` picks which one, by `name` and `namespace`. The expression then
-              reads it as `params`: `object.spec.replicas <= int(params.data.maxReplicas)` (ConfigMap
-              values are strings, so convert). Change the ConfigMap and the limit follows, no policy
-              edit.
+              binding's `paramRef` picks which one by `name`. With no `namespace`, the ConfigMap is looked
+              up in the namespace of the object being admitted, so each team keeps its own limit. The
+              expression reads it as `params`: `object.spec.replicas <= int(params.data.maxReplicas)`
+              (ConfigMap values are strings, so convert). Change the ConfigMap and the limit follows,
+              no policy edit.
             source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
           - kind: annotated_yaml
             text: |
@@ -214,14 +215,13 @@ levels:
               spec:
                 paramRef:
                   name: replica-limits
-                  namespace: policy-params
                   parameterNotFoundAction: Deny
             notes:
               3: "What kind of object holds the settings."
               5: "params is that object; data values are strings."
-              9: "Which ConfigMap, and where."
-              11: "What to do if it is missing."
-            cover: [5, 11]
+              9: "Which ConfigMap; no namespace means the Deployment's own."
+              10: "What to do where it is missing: Deny refuses everything."
+            cover: [5, 10]
             source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/#parameter-resources
 
       - id: messages
