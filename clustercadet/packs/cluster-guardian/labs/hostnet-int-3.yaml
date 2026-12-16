@@ -21,11 +21,12 @@ setup: |
   kubectl create deployment normal-app -n {{ns1}} --image=nginx:1.27 >/dev/null
   rm -f /root/hostnet-pods.txt
 task: |
-  **LL-1196 from Pret Zell:** audit the cluster. Write every Pod that uses the host network, outside `kube-system` and `calico-system`,
+  **LL-1196 from Pret Zell:** audit the cluster. Write every Pod that uses the host network, outside the platform namespaces
+  (`kube-system`, `calico-system`, `tigera-operator` and, if present, `cc-metadata-sim`, the simulated cloud metadata service),
   into `/root/hostnet-pods.txt` as `namespace/name`, one per line. Then delete those Pods.
 hints:
   - "kubectl get pods -A -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.namespace}/{.metadata.name}{\"\\n\"}{end}'"
-  - "grep -vE '^(kube-system|calico-system)/'"
+  - "grep -vE '^(kube-system|calico-system|tigera-operator|cc-metadata-sim)/'"
 checks:
   - name: hostnet-pods.txt lists them
     explain: The two sniffer Pods.
@@ -43,7 +44,7 @@ checks:
         kubectl get deploy normal-app -n {{ns1}} >/dev/null 2>&1 || { echo "normal-app was deleted"; exit 1; }
 solution:
   imperative:
-    - "kubectl get pods -A -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.namespace}/{.metadata.name}{\"\\n\"}{end}' | grep -vE '^(kube-system|calico-system)/' > /root/hostnet-pods.txt"
+    - "kubectl get pods -A -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.namespace}/{.metadata.name}{\"\\n\"}{end}' | grep -vE '^(kube-system|calico-system|tigera-operator|cc-metadata-sim)/' > /root/hostnet-pods.txt"
     - "for p in $(cat /root/hostnet-pods.txt); do kubectl delete pod -n ${p%/*} ${p#*/}; done"
 docs:
   - title: JSONPath support
@@ -51,5 +52,5 @@ docs:
 reset: |
   rm -f /root/hostnet-pods.txt
 solve: |
-  kubectl get pods -A -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' | grep -vE '^(kube-system|calico-system)/' > /root/hostnet-pods.txt
+  kubectl get pods -A -o jsonpath='{range .items[?(@.spec.hostNetwork==true)]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' | grep -vE '^(kube-system|calico-system|tigera-operator|cc-metadata-sim)/' > /root/hostnet-pods.txt
   for p in $(cat /root/hostnet-pods.txt); do kubectl delete pod -n ${p%/*} ${p#*/} --wait=false >/dev/null; done
