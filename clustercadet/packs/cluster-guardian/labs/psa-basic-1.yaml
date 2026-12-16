@@ -10,11 +10,16 @@ task: |
   **LL-901 from Pret Zell:** in `{{ns}}`, have the API server reject any Pod that breaks the
   `baseline` Pod Security Standard, and warn (without rejecting) about Pods that break
   `restricted`, so the team sees what comes next.
-hints: []
+hints:
+  - Two modes, two labels on the namespace. The mode is in the key, the standard is the value.
+  - "Docs: Pod Security Admission → Pod Security Admission labels for namespaces."
+  - "kubectl label namespace {{ns}} pod-security.kubernetes.io/____=baseline pod-security.kubernetes.io/____=restricted"
 checks:
   - name: "{{ns}} enforces baseline and warns on restricted"
+    explain: enforce=baseline rejects what breaks baseline; warn=restricted admits Pods that break restricted and prints a warning. Check both labels with kubectl get ns {{ns}} --show-labels.
     jsonpath: {kind: namespace, name: "{{ns}}", path: "{.metadata.labels.pod-security\\.kubernetes\\.io/enforce}/{.metadata.labels.pod-security\\.kubernetes\\.io/warn}", equals: baseline/restricted}
   - name: A privileged Pod is rejected
+    explain: A privileged container breaks baseline, so with enforce=baseline the API server must refuse it. If it is admitted, the enforce label is missing or names another standard.
     node_cmd:
       run: |
         printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: cc-probe}\nspec:\n  containers: [{name: c, image: "busybox:1.36", securityContext: {privileged: true}}]\n' | kubectl apply --dry-run=server -n {{ns}} -f - >/dev/null 2>&1 && { echo "a privileged Pod is still admitted"; exit 1; }

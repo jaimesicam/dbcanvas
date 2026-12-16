@@ -1,0 +1,48 @@
+id: psa-learn-2
+skill: pod-security
+kind: exercise
+title: The ticket in full
+scope: namespace
+target_time: 300
+variables:
+  ns: [cc-learn-pod-security]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/psa-would-break.txt
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl create deployment batch -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null
+task: |
+  The whole of LL-901 on `{{ns}}`: reject Pods that break `baseline`, warn about **and** record in the
+  audit log Pods that break `restricted`. Then, without enforcing it, find which running Pods
+  `restricted` would reject, and write the names of their **Deployments**, one per line, into
+  `/root/psa-would-break.txt` on {{control_plane}}.
+hints:
+  - Three modes, three labels; one `kubectl label` can set them all (add `--overwrite`).
+  - "The server-side dry run of `enforce=restricted` names each violating Pod; a Pod's name starts with its Deployment's."
+  - "kubectl label --dry-run=server --overwrite namespace {{ns}} pod-security.kubernetes.io/enforce=restricted"
+checks:
+  - name: "{{ns}} enforces baseline"
+    explain: The enforce label rejects new Pods that break the standard it names.
+    jsonpath: {kind: namespace, name: "{{ns}}", path: "{.metadata.labels.pod-security\\.kubernetes\\.io/enforce}", equals: baseline}
+  - name: "{{ns}} warns and audits on restricted"
+    explain: warn tells the user, audit writes to the audit log; they are separate labels and both are needed.
+    jsonpath: {kind: namespace, name: "{{ns}}", path: "{.metadata.labels.pod-security\\.kubernetes\\.io/warn}/{.metadata.labels.pod-security\\.kubernetes\\.io/audit}", equals: restricted/restricted}
+  - name: /root/psa-would-break.txt names batch and web
+    explain: Both Deployments run images as root with no securityContext, so restricted would reject both. The dry run lists Pods like web-6c4b…; their Deployment is the name before the hash.
+    node_cmd:
+      run: |
+        got=$(grep -o '[a-z0-9-]*' /root/psa-would-break.txt 2>/dev/null | sed 's/-[a-z0-9]\{8,10\}-[a-z0-9]\{5\}$//' | sort -u | tr '\n' ' ')
+        [ "$got" = "batch web " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/warn=restricted pod-security.kubernetes.io/audit=restricted --overwrite
+    - kubectl label --dry-run=server --overwrite namespace {{ns}} pod-security.kubernetes.io/enforce=restricted
+    - printf 'batch\nweb\n' > /root/psa-would-break.txt
+docs:
+  - title: Enforce Pod Security Standards with namespace labels
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-namespace-labels/
+reset: |
+  rm -f /root/psa-would-break.txt
+solve: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/warn=restricted pod-security.kubernetes.io/audit=restricted --overwrite >/dev/null
+  printf 'batch\nweb\n' > /root/psa-would-break.txt

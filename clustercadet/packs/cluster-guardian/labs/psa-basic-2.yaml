@@ -18,8 +18,10 @@ task: |
 hints: []
 checks:
   - name: "{{ns}} still enforces restricted"
+    explain: The fix belongs in the workload. Lowering the namespace's standard makes the Deployment fit by undoing the protection.
     jsonpath: {kind: namespace, name: "{{ns}}", path: "{.metadata.labels.pod-security\\.kubernetes\\.io/enforce}", equals: restricted}
   - name: "{{app}} is available"
+    explain: "The ReplicaSet's events name what restricted refused. The Pod needs runAsNonRoot with a non-root user and a RuntimeDefault seccomp profile, and the container allowPrivilegeEscalation: false and capabilities.drop: [ALL]."
     node_cmd:
       run: |
         kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "$(kubectl get rs -n {{ns}} -l app={{app}} -o jsonpath='{.items[-1:].status.conditions[0].message}' 2>/dev/null | cut -c1-200)"; exit 1; }

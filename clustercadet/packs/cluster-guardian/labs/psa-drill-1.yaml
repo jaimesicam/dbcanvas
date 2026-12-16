@@ -1,0 +1,31 @@
+id: psa-drill-1
+skill: pod-security
+kind: drill
+area: microservices
+title: Warn on the next standard
+scope: namespace
+target_time: 40
+variables:
+  ns: [orders, refunds, vouchers]
+  std: [baseline, restricted]
+namespaces: ["{{ns}}"]
+task: |
+  Make the API server **warn** (not reject) about Pods in `{{ns}}` that break `{{std}}`.
+hints: []
+checks:
+  - name: "{{ns}} warns on {{std}} and enforces nothing"
+    explain: "One label: pod-security.kubernetes.io/warn={{std}}. An enforce label would reject, which was not asked."
+    node_cmd:
+      run: |
+        w=$(kubectl get ns {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/warn}')
+        e=$(kubectl get ns {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')
+        [ "$w" = "{{std}}" ] || { echo "warn is ${w:-not set}"; exit 1; }
+        [ -z "$e" ] || { echo "enforce is set to $e"; exit 1; }
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} pod-security.kubernetes.io/warn={{std}}
+docs:
+  - title: Pod Security Admission labels for namespaces
+    url: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
+solve: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/warn={{std}} --overwrite >/dev/null

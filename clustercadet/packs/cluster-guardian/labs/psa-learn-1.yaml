@@ -1,0 +1,37 @@
+id: psa-learn-1
+skill: pod-security
+kind: exercise
+title: Enforce one standard, warn about the next
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-pod-security]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline --overwrite >/dev/null
+task: |
+  `{{ns}}` enforces `baseline`. Keep that, and make kubectl **warn** (without rejecting) about any
+  Pod that breaks `restricted`. Then create a plain `nginx:1.27` Pod named `web` in `{{ns}}` and
+  read the warning kubectl prints.
+hints:
+  - The mode is part of the label's key; the standard is its value.
+  - "kubectl label namespace {{ns}} pod-security.kubernetes.io/____=restricted"
+  - Then `kubectl run web -n {{ns}} --image=nginx:1.27`, and read the lines that start with Warning.
+checks:
+  - name: "{{ns}} enforces baseline and warns on restricted"
+    explain: Two labels, one per mode. The enforce label stays as it was; the warn label is added beside it.
+    jsonpath: {kind: namespace, name: "{{ns}}", path: "{.metadata.labels.pod-security\\.kubernetes\\.io/enforce}/{.metadata.labels.pod-security\\.kubernetes\\.io/warn}", equals: baseline/restricted}
+  - name: The Pod web exists in {{ns}}
+    explain: warn admits the Pod (nginx breaks only restricted, not baseline) and prints why it would fail restricted.
+    exists: {kind: pod, name: web, ns: "{{ns}}"}
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} pod-security.kubernetes.io/warn=restricted
+    - kubectl run web -n {{ns}} --image=nginx:1.27
+  tip: The warning lists allowPrivilegeEscalation, unrestricted capabilities, runAsNonRoot and seccompProfile, the four things restricted adds to baseline.
+docs:
+  - title: Pod Security Admission labels for namespaces
+    url: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
+solve: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/warn=restricted --overwrite >/dev/null
+  kubectl run web -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1

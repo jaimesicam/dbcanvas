@@ -1,0 +1,41 @@
+id: psa-drill-2
+skill: pod-security
+kind: drill
+area: microservices
+title: Who would be turned away?
+scope: namespace
+target_time: 90
+variables:
+  ns: [catalog, basket]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/psa-drill.txt
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: sniffer}\nspec:\n  hostNetwork: true\n  containers: [{name: c, image: "busybox:1.36", command: [sleep, "86400"]}]\n---\napiVersion: v1\nkind: Pod\nmetadata: {name: shop}\nspec:\n  containers: [{name: c, image: "busybox:1.36", command: [sleep, "86400"]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  Without enforcing anything, find the running Pod in `{{ns}}` that `baseline` would reject, and write its
+  name into `/root/psa-drill.txt` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/psa-drill.txt names sniffer
+    explain: "kubectl label --dry-run=server --overwrite ns {{ns}} pod-security.kubernetes.io/enforce=baseline lists it: hostNetwork breaks baseline."
+    node_cmd:
+      run: |
+        got=$(tr -d '[:space:]' < /root/psa-drill.txt 2>/dev/null | sed 's#^pod/##')
+        [ "$got" = sniffer ] || { echo "it holds: ${got:-nothing}"; exit 1; }
+  - name: "{{ns}} enforces nothing"
+    explain: The task was to look, not to enforce. A dry run changes nothing.
+    node_cmd:
+      run: |
+        e=$(kubectl get ns {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')
+        [ -z "$e" ] || { echo "enforce is $e"; exit 1; }
+solution:
+  imperative:
+    - kubectl label --dry-run=server --overwrite namespace {{ns}} pod-security.kubernetes.io/enforce=baseline
+    - echo sniffer > /root/psa-drill.txt
+docs:
+  - title: Pod Security Admission
+    url: https://kubernetes.io/docs/concepts/security/pod-security-admission/
+reset: |
+  rm -f /root/psa-drill.txt
+solve: |
+  echo sniffer > /root/psa-drill.txt

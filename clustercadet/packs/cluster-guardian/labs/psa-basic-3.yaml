@@ -17,11 +17,13 @@ task: |
 hints: []
 checks:
   - name: /root/{{file}} names exactly the Pods baseline would reject
+    explain: A server-side dry run of enforce=baseline prints one warning per running Pod that breaks it. Privileged mode, a hostPath volume and hostNetwork each break baseline; a plain Pod does not.
     node_cmd:
       run: |
         got=$(sed 's/[[:space:]]*$//; s#^pod/##' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
         [ "$got" = "log-scraper net-probe scale-reader " ] || { echo "it names: ${got:-nothing}"; exit 1; }
   - name: "{{ns}} enforces nothing yet"
+    explain: The ticket asks to look before enforcing. A real label (without --dry-run=server) would enforce it.
     node_cmd:
       run: |
         v=$(kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')
