@@ -8,7 +8,11 @@ variables:
   ns: [cc-learn-network-isolation]
 namespaces: ["{{ns}}"]
 setup: |
-  for n in {{worker1}} {{worker2}}; do ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n 'ip addr add 169.254.169.254/32 dev lo 2>/dev/null; mkdir -p /run/cc-meta/latest/meta-data; echo cc-node-$(hostname) > /run/cc-meta/latest/meta-data/instance-id; ss -ltn "sport = :80" | grep -q 169.254.169.254 || (cd /run/cc-meta && setsid nohup python3 -m http.server 80 --bind 169.254.169.254 >/dev/null 2>&1 < /dev/null &)'; done
+  # A stand-in for a cloud metadata service: 169.254.169.254 on each worker, answered by nginx on the host network.
+  for n in {{worker1}} {{worker2}}; do ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n 'ip addr add 169.254.169.254/32 dev lo 2>/dev/null; true'; done
+  kubectl create namespace cc-metadata-sim >/dev/null 2>&1 || true
+  printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: {name: metadata-sim, namespace: cc-metadata-sim}\ndata:\n  default.conf: |\n    server {\n      listen 169.254.169.254:80;\n      location = /latest/meta-data/instance-id { default_type text/plain; return 200 "cc-node-$hostname\\n"; }\n      location / { return 404; }\n    }\n---\napiVersion: apps/v1\nkind: DaemonSet\nmetadata: {name: metadata-sim, namespace: cc-metadata-sim}\nspec:\n  selector: {matchLabels: {app: metadata-sim}}\n  template:\n    metadata: {labels: {app: metadata-sim}}\n    spec:\n      hostNetwork: true\n      containers:\n      - name: nginx\n        image: nginx:1.27\n        volumeMounts: [{name: conf, mountPath: /etc/nginx/conf.d}]\n      volumes: [{name: conf, configMap: {name: metadata-sim}}]\n' | kubectl apply -f - >/dev/null
+  kubectl rollout status daemonset/metadata-sim -n cc-metadata-sim --timeout=120s >/dev/null
   kubectl run probe --image=nginx:1.27 -n {{ns}} >/dev/null 2>&1 || true
   kubectl wait --for=condition=Ready pod/probe -n {{ns}} --timeout=120s >/dev/null
 task: |
