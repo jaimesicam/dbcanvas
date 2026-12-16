@@ -236,6 +236,10 @@ type clusterCadetCluster struct {
 	ControlPlane string   `json:"controlPlane"`
 	Workers      []string `json:"workers"`
 	Error        string   `json:"error,omitempty"`
+	// Capabilities are what every node of the cluster can run (clustercadet.Capabilities),
+	// once Probed; a skill that needs one the cluster lacks is not offered.
+	Capabilities []string `json:"capabilities,omitempty"`
+	Probed       bool     `json:"probed,omitempty"`
 }
 
 // clusterCadetResolve resolves the frame's running nodes.

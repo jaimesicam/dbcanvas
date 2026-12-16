@@ -110,7 +110,10 @@ func sq(s string) string { return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 
 // Check is one check of a lab: a name the learner sees and exactly one primitive.
 type Check struct {
-	Name     string        `yaml:"name" json:"name"`
+	Name string `yaml:"name" json:"name"`
+	// Explain says why the check matters and the usual cause when it fails; shown in the
+	// debrief next to a failed check.
+	Explain  string        `yaml:"explain" json:"explain,omitempty"`
 	Exists   *ObjectRef    `yaml:"exists" json:"exists,omitempty"`
 	Absent   *ObjectRef    `yaml:"absent" json:"absent,omitempty"`
 	JSONPath *JSONPathRef  `yaml:"jsonpath" json:"jsonpath,omitempty"`
@@ -516,11 +519,14 @@ type View struct {
 	} `json:"solution"`
 	Docs   []Link   `json:"docs,omitempty"`
 	Checks []string `json:"checks,omitempty"`
+	// Explains are the checks' explanations, in the same order (empty when a check has none).
+	Explains []string `json:"explains,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
 }
 
 // ViewOf renders the parts of a lab the learner sees.
 func ViewOf(l *LabFile, inst Instance) (*View, error) {
-	v := &View{Lab: l.ID, Instance: inst.ID, Scope: l.Scope, TargetTime: l.TargetTime, Docs: l.Docs}
+	v := &View{Lab: l.ID, Instance: inst.ID, Scope: l.Scope, TargetTime: l.TargetTime, Docs: l.Docs, Kind: l.Kind}
 	var err error
 	if v.Title, err = inst.Render(l.Title); err != nil {
 		return nil, err
@@ -546,6 +552,14 @@ func ViewOf(l *LabFile, inst Instance) (*View, error) {
 			return nil, err
 		}
 		v.Checks = append(v.Checks, n)
+		x, err := inst.Render(c.Explain)
+		if err != nil {
+			return nil, err
+		}
+		v.Explains = append(v.Explains, x)
+	}
+	if strings.Join(v.Explains, "") == "" {
+		v.Explains = nil
 	}
 	return v, nil
 }

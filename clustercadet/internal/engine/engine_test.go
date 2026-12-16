@@ -248,15 +248,23 @@ func TestUnknownProgressFieldsAreKept(t *testing.T) {
 	}
 }
 
-func TestContentChangeMarksRefreshNotReset(t *testing.T) {
+// A pack update that rewrites a mastered level keeps the mastery: the level's cards it has
+// not reviewed come due today, and the level says it has new content.
+func TestContentChangeKeepsMasteryAndSchedulesNewCards(t *testing.T) {
 	e, _ := newTestEngine(t)
 	ls := e.prog.ensure("base/one", "basic")
 	ls.Status, ls.CardsHash = StatusMastered, "stale"
 	cat := testCatalog()
 	cat.Packs[0].Version = "2"
 	e.Sync(SyncRequest{CatalogHash: "h2", Catalog: cat})
-	if !ls.NeedsRefresh || ls.Status != StatusMastered {
-		t.Fatalf("status %s refresh %v", ls.Status, ls.NeedsRefresh)
+	if ls.NeedsRefresh || ls.Status != StatusMastered || !ls.NewContent {
+		t.Fatalf("status %s refresh %v new %v", ls.Status, ls.NeedsRefresh, ls.NewContent)
+	}
+	if r := e.prog.Cards["base/one/c1"]; r == nil || !due(r, e.day()) {
+		t.Fatalf("the level's card is not due: %+v", r)
+	}
+	if _, err := e.Act(Move{Do: "seen-new", Skill: "base/one", Level: "basic"}); err != nil || ls.NewContent {
+		t.Fatalf("seen-new: %v %v", err, ls.NewContent)
 	}
 }
 

@@ -41,6 +41,15 @@ type PackFile struct {
 	Track    *TrackFile   `yaml:"track" json:"track"`
 	// Curriculum maps modules to an outside curriculum, for coverage reports only; never shown.
 	Curriculum map[string][]string `yaml:"curriculum" json:"curriculum"`
+	// Glossary is the pack's terms, underlined in lessons with their definition on hover.
+	Glossary []GlossaryEntry `yaml:"glossary" json:"glossary"`
+}
+
+// GlossaryEntry is one term and its one-sentence definition.
+type GlossaryEntry struct {
+	Term   string `yaml:"term" json:"term"`
+	Text   string `yaml:"text" json:"text"`
+	Source string `yaml:"source" json:"source"`
 }
 
 // ModuleFile is one module in pack.yaml.
@@ -101,6 +110,20 @@ type Needs struct {
 	Kubeadm  bool     `yaml:"kubeadm" json:"kubeadm,omitempty"`
 	MinNodes int      `yaml:"min_nodes" json:"min_nodes,omitempty"`
 	Addons   []string `yaml:"addons" json:"addons,omitempty"`
+	// Capabilities are features of the nodes' kernel or runtime, or of the cluster's network,
+	// that the skill's labs need (see Capabilities). A skill whose capability the linked
+	// cluster lacks says so on the skill map; it is never offered with a stand-in.
+	Capabilities []string `yaml:"capabilities" json:"capabilities,omitempty"`
+}
+
+// Capabilities a skill can need, as DBCanvas probes them when it links a cluster.
+var Capabilities = map[string]string{
+	"kernel.apparmor":  "AppArmor in the nodes' kernel",
+	"kernel.btf":       "eBPF with BTF in the nodes' kernel",
+	"kernel.wireguard": "WireGuard in the nodes' kernel",
+	"runtime.runsc":    "nodes that can run gVisor (runsc)",
+	"cni.calico":       "the Calico pod network",
+	"cni.cilium":       "the Cilium pod network",
 }
 
 // GateRule sets how strict a gate is.
@@ -133,6 +156,68 @@ type LevelFile struct {
 		Gate   []string `yaml:"gate" json:"gate"`
 	} `yaml:"labs" json:"labs"`
 	ReadMore []Link `yaml:"read_more" json:"read_more"`
+	// Lesson replaces the card with sections, each with something to do (see LessonBlock).
+	// Minutes is the level's estimated time to read and do it.
+	Lesson  []SectionFile `yaml:"lesson" json:"lesson"`
+	Minutes int           `yaml:"minutes" json:"minutes"`
+}
+
+// SectionFile is one section of a lesson: one idea, with an activity.
+type SectionFile struct {
+	ID      string        `yaml:"id" json:"id"`
+	Title   string        `yaml:"title" json:"title"`
+	Minutes int           `yaml:"minutes" json:"minutes"`
+	Blocks  []LessonBlock `yaml:"blocks" json:"blocks"`
+}
+
+// LessonBlock is one block of a lesson section; Kind says which fields it uses.
+//
+//	text            text
+//	callout         style (why | trap | fast | deeper), text
+//	table           columns, rows, caption
+//	terminal_step   commands, safe (read-only: may be run with one click), expect, notice
+//	exercise        lab (a lab of kind exercise in this pack)
+//	predict         q, options, answer
+//	quiz            questions (as concept checks)
+//	annotated_yaml  text (the YAML), notes (line number → note), cover (lines to blank)
+//	file_edit       path, text (what and why), before, after, commands (back up, watch)
+//	docs_hunt       items (q, accept: URLs, path: the menu path)
+//	scene, sandbox, picture, before_after, yaml   as on a card
+type LessonBlock struct {
+	Kind      string         `yaml:"kind" json:"kind"`
+	Text      string         `yaml:"text" json:"text,omitempty"`
+	Caption   string         `yaml:"caption" json:"caption,omitempty"`
+	Source    string         `yaml:"source" json:"source,omitempty"`
+	Style     string         `yaml:"style" json:"style,omitempty"`
+	Commands  []string       `yaml:"commands" json:"commands,omitempty"`
+	Safe      bool           `yaml:"safe" json:"safe,omitempty"`
+	Expect    string         `yaml:"expect" json:"expect,omitempty"`
+	Notice    string         `yaml:"notice" json:"notice,omitempty"`
+	Lab       string         `yaml:"lab" json:"lab,omitempty"`
+	Q         string         `yaml:"q" json:"q,omitempty"`
+	Options   []string       `yaml:"options" json:"options,omitempty"`
+	Answer    int            `yaml:"answer" json:"answer"`
+	Why       string         `yaml:"why" json:"why,omitempty"`
+	Questions []ConceptCheck `yaml:"questions" json:"questions,omitempty"`
+	Columns   []string       `yaml:"columns" json:"columns,omitempty"`
+	Rows      [][]string     `yaml:"rows" json:"rows,omitempty"`
+	Notes     map[int]string `yaml:"notes" json:"notes,omitempty"`
+	Cover     []int          `yaml:"cover" json:"cover,omitempty"`
+	Path      string         `yaml:"path" json:"path,omitempty"`
+	Before    string         `yaml:"before" json:"before,omitempty"`
+	After     string         `yaml:"after" json:"after,omitempty"`
+	Items     []DocsHunt     `yaml:"items" json:"items,omitempty"`
+	Scene     *Scene         `yaml:"scene" json:"scene,omitempty"`
+	Sandbox   *Sandbox       `yaml:"sandbox" json:"sandbox,omitempty"`
+	Picture   string         `yaml:"picture" json:"picture,omitempty"`
+	SVG       string         `yaml:"-" json:"svg,omitempty"`
+}
+
+// DocsHunt is one "find it in the docs" item: the learner pastes the page's address.
+type DocsHunt struct {
+	Q      string   `yaml:"q" json:"q"`
+	Accept []string `yaml:"accept" json:"accept"`
+	Path   string   `yaml:"path" json:"path"`
 }
 
 // BlockFile is one block of a concept card: exactly one of text, picture, scene, try_it,
@@ -235,8 +320,13 @@ type CardFile struct {
 
 // LabFile is labs/<id>.yaml.
 type LabFile struct {
-	ID         string              `yaml:"id" json:"id"`
-	Skill      string              `yaml:"skill" json:"skill"`
+	ID    string `yaml:"id" json:"id"`
+	Skill string `yaml:"skill" json:"skill"`
+	// Kind is "" for a lab (guided, gate, review), "exercise" for one done inside a lesson,
+	// in a cc-learn-* namespace, or "drill" for a short timed task on the Drills page.
+	Kind string `yaml:"kind" json:"kind,omitempty"`
+	// Area is a drill's area on the track.
+	Area       string              `yaml:"area" json:"area,omitempty"`
 	Title      string              `yaml:"title" json:"title"`
 	Scope      string              `yaml:"scope" json:"scope"`
 	TargetTime int                 `yaml:"target_time" json:"target_time"`
@@ -514,6 +604,11 @@ func checkPack(p *Pack) []string {
 			}
 		}
 	}
+	for _, g := range p.File.Glossary {
+		if g.Term == "" || g.Text == "" || !AllowedSource(g.Source) {
+			bad("glossary term %q needs text and a source on an allowed documentation site", g.Term)
+		}
+	}
 	skills := map[string]*SkillFile{}
 	for _, s := range p.Skills {
 		where := "skill " + s.ID
@@ -532,6 +627,11 @@ func checkPack(p *Pack) []string {
 		}
 		if len(s.Levels) == 0 {
 			bad("%s: has no levels", where)
+		}
+		for _, c := range s.Needs.Capabilities {
+			if Capabilities[c] == "" {
+				bad("%s: unknown capability %q", where, c)
+			}
 		}
 		if s.Gate.RecallMin < 0 || s.Gate.RecallMin > 1 || s.Gate.LabTimeFactor < 0 {
 			bad("%s: gate recall_min is 0 to 1 and lab_time_factor positive", where)
@@ -580,14 +680,22 @@ func checkPack(p *Pack) []string {
 				bad("module %s: area %q is not one of the track's", m.Code, m.Area)
 			}
 		}
+		for id, l := range p.Labs {
+			if l.Kind == "drill" && !areas[l.Area] {
+				bad("drill %s: area %q is not one of the track's", id, l.Area)
+			}
+		}
 	}
 	return errs
 }
 
 func checkLevel(p *Pack, s *SkillFile, lv string, l *LevelFile, bad func(string, ...any)) {
 	where := fmt.Sprintf("skill %s (%s)", s.ID, lv)
-	if l.Title == "" || len(l.Card) == 0 {
-		bad("%s: needs a title and a card", where)
+	if l.Title == "" || (len(l.Card) == 0 && len(l.Lesson) == 0) {
+		bad("%s: needs a title and a card or a lesson", where)
+	}
+	if len(l.Lesson) > 0 {
+		checkLesson(p, s, lv, l, where, bad)
 	}
 	words := 0
 	for i, b := range l.Card {
@@ -622,7 +730,7 @@ func checkLevel(p *Pack, s *SkillFile, lv string, l *LevelFile, bad func(string,
 			bad("%s: card block %d: before and after go together", where, i+1)
 		}
 	}
-	if max := levelWords[lv]; words > max {
+	if max := levelWords[lv]; len(l.Lesson) == 0 && words > max {
 		bad("%s: the card has %d words; a %s card has at most %d", where, words, lv, max)
 	}
 	for i, c := range l.ConceptChecks {
@@ -664,6 +772,213 @@ func checkLevel(p *Pack, s *SkillFile, lv string, l *LevelFile, bad func(string,
 	if len(l.Labs.Gate) == 0 {
 		bad("%s: needs at least one gate lab", where)
 	}
+	for _, id := range append([]string{l.Labs.Guided}, l.Labs.Gate...) {
+		if lab := p.Labs[id]; lab != nil && lab.Kind != "" {
+			bad("%s: lab %s is a %s, not a lab", where, id, lab.Kind)
+		}
+	}
+	// A level taught with a lesson holds its labs to the lesson's standard: a guided lab
+	// that guides, and checks that say why they failed.
+	if len(l.Lesson) > 0 {
+		if g := p.Labs[l.Labs.Guided]; g != nil && len(g.Hints) < 2 {
+			bad("%s: guided lab %s needs at least 2 hints", where, l.Labs.Guided)
+		}
+		for _, id := range append([]string{l.Labs.Guided}, l.Labs.Gate...) {
+			if lab := p.Labs[id]; lab != nil {
+				for i, c := range lab.Checks {
+					if strings.TrimSpace(c.Explain) == "" {
+						bad("%s: lab %s check %d needs an explain", where, id, i+1)
+					}
+				}
+			}
+		}
+	}
+}
+
+// lessonWords is the most words of prose (text and callout blocks) a level's lesson may have.
+var lessonWords = map[string]int{"basic": 800, "intermediate": 1200, "advanced": 1600}
+
+// sourceDomains are where a lesson block's source may point: kubernetes.io for Kubernetes,
+// and each tool's own documentation for that tool.
+var sourceDomains = []string{
+	"kubernetes.io", "github.com/kubernetes", "github.com/kubernetes-sigs",
+	"falco.org", "trivy.dev", "aquasecurity.github.io", "github.com/aquasecurity",
+	"gvisor.dev", "istio.io", "docs.cilium.io", "docs.tigera.io", "docs.sigstore.dev",
+	"kubesec.io", "docs.kubelinter.io", "github.com/stackrox", "github.com/controlplaneio",
+	"apparmor.net", "gitlab.com/apparmor", "man7.org", "etcd.io", "helm.sh", "containerd.io",
+	"github.com/containerd", "cyclonedx.org", "spdx.dev", "doc.traefik.io", "wiki.nftables.org",
+	"docs.docker.com", "docs.podman.io", "www.openssl.org", "docs.openssl.org", "jqlang.org",
+	"cisecurity.org", "www.cisecurity.org", "attack.mitre.org",
+}
+
+// AllowedSource reports whether a lesson may cite u.
+func AllowedSource(u string) bool {
+	if !docsURL(u) {
+		return false
+	}
+	rest := strings.TrimPrefix(u, "https://")
+	for _, d := range sourceDomains {
+		if rest == d || strings.HasPrefix(rest, d+"/") || strings.HasPrefix(rest, d+"#") {
+			return true
+		}
+	}
+	return false
+}
+
+// activity kinds: a section needs one of these, so every idea comes with something to do.
+var activity = map[string]bool{"terminal_step": true, "exercise": true, "predict": true, "quiz": true,
+	"docs_hunt": true, "file_edit": true, "sandbox": true}
+
+func checkLesson(p *Pack, s *SkillFile, lv string, l *LevelFile, where string, bad func(string, ...any)) {
+	if n := len(l.Lesson); n < 4 || n > 10 {
+		bad("%s: a lesson has 4 to 10 sections, not %d", where, n)
+	}
+	words := 0
+	ids := map[string]bool{}
+	for si, sec := range l.Lesson {
+		sw := fmt.Sprintf("%s: section %d", where, si+1)
+		if !idRe.MatchString(sec.ID) || ids[sec.ID] || sec.Title == "" {
+			bad("%s needs a unique id and a title", sw)
+		}
+		ids[sec.ID] = true
+		has := false
+		for bi, b := range sec.Blocks {
+			bw := fmt.Sprintf("%s block %d (%s)", sw, bi+1, b.Kind)
+			if activity[b.Kind] || (b.Kind == "scene" && b.Scene != nil && sceneAsks(b.Scene)) || (b.Kind == "annotated_yaml" && len(b.Cover) > 0) {
+				has = true
+			}
+			needSource := true
+			switch b.Kind {
+			case "text":
+				if b.Text == "" {
+					bad("%s needs text", bw)
+				}
+				words += len(strings.Fields(b.Text))
+			case "callout":
+				if b.Text == "" || !contains([]string{"why", "trap", "fast", "deeper"}, b.Style) {
+					bad("%s needs text and a style: why, trap, fast or deeper", bw)
+				}
+				words += len(strings.Fields(b.Text))
+			case "table":
+				if len(b.Columns) < 2 || len(b.Rows) == 0 {
+					bad("%s needs columns and rows", bw)
+				}
+				for _, r := range b.Rows {
+					if len(r) != len(b.Columns) {
+						bad("%s: every row has one cell per column", bw)
+						break
+					}
+				}
+			case "terminal_step":
+				if len(b.Commands) == 0 {
+					bad("%s needs commands", bw)
+				}
+			case "exercise":
+				needSource = false
+				lab := p.Labs[b.Lab]
+				switch {
+				case lab == nil:
+					bad("%s: lab %q has no file", bw, b.Lab)
+				case lab.Kind != "exercise":
+					bad("%s: lab %s must be of kind exercise", bw, b.Lab)
+				case lab.Skill != s.ID:
+					bad("%s: lab %s belongs to skill %s", bw, b.Lab, lab.Skill)
+				}
+			case "predict":
+				needSource = false
+				if b.Q == "" || len(b.Options) < 2 || b.Answer < 0 || b.Answer >= len(b.Options) {
+					bad("%s needs a question, 2+ options and the right one", bw)
+				}
+			case "quiz":
+				needSource = false
+				if len(b.Questions) == 0 {
+					bad("%s needs questions", bw)
+				}
+				for qi, q := range b.Questions {
+					if q.Q == "" || len(q.Options) < 2 || q.Answer < 0 || q.Answer >= len(q.Options) || q.Why == "" {
+						bad("%s: question %d needs a question, 2+ options, the right one and why", bw, qi+1)
+					}
+				}
+			case "annotated_yaml", "yaml":
+				if b.Text == "" {
+					bad("%s needs the YAML in text", bw)
+				}
+				lines := strings.Count(strings.TrimRight(b.Text, "\n"), "\n") + 1
+				for n := range b.Notes {
+					if n < 1 || n > lines {
+						bad("%s: note for line %d, which is not in the YAML", bw, n)
+					}
+				}
+				for _, n := range b.Cover {
+					if b.Notes[n] == "" {
+						bad("%s: covered line %d needs a note", bw, n)
+					}
+				}
+			case "file_edit":
+				if !strings.HasPrefix(b.Path, "/") || b.After == "" {
+					bad("%s needs an absolute path and the lines after the edit", bw)
+				}
+			case "docs_hunt":
+				needSource = false
+				if len(b.Items) == 0 {
+					bad("%s needs items", bw)
+				}
+				for ii, it := range b.Items {
+					if it.Q == "" || len(it.Accept) == 0 || it.Path == "" {
+						bad("%s: item %d needs a question, accepted addresses and the menu path", bw, ii+1)
+					}
+					for _, u := range it.Accept {
+						if !AllowedSource(u) {
+							bad("%s: item %d accepts %q, which is not on an allowed documentation site", bw, ii+1, u)
+						}
+					}
+				}
+			case "scene":
+				if b.Scene == nil {
+					bad("%s needs a scene", bw)
+				} else {
+					checkScene(sw, bi+1, b.Scene, bad)
+				}
+			case "sandbox":
+				if b.Sandbox == nil {
+					bad("%s needs a sandbox", bw)
+				} else {
+					checkSandbox(sw, bi+1, b.Sandbox, bad)
+				}
+			case "picture":
+				svg, err := readSVG(p, b.Picture)
+				if err != nil {
+					bad("%s: %v", bw, err)
+				}
+				sec.Blocks[bi].SVG = svg
+			case "before_after":
+				if b.Before == "" || b.After == "" {
+					bad("%s needs before and after", bw)
+				}
+			default:
+				bad("%s: unknown kind", bw)
+				needSource = false
+			}
+			if needSource && !AllowedSource(b.Source) {
+				bad("%s needs a source on kubernetes.io or the tool's own documentation (got %q)", bw, b.Source)
+			}
+		}
+		if !has {
+			bad("%s has nothing to do: add a terminal step, an exercise, a prediction, a quiz or a docs hunt", sw)
+		}
+	}
+	if max := lessonWords[lv]; words > max {
+		bad("%s: the lesson has %d words of prose; a %s lesson has at most %d", where, words, lv, max)
+	}
+}
+
+func sceneAsks(sc *Scene) bool {
+	for _, st := range sc.Steps {
+		if st.Predict != nil {
+			return true
+		}
+	}
+	return false
 }
 
 func checkScene(where string, n int, sc *Scene, bad func(string, ...any)) {
@@ -804,6 +1119,32 @@ func checkLab(p *Pack, id string, l *LabFile, skills map[string]*SkillFile, bad 
 	case "namespace", "cluster", "node":
 	default:
 		bad("%s: scope is namespace, cluster or node", where)
+	}
+	switch l.Kind {
+	case "":
+	case "exercise":
+		if len(l.Hints) == 0 || len(l.Solution.Imperative) == 0 && l.Solution.YAML == "" {
+			bad("%s: an exercise needs hints and a solution", where)
+		}
+		for _, ns := range l.Namespaces {
+			if !strings.HasPrefix(ns, "cc-learn-") {
+				bad("%s: an exercise works in cc-learn-* namespaces only, not %q", where, ns)
+			}
+		}
+	case "drill":
+		if l.Area == "" {
+			bad("%s: a drill needs an area", where)
+		}
+		if l.TargetTime > 600 {
+			bad("%s: a drill's target_time is at most 600 seconds", where)
+		}
+	default:
+		bad("%s: kind is exercise or drill, or left out", where)
+	}
+	for i, c := range l.Checks {
+		if l.Kind != "" && strings.TrimSpace(c.Explain) == "" {
+			bad("%s: check %d needs an explain", where, i+1)
+		}
 	}
 	if l.Title == "" || l.Task == "" || l.TargetTime <= 0 {
 		bad("%s: needs a title, a task and a target_time", where)
@@ -949,6 +1290,8 @@ type PublicPack struct {
 	Modules []any  `json:"modules"`
 	Skills  []any  `json:"skills"`
 	Labs    []any  `json:"labs"`
+	// Glossary is the pack's terms.
+	Glossary []GlossaryEntry `json:"glossary,omitempty"`
 }
 
 // Catalog builds the app's view of the set, and a hash that changes with it.
@@ -959,7 +1302,7 @@ func (s *Set) Catalog() (*Catalog, string) {
 	}
 	for _, p := range s.Packs {
 		id := p.File.ID
-		pp := PublicPack{ID: id, Title: p.File.Title, Version: p.File.Version, Modules: []any{}, Skills: []any{}, Labs: []any{}}
+		pp := PublicPack{ID: id, Title: p.File.Title, Version: p.File.Version, Modules: []any{}, Skills: []any{}, Labs: []any{}, Glossary: p.File.Glossary}
 		for _, m := range p.File.Modules {
 			var req, sk []string
 			for _, r := range m.Requires {
@@ -985,7 +1328,7 @@ func (s *Set) Catalog() (*Catalog, string) {
 			}
 			pp.Skills = append(pp.Skills, map[string]any{"id": id + "/" + sk.ID, "pack": id, "module": id + "/" + sk.Module,
 				"title": sk.Title, "docsVersion": sk.DocsVersion, "levels": levels, "gotchas": sk.Gotchas,
-				"needs": map[string]any{"kubeadm": sk.Needs.Kubeadm, "minNodes": sk.Needs.MinNodes, "addons": sk.Needs.Addons},
+				"needs": map[string]any{"kubeadm": sk.Needs.Kubeadm, "minNodes": sk.Needs.MinNodes, "addons": sk.Needs.Addons, "capabilities": sk.Needs.Capabilities},
 				"gate":  map[string]any{"recallMin": gate.RecallMin, "labTimeFactor": gate.LabTimeFactor}})
 		}
 		ids := make([]string, 0, len(p.Labs))
@@ -996,7 +1339,7 @@ func (s *Set) Catalog() (*Catalog, string) {
 		for _, lid := range ids {
 			l := p.Labs[lid]
 			pp.Labs = append(pp.Labs, map[string]any{"id": lid, "skill": id + "/" + l.Skill, "title": l.Title,
-				"scope": l.Scope, "targetTime": l.TargetTime})
+				"scope": l.Scope, "targetTime": l.TargetTime, "kind": l.Kind, "area": l.Area})
 		}
 		c.Packs = append(c.Packs, pp)
 		if t := p.File.Track; t != nil {
@@ -1056,5 +1399,5 @@ func publicLevel(p *Pack, sk *SkillFile, lv string, l *LevelFile) map[string]any
 	return map[string]any{"title": l.Title, "story": l.Story, "card": blocks, "conceptChecks": l.ConceptChecks,
 		"imperative": l.Imperative, "yaml": l.YAML, "handEdits": l.HandEdits, "knowByHeart": cards,
 		"lookItUp": l.LookItUp, "hook": l.Hook, "labs": map[string]any{"guided": l.Labs.Guided, "gate": l.Labs.Gate},
-		"readMore": l.ReadMore}
+		"readMore": l.ReadMore, "lesson": l.Lesson, "minutes": l.Minutes}
 }

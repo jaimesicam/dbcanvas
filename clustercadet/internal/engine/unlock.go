@@ -97,6 +97,15 @@ func (e *Engine) needsMet(s *Skill) (bool, string) {
 	if s.Needs.MinNodes > 0 && 1+len(e.cluster.Workers) < s.Needs.MinNodes && e.cluster.ControlPlane != "" {
 		return false, "a cluster of " + itoa(s.Needs.MinNodes) + " or more nodes"
 	}
+	// A capability blocks only once DBCanvas has probed the cluster and not found it: what
+	// the cluster cannot run is not offered.
+	if e.cluster.Probed {
+		for _, c := range s.Needs.Capabilities {
+			if !has(e.cluster.Capabilities, c) {
+				return false, capabilityName(c)
+			}
+		}
+	}
 	// Add-ons are installed by DBCanvas when a lab first needs them, so they never block.
 	return true, ""
 }

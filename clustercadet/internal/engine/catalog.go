@@ -1,5 +1,7 @@
 package engine
 
+import "encoding/json"
+
 // Catalog is every content pack DBCanvas loaded, without the scripts it runs on the cluster.
 type Catalog struct {
 	Engine  int     `json:"engine"`
@@ -16,6 +18,15 @@ type Pack struct {
 	Modules []Module `json:"modules"`
 	Skills  []Skill  `json:"skills"`
 	Labs    []Lab    `json:"labs"`
+	// Glossary is the pack's terms, underlined in lessons.
+	Glossary []GlossaryEntry `json:"glossary,omitempty"`
+}
+
+// GlossaryEntry is one term and its definition.
+type GlossaryEntry struct {
+	Term   string `json:"term"`
+	Text   string `json:"text"`
+	Source string `json:"source"`
 }
 
 // Track is a skill map: areas, and the modules in them in order.
@@ -82,6 +93,8 @@ type Needs struct {
 	Kubeadm  bool     `json:"kubeadm,omitempty"`
 	MinNodes int      `json:"minNodes,omitempty"`
 	Addons   []string `json:"addons,omitempty"`
+	// Capabilities the linked cluster must have (Cluster.Capabilities).
+	Capabilities []string `json:"capabilities,omitempty"`
 }
 
 // GateRule sets how strict a skill's gate is.
@@ -111,6 +124,44 @@ type Level struct {
 	Hook          string         `json:"hook,omitempty"`
 	Labs          LevelLabs      `json:"labs"`
 	ReadMore      []Link         `json:"readMore,omitempty"`
+	// Lesson, when there is one, replaces the card: sections, each with something to do.
+	Lesson  []Section `json:"lesson,omitempty"`
+	Minutes int       `json:"minutes,omitempty"`
+}
+
+// Section is one section of a lesson. The page draws its blocks; the engine reads only the
+// exercises they name.
+type Section struct {
+	ID      string            `json:"id"`
+	Title   string            `json:"title"`
+	Minutes int               `json:"minutes,omitempty"`
+	Blocks  []json.RawMessage `json:"blocks"`
+}
+
+// exercises lists the exercise labs a level's lesson names, in order.
+func (l *Level) exercises() []string {
+	var out []string
+	for _, s := range l.Lesson {
+		for _, raw := range s.Blocks {
+			var b struct {
+				Kind string `json:"kind"`
+				Lab  string `json:"lab"`
+			}
+			if json.Unmarshal(raw, &b) == nil && b.Kind == "exercise" && b.Lab != "" {
+				out = append(out, b.Lab)
+			}
+		}
+	}
+	return out
+}
+
+// sectionIDs lists a level's lesson sections.
+func (l *Level) sectionIDs() []string {
+	var out []string
+	for _, s := range l.Lesson {
+		out = append(out, s.ID)
+	}
+	return out
 }
 
 // LevelLabs names a level's guided lab and its gate labs.
@@ -226,6 +277,9 @@ type Lab struct {
 	Title      string `json:"title"`
 	Scope      string `json:"scope"`
 	TargetTime int    `json:"targetTime"`
+	// Kind is "" for a lab, "exercise" for one inside a lesson, "drill" for a drill.
+	Kind string `json:"kind,omitempty"`
+	Area string `json:"area,omitempty"`
 }
 
 // index is the catalog looked up by ID.

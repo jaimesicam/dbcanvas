@@ -230,6 +230,9 @@ func (a *App) syncClusterCadet(ctx context.Context, st Stack, doc designDoc, n d
 	if selfTest && req.Cluster.Error == "" {
 		req.Cluster.Error = "a self-test is running on the cluster; labs wait until it finishes"
 	}
+	if linked && req.Cluster.Error == "" {
+		req.Cluster.Capabilities, req.Cluster.Probed = a.clusterCadetCapabilities(st.ID, nodes, req.Cluster.CNI)
+	}
 	req.Nodes = nodes
 	run.mu.Lock()
 	req.EventsAck = run.eventsAck

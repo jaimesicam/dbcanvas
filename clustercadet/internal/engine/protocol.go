@@ -49,6 +49,11 @@ type Cluster struct {
 	ControlPlane string   `json:"controlPlane"`
 	Workers      []string `json:"workers"`
 	Error        string   `json:"error,omitempty"`
+	// Capabilities are what DBCanvas found the cluster can run (kernel.apparmor, cni.cilium,
+	// …); nil when it has not probed yet.
+	Capabilities []string `json:"capabilities,omitempty"`
+	// Probed says the capabilities were probed, so a missing one is really missing.
+	Probed bool `json:"probed,omitempty"`
 }
 
 // Action is one piece of work the app asks DBCanvas to do on the cluster.
@@ -105,6 +110,9 @@ type LabView struct {
 	Solution   Solution `json:"solution"`
 	Docs       []Link   `json:"docs,omitempty"`
 	Checks     []string `json:"checks,omitempty"` // the check names, before any has run
+	// Explains say why each check matters and its usual cause, in the checks' order.
+	Explains []string `json:"explains,omitempty"`
+	Kind     string   `json:"kind,omitempty"`
 }
 
 // Solution is a lab's reference answer, shown in the debrief.

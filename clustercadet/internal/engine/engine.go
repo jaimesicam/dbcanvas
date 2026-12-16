@@ -54,7 +54,12 @@ type Engine struct {
 	feedback *Feedback
 	world    *worldRun
 	audit    []string
-	rev      int // bumped on every change the page should redraw for
+	// ex is the lesson exercise on the cluster (beside any lab), exWaitFor the reset of the
+	// last one it waits for; drills is the drill set in progress.
+	ex        *labRun
+	exWaitFor string
+	drills    *drillRun
+	rev       int // bumped on every change the page should redraw for
 }
 
 // Feedback is the answer to the learner's last typed card.
@@ -99,6 +104,8 @@ type labRun struct {
 	Best     int           `json:"best,omitempty"`
 	Verdict  string        `json:"verdict,omitempty"`
 	Resetted bool          `json:"resetted"`
+	// Shown says the solution of an exercise was shown.
+	Shown bool `json:"shown,omitempty"`
 	// Story and Site make the run a story site (or a finale step); Finding is what it wrote,
 	// Evidence what it read off the cluster.
 	Story    string            `json:"story,omitempty"`
@@ -274,14 +281,23 @@ func (e *Engine) reindex() {
 		if ps.ContentVersion == p.Version {
 			continue
 		}
+		// A rewritten level that was mastered stays mastered: its new cards come up with
+		// today's reviews, and its page says what is new.
 		for _, s := range p.Skills {
 			for lv, l := range s.Levels {
 				st := e.prog.level(s.ID, lv)
-				if st == nil || !masteredStatus(st.Status) {
+				if st == nil || !masteredStatus(st.Status) || l == nil {
 					continue
 				}
-				if st.CardsHash != "" && st.CardsHash != cardsHash(l) {
-					st.NeedsRefresh = true
+				if h := cardsHash(l); st.CardsHash != "" && st.CardsHash != h {
+					e.newCards(s.ID, lv, l, st)
+					st.CardsHash, st.NewContent = h, true
+				}
+				if h := lessonHash(l); h != "" && st.LessonHash != h {
+					if st.LessonHash != "" || len(l.Lesson) > 0 {
+						st.NewContent = true
+					}
+					st.LessonHash = h
 				}
 			}
 		}
@@ -320,6 +336,16 @@ func (e *Engine) settleStages() bool {
 		}
 	}
 	return changed
+}
+
+// lessonHash identifies a level's lesson; "" when it has none.
+func lessonHash(l *Level) string {
+	if len(l.Lesson) == 0 {
+		return ""
+	}
+	raw, _ := json.Marshal(l.Lesson)
+	h := sha256.Sum256(raw)
+	return hex.EncodeToString(h[:6])
 }
 
 // cardsHash identifies a level's know-by-heart answers.
@@ -371,6 +397,9 @@ func (e *Engine) result(r Result) {
 	delete(e.pending, r.ID)
 	e.rev++
 	l := e.lab
+	if act.Instance != "" && e.exResult(r, act) {
+		return
+	}
 	if act.Instance != "" && e.examResult(r, act) {
 		return
 	}
@@ -507,6 +536,12 @@ func (e *Engine) Tick() {
 	defer e.mu.Unlock()
 	e.examTick()
 	e.finaleTick()
+	// An exercise is checked as the learner works too, so it passes the moment it is done.
+	if x := e.ex; x != nil && x.State == "ready" && !x.Checking && e.now().Sub(e.viewer) < 15*time.Second &&
+		e.now().Sub(x.lastCheck) >= 8*time.Second && e.now().Sub(x.Started) >= 8*time.Second {
+		x.lastCheck, x.Checking, x.passive = e.now(), true, true
+		x.checkAction = e.ask("check", x.Lab, x.ID, 0)
+	}
 	l := e.lab
 	if l == nil || l.Kind == "exam" || l.State != "ready" || l.Checking {
 		return
@@ -607,8 +642,32 @@ func (e *Engine) Act(m Move) (any, error) {
 			e.labClose()
 		}
 		return nil, nil
+	case "section":
+		return nil, e.section(m)
+	case "seen-new":
+		if st := e.prog.level(m.Skill, m.Level); st != nil && st.NewContent {
+			st.NewContent = false
+			e.save()
+		}
+		return nil, nil
+	case "ex-start":
+		return nil, e.exStart(m.ID)
+	case "ex-check":
+		return nil, e.exCheck()
+	case "ex-hint":
+		return e.exHint()
+	case "ex-show":
+		return nil, e.exShow()
+	case "ex-close":
+		return nil, e.exClose()
+	case "drill-set":
+		return nil, e.drillSet(m.Mode, m.Text)
+	case "drill-next":
+		return nil, e.drillNext()
+	case "drill-end":
+		return nil, e.drillEnd()
 	case "review-start":
-		return nil, e.reviewStart()
+		return nil, e.reviewStart(m.Kind == "ten")
 	case "review-answer":
 		return e.reviewAnswer(m.Answer)
 	case "review-close":
@@ -1187,6 +1246,22 @@ func (e *Engine) labPassed(l *labRun) {
 	e.practised(l.Skill, l.Level)
 	e.event("lab", map[string]any{"lab": l.Lab, "skill": l.Skill, "level": l.Level, "kind": l.Kind, "ok": true, "secs": l.Secs, "hints": l.Hints, "target": target})
 	switch l.Kind {
+	case "drill":
+		e.drillDone(l, true)
+		switch {
+		case l.Best == 0:
+			l.Verdict = "Drill done. That time is your first best."
+		case l.Secs < l.Best:
+			l.Verdict = "Drill done: a new personal best."
+		default:
+			l.Verdict = "Drill done."
+		}
+		if target > 0 && l.Secs > target {
+			l.Verdict += " Over the target of " + dur(target) + ": the Faster way below shows where the time goes."
+		}
+		e.ask("reset", l.Lab, l.ID, 0)
+		e.save()
+		return
 	case "site":
 		e.sitePassed(l)
 		e.ask("reset", l.Lab, l.ID, 0)
@@ -1285,6 +1360,12 @@ func (e *Engine) labGiveUp() error {
 		return nil
 	case "finale":
 		e.finaleEnd("lost", "You stopped before midnight. Relay stays on the old cluster.")
+		return nil
+	case "drill":
+		e.drillDone(l, false)
+		l.Verdict = "The solution is below. The drill comes back in Weak spots."
+		e.ask("reset", l.Lab, l.ID, 0)
+		e.save()
 		return nil
 	}
 	ls := e.prog.ensure(l.Skill, l.Level)
@@ -1535,14 +1616,25 @@ func (e *Engine) dueCards() []string {
 	return out
 }
 
-func (e *Engine) reviewStart() error {
+// reviewStart starts the due cards: up to 20 in a random order, or with ten the ten most at
+// risk of being forgotten, so a long backlog can be taken in small bites.
+func (e *Engine) reviewStart(ten bool) error {
 	cards := e.dueCards()
 	if len(cards) == 0 {
 		return errors.New("no cards are due")
 	}
-	e.rng.Shuffle(len(cards), func(i, j int) { cards[i], cards[j] = cards[j], cards[i] })
-	if len(cards) > 20 {
-		cards = cards[:20]
+	n := 20
+	if ten {
+		e.atRisk(cards)
+		n = 10
+	} else {
+		e.rng.Shuffle(len(cards), func(i, j int) { cards[i], cards[j] = cards[j], cards[i] })
+	}
+	if len(cards) > n {
+		cards = cards[:n]
+	}
+	if ten {
+		e.rng.Shuffle(len(cards), func(i, j int) { cards[i], cards[j] = cards[j], cards[i] })
 	}
 	e.review, e.feedback = &reviewRun{Cards: cards, wrong: map[string]bool{}}, nil
 	return nil

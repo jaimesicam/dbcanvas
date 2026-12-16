@@ -31,6 +31,8 @@ type Progress struct {
 	Mode string `json:"mode,omitempty"`
 	// Story is the learner's place in a story.
 	Story *StoryState `json:"story,omitempty"`
+	// Lessons is the learner's place in each level's lesson, by skill|level.
+	Lessons map[string]*LessonState `json:"lessons,omitempty"`
 	// Unknown keeps fields a newer version wrote.
 	extra map[string]json.RawMessage
 }
@@ -90,6 +92,10 @@ type LevelState struct {
 	CardsHash string `json:"cards_hash,omitempty"`
 	// TestOut marks a gate taken directly, by a learner who already knows the skill.
 	TestOut bool `json:"test_out,omitempty"`
+	// LessonHash identifies the lesson the level was last seen with. When a pack update
+	// rewrites a mastered level, mastery stays and NewContent asks the learner to look.
+	LessonHash string `json:"lesson_hash,omitempty"`
+	NewContent bool   `json:"new_content,omitempty"`
 }
 
 // GatePass records a passed gate.
@@ -140,7 +146,7 @@ func parseProgress(raw []byte) (*Progress, error) {
 	}
 	var all map[string]json.RawMessage
 	if json.Unmarshal(raw, &all) == nil {
-		for _, k := range []string{"schema", "rev", "track", "packs", "skills", "cards", "areas", "days", "labs", "open", "settings", "daily", "exams", "updated_at", "mode", "story"} {
+		for _, k := range []string{"schema", "rev", "track", "packs", "skills", "cards", "areas", "days", "labs", "open", "settings", "daily", "exams", "updated_at", "mode", "story", "lessons"} {
 			delete(all, k)
 		}
 		if len(all) > 0 {

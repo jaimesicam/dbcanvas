@@ -38,6 +38,11 @@ type View struct {
 	Mode  string     `json:"mode"`
 	Story *StoryView `json:"story,omitempty"`
 	Audit []string   `json:"audit,omitempty"`
+	// Ex is the lesson exercise on the cluster; Drills the drill set in progress; Lessons
+	// the learner's place in each lesson, by skill|level.
+	Ex      *labRun                 `json:"ex,omitempty"`
+	Drills  *drillRun               `json:"drills,omitempty"`
+	Lessons map[string]*LessonState `json:"lessons,omitempty"`
 }
 
 // TrackView is the skill map.
@@ -81,6 +86,7 @@ type SkillLevelView struct {
 	GuidedPassed bool           `json:"guidedPassed,omitempty"`
 	GateWait     bool           `json:"gateWait,omitempty"`
 	NeedsRefresh bool           `json:"needsRefresh,omitempty"`
+	NewContent   bool           `json:"newContent,omitempty"`
 	Gate         *GatePass      `json:"gate,omitempty"`
 	LastFail     *GateAttempt   `json:"lastFail,omitempty"`
 	Due          string         `json:"due,omitempty"`
@@ -146,7 +152,7 @@ func (e *Engine) View(since int) (View, bool) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.viewer = e.now()
-	if since != 0 && since == e.rev && e.lab == nil && !e.examRunning() {
+	if since != 0 && since == e.rev && e.lab == nil && e.ex == nil && !e.examRunning() {
 		return View{Rev: e.rev}, false
 	}
 	v := View{Rev: e.rev, Ready: e.cat != nil && e.progOK, Online: e.online(), Stack: e.stack, Nodes: e.nodes,
@@ -161,6 +167,7 @@ func (e *Engine) View(since int) (View, bool) {
 	}
 	v.Labs = e.prog.Labs
 	v.Mode = e.prog.Mode
+	v.Ex, v.Drills, v.Lessons = e.ex, e.drills, e.prog.Lessons
 	v.Story = e.storyView()
 	v.Audit = e.audit
 	if n := len(e.prog.Exams); n > 0 {
@@ -179,6 +186,7 @@ func (e *Engine) View(since int) (View, bool) {
 			}
 			if st := e.prog.level(id, l); st != nil {
 				sv.Stage, sv.Streak, sv.GuidedPassed, sv.GateWait, sv.NeedsRefresh, sv.Gate = st.Stage, st.Streak, st.GuidedPassed, st.GateWait, st.NeedsRefresh, st.Gate
+				sv.NewContent = st.NewContent
 				if n := len(st.GateAttempts); n > 0 && !masteredStatus(st.Status) {
 					sv.LastFail = &st.GateAttempts[n-1]
 				}
