@@ -69,7 +69,7 @@ reset: |
     old=$(crictl ps -q --name kube-apiserver | head -1)
     crictl stop $old >/dev/null 2>&1
     for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
-    ready 30 && kubectl get secrets -A -o json | kubectl replace -f - >/dev/null 2>&1
+    ready 30 && for t in 1 2 3; do kubectl get secrets -A -o json | jq 'del(.items[].metadata.resourceVersion)' | kubectl replace -f - >/dev/null 2>&1; [ "$(encrypted)" = 0 ] && break; sleep 3; done
   fi
   if [ "$(encrypted)" = 0 ]; then
     if [ -f "$b" ]; then
@@ -90,4 +90,4 @@ reset: |
   kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
   kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
 solve: |
-  kubectl get secrets --all-namespaces -o json | kubectl replace -f - >/dev/null
+  kubectl get secrets --all-namespaces -o json | jq 'del(.items[].metadata.resourceVersion)' | kubectl replace -f - >/dev/null

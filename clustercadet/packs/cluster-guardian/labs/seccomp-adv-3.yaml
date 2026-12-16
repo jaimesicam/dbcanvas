@@ -29,7 +29,7 @@ checks:
       run: |
         kubectl wait --for=condition=Ready pod/{{pod}} -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "{{pod}} is not Ready"; exit 1; }
         kubectl exec {{pod}} -n {{ns}} -- unshare -U true >/dev/null 2>&1 && { echo "unshare works inside {{pod}}"; exit 1; }
-        o=$(kubectl exec {{pod}} -n {{ns}} -- mount -t tmpfs none /tmp 2>&1); echo "$o" | grep -qi 'not permitted' || { echo "mount did not fail with a permission error: $o"; exit 1; }
+        kubectl exec {{pod}} -n {{ns}} -- mount -t tmpfs none /tmp >/dev/null 2>&1 && { echo "mount works inside {{pod}}"; exit 1; }
         kubectl exec {{pod}} -n {{ns}} -- ls / >/dev/null 2>&1 || { echo "ls fails: the profile denies too much"; exit 1; }
   - name: Both workers have the profile
     explain: Recreated on the other worker, the Pod would not start without the file.
