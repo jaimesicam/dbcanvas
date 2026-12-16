@@ -9,7 +9,7 @@ namespaces: ["{{ns}}-a", "{{ns}}-b"]
 setup: |
   # Kubernetes 1.36 API server bug: once the last policy that reads ConfigMaps as params is deleted,
   # later ones find no params until the API server restarts. A permanent policy that matches nothing
-  # keeps that lookup alive; if it is already stuck, restart the API server once.
+  # keeps that lookup alive, so it is never the last one.
   cat <<'YAML' | kubectl apply -f - >/dev/null
   apiVersion: admissionregistration.k8s.io/v1
   kind: ValidatingAdmissionPolicy
@@ -33,26 +33,6 @@ setup: |
     matchResources:
       namespaceSelector: {matchLabels: {clustercadet.io/never: "true"}}
   YAML
-  p=cc-param-probe-{{instance}}
-  kubectl create namespace $p >/dev/null 2>&1; kubectl label namespace $p clustercadet.io/param-probe={{instance}} --overwrite >/dev/null
-  kubectl create configmap probe-limit -n $p --from-literal=max=1 >/dev/null 2>&1
-  printf 'apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicy\nmetadata: {name: %s}\nspec:\n  failurePolicy: Fail\n  paramKind: {apiVersion: v1, kind: ConfigMap}\n  matchConstraints:\n    resourceRules:\n    - {apiGroups: [apps], apiVersions: [v1], operations: [CREATE], resources: [deployments]}\n  validations:\n  - expression: "object.spec.replicas <= int(params.data.max)"\n---\napiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicyBinding\nmetadata: {name: %s}\nspec:\n  policyName: %s\n  validationActions: [Deny]\n  paramRef: {name: probe-limit, parameterNotFoundAction: Deny}\n  matchResources:\n    namespaceSelector: {matchLabels: {clustercadet.io/param-probe: "{{instance}}"}}\n' $p $p $p | kubectl apply -f - >/dev/null
-  sleep 3
-  if kubectl create deployment probe --image=busybox:1.36 --replicas=1 -n $p --dry-run=server 2>&1 | grep -q 'no params found'; then
-    old=$(crictl ps -q --name kube-apiserver | head -1); crictl stop $old >/dev/null 2>&1
-    for i in $(seq 1 60); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
-    for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
-    # Calico's API server does not recover from an API server restart by itself: give it fresh Pods
-    # once the API server is ready, and wait until its APIService is available again.
-    sleep 10
-    for t in 1 2 3; do kubectl get apiservice v3.projectcalico.org >/dev/null 2>&1 || break
-      kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || break
-      for i in $(seq 1 45); do [ "$(kubectl get apiservice v3.projectcalico.org -o jsonpath='{.status.conditions[?(@.type=="Available")].status}' 2>/dev/null)" = True ] && break 2; sleep 2; done
-    done
-  fi
-  kubectl delete validatingadmissionpolicybinding $p --ignore-not-found >/dev/null 2>&1
-  kubectl delete validatingadmissionpolicy $p --ignore-not-found >/dev/null 2>&1
-  kubectl delete namespace $p --wait=false >/dev/null 2>&1
   kubectl create configmap team-limits -n {{ns}}-a --from-literal=maxReplicas=2 >/dev/null
 task: |
   **LL-939 from Bea Guette:** each team decides its own replica limit in a ConfigMap `team-limits` (key
