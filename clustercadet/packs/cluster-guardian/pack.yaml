@@ -128,6 +128,14 @@ modules:
     docs:
       - title: Ports and protocols
         url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+  - code: G15
+    title: Restricting API access
+    area: hardening
+    requires: [G13]
+    skills: [api-access]
+    docs:
+      - title: Controlling access to the Kubernetes API
+        url: https://kubernetes.io/docs/concepts/security/controlling-access/
 track:
   id: cluster-guardian
   title: Cluster Guardian
@@ -161,6 +169,7 @@ track:
     - module: G20
     - module: G9
     - module: G11
+    - module: G15
     - {module: app-builder/A4, area: microservices}
     - {module: app-builder/A5, area: hardening}
     - {module: cluster-operator/D2, area: runtime}

@@ -1,0 +1,54 @@
+id: apiacc-basic-2
+skill: api-access
+title: AlwaysAllow in the list
+scope: node
+target_time: 420
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's/^\(    - --authorization-mode=\).*/\1Node,RBAC,AlwaysAllow/' /etc/kubernetes/manifests/kube-apiserver.yaml
+  for i in $(seq 1 45); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+task: |
+  **LL-1152 from Pret Zell:** a ServiceAccount with no bindings at all can read Secrets in every namespace. Find out why from the API
+  server's flags on {{control_plane}} and fix it, so authorization is `Node,RBAC` and the API server is back.
+hints:
+  - "grep authorization-mode /etc/kubernetes/manifests/kube-apiserver.yaml"
+  - "AlwaysAllow lets through what RBAC refused: remove it. Then wait for kubectl get --raw /readyz."
+checks:
+  - name: authorization-mode is Node,RBAC
+    explain: "AlwaysAllow, anywhere in the list, allows every authenticated request."
+    node_cmd:
+      run: |
+        grep -q -- '--authorization-mode=Node,RBAC$' /etc/kubernetes/manifests/kube-apiserver.yaml || { echo "the flag is: $(grep -o -- '--authorization-mode=[^ ]*' /etc/kubernetes/manifests/kube-apiserver.yaml)"; exit 1; }
+  - name: The API server runs it, and RBAC is in force
+    explain: "A ServiceAccount without bindings is refused again."
+    node_cmd:
+      run: |
+        for i in $(seq 1 45); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+        kubectl get pod -n kube-system -l component=kube-apiserver -o jsonpath='{.items[0].spec.containers[0].command}' | grep -q 'authorization-mode=Node,RBAC"' || { echo "the running API server has another mode"; exit 1; }
+        [ "$(kubectl auth can-i list secrets -A --as=system:serviceaccount:default:cc-nobody)" = no ] || { echo "a ServiceAccount without bindings can still list Secrets"; exit 1; }
+solution:
+  imperative:
+    - "sed -i 's/--authorization-mode=Node,RBAC,AlwaysAllow/--authorization-mode=Node,RBAC/' /etc/kubernetes/manifests/kube-apiserver.yaml"
+    - kubectl get --raw /readyz
+docs:
+  - title: Authorization modules
+    url: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#authorization-modules
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f $b ]; then
+    if ! cmp -s $b /etc/kubernetes/manifests/kube-apiserver.yaml; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a $b /etc/kubernetes/manifests/kube-apiserver.yaml
+      for i in $(seq 1 45); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+      for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+    fi
+    rm -f $b
+  fi
+solve: |
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's/--authorization-mode=Node,RBAC,AlwaysAllow/--authorization-mode=Node,RBAC/' /etc/kubernetes/manifests/kube-apiserver.yaml
+  for i in $(seq 1 45); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done

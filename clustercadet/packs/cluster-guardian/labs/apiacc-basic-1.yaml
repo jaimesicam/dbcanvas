@@ -1,0 +1,39 @@
+id: apiacc-basic-1
+skill: api-access
+title: The binding anonymous should not have
+scope: cluster
+target_time: 300
+variables:
+  name: [debug-anonymous, temp-scanner]
+setup: |
+  kubectl create clusterrolebinding {{name}} --clusterrole=view --user=system:anonymous >/dev/null
+task: |
+  **LL-1151 from Pret Zell:** anyone who reaches port 6443 can list Pods without credentials. Find the binding that grants anonymous
+  users more than kubeadm's defaults and remove it, so `curl -sk https://{{control_plane}}:6443/api/v1/pods` is forbidden, while
+  `/version` stays readable.
+hints:
+  - "curl -sk https://localhost:6443/api/v1/pods on the control plane shows what anonymous users get."
+  - "kubectl get clusterrolebindings -o wide | grep -E 'system:anonymous|system:unauthenticated'"
+checks:
+  - name: Anonymous users cannot list Pods
+    explain: "Without the binding, system:anonymous has only kubeadm's discovery and health rights."
+    node_cmd:
+      run: |
+        c=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:6443/api/v1/pods)
+        [ "$c" = 403 ] || [ "$c" = 401 ] || { echo "anonymous gets $c"; exit 1; }
+  - name: /version is still public
+    explain: "system:public-info-viewer, kubeadm's default, stays."
+    node_cmd:
+      run: |
+        [ "$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:6443/version)" = 200 ] || { echo "/version is not readable any more"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get clusterrolebindings -o wide | grep -E 'system:anonymous|system:unauthenticated'"
+    - kubectl delete clusterrolebinding {{name}}
+docs:
+  - title: Anonymous requests
+    url: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#anonymous-requests
+reset: |
+  kubectl delete clusterrolebinding {{name}} --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl delete clusterrolebinding {{name}} >/dev/null

@@ -1,0 +1,228 @@
+id: api-access
+module: G15
+title: Restricting API access
+docs_version: "1.36"
+gate: {recall_min: 0.9, lab_time_factor: 2}
+levels:
+  basic:
+    title: Who may talk to the API server, and as whom
+    story: >-
+      **LL-1151 from Pret Zell:** a scanner on the office network listed every Pod in the cluster without
+      any credentials. Find out how, and close every door it could have used.
+    minutes: 30
+    lesson:
+      - id: anonymous
+        title: Anonymous requests
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A request without credentials is not refused outright: with `--anonymous-auth=true`
+              (the default) it is authenticated as the user `system:anonymous` in the group
+              `system:unauthenticated`, and then RBAC decides. kubeadm grants that group only the
+              health and version endpoints. One binding that gives it more, such as `view`, opens the
+              cluster to anyone who can reach port 6443.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#anonymous-requests
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "curl -sk https://localhost:6443/api/v1/namespaces/default/pods | head -5"
+              - "kubectl get clusterrolebindings -o json | jq -r '.items[] | select(any(.subjects[]?; .name==\"system:anonymous\" or .name==\"system:unauthenticated\")) | .metadata.name + \" -> \" + .roleRef.name'"
+            notice: "Forbidden for system:anonymous is what you want; the second command lists what anonymous users are granted."
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#discovery-roles
+          - kind: exercise
+            lab: apiacc-learn-1
+
+      - id: authz
+        title: The authorization mode
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `--authorization-mode=Node,RBAC` on the API server: **Node** lets each kubelet read only
+              what its own Pods need, **RBAC** decides for everyone else. `AlwaysAllow` anywhere in
+              the list lets every authenticated request through, whatever RBAC says. The flag is in
+              the API server's static Pod manifest.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#authorization-modules
+          - kind: predict
+            q: "--authorization-mode=Node,RBAC,AlwaysAllow. A user with no RoleBinding runs kubectl get secrets -A. Result?"
+            options: [It works, Forbidden, Unauthorized]
+            answer: 0
+            why: Modes are tried in order; AlwaysAllow allows what RBAC did not.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#authorization-modules
+
+      - id: noderestriction
+        title: NodeRestriction
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              The admission plugin **NodeRestriction** limits what a kubelet may change: only its
+              own Node and its own Pods, and not labels starting with `node-restriction.kubernetes.io/`.
+              Without it, a stolen kubelet credential can relabel other nodes to attract sensitive
+              workloads. kubeadm enables it in `--enable-admission-plugins`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#noderestriction
+          - kind: quiz
+            questions:
+              - q: "With NodeRestriction, may kubelet kube02 label node kube03?"
+                options: ["No", "Yes"]
+                answer: 0
+                why: A kubelet may modify only its own Node object.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which user does a request without credentials become?"
+                options: ["system:anonymous", "system:unauthenticated", "default"]
+                answer: 0
+                why: system:unauthenticated is its group.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on anonymous requests.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/authentication/#anonymous-requests"]
+                path: Reference → API Access Control → Authenticating → Anonymous requests
+    concept_checks:
+      - q: Which authorization modes should a kubeadm API server use?
+        options: ["Node,RBAC", "AlwaysAllow", "RBAC,AlwaysAllow"]
+        answer: 0
+        why: AlwaysAllow defeats RBAC.
+      - q: Which admission plugin stops a kubelet from changing other nodes?
+        options: [NodeRestriction, AlwaysPullImages, PodSecurity]
+        answer: 0
+        why: It limits kubelets to their own objects.
+    imperative:
+      - "curl -sk https://<cp>:6443/api/v1/pods"
+      - grep -E 'authorization-mode|admission-plugins|anonymous' /etc/kubernetes/manifests/kube-apiserver.yaml
+    yaml: |
+      - --authorization-mode=Node,RBAC
+      - --enable-admission-plugins=NodeRestriction
+    know_by_heart:
+      - id: anon
+        kind: cloze
+        prompt: "A request without credentials is the user system:____"
+        answer: anonymous
+        source: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#anonymous-requests
+      - id: mode
+        kind: field
+        prompt: "The API server's authorization modes on kubeadm"
+        answer: "Node,RBAC"
+        source: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#authorization-modules
+    look_it_up:
+      - "AuthenticationConfiguration's anonymous section, to allow anonymous only for health endpoints"
+    hook: "No grants to anonymous, Node,RBAC, and NodeRestriction on."
+    labs:
+      guided: apiacc-basic-1
+      gate: [apiacc-basic-2, apiacc-basic-3]
+    read_more:
+      - title: Authenticating
+        url: https://kubernetes.io/docs/reference/access-authn-authz/authentication/
+      - title: Authorization
+        url: https://kubernetes.io/docs/reference/access-authn-authz/authorization/
+  intermediate:
+    title: Reaching the API server
+    story: >-
+      **LL-1154 from Pret Zell:** the API server answers on a NodePort, and one ServiceAccount token was
+      found on a laptop. Close the extra path and find out what that token can still do.
+    minutes: 30
+    lesson:
+      - id: service
+        title: The kubernetes Service
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              The Service `kubernetes` in `default` points at the API server for Pods
+              (`10.96.0.1:443`). It must stay `ClusterIP`: as a NodePort, the API server answers on
+              every node's address on that port too, past any firewall rule written for 6443.
+            source: https://kubernetes.io/docs/concepts/security/api-server-bypass-risks/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get svc kubernetes -n default -o wide
+            notice: TYPE must be ClusterIP.
+            source: https://kubernetes.io/docs/concepts/services-networking/service/
+          - kind: exercise
+            lab: apiacc-learn-2
+
+      - id: tokens
+        title: What can a token do?
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A bearer token is a credential on its own. `kubectl --token=<t> --server=https://<cp>:6443
+              --certificate-authority=/etc/kubernetes/pki/ca.crt auth whoami` names its owner, and
+              `auth can-i --list` shows its rights, as the API server sees them. Revoke a ServiceAccount
+              token by deleting its Secret (old tokens) or the ServiceAccount, or by narrowing what
+              its bindings grant.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_whoami/
+          - kind: predict
+            q: "A leaked token belongs to a ServiceAccount bound to view. You delete only the Pod that used it. Can the token still list Pods?"
+            options: [Yes, until it expires or its account or bindings change, No, Only from inside the cluster]
+            answer: 0
+            why: Deleting the Pod invalidates bound tokens of that Pod only; long-lived Secret tokens live on.
+            source: https://kubernetes.io/docs/concepts/security/service-accounts/#bound-service-account-tokens
+
+      - id: everyone
+        title: Grants to everyone
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              Two groups contain far more users than their names suggest: `system:authenticated` is
+              every user and every ServiceAccount that presents any valid credential, and
+              `system:unauthenticated` is everyone else. A binding to either is a binding to the whole
+              world. Search for them in every RoleBinding and ClusterRoleBinding.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-subjects
+          - kind: quiz
+            questions:
+              - q: "A ClusterRoleBinding gives edit to system:authenticated. Who can create Deployments?"
+                options: [Every user and every ServiceAccount, Only cluster admins, Only humans]
+                answer: 0
+                why: Every authenticated identity is in that group.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "kubectl get svc kubernetes shows NodePort 443:31443. What is exposed?"
+                options: [The API server on every node at 31443, Nothing new, Only the control plane]
+                answer: 0
+                why: kube-proxy opens NodePorts on all nodes.
+          - kind: docs_hunt
+            items:
+              - q: Find the API server bypass risks page.
+                accept: ["https://kubernetes.io/docs/concepts/security/api-server-bypass-risks/"]
+                path: Concepts → Security → Kubernetes API Server Bypass Risks
+    concept_checks:
+      - q: What type must the kubernetes Service have?
+        options: [ClusterIP, NodePort, LoadBalancer]
+        answer: 0
+        why: Any other type exposes the API server on more addresses.
+    imperative:
+      - "kubectl --token=<t> --server=https://<cp>:6443 --certificate-authority=/etc/kubernetes/pki/ca.crt auth whoami"
+      - "kubectl patch svc kubernetes -n default -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+    yaml: |
+      # kubectl get svc kubernetes -n default
+      spec:
+        type: ClusterIP
+    know_by_heart:
+      - id: whoami
+        kind: cloze
+        prompt: "Ask the API server who a credential belongs to: kubectl auth ____"
+        answer: whoami
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_whoami/
+    look_it_up:
+      - "The API server's --bind-address and --advertise-address"
+    hook: "kubernetes stays ClusterIP; whoami and can-i tell what a token is worth."
+    labs:
+      guided: apiacc-int-1
+      gate: [apiacc-int-2, apiacc-int-3]
+    read_more:
+      - title: API server bypass risks
+        url: https://kubernetes.io/docs/concepts/security/api-server-bypass-risks/

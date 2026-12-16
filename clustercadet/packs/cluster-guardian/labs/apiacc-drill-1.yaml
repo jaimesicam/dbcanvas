@@ -1,0 +1,32 @@
+id: apiacc-drill-1
+skill: api-access
+kind: drill
+area: hardening
+title: Read the API server's flags, fast
+scope: node
+target_time: 30
+variables:
+  flag: [authorization-mode, enable-admission-plugins, service-cluster-ip-range]
+setup: |
+  rm -f /root/drill-flag.txt
+task: |
+  Write the value of the API server's `--{{flag}}` flag on {{control_plane}} into `/root/drill-flag.txt`.
+hints: []
+checks:
+  - name: The flag's value
+    explain: "grep -o -- '--{{flag}}=[^ ]*' /etc/kubernetes/manifests/kube-apiserver.yaml"
+    node_cmd:
+      run: |
+        want=$(grep -o -- '--{{flag}}=[^ ]*' /etc/kubernetes/manifests/kube-apiserver.yaml | head -1 | cut -d= -f2)
+        got=$(tr -d '[:space:]' < /root/drill-flag.txt 2>/dev/null); got=${got#--{{flag}}=}
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "not $want"; exit 1; }
+solution:
+  imperative:
+    - "grep -o -- '--{{flag}}=[^ ]*' /etc/kubernetes/manifests/kube-apiserver.yaml | cut -d= -f2 > /root/drill-flag.txt"
+docs:
+  - title: kube-apiserver
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-apiserver/
+reset: |
+  rm -f /root/drill-flag.txt
+solve: |
+  grep -o -- '--{{flag}}=[^ ]*' /etc/kubernetes/manifests/kube-apiserver.yaml | head -1 | cut -d= -f2 > /root/drill-flag.txt

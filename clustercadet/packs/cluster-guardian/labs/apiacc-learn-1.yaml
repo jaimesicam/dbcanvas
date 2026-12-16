@@ -1,0 +1,30 @@
+id: apiacc-learn-1
+skill: api-access
+kind: exercise
+title: Knock without credentials
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/anon.txt
+task: |
+  On {{control_plane}}, request `https://localhost:6443/api/v1/namespaces` without any credentials and write the HTTP status code you
+  get into `/root/cc-learn/anon.txt`.
+hints:
+  - "curl -sk -o /dev/null -w '%{http_code}' https://localhost:6443/api/v1/namespaces"
+checks:
+  - name: The status code anonymous users get
+    explain: "403: authenticated as system:anonymous, then refused by RBAC."
+    node_cmd:
+      run: |
+        want=$(curl -sk -o /dev/null -w '%{http_code}' https://localhost:6443/api/v1/namespaces)
+        [ "$(tr -d '[:space:]' < /root/cc-learn/anon.txt 2>/dev/null)" = "$want" ] || { echo "not $want"; exit 1; }
+solution:
+  imperative:
+    - "curl -sk -o /dev/null -w '%{http_code}' https://localhost:6443/api/v1/namespaces > /root/cc-learn/anon.txt"
+docs:
+  - title: Anonymous requests
+    url: https://kubernetes.io/docs/reference/access-authn-authz/authentication/#anonymous-requests
+reset: |
+  rm -f /root/cc-learn/anon.txt
+solve: |
+  curl -sk -o /dev/null -w '%{http_code}' https://localhost:6443/api/v1/namespaces > /root/cc-learn/anon.txt

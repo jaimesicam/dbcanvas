@@ -1,0 +1,41 @@
+id: apiacc-int-3
+skill: api-access
+title: Edit for everyone
+scope: cluster
+target_time: 360
+variables:
+  name: [all-devs-edit, onboarding]
+  ns: [payments, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create clusterrolebinding {{name}} --clusterrole=edit --group=system:authenticated >/dev/null
+  kubectl create serviceaccount deployer -n {{ns}} >/dev/null
+  kubectl create rolebinding deployer -n {{ns}} --clusterrole=edit --serviceaccount={{ns}}:deployer >/dev/null
+task: |
+  **LL-1156 from Pret Zell:** every ServiceAccount in the cluster can create Deployments anywhere. Remove the grant that does it, without
+  breaking `deployer` in `{{ns}}`, which really needs `edit` there.
+hints:
+  - "kubectl get clusterrolebindings -o wide | grep system:authenticated"
+  - "Every identity with a valid credential is in system:authenticated."
+checks:
+  - name: An unrelated ServiceAccount can no longer create Deployments
+    explain: "The binding to system:authenticated granted edit to all."
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i create deployments -n default --as=system:serviceaccount:kube-public:cc-nobody --as-group=system:authenticated --as-group=system:serviceaccounts)" = no ] || { echo "it still can"; exit 1; }
+  - name: deployer keeps edit in {{ns}}
+    explain: Its own RoleBinding stays.
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i create deployments -n {{ns}} --as=system:serviceaccount:{{ns}}:deployer)" = yes ] || { echo "deployer lost its rights"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get clusterrolebindings -o wide | grep system:authenticated"
+    - kubectl delete clusterrolebinding {{name}}
+docs:
+  - title: Referring to subjects
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#referring-to-subjects
+reset: |
+  kubectl delete clusterrolebinding {{name}} --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl delete clusterrolebinding {{name}} >/dev/null

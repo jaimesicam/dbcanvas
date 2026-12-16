@@ -1,0 +1,49 @@
+id: apiacc-int-2
+skill: api-access
+title: A token on a laptop
+scope: cluster
+target_time: 420
+variables:
+  ns: [payments, ledger]
+  sa: [report-bot, export-bot]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/leaked-token.txt /root/token-owner.txt
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl create clusterrolebinding {{sa}}-view --clusterrole=view --serviceaccount={{ns}}:{{sa}} >/dev/null
+  kubectl create rolebinding {{sa}}-local -n {{ns}} --clusterrole=view --serviceaccount={{ns}}:{{sa}} >/dev/null
+  kubectl create token {{sa}} -n {{ns}} --duration=24h > /root/leaked-token.txt
+task: |
+  **LL-1155 from Pret Zell:** the token in `/root/leaked-token.txt` on {{control_plane}} was found on a laptop. Write its owner, as the
+  API server names it, into `/root/token-owner.txt`. Its owner needs to read its own namespace only: make the token useless everywhere
+  else, without deleting the ServiceAccount.
+hints:
+  - "kubectl --token=$(cat /root/leaked-token.txt) --server=https://localhost:6443 --certificate-authority=/etc/kubernetes/pki/ca.crt --kubeconfig=/dev/null auth whoami"
+  - "kubectl get clusterrolebindings,rolebindings -A -o wide | grep <its name>: the cluster-wide binding is the problem."
+checks:
+  - name: token-owner.txt names the ServiceAccount
+    explain: "auth whoami with the token shows system:serviceaccount:<ns>:<name>."
+    node_cmd:
+      run: |
+        [ "$(head -n1 /root/token-owner.txt 2>/dev/null | tr -d '[:space:]')" = "system:serviceaccount:{{ns}}:{{sa}}" ] || { echo "not the right owner"; exit 1; }
+  - name: The token reads {{ns}} only
+    explain: "The ClusterRoleBinding gave view everywhere; the RoleBinding keeps its own namespace."
+    node_cmd:
+      run: |
+        k="kubectl --token=$(cat /root/leaked-token.txt) --server=https://localhost:6443 --certificate-authority=/etc/kubernetes/pki/ca.crt --kubeconfig=/dev/null"
+        [ "$($k auth can-i list pods -n {{ns}})" = yes ] || { echo "it can no longer read {{ns}}"; exit 1; }
+        [ "$($k auth can-i list pods -n kube-system)" = no ] || { echo "it can still read kube-system"; exit 1; }
+        kubectl get serviceaccount {{sa}} -n {{ns}} >/dev/null 2>&1 || { echo "the ServiceAccount was deleted"; exit 1; }
+solution:
+  imperative:
+    - "kubectl --token=$(cat /root/leaked-token.txt) --server=https://localhost:6443 --certificate-authority=/etc/kubernetes/pki/ca.crt --kubeconfig=/dev/null auth whoami -o jsonpath='{.status.userInfo.username}' > /root/token-owner.txt"
+    - kubectl delete clusterrolebinding {{sa}}-view
+docs:
+  - title: kubectl auth whoami
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_whoami/
+reset: |
+  rm -f /root/leaked-token.txt /root/token-owner.txt
+  kubectl delete clusterrolebinding {{sa}}-view --ignore-not-found >/dev/null 2>&1
+solve: |
+  kubectl --token=$(cat /root/leaked-token.txt) --server=https://localhost:6443 --certificate-authority=/etc/kubernetes/pki/ca.crt --kubeconfig=/dev/null auth whoami -o jsonpath='{.status.userInfo.username}' > /root/token-owner.txt
+  kubectl delete clusterrolebinding {{sa}}-view >/dev/null

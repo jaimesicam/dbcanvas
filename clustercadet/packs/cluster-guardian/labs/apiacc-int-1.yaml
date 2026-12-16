@@ -1,0 +1,30 @@
+id: apiacc-int-1
+skill: api-access
+title: The API server on a NodePort
+scope: cluster
+target_time: 240
+setup: |
+  kubectl patch svc kubernetes -n default -p '{"spec":{"type":"NodePort"}}' >/dev/null
+task: |
+  **LL-1154 from Pret Zell:** the API server answers on a high port of every node. Find out why and make sure it is reachable only
+  as before: the Service `kubernetes` in `default` back to `ClusterIP`.
+hints:
+  - "kubectl get svc -A | grep NodePort"
+  - "kubectl patch svc kubernetes -n default -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+checks:
+  - name: kubernetes is a ClusterIP Service again
+    explain: "As a NodePort, kube-proxy opens it on every node's address."
+    node_cmd:
+      run: |
+        t=$(kubectl get svc kubernetes -n default -o jsonpath='{.spec.type}/{.spec.ports[0].nodePort}')
+        [ "$t" = "ClusterIP/" ] || { echo "kubernetes is $t"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch svc kubernetes -n default -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+docs:
+  - title: API server bypass risks
+    url: https://kubernetes.io/docs/concepts/security/api-server-bypass-risks/
+reset: |
+  kubectl patch svc kubernetes -n default --type=json -p '[{"op":"replace","path":"/spec/type","value":"ClusterIP"},{"op":"remove","path":"/spec/ports/0/nodePort"}]' >/dev/null 2>&1 || kubectl patch svc kubernetes -n default -p '{"spec":{"type":"ClusterIP"}}' >/dev/null 2>&1 || true
+solve: |
+  kubectl patch svc kubernetes -n default --type=json -p '[{"op":"replace","path":"/spec/type","value":"ClusterIP"},{"op":"remove","path":"/spec/ports/0/nodePort"}]' >/dev/null 2>&1 || kubectl patch svc kubernetes -n default -p '{"spec":{"type":"ClusterIP"}}' >/dev/null

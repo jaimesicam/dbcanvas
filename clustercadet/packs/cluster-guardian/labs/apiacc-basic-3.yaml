@@ -1,0 +1,56 @@
+id: apiacc-basic-3
+skill: api-access
+title: NodeRestriction is off
+scope: node
+target_time: 420
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's/^\(    - --enable-admission-plugins=\)NodeRestriction,\{0,1\}/\1/; s/^    - --enable-admission-plugins=$/    - --enable-admission-plugins=AlwaysPullImages/' /etc/kubernetes/manifests/kube-apiserver.yaml
+  for i in $(seq 1 45); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+task: |
+  **LL-1153 from Pret Zell:** a stolen kubelet credential could relabel other nodes. The admission plugin that stops a kubelet from
+  touching anything but its own Node and Pods is off on {{control_plane}}. Turn it back on, keeping the other plugins, and bring the
+  API server back.
+hints:
+  - "grep enable-admission-plugins /etc/kubernetes/manifests/kube-apiserver.yaml"
+  - "Add NodeRestriction to the comma-separated list, keep what is there, then wait for kubectl get --raw /readyz."
+checks:
+  - name: NodeRestriction is enabled, and the other plugins kept
+    explain: "--enable-admission-plugins lists plugins added to the defaults; NodeRestriction is not a default."
+    node_cmd:
+      run: |
+        v=$(grep -o -- '--enable-admission-plugins=[^ ]*' /etc/kubernetes/manifests/kube-apiserver.yaml)
+        echo "$v" | grep -q NodeRestriction || { echo "the flag is: $v"; exit 1; }
+        echo "$v" | grep -q AlwaysPullImages || { echo "AlwaysPullImages was dropped: $v"; exit 1; }
+  - name: The running API server has it
+    explain: The kubelet restarted the static Pod with the new flag.
+    node_cmd:
+      run: |
+        for i in $(seq 1 45); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+        kubectl get pod -n kube-system -l component=kube-apiserver -o jsonpath='{.items[0].spec.containers[0].command}' | grep -q 'NodeRestriction' || { echo "the running API server does not have it"; exit 1; }
+solution:
+  imperative:
+    - "sed -i 's/--enable-admission-plugins=/--enable-admission-plugins=NodeRestriction,/' /etc/kubernetes/manifests/kube-apiserver.yaml"
+    - kubectl get --raw /readyz
+docs:
+  - title: NodeRestriction
+    url: https://kubernetes.io/docs/reference/access-authn-authz/admission-controllers/#noderestriction
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f $b ]; then
+    if ! cmp -s $b /etc/kubernetes/manifests/kube-apiserver.yaml; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a $b /etc/kubernetes/manifests/kube-apiserver.yaml
+      for i in $(seq 1 45); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+      for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+    fi
+    rm -f $b
+  fi
+solve: |
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's/--enable-admission-plugins=/--enable-admission-plugins=NodeRestriction,/' /etc/kubernetes/manifests/kube-apiserver.yaml
+  for i in $(seq 1 45); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
