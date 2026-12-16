@@ -14,12 +14,17 @@ task: |
   **LL-906 from Ned Ing:** `{{app}}` in `{{ns}}` has no Pods since the namespace started enforcing `baseline`.
   Find out why from the Deployment's ReplicaSet and fix the Deployment, not the namespace: its data does
   not need to outlive the Pod.
-hints: []
+hints:
+  - "kubectl describe rs -n {{ns}} -l app={{app}} shows the FailedCreate event."
+  - "The event names hostPath volumes. Data that need not outlive the Pod belongs in an emptyDir."
+  - "kubectl edit deployment {{app}} -n {{ns}} and replace hostPath: {...} with emptyDir: {}."
 checks:
   - name: "{{app}} is available"
+    explain: "Once the Pod template passes baseline, the ReplicaSet creates the Pod and the Deployment becomes available."
     node_cmd:
       run: kubectl rollout status deployment/{{app}} -n {{ns}} --timeout=45s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
   - name: No hostPath, still baseline
+    explain: "The namespace keeps enforcing baseline and the volume is no longer a hostPath: the workload was fixed, not the rule."
     node_cmd:
       run: |
         v=$(kubectl get deployment {{app}} -n {{ns}} -o jsonpath='{.spec.template.spec.volumes[*].hostPath}')

@@ -25,9 +25,13 @@ task: |
   **LL-914 from Pret Zell:** the key `key1` in `/etc/kubernetes/enc/enc.yaml` on {{control_plane}} has been in use
   for a year. Rotate it: add a new aescbc key `key2`, have every Secret in the cluster stored with it,
   and then remove `key1` from the config. No Secret may be lost.
-hints: []
+hints:
+  - "Step 1: key2 first, key1 second, in the same aescbc keys list; restart the API server."
+  - "Step 2: kubectl get secrets -A -o json | kubectl replace -f -"
+  - "Step 3: remove key1 and restart again. crictl stop $(crictl ps -q --name kube-apiserver) restarts it."
 checks:
   - name: The config has key2 and no key1
+    explain: "key1 must be gone from the file, and the API server must answer again after the last restart."
     node_cmd:
       run: |
         f=/etc/kubernetes/enc/enc.yaml
@@ -35,6 +39,7 @@ checks:
         for i in $(seq 1 15); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 2; done
         echo "the API server is not ready"; exit 1
   - name: Every Secret is stored with key2, and psp-key is intact
+    explain: "Every value must start with k8s:enc:aescbc:v1:key2:. One still on key1 was not rewritten before key1 was removed, and is now lost."
     node_cmd:
       run: |
         n=0

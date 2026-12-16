@@ -1,0 +1,86 @@
+id: audit-adv-3
+skill: audit-logs
+title: Ten days, and no more than needed
+scope: cluster
+target_time: 600
+variables:
+  ns: [payments, ledger]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet /etc/kubernetes/audit
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n- level: Metadata\n' > /etc/kubernetes/audit/policy.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}\n    - {name: audit-log, mountPath: /var/log/kubernetes/audit}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+task: |
+  **LL-949 from Ned Ing:** the audit log on {{control_plane}} logs every stage of every request and keeps files
+  forever. Keep the same level for everything, but drop the `RequestReceived` and `ResponseStarted` stages,
+  and keep at most 10 days, 3 old files and 20 MB per file. The API server must use the change.
+hints:
+  - "omitStages goes at the top of the policy (/etc/kubernetes/audit/policy.yaml), above rules."
+  - "Three flags in the manifest: --audit-log-maxage, --audit-log-maxbackup and --audit-log-maxsize."
+  - "Editing the manifest restarts the API server, which also reads the new policy."
+checks:
+  - name: 10 days, 3 files, 20 MB
+    explain: The three log backend flags, in the API server's manifest.
+    node_cmd:
+      run: |
+        m=/etc/kubernetes/manifests/kube-apiserver.yaml
+        for f in audit-log-maxage=10 audit-log-maxbackup=3 audit-log-maxsize=20; do grep -q -- "--$f\$" $m || { echo "the manifest has no --$f"; exit 1; }; done
+  - name: Only ResponseComplete is logged, and everything still is
+    explain: "omitStages: [RequestReceived, ResponseStarted]; the Metadata rule must stay, or nothing is logged at all."
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+        s=cc-$(date +%s)
+        kubectl create configmap $s -n {{ns}} >/dev/null 2>&1
+        sleep 3
+        l=/var/log/kubernetes/audit/audit.log
+        n=$(grep "\"name\":\"$s\"" $l | grep -c '"stage":"ResponseComplete"')
+        r=$(grep "\"name\":\"$s\"" $l | grep -c '"stage":"RequestReceived"')
+        [ "$n" -ge 1 ] || { echo "the new ConfigMap was not logged"; exit 1; }
+        [ "$r" = 0 ] || { echo "RequestReceived is still logged"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: audit.k8s.io/v1
+    kind: Policy
+    omitStages: [RequestReceived, ResponseStarted]
+    rules:
+    - level: Metadata
+    # manifest: --audit-log-maxage=10 --audit-log-maxbackup=3 --audit-log-maxsize=20
+docs:
+  - title: Log backend
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
+  kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
+solve: |
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived, ResponseStarted]\nrules:\n- level: Metadata\n' > /etc/kubernetes/audit/policy.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - --audit-log-path=/var/log/kubernetes/audit/audit.log$#    - --audit-log-path=/var/log/kubernetes/audit/audit.log\n    - --audit-log-maxage=10\n    - --audit-log-maxbackup=3\n    - --audit-log-maxsize=20#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done

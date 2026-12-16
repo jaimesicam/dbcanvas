@@ -1,0 +1,34 @@
+id: enc-drill-2
+skill: secrets-at-rest
+kind: drill
+area: microservices
+title: Straight from etcd
+scope: namespace
+target_time: 90
+variables:
+  ns: [vault, keys]
+  sec: [db-pass, api-token]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/etcd-value.bin
+  kubectl create secret generic {{sec}} -n {{ns}} --from-literal=v=drill-{{instance}} >/dev/null
+task: |
+  Save the value etcd stores for the Secret `{{sec}}` in `{{ns}}`, as it is, into `/root/etcd-value.bin` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/etcd-value.bin is the stored value
+    explain: "etcdctl (with the endpoint, CA, cert and key flags) get /registry/secrets/{{ns}}/{{sec}} --print-value-only > /root/etcd-value.bin"
+    node_cmd:
+      run: |
+        E="etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key"
+        cmp -s <($E get /registry/secrets/{{ns}}/{{sec}} --print-value-only 2>/dev/null) /root/etcd-value.bin || { echo "the file differs from what etcd stores"; exit 1; }
+solution:
+  imperative:
+    - "etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/secrets/{{ns}}/{{sec}} --print-value-only > /root/etcd-value.bin"
+docs:
+  - title: Verifying that data is encrypted
+    url: https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#verifying-that-data-is-encrypted
+reset: |
+  rm -f /root/etcd-value.bin
+solve: |
+  etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/secrets/{{ns}}/{{sec}} --print-value-only > /root/etcd-value.bin

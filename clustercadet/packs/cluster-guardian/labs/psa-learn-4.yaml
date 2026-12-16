@@ -1,0 +1,46 @@
+id: psa-learn-4
+skill: pod-security
+kind: exercise
+title: Pinned, warned, and fixed
+scope: namespace
+target_time: 360
+variables:
+  ns: [cc-learn-pod-security]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: scraper}\nspec:\n  selector: {matchLabels: {app: scraper}}\n  template:\n    metadata: {labels: {app: scraper}}\n    spec:\n      containers:\n      - name: scraper\n        image: busybox:1.36\n        command: [sh, -c, "while true; do date > /scratch/now; sleep 30; done"]\n        volumeMounts: [{name: scratch, mountPath: /scratch}]\n      volumes:\n      - {name: scratch, hostPath: {path: /tmp/scraper, type: DirectoryOrCreate}}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  In `{{ns}}`: enforce `baseline` **as Kubernetes v1.35 defined it**, and warn on `baseline` as the
+  cluster's current release defines it. Then make the Deployment `scraper` run under that, without
+  host paths: its scratch file need not outlive the Pod.
+hints:
+  - Two labels for enforce (the standard and its version), one for warn.
+  - "kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/enforce-version=v1.35 pod-security.kubernetes.io/warn=baseline --overwrite"
+  - "Replace the hostPath volume with an emptyDir: kubectl edit deployment scraper -n {{ns}}, or delete and re-apply it with volumes: [{name: scratch, emptyDir: {}}]."
+checks:
+  - name: "{{ns}} enforces baseline at v1.35 and warns on baseline"
+    explain: enforce and enforce-version pin the rules; warn with no version uses latest, so a newer rule shows as a warning before it is enforced.
+    node_cmd:
+      run: |
+        l=$(kubectl get ns {{ns}} -o jsonpath='{.metadata.labels}')
+        for kv in '"pod-security.kubernetes.io/enforce":"baseline"' '"pod-security.kubernetes.io/enforce-version":"v1.35"' '"pod-security.kubernetes.io/warn":"baseline"'; do
+          echo "$l" | grep -q "$kv" || { echo "missing $kv"; exit 1; }
+        done
+  - name: scraper is available, with no hostPath
+    explain: An emptyDir lives as long as the Pod, which is what scratch data needs, and baseline allows it.
+    node_cmd:
+      run: |
+        kubectl rollout status deployment/scraper -n {{ns}} --timeout=60s >/dev/null 2>&1 || { echo "scraper is not available"; exit 1; }
+        kubectl get deploy scraper -n {{ns}} -o jsonpath='{.spec.template.spec.volumes}' | grep -q hostPath && { echo "it still has a hostPath volume"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/enforce-version=v1.35 pod-security.kubernetes.io/warn=baseline --overwrite
+    - "kubectl patch deployment scraper -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/template/spec/volumes/0\",\"value\":{\"name\":\"scratch\",\"emptyDir\":{}}}]'"
+docs:
+  - title: Pod Security Admission labels for namespaces
+    url: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
+solve: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/enforce-version=v1.35 pod-security.kubernetes.io/warn=baseline --overwrite >/dev/null
+  kubectl patch deployment scraper -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/template/spec/volumes/0","value":{"name":"scratch","emptyDir":{}}}]' >/dev/null
+  kubectl rollout status deployment/scraper -n {{ns}} --timeout=120s >/dev/null

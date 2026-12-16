@@ -26,15 +26,20 @@ task: |
   **LL-908 from Ned Ing:** the cluster enforces `baseline` by default, from `/etc/kubernetes/admission/config.yaml`
   on {{control_plane}}. The on-call ServiceAccount `debugger` in `ops` must be able to create privileged debug
   Pods in any namespace; everyone else stays bound by baseline. Do it without labelling namespaces.
-hints: []
+hints:
+  - "A username exemption skips every check for that user's requests."
+  - "A ServiceAccount's username is system:serviceaccount:<namespace>:<name>."
+  - "The file is read at start-up: after editing it, restart the API server (crictl stop the kube-apiserver container; the kubelet starts a new one)."
 checks:
   - name: debugger may create a privileged Pod in {{ns}}
+    explain: "kubectl auth can-i is not enough here: the check creates a privileged Pod as the ServiceAccount, which admission must let through."
     node_cmd:
       run: |
         for i in $(seq 1 15); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
         p='{"spec":{"containers":[{"name":"c","image":"busybox:1.36","securityContext":{"privileged":true}}]}}'
         kubectl run cc-probe --image=busybox:1.36 -n {{ns}} --overrides="$p" --dry-run=server --as=system:serviceaccount:ops:debugger >/dev/null 2>&1 || { echo "debugger is still refused"; exit 1; }
   - name: Everyone else is still bound by baseline
+    explain: "Only the exempt user is let through; a privileged Pod from anyone else is still refused by the default baseline."
     node_cmd:
       run: |
         p='{"spec":{"containers":[{"name":"c","image":"busybox:1.36","securityContext":{"privileged":true}}]}}'

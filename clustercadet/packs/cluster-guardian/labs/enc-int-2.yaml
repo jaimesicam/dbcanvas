@@ -25,9 +25,13 @@ task: |
   **LL-915 from Pret Zell:** some teams keep merchant IDs in ConfigMaps. Extend encryption at rest on
   {{control_plane}} (`/etc/kubernetes/enc/enc.yaml`, already encrypting Secrets with aescbc) to ConfigMaps,
   and make sure the existing ConfigMap `gateway` in `{{ns}}` is stored encrypted too.
-hints: []
+hints:
+  - "Add configmaps to the resources list next to secrets."
+  - "Restart the API server so it reads the file."
+  - "kubectl get configmaps -A -o json | kubectl replace -f -"
 checks:
   - name: gateway is encrypted in etcd and readable
+    explain: "gateway was written before ConfigMaps were encrypted, so it has to be rewritten."
     node_cmd:
       run: |
         for i in $(seq 1 15); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
@@ -35,6 +39,7 @@ checks:
         [ "$v" = "k8s:enc:" ] || { echo "gateway is stored in plain text"; exit 1; }
         [ "$(kubectl get configmap gateway -n {{ns}} -o jsonpath='{.data.merchant}')" = "ladle-{{instance}}" ] || { echo "gateway cannot be read"; exit 1; }
   - name: New ConfigMaps are encrypted, Secrets still are
+    explain: "Both kinds must now be encrypted on write; Secrets must stay encrypted too."
     node_cmd:
       run: |
         s=cc-$(date +%s)

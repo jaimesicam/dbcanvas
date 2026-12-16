@@ -14,11 +14,16 @@ setup: |
 task: |
   **LL-909 from Pret Zell:** `{{ns}}` moves to the `restricted` standard today: enforce it, and change the
   Deployments `settle` and `portal` (not their images) so both still run under it.
-hints: []
+hints:
+  - "Dry-run enforce=restricted first to see what each Deployment breaks."
+  - "Both need runAsNonRoot, a RuntimeDefault seccomp profile, allowPrivilegeEscalation false and capabilities drop ALL."
+  - "busybox runs as root: settle also needs runAsUser with a non-zero ID. nginx-unprivileged already runs as a non-root user."
 checks:
   - name: "{{ns}} enforces restricted"
+    explain: "The label is the commitment: enforce=restricted, set on the namespace."
     jsonpath: {kind: namespace, name: "{{ns}}", path: "{.metadata.labels.pod-security\\.kubernetes\\.io/enforce}", equals: restricted}
   - name: settle and portal run under it
+    explain: "Each Pod template needs the four restricted fields; an image that runs as root also needs runAsUser, or the kubelet refuses to start it."
     node_cmd:
       run: |
         for d in settle portal; do

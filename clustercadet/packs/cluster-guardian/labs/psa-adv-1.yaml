@@ -15,9 +15,13 @@ task: |
   {{control_plane}}, through an AdmissionConfiguration at `/etc/kubernetes/admission/config.yaml`, so every
   namespace without its own labels enforces `baseline` and warns on `restricted`. Exempt `kube-system` and
   `{{ns}}-infra`, whose agents need host access.
-hints: []
+hints:
+  - "Write the AdmissionConfiguration first (the task page has one to start from), with defaults and exemptions.namespaces."
+  - "In kube-apiserver.yaml: the flag --admission-control-config-file, a hostPath volume for /etc/kubernetes/admission, and its volumeMount."
+  - "Back the manifest up outside /etc/kubernetes/manifests, then watch crictl ps --name kube-apiserver until a fresh container runs."
 checks:
   - name: A privileged Pod is rejected in {{ns}}, admitted in {{ns}}-infra
+    explain: "The defaults enforce baseline in {{ns}}, which has no labels; {{ns}}-infra is on the exemptions list, so it is not checked at all."
     node_cmd:
       run: |
         for i in $(seq 1 15); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
@@ -25,6 +29,7 @@ checks:
         kubectl run cc-probe --image=busybox:1.36 -n {{ns}} --overrides="$p" --dry-run=server >/dev/null 2>&1 && { echo "a privileged Pod is admitted in {{ns}}"; exit 1; }
         kubectl run cc-probe --image=busybox:1.36 -n {{ns}}-infra --overrides="$p" --dry-run=server >/dev/null 2>&1 || { echo "a privileged Pod is rejected in {{ns}}-infra"; exit 1; }
   - name: Without any namespace labels
+    explain: "The rule comes from the API server's configuration, not from labels; a label on either namespace would hide whether the defaults work."
     node_cmd:
       run: |
         v=$(kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels}' | grep -o 'pod-security[^"]*' | head -1)

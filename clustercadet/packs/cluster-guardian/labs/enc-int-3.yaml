@@ -25,15 +25,20 @@ task: |
   **LL-916 from Rollin Pinn:** the cluster moves to a KMS next quarter, and until then encryption at rest on
   {{control_plane}} must be switched off cleanly: the API server no longer reads
   `/etc/kubernetes/enc/enc.yaml`, and every Secret, including `vault-unseal` in `{{ns}}`, still reads back.
-hints: []
+hints:
+  - "Step 1: identity: {} first, aescbc after it; restart."
+  - "Step 2: rewrite every Secret so it is stored plain, and check with etcdctl that none starts with k8s:enc:."
+  - "Step 3: remove the flag, the volume and the volumeMount from the manifest."
 checks:
   - name: The API server runs without an encryption config
+    explain: "No --encryption-provider-config flag left in the manifest, and the API server running."
     node_cmd:
       run: |
         grep -q -- '--encryption-provider-config' /etc/kubernetes/manifests/kube-apiserver.yaml && { echo "the manifest still has --encryption-provider-config"; exit 1; }
         for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 2; done
         echo "the API server is not ready"; exit 1
   - name: Every Secret reads back, none is left encrypted
+    explain: "If a Secret was still encrypted when the flag went, the API server can no longer read it and listing Secrets fails."
     node_cmd:
       run: |
         kubectl get secrets -A >/dev/null 2>&1 || { echo "Secrets cannot be listed"; exit 1; }

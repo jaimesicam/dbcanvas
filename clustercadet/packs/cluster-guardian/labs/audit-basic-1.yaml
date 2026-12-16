@@ -16,9 +16,13 @@ task: |
   `/var/log/kubernetes/audit/audit.log` (keep 5 old files of 50 MB). Log who touches Secrets, but never
   their content (Metadata), log ConfigMaps in `{{ns}}` with their full request and response, and log
   nothing else.
-hints: []
+hints:
+  - "Write the policy first: omitStages: [RequestReceived], a Metadata rule for secrets, a RequestResponse rule for configmaps in {{ns}}, then - level: None."
+  - "Manifest: --audit-policy-file, --audit-log-path, --audit-log-maxbackup=5, --audit-log-maxsize=50, and two hostPath volumes with their mounts (the log folder writable)."
+  - "The log appears once the API server restarts; tail -f it while you create a Secret."
 checks:
   - name: The API server writes the audit log, 5 files of 50 MB
+    explain: "All four flags must be in the manifest; a missing mount stops the API server, a missing flag leaves auditing off."
     node_cmd:
       run: |
         m=/etc/kubernetes/manifests/kube-apiserver.yaml
@@ -28,6 +32,7 @@ checks:
         for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 2; done
         echo "the API server is not ready"; exit 1
   - name: Secrets at Metadata, ConfigMaps in {{ns}} at RequestResponse, nothing else
+    explain: "The check writes a Secret, a ConfigMap in {{ns}} and something else, and reads the levels they were logged at. A broad rule above the specific ones decides first."
     node_cmd:
       run: |
         l=/var/log/kubernetes/audit/audit.log; s=cc-$(date +%s)

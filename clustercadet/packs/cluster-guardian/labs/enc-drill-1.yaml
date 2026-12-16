@@ -1,0 +1,31 @@
+id: enc-drill-1
+skill: secrets-at-rest
+kind: drill
+area: microservices
+title: A key for aescbc
+scope: node
+target_time: 30
+variables:
+  file: [enc.key, aescbc.key]
+setup: |
+  rm -f /root/{{file}}
+task: |
+  Write a random 32-byte key, base64-encoded as an EncryptionConfiguration takes it, into `/root/{{file}}` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/{{file}} decodes to 32 bytes
+    explain: "head -c 32 /dev/urandom | base64 > /root/{{file}}"
+    node_cmd:
+      run: |
+        n=$(tr -d '[:space:]' < /root/{{file}} 2>/dev/null | base64 -d 2>/dev/null | wc -c)
+        [ "$n" = 32 ] || { echo "it decodes to $n bytes"; exit 1; }
+solution:
+  imperative:
+    - head -c 32 /dev/urandom | base64 > /root/{{file}}
+docs:
+  - title: Encrypting your data
+    url: https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#encrypting-your-data
+reset: |
+  rm -f /root/{{file}}
+solve: |
+  head -c 32 /dev/urandom | base64 > /root/{{file}}

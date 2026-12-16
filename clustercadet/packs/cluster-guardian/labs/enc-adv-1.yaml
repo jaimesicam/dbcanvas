@@ -1,0 +1,98 @@
+id: enc-adv-1
+skill: secrets-at-rest
+title: Which Secrets were missed?
+scope: cluster
+target_time: 480
+variables:
+  ns: [payments, ledger]
+  a: [card-key, merchant-key]
+  b: [psp-token, acquirer-token]
+  c: [refund-key, payout-key]
+  file: [plain-secrets.txt, unencrypted.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  # never overwrite keys an earlier lab may still need to read its data back
+  if [ -e /etc/kubernetes/enc/enc.yaml ] || grep -q -- --encryption-provider-config /etc/kubernetes/manifests/kube-apiserver.yaml; then echo "encryption at rest is still set up from an earlier lab (/etc/kubernetes/enc/enc.yaml): finish or reset that lab first, so its keys are not lost" >&2; exit 1; fi
+  mkdir -p /root/.clustercadet /etc/kubernetes/enc
+  kubectl create secret generic {{a}} -n {{ns}} --from-literal=token=a-{{instance}} >/dev/null
+  kubectl create secret generic {{b}} -n {{ns}} --from-literal=token=b-{{instance}} >/dev/null
+  rm -f /root/{{file}}
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  k1=$(head -c 32 /dev/urandom | base64)
+  printf 'apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n- resources: [secrets]\n  providers:\n  - aescbc:\n      keys:\n      - name: key1\n        secret: %s\n  - identity: {}\n' "$k1" > /etc/kubernetes/enc/enc.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --encryption-provider-config=/etc/kubernetes/enc/enc.yaml#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: enc, mountPath: /etc/kubernetes/enc, readOnly: true}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: enc, hostPath: {path: /etc/kubernetes/enc, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl create secret generic {{c}} -n {{ns}} --from-literal=token=c-{{instance}} >/dev/null
+task: |
+  **LL-917 from Pret Zell:** encryption at rest is on, but before anything is rewritten the auditor wants the
+  list: write the names of the Secrets in `{{ns}}` that etcd still stores in plain text, one per line, into
+  `/root/{{file}}` on {{control_plane}}. Do not rewrite any Secret yet: the list is the evidence.
+hints:
+  - "Read etcd directly: the Secrets of {{ns}} are under /registry/secrets/{{ns}}/."
+  - "An encrypted value starts with k8s:enc:. Anything else is plain text. Cut NUL bytes with tr -d '\\000'."
+  - "for k in $(etcdctl ... get --prefix /registry/secrets/{{ns}}/ --keys-only); do ...; done, keeping the last part of each key."
+checks:
+  - name: /root/{{file}} names exactly the plain-text Secrets of {{ns}}
+    explain: "The two Secrets made before encryption was switched on are still plain; the one made after is encrypted. Default ServiceAccount tokens no longer exist as Secrets."
+    node_cmd:
+      run: |
+        got=$(sed 's#^.*/##; s/[[:space:]]*$//' /root/{{file}} 2>/dev/null | grep . | sort -u | tr '\n' ' ')
+        want=$(printf '%s\n' {{a}} {{b}} | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it names: ${got:-nothing}"; exit 1; }
+  - name: The evidence is untouched
+    explain: Rewriting the Secrets (kubectl replace) would encrypt them, and the list could no longer be checked against etcd.
+    node_cmd:
+      run: |
+        for s in {{a}} {{b}}; do
+          v=$(etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/secrets/{{ns}}/$s --print-value-only 2>/dev/null | head -c 8 | tr -d '\000')
+          [ "$v" != "k8s:enc:" ] || { echo "$s was rewritten"; exit 1; }
+        done
+solution:
+  imperative:
+    - "E='etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key'"
+    - "for k in $($E get --prefix /registry/secrets/{{ns}}/ --keys-only); do [ \"$($E get $k --print-value-only | head -c 8 | tr -d '\\000')\" = 'k8s:enc:' ] || basename $k; done > /root/{{file}}"
+docs:
+  - title: Verifying that data is encrypted
+    url: https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#verifying-that-data-is-encrypted
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  E="etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key"
+  ready() { for i in $(seq 1 $1); do kubectl get --raw=/readyz >/dev/null 2>&1 && return 0; sleep 2; done; return 1; }
+  encrypted() { n=0; for k in $($E get --prefix /registry/secrets/ --keys-only 2>/dev/null); do [ "$($E get "$k" --print-value-only 2>/dev/null | head -c 8 | tr -d '\000')" = "k8s:enc:" ] && n=$((n+1)); done; echo $n; }
+  ready 3 || { systemctl restart kubelet; ready 30; }
+  f=$(sed -n 's/^ *- --encryption-provider-config=//p' $m | tr -d '"' | head -1)
+  if [ -n "$f" ] && [ -s "$f" ] && [ "$(encrypted)" != 0 ]; then
+    # Put identity first and rewrite every Secret, so none needs the key once the config is gone.
+    grep -v '^ *- *identity: *{} *$' "$f" | awk '{print} /^ *providers: *$/ && !d {getline n; i=match(n,/[^ ]/); printf "%" (i-1) "s- identity: {}\n", ""; print n; d=1}' > "$f.reset" && cp "$f.reset" "$f" && rm -f "$f.reset"
+    old=$(crictl ps -q --name kube-apiserver | head -1)
+    crictl stop $old >/dev/null 2>&1
+    for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    ready 30 && kubectl get secrets -A -o json | kubectl replace -f - >/dev/null 2>&1
+  fi
+  if [ "$(encrypted)" = 0 ]; then
+    if [ -f "$b" ]; then
+      if ! cmp -s "$b" $m; then
+        old=$(crictl ps -q --name kube-apiserver | head -1)
+        cp -a "$b" $m
+        for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+      fi
+      rm -f "$b"
+    fi
+    ready 30 || { systemctl restart kubelet; ready 15; }
+    kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+    grep -q -- --encryption-provider-config $m || rm -rf /etc/kubernetes/enc
+  else
+    echo "some Secrets are still encrypted, so the API server keeps its encryption config, identity first" >&2
+  fi
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
+  kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
+solve: |
+  E="etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key"
+  for k in $($E get --prefix /registry/secrets/{{ns}}/ --keys-only); do [ "$($E get $k --print-value-only | head -c 8 | tr -d '\000')" = 'k8s:enc:' ] || basename $k; done > /root/{{file}}

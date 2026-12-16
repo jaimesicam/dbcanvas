@@ -24,9 +24,13 @@ task: |
   `/etc/kubernetes/audit/policy.yaml` records every request in full. Change it so read-only requests
   (get, list, watch) are not logged at all, everything else is logged at Metadata, and the
   RequestReceived stage is skipped. The API server must use the new policy.
-hints: []
+hints:
+  - "Two rules, in order: level None for verbs [get, list, watch], then level Metadata for the rest."
+  - "omitStages: [RequestReceived] at the top of the policy."
+  - "The policy is read at start-up: restart the API server (crictl stop its container)."
 checks:
   - name: Reads are not logged, writes are at Metadata
+    explain: "The check reads and writes a ConfigMap, then looks at the log: reads must be missing and the write at Metadata, without a RequestReceived event."
     node_cmd:
       run: |
         for i in $(seq 1 15); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done

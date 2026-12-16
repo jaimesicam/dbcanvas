@@ -1,0 +1,61 @@
+id: enc-learn-1
+skill: secrets-at-rest
+kind: exercise
+title: Write the file and the key
+scope: node
+target_time: 240
+setup: |
+  mkdir -p /root/cc-learn
+  rm -f /root/cc-learn/enc.yaml
+task: |
+  Write an EncryptionConfiguration to `/root/cc-learn/enc.yaml` on {{control_plane}} (only written, not
+  given to the API server) that encrypts **Secrets** with `aescbc`, using a random 32-byte key named
+  `key1`, and still reads Secrets stored in plain text.
+hints:
+  - "Make the key with head -c 32 /dev/urandom | base64 and paste it under secret:."
+  - "Two providers, in this order: aescbc (with keys: - name: key1, secret: ...), then identity: {}."
+  - The example under "Encrypting your data" on the task page has the shape.
+checks:
+  - name: It is an EncryptionConfiguration for secrets
+    explain: "kind: EncryptionConfiguration, apiVersion: apiserver.config.k8s.io/v1, and a resources entry that lists secrets."
+    node_cmd:
+      run: |
+        f=/root/cc-learn/enc.yaml
+        [ -s $f ] || { echo "the file is missing or empty"; exit 1; }
+        grep -Eq '^kind: *EncryptionConfiguration' $f || { echo "kind is not EncryptionConfiguration"; exit 1; }
+        grep -Eq 'secrets' $f || { echo "secrets is not listed"; exit 1; }
+  - name: aescbc comes first, identity after it
+    explain: The first provider writes; identity last reads what was stored before encryption.
+    node_cmd:
+      run: |
+        o=$(grep -oE '^ *- *(aescbc|aesgcm|secretbox|identity|kms)' /root/cc-learn/enc.yaml | tr -d ' -' | tr '\n' ' ')
+        [ "$o" = "aescbc identity " ] || { echo "providers in order: $o"; exit 1; }
+  - name: key1 is 32 random bytes
+    explain: "aescbc takes a 16, 24 or 32-byte key, base64-encoded; the API server refuses any other length."
+    node_cmd:
+      run: |
+        k=$(sed -n '/name: *key1/{n;s/.*secret: *//p}' /root/cc-learn/enc.yaml | tr -d '"')
+        n=$(printf '%s' "$k" | base64 -d 2>/dev/null | wc -c)
+        [ "$n" = 32 ] || { echo "key1 decodes to $n bytes"; exit 1; }
+solution:
+  imperative:
+    - head -c 32 /dev/urandom | base64
+  yaml: |
+    apiVersion: apiserver.config.k8s.io/v1
+    kind: EncryptionConfiguration
+    resources:
+    - resources: [secrets]
+      providers:
+      - aescbc:
+          keys:
+          - name: key1
+            secret: <the key>
+      - identity: {}
+docs:
+  - title: Encrypting your data
+    url: https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#encrypting-your-data
+reset: |
+  rm -f /root/cc-learn/enc.yaml
+solve: |
+  mkdir -p /root/cc-learn
+  printf 'apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n- resources: [secrets]\n  providers:\n  - aescbc:\n      keys:\n      - name: key1\n        secret: %s\n  - identity: {}\n' "$(head -c 32 /dev/urandom | base64)" > /root/cc-learn/enc.yaml

@@ -1,0 +1,26 @@
+id: psa-drill-4
+skill: pod-security
+kind: drill
+area: microservices
+title: Pin it to a release
+scope: namespace
+target_time: 60
+variables:
+  ns: [orders, invoices]
+  ver: [v1.34, v1.35]
+namespaces: ["{{ns}}"]
+task: |
+  Make `{{ns}}` enforce `restricted` as Kubernetes `{{ver}}` defined it.
+hints: []
+checks:
+  - name: "{{ns}} enforces restricted at {{ver}}"
+    explain: "Two labels: pod-security.kubernetes.io/enforce=restricted and pod-security.kubernetes.io/enforce-version={{ver}}."
+    jsonpath: {kind: namespace, name: "{{ns}}", path: "{.metadata.labels.pod-security\\.kubernetes\\.io/enforce}/{.metadata.labels.pod-security\\.kubernetes\\.io/enforce-version}", equals: "restricted/{{ver}}"}
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version={{ver}}
+docs:
+  - title: Pod Security Admission labels for namespaces
+    url: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
+solve: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=restricted pod-security.kubernetes.io/enforce-version={{ver}} --overwrite >/dev/null

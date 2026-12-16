@@ -1,0 +1,56 @@
+id: audit-learn-1
+skill: audit-logs
+kind: exercise
+title: Write an audit policy
+scope: node
+target_time: 300
+setup: |
+  mkdir -p /root/cc-learn
+  rm -f /root/cc-learn/audit-policy.yaml
+task: |
+  Write an audit Policy to `/root/cc-learn/audit-policy.yaml` on {{control_plane}} (only written, not given to
+  the API server) that skips the `RequestReceived` stage, logs **Secrets** at `Metadata` everywhere, logs
+  **ConfigMaps in the namespace `shop`** at `RequestResponse`, and logs nothing else.
+hints:
+  - "apiVersion: audit.k8s.io/v1, kind: Policy, omitStages: [RequestReceived], then rules:."
+  - "A resources entry is a list of groups: resources: [{group: \"\", resources: [secrets]}]."
+  - "The last rule is just - level: None, which catches everything the rules above did not."
+checks:
+  - name: A Policy that skips RequestReceived
+    explain: "kind: Policy (audit.k8s.io/v1) and omitStages at the top."
+    node_cmd:
+      run: |
+        f=/root/cc-learn/audit-policy.yaml
+        [ -s $f ] || { echo "the file is missing or empty"; exit 1; }
+        grep -Eq '^kind: *Policy' $f || { echo "kind is not Policy"; exit 1; }
+        grep -Eq '^omitStages:.*RequestReceived' $f || grep -Eq '^ *- *"?RequestReceived' $f || { echo "RequestReceived is not omitted"; exit 1; }
+  - name: Secrets at Metadata, ConfigMaps in shop at RequestResponse, then None
+    explain: "The order matters: the first rule that matches decides. The catch-all None rule must be last."
+    node_cmd:
+      run: |
+        f=/root/cc-learn/audit-policy.yaml
+        o=$(grep -oE 'level: *[A-Za-z]+' $f | awk '{print $2}' | tr '\n' ' ')
+        [ "$o" = "Metadata RequestResponse None " ] || { echo "levels in order: $o"; exit 1; }
+        awk '/level: *Metadata/{m=1} /level: *RequestResponse/{m=0} m' $f | grep -q secrets || { echo "the Metadata rule does not name secrets"; exit 1; }
+        awk '/level: *RequestResponse/{m=1} /level: *None/{m=0} m' $f | grep -q configmaps || { echo "the RequestResponse rule does not name configmaps"; exit 1; }
+        awk '/level: *RequestResponse/{m=1} /level: *None/{m=0} m' $f | grep -q shop || { echo "the RequestResponse rule is not limited to shop"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: audit.k8s.io/v1
+    kind: Policy
+    omitStages: [RequestReceived]
+    rules:
+    - level: Metadata
+      resources: [{group: "", resources: [secrets]}]
+    - level: RequestResponse
+      namespaces: [shop]
+      resources: [{group: "", resources: [configmaps]}]
+    - level: None
+docs:
+  - title: Audit policy
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+reset: |
+  rm -f /root/cc-learn/audit-policy.yaml
+solve: |
+  mkdir -p /root/cc-learn
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Metadata\n  resources: [{group: "", resources: [secrets]}]\n- level: RequestResponse\n  namespaces: [shop]\n  resources: [{group: "", resources: [configmaps]}]\n- level: None\n' > /root/cc-learn/audit-policy.yaml

@@ -1,0 +1,68 @@
+id: psa-learn-5
+skill: pod-security
+kind: exercise
+title: Write the defaults file
+scope: node
+target_time: 300
+setup: |
+  mkdir -p /root/cc-learn
+  rm -f /root/cc-learn/psa-admission.yaml
+task: |
+  Write an AdmissionConfiguration to `/root/cc-learn/psa-admission.yaml` on {{control_plane}} (it is
+  only written, not given to the API server) whose PodSecurity defaults **enforce `baseline`** and
+  **warn on `restricted`**, both at `latest`, and that exempts the ServiceAccount `debugger` in the
+  namespace `ops`, and the namespace `kube-system`.
+hints:
+  - Start from the example on the task page "Enforce Pod Security Standards by Configuring the Built-in Admission Controller".
+  - "The ServiceAccount goes in exemptions.usernames as system:serviceaccount:ops:debugger."
+  - "Nesting: plugins → - name: PodSecurity → configuration → defaults and exemptions."
+checks:
+  - name: The file is an AdmissionConfiguration with a PodSecurity plugin
+    explain: "The outer kind is AdmissionConfiguration (apiserver.config.k8s.io/v1); its plugins list holds an entry named PodSecurity whose configuration is a PodSecurityConfiguration."
+    node_cmd:
+      run: |
+        f=/root/cc-learn/psa-admission.yaml
+        [ -s $f ] || { echo "the file is missing or empty"; exit 1; }
+        grep -Eq '^kind: *AdmissionConfiguration' $f || { echo "kind is not AdmissionConfiguration"; exit 1; }
+        grep -Eq 'name: *PodSecurity' $f || { echo "no PodSecurity plugin"; exit 1; }
+        grep -Eq 'kind: *PodSecurityConfiguration' $f || { echo "no PodSecurityConfiguration"; exit 1; }
+  - name: Defaults enforce baseline and warn on restricted
+    explain: Defaults hold a standard per mode (enforce, warn, audit) and a version per mode.
+    node_cmd:
+      run: |
+        f=/root/cc-learn/psa-admission.yaml
+        grep -Eq '^ *enforce: *"?baseline"?' $f || { echo "enforce is not baseline"; exit 1; }
+        grep -Eq '^ *warn: *"?restricted"?' $f || { echo "warn is not restricted"; exit 1; }
+  - name: debugger and kube-system are exempt
+    explain: "A ServiceAccount is exempted by its full username, system:serviceaccount:<namespace>:<name>."
+    node_cmd:
+      run: |
+        f=/root/cc-learn/psa-admission.yaml
+        grep -q 'system:serviceaccount:ops:debugger' $f || { echo "the ServiceAccount is not exempt"; exit 1; }
+        grep -Eq 'kube-system' $f || { echo "kube-system is not exempt"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: apiserver.config.k8s.io/v1
+    kind: AdmissionConfiguration
+    plugins:
+    - name: PodSecurity
+      configuration:
+        apiVersion: pod-security.admission.config.k8s.io/v1
+        kind: PodSecurityConfiguration
+        defaults:
+          enforce: baseline
+          enforce-version: latest
+          warn: restricted
+          warn-version: latest
+        exemptions:
+          usernames: ["system:serviceaccount:ops:debugger"]
+          runtimeClasses: []
+          namespaces: [kube-system]
+docs:
+  - title: Enforce Pod Security Standards by configuring the built-in admission controller
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-admission-controller/
+reset: |
+  rm -rf /root/cc-learn/psa-admission.yaml
+solve: |
+  mkdir -p /root/cc-learn
+  printf 'apiVersion: apiserver.config.k8s.io/v1\nkind: AdmissionConfiguration\nplugins:\n- name: PodSecurity\n  configuration:\n    apiVersion: pod-security.admission.config.k8s.io/v1\n    kind: PodSecurityConfiguration\n    defaults:\n      enforce: baseline\n      enforce-version: latest\n      warn: restricted\n      warn-version: latest\n    exemptions:\n      usernames: ["system:serviceaccount:ops:debugger"]\n      runtimeClasses: []\n      namespaces: [kube-system]\n' > /root/cc-learn/psa-admission.yaml

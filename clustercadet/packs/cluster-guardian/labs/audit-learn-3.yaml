@@ -1,0 +1,40 @@
+id: audit-learn-3
+skill: audit-logs
+kind: exercise
+title: One account in full
+scope: node
+target_time: 240
+setup: |
+  mkdir -p /root/cc-learn
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: None\n  verbs: [get, list, watch]\n- level: Metadata\n' > /root/cc-learn/audit-contract.yaml
+task: |
+  `/root/cc-learn/audit-contract.yaml` on {{control_plane}} logs no reads and every write at Metadata. Change it
+  so everything the ServiceAccount `contractor` in `shop` does, reads included, is logged at `Request`, while
+  everyone else stays as now.
+hints:
+  - "Rules can name users; a ServiceAccount's username is system:serviceaccount:shop:contractor."
+  - "First match wins: the contractor's rule goes first, above the None rule for reads."
+checks:
+  - name: The contractor's Request rule comes first
+    explain: A later rule would never match the contractor's reads, because the None rule for reads matches them first.
+    node_cmd:
+      run: |
+        f=/root/cc-learn/audit-contract.yaml
+        o=$(grep -oE 'level: *[A-Za-z]+' $f | awk '{print $2}' | tr '\n' ' ')
+        [ "$o" = "Request None Metadata " ] || { echo "levels in order: $o"; exit 1; }
+        awk '/level: *Request$/{m=1} /level: *None/{m=0} m' $f | grep -q 'system:serviceaccount:shop:contractor' || { echo "the first rule does not name system:serviceaccount:shop:contractor"; exit 1; }
+solution:
+  yaml: |
+    rules:
+    - level: Request
+      users: ["system:serviceaccount:shop:contractor"]
+    - level: None
+      verbs: [get, list, watch]
+    - level: Metadata
+docs:
+  - title: Audit policy
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+reset: |
+  rm -f /root/cc-learn/audit-contract.yaml
+solve: |
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Request\n  users: ["system:serviceaccount:shop:contractor"]\n- level: None\n  verbs: [get, list, watch]\n- level: Metadata\n' > /root/cc-learn/audit-contract.yaml

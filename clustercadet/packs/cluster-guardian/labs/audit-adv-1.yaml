@@ -1,0 +1,74 @@
+id: audit-adv-1
+skill: audit-logs
+title: What did the stolen token read?
+scope: cluster
+target_time: 420
+variables:
+  ns: [payments, ledger]
+  sa: [report-bot, export-job]
+  file: [read-by-token.txt, token-reads.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet /etc/kubernetes/audit
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  rm -f /root/{{file}}
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Metadata\n  resources: [{group: "", resources: [secrets]}]\n- level: None\n' > /etc/kubernetes/audit/policy.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}\n    - {name: audit-log, mountPath: /var/log/kubernetes/audit}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  for s in card-key psp-token payout-key; do kubectl create secret generic $s -n {{ns}} --from-literal=v=$s >/dev/null; done
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null
+  kubectl create role {{sa}} --verb=get --resource=secrets -n {{ns}} >/dev/null
+  kubectl create rolebinding {{sa}} --role={{sa}} --serviceaccount={{ns}}:{{sa}} -n {{ns}} >/dev/null
+  srv=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}')
+  t=$(kubectl create token {{sa}} -n {{ns}})
+  for s in psp-token card-key nope; do curl -sk -H "Authorization: Bearer $t" $srv/api/v1/namespaces/{{ns}}/secrets/$s >/dev/null; done
+  curl -sk -H "Authorization: Bearer $t" $srv/api/v1/namespaces/{{ns}}/secrets >/dev/null
+task: |
+  **LL-947 from Pret Zell:** a token of the ServiceAccount `{{sa}}` in `{{ns}}` leaked. Auditing is on
+  (`/var/log/kubernetes/audit/audit.log` on {{control_plane}}). Write the names of the Secrets it actually
+  **read** (the requests that succeeded), one per line, into `/root/{{file}}`.
+hints:
+  - "Filter by the account: select(.user.username==\"system:serviceaccount:{{ns}}:{{sa}}\")."
+  - "Keep successful gets of secrets: .verb==\"get\" and .objectRef.resource==\"secrets\" and .responseStatus.code==200."
+  - "jq -r 'select(...) | .objectRef.name' /var/log/kubernetes/audit/audit.log | sort -u > /root/{{file}}"
+checks:
+  - name: /root/{{file}} names exactly the Secrets {{sa}} read
+    explain: "It got two Secrets; a third request named a Secret that does not exist (404), and its list of all Secrets was refused (403): neither read anything."
+    node_cmd:
+      run: |
+        got=$(grep . /root/{{file}} 2>/dev/null | sed 's/[[:space:]]*$//' | sort -u | tr '\n' ' ')
+        [ "$got" = "card-key psp-token " ] || { echo "it names: ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "jq -r 'select(.user.username==\"system:serviceaccount:{{ns}}:{{sa}}\" and .verb==\"get\" and .objectRef.resource==\"secrets\" and .responseStatus.code==200) | .objectRef.name' /var/log/kubernetes/audit/audit.log | sort -u > /root/{{file}}"
+docs:
+  - title: Auditing
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit /root/{{file}}
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
+  kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
+solve: |
+  jq -r 'select(.user.username=="system:serviceaccount:{{ns}}:{{sa}}" and .verb=="get" and .objectRef.resource=="secrets" and .responseStatus.code==200) | .objectRef.name' /var/log/kubernetes/audit/audit.log | sort -u > /root/{{file}}

@@ -1,0 +1,51 @@
+id: enc-learn-5
+skill: secrets-at-rest
+kind: exercise
+title: The first step of a provider move
+scope: node
+target_time: 240
+setup: |
+  mkdir -p /root/cc-learn
+  printf 'apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n- resources: [secrets]\n  providers:\n  - aescbc:\n      keys:\n      - name: key1\n        secret: %s\n  - identity: {}\n' "$(head -c 32 /dev/urandom | base64)" > /root/cc-learn/enc-move.yaml
+task: |
+  `/root/cc-learn/enc-move.yaml` on {{control_plane}} encrypts Secrets with aescbc `key1`. Change it to the first
+  step of moving to `secretbox`: a 32-byte secretbox key `box1` writes, aescbc `key1` still reads, and
+  plain-text Secrets still read.
+hints:
+  - "Three providers: secretbox first, aescbc second, identity last."
+  - "secretbox: {keys: [{name: box1, secret: <head -c 32 /dev/urandom | base64>}]}"
+checks:
+  - name: secretbox, then aescbc, then identity
+    explain: The new provider writes; the old one and identity read what is already stored.
+    node_cmd:
+      run: |
+        f=/root/cc-learn/enc-move.yaml
+        o=$(grep -oE '^ *- *(aescbc|aesgcm|secretbox|identity|kms)' $f | tr -d ' -' | tr '\n' ' ')
+        [ "$o" = "secretbox aescbc identity " ] || { echo "providers in order: $o"; exit 1; }
+  - name: box1 is 32 bytes
+    explain: secretbox takes exactly 32 bytes.
+    node_cmd:
+      run: |
+        n=$(sed -n '/name: *box1/{n;s/.*secret: *//p}' /root/cc-learn/enc-move.yaml | tr -d '"' | base64 -d 2>/dev/null | wc -c)
+        [ "$n" = 32 ] || { echo "box1 decodes to $n bytes"; exit 1; }
+solution:
+  yaml: |
+    providers:
+    - secretbox:
+        keys:
+        - name: box1
+          secret: <head -c 32 /dev/urandom | base64>
+    - aescbc:
+        keys:
+        - name: key1
+          secret: <unchanged>
+    - identity: {}
+docs:
+  - title: Providers
+    url: https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/#providers
+reset: |
+  rm -f /root/cc-learn/enc-move.yaml
+solve: |
+  f=/root/cc-learn/enc-move.yaml
+  k1=$(sed -n '/name: key1/{n;s/.*secret: //p}' $f)
+  printf 'apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n- resources: [secrets]\n  providers:\n  - secretbox:\n      keys:\n      - name: box1\n        secret: %s\n  - aescbc:\n      keys:\n      - name: key1\n        secret: %s\n  - identity: {}\n' "$(head -c 32 /dev/urandom | base64)" "$k1" > $f

@@ -9,37 +9,196 @@ levels:
     story: >-
       **LL-941 from Pret Zell:** the auditor wants to know who touches Secrets, a price list
       vanished, and the audit log grows by gigabytes a day.
-    card:
-      - text: >-
-          The API server writes an audit event for each request that its policy matches: the first
-          matching rule sets the level (None, Metadata, Request, RequestResponse). It reads the policy
-          from `--audit-policy-file` when it starts, and writes to `--audit-log-path`; both folders
-          must be mounted into the static Pod. Each event records the user, the verb and the object.
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: req, label: request, sub: "delete configmap prices", x: 20, y: 75, w: 170, h: 56, tone: pod}
-            - {id: pol, label: policy, sub: first rule that matches, x: 240, y: 75, w: 170, h: 56, tone: control}
-            - {id: log, label: audit.log, sub: "user, verb, object", x: 460, y: 75, w: 170, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: req, to: pol}
-            - {id: a2, from: pol, to: log}
-          steps:
-            - caption: Every request goes past the audit policy.
-              travel: a1
-              highlight: [pol]
-              predict:
-                q: Rule 1 is level None for get, list and watch; rule 2 is Metadata for everything. A get is logged at
-                options: [Nothing; the first match wins, Metadata, Both]
+    minutes: 40
+    lesson:
+      - id: what
+        title: What an audit event is
+        minutes: 4
+        blocks:
+          - kind: text
+            text: >-
+              Every request to the API server can leave a record: who made it (`user.username`),
+              what they did (`verb`), to what (`objectRef`: resource, namespace, name), from where
+              (`sourceIPs`, `userAgent`), when (`requestReceivedTimestamp`), and how it ended
+              (`responseStatus.code`). The API server writes these **audit events** as one JSON
+              object per line, but only when its policy asks for them. Auditing is off on a fresh
+              kubeadm cluster.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+          - kind: annotated_yaml
+            text: |
+              {"kind":"Event","level":"Metadata",
+               "stage":"ResponseComplete",
+               "verb":"delete",
+               "user":{"username":"system:serviceaccount:shop:cleaner"},
+               "sourceIPs":["172.20.0.11"],
+               "userAgent":"kubectl/v1.36.8",
+               "objectRef":{"resource":"configmaps","namespace":"shop","name":"prices"},
+               "responseStatus":{"code":200},
+               "requestReceivedTimestamp":"2026-12-16T09:14:03.120Z"}
+            notes:
+              2: "The stage: RequestReceived, ResponseStarted, ResponseComplete or Panic."
+              3: "The verb: get, list, watch, create, update, patch, delete."
+              4: "Exactly who: a user, or a ServiceAccount as system:serviceaccount:<ns>:<name>."
+              7: "What was touched."
+              8: "200: it worked. 403: RBAC refused it."
+            cover: [4, 7]
+            source: https://kubernetes.io/docs/reference/config-api/apiserver-audit.v1/
+          - kind: quiz
+            questions:
+              - q: Which field tells you who deleted the ConfigMap?
+                options: [user.username, sourceIPs, userAgent]
                 answer: 0
-            - caption: The first rule that matches decides the level.
-              highlight: [pol]
-            - caption: The event lands in the log as one line of JSON.
-              travel: a2
-              highlight: [log]
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+                why: sourceIPs is where from, userAgent is the program; the account is user.username.
+
+      - id: policy
+        title: The policy decides what is written
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              An audit **Policy** is a list of rules. For each request, the API server takes the
+              **first** rule that matches and logs the request at that rule's **level**:
+              `None` (not logged), `Metadata` (who, what, when, but no bodies), `Request` (plus the
+              request body), or `RequestResponse` (plus the response body). A request no rule
+              matches is not logged. Secrets belong at `Metadata`: at `Request` or above, their
+              values would be written into the log in plain text.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+          - kind: annotated_yaml
+            text: |
+              apiVersion: audit.k8s.io/v1
+              kind: Policy
+              omitStages: [RequestReceived]
+              rules:
+              - level: Metadata
+                resources:
+                - group: ""
+                  resources: [secrets]
+              - level: RequestResponse
+                namespaces: [shop]
+                resources:
+                - group: ""
+                  resources: [configmaps]
+              - level: None
+            notes:
+              3: "Skip the RequestReceived stage: otherwise most requests are logged twice."
+              5: "First match wins: Secrets are caught here before any later rule."
+              7: "The core API group is the empty string."
+              10: "Only ConfigMaps in the namespace shop."
+              9: "ConfigMaps in shop with the full request and response."
+              14: "The last rule catches everything else: here, not logged."
+            cover: [5, 9, 14]
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+          - kind: sandbox
+            sandbox:
+              width: 640
+              height: 180
+              boxes:
+                - {id: req, label: "get secret card-key", sub: namespace shop, x: 20, y: 60, w: 180, h: 56, tone: pod}
+                - {id: r1, label: "rule: Metadata", sub: secrets, x: 260, y: 10, w: 160, h: 50, tone: control}
+                - {id: r2, label: "rule: RequestResponse", sub: everything, x: 260, y: 110, w: 160, h: 50, tone: control}
+                - {id: meta, label: logged at Metadata, sub: no value in the log, x: 460, y: 10, w: 170, h: 50, tone: data}
+                - {id: full, label: logged with the body, sub: the value is in the log, x: 460, y: 110, w: 170, h: 50}
+              arrows:
+                - {id: a1, from: req, to: r1, hidden: true}
+                - {id: a2, from: req, to: r2, hidden: true}
+                - {id: a3, from: r1, to: meta, hidden: true}
+                - {id: a4, from: r2, to: full, hidden: true}
+              switches:
+                - {id: first, label: "the secrets rule comes first", on: true}
+              outcomes:
+                - when: {first: true}
+                  show: [a1, a3]
+                  highlight: [meta]
+                  text: The Secrets rule matches first, so only who, what and when are written.
+                - when: {first: false}
+                  show: [a2, a4]
+                  highlight: [full]
+                  text: The catch-all rule matches first, and the Secret's value goes into the log.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+
+      - id: write-policy
+        title: Write a policy
+        minutes: 6
+        blocks:
+          - kind: exercise
+            lab: audit-learn-1
+          - kind: callout
+            style: trap
+            text: >-
+              `resources` inside a rule is a list of groups, each with its own list of resources:
+              `resources: [{group: "", resources: [secrets]}]`. Writing `resources: [secrets]`
+              directly is a common mistake the API server refuses at start.
+            source: https://kubernetes.io/docs/reference/config-api/apiserver-audit.v1/#audit-k8s-io-v1-GroupResources
+
+      - id: turn-on
+        title: Turn it on
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Two flags turn auditing on: `--audit-policy-file` (read at start-up) and
+              `--audit-log-path` (where events go). Three more keep the log in check:
+              `--audit-log-maxsize` (megabytes per file), `--audit-log-maxbackup` (old files kept)
+              and `--audit-log-maxage` (days kept). Both folders must be mounted into the API server's
+              static Pod: the policy's read-only, the log's writable.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+          - kind: file_edit
+            path: /etc/kubernetes/manifests/kube-apiserver.yaml
+            text: Back the manifest up outside the manifests folder first.
+            before: |
+                  - kube-apiserver
+                  volumeMounts:
+                  volumes:
+            after: |
+                  - kube-apiserver
+                  - --audit-policy-file=/etc/kubernetes/audit/policy.yaml
+                  - --audit-log-path=/var/log/kubernetes/audit/audit.log
+                  - --audit-log-maxsize=50
+                  - --audit-log-maxbackup=5
+                  volumeMounts:
+                  - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}
+                  - {name: audit-log, mountPath: /var/log/kubernetes/audit}
+                  volumes:
+                  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}
+                  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}
+            commands:
+              - cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/kube-apiserver.yaml.bak
+              - vim /etc/kubernetes/manifests/kube-apiserver.yaml
+              - tail -f /var/log/kubernetes/audit/audit.log
+            notice: Lines start arriving within a minute of the API server's restart.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+          - kind: quiz
+            questions:
+              - q: You change the policy file. When is the change used?
+                options: [When the API server restarts, At once, At the next log rotation]
+                answer: 0
+                why: "The policy is read at start-up: crictl stop $(crictl ps -q --name kube-apiserver) has the kubelet start a fresh one."
+
+      - id: search
+        title: Find who did it
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              The log is one JSON object per line, so `grep` narrows it and `jq` reads it.
+              `grep '"verb":"delete"'` keeps deletions; a second `grep` on the name keeps the one you
+              care about; `jq -r '.user.username'` prints who. With `jq` alone:
+              `jq -r 'select(.verb=="delete" and .objectRef.name=="prices") | .user.username'`.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "grep '\"verb\":\"delete\"' /var/log/kubernetes/audit/audit.log | jq -r '[.requestReceivedTimestamp, .user.username, .objectRef.resource, .objectRef.name] | @tsv' | tail"
+            notice: One line per deletion with when, who, what and its name; an empty result means no deletion was logged (or auditing is off).
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+          - kind: docs_hunt
+            items:
+              - q: Find the section that describes the audit policy and its levels.
+                accept: ["https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy"]
+                path: Tasks → Monitoring, Logging, and Debugging → Troubleshooting Clusters → Auditing → Audit policy
+              - q: Find the list of log backend flags (maxage, maxbackup, maxsize).
+                accept: ["https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend"]
+                path: Tasks → … → Auditing → Log backend
     concept_checks:
       - q: Which level records who read a Secret without its content?
         options: [Metadata, Request, RequestResponse]
@@ -98,40 +257,96 @@ levels:
     story: >-
       **LL-944 from Pret Zell:** someone ran a command inside the till, a scraper listed every
       Secret, and a contractor's every request must be on record.
-    card:
-      - text: >-
-          `kubectl exec` is a request on the `pods/exec` subresource, so a policy rule for it records
-          who opened a shell where. Each event carries `userAgent` and `sourceIPs`, which tell kubectl
-          apart from a script. Rules can match `users` or `userGroups`, so one account can be logged
-          at `Request` while everyone else stays at Metadata; put that rule first.
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: ev, label: audit event, x: 20, y: 75, w: 140, h: 56, tone: data}
-            - {id: who, label: user.username, sub: who, x: 210, y: 20, w: 170, h: 56}
-            - {id: what, label: objectRef, sub: "pods/exec on till", x: 210, y: 135, w: 170, h: 56, tone: pod}
-            - {id: how, label: userAgent + sourceIPs, sub: from what, x: 430, y: 75, w: 200, h: 56, tone: control}
-          arrows:
-            - {id: a1, from: ev, to: who}
-            - {id: a2, from: ev, to: what}
-            - {id: a3, from: ev, to: how}
-          steps:
-            - caption: Each event names the user.
-              travel: a1
-              highlight: [who]
-              predict:
-                q: A ServiceAccount's token was used. What is user.username?
-                options: ["system:serviceaccount:<ns>:<name>", The token itself, The Pod's name]
+    minutes: 30
+    lesson:
+      - id: exec
+        title: Shells are requests too
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl exec` and `kubectl logs` reach a Pod through **subresources**: `pods/exec`,
+              `pods/attach`, `pods/log`, `pods/portforward`. Each is a request the audit log can
+              record, with `objectRef.subresource` set. A rule for
+              `{group: "", resources: ["pods/exec"]}` records who opened a shell in which Pod, which
+              is often the first sign of an intruder.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/authorization/#determine-the-request-verb
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "grep '\"subresource\":\"exec\"' /var/log/kubernetes/audit/audit.log | jq -r '[.requestReceivedTimestamp, .user.username, .objectRef.namespace, .objectRef.name] | @tsv'"
+            notice: When, who, and which Pod for each shell opened.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+          - kind: quiz
+            questions:
+              - q: "Which resource string matches kubectl exec in a policy rule?"
+                options: ["pods/exec", "exec", "pods"]
                 answer: 0
-            - caption: The object and subresource say what was done.
-              travel: a2
-              highlight: [what]
-            - caption: The user agent and source IPs say from where.
-              travel: a3
-              highlight: [how]
-        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+                why: Subresources are written <resource>/<subresource>; "pods" alone does not cover them.
+
+      - id: clients
+        title: Tell kubectl from a script
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              `userAgent` is the client's own name for itself: `kubectl/v1.36.8 (linux/amd64)`, a
+              controller's name, or whatever a script sends with `curl -A`. It can be faked, so it is
+              a lead, not proof. `sourceIPs` is the address the request came from (on a small lab
+              cluster, often the node itself). Counting agents is the quickest way to spot a client
+              that does not belong.
+            source: https://kubernetes.io/docs/reference/config-api/apiserver-audit.v1/#audit-k8s-io-v1-Event
+          - kind: terminal_step
+            safe: true
+            commands:
+              - jq -r '.userAgent' /var/log/kubernetes/audit/audit.log | sort | uniq -c | sort -rn | head
+            notice: The top lines are kubectl and the controllers; a name you do not recognise is worth a look.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+          - kind: exercise
+            lab: audit-learn-2
+
+      - id: one-user
+        title: One account under the magnifier
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Rules can match `users` (usernames) and `userGroups`, as well as `verbs`, `namespaces`
+              and `resources`. To log one account in more detail than everyone else, put its rule
+              **first**: a later, broader rule would otherwise match first and decide the level.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+          - kind: annotated_yaml
+            text: |
+              rules:
+              - level: Request
+                users: ["system:serviceaccount:shop:contractor"]
+              - level: None
+                verbs: [get, list, watch]
+              - level: Metadata
+            notes:
+              2: "First: everything the contractor does, reads included, with the request body."
+              3: "A ServiceAccount's full username."
+              4: "Everyone else's reads are not logged."
+              6: "Everyone else's writes at Metadata."
+            cover: [2, 4]
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+          - kind: predict
+            q: "If the contractor's rule came last, what would be logged for the contractor's get requests?"
+            options: [Nothing, The full request, Metadata only]
+            answer: 0
+            why: The None rule for reads would match first.
+
+      - id: together
+        title: Putting it together
+        minutes: 6
+        blocks:
+          - kind: exercise
+            lab: audit-learn-3
+          - kind: docs_hunt
+            items:
+              - q: Find the reference for the audit Event type and its fields.
+                accept: ["https://kubernetes.io/docs/reference/config-api/apiserver-audit.v1/#audit-k8s-io-v1-Event"]
+                path: Reference → Configuration APIs → kube-apiserver Audit Configuration (v1) → Event
     concept_checks:
       - q: Which resource does a rule name to catch kubectl exec?
         options: [pods/exec, pods, exec]
@@ -179,6 +394,133 @@ levels:
     labs:
       guided: audit-int-1
       gate: [audit-int-2, audit-int-3]
+    read_more:
+      - title: Auditing
+        url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+  advanced:
+    title: Read the log like an investigator, and keep it under control
+    story: >-
+      **LL-947 from Pret Zell:** after the incident, the auditor wants the exact moment of each change,
+      what a stolen token touched, and a log that keeps 10 days without filling the disk.
+    minutes: 35
+    lesson:
+      - id: jq
+        title: jq for audit logs
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `jq` filters a stream of JSON objects. `select(...)` keeps the events that match,
+              `.a.b` reads a field, and `@tsv` prints fields as a table. Combine conditions with
+              `and`, and compare strings with `==`. `-r` prints raw strings without quotes.
+              `sort | uniq -c` after it counts what remains.
+            source: https://jqlang.org/manual/
+          - kind: table
+            caption: Filters worth knowing by heart.
+            columns: [Question, jq filter]
+            rows:
+              - ["Who deleted X?", "`select(.verb==\"delete\" and .objectRef.name==\"X\") | .user.username`"]
+              - ["What did account A touch?", "`select(.user.username==\"A\") | [.verb, .objectRef.resource, .objectRef.name] | @tsv`"]
+              - ["When exactly?", "`.requestReceivedTimestamp`"]
+              - ["Was it allowed?", "`.responseStatus.code` (200 allowed, 403 refused)"]
+            source: https://jqlang.org/manual/
+          - kind: exercise
+            lab: audit-learn-4
+
+      - id: timeline
+        title: Build a timeline
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              An investigation is a timeline: what one account did, in order. Filter by the account,
+              keep the fields that matter, and sort by `requestReceivedTimestamp`. Refused requests
+              (`403`) matter as much as allowed ones: they show what an attacker tried.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "jq -r 'select(.user.username|startswith(\"system:serviceaccount:\")) | [.requestReceivedTimestamp, .user.username, .verb, .objectRef.resource, (.objectRef.name // \"-\"), .responseStatus.code] | @tsv' /var/log/kubernetes/audit/audit.log | sort | tail -20"
+            notice: Every ServiceAccount request in time order, with its result code.
+            source: https://jqlang.org/manual/
+
+      - id: stages
+        title: Stages and log size
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              A request can produce an event at each **stage**: `RequestReceived`, `ResponseStarted`
+              (only for long requests such as watch), `ResponseComplete`, and `Panic`. `omitStages`
+              in the policy (or in one rule) drops stages you do not need. With the log backend,
+              `--audit-log-maxage` (days), `--audit-log-maxbackup` (files) and `--audit-log-maxsize`
+              (MB) bound the space it takes; whichever limit is reached first applies.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+          - kind: quiz
+            questions:
+              - q: "omitStages: [RequestReceived, ResponseStarted]. Which stage is still logged for a get?"
+                options: [ResponseComplete, None, RequestReceived]
+                answer: 0
+                why: Every finished request reaches ResponseComplete.
+
+      - id: backends
+        title: Sending events elsewhere
+        minutes: 4
+        blocks:
+          - kind: text
+            text: >-
+              Besides the log file, the API server can send events to a **webhook** backend
+              (`--audit-webhook-config-file`, a kubeconfig naming the receiver), for example a log
+              collector outside the cluster. A file on the control plane can be erased by whoever
+              owns the control plane; a copy kept elsewhere cannot. Both backends can run at once.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#webhook-backend
+          - kind: docs_hunt
+            items:
+              - q: Find the section on the webhook backend.
+                accept: ["https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#webhook-backend"]
+                path: Tasks → … → Auditing → Webhook backend
+    concept_checks:
+      - q: Which field gives the exact time a request arrived?
+        options: [requestReceivedTimestamp, stageTimestamp, metadata.creationTimestamp]
+        answer: 0
+        why: stageTimestamp is when the stage was reached; requestReceivedTimestamp is when the request arrived.
+      - q: "A request was refused by RBAC. What does its audit event show?"
+        options: ["responseStatus.code 403", "No event at all", "verb set to forbidden"]
+        answer: 0
+        why: Refused requests are audited like any other, with the 403 response.
+      - q: Which stage appears only for long-running requests such as watch?
+        options: [ResponseStarted, RequestReceived, ResponseComplete]
+        answer: 0
+        why: ResponseStarted is when the response headers are sent, before the body ends.
+    imperative:
+      - "jq -r 'select(.verb==\"delete\" and .objectRef.name==\"X\") | .user.username' /var/log/kubernetes/audit/audit.log"
+      - "jq -r 'select(.user.username==\"A\") | [.requestReceivedTimestamp, .verb, .objectRef.resource, .objectRef.name] | @tsv' /var/log/kubernetes/audit/audit.log"
+    yaml: |
+      omitStages: [RequestReceived, ResponseStarted]
+      # kube-apiserver flags:
+      #   --audit-log-maxage=10 --audit-log-maxbackup=3 --audit-log-maxsize=20
+    know_by_heart:
+      - id: maxage
+        kind: flag
+        prompt: "Keep audit log files for 10 days: --____=10"
+        answer: audit-log-maxage
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#log-backend
+      - id: when-field
+        kind: field
+        prompt: "The audit event field with the time the request arrived: ____"
+        answer: requestReceivedTimestamp
+        source: https://kubernetes.io/docs/reference/config-api/apiserver-audit.v1/#audit-k8s-io-v1-Event
+      - id: omit
+        kind: field
+        prompt: "The policy field that drops whole stages from the log: ____"
+        answer: omitStages
+        source: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+    look_it_up:
+      - The webhook backend's batching flags
+    hook: "select, then @tsv, then sort: every investigation is a timeline."
+    labs:
+      guided: audit-adv-1
+      gate: [audit-adv-2, audit-adv-3]
     read_more:
       - title: Auditing
         url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/

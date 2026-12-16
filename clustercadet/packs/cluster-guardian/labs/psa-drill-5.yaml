@@ -1,0 +1,35 @@
+id: psa-drill-5
+skill: pod-security
+kind: drill
+area: microservices
+title: No Pods, find out why
+scope: namespace
+target_time: 120
+variables:
+  ns: [shipping, returns]
+namespaces: ["{{ns}}"]
+setup: |
+  rm -f /root/psa-why.txt
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline --overwrite >/dev/null
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: tracker}\nspec:\n  selector: {matchLabels: {app: tracker}}\n  template:\n    metadata: {labels: {app: tracker}}\n    spec:\n      containers:\n      - name: tracker\n        image: busybox:1.36\n        command: [sleep, "86400"]\n        ports: [{containerPort: 8080, hostPort: 8080}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+task: |
+  The Deployment `tracker` in `{{ns}}` has no Pods. Write the name of the baseline rule its Pods break,
+  as the API server words it, into `/root/psa-why.txt` on {{control_plane}}.
+hints: []
+checks:
+  - name: /root/psa-why.txt names hostPort
+    explain: "The ReplicaSet's FailedCreate event reads: violates PodSecurity \"baseline:latest\": hostPort (container \"tracker\" uses hostPort 8080)."
+    node_cmd:
+      run: |
+        grep -qi hostport /root/psa-why.txt 2>/dev/null || { echo "it holds: $(head -c 80 /root/psa-why.txt 2>/dev/null)"; exit 1; }
+solution:
+  imperative:
+    - kubectl describe rs -n {{ns}} -l app=tracker | tail -3
+    - echo hostPort > /root/psa-why.txt
+docs:
+  - title: Pod Security Standards, Baseline
+    url: https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline
+reset: |
+  rm -f /root/psa-why.txt
+solve: |
+  echo hostPort > /root/psa-why.txt

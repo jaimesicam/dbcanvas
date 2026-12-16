@@ -1,0 +1,34 @@
+id: audit-drill-1
+skill: audit-logs
+kind: drill
+area: runtime
+title: Who deleted it?
+scope: node
+target_time: 60
+variables:
+  obj: [prices]
+setup: |
+  mkdir -p /root/cc-learn
+  printf '%s\n' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"list","user":{"username":"kubernetes-admin"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"secrets","namespace":"shop","apiVersion":"v1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:01:12.104512Z","stageTimestamp":"2026-12-15T08:01:12.104999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"list","user":{"username":"system:serviceaccount:shop:night-job"},"sourceIPs":["172.20.0.11"],"userAgent":"vault-sync/3.4","objectRef":{"resource":"secrets","namespace":"shop","apiVersion":"v1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:03:40.551023Z","stageTimestamp":"2026-12-15T08:03:40.551999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"get","user":{"username":"system:serviceaccount:shop:night-job"},"sourceIPs":["172.20.0.11"],"userAgent":"vault-sync/3.4","objectRef":{"resource":"secrets","namespace":"shop","apiVersion":"v1","name":"card-key"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:05:02.000231Z","stageTimestamp":"2026-12-15T08:05:02.000999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"get","user":{"username":"kubernetes-admin"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"pods","namespace":"shop","apiVersion":"v1","name":"till"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:07:19.410007Z","stageTimestamp":"2026-12-15T08:07:19.410999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"delete","user":{"username":"system:serviceaccount:shop:cleaner"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"configmaps","namespace":"shop","apiVersion":"v1","name":"prices"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:09:55.731900Z","stageTimestamp":"2026-12-15T08:09:55.731999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"create","user":{"username":"system:serviceaccount:shop:cleaner"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"pods","namespace":"shop","apiVersion":"v1","name":"till","subresource":"exec"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:11:01.220104Z","stageTimestamp":"2026-12-15T08:11:01.220999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"delete","user":{"username":"system:serviceaccount:shop:cleaner"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"configmaps","namespace":"shop","apiVersion":"v1","name":"fx-rates"},"responseStatus":{"code":403},"requestReceivedTimestamp":"2026-12-15T08:12:44.008813Z","stageTimestamp":"2026-12-15T08:12:44.008999Z"}' > /root/drill-audit.log
+  rm -f /root/who.txt
+task: |
+  `/root/drill-audit.log` on {{control_plane}} is an audit log. Write the username that deleted the ConfigMap
+  `{{obj}}`, exactly as logged, into `/root/who.txt`.
+hints: []
+checks:
+  - name: /root/who.txt names who deleted {{obj}}
+    explain: "jq -r 'select(.verb==\"delete\" and .objectRef.name==\"{{obj}}\") | .user.username' /root/drill-audit.log"
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/who.txt 2>/dev/null | tr -d '[:space:]')
+        [ "$v" = "system:serviceaccount:shop:cleaner" ] || { echo "it names ${v:-nobody}"; exit 1; }
+solution:
+  imperative:
+    - "jq -r 'select(.verb==\"delete\" and .objectRef.name==\"{{obj}}\") | .user.username' /root/drill-audit.log > /root/who.txt"
+docs:
+  - title: Auditing
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+reset: |
+  rm -f /root/who.txt /root/drill-audit.log
+solve: |
+  jq -r 'select(.verb=="delete" and .objectRef.name=="{{obj}}") | .user.username' /root/drill-audit.log > /root/who.txt

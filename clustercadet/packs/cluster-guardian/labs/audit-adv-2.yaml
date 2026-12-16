@@ -1,0 +1,69 @@
+id: audit-adv-2
+skill: audit-logs
+title: The exact moment
+scope: cluster
+target_time: 360
+variables:
+  ns: [payments, ledger]
+  cm: [fee-table, fx-rates]
+  file: [deleted-at.txt, when.txt]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/.clustercadet /etc/kubernetes/audit
+  cp -a /etc/kubernetes/manifests/kube-apiserver.yaml /root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  rm -f /root/{{file}}
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Metadata\n  verbs: [create, update, patch, delete]\n  resources: [{group: \"\", resources: [configmaps]}]\n- level: None\n' > /etc/kubernetes/audit/policy.yaml
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  old=$(crictl ps -q --name kube-apiserver | head -1)
+  sed -i 's#^    - kube-apiserver$#    - kube-apiserver\n    - --audit-policy-file=/etc/kubernetes/audit/policy.yaml\n    - --audit-log-path=/var/log/kubernetes/audit/audit.log#' $m
+  sed -i '0,/^    volumeMounts:$/s##    volumeMounts:\n    - {name: audit-policy, mountPath: /etc/kubernetes/audit, readOnly: true}\n    - {name: audit-log, mountPath: /var/log/kubernetes/audit}#' $m
+  sed -i '0,/^  volumes:$/s##  volumes:\n  - {name: audit-policy, hostPath: {path: /etc/kubernetes/audit, type: DirectoryOrCreate}}\n  - {name: audit-log, hostPath: {path: /var/log/kubernetes/audit, type: DirectoryOrCreate}}#' $m
+  for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 60); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  kubectl create configmap {{cm}} -n {{ns}} --from-literal=v=1 >/dev/null
+  sleep 2
+  kubectl delete configmap {{cm}} -n {{ns}} >/dev/null
+task: |
+  **LL-948 from Rollin Pinn:** the ConfigMap `{{cm}}` in `{{ns}}` was deleted. For the incident report, write the
+  time the delete request arrived, exactly as the audit log (`/var/log/kubernetes/audit/audit.log` on
+  {{control_plane}}) records it, into `/root/{{file}}`.
+hints:
+  - "The arrival time is requestReceivedTimestamp, not stageTimestamp."
+  - "jq -r 'select(.verb==\"delete\" and .objectRef.name==\"{{cm}}\") | .requestReceivedTimestamp' /var/log/kubernetes/audit/audit.log"
+checks:
+  - name: /root/{{file}} holds the delete's requestReceivedTimestamp
+    explain: "Copy it as written, with its fractional seconds and Z: the report must match the log."
+    node_cmd:
+      run: |
+        want=$(jq -r 'select(.verb=="delete" and .objectRef.name=="{{cm}}") | .requestReceivedTimestamp' /var/log/kubernetes/audit/audit.log | head -1)
+        got=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]"')
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "it holds ${got:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "jq -r 'select(.verb==\"delete\" and .objectRef.name==\"{{cm}}\") | .requestReceivedTimestamp' /var/log/kubernetes/audit/audit.log > /root/{{file}}"
+docs:
+  - title: Audit Event reference
+    url: https://kubernetes.io/docs/reference/config-api/apiserver-audit.v1/#audit-k8s-io-v1-Event
+reset: |
+  m=/etc/kubernetes/manifests/kube-apiserver.yaml
+  b=/root/.clustercadet/lab-{{instance}}-kube-apiserver.yaml
+  if [ -f "$b" ]; then
+    if ! cmp -s "$b" $m; then
+      old=$(crictl ps -q --name kube-apiserver | head -1)
+      cp -a "$b" $m
+      for i in $(seq 1 30); do c=$(crictl ps -q --name kube-apiserver | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f "$b"
+  fi
+  for i in $(seq 1 40); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done
+  kubectl -n kube-system wait --for=condition=Ready pod -l component=kube-apiserver --timeout=40s >/dev/null 2>&1
+  rm -rf /etc/kubernetes/audit /var/log/kubernetes/audit /root/{{file}}
+  # after an API server restart the scheduler and controller manager can sit in crash-loop back-off; the kubelet restart skips it
+  for i in $(seq 1 20); do b=$(kubectl -n kube-system get pods -l tier=control-plane --no-headers 2>/dev/null | grep -cv " 1/1 *Running" || true); [ "$b" = 0 ] && break; [ $i = 4 ] && systemctl restart kubelet; sleep 3; done
+  # the Calico API server can be left with a dead ConfigMap informer after an API server restart
+  kubectl -n calico-system delete pod -l apiserver=true --wait=false >/dev/null 2>&1 || true
+  kubectl -n tigera-operator delete pod -l k8s-app=tigera-operator --wait=false >/dev/null 2>&1 || true
+solve: |
+  jq -r 'select(.verb=="delete" and .objectRef.name=="{{cm}}") | .requestReceivedTimestamp' /var/log/kubernetes/audit/audit.log | head -1 > /root/{{file}}

@@ -1,0 +1,33 @@
+id: audit-learn-2
+skill: audit-logs
+kind: exercise
+title: Spot the client that does not belong
+scope: node
+target_time: 240
+setup: |
+  mkdir -p /root/cc-learn
+  printf '%s\n' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"list","user":{"username":"kubernetes-admin"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"secrets","namespace":"shop","apiVersion":"v1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:01:12.104512Z","stageTimestamp":"2026-12-15T08:01:12.104999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"list","user":{"username":"system:serviceaccount:shop:night-job"},"sourceIPs":["172.20.0.11"],"userAgent":"vault-sync/3.4","objectRef":{"resource":"secrets","namespace":"shop","apiVersion":"v1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:03:40.551023Z","stageTimestamp":"2026-12-15T08:03:40.551999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"get","user":{"username":"system:serviceaccount:shop:night-job"},"sourceIPs":["172.20.0.11"],"userAgent":"vault-sync/3.4","objectRef":{"resource":"secrets","namespace":"shop","apiVersion":"v1","name":"card-key"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:05:02.000231Z","stageTimestamp":"2026-12-15T08:05:02.000999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"get","user":{"username":"kubernetes-admin"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"pods","namespace":"shop","apiVersion":"v1","name":"till"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:07:19.410007Z","stageTimestamp":"2026-12-15T08:07:19.410999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"delete","user":{"username":"system:serviceaccount:shop:cleaner"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"configmaps","namespace":"shop","apiVersion":"v1","name":"prices"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:09:55.731900Z","stageTimestamp":"2026-12-15T08:09:55.731999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"create","user":{"username":"system:serviceaccount:shop:cleaner"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"pods","namespace":"shop","apiVersion":"v1","name":"till","subresource":"exec"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:11:01.220104Z","stageTimestamp":"2026-12-15T08:11:01.220999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"delete","user":{"username":"system:serviceaccount:shop:cleaner"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"configmaps","namespace":"shop","apiVersion":"v1","name":"fx-rates"},"responseStatus":{"code":403},"requestReceivedTimestamp":"2026-12-15T08:12:44.008813Z","stageTimestamp":"2026-12-15T08:12:44.008999Z"}' > /root/cc-learn/audit-sample.log
+  rm -f /root/cc-learn/agent.txt
+task: |
+  `/root/cc-learn/audit-sample.log` on {{control_plane}} is a short audit log. A program that is not kubectl
+  listed the Secrets in `shop`. Write its user agent, exactly as logged, into `/root/cc-learn/agent.txt`.
+hints:
+  - "jq -r 'select(.verb==\"list\" and .objectRef.resource==\"secrets\") | .userAgent' /root/cc-learn/audit-sample.log"
+  - Leave out the lines that start with kubectl.
+checks:
+  - name: agent.txt holds vault-sync/3.4
+    explain: Two lists of Secrets are in the log; one from kubectl as kubernetes-admin, one from vault-sync/3.4 as a ServiceAccount.
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/cc-learn/agent.txt 2>/dev/null | sed 's/[[:space:]]*$//')
+        [ "$v" = "vault-sync/3.4" ] || { echo "it holds ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "jq -r 'select(.verb==\"list\" and .objectRef.resource==\"secrets\") | .userAgent' /root/cc-learn/audit-sample.log | grep -v '^kubectl' > /root/cc-learn/agent.txt"
+docs:
+  - title: Audit Event reference
+    url: https://kubernetes.io/docs/reference/config-api/apiserver-audit.v1/#audit-k8s-io-v1-Event
+reset: |
+  rm -f /root/cc-learn/agent.txt /root/cc-learn/audit-sample.log
+solve: |
+  jq -r 'select(.verb=="list" and .objectRef.resource=="secrets") | .userAgent' /root/cc-learn/audit-sample.log | grep -v '^kubectl' > /root/cc-learn/agent.txt

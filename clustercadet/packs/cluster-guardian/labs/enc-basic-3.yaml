@@ -21,14 +21,19 @@ task: |
   **LL-913 from Ned Ing:** the API server on {{control_plane}} has not come back since someone switched
   on encryption at rest an hour ago. Find out why and fix it, keeping Secrets encrypted with
   `aescbc`.
-hints: []
+hints:
+  - "kubectl cannot help while the API server is down; ask the container runtime: crictl ps -a --name kube-apiserver."
+  - "crictl logs <the newest exited container> names the reason."
+  - "aescbc keys must be 16, 24 or 32 bytes: make a new one with head -c 32 /dev/urandom | base64. systemctl restart kubelet skips the crash-loop wait."
 checks:
   - name: The API server is ready
+    explain: "kubectl get --raw=/readyz answers ok once the API server runs; until then every kubectl command fails."
     node_cmd:
       run: |
         for i in $(seq 1 20); do kubectl get --raw=/readyz >/dev/null 2>&1 && exit 0; sleep 2; done
         echo "the API server is not ready"; exit 1
   - name: A new Secret is stored with aescbc
+    explain: "A new Secret must be stored with aescbc, so the fix keeps encryption on rather than removing it."
     node_cmd:
       run: |
         kubectl create secret generic cc-check -n {{ns}} --from-literal=x=y --dry-run=client -o yaml | kubectl apply -f - >/dev/null 2>&1 || { echo "cannot create a Secret"; exit 1; }

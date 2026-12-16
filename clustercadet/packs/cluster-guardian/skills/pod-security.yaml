@@ -354,37 +354,196 @@ levels:
     story: >-
       **LL-904 from Pret Zell:** upgrades must not tighten rules by surprise, every team should
       see warnings, and an exporter stopped running when baseline was enforced.
-    card:
-      - text: >-
-          Each mode has a version label, `pod-security.kubernetes.io/<mode>-version`, that pins the
-          standard as a release defined it (`latest` by default). `kubectl label namespace --all`
-          labels every namespace at once; take the system ones back out. A Deployment whose Pods are
-          refused shows no Pods: the reason is in its ReplicaSet's events (`FailedCreate`).
-        source: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: dep, label: Deployment, sub: 0 Pods, x: 20, y: 75, w: 140, h: 56, tone: control}
-            - {id: rs, label: ReplicaSet, sub: FailedCreate, x: 210, y: 75, w: 160, h: 56, tone: pod}
-            - {id: why, label: "violates baseline", sub: hostPath volumes, x: 420, y: 75, w: 200, h: 56, tone: data}
-          arrows:
-            - {id: a1, from: dep, to: rs}
-            - {id: a2, from: rs, to: why}
-          steps:
-            - caption: The Deployment shows no Pods at all.
-              highlight: [dep]
-              predict:
-                q: Where is the reason?
-                options: [The ReplicaSet's events, The Deployment's logs, The namespace's events only]
+    minutes: 30
+    lesson:
+      - id: versions
+        title: Pin the standard to a release
+        minutes: 4
+        blocks:
+          - kind: text
+            text: >-
+              The standards change between Kubernetes releases: a new release can add a rule to
+              `baseline` or `restricted`. With only `enforce: baseline`, the cluster enforces the
+              newest definition (`latest`), so an upgrade can start refusing Pods that ran
+              yesterday.
+
+
+              Each mode has a second label, `pod-security.kubernetes.io/<mode>-version`, that pins
+              the standard as a given release defined it, for example `v1.35`. A good pattern is to
+              pin `enforce` to the release you tested, and leave `warn` and `audit` on `latest`, so
+              you see what the next release will refuse before it refuses anything.
+            source: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
+          - kind: annotated_yaml
+            text: |
+              metadata:
+                labels:
+                  pod-security.kubernetes.io/enforce: baseline
+                  pod-security.kubernetes.io/enforce-version: v1.35
+                  pod-security.kubernetes.io/warn: baseline
+                  pod-security.kubernetes.io/warn-version: latest
+            notes:
+              4: "Enforce baseline exactly as 1.35 defined it, whatever the cluster runs."
+              6: "Warn with today's definition: the difference shows up as warnings first."
+            cover: [4, 6]
+            source: https://kubernetes.io/docs/concepts/security/pod-security-admission/#pod-security-admission-labels-for-namespaces
+          - kind: terminal_step
+            commands:
+              - kubectl create namespace {{ns}} 2>/dev/null; kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/enforce-version=v1.35 --overwrite
+              - kubectl get namespace {{ns}} --show-labels
+            notice: "The labels column shows both: enforce=baseline and enforce-version=v1.35."
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-namespace-labels/
+          - kind: quiz
+            questions:
+              - q: "A namespace has enforce=baseline and no enforce-version. The cluster is upgraded and baseline gains a rule. What happens to new Pods that break only the new rule?"
+                options: [They are rejected, They are admitted until enforce-version is set, They are admitted with a warning]
                 answer: 0
-            - caption: Its ReplicaSet tried, and the API server refused each Pod.
-              travel: a1
-              highlight: [rs]
-            - caption: The event names the rule the Pod broke.
-              travel: a2
-              highlight: [why]
-        source: https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline
+                why: Without a version, enforce uses latest, so the new rule applies at once.
+
+      - id: all
+        title: Warn everywhere, but not on Kubernetes' own namespaces
+        minutes: 4
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl label namespace --all` labels every namespace at once, which is the quick way
+              to let every team see warnings before anything is enforced. Then take the label back
+              off the namespaces Kubernetes runs in: `kube-system` holds Pods (kube-proxy, the CNI)
+              that need host access by design. A key followed by a dash removes a label:
+              `pod-security.kubernetes.io/warn-`.
+            source: https://kubernetes.io/docs/tutorials/security/cluster-level-pss/
+          - kind: predict
+            q: You run kubectl label namespace --all pod-security.kubernetes.io/warn=baseline. Which namespaces get the label?
+            options: [Every namespace that exists now, Every namespace now and every one created later, Only namespaces without other Pod Security labels]
+            answer: 0
+            why: A label is set on objects that exist. Namespaces made later need their own label, or cluster-wide defaults (the Advanced level).
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl label namespace --all pod-security.kubernetes.io/warn=baseline --dry-run=server --overwrite | head -5
+            notice: With --dry-run=server, nothing changes; it lists the namespaces it would label, with a warning for each one whose running Pods break baseline.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_label/
+          - kind: callout
+            style: trap
+            text: >-
+              `kubectl label namespace --all ...` refuses a namespace that already has the key unless
+              you add `--overwrite`. Without it, the command stops at the first one, and the rest
+              stay unlabelled.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_label/
+
+      - id: refused
+        title: A Deployment with no Pods
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              When enforce refuses a workload's Pods, the Deployment is still there, with 0 of 1
+              ready, and its own events say nothing useful. Follow the chain down: the Deployment
+              owns a ReplicaSet, and the ReplicaSet is what creates Pods. Its events carry
+              `FailedCreate` with the API server's reason: which standard, and which rule, for
+              example `hostPath volumes (volume "data")`.
+            source: https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline
+          - kind: scene
+            scene:
+              width: 640
+              height: 210
+              boxes:
+                - {id: dep, label: Deployment, sub: 0/1 ready, x: 20, y: 75, w: 140, h: 56, tone: control}
+                - {id: rs, label: ReplicaSet, sub: FailedCreate, x: 210, y: 75, w: 160, h: 56, tone: pod}
+                - {id: why, label: violates baseline, sub: hostPath volumes, x: 420, y: 75, w: 200, h: 56, tone: data}
+              arrows:
+                - {id: a1, from: dep, to: rs}
+                - {id: a2, from: rs, to: why}
+              steps:
+                - caption: The Deployment shows no Pods at all.
+                  highlight: [dep]
+                  predict:
+                    q: Where is the reason?
+                    options: [The ReplicaSet's events, The Deployment's logs, The namespace's events only]
+                    answer: 0
+                - caption: Its ReplicaSet tried to create a Pod, and the API server refused it.
+                  travel: a1
+                  highlight: [rs]
+                - caption: The event names the rule the Pod broke.
+                  travel: a2
+                  highlight: [why]
+            source: https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline
+          - kind: terminal_step
+            safe: true
+            commands:
+              - kubectl get events -n {{ns}} --field-selector reason=FailedCreate
+            notice: The fastest view across a namespace. kubectl describe rs -n <ns> -l app=<app> shows the same for one workload.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_events/
+          - kind: exercise
+            lab: psa-learn-3
+
+      - id: fixes
+        title: The usual fix for each baseline rule
+        minutes: 4
+        blocks:
+          - kind: table
+            caption: Change the workload, not the namespace. These keep the Pod working under baseline.
+            columns: [Refused for, Usual fix]
+            rows:
+              - ["`hostPath volumes`", "an `emptyDir` (scratch data) or a PersistentVolumeClaim (data that must last)"]
+              - ["`privileged`", "drop `privileged: true`; add the one capability the program needs, if baseline allows it"]
+              - ["`host namespaces (hostNetwork=true)`", "remove `hostNetwork`; reach the Pod through a Service"]
+              - ["`hostPort`", "remove `hostPort`; expose it with a Service of type NodePort if it must be on the node"]
+              - ["`non-default capabilities`", "remove the added capability (for example `NET_ADMIN`)"]
+            source: https://kubernetes.io/docs/concepts/security/pod-security-standards/#baseline
+          - kind: callout
+            style: why
+            text: >-
+              When a workload really needs host access (a node agent, a CNI), it belongs in a
+              namespace of its own that enforces `privileged`, with RBAC limiting who may create
+              Pods there. Loosening a shared namespace for one agent loosens it for everyone.
+            source: https://kubernetes.io/docs/concepts/security/pod-security-admission/
+          - kind: quiz
+            questions:
+              - q: A Pod mounts hostPath /var/log to scratch a file it rewrites every minute. Under baseline, what replaces it?
+                options: [An emptyDir volume, A hostPath with readOnly true, A projected volume]
+                answer: 0
+                why: Scratch data that need not outlive the Pod goes in an emptyDir; baseline forbids hostPath even read-only.
+
+      - id: modes-workloads
+        title: What warn and audit see that enforce does not
+        minutes: 3
+        blocks:
+          - kind: text
+            text: >-
+              warn and audit check workload resources (Deployments, StatefulSets, Jobs, CronJobs,
+              DaemonSets) as soon as they are applied, by looking at their Pod template. enforce
+              checks only Pods. That is why a warning appears at `kubectl apply` of a Deployment,
+              while a refusal appears later in a ReplicaSet's events. A namespace that warns on the
+              same standard it enforces tells people at apply time, before their rollout stalls.
+            source: https://kubernetes.io/docs/concepts/security/pod-security-admission/#workload-resources-and-pod-templates
+          - kind: quiz
+            questions:
+              - q: "A namespace has enforce=baseline and warn=baseline. Someone applies a Deployment with hostNetwork. What do they see?"
+                options: ["A warning at apply, then 0 ready Pods", "An error at apply, and no Deployment", "Nothing until they look at the Pods"]
+                answer: 0
+                why: warn checks the template at apply; enforce refuses the Pods the ReplicaSet makes.
+
+      - id: together
+        title: Putting it together
+        minutes: 6
+        blocks:
+          - kind: exercise
+            lab: psa-learn-4
+          - kind: callout
+            style: fast
+            text: >-
+              To see every Pod Security label in the cluster at once:
+              `kubectl get ns -L pod-security.kubernetes.io/enforce,pod-security.kubernetes.io/enforce-version,pod-security.kubernetes.io/warn`.
+              `-L` adds a column per label.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/
+          - kind: docs_hunt
+            items:
+              - q: Find the tutorial that applies Pod Security Standards to every namespace in a cluster.
+                accept: ["https://kubernetes.io/docs/tutorials/security/cluster-level-pss/"]
+                path: Tutorials → Security → Apply Pod Security Standards at the Cluster Level
+              - q: Find the section that says which modes check workload resources and not only Pods.
+                accept: ["https://kubernetes.io/docs/concepts/security/pod-security-admission/#workload-resources-and-pod-templates"]
+                path: Concepts → Security → Pod Security Admission → Workload resources and Pod templates
     concept_checks:
       - q: "enforce-version: v1.34 means"
         options: [The baseline as defined in 1.34 is enforced, Only clusters on 1.34 enforce it, It expires after 1.34]
@@ -439,40 +598,177 @@ levels:
     story: >-
       **LL-907 from Pret Zell:** labels on every namespace are easy to forget, the on-call account needs a way
       past baseline, and one namespace moves to restricted today.
-    card:
-      - text: >-
-          The API server's `--admission-control-config-file` points to an AdmissionConfiguration. Its
-          PodSecurity plugin sets `defaults` for namespaces without labels, and `exemptions` by
-          usernames, runtimeClasses or namespaces. Namespace labels still win over the defaults.
-          Exempt users are not checked at all, so keep that list short.
-        source: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-admission-controller/
-      - scene:
-          width: 640
-          height: 210
-          boxes:
-            - {id: cfg, label: AdmissionConfiguration, sub: "defaults , exemptions", x: 20, y: 75, w: 200, h: 56, tone: data}
-            - {id: api, label: kube-apiserver, sub: PodSecurity plugin, x: 270, y: 75, w: 170, h: 56, tone: control}
-            - {id: ns, label: unlabelled namespace, sub: gets the defaults, x: 470, y: 20, w: 150, h: 56, tone: pod}
-            - {id: sa, label: exempt user, sub: not checked, x: 470, y: 135, w: 150, h: 56, tone: pod}
-          arrows:
-            - {id: a1, from: cfg, to: api}
-            - {id: a2, from: api, to: ns}
-            - {id: a3, from: api, to: sa}
-          steps:
-            - caption: The API server reads the file at start-up.
-              travel: a1
-              highlight: [api]
-            - caption: A namespace with no labels gets the defaults.
-              travel: a2
-              highlight: [ns]
-              predict:
-                q: A namespace is labelled enforce=privileged. The default is baseline. What applies?
-                options: [privileged, baseline, The stricter of the two]
+    minutes: 40
+    lesson:
+      - id: defaults
+        title: Defaults for every namespace, set once
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              Labels have to be added to every namespace, and a namespace created tomorrow has none.
+              The API server can apply defaults instead: its `--admission-control-config-file` flag
+              points to an **AdmissionConfiguration**, and its `PodSecurity` entry sets `defaults`
+              (a standard and version per mode) for every namespace that has no labels of its own.
+              A namespace's labels still win over the defaults, so a team can be stricter, or an
+              exempt namespace looser.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-admission-controller/
+          - kind: annotated_yaml
+            text: |
+              apiVersion: apiserver.config.k8s.io/v1
+              kind: AdmissionConfiguration
+              plugins:
+              - name: PodSecurity
+                configuration:
+                  apiVersion: pod-security.admission.config.k8s.io/v1
+                  kind: PodSecurityConfiguration
+                  defaults:
+                    enforce: baseline
+                    enforce-version: latest
+                    warn: restricted
+                    warn-version: latest
+                  exemptions:
+                    usernames: []
+                    runtimeClasses: []
+                    namespaces: [kube-system]
+            notes:
+              2: "One file for every admission plugin that takes a configuration."
+              4: "The plugin's name: PodSecurity."
+              6: "The plugin's own format, inside the AdmissionConfiguration."
+              8: "Used for any namespace without its own pod-security labels."
+              14: "Requests by these users are not checked at all."
+              16: "Pods in these namespaces are not checked."
+            cover: [4, 8, 16]
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-admission-controller/
+          - kind: predict
+            q: The defaults enforce baseline. A namespace is labelled enforce=privileged. A privileged Pod is created there. What happens?
+            options: [It is admitted, It is rejected, It is admitted with a warning from the defaults]
+            answer: 0
+            why: A namespace's labels win over the defaults, mode by mode.
+
+      - id: static-pod
+        title: Give the file to the API server
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              On a kubeadm cluster, the API server is a static Pod: the kubelet on the control plane
+              runs whatever is in `/etc/kubernetes/manifests/kube-apiserver.yaml` and restarts it
+              when the file changes. The API server runs in its own container, so a file on the node
+              is not visible to it until you mount it: a flag, a `hostPath` volume and a
+              `volumeMount` go together. Back the manifest up first, and keep the backup outside
+              the manifests folder: the kubelet runs every file it finds there.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-admission-controller/
+          - kind: file_edit
+            path: /etc/kubernetes/manifests/kube-apiserver.yaml
+            text: >-
+              Three changes: the flag in the command, a volume, and where it is mounted. Edit with
+              `vim`; the file is YAML, so keep the indentation of the lines around it.
+            before: |
+                  - kube-apiserver
+                  - --advertise-address=172.20.0.11
+                  volumeMounts:
+                  volumes:
+            after: |
+                  - kube-apiserver
+                  - --admission-control-config-file=/etc/kubernetes/admission/config.yaml
+                  - --advertise-address=172.20.0.11
+                  volumeMounts:
+                  - {name: admission, mountPath: /etc/kubernetes/admission, readOnly: true}
+                  volumes:
+                  - {name: admission, hostPath: {path: /etc/kubernetes/admission, type: DirectoryOrCreate}}
+            commands:
+              - cp /etc/kubernetes/manifests/kube-apiserver.yaml /root/kube-apiserver.yaml.bak
+              - vim /etc/kubernetes/manifests/kube-apiserver.yaml
+              - watch crictl ps --name kube-apiserver
+            notice: A new container ID with a few seconds of uptime means the kubelet restarted the API server with your change.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-admission-controller/
+          - kind: callout
+            style: trap
+            text: >-
+              If `kubectl` answers "connection refused" for more than a minute, the API server does
+              not start. Its reason is in `crictl ps -a --name kube-apiserver` (an exited container)
+              and `crictl logs <id>`, or in `/var/log/pods/kube-system_kube-apiserver-*/`. The usual
+              causes: a wrong path, a missing mount, or a YAML error in the config file. Copy the
+              backup back to put it right.
+            source: https://kubernetes.io/docs/tasks/debug/debug-cluster/crictl/
+
+      - id: exemptions
+        title: Exemptions, and why the list is short
+        minutes: 5
+        blocks:
+          - kind: text
+            text: >-
+              Exemptions skip the check entirely, by **username** (the authenticated user who
+              makes the request), **runtimeClass**, or **namespace**. A ServiceAccount's username
+              is `system:serviceaccount:<namespace>:<name>`. A user on the list can create any Pod
+              anywhere, privileged or not, so it is an account to protect like a cluster admin.
+              Note that a Deployment's Pods are created by the ReplicaSet controller, not by the
+              person who applied the Deployment: a username exemption covers Pods that user creates
+              directly.
+            source: https://kubernetes.io/docs/concepts/security/pod-security-admission/#exemptions
+          - kind: quiz
+            questions:
+              - q: How is the ServiceAccount debugger in the namespace ops written in exemptions.usernames?
+                options: ["system:serviceaccount:ops:debugger", "ops/debugger", "serviceaccount:debugger"]
                 answer: 0
-            - caption: Requests from an exempt user skip the check.
-              travel: a3
-              highlight: [sa]
-        source: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-admission-controller/
+                why: Exemptions match the authenticated username, which is the ServiceAccount's full username.
+              - q: The defaults change in the file on disk. When does the API server use them?
+                options: [When the API server restarts, Within a minute, At the next kubectl apply]
+                answer: 0
+                why: The admission configuration is read at start-up; restart the API server (for example by stopping its container with crictl).
+          - kind: exercise
+            lab: psa-learn-5
+
+      - id: restricted-real
+        title: Moving a real namespace to restricted
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              Moving a namespace to `restricted` is a short sequence: warn first, find what would
+              break with a dry run, fix each workload's Pod template, then enforce. Images matter:
+              `runAsNonRoot` refuses to start a container whose image runs as root unless the Pod
+              also sets `runAsUser`. An image built to run unprivileged (for example
+              `nginxinc/nginx-unprivileged`) needs only the four fields; one that runs as root also
+              needs a user ID, and must still work as that user.
+            source: https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted
+          - kind: terminal_step
+            commands:
+              - kubectl patch deployment <name> -n <ns> --type=json -p '[{"op":"add","path":"/spec/template/spec/securityContext","value":{"runAsNonRoot":true,"seccompProfile":{"type":"RuntimeDefault"}}},{"op":"add","path":"/spec/template/spec/containers/0/securityContext","value":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]'
+            notice: A JSON patch adds both blocks in one command; kubectl edit is just as good when you are not in a hurry.
+            source: https://kubernetes.io/docs/tasks/manage-kubernetes-objects/update-api-object-kubectl-patch/
+          - kind: callout
+            style: trap
+            text: >-
+              A container that fails with `container has runAsNonRoot and image will run as root`
+              was admitted (the Pod was valid) and then refused by the kubelet. The fix is
+              `runAsUser` with a non-zero ID, at the Pod or container level.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+
+      - id: together
+        title: Putting it together
+        minutes: 6
+        blocks:
+          - kind: predict
+            q: The defaults file enforces baseline, and you add ops:debugger to exemptions.usernames. Which Pods can debugger create?
+            options: [Any Pod in any namespace, Privileged Pods in kube-system only, Only Pods that pass baseline]
+            answer: 0
+            why: An exempt user is not checked at all, anywhere.
+          - kind: docs_hunt
+            items:
+              - q: Find the task page that shows the PodSecurity AdmissionConfiguration with defaults and exemptions.
+                accept: ["https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-admission-controller/"]
+                path: Tasks → Configure Pods and Containers → Enforce Pod Security Standards by Configuring the Built-in Admission Controller
+              - q: Find the section that lists the three kinds of exemption.
+                accept: ["https://kubernetes.io/docs/concepts/security/pod-security-admission/#exemptions"]
+                path: Concepts → Security → Pod Security Admission → Exemptions
+          - kind: callout
+            style: fast
+            text: >-
+              Keep a working copy of the AdmissionConfiguration in the docs tab: the task page has it,
+              and typing it from memory under time pressure is where indentation mistakes come from.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/enforce-standards-admission-controller/
     concept_checks:
       - q: Which API server flag loads the PodSecurity defaults?
         options: [--admission-control-config-file, --enable-admission-plugins, --pod-security-config]

@@ -32,9 +32,13 @@ task: |
   **LL-945 from Pret Zell:** something outside kubectl listed every Secret in `{{ns}}`. Auditing is on
   (`/var/log/kubernetes/audit/audit.log` on {{control_plane}}). Write the user agent of the client that listed
   them, exactly as recorded, into `/root/{{file}}`. Ignore kubectl's own requests.
-hints: []
+hints:
+  - "Keep lists of secrets: grep '\"verb\":\"list\"' and '\"resource\":\"secrets\"'."
+  - "Leave out lines whose userAgent starts with kubectl."
+  - "jq -r '.userAgent' prints it."
 checks:
   - name: /root/{{file}} holds the scraper's user agent
+    explain: "The userAgent exactly as the client sent it; it is the field that tells a script from kubectl."
     node_cmd:
       run: |
         v=$(head -n1 /root/{{file}} 2>/dev/null | sed 's/[[:space:]]*$//')

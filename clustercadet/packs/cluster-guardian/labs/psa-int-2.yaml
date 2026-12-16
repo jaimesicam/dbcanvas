@@ -10,9 +10,13 @@ task: |
   **LL-905 from Pret Zell:** before anything is enforced, every team should see warnings. Make every namespace
   in the cluster warn about Pods that break `baseline`, except the three namespaces Kubernetes itself runs
   in (`kube-system`, `kube-public`, `kube-node-lease`). Namespaces created later are not your concern.
-hints: []
+hints:
+  - "kubectl label namespace --all labels every namespace that exists now."
+  - "A label key followed by a dash removes the label: pod-security.kubernetes.io/warn-"
+  - "kubectl label namespace kube-system kube-public kube-node-lease pod-security.kubernetes.io/warn-"
 checks:
   - name: Every namespace but Kubernetes' own warns on baseline
+    explain: "Every other namespace needs warn=baseline; Kubernetes' own three must not have it. Add --overwrite if some namespaces already have a warn label."
     node_cmd:
       run: |
         for n in $(kubectl get namespaces -o jsonpath='{.items[*].metadata.name}'); do

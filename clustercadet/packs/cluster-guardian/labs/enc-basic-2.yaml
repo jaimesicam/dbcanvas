@@ -25,9 +25,13 @@ task: |
   **LL-912 from Pret Zell:** encryption at rest is on, but the auditor pulled `{{sec}}` (in `{{ns}}`)
   straight out of etcd in plain text: it was written before encryption was switched on. Make sure
   every Secret in the cluster is stored encrypted, without changing their values.
-hints: []
+hints:
+  - "Encryption applies to writes only; these Secrets were written before."
+  - "Writing each Secret back unchanged stores it with the first provider."
+  - "kubectl get secrets --all-namespaces -o json | kubectl replace -f -"
 checks:
   - name: "{{sec}} is encrypted in etcd and unchanged"
+    explain: "Its value in etcd must start with k8s:enc: and still decode to the same token through the API."
     node_cmd:
       run: |
         v=$(etcdctl --endpoints=https://127.0.0.1:2379 --cacert=/etc/kubernetes/pki/etcd/ca.crt --cert=/etc/kubernetes/pki/etcd/server.crt --key=/etc/kubernetes/pki/etcd/server.key get /registry/secrets/{{ns}}/{{sec}} --print-value-only 2>/dev/null | head -c 20 | tr -d '\000')
@@ -35,6 +39,7 @@ checks:
         t=$(kubectl get secret {{sec}} -n {{ns}} -o jsonpath='{.data.token}' | base64 -d)
         [ "$t" = "old-{{instance}}" ] || { echo "its value changed"; exit 1; }
   - name: No Secret in etcd is left in plain text
+    explain: "Every Secret in the cluster, not only this one: rewrite them all, then check with etcdctl."
     node_cmd:
       run: |
         n=0

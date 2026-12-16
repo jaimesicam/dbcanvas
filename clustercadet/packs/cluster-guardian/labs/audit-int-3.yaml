@@ -27,9 +27,13 @@ task: |
   makes, reads included, must be logged with its full request body. Everyone else stays as today: reads
   not logged, writes at Metadata. Change `/etc/kubernetes/audit/policy.yaml` on {{control_plane}}, and make
   the API server use it.
-hints: []
+hints:
+  - "A rule with users: [\"system:serviceaccount:{{ns}}:{{sa}}\"] at level Request."
+  - "It goes first, above the None rule for reads, or its reads would never be logged."
+  - "Restart the API server so it reads the policy."
 checks:
   - name: "{{sa}}'s reads and writes are logged with the request"
+    explain: "The check has the ServiceAccount read and write, and someone else read; only the ServiceAccount's requests may carry a request body."
     node_cmd:
       run: |
         for i in $(seq 1 15); do kubectl get --raw=/readyz >/dev/null 2>&1 && break; sleep 2; done

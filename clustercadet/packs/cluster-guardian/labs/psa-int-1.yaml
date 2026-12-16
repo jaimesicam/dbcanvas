@@ -11,9 +11,13 @@ task: |
   **LL-904 from Pret Zell:** a Kubernetes upgrade must not tighten the rules under us by surprise. In `{{ns}}`,
   enforce `baseline` as it was defined in `{{ver}}`, and record (in the audit log, not to the user) any
   Pod that breaks `restricted`, as of the cluster's current release.
-hints: []
+hints:
+  - "Each mode has two labels: the standard, and <mode>-version for the release."
+  - "audit records to the audit log and tells the user nothing; warn tells the user. The ticket wants audit, not warn."
+  - "kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=baseline pod-security.kubernetes.io/enforce-version=____ pod-security.kubernetes.io/audit=restricted"
 checks:
   - name: enforce=baseline at {{ver}}, audit=restricted at latest
+    explain: "enforce-version pins the rules to that release; audit without a version uses latest. A warn label would show warnings to users, which the ticket does not want."
     node_cmd:
       run: |
         l=$(kubectl get namespace {{ns}} -o jsonpath='{.metadata.labels}')

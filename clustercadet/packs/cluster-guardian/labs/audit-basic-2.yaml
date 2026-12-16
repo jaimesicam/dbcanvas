@@ -38,9 +38,13 @@ task: |
   **LL-942 from Brie Oche:** the ConfigMap `prices` in `{{ns}}` is gone and nobody admits to it. Auditing is on
   (`/var/log/kubernetes/audit/audit.log` on {{control_plane}}). Write the user name that deleted it, exactly
   as the audit log records it, into `/root/{{file}}`.
-hints: []
+hints:
+  - "grep '\"verb\":\"delete\"' narrows the log to deletions."
+  - "Add the name: grep '\"name\":\"prices\"'."
+  - "jq -r '.user.username' prints who."
 checks:
   - name: /root/{{file}} names who deleted prices
+    explain: "The username is written in full, for a ServiceAccount system:serviceaccount:<namespace>:<name>."
     node_cmd:
       run: |
         v=$(head -n1 /root/{{file}} 2>/dev/null | tr -d '[:space:]')

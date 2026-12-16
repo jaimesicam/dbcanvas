@@ -1,0 +1,32 @@
+id: audit-drill-2
+skill: audit-logs
+kind: drill
+area: runtime
+title: What was refused?
+scope: node
+target_time: 90
+setup: |
+  mkdir -p /root/cc-learn
+  printf '%s\n' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"list","user":{"username":"kubernetes-admin"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"secrets","namespace":"shop","apiVersion":"v1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:01:12.104512Z","stageTimestamp":"2026-12-15T08:01:12.104999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"list","user":{"username":"system:serviceaccount:shop:night-job"},"sourceIPs":["172.20.0.11"],"userAgent":"vault-sync/3.4","objectRef":{"resource":"secrets","namespace":"shop","apiVersion":"v1"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:03:40.551023Z","stageTimestamp":"2026-12-15T08:03:40.551999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"get","user":{"username":"system:serviceaccount:shop:night-job"},"sourceIPs":["172.20.0.11"],"userAgent":"vault-sync/3.4","objectRef":{"resource":"secrets","namespace":"shop","apiVersion":"v1","name":"card-key"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:05:02.000231Z","stageTimestamp":"2026-12-15T08:05:02.000999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"get","user":{"username":"kubernetes-admin"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"pods","namespace":"shop","apiVersion":"v1","name":"till"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:07:19.410007Z","stageTimestamp":"2026-12-15T08:07:19.410999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"delete","user":{"username":"system:serviceaccount:shop:cleaner"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"configmaps","namespace":"shop","apiVersion":"v1","name":"prices"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:09:55.731900Z","stageTimestamp":"2026-12-15T08:09:55.731999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"create","user":{"username":"system:serviceaccount:shop:cleaner"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"pods","namespace":"shop","apiVersion":"v1","name":"till","subresource":"exec"},"responseStatus":{"code":200},"requestReceivedTimestamp":"2026-12-15T08:11:01.220104Z","stageTimestamp":"2026-12-15T08:11:01.220999Z"}' '{"kind":"Event","apiVersion":"audit.k8s.io/v1","level":"Metadata","stage":"ResponseComplete","verb":"delete","user":{"username":"system:serviceaccount:shop:cleaner"},"sourceIPs":["172.20.0.11"],"userAgent":"kubectl/v1.36.8 (linux/amd64) kubernetes/abc","objectRef":{"resource":"configmaps","namespace":"shop","apiVersion":"v1","name":"fx-rates"},"responseStatus":{"code":403},"requestReceivedTimestamp":"2026-12-15T08:12:44.008813Z","stageTimestamp":"2026-12-15T08:12:44.008999Z"}' > /root/drill-audit.log
+  rm -f /root/refused.txt
+task: |
+  `/root/drill-audit.log` on {{control_plane}} is an audit log. Write the name of the object whose request RBAC
+  refused into `/root/refused.txt`.
+hints: []
+checks:
+  - name: /root/refused.txt names fx-rates
+    explain: "A refusal is responseStatus.code 403: jq -r 'select(.responseStatus.code==403) | .objectRef.name'"
+    node_cmd:
+      run: |
+        v=$(head -n1 /root/refused.txt 2>/dev/null | tr -d '[:space:]')
+        [ "$v" = fx-rates ] || { echo "it names ${v:-nothing}"; exit 1; }
+solution:
+  imperative:
+    - "jq -r 'select(.responseStatus.code==403) | .objectRef.name' /root/drill-audit.log > /root/refused.txt"
+docs:
+  - title: Audit Event reference
+    url: https://kubernetes.io/docs/reference/config-api/apiserver-audit.v1/#audit-k8s-io-v1-Event
+reset: |
+  rm -f /root/refused.txt /root/drill-audit.log
+solve: |
+  jq -r 'select(.responseStatus.code==403) | .objectRef.name' /root/drill-audit.log > /root/refused.txt
