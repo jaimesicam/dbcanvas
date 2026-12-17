@@ -1,7 +1,7 @@
 name: falco
 title: "Falco (a DaemonSet in namespace falco, modern eBPF driver, JSON events on stdout; rules in ConfigMaps falco-cc-rules and falco-custom-rules, settings in ConfigMap falco-config; /root/.clustercadet/falco-restore.sh puts the defaults back)"
 check: |
-  test -x /root/.clustercadet/falco-restore.sh && kubectl -n falco rollout status ds/falco --timeout=10s >/dev/null 2>&1 && grep -q "buffered_outputs: false" /root/.clustercadet/falco/config.yaml
+  test -x /root/.clustercadet/falco-restore.sh && kubectl -n falco rollout status ds/falco --timeout=10s >/dev/null 2>&1 && grep -q "buffered_outputs: false" /root/.clustercadet/falco/config.yaml && grep -q "sleep 25" /root/.clustercadet/falco-restore.sh
 install: |
   d=/root/.clustercadet/falco; mkdir -p $d
   cat > $d/config.yaml <<'FALCOCFG'
@@ -129,7 +129,8 @@ install: |
   kubectl apply -f $d/ds.yaml >/dev/null
   kubectl -n falco rollout restart ds/falco >/dev/null
   kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
-  sleep 3
+  # Falco answers its health check before the probe captures events; give it time to warm up.
+  sleep 25
   FALCORESTORE
   chmod 755 /root/.clustercadet/falco-restore.sh
   kubectl create namespace falco >/dev/null 2>&1 || true

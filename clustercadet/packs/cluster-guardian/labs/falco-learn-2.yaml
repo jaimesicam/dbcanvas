@@ -10,6 +10,7 @@ namespaces: ["{{ns}}"]
 setup: |
   mkdir -p /root/cc-learn; rm -f /root/cc-learn/cid.txt
   kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
+  sleep 20
   for p in web; do
     kubectl run $p -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
   done
