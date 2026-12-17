@@ -28,7 +28,7 @@ task: |
   verified digest. Any that does not verify must run no Pod, but its Deployment stays.
 hints:
   - "for a in frontend backend worker; do echo $a; cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/$a:4.0 >/dev/null 2>&1 && echo verified; done"
-  - "Pin with kubectl set image deploy/<a> -n {{ns}} busybox=<repo>@<digest>; contain with kubectl scale --replicas=0."
+  - "Pin with kubectl set image deploy/<a> -n {{ns}} '*'=<repo>@<digest>; contain with kubectl scale --replicas=0."
 checks:
   - name: The verified Deployments run their digests
     explain: Both signed images are pinned and available.
@@ -49,7 +49,7 @@ checks:
 solution:
   imperative:
     - "for a in frontend backend worker; do cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/$a:4.0 >/dev/null 2>&1 && echo $a ok || echo $a FAILED; done"
-    - kubectl set image deploy/<ok> -n {{ns}} busybox=localhost:5000/lab{{instance}}/<ok>@<digest>
+    - kubectl set image deploy/<ok> -n {{ns}} '*'=localhost:5000/lab{{instance}}/<ok>@<digest>
     - kubectl scale deploy/{{bad}} -n {{ns}} --replicas=0
 docs:
   - title: Verifying signatures
@@ -60,7 +60,7 @@ solve: |
   for a in frontend backend worker; do
     ref=localhost:5000/lab{{instance}}/$a:4.0
     if D=$(cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true $ref 2>/dev/null | jq -r '.[0].critical.image."docker-manifest-digest"') && [ -n "$D" ]; then
-      kubectl set image deploy/$a -n {{ns}} busybox=localhost:5000/lab{{instance}}/$a@$D >/dev/null
+      kubectl set image deploy/$a -n {{ns}} '*'=localhost:5000/lab{{instance}}/$a@$D >/dev/null
     else
       kubectl scale deploy/$a -n {{ns}} --replicas=0 >/dev/null
     fi

@@ -21,7 +21,7 @@ task: |
   tag with the release key `/root/release-keys/release.pub` and pin the Deployment to the exact digest that verified. It must stay available.
 hints:
   - "cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/api:1.0 | jq -r '.[0].critical.image.\"docker-manifest-digest\"'"
-  - "kubectl set image deploy/api -n {{ns}} busybox=localhost:5000/lab{{instance}}/api@<digest>"
+  - "kubectl set image deploy/api -n {{ns}} '*'=localhost:5000/lab{{instance}}/api@<digest>"
 checks:
   - name: api runs the verified digest
     explain: The image ends in @<the digest cosign verified>.
@@ -37,7 +37,7 @@ checks:
 solution:
   imperative:
     - "D=$(cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/api:1.0 | jq -r '.[0].critical.image.\"docker-manifest-digest\"')"
-    - kubectl set image deploy/api -n {{ns}} busybox=localhost:5000/lab{{instance}}/api@$D
+    - kubectl set image deploy/api -n {{ns}} '*'=localhost:5000/lab{{instance}}/api@$D
 docs:
   - title: Verifying signatures
     url: https://docs.sigstore.dev/cosign/verifying/verify/
@@ -45,5 +45,5 @@ reset: |
   rm -rf /root/.clustercadet/sign-{{instance}} /root/release-keys
 solve: |
   D=$(cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/api:1.0 2>/dev/null | jq -r '.[0].critical.image."docker-manifest-digest"')
-  kubectl set image deploy/api -n {{ns}} busybox=localhost:5000/lab{{instance}}/api@$D >/dev/null
+  kubectl set image deploy/api -n {{ns}} '*'=localhost:5000/lab{{instance}}/api@$D >/dev/null
   kubectl rollout status deploy/api -n {{ns}} --timeout=120s >/dev/null

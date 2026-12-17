@@ -84,7 +84,8 @@ install: |
   kubectl rollout status ds/registry-proxy -n cc-registry --timeout=180s >/dev/null
   # A base image, for this node's platform, that labs copy and relabel.
   for i in $(seq 1 30); do curl -fs http://$R/v2/ >/dev/null && break; sleep 3; done
-  crane --insecure --platform linux/$A copy docker.io/library/busybox:1.36 $R/base/busybox:1.36
+  for i in 1 2 3 4 5; do crane --insecure --platform linux/$A copy docker.io/library/busybox:1.36 $R/base/busybox:1.36 && break; sleep 10; done
+  crane digest --insecure $R/base/busybox:1.36 >/dev/null
 docs:
   - title: cosign
     url: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
