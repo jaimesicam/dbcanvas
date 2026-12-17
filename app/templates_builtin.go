@@ -149,6 +149,20 @@ var builtinTemplateDefs = []struct {
 		Design:      tplKubeadmClusterCadetDesign,
 	},
 	{
+		Slug:        "kubeadm-cluster-cadet-vm",
+		Name:        "Kubernetes (kubeadm, VM nodes) + Cluster Cadet",
+		Description: "The Cluster Cadet template with its three kubeadm nodes run as virtual machines (Lima), each with its own kernel, systemd and AppArmor. Choose it for the labs that need a real kernel: Falco, AppArmor and gVisor in Cluster Guardian. Slower to deploy and heavier than container nodes; Lima (limactl) must be installed.",
+		Category:    "Kubernetes",
+		Design:      tplKubeadmClusterCadetVMDesign,
+	},
+	{
+		Slug:        "kubeadm-cluster-cadet-cilium",
+		Name:        "Kubernetes (kubeadm, Cilium) + Cluster Cadet",
+		Description: "The Cluster Cadet template with Cilium as the pod network instead of Calico: eBPF networking, NetworkPolicy and CiliumNetworkPolicy, and transparent encryption to practise. Cluster Guardian's Cilium levels need it; the Calico-only levels show as needing Calico.",
+		Category:    "Kubernetes",
+		Design:      tplKubeadmClusterCadetCiliumDesign,
+	},
+	{
 		Slug:        "aio-playground",
 		Name:        "All-in-One playground",
 		Description: "One container running a Percona Server, a PostgreSQL, a PSMDB and a Valkey instance side by side. The cheapest way to have four engines up at once, all four monitored by a PMM server.",
@@ -469,6 +483,43 @@ var tplKubeadmClusterCadetDesign = json.RawMessage(`{
   ],
   "frames": [
     {"id":"tpl-kubeadm","type":"kubeadm","label":"kubeadm-01","kubeadmVersion":"previous","kubeadmStage":"","kubeadmCni":"","x":560,"y":20,"w":400,"h":138}
+  ],
+  "edges": [
+    {"id":"tpl-cadet-edge","from":{"node":"tpl-kubeadm","port":"bottom"},"to":{"node":"tpl-cadet","port":"top"},"type":"directional"}
+  ],
+  "view": {"x":0,"y":0,"z":1}
+}`)
+
+// The Cluster Cadet design with every kubeadm member a Lima VM: a kernel of its own for Falco's
+// eBPF probe, AppArmor and gVisor.
+var tplKubeadmClusterCadetVMDesign = json.RawMessage(`{
+  "nodes": [
+    {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-kube-1","type":"kubeadm","label":"kube01","frameId":"tpl-kubeadm","runtime":"vm","x":574,"y":66},
+    {"id":"tpl-kube-2","type":"kubeadm","label":"kube02","frameId":"tpl-kubeadm","runtime":"vm","x":702,"y":66},
+    {"id":"tpl-kube-3","type":"kubeadm","label":"kube03","frameId":"tpl-kubeadm","runtime":"vm","x":830,"y":66},
+    {"id":"tpl-cadet","type":"clustercadet","label":"clustercadet-01","x":700,"y":240}
+  ],
+  "frames": [
+    {"id":"tpl-kubeadm","type":"kubeadm","label":"kubeadm-01","runtime":"vm","kubeadmVersion":"previous","kubeadmStage":"","kubeadmCni":"","x":560,"y":20,"w":400,"h":138}
+  ],
+  "edges": [
+    {"id":"tpl-cadet-edge","from":{"node":"tpl-kubeadm","port":"bottom"},"to":{"node":"tpl-cadet","port":"top"},"type":"directional"}
+  ],
+  "view": {"x":0,"y":0,"z":1}
+}`)
+
+// The Cluster Cadet design with Cilium as the pod network.
+var tplKubeadmClusterCadetCiliumDesign = json.RawMessage(`{
+  "nodes": [
+    {"id":"tpl-intranet","type":"intranet","label":"Intranet","x":40,"y":40},
+    {"id":"tpl-kube-1","type":"kubeadm","label":"kube01","frameId":"tpl-kubeadm","x":574,"y":66},
+    {"id":"tpl-kube-2","type":"kubeadm","label":"kube02","frameId":"tpl-kubeadm","x":702,"y":66},
+    {"id":"tpl-kube-3","type":"kubeadm","label":"kube03","frameId":"tpl-kubeadm","x":830,"y":66},
+    {"id":"tpl-cadet","type":"clustercadet","label":"clustercadet-01","x":700,"y":240}
+  ],
+  "frames": [
+    {"id":"tpl-kubeadm","type":"kubeadm","label":"kubeadm-01","kubeadmVersion":"previous","kubeadmStage":"","kubeadmCni":"cilium","x":560,"y":20,"w":400,"h":138}
   ],
   "edges": [
     {"id":"tpl-cadet-edge","from":{"node":"tpl-kubeadm","port":"bottom"},"to":{"node":"tpl-cadet","port":"top"},"type":"directional"}

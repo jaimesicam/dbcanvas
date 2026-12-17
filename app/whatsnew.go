@@ -38,6 +38,12 @@ var whatsNewNotes = []releaseNote{
 	{
 		Version: "0.1.4",
 		Date:    "2026-12-17",
+		Title:   "Cluster Cadet templates on VM nodes and with Cilium",
+		Body:    "Two new templates beside Kubernetes (kubeadm) + Cluster Cadet: one whose three kubeadm nodes are Lima virtual machines, for the labs that need a kernel of their own (Falco, AppArmor, gVisor), and one with Cilium as the pod network, for Cilium's NetworkPolicy and transparent encryption.",
+	},
+	{
+		Version: "0.1.4",
+		Date:    "2026-12-17",
 		Title:   "Kubeadm clusters with Cilium",
 		Body:    "A ready Kubeadm cluster can now get Cilium as its pod network, beside Calico and Flannel: Cilium 1.19.4 installed with its CLI, VXLAN between nodes and kube-proxy kept, so NetworkPolicy and CiliumNetworkPolicy are enforced on container and VM members alike. Pick it under Pod network in the frame, kubeadmCni: cilium in a stack file.",
 	},
