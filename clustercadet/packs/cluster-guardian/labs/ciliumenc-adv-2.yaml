@@ -6,7 +6,7 @@ target_time: 600
 setup: |
   mkdir -p /root/.clustercadet
   kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.enable-wireguard}' | grep -q true && echo on > /root/.clustercadet/lab-{{instance}}-enc || echo off > /root/.clustercadet/lab-{{instance}}-enc
-  V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/.*:v\{0,1\}//; s/@.*//')
+  V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
   cilium upgrade --version "$V" --reuse-values --set encryption.enabled=true --set encryption.type=wireguard --set encryption.nodeEncryption=false >/dev/null 2>&1 || true
   cilium status --wait --wait-duration 6m >/dev/null
 task: |
@@ -35,13 +35,13 @@ docs:
   - title: WireGuard transparent encryption
     url: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
 reset: |
-  V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/.*:v\{0,1\}//; s/@.*//')
+  V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
   if [ "$(cat /root/.clustercadet/lab-{{instance}}-enc 2>/dev/null)" != on ]; then
     cilium upgrade --version "$V" --reuse-values --set encryption.enabled=false --set encryption.nodeEncryption=false >/dev/null 2>&1 || true
     cilium status --wait --wait-duration 6m >/dev/null 2>&1 || true
   fi
   rm -f /root/.clustercadet/lab-{{instance}}-enc
 solve: |
-  V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/.*:v\{0,1\}//; s/@.*//')
+  V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
   cilium upgrade --version "$V" --reuse-values --set encryption.nodeEncryption=true >/dev/null
   cilium status --wait --wait-duration 6m >/dev/null

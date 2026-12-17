@@ -17,6 +17,8 @@ setup: |
   for d in web reports client; do kubectl rollout status deploy/$d -n {{ns}} --timeout=240s >/dev/null; done
   kubectl rollout status deploy/outsider -n {{ns}}-legacy --timeout=180s >/dev/null
   printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: default, namespace: {{ns}}}\nspec:\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null
+  # Wait until STRICT reaches the sidecars: the job is refused.
+  for i in $(seq 1 40); do c=$(kubectl exec -n {{ns}}-legacy deploy/outsider -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://reports.{{ns}} 2>/dev/null || true); [ "$c" != 200 ] && break; sleep 3; done
 task: |
   **LL-1262 from Pret Zell:** `{{ns}}` went STRICT last night and the nightly job (`outsider` in `{{ns}}-legacy`, no sidecar) can no
   longer read `reports`. Until the job joins the mesh, let `reports` accept plain text too. `web` and every other workload stay STRICT,

@@ -38,6 +38,7 @@ checks:
         sleep 20
         n=$(kubectl get pods -n {{t}} --no-headers 2>/dev/null | grep -vc Terminating)
         kubectl delete deployment cc-burst -n {{t}} --wait=false >/dev/null 2>&1
+        kubectl delete pods -n {{t}} -l app=cc-burst --grace-period=0 --force >/dev/null 2>&1
         [ "$n" -ge 1 ] && [ "$n" -le 6 ] || { echo "$n Pods ran"; exit 1; }
 solution:
   imperative:
@@ -54,7 +55,9 @@ docs:
   - title: Resource Quotas
     url: https://kubernetes.io/docs/concepts/policy/resource-quotas/
 reset: |
-  kubectl delete deployment cc-burst -n {{t}} --ignore-not-found --wait=false >/dev/null 2>&1; :
+  kubectl delete deployment cc-burst -n {{t}} --ignore-not-found --wait=false >/dev/null 2>&1
+  kubectl delete pods -n {{t}} -l app=cc-burst --grace-period=0 --force >/dev/null 2>&1; :
 solve: |
-  kubectl create quota cap -n {{t}} --hard=pods=6,requests.cpu=1 >/dev/null
+  kubectl delete pods -n {{t}} -l app=cc-burst --grace-period=0 --force >/dev/null 2>&1 || true
+  kubectl create quota cap -n {{t}} --hard=pods=6,requests.cpu=1 --dry-run=client -o yaml | kubectl apply -f - >/dev/null
   printf 'apiVersion: v1\nkind: LimitRange\nmetadata: {name: defaults, namespace: {{t}}}\nspec:\n  limits:\n  - type: Container\n    defaultRequest: {cpu: 100m, memory: 64Mi}\n' | kubectl apply -f - >/dev/null

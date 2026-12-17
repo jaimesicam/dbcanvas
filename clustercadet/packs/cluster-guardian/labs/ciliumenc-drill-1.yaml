@@ -26,4 +26,4 @@ docs:
 reset: |
   rm -f /root/cc-drill-wgkeys.txt
 solve: |
-  kubectl get ciliumnodes -o jsonpath='{range .items[*]}{.metadata.annotations.network\.cilium\.io/wg-pub-key}{"\n"}{end}' | grep -c . > /root/cc-drill-wgkeys.txt; :
+  kubectl get ciliumnodes -o jsonpath='{range .items[*]}{.metadata.annotations.network\.cilium\.io/wg-pub-key}{"\n"}{end}' | grep -c . > /root/cc-drill-wgkeys.txt || true

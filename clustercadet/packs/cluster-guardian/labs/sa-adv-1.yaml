@@ -20,7 +20,7 @@ task: |
   public chat. Make it useless now. `deployer` must keep its name and its `edit` rights, and the Deployment `runner` must keep running
   with fresh credentials.
 hints:
-  - "kubectl --token=$(cat /root/leaked-token.txt) auth whoami: it works. It is bound to the account's UID only."
+  - "kubectl --token=$(cat /root/leaked-token.txt) --kubeconfig=/dev/null --server=<API server> --certificate-authority=/etc/kubernetes/pki/ca.crt auth whoami: it works. It is bound to the account's UID only."
   - "Delete and recreate the ServiceAccount; the RoleBinding refers to it by name and keeps working."
   - "Then kubectl rollout restart deploy/runner -n {{ns}} so its Pods get tokens for the new account."
 checks:
@@ -28,7 +28,7 @@ checks:
     explain: Its account UID no longer exists.
     node_cmd:
       run: |
-        kubectl --token="$(cat /root/leaked-token.txt)" auth whoami >/dev/null 2>&1 && { echo "the leaked token still works"; exit 1; } || exit 0
+        kubectl --token="$(cat /root/leaked-token.txt)" --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt --kubeconfig=/dev/null auth whoami >/dev/null 2>&1 && { echo "the leaked token still works"; exit 1; } || exit 0
   - name: deployer still has edit in {{ns}}
     explain: Same name, new UID, same RoleBinding.
     node_cmd:

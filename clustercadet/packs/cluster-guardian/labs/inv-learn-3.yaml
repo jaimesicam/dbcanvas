@@ -11,6 +11,7 @@ setup: |
   mkdir -p /root/cc-learn; rm -f /root/cc-learn/exitcode.txt
   kubectl delete pod flaky -n {{ns}} --ignore-not-found --wait=true >/dev/null 2>&1 || true
   printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: flaky}\nspec:\n  containers:\n  - {name: flaky, image: "busybox:1.36", command: [sh, -c, "if [ -f /d/x ]; then sleep 86400; else touch /d/x; exit 42; fi"], volumeMounts: [{name: d, mountPath: /d}]}\n  volumes: [{name: d, emptyDir: {}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  for i in $(seq 1 60); do [ "$(kubectl get pod flaky -n {{ns}} -o jsonpath='{.status.containerStatuses[0].lastState.terminated.exitCode}' 2>/dev/null)" = 42 ] && break; sleep 2; done
   kubectl wait --for=condition=Ready pod/flaky -n {{ns}} --timeout=120s >/dev/null
 task: |
   Pod `flaky` in `{{ns}}` crashed once. Write the exit code of that crashed run into `/root/cc-learn/exitcode.txt`.

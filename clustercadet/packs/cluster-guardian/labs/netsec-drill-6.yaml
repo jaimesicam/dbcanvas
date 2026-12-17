@@ -20,7 +20,7 @@ checks:
     explain: "Egress to k8s-app: kube-dns in kube-system on UDP/TCP 53."
     node_cmd:
       run: |
-        kubectl exec c -n {{ns}} -- nslookup kubernetes.default >/dev/null 2>&1 || { echo "c cannot resolve names"; exit 1; }
+        kubectl exec c -n {{ns}} -- nslookup kubernetes.default.svc.cluster.local >/dev/null 2>&1 || { echo "c cannot resolve names"; exit 1; }
         kubectl get networkpolicy allow-dns -n {{ns}} >/dev/null 2>&1 || { echo "no policy allow-dns"; exit 1; }
 solution:
   yaml: |

@@ -16,6 +16,7 @@ setup: |
   metadata: {name: {{name}}, namespace: default}
   spec:
     hostPID: true
+    terminationGracePeriodSeconds: 2
     containers:
     - name: c
       image: busybox:1.36
@@ -36,7 +37,7 @@ checks:
     explain: Deleting the manifest stops the kubelet running it; the mirror Pod disappears with it.
     node_cmd:
       run: |
-        for i in $(seq 1 20); do kubectl get pod {{name}}-{{worker1}} -n default >/dev/null 2>&1 || break; sleep 3; done
+        for i in $(seq 1 15); do kubectl get pod {{name}}-{{worker1}} -n default >/dev/null 2>&1 || break; sleep 3; done
         kubectl get pod {{name}}-{{worker1}} -n default >/dev/null 2>&1 && { echo "{{name}}-{{worker1}} still runs"; exit 1; }
         ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} test -e /etc/kubernetes/manifests/{{name}}.yaml && { echo "its manifest is still on {{worker1}}"; exit 1; }
         exit 0
@@ -61,3 +62,4 @@ reset: |
   ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'rm -f /etc/kubernetes/manifests/{{name}}.yaml; m=/root/.clustercadet/lab-{{instance}}-mode; [ -f $m ] && chmod $(cat $m) /etc/kubernetes/manifests; rm -f $m' 2>/dev/null || true
 solve: |
   ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'rm -f /etc/kubernetes/manifests/{{name}}.yaml; chown root:root /etc/kubernetes/manifests; chmod 755 /etc/kubernetes/manifests'
+  for i in $(seq 1 40); do kubectl get pod {{name}}-{{worker1}} -n default >/dev/null 2>&1 || break; sleep 3; done
