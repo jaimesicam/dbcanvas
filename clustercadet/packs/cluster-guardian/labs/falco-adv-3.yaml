@@ -31,8 +31,8 @@ checks:
         seen() { for i in 1 2 3 4 5 6 7 8; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
         kubectl -n falco rollout status ds/falco --timeout=60s >/dev/null 2>&1 || { echo "Falco is not ready"; exit 1; }
         c=$(cid {{ns}} app)
-        kubectl exec -n {{ns}} app -- cat /etc/shadow >/dev/null 2>&1
         for i in 1 2 3 4 5 6 7 8 9 10; do
+          [ $((i % 3)) = 1 ] && kubectl exec -n {{ns}} app -- cat /etc/shadow >/dev/null 2>&1
           ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "grep -F 'CC sensitive file read' /var/log/falco/events.log 2>/dev/null" | grep -q "$c" && exit 0
           sleep 2
         done
@@ -43,9 +43,14 @@ checks:
       run: |
         cid() { kubectl get pod "$2" -n "$1" -o jsonpath='{.status.containerStatuses[0].containerID}' | sed 's#.*://##' | cut -c1-12; }
         ev() { kubectl logs -n falco -l app=falco --since=180s --tail=-1 --max-log-requests=10 2>/dev/null | grep '^{'; }
-        seen() { for i in 1 2 3 4 5 6 7 8; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
+        seen() { for i in 1 2 3; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
         c=$(cid {{ns}} app)
-        seen "CC sensitive file read" "$c" || { echo "the event is not on stdout any more"; exit 1; }
+        ok=
+        for t in 1 2 3; do
+          kubectl exec -n {{ns}} app -- cat /etc/shadow >/dev/null 2>&1
+          seen "CC sensitive file read" "$c" && { ok=1; break; }
+        done
+        [ -n "$ok" ] || { echo "the event is not on stdout any more"; exit 1; }
 solution:
   imperative:
     - kubectl edit cm falco-config -n falco   # file_output.enabled true, filename /var/log/falco/events.log
@@ -61,4 +66,4 @@ solve: |
   kubectl -n falco get cm falco-config -o yaml | sed '/file_output:/,/filename:/ s/enabled: false/enabled: true/' | kubectl apply -f - >/dev/null
   kubectl -n falco rollout restart ds/falco >/dev/null
   kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
-  sleep 3
+  sleep 25

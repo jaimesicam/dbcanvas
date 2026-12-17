@@ -59,4 +59,4 @@ solve: |
   rm -f /tmp/cc-rules-{{instance}}.yaml
   kubectl -n falco rollout restart ds/falco >/dev/null
   kubectl -n falco rollout status ds/falco --timeout=300s >/dev/null
-  sleep 3
+  sleep 25
