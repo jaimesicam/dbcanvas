@@ -1,0 +1,29 @@
+id: lpr-drill-6
+skill: least-privilege-rbac
+kind: drill
+area: hardening
+title: View for a group
+scope: namespace
+target_time: 40
+variables:
+  ns: [cc-drill-grp]
+  g: [auditors, support]
+namespaces: ["{{ns}}"]
+task: |
+  Let every member of the group `{{g}}` read (the `view` ClusterRole) in `{{ns}}` only, with a RoleBinding `{{g}}-view`.
+hints: []
+checks:
+  - name: "{{g}} can read in {{ns}}, not elsewhere"
+    explain: kubectl create rolebinding {{g}}-view -n {{ns}} --clusterrole=view --group={{g}}
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i list pods -n {{ns}} --as=someone --as-group={{g}})" = yes ] || { echo "{{g}} cannot list Pods in {{ns}}"; exit 1; }
+        [ "$(kubectl auth can-i list pods -n default --as=someone --as-group={{g}})" = no ] || { echo "{{g}} can read outside {{ns}}"; exit 1; }
+solution:
+  imperative:
+    - kubectl create rolebinding {{g}}-view -n {{ns}} --clusterrole=view --group={{g}}
+docs:
+  - title: RBAC, RoleBinding examples
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-examples
+solve: |
+  kubectl create rolebinding {{g}}-view -n {{ns}} --clusterrole=view --group={{g}} >/dev/null

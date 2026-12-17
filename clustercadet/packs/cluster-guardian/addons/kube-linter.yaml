@@ -3,9 +3,10 @@ title: kube-linter (manifest linting, as /usr/local/bin/kube-linter)
 check: |
   /usr/local/bin/kube-linter version >/dev/null 2>&1
 install: |
+  # Pinned release; change the version here to upgrade.
   case "$(uname -m)" in aarch64|arm64) f=kube-linter-linux_arm64.tar.gz;; *) f=kube-linter-linux.tar.gz;; esac
   d=$(mktemp -d)
-  curl -fsSL --retry 3 -o $d/k.tgz https://github.com/stackrox/kube-linter/releases/latest/download/$f
+  curl -fsSL --retry 3 -o $d/k.tgz https://github.com/stackrox/kube-linter/releases/download/v0.8.3/$f
   tar -xzf $d/k.tgz -C $d
   install -m 0755 $d/kube-linter /usr/local/bin/kube-linter
   rm -rf $d

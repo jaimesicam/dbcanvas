@@ -1,0 +1,35 @@
+id: audit-drill-5
+skill: audit-logs
+kind: drill
+area: runtime
+title: Skip the first stage
+scope: node
+target_time: 45
+setup: |
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n- level: Metadata\n' > /root/cc-drill-audit.yaml
+task: |
+  Edit the audit policy `/root/cc-drill-audit.yaml` on {{control_plane}} so that no event is written for the `RequestReceived` stage. Keep its rule.
+hints: []
+checks:
+  - name: RequestReceived is omitted for the whole policy
+    explain: "omitStages: [RequestReceived] at the top level"
+    node_cmd:
+      run: |
+        f=/root/cc-drill-audit.yaml
+        grep -qE '^omitStages:' $f || { echo "no top-level omitStages"; exit 1; }
+        awk '/^omitStages:/{f=1} f' $f | head -3 | grep -q RequestReceived || { echo "omitStages does not list RequestReceived"; exit 1; }
+        grep -qE '^- level: Metadata' $f || { echo "the Metadata rule is gone"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: audit.k8s.io/v1
+    kind: Policy
+    omitStages: [RequestReceived]
+    rules:
+    - level: Metadata
+docs:
+  - title: Auditing
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/
+reset: |
+  rm -f /root/cc-drill-audit.yaml
+solve: |
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nomitStages: [RequestReceived]\nrules:\n- level: Metadata\n' > /root/cc-drill-audit.yaml

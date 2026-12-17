@@ -1,0 +1,29 @@
+id: vap-drill-5
+skill: admission-policies
+kind: drill
+area: supply-chain
+title: Audit only, fast
+scope: cluster
+target_time: 45
+setup: |
+  printf 'apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicy\nmetadata: {name: cc-drill-replicas-{{instance}}}\nspec:\n  failurePolicy: Fail\n  matchConstraints:\n    resourceRules:\n    - apiGroups: [apps]\n      apiVersions: [v1]\n      operations: [CREATE, UPDATE]\n      resources: [deployments]\n  validations:\n  - expression: "object.spec.replicas <= 5"\n    message: at most 5 replicas\n' | kubectl apply -f - >/dev/null
+  printf 'apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicyBinding\nmetadata: {name: cc-drill-replicas-{{instance}}}\nspec:\n  policyName: cc-drill-replicas-{{instance}}\n  validationActions: [Deny]\n  matchResources:\n    namespaceSelector:\n      matchLabels: {cc-drill: "{{instance}}"}\n' | kubectl apply -f - >/dev/null
+task: |
+  The binding `cc-drill-replicas-{{instance}}` denies requests. Make it only record violations in the audit log instead.
+hints: []
+checks:
+  - name: The binding's only action is Audit
+    explain: "validationActions: [Audit]"
+    node_cmd:
+      run: '[ "$(kubectl get validatingadmissionpolicybinding cc-drill-replicas-{{instance}} -o jsonpath={.spec.validationActions})" = "[\"Audit\"]" ] || { echo "its actions are $(kubectl get validatingadmissionpolicybinding cc-drill-replicas-{{instance}} -o jsonpath={.spec.validationActions})"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl patch validatingadmissionpolicybinding cc-drill-replicas-{{instance}} --type merge -p '{\"spec\":{\"validationActions\":[\"Audit\"]}}'"
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+reset: |
+  kubectl delete validatingadmissionpolicybinding cc-drill-replicas-{{instance}} --ignore-not-found >/dev/null
+  kubectl delete validatingadmissionpolicy cc-drill-replicas-{{instance}} --ignore-not-found >/dev/null
+solve: |
+  kubectl patch validatingadmissionpolicybinding cc-drill-replicas-{{instance}} --type merge -p '{"spec":{"validationActions":["Audit"]}}' >/dev/null

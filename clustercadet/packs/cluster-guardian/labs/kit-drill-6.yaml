@@ -1,0 +1,36 @@
+id: kit-drill-6
+skill: working-kit
+kind: drill
+area: setup
+title: Sprint, count by label
+scope: namespace
+target_time: 30
+variables:
+  ns: [cc-drill-count]
+  n: ["2", "3"]
+namespaces: ["{{ns}}"]
+setup: |
+  for i in 1 2 3; do
+    if [ $i -le {{n}} ]; then t=web; else t=db; fi
+    kubectl run p$i -n {{ns}} --image=busybox:1.36 --labels=tier=$t -- sleep 3600 >/dev/null 2>&1 || true
+  done
+  kubectl run p4 -n {{ns}} --image=busybox:1.36 --labels=tier=db -- sleep 3600 >/dev/null 2>&1 || true
+  rm -f /root/cc-drill-count.txt
+task: |
+  Write how many Pods in `{{ns}}` carry the label `tier=web` into `/root/cc-drill-count.txt`.
+hints: []
+checks:
+  - name: The count
+    explain: kubectl get pods -n {{ns}} -l tier=web --no-headers | wc -l
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-count.txt 2>/dev/null)" = {{n}} ] || { echo "not the count"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get pods -n {{ns}} -l tier=web --no-headers | wc -l > /root/cc-drill-count.txt
+docs:
+  - title: Labels and selectors
+    url: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
+reset: |
+  rm -f /root/cc-drill-count.txt
+solve: |
+  kubectl get pods -n {{ns}} -l tier=web --no-headers | wc -l > /root/cc-drill-count.txt

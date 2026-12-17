@@ -1,0 +1,32 @@
+id: scan-drill-5
+skill: image-scanning
+kind: drill
+area: supply-chain
+title: Only what can be fixed
+scope: node
+target_time: 60
+variables:
+  img: ["alpine:3.12", "nginx:1.19-alpine"]
+setup: |
+  trivy image --skip-db-update --quiet --severity CRITICAL,HIGH --format json {{img}} >/dev/null 2>&1 || true
+  rm -f /root/cc-drill-fixable.txt
+task: |
+  Count the HIGH and CRITICAL vulnerabilities in `{{img}}` that already have a fix, and write the number into `/root/cc-drill-fixable.txt`.
+hints: []
+checks:
+  - name: The count of fixable findings
+    explain: trivy image --skip-db-update --severity HIGH,CRITICAL --ignore-unfixed -f json {{img}} | jq '[.Results[].Vulnerabilities[]?] | length'
+    node_cmd:
+      run: |
+        want=$(trivy image --skip-db-update --quiet --severity HIGH,CRITICAL --ignore-unfixed --format json {{img}} 2>/dev/null | jq '[.Results[]?.Vulnerabilities[]?] | length')
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-drill-fixable.txt 2>/dev/null)" = "$want" ] || { echo "not the count"; exit 1; }
+solution:
+  imperative:
+    - trivy image --skip-db-update --severity HIGH,CRITICAL --ignore-unfixed -f json {{img}} | jq '[.Results[]?.Vulnerabilities[]?] | length'
+docs:
+  - title: Trivy, vulnerability filtering
+    url: https://trivy.dev/latest/docs/configuration/filtering/
+reset: |
+  rm -f /root/cc-drill-fixable.txt
+solve: |
+  trivy image --skip-db-update --quiet --severity HIGH,CRITICAL --ignore-unfixed --format json {{img}} 2>/dev/null | jq '[.Results[]?.Vulnerabilities[]?] | length' > /root/cc-drill-fixable.txt

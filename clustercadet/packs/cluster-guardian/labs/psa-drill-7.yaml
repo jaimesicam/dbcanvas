@@ -1,0 +1,28 @@
+id: psa-drill-7
+skill: pod-security
+kind: drill
+area: microservices
+title: Audit restricted, fast
+scope: namespace
+target_time: 30
+variables:
+  ns: [cc-drill-psa7]
+namespaces: ["{{ns}}"]
+task: |
+  Make the API server record an audit annotation for every Pod in `{{ns}}` that breaks the `restricted` standard, without rejecting or warning.
+hints: []
+checks:
+  - name: The audit label is restricted
+    explain: kubectl label namespace {{ns}} pod-security.kubernetes.io/audit=restricted
+    node_cmd:
+      run: |
+        [ "$(kubectl get ns {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/audit}')" = restricted ] || { echo "no audit=restricted label"; exit 1; }
+        [ -z "$(kubectl get ns {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')" ] || { echo "enforce was set too"; exit 1; }
+solution:
+  imperative:
+    - kubectl label namespace {{ns}} pod-security.kubernetes.io/audit=restricted
+docs:
+  - title: Pod Security Admission
+    url: https://kubernetes.io/docs/concepts/security/pod-security-admission/
+solve: |
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/audit=restricted --overwrite >/dev/null

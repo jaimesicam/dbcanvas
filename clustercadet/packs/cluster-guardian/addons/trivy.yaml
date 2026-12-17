@@ -5,8 +5,8 @@ check: |
 install: |
   command -v jq >/dev/null 2>&1 || { export DEBIAN_FRONTEND=noninteractive; apt-get update -qq >/dev/null 2>&1 || true; apt-get install -y -qq jq >/dev/null; }
   # The binary, copied out of the project's image (the right architecture comes with it).
-  ctr -n k8s.io images pull docker.io/aquasec/trivy:latest >/dev/null
-  ctr -n k8s.io run --rm --mount type=bind,src=/usr/local/bin,dst=/out,options=rbind:rw docker.io/aquasec/trivy:latest cc-trivycopy-$$ cp /usr/local/bin/trivy /out/trivy
+  ctr -n k8s.io images pull docker.io/aquasec/trivy:0.76.1 >/dev/null
+  ctr -n k8s.io run --rm --mount type=bind,src=/usr/local/bin,dst=/out,options=rbind:rw docker.io/aquasec/trivy:0.76.1 cc-trivycopy-$$ cp /usr/local/bin/trivy /out/trivy
   chmod 755 /usr/local/bin/trivy
   # The database once, so labs scan without waiting for it.
   HOME=/root trivy image --download-db-only --cache-dir /root/.cache/trivy -q

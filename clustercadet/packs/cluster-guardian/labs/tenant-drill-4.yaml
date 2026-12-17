@@ -1,0 +1,39 @@
+id: tenant-drill-4
+skill: tenant-isolation
+kind: drill
+area: microservices
+title: A default memory limit
+scope: namespace
+target_time: 60
+variables:
+  ns: [cc-drill-tenant4]
+  mem: [256Mi, 512Mi]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete limitrange -n {{ns}} --all >/dev/null 2>&1 || true
+task: |
+  Give every container created in `{{ns}}` without a memory limit a limit of {{mem}}, with a LimitRange named `defaults`.
+hints: []
+checks:
+  - name: The LimitRange sets a default memory limit
+    explain: "limits: [{type: Container, default: {memory: {{mem}}}}]"
+    node_cmd:
+      run: |
+        v=$(kubectl get limitrange defaults -n {{ns}} -o jsonpath='{range .spec.limits[?(@.type=="Container")]}{.default.memory}{end}' 2>/dev/null)
+        [ "$v" = "{{mem}}" ] || { echo "the default memory limit is ${v:-missing}"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: LimitRange
+    metadata: {name: defaults, namespace: {{ns}}}
+    spec:
+      limits:
+      - type: Container
+        default: {memory: {{mem}}}
+docs:
+  - title: Limit Ranges
+    url: https://kubernetes.io/docs/concepts/policy/limit-range/
+reset: |
+  kubectl delete limitrange defaults -n {{ns}} --ignore-not-found >/dev/null
+solve: |
+  printf 'apiVersion: v1\nkind: LimitRange\nmetadata: {name: defaults, namespace: {{ns}}}\nspec:\n  limits:\n  - type: Container\n    default: {memory: {{mem}}}\n' | kubectl apply -f - >/dev/null

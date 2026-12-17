@@ -3,9 +3,10 @@ title: kubesec (manifest risk scoring, as /usr/local/bin/kubesec)
 check: |
   /usr/local/bin/kubesec version >/dev/null 2>&1
 install: |
+  # Pinned release; change the version here to upgrade.
   case "$(uname -m)" in aarch64|arm64) a=arm64;; *) a=amd64;; esac
   d=$(mktemp -d)
-  curl -fsSL --retry 3 -o $d/k.tgz https://github.com/controlplaneio/kubesec/releases/latest/download/kubesec_linux_$a.tar.gz
+  curl -fsSL --retry 3 -o $d/k.tgz https://github.com/controlplaneio/kubesec/releases/download/v2.15.0/kubesec_linux_$a.tar.gz
   tar -xzf $d/k.tgz -C $d kubesec
   install -m 0755 $d/kubesec /usr/local/bin/kubesec
   rm -rf $d

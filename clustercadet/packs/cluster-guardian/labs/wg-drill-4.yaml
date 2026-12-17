@@ -1,0 +1,29 @@
+id: wg-drill-4
+skill: node-encryption
+kind: drill
+area: microservices
+title: Drop the node override
+scope: cluster
+target_time: 40
+setup: |
+  printf 'apiVersion: projectcalico.org/v3\nkind: FelixConfiguration\nmetadata: {name: node.{{worker2}}}\nspec:\n  wireguardEnabled: false\n' | kubectl apply -f - >/dev/null
+task: |
+  A FelixConfiguration for {{worker2}} alone switches WireGuard off on that node. Remove that override, and only that one.
+hints: []
+checks:
+  - name: No per-node override for {{worker2}}
+    explain: kubectl delete felixconfiguration node.{{worker2}}
+    node_cmd:
+      run: |
+        kubectl get felixconfiguration node.{{worker2}} >/dev/null 2>&1 && { echo "node.{{worker2}} is still there"; exit 1; }
+        kubectl get felixconfiguration default >/dev/null 2>&1 || { echo "the default FelixConfiguration was deleted"; exit 1; }
+solution:
+  imperative:
+    - kubectl delete felixconfiguration node.{{worker2}}
+docs:
+  - title: Felix configuration
+    url: https://docs.tigera.io/calico/latest/reference/resources/felixconfig
+reset: |
+  kubectl delete felixconfiguration node.{{worker2}} --ignore-not-found >/dev/null 2>&1 || :
+solve: |
+  kubectl delete felixconfiguration node.{{worker2}} --ignore-not-found >/dev/null

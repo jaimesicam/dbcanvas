@@ -1,0 +1,32 @@
+id: supply-drill-6
+skill: supply-chain
+kind: drill
+area: supply-chain
+title: Pin it, fast
+scope: namespace
+target_time: 60
+variables:
+  ns: [cc-drill-pin]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null 2>&1 || true
+  kubectl rollout status deploy/web -n {{ns}} --timeout=120s >/dev/null
+task: |
+  Pin Deployment `web` in `{{ns}}` to the digest of the image its Pod runs now.
+hints: []
+checks:
+  - name: web uses a digest
+    explain: "kubectl set image deploy/web -n {{ns}} nginx=<imageID of its Pod>"
+    node_cmd:
+      run: |
+        i=$(kubectl get deploy web -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+        case "$i" in *@sha256:*) ;; *) echo "the image is $i"; exit 1;; esac
+solution:
+  imperative:
+    - "kubectl set image deploy/web -n {{ns}} nginx=$(kubectl get pods -n {{ns}} -l app=web -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')"
+docs:
+  - title: Images, image names
+    url: https://kubernetes.io/docs/concepts/containers/images/#image-names
+solve: |
+  d=$(kubectl get pods -n {{ns}} -l app=web -o jsonpath='{.items[0].status.containerStatuses[0].imageID}')
+  kubectl set image deploy/web -n {{ns}} nginx="$d" >/dev/null

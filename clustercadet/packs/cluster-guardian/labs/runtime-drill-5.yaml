@@ -1,0 +1,35 @@
+id: runtime-drill-5
+skill: runtime-forensics
+kind: drill
+area: runtime
+title: Which Pod is privileged?
+scope: namespace
+target_time: 45
+variables:
+  ns: [cc-drill-priv]
+  bad: [db, cache]
+namespaces: ["{{ns}}"]
+setup: |
+  for p in web db cache; do
+    if [ $p = {{bad}} ]; then o='{"spec":{"containers":[{"name":"c","image":"busybox:1.36","command":["sleep","3600"],"securityContext":{"privileged":true}}]}}'; else o='{}'; fi
+    kubectl run $p -n {{ns}} --image=busybox:1.36 --overrides="$o" -- sleep 3600 >/dev/null 2>&1 || true
+  done
+  rm -f /root/cc-drill-priv.txt
+task: |
+  One Pod in `{{ns}}` runs a privileged container. Write its name into `/root/cc-drill-priv.txt`.
+hints: []
+checks:
+  - name: The Pod
+    explain: "kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[*].securityContext.privileged}{\"\\n\"}{end}'"
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-priv.txt 2>/dev/null)" = {{bad}} ] || { echo "not the Pod"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl get pods -n {{ns}} -o jsonpath='{range .items[*]}{.metadata.name} {.spec.containers[*].securityContext.privileged}{\"\\n\"}{end}'"
+docs:
+  - title: Security context
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+reset: |
+  rm -f /root/cc-drill-priv.txt
+solve: |
+  echo {{bad}} > /root/cc-drill-priv.txt

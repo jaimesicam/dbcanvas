@@ -1,0 +1,37 @@
+id: audit-drill-6
+skill: audit-logs
+kind: drill
+area: runtime
+title: Secrets first
+scope: node
+target_time: 60
+setup: |
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n- level: RequestResponse\n  resources:\n  - group: ""\n    resources: [configmaps]\n- level: None\n' > /root/cc-drill-audit2.yaml
+task: |
+  In the audit policy `/root/cc-drill-audit2.yaml` on {{control_plane}}, add a rule that records Secrets at the `Metadata` level only, and make sure
+  it is the rule that applies to Secrets.
+hints: []
+checks:
+  - name: The first rule logs Secrets at Metadata
+    explain: Rules are matched in order, so the Secrets rule goes first.
+    node_cmd:
+      run: |
+        r=$(awk '/^- level:/{n++} n==1' /root/cc-drill-audit2.yaml)
+        echo "$r" | grep -q '^- level: Metadata' && echo "$r" | grep -q secrets || { echo "the first rule is not a Metadata rule for secrets"; exit 1; }
+        grep -q configmaps /root/cc-drill-audit2.yaml || { echo "the configmaps rule is gone"; exit 1; }
+solution:
+  yaml: |
+    rules:
+    - level: Metadata
+      resources:
+      - group: ""
+        resources: [secrets]
+    - level: RequestResponse
+      ...
+docs:
+  - title: Audit policy
+    url: https://kubernetes.io/docs/tasks/debug/debug-cluster/audit/#audit-policy
+reset: |
+  rm -f /root/cc-drill-audit2.yaml
+solve: |
+  printf 'apiVersion: audit.k8s.io/v1\nkind: Policy\nrules:\n- level: Metadata\n  resources:\n  - group: ""\n    resources: [secrets]\n- level: RequestResponse\n  resources:\n  - group: ""\n    resources: [configmaps]\n- level: None\n' > /root/cc-drill-audit2.yaml

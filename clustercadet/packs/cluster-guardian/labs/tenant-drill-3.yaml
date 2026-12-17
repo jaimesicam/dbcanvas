@@ -1,0 +1,31 @@
+id: tenant-drill-3
+skill: tenant-isolation
+kind: drill
+area: microservices
+title: Cap the Pods, fast
+scope: namespace
+target_time: 40
+variables:
+  ns: [cc-drill-tenant3]
+  n: ["10", "20"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete resourcequota -n {{ns}} --all >/dev/null 2>&1 || true
+task: |
+  Limit `{{ns}}` to {{n}} Pods with a ResourceQuota named `pods`.
+hints: []
+checks:
+  - name: The quota caps Pods at {{n}}
+    explain: kubectl create quota pods -n {{ns}} --hard=pods={{n}}
+    node_cmd:
+      run: '[ "$(kubectl get resourcequota pods -n {{ns}} -o jsonpath={.spec.hard.pods} 2>/dev/null)" = "{{n}}" ] || { echo "no quota of {{n}} Pods"; exit 1; }'
+solution:
+  imperative:
+    - kubectl create quota pods -n {{ns}} --hard=pods={{n}}
+docs:
+  - title: Resource Quotas
+    url: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+reset: |
+  kubectl delete resourcequota pods -n {{ns}} --ignore-not-found >/dev/null
+solve: |
+  kubectl create quota pods -n {{ns}} --hard=pods={{n}} >/dev/null

@@ -1,0 +1,36 @@
+id: apparmor-drill-4
+skill: apparmor-profiles
+kind: drill
+area: hardening
+title: Which profile confines it?
+scope: namespace
+target_time: 45
+variables:
+  ns: [cc-drill-aa]
+  prof: [cc-drill-web, cc-drill-api]
+namespaces: ["{{ns}}"]
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile {{prof}} flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  signal,\n}\n" > /etc/apparmor.d/{{prof}}; apparmor_parser -r /etc/apparmor.d/{{prof}}'
+  kubectl run app -n {{ns}} --image=nginx:1.27 --overrides='{"spec":{"nodeName":"{{worker1}}","securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"{{prof}}"}}}}' >/dev/null 2>&1 || true
+  kubectl wait --for=condition=Ready pod/app -n {{ns}} --timeout=120s >/dev/null
+  rm -f /root/cc-drill-aa.txt
+task: |
+  Write the name of the AppArmor profile that confines Pod `app` in `{{ns}}` into `/root/cc-drill-aa.txt`.
+hints: []
+checks:
+  - name: The profile
+    explain: kubectl get pod app -n {{ns}} -o jsonpath='{.spec.securityContext.appArmorProfile.localhostProfile}'
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-aa.txt 2>/dev/null)" = {{prof}} ] || { echo "not the profile"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get pod app -n {{ns}} -o jsonpath='{.spec.securityContext.appArmorProfile.localhostProfile}' > /root/cc-drill-aa.txt
+docs:
+  - title: Restrict a container's access with AppArmor
+    url: https://kubernetes.io/docs/tutorials/security/apparmor/
+reset: |
+  rm -f /root/cc-drill-aa.txt
+  kubectl delete pod app -n {{ns}} --ignore-not-found --wait=true >/dev/null 2>&1 || true
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'apparmor_parser -R /etc/apparmor.d/{{prof}} >/dev/null 2>&1; rm -f /etc/apparmor.d/{{prof}}' || true
+solve: |
+  kubectl get pod app -n {{ns}} -o jsonpath='{.spec.securityContext.appArmorProfile.localhostProfile}' > /root/cc-drill-aa.txt

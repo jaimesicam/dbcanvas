@@ -1,0 +1,36 @@
+id: wg-drill-3
+skill: node-encryption
+kind: drill
+area: microservices
+title: Is it on?
+scope: cluster
+target_time: 25
+variables:
+  state: ["true", "false"]
+setup: |
+  mkdir -p /root/.clustercadet; [ -f /root/.clustercadet/lab-{{instance}}-wg ] || kubectl get felixconfiguration default -o jsonpath='{.spec.wireguardEnabled}' > /root/.clustercadet/lab-{{instance}}-wg 2>/dev/null || true
+  kubectl patch felixconfiguration default --type merge -p '{"spec":{"wireguardEnabled":{{state}}}}' >/dev/null
+  rm -f /root/cc-drill-wg.txt
+task: |
+  Is Calico's WireGuard encryption turned on for the cluster? Write `true` or `false` into `/root/cc-drill-wg.txt`.
+hints: []
+checks:
+  - name: The answer matches the FelixConfiguration
+    explain: kubectl get felixconfiguration default -o jsonpath='{.spec.wireguardEnabled}'
+    node_cmd:
+      run: |
+        want=$(kubectl get felixconfiguration default -o jsonpath='{.spec.wireguardEnabled}'); [ "$want" = true ] || want=false
+        [ "$(tr -d '[:space:]' < /root/cc-drill-wg.txt 2>/dev/null)" = "$want" ] || { echo "not the setting"; exit 1; }
+solution:
+  imperative:
+    - kubectl get felixconfiguration default -o jsonpath='{.spec.wireguardEnabled}'
+docs:
+  - title: Encrypt in-cluster pod traffic
+    url: https://docs.tigera.io/calico/latest/network-policy/encrypt-cluster-pod-traffic
+reset: |
+  rm -f /root/cc-drill-wg.txt
+  w=$(cat /root/.clustercadet/lab-{{instance}}-wg 2>/dev/null); [ "$w" = true ] || w=false
+  kubectl patch felixconfiguration default --type merge -p "{\"spec\":{\"wireguardEnabled\":$w}}" >/dev/null 2>&1 || :
+  rm -f /root/.clustercadet/lab-{{instance}}-wg
+solve: |
+  echo {{state}} > /root/cc-drill-wg.txt

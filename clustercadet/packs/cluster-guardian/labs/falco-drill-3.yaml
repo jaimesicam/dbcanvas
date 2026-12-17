@@ -1,0 +1,36 @@
+id: falco-drill-3
+skill: falco-runtime
+kind: drill
+area: runtime
+title: Turn a rule off
+scope: cluster
+target_time: 60
+setup: |
+  bash /root/.clustercadet/falco-restore.sh
+task: |
+  In Falco's custom rules file (ConfigMap `falco-custom-rules` in `falco`, key `50-custom-rules.yaml`), disable the rule
+  `CC shell spawned in container` without touching the base rules. You don't need to restart Falco.
+hints: []
+checks:
+  - name: The rule is disabled by an override
+    explain: "- rule: CC shell spawned in container / enabled: false / override: {enabled: replace}"
+    node_cmd:
+      run: |
+        c=$(kubectl get cm falco-custom-rules -n falco -o jsonpath='{.data.50-custom-rules\.yaml}')
+        echo "$c" | grep -A3 -- '- rule: CC shell spawned in container' | grep -q 'enabled: false' || { echo "no override that sets enabled: false"; exit 1; }
+        echo "$c" | grep -A4 -- '- rule: CC shell spawned in container' | grep -q 'enabled: replace' || { echo "the override needs override: {enabled: replace}"; exit 1; }
+solution:
+  yaml: |
+    - rule: CC shell spawned in container
+      enabled: false
+      override:
+        enabled: replace
+docs:
+  - title: Overriding rules
+    url: https://falco.org/docs/concepts/rules/overriding/
+reset: |
+  bash /root/.clustercadet/falco-restore.sh
+solve: |
+  printf -- '- rule: CC shell spawned in container\n  enabled: false\n  override:\n    enabled: replace\n' > /tmp/cc-drill-falco3.yaml
+  kubectl -n falco create configmap falco-custom-rules --from-file=50-custom-rules.yaml=/tmp/cc-drill-falco3.yaml --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  rm -f /tmp/cc-drill-falco3.yaml

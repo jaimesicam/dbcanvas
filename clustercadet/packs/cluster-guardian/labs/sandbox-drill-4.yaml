@@ -1,0 +1,39 @@
+id: sandbox-drill-4
+skill: runtime-sandbox
+kind: drill
+area: runtime
+title: Which Pod is sandboxed?
+scope: namespace
+target_time: 45
+variables:
+  ns: [cc-drill-sandbox2]
+  sb: [b, c]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: cc-drill-gvisor2}\nhandler: runsc\n' | kubectl apply -f - >/dev/null
+  for p in a b c; do
+    if [ $p = {{sb}} ]; then o='{"spec":{"runtimeClassName":"cc-drill-gvisor2"}}'; else o='{}'; fi
+    kubectl run $p -n {{ns}} --image=busybox:1.36 --overrides="$o" -- sleep 3600 >/dev/null 2>&1 || true
+  done
+  kubectl wait --for=condition=Ready pod --all -n {{ns}} --timeout=120s >/dev/null
+  rm -f /root/cc-drill-sandbox.txt
+task: |
+  One Pod in `{{ns}}` runs in a gVisor sandbox. Write its name into `/root/cc-drill-sandbox.txt`.
+hints: []
+checks:
+  - name: The sandboxed Pod
+    explain: kubectl get pods -n {{ns}} -o custom-columns=NAME:.metadata.name,RC:.spec.runtimeClassName
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-sandbox.txt 2>/dev/null)" = {{sb}} ] || { echo "not the Pod"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get pods -n {{ns}} -o custom-columns=NAME:.metadata.name,RC:.spec.runtimeClassName
+docs:
+  - title: Runtime Class
+    url: https://kubernetes.io/docs/concepts/containers/runtime-class/
+reset: |
+  rm -f /root/cc-drill-sandbox.txt
+  kubectl delete pod --all -n {{ns}} --wait=true >/dev/null 2>&1 || true
+  kubectl delete runtimeclass cc-drill-gvisor2 --ignore-not-found >/dev/null
+solve: |
+  echo {{sb}} > /root/cc-drill-sandbox.txt

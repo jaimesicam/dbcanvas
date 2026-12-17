@@ -1,0 +1,38 @@
+id: mtls-drill-3
+skill: mesh-mtls
+kind: drill
+area: microservices
+title: One workload stays permissive
+scope: namespace
+target_time: 50
+variables:
+  ns: [cc-drill-mtls3]
+  app: [legacy, billing-v1]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+task: |
+  In `{{ns}}`, create a PeerAuthentication `{{app}}-permissive` that lets the Pods labelled `app={{app}}` accept plain text as well as mutual TLS.
+hints: []
+checks:
+  - name: A PERMISSIVE policy for app={{app}}
+    explain: "selector.matchLabels.app: {{app}}, mtls.mode: PERMISSIVE"
+    node_cmd:
+      run: |
+        v=$(kubectl get peerauthentication {{app}}-permissive -n {{ns}} -o jsonpath='{.spec.selector.matchLabels.app}|{.spec.mtls.mode}' 2>/dev/null)
+        [ "$v" = "{{app}}|PERMISSIVE" ] || { echo "it is ${v:-missing}"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: security.istio.io/v1
+    kind: PeerAuthentication
+    metadata: {name: {{app}}-permissive, namespace: {{ns}}}
+    spec:
+      selector: {matchLabels: {app: {{app}}}}
+      mtls: {mode: PERMISSIVE}
+docs:
+  - title: PeerAuthentication
+    url: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+reset: |
+  kubectl delete peerauthentication {{app}}-permissive -n {{ns}} --ignore-not-found >/dev/null 2>&1 || true
+solve: |
+  for i in $(seq 1 10); do printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: {{app}}-permissive, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: {{app}}}}\n  mtls: {mode: PERMISSIVE}\n' | kubectl apply -f - >/dev/null 2>&1 && break; sleep 3; done; :

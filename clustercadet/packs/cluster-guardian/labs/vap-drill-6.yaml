@@ -1,0 +1,33 @@
+id: vap-drill-6
+skill: admission-policies
+kind: drill
+area: supply-chain
+title: Which policy does it bind?
+scope: cluster
+target_time: 30
+variables:
+  b: [cc-drill-guard, cc-drill-gate]
+setup: |
+  printf 'apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicy\nmetadata: {name: cc-drill-replicas-{{instance}}}\nspec:\n  failurePolicy: Fail\n  matchConstraints:\n    resourceRules:\n    - apiGroups: [apps]\n      apiVersions: [v1]\n      operations: [CREATE, UPDATE]\n      resources: [deployments]\n  validations:\n  - expression: "object.spec.replicas <= 5"\n    message: at most 5 replicas\n' | kubectl apply -f - >/dev/null
+  printf 'apiVersion: admissionregistration.k8s.io/v1\nkind: ValidatingAdmissionPolicyBinding\nmetadata: {name: {{b}}-{{instance}}}\nspec:\n  policyName: cc-drill-replicas-{{instance}}\n  validationActions: [Warn]\n  matchResources:\n    namespaceSelector:\n      matchLabels: {cc-drill: "{{instance}}"}\n' | kubectl apply -f - >/dev/null
+  rm -f /root/cc-drill-vap.txt
+task: |
+  Write the name of the ValidatingAdmissionPolicy that the binding `{{b}}-{{instance}}` applies into `/root/cc-drill-vap.txt`.
+hints: []
+checks:
+  - name: The policy
+    explain: kubectl get validatingadmissionpolicybinding {{b}}-{{instance}} -o jsonpath='{.spec.policyName}'
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-vap.txt 2>/dev/null)" = cc-drill-replicas-{{instance}} ] || { echo "not the policy"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get validatingadmissionpolicybinding {{b}}-{{instance}} -o jsonpath='{.spec.policyName}' > /root/cc-drill-vap.txt
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+reset: |
+  rm -f /root/cc-drill-vap.txt
+  kubectl delete validatingadmissionpolicybinding {{b}}-{{instance}} --ignore-not-found >/dev/null
+  kubectl delete validatingadmissionpolicy cc-drill-replicas-{{instance}} --ignore-not-found >/dev/null
+solve: |
+  kubectl get validatingadmissionpolicybinding {{b}}-{{instance}} -o jsonpath='{.spec.policyName}' > /root/cc-drill-vap.txt

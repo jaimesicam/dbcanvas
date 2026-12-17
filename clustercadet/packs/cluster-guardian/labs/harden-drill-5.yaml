@@ -1,0 +1,30 @@
+id: harden-drill-5
+skill: component-hardening
+kind: drill
+area: setup
+title: The kubelet's read-only port
+scope: node
+target_time: 40
+setup: |
+  rm -f /root/cc-drill-ro.txt
+task: |
+  Write the read-only port the kubelet on {{worker1}} uses (its `readOnlyPort` setting, `0` when it is off) into `/root/cc-drill-ro.txt`
+  on {{control_plane}}.
+hints: []
+checks:
+  - name: The port
+    explain: ssh {{worker1}} grep readOnlyPort /var/lib/kubelet/config.yaml (absent means 0)
+    node_cmd:
+      run: |
+        want=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "grep -E '^readOnlyPort:' /var/lib/kubelet/config.yaml" 2>/dev/null | awk '{print $2}'); [ -n "$want" ] || want=0
+        [ "$(tr -d '[:space:]' < /root/cc-drill-ro.txt 2>/dev/null)" = "$want" ] || { echo "not the port"; exit 1; }
+solution:
+  imperative:
+    - ssh {{worker1}} grep readOnlyPort /var/lib/kubelet/config.yaml
+docs:
+  - title: Kubelet configuration
+    url: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+reset: |
+  rm -f /root/cc-drill-ro.txt
+solve: |
+  p=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "grep -E '^readOnlyPort:' /var/lib/kubelet/config.yaml" 2>/dev/null | awk '{print $2}'); echo "${p:-0}" > /root/cc-drill-ro.txt

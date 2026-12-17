@@ -1,0 +1,31 @@
+id: falco-drill-4
+skill: falco-runtime
+kind: drill
+area: runtime
+title: Which priority?
+scope: cluster
+target_time: 30
+variables:
+  rule: ["CC sensitive file read", "CC write below binary dir"]
+setup: |
+  rm -f /root/cc-drill-falco4.txt
+task: |
+  Write the priority of the Falco rule `{{rule}}` (in ConfigMap `falco-cc-rules` in `falco`) into `/root/cc-drill-falco4.txt`.
+hints: []
+checks:
+  - name: The rule's priority
+    explain: The priority field under the rule in 10-cc-rules.yaml.
+    node_cmd:
+      run: |
+        want=$(kubectl get cm falco-cc-rules -n falco -o jsonpath='{.data.10-cc-rules\.yaml}' | awk -v r="{{rule}}" '$0 ~ "- rule: "r"$" {f=1; next} f && /^- / {f=0} f && /priority:/ {print $2; exit}')
+        [ -n "$want" ] && [ "$(tr -d '[:space:]' < /root/cc-drill-falco4.txt 2>/dev/null | tr a-z A-Z)" = "$(echo $want | tr a-z A-Z)" ] || { echo "not the priority"; exit 1; }
+solution:
+  imperative:
+    - kubectl get cm falco-cc-rules -n falco -o yaml | grep -A6 '{{rule}}' | grep priority
+docs:
+  - title: Falco rules, basic elements
+    url: https://falco.org/docs/concepts/rules/basic-elements/
+reset: |
+  rm -f /root/cc-drill-falco4.txt
+solve: |
+  kubectl get cm falco-cc-rules -n falco -o jsonpath='{.data.10-cc-rules\.yaml}' | awk -v r="{{rule}}" '$0 ~ "- rule: "r"$" {f=1; next} f && /^- / {f=0} f && /priority:/ {print $2; exit}' > /root/cc-drill-falco4.txt

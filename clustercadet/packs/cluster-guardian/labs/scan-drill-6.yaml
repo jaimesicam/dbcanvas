@@ -1,0 +1,27 @@
+id: scan-drill-6
+skill: image-scanning
+kind: drill
+area: supply-chain
+title: A JSON report, fast
+scope: node
+target_time: 45
+setup: |
+  rm -f /root/cc-drill-report.json
+task: |
+  Scan `busybox:1.36` with trivy and save the report in JSON to `/root/cc-drill-report.json` on {{control_plane}}.
+hints: []
+checks:
+  - name: A trivy JSON report for busybox:1.36
+    explain: trivy image --skip-db-update -f json -o /root/cc-drill-report.json busybox:1.36
+    node_cmd:
+      run: '[ "$(jq -r .ArtifactName /root/cc-drill-report.json 2>/dev/null)" = busybox:1.36 ] || { echo "no JSON report for busybox:1.36"; exit 1; }'
+solution:
+  imperative:
+    - trivy image --skip-db-update -f json -o /root/cc-drill-report.json busybox:1.36
+docs:
+  - title: Trivy, reporting
+    url: https://trivy.dev/latest/docs/configuration/reporting/
+reset: |
+  rm -f /root/cc-drill-report.json
+solve: |
+  trivy image --skip-db-update --quiet -f json -o /root/cc-drill-report.json busybox:1.36

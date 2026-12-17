@@ -10,7 +10,8 @@ install: |
   cat > /tmp/cc-gvisor-node.sh <<'NODE'
   set -e
   case "$(uname -m)" in x86_64|amd64) A=x86_64;; aarch64|arm64) A=aarch64;; *) echo "unsupported arch"; exit 1;; esac
-  U=https://storage.googleapis.com/gvisor/releases/release/latest/$A
+  # Pinned release (tag release-20261123.1); change the folder here to upgrade.
+  U=https://storage.googleapis.com/gvisor/releases/release/20261123.1/$A
   if ! command -v runsc >/dev/null || ! command -v containerd-shim-runsc-v1 >/dev/null; then
     d=$(mktemp -d)
     if command -v zstd >/dev/null; then t=gvisor.tar.zstd; x=--zstd; else t=gvisor.tar.bz2; x=-j; fi

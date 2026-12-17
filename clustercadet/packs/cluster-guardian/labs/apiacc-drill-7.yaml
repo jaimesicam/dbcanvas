@@ -1,0 +1,33 @@
+id: apiacc-drill-7
+skill: api-access
+kind: drill
+area: hardening
+title: Whose token is it?
+scope: namespace
+target_time: 40
+variables:
+  ns: [cc-drill-who]
+  sa: [deployer, auditor]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount {{sa}} -n {{ns}} >/dev/null 2>&1 || true
+  kubectl create token {{sa}} -n {{ns}} --duration=1h > /root/cc-drill-found.token
+  rm -f /root/cc-drill-who.txt
+task: |
+  A token was found in `/root/cc-drill-found.token`. Write the user name the API server sees for it into `/root/cc-drill-who.txt`.
+hints: []
+checks:
+  - name: The user name
+    explain: kubectl auth whoami --token="$(cat /root/cc-drill-found.token)"
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-who.txt 2>/dev/null)" = "system:serviceaccount:{{ns}}:{{sa}}" ] || { echo "not the user name"; exit 1; }'
+solution:
+  imperative:
+    - kubectl auth whoami --token="$(cat /root/cc-drill-found.token)" -o jsonpath='{.status.userInfo.username}'
+docs:
+  - title: kubectl auth whoami
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_auth/kubectl_auth_whoami/
+reset: |
+  rm -f /root/cc-drill-who.txt /root/cc-drill-found.token
+solve: |
+  kubectl auth whoami --token="$(cat /root/cc-drill-found.token)" -o jsonpath='{.status.userInfo.username}' > /root/cc-drill-who.txt

@@ -1,0 +1,36 @@
+id: apiacc-drill-6
+skill: api-access
+kind: drill
+area: hardening
+title: A ten-minute token
+scope: namespace
+target_time: 45
+variables:
+  ns: [cc-drill-tok]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount ci -n {{ns}} >/dev/null 2>&1 || true
+  rm -f /root/cc-drill-token.txt
+task: |
+  Write a token for the ServiceAccount `ci` in `{{ns}}` that expires after 10 minutes into `/root/cc-drill-token.txt`.
+hints: []
+checks:
+  - name: A token for ci that lives 10 minutes
+    explain: kubectl create token ci -n {{ns}} --duration=10m
+    node_cmd:
+      run: |
+        t=$(tr -d '[:space:]' < /root/cc-drill-token.txt 2>/dev/null); p=$(echo "$t" | cut -d. -f2 | tr '_-' '/+')
+        while [ $(( ${#p} % 4 )) -ne 0 ]; do p="$p="; done
+        j=$(echo "$p" | base64 -d 2>/dev/null)
+        [ "$(echo "$j" | jq -r .sub 2>/dev/null)" = "system:serviceaccount:{{ns}}:ci" ] || { echo "not a token for ci"; exit 1; }
+        [ "$(echo "$j" | jq '.exp - .iat')" = 600 ] || { echo "it does not live 10 minutes"; exit 1; }
+solution:
+  imperative:
+    - kubectl create token ci -n {{ns}} --duration=10m > /root/cc-drill-token.txt
+docs:
+  - title: kubectl create token
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/
+reset: |
+  rm -f /root/cc-drill-token.txt
+solve: |
+  kubectl create token ci -n {{ns}} --duration=10m > /root/cc-drill-token.txt

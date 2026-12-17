@@ -1,0 +1,30 @@
+id: lpr-drill-7
+skill: least-privilege-rbac
+kind: drill
+area: hardening
+title: No Secrets in this Role
+scope: namespace
+target_time: 60
+variables:
+  ns: [cc-drill-nosec]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create role reader -n {{ns}} --verb=get,list --resource=configmaps,secrets,pods >/dev/null 2>&1 || true
+task: |
+  The Role `reader` in `{{ns}}` can read Secrets. Take that away, keeping its access to ConfigMaps and Pods.
+hints: []
+checks:
+  - name: reader reads ConfigMaps and Pods, not Secrets
+    explain: kubectl edit role reader -n {{ns}} (remove secrets from resources)
+    node_cmd:
+      run: |
+        r=$(kubectl get role reader -n {{ns}} -o json | jq -r '[.rules[].resources[]] | sort | join(",")')
+        [ "$r" = "configmaps,pods" ] || { echo "its resources are ${r:-missing}"; exit 1; }
+solution:
+  imperative:
+    - kubectl create role reader -n {{ns}} --verb=get,list --resource=configmaps,pods --dry-run=client -o yaml | kubectl replace -f -
+docs:
+  - title: RBAC, Role examples
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#role-examples
+solve: |
+  kubectl create role reader -n {{ns}} --verb=get,list --resource=configmaps,pods --dry-run=client -o yaml | kubectl replace -f - >/dev/null

@@ -6,8 +6,8 @@ check: |
 install: |
   case "$(uname -m)" in aarch64|arm64) A=arm64;; *) A=amd64;; esac
   if ! command -v istioctl >/dev/null 2>&1; then
-    V=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/istio/istio/releases/latest | sed 's#.*/##')
-    [ -n "$V" ] || { echo "cannot find the latest Istio release"; exit 1; }
+    # Pinned release; change the version here to upgrade.
+    V=1.32.0
     d=$(mktemp -d)
     curl -fsSL --retry 3 -o $d/i.tgz https://github.com/istio/istio/releases/download/$V/istioctl-$V-linux-$A.tar.gz
     tar -xzf $d/i.tgz -C $d

@@ -1,0 +1,27 @@
+id: seccomp-drill-6
+skill: seccomp
+kind: drill
+area: system
+title: Container-level RuntimeDefault
+scope: namespace
+target_time: 60
+variables:
+  ns: [cc-drill-sc6]
+  pod: [worker, poller]
+namespaces: ["{{ns}}"]
+task: |
+  Create a Pod `{{pod}}` in `{{ns}}` running `nginx:1.27` whose container (not the Pod) sets the `RuntimeDefault` seccomp profile.
+hints: []
+checks:
+  - name: "The container uses RuntimeDefault"
+    explain: "spec.containers[0].securityContext.seccompProfile.type: RuntimeDefault"
+    node_cmd:
+      run: '[ "$(kubectl get pod {{pod}} -n {{ns}} -o jsonpath={.spec.containers[0].securityContext.seccompProfile.type})" = RuntimeDefault ] || { echo "the container has no RuntimeDefault profile"; exit 1; }'
+solution:
+  imperative:
+    - "kubectl run {{pod}} -n {{ns}} --image=nginx:1.27 --overrides='{\"spec\":{\"containers\":[{\"name\":\"{{pod}}\",\"image\":\"nginx:1.27\",\"securityContext\":{\"seccompProfile\":{\"type\":\"RuntimeDefault\"}}}]}}'"
+docs:
+  - title: Restrict a container's syscalls with seccomp
+    url: https://kubernetes.io/docs/tutorials/security/seccomp/
+solve: |
+  kubectl run {{pod}} -n {{ns}} --image=nginx:1.27 --overrides='{"spec":{"containers":[{"name":"{{pod}}","image":"nginx:1.27","securityContext":{"seccompProfile":{"type":"RuntimeDefault"}}}]}}' >/dev/null

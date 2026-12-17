@@ -1,0 +1,36 @@
+id: enc-drill-6
+skill: secrets-at-rest
+kind: drill
+area: microservices
+title: Identity goes last
+scope: node
+target_time: 60
+setup: |
+  printf 'apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n- resources: [secrets]\n  providers:\n  - identity: {}\n  - aescbc:\n      keys:\n      - name: key1\n        secret: c2VjcmV0aXNzZWN1cmVzZWNyZXRpc3NlY3VyZTAxMjM=\n' > /root/cc-drill-enc6.yaml
+task: |
+  `/root/cc-drill-enc6.yaml` on {{control_plane}} stores new Secrets in plain text. Reorder its providers so that new Secrets are encrypted with
+  aescbc while old plain-text ones can still be read. Do not apply it to the API server.
+hints: []
+checks:
+  - name: aescbc first, identity after it
+    explain: The first provider writes; identity stays as a reader.
+    node_cmd:
+      run: |
+        o=$(grep -oE '^  - (aescbc|identity|secretbox|aesgcm|kms)' /root/cc-drill-enc6.yaml | awk '{print $2}' | tr '\n' ' ')
+        [ "$o" = "aescbc identity " ] || { echo "the providers are, in order: ${o:-none}"; exit 1; }
+        grep -q 'name: key1' /root/cc-drill-enc6.yaml || { echo "key1 is gone"; exit 1; }
+solution:
+  yaml: |
+    providers:
+    - aescbc:
+        keys:
+        - name: key1
+          secret: <unchanged>
+    - identity: {}
+docs:
+  - title: Encrypting confidential data at rest
+    url: https://kubernetes.io/docs/tasks/administer-cluster/encrypt-data/
+reset: |
+  rm -f /root/cc-drill-enc6.yaml
+solve: |
+  printf 'apiVersion: apiserver.config.k8s.io/v1\nkind: EncryptionConfiguration\nresources:\n- resources: [secrets]\n  providers:\n  - aescbc:\n      keys:\n      - name: key1\n        secret: c2VjcmV0aXNzZWN1cmVzZWNyZXRpc3NlY3VyZTAxMjM=\n  - identity: {}\n' > /root/cc-drill-enc6.yaml
