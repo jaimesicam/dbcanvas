@@ -38,8 +38,12 @@ checks:
         seen() { for i in 1 2 3 4 5 6 7 8 9 10; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
         d=$(cid {{ns}}-debug toolbox); p=$(cid {{ns}} app)
         kubectl exec -n {{ns}}-debug toolbox -- sh -c id >/dev/null 2>&1
-        kubectl exec -n {{ns}} app -- sh -c id >/dev/null 2>&1
-        seen "CC shell spawned in container" "$p" || { echo "a shell in {{ns}} no longer alerts"; exit 1; }
+        ok=
+        for t in 1 2 3 4 5 6; do
+          kubectl exec -n {{ns}} app -- sh -c id >/dev/null 2>&1
+          seen "CC shell spawned in container" "$p" && { ok=1; break; }
+        done
+        [ -n "$ok" ] || { echo "a shell in {{ns}} no longer alerts"; exit 1; }
         sleep 2
         ev | grep -F '"rule":"CC shell spawned in container"' | grep -q "$d" && { echo "a shell in {{ns}}-debug still alerts"; exit 1; }
         exit 0

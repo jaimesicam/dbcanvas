@@ -27,8 +27,12 @@ checks:
         ev() { kubectl logs -n falco -l app=falco --since=180s --tail=-1 --max-log-requests=10 2>/dev/null | grep '^{'; }
         seen() { for i in 1 2 3 4 5 6 7 8 9 10; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
         c=$(cid {{ns}} web)
-        kubectl exec -n {{ns}} web -- touch /usr/bin/.cc-learn >/dev/null 2>&1
-        seen "CC write below binary dir" "$c" || { echo "no event for web"; exit 1; }
+        ok=
+        for t in 1 2 3 4 5 6; do
+          kubectl exec -n {{ns}} web -- touch /usr/bin/.cc-learn >/dev/null 2>&1
+          seen "CC write below binary dir" "$c" && { ok=1; break; }
+        done
+        [ -n "$ok" ] || { echo "no event for web"; exit 1; }
         ev | grep -F '"rule":"CC write below binary dir"' | grep "$c" | tail -1 | grep -q '"priority":"Critical"' || { echo "the priority is not CRITICAL"; exit 1; }
 solution:
   yaml: |

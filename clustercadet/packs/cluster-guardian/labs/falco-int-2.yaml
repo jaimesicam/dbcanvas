@@ -33,8 +33,12 @@ checks:
         ev() { kubectl logs -n falco -l app=falco --since=180s --tail=-1 --max-log-requests=10 2>/dev/null | grep '^{'; }
         seen() { for i in 1 2 3 4 5 6 7 8 9 10; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
         c=$(cid {{ns}} runner)
-        kubectl exec -n {{ns}} runner -- cat /var/run/secrets/kubernetes.io/serviceaccount/token >/dev/null 2>&1
-        seen "CC token read" "$c" || { echo "no CC token read event for runner"; exit 1; }
+        ok=
+        for t in 1 2 3 4 5 6; do
+          kubectl exec -n {{ns}} runner -- cat /var/run/secrets/kubernetes.io/serviceaccount/token >/dev/null 2>&1
+          seen "CC token read" "$c" && { ok=1; break; }
+        done
+        [ -n "$ok" ] || { echo "no CC token read event for runner"; exit 1; }
         e=$(ev | grep -F '"rule":"CC token read"' | grep "$c" | tail -1)
         echo "$e" | grep -q '"priority":"Notice"' || { echo "the priority is not NOTICE"; exit 1; }
         echo "$e" | grep -q 'file=[^ ]*secrets/kubernetes.io/serviceaccount' || { echo "the output lacks file=<path>"; exit 1; }

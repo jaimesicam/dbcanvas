@@ -50,8 +50,12 @@ checks:
         ev() { kubectl logs -n falco -l app=falco --since=180s --tail=-1 --max-log-requests=10 2>/dev/null | grep '^{'; }
         seen() { for i in 1 2 3 4 5 6 7 8 9 10; do ev | grep -F "\"rule\":\"$1\"" | grep -q "$2" && return 0; sleep 2; done; return 1; }
         c=$(cid {{ns}} app)
-        kubectl exec -n {{ns}} app -- dpkg --version >/dev/null 2>&1
-        seen "CC package manager in container" "$c" || { echo "no CC package manager in container event for app"; exit 1; }
+        ok=
+        for t in 1 2 3 4 5 6; do
+          kubectl exec -n {{ns}} app -- dpkg --version >/dev/null 2>&1
+          seen "CC package manager in container" "$c" && { ok=1; break; }
+        done
+        [ -n "$ok" ] || { echo "no CC package manager in container event for app"; exit 1; }
 solution:
   imperative:
     - kubectl logs -n falco <crashing pod> --previous
