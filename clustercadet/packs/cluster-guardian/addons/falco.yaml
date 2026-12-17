@@ -1,7 +1,7 @@
 name: falco
 title: "Falco (a DaemonSet in namespace falco, modern eBPF driver, JSON events on stdout; rules in ConfigMaps falco-cc-rules and falco-custom-rules, settings in ConfigMap falco-config; /root/.clustercadet/falco-restore.sh puts the defaults back)"
 check: |
-  test -x /root/.clustercadet/falco-restore.sh && kubectl -n falco rollout status ds/falco --timeout=10s >/dev/null 2>&1
+  test -x /root/.clustercadet/falco-restore.sh && kubectl -n falco rollout status ds/falco --timeout=10s >/dev/null 2>&1 && grep -q "buffered_outputs: false" /root/.clustercadet/falco/config.yaml
 install: |
   d=/root/.clustercadet/falco; mkdir -p $d
   cat > $d/config.yaml <<'FALCOCFG'
@@ -19,6 +19,7 @@ install: |
           buf_size_preset: 4
       priority: debug
       json_output: true
+      buffered_outputs: false
       json_include_output_property: true
       json_include_tags_property: true
       stdout_output:
@@ -134,6 +135,7 @@ install: |
   kubectl create namespace falco >/dev/null 2>&1 || true
   kubectl label namespace falco pod-security.kubernetes.io/enforce=privileged --overwrite >/dev/null
   kubectl apply -f $d/config.yaml -f $d/cc-rules.yaml -f $d/custom-rules.yaml -f $d/ds.yaml >/dev/null
+  kubectl -n falco rollout restart ds/falco >/dev/null
   kubectl -n falco rollout status ds/falco --timeout=600s >/dev/null
 docs:
   - title: Deploy Falco as a DaemonSet
