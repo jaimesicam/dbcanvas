@@ -1,0 +1,34 @@
+id: mtls-learn-3
+skill: mesh-mtls
+kind: exercise
+title: Which policy applies?
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-mesh-mtls]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/policy.txt
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: ledger-strict, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: ledger}}\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: search-strict, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: search}}\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null
+task: |
+  A Pod in `{{ns}}` carries the label `app=ledger`. Write the name of the PeerAuthentication that decides its mode into
+  `/root/cc-learn/policy.txt`.
+hints:
+  - "kubectl get peerauthentication -n {{ns}} -o custom-columns=NAME:.metadata.name,APP:.spec.selector.matchLabels.app,MODE:.spec.mtls.mode"
+checks:
+  - name: The workload policy
+    explain: ledger-strict selects app=ledger; search-strict selects another app.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/policy.txt 2>/dev/null)" = ledger-strict ] || { echo "not the policy"; exit 1; }'
+solution:
+  imperative:
+    - "echo ledger-strict > /root/cc-learn/policy.txt"
+docs:
+  - title: PeerAuthentication
+    url: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+reset: |
+  rm -f /root/cc-learn/policy.txt
+  kubectl delete peerauthentication ledger-strict search-strict -n {{ns}} --ignore-not-found >/dev/null
+solve: |
+  echo ledger-strict > /root/cc-learn/policy.txt

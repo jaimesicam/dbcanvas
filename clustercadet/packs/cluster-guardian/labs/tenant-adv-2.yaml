@@ -1,0 +1,63 @@
+id: tenant-adv-2
+skill: tenant-isolation
+title: One door between two tenants
+scope: cluster
+target_time: 540
+variables:
+  a: [shopfront, storefront]
+  b: [payments-co, ledger-co]
+namespaces: ["{{a}}", "{{b}}", "{{a}}-other"]
+setup: |
+  for n in {{a}} {{b}} {{a}}-other; do
+    printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: default-deny-ingress}\nspec:\n  podSelector: {}\n  policyTypes: [Ingress]\n' | kubectl apply -n $n -f - >/dev/null
+  done
+  kubectl create deployment api -n {{b}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment api -n {{b}} --port=80 >/dev/null
+  kubectl create deployment frontend -n {{a}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl create deployment worker -n {{a}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl create deployment frontend -n {{a}}-other --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  for n in {{a}} {{b}} {{a}}-other; do kubectl wait --for=condition=Available deploy --all -n $n --timeout=180s >/dev/null; done
+task: |
+  **LL-1259 from Pret Zell:** every tenant has default-deny ingress. Tenant `{{a}}`'s `frontend` must now call `http://api.{{b}}`. Allow
+  exactly that: not `worker` in `{{a}}`, and not a `frontend` in any other namespace such as `{{a}}-other`.
+hints:
+  - "The policy goes in {{b}}, selecting app=api."
+  - "One from element with both namespaceSelector (kubernetes.io/metadata.name: {{a}}) and podSelector (app: frontend)."
+checks:
+  - name: "{{a}}/frontend reaches the api"
+    explain: The one allowed caller.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6; do
+          c=$(kubectl exec -n {{a}} deploy/frontend -- curl -s -o /dev/null -w '%{http_code}' -m 4 http://api.{{b}} 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "frontend gets ${c:-no answer}"; exit 1
+  - name: Nobody else does
+    explain: "worker in {{a}} and frontend in {{a}}-other stay blocked."
+    node_cmd:
+      run: |
+        for src in "{{a}} worker" "{{a}}-other frontend"; do
+          set -- $src
+          c=$(kubectl exec -n $1 deploy/$2 -- curl -s -o /dev/null -w '%{http_code}' -m 4 http://api.{{b}} 2>/dev/null)
+          [ "$c" = 200 ] && { echo "$2 in $1 reaches the api"; exit 1; }
+        done
+        exit 0
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: api-from-frontend, namespace: {{b}}}
+    spec:
+      podSelector: {matchLabels: {app: api}}
+      policyTypes: [Ingress]
+      ingress:
+      - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{a}}}}
+          podSelector: {matchLabels: {app: frontend}}
+docs:
+  - title: Behavior of to and from selectors
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: api-from-frontend, namespace: {{b}}}\nspec:\n  podSelector: {matchLabels: {app: api}}\n  policyTypes: [Ingress]\n  ingress:\n  - from:\n    - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: {{a}}}}\n      podSelector: {matchLabels: {app: frontend}}\n' | kubectl apply -f - >/dev/null
+  sleep 5

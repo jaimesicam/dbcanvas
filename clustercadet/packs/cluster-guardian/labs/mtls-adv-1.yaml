@@ -1,0 +1,67 @@
+id: mtls-adv-1
+skill: mesh-mtls
+title: Only the frontend may call the API
+scope: namespace
+target_time: 540
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: default, namespace: {{ns}}}\nspec:\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null
+  kubectl create serviceaccount frontend -n {{ns}} >/dev/null
+  kubectl create deployment api -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment api -n {{ns}} --port=80 >/dev/null
+  kubectl create deployment frontend -n {{ns}} --image=curlimages/curl:8.10.1 --dry-run=client -o json -- sleep 86400 \
+    | jq '.spec.template.spec.serviceAccountName="frontend"' | kubectl apply -f - >/dev/null
+  kubectl create deployment client -n {{ns}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  for d in api frontend client; do kubectl rollout status deploy/$d -n {{ns}} --timeout=240s >/dev/null; done
+task: |
+  **LL-1266 from Pret Zell:** `{{ns}}` is STRICT. Now use the identities: only Pods running as the ServiceAccount `frontend` may call
+  `api`. Every other caller in the mesh, such as `client`, must get HTTP 403.
+hints:
+  - "The caller's principal is cluster.local/ns/{{ns}}/sa/frontend."
+  - "An AuthorizationPolicy with selector app=api, action ALLOW and one rule from.source.principals with that principal denies everything else."
+  - "Test: kubectl exec -n {{ns}} deploy/client -c curl -- curl -s -o /dev/null -w '%{http_code}' http://api should print 403."
+checks:
+  - name: frontend reaches api
+    explain: Its principal matches the ALLOW rule.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}} deploy/frontend -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://api 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "frontend gets $c from api"; exit 1
+  - name: client gets 403
+    explain: Its principal cluster.local/ns/{{ns}}/sa/default matches no rule.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}} deploy/client -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://api 2>/dev/null)
+          [ "$c" = 403 ] && exit 0; sleep 3
+        done
+        echo "client gets $c from api"; exit 1
+  - name: The rule names the principal
+    explain: An ALLOW policy on app=api lists cluster.local/ns/{{ns}}/sa/frontend.
+    node_cmd:
+      run: |
+        kubectl get authorizationpolicy -n {{ns}} -o json | jq -e '[.items[] | select(.spec.selector.matchLabels.app=="api" and ((.spec.action // "ALLOW")=="ALLOW")) | .spec.rules[]?.from[]?.source.principals[]?] | any(.[]; . == "cluster.local/ns/{{ns}}/sa/frontend")' >/dev/null || { echo "no ALLOW policy on api naming that principal"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata: {name: api-frontend-only, namespace: {{ns}}}
+    spec:
+      selector: {matchLabels: {app: api}}
+      action: ALLOW
+      rules:
+      - from:
+        - source:
+            principals: ["cluster.local/ns/{{ns}}/sa/frontend"]
+docs:
+  - title: AuthorizationPolicy
+    url: https://istio.io/latest/docs/reference/config/security/authorization-policy/
+solve: |
+  printf 'apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata: {name: api-frontend-only, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: api}}\n  action: ALLOW\n  rules:\n  - from:\n    - source:\n        principals: ["cluster.local/ns/{{ns}}/sa/frontend"]\n' | kubectl apply -f - >/dev/null
+  sleep 5

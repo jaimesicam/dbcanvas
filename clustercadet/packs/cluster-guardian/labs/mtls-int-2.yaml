@@ -1,0 +1,76 @@
+id: mtls-int-2
+skill: mesh-mtls
+title: A plain-text metrics port
+scope: namespace
+target_time: 480
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}", "{{ns}}-monitoring"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+  kubectl create configmap web-ports -n {{ns}} --from-literal=default.conf='server { listen 80; location / { return 200 "app\n"; } }
+  server { listen 9090; location / { return 200 "metrics\n"; } }' >/dev/null
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 --dry-run=client -o json \
+    | jq '.spec.template.spec.volumes=[{"name":"conf","configMap":{"name":"web-ports"}}] | .spec.template.spec.containers[0].volumeMounts=[{"name":"conf","mountPath":"/etc/nginx/conf.d"}] | .spec.template.spec.containers[0].ports=[{"containerPort":80},{"containerPort":9090}]' \
+    | kubectl apply -f - >/dev/null
+  kubectl create service clusterip web -n {{ns}} --tcp=80:80 --tcp=9090:9090 >/dev/null
+  kubectl create deployment client -n {{ns}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl create deployment scraper -n {{ns}}-monitoring --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl rollout status deploy/web -n {{ns}} --timeout=240s >/dev/null; kubectl rollout status deploy/client -n {{ns}} --timeout=240s >/dev/null
+  kubectl rollout status deploy/scraper -n {{ns}}-monitoring --timeout=180s >/dev/null
+task: |
+  **LL-1263 from Pret Zell:** make `web` in `{{ns}}` accept mutual TLS only, except on its metrics port 9090: the `scraper` in
+  `{{ns}}-monitoring` has no sidecar and must keep reading `http://web.{{ns}}:9090`. Port 80 must refuse plain text.
+hints:
+  - "One PeerAuthentication with selector app=web, mtls.mode STRICT, and portLevelMtls for 9090 with mode PERMISSIVE."
+  - "portLevelMtls keys are container ports; here the Service port and the container port are both 9090."
+  - "Test both ports from the scraper: curl http://web.{{ns}} and curl http://web.{{ns}}:9090."
+checks:
+  - name: Port 80 refuses plain text
+    explain: The workload is STRICT.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}}-monitoring deploy/scraper -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web.{{ns}} 2>/dev/null)
+          [ "$c" != 200 ] && exit 0; sleep 3
+        done
+        echo "scraper still gets 200 on port 80"; exit 1
+  - name: Port 9090 answers the scraper
+    explain: portLevelMtls makes 9090 PERMISSIVE.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}}-monitoring deploy/scraper -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web.{{ns}}:9090 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "scraper gets $c on 9090"; exit 1
+  - name: Meshed callers still reach port 80
+    explain: client talks mutual TLS.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6; do
+          c=$(kubectl exec -n {{ns}} deploy/client -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "client gets $c from web"; exit 1
+  - name: The exception is a port-level setting
+    explain: spec.portLevelMtls has 9090 PERMISSIVE on a PeerAuthentication selecting app=web.
+    node_cmd:
+      run: |
+        kubectl get peerauthentication -n {{ns}} -o json | jq -e '[.items[] | select(.spec.selector.matchLabels.app=="web" and .spec.mtls.mode=="STRICT" and .spec.portLevelMtls["9090"].mode=="PERMISSIVE")] | length > 0' >/dev/null || { echo "no PeerAuthentication with that shape"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: security.istio.io/v1
+    kind: PeerAuthentication
+    metadata: {name: web, namespace: {{ns}}}
+    spec:
+      selector: {matchLabels: {app: web}}
+      mtls: {mode: STRICT}
+      portLevelMtls:
+        9090: {mode: PERMISSIVE}
+docs:
+  - title: PeerAuthentication
+    url: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+solve: |
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: web, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: web}}\n  mtls: {mode: STRICT}\n  portLevelMtls:\n    9090: {mode: PERMISSIVE}\n' | kubectl apply -f - >/dev/null
+  sleep 5

@@ -1,0 +1,57 @@
+id: tenant-adv-3
+skill: tenant-isolation
+title: Rights left behind
+scope: cluster
+target_time: 480
+variables:
+  a: [north, alpha]
+  b: [south, beta]
+namespaces: ["{{a}}", "{{b}}"]
+setup: |
+  for n in {{a}} {{b}}; do
+    kubectl create serviceaccount deployer -n $n >/dev/null
+    kubectl create rolebinding $n-devs -n $n --clusterrole=edit --group=$n-devs >/dev/null
+    kubectl create rolebinding deployer -n $n --clusterrole=edit --serviceaccount=$n:deployer >/dev/null
+  done
+  kubectl create rolebinding migration-helper -n {{b}} --clusterrole=edit --serviceaccount={{a}}:deployer >/dev/null
+  kubectl create rolebinding temp-access -n {{a}} --clusterrole=view --group={{b}}-devs >/dev/null
+  rm -f /root/cross-tenant.txt
+task: |
+  **LL-1260 from Pret Zell:** tenants `{{a}}` and `{{b}}` must each have rights only in their own namespace, for their group
+  (`<ns>-devs`) and their ServiceAccount `deployer`. Find every RoleBinding in the two namespaces that gives a subject of the **other**
+  tenant any rights, write them as `namespace/name` into `/root/cross-tenant.txt`, one per line, and remove those rights.
+hints:
+  - "kubectl get rolebindings -n {{a}} -o wide; kubectl get rolebindings -n {{b}} -o wide"
+  - "Look at each subject: a group <other>-devs, or a ServiceAccount <other>:deployer."
+checks:
+  - name: The list is complete
+    explain: "{{b}}/migration-helper and {{a}}/temp-access."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//' /root/cross-tenant.txt 2>/dev/null | grep . | sort | tr '\n' ' ')
+        want=$(printf '%s\n' {{b}}/migration-helper {{a}}/temp-access | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+  - name: No cross-tenant rights remain, own rights stay
+    explain: Each tenant manages only its own namespace.
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i create deployments -n {{b}} --as=system:serviceaccount:{{a}}:deployer)" = no ] || { echo "{{a}}'s deployer still edits {{b}}"; exit 1; }
+        [ "$(kubectl auth can-i get pods -n {{a}} --as=x --as-group={{b}}-devs)" = no ] || { echo "{{b}}-devs still read {{a}}"; exit 1; }
+        for n in {{a}} {{b}}; do
+          [ "$(kubectl auth can-i create deployments -n $n --as=system:serviceaccount:$n:deployer)" = yes ] || { echo "$n's deployer lost its rights"; exit 1; }
+          [ "$(kubectl auth can-i create deployments -n $n --as=x --as-group=$n-devs)" = yes ] || { echo "$n-devs lost their rights"; exit 1; }
+        done
+solution:
+  imperative:
+    - kubectl get rolebindings -n {{a}} -o wide; kubectl get rolebindings -n {{b}} -o wide
+    - printf '%s\n' {{b}}/migration-helper {{a}}/temp-access > /root/cross-tenant.txt
+    - kubectl delete rolebinding migration-helper -n {{b}}; kubectl delete rolebinding temp-access -n {{a}}
+docs:
+  - title: RoleBinding and ClusterRoleBinding
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+reset: |
+  rm -f /root/cross-tenant.txt
+solve: |
+  printf '%s\n' {{b}}/migration-helper {{a}}/temp-access > /root/cross-tenant.txt
+  kubectl delete rolebinding migration-helper -n {{b}} >/dev/null
+  kubectl delete rolebinding temp-access -n {{a}} >/dev/null

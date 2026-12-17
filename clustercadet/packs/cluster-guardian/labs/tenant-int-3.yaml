@@ -1,0 +1,59 @@
+id: tenant-int-3
+skill: tenant-isolation
+title: The tenant raised its own quota
+scope: namespace
+target_time: 360
+variables:
+  t: [wonka, tyrell]
+namespaces: ["{{t}}"]
+setup: |
+  kubectl create quota cap -n {{t}} --hard=pods=10 >/dev/null
+  kubectl create role tenant-admin -n {{t}} --verb=get,list,watch,create,update,patch,delete --resource=deployments.apps,pods,services,configmaps,resourcequotas,limitranges >/dev/null
+  kubectl create rolebinding tenant-admin -n {{t}} --role=tenant-admin --group={{t}}-admins >/dev/null
+  kubectl patch quota cap -n {{t}} --type merge -p '{"spec":{"hard":{"pods":"500"}}}' >/dev/null
+task: |
+  **LL-1257 from Ned Ing:** the quota `cap` in `{{t}}` says 500 Pods; the platform set 10. The group `{{t}}-admins` raised it themselves. Put
+  it back to 10, and change the tenant's Role so they can still manage their Deployments, Pods, Services and ConfigMaps but can only
+  **read** quotas and limit ranges.
+hints:
+  - "kubectl auth can-i update resourcequotas -n {{t}} --as=x --as-group={{t}}-admins"
+  - "kubectl edit role tenant-admin -n {{t}}: split the rule, read-only verbs for resourcequotas and limitranges."
+checks:
+  - name: The quota is 10 again
+    explain: spec.hard.pods.
+    node_cmd:
+      run: '[ "$(kubectl get quota cap -n {{t}} -o jsonpath={.spec.hard.pods})" = 10 ] || { echo "the quota says $(kubectl get quota cap -n {{t}} -o jsonpath={.spec.hard.pods})"; exit 1; }'
+  - name: The tenant reads its walls but can't change them
+    explain: get, list, watch only on resourcequotas and limitranges.
+    node_cmd:
+      run: |
+        a="-n {{t}} --as=x --as-group={{t}}-admins"
+        for v in update patch delete create; do for r in resourcequotas limitranges; do
+          [ "$(kubectl auth can-i $v $r $a)" = no ] || { echo "{{t}}-admins can still $v $r"; exit 1; }
+        done; done
+        [ "$(kubectl auth can-i get resourcequotas $a)" = yes ] || { echo "{{t}}-admins can no longer read quotas"; exit 1; }
+        for r in deployments.apps pods services configmaps; do
+          [ "$(kubectl auth can-i update $r $a)" = yes ] || { echo "{{t}}-admins lost update on $r"; exit 1; }
+        done
+solution:
+  imperative:
+    - "kubectl patch quota cap -n {{t}} --type merge -p '{\"spec\":{\"hard\":{\"pods\":\"10\"}}}'"
+  yaml: |
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: Role
+    metadata: {name: tenant-admin, namespace: {{t}}}
+    rules:
+    - apiGroups: ["", apps]
+      resources: [deployments, pods, services, configmaps]
+      verbs: [get, list, watch, create, update, patch, delete]
+    - apiGroups: [""]
+      resources: [resourcequotas, limitranges]
+      verbs: [get, list, watch]
+docs:
+  - title: User-facing roles
+    url: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#user-facing-roles
+reset: |
+  kubectl delete rolebinding tenant-admin -n {{t}} --ignore-not-found >/dev/null 2>&1; :
+solve: |
+  kubectl patch quota cap -n {{t}} --type merge -p '{"spec":{"hard":{"pods":"10"}}}' >/dev/null
+  printf 'apiVersion: rbac.authorization.k8s.io/v1\nkind: Role\nmetadata: {name: tenant-admin, namespace: {{t}}}\nrules:\n- apiGroups: ["", apps]\n  resources: [deployments, pods, services, configmaps]\n  verbs: [get, list, watch, create, update, patch, delete]\n- apiGroups: [""]\n  resources: [resourcequotas, limitranges]\n  verbs: [get, list, watch]\n' | kubectl apply -f - >/dev/null

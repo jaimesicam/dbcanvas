@@ -1,0 +1,32 @@
+id: verify-learn-3
+skill: binary-verify
+kind: exercise
+title: An init container's digest
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-binary-verify]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/init-digest.txt
+  kubectl run withinit -n {{ns}} --image=nginx:1.27 --overrides='{"spec":{"initContainers":[{"name":"prep","image":"busybox:1.36","command":["true"]}]}}' >/dev/null 2>&1 || true
+  kubectl wait --for=condition=Ready pod/withinit -n {{ns}} --timeout=120s >/dev/null
+task: |
+  Write the image ID the init container `prep` of Pod `withinit` in `{{ns}}` ran (the whole value) into `/root/cc-learn/init-digest.txt`.
+hints:
+  - "kubectl get pod withinit -n {{ns}} -o jsonpath='{.status.initContainerStatuses[0].imageID}'"
+checks:
+  - name: The init container's imageID
+    explain: From .status.initContainerStatuses.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/init-digest.txt 2>/dev/null)" = "$(kubectl get pod withinit -n {{ns}} -o jsonpath={.status.initContainerStatuses[0].imageID})" ] || { echo "not the init container image ID"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get pod withinit -n {{ns}} -o jsonpath='{.status.initContainerStatuses[0].imageID}' > /root/cc-learn/init-digest.txt
+docs:
+  - title: Init containers
+    url: https://kubernetes.io/docs/concepts/workloads/pods/init-containers/
+reset: |
+  rm -f /root/cc-learn/init-digest.txt
+solve: |
+  kubectl get pod withinit -n {{ns}} -o jsonpath='{.status.initContainerStatuses[0].imageID}' > /root/cc-learn/init-digest.txt

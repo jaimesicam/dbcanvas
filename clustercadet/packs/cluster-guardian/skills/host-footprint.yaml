@@ -238,3 +238,117 @@ levels:
     read_more:
       - title: modprobe.d(5)
         url: https://man7.org/linux/man-pages/man5/modprobe.d.5.html
+  advanced:
+    title: Things that come back
+    story: >-
+      **LL-1187 from Pret Zell:** a port we closed last week is open again, a copy of a shell with the setuid bit sits in
+      /usr/local, and a worker accepts an SSH key nobody approved. Someone left ways back in. Remove them for good.
+    minutes: 35
+    lesson:
+      - id: timers
+        title: Timers that undo your work
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              A closed port that reopens on its own usually has a scheduler behind it. On systemd nodes that is a timer:
+              `systemctl list-timers --all` shows every timer, the unit it activates and when it runs next;
+              `systemctl cat <name>.service` shows what that unit does. Stop the cause first (`systemctl disable --now
+              x.timer`), then fix what it changed; otherwise the next run reverts your fix.
+            source: https://man7.org/linux/man-pages/man5/systemd.timer.5.html
+          - kind: terminal_step
+            safe: true
+            commands:
+              - systemctl list-timers --all --no-pager
+            notice: The UNIT column is the timer, ACTIVATES the service it starts.
+            source: https://man7.org/linux/man-pages/man1/systemctl.1.html
+          - kind: predict
+            q: "You disable a socket, and a timer re-enables it every 20 seconds. What do you stop first?"
+            options: ["The timer", "The socket", "The service the socket starts"]
+            answer: 0
+            why: Otherwise the timer undoes the fix on its next run.
+            source: https://man7.org/linux/man-pages/man5/systemd.timer.5.html
+
+      - id: suid
+        title: setuid files nobody installed
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A file with the setuid bit runs as its owner: a setuid-root copy of a shell is root for anyone. List them
+              with `find / -xdev -perm -4000 -type f`. Files from packages are expected (`passwd`, `su`, `mount`);
+              `dpkg -S <path>` tells you which package owns one. On merged-/usr systems a package may list `/bin/su`
+              rather than `/usr/bin/su`, so try both spellings. Remove the bit with `chmod u-s`.
+            source: https://man7.org/linux/man-pages/man2/chmod.2.html
+          - kind: quiz
+            questions:
+              - q: "Which find expression lists setuid files?"
+                options: ["-perm -4000", "-perm -2000", "-perm -0002"]
+                answer: 0
+                why: 4000 is setuid; 2000 is setgid; 0002 is world-writable.
+          - kind: exercise
+            lab: hostos-learn-3
+
+      - id: keys
+        title: SSH keys as a way back in
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Every line of `/root/.ssh/authorized_keys` is a key that logs in as root. Keep a list of approved keys and
+              compare: a line that is not on it is removed, whatever its comment says. Edit with care: removing the
+              control plane's own key cuts off every `ssh <worker>` from it.
+            source: https://man7.org/linux/man-pages/man8/sshd.8.html
+          - kind: quiz
+            questions:
+              - q: "How do you decide which authorized_keys lines to remove?"
+                options: ["Compare against the approved list, by key", "By the comment at the end", "Remove the newest line"]
+                answer: 0
+                why: Comments are free text anyone can write.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which command lists every timer with what it activates?"
+                options: ["systemctl list-timers --all", "systemctl list-units --type=socket", "crontab -l"]
+                answer: 0
+                why: list-timers shows the ACTIVATES column.
+          - kind: docs_hunt
+            items:
+              - q: Find the systemd.timer manual page.
+                accept: ["https://man7.org/linux/man-pages/man5/systemd.timer.5.html"]
+                path: man7.org → systemd.timer(5)
+    concept_checks:
+      - q: Why stop a timer before fixing what it changed?
+        options: ["Its next run reverts the fix", "Timers lock unit files", "systemctl refuses otherwise"]
+        answer: 0
+        why: The cause keeps running.
+      - q: What makes a setuid-root copy of a shell dangerous?
+        options: ["Anyone who runs it gets root", "It uses more memory", "It cannot be deleted"]
+        answer: 0
+        why: setuid runs the program as its owner.
+    imperative:
+      - systemctl list-timers --all
+      - find / -xdev -perm -4000 -type f
+      - dpkg -S <path>
+    yaml: |
+      systemctl disable --now cc-heal.timer
+      chmod u-s /usr/local/bin/<file>
+    know_by_heart:
+      - id: suid
+        kind: cloze
+        prompt: "List setuid files: find / -xdev -perm ____ -type f"
+        answer: "-4000"
+        source: https://man7.org/linux/man-pages/man1/find.1.html
+    look_it_up:
+      - "systemd path units, another way something can run when a file changes"
+    hook: "Stop the cause, then the effect; no unowned setuid files; only approved keys."
+    labs:
+      guided: hostos-adv-1
+      gate: [hostos-adv-2, hostos-adv-3]
+    read_more:
+      - title: systemd.timer(5)
+        url: https://man7.org/linux/man-pages/man5/systemd.timer.5.html

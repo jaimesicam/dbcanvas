@@ -223,3 +223,121 @@ levels:
     read_more:
       - title: Ports and protocols
         url: https://kubernetes.io/docs/reference/networking/ports-and-protocols/
+  advanced:
+    title: Exposure that admission must stop
+    story: >-
+      **LL-1197 from Ned Ing:** a Service claimed an external IP that belongs to someone else, a DaemonSet opens a host
+      port on every worker, and two internal Services still open node ports. Fix them, and make the cluster refuse the
+      next one.
+    minutes: 35
+    lesson:
+      - id: externalips
+        title: externalIPs claim any address
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              `spec.externalIPs` on a Service makes kube-proxy accept traffic for those addresses on every node, whoever
+              owns them. Anyone who can create Services can intercept traffic meant for another IP (CVE-2020-8554). Few
+              clusters need it: remove it where it is set, and refuse it at admission. A ValidatingAdmissionPolicy with
+              `!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0` does that per namespace.
+            source: https://kubernetes.io/docs/concepts/services-networking/service/#external-ips
+          - kind: annotated_yaml
+            text: |
+              spec:
+                matchConstraints:
+                  resourceRules:
+                  - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [services]}
+                validations:
+                - expression: "!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0"
+                  message: externalIPs are not allowed
+            notes:
+              4: "Services, on create and update."
+              5: "True means allowed: no externalIPs, or an empty list."
+              6: "What the refused user reads."
+            cover: [5]
+            source: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+          - kind: predict
+            q: "A Service in namespace a sets externalIPs: [10.0.0.5], the address of another team's server. What does kube-proxy do?"
+            options: ["Sends traffic for 10.0.0.5 on any node to the Service", "Rejects the Service", "Nothing without a LoadBalancer"]
+            answer: 0
+            why: kube-proxy trusts the field.
+            source: https://kubernetes.io/docs/concepts/services-networking/service/#external-ips
+
+      - id: psa
+        title: Baseline forbids host ports
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Pod Security's `baseline` level refuses `hostNetwork`, `hostPID`, `hostIPC` and any `hostPort`. Labelling
+              a namespace `pod-security.kubernetes.io/enforce=baseline` stops new Pods that use them, but does not touch
+              running ones: a DaemonSet that needs a host port keeps its old Pods and cannot create new ones. Fix the
+              workloads first, then enforce; `kubectl label --dry-run=server` lists the Pods that would break.
+            source: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+          - kind: quiz
+            questions:
+              - q: "You enforce baseline on a namespace whose DaemonSet uses hostPort. What happens to its running Pods?"
+                options: ["They keep running; new ones are refused", "They are evicted at once", "Nothing ever changes"]
+                answer: 0
+                why: Admission checks new Pods only.
+
+      - id: inventory
+        title: Node ports, by label
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Every NodePort and LoadBalancer Service opens a port on every node. A label such as `exposure=public` or
+              `exposure=internal` makes the audit a query: `kubectl get svc -A -l exposure=internal
+              -o custom-columns=NS:.metadata.namespace,NAME:.metadata.name,TYPE:.spec.type`. Any internal one with a
+              node port is a finding.
+            source: https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport
+          - kind: exercise
+            lab: hostnet-learn-3
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which Pod Security level is the lowest that refuses hostPort?"
+                options: [baseline, restricted, privileged]
+                answer: 0
+                why: Baseline already forbids host ports and namespaces.
+          - kind: docs_hunt
+            items:
+              - q: Find the Service section on external IPs.
+                accept: ["https://kubernetes.io/docs/concepts/services-networking/service/#external-ips"]
+                path: Concepts → Services, Load Balancing, and Networking → Service → External IPs
+    concept_checks:
+      - q: Why is spec.externalIPs dangerous?
+        options: ["Any Service creator can claim any address", "It opens a NodePort", "It disables NetworkPolicy"]
+        answer: 0
+        why: kube-proxy does not check who owns the address.
+      - q: What happens to running Pods when a namespace starts enforcing baseline?
+        options: ["Nothing; only new Pods are checked", "They are restarted", "They are evicted"]
+        answer: 0
+        why: Pod Security is admission.
+    imperative:
+      - kubectl get svc -A -o jsonpath='{range .items[?(@.spec.externalIPs)]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}'
+      - kubectl label ns <ns> pod-security.kubernetes.io/enforce=baseline --dry-run=server
+    yaml: |
+      validations:
+      - expression: "!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0"
+    know_by_heart:
+      - id: cve
+        kind: field
+        prompt: "The Service field behind CVE-2020-8554"
+        answer: "spec.externalIPs"
+        source: https://kubernetes.io/docs/concepts/services-networking/service/#external-ips
+    look_it_up:
+      - "The DenyServiceExternalIPs admission plugin, which refuses externalIPs cluster-wide"
+    hook: "No externalIPs, no host ports under baseline, no node ports for internal Services."
+    labs:
+      guided: hostnet-adv-1
+      gate: [hostnet-adv-2, hostnet-adv-3]
+    read_more:
+      - title: Service external IPs
+        url: https://kubernetes.io/docs/concepts/services-networking/service/#external-ips

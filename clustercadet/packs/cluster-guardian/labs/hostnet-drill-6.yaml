@@ -1,0 +1,31 @@
+id: hostnet-drill-6
+skill: host-network
+kind: drill
+area: system
+title: Drop an external IP, fast
+scope: namespace
+target_time: 40
+variables:
+  ns: [cc-drill-hostnet]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete svc edge -n {{ns}} --ignore-not-found >/dev/null 2>&1 || true
+  printf 'apiVersion: v1\nkind: Service\nmetadata: {name: edge, namespace: {{ns}}}\nspec:\n  ports: [{port: 80}]\n  externalIPs: ["203.0.113.60"]\n' | kubectl apply -f - >/dev/null
+task: |
+  Remove `externalIPs` from Service `edge` in `{{ns}}`, keeping the Service.
+hints: []
+checks:
+  - name: edge has no externalIPs
+    explain: "kubectl patch svc edge --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/externalIPs\"}]'"
+    node_cmd:
+      run: |
+        kubectl get svc edge -n {{ns}} >/dev/null 2>&1 || { echo "edge was deleted"; exit 1; }
+        [ -z "$(kubectl get svc edge -n {{ns}} -o jsonpath='{.spec.externalIPs}')" ] || { echo "edge still has externalIPs"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch svc edge -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/externalIPs\"}]'"
+docs:
+  - title: Service external IPs
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#external-ips
+solve: |
+  kubectl patch svc edge -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/externalIPs"}]' >/dev/null

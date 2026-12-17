@@ -1,0 +1,48 @@
+id: nodepriv-adv-3
+skill: node-privilege
+title: The kubelet's identity, open to all
+scope: node
+target_time: 360
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} bash -s <<'CC'
+  mkdir -p /root/.clustercadet
+  k=$(readlink -f /var/lib/kubelet/pki/kubelet-client-current.pem)
+  stat -c '%a %n' /var/lib/kubelet/config.yaml "$k" > /root/.clustercadet/lab-{{instance}}-modes
+  chmod 666 /var/lib/kubelet/config.yaml
+  chmod 644 "$k"
+  CC
+task: |
+  **LL-1179 from Pret Zell:** on {{worker1}}, the kubelet's configuration file can be changed by anyone, and the file holding the node's
+  client certificate and key can be read by anyone. Fix both: the key file readable by root only, the configuration writable by root only.
+  The node must stay Ready.
+hints:
+  - "The configuration: /var/lib/kubelet/config.yaml. The identity: /var/lib/kubelet/pki/kubelet-client-current.pem, a link; stat -L follows it."
+  - "chmod 600 the key file (the link's target), chmod 644 or 600 the configuration."
+checks:
+  - name: Only root reads the node's key
+    explain: The .pem holds the private key; 600.
+    node_cmd:
+      run: |
+        v=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "stat -L -c '%a' /var/lib/kubelet/pki/kubelet-client-current.pem")
+        case "$v" in ?00) ;; *) echo "the key file is $v"; exit 1;; esac
+  - name: Only root writes the configuration
+    explain: No write bit for group or others.
+    node_cmd:
+      run: |
+        v=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "stat -c '%a' /var/lib/kubelet/config.yaml")
+        case "$v" in ?[0145][0145]) ;; *) echo "config.yaml is $v"; exit 1;; esac
+  - name: "{{worker1}} is Ready"
+    explain: The kubelet runs as root and still reads both.
+    node_cmd:
+      run: kubectl wait --for=condition=Ready node/{{worker1}} --timeout=30s >/dev/null 2>&1 || { echo "{{worker1}} is not Ready"; exit 1; }
+solution:
+  imperative:
+    - "ssh {{worker1}} 'chmod 600 \"$(readlink -f /var/lib/kubelet/pki/kubelet-client-current.pem)\"'"
+    - ssh {{worker1}} chmod 644 /var/lib/kubelet/config.yaml
+docs:
+  - title: Kubelet configuration
+    url: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'm=/root/.clustercadet/lab-{{instance}}-modes; [ -f $m ] && while read -r mode f; do chmod $mode "$f"; done < $m; rm -f $m' 2>/dev/null || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'chmod 600 "$(readlink -f /var/lib/kubelet/pki/kubelet-client-current.pem)"; chmod 644 /var/lib/kubelet/config.yaml'

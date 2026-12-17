@@ -1,0 +1,34 @@
+id: sa-drill-6
+skill: serviceaccount-hygiene
+kind: drill
+area: hardening
+title: A revocable token, fast
+scope: namespace
+target_time: 45
+variables:
+  ns: [cc-drill-satoken]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount job -n {{ns}} >/dev/null
+  kubectl create secret generic anchor -n {{ns}} --from-literal=a=b >/dev/null
+  rm -f /root/cc-drill-token.txt
+task: |
+  Write a token for ServiceAccount `job` in `{{ns}}`, bound to Secret `anchor`, into `/root/cc-drill-token.txt`.
+hints: []
+checks:
+  - name: The token is bound to anchor
+    explain: kubectl create token job -n {{ns}} --bound-object-kind Secret --bound-object-name anchor
+    node_cmd:
+      run: |
+        p=$(cut -d. -f2 /root/cc-drill-token.txt 2>/dev/null | tr '_-' '/+'); while [ $(( ${#p} % 4 )) != 0 ]; do p="$p="; done
+        [ "$(echo "$p" | base64 -d 2>/dev/null | jq -r '.["kubernetes.io"].secret.name // empty')" = anchor ] || { echo "not bound to anchor"; exit 1; }
+solution:
+  imperative:
+    - kubectl create token job -n {{ns}} --bound-object-kind Secret --bound-object-name anchor > /root/cc-drill-token.txt
+docs:
+  - title: kubectl create token
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/
+reset: |
+  rm -f /root/cc-drill-token.txt
+solve: |
+  kubectl create token job -n {{ns}} --bound-object-kind Secret --bound-object-name anchor > /root/cc-drill-token.txt

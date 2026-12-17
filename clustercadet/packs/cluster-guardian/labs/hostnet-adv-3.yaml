@@ -1,0 +1,43 @@
+id: hostnet-adv-3
+skill: host-network
+title: Internal Services with node ports
+scope: namespace
+target_time: 360
+variables:
+  ns: [shop, booking]
+namespaces: ["{{ns}}"]
+setup: |
+  for a in storefront metrics admin; do kubectl create deployment $a -n {{ns}} --image=nginx:1.27 >/dev/null; done
+  kubectl expose deploy storefront -n {{ns}} --port=80 --type=NodePort >/dev/null
+  kubectl expose deploy metrics -n {{ns}} --port=80 --type=NodePort >/dev/null
+  kubectl expose deploy admin -n {{ns}} --port=80 --type=LoadBalancer >/dev/null
+  kubectl label svc storefront -n {{ns}} exposure=public >/dev/null
+  kubectl label svc metrics admin -n {{ns}} exposure=internal >/dev/null
+task: |
+  **LL-1199 from Ned Ing:** in `{{ns}}`, every Service labelled `exposure=internal` must open no port on the nodes; Services labelled
+  `exposure=public` stay as they are. Fix the internal ones, keeping their names, ports and labels.
+hints:
+  - "kubectl get svc -n {{ns}} -L exposure"
+  - "LoadBalancer Services also open a node port. kubectl patch svc <s> -n {{ns}} -p '{\"spec\":{\"type\":\"ClusterIP\"}}'"
+checks:
+  - name: Internal Services open no node port
+    explain: ClusterIP for metrics and admin.
+    node_cmd:
+      run: |
+        for s in metrics admin; do
+          t=$(kubectl get svc $s -n {{ns}} -o jsonpath='{.spec.type}/{.spec.ports[0].port}/{.metadata.labels.exposure}')
+          [ "$t" = ClusterIP/80/internal ] || { echo "$s is $t"; exit 1; }
+        done
+  - name: The public Service is unchanged
+    explain: storefront stays a NodePort.
+    node_cmd:
+      run: '[ "$(kubectl get svc storefront -n {{ns}} -o jsonpath={.spec.type})" = NodePort ] || { echo "storefront changed"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get svc -n {{ns}} -l exposure=internal
+    - "for s in metrics admin; do kubectl patch svc $s -n {{ns}} -p '{\"spec\":{\"type\":\"ClusterIP\"}}'; done"
+docs:
+  - title: Service type NodePort
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#type-nodeport
+solve: |
+  for s in metrics admin; do kubectl patch svc $s -n {{ns}} -p '{"spec":{"type":"ClusterIP"}}' >/dev/null; done

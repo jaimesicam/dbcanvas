@@ -1,0 +1,45 @@
+id: sign-adv-1
+skill: image-signing
+title: Provenance for a release
+scope: node
+target_time: 420
+setup: |
+  R=localhost:5000; K=/root/.clustercadet/sign-{{instance}}
+  rm -rf $K /root/release-keys; mkdir -p $K /root/release-keys
+  (cd /root/release-keys && COSIGN_PASSWORD=cc cosign generate-key-pair --output-key-prefix release >/dev/null 2>&1)
+  crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=a1-{{instance}} -t $R/lab{{instance}}/api:3.0 >/dev/null
+  D=$(crane digest --insecure $R/lab{{instance}}/api:3.0); echo $D > $K/digest
+  printf '{"builder": "ci-runner-{{instance}}", "commit": "4f2a9c1"}\n' > /root/provenance.json
+task: |
+  **LL-1268 from Pret Zell:** attach `/root/provenance.json` on {{control_plane}} as an attestation of type
+  `https://cc.example.net/provenance/v1` to `localhost:5000/lab{{instance}}/api:3.0`, by its digest, signed with the release key
+  `/root/release-keys/release.key` (password `cc`). Anyone with `/root/release-keys/release.pub` must be able to verify it.
+hints:
+  - "D=$(crane digest --insecure localhost:5000/lab{{instance}}/api:3.0)"
+  - "COSIGN_PASSWORD=cc cosign attest --key /root/release-keys/release.key --type https://cc.example.net/provenance/v1 --predicate /root/provenance.json --allow-http-registry --tlog-upload=false --yes localhost:5000/lab{{instance}}/api@$D"
+  - "Verify: cosign verify-attestation --key /root/release-keys/release.pub --type https://cc.example.net/provenance/v1 --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/api@$D"
+checks:
+  - name: The attestation verifies with the release key
+    explain: verify-attestation with the public key and the type.
+    node_cmd:
+      run: |
+        D=$(cat /root/.clustercadet/sign-{{instance}}/digest)
+        cosign verify-attestation --key /root/release-keys/release.pub --type https://cc.example.net/provenance/v1 --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/api@$D > /tmp/cc-att-{{instance}} 2>/dev/null || { echo "verify-attestation fails"; exit 1; }
+  - name: It carries the provenance file
+    explain: The predicate is the JSON file's content.
+    node_cmd:
+      run: |
+        b=$(head -1 /tmp/cc-att-{{instance}} 2>/dev/null | jq -r .payload | base64 -d 2>/dev/null | jq -r '.predicate.builder' 2>/dev/null); rm -f /tmp/cc-att-{{instance}}
+        [ "$b" = ci-runner-{{instance}} ] || { echo "the predicate's builder is '${b:-missing}'"; exit 1; }
+solution:
+  imperative:
+    - D=$(crane digest --insecure localhost:5000/lab{{instance}}/api:3.0)
+    - COSIGN_PASSWORD=cc cosign attest --key /root/release-keys/release.key --type https://cc.example.net/provenance/v1 --predicate /root/provenance.json --allow-http-registry --tlog-upload=false --yes localhost:5000/lab{{instance}}/api@$D
+docs:
+  - title: Verifying attestations
+    url: https://docs.sigstore.dev/cosign/verifying/attestation/
+reset: |
+  rm -rf /root/.clustercadet/sign-{{instance}} /root/release-keys /root/provenance.json /tmp/cc-att-{{instance}}
+solve: |
+  D=$(cat /root/.clustercadet/sign-{{instance}}/digest)
+  COSIGN_PASSWORD=cc cosign attest --key /root/release-keys/release.key --type https://cc.example.net/provenance/v1 --predicate /root/provenance.json --allow-http-registry --tlog-upload=false --yes localhost:5000/lab{{instance}}/api@$D >/dev/null 2>&1

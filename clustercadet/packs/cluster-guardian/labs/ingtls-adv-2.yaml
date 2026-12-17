@@ -1,0 +1,59 @@
+id: ingtls-adv-2
+skill: ingress-tls
+title: HSTS on the shop
+scope: namespace
+target_time: 420
+variables:
+  ns: [boutique, outlet]
+  host: [boutique.ladle.test, outlet.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment app --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=app-{{instance}} >/dev/null
+  kubectl expose deployment app --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  d=$(mktemp -d)
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout $d/k -out $d/c 2>/dev/null
+  kubectl create secret tls app-tls --cert=$d/c --key=$d/k -n {{ns}} >/dev/null
+  rm -rf $d
+  kubectl create ingress app --class=traefik --rule="{{host}}/*=app:80,tls=app-tls" -n {{ns}} >/dev/null
+  kubectl rollout status deployment/app -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1231 from Pret Zell:** `https://{{host}}:30443` (Ingress `app` in `{{ns}}`) sends no HSTS header. Make every HTTPS answer carry
+  `Strict-Transport-Security` with a max-age of one year (31536000) and includeSubDomains, using a Traefik Middleware `hsts` in `{{ns}}`.
+hints:
+  - "Middleware (traefik.io/v1alpha1) spec.headers: {stsSeconds: 31536000, stsIncludeSubdomains: true}"
+  - "kubectl annotate ingress app -n {{ns}} traefik.ingress.kubernetes.io/router.middlewares={{ns}}-hsts@kubernetescrd"
+  - "curl -skI --resolve {{host}}:30443:<worker-ip> https://{{host}}:30443/"
+checks:
+  - name: HTTPS answers carry HSTS for a year with subdomains
+    explain: The headers Middleware attached to the Ingress.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        for i in 1 2 3 4 5 6 7 8; do
+          h=$(curl -skI --resolve {{host}}:30443:$W https://{{host}}:30443/ | tr -d '\r' | grep -i '^strict-transport-security:')
+          echo "$h" | grep -qi 'max-age=31536000' && echo "$h" | grep -qi 'includesubdomains' && exit 0
+          sleep 3
+        done
+        echo "the header is: ${h:-missing}"; exit 1
+  - name: The app still answers
+    explain: The Middleware only adds a header.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        curl -sk --resolve {{host}}:30443:$W https://{{host}}:30443/ | grep -q "app-{{instance}}" || { echo "the app does not answer over HTTPS"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: traefik.io/v1alpha1
+    kind: Middleware
+    metadata: {name: hsts, namespace: {{ns}}}
+    spec:
+      headers: {stsSeconds: 31536000, stsIncludeSubdomains: true}
+  imperative:
+    - kubectl annotate ingress app -n {{ns}} traefik.ingress.kubernetes.io/router.middlewares={{ns}}-hsts@kubernetescrd
+docs:
+  - title: Traefik headers middleware
+    url: https://doc.traefik.io/traefik/middlewares/http/headers/
+solve: |
+  printf 'apiVersion: traefik.io/v1alpha1\nkind: Middleware\nmetadata: {name: hsts, namespace: {{ns}}}\nspec:\n  headers: {stsSeconds: 31536000, stsIncludeSubdomains: true}\n' | kubectl apply -f - >/dev/null
+  kubectl annotate ingress app -n {{ns}} traefik.ingress.kubernetes.io/router.middlewares={{ns}}-hsts@kubernetescrd --overwrite >/dev/null
+  sleep 5

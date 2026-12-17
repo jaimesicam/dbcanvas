@@ -1,0 +1,27 @@
+id: hostos-drill-6
+skill: host-footprint
+kind: drill
+area: system
+title: Which file defines it, fast
+scope: node
+target_time: 30
+setup: |
+  rm -f /root/cc-drill-unit.txt
+task: |
+  Write the path of the unit file that defines `ssh.service` on {{control_plane}} into `/root/cc-drill-unit.txt`.
+hints: []
+checks:
+  - name: The unit file
+    explain: "systemctl show -p FragmentPath --value ssh.service"
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-unit.txt 2>/dev/null)" = "$(systemctl show -p FragmentPath --value ssh.service)" ] || { echo "not the path"; exit 1; }'
+solution:
+  imperative:
+    - systemctl show -p FragmentPath --value ssh.service > /root/cc-drill-unit.txt
+docs:
+  - title: systemctl
+    url: https://man7.org/linux/man-pages/man1/systemctl.1.html
+reset: |
+  rm -f /root/cc-drill-unit.txt
+solve: |
+  systemctl show -p FragmentPath --value ssh.service > /root/cc-drill-unit.txt

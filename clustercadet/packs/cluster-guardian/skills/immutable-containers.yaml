@@ -264,3 +264,141 @@ levels:
         url: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
       - title: jq manual
         url: https://jqlang.org/manual/
+  advanced:
+    title: Read-only apps that still need to write
+    story: >-
+      **LL-1007 from Pret Zell:** the web team turned on read-only root filesystems and half their Pods
+      crash-loop. Make the apps run immutable anyway: give each one exactly the scratch space it needs,
+      cap it, and roll out clean copies of anything that was changed in place.
+    minutes: 40
+    lesson:
+      - id: why-crash
+        title: Why a read-only app crashes
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Most images write somewhere at start-up: nginx writes its pid to `/var/run` and its caches
+              under `/var/cache/nginx`, many apps write to `/tmp`. With `readOnlyRootFilesystem: true`
+              that write fails with "Read-only file system" and the container exits. The fix is not to
+              turn the setting off but to mount an `emptyDir` on each path that must be written; the rest
+              of the image stays read-only. `kubectl logs --previous` shows the path that failed.
+            source: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+          - kind: predict
+            q: "nginx runs with readOnlyRootFilesystem: true and emptyDirs on /var/cache/nginx and /var/run only. Can an attacker in the container replace /usr/sbin/nginx?"
+            options: ["No, the image's files stay read-only", "Yes, emptyDir makes the whole container writable", "Only after a restart"]
+            answer: 0
+            why: Only the mounted paths are writable; everything else comes from the read-only image.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/
+
+      - id: find-paths
+        title: Finding the paths an app writes
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Run the image writable once and ask it: `kubectl exec <pod> -- find / -xdev -newer /etc/hostname
+              -type f 2>/dev/null` lists the files written after start-up, which gives the directories to
+              mount. Or start it read-only and read each failure in `kubectl logs --previous`, one path at a
+              time. Mount the directory, not the file.
+            source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl run probe --image=nginx:1.27 && kubectl wait --for=condition=Ready pod/probe && kubectl exec probe -- find / -xdev -newer /etc/hostname -type f 2>/dev/null | grep -v ^/proc | head; kubectl delete pod probe --wait=false"
+            notice: The files nginx wrote after start-up show which directories need an emptyDir.
+            source: https://kubernetes.io/docs/tasks/debug/debug-application/debug-running-pod/
+
+      - id: cap
+        title: Capping the scratch space
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              An emptyDir uses the node's disk and has no limit by default: a compromised app can fill the
+              node. `emptyDir: {sizeLimit: 64Mi}` makes the kubelet evict the Pod when it writes more, and
+              `medium: Memory` keeps it in RAM (it then counts against the container's memory limit).
+              `resources.limits.ephemeral-storage` caps the container's writable layer and logs as well.
+            source: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#local-ephemeral-storage
+          - kind: quiz
+            questions:
+              - q: "What happens when a container writes more than its emptyDir's sizeLimit?"
+                options: ["The kubelet evicts the Pod", "The write fails with ENOSPC at once", "Nothing, sizeLimit is a hint"]
+                answer: 0
+                why: The kubelet measures usage periodically and evicts the Pod that exceeds the limit.
+
+      - id: drift
+        title: Drift, and putting things back
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A writable container can be changed in place: a dropped binary, an edited config. Nothing
+              in the API shows it. Making the Deployment read-only and rolling it out replaces every Pod
+              from the image, which removes the drift and stops it coming back. Keep a copy of a changed
+              file first if it is evidence (`kubectl cp`).
+            source: https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#rolling-update-deployment
+          - kind: exercise
+            lab: immut-learn-3
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A read-only nginx crash-loops with 'mkdir() \"/var/cache/nginx/client_temp\" failed (30: Read-only file system)'. What is the fix?"
+                options: ["Mount an emptyDir at /var/cache/nginx", "Set readOnlyRootFilesystem: false", "Run nginx as root"]
+                answer: 0
+                why: Give the one path it writes its own volume and keep the image read-only.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on local ephemeral storage in the resource management docs.
+                accept: ["https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#local-ephemeral-storage"]
+                path: Concepts → Configuration → Resource Management for Pods and Containers → Local ephemeral storage
+    concept_checks:
+      - q: Which paths does a read-only container need emptyDirs for?
+        options: [Only the paths it writes, Every path in the image, None if it runs as root]
+        answer: 0
+        why: Each written path gets a volume; the rest stays read-only.
+      - q: What does emptyDir sizeLimit protect?
+        options: [The node's disk from a container that writes too much, The image from changes, The Pod from eviction]
+        answer: 0
+        why: Above the limit the kubelet evicts the Pod.
+    imperative:
+      - kubectl logs <pod> --previous
+      - "kubectl exec <pod> -- find / -xdev -newer /etc/hostname -type f"
+      - kubectl rollout status deployment/<d>
+    yaml: |
+      containers:
+      - name: web
+        image: nginx:1.27
+        securityContext: {readOnlyRootFilesystem: true}
+        volumeMounts:
+        - {name: cache, mountPath: /var/cache/nginx}
+        - {name: run, mountPath: /var/run}
+      volumes:
+      - {name: cache, emptyDir: {sizeLimit: 64Mi}}
+      - {name: run, emptyDir: {medium: Memory, sizeLimit: 1Mi}}
+    know_by_heart:
+      - id: sizelimit
+        kind: cloze
+        prompt: "Cap an emptyDir at 64 MiB: emptyDir: {____: 64Mi}"
+        answer: sizeLimit
+        source: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+      - id: previous
+        kind: cloze
+        prompt: "Logs of the run that crashed: kubectl logs <pod> ____"
+        answer: "--previous"
+        source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+    look_it_up:
+      - "resources.limits.ephemeral-storage, which caps the writable layer and logs"
+    hook: "Read-only image, an emptyDir for each path it writes, a size cap on each, and a rollout to wipe drift."
+    labs:
+      guided: immut-adv-1
+      gate: [immut-adv-2, immut-adv-3]
+    read_more:
+      - title: emptyDir
+        url: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+      - title: Local ephemeral storage
+        url: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/#local-ephemeral-storage

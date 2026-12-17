@@ -236,3 +236,133 @@ levels:
     read_more:
       - title: Network Policies
         url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+  advanced:
+    title: Hardening the endpoints themselves
+    story: >-
+      **LL-1120 from Pret Zell:** policies keep Pods away from node ports, but anything else on the node
+      network still reaches them. A scan found a worker's kubelet answering without credentials, another
+      with its old read-only port open, and the scheduler listening on every address. Fix the endpoints,
+      not just the paths to them.
+    minutes: 40
+    lesson:
+      - id: config
+        title: The kubelet's own settings
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              A kubeadm node's kubelet reads `/var/lib/kubelet/config.yaml` (a `KubeletConfiguration`).
+              Three fields decide who gets in: `authentication.anonymous.enabled` (should be `false`),
+              `authorization.mode` (should be `Webhook`, which asks the API server; `AlwaysAllow` lets any
+              authenticated or anonymous caller do anything), and `readOnlyPort` (should be `0`; 10255
+              serves Pod and node data with no authentication at all). Edit the file, then `systemctl
+              restart kubelet`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+          - kind: annotated_yaml
+            text: |
+              authentication:
+                anonymous:
+                  enabled: false
+              authorization:
+                mode: Webhook
+              readOnlyPort: 0
+            notes:
+              3: "No anonymous requests."
+              5: "Every request is checked with the API server (SubjectAccessReview)."
+              6: "The unauthenticated port is off."
+            cover: [5]
+            source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+
+      - id: test
+        title: Testing like an attacker
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              From another node, `curl -sk https://<node>:10250/pods` should answer 401 (no credentials) or
+              403 (not allowed), never 200 with a Pod list. `curl -s http://<node>:10255/pods` should not
+              connect at all. Run both after every kubelet change, and check that the node stays Ready: a
+              typo in the file stops the kubelet.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+          - kind: predict
+            q: "Anonymous is enabled and authorization.mode is Webhook. What does curl -sk https://node:10250/pods answer?"
+            options: ["403: system:anonymous is not allowed", "200 with the Pod list", "Connection refused"]
+            answer: 0
+            why: The request is authenticated as system:anonymous, and the API server denies it.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+          - kind: exercise
+            lab: nodeep-learn-3
+
+      - id: bind
+        title: Control plane components on localhost
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              kube-scheduler (10259) and kube-controller-manager (10257) serve health and metrics only for
+              the node itself. kubeadm binds them to `127.0.0.1` with `--bind-address`; set to `0.0.0.0`
+              they answer the whole network. Their flags are in the static Pod manifests under
+              `/etc/kubernetes/manifests`; the kubelet restarts the Pod when the file changes. `ss -tlnp |
+              grep 10259` shows the address.
+            source: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
+          - kind: quiz
+            questions:
+              - q: "ss shows kube-scheduler on *:10259. What should --bind-address be?"
+                options: ["127.0.0.1", "0.0.0.0", "The node's IP"]
+                answer: 0
+                why: Nothing outside the node needs the scheduler's port.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which kubelet setting serves data with no authentication at all when non-zero?"
+                options: [readOnlyPort, healthzPort, port]
+                answer: 0
+                why: The read-only port has no authentication or authorization.
+          - kind: docs_hunt
+            items:
+              - q: Find the page on kubelet authentication and authorization.
+                accept: ["https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/"]
+                path: Reference → API Access Control → Kubelet authentication/authorization
+    concept_checks:
+      - q: Which kubelet authorization mode asks the API server?
+        options: [Webhook, AlwaysAllow, Node]
+        answer: 0
+        why: Webhook sends a SubjectAccessReview.
+      - q: Where are a kubeadm kubelet's settings?
+        options: ["/var/lib/kubelet/config.yaml", "/etc/kubernetes/kubelet.conf", "/etc/default/kubelet only"]
+        answer: 0
+        why: kubelet.conf is its kubeconfig, not its settings.
+    imperative:
+      - "curl -sk -o /dev/null -w '%{http_code}' https://<node>:10250/pods"
+      - systemctl restart kubelet
+      - ss -tlnp | grep 10259
+    yaml: |
+      authentication: {anonymous: {enabled: false}}
+      authorization: {mode: Webhook}
+      readOnlyPort: 0
+    know_by_heart:
+      - id: mode
+        kind: cloze
+        prompt: "kubelet authorization that asks the API server: mode: ____"
+        answer: Webhook
+        source: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+      - id: ro
+        kind: cloze
+        prompt: "Turn off the kubelet's unauthenticated port: readOnlyPort: ____"
+        answer: "0"
+        source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+    look_it_up:
+      - "The kubelet's --rotate-server-certificates and serverTLSBootstrap"
+    hook: "No anonymous, Webhook authorization, no read-only port, and control-plane components on 127.0.0.1."
+    labs:
+      guided: nodeep-adv-1
+      gate: [nodeep-adv-2, nodeep-adv-3]
+    read_more:
+      - title: Kubelet authentication/authorization
+        url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+      - title: Kubelet configuration (v1beta1)
+        url: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/

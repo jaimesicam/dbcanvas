@@ -263,3 +263,124 @@ levels:
     read_more:
       - title: Traefik and Kubernetes Ingress
         url: https://doc.traefik.io/traefik/routing/providers/kubernetes-ingress/
+  advanced:
+    title: Hardening the TLS edge
+    story: >-
+      **LL-1230 from Pret Zell:** the pen test flagged the shop's edge: TLS 1.2 still accepted, no HSTS, and
+      one host serving Traefik's own default certificate. Tighten the edge with Traefik's TLS options and
+      headers, and find out why the wrong certificate is served.
+    minutes: 40
+    lesson:
+      - id: options
+        title: A minimum TLS version
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              The Ingress API has no field for TLS versions or ciphers; each controller adds its own. In
+              Traefik a `TLSOption` (apiVersion `traefik.io/v1alpha1`) sets `minVersion: VersionTLS13`, and
+              an Ingress uses it with the annotation `traefik.ingress.kubernetes.io/router.tls.options:
+              <namespace>-<name>@kubernetescrd`. Test with `openssl s_client -tls1_2`: a refused handshake
+              prints no certificate.
+            source: https://doc.traefik.io/traefik/https/tls/#tls-options
+          - kind: annotated_yaml
+            text: |
+              apiVersion: traefik.io/v1alpha1
+              kind: TLSOption
+              metadata: {name: modern, namespace: shop}
+              spec:
+                minVersion: VersionTLS13
+            notes:
+              3: "Referenced as shop-modern@kubernetescrd."
+              5: "TLS 1.2 and older are refused."
+            cover: [5]
+            source: https://doc.traefik.io/traefik/https/tls/#tls-options
+
+      - id: hsts
+        title: HSTS
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `Strict-Transport-Security: max-age=31536000; includeSubDomains` tells a browser to use only
+              HTTPS for that host for a year, so a later plain-HTTP link cannot be downgraded. In Traefik it
+              is a `Middleware` with `spec.headers.stsSeconds` and `stsIncludeSubdomains`, attached with the
+              `router.middlewares` annotation on the HTTPS Ingress. Check the response header with `curl
+              -skI`.
+            source: https://doc.traefik.io/traefik/middlewares/http/headers/
+          - kind: predict
+            q: "The HSTS header is sent on the plain-HTTP answer only. Does the browser apply it?"
+            options: ["No, browsers ignore HSTS received over HTTP", "Yes", "Only for subdomains"]
+            answer: 0
+            why: HSTS counts only when it arrives over a valid HTTPS connection.
+            source: https://doc.traefik.io/traefik/middlewares/http/headers/
+
+      - id: default
+        title: When Traefik serves its own certificate
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              If the Secret an Ingress names cannot be used, Traefik serves `TRAEFIK DEFAULT CERT` instead
+              and logs why. The usual causes: the Secret is in another namespace (an Ingress only reads
+              Secrets in its own), the name is wrong, the Secret is not type `kubernetes.io/tls` with
+              `tls.crt` and `tls.key`, or the requested host is not in the Ingress's `tls.hosts`. Read the
+              served subject with `openssl s_client ... | openssl x509 -noout -subject`.
+            source: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+          - kind: exercise
+            lab: ingtls-learn-3
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "An Ingress in namespace shop names Secret web-tls, which exists only in namespace certs. What is served?"
+                options: ["Traefik's default certificate", "web-tls from certs", "No TLS at all"]
+                answer: 0
+                why: An Ingress can only use Secrets in its own namespace.
+          - kind: docs_hunt
+            items:
+              - q: Find Traefik's documentation on TLS options.
+                accept: ["https://doc.traefik.io/traefik/https/tls/#tls-options", "https://doc.traefik.io/traefik/https/tls/"]
+                path: doc.traefik.io → HTTPS & TLS → TLS → TLS Options
+    concept_checks:
+      - q: Where is the minimum TLS version of a Traefik Ingress set?
+        options: ["A TLSOption referenced by an annotation", "The Ingress spec.tls", "The Secret"]
+        answer: 0
+        why: The Ingress API has no such field; the controller adds one.
+      - q: Which header makes browsers stick to HTTPS for a host?
+        options: [Strict-Transport-Security, Content-Security-Policy, X-Frame-Options]
+        answer: 0
+        why: HSTS.
+    imperative:
+      - "echo | openssl s_client -connect <ip>:30443 -servername <host> -tls1_2"
+      - "curl -skI --resolve <host>:30443:<ip> https://<host>:30443/"
+    yaml: |
+      metadata:
+        annotations:
+          traefik.ingress.kubernetes.io/router.tls.options: shop-modern@kubernetescrd
+          traefik.ingress.kubernetes.io/router.middlewares: shop-hsts@kubernetescrd
+    know_by_heart:
+      - id: min
+        kind: cloze
+        prompt: "TLSOption field for TLS 1.3 only: minVersion: ____"
+        answer: VersionTLS13
+        source: https://doc.traefik.io/traefik/https/tls/#tls-options
+      - id: sts
+        kind: cloze
+        prompt: "Traefik headers middleware, one year of HSTS: stsSeconds: ____"
+        answer: "31536000"
+        source: https://doc.traefik.io/traefik/middlewares/http/headers/
+    look_it_up:
+      - "Traefik TLSOption clientAuth, for client certificates (mutual TLS)"
+    hook: "TLSOption for versions, a headers Middleware for HSTS, and the Secret in the Ingress's own namespace."
+    labs:
+      guided: ingtls-adv-1
+      gate: [ingtls-adv-2, ingtls-adv-3]
+    read_more:
+      - title: Traefik TLS options
+        url: https://doc.traefik.io/traefik/https/tls/#tls-options
+      - title: Traefik headers middleware
+        url: https://doc.traefik.io/traefik/middlewares/http/headers/

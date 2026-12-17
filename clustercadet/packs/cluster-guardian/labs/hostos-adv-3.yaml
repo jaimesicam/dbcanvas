@@ -1,0 +1,51 @@
+id: hostos-adv-3
+skill: host-footprint
+title: A key nobody approved
+scope: node
+target_time: 420
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'mkdir -p /root/.ssh; touch /root/.ssh/authorized_keys; cat /root/.ssh/authorized_keys' > /root/approved-keys-{{worker1}}
+  d=$(mktemp -d); ssh-keygen -q -t ed25519 -N "" -C "ops@jumphost" -f $d/k
+  cp $d/k.pub /root/.clustercadet-{{instance}}-planted.pub; rm -rf $d
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'cat >> /root/.ssh/authorized_keys' < /root/.clustercadet-{{instance}}-planted.pub
+task: |
+  **LL-1189 from Pret Zell:** `/root/approved-keys-{{worker1}}` on {{control_plane}} is the approved list of keys that may log in as root on
+  {{worker1}}. Remove from {{worker1}}'s `/root/.ssh/authorized_keys` every key that is not on that list. The control plane must still
+  reach {{worker1}} over ssh.
+hints:
+  - "ssh {{worker1}} cat /root/.ssh/authorized_keys, and diff it with /root/approved-keys-{{worker1}}."
+  - "Compare by the key itself (the second field), not by the comment."
+  - "ssh {{worker1}} \"grep -vF '<key>' /root/.ssh/authorized_keys > /tmp/ak && cat /tmp/ak > /root/.ssh/authorized_keys\""
+checks:
+  - name: Only approved keys remain
+    explain: Every key on the worker is on the approved list.
+    node_cmd:
+      run: |
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} cat /root/.ssh/authorized_keys > /tmp/cc-ak-{{instance}} || { echo "cannot reach {{worker1}} over ssh"; exit 1; }
+        bad=$(awk '{for(i=1;i<=NF;i++) if ($i ~ /^AAAA/) print $i}' /tmp/cc-ak-{{instance}} | while read -r k; do grep -qF "$k" /root/approved-keys-{{worker1}} || echo x; done | wc -l)
+        rm -f /tmp/cc-ak-{{instance}}
+        [ "$bad" = 0 ] || { echo "$bad unapproved key(s) remain"; exit 1; }
+  - name: The approved keys are still there
+    explain: Removing too much locks the control plane out.
+    node_cmd:
+      run: |
+        ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} cat /root/.ssh/authorized_keys > /tmp/cc-ak-{{instance}} || { echo "cannot reach {{worker1}} over ssh"; exit 1; }
+        miss=$(awk '{for(i=1;i<=NF;i++) if ($i ~ /^AAAA/) print $i}' /root/approved-keys-{{worker1}} | while read -r k; do grep -qF "$k" /tmp/cc-ak-{{instance}} || echo x; done | wc -l)
+        rm -f /tmp/cc-ak-{{instance}}
+        [ "$miss" = 0 ] || { echo "$miss approved key(s) were removed"; exit 1; }
+solution:
+  imperative:
+    - "k=$(awk '{print $2}' /root/.clustercadet-{{instance}}-planted.pub)  # found by diffing against the approved list"
+    - "ssh {{worker1}} \"grep -vF '$k' /root/.ssh/authorized_keys > /tmp/ak && cat /tmp/ak > /root/.ssh/authorized_keys\""
+docs:
+  - title: sshd
+    url: https://man7.org/linux/man-pages/man8/sshd.8.html
+reset: |
+  if [ -f /root/.clustercadet-{{instance}}-planted.pub ]; then
+    k=$(awk '{print $2}' /root/.clustercadet-{{instance}}-planted.pub)
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "grep -vF '$k' /root/.ssh/authorized_keys > /tmp/cc-ak; cat /tmp/cc-ak > /root/.ssh/authorized_keys; rm -f /tmp/cc-ak" 2>/dev/null || true
+  fi
+  rm -f /root/.clustercadet-{{instance}}-planted.pub /root/approved-keys-{{worker1}}
+solve: |
+  k=$(awk '{print $2}' /root/.clustercadet-{{instance}}-planted.pub)
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "grep -vF '$k' /root/.ssh/authorized_keys > /tmp/cc-ak; cat /tmp/cc-ak > /root/.ssh/authorized_keys; rm -f /tmp/cc-ak"

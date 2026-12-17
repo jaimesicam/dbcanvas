@@ -1,0 +1,30 @@
+id: ingtls-drill-5
+skill: ingress-tls
+kind: drill
+area: microservices
+title: Attach a TLS option, fast
+scope: namespace
+target_time: 60
+variables:
+  ns: [cc-drill-ingtls5]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create service clusterip app --tcp=80:80 -n {{ns}} >/dev/null
+  kubectl create ingress app --class=traefik --rule="d5.ladle.test/*=app:80,tls=app-tls" -n {{ns}} >/dev/null
+  printf 'apiVersion: traefik.io/v1alpha1\nkind: TLSOption\nmetadata: {name: strict, namespace: {{ns}}}\nspec:\n  minVersion: VersionTLS13\n' | kubectl apply -f - >/dev/null
+task: |
+  Make Ingress `app` in `{{ns}}` use the Traefik TLSOption `strict` from the same namespace.
+hints: []
+checks:
+  - name: app uses strict
+    explain: "traefik.ingress.kubernetes.io/router.tls.options: {{ns}}-strict@kubernetescrd"
+    node_cmd:
+      run: '[ "$(kubectl get ingress app -n {{ns}} -o jsonpath="{.metadata.annotations.traefik\.ingress\.kubernetes\.io/router\.tls\.options}")" = "{{ns}}-strict@kubernetescrd" ] || { echo "the annotation is missing or wrong"; exit 1; }'
+solution:
+  imperative:
+    - kubectl annotate ingress app -n {{ns}} traefik.ingress.kubernetes.io/router.tls.options={{ns}}-strict@kubernetescrd
+docs:
+  - title: Traefik TLS options
+    url: https://doc.traefik.io/traefik/https/tls/#tls-options
+solve: |
+  kubectl annotate ingress app -n {{ns}} traefik.ingress.kubernetes.io/router.tls.options={{ns}}-strict@kubernetescrd --overwrite >/dev/null

@@ -1,0 +1,35 @@
+id: sa-learn-3
+skill: serviceaccount-hygiene
+kind: exercise
+title: What a token is bound to
+scope: namespace
+target_time: 240
+variables:
+  ns: [cc-learn-serviceaccount-hygiene]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/bound.txt /root/cc-learn/t.txt
+  kubectl create serviceaccount bot -n {{ns}} >/dev/null 2>&1 || true
+  kubectl create secret generic run-7 -n {{ns}} --from-literal=x=y >/dev/null 2>&1 || true
+  kubectl create token bot -n {{ns}} --bound-object-kind Secret --bound-object-name run-7 --duration 1h > /root/cc-learn/t.txt
+task: |
+  `/root/cc-learn/t.txt` holds a token. Decode its payload (the middle part) and write the name of the Secret it is bound to into
+  `/root/cc-learn/bound.txt`.
+hints:
+  - "cut -d. -f2 /root/cc-learn/t.txt | tr '_-' '/+' | base64 -d 2>/dev/null | jq '.\"kubernetes.io\"' (add = padding if base64 complains)"
+checks:
+  - name: The bound Secret
+    explain: kubernetes.io.secret.name in the payload.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/bound.txt 2>/dev/null)" = run-7 ] || { echo "not the bound Secret"; exit 1; }'
+solution:
+  imperative:
+    - echo run-7 > /root/cc-learn/bound.txt
+docs:
+  - title: kubectl create token
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/
+reset: |
+  rm -f /root/cc-learn/bound.txt /root/cc-learn/t.txt
+solve: |
+  p=$(cut -d. -f2 /root/cc-learn/t.txt | tr '_-' '/+'); while [ $(( ${#p} % 4 )) != 0 ]; do p="$p="; done
+  echo "$p" | base64 -d 2>/dev/null | jq -r '.["kubernetes.io"].secret.name' > /root/cc-learn/bound.txt

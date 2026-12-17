@@ -245,3 +245,115 @@ levels:
     read_more:
       - title: Network Policies
         url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+  advanced:
+    title: Policies that break, and why
+    story: >-
+      **LL-1250 from Ned Ing:** three teams wrote NetworkPolicies this week. One app lost DNS, one policy lets
+      in far more than intended, and one blocks a Service it should allow. Debug them by reading what the
+      policies really say.
+    minutes: 40
+    lesson:
+      - id: dns
+        title: Default-deny egress breaks DNS
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              Once a policy with `Egress` in `policyTypes` selects a Pod, every outgoing connection needs a
+              rule, DNS included. Names stop resolving, so even allowed destinations look unreachable
+              (`curl: Could not resolve host`). Allow UDP and TCP 53 to the CoreDNS Pods: `to:` with a
+              `namespaceSelector` for `kubernetes.io/metadata.name: kube-system` and a `podSelector` for
+              `k8s-app: kube-dns`, in the same entry.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-egress-traffic
+          - kind: predict
+            q: "Egress allows TCP 80 to app=api only. A client runs curl http://api/. What happens?"
+            options: ["It fails: the name api cannot be resolved", "It works", "It works after a retry"]
+            answer: 0
+            why: The DNS query to CoreDNS on port 53 is not allowed.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+
+      - id: andor
+        title: "One entry or two: AND versus OR"
+        minutes: 10
+        blocks:
+          - kind: text
+            text: >-
+              Inside one `from` entry, `namespaceSelector` and `podSelector` are ANDed: Pods with that
+              label in those namespaces. As two entries (two dashes) they are ORed: any Pod in those
+              namespaces, or that label in the policy's own namespace. The difference is one `-`, and the
+              wrong one silently allows more. `kubectl describe networkpolicy` spells out which you wrote.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+          - kind: annotated_yaml
+            text: |
+              ingress:
+              - from:
+                - namespaceSelector: {matchLabels: {team: a}}
+                  podSelector: {matchLabels: {role: frontend}}
+            notes:
+              3: "One entry: this namespace selector..."
+              4: "...AND this pod selector (no dash before it)."
+            cover: [4]
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+
+      - id: ports
+        title: Ports are the Pod's, not the Service's
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A policy's `ports` are matched against the packet after the Service has translated it: the
+              Pod's port, the Service's `targetPort`, not its `port`. A Service on 8080 in front of a
+              container on 80 needs `port: 80` in the policy, or a named port (`port: http`) that follows
+              the container's port name wherever it moves.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+          - kind: exercise
+            lab: netsec-learn-3
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Two from entries: '- namespaceSelector: {team: a}' and '- podSelector: {role: frontend}'. Who is allowed?"
+                options: ["Any Pod in team-a namespaces, or frontend Pods in the policy's namespace", "Only frontend Pods in team-a namespaces", "Nobody"]
+                answer: 0
+                why: Separate entries are ORed.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on the behaviour of to and from selectors.
+                accept: ["https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors"]
+                path: Concepts → Services, Load Balancing, and Networking → Network Policies → Behavior of to and from selectors
+    concept_checks:
+      - q: Which port does a policy match for traffic sent to a Service?
+        options: ["The Pod's port (targetPort)", "The Service's port", "Both"]
+        answer: 0
+        why: The Service's address and port are translated before the policy applies.
+      - q: Why does a default-deny egress policy break curl to an allowed Service name?
+        options: [DNS is not allowed, The Service is not allowed, curl is blocked]
+        answer: 0
+        why: Name resolution needs port 53 to CoreDNS.
+    imperative:
+      - kubectl describe networkpolicy <p> -n <ns>
+      - "kubectl exec <pod> -- nslookup <svc>"
+    yaml: |
+      egress:
+      - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+        ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    know_by_heart:
+      - id: dnslabel
+        kind: cloze
+        prompt: "CoreDNS Pods' label: k8s-app: ____"
+        answer: kube-dns
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+    look_it_up:
+      - "endPort, for a range of ports in one rule"
+    hook: "Allow DNS before anything else, one entry for AND, and the Pod's port, never the Service's."
+    labs:
+      guided: netsec-adv-1
+      gate: [netsec-adv-2, netsec-adv-3]
+    read_more:
+      - title: Behavior of to and from selectors
+        url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors

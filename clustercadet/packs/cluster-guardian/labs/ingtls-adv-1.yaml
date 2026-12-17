@@ -1,0 +1,65 @@
+id: ingtls-adv-1
+skill: ingress-tls
+title: TLS 1.3 only
+scope: namespace
+target_time: 480
+variables:
+  ns: [shop, checkout]
+  host: [shop.ladle.test, checkout.ladle.test]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment app --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=app-{{instance}} >/dev/null
+  kubectl expose deployment app --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  d=$(mktemp -d)
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout $d/k -out $d/c 2>/dev/null
+  kubectl create secret tls app-tls --cert=$d/c --key=$d/k -n {{ns}} >/dev/null
+  rm -rf $d
+  kubectl create ingress app --class=traefik --rule="{{host}}/*=app:80,tls=app-tls" -n {{ns}} >/dev/null
+  kubectl rollout status deployment/app -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1230 from Pret Zell:** `https://{{host}}:30443` (Ingress `app` in `{{ns}}`) still accepts TLS 1.2. Make it accept TLS 1.3 only,
+  with a Traefik TLSOption `modern` in `{{ns}}` attached to the Ingress. HTTPS with TLS 1.3 must keep working.
+hints:
+  - "apiVersion: traefik.io/v1alpha1, kind: TLSOption, metadata {name: modern, namespace: {{ns}}}, spec {minVersion: VersionTLS13}"
+  - "kubectl annotate ingress app -n {{ns}} traefik.ingress.kubernetes.io/router.tls.options={{ns}}-modern@kubernetescrd"
+  - "W=$(getent hosts {{worker1}} | awk '{print $1}'); echo | openssl s_client -connect $W:30443 -servername {{host}} -tls1_2"
+checks:
+  - name: TLS 1.2 is refused
+    explain: minVersion VersionTLS13 in the TLSOption the Ingress uses.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        for i in 1 2 3 4 5 6 7 8; do
+          echo | openssl s_client -connect $W:30443 -servername {{host}} -tls1_2 2>/dev/null | grep -q 'BEGIN CERTIFICATE' || exit 0
+          sleep 3
+        done
+        echo "a TLS 1.2 handshake still succeeds"; exit 1
+  - name: TLS 1.3 works and serves the right certificate
+    explain: The Ingress still uses app-tls.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        echo | openssl s_client -connect $W:30443 -servername {{host}} -tls1_3 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | grep -q "{{host}}" || { echo "TLS 1.3 does not serve {{host}}'s certificate"; exit 1; }
+        c=$(curl -sk -o /dev/null -w '%{http_code}' --resolve {{host}}:30443:$W https://{{host}}:30443/)
+        [ "$c" = 200 ] || { echo "HTTPS answers ${c:-nothing}"; exit 1; }
+  - name: The option is the TLSOption modern
+    explain: Annotation router.tls.options={{ns}}-modern@kubernetescrd.
+    node_cmd:
+      run: |
+        [ "$(kubectl get tlsoption modern -n {{ns}} -o jsonpath='{.spec.minVersion}' 2>/dev/null)" = VersionTLS13 ] || { echo "no TLSOption modern with minVersion VersionTLS13"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: traefik.io/v1alpha1
+    kind: TLSOption
+    metadata: {name: modern, namespace: {{ns}}}
+    spec:
+      minVersion: VersionTLS13
+  imperative:
+    - kubectl annotate ingress app -n {{ns}} traefik.ingress.kubernetes.io/router.tls.options={{ns}}-modern@kubernetescrd
+docs:
+  - title: Traefik TLS options
+    url: https://doc.traefik.io/traefik/https/tls/#tls-options
+solve: |
+  printf 'apiVersion: traefik.io/v1alpha1\nkind: TLSOption\nmetadata: {name: modern, namespace: {{ns}}}\nspec:\n  minVersion: VersionTLS13\n' | kubectl apply -f - >/dev/null
+  kubectl annotate ingress app -n {{ns}} traefik.ingress.kubernetes.io/router.tls.options={{ns}}-modern@kubernetescrd --overwrite >/dev/null
+  sleep 5

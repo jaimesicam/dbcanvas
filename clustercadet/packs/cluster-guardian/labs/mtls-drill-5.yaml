@@ -1,0 +1,36 @@
+id: mtls-drill-5
+skill: mesh-mtls
+kind: drill
+area: microservices
+title: STRICT except metrics, fast
+scope: namespace
+target_time: 60
+variables:
+  ns: [cc-drill-mtls-ports]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+task: |
+  In `{{ns}}`, make Pods labelled `app=api` accept mutual TLS only, except its metrics port `8081`, which stays PERMISSIVE.
+hints: []
+checks:
+  - name: The port-level PeerAuthentication
+    explain: "selector app=api, mtls.mode STRICT, portLevelMtls 8081 PERMISSIVE"
+    node_cmd:
+      run: |
+        kubectl get peerauthentication -n {{ns}} -o json | jq -e '[.items[] | select(.spec.selector.matchLabels.app=="api" and .spec.mtls.mode=="STRICT" and .spec.portLevelMtls["8081"].mode=="PERMISSIVE")] | length > 0' >/dev/null || { echo "none yet"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: security.istio.io/v1
+    kind: PeerAuthentication
+    metadata: {name: api, namespace: {{ns}}}
+    spec:
+      selector: {matchLabels: {app: api}}
+      mtls: {mode: STRICT}
+      portLevelMtls:
+        8081: {mode: PERMISSIVE}
+docs:
+  - title: PeerAuthentication
+    url: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+solve: |
+  for i in $(seq 1 10); do printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: api, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: api}}\n  mtls: {mode: STRICT}\n  portLevelMtls:\n    8081: {mode: PERMISSIVE}\n' | kubectl apply -f - >/dev/null 2>&1 && break; sleep 3; done

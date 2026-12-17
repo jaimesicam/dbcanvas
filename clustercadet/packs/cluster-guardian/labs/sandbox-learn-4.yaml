@@ -1,0 +1,37 @@
+id: sandbox-learn-4
+skill: runtime-sandbox
+kind: exercise
+title: Read a Pod's overhead
+scope: namespace
+target_time: 240
+variables:
+  ns: [cc-learn-runtime-sandbox]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/overhead.txt
+  kubectl delete runtimeclass cc-learn-sandbox --ignore-not-found >/dev/null
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: cc-learn-sandbox}\nhandler: runsc\noverhead:\n  podFixed: {cpu: 50m, memory: 48Mi}\n' | kubectl apply -f - >/dev/null
+  kubectl delete pod box -n {{ns}} --ignore-not-found >/dev/null 2>&1 || true
+  kubectl run box -n {{ns}} --image=busybox:1.36 --overrides='{"spec":{"runtimeClassName":"cc-learn-sandbox"}}' -- sleep 86400 >/dev/null
+task: |
+  Pod `box` in `{{ns}}` uses the RuntimeClass `cc-learn-sandbox`. Write the memory overhead in its spec (for example `32Mi`) into
+  `/root/cc-learn/overhead.txt`.
+hints:
+  - "kubectl get pod box -n {{ns}} -o jsonpath='{.spec.overhead.memory}'"
+checks:
+  - name: The memory overhead
+    explain: Copied from the RuntimeClass at admission.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/overhead.txt 2>/dev/null)" = 48Mi ] || { echo "not the overhead"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get pod box -n {{ns}} -o jsonpath='{.spec.overhead.memory}' > /root/cc-learn/overhead.txt
+docs:
+  - title: Pod Overhead
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-overhead/
+reset: |
+  rm -f /root/cc-learn/overhead.txt
+  kubectl delete pod box -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl delete runtimeclass cc-learn-sandbox --ignore-not-found >/dev/null 2>&1; :
+solve: |
+  kubectl get pod box -n {{ns}} -o jsonpath='{.spec.overhead.memory}' > /root/cc-learn/overhead.txt

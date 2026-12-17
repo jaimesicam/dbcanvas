@@ -1,0 +1,54 @@
+id: baseimg-adv-1
+skill: base-images
+title: A scratch image that cannot do TLS
+scope: node
+target_time: 420
+setup: |
+  podman rmi -f localhost/fetcher:1 localhost/fetcher:2 >/dev/null 2>&1 || true
+  rm -rf /root/build/fetcher; mkdir -p /root/build/fetcher
+  c=$(podman create docker.io/library/busybox:1.36-musl cc-none) && podman cp $c:/bin/busybox /root/build/fetcher/app && podman rm $c >/dev/null
+  printf 'FROM scratch\nCOPY app /usr/local/bin/fetcher\nUSER 65532\nENTRYPOINT ["/usr/local/bin/fetcher", "wget", "-q", "-O-", "https://example.net"]\n' > /root/build/fetcher/Containerfile
+  podman build -q -t localhost/fetcher:1 /root/build/fetcher >/dev/null
+task: |
+  **LL-1238 from Pret Zell:** `localhost/fetcher:1` on {{control_plane}} is built `FROM scratch` and every HTTPS call fails: it has no CA
+  certificates. Build `localhost/fetcher:2` from `/root/build/fetcher` with the CA bundle at `/etc/ssl/certs/ca-certificates.crt`,
+  copied from a builder stage `docker.io/library/alpine:3.20`. The image that ships must stay a scratch image: no shell, no OS files.
+  Keep the user and the entrypoint.
+hints:
+  - "Add a first stage: FROM docker.io/library/alpine:3.20 AS certs"
+  - "In the scratch stage: COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt"
+  - "Look inside without running: c=$(podman create localhost/fetcher:2 x); m=$(podman mount $c); ls $m/etc/ssl/certs; podman umount $c; podman rm $c"
+checks:
+  - name: The CA bundle is in the image
+    explain: Copied from the certs stage.
+    node_cmd:
+      run: |
+        podman image exists localhost/fetcher:2 || { echo "localhost/fetcher:2 does not exist"; exit 1; }
+        c=$(podman create localhost/fetcher:2 cc-none); m=$(podman mount $c)
+        ok=0; [ -s $m/etc/ssl/certs/ca-certificates.crt ] && ok=1
+        extra=""; for f in bin/sh bin/busybox etc/os-release etc/alpine-release; do [ -e $m/$f ] && extra="$extra /$f"; done
+        podman umount $c >/dev/null; podman rm $c >/dev/null
+        [ $ok = 1 ] || { echo "/etc/ssl/certs/ca-certificates.crt is missing or empty"; exit 1; }
+        [ -z "$extra" ] || { echo "the image carries OS files:$extra"; exit 1; }
+  - name: Same user and entrypoint
+    explain: Only the certificates are added.
+    node_cmd:
+      run: |
+        j=$(podman image inspect localhost/fetcher:2)
+        [ "$(echo "$j" | jq -r '.[0].Config.User')" = 65532 ] || { echo "the user changed"; exit 1; }
+        echo "$j" | jq -c '.[0].Config.Entrypoint' | grep -q 'https://example.net' || { echo "the entrypoint changed"; exit 1; }
+solution:
+  imperative:
+    - "sed -i '1i FROM docker.io/library/alpine:3.20 AS certs' /root/build/fetcher/Containerfile"
+    - "sed -i '/^COPY app/i COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt' /root/build/fetcher/Containerfile"
+    - podman build -t localhost/fetcher:2 /root/build/fetcher
+docs:
+  - title: Multi-stage builds
+    url: https://docs.docker.com/build/building/multi-stage/
+reset: |
+  podman rmi -f localhost/fetcher:1 localhost/fetcher:2 >/dev/null 2>&1; rm -rf /root/build/fetcher
+solve: |
+  f=/root/build/fetcher/Containerfile
+  sed -i '1i FROM docker.io/library/alpine:3.20 AS certs' $f
+  sed -i '/^COPY app/i COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt' $f
+  podman build -q -t localhost/fetcher:2 /root/build/fetcher >/dev/null

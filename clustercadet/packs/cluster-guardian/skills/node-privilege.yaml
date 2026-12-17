@@ -237,3 +237,122 @@ levels:
     read_more:
       - title: Organizing cluster access using kubeconfig files
         url: https://kubernetes.io/docs/concepts/configuration/organize-cluster-access-kubeconfig/
+  advanced:
+    title: The node's own back doors
+    story: >-
+      **LL-1177 from Pret Zell:** a Pod nobody created is running on a worker, privileged. No one ran kubectl.
+      Find how it got there, close every node-level door that lets a local user take over the node, and leave
+      the kubelet working.
+    minutes: 35
+    lesson:
+      - id: static
+        title: Static Pods need no API call
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              The kubelet runs every manifest it finds in its `staticPodPath`, `/etc/kubernetes/manifests`
+              on kubeadm nodes, workers included. No admission controller, no RBAC, no audit log entry: the
+              API server only sees the **mirror Pod** the kubelet reports afterwards, named
+              `<name>-<node>`. Whoever can write that folder can run a privileged container on the node. The
+              folder must be owned by root and not writable by anyone else (755 or 700).
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+          - kind: predict
+            q: "The manifests folder on a worker is mode 777. An ordinary user drops a privileged Pod manifest there. What happens?"
+            options: [The kubelet starts it and reports a mirror Pod, "Pod Security admission rejects it", Nothing until an admin runs kubectl apply]
+            answer: 0
+            why: Static Pods bypass the API server's admission chain; the mirror Pod is created after the fact.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+
+      - id: runtime
+        title: The container runtime's socket
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `/run/containerd/containerd.sock` accepts any request from whoever can open it: start a
+              container with the host's root mounted, read every container's files. containerd creates it
+              `660 root:root`; a socket made world-writable (`666`) or handed to a group gives root on the
+              node to that group. `stat -c '%a %U:%G' /run/containerd/containerd.sock` shows it.
+            source: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+          - kind: quiz
+            questions:
+              - q: "Which mode on containerd.sock lets any local user run containers?"
+                options: ["666", "660", "600"]
+                answer: 0
+                why: The last digit gives others read and write.
+
+      - id: kubelet
+        title: The kubelet's own files
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `/var/lib/kubelet/config.yaml` decides how the kubelet authenticates callers and which
+              folder it runs static Pods from; `/var/lib/kubelet/pki/kubelet-client-current.pem` is the
+              node's identity (certificate and key in one file). Both belong to root, mode 600 for the
+              key file and at most 644 for the config, and never writable by others.
+            source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "stat -c '%a %U:%G %n' /etc/kubernetes/manifests /var/lib/kubelet/config.yaml /var/lib/kubelet/pki/kubelet-client-current.pem"
+            notice: Run it on a worker over ssh to compare.
+            source: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+          - kind: exercise
+            lab: nodepriv-learn-3
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A mirror Pod `debug-kube02` appears. Where do you remove it for good?"
+                options: ["Delete its manifest from /etc/kubernetes/manifests on kube02", "kubectl delete pod debug-kube02", "Restart the API server"]
+                answer: 0
+                why: Deleting a mirror Pod only makes the kubelet recreate it.
+          - kind: docs_hunt
+            items:
+              - q: Find the page on creating static Pods.
+                accept: ["https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/"]
+                path: Tasks → Configure Pods and Containers → Create static Pods
+    concept_checks:
+      - q: Why does a static Pod skip Pod Security admission?
+        options: [The kubelet runs it from a file without asking the API server, It runs as the node user, It has no namespace]
+        answer: 0
+        why: Admission only applies to API requests.
+      - q: "What mode does containerd give its socket?"
+        options: ["660 root:root", "666 root:root", "644 root:docker"]
+        answer: 0
+        why: Root and its group only.
+    imperative:
+      - "ls -la /etc/kubernetes/manifests"
+      - "kubectl get pods -A --field-selector spec.nodeName=<node> | grep -- -<node>"
+      - "chmod 755 /etc/kubernetes/manifests"
+      - "chmod 660 /run/containerd/containerd.sock"
+    yaml: |
+      # on every node
+      chown root:root /etc/kubernetes/manifests && chmod 755 /etc/kubernetes/manifests
+      chmod 660 /run/containerd/containerd.sock
+      chmod 600 /var/lib/kubelet/pki/kubelet-client-current.pem
+    know_by_heart:
+      - id: static
+        kind: cloze
+        prompt: "The kubeadm static Pod folder: /etc/kubernetes/____"
+        answer: "manifests"
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+      - id: mirror
+        kind: field
+        prompt: "The name of a static Pod's mirror Pod"
+        answer: "<pod name>-<node name>"
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+    look_it_up:
+      - "The kubelet option staticPodPath, and how to turn static Pods off on workers"
+    hook: "Static Pods and the runtime socket are root on the node: keep both root-only."
+    labs:
+      guided: nodepriv-adv-1
+      gate: [nodepriv-adv-2, nodepriv-adv-3]
+    read_more:
+      - title: Create static Pods
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/

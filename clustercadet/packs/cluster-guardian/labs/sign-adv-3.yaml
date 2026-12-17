@@ -1,0 +1,53 @@
+id: sign-adv-3
+skill: image-signing
+title: A tag that moved
+scope: cluster
+target_time: 480
+variables:
+  ns: [checkout, catalog]
+namespaces: ["{{ns}}"]
+setup: |
+  R=localhost:5000; K=/root/.clustercadet/sign-{{instance}}
+  rm -rf $K /root/release-keys; mkdir -p $K /root/release-keys
+  (cd $K && COSIGN_PASSWORD=cc cosign generate-key-pair >/dev/null 2>&1)
+  cp $K/cosign.pub /root/release-keys/release.pub
+  crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=a3-{{instance}}-good -t $R/lab{{instance}}/api:2.0 >/dev/null
+  G=$(crane digest --insecure $R/lab{{instance}}/api:2.0); echo $G > $K/good.digest
+  COSIGN_PASSWORD=cc cosign sign --key $K/cosign.key --allow-http-registry --tlog-upload=false --yes $R/lab{{instance}}/api@$G >/dev/null 2>&1
+  crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=a3-{{instance}}-moved -t $R/lab{{instance}}/api:2.0 >/dev/null
+  kubectl create deployment api -n {{ns}} --image=$R/lab{{instance}}/api:2.0 -- sleep 86400 >/dev/null
+  kubectl rollout status deploy/api -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1270 from Pret Zell:** `api` in `{{ns}}` runs `localhost:5000/lab{{instance}}/api:2.0`, which no longer verifies with
+  `/root/release-keys/release.pub`: someone pushed a new image under the tag. The image that was signed is still in the repository.
+  Run that one: pin `api` to the digest that verifies. It must stay available.
+hints:
+  - "cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/api:2.0 fails."
+  - "crane ls --insecure localhost:5000/lab{{instance}}/api: a tag sha256-<hex>.sig names a signed digest, sha256:<hex>."
+  - "Verify that digest, then kubectl set image deploy/api -n {{ns}} '*'=localhost:5000/lab{{instance}}/api@sha256:<hex>"
+checks:
+  - name: api runs the signed digest
+    explain: The digest named by the signature tag.
+    node_cmd:
+      run: |
+        G=$(cat /root/.clustercadet/sign-{{instance}}/good.digest)
+        img=$(kubectl get deploy api -n {{ns}} -o jsonpath='{.spec.template.spec.containers[0].image}')
+        [ "$img" = "localhost:5000/lab{{instance}}/api@$G" ] || { echo "api runs $img"; exit 1; }
+  - name: api is available
+    explain: The signed image starts like the other one.
+    node_cmd:
+      run: kubectl rollout status deploy/api -n {{ns}} --timeout=50s >/dev/null 2>&1 || { echo "api is not available"; exit 1; }
+solution:
+  imperative:
+    - crane ls --insecure localhost:5000/lab{{instance}}/api
+    - cosign verify --key /root/release-keys/release.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/api@sha256:<hex>
+    - kubectl set image deploy/api -n {{ns}} '*'=localhost:5000/lab{{instance}}/api@sha256:<hex>
+docs:
+  - title: Signing containers
+    url: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+reset: |
+  rm -rf /root/.clustercadet/sign-{{instance}} /root/release-keys
+solve: |
+  h=$(crane ls --insecure localhost:5000/lab{{instance}}/api | grep -E '^sha256-[0-9a-f]{64}\.sig$' | head -1 | sed 's/^sha256-//; s/\.sig$//')
+  kubectl set image deploy/api -n {{ns}} '*'=localhost:5000/lab{{instance}}/api@sha256:$h >/dev/null
+  kubectl rollout status deploy/api -n {{ns}} --timeout=120s >/dev/null

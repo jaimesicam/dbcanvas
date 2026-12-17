@@ -1,0 +1,35 @@
+id: mtls-learn-4
+skill: mesh-mtls
+kind: exercise
+title: Name the principal
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-mesh-mtls]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/principal.txt
+  kubectl create serviceaccount ledger-writer -n {{ns}} >/dev/null 2>&1 || true
+  kubectl run ledger -n {{ns}} --image=nginx:1.27 --overrides='{"spec":{"serviceAccountName":"ledger-writer"}}' >/dev/null 2>&1 || true
+task: |
+  Write the principal that an AuthorizationPolicy would use for the Pod `ledger` in `{{ns}}` into `/root/cc-learn/principal.txt`.
+hints:
+  - "kubectl get pod ledger -n {{ns}} -o jsonpath='{.spec.serviceAccountName}'"
+  - "The shape is cluster.local/ns/<namespace>/sa/<serviceaccount>."
+checks:
+  - name: The principal
+    explain: cluster.local/ns/{{ns}}/sa/ledger-writer
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/principal.txt 2>/dev/null)" = "cluster.local/ns/{{ns}}/sa/ledger-writer" ] || { echo "not the principal"; exit 1; }'
+solution:
+  imperative:
+    - "echo cluster.local/ns/{{ns}}/sa/$(kubectl get pod ledger -n {{ns}} -o jsonpath='{.spec.serviceAccountName}') > /root/cc-learn/principal.txt"
+docs:
+  - title: AuthorizationPolicy Source
+    url: https://istio.io/latest/docs/reference/config/security/authorization-policy/#Source
+reset: |
+  rm -f /root/cc-learn/principal.txt
+  kubectl delete pod ledger -n {{ns}} --ignore-not-found --wait=false >/dev/null
+  kubectl delete serviceaccount ledger-writer -n {{ns}} --ignore-not-found >/dev/null
+solve: |
+  echo cluster.local/ns/{{ns}}/sa/ledger-writer > /root/cc-learn/principal.txt

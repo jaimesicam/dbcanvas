@@ -1,0 +1,51 @@
+id: netsec-adv-2
+skill: network-isolation
+title: One dash too many
+scope: namespace
+target_time: 480
+variables:
+  ns: [payroll, vault]
+namespaces: ["{{ns}}", "{{ns}}-a", "{{ns}}-b"]
+setup: |
+  kubectl label namespace {{ns}}-a team=a --overwrite >/dev/null
+  kubectl label namespace {{ns}}-b team=b --overwrite >/dev/null
+  kubectl create deployment db --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl expose deployment db --port=80 -n {{ns}} >/dev/null
+  kubectl run fe -n {{ns}}-a --image=nginx:1.27 -l role=frontend >/dev/null
+  kubectl run batch -n {{ns}}-a --image=nginx:1.27 -l role=batch >/dev/null
+  kubectl run fe -n {{ns}}-b --image=nginx:1.27 -l role=frontend >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: db-ingress}\nspec:\n  podSelector: {matchLabels: {app: db}}\n  policyTypes: [Ingress]\n  ingress:\n  - from:\n    - namespaceSelector: {matchLabels: {team: a}}\n    - podSelector: {matchLabels: {role: frontend}}\n      namespaceSelector: {}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deploy/db -n {{ns}} --timeout=120s >/dev/null
+  for n in {{ns}}-a/fe {{ns}}-a/batch {{ns}}-b/fe; do kubectl wait --for=condition=Ready pod/${n#*/} -n ${n%/*} --timeout=120s >/dev/null; done
+task: |
+  **LL-1251 from Pret Zell:** policy `db-ingress` in `{{ns}}` was meant to let **only frontend Pods (`role=frontend`) of team a**
+  (namespaces labelled `team=a`) reach `db`. Today the batch Pod of team a and the frontend of team b get in too. Fix the policy.
+hints:
+  - "kubectl describe networkpolicy db-ingress -n {{ns}} lists two separate peers: they are ORed."
+  - "One from entry with both selectors: '- namespaceSelector: {matchLabels: {team: a}}' then, without a dash, 'podSelector: {matchLabels: {role: frontend}}'."
+checks:
+  - name: Team a's frontend reaches db
+    explain: Both selectors in one entry match it.
+    node_cmd:
+      run: |
+        c=$(kubectl exec fe -n {{ns}}-a -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://db.{{ns}}/ 2>/dev/null)
+        [ "$c" = 200 ] || { echo "{{ns}}-a/fe gets ${c:-nothing}"; exit 1; }
+  - name: Team a's batch and team b's frontend are refused
+    explain: Neither matches both selectors.
+    node_cmd:
+      run: |
+        kubectl exec batch -n {{ns}}-a -- curl -s -o /dev/null -m 4 http://db.{{ns}}/ 2>/dev/null && { echo "{{ns}}-a/batch still gets in"; exit 1; }
+        kubectl exec fe -n {{ns}}-b -- curl -s -o /dev/null -m 4 http://db.{{ns}}/ 2>/dev/null && { echo "{{ns}}-b/fe still gets in"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    ingress:
+    - from:
+      - namespaceSelector: {matchLabels: {team: a}}
+        podSelector: {matchLabels: {role: frontend}}
+docs:
+  - title: Behavior of to and from selectors
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: db-ingress}\nspec:\n  podSelector: {matchLabels: {app: db}}\n  policyTypes: [Ingress]\n  ingress:\n  - from:\n    - namespaceSelector: {matchLabels: {team: a}}\n      podSelector: {matchLabels: {role: frontend}}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 3

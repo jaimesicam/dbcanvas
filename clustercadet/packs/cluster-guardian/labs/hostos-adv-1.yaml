@@ -1,0 +1,56 @@
+id: hostos-adv-1
+skill: host-footprint
+title: A port that keeps coming back
+scope: node
+target_time: 480
+variables:
+  port: ["2525", "4242"]
+setup: |
+  mksock() { printf "[Unit]\nDescription=%s\n[Socket]\nListenStream=0.0.0.0:%s\nAccept=yes\n[Install]\nWantedBy=sockets.target\n" "$1" "$2" > /etc/systemd/system/$1.socket; printf "[Service]\nExecStart=/bin/cat\nStandardInput=socket\n" > /etc/systemd/system/$1@.service; systemctl daemon-reload; systemctl enable --now $1.socket >/dev/null 2>&1; }
+  mksock legacy-sync {{port}}
+  printf '[Unit]\nDescription=Keep legacy sync available\n[Service]\nType=oneshot\nExecStart=/bin/systemctl enable --now legacy-sync.socket\n' > /etc/systemd/system/cc-heal.service
+  printf '[Unit]\nDescription=Run cc-heal\n[Timer]\nOnBootSec=10s\nOnUnitActiveSec=15s\nAccuracySec=1s\n[Install]\nWantedBy=timers.target\n' > /etc/systemd/system/cc-heal.timer
+  systemctl daemon-reload; systemctl enable --now cc-heal.timer >/dev/null 2>&1
+task: |
+  **LL-1187 from Pret Zell:** port {{port}} on {{control_plane}} was closed last week and is open again. Close it so it stays closed:
+  nothing on the node may turn it back on.
+hints:
+  - "ss -tlnp shows systemd on {{port}}: a socket unit. After disable --now, watch it come back within seconds."
+  - "systemctl list-timers --all: which timer runs every 15 seconds, and what does its service do (systemctl cat)?"
+  - "Disable the timer first, then the socket."
+checks:
+  - name: Nothing re-enables the socket
+    explain: The timer is stopped and disabled.
+    node_cmd:
+      run: |
+        a=$(systemctl is-active cc-heal.timer 2>/dev/null); e=$(systemctl is-enabled cc-heal.timer 2>/dev/null)
+        [ "$a" != active ] || { echo "cc-heal.timer is still active"; exit 1; }
+        case "$e" in enabled*) echo "cc-heal.timer is still enabled"; exit 1;; esac
+        exit 0
+  - name: Port {{port}} stays closed
+    explain: Checked twice, 20 seconds apart.
+    node_cmd:
+      run: |
+        for t in 1 2; do
+          ss -tlnH | awk '{print $4}' | grep -q ":{{port}}$" && { echo "port {{port}} is open"; exit 1; }
+          case "$(systemctl is-enabled legacy-sync.socket 2>/dev/null)" in enabled*) echo "legacy-sync.socket is enabled"; exit 1;; esac
+          [ $t = 1 ] && sleep 20
+        done
+        exit 0
+solution:
+  imperative:
+    - systemctl list-timers --all
+    - systemctl cat cc-heal.service
+    - systemctl disable --now cc-heal.timer
+    - systemctl disable --now legacy-sync.socket
+docs:
+  - title: systemd.timer
+    url: https://man7.org/linux/man-pages/man5/systemd.timer.5.html
+reset: |
+  systemctl disable --now cc-heal.timer >/dev/null 2>&1; systemctl unmask cc-heal.timer legacy-sync.socket >/dev/null 2>&1
+  systemctl disable --now legacy-sync.socket >/dev/null 2>&1
+  rm -f /etc/systemd/system/cc-heal.timer /etc/systemd/system/cc-heal.service /etc/systemd/system/legacy-sync.socket /etc/systemd/system/legacy-sync@.service
+  systemctl daemon-reload
+solve: |
+  systemctl disable --now cc-heal.timer >/dev/null 2>&1
+  systemctl disable --now legacy-sync.socket >/dev/null 2>&1; :

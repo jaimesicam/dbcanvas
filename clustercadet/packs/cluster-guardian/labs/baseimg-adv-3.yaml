@@ -1,0 +1,54 @@
+id: baseimg-adv-3
+skill: base-images
+title: Every stage pinned
+scope: node
+target_time: 420
+setup: |
+  podman rmi -f localhost/tool:pinned >/dev/null 2>&1 || true
+  rm -rf /root/build/tool; mkdir -p /root/build/tool
+  printf 'FROM docker.io/library/alpine:3.20 AS certs\nFROM docker.io/library/busybox:1.36-musl AS tools\nFROM scratch\nCOPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt\nCOPY --from=tools /bin/busybox /usr/local/bin/tool\nUSER 65532\nENTRYPOINT ["/usr/local/bin/tool", "sleep", "86400"]\n' > /root/build/tool/Containerfile
+  podman pull -q docker.io/library/alpine:3.20 >/dev/null
+  podman pull -q docker.io/library/busybox:1.36-musl >/dev/null
+task: |
+  **LL-1240 from Pret Zell:** the release build in `/root/build/tool` on {{control_plane}} pins nothing: either builder stage can change
+  under us. Pin every `FROM` that names a registry image to the digest of the image already pulled on this node, keep the rest of the
+  file, and build `localhost/tool:pinned`.
+hints:
+  - "podman image inspect docker.io/library/alpine:3.20 | jq -r '.[0].RepoDigests[]' (and the same for busybox:1.36-musl)"
+  - "FROM docker.io/library/alpine:3.20@sha256:<digest> AS certs keeps the stage name; FROM scratch has nothing to pin."
+checks:
+  - name: Both builder stages carry the pulled digests
+    explain: The digest of the image on this node, for each stage.
+    node_cmd:
+      run: |
+        f=/root/build/tool/Containerfile
+        for img in alpine:3.20 busybox:1.36-musl; do
+          r=${img%%:*}
+          want=$(podman image inspect docker.io/library/$img | jq -r '.[0].RepoDigests[]' | sed 's/.*@//' | tr '\n' ' ')
+          got=$(grep -iE "^FROM .*$r[:@].*@sha256:" $f | grep -oE 'sha256:[0-9a-f]{64}' | head -1)
+          [ -n "$got" ] || { echo "the $r stage is not pinned by digest"; exit 1; }
+          echo " $want " | grep -q " $got " || { echo "the $r stage is pinned to a digest that is not the pulled image"; exit 1; }
+        done
+        grep -q '^FROM scratch' $f || { echo "the final stage is no longer scratch"; exit 1; }
+  - name: localhost/tool:pinned is built from it
+    explain: The build uses the pinned file.
+    node_cmd:
+      run: |
+        podman image exists localhost/tool:pinned || { echo "localhost/tool:pinned does not exist"; exit 1; }
+        [ "$(podman image inspect localhost/tool:pinned | jq -r '.[0].Config.User')" = 65532 ] || { echo "the user changed"; exit 1; }
+solution:
+  imperative:
+    - "a=$(podman image inspect docker.io/library/alpine:3.20 | jq -r '.[0].RepoDigests[0]' | sed 's/.*@//')"
+    - "b=$(podman image inspect docker.io/library/busybox:1.36-musl | jq -r '.[0].RepoDigests[0]' | sed 's/.*@//')"
+    - "sed -i \"s#alpine:3.20 AS#alpine:3.20@$a AS#; s#busybox:1.36-musl AS#busybox:1.36-musl@$b AS#\" /root/build/tool/Containerfile"
+    - podman build -t localhost/tool:pinned /root/build/tool
+docs:
+  - title: podman image inspect
+    url: https://docs.podman.io/en/latest/markdown/podman-image-inspect.1.html
+reset: |
+  podman rmi -f localhost/tool:pinned >/dev/null 2>&1; rm -rf /root/build/tool
+solve: |
+  a=$(podman image inspect docker.io/library/alpine:3.20 | jq -r '.[0].RepoDigests[0]' | sed 's/.*@//')
+  b=$(podman image inspect docker.io/library/busybox:1.36-musl | jq -r '.[0].RepoDigests[0]' | sed 's/.*@//')
+  sed -i "s#alpine:3.20 AS#alpine:3.20@$a AS#; s#busybox:1.36-musl AS#busybox:1.36-musl@$b AS#" /root/build/tool/Containerfile
+  podman build -q -t localhost/tool:pinned /root/build/tool >/dev/null

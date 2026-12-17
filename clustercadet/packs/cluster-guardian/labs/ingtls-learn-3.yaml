@@ -1,0 +1,41 @@
+id: ingtls-learn-3
+skill: ingress-tls
+kind: exercise
+title: Which certificate is served?
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-ingress-tls]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/served-subject.txt
+  kubectl delete ingress probe -n {{ns}} --ignore-not-found >/dev/null 2>&1 || true
+  kubectl create deployment probe --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=probe >/dev/null 2>&1 || true
+  kubectl expose deployment probe --port=80 --target-port=5678 -n {{ns}} >/dev/null 2>&1 || true
+  kubectl create ingress probe --class=traefik --rule="probe.ladle.test/*=probe:80,tls=missing-tls" -n {{ns}} >/dev/null
+  kubectl rollout status deployment/probe -n {{ns}} --timeout=120s >/dev/null; sleep 3
+task: |
+  Ingress `probe` in `{{ns}}` names a Secret that does not exist. Connect to `https://probe.ladle.test:30443` on {{worker1}} and write the
+  subject's CN of the certificate Traefik serves into `/root/cc-learn/served-subject.txt`.
+hints:
+  - "W=$(getent hosts {{worker1}} | awk '{print $1}'); echo | openssl s_client -connect $W:30443 -servername probe.ladle.test 2>/dev/null | openssl x509 -noout -subject"
+checks:
+  - name: The served CN
+    explain: Without a usable Secret Traefik serves its default certificate.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        want=$(echo | openssl s_client -connect $W:30443 -servername probe.ladle.test 2>/dev/null | openssl x509 -noout -subject 2>/dev/null | sed 's/.*CN *= *//')
+        got=$(sed 's/.*CN *= *//; s/[[:space:]]*$//' /root/cc-learn/served-subject.txt 2>/dev/null)
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "not the served CN"; exit 1; }
+solution:
+  imperative:
+    - "echo | openssl s_client -connect <worker-ip>:30443 -servername probe.ladle.test 2>/dev/null | openssl x509 -noout -subject | sed 's/.*CN *= *//' > /root/cc-learn/served-subject.txt"
+docs:
+  - title: Ingress TLS
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+reset: |
+  rm -f /root/cc-learn/served-subject.txt
+solve: |
+  W=$(getent hosts {{worker1}} | awk '{print $1}')
+  echo | openssl s_client -connect $W:30443 -servername probe.ladle.test 2>/dev/null | openssl x509 -noout -subject | sed 's/.*CN *= *//' > /root/cc-learn/served-subject.txt

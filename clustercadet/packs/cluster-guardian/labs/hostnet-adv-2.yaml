@@ -1,0 +1,60 @@
+id: hostnet-adv-2
+skill: host-network
+title: Baseline, without breaking the agent
+scope: namespace
+target_time: 480
+variables:
+  ns: [observability, telemetry]
+  port: ["19100", "19200"]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl apply -n {{ns}} -f - >/dev/null <<YAML
+  apiVersion: apps/v1
+  kind: DaemonSet
+  metadata: {name: agent}
+  spec:
+    selector: {matchLabels: {app: agent}}
+    template:
+      metadata: {labels: {app: agent}}
+      spec:
+        containers:
+        - name: agent
+          image: nginx:1.27
+          ports: [{containerPort: 80, hostPort: {{port}}}]
+  YAML
+  kubectl rollout status ds/agent -n {{ns}} --timeout=180s >/dev/null
+task: |
+  **LL-1198 from Ned Ing:** `{{ns}}` must enforce the `baseline` Pod Security level, so that no Pod there uses the host's network or ports.
+  The DaemonSet `agent` opens host port {{port}} on every worker; it must keep running on every node it runs on now, without a host port.
+  Fix it, then enforce.
+hints:
+  - "kubectl label ns {{ns}} pod-security.kubernetes.io/enforce=baseline --dry-run=server shows what would break."
+  - "Remove hostPort from the DaemonSet's container port, wait for the rollout, then label the namespace."
+checks:
+  - name: "{{ns}} enforces baseline"
+    explain: The enforce label, and a hostNetwork Pod is refused.
+    node_cmd:
+      run: |
+        l=$(kubectl get ns {{ns}} -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}')
+        [ "$l" = baseline ] || [ "$l" = restricted ] || { echo "enforce is '${l:-unset}'"; exit 1; }
+        kubectl run cc-probe -n {{ns}} --image=busybox:1.36 --dry-run=server --overrides='{"spec":{"hostNetwork":true}}' -- sleep 1 >/dev/null 2>&1 && { echo "a hostNetwork Pod is still accepted"; exit 1; } || exit 0
+  - name: agent runs everywhere, without a host port
+    explain: The template has no hostPort and every desired Pod is ready.
+    node_cmd:
+      run: |
+        j=$(kubectl get ds agent -n {{ns}} -o json)
+        echo "$j" | jq -e '[.spec.template.spec.containers[].ports[]? | select(.hostPort)] | length == 0' >/dev/null || { echo "agent still sets hostPort"; exit 1; }
+        kubectl rollout status ds/agent -n {{ns}} --timeout=40s >/dev/null 2>&1 || { echo "agent is not rolled out"; exit 1; }
+        [ "$(echo "$j" | jq '.status.desiredNumberScheduled')" -ge 1 ] || { echo "agent runs nowhere"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch ds agent -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/template/spec/containers/0/ports/0/hostPort\"}]'"
+    - kubectl rollout status ds/agent -n {{ns}}
+    - kubectl label ns {{ns}} pod-security.kubernetes.io/enforce=baseline
+docs:
+  - title: Pod Security Standards
+    url: https://kubernetes.io/docs/concepts/security/pod-security-standards/
+solve: |
+  kubectl patch ds agent -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/template/spec/containers/0/ports/0/hostPort"}]' >/dev/null
+  kubectl rollout status ds/agent -n {{ns}} --timeout=180s >/dev/null
+  kubectl label ns {{ns}} pod-security.kubernetes.io/enforce=baseline --overwrite >/dev/null

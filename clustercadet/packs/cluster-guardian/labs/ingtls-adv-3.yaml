@@ -1,0 +1,48 @@
+id: ingtls-adv-3
+skill: ingress-tls
+title: The default certificate
+scope: namespace
+target_time: 420
+variables:
+  ns: [wiki, intranet]
+  host: [wiki.ladle.test, intranet.ladle.test]
+namespaces: ["{{ns}}", "{{ns}}-certs"]
+setup: |
+  kubectl create deployment app --image=hashicorp/http-echo:1.0 -n {{ns}} -- /http-echo -text=app-{{instance}} >/dev/null
+  kubectl expose deployment app --port=80 --target-port=5678 -n {{ns}} >/dev/null
+  d=$(mktemp -d)
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN={{host}}" -addext "subjectAltName=DNS:{{host}}" -keyout $d/k -out $d/c 2>/dev/null
+  kubectl create secret tls wiki-tls --cert=$d/c --key=$d/k -n {{ns}}-certs >/dev/null
+  rm -rf $d
+  kubectl create ingress app --class=traefik --rule="{{host}}/*=app:80,tls=wiki-tls" -n {{ns}} >/dev/null
+  kubectl rollout status deployment/app -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1232 from Ned Ing:** `https://{{host}}:30443` (Ingress `app` in `{{ns}}`) serves Traefik's default certificate instead of the
+  certificate in Secret `wiki-tls`. Find out why and make it serve that certificate. Do not create a new certificate.
+hints:
+  - "echo | openssl s_client -connect <worker-ip>:30443 -servername {{host}} 2>/dev/null | openssl x509 -noout -subject"
+  - "kubectl get secret -A | grep wiki-tls: an Ingress only reads Secrets in its own namespace."
+  - "kubectl get secret wiki-tls -n {{ns}}-certs -o yaml | sed '/namespace:/d;/resourceVersion:/d;/uid:/d;/creationTimestamp:/d' | kubectl apply -n {{ns}} -f -"
+checks:
+  - name: "{{host}} is served with the wiki-tls certificate"
+    explain: The Secret must be in the Ingress's namespace.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        want=$(kubectl get secret wiki-tls -n {{ns}}-certs -o jsonpath='{.data.tls\.crt}' | base64 -d | openssl x509 -noout -fingerprint -sha256)
+        for i in 1 2 3 4 5 6 7 8; do
+          got=$(echo | openssl s_client -connect $W:30443 -servername {{host}} 2>/dev/null | openssl x509 -noout -fingerprint -sha256 2>/dev/null)
+          [ -n "$got" ] && [ "$got" = "$want" ] && exit 0
+          sleep 3
+        done
+        echo "served: $(echo | openssl s_client -connect $W:30443 -servername {{host}} 2>/dev/null | openssl x509 -noout -subject 2>/dev/null)"; exit 1
+solution:
+  imperative:
+    - kubectl get secret -A | grep wiki-tls
+    - "kubectl get secret wiki-tls -n {{ns}}-certs -o yaml | sed '/namespace:/d;/resourceVersion:/d;/uid:/d;/creationTimestamp:/d' | kubectl apply -n {{ns}} -f -"
+docs:
+  - title: Ingress TLS
+    url: https://kubernetes.io/docs/concepts/services-networking/ingress/#tls
+solve: |
+  kubectl get secret wiki-tls -n {{ns}}-certs -o json | jq 'del(.metadata.namespace,.metadata.resourceVersion,.metadata.uid,.metadata.creationTimestamp,.metadata.managedFields)' | kubectl apply -n {{ns}} -f - >/dev/null
+  sleep 5

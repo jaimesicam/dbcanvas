@@ -1,0 +1,47 @@
+id: verify-adv-2
+skill: binary-verify
+title: The mirror vouches for itself
+scope: node
+target_time: 360
+variables:
+  bad: [kubectl, kubeadm]
+setup: |
+  rm -rf /opt/k8s-mirror2 /root/release; mkdir -p /opt/k8s-mirror2 /root/release
+  for b in kubeadm kubectl kubelet; do cp /usr/bin/$b /opt/k8s-mirror2/$b; done
+  (cd /opt/k8s-mirror2 && sha512sum kubeadm kubectl kubelet > /root/release/SHA512SUMS)
+  printf 'cc{{instance}}' >> /opt/k8s-mirror2/{{bad}}
+  (cd /opt/k8s-mirror2 && sha512sum kubeadm kubectl kubelet > SHA512SUMS)
+  rm -f /root/mirror-bad.txt
+task: |
+  **LL-1208 from Pret Zell:** `/opt/k8s-mirror2` on {{control_plane}} holds three binaries and its own `SHA512SUMS`, and they agree. The
+  project's checksums are in `/root/release/SHA512SUMS`. Write the name of every mirror binary that does not match the project's sums
+  into `/root/mirror-bad.txt`, one per line, and delete those binaries from the mirror. Keep the rest.
+hints:
+  - "cd /opt/k8s-mirror2 && sha512sum --check SHA512SUMS passes: the mirror vouches for itself."
+  - "cd /opt/k8s-mirror2 && sha512sum --check --quiet /root/release/SHA512SUMS"
+checks:
+  - name: mirror-bad.txt names the changed binary
+    explain: Only the project's sums reveal it.
+    node_cmd:
+      run: '[ "$(sed "s/[[:space:]:]*$//" /root/mirror-bad.txt 2>/dev/null | grep . | tr "\n" " ")" = "{{bad}} " ] || { echo "it lists: $(cat /root/mirror-bad.txt 2>/dev/null)"; exit 1; }'
+  - name: Only binaries that match the project remain
+    explain: The changed binary is deleted; the others pass the project's sums.
+    node_cmd:
+      run: |
+        [ ! -e /opt/k8s-mirror2/{{bad}} ] || { echo "{{bad}} is still there"; exit 1; }
+        cd /opt/k8s-mirror2 && sha512sum --check --ignore-missing --quiet /root/release/SHA512SUMS >/dev/null 2>&1 || { echo "a remaining binary does not match"; exit 1; }
+        n=0; for b in kubeadm kubectl kubelet; do [ -e $b ] && n=$((n+1)); done
+        [ $n = 2 ] || { echo "a good binary was deleted"; exit 1; }
+solution:
+  imperative:
+    - cd /opt/k8s-mirror2 && sha512sum --check --quiet /root/release/SHA512SUMS
+    - echo {{bad}} > /root/mirror-bad.txt; rm /opt/k8s-mirror2/{{bad}}
+docs:
+  - title: Download Kubernetes
+    url: https://kubernetes.io/releases/download/
+reset: |
+  rm -rf /opt/k8s-mirror2 /root/release /root/mirror-bad.txt
+solve: |
+  cd /opt/k8s-mirror2
+  sha512sum --check --quiet /root/release/SHA512SUMS 2>/dev/null | grep FAILED | cut -d: -f1 > /root/mirror-bad.txt; :
+  xargs rm -f < /root/mirror-bad.txt

@@ -1,0 +1,58 @@
+id: mtls-int-3
+skill: mesh-mtls
+title: The client that sends plain text
+scope: namespace
+target_time: 420
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}", "{{ns}}-legacy"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment web -n {{ns}} --port=80 >/dev/null
+  kubectl create deployment client -n {{ns}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl create deployment outsider -n {{ns}}-legacy --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl rollout status deploy/web -n {{ns}} --timeout=240s >/dev/null; kubectl rollout status deploy/client -n {{ns}} --timeout=240s >/dev/null
+  kubectl rollout status deploy/outsider -n {{ns}}-legacy --timeout=180s >/dev/null
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: web-strict, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: web}}\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null
+  printf 'apiVersion: networking.istio.io/v1\nkind: DestinationRule\nmetadata: {name: web-legacy-tls, namespace: {{ns}}}\nspec:\n  host: web.{{ns}}.svc.cluster.local\n  trafficPolicy:\n    tls: {mode: DISABLE}\n' | kubectl apply -f - >/dev/null
+task: |
+  **LL-1265 from Pret Zell:** since `web` in `{{ns}}` went STRICT, the meshed `client` gets errors from it, while the old `outsider`
+  is refused as it should be. Find why the meshed caller fails and fix it without loosening `web`.
+hints:
+  - "The server accepts only mutual TLS. What decides what the client sidecar sends? kubectl get destinationrules -n {{ns}}"
+  - "A DestinationRule with trafficPolicy.tls.mode DISABLE makes the client send plain text. Delete it, or set the mode to ISTIO_MUTUAL."
+checks:
+  - name: client reaches web
+    explain: The client sidecar sends mutual TLS again.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}} deploy/client -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "client gets $c from web"; exit 1
+  - name: web still refuses plain text
+    explain: The PeerAuthentication stays STRICT.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}}-legacy deploy/outsider -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web.{{ns}} 2>/dev/null)
+          [ "$c" != 200 ] && exit 0; sleep 3
+        done
+        echo "outsider gets 200 from web"; exit 1
+  - name: No DestinationRule turns TLS off
+    explain: No DestinationRule in the namespace has tls.mode DISABLE.
+    node_cmd:
+      run: |
+        kubectl get destinationrules -n {{ns}} -o json | jq -e '[.items[] | select(.spec.trafficPolicy.tls.mode=="DISABLE")] | length == 0' >/dev/null || { echo "a DestinationRule still says DISABLE"; exit 1; }
+solution:
+  imperative:
+    - kubectl get destinationrules -n {{ns}}
+    - kubectl delete destinationrule web-legacy-tls -n {{ns}}
+docs:
+  - title: DestinationRule TLS settings
+    url: https://istio.io/latest/docs/reference/config/networking/destination-rule/#ClientTLSSettings
+solve: |
+  kubectl delete destinationrule web-legacy-tls -n {{ns}} >/dev/null
+  sleep 5

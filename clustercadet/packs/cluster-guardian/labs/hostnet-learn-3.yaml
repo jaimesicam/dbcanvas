@@ -1,0 +1,32 @@
+id: hostnet-learn-3
+skill: host-network
+kind: exercise
+title: Services that claim external IPs
+scope: node
+target_time: 150
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/externalips.txt
+task: |
+  Write every Service in the cluster that sets `externalIPs`, as `namespace/name`, one per line, into `/root/cc-learn/externalips.txt`.
+  Write an empty file if there is none.
+hints:
+  - "kubectl get svc -A -o json | jq -r '.items[] | select(.spec.externalIPs) | .metadata.namespace + \"/\" + .metadata.name'"
+checks:
+  - name: The list matches the cluster
+    explain: Services whose spec.externalIPs is set.
+    node_cmd:
+      run: |
+        [ -f /root/cc-learn/externalips.txt ] || { echo "the file is missing"; exit 1; }
+        want=$(kubectl get svc -A -o json | jq -r '.items[] | select(.spec.externalIPs) | .metadata.namespace + "/" + .metadata.name' | sort | tr '\n' ' ')
+        got=$(sed 's/[[:space:]]*$//' /root/cc-learn/externalips.txt | grep . | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "not the list"; exit 1; }
+solution:
+  imperative:
+    - "kubectl get svc -A -o json | jq -r '.items[] | select(.spec.externalIPs) | .metadata.namespace + \"/\" + .metadata.name' > /root/cc-learn/externalips.txt"
+docs:
+  - title: Service external IPs
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#external-ips
+reset: |
+  rm -f /root/cc-learn/externalips.txt
+solve: |
+  kubectl get svc -A -o json | jq -r '.items[] | select(.spec.externalIPs) | .metadata.namespace + "/" + .metadata.name' > /root/cc-learn/externalips.txt

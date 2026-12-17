@@ -1,0 +1,59 @@
+id: manlint-adv-1
+skill: manifest-analysis
+title: Every Deployment names an owner
+scope: node
+target_time: 480
+variables:
+  a: [billing, search]
+  b: [ledger, catalog]
+setup: |
+  d=/root/manifests-{{instance}}; rm -rf $d; mkdir -p $d; rm -f /root/kube-linter-owner.yaml
+  for n in {{a}} {{b}}; do
+    o=""; [ $n = {{a}} ] && o=", owner: team-{{a}}"
+    printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: %s, labels: {app: %s%s}}\nspec:\n  selector: {matchLabels: {app: %s}}\n  template:\n    metadata: {labels: {app: %s}}\n    spec:\n      containers: [{name: app, image: "nginx:1.27"}]\n' $n $n "$o" $n $n > $d/$n.yaml
+  done
+task: |
+  **LL-1238 from Pret Zell:** every Deployment must carry an `owner` label. On {{control_plane}}, write a kube-linter config
+  `/root/kube-linter-owner.yaml` that runs **only** a custom check `required-owner` (template `required-label`, key `owner`). Then fix the
+  manifests in `/root/manifests-{{instance}}` so `kube-linter lint --config /root/kube-linter-owner.yaml /root/manifests-{{instance}}`
+  passes. Use `owner: team-{{b}}` for the one that has none.
+hints:
+  - "customChecks: [{name: required-owner, template: required-label, params: {key: owner}}]"
+  - "checks: {doNotAutoAddDefaults: true, include: [required-owner]}"
+  - "The Deployment's own metadata.labels needs owner, not only the Pod template."
+checks:
+  - name: The config runs only required-owner and it works
+    explain: A Deployment without an owner label fails with required-owner; nothing else is reported.
+    node_cmd:
+      run: |
+        t=$(mktemp -d)
+        printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: probe}\nspec:\n  selector: {matchLabels: {app: p}}\n  template:\n    metadata: {labels: {app: p}}\n    spec:\n      containers: [{name: app, image: "nginx:latest", securityContext: {privileged: true}}]\n' > $t/p.yaml
+        out=$(kube-linter lint --config /root/kube-linter-owner.yaml $t 2>&1); rc=$?; rm -rf $t
+        [ $rc -ne 0 ] && echo "$out" | grep -q required-owner || { echo "a Deployment without owner is not caught by required-owner"; exit 1; }
+        echo "$out" | grep -qE 'privileged-container|latest-tag' && { echo "the default checks still run"; exit 1; }
+        exit 0
+  - name: The manifests pass the gate
+    explain: "{{b}} needs owner: team-{{b}}."
+    node_cmd:
+      run: |
+        kube-linter lint --config /root/kube-linter-owner.yaml /root/manifests-{{instance}} >/dev/null 2>&1 || { echo "the gate still fails"; exit 1; }
+        grep -q 'owner: team-{{b}}' /root/manifests-{{instance}}/{{b}}.yaml || { echo "{{b}} does not carry owner: team-{{b}}"; exit 1; }
+solution:
+  yaml: |
+    checks:
+      doNotAutoAddDefaults: true
+      include: [required-owner]
+    customChecks:
+    - name: required-owner
+      template: required-label
+      params: {key: owner}
+  imperative:
+    - "sed -i 's/labels: {app: {{b}}}}/labels: {app: {{b}}, owner: team-{{b}}}}/' /root/manifests-{{instance}}/{{b}}.yaml"
+docs:
+  - title: Configuring kube-linter
+    url: https://docs.kubelinter.io/#/configuring-kubelinter
+reset: |
+  rm -rf /root/manifests-{{instance}} /root/kube-linter-owner.yaml
+solve: |
+  printf 'checks:\n  doNotAutoAddDefaults: true\n  include: [required-owner]\ncustomChecks:\n- name: required-owner\n  template: required-label\n  params: {key: owner}\n' > /root/kube-linter-owner.yaml
+  sed -i 's/labels: {app: {{b}}}}/labels: {app: {{b}}, owner: team-{{b}}}}/' /root/manifests-{{instance}}/{{b}}.yaml

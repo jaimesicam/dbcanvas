@@ -1,0 +1,28 @@
+id: sign-drill-5
+skill: image-signing
+kind: drill
+area: supply-chain
+title: The digest behind a tag, fast
+scope: node
+target_time: 30
+setup: |
+  crane --insecure mutate localhost:5000/base/busybox:1.36 --label cc.lab=d5-{{instance}} -t localhost:5000/drill{{instance}}/app:7.1 >/dev/null
+  rm -f /root/cc-drill-digest.txt
+task: |
+  Write the digest that `localhost:5000/drill{{instance}}/app:7.1` points to into `/root/cc-drill-digest.txt`.
+hints: []
+checks:
+  - name: The digest
+    explain: crane digest --insecure localhost:5000/drill{{instance}}/app:7.1
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-digest.txt 2>/dev/null)" = "$(crane digest --insecure localhost:5000/drill{{instance}}/app:7.1)" ] || { echo "not the digest"; exit 1; }'
+solution:
+  imperative:
+    - crane digest --insecure localhost:5000/drill{{instance}}/app:7.1 > /root/cc-drill-digest.txt
+docs:
+  - title: Signing containers
+    url: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+reset: |
+  rm -f /root/cc-drill-digest.txt
+solve: |
+  crane digest --insecure localhost:5000/drill{{instance}}/app:7.1 > /root/cc-drill-digest.txt

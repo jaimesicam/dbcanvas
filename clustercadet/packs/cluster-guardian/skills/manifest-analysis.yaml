@@ -232,3 +232,131 @@ levels:
     read_more:
       - title: kube-linter
         url: https://docs.kubelinter.io/
+  advanced:
+    title: Your own rules, as a gate
+    story: >-
+      **LL-1238 from Pret Zell:** the platform team wants three things: every Deployment must name an owner,
+      CI must stop any manifest kubesec scores badly, and someone must find what already runs without
+      those rules. Make the linters enforce your rules, not just theirs.
+    minutes: 40
+    lesson:
+      - id: custom
+        title: A rule of your own in kube-linter
+        minutes: 10
+        blocks:
+          - kind: text
+            text: >-
+              kube-linter's checks are instances of templates. A config file can add your own under
+              `customChecks`: a name, a `template` such as `required-label` or `required-annotation`, and
+              its `params`. `checks.doNotAutoAddDefaults: true` with `include: [<name>]` runs only the rules
+              you list, which keeps a focused gate fast and its failures unambiguous. `kube-linter
+              templates list` shows every template and its parameters.
+            source: https://docs.kubelinter.io/#/configuring-kubelinter
+          - kind: annotated_yaml
+            text: |
+              checks:
+                doNotAutoAddDefaults: true
+                include: [required-owner]
+              customChecks:
+              - name: required-owner
+                template: required-label
+                params: {key: owner}
+            notes:
+              2: "Only what include lists runs."
+              5: "Your check's name, used in include and in the findings."
+              6: "The template it is built from."
+              7: "The template's parameter: which label is required."
+            cover: [6]
+            source: https://docs.kubelinter.io/#/configuring-kubelinter
+
+      - id: gate
+        title: A gate is an exit code
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              CI only understands exit codes. `kube-linter lint` exits non-zero when it finds anything.
+              `kubesec scan` prints JSON: `.[0].score` and `.[0].scoring.critical` (a list, absent when
+              empty). A small script loops over the files, reads both with `jq`, prints each file that
+              fails, and exits 1 if any did: the pipeline stops before `kubectl apply`.
+            source: https://kubesec.io/
+          - kind: predict
+            q: "A gate script prints the failing file names but always ends with exit 0. What does CI do?"
+            options: ["It continues and deploys", "It stops", "It retries"]
+            answer: 0
+            why: Only the exit code stops a pipeline step.
+            source: https://kubesec.io/
+
+      - id: live
+        title: Linting what already runs
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Rules in CI do not cover what was deployed before them, or by hand. Export the live objects
+              (`kubectl get deploy -n <ns> -o yaml > live.yaml`) and lint that file: kube-linter reads
+              `List` objects and ignores `status`. `--include <check> --do-not-auto-add-defaults` asks one
+              question, for example which Deployments do not force a non-root user.
+            source: https://docs.kubelinter.io/#/generated/checks
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "kubectl get deploy -n kube-system -o yaml > /tmp/live.yaml; kube-linter lint --do-not-auto-add-defaults --include run-as-non-root /tmp/live.yaml | tail -5"
+            notice: Even system Deployments may fail a strict rule; read the remediation before changing them.
+            source: https://docs.kubelinter.io/#/generated/checks
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which kube-linter template requires a label to be present?"
+                options: ["required-label", "dangling-service", "latest-tag"]
+                answer: 0
+                why: required-label takes the label key as a parameter.
+          - kind: docs_hunt
+            items:
+              - q: Find kube-linter's page on configuring it.
+                accept: ["https://docs.kubelinter.io/#/configuring-kubelinter"]
+                path: docs.kubelinter.io → Configuring kube-linter
+    concept_checks:
+      - q: How does a CI step know a manifest failed the gate?
+        options: [The script exits non-zero, The script prints a warning, The file is renamed]
+        answer: 0
+        why: Pipelines stop on exit codes.
+      - q: What does doNotAutoAddDefaults do?
+        options: [Runs only the checks you include, Disables custom checks, Ignores the config file]
+        answer: 0
+        why: Without it, kube-linter's default checks run too.
+    imperative:
+      - kube-linter lint --config <file> <dir>
+      - kube-linter templates list
+      - "kubesec scan <file> | jq '.[0].score'"
+    yaml: |
+      customChecks:
+      - name: required-owner
+        template: required-label
+        params: {key: owner}
+    know_by_heart:
+      - id: template
+        kind: cloze
+        prompt: "kube-linter custom check that requires a label: template: ____"
+        answer: required-label
+        source: https://docs.kubelinter.io/#/configuring-kubelinter
+      - id: score
+        kind: cloze
+        prompt: "kubesec's score with jq: kubesec scan f.yaml | jq '____'"
+        answer: ".[0].score"
+        source: https://kubesec.io/
+    look_it_up:
+      - "kube-linter's required-annotation template"
+    hook: "Write the rule, make it the only thing the gate runs, fail by exit code, and lint what already runs."
+    labs:
+      guided: manlint-adv-1
+      gate: [manlint-adv-2, manlint-adv-3]
+    read_more:
+      - title: Configuring kube-linter
+        url: https://docs.kubelinter.io/#/configuring-kubelinter
+      - title: kubesec
+        url: https://kubesec.io/

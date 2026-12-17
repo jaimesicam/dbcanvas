@@ -1,0 +1,70 @@
+id: inv-adv-1
+skill: incident-investigation
+title: Quarantine one web Pod
+scope: namespace
+target_time: 480
+variables:
+  ns: [storefront, portal]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment web --image=nginx:1.27 --replicas=3 -n {{ns}} >/dev/null
+  kubectl expose deployment web --port=80 -n {{ns}} >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} -l role=client >/dev/null
+  kubectl rollout status deploy/web -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+  kubectl get pods -n {{ns}} -l app=web -o jsonpath='{.items[2].metadata.name}' > /root/suspect-{{instance}}.txt
+task: |
+  **LL-1217 from Pret Zell:** one of the `web` Pods in `{{ns}}` (its name is in
+  `/root/suspect-{{instance}}.txt` on {{control_plane}}) is beaconing out. Quarantine it: it must keep running, carry the label
+  `quarantine=true`, no longer count as a `web` Pod or get Service traffic, and no traffic may reach or leave it. `web` must still have
+  three healthy Pods.
+hints:
+  - "First a NetworkPolicy quarantine in {{ns}}: podSelector matchLabels quarantine: \"true\", policyTypes [Ingress, Egress], no rules."
+  - "kubectl label pod $(cat /root/suspect-{{instance}}.txt) -n {{ns}} app- quarantine=true"
+  - "The ReplicaSet starts a replacement; kubectl get pods -n {{ns}} -l app=web shows three again."
+checks:
+  - name: The suspect is quarantined and still running
+    explain: Relabelled, not deleted.
+    node_cmd:
+      run: |
+        s=$(cat /root/suspect-{{instance}}.txt)
+        [ "$(kubectl get pod $s -n {{ns}} -o jsonpath='{.status.phase}' 2>/dev/null)" = Running ] || { echo "$s is not running (deleted?)"; exit 1; }
+        [ "$(kubectl get pod $s -n {{ns}} -o jsonpath='{.metadata.labels.quarantine}')" = true ] || { echo "$s has no quarantine=true label"; exit 1; }
+        [ -z "$(kubectl get pod $s -n {{ns}} -o jsonpath='{.metadata.labels.app}')" ] || { echo "$s still has the app label"; exit 1; }
+  - name: Nothing reaches it, and it reaches nothing
+    explain: A policy with both policyTypes and no rules selects it.
+    node_cmd:
+      run: |
+        s=$(cat /root/suspect-{{instance}}.txt)
+        ip=$(kubectl get pod $s -n {{ns}} -o jsonpath='{.status.podIP}')
+        kubectl exec client -n {{ns}} -- curl -s -m 3 -o /dev/null http://$ip/ 2>/dev/null && { echo "the client still reaches it"; exit 1; }
+        kubectl exec $s -n {{ns}} -- curl -s -m 3 -o /dev/null http://web/ 2>/dev/null && { echo "it still reaches web"; exit 1; }
+        exit 0
+  - name: web serves with three Pods
+    explain: The ReplicaSet replaced the relabelled Pod.
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do [ "$(kubectl get deploy web -n {{ns}} -o jsonpath='{.status.readyReplicas}')" = 3 ] && break; sleep 3; done
+        [ "$(kubectl get deploy web -n {{ns}} -o jsonpath='{.status.readyReplicas}')" = 3 ] || { echo "web has fewer than 3 ready Pods"; exit 1; }
+        c=$(kubectl exec client -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://web/ 2>/dev/null)
+        [ "$c" = 200 ] || { echo "web answers ${c:-nothing}"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: quarantine}
+    spec:
+      podSelector: {matchLabels: {quarantine: "true"}}
+      policyTypes: [Ingress, Egress]
+  imperative:
+    - kubectl label pod $(cat /root/suspect-{{instance}}.txt) -n {{ns}} app- quarantine=true
+docs:
+  - title: Isolating Pods from a ReplicaSet
+    url: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset
+reset: |
+  rm -f /root/suspect-{{instance}}.txt
+solve: |
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: quarantine}\nspec:\n  podSelector: {matchLabels: {quarantine: "true"}}\n  policyTypes: [Ingress, Egress]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl label pod $(cat /root/suspect-{{instance}}.txt) -n {{ns}} app- quarantine=true >/dev/null
+  kubectl rollout status deploy/web -n {{ns}} --timeout=120s >/dev/null
+  sleep 5

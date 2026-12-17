@@ -1,0 +1,40 @@
+id: nodeep-adv-1
+skill: node-endpoints
+title: The old read-only port
+scope: cluster
+target_time: 420
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'mkdir -p /root/.clustercadet; c=/var/lib/kubelet/config.yaml; cp $c /root/.clustercadet/lab-{{instance}}-kubelet.yaml; sed -i "/^readOnlyPort:/d" $c; echo "readOnlyPort: 10255" >> $c; systemctl restart kubelet'
+  for i in $(seq 1 40); do curl -s -m 2 -o /dev/null http://$(getent hosts {{worker1}} | awk '{print $1}'):10255/healthz && break; sleep 3; done
+task: |
+  **LL-1120 from Pret Zell:** the kubelet on {{worker1}} serves Pod and node data on its unauthenticated read-only port 10255. Turn that port
+  off in the kubelet's configuration. {{worker1}} must stay Ready.
+hints:
+  - "From {{control_plane}}: curl -s http://<{{worker1}} IP>:10255/pods | head -c 200"
+  - "On {{worker1}}: /var/lib/kubelet/config.yaml has readOnlyPort: 10255; set it to 0 (or remove it)."
+  - "ssh {{worker1}} systemctl restart kubelet"
+checks:
+  - name: Nothing answers on 10255
+    explain: readOnlyPort 0 turns it off.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        for i in 1 2 3 4 5; do curl -s -m 2 -o /dev/null http://$W:10255/healthz || exit 0; sleep 3; done
+        echo "the read-only port still answers"; exit 1
+  - name: "{{worker1}} is Ready"
+    explain: The kubelet restarted cleanly.
+    node_cmd:
+      run: kubectl wait --for=condition=Ready node/{{worker1}} --timeout=60s >/dev/null 2>&1 || { echo "{{worker1}} is not Ready"; exit 1; }
+solution:
+  imperative:
+    - "ssh {{worker1}} \"sed -i 's/^readOnlyPort: .*/readOnlyPort: 0/' /var/lib/kubelet/config.yaml && systemctl restart kubelet\""
+docs:
+  - title: Kubelet configuration (v1beta1)
+    url: https://kubernetes.io/docs/reference/config-api/kubelet-config.v1beta1/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'b=/root/.clustercadet/lab-{{instance}}-kubelet.yaml; if [ -f $b ]; then cp $b /var/lib/kubelet/config.yaml; rm -f $b; systemctl restart kubelet; fi' >/dev/null 2>&1 || true
+  for i in $(seq 1 40); do kubectl get node {{worker1}} --no-headers 2>/dev/null | grep -q " Ready " && break; sleep 3; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "sed -i 's/^readOnlyPort: .*/readOnlyPort: 0/' /var/lib/kubelet/config.yaml && systemctl restart kubelet"
+  for i in $(seq 1 40); do kubectl get node {{worker1}} --no-headers 2>/dev/null | grep -q " Ready " && break; sleep 3; done
+  sleep 5

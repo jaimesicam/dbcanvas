@@ -212,3 +212,133 @@ levels:
     read_more:
       - title: About cgroup v2
         url: https://kubernetes.io/docs/concepts/architecture/cgroups/
+  advanced:
+    title: Quarantine, not delete
+    story: >-
+      **LL-1217 from Pret Zell:** a web Pod is beaconing out and a worker looks tampered with. Leadership
+      wants the service kept up, the evidence kept intact, and the suspects cut off. Do it in that order.
+    minutes: 40
+    lesson:
+      - id: quarantine
+        title: Take one Pod out of service, keep it alive
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              A ReplicaSet owns the Pods whose labels match its selector. Change the suspect Pod's `app`
+              label (`kubectl label pod <p> app- quarantine=true`) and it leaves both the ReplicaSet, which
+              starts a clean replacement, and the Service, which stops sending it traffic. The Pod keeps
+              running with its memory, processes and files intact for the forensics team.
+            source: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset
+          - kind: predict
+            q: "You remove the app=web label from one of three web Pods. How many Pods labelled app=web run a minute later?"
+            options: ["3", "2", "4"]
+            answer: 0
+            why: The ReplicaSet no longer counts the relabelled Pod and creates a replacement.
+            source: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset
+
+      - id: cutoff
+        title: Cut it off with a policy
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A NetworkPolicy that selects `quarantine: "true"`, lists both `Ingress` and `Egress` in
+              `policyTypes` and has no rules denies everything to and from that Pod: no beacon out, no
+              attacker in. Apply it before you relabel, so there is no moment when the Pod is selected by
+              nothing and talking freely.
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#default-deny-all-ingress-and-all-egress-traffic
+          - kind: annotated_yaml
+            text: |
+              kind: NetworkPolicy
+              metadata: {name: quarantine}
+              spec:
+                podSelector: {matchLabels: {quarantine: "true"}}
+                policyTypes: [Ingress, Egress]
+            notes:
+              4: "Only the quarantined Pods."
+              5: "Both directions, and no rules: nothing is allowed."
+            cover: [5]
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+
+      - id: crashed
+        title: The run that is gone
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              When a container crashes and restarts, `kubectl logs` shows the new run. The run that did the
+              damage is in `kubectl logs <pod> --previous`, and only the last one is kept: read it before
+              the next restart. `kubectl describe pod` shows the restart count and the last exit code.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+          - kind: exercise
+            lab: inv-learn-3
+
+      - id: node
+        title: A suspect node
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              `kubectl cordon <node>` stops new Pods landing there without touching what runs. Moving
+              workloads away is then a choice: `kubectl drain` evicts everything, while deleting only a
+              namespace's Pods on that node (`kubectl delete pods -n <ns> --field-selector
+              spec.nodeName=<node>`) moves just the affected app. Keep the node itself for investigation;
+              uncordon it only once it is cleared.
+            source: https://kubernetes.io/docs/concepts/architecture/nodes/#manual-node-administration
+          - kind: quiz
+            questions:
+              - q: "What does kubectl cordon do to the Pods already on the node?"
+                options: [Nothing, It evicts them, It restarts them]
+                answer: 0
+                why: Cordon only marks the node unschedulable.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "In which order do you quarantine a Pod?"
+                options: ["Deny-all policy for the quarantine label, then relabel the Pod", "Delete the Pod, then add a policy", "Relabel, then wait for the next incident"]
+                answer: 0
+                why: The policy must already match when the Pod gets the label.
+          - kind: docs_hunt
+            items:
+              - q: Find the ReplicaSet section on isolating Pods.
+                accept: ["https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset"]
+                path: Concepts → Workloads → Workload Management → ReplicaSet → Isolating Pods from a ReplicaSet
+    concept_checks:
+      - q: How do you take a Pod out of its Deployment without stopping it?
+        options: [Change the label the selector matches, Scale the Deployment down, Delete its ReplicaSet]
+        answer: 0
+        why: The ReplicaSet and the Service both follow labels.
+      - q: Which command shows the logs of the container run that crashed?
+        options: ["kubectl logs --previous", "kubectl logs --since=1h", "kubectl describe"]
+        answer: 0
+        why: Only the last terminated run is kept.
+    imperative:
+      - kubectl label pod <p> app- quarantine=true
+      - kubectl cordon <node>
+      - kubectl delete pods -n <ns> --field-selector spec.nodeName=<node>
+    yaml: |
+      spec:
+        podSelector: {matchLabels: {quarantine: "true"}}
+        policyTypes: [Ingress, Egress]
+    know_by_heart:
+      - id: cordon
+        kind: cloze
+        prompt: "Stop new Pods landing on a node: kubectl ____ <node>"
+        answer: cordon
+        source: https://kubernetes.io/docs/concepts/architecture/nodes/#manual-node-administration
+    look_it_up:
+      - "kubectl debug --copy-to, which makes a copy of a Pod to inspect"
+    hook: "Policy first, relabel second, read --previous, cordon the node: contain without destroying."
+    labs:
+      guided: inv-adv-1
+      gate: [inv-adv-2, inv-adv-3]
+    read_more:
+      - title: Isolating Pods from a ReplicaSet
+        url: https://kubernetes.io/docs/concepts/workloads/controllers/replicaset/#isolating-pods-from-a-replicaset
+      - title: Manual node administration
+        url: https://kubernetes.io/docs/concepts/architecture/nodes/#manual-node-administration

@@ -1,0 +1,54 @@
+id: mtls-adv-3
+skill: mesh-mtls
+title: Locked out by one letter
+scope: namespace
+target_time: 480
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: default, namespace: {{ns}}}\nspec:\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null
+  kubectl create serviceaccount checkout -n {{ns}} >/dev/null
+  kubectl create deployment payments -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment payments -n {{ns}} --port=80 >/dev/null
+  kubectl create deployment checkout -n {{ns}} --image=curlimages/curl:8.10.1 --dry-run=client -o json -- sleep 86400 \
+    | jq '.spec.template.spec.serviceAccountName="checkout"' | kubectl apply -f - >/dev/null
+  kubectl create deployment client -n {{ns}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  for d in payments checkout client; do kubectl rollout status deploy/$d -n {{ns}} --timeout=240s >/dev/null; done
+  printf 'apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata: {name: payments-callers, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: payments}}\n  action: ALLOW\n  rules:\n  - from:\n    - source:\n        principals: ["cluster.local/ns/{{ns}}/sa/checkot"]\n' | kubectl apply -f - >/dev/null
+task: |
+  **LL-1268 from Pret Zell:** since this morning's change, `checkout` in `{{ns}}` gets `RBAC: access denied` from `payments`. Only
+  `checkout` should be allowed; other callers such as `client` must keep getting 403. Find the fault and fix it.
+hints:
+  - "kubectl get authorizationpolicy -n {{ns}} -o yaml, and compare each principal with: kubectl get deploy checkout -n {{ns}} -o jsonpath='{.spec.template.spec.serviceAccountName}'"
+  - "Principals must match exactly: cluster.local/ns/{{ns}}/sa/checkout."
+checks:
+  - name: checkout reaches payments
+    explain: The principal is spelled right.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}} deploy/checkout -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://payments 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "checkout gets $c from payments"; exit 1
+  - name: client is still refused
+    explain: The ALLOW policy still limits payments.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}} deploy/client -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://payments 2>/dev/null)
+          [ "$c" = 403 ] && exit 0; sleep 3
+        done
+        echo "client gets $c from payments"; exit 1
+solution:
+  imperative:
+    - kubectl get authorizationpolicy payments-callers -n {{ns}} -o yaml
+    - "kubectl patch authorizationpolicy payments-callers -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/rules/0/from/0/source/principals/0\",\"value\":\"cluster.local/ns/{{ns}}/sa/checkout\"}]'"
+docs:
+  - title: Authorization is too restrictive
+    url: https://istio.io/latest/docs/ops/common-problems/security-issues/#authorization-is-too-restrictive
+solve: |
+  kubectl patch authorizationpolicy payments-callers -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/rules/0/from/0/source/principals/0","value":"cluster.local/ns/{{ns}}/sa/checkout"}]' >/dev/null
+  sleep 5

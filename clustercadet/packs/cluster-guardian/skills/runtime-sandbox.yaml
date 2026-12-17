@@ -266,3 +266,128 @@ levels:
     read_more:
       - title: Taints and tolerations
         url: https://kubernetes.io/docs/concepts/scheduling-eviction/taint-and-toleration/
+  advanced:
+    title: Running a sandbox fleet
+    story: >-
+      **LL-1247 from Pret Zell:** the sandbox works on paper, but one node can't start gVisor Pods, the
+      scheduler doesn't know sandboxed Pods cost more memory, and the restricted tenants' Pods are refused
+      when they ask for gVisor. Make the sandbox something you can run in production.
+    minutes: 35
+    lesson:
+      - id: nodes
+        title: Only where the runtime exists
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A RuntimeClass is cluster-wide, but its handler exists only on nodes where someone installed
+              it. A Pod scheduled to a node without the handler hangs in `ContainerCreating` with an event
+              such as `failed to create containerd task` or `no runtime for "runsc" is configured`. The fix
+              belongs in the RuntimeClass, not in each workload: label the nodes that have the runtime and
+              put that label in `scheduling.nodeSelector`, so every Pod using the class lands only there.
+            source: https://kubernetes.io/docs/concepts/containers/runtime-class/#scheduling
+          - kind: predict
+            q: "A RuntimeClass has scheduling.nodeSelector {sandbox: runsc} and no node carries that label. What happens to its Pods?"
+            options: [They stay Pending, They run without the sandbox, They run on the control plane]
+            answer: 0
+            why: The selector is merged into each Pod; no node matches.
+            source: https://kubernetes.io/docs/concepts/containers/runtime-class/#scheduling
+
+      - id: overhead
+        title: What the sandbox itself costs
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              gVisor runs its own kernel (the Sentry) beside each Pod, which uses memory and CPU the
+              containers' requests don't include. `overhead.podFixed` in the RuntimeClass adds that cost to
+              every Pod that uses it: the RuntimeClass admission controller copies it into
+              `spec.overhead`, and the scheduler, ResourceQuota and the kubelet count it on top of the
+              containers' requests.
+            source: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-overhead/
+          - kind: annotated_yaml
+            text: |
+              apiVersion: node.k8s.io/v1
+              kind: RuntimeClass
+              metadata: {name: gvisor}
+              handler: runsc
+              overhead:
+                podFixed: {cpu: 100m, memory: 64Mi}
+            notes:
+              4: "The containerd runtime name on the nodes."
+              6: "Added to every Pod of this class, for scheduling and quota."
+            cover: [6]
+            source: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-overhead/
+          - kind: exercise
+            lab: sandbox-learn-4
+
+      - id: restricted
+        title: Sandboxed and restricted
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A sandbox is defence in depth, not a reason to drop the Pod's own hardening. In a namespace
+              that enforces the `restricted` Pod Security level, a gVisor Pod still needs
+              `runAsNonRoot: true`, `allowPrivilegeEscalation: false`, capabilities `drop: [ALL]` and a
+              seccomp profile. `runtimeClassName` itself is allowed at every level.
+            source: https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted
+          - kind: quiz
+            questions:
+              - q: "Does running in gVisor exempt a Pod from the restricted level?"
+                options: ["No, admission checks the same fields", "Yes, the sandbox replaces them", Only for seccomp]
+                answer: 0
+                why: Pod Security admission doesn't look at the runtime.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which field makes the scheduler count gVisor's own memory?"
+                options: ["overhead.podFixed in the RuntimeClass", "resources.limits in the container", "scheduling.nodeSelector"]
+                answer: 0
+                why: The overhead is added to the Pod's requests.
+          - kind: docs_hunt
+            items:
+              - q: Find the Pod Overhead page.
+                accept: ["https://kubernetes.io/docs/concepts/scheduling-eviction/pod-overhead/"]
+                path: Concepts → Scheduling, Preemption and Eviction → Pod Overhead
+    concept_checks:
+      - q: Where do you keep sandboxed Pods off nodes without the runtime?
+        options: [In the RuntimeClass's scheduling.nodeSelector, In each Deployment, In the containerd configuration]
+        answer: 0
+        why: One place covers every Pod of the class.
+      - q: Who copies overhead.podFixed into the Pod?
+        options: [The RuntimeClass admission controller, The kubelet, The scheduler]
+        answer: 0
+        why: It sets spec.overhead at admission.
+    imperative:
+      - kubectl label node <node> sandbox.cc/runsc=true
+      - "kubectl get pod <p> -o jsonpath='{.spec.overhead}'"
+      - kubectl describe pod <p> | grep -A3 Events
+    yaml: |
+      apiVersion: node.k8s.io/v1
+      kind: RuntimeClass
+      metadata: {name: gvisor}
+      handler: runsc
+      overhead:
+        podFixed: {cpu: 100m, memory: 64Mi}
+      scheduling:
+        nodeSelector: {sandbox.cc/runsc: "true"}
+    know_by_heart:
+      - id: overhead
+        kind: cloze
+        prompt: "A RuntimeClass's per-Pod cost: overhead.____"
+        answer: "podFixed"
+        source: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-overhead/
+    look_it_up:
+      - "runsc's platforms (systrap, KVM) and what they need from the node"
+    hook: "Schedule only where the runtime is, charge for the sandbox, and keep the Pod's own hardening."
+    labs:
+      guided: sandbox-adv-1
+      gate: [sandbox-adv-2, sandbox-adv-3]
+    read_more:
+      - title: Pod Overhead
+        url: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-overhead/

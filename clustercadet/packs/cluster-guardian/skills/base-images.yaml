@@ -229,3 +229,121 @@ levels:
     read_more:
       - title: podman build
         url: https://docs.podman.io/en/latest/markdown/podman-build.1.html
+  advanced:
+    title: What a minimal image is missing
+    story: >-
+      **LL-1238 from Pret Zell:** the new scratch-based fetcher fails every TLS call, the web image still runs as
+      root to bind port 80, and the release build pulls two unpinned stages. Fix all three without growing the images.
+    minutes: 35
+    lesson:
+      - id: scratch
+        title: What scratch does not have
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              `FROM scratch` starts from nothing: no shell, no users file, no time zones and no CA certificates. A static
+              binary runs, but the moment it opens an HTTPS connection it has no roots to trust and fails with an unknown
+              authority error. Add only the files it needs, copied from a builder stage:
+              `COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/`. The final image stays a scratch
+              image: one file more, still no shell.
+            source: https://docs.docker.com/build/building/multi-stage/
+          - kind: annotated_yaml
+            text: |
+              FROM docker.io/library/alpine:3.20 AS certs
+              FROM scratch
+              COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-certificates.crt
+              COPY app /usr/local/bin/fetcher
+              USER 65532
+            notes:
+              1: "A stage used only as a source of files; nothing of it ships."
+              2: "The image that ships starts empty."
+              3: "Only the CA bundle crosses over from the certs stage."
+              5: "No users file is needed for a numeric user."
+            cover: [3]
+            source: https://docs.docker.com/build/building/multi-stage/
+          - kind: predict
+            q: "A static Go binary in a FROM scratch image calls an HTTPS API. What happens?"
+            options: ["It fails to verify the server certificate", "It works, the binary carries the roots", "It falls back to HTTP"]
+            answer: 0
+            why: There is no CA bundle in scratch unless you copy one in.
+            source: https://docs.docker.com/build/building/multi-stage/
+
+      - id: ports
+        title: Non-root and low ports
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Ports below 1024 need the `NET_BIND_SERVICE` capability, which a non-root user does not have. The usual
+              reason an image keeps `USER root` is a server bound to port 80. Bind the application to 8080 instead and let
+              the Service map port 80 to it (`port: 80, targetPort: 8080`): the image runs as 65532, and Pod Security's
+              restricted level can drop every capability.
+            source: https://kubernetes.io/docs/concepts/services-networking/service/#defining-a-service
+          - kind: quiz
+            questions:
+              - q: "A server in a non-root container must be reached on port 80. What is the simplest fix?"
+                options: ["Listen on 8080 and set the Service's targetPort to 8080", "Run as root", "Add privileged: true"]
+                answer: 0
+                why: The Service translates 80 to the container's 8080.
+
+      - id: pin
+        title: Every stage, pinned
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              Pinning only the final `FROM` leaves the builder stages free to change. Each `FROM` that names a registry
+              image gets a digest: `FROM docker.io/library/alpine:3.20@sha256:<digest> AS certs`. Get it from the image
+              you just tested: `podman image inspect docker.io/library/alpine:3.20 | jq -r '.[0].RepoDigests[]'`.
+              `FROM scratch` has nothing to pin.
+            source: https://docs.podman.io/en/latest/markdown/podman-image-inspect.1.html
+          - kind: exercise
+            lab: baseimg-learn-4
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which stages of a multi-stage Containerfile need a digest?"
+                options: ["Every FROM that names a registry image", "Only the last FROM", "Only stages that are copied from"]
+                answer: 0
+                why: Any stage that can change changes what ships.
+          - kind: docs_hunt
+            items:
+              - q: Find the Docker page on multi-stage builds.
+                accept: ["https://docs.docker.com/build/building/multi-stage/"]
+                path: docs.docker.com → Build → Building → Multi-stage
+    concept_checks:
+      - q: Where does a scratch image get CA certificates?
+        options: ["Copied from a builder stage", "From the node", "Nowhere, they are built in"]
+        answer: 0
+        why: Scratch has no files of its own.
+      - q: Why can a non-root container not listen on port 80?
+        options: ["Ports below 1024 need NET_BIND_SERVICE", "Port 80 is reserved for Services", "Non-root users cannot open sockets"]
+        answer: 0
+        why: Binding a privileged port is a capability.
+    imperative:
+      - "podman image inspect <image> | jq -r '.[0].RepoDigests[]'"
+      - "podman image inspect <image> | jq '.[0].Config.User, .[0].Config.ExposedPorts'"
+    yaml: |
+      FROM docker.io/library/alpine:3.20@sha256:<digest> AS certs
+      FROM scratch
+      COPY --from=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
+    know_by_heart:
+      - id: copyfrom
+        kind: cloze
+        prompt: "Copy a file from the stage named certs: COPY ____=certs /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/"
+        answer: "--from"
+        source: https://docs.docker.com/build/building/multi-stage/
+    look_it_up:
+      - "Which files distroless/static adds on top of scratch (CA bundle, passwd, tzdata)"
+    hook: "Scratch plus exactly what the binary needs; high ports for non-root; a digest on every FROM."
+    labs:
+      guided: baseimg-adv-1
+      gate: [baseimg-adv-2, baseimg-adv-3]
+    read_more:
+      - title: Multi-stage builds
+        url: https://docs.docker.com/build/building/multi-stage/

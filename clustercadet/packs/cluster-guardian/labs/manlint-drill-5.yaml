@@ -1,0 +1,31 @@
+id: manlint-drill-5
+skill: manifest-analysis
+kind: drill
+area: supply-chain
+title: Lint one check, fast
+scope: node
+target_time: 45
+setup: |
+  d=/root/cc-drill-ml5; rm -rf $d; mkdir -p $d; rm -f /root/cc-drill-ml5.txt
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: x}\nspec:\n  selector: {matchLabels: {app: x}}\n  template:\n    metadata: {labels: {app: x}}\n    spec:\n      containers: [{name: app, image: "nginx:latest"}]\n' > $d/x.yaml
+task: |
+  Run only kube-linter's `latest-tag` check on `/root/cc-drill-ml5` and save its output to `/root/cc-drill-ml5.txt`.
+hints: []
+checks:
+  - name: The output of latest-tag alone
+    explain: kube-linter lint --do-not-auto-add-defaults --include latest-tag /root/cc-drill-ml5
+    node_cmd:
+      run: |
+        grep -q latest-tag /root/cc-drill-ml5.txt 2>/dev/null || { echo "no latest-tag finding saved"; exit 1; }
+        grep -qE 'run-as-non-root|no-read-only-root-fs' /root/cc-drill-ml5.txt && { echo "other checks ran too"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - kube-linter lint --do-not-auto-add-defaults --include latest-tag /root/cc-drill-ml5 > /root/cc-drill-ml5.txt
+docs:
+  - title: kube-linter checks
+    url: https://docs.kubelinter.io/#/generated/checks
+reset: |
+  rm -rf /root/cc-drill-ml5 /root/cc-drill-ml5.txt
+solve: |
+  kube-linter lint --do-not-auto-add-defaults --include latest-tag /root/cc-drill-ml5 > /root/cc-drill-ml5.txt 2>&1; :

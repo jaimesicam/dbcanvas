@@ -1,0 +1,27 @@
+id: nodepriv-learn-3
+skill: node-privilege
+kind: exercise
+title: Spot a mirror Pod
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/mirror.txt
+task: |
+  On {{control_plane}}, write the name of the static Pod's mirror Pod that runs the API server into `/root/cc-learn/mirror.txt`.
+hints:
+  - "kubectl get pods -n kube-system | grep apiserver"
+checks:
+  - name: The mirror Pod's name
+    explain: "<pod name>-<node name>."
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/mirror.txt 2>/dev/null)" = "kube-apiserver-{{control_plane}}" ] || { echo "not the mirror Pod"; exit 1; }'
+solution:
+  imperative:
+    - echo kube-apiserver-{{control_plane}} > /root/cc-learn/mirror.txt
+docs:
+  - title: Create static Pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+reset: |
+  rm -f /root/cc-learn/mirror.txt
+solve: |
+  kubectl get pods -n kube-system -o name | sed 's#pod/##' | grep '^kube-apiserver-' | head -1 > /root/cc-learn/mirror.txt

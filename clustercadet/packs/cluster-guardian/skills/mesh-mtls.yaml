@@ -154,3 +154,253 @@ levels:
     read_more:
       - title: Mutual TLS migration
         url: https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/
+  intermediate:
+    title: Migrating one workload at a time
+    story: >-
+      **LL-1261 from Pret Zell:** a whole namespace can't go STRICT at once: the reporting job outside the mesh
+      still calls one service, the metrics scraper reads a plain-text port, and a forgotten DestinationRule
+      turns mutual TLS off. Move to STRICT workload by workload and port by port.
+    minutes: 35
+    lesson:
+      - id: selector
+        title: STRICT for one workload
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A PeerAuthentication with a `selector` applies only to the Pods whose labels match, and it
+              wins over the namespace-wide one. So the namespace can stay PERMISSIVE while the workloads
+              that are ready go STRICT, one by one.
+            source: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+          - kind: annotated_yaml
+            text: |
+              apiVersion: security.istio.io/v1
+              kind: PeerAuthentication
+              metadata: {name: payments-api, namespace: shop}
+              spec:
+                selector:
+                  matchLabels: {app: payments-api}
+                mtls: {mode: STRICT}
+            notes:
+              5: "Only Pods with this label."
+              7: "STRICT for them; the namespace's own setting covers the rest."
+            cover: [5]
+            source: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+          - kind: exercise
+            lab: mtls-learn-3
+
+      - id: ports
+        title: One port in plain text
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              `portLevelMtls` overrides the mode for single ports of the selected workload, for example a
+              metrics port that a scraper outside the mesh reads. It needs a `selector`, and the port is
+              the **container** port, not the Service port.
+            source: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+          - kind: predict
+            q: "A workload is STRICT with portLevelMtls {9090: {mode: PERMISSIVE}}. A plain-text client calls port 80 and then 9090. What happens?"
+            options: ["80 is refused, 9090 answers", Both answer, Both are refused]
+            answer: 0
+            why: Only 9090 accepts plain text.
+            source: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+
+      - id: client
+        title: The client side can turn it off
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              PeerAuthentication is what the **server** accepts. What the **client** sidecar sends is set by
+              a DestinationRule: `trafficPolicy.tls.mode: ISTIO_MUTUAL` (the automatic default) or
+              `DISABLE`. A DestinationRule with `DISABLE` for a STRICT service makes every meshed call to
+              it fail with HTTP 503. Look with `kubectl get destinationrules -A`.
+            source: https://istio.io/latest/docs/reference/config/networking/destination-rule/#ClientTLSSettings
+          - kind: quiz
+            questions:
+              - q: "A meshed client gets 503 from a STRICT service; outsiders are refused as expected. What do you check first?"
+                options: [A DestinationRule with tls mode DISABLE for that host, The namespace label, The node's iptables]
+                answer: 0
+                why: The client sidecar was told to send plain text.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which field gives one port of a STRICT workload its own mode?"
+                options: [portLevelMtls, trafficPolicy.portLevelSettings, spec.ports]
+                answer: 0
+                why: In the PeerAuthentication, with a selector.
+          - kind: docs_hunt
+            items:
+              - q: Find the DestinationRule reference.
+                accept: ["https://istio.io/latest/docs/reference/config/networking/destination-rule/"]
+                path: istio.io → Reference → Configuration → Traffic Management → Destination Rule
+    concept_checks:
+      - q: A namespace PeerAuthentication says PERMISSIVE and a workload one says STRICT. Which applies to that workload?
+        options: [STRICT, PERMISSIVE, Whichever is newer]
+        answer: 0
+        why: The most specific policy wins.
+      - q: What sets the TLS the client sidecar sends?
+        options: [A DestinationRule, A PeerAuthentication, The Service]
+        answer: 0
+        why: PeerAuthentication is the server side.
+    imperative:
+      - kubectl get peerauthentication,destinationrule -A
+      - istioctl x describe pod <pod> -n <ns>
+    yaml: |
+      apiVersion: security.istio.io/v1
+      kind: PeerAuthentication
+      metadata: {name: web, namespace: shop}
+      spec:
+        selector: {matchLabels: {app: web}}
+        mtls: {mode: STRICT}
+        portLevelMtls:
+          9090: {mode: PERMISSIVE}
+    know_by_heart:
+      - id: drtls
+        kind: cloze
+        prompt: "The DestinationRule TLS mode for Istio's own mutual TLS: ____"
+        answer: "ISTIO_MUTUAL"
+        source: https://istio.io/latest/docs/reference/config/networking/destination-rule/#ClientTLSSettings
+    look_it_up:
+      - "istioctl proxy-config secret, to see the certificate a sidecar presents"
+    hook: "Selector for the workload, portLevelMtls for the port, and no DestinationRule saying DISABLE."
+    labs:
+      guided: mtls-int-1
+      gate: [mtls-int-2, mtls-int-3]
+    read_more:
+      - title: Mutual TLS migration
+        url: https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/
+  advanced:
+    title: Who may call whom
+    story: >-
+      **LL-1264 from Pret Zell:** mutual TLS proves who the caller is; now use it. Only the checkout service may
+      call payments, only the ops account may reach the admin page, and someone's policy has just locked
+      everyone out.
+    minutes: 35
+    lesson:
+      - id: identity
+        title: Identities you can name
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              Each sidecar's certificate carries a SPIFFE ID built from the Pod's ServiceAccount:
+              `spiffe://cluster.local/ns/<ns>/sa/<sa>`. In an AuthorizationPolicy the same identity is
+              written as a **principal** without the scheme: `cluster.local/ns/<ns>/sa/<sa>`. Principals
+              exist only when the caller used mutual TLS, so authorization by principal needs STRICT.
+            source: https://istio.io/latest/docs/concepts/security/#istio-identity
+          - kind: predict
+            q: "A Pod runs in namespace shop with ServiceAccount checkout. Which principal does it have?"
+            options: ["cluster.local/ns/shop/sa/checkout", "shop/checkout", "spiffe://shop/checkout"]
+            answer: 0
+            why: Trust domain, namespace, ServiceAccount.
+            source: https://istio.io/latest/docs/reference/config/security/authorization-policy/#Source
+
+      - id: allow
+        title: ALLOW turns everything else off
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              An AuthorizationPolicy with `action: ALLOW` (the default) on a workload means "only what these
+              rules match"; every other request gets HTTP 403 from the sidecar. `DENY` policies are checked
+              first and win. A rule can match `from.source.principals`, `to.operation.paths` or methods, and
+              `notPrincipals` for "everyone but".
+            source: https://istio.io/latest/docs/concepts/security/#authorization-policies
+          - kind: annotated_yaml
+            text: |
+              apiVersion: security.istio.io/v1
+              kind: AuthorizationPolicy
+              metadata: {name: payments, namespace: shop}
+              spec:
+                selector: {matchLabels: {app: payments}}
+                action: ALLOW
+                rules:
+                - from:
+                  - source:
+                      principals: ["cluster.local/ns/shop/sa/checkout"]
+            notes:
+              5: "Applies to the payments Pods."
+              6: "Only requests matching a rule pass; the rest get 403."
+              10: "The caller's ServiceAccount, proven by its certificate."
+            cover: [10]
+            source: https://istio.io/latest/docs/reference/config/security/authorization-policy/
+          - kind: exercise
+            lab: mtls-learn-4
+
+      - id: debug
+        title: When everyone gets 403
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A 403 with the body `RBAC: access denied` comes from an AuthorizationPolicy. Read the policies
+              that select the workload (`kubectl get authorizationpolicy -n <ns> -o yaml`) and compare each
+              principal with the callers' real namespace and ServiceAccount (`kubectl get pod -o
+              jsonpath='{.spec.serviceAccountName}'`). A typo in a principal of an ALLOW policy locks
+              everyone out.
+            source: https://istio.io/latest/docs/ops/common-problems/security-issues/#authorization-is-too-restrictive
+          - kind: quiz
+            questions:
+              - q: "An ALLOW policy lists principal cluster.local/ns/shop/sa/checkot. What does checkout get?"
+                options: ["403, its principal matches no rule", "200, close enough", "A reset connection"]
+                answer: 0
+                why: Principals match exactly.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Why does authorization by principal need STRICT mutual TLS?"
+                options: [Plain-text callers have no proven identity, Principals are only in DENY rules, STRICT turns on RBAC]
+                answer: 0
+                why: The principal comes from the client certificate.
+          - kind: docs_hunt
+            items:
+              - q: Find the AuthorizationPolicy reference.
+                accept: ["https://istio.io/latest/docs/reference/config/security/authorization-policy/"]
+                path: istio.io → Reference → Configuration → Security → Authorization Policy
+    concept_checks:
+      - q: What does a workload with one ALLOW policy do with requests no rule matches?
+        options: [Answers 403, Lets them through, Resets the connection]
+        answer: 0
+        why: ALLOW means only what the rules match.
+      - q: Which is checked first, DENY or ALLOW?
+        options: [DENY, ALLOW, The newer one]
+        answer: 0
+        why: A matching DENY wins.
+    imperative:
+      - kubectl get authorizationpolicy -A
+      - "kubectl get pod <p> -n <ns> -o jsonpath='{.spec.serviceAccountName}'"
+    yaml: |
+      apiVersion: security.istio.io/v1
+      kind: AuthorizationPolicy
+      metadata: {name: admin-only-ops, namespace: shop}
+      spec:
+        selector: {matchLabels: {app: web}}
+        action: DENY
+        rules:
+        - from: [{source: {notPrincipals: ["cluster.local/ns/shop/sa/ops"]}}]
+          to: [{operation: {paths: ["/admin*"]}}]
+    know_by_heart:
+      - id: principal
+        kind: cloze
+        prompt: "The principal of ServiceAccount ops in shop: cluster.local/ns/shop/sa/____"
+        answer: "ops"
+        source: https://istio.io/latest/docs/reference/config/security/authorization-policy/#Source
+    look_it_up:
+      - "The mesh's trustDomain and trustDomainAliases"
+    hook: "Principal = cluster.local/ns/<ns>/sa/<sa>; ALLOW is a whitelist, DENY wins."
+    labs:
+      guided: mtls-adv-1
+      gate: [mtls-adv-2, mtls-adv-3]
+    read_more:
+      - title: Authorization policies
+        url: https://istio.io/latest/docs/concepts/security/#authorization-policies

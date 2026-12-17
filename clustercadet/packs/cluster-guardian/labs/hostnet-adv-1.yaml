@@ -1,0 +1,81 @@
+id: hostnet-adv-1
+skill: host-network
+title: A Service that claims an address
+scope: namespace
+target_time: 480
+variables:
+  ns: [marketing, partners]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deploy web -n {{ns}} --port=80 >/dev/null
+  kubectl patch svc web -n {{ns}} -p '{"spec":{"externalIPs":["203.0.113.50"]}}' >/dev/null
+task: |
+  **LL-1197 from Ned Ing:** Service `web` in `{{ns}}` claims the external IP 203.0.113.50, which is not ours. Remove the claim, keeping the
+  Service. Then make the API server refuse any Service with `externalIPs` in `{{ns}}`: a ValidatingAdmissionPolicy
+  `deny-externalips-{{instance}}` with a binding of the same name that applies to `{{ns}}` only. Services without them must still be accepted.
+hints:
+  - "kubectl patch svc web -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/externalIPs\"}]'"
+  - "Policy: resourceRules for services (apiGroups [\"\"], apiVersions [v1], CREATE and UPDATE); expression !has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0."
+  - "Binding: policyName deny-externalips-{{instance}}, validationActions [Deny], matchResources.namespaceSelector.matchLabels kubernetes.io/metadata.name: {{ns}}."
+checks:
+  - name: web claims no external IP
+    explain: The field is gone; the Service stays.
+    node_cmd:
+      run: |
+        kubectl get svc web -n {{ns}} >/dev/null 2>&1 || { echo "the Service was deleted"; exit 1; }
+        [ -z "$(kubectl get svc web -n {{ns}} -o jsonpath='{.spec.externalIPs}')" ] || { echo "web still has externalIPs"; exit 1; }
+  - name: The API server refuses externalIPs in {{ns}}
+    explain: A server-side dry run of such a Service is denied; a plain one is accepted.
+    node_cmd:
+      run: |
+        mk() { printf 'apiVersion: v1\nkind: Service\nmetadata: {name: cc-probe, namespace: {{ns}}}\nspec:\n  ports: [{port: 80}]\n%s\n' "$1"; }
+        for i in $(seq 1 8); do
+          if ! mk '  externalIPs: ["203.0.113.51"]' | kubectl apply --dry-run=server -f - >/dev/null 2>&1; then
+            mk '' | kubectl apply --dry-run=server -f - >/dev/null 2>&1 || { echo "a Service without externalIPs is refused too"; exit 1; }
+            exit 0
+          fi
+          sleep 3
+        done
+        echo "a Service with externalIPs is still accepted in {{ns}}"; exit 1
+  - name: The policy is scoped to {{ns}}
+    explain: Other namespaces are not affected.
+    node_cmd:
+      run: |
+        kubectl get validatingadmissionpolicybinding deny-externalips-{{instance}} -o json | jq -e '.spec.matchResources.namespaceSelector != null or .spec.matchResources.objectSelector != null' >/dev/null 2>&1 || { echo "binding deny-externalips-{{instance}} is missing or not scoped"; exit 1; }
+        printf 'apiVersion: v1\nkind: Service\nmetadata: {name: cc-probe, namespace: default}\nspec:\n  ports: [{port: 80}]\n  externalIPs: ["203.0.113.52"]\n' | kubectl apply --dry-run=server -f - >/dev/null 2>&1 || { echo "the policy also refuses Services in default"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch svc web -n {{ns}} --type=json -p '[{\"op\":\"remove\",\"path\":\"/spec/externalIPs\"}]'"
+    - kubectl apply -f policy-and-binding.yaml
+docs:
+  - title: Validating Admission Policy
+    url: https://kubernetes.io/docs/reference/access-authn-authz/validating-admission-policy/
+reset: |
+  kubectl delete validatingadmissionpolicybinding deny-externalips-{{instance}} --ignore-not-found >/dev/null 2>&1 || true
+  kubectl delete validatingadmissionpolicy deny-externalips-{{instance}} --ignore-not-found >/dev/null 2>&1 || true
+solve: |
+  kubectl patch svc web -n {{ns}} --type=json -p '[{"op":"remove","path":"/spec/externalIPs"}]' >/dev/null
+  kubectl apply -f - >/dev/null <<YAML
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicy
+  metadata: {name: deny-externalips-{{instance}}}
+  spec:
+    failurePolicy: Fail
+    matchConstraints:
+      resourceRules:
+      - {apiGroups: [""], apiVersions: [v1], operations: [CREATE, UPDATE], resources: [services]}
+    validations:
+    - expression: "!has(object.spec.externalIPs) || size(object.spec.externalIPs) == 0"
+      message: externalIPs are not allowed
+  ---
+  apiVersion: admissionregistration.k8s.io/v1
+  kind: ValidatingAdmissionPolicyBinding
+  metadata: {name: deny-externalips-{{instance}}}
+  spec:
+    policyName: deny-externalips-{{instance}}
+    validationActions: [Deny]
+    matchResources:
+      namespaceSelector:
+        matchLabels: {kubernetes.io/metadata.name: {{ns}}}
+  YAML

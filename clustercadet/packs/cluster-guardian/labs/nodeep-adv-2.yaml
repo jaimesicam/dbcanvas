@@ -1,0 +1,47 @@
+id: nodeep-adv-2
+skill: node-endpoints
+title: A kubelet that lets anyone in
+scope: cluster
+target_time: 480
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'mkdir -p /root/.clustercadet; c=/var/lib/kubelet/config.yaml; cp $c /root/.clustercadet/lab-{{instance}}-kubelet.yaml; sed -i "/^  anonymous:/{n;s/enabled: false/enabled: true/}" $c; sed -i "s/^  mode: Webhook/  mode: AlwaysAllow/" $c; systemctl restart kubelet'
+  W=$(getent hosts {{worker2}} | awk '{print $1}')
+  for i in $(seq 1 40); do [ "$(curl -sk -m 2 -o /dev/null -w '%{http_code}' https://$W:10250/pods)" = 200 ] && break; sleep 3; done
+task: |
+  **LL-1121 from Pret Zell:** anyone who reaches {{worker2}} on port 10250 can list its Pods, and could exec into them, without any
+  credentials. Fix the kubelet's configuration on {{worker2}} so unauthenticated requests are refused and every request is authorized by
+  the API server. {{worker2}} must stay Ready and its Pods' logs must still work through kubectl.
+hints:
+  - "From {{control_plane}}: curl -sk -o /dev/null -w '%{http_code}' https://<{{worker2}} IP>:10250/pods"
+  - "/var/lib/kubelet/config.yaml on {{worker2}}: authentication.anonymous.enabled and authorization.mode"
+  - "anonymous.enabled: false, mode: Webhook, then systemctl restart kubelet"
+checks:
+  - name: An anonymous request is refused
+    explain: 401 with anonymous off (403 if it were on with Webhook).
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker2}} | awk '{print $1}')
+        for i in 1 2 3 4 5 6; do c=$(curl -sk -m 3 -o /dev/null -w '%{http_code}' https://$W:10250/pods); [ "$c" = 401 ] && exit 0; sleep 3; done
+        echo "anonymous gets $c (want 401)"; exit 1
+  - name: Authorization is Webhook, the node Ready, logs work
+    explain: The API server's own client certificate is authorized through SubjectAccessReview.
+    node_cmd:
+      run: |
+        m=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} "awk '/^authorization:/{f=1} f&&/mode:/{print \$2; exit}' /var/lib/kubelet/config.yaml")
+        [ "$m" = Webhook ] || { echo "authorization.mode is $m"; exit 1; }
+        kubectl wait --for=condition=Ready node/{{worker2}} --timeout=60s >/dev/null 2>&1 || { echo "{{worker2}} is not Ready"; exit 1; }
+        p=$(kubectl get pods -A --field-selector spec.nodeName={{worker2}} -o jsonpath='{.items[0].metadata.namespace}/{.items[0].metadata.name}')
+        kubectl logs -n ${p%/*} ${p#*/} --tail=1 >/dev/null 2>&1 || { echo "kubectl logs fails for a Pod on {{worker2}}"; exit 1; }
+solution:
+  imperative:
+    - "ssh {{worker2}} \"sed -i '/^  anonymous:/{n;s/enabled: true/enabled: false/}; s/^  mode: AlwaysAllow/  mode: Webhook/' /var/lib/kubelet/config.yaml && systemctl restart kubelet\""
+docs:
+  - title: Kubelet authentication/authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'b=/root/.clustercadet/lab-{{instance}}-kubelet.yaml; if [ -f $b ]; then cp $b /var/lib/kubelet/config.yaml; rm -f $b; systemctl restart kubelet; fi' >/dev/null 2>&1 || true
+  for i in $(seq 1 40); do kubectl get node {{worker2}} --no-headers 2>/dev/null | grep -q " Ready " && break; sleep 3; done
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} "sed -i '/^  anonymous:/{n;s/enabled: true/enabled: false/}; s/^  mode: AlwaysAllow/  mode: Webhook/' /var/lib/kubelet/config.yaml && systemctl restart kubelet"
+  for i in $(seq 1 40); do kubectl get node {{worker2}} --no-headers 2>/dev/null | grep -q " Ready " && break; sleep 3; done
+  sleep 5

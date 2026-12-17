@@ -1,0 +1,65 @@
+id: tenant-adv-1
+skill: tenant-isolation
+title: The tenant audit
+scope: cluster
+target_time: 600
+variables:
+  a: [acme, initrode]
+  b: [hooli, vandelay]
+  c: [pied, cyberdyne]
+namespaces: ["{{a}}", "{{b}}", "{{c}}"]
+setup: |
+  for n in {{a}} {{b}} {{c}}; do
+    kubectl label ns $n tenant=yes pod-security.kubernetes.io/enforce=baseline --overwrite >/dev/null
+    kubectl create quota cap -n $n --hard=pods=10,requests.cpu=2 >/dev/null
+  done
+  for n in {{a}} {{c}}; do
+    printf 'apiVersion: v1\nkind: LimitRange\nmetadata: {name: defaults}\nspec:\n  limits:\n  - type: Container\n    defaultRequest: {cpu: 100m, memory: 64Mi}\n' | kubectl apply -n $n -f - >/dev/null
+  done
+  for n in {{a}} {{b}}; do
+    printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: default-deny}\nspec:\n  podSelector: {}\n  policyTypes: [Ingress, Egress]\n' | kubectl apply -n $n -f - >/dev/null
+  done
+  rm -f /root/tenant-audit.txt
+task: |
+  **LL-1258 from Pret Zell:** audit the tenant namespaces `{{a}}`, `{{b}}` and `{{c}}` (label `tenant=yes`). Each must have a
+  ResourceQuota, a LimitRange with a default CPU request, and a default-deny NetworkPolicy (`podSelector: {}`, Ingress and Egress, no
+  rules). Write the names of the namespaces that lack something into `/root/tenant-audit.txt`, one per line, **then** add what is missing.
+hints:
+  - "for n in {{a}} {{b}} {{c}}; do echo == $n; kubectl get quota,limitrange,networkpolicy -n $n; done"
+  - "{{b}} has no LimitRange; {{c}} has no NetworkPolicy. Copy them from a namespace that has them."
+checks:
+  - name: The audit lists the incomplete namespaces
+    explain: "{{b}} and {{c}}."
+    node_cmd:
+      run: |
+        got=$(sed 's/[[:space:]]*$//' /root/tenant-audit.txt 2>/dev/null | grep . | sort | tr '\n' ' ')
+        want=$(printf '%s\n' {{b}} {{c}} | sort | tr '\n' ' ')
+        [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+  - name: Every tenant has the full bundle
+    explain: Quota, LimitRange with defaultRequest.cpu, default-deny both ways.
+    node_cmd:
+      run: |
+        for n in {{a}} {{b}} {{c}}; do
+          [ -n "$(kubectl get quota -n $n -o name)" ] || { echo "$n: no quota"; exit 1; }
+          kubectl get limitrange -n $n -o jsonpath='{.items[*].spec.limits[*].defaultRequest.cpu}' | grep -q . || { echo "$n: no default CPU request"; exit 1; }
+          ok=
+          for p in $(kubectl get networkpolicy -n $n -o name); do
+            s=$(kubectl get $p -n $n -o json | jq -r 'select((.spec.podSelector|length)==0 and (.spec.ingress|not) and (.spec.egress|not) and ((.spec.policyTypes // [])|index("Ingress")) != null and ((.spec.policyTypes // [])|index("Egress")) != null) | "y"')
+            [ "$s" = y ] && ok=1
+          done
+          [ -n "$ok" ] || { echo "$n: no default-deny for Ingress and Egress"; exit 1; }
+        done
+solution:
+  imperative:
+    - printf '%s\n' {{b}} {{c}} > /root/tenant-audit.txt
+    - kubectl get limitrange defaults -n {{a}} -o yaml | sed '/namespace:/d;/uid:/d;/resourceVersion:/d;/creationTimestamp:/d' | kubectl apply -n {{b}} -f -
+    - kubectl get networkpolicy default-deny -n {{a}} -o yaml | sed '/namespace:/d;/uid:/d;/resourceVersion:/d;/creationTimestamp:/d;/generation:/d' | kubectl apply -n {{c}} -f -
+docs:
+  - title: Multi-tenancy
+    url: https://kubernetes.io/docs/concepts/security/multi-tenancy/
+reset: |
+  rm -f /root/tenant-audit.txt
+solve: |
+  printf '%s\n' {{b}} {{c}} > /root/tenant-audit.txt
+  printf 'apiVersion: v1\nkind: LimitRange\nmetadata: {name: defaults}\nspec:\n  limits:\n  - type: Container\n    defaultRequest: {cpu: 100m, memory: 64Mi}\n' | kubectl apply -n {{b}} -f - >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: default-deny}\nspec:\n  podSelector: {}\n  policyTypes: [Ingress, Egress]\n' | kubectl apply -n {{c}} -f - >/dev/null

@@ -1,0 +1,43 @@
+id: netsec-adv-3
+skill: network-isolation
+title: The Service port is not the Pod port
+scope: namespace
+target_time: 360
+variables:
+  ns: [inventory, pricing]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: api}\nspec:\n  selector: {matchLabels: {app: api}}\n  template:\n    metadata: {labels: {app: api}}\n    spec:\n      containers: [{name: api, image: "nginx:1.27", ports: [{name: http, containerPort: 80}]}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl create service clusterip api --tcp=8080:80 -n {{ns}} >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} -l role=client >/dev/null
+  printf 'apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\nmetadata: {name: api-ingress}\nspec:\n  podSelector: {matchLabels: {app: api}}\n  policyTypes: [Ingress]\n  ingress:\n  - from: [{podSelector: {matchLabels: {role: client}}}]\n    ports: [{protocol: TCP, port: 8080}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deploy/api -n {{ns}} --timeout=120s >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1252 from Ned Ing:** policy `api-ingress` in `{{ns}}` allows the client on port 8080, the port of Service `api`, yet
+  `curl http://api:8080/` from Pod `client` times out. Fix the policy so the client gets through, without opening any other port.
+hints:
+  - "kubectl get svc api -n {{ns}} -o wide: port 8080 forwards to targetPort 80."
+  - "A policy matches the Pod's port: port: 80, or the named port http."
+checks:
+  - name: The client reaches api through the Service
+    explain: The policy allows the Pod's port 80 (or http).
+    node_cmd:
+      run: |
+        c=$(kubectl exec client -n {{ns}} -- curl -s -o /dev/null -m 5 -w '%{http_code}' http://api:8080/ 2>/dev/null)
+        [ "$c" = 200 ] || { echo "the client gets ${c:-nothing}"; exit 1; }
+  - name: Only that port is open
+    explain: One port in the rule.
+    node_cmd:
+      run: |
+        p=$(kubectl get networkpolicy api-ingress -n {{ns}} -o jsonpath='{.spec.ingress[*].ports[*].port}')
+        case "$p" in 80|http) exit 0;; *) echo "the allowed ports are: ${p:-all}"; exit 1;; esac
+solution:
+  imperative:
+    - "kubectl patch networkpolicy api-ingress -n {{ns}} --type=json -p '[{\"op\":\"replace\",\"path\":\"/spec/ingress/0/ports/0/port\",\"value\":\"http\"}]'"
+docs:
+  - title: Network Policies
+    url: https://kubernetes.io/docs/concepts/services-networking/network-policies/
+solve: |
+  kubectl patch networkpolicy api-ingress -n {{ns}} --type=json -p '[{"op":"replace","path":"/spec/ingress/0/ports/0/port","value":"http"}]' >/dev/null
+  sleep 3

@@ -1,0 +1,38 @@
+id: mtls-drill-6
+skill: mesh-mtls
+kind: drill
+area: microservices
+title: Allow one caller, fast
+scope: namespace
+target_time: 75
+variables:
+  ns: [cc-drill-mtls-authz]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+task: |
+  In `{{ns}}`, allow requests to Pods labelled `app=orders` only from the ServiceAccount `cart` in the same namespace.
+hints: []
+checks:
+  - name: The ALLOW policy
+    explain: "AuthorizationPolicy, selector app=orders, action ALLOW, principal cluster.local/ns/{{ns}}/sa/cart"
+    node_cmd:
+      run: |
+        kubectl get authorizationpolicy -n {{ns}} -o json | jq -e '[.items[] | select(.spec.selector.matchLabels.app=="orders" and ((.spec.action // "ALLOW")=="ALLOW")) | .spec.rules[]?.from[]?.source.principals[]?] | any(.[]; . == "cluster.local/ns/{{ns}}/sa/cart")' >/dev/null || { echo "none yet"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata: {name: orders, namespace: {{ns}}}
+    spec:
+      selector: {matchLabels: {app: orders}}
+      action: ALLOW
+      rules:
+      - from:
+        - source:
+            principals: ["cluster.local/ns/{{ns}}/sa/cart"]
+docs:
+  - title: AuthorizationPolicy
+    url: https://istio.io/latest/docs/reference/config/security/authorization-policy/
+solve: |
+  for i in $(seq 1 10); do printf 'apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata: {name: orders, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: orders}}\n  action: ALLOW\n  rules:\n  - from:\n    - source:\n        principals: ["cluster.local/ns/{{ns}}/sa/cart"]\n' | kubectl apply -f - >/dev/null 2>&1 && break; sleep 3; done

@@ -1,0 +1,49 @@
+id: baseimg-adv-2
+skill: base-images
+title: Root only to bind port 80
+scope: node
+target_time: 360
+variables:
+  name: [site, docs]
+setup: |
+  podman rmi -f localhost/{{name}}:root localhost/{{name}}:nonroot >/dev/null 2>&1 || true
+  rm -rf /root/build/{{name}}; mkdir -p /root/build/{{name}}/www; echo ok > /root/build/{{name}}/www/index.html
+  printf 'FROM docker.io/library/busybox:1.36-musl\nCOPY www /www\nEXPOSE 80\nENTRYPOINT ["httpd", "-f", "-h", "/www", "-p", "80"]\n' > /root/build/{{name}}/Containerfile
+  podman build -q -t localhost/{{name}}:root /root/build/{{name}} >/dev/null
+task: |
+  **LL-1239 from Ned Ing:** `localhost/{{name}}:root` on {{control_plane}} runs as root only because its server binds port 80. Build
+  `localhost/{{name}}:nonroot` from `/root/build/{{name}}` that runs as user `65532`, listens on port `8080` and declares only that port.
+  The Service in front of it will map port 80 to 8080.
+hints:
+  - "USER 65532 in the Containerfile; change -p 80 to -p 8080 in the entrypoint."
+  - "EXPOSE 8080 instead of EXPOSE 80; check with podman image inspect localhost/{{name}}:nonroot | jq '.[0].Config'"
+checks:
+  - name: The image runs as 65532
+    explain: A numeric user, not root.
+    node_cmd:
+      run: |
+        podman image exists localhost/{{name}}:nonroot || { echo "localhost/{{name}}:nonroot does not exist"; exit 1; }
+        u=$(podman image inspect localhost/{{name}}:nonroot | jq -r '.[0].Config.User')
+        [ "$u" = 65532 ] || [ "$u" = "65532:65532" ] || { echo "the user is '$u'"; exit 1; }
+  - name: It listens on 8080 and declares only that port
+    explain: Ports above 1023 need no capability.
+    node_cmd:
+      run: |
+        j=$(podman image inspect localhost/{{name}}:nonroot)
+        echo "$j" | jq -c '.[0].Config.Entrypoint' | grep -q '"8080"' || { echo "the entrypoint does not use port 8080"; exit 1; }
+        [ "$(echo "$j" | jq -r '.[0].Config.ExposedPorts | keys | join(",")')" = 8080/tcp ] || { echo "declared ports: $(echo "$j" | jq -c '.[0].Config.ExposedPorts')"; exit 1; }
+solution:
+  imperative:
+    - "sed -i 's/EXPOSE 80/EXPOSE 8080/; s/\"-p\", \"80\"/\"-p\", \"8080\"/' /root/build/{{name}}/Containerfile"
+    - "sed -i '/^ENTRYPOINT/i USER 65532' /root/build/{{name}}/Containerfile"
+    - podman build -t localhost/{{name}}:nonroot /root/build/{{name}}
+docs:
+  - title: Service
+    url: https://kubernetes.io/docs/concepts/services-networking/service/#defining-a-service
+reset: |
+  podman rmi -f localhost/{{name}}:root localhost/{{name}}:nonroot >/dev/null 2>&1; rm -rf /root/build/{{name}}
+solve: |
+  f=/root/build/{{name}}/Containerfile
+  sed -i 's/EXPOSE 80/EXPOSE 8080/; s/"-p", "80"/"-p", "8080"/' $f
+  sed -i '/^ENTRYPOINT/i USER 65532' $f
+  podman build -q -t localhost/{{name}}:nonroot /root/build/{{name}} >/dev/null

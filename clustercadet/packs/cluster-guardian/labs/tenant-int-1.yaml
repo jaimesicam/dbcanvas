@@ -1,0 +1,51 @@
+id: tenant-int-1
+skill: tenant-isolation
+title: The platform's priority, borrowed
+scope: cluster
+target_time: 360
+variables:
+  t: [initech, umbrella]
+namespaces: ["{{t}}"]
+setup: |
+  mkdir -p /root/.clustercadet
+  if ! kubectl get priorityclass platform-critical >/dev/null 2>&1; then
+    kubectl create priorityclass platform-critical --value=1000000 --description="platform services" >/dev/null
+    touch /root/.clustercadet/lab-{{instance}}-pc
+  fi
+task: |
+  **LL-1255 from Ned Ing:** tenant `{{t}}` gave its batch Pods the PriorityClass `platform-critical`, so they evicted other tenants' Pods.
+  Make sure no new Pod in `{{t}}` can use `platform-critical`, while ordinary Pods there are still accepted. Do it with a ResourceQuota.
+hints:
+  - "A ResourceQuota with a scopeSelector: scopeName PriorityClass, operator In, values [platform-critical]."
+  - "hard: {pods: \"0\"} in that scoped quota."
+  - "Test: kubectl run x -n {{t}} --image=busybox:1.36 --dry-run=server --overrides='{\"spec\":{\"priorityClassName\":\"platform-critical\"}}'"
+checks:
+  - name: A Pod with platform-critical is refused in {{t}}
+    explain: The scoped quota allows zero such Pods.
+    node_cmd:
+      run: |
+        out=$(kubectl run cc-check -n {{t}} --image=busybox:1.36 --dry-run=server --overrides='{"spec":{"priorityClassName":"platform-critical"}}' 2>&1)
+        echo "$out" | grep -qi "exceeded quota\|forbidden" || { echo "a platform-critical Pod is still accepted"; exit 1; }
+  - name: Ordinary Pods are still accepted
+    explain: The quota counts only Pods of that class.
+    node_cmd:
+      run: kubectl run cc-check2 -n {{t}} --image=busybox:1.36 --dry-run=server >/dev/null 2>&1 || { echo "ordinary Pods are refused too"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: ResourceQuota
+    metadata: {name: no-platform-priority, namespace: {{t}}}
+    spec:
+      hard: {pods: "0"}
+      scopeSelector:
+        matchExpressions:
+        - {scopeName: PriorityClass, operator: In, values: [platform-critical]}
+docs:
+  - title: Resource quota per PriorityClass
+    url: https://kubernetes.io/docs/concepts/policy/resource-quotas/#resource-quota-per-priorityclass
+reset: |
+  [ -f /root/.clustercadet/lab-{{instance}}-pc ] && kubectl delete priorityclass platform-critical --ignore-not-found >/dev/null 2>&1
+  rm -f /root/.clustercadet/lab-{{instance}}-pc; :
+solve: |
+  printf 'apiVersion: v1\nkind: ResourceQuota\nmetadata: {name: no-platform-priority, namespace: {{t}}}\nspec:\n  hard: {pods: "0"}\n  scopeSelector:\n    matchExpressions:\n    - {scopeName: PriorityClass, operator: In, values: [platform-critical]}\n' | kubectl apply -f - >/dev/null
+  sleep 2

@@ -1,0 +1,60 @@
+id: sa-adv-3
+skill: serviceaccount-hygiene
+title: Strong tokens in running Pods
+scope: namespace
+target_time: 480
+variables:
+  ns: [orders, catalog]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create role secret-reader -n {{ns}} --verb=get,list --resource=secrets >/dev/null
+  for a in billing reports search; do kubectl create serviceaccount $a -n {{ns}} >/dev/null; done
+  kubectl create rolebinding billing-secrets -n {{ns}} --role=secret-reader --serviceaccount={{ns}}:billing >/dev/null
+  kubectl create rolebinding reports-secrets -n {{ns}} --role=secret-reader --serviceaccount={{ns}}:reports >/dev/null
+  kubectl patch sa reports -n {{ns}} -p '{"automountServiceAccountToken":false}' >/dev/null
+  for a in billing reports search; do
+    kubectl create deployment $a -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null
+    kubectl set serviceaccount deploy/$a $a -n {{ns}} >/dev/null
+  done
+  kubectl wait --for=condition=Available deploy --all -n {{ns}} --timeout=120s >/dev/null
+  rm -f /root/strong-tokens.txt
+task: |
+  **LL-1018 from Pret Zell:** find every running Pod in `{{ns}}` that has a ServiceAccount token mounted **and** whose account can read
+  Secrets in `{{ns}}`. Write them as `namespace/pod`, one per line, into `/root/strong-tokens.txt`. Then take the right to read Secrets
+  away from those Pods' account, without deleting the account or touching the other accounts.
+hints:
+  - "kubectl get pods -n {{ns}} -o custom-columns=NAME:.metadata.name,SA:.spec.serviceAccountName,AUTO:.spec.automountServiceAccountToken"
+  - "A mounted token shows as a kube-api-access-* volume: kubectl get pod <p> -n {{ns}} -o jsonpath='{.spec.volumes[*].name}'"
+  - "kubectl auth can-i get secrets -n {{ns}} --as=system:serviceaccount:{{ns}}:<sa>; then delete that account's RoleBinding."
+checks:
+  - name: strong-tokens.txt lists the right Pods
+    explain: Only billing's Pod; reports reads Secrets but mounts no token, search mounts one but can't read Secrets.
+    node_cmd:
+      run: |
+        want=$(kubectl get pods -n {{ns}} -l app=billing -o jsonpath='{range .items[*]}{.metadata.namespace}/{.metadata.name}{"\n"}{end}' | sort | tr '\n' ' ')
+        got=$(sed 's/[[:space:]]*$//' /root/strong-tokens.txt 2>/dev/null | grep . | sort | tr '\n' ' ')
+        [ -n "$want" ] && [ "$got" = "$want" ] || { echo "it lists: ${got:-nothing}"; exit 1; }
+  - name: billing can no longer read Secrets; the others are unchanged
+    explain: Remove billing's RoleBinding (or the binding's subject).
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i get secrets -n {{ns}} --as=system:serviceaccount:{{ns}}:billing)" = no ] || { echo "billing still reads Secrets"; exit 1; }
+        kubectl get sa billing -n {{ns}} >/dev/null 2>&1 || { echo "billing was deleted"; exit 1; }
+        [ "$(kubectl auth can-i get secrets -n {{ns}} --as=system:serviceaccount:{{ns}}:reports)" = yes ] || { echo "reports was changed too"; exit 1; }
+solution:
+  imperative:
+    - "for p in $(kubectl get pods -n {{ns}} -o name); do echo $p $(kubectl get $p -n {{ns}} -o jsonpath='{.spec.serviceAccountName} {.spec.volumes[*].name}'); done"
+    - kubectl get pods -n {{ns}} -l app=billing -o name | sed 's#pod/#{{ns}}/#' > /root/strong-tokens.txt
+    - kubectl delete rolebinding billing-secrets -n {{ns}}
+docs:
+  - title: Service accounts
+    url: https://kubernetes.io/docs/concepts/security/service-accounts/
+reset: |
+  rm -f /root/strong-tokens.txt
+solve: |
+  for p in $(kubectl get pods -n {{ns}} --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}'); do
+    sa=$(kubectl get pod $p -n {{ns}} -o jsonpath='{.spec.serviceAccountName}')
+    kubectl get pod $p -n {{ns}} -o jsonpath='{.spec.volumes[*].name}' | grep -q kube-api-access || continue
+    [ "$(kubectl auth can-i get secrets -n {{ns}} --as=system:serviceaccount:{{ns}}:$sa)" = yes ] && echo {{ns}}/$p
+  done > /root/strong-tokens.txt; :
+  kubectl delete rolebinding billing-secrets -n {{ns}} >/dev/null

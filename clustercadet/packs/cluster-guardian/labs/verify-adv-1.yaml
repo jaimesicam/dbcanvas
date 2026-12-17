@@ -1,0 +1,57 @@
+id: verify-adv-1
+skill: binary-verify
+title: The scheduler by digest
+scope: node
+target_time: 420
+setup: |
+  mkdir -p /root/.clustercadet
+  cp -a /etc/kubernetes/manifests/kube-scheduler.yaml /root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  kubectl -n kube-system get pod kube-scheduler-{{control_plane}} -o jsonpath='{.status.containerStatuses[0].imageID}' > /root/.clustercadet/lab-{{instance}}-digest
+task: |
+  **LL-1207 from Pret Zell:** the static Pod manifest of the scheduler on {{control_plane}} names its image by tag. Pin it to the digest
+  the scheduler runs now, in `/etc/kubernetes/manifests/kube-scheduler.yaml`. The scheduler must come back Ready. A backup of the file is
+  wise before you edit it.
+hints:
+  - "kubectl -n kube-system get pod kube-scheduler-{{control_plane}} -o jsonpath='{.status.containerStatuses[0].imageID}'"
+  - "That value is registry.k8s.io/kube-scheduler@sha256:...: put it on the image: line of the manifest. The kubelet restarts the Pod by itself."
+checks:
+  - name: The manifest pins the running digest
+    explain: The image line is <repo>@sha256:<digest>, the digest the scheduler ran.
+    node_cmd:
+      run: |
+        want=$(grep -oE 'sha256:[0-9a-f]{64}' /root/.clustercadet/lab-{{instance}}-digest 2>/dev/null)
+        got=$(grep -E '^\s*image:' /etc/kubernetes/manifests/kube-scheduler.yaml | grep -oE 'sha256:[0-9a-f]{64}')
+        [ -n "$got" ] || { echo "the image is not pinned by digest"; exit 1; }
+        [ -z "$want" ] || [ "$got" = "$want" ] || { echo "the digest is not the one the scheduler ran"; exit 1; }
+        grep -E '^\s*image:' /etc/kubernetes/manifests/kube-scheduler.yaml | grep -q 'kube-scheduler@sha256' || { echo "the image is not the kube-scheduler repository"; exit 1; }
+  - name: The scheduler is Ready
+    explain: The kubelet restarted it with the pinned image.
+    node_cmd:
+      run: |
+        for i in $(seq 1 15); do
+          [ "$(kubectl -n kube-system get pod kube-scheduler-{{control_plane}} -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)" = true ] && exit 0; sleep 3
+        done
+        echo "the scheduler is not Ready"; exit 1
+solution:
+  imperative:
+    - "id=$(kubectl -n kube-system get pod kube-scheduler-{{control_plane}} -o jsonpath='{.status.containerStatuses[0].imageID}')"
+    - "sed -i \"s#^\\(\\s*image:\\).*#\\1 $id#\" /etc/kubernetes/manifests/kube-scheduler.yaml"
+docs:
+  - title: Create static Pods
+    url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  if [ -f $b ]; then
+    if ! cmp -s $b /etc/kubernetes/manifests/kube-scheduler.yaml; then cp -a $b /etc/kubernetes/manifests/kube-scheduler.yaml; sleep 5; fi
+    rm -f $b
+  fi
+  rm -f /root/.clustercadet/lab-{{instance}}-digest
+  # the controller manager and scheduler exit when they lose their lease while the API server restarts; restarting
+  # the kubelet clears its crash-loop back-off
+  cm() { r=$(kubectl -n kube-system get pods -l tier=control-plane -o jsonpath='{.items[*].status.containerStatuses[0].ready}' 2>/dev/null); [ -n "$r" ] && ! echo "$r" | grep -q false; }
+  for i in $(seq 1 20); do cm && break; sleep 3; done
+  cm || { systemctl restart kubelet; for i in $(seq 1 40); do cm && break; sleep 3; done; }
+solve: |
+  id=$(kubectl -n kube-system get pod kube-scheduler-{{control_plane}} -o jsonpath='{.status.containerStatuses[0].imageID}')
+  sed -i "s#^\(\s*image:\).*#\1 $id#" /etc/kubernetes/manifests/kube-scheduler.yaml
+  for i in $(seq 1 40); do [ "$(kubectl -n kube-system get pod kube-scheduler-{{control_plane}} -o jsonpath='{.status.containerStatuses[0].ready}' 2>/dev/null)" = true ] && break; sleep 3; done; :

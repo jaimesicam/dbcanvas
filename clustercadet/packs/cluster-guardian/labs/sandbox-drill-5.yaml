@@ -1,0 +1,32 @@
+id: sandbox-drill-5
+skill: runtime-sandbox
+kind: drill
+area: runtime
+title: Charge for the sandbox, fast
+scope: cluster
+target_time: 60
+setup: |
+  kubectl delete runtimeclass cc-drill-gvisor --ignore-not-found >/dev/null
+task: |
+  Create a RuntimeClass `cc-drill-gvisor` with handler `runsc` and a fixed per-Pod overhead of `120Mi` memory and `100m` CPU.
+hints: []
+checks:
+  - name: The overhead is set
+    explain: overhead.podFixed {cpu 100m, memory 120Mi}
+    node_cmd:
+      run: '[ "$(kubectl get runtimeclass cc-drill-gvisor -o jsonpath={.handler}/{.overhead.podFixed.cpu}/{.overhead.podFixed.memory} 2>/dev/null)" = runsc/100m/120Mi ] || { echo "not as asked"; exit 1; }'
+solution:
+  yaml: |
+    apiVersion: node.k8s.io/v1
+    kind: RuntimeClass
+    metadata: {name: cc-drill-gvisor}
+    handler: runsc
+    overhead:
+      podFixed: {cpu: 100m, memory: 120Mi}
+docs:
+  - title: Pod Overhead
+    url: https://kubernetes.io/docs/concepts/scheduling-eviction/pod-overhead/
+reset: |
+  kubectl delete runtimeclass cc-drill-gvisor --ignore-not-found >/dev/null 2>&1; :
+solve: |
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: cc-drill-gvisor}\nhandler: runsc\noverhead:\n  podFixed: {cpu: 100m, memory: 120Mi}\n' | kubectl apply -f - >/dev/null

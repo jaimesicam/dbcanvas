@@ -1,0 +1,33 @@
+id: tenant-drill-5
+skill: tenant-isolation
+kind: drill
+area: microservices
+title: Default requests, fast
+scope: namespace
+target_time: 45
+variables:
+  ns: [cc-drill-tenant-limits]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl get ns {{ns}} >/dev/null
+task: |
+  Make every container created in `{{ns}}` without a CPU request get `200m`.
+hints: []
+checks:
+  - name: The default request is 200m
+    explain: A LimitRange with defaultRequest cpu 200m.
+    node_cmd:
+      run: '[ "$(kubectl run x -n {{ns}} --image=busybox:1.36 --dry-run=server -o jsonpath={.spec.containers[0].resources.requests.cpu} 2>/dev/null)" = 200m ] || { echo "no default of 200m"; exit 1; }'
+solution:
+  yaml: |
+    apiVersion: v1
+    kind: LimitRange
+    metadata: {name: defaults, namespace: {{ns}}}
+    spec:
+      limits:
+      - {type: Container, defaultRequest: {cpu: 200m}}
+docs:
+  - title: Limit Ranges
+    url: https://kubernetes.io/docs/concepts/policy/limit-range/
+solve: |
+  printf 'apiVersion: v1\nkind: LimitRange\nmetadata: {name: defaults, namespace: {{ns}}}\nspec:\n  limits:\n  - {type: Container, defaultRequest: {cpu: 200m}}\n' | kubectl apply -f - >/dev/null

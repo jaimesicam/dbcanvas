@@ -133,3 +133,252 @@ levels:
     read_more:
       - title: Multi-tenancy
         url: https://kubernetes.io/docs/concepts/security/multi-tenancy/
+  intermediate:
+    title: Noisy neighbours
+    story: >-
+      **LL-1255 from Ned Ing:** one tenant's batch job starved the others: it ran a hundred Pods, gave them the
+      platform's own priority class so they evicted everyone else, and when its quota got in the way, it
+      raised the quota itself. Put a ceiling on all three.
+    minutes: 35
+    lesson:
+      - id: counts
+        title: Quotas that bite
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A ResourceQuota caps the namespace's totals: `pods`, `requests.cpu`, `requests.memory`,
+              object counts. Once `requests.cpu` is in the quota, every Pod there must declare a CPU
+              request or it is refused; a LimitRange with `defaultRequest` fills it in for Pods that don't.
+              The quota is checked at admission only: Pods already running stay, new ones are refused, and
+              a Deployment simply stops short of its replica count.
+            source: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+          - kind: predict
+            q: "A namespace has a quota of pods=6. A Deployment asks for 10 replicas. What happens?"
+            options: ["6 Pods run; the ReplicaSet keeps reporting quota errors", "The Deployment is refused", "10 Pods run and the quota is raised"]
+            answer: 0
+            why: The ReplicaSet creates Pods one by one; the 7th and later are refused.
+            source: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+          - kind: exercise
+            lab: tenant-learn-3
+
+      - id: priority
+        title: Priority is a resource too
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              A Pod with a high `priorityClassName` can preempt (evict) lower-priority Pods of other
+              tenants when the cluster is full. Keep tenants away from the platform's classes with a
+              quota **scope**: a ResourceQuota whose `scopeSelector` matches `PriorityClass In
+              [platform-critical]` and whose `hard.pods` is `"0"` refuses any Pod in that namespace that
+              asks for the class.
+            source: https://kubernetes.io/docs/concepts/policy/resource-quotas/#resource-quota-per-priorityclass
+          - kind: annotated_yaml
+            text: |
+              apiVersion: v1
+              kind: ResourceQuota
+              metadata: {name: no-platform-priority, namespace: acme}
+              spec:
+                hard: {pods: "0"}
+                scopeSelector:
+                  matchExpressions:
+                  - {scopeName: PriorityClass, operator: In, values: [platform-critical]}
+            notes:
+              5: "Zero Pods..."
+              8: "...of this priority class; other Pods are not counted by this quota."
+            cover: [8]
+            source: https://kubernetes.io/docs/concepts/policy/resource-quotas/#resource-quota-per-priorityclass
+
+      - id: rbac
+        title: The tenant must not own its walls
+        minutes: 6
+        blocks:
+          - kind: text
+            text: >-
+              The ClusterRoles `admin` and `edit` let a team read its quotas and limits but not change
+              them. A custom Role that adds `update` or `patch` on `resourcequotas`, `limitranges` or
+              `networkpolicies` hands the walls to the tenant. Check with `kubectl auth can-i update
+              resourcequotas -n <ns> --as-group=<tenant group> --as=x`.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#user-facing-roles
+          - kind: quiz
+            questions:
+              - q: "Can a group with the ClusterRole admin bound in its namespace raise its own ResourceQuota?"
+                options: [No, admin can only read quotas, "Yes, admin can do anything in the namespace", Only with --force]
+                answer: 0
+                why: Quotas are the platform's, so admin gets read access only.
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "A quota sets requests.cpu. Pods without a CPU request are refused. What lets them in without changing every workload?"
+                options: [A LimitRange with defaultRequest, A PriorityClass, A NetworkPolicy]
+                answer: 0
+                why: The LimitRange fills in the request at admission.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on quotas per PriorityClass.
+                accept: ["https://kubernetes.io/docs/concepts/policy/resource-quotas/#resource-quota-per-priorityclass"]
+                path: Concepts → Policies → Resource Quotas → Resource Quota Per PriorityClass
+    concept_checks:
+      - q: When does a ResourceQuota act?
+        options: [When an object is created or updated, Every minute on running Pods, Only on Deployments]
+        answer: 0
+        why: It is an admission check.
+      - q: Which scope keeps a tenant away from a priority class?
+        options: [PriorityClass, BestEffort, Terminating]
+        answer: 0
+        why: scopeSelector with scopeName PriorityClass.
+    imperative:
+      - kubectl create quota cap -n <ns> --hard=pods=6,requests.cpu=1
+      - kubectl describe quota -n <ns>
+      - kubectl auth can-i update resourcequotas -n <ns> --as=x --as-group=<group>
+    yaml: |
+      apiVersion: v1
+      kind: LimitRange
+      metadata: {name: defaults}
+      spec:
+        limits:
+        - type: Container
+          defaultRequest: {cpu: 100m, memory: 64Mi}
+          default: {cpu: 500m, memory: 256Mi}
+    know_by_heart:
+      - id: scope
+        kind: cloze
+        prompt: "A quota per priority class uses scopeSelector with scopeName ____"
+        answer: "PriorityClass"
+        source: https://kubernetes.io/docs/concepts/policy/resource-quotas/#resource-quota-per-priorityclass
+    look_it_up:
+      - "The ResourceQuota admission plugin's limitedResources, to require a quota before a class can be used at all"
+    hook: "Quota the count, scope the priority, and keep the walls out of the tenant's hands."
+    labs:
+      guided: tenant-int-1
+      gate: [tenant-int-2, tenant-int-3]
+    read_more:
+      - title: Resource Quotas
+        url: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+  advanced:
+    title: Auditing tenants and their exceptions
+    story: >-
+      **LL-1258 from Pret Zell:** a year of exceptions later, some tenant namespaces lack parts of the bundle,
+      one tenant still has rights in another's namespace "for a migration", and a real cross-tenant call must
+      now be allowed. Audit, fix, and open exactly one door.
+    minutes: 40
+    lesson:
+      - id: audit
+        title: Auditing the bundle
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              List the tenant namespaces by label, then check each for the five parts with a loop:
+              `kubectl get quota,limitrange,networkpolicy -n <ns>`, the Pod Security labels with `kubectl get
+              ns <ns> --show-labels`, and the RoleBindings. A default-deny policy is one with `podSelector:
+              {}` and `policyTypes` listing the direction, with no rules. Write down what is missing before
+              you fix anything: that list is the audit's result.
+            source: https://kubernetes.io/docs/concepts/security/multi-tenancy/
+          - kind: terminal_step
+            safe: true
+            commands:
+              - "for n in $(kubectl get ns -l tenant -o name | cut -d/ -f2); do echo \"$n: $(kubectl get quota,limitrange,networkpolicy -n $n --no-headers 2>/dev/null | wc -l) objects\"; done"
+            notice: A quick count; then look at what each namespace lacks.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_get/
+
+      - id: exception
+        title: One door between two tenants
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              With default-deny ingress in both tenants, allowing tenant A's `frontend` to call tenant B's
+              `api` takes one NetworkPolicy in **B**: `podSelector` the api, and a single `from` entry
+              that combines `namespaceSelector` (A's `kubernetes.io/metadata.name` label) **and**
+              `podSelector` (frontend) in the same element. Two separate elements would mean "any Pod in A,
+              or any frontend anywhere".
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+          - kind: annotated_yaml
+            text: |
+              ingress:
+              - from:
+                - namespaceSelector:
+                    matchLabels: {kubernetes.io/metadata.name: tenant-a}
+                  podSelector:
+                    matchLabels: {app: frontend}
+            notes:
+              3: "One element: both selectors must match..."
+              5: "...so only frontend Pods in tenant-a."
+            cover: [5]
+            source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors
+
+      - id: rights
+        title: Rights left behind
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A RoleBinding in tenant B's namespace whose subject is tenant A's group or ServiceAccount gives
+              A rights in B, without any ClusterRoleBinding. Audit with `kubectl get rolebindings -A -o
+              wide` and compare each subject with the namespace it sits in.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+          - kind: predict
+            q: "A RoleBinding in tenant-b binds ClusterRole edit to ServiceAccount tenant-a:deployer. What can deployer do?"
+            options: [Edit objects in tenant-b, Nothing outside tenant-a, Edit every namespace]
+            answer: 0
+            why: The binding's namespace is where the rights apply; the subject can be from anywhere.
+            source: https://kubernetes.io/docs/reference/access-authn-authz/rbac/#rolebinding-and-clusterrolebinding
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "In a NetworkPolicy from list, namespaceSelector and podSelector are in two separate elements. What is allowed?"
+                options: [Any Pod in the namespace, or matching Pods in any namespace, Only matching Pods in that namespace, Nothing]
+                answer: 0
+                why: Separate elements are OR-ed.
+          - kind: docs_hunt
+            items:
+              - q: Find the section on how to and from selectors combine.
+                accept: ["https://kubernetes.io/docs/concepts/services-networking/network-policies/#behavior-of-to-and-from-selectors"]
+                path: Concepts → Services, Load Balancing, and Networking → Network Policies → Behavior of to and from selectors
+    concept_checks:
+      - q: Where does the policy that lets tenant A call tenant B's api go?
+        options: [In tenant B, In tenant A, In kube-system]
+        answer: 0
+        why: Ingress policies sit with the Pods they protect.
+      - q: How does tenant A get rights in tenant B without a ClusterRoleBinding?
+        options: [A RoleBinding in B whose subject is A's, A label on B, A NetworkPolicy]
+        answer: 0
+        why: Subjects can come from any namespace.
+    imperative:
+      - kubectl get quota,limitrange,networkpolicy -n <ns>
+      - kubectl get rolebindings -n <ns> -o wide
+    yaml: |
+      apiVersion: networking.k8s.io/v1
+      kind: NetworkPolicy
+      metadata: {name: api-from-frontend, namespace: tenant-b}
+      spec:
+        podSelector: {matchLabels: {app: api}}
+        ingress:
+        - from:
+          - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: tenant-a}}
+            podSelector: {matchLabels: {app: frontend}}
+    know_by_heart:
+      - id: label
+        kind: cloze
+        prompt: "The label every namespace gets with its own name: kubernetes.io/metadata.____"
+        answer: "name"
+        source: https://kubernetes.io/docs/concepts/services-networking/network-policies/#targeting-a-namespace-by-its-name
+    look_it_up:
+      - "AdminNetworkPolicy, for cluster-wide rules a tenant cannot override"
+    hook: "Audit first, fix second; one door is one element with both selectors."
+    labs:
+      guided: tenant-adv-1
+      gate: [tenant-adv-2, tenant-adv-3]
+    read_more:
+      - title: Network Policies
+        url: https://kubernetes.io/docs/concepts/services-networking/network-policies/

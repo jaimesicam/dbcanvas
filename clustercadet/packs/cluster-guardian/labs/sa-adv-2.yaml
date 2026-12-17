@@ -1,0 +1,46 @@
+id: sa-adv-2
+skill: serviceaccount-hygiene
+title: A token per CI run
+scope: namespace
+target_time: 300
+variables:
+  ns: [build, ci]
+  run: [ci-run-42, ci-run-108]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount ci -n {{ns}} >/dev/null
+  kubectl create rolebinding ci-view -n {{ns}} --clusterrole=view --serviceaccount={{ns}}:ci >/dev/null
+  kubectl create secret generic {{run}} -n {{ns}} --from-literal=run={{run}} >/dev/null
+  rm -f /root/ci-token.txt
+task: |
+  **LL-1017 from Pret Zell:** each CI run must get its own token that can be revoked without touching the others. Write into
+  `/root/ci-token.txt` a token for ServiceAccount `ci` in `{{ns}}`, valid 2 hours, bound to the Secret `{{run}}` (it already exists),
+  so that deleting that Secret revokes it.
+hints:
+  - "kubectl create token --help: look at --bound-object-kind and --bound-object-name."
+  - "kubectl create token ci -n {{ns}} --bound-object-kind Secret --bound-object-name {{run}} --duration 2h > /root/ci-token.txt"
+checks:
+  - name: The token authenticates as ci
+    explain: It is a valid token for the ServiceAccount.
+    node_cmd:
+      run: |
+        u=$(kubectl --token="$(cat /root/ci-token.txt 2>/dev/null)" auth whoami -o jsonpath='{.status.userInfo.username}' 2>/dev/null)
+        [ "$u" = system:serviceaccount:{{ns}}:ci ] || { echo "it does not authenticate as ci"; exit 1; }
+  - name: It is bound to {{run}} and lasts about 2 hours
+    explain: "The payload's kubernetes.io.secret.name, and exp - iat."
+    node_cmd:
+      run: |
+        p=$(cut -d. -f2 /root/ci-token.txt | tr '_-' '/+'); while [ $(( ${#p} % 4 )) != 0 ]; do p="$p="; done
+        j=$(echo "$p" | base64 -d 2>/dev/null)
+        [ "$(echo "$j" | jq -r '.["kubernetes.io"].secret.name // empty')" = {{run}} ] || { echo "the token is not bound to Secret {{run}}"; exit 1; }
+        d=$(echo "$j" | jq '.exp - .iat'); [ "$d" -ge 7000 ] && [ "$d" -le 7300 ] || { echo "it lasts $d seconds"; exit 1; }
+solution:
+  imperative:
+    - kubectl create token ci -n {{ns}} --bound-object-kind Secret --bound-object-name {{run}} --duration 2h > /root/ci-token.txt
+docs:
+  - title: kubectl create token
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_create/kubectl_create_token/
+reset: |
+  rm -f /root/ci-token.txt
+solve: |
+  kubectl create token ci -n {{ns}} --bound-object-kind Secret --bound-object-name {{run}} --duration 2h > /root/ci-token.txt

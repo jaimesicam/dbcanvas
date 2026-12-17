@@ -1,0 +1,52 @@
+id: inv-adv-2
+skill: incident-investigation
+title: A suspect worker
+scope: cluster
+target_time: 420
+variables:
+  ns: [analytics, media]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create deployment etl --image=busybox:1.36 --replicas=4 -n {{ns}} -- sleep 86400 >/dev/null
+  kubectl rollout status deploy/etl -n {{ns}} --timeout=120s >/dev/null
+  rm -f /root/suspect-node-{{instance}}.txt
+task: |
+  **LL-1218 from Pret Zell:** {{worker2}} may have been tampered with. Keep it for the investigation but stop anything new landing on it,
+  and move the `etl` Pods of `{{ns}}` off it (leave other namespaces alone). `etl` must keep 4 ready Pods. Write the node's name into
+  `/root/suspect-node-{{instance}}.txt`.
+hints:
+  - "kubectl cordon {{worker2}}"
+  - "kubectl delete pods -n {{ns}} -l app=etl --field-selector spec.nodeName={{worker2}}"
+checks:
+  - name: "{{worker2}} takes no new Pods"
+    explain: kubectl cordon marks it unschedulable.
+    node_cmd:
+      run: '[ "$(kubectl get node {{worker2}} -o jsonpath={.spec.unschedulable})" = true ] || { echo "{{worker2}} is still schedulable"; exit 1; }'
+  - name: No etl Pod runs on {{worker2}}, and etl has 4 ready
+    explain: The deleted Pods were recreated on other nodes.
+    node_cmd:
+      run: |
+        for i in $(seq 1 20); do [ "$(kubectl get deploy etl -n {{ns}} -o jsonpath='{.status.readyReplicas}')" = 4 ] && break; sleep 3; done
+        [ "$(kubectl get deploy etl -n {{ns}} -o jsonpath='{.status.readyReplicas}')" = 4 ] || { echo "etl has fewer than 4 ready Pods"; exit 1; }
+        n=$(kubectl get pods -n {{ns}} -l app=etl --field-selector spec.nodeName={{worker2}} --no-headers 2>/dev/null | grep -vc Terminating)
+        [ "$n" = 0 ] || { echo "$n etl Pods still on {{worker2}}"; exit 1; }
+  - name: The node is recorded
+    explain: The name as kubectl shows it.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/suspect-node-{{instance}}.txt 2>/dev/null)" = "{{worker2}}" ] || { echo "the file does not name {{worker2}}"; exit 1; }'
+solution:
+  imperative:
+    - kubectl cordon {{worker2}}
+    - kubectl delete pods -n {{ns}} -l app=etl --field-selector spec.nodeName={{worker2}}
+    - echo {{worker2}} > /root/suspect-node-{{instance}}.txt
+docs:
+  - title: Manual node administration
+    url: https://kubernetes.io/docs/concepts/architecture/nodes/#manual-node-administration
+reset: |
+  kubectl uncordon {{worker2}} >/dev/null 2>&1 || true
+  rm -f /root/suspect-node-{{instance}}.txt
+solve: |
+  kubectl cordon {{worker2}} >/dev/null
+  kubectl delete pods -n {{ns}} -l app=etl --field-selector spec.nodeName={{worker2}} --wait=false >/dev/null
+  echo {{worker2}} > /root/suspect-node-{{instance}}.txt
+  kubectl rollout status deploy/etl -n {{ns}} --timeout=120s >/dev/null

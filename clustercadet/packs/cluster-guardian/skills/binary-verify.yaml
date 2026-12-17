@@ -220,3 +220,109 @@ levels:
     read_more:
       - title: Images
         url: https://kubernetes.io/docs/concepts/containers/images/
+  advanced:
+    title: Trust the source, then everything that runs
+    story: >-
+      **LL-1207 from Pret Zell:** the mirror now ships its own checksum file, and it matches. The control plane runs
+      images by tag, and one Deployment pins its app but not its init container or sidecar. Close every gap.
+    minutes: 35
+    lesson:
+      - id: sources
+        title: Two sources, not one
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              A checksum only proves something when it comes from somewhere else than the file. A mirror that ships both
+              the binary and its `SHA512SUMS` can change both together, and `sha512sum --check` passes. Fetch the sums
+              from the project (dl.k8s.io for Kubernetes) and check the mirror's files against those; the mirror's own
+              sums file is at best a typo check.
+            source: https://kubernetes.io/releases/download/
+          - kind: predict
+            q: "The mirror's binaries all pass the mirror's own SHA512SUMS. Are they the released files?"
+            options: ["Unknown until checked against the project's sums", "Yes", "Yes, if the file names match"]
+            answer: 0
+            why: Whoever changed a binary could regenerate the sums next to it.
+            source: https://kubernetes.io/releases/download/
+
+      - id: static
+        title: Control plane images by digest
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              kubeadm writes the static Pod manifests in `/etc/kubernetes/manifests` with tags such as
+              `registry.k8s.io/kube-scheduler:v1.36.8`. Replacing the tag with the digest the node already runs,
+              `registry.k8s.io/kube-scheduler@sha256:<digest>`, makes the kubelet refuse anything else. Read the digest
+              from the running Pod's `.status.containerStatuses[0].imageID`. Back up the manifest first: the kubelet
+              restarts the component as soon as the file changes. `kubeadm upgrade` rewrites these files, so pin again
+              after an upgrade.
+            source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+          - kind: quiz
+            questions:
+              - q: "You save a changed /etc/kubernetes/manifests/kube-scheduler.yaml. What happens?"
+                options: ["The kubelet restarts the scheduler with the new spec", "Nothing until kubeadm upgrade", "kubectl apply is needed"]
+                answer: 0
+                why: The kubelet watches the folder and recreates static Pods when their file changes.
+
+      - id: every
+        title: Every container of a Pod
+        minutes: 7
+        blocks:
+          - kind: text
+            text: >-
+              A Pod's init containers and sidecars run code too. `kubectl set image deploy/x init=<repo>@<digest>
+              app=<repo>@<digest> sidecar=<repo>@<digest>` pins each by container name, init containers included. The
+              running digests are in `.status.initContainerStatuses[].imageID` and `.status.containerStatuses[].imageID`.
+            source: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_set/kubectl_set_image/
+          - kind: exercise
+            lab: verify-learn-3
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Which status field holds the digest an init container ran?"
+                options: [".status.initContainerStatuses[].imageID", ".status.containerStatuses[].imageID", ".spec.initContainers[].image"]
+                answer: 0
+                why: Init containers have their own status list.
+          - kind: docs_hunt
+            items:
+              - q: Find the page on creating static Pods.
+                accept: ["https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/"]
+                path: Tasks → Configure Pods and Containers → Create static Pods
+    concept_checks:
+      - q: Where must the checksums you trust come from?
+        options: ["The project, not the mirror", "The mirror's SHA512SUMS", "The node"]
+        answer: 0
+        why: A checksum from the same source proves nothing.
+      - q: How do you pin an init container's image?
+        options: ["kubectl set image deploy/x <init-name>=<repo>@<digest>", "It cannot be pinned", "imagePullPolicy: Never"]
+        answer: 0
+        why: set image takes init container names too.
+    imperative:
+      - sha512sum --check --quiet /path/to/project/SHA512SUMS
+      - kubectl -n kube-system get pod kube-scheduler-<node> -o jsonpath='{.status.containerStatuses[0].imageID}'
+      - kubectl set image deploy/<d> <init>=<repo>@<digest> <app>=<repo>@<digest>
+    yaml: |
+      spec:
+        containers:
+        - name: kube-scheduler
+          image: registry.k8s.io/kube-scheduler@sha256:<digest>
+    know_by_heart:
+      - id: folder
+        kind: cloze
+        prompt: "Static Pod manifests on a kubeadm node live in /etc/kubernetes/____"
+        answer: "manifests"
+        source: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/
+    look_it_up:
+      - "Signed Kubernetes release artifacts and how to verify them with cosign"
+    hook: "Sums from the project, digests in the manifests, and every container pinned."
+    labs:
+      guided: verify-adv-1
+      gate: [verify-adv-2, verify-adv-3]
+    read_more:
+      - title: Create static Pods
+        url: https://kubernetes.io/docs/tasks/configure-pod-container/static-pod/

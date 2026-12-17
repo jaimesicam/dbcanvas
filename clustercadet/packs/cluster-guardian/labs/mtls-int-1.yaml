@@ -1,0 +1,78 @@
+id: mtls-int-1
+skill: mesh-mtls
+title: One exception to a STRICT namespace
+scope: namespace
+target_time: 480
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}", "{{ns}}-legacy"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment web -n {{ns}} --port=80 >/dev/null
+  kubectl create deployment reports -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment reports -n {{ns}} --port=80 >/dev/null
+  kubectl create deployment client -n {{ns}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  kubectl create deployment outsider -n {{ns}}-legacy --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  for d in web reports client; do kubectl rollout status deploy/$d -n {{ns}} --timeout=240s >/dev/null; done
+  kubectl rollout status deploy/outsider -n {{ns}}-legacy --timeout=180s >/dev/null
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: default, namespace: {{ns}}}\nspec:\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null
+task: |
+  **LL-1262 from Pret Zell:** `{{ns}}` went STRICT last night and the nightly job (`outsider` in `{{ns}}-legacy`, no sidecar) can no
+  longer read `reports`. Until the job joins the mesh, let `reports` accept plain text too. `web` and every other workload stay STRICT,
+  and the namespace policy `default` stays as it is.
+hints:
+  - "A workload PeerAuthentication with spec.selector.matchLabels {app: reports} and mtls.mode PERMISSIVE wins over the namespace one for reports only."
+  - "Confirm with: istioctl x describe pod <a reports Pod> -n {{ns}}, which names the PeerAuthentication that applies."
+  - "Test from the job: kubectl exec -n {{ns}}-legacy deploy/outsider -- curl -s -o /dev/null -w '%{http_code}' http://reports.{{ns}}"
+checks:
+  - name: The job reads reports again
+    explain: reports is PERMISSIVE through its own PeerAuthentication.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}}-legacy deploy/outsider -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://reports.{{ns}} 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "outsider gets $c from reports"; exit 1
+  - name: web still refuses plain text
+    explain: The exception is scoped to app=reports.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}}-legacy deploy/outsider -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web.{{ns}} 2>/dev/null)
+          [ "$c" != 200 ] && exit 0; sleep 3
+        done
+        echo "outsider gets 200 from web"; exit 1
+  - name: Meshed callers still reach web
+    explain: client has a sidecar and talks mutual TLS.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6; do
+          c=$(kubectl exec -n {{ns}} deploy/client -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "client gets $c from web"; exit 1
+  - name: The namespace policy is unchanged
+    explain: default has no selector and stays STRICT.
+    node_cmd:
+      run: |
+        [ "$(kubectl get peerauthentication default -n {{ns}} -o jsonpath='{.spec.selector}|{.spec.mtls.mode}')" = "|STRICT" ] || { echo "default was changed or removed"; exit 1; }
+solution:
+  yaml: |
+    apiVersion: security.istio.io/v1
+    kind: PeerAuthentication
+    metadata: {name: reports-permissive, namespace: {{ns}}}
+    spec:
+      selector: {matchLabels: {app: reports}}
+      mtls: {mode: PERMISSIVE}
+  imperative:
+    - "istioctl x describe pod $(kubectl get pod -n {{ns}} -l app=reports -o jsonpath='{.items[0].metadata.name}') -n {{ns}}"
+docs:
+  - title: PeerAuthentication
+    url: https://istio.io/latest/docs/reference/config/security/peer_authentication/
+  - title: Mutual TLS migration
+    url: https://istio.io/latest/docs/tasks/security/authentication/mtls-migration/
+solve: |
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: reports-permissive, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: reports}}\n  mtls: {mode: PERMISSIVE}\n' | kubectl apply -f - >/dev/null
+  sleep 5

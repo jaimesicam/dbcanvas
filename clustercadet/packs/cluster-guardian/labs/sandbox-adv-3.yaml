@@ -1,0 +1,45 @@
+id: sandbox-adv-3
+skill: runtime-sandbox
+title: Sandboxed and restricted
+scope: cluster
+target_time: 420
+variables:
+  ns: [customer-code, plugins-prod]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: gvisor}\nhandler: runsc\n' | kubectl apply -f - >/dev/null
+  kubectl label namespace {{ns}} pod-security.kubernetes.io/enforce=restricted --overwrite >/dev/null
+  kubectl create deployment runner -n {{ns}} --image=busybox:1.36 --dry-run=client -o json -- sleep 86400 \
+    | jq '.spec.template.spec.runtimeClassName="gvisor"' | kubectl apply -f - >/dev/null 2>&1
+task: |
+  **LL-1249 from Pret Zell:** `{{ns}}` enforces the `restricted` Pod Security level. The Deployment `runner` (RuntimeClass `gvisor`) has no
+  Pods: they are refused. Fix the Deployment so its Pod runs in gVisor and meets `restricted`. Keep the namespace's level as it is.
+hints:
+  - "kubectl get rs -n {{ns}}; kubectl describe rs on runner's ReplicaSet shows the refusal."
+  - "Pod: securityContext {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}; container: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}."
+checks:
+  - name: The namespace still enforces restricted
+    explain: The fix is in the workload.
+    node_cmd:
+      run: '[ "$(kubectl get ns {{ns}} -o jsonpath={.metadata.labels.pod-security\.kubernetes\.io/enforce})" = restricted ] || { echo "the enforce level changed"; exit 1; }'
+  - name: runner runs in gVisor
+    explain: Same RuntimeClass, now admitted.
+    node_cmd:
+      run: |
+        kubectl rollout status deploy/runner -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "runner is not available"; exit 1; }
+        [ "$(kubectl get deploy runner -n {{ns}} -o jsonpath={.spec.template.spec.runtimeClassName})" = gvisor ] || { echo "runner no longer uses gvisor"; exit 1; }
+        p=$(kubectl get pods -n {{ns}} -l app=runner --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+        [ -n "$p" ] && [ "$(kubectl get pod $p -n {{ns}} -o jsonpath={.spec.runtimeClassName})" = gvisor ] || { echo "no running runner Pod in gVisor"; exit 1; }
+solution:
+  imperative:
+    - "kubectl patch deploy runner -n {{ns}} --type merge -p '{\"spec\":{\"template\":{\"spec\":{\"securityContext\":{\"runAsNonRoot\":true,\"runAsUser\":1000,\"seccompProfile\":{\"type\":\"RuntimeDefault\"}},\"containers\":[{\"name\":\"busybox\",\"securityContext\":{\"allowPrivilegeEscalation\":false,\"capabilities\":{\"drop\":[\"ALL\"]}}}]}}}}'"
+docs:
+  - title: Pod Security Standards, restricted
+    url: https://kubernetes.io/docs/concepts/security/pod-security-standards/#restricted
+reset: |
+  kubectl delete deploy runner -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null 2>&1; :
+solve: |
+  kubectl patch deploy runner -n {{ns}} --type merge -p '{"spec":{"template":{"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":1000,"seccompProfile":{"type":"RuntimeDefault"}},"containers":[{"name":"busybox","securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}}}' >/dev/null
+  kubectl rollout status deploy/runner -n {{ns}} --timeout=180s >/dev/null

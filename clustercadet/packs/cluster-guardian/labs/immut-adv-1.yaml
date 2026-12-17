@@ -1,0 +1,60 @@
+id: immut-adv-1
+skill: immutable-containers
+title: nginx, read-only and running
+scope: namespace
+target_time: 480
+variables:
+  ns: [storefront, docs]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: web}\nspec:\n  replicas: 2\n  selector: {matchLabels: {app: web}}\n  template:\n    metadata: {labels: {app: web}}\n    spec:\n      containers:\n      - name: web\n        image: nginx:1.27\n        securityContext: {readOnlyRootFilesystem: true}\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl expose deployment web --port=80 -n {{ns}} >/dev/null
+  kubectl run client --image=nginx:1.27 -n {{ns}} >/dev/null
+  kubectl wait --for=condition=Ready pod/client -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1007 from Pret Zell:** Deployment `web` in `{{ns}}` was switched to a read-only root filesystem and now crash-loops. Make it run
+  and serve on port 80 again **without** turning `readOnlyRootFilesystem` off: give nginx writable space only where it needs it.
+hints:
+  - "kubectl logs -n {{ns}} deploy/web --previous shows the path nginx could not write."
+  - "nginx writes under /var/cache/nginx and its pid under /var/run. Mount an emptyDir on each."
+  - "kubectl patch deploy web -n {{ns}} --type=json -p '[{\"op\":\"add\",\"path\":\"/spec/template/spec/volumes\",\"value\":[{\"name\":\"cache\",\"emptyDir\":{}},{\"name\":\"run\",\"emptyDir\":{}}]}, ...volumeMounts...]'"
+checks:
+  - name: web is still read-only
+    explain: The fix is volumes, not turning the setting off.
+    node_cmd:
+      run: '[ "$(kubectl get deploy web -n {{ns}} -o jsonpath={.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem})" = true ] || { echo "readOnlyRootFilesystem is not true"; exit 1; }'
+  - name: web is available and serves
+    explain: emptyDirs on /var/cache/nginx and /var/run let nginx start.
+    node_cmd:
+      run: |
+        kubectl rollout status deploy/web -n {{ns}} --timeout=60s >/dev/null 2>&1 || { echo "web is not available"; exit 1; }
+        c=$(kubectl exec client -n {{ns}} -- curl -s -o /dev/null -m 4 -w '%{http_code}' http://web/ 2>/dev/null)
+        [ "$c" = 200 ] || { echo "web answers ${c:-nothing}"; exit 1; }
+  - name: The image's own files stay read-only
+    explain: Only the mounted paths are writable.
+    node_cmd:
+      run: |
+        p=$(kubectl get pods -n {{ns}} -l app=web -o jsonpath='{.items[0].metadata.name}')
+        kubectl exec $p -n {{ns}} -- touch /usr/share/nginx/html/x 2>/dev/null && { echo "/usr/share/nginx/html is writable"; exit 1; }
+        exit 0
+solution:
+  yaml: |
+    spec:
+      template:
+        spec:
+          containers:
+          - name: web
+            image: nginx:1.27
+            securityContext: {readOnlyRootFilesystem: true}
+            volumeMounts:
+            - {name: cache, mountPath: /var/cache/nginx}
+            - {name: run, mountPath: /var/run}
+          volumes:
+          - {name: cache, emptyDir: {}}
+          - {name: run, emptyDir: {}}
+docs:
+  - title: emptyDir
+    url: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+solve: |
+  kubectl patch deploy web -n {{ns}} --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"web","volumeMounts":[{"name":"cache","mountPath":"/var/cache/nginx"},{"name":"run","mountPath":"/var/run"}]}],"volumes":[{"name":"cache","emptyDir":{}},{"name":"run","emptyDir":{}}]}}}}' >/dev/null
+  kubectl rollout status deploy/web -n {{ns}} --timeout=180s >/dev/null

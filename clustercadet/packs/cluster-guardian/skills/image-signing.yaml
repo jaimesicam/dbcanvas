@@ -243,3 +243,117 @@ levels:
     read_more:
       - title: Verifying signatures
         url: https://docs.sigstore.dev/cosign/verifying/verify/
+  advanced:
+    title: Attestations, rotation and moved tags
+    story: >-
+      **LL-1268 from Pret Zell:** the auditors want build provenance attached to every release image, the release key
+      is being rotated, and someone pushed a new image under an old tag. Attach, re-sign, and run what was signed.
+    minutes: 35
+    lesson:
+      - id: attest
+        title: Attestations
+        minutes: 9
+        blocks:
+          - kind: text
+            text: >-
+              A signature says who vouches for an image. An attestation adds a signed statement about it, such as where
+              and from which commit it was built. `cosign attest --key k --type <uri> --predicate provenance.json
+              <image>@<digest>` stores it next to the image; `cosign verify-attestation --key k.pub --type <uri>`
+              checks the signature and prints the envelope, whose `payload` is the base64 in-toto statement with your
+              predicate inside.
+            source: https://docs.sigstore.dev/cosign/verifying/attestation/
+          - kind: annotated_yaml
+            text: |
+              cosign attest --key release.key --type https://cc.example.net/provenance/v1 \
+                --predicate provenance.json localhost:5000/app@sha256:<digest>
+              cosign verify-attestation --key release.pub --type https://cc.example.net/provenance/v1 \
+                localhost:5000/app@sha256:<digest> | jq -r .payload | base64 -d | jq .predicate
+            notes:
+              1: "Sign a statement of this type with the release key..."
+              2: "...whose content is your JSON file, about this exact digest."
+              4: "Verify it with the public key, then decode the statement to read the predicate."
+            cover: [1]
+            source: https://docs.sigstore.dev/cosign/verifying/attestation/
+          - kind: predict
+            q: "verify-attestation succeeds. What does that prove about the predicate's content?"
+            options: ["The key holder signed it for this digest", "The build really happened that way", "Nothing about the content"]
+            answer: 0
+            why: A signature proves who stated it, not that the statement is true.
+            source: https://docs.sigstore.dev/cosign/verifying/attestation/
+
+      - id: rotate
+        title: Rotating the key
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              When the release key changes, verification switches to the new public key, and every image still in use
+              must carry a signature from the new key. Re-sign by digest with the new key; the old signatures can stay
+              (an image can have several), but anything verified with the new key alone now needs the new one.
+            source: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+          - kind: quiz
+            questions:
+              - q: "After a rotation, which images verify with the new public key?"
+                options: ["Only those signed with the new key", "All images signed by the old key", "Every image in the registry"]
+                answer: 0
+                why: A public key verifies only signatures from its own private key.
+
+      - id: moved
+        title: Tags move, signatures stay on digests
+        minutes: 8
+        blocks:
+          - kind: text
+            text: >-
+              cosign signs a digest. If someone pushes another image under the same tag, `cosign verify repo:tag`
+              resolves the tag to the new digest and fails, but the signed image is still in the registry. Its signature
+              is stored under a tag named after its digest, `sha256-<hex>.sig`, so `crane ls <repo>` shows which digests
+              carry signatures. Run the signed digest, not the tag.
+            source: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+          - kind: exercise
+            lab: sign-learn-3
+
+      - id: together
+        title: Putting it together
+        minutes: 5
+        blocks:
+          - kind: quiz
+            questions:
+              - q: "Where does cosign store the signature of localhost:5000/app@sha256:abc...?"
+                options: ["Under the tag sha256-abc....sig in the same repository", "In the image's labels", "In a separate signatures registry only"]
+                answer: 0
+                why: The signature tag is derived from the digest.
+          - kind: docs_hunt
+            items:
+              - q: Find the cosign page on verifying attestations.
+                accept: ["https://docs.sigstore.dev/cosign/verifying/attestation/"]
+                path: docs.sigstore.dev → Cosign → Verifying → In-Toto Attestations
+    concept_checks:
+      - q: What does an attestation add to a signature?
+        options: ["A signed statement about the image", "Encryption of the image", "A second tag"]
+        answer: 0
+        why: The predicate travels with a signature over it.
+      - q: A tag now points at an unsigned image. How do you find the signed one?
+        options: ["Look for sha256-<hex>.sig tags with crane ls", "Verify the tag again", "Read the Deployment's history"]
+        answer: 0
+        why: Signature tags name the signed digests.
+    imperative:
+      - cosign attest --key <key> --type <uri> --predicate <file> <image>@<digest>
+      - cosign verify-attestation --key <pub> --type <uri> <image>@<digest>
+      - crane ls --insecure <repo>
+    yaml: |
+      {"builder": "ci-runner-7", "commit": "4f2a9c1"}
+    know_by_heart:
+      - id: sigtag
+        kind: cloze
+        prompt: "cosign stores the signature of sha256:abc under the tag ____abc.sig"
+        answer: "sha256-"
+        source: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+    look_it_up:
+      - "SLSA provenance as an attestation predicate type"
+    hook: "Attest by digest, re-sign on rotation, and run the digest that was signed."
+    labs:
+      guided: sign-adv-1
+      gate: [sign-adv-2, sign-adv-3]
+    read_more:
+      - title: Verifying attestations
+        url: https://docs.sigstore.dev/cosign/verifying/attestation/

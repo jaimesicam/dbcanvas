@@ -1,0 +1,27 @@
+id: inv-drill-6
+skill: incident-investigation
+kind: drill
+area: runtime
+title: Cordon, fast
+scope: cluster
+target_time: 30
+task: |
+  Stop new Pods being scheduled on {{worker1}}, without touching the Pods already there.
+hints: []
+setup: |
+  kubectl uncordon {{worker1}} >/dev/null 2>&1 || true
+checks:
+  - name: "{{worker1}} is unschedulable"
+    explain: kubectl cordon {{worker1}}
+    node_cmd:
+      run: '[ "$(kubectl get node {{worker1}} -o jsonpath={.spec.unschedulable})" = true ] || { echo "{{worker1}} is schedulable"; exit 1; }'
+solution:
+  imperative:
+    - kubectl cordon {{worker1}}
+docs:
+  - title: Manual node administration
+    url: https://kubernetes.io/docs/concepts/architecture/nodes/#manual-node-administration
+reset: |
+  kubectl uncordon {{worker1}} >/dev/null 2>&1 || true
+solve: |
+  kubectl cordon {{worker1}} >/dev/null

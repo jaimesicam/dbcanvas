@@ -1,0 +1,50 @@
+id: immut-adv-2
+skill: immutable-containers
+title: Scratch space with a ceiling
+scope: namespace
+target_time: 360
+variables:
+  ns: [reports, exports]
+  app: [renderer, packer]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: apps/v1\nkind: Deployment\nmetadata: {name: {{app}}}\nspec:\n  replicas: 1\n  selector: {matchLabels: {app: {{app}}}}\n  template:\n    metadata: {labels: {app: {{app}}}}\n    spec:\n      containers:\n      - name: {{app}}\n        image: busybox:1.36\n        command: [sh, -c, "while true; do date > /tmp/last; sleep 30; done"]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=120s >/dev/null
+task: |
+  **LL-1008 from Ned Ing:** `{{app}}` in `{{ns}}` writes scratch files to `/tmp` and nothing else. Make its root filesystem read-only, give
+  it a writable `/tmp` that can never hold more than 32Mi, and keep it running.
+hints:
+  - "readOnlyRootFilesystem: true in the container's securityContext."
+  - "An emptyDir volume with sizeLimit: 32Mi mounted at /tmp."
+checks:
+  - name: Read-only, with /tmp capped at 32Mi
+    explain: The emptyDir's sizeLimit is the cap.
+    node_cmd:
+      run: |
+        j=$(kubectl get deploy {{app}} -n {{ns}} -o json)
+        [ "$(echo "$j" | jq -r '.spec.template.spec.containers[0].securityContext.readOnlyRootFilesystem')" = true ] || { echo "the root filesystem is not read-only"; exit 1; }
+        v=$(echo "$j" | jq -r '.spec.template.spec.containers[0].volumeMounts[]? | select(.mountPath=="/tmp") | .name')
+        [ -n "$v" ] || { echo "nothing is mounted at /tmp"; exit 1; }
+        s=$(echo "$j" | jq -r --arg v "$v" '.spec.template.spec.volumes[] | select(.name==$v) | .emptyDir.sizeLimit // empty')
+        [ "$s" = 32Mi ] || { echo "the /tmp volume's sizeLimit is ${s:-not set}"; exit 1; }
+  - name: "{{app}} runs and writes to /tmp"
+    explain: The loop writes /tmp/last every 30 seconds.
+    node_cmd:
+      run: |
+        kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=60s >/dev/null 2>&1 || { echo "{{app}} is not available"; exit 1; }
+        p=$(kubectl get pods -n {{ns}} -l app={{app}} --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}')
+        kubectl exec $p -n {{ns}} -- test -s /tmp/last || { echo "/tmp/last is not written"; exit 1; }
+solution:
+  yaml: |
+    containers:
+    - name: {{app}}
+      securityContext: {readOnlyRootFilesystem: true}
+      volumeMounts: [{name: tmp, mountPath: /tmp}]
+    volumes: [{name: tmp, emptyDir: {sizeLimit: 32Mi}}]
+docs:
+  - title: emptyDir
+    url: https://kubernetes.io/docs/concepts/storage/volumes/#emptydir
+solve: |
+  kubectl patch deploy {{app}} -n {{ns}} --type=strategic -p '{"spec":{"template":{"spec":{"containers":[{"name":"{{app}}","securityContext":{"readOnlyRootFilesystem":true},"volumeMounts":[{"name":"tmp","mountPath":"/tmp"}]}],"volumes":[{"name":"tmp","emptyDir":{"sizeLimit":"32Mi"}}]}}}}' >/dev/null
+  kubectl rollout status deploy/{{app}} -n {{ns}} --timeout=180s >/dev/null
+  sleep 5

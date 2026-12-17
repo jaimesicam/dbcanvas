@@ -1,0 +1,63 @@
+id: sa-adv-1
+skill: serviceaccount-hygiene
+title: A token in a public chat
+scope: namespace
+target_time: 420
+variables:
+  ns: [release, deploys]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl create serviceaccount deployer -n {{ns}} >/dev/null
+  kubectl create rolebinding deployer-edit -n {{ns}} --clusterrole=edit --serviceaccount={{ns}}:deployer >/dev/null
+  kubectl create deployment runner -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null
+  kubectl set serviceaccount deploy/runner deployer -n {{ns}} >/dev/null
+  kubectl rollout status deploy/runner -n {{ns}} --timeout=120s >/dev/null
+  mkdir -p /root/.clustercadet
+  kubectl create token deployer -n {{ns}} --duration 24h > /root/leaked-token.txt
+  kubectl get sa deployer -n {{ns}} -o jsonpath='{.metadata.uid}' > /root/.clustercadet/lab-{{instance}}-uid
+task: |
+  **LL-1016 from Pret Zell:** the token in `/root/leaked-token.txt` (ServiceAccount `deployer` in `{{ns}}`, valid 24 hours) was posted in a
+  public chat. Make it useless now. `deployer` must keep its name and its `edit` rights, and the Deployment `runner` must keep running
+  with fresh credentials.
+hints:
+  - "kubectl --token=$(cat /root/leaked-token.txt) auth whoami: it works. It is bound to the account's UID only."
+  - "Delete and recreate the ServiceAccount; the RoleBinding refers to it by name and keeps working."
+  - "Then kubectl rollout restart deploy/runner -n {{ns}} so its Pods get tokens for the new account."
+checks:
+  - name: The leaked token is refused
+    explain: Its account UID no longer exists.
+    node_cmd:
+      run: |
+        kubectl --token="$(cat /root/leaked-token.txt)" auth whoami >/dev/null 2>&1 && { echo "the leaked token still works"; exit 1; } || exit 0
+  - name: deployer still has edit in {{ns}}
+    explain: Same name, new UID, same RoleBinding.
+    node_cmd:
+      run: |
+        [ "$(kubectl auth can-i create deployments -n {{ns}} --as=system:serviceaccount:{{ns}}:deployer)" = yes ] || { echo "deployer lost its rights"; exit 1; }
+  - name: runner runs with the new account's tokens
+    explain: Its Pods were created after the account was recreated.
+    node_cmd:
+      run: |
+        sa=$(kubectl get sa deployer -n {{ns}} -o jsonpath='{.metadata.creationTimestamp}')
+        kubectl rollout status deploy/runner -n {{ns}} --timeout=60s >/dev/null 2>&1 || { echo "runner is not available"; exit 1; }
+        for t in $(kubectl get pods -n {{ns}} -l app=runner --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.creationTimestamp}'); do
+          [ "$t" \< "$sa" ] && { echo "a runner Pod still has a token for the old account"; exit 1; }
+        done
+        exit 0
+solution:
+  imperative:
+    - kubectl delete sa deployer -n {{ns}}
+    - kubectl create sa deployer -n {{ns}}
+    - kubectl rollout restart deploy/runner -n {{ns}}
+docs:
+  - title: Managing service accounts
+    url: https://kubernetes.io/docs/reference/access-authn-authz/service-accounts-admin/
+reset: |
+  rm -f /root/leaked-token.txt /root/.clustercadet/lab-{{instance}}-uid
+solve: |
+  kubectl delete sa deployer -n {{ns}} >/dev/null
+  kubectl create sa deployer -n {{ns}} >/dev/null
+  sleep 2
+  kubectl rollout restart deploy/runner -n {{ns}} >/dev/null
+  kubectl rollout status deploy/runner -n {{ns}} --timeout=120s >/dev/null
+  for i in $(seq 1 30); do [ "$(kubectl get pods -n {{ns}} -l app=runner --no-headers 2>/dev/null | wc -l)" = 1 ] && break; sleep 2; done

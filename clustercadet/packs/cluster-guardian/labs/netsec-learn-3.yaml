@@ -1,0 +1,32 @@
+id: netsec-learn-3
+skill: network-isolation
+kind: exercise
+title: The port a Service sends to
+scope: namespace
+target_time: 120
+variables:
+  ns: [cc-learn-network-isolation]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/targetport.txt
+  kubectl delete service gw -n {{ns}} --ignore-not-found >/dev/null 2>&1 || true
+  kubectl create service clusterip gw --tcp=9443:8443 -n {{ns}} >/dev/null
+task: |
+  Service `gw` in `{{ns}}` listens on 9443. Write the port its Pods must allow in a NetworkPolicy into `/root/cc-learn/targetport.txt`.
+hints:
+  - "kubectl get svc gw -n {{ns}} -o jsonpath='{.spec.ports[0].targetPort}'"
+checks:
+  - name: The targetPort
+    explain: Policies match the Pod's port.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/targetport.txt 2>/dev/null)" = 8443 ] || { echo "not the port"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get svc gw -n {{ns}} -o jsonpath='{.spec.ports[0].targetPort}' > /root/cc-learn/targetport.txt
+docs:
+  - title: Service
+    url: https://kubernetes.io/docs/concepts/services-networking/service/
+reset: |
+  rm -f /root/cc-learn/targetport.txt
+solve: |
+  echo 8443 > /root/cc-learn/targetport.txt

@@ -1,0 +1,31 @@
+id: baseimg-drill-5
+skill: base-images
+kind: drill
+area: supply-chain
+title: Which user, fast
+scope: node
+target_time: 40
+variables:
+  uid: ["1234", "65532"]
+setup: |
+  rm -rf /root/build/cc-drill-u; mkdir -p /root/build/cc-drill-u; rm -f /root/cc-drill-user.txt
+  printf 'FROM docker.io/library/busybox:1.36-musl\nUSER {{uid}}\n' > /root/build/cc-drill-u/Containerfile
+  podman build -q -t localhost/cc-drill-u:1 /root/build/cc-drill-u >/dev/null
+task: |
+  Write the user that `localhost/cc-drill-u:1` on {{control_plane}} runs as into `/root/cc-drill-user.txt`.
+hints: []
+checks:
+  - name: The image's user
+    explain: "podman image inspect localhost/cc-drill-u:1 | jq -r '.[0].Config.User'"
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-drill-user.txt 2>/dev/null)" = {{uid}} ] || { echo "not the user"; exit 1; }'
+solution:
+  imperative:
+    - "podman image inspect localhost/cc-drill-u:1 | jq -r '.[0].Config.User' > /root/cc-drill-user.txt"
+docs:
+  - title: podman image inspect
+    url: https://docs.podman.io/en/latest/markdown/podman-image-inspect.1.html
+reset: |
+  podman rmi -f localhost/cc-drill-u:1 >/dev/null 2>&1; rm -rf /root/build/cc-drill-u /root/cc-drill-user.txt
+solve: |
+  podman image inspect localhost/cc-drill-u:1 | jq -r '.[0].Config.User' > /root/cc-drill-user.txt

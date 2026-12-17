@@ -1,0 +1,62 @@
+id: sandbox-adv-1
+skill: runtime-sandbox
+title: One node without the runtime
+scope: cluster
+target_time: 480
+variables:
+  ns: [uploads, converters]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null
+  printf 'apiVersion: node.k8s.io/v1\nkind: RuntimeClass\nmetadata: {name: gvisor}\nhandler: runsc\n' | kubectl apply -f - >/dev/null
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'mv /usr/local/bin/containerd-shim-runsc-v1 /usr/local/bin/containerd-shim-runsc-v1.cc-{{instance}}'
+  kubectl create deployment parser -n {{ns}} --image=busybox:1.36 --replicas=2 --dry-run=client -o json -- sleep 86400 \
+    | jq '.spec.template.spec.runtimeClassName="gvisor" | .spec.template.spec.topologySpreadConstraints=[{"maxSkew":1,"topologyKey":"kubernetes.io/hostname","whenUnsatisfiable":"ScheduleAnyway","labelSelector":{"matchLabels":{"app":"parser"}}}]' \
+    | kubectl apply -f - >/dev/null
+  sleep 20
+task: |
+  **LL-1247 from Ned Ing:** one replica of `parser` in `{{ns}}` (RuntimeClass `gvisor`) never starts. {{worker2}} can't run gVisor this week.
+  Label the nodes that can, {{worker1}} only, with `sandbox.cc/runsc=true`, and make the RuntimeClass send every gVisor Pod to nodes with
+  that label. Both replicas must run, in gVisor. Do not change the Deployment.
+hints:
+  - "kubectl describe pod on the stuck replica: which node, which error?"
+  - "kubectl label node {{worker1}} sandbox.cc/runsc=true; RuntimeClass scheduling.nodeSelector {sandbox.cc/runsc: \"true\"} (recreate the RuntimeClass: handler can't change, scheduling can be applied)."
+  - "Delete the stuck Pod so the Deployment makes a new one under the new rules."
+checks:
+  - name: The RuntimeClass selects the labelled nodes
+    explain: scheduling.nodeSelector sandbox.cc/runsc=true; only {{worker1}} has it.
+    node_cmd:
+      run: |
+        [ "$(kubectl get runtimeclass gvisor -o jsonpath='{.scheduling.nodeSelector.sandbox\.cc/runsc}')" = true ] || { echo "no nodeSelector sandbox.cc/runsc=true"; exit 1; }
+        [ "$(kubectl get nodes -l sandbox.cc/runsc=true -o jsonpath='{.items[*].metadata.name}')" = {{worker1}} ] || { echo "the label is on: $(kubectl get nodes -l sandbox.cc/runsc=true -o name | tr '\n' ' ')"; exit 1; }
+  - name: Both replicas run in gVisor on {{worker1}}
+    explain: New Pods got the selector at admission.
+    node_cmd:
+      run: |
+        kubectl rollout status deploy/parser -n {{ns}} --timeout=90s >/dev/null 2>&1 || { echo "parser is not available"; exit 1; }
+        n=0
+        for p in $(kubectl get pods -n {{ns}} -l app=parser --field-selector=status.phase=Running -o jsonpath='{.items[*].metadata.name}'); do
+          [ "$(kubectl get pod $p -n {{ns}} -o jsonpath={.spec.nodeName})" = {{worker1}} ] || { echo "$p runs elsewhere"; exit 1; }
+          kubectl exec -n {{ns}} $p -- dmesg 2>/dev/null | grep -qi gvisor || { echo "$p is not in gVisor"; exit 1; }
+          n=$((n+1))
+        done
+        [ $n -ge 2 ] || { echo "only $n replicas run"; exit 1; }
+solution:
+  imperative:
+    - kubectl label node {{worker1}} sandbox.cc/runsc=true
+    - "kubectl patch runtimeclass gvisor --type merge -p '{\"scheduling\":{\"nodeSelector\":{\"sandbox.cc/runsc\":\"true\"}}}'"
+    - kubectl delete pod -n {{ns}} -l app=parser
+docs:
+  - title: RuntimeClass scheduling
+    url: https://kubernetes.io/docs/concepts/containers/runtime-class/#scheduling
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'f=/usr/local/bin/containerd-shim-runsc-v1.cc-{{instance}}; [ -f $f ] && mv $f /usr/local/bin/containerd-shim-runsc-v1' 2>/dev/null || true
+  kubectl delete deploy parser -n {{ns}} --ignore-not-found --wait=false >/dev/null 2>&1 || true
+  kubectl delete runtimeclass gvisor --ignore-not-found >/dev/null 2>&1 || true
+  kubectl label node --all sandbox.cc/runsc- >/dev/null 2>&1; :
+solve: |
+  kubectl label node {{worker1}} sandbox.cc/runsc=true --overwrite >/dev/null
+  kubectl patch runtimeclass gvisor --type merge -p '{"scheduling":{"nodeSelector":{"sandbox.cc/runsc":"true"}}}' >/dev/null
+  kubectl delete pod -n {{ns}} -l app=parser --wait=false >/dev/null
+  sleep 5
+  kubectl rollout status deploy/parser -n {{ns}} --timeout=180s >/dev/null

@@ -1,0 +1,74 @@
+id: mtls-adv-2
+skill: mesh-mtls
+title: The admin page for ops only
+scope: namespace
+target_time: 540
+variables:
+  ns: [shop, orders]
+namespaces: ["{{ns}}"]
+setup: |
+  kubectl label namespace {{ns}} istio-injection=enabled --overwrite >/dev/null
+  printf 'apiVersion: security.istio.io/v1\nkind: PeerAuthentication\nmetadata: {name: default, namespace: {{ns}}}\nspec:\n  mtls: {mode: STRICT}\n' | kubectl apply -f - >/dev/null
+  kubectl create serviceaccount ops -n {{ns}} >/dev/null
+  kubectl create deployment web -n {{ns}} --image=nginx:1.27 >/dev/null
+  kubectl expose deployment web -n {{ns}} --port=80 >/dev/null
+  kubectl create deployment ops -n {{ns}} --image=curlimages/curl:8.10.1 --dry-run=client -o json -- sleep 86400 \
+    | jq '.spec.template.spec.serviceAccountName="ops"' | kubectl apply -f - >/dev/null
+  kubectl create deployment client -n {{ns}} --image=curlimages/curl:8.10.1 -- sleep 86400 >/dev/null
+  for d in web ops client; do kubectl rollout status deploy/$d -n {{ns}} --timeout=240s >/dev/null; done
+task: |
+  **LL-1267 from Pret Zell:** in `{{ns}}`, any caller may use `web`, but paths under `/admin` are for the ServiceAccount `ops` only.
+  Everyone else must get HTTP 403 there, and still get 200 on `/`.
+hints:
+  - "A DENY policy on app=web: deny requests to paths /admin* whose source is not the ops principal."
+  - "In one rule: from.source.notPrincipals [cluster.local/ns/{{ns}}/sa/ops] and to.operation.paths [/admin, /admin/*]."
+  - "nginx has no /admin page, so ops gets 404 there; what matters is that it is not 403."
+checks:
+  - name: client is refused on /admin
+    explain: The DENY rule matches every source but ops.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}} deploy/client -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web/admin/ 2>/dev/null)
+          [ "$c" = 403 ] && exit 0; sleep 3
+        done
+        echo "client gets $c on /admin/"; exit 1
+  - name: client still gets the home page
+    explain: Only /admin paths are denied.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6; do
+          c=$(kubectl exec -n {{ns}} deploy/client -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web/ 2>/dev/null)
+          [ "$c" = 200 ] && exit 0; sleep 3
+        done
+        echo "client gets $c on /"; exit 1
+  - name: ops is let through to /admin
+    explain: ops is in notPrincipals, so the DENY does not match it; nginx answers 404.
+    node_cmd:
+      run: |
+        for i in 1 2 3 4 5 6 7 8; do
+          c=$(kubectl exec -n {{ns}} deploy/ops -c curl -- curl -s -o /dev/null -w '%{http_code}' -m 5 http://web/admin/ 2>/dev/null)
+          case "$c" in 403|000|"") sleep 3;; *) exit 0;; esac
+        done
+        echo "ops gets $c on /admin/"; exit 1
+solution:
+  yaml: |
+    apiVersion: security.istio.io/v1
+    kind: AuthorizationPolicy
+    metadata: {name: admin-ops-only, namespace: {{ns}}}
+    spec:
+      selector: {matchLabels: {app: web}}
+      action: DENY
+      rules:
+      - from:
+        - source:
+            notPrincipals: ["cluster.local/ns/{{ns}}/sa/ops"]
+        to:
+        - operation:
+            paths: ["/admin", "/admin/*"]
+docs:
+  - title: AuthorizationPolicy
+    url: https://istio.io/latest/docs/reference/config/security/authorization-policy/
+solve: |
+  printf 'apiVersion: security.istio.io/v1\nkind: AuthorizationPolicy\nmetadata: {name: admin-ops-only, namespace: {{ns}}}\nspec:\n  selector: {matchLabels: {app: web}}\n  action: DENY\n  rules:\n  - from:\n    - source:\n        notPrincipals: ["cluster.local/ns/{{ns}}/sa/ops"]\n    to:\n    - operation:\n        paths: ["/admin", "/admin/*"]\n' | kubectl apply -f - >/dev/null
+  sleep 5

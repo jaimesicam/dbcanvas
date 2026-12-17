@@ -1,0 +1,64 @@
+id: manlint-adv-2
+skill: manifest-analysis
+title: A kubesec gate for CI
+scope: node
+target_time: 480
+setup: |
+  rm -f /root/kubesec-gate.sh
+task: |
+  **LL-1239 from Pret Zell:** write `/root/kubesec-gate.sh` on {{control_plane}}. Called as `sh /root/kubesec-gate.sh <dir>`, it scans every
+  `*.yaml` in that directory with kubesec, prints the path of each file whose score is below 1 or that has any critical finding, and exits
+  1 if any file failed, 0 if all passed.
+hints:
+  - "kubesec scan f.yaml | jq '.[0].score' and jq '[.[0].scoring.critical // [] | .[]] | length'"
+  - "Keep a variable rc=0, set rc=1 on a failure, end with exit $rc."
+checks:
+  - name: A good directory passes with exit 0
+    explain: A hardened Pod scores above 0 with no critical findings.
+    node_cmd:
+      run: |
+        t=$(mktemp -d)
+        printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: good}\nspec:\n  containers:\n  - name: app\n    image: nginx:1.27\n    resources: {limits: {cpu: 100m, memory: 64Mi}, requests: {cpu: 50m, memory: 32Mi}}\n    securityContext: {runAsNonRoot: true, runAsUser: 10001, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}\n' > $t/good.yaml
+        timeout 50 sh /root/kubesec-gate.sh $t >/dev/null 2>&1; rc=$?; rm -rf $t
+        [ $rc = 0 ] || { echo "the gate exits $rc on a good directory"; exit 1; }
+  - name: A bad file fails the gate and is named
+    explain: A privileged Pod has a critical finding.
+    node_cmd:
+      run: |
+        t=$(mktemp -d)
+        printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: good}\nspec:\n  containers:\n  - name: app\n    image: nginx:1.27\n    resources: {limits: {cpu: 100m, memory: 64Mi}, requests: {cpu: 50m, memory: 32Mi}}\n    securityContext: {runAsNonRoot: true, runAsUser: 10001, readOnlyRootFilesystem: true, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}\n' > $t/good.yaml
+        printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: bad}\nspec:\n  containers:\n  - {name: app, image: "nginx:1.27", securityContext: {privileged: true}}\n' > $t/bad.yaml
+        out=$(timeout 50 sh /root/kubesec-gate.sh $t 2>&1); rc=$?; rm -rf $t
+        [ $rc = 1 ] || { echo "the gate exits $rc with a privileged Pod in the directory"; exit 1; }
+        echo "$out" | grep -q 'bad.yaml' || { echo "the gate does not name bad.yaml"; exit 1; }
+        echo "$out" | grep -q 'good.yaml' && { echo "the gate names good.yaml too"; exit 1; }
+        exit 0
+solution:
+  imperative:
+    - |
+      cat > /root/kubesec-gate.sh <<'G'
+      rc=0
+      for f in "$1"/*.yaml; do
+        r=$(kubesec scan "$f" 2>/dev/null)
+        s=$(echo "$r" | jq '.[0].score')
+        c=$(echo "$r" | jq '[.[0].scoring.critical // [] | .[]] | length')
+        if [ "$s" -lt 1 ] || [ "$c" -gt 0 ]; then echo "$f"; rc=1; fi
+      done
+      exit $rc
+      G
+docs:
+  - title: kubesec
+    url: https://kubesec.io/
+reset: |
+  rm -f /root/kubesec-gate.sh
+solve: |
+  cat > /root/kubesec-gate.sh <<'G'
+  rc=0
+  for f in "$1"/*.yaml; do
+    r=$(kubesec scan "$f" 2>/dev/null)
+    s=$(echo "$r" | jq '.[0].score')
+    c=$(echo "$r" | jq '[.[0].scoring.critical // [] | .[]] | length')
+    if [ "$s" -lt 1 ] || [ "$c" -gt 0 ]; then echo "$f"; rc=1; fi
+  done
+  exit $rc
+  G

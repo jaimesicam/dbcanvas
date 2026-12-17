@@ -1,0 +1,40 @@
+id: inv-adv-3
+skill: incident-investigation
+title: What the crashed run did
+scope: namespace
+target_time: 360
+variables:
+  ns: [payments, crm]
+  ip: [203.0.113.71, 198.51.100.93]
+  file: [/data/.sync, /data/.cache-lock]
+namespaces: ["{{ns}}"]
+setup: |
+  printf 'apiVersion: v1\nkind: Pod\nmetadata: {name: worker}\nspec:\n  containers:\n  - name: worker\n    image: busybox:1.36\n    command: [sh, -c, "if [ -f /data/once ]; then echo starting clean; sleep 86400; else touch /data/once {{file}}; echo beacon {{ip}}:8443 sent; echo wrote {{file}}; exit 3; fi"]\n    volumeMounts: [{name: data, mountPath: /data}]\n  volumes: [{name: data, emptyDir: {}}]\n' | kubectl apply -n {{ns}} -f - >/dev/null
+  for i in $(seq 1 40); do [ "$(kubectl get pod worker -n {{ns}} -o jsonpath='{.status.containerStatuses[0].restartCount}' 2>/dev/null)" -ge 1 ] 2>/dev/null && break; sleep 3; done
+  kubectl wait --for=condition=Ready pod/worker -n {{ns}} --timeout=120s >/dev/null
+  rm -f /root/crash-{{instance}}.txt
+task: |
+  **LL-1219 from Pret Zell:** Pod `worker` in `{{ns}}` crashed once and now looks clean. Find out what its crashed run did: write the IP
+  address it contacted on the first line of `/root/crash-{{instance}}.txt` and the file it wrote on the second line.
+hints:
+  - "kubectl logs worker -n {{ns}} shows only the clean run. The crashed one is kubectl logs worker -n {{ns}} --previous"
+checks:
+  - name: crash-{{instance}}.txt names the IP and the file
+    explain: Both are in the previous run's log.
+    node_cmd:
+      run: |
+        [ "$(sed -n 1p /root/crash-{{instance}}.txt 2>/dev/null | tr -d '[:space:]' | sed 's/:.*//')" = "{{ip}}" ] || { echo "line 1 is not the IP it contacted"; exit 1; }
+        [ "$(sed -n 2p /root/crash-{{instance}}.txt 2>/dev/null | tr -d '[:space:]')" = "{{file}}" ] || { echo "line 2 is not the file it wrote"; exit 1; }
+solution:
+  imperative:
+    - kubectl logs worker -n {{ns}} --previous
+    - printf '{{ip}}\n{{file}}\n' > /root/crash-{{instance}}.txt
+docs:
+  - title: kubectl logs
+    url: https://kubernetes.io/docs/reference/kubectl/generated/kubectl_logs/
+reset: |
+  rm -f /root/crash-{{instance}}.txt
+solve: |
+  l=$(kubectl logs worker -n {{ns}} --previous)
+  echo "$l" | sed -n 's/^beacon \([0-9.]*\):.*/\1/p' > /root/crash-{{instance}}.txt
+  echo "$l" | sed -n 's/^wrote //p' >> /root/crash-{{instance}}.txt

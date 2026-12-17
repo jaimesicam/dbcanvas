@@ -1,0 +1,31 @@
+id: baseimg-learn-4
+skill: base-images
+kind: exercise
+title: The digest of a pulled image
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/alpine-digest.txt
+  podman pull -q docker.io/library/alpine:3.20 >/dev/null
+task: |
+  On {{control_plane}}, write the digest (`sha256:...` only) of the pulled image `docker.io/library/alpine:3.20` into
+  `/root/cc-learn/alpine-digest.txt`.
+hints:
+  - "podman image inspect docker.io/library/alpine:3.20 | jq -r '.[0].RepoDigests[]' | sed 's/.*@//'"
+checks:
+  - name: The digest of the pulled image
+    explain: From RepoDigests, the part after @.
+    node_cmd:
+      run: |
+        got=$(tr -d '[:space:]' < /root/cc-learn/alpine-digest.txt 2>/dev/null)
+        [ -n "$got" ] && podman image inspect docker.io/library/alpine:3.20 | jq -r '.[0].RepoDigests[]' | grep -q "@$got$" || { echo "not a digest of the pulled image"; exit 1; }
+solution:
+  imperative:
+    - "podman image inspect docker.io/library/alpine:3.20 | jq -r '.[0].RepoDigests[0]' | sed 's/.*@//' > /root/cc-learn/alpine-digest.txt"
+docs:
+  - title: podman image inspect
+    url: https://docs.podman.io/en/latest/markdown/podman-image-inspect.1.html
+reset: |
+  rm -f /root/cc-learn/alpine-digest.txt
+solve: |
+  podman image inspect docker.io/library/alpine:3.20 | jq -r '.[0].RepoDigests[0]' | sed 's/.*@//' > /root/cc-learn/alpine-digest.txt

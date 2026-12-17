@@ -1,0 +1,32 @@
+id: nodeep-learn-3
+skill: node-endpoints
+kind: exercise
+title: What does anonymous get?
+scope: node
+target_time: 120
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/kubelet-anon.txt
+task: |
+  From {{control_plane}}, send an unauthenticated request to `https://<{{worker1}}>:10250/pods` and write the HTTP status code into
+  `/root/cc-learn/kubelet-anon.txt`.
+hints:
+  - "W=$(getent hosts {{worker1}} | awk '{print $1}'); curl -sk -o /dev/null -w '%{http_code}' https://$W:10250/pods"
+checks:
+  - name: The status code
+    explain: kubeadm turns anonymous off, so the kubelet answers 401.
+    node_cmd:
+      run: |
+        W=$(getent hosts {{worker1}} | awk '{print $1}')
+        want=$(curl -sk -m 3 -o /dev/null -w '%{http_code}' https://$W:10250/pods)
+        [ "$(tr -d '[:space:]' < /root/cc-learn/kubelet-anon.txt 2>/dev/null)" = "$want" ] || { echo "not the status code"; exit 1; }
+solution:
+  imperative:
+    - "curl -sk -o /dev/null -w '%{http_code}' https://<{{worker1}} IP>:10250/pods > /root/cc-learn/kubelet-anon.txt"
+docs:
+  - title: Kubelet authentication/authorization
+    url: https://kubernetes.io/docs/reference/access-authn-authz/kubelet-authn-authz/
+reset: |
+  rm -f /root/cc-learn/kubelet-anon.txt
+solve: |
+  W=$(getent hosts {{worker1}} | awk '{print $1}')
+  curl -sk -m 3 -o /dev/null -w '%{http_code}' https://$W:10250/pods > /root/cc-learn/kubelet-anon.txt

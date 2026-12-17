@@ -1,0 +1,44 @@
+id: sign-adv-2
+skill: image-signing
+title: The release key rotates
+scope: node
+target_time: 420
+setup: |
+  R=localhost:5000; K=/root/.clustercadet/sign-{{instance}}
+  rm -rf $K /root/keys-old /root/keys-new; mkdir -p $K /root/keys-old /root/keys-new
+  (cd /root/keys-old && COSIGN_PASSWORD=cc cosign generate-key-pair >/dev/null 2>&1)
+  (cd /root/keys-new && COSIGN_PASSWORD=cc cosign generate-key-pair >/dev/null 2>&1)
+  for a in frontend backend worker; do
+    crane --insecure mutate $R/base/busybox:1.36 --label cc.lab=a2-{{instance}}-$a -t $R/lab{{instance}}/$a:5.0 >/dev/null
+    D=$(crane digest --insecure $R/lab{{instance}}/$a:5.0); echo $D > $K/$a.digest
+    COSIGN_PASSWORD=cc cosign sign --key /root/keys-old/cosign.key --allow-http-registry --tlog-upload=false --yes $R/lab{{instance}}/$a@$D >/dev/null 2>&1
+  done
+task: |
+  **LL-1269 from Pret Zell:** the release key on {{control_plane}} is rotated: from now on images are verified with
+  `/root/keys-new/cosign.pub` only. The three 5.0 images, `localhost:5000/lab{{instance}}/<frontend|backend|worker>:5.0`, are signed with
+  the old key. Sign each of them, by digest, with `/root/keys-new/cosign.key` (password `cc`) so they verify with the new public key.
+hints:
+  - "for a in frontend backend worker; do crane digest --insecure localhost:5000/lab{{instance}}/$a:5.0; done"
+  - "COSIGN_PASSWORD=cc cosign sign --key /root/keys-new/cosign.key --allow-http-registry --tlog-upload=false --yes localhost:5000/lab{{instance}}/<a>@<digest>"
+checks:
+  - name: All three verify with the new key
+    explain: Each digest carries a signature from the new key.
+    node_cmd:
+      run: |
+        for a in frontend backend worker; do
+          D=$(cat /root/.clustercadet/sign-{{instance}}/$a.digest)
+          cosign verify --key /root/keys-new/cosign.pub --allow-http-registry --insecure-ignore-tlog=true localhost:5000/lab{{instance}}/$a@$D >/dev/null 2>&1 || { echo "$a does not verify with the new key"; exit 1; }
+        done
+solution:
+  imperative:
+    - "for a in frontend backend worker; do D=$(crane digest --insecure localhost:5000/lab{{instance}}/$a:5.0); COSIGN_PASSWORD=cc cosign sign --key /root/keys-new/cosign.key --allow-http-registry --tlog-upload=false --yes localhost:5000/lab{{instance}}/$a@$D; done"
+docs:
+  - title: Signing containers
+    url: https://docs.sigstore.dev/cosign/signing/signing_with_containers/
+reset: |
+  rm -rf /root/.clustercadet/sign-{{instance}} /root/keys-old /root/keys-new
+solve: |
+  for a in frontend backend worker; do
+    D=$(cat /root/.clustercadet/sign-{{instance}}/$a.digest)
+    COSIGN_PASSWORD=cc cosign sign --key /root/keys-new/cosign.key --allow-http-registry --tlog-upload=false --yes localhost:5000/lab{{instance}}/$a@$D >/dev/null 2>&1
+  done

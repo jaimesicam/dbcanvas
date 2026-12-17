@@ -1,0 +1,64 @@
+id: nodeep-adv-3
+skill: node-endpoints
+title: The scheduler on every address
+scope: node
+target_time: 420
+setup: |
+  mkdir -p /root/.clustercadet
+  m=/etc/kubernetes/manifests/kube-scheduler.yaml
+  cp -a $m /root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  old=$(crictl ps -q --name kube-scheduler | head -1)
+  sed -i 's/--bind-address=127.0.0.1/--bind-address=0.0.0.0/' $m
+  for i in $(seq 1 45); do c=$(crictl ps -q --name kube-scheduler | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  for i in $(seq 1 30); do ss -tlnH | awk '{print $4}' | grep -qE '^(\*|0\.0\.0\.0|\[::\]):10259$' && break; sleep 2; done
+task: |
+  **LL-1122 from Pret Zell:** kube-scheduler on {{control_plane}} answers on port 10259 from the whole network. Make it listen on the
+  loopback address only. The scheduler must keep running.
+hints:
+  - "ss -tlnp | grep 10259"
+  - "/etc/kubernetes/manifests/kube-scheduler.yaml: --bind-address"
+  - "Set --bind-address=127.0.0.1; the kubelet restarts the static Pod when the file changes."
+checks:
+  - name: 10259 listens on 127.0.0.1 only
+    explain: "--bind-address=127.0.0.1"
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do
+          a=$(ss -tlnH | awk '{print $4}' | grep ':10259$' | tr '\n' ' ')
+          [ "$a" = "127.0.0.1:10259 " ] && exit 0
+          sleep 2
+        done
+        echo "10259 listens on: ${a:-nothing}"; exit 1
+  - name: The scheduler is running
+    explain: Its static Pod is ready.
+    node_cmd:
+      run: |
+        for i in $(seq 1 30); do [ "$(kubectl -n kube-system get pods -l component=kube-scheduler -o jsonpath='{.items[0].status.containerStatuses[0].ready}')" = true ] && exit 0; sleep 3; done
+        echo "kube-scheduler is not ready"; exit 1
+solution:
+  imperative:
+    - "sed -i 's/--bind-address=0.0.0.0/--bind-address=127.0.0.1/' /etc/kubernetes/manifests/kube-scheduler.yaml"
+docs:
+  - title: kube-scheduler
+    url: https://kubernetes.io/docs/reference/command-line-tools-reference/kube-scheduler/
+reset: |
+  b=/root/.clustercadet/lab-{{instance}}-kube-scheduler.yaml
+  m=/etc/kubernetes/manifests/kube-scheduler.yaml
+  if [ -f $b ]; then
+    if ! cmp -s $b $m; then
+      old=$(crictl ps -q --name kube-scheduler | head -1)
+      cp -a $b $m
+      for i in $(seq 1 45); do c=$(crictl ps -q --name kube-scheduler | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+    fi
+    rm -f $b
+  fi
+  # the controller manager and scheduler exit when they lose their lease while the API server restarts; restarting
+  # the kubelet clears its crash-loop back-off
+  cm() { r=$(kubectl -n kube-system get pods -l tier=control-plane -o jsonpath='{.items[*].status.containerStatuses[0].ready}' 2>/dev/null); [ -n "$r" ] && ! echo "$r" | grep -q false; }
+  for i in $(seq 1 20); do cm && break; sleep 3; done
+  cm || { systemctl restart kubelet; for i in $(seq 1 40); do cm && break; sleep 3; done; }
+solve: |
+  old=$(crictl ps -q --name kube-scheduler | head -1)
+  sed -i 's/--bind-address=0.0.0.0/--bind-address=127.0.0.1/' /etc/kubernetes/manifests/kube-scheduler.yaml
+  for i in $(seq 1 45); do c=$(crictl ps -q --name kube-scheduler | head -1); [ -n "$c" ] && [ "$c" != "$old" ] && break; sleep 2; done
+  sleep 10

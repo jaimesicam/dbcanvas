@@ -1,0 +1,36 @@
+id: nodepriv-adv-2
+skill: node-privilege
+title: Anyone may run containers
+scope: node
+target_time: 300
+setup: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'mkdir -p /root/.clustercadet; stat -c "%a %U:%G" /run/containerd/containerd.sock > /root/.clustercadet/lab-{{instance}}-sock; chmod 666 /run/containerd/containerd.sock'
+task: |
+  **LL-1178 from Ned Ing:** on {{worker2}}, an ordinary user just started a container that mounted the host's root folder. Find the file
+  that let them talk to the container runtime and give it back the owner and mode containerd itself uses. The node must stay Ready.
+hints:
+  - "Which socket does crictl or ctr talk to? ssh {{worker2}} ls -la /run/containerd/"
+  - "containerd makes its socket root:root, mode 660."
+checks:
+  - name: The socket is root-only again
+    explain: "660 root:root: no access for others."
+    node_cmd:
+      run: |
+        v=$(ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} "stat -c '%a %U' /run/containerd/containerd.sock")
+        set -- $v
+        [ "$2" = root ] || { echo "owned by $2"; exit 1; }
+        case "$1" in ??0) ;; *) echo "mode $1 still lets others in"; exit 1;; esac
+  - name: "{{worker2}} is Ready"
+    explain: The kubelet runs as root and keeps using the socket.
+    node_cmd:
+      run: kubectl wait --for=condition=Ready node/{{worker2}} --timeout=30s >/dev/null 2>&1 || { echo "{{worker2}} is not Ready"; exit 1; }
+solution:
+  imperative:
+    - ssh {{worker2}} chmod 660 /run/containerd/containerd.sock
+docs:
+  - title: Container runtimes
+    url: https://kubernetes.io/docs/setup/production-environment/container-runtimes/
+reset: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'f=/root/.clustercadet/lab-{{instance}}-sock; if [ -f $f ]; then set -- $(cat $f); chmod $1 /run/containerd/containerd.sock; chown $2 /run/containerd/containerd.sock; fi; rm -f $f' 2>/dev/null || true
+solve: |
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker2}} 'chown root:root /run/containerd/containerd.sock; chmod 660 /run/containerd/containerd.sock'

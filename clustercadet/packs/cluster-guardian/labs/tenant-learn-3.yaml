@@ -1,0 +1,33 @@
+id: tenant-learn-3
+skill: tenant-isolation
+kind: exercise
+title: How much is used
+scope: namespace
+target_time: 180
+variables:
+  ns: [cc-learn-tenant-isolation]
+namespaces: ["{{ns}}"]
+setup: |
+  mkdir -p /root/cc-learn; rm -f /root/cc-learn/used.txt
+  kubectl create quota learn-cap -n {{ns}} --hard=pods=5 >/dev/null 2>&1 || true
+  for p in a b; do kubectl run $p -n {{ns}} --image=busybox:1.36 -- sleep 86400 >/dev/null 2>&1 || true; done
+  sleep 3
+task: |
+  How many Pods does the quota `learn-cap` in `{{ns}}` count as used? Write the number into `/root/cc-learn/used.txt`.
+hints:
+  - "kubectl describe quota learn-cap -n {{ns}}, or -o jsonpath='{.status.used.pods}'"
+checks:
+  - name: The used count
+    explain: status.used.pods.
+    node_cmd:
+      run: '[ "$(tr -d "[:space:]" < /root/cc-learn/used.txt 2>/dev/null)" = "$(kubectl get quota learn-cap -n {{ns}} -o jsonpath={.status.used.pods})" ] || { echo "not the used count"; exit 1; }'
+solution:
+  imperative:
+    - kubectl get quota learn-cap -n {{ns}} -o jsonpath='{.status.used.pods}' > /root/cc-learn/used.txt
+docs:
+  - title: Resource Quotas
+    url: https://kubernetes.io/docs/concepts/policy/resource-quotas/
+reset: |
+  rm -f /root/cc-learn/used.txt
+solve: |
+  kubectl get quota learn-cap -n {{ns}} -o jsonpath='{.status.used.pods}' > /root/cc-learn/used.txt
