@@ -6,7 +6,7 @@ target_time: 300
 variables:
   prof: [cc-backup-agent, cc-log-shipper]
 setup: |
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile {{prof}} flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  deny /etc/** w,\n}\n" > /etc/apparmor.d/{{prof}} && apparmor_parser -r -C /etc/apparmor.d/{{prof}}'
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile {{prof}} flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  signal,\n  deny /etc/** w,\n}\n" > /etc/apparmor.d/{{prof}} && apparmor_parser -r -C /etc/apparmor.d/{{prof}}'
   rm -f /root/profile-mode.txt
 task: |
   **LL-1242 from Ned Ing:** the profile `{{prof}}` on {{worker1}} was supposed to protect /etc, yet the agent still writes there. Write the

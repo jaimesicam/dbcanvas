@@ -8,7 +8,7 @@ variables:
   prof: [cc-pay-guard, cc-order-guard]
 namespaces: ["{{ns}}"]
 setup: |
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'apparmor_parser -R /etc/apparmor.d/{{prof}} >/dev/null 2>&1; printf "#include <tunables/global>\nprofile {{prof}} flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file\n  deny /etc/** w,\n}\n" > /etc/apparmor.d/{{prof}}'
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'apparmor_parser -R /etc/apparmor.d/{{prof}} >/dev/null 2>&1; printf "#include <tunables/global>\nprofile {{prof}} flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file\n  signal,\n  deny /etc/** w,\n}\n" > /etc/apparmor.d/{{prof}}'
   kubectl apply -n {{ns}} -f - >/dev/null <<YAML
   apiVersion: apps/v1
   kind: Deployment

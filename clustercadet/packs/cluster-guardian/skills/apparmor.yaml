@@ -45,14 +45,16 @@ levels:
               profile k8s-deny-write flags=(attach_disconnected) {
                 #include <abstractions/base>
                 file,
+                signal,
                 deny /** w,
               }
             notes:
               2: "The name Pods refer to, and the flag containers need."
               3: "The basics every program needs (libraries, locale)."
               4: "Allow file access in general..."
-              5: "...but deny writing anywhere. A deny rule always wins."
-            cover: [5]
+              5: "...and signals, so the runtime can stop the container (without it the Pod hangs in Terminating)..."
+              6: "...but deny writing anywhere. A deny rule always wins."
+            cover: [6]
             source: https://kubernetes.io/docs/tutorials/security/apparmor/
           - kind: text
             text: >-
@@ -251,6 +253,7 @@ levels:
       profile k8s-protect-system flags=(attach_disconnected) {
         #include <abstractions/base>
         file,
+        signal,
         deny /{bin,sbin,usr,etc,lib,root,var}/** w,
       }
     know_by_heart:

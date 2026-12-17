@@ -9,7 +9,7 @@ variables:
 namespaces: ["{{ns}}"]
 setup: |
   for n in $(kubectl get nodes -l '!node-role.kubernetes.io/control-plane' -o jsonpath='{.items[*].metadata.name}'); do
-    ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n 'printf "#include <tunables/global>\nprofile k8s-deny-write flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  deny /** w,\n}\n" > /etc/apparmor.d/k8s-deny-write && apparmor_parser -r -W /etc/apparmor.d/k8s-deny-write'
+    ssh -o BatchMode=yes -o StrictHostKeyChecking=no $n 'printf "#include <tunables/global>\nprofile k8s-deny-write flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  signal,\n  deny /** w,\n}\n" > /etc/apparmor.d/k8s-deny-write && apparmor_parser -r -W /etc/apparmor.d/k8s-deny-write'
   done
   kubectl apply -n {{ns}} -f - >/dev/null <<YAML
   apiVersion: apps/v1

@@ -7,7 +7,7 @@ variables:
   ns: [images, thumbs]
 namespaces: ["{{ns}}"]
 setup: |
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile k8s-deny-write flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  deny /** w,\n}\n" > /etc/apparmor.d/k8s-deny-write && apparmor_parser -r -W /etc/apparmor.d/k8s-deny-write; apparmor_parser -R /etc/apparmor.d/k8s-protect-system >/dev/null 2>&1; rm -f /etc/apparmor.d/k8s-protect-system'
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile k8s-deny-write flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  signal,\n  deny /** w,\n}\n" > /etc/apparmor.d/k8s-deny-write && apparmor_parser -r -W /etc/apparmor.d/k8s-deny-write; apparmor_parser -R /etc/apparmor.d/k8s-protect-system >/dev/null 2>&1; rm -f /etc/apparmor.d/k8s-protect-system'
   kubectl apply -n {{ns}} -f - >/dev/null <<YAML
   apiVersion: apps/v1
   kind: Deployment
@@ -34,7 +34,7 @@ task: |
   it, and run `imgcache` under it.
 hints:
   - "ssh {{worker1}} 'journalctl -k --since -15min | grep DENIED | grep k8s-deny-write | tail -3' (or dmesg | grep DENIED)"
-  - "Profile body: #include <abstractions/base>, file, and deny /{bin,sbin,usr,etc,lib,root,var}/** w, (with flags=(attach_disconnected))."
+  - "Profile body: #include <abstractions/base>, file, signal, and deny /{bin,sbin,usr,etc,lib,root,var}/** w, (with flags=(attach_disconnected))."
   - "kubectl patch the Deployment's appArmorProfile.localhostProfile to k8s-protect-system."
 checks:
   - name: denied.txt names the path
@@ -67,6 +67,7 @@ solution:
     profile k8s-protect-system flags=(attach_disconnected) {
       #include <abstractions/base>
       file,
+      signal,
       deny /{bin,sbin,usr,etc,lib,root,var}/** w,
     }
 docs:
@@ -79,6 +80,6 @@ reset: |
 solve: |
   ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} "journalctl -k --since -30min 2>/dev/null | grep DENIED | grep -o 'name=\"/tmp/cache[^\"]*\"' | tail -1" > /root/denied.txt
   grep -q /tmp/cache /root/denied.txt || echo /tmp/cache/ > /root/denied.txt
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile k8s-protect-system flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  deny /{bin,sbin,usr,etc,lib,root,var}/** w,\n}\n" > /etc/apparmor.d/k8s-protect-system && apparmor_parser -r -W /etc/apparmor.d/k8s-protect-system'
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile k8s-protect-system flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  signal,\n  deny /{bin,sbin,usr,etc,lib,root,var}/** w,\n}\n" > /etc/apparmor.d/k8s-protect-system && apparmor_parser -r -W /etc/apparmor.d/k8s-protect-system'
   kubectl patch deploy imgcache -n {{ns}} -p '{"spec":{"template":{"spec":{"securityContext":{"appArmorProfile":{"type":"Localhost","localhostProfile":"k8s-protect-system"}}}}}}' >/dev/null
   kubectl rollout status deploy/imgcache -n {{ns}} --timeout=120s >/dev/null

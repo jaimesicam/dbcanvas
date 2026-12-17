@@ -9,7 +9,7 @@ variables:
 namespaces: ["{{ns}}"]
 setup: |
   mkdir -p /root/cc-learn; rm -f /root/cc-learn/comm.txt
-  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile cc-learn-deny flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  deny /** w,\n}\n" > /etc/apparmor.d/cc-learn-deny && apparmor_parser -r -W /etc/apparmor.d/cc-learn-deny'
+  ssh -o BatchMode=yes -o StrictHostKeyChecking=no {{worker1}} 'printf "#include <tunables/global>\nprofile cc-learn-deny flags=(attach_disconnected) {\n  #include <abstractions/base>\n  file,\n  signal,\n  deny /** w,\n}\n" > /etc/apparmor.d/cc-learn-deny && apparmor_parser -r -W /etc/apparmor.d/cc-learn-deny'
   kubectl delete pod probe -n {{ns}} --ignore-not-found --wait=true >/dev/null 2>&1
   kubectl apply -n {{ns}} -f - >/dev/null <<YAML
   apiVersion: v1
