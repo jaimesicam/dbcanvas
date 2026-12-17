@@ -41,20 +41,23 @@ levels:
             text: >-
               Cilium's settings are Helm values. On a cluster installed with the Cilium CLI, change them
               with `cilium upgrade --reuse-values --set ...`, keeping the installed version, then wait for
-              `cilium status --wait`. The agents restart one by one; connections in flight are re-routed
-              through the tunnel.
+              `cilium status --wait`. The upgrade only rewrites the `cilium-config` ConfigMap: the agents read it
+              at start, so restart them with `kubectl -n kube-system rollout restart ds/cilium`. They restart one by
+              one; connections in flight are re-routed through the tunnel.
             source: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
           - kind: annotated_yaml
             text: |
-              V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/.*:v\{0,1\}//; s/@.*//')
+              V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
               cilium upgrade --version "$V" --reuse-values \
                 --set encryption.enabled=true --set encryption.type=wireguard
+              kubectl -n kube-system rollout restart ds/cilium
               cilium status --wait
             notes:
               1: "The version the agents run, so the upgrade changes settings only."
               2: "Keep every value set at install time..."
               3: "...and add WireGuard encryption."
-              4: "Wait until every agent is back and healthy."
+              4: "The agents read the new settings only when they restart."
+              5: "Wait until every agent is back and healthy."
             cover: [3]
             source: https://docs.cilium.io/en/stable/security/network/encryption-wireguard/
           - kind: exercise
@@ -110,6 +113,7 @@ levels:
         why: Cilium publishes it on the CiliumNode.
     imperative:
       - cilium upgrade --version <v> --reuse-values --set encryption.enabled=true --set encryption.type=wireguard
+      - kubectl -n kube-system rollout restart ds/cilium
       - kubectl -n kube-system exec ds/cilium -c cilium-agent -- cilium-dbg encrypt status
       - "kubectl get ciliumnodes -o jsonpath='{range .items[*]}{.metadata.name} {.metadata.annotations.network\\.cilium\\.io/wg-pub-key}{\"\\n\"}{end}'"
     yaml: |

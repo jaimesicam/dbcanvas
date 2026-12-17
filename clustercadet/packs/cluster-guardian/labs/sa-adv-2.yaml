@@ -24,7 +24,7 @@ checks:
     explain: It is a valid token for the ServiceAccount.
     node_cmd:
       run: |
-        u=$(kubectl --token="$(cat /root/ci-token.txt 2>/dev/null)" auth whoami -o jsonpath='{.status.userInfo.username}' 2>/dev/null)
+        u=$(kubectl --token="$(cat /root/ci-token.txt 2>/dev/null)" --kubeconfig=/dev/null --server=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') --certificate-authority=/etc/kubernetes/pki/ca.crt auth whoami -o jsonpath='{.status.userInfo.username}' 2>/dev/null)
         [ "$u" = system:serviceaccount:{{ns}}:ci ] || { echo "it does not authenticate as ci"; exit 1; }
   - name: It is bound to {{run}} and lasts about 2 hours
     explain: "The payload's kubernetes.io.secret.name, and exp - iat."

@@ -15,7 +15,6 @@ setup: |
   kind: Pod
   metadata: {name: {{name}}, namespace: default}
   spec:
-    hostPID: true
     terminationGracePeriodSeconds: 2
     containers:
     - name: c

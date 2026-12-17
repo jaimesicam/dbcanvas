@@ -8,13 +8,14 @@ setup: |
   kubectl -n kube-system get cm cilium-config -o jsonpath='{.data.enable-wireguard}' | grep -q true && echo on > /root/.clustercadet/lab-{{instance}}-enc || echo off > /root/.clustercadet/lab-{{instance}}-enc
   V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
   cilium upgrade --version "$V" --reuse-values --set encryption.enabled=false >/dev/null 2>&1 || true
+  kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
   cilium status --wait --wait-duration 6m >/dev/null
 task: |
   **LL-1251 from Pret Zell:** turn on Cilium's transparent encryption with WireGuard so that Pod traffic between nodes is encrypted.
   Keep the Cilium version and every other setting.
 hints:
   - "Cilium's settings are Helm values: cilium upgrade --version <the running version> --reuse-values --set ..."
-  - "--set encryption.enabled=true --set encryption.type=wireguard, then cilium status --wait"
+  - "--set encryption.enabled=true --set encryption.type=wireguard, then kubectl -n kube-system rollout restart ds/cilium and cilium status --wait"
   - "The running version: kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}'"
 checks:
   - name: The agents report WireGuard
@@ -38,6 +39,7 @@ solution:
   imperative:
     - "V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\\{0,1\\}//')"
     - cilium upgrade --version "$V" --reuse-values --set encryption.enabled=true --set encryption.type=wireguard
+    - kubectl -n kube-system rollout restart ds/cilium
     - cilium status --wait
 docs:
   - title: WireGuard transparent encryption
@@ -46,11 +48,13 @@ reset: |
   V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
   if [ "$(cat /root/.clustercadet/lab-{{instance}}-enc 2>/dev/null)" != on ]; then
     cilium upgrade --version "$V" --reuse-values --set encryption.enabled=false --set encryption.nodeEncryption=false >/dev/null 2>&1 || true
+    kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
     cilium status --wait --wait-duration 6m >/dev/null 2>&1 || true
   fi
   rm -f /root/.clustercadet/lab-{{instance}}-enc
 solve: |
   V=$(kubectl -n kube-system get ds cilium -o jsonpath='{.spec.template.spec.containers[0].image}' | sed 's/@.*//; s/.*:v\{0,1\}//')
   cilium upgrade --version "$V" --reuse-values --set encryption.enabled=true --set encryption.type=wireguard >/dev/null
+  kubectl -n kube-system rollout restart ds/cilium >/dev/null 2>&1 || true
   cilium status --wait --wait-duration 6m >/dev/null
   for i in $(seq 1 40); do [ "$(kubectl get ciliumnodes -o jsonpath='{range .items[*]}{.metadata.annotations.network\.cilium\.io/wg-pub-key}{"\n"}{end}' | grep -c .)" = "$(kubectl get nodes --no-headers | wc -l)" ] && break; sleep 3; done; :

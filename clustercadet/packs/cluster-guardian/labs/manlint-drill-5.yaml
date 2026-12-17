@@ -28,4 +28,4 @@ docs:
 reset: |
   rm -rf /root/cc-drill-ml5 /root/cc-drill-ml5.txt
 solve: |
-  kube-linter lint --do-not-auto-add-defaults --include latest-tag /root/cc-drill-ml5 > /root/cc-drill-ml5.txt 2>&1; :
+  kube-linter lint --do-not-auto-add-defaults --include latest-tag /root/cc-drill-ml5 > /root/cc-drill-ml5.txt 2>&1 || true
