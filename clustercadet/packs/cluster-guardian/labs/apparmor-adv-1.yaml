@@ -17,6 +17,7 @@ setup: |
   metadata: {name: generator}
   spec:
     replicas: 2
+    strategy: {rollingUpdate: {maxSurge: 0, maxUnavailable: 1}}
     selector: {matchLabels: {app: generator}}
     template:
       metadata: {labels: {app: generator}}
