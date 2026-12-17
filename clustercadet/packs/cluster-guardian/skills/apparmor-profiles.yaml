@@ -169,7 +169,9 @@ levels:
         blocks:
           - kind: text
             text: >-
-              Every blocked access is logged by the kernel as an `apparmor="DENIED"` audit line, with the
+              An access blocked because no rule allows it is logged by the kernel as an `apparmor="DENIED"`
+              audit line; one blocked by an explicit `deny` rule is silent, unless the rule is written
+              `audit deny`. Use `audit deny` while you build a profile. Each line has the
               `operation`, the `profile`, the `name` of the file and the `requested_mask` (`w`, `c` for
               create, `r`, `x`). Read them on the node where the container runs: `journalctl -k | grep
               DENIED` or `dmesg | grep DENIED`. In complain mode the same lines say `ALLOWED`.
